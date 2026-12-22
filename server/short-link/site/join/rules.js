@@ -15,7 +15,7 @@
   R.parseHash = (hash) => { const m = /^#?(?:.*&)?i=([0-9a-f]{64})(?:&.*)?$/.exec(String(hash || "")); return m ? m[1] : null; };
   R.roleWords = (role) => (role === "operator" ? "an operator" : role === "presenter" ? "a presenter" : "a moderator");
   R.roleName = (role) => (role === "operator" ? "Operator" : role === "presenter" ? "Presenter" : "Moderator");
-  R.whenWords = (ms) => { const n = Number(ms); return n > 0 ? new Date(n).toLocaleString(undefined, { weekday: "short", day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) : ""; };
+  R.whenWords = (ms) => { const n = Number(ms); return n > 0 ? new Date(n).toLocaleString(undefined, { weekday: "short", day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" }) : ""; };
   // No em dashes in any of these words (DESIGN.md).
   R.plain = (state) => ({
     planned: { title: "Not started yet", lede: "This page opens by itself when the host starts the session. You can leave it open.", tone: "wait", wait: true },

@@ -22,6 +22,8 @@
   // A session not started yet has an empty word from the server, so it reads Scheduled; a finished one with nothing recorded (`recorded: false`) reads Not recorded.
   R.stateWord = (s) => (!s ? "" : s.recorded === false && !(s.open === true && !s.endedUnexpectedly) ? "Not recorded" : s.stateWord || (s.state === "scheduled" ? "Scheduled" : ""));
   R.stateTone = (s) => (!s ? "plain" : s.state === "live" ? "live" : s.state === "scheduled" ? "plain" : s.state === "missed" || s.state === "unexpected" ? "warn" : "quiet");
+  // The chip in a list: the heading (Upcoming, Past, Live now) already says the usual word, so only the exceptions are shown.
+  R.chipWord = (s) => { const w = R.stateWord(s); return w === "Scheduled" || w === "Ended" || w === "Live now" ? "" : w; };
   // The tag on every row: Stage, Meeting · Zoom or Recording. An invite list item with no mode is a Stage (only Stage has crew).
   R.modeTag = (mode) => R.MODE_LABELS[mode || "stage"] || "Stage";
   R.hasCrew = (s) => !!s && (s.mode || "stage") === "stage";
@@ -35,7 +37,8 @@
   R.splitUpcoming = (items, liveRows) => {
     const shown = new Set((liveRows || []).map((s) => String(s.id)));
     const list = items || [];
-    return { live: list.filter((i) => i.kind !== "zoom" && i.state === "live" && !shown.has(R.sessionIdOf(i))), upcoming: list.filter((i) => i.kind === "zoom" || i.state !== "live") };
+    // An unscheduled session (`unscheduled: true`) has no planned time: it is under Live now while it is open and never in Upcoming.
+    return { live: list.filter((i) => i.kind !== "zoom" && i.state === "live" && !shown.has(R.sessionIdOf(i))), upcoming: list.filter((i) => !i.unscheduled && (i.kind === "zoom" || i.state !== "live")) };
   };
   // Past: everything of this view that is not still to come and not live.
   R.past = (list, opts) => R.view(list, opts).filter((s) => !R.isLive(s));
@@ -193,7 +196,8 @@
   const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   const dayStart = (ms) => { const d = new Date(ms); return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime(); };
   const pad2 = (n) => String(n).padStart(2, "0");
-  R.timeOf = (ms) => { const d = new Date(Number(ms)); return pad2(d.getHours()) + ":" + pad2(d.getMinutes()); };
+  // The one clock format of the web app: the reader's locale ("09:05" or "9:05 AM"). `locale` is for tests.
+  R.timeOf = (ms, locale) => new Date(Number(ms)).toLocaleTimeString(locale, { hour: "numeric", minute: "2-digit" });
   // "Today", "Yesterday", "12 Dec", "12 Dec 2025"; "" for nothing.
   R.dayLabel = (ms, now) => {
     const t = Number(ms);
@@ -258,12 +262,12 @@
     if (!["ready", "uploading", "canceled", "failed", "stale", "pending"].includes(state)) return { state, ready: false, percent: null, label: "Can’t tell the state of this copy", note: "", hint: "Open the Mac app to check it.", tone: "warn" };
     const ready = c.ready !== false && (c.state ? c.ready === true : true);
     const pct = Number.isFinite(Number(c.percent)) && c.percent !== null ? Math.max(0, Math.min(100, Math.floor(Number(c.percent)))) : null;
-    const words = state === "uploading" ? (pct === null ? "Uploading" : "Uploading " + pct + "%") : state === "canceled" ? "Upload canceled" : state === "failed" || state === "stale" ? "Upload didn’t finish" : state === "pending" ? "Waiting for the Mac app to start uploading" : "In the cloud";
+    const words = state === "uploading" ? (pct === null ? "Uploading" : "Uploading " + pct + "%") : state === "canceled" ? "Upload cancelled" : state === "failed" || state === "stale" ? "Upload didn’t finish" : state === "pending" ? "Waiting for the Mac app to start uploading" : "In the cloud";
     const retry = "Open the Mac app to try again.";
     return {
       state, ready, percent: pct,
       label: ready ? "In the cloud" : words,
-      note: ready && state !== "ready" ? (state === "uploading" ? (pct === null ? "Updating" : "Updating " + pct + "%") : state === "canceled" ? "Update canceled" : "Update didn’t finish") : "",
+      note: ready && state !== "ready" ? (state === "uploading" ? (pct === null ? "Updating" : "Updating " + pct + "%") : state === "canceled" ? "Update cancelled" : "Update didn’t finish") : "",
       hint: state === "ready" ? "" : state === "uploading" ? "The Mac app is uploading this session. Keep it open until it finishes." : state === "pending" ? "The Mac app has not started the upload yet." : retry,
       tone: !ready ? (state === "uploading" ? "busy" : state === "pending" ? "busy" : "warn") : state === "ready" ? "ok" : state === "uploading" ? "ok" : "warn",
     };
@@ -848,7 +852,7 @@
   //   svc.mac = {connected, name, at} | null; svc.problem = "own_app_broken" | null.
   R.zoomCard = (svc, now) => {
     const s = svc || {}, mac = s.mac, own = !!(s.ownApp && s.ownApp.set);
-    const clock = (ms) => { const d = R.dayLabel(ms, now); return (d && d !== "Today" ? d + ", " : "") + R.clock12(ms); };
+    const clock = (ms) => { const d = R.dayLabel(ms, now); return (d && d !== "Today" ? d + ", " : "") + R.timeOf(ms); };
     const macLine = mac && mac.connected ? "Zoom: connected on your Mac" + (mac.name ? " (" + mac.name + ")" : "") + (mac.at ? " \u00b7 checked " + clock(mac.at) : "") : "Not connected on your Mac";
     const broken = s.problem === "own_app_broken" && own;
     const problem = broken ? "Zoom turned down your own Zoom app\u2019s details (a key is wrong or the app was deleted). Remove them to start again, or fix them in the Greenroom Mac app." : "";
@@ -870,20 +874,19 @@
 
   // ---- renders and which video plays (docs/specs/workdrive-sharing.md W169, W170; the lists on the session page and the YouTube dialog's Video menu)
   // 16:12 -> "4:12 pm" (12-hour, like the Mac's Sessions list).
-  R.clock12 = (ms) => { const d = new Date(Number(ms)); const h = d.getHours(); return (h % 12 || 12) + ":" + pad2(d.getMinutes()) + " " + (h < 12 ? "am" : "pm"); };
   // Owner and people who can edit choose what plays (the server checks again); viewers only watch.
   R.canChoosePlay = (s) => !!s && !!s.you && (s.you.role === "owner" || s.you.role === "editor");
   // "Meera's render · 4:12 pm"; a render from another day says the day too, so two of them are never confused.
   R.renderLabel = (r, now) => {
     const first = R.firstName(r && r.by, "") || "Someone";
     const day = R.dayLabel(r && r.at, now);
-    return first + "’s render · " + (day && day !== "Today" ? day + ", " : "") + R.clock12(r && r.at);
+    return first + "’s render · " + (day && day !== "Today" ? day + ", " : "") + R.timeOf(r && r.at);
   };
   // The Renders list: newest first; ready ones can be used, the one in use says so. `playing` = the source the server says plays now (its `default`, else the session's `play`).
   R.renderRows = (renders, { playing, canChoose, now } = {}) => (renders || []).slice().sort((a, b) => Number(b.at) - Number(a.at)).map((r) => {
     const ready = r.state === "ready";
     const meta = [r.by || "Someone", R.dateTime(r.at, now), r.size ? R.sizeLabel(r.size) : "", r.lengthSeconds ? R.clock(r.lengthSeconds) : ""].filter(Boolean).join(" · ");
-    const status = r.state === "uploading" ? "Sending " + (r.percent || 0) + "%" : r.state === "failed" ? "Did not finish" : ready ? "" : "Canceled";
+    const status = r.state === "uploading" ? "Sending " + (r.percent || 0) + "%" : r.state === "failed" ? "Did not finish" : ready ? "" : "Cancelled";
     const inUse = ready && !!playing && playing === r.source;
     return { id: r.id, source: r.source, title: r.name || "Render", meta, status, state: r.state, inUse, canUse: !!canChoose && ready && !inUse };
   });

@@ -18,7 +18,7 @@
     const msg = el("p", { class: "msg joinmsg", role: "status" });
     const form = el("form", { class: "joinform", novalidate: true, autocomplete: "off" }, boxes, go);
     const card = el("section", { class: "card join", "aria-labelledby": "joinTitle" },
-      el("div", { class: "copy" }, el("h2", { id: "joinTitle" }, "Join a session"), el("p", null, "Type the six-digit code shown in Greenroom. No account needed. The crew joins from Upcoming, with an invite.")), form, msg);
+      el("div", { class: "copy" }, el("h2", { id: "joinTitle" }, "Join a session"), el("p", null, "Type the six-digit code shown in Greenroom. No account needed. The crew joins from Live now, with an invite.")), form, msg);
     const value = () => inputs.map((i) => i.value).join("");
     const fill = (text, from) => { const d = String(text || "").replace(/[^0-9]/g, ""); let k = from; for (const c of d) { if (k > 5) break; inputs[k++].value = c; } inputs[Math.min(k, 5)].focus(); };
     inputs.forEach((b, i) => {
@@ -67,7 +67,8 @@
     let upData = first_, liveRows = [];
     const upSlot = el("div", { class: "upslot" });   // Upcoming's place; kept true while the page is open
     const drawUp = () => { const s = U.section(upData, liveRows, reUp); upSlot.replaceChildren(...(s ? [s] : [])); };
-    const reUp = async () => { upData = await U.load(); drawUp(); };
+    let drawLives = () => {};
+    const reUp = async () => { upData = await U.load(); drawUp(); drawLives(); };
     drawUp();
     const upcoming = upSlot;   // always in the page, so a session that turns up later has a place
     Changes.on("plans", () => { if (upSlot.isConnected) reUp(); });   // a scheduled session or an invite moved
@@ -76,10 +77,19 @@
     const now = Date.now();
     const live = R.liveNow(list);
     liveRows = live; drawUp();
-    lives.replaceChildren(...live.map((s) => {
-      const action = R.liveAction(s);
-      return el("div", { class: "home-live" }, el("span", { class: "livetag" }, el("i", { class: "pulse", "aria-hidden": "true" }), "Live"), el("div", { class: "home-live-copy" }, el("a", { href: "/app/session/?id=" + encodeURIComponent(s.id) }, s.title), el("div", { class: "facts" }, [R.liveFor(s, now), R.liveWhere(s)].filter(Boolean).join(" · "))), action ? el("a", { class: "btn primary small", href: action.href }, action.label) : null);
-    }));
+    // Live now: the library's live sessions, then the ones that are live for me through an invite or a plan.
+    drawLives = () => {
+      const tag = () => el("span", { class: "livetag" }, el("i", { class: "pulse", "aria-hidden": "true" }), "Live");
+      const row = (title, facts, action) => el("div", { class: "home-live" }, tag(), el("div", { class: "home-live-copy" }, title, el("div", { class: "facts" }, facts)), action);
+      const link = (title, sid) => el("a", { href: "/app/session/?id=" + encodeURIComponent(sid) }, title);
+      lives.replaceChildren(...live.map((s) => {
+        const action = R.liveAction(s);
+        return row(link(s.title, s.id), [R.liveFor(s, now), R.liveWhere(s)].filter(Boolean).join(" · "), action ? el("a", { class: "btn primary small", href: action.href }, action.label) : null);
+      }), ...R.splitUpcoming(upData.items, live).live.map((i) => (i.relation === "invited"
+        ? row(el("b", null, i.title), "You’re invited as " + R.roleName(i.role) + (i.ownerName ? ", hosted by " + i.ownerName : ""), U.joinButton(i))
+        : row(link(i.title, i.id), i.relation === "hosting" ? "Planned by " + (i.ownerName || "someone") : "", null))));
+    };
+    drawLives();
     const mine = R.recent(list, "mine", 6), shared = R.recent(list, "shared", 3), n = R.counts(list);
     body.replaceChildren();
     if (!list.filter((s) => s.state !== "scheduled").length) {

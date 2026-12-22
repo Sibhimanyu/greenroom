@@ -34,7 +34,9 @@
   }
   // "Mon 21 Dec, 4:00 PM" in the reader's own zone: the absolute time shown next to the countdown.
   const absolute = (ms) => (Number(ms) > 0 ? new Date(ms).toLocaleString(undefined, { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) : "");
-  const api = { countdown, absolute, TICK_MS: 30000 };
+  // The words where the absolute time stands beside them: "Tomorrow" without its own clock time, so a row never says the time twice.
+  const short = (...args) => countdown(...args).replace(/^Tomorrow, .*/, "Tomorrow");
+  const api = { countdown, short, absolute, TICK_MS: 30000 };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.PlanCountdown = api;
 })(typeof window !== "undefined" ? window : globalThis);

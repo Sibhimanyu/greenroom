@@ -103,7 +103,7 @@
       if (!nCloud) cloud = false;
       segAll.replaceChildren("All", el("span", { class: "n" }, String(total))); segCloud.replaceChildren("In the cloud", el("span", { class: "n" }, String(nCloud)));
       segAll.setAttribute("aria-pressed", cloud ? "false" : "true"); segCloud.setAttribute("aria-pressed", cloud ? "true" : "false");
-      count.textContent = q ? R.plural(rows.length, "session") + " matching “" + q + "”" : R.plural(total, "session");
+      count.textContent = q ? R.plural(rows.length, "session") + " matching “" + q + "”" : (nCloud ? "" : R.plural(total, "session"));   // the All tab already counts them
       sort.replaceChildren(Sh.icon("sort"), dir === "new" ? "Newest first" : "Oldest first");
       sort.setAttribute("aria-label", "Sort by date, " + (dir === "new" ? "newest first" : "oldest first") + ". Press to reverse.");
       if (!total) {
@@ -143,8 +143,8 @@
         const len = R.lengthLabel(s.started, s.ended);
         if (len && s.ended) th2.append(el("span", { class: "len" }, len.replace(" min", "m").replace(" h ", "h ").replace(/ h$/, "h")));
         body.append(el("tr", null,
-          el("td", null, el("div", { class: "ttl" }, th2, el("div", null, el("a", { class: "name", href: "/app/session/?id=" + encodeURIComponent(s.id) }, s.title), el("div", { class: "rowtags" }, el("span", { class: "badge pl-plain" }, R.modeTag(s.mode)), R.stateWord(s) ? el("span", { class: "badge pl-" + R.stateTone(s) }, R.stateWord(s)) : null, view === "shared" ? el("span", { class: "facts" }, "by " + ((s.owner && s.owner.name) || "someone")) : null)))),
-          el("td", { class: "num" }, R.dayLabel(R.when(s), now), el("span", { class: "muted" }, " · " + R.timeOf(R.when(s)))),
+          el("td", null, el("div", { class: "ttl" }, th2, el("div", null, el("a", { class: "name", href: "/app/session/?id=" + encodeURIComponent(s.id) }, s.title), el("div", { class: "rowtags" }, el("span", { class: "badge pl-plain" }, R.modeTag(s.mode)), R.chipWord(s) ? el("span", { class: "badge pl-" + R.stateTone(s) }, R.chipWord(s)) : null, view === "shared" ? el("span", { class: "facts" }, "by " + ((s.owner && s.owner.name) || "someone")) : null)))),
+          el("td", { class: "num" }, R.dayLabel(R.when(s), now), el("span", { class: "muted" }, " · " + R.timeOf(R.when(s))), R.lengthLabel(s.started, s.ended) ? el("span", { class: "muted show-sm" }, " · " + R.lengthLabel(s.started, s.ended)) : null),
           el("td", { class: "num hide-sm" }, R.lengthLabel(s.started, s.ended) || "–"),
           el("td", { class: "hide-sm" }, Sh.avatars(people, 4, "People: " + people.map((p) => p.name).filter(Boolean).join(", "))),
           el("td", { class: "hide-sm" }, act),

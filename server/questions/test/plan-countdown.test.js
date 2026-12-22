@@ -16,3 +16,11 @@ test('countdown words have no em dashes and the page ticks every 30 seconds', ()
   for (const k of fx.cases) assert.ok(!/[\u2014\u2013]/.test(k.expect));
   assert.equal(W.TICK_MS, 30000);
 });
+
+test('short words: "Tomorrow" without a time, for places that show the absolute time beside it', () => {
+  const C = require('../../short-link/site/shared/countdown.js');
+  const now = 1797760800000, at = 1797868800000;
+  assert.equal(C.countdown(at, now, 'scheduled', 0), 'Tomorrow, 4:00 PM');
+  assert.equal(C.short(at, now, 'scheduled', 0), 'Tomorrow');
+  assert.equal(C.short(at, now, 'live', 0), 'Live now');
+});

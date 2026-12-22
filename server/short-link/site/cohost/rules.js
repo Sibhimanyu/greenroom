@@ -426,10 +426,10 @@
     const s = Math.max(0, Math.floor(sec)), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), r = s % 60, two = (n) => (n < 10 ? "0" : "") + n;
     return h > 0 ? h + ":" + two(m) + ":" + two(r) : two(m) + ":" + two(r);
   };
-  // The wall-clock time of a note or message, 24 hour ("12:31"). opts.timeZone is for tests.
+  // The wall-clock time of a note or message, in the reader's locale. opts.locale and opts.timeZone are for tests.
   Rules.wallClock = (ms, opts) => {
     const o = opts || {};
-    return new Date(ms).toLocaleTimeString(o.locale || "en-GB", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: o.timeZone });
+    return new Date(ms).toLocaleTimeString(o.locale, { hour: "numeric", minute: "2-digit", timeZone: o.timeZone });
   };
   // The thread as the page draws it: oldest first (newest at the bottom), deleted ones hidden, each row says who, when and what it may do.
   // ---------- The session's name (operators rename it): 1 to 80 characters, spaces tidied.
@@ -742,13 +742,13 @@
   // "Shown by Meera S · 4:12": who put the question on screen (info is the server's {value, by, at}); empty unless it is about this one.
   Rules.shownBy = (info, matches, opts) => {
     if (!info || !info.by || !matches || !info.at) return "";
-    return "Shown by " + info.by.name + " \u00B7 " + Rules.wallClock(info.at, opts).replace(/^0/, "");
+    return "Shown by " + info.by.name + " \u00B7 " + Rules.wallClock(info.at, opts);
   };
   Rules.joinCardBy = (info, on, opts) => (on && info && info.value === true ? Rules.shownBy(info, true, opts) : "");
   // The last five things anyone did, newest first: "Meera showed a question", "Arjun hid the join card".
   Rules.ACTIVITY_WORDS = { "question.show": "showed a question", "question.hide": "hid the question", "question.clear": "cleared the question", "joinCard.on": "showed the join card", "joinCard.off": "hid the join card" };
   Rules.activityLines = (list, opts) => (list || []).filter((e) => e && Rules.ACTIVITY_WORDS[e.kind]).slice(-5).reverse()
-    .map((e) => ({ text: Rules.whoWords(e.by) + " " + Rules.ACTIVITY_WORDS[e.kind], time: Rules.wallClock(e.at, opts).replace(/^0/, "") }));
+    .map((e) => ({ text: Rules.whoWords(e.by) + " " + Rules.ACTIVITY_WORDS[e.kind], time: Rules.wallClock(e.at, opts) }));
   // Who is editing a question. store: {questionId: {editors:[{id,name}], at}}, filled from the server's `presence` events and expiring
   // 20 s after the last one (the server only repeats while the box stays open).
   Rules.PRESENCE_MS = 20000;

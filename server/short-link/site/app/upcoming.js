@@ -7,14 +7,14 @@
 
   // The countdown words and the absolute time, side by side. `data-at` and `data-state` let tick() keep the words right.
   U.when = (at, state) => {
-    const words = el("b", { class: "cd", "data-at": String(at), "data-state": state }, C.countdown(at, Date.now(), state));
+    const words = el("b", { class: "cd", "data-at": String(at), "data-state": state }, C.short(at, Date.now(), state));
     return el("span", { class: "up-when" }, words, el("span", { class: "abs" }, C.absolute(at)));
   };
-  U.tick = () => { for (const n of document.querySelectorAll(".cd[data-at]")) n.textContent = C.countdown(Number(n.dataset.at), Date.now(), n.dataset.state); };
+  U.tick = () => { for (const n of document.querySelectorAll(".cd[data-at]")) n.textContent = C.short(Number(n.dataset.at), Date.now(), n.dataset.state); };
   if (!U.timer) U.timer = setInterval(U.tick, C.TICK_MS);
 
   const badge = (text, tone) => el("span", { class: "badge pl-" + (tone || "plain") }, text);
-  const tags = (i, ...more) => el("div", { class: "up-tags" }, ...more, badge(R.modeTag(i.mode)), i.kind === "zoom" ? null : badge(R.stateWord(i), R.stateTone(i)));
+  const tags = (i, ...more) => el("div", { class: "up-tags" }, ...more, badge(R.modeTag(i.mode)), i.kind !== "zoom" && R.chipWord(i) ? badge(R.chipWord(i), R.stateTone(i)) : null);
   const href = (id) => "/app/session/?id=" + encodeURIComponent(id);
   const personChip = (i) => { const l = R.inviteLine(i); return el("span", { class: "up-chip up-tone-" + l.tone, title: i.email }, Sh.avatar("", i.email, "sm"), el("span", null, i.email.split("@")[0], el("i", null, " " + R.roleName(i.role) + " · " + l.label))); };
   const chips = (list) => (list.length ? el("div", { class: "up-people" }, ...list.slice(0, 4).map(personChip), list.length > 4 ? el("span", { class: "muted" }, "+" + (list.length - 4)) : null) : null);
@@ -85,7 +85,7 @@
   };
   // Home's section: what is coming up, without what is already shown as live above; null when there is nothing to say.
   U.section = (data, liveRows, done) => {
-    const x = R.splitUpcoming(data.items, liveRows), items = x.live.concat(x.upcoming);
+    const items = R.splitUpcoming(data.items, liveRows).upcoming;   // what is live is in the Live now strip
     if (!data.error && !items.length) return null;
     const head = el("div", { class: "sec" }, el("h2", { id: "up-h" }, "Upcoming"), el("a", { href: "/app/sessions/#schedule" }, "Schedule a session"));
     return el("section", { class: "upcoming", "aria-labelledby": "up-h" }, head, ...U.list(data, items, done));

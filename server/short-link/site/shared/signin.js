@@ -85,7 +85,7 @@
     } catch (_) { return { status: 0, body: {} }; }
   };
   // "12 Dec 2026, 14:05" (the browser's own locale); "" for nothing.
-  S.when = (ms) => { const n = Number(ms); return n > 0 ? new Date(n).toLocaleString(undefined, { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) : ""; };
+  S.when = (ms) => { const n = Number(ms); return n > 0 ? new Date(n).toLocaleString(undefined, { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" }) : ""; };
   // 75 -> "1:15"
   S.clock = (sec) => { const n = Math.max(0, Math.floor(Number(sec) || 0)); return Math.floor(n / 60) + ":" + String(n % 60).padStart(2, "0"); };
   // A small element: S.el("p", {class: "x"}, "text", child...). Text only, never HTML.

@@ -351,7 +351,7 @@ test('every page script parses (a stray quote once broke the whole crew page)', 
 
 // ---------- the page's own rules (server/short-link/site/cohost/rules.js)
 const R = require('../../short-link/site/cohost/rules.js');
-const UTC = { timeZone: 'UTC' };
+const UTC = { timeZone: 'UTC', locale: 'en-GB' };
 
 test('page: a moderator has the join card; the switches send a target, never "flip"', () => {
   assert.strictEqual(R.can('moderator', 'joinCard'), true);

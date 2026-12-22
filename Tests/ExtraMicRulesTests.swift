@@ -70,7 +70,8 @@ final class ExtraMicRulesTests: XCTestCase {
         let line = ExtraMicRules.startLine([.init(uid: "a", name: "A mic"), .init(uid: "b", name: "B mic")])
         XCTAssertEqual(line, "Recording 2 more microphones on their own tracks: A mic, B mic.")
         XCTAssertTrue(ExtraMicRules.lostLine(name: "A mic").contains("recording goes on"))
-        XCTAssertTrue(ExtraMicRules.failedLine(name: "A mic", why: "busy").contains("left out of this take"))
+        XCTAssertTrue(ExtraMicRules.lostLine(name: "A mic").contains("until it is back"))
+        XCTAssertTrue(ExtraMicRules.failedLine(name: "A mic", why: "busy").contains("keeps trying"))
     }
 
     // MARK: The editor's Main switch

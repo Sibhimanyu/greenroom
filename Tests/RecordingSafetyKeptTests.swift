@@ -2,7 +2,7 @@ import AVFoundation
 import CoreImage
 import XCTest
 
-// Spec: studio-recording R178, R180. What was recorded is kept when something later fails, with small real files.
+// Spec: studio-recording R127 to R129. What was recorded is kept when something later fails, with small real files.
 
 final class LayersKeptTests: XCTestCase {
     private var folder: URL!

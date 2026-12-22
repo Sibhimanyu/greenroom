@@ -29,7 +29,8 @@ enum CrashRecovery {
         let fm = FileManager.default
         let marker = TakeMarkerStore.read(in: folder)
         let owned = marker.map {
-            CrashRecoveryRules.isOwnedByLiveProcess(markerPID: $0.pid, selfPID: getpid(), isRunning: { kill($0, 0) == 0 })
+            CrashRecoveryRules.isOwnedByLiveProcess(markerPID: $0.pid, selfPID: getpid(), startedAt: $0.startedAt,
+                                                    isRunning: { kill($0, 0) == 0 }, processStart: processStart)
         } ?? false
         let names = ((try? fm.contentsOfDirectory(atPath: folder.path)) ?? []).sorted()
         let takes = names.filter {
@@ -88,6 +89,16 @@ enum CrashRecovery {
         // The marker goes once its take is handled, or when it names a take that never wrote a file.
         if marker != nil, !owned { TakeMarkerStore.remove(in: folder) }
         return recovered
+    }
+
+    /// When a running process started, from the kernel; nil when it cannot be asked.
+    static func processStart(_ pid: Int32) -> Date? {
+        var info = kinfo_proc()
+        var size = MemoryLayout<kinfo_proc>.stride
+        var name = [CTL_KERN, KERN_PROC, KERN_PROC_PID, pid]
+        guard sysctl(&name, u_int(name.count), &info, &size, nil, 0) == 0, size > 0 else { return nil }
+        let at = info.kp_proc.p_starttime
+        return Date(timeIntervalSince1970: Double(at.tv_sec) + Double(at.tv_usec) / 1_000_000)
     }
 
     // MARK: Looking at files

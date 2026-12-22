@@ -99,8 +99,8 @@ All drawing is `StageCompositor.tick()` on `renderQueue` (30 fps). After it deli
 
 ### R10. Failures and disk
 
-- R10.1. A layer writer failure stops only that layer: one sentence in the log, `status: failed` and a reason. The MP4, audio, voices and chat carry on. The other layer carries on.
-- R10.2. Below 2 GB free (checked every 5 s) both layers stop and the MP4 carries on. The log says so in one sentence.
+- R10.1. A layer writer failure stops only that layer: one sentence in the log; what it wrote is finished, not cancelled, and listed `short`, or `failed` with a reason when nothing was written (studio-recording R128). The MP4, audio, voices and chat carry on. The other layer carries on.
+- R10.2. Below 2 GB free (checked every 5 s) every layer is finished (never cancelled) and listed `short`, and the MP4 carries on. The log says so in one sentence and one notification is posted; a take that needs a short layer is edited from the recording.
 - R10.3. A layer that is behind (two pictures already waiting) drops the picture and counts it. It never makes the render queue or the MP4 wait.
 - R10.4. At the end layers finish with the MP4, with the same timeout (`StageEncoder.finishTimeout`). An unexpected stop (`endUnexpectedly`) finishes them too.
 

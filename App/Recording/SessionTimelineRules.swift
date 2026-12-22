@@ -244,12 +244,13 @@ enum ReactionLogStore {
 
     /// Writes `.reactions.json` and removes the `.jsonl`. Nothing is written with no reactions.
     static func finish(_ entries: [ReactionLogEntry], for recording: URL) {
-        let fm = FileManager.default
         var all = entries
         if all.isEmpty, let data = try? Data(contentsOf: linesURL(for: recording)) { all = parseLines(data) }
-        defer { try? fm.removeItem(at: linesURL(for: recording)) }
-        guard !all.isEmpty, let data = encodeList(all) else { return }
-        try? data.write(to: jsonURL(for: recording), options: .atomic)
+        TakeFiles.finishLog(lines: linesURL(for: recording)) {
+            guard !all.isEmpty else { return true }
+            guard let data = encodeList(all) else { return false }
+            return (try? data.write(to: jsonURL(for: recording), options: .atomic)) != nil
+        }
     }
 
     /// In position order; falls back to the `.jsonl` of a take that never finished. Takes from before: none.

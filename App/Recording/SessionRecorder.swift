@@ -104,6 +104,8 @@ final class SessionRecorder: StageFrameSink, StageLayerSink, StageOverlayFreeSin
     var onUnexpectedStop: ((String) -> Void)?
     /// The take's editing layers stopped before the take did (once a take). Called on an arbitrary queue.
     var onLayersStopped: ((String) -> Void)?
+    /// An extra microphone that was recording went away (its name). Called on an arbitrary queue.
+    var onExtraMicLost: ((String) -> Void)?
     /// A recording has begun (its file is chosen; the first frame may not have
     /// been written yet). On the main thread. For `InputEventTracker`.
     var onRecordingStarted: (@MainActor () -> Void)?
@@ -768,7 +770,7 @@ final class SessionRecorder: StageFrameSink, StageLayerSink, StageOverlayFreeSin
         guard !picks.isEmpty else { return }
         extraMicTaps.start(picks, deliver: { [weak self] pick, samples, time in
             self?.appendTrack(.extraMic(uid: pick.uid, name: pick.name), samples, at: time)
-        }, log: log)
+        }, log: log, onLost: { [weak self] pick in self?.onExtraMicLost?(pick.name) })
     }
 
     /// The current state, for callers that want it now.

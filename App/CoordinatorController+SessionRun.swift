@@ -99,6 +99,11 @@ extension CoordinatorController {
         recorder.onLayersStopped = { [weak self] message in
             Task { @MainActor in self?.notify(title: "Editing layers stopped", body: message) }
         }
+        recorder.onExtraMicLost = { [weak self] name in
+            Task { @MainActor in
+                self?.notify(title: "Microphone disconnected", body: "\(name) stopped. The recording goes on, and it joins again when it is back.")
+            }
+        }
         recorder.onMicState = { [weak self] state in
             MainActor.assumeIsolated { self?.micState = state }
         }

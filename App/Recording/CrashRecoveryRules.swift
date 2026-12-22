@@ -72,9 +72,13 @@ enum CrashRecoveryRules {
     /// R10: the only files recovery ever removes, each after what it held is safe in its final file.
     static let removableAfterRecovery = [TakeMarkerStore.fileName, LayerStore.liveName, "chat.jsonl", "pending-clips.json"]
 
-    /// R2: a marker whose process is running belongs to a take being recorded right now.
-    static func isOwnedByLiveProcess(markerPID: Int32, selfPID: Int32, isRunning: (Int32) -> Bool) -> Bool {
-        markerPID != selfPID && isRunning(markerPID)
+    /// R2: a marker whose process is running belongs to a take being recorded right now. A process that started after
+    /// the take did only has the recorder's old number (`startedAt` is kept to the second, hence the second of room).
+    static func isOwnedByLiveProcess(markerPID: Int32, selfPID: Int32, startedAt: Date, isRunning: (Int32) -> Bool,
+                                     processStart: (Int32) -> Date?) -> Bool {
+        guard markerPID != selfPID, isRunning(markerPID) else { return false }
+        guard let began = processStart(markerPID) else { return true }
+        return began <= startedAt.addingTimeInterval(1)
     }
 
     static func needsRecovery(_ f: RecoveryFacts) -> Bool {

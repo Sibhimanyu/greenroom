@@ -9,6 +9,7 @@
 //     taps come in, `mac(code)` (a nudge to pull GET /reactions) at most every 5 seconds, after a bucket closes.
 // Everything here is a cache of recent activity except the closed buckets and the config, which are written through.
 const R = require('./rules');
+const { makeLocalCache, instanceId } = require('./local-cache');
 
 const BUCKET_MS = 10000;
 const CREW_EVERY_MS = 1000;
@@ -22,7 +23,14 @@ const MAX_RECENT = 20000;
 const MAX_STATES = 300;
 const PER_CALL = 500;
 
-function makeReactions({ clock = Date.now, setTimer = setTimeout, clearTimer = clearTimeout, log = console.error } = {}) {
+// Across instances (resilient-cloud row 23): each instance counts its own taps; its totals go to the live cache at `rr:<code>`, a map
+// keyed by instance id {inst: {total, recent, at}} (mergeMap). The crew reads the SUM: `recent` only from entries newer than 15 s, `total` from all.
+const RR_FRESH_MS = 15000;
+const RR_TTL_HOURS = 13;
+
+function makeReactions({ clock = Date.now, setTimer = setTimeout, clearTimer = clearTimeout, log = console.error, liveCache = null, instance = null } = {}) {
+  const cache = liveCache || makeLocalCache({ clock });
+  const inst = instance || instanceId();   // TODO(merge): phase 1's instance.js
   const sessions = new Map();      // audience code -> state
   const devices = new Map();       // code:device -> {tokens, at}
   const hooks = { takeFor: () => null, gate: () => null, crew: () => {}, mac: () => {} };
@@ -135,7 +143,21 @@ function makeReactions({ clock = Date.now, setTimer = setTimeout, clearTimer = c
     while (s.recent.length && s.recent[0][0] <= cut) s.recent.shift();
     const recent = {};
     for (const [, e] of s.recent) recent[e] = (recent[e] || 0) + 1;
-    try { hooks.crew(s.code, { t: now, recent, total: { ...s.total } }); } catch (_) { /* a room that is gone */ }
+    const mine = { t: now, recent, total: { ...s.total } };
+    const send = (p) => { try { hooks.crew(s.code, p); } catch (_) { /* a room that is gone */ } };
+    if (!liveCache) return send(mine);   // no shared cache wired: this process is the whole crew
+    Promise.resolve().then(() => cache.mergeMap('rr:' + s.code, inst, { total: mine.total, recent, at: now }, { ttlHours: RR_TTL_HOURS }))
+      .then((map) => send(map && typeof map === 'object' ? sumCrew(map, now) : mine), () => send(mine));
+  }
+  // The crew's numbers from every instance's entry.
+  function sumCrew(map, now) {
+    const recent = {}, total = {};
+    for (const e of Object.values(map)) {
+      if (!e || typeof e !== 'object') continue;
+      for (const [k, n] of Object.entries(e.total || {})) if (Number.isFinite(n)) total[k] = (total[k] || 0) + n;
+      if (now - e.at <= RR_FRESH_MS) for (const [k, n] of Object.entries(e.recent || {})) if (Number.isFinite(n)) recent[k] = (recent[k] || 0) + n;
+    }
+    return { t: now, recent, total };
   }
   function macSoon(s) {
     if (s.macTimer || !s.macDirty) return;
@@ -177,11 +199,20 @@ function makeReactions({ clock = Date.now, setTimer = setTimeout, clearTimer = c
   async function closedAfter(store, code, after) {
     const s = sessions.get(code);
     const byT = new Map();
+    const sumInto = (a, b) => { const counts = { ...a.counts }; for (const [k, n] of Object.entries(b.counts || {})) counts[k] = (counts[k] || 0) + n; return { ...a, counts }; };
     const keyOf = (b) => b.t + ':' + (b.take_no == null ? '' : b.take_no);
     if (store && typeof store.listReactionBuckets === 'function') {
-      try { for (const b of await store.listReactionBuckets(code, after)) byT.set(keyOf(b), b); } catch (e) { log('reactions: could not read buckets (' + (e && e.message ? e.message : String(e)) + ')'); }
+      // Every instance writes its own row for a bucket: one logical bucket per t (and take), the rows summed (S4).
+      try { for (const b of await store.listReactionBuckets(code, after)) { const k = keyOf(b); byT.set(k, byT.has(k) ? sumInto(byT.get(k), b) : b); } } catch (e) { log('reactions: could not read buckets (' + (e && e.message ? e.message : String(e)) + ')'); }
     }
-    if (s) for (const b of s.closed) if (b.t > after) byT.set(keyOf(b), b);
+    // This instance's own copy is also among the stored rows once saved, so memory only fills in what is not yet there (the larger count per emoji).
+    if (s) for (const b of s.closed) if (b.t > after) {
+      const k = keyOf(b), have = byT.get(k);
+      if (!have) { byT.set(k, b); continue; }
+      const counts = { ...have.counts };
+      for (const [e, n] of Object.entries(b.counts || {})) counts[e] = Math.max(counts[e] || 0, n);
+      byT.set(k, { ...have, counts });
+    }
     const all = [...byT.values()].sort((x, y) => (x.t - y.t) || ((x.take_no || 0) - (y.take_no || 0)));
     const buckets = all.slice(0, PER_CALL);
     const open = s && s.cur && s.cur.t > after ? { t: s.cur.t, take: s.cur.take, ...(s.cur.take_no != null ? { take_no: s.cur.take_no } : {}), counts: { ...s.cur.counts } } : null;

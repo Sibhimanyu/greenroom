@@ -12,6 +12,7 @@
 //     POST /api/account/devices/<id|current>/revoke -> {ok}
 // The lookup is injectable so tests need no Catalyst: makeAuth({ lookup: async (req) => ({ user_id, email_id, first_name, last_name }), libFor: (req) => lib }).
 const crypto = require('node:crypto');
+const { makeLocalCache } = require('./local-cache');
 
 // The Catalyst user (user scope): catalyst.initialize(req) reads the session from the request; getCurrentUser() is null for a project
 // collaborator (not an app user). The SDK is required here, not at the top, so tests and tools can load this file without it.
@@ -57,11 +58,16 @@ const out = (status, body) => ({ status, body });
 // without a preflight, and these routes answer no CORS. A device token is not ambient, so it needs no such header.
 const fromOurPage = (headers) => !!headers && headers['x-greenroom'] === '1';
 
-function makeAuth({ lookup = catalystLookup, libFor = null, clock = Date.now, randomBytes = crypto.randomBytes } = {}) {
+// Device-link flows live in the live cache (resilient-cloud row 26) so start on instance A, approve on B and poll on C all agree:
+//   dl:<deviceCode> {state, userCode, name, expires, token? (only after approval, handed out once, at most 10 min)}   du:<userCode> -> deviceCode   TTL 1 h
+const LINK_TTL_HOURS = 1;
+function makeAuth({ lookup = catalystLookup, libFor = null, clock = Date.now, randomBytes = crypto.randomBytes, liveCache = null } = {}) {
+  const cache = liveCache || makeLocalCache({ clock });
   const seen = new WeakMap();   // one lookup per request, even when a route asks twice
   const cookies = new WeakMap();
   const devices = new Map();    // token hash -> {user, rowId, until, seenAt}: a minute of memory, so a Mac's calls do not each read the table
-  const pending = new Map();    // deviceCode -> {userCode, name, expires, state, token, rowId, lastPoll}
+  const started = new Map();    // deviceCode -> expires: the links THIS instance started, for the 500 cap (the cache holds the truth)
+  const polled = new Map();     // deviceCode -> last poll ms on this instance (one poll a second)
 
   function cookieUser(req) {
     if (!req || typeof req !== 'object') return Promise.resolve(null);
@@ -96,33 +102,44 @@ function makeAuth({ lookup = catalystLookup, libFor = null, clock = Date.now, ra
   }
 
   const userCodeNew = () => { const b = randomBytes(8); let s = ''; for (let i = 0; i < 8; i++) s += CODE_ALPHABET[b[i] % CODE_ALPHABET.length]; return s.slice(0, 4) + '-' + s.slice(4); };
-  function sweep(now) { for (const [k, v] of pending) if (v.expires <= now) pending.delete(k); }
+  function sweep(now) { for (const [k, v] of started) if (v <= now) { started.delete(k); polled.delete(k); } }
+  const dlKey = (dc) => 'dl:' + dc;
+  const putLink = (dc, p) => cache.put(dlKey(dc), p, { ttlHours: LINK_TTL_HOURS });
+  const dropLink = async (dc, p) => { started.delete(dc); polled.delete(dc); await cache.del(dlKey(dc)); if (p && p.userCode) await cache.del('du:' + p.userCode); };
+  async function getLink(dc, now) {
+    const p = await cache.get(dlKey(dc));
+    if (!p || !(p.expires > now)) { if (p) await dropLink(dc, p); return null; }
+    return p;
+  }
 
   async function link({ method, parts, req, headers, query, body, ip, limits, now }) {
     if (parts.length === 0) {
       if (method !== 'POST') return out(405, { error: 'method not allowed' });
       if (limits && !limits.allow('devlink', ip, now)) return out(429, { error: 'Slow down a little, then try again.' });
       sweep(now);
-      if (pending.size >= MAX_PENDING) return out(503, { error: 'Too many sign-ins at once. Try again in a minute.' });
+      if (started.size >= MAX_PENDING) return out(503, { error: 'Too many sign-ins at once. Try again in a minute.' });
       const deviceCode = randomBytes(20).toString('hex');
-      pending.set(deviceCode, { userCode: userCodeNew(), name: cleanName(body && body.name) || 'A Mac', expires: now + LINK_TTL_MS, state: 'pending', token: '', lastPoll: 0 });
-      return out(200, { deviceCode, userCode: pending.get(deviceCode).userCode, url: '/app/link?d=' + deviceCode, expiresIn: Math.floor(LINK_TTL_MS / 1000), interval: 3 });
+      const p = { userCode: userCodeNew(), name: cleanName(body && body.name) || 'A Mac', expires: now + LINK_TTL_MS, state: 'pending' };
+      await putLink(deviceCode, p);
+      await cache.put('du:' + p.userCode, deviceCode, { ttlHours: LINK_TTL_HOURS });
+      started.set(deviceCode, p.expires);
+      return out(200, { deviceCode, userCode: p.userCode, url: '/app/link?d=' + deviceCode, expiresIn: Math.floor(LINK_TTL_MS / 1000), interval: 3 });
     }
     const dc = parts[0];
     if (!DEVICE_CODE_RE.test(dc)) return out(404, { error: 'not found' });
     if (parts.length === 1) {
       if (method !== 'GET') return out(405, { error: 'method not allowed' });
       if (limits && !limits.allow('devpoll', ip, now)) return out(429, { error: 'Slow down a little, then try again.' });
-      const p = pending.get(dc);
-      if (!p || p.expires <= now) { pending.delete(dc); return out(404, { state: 'expired' }); }
+      const p = await getLink(dc, now);
+      if (!p) return out(404, { state: 'expired' });
       const peek = query && query.peek === '1';
       if (!peek) {
-        if (now - p.lastPoll < POLL_MIN_MS) return out(429, { error: 'slow_down' });
-        p.lastPoll = now;
+        if (now - (polled.get(dc) || 0) < POLL_MIN_MS) return out(429, { error: 'slow_down' });
+        polled.set(dc, now);
       }
       if (p.state === 'approved') {
         if (peek) return out(200, { state: 'approved', name: p.name });
-        pending.delete(dc);
+        await dropLink(dc, p);
         return out(200, { state: 'approved', token: p.token });
       }
       return out(200, { state: 'pending', name: p.name, userCode: p.userCode, expiresIn: Math.floor((p.expires - now) / 1000) });
@@ -132,8 +149,8 @@ function makeAuth({ lookup = catalystLookup, libFor = null, clock = Date.now, ra
       if (!fromOurPage(headers)) return out(403, { error: 'forbidden' });
       const me = await cookieUser(req);
       if (!me) return out(401, { error: 'Sign in first.' });
-      const p = pending.get(dc);
-      if (!p || p.expires <= now) { pending.delete(dc); return out(404, { state: 'expired' }); }
+      const p = await getLink(dc, now);
+      if (!p) return out(404, { state: 'expired' });
       if (p.state === 'approved') return out(200, { ok: true, name: p.name });
       if (!libFor) return out(503, { error: 'Linking is not available.' });
       const lib = libFor(req);
@@ -142,7 +159,8 @@ function makeAuth({ lookup = catalystLookup, libFor = null, clock = Date.now, ra
         if (mine.length >= MAX_DEVICES) return out(409, { error: 'This account has ' + MAX_DEVICES + ' linked devices. Remove one first.' });
         const token = randomBytes(32).toString('hex');
         const row = await lib.insert('DeviceLink', { user_id: me.userId, email: me.email, user_name: me.name, token_hash: sha(token), name: p.name, created: now, last_seen: now });
-        p.state = 'approved'; p.token = token; p.rowId = row.id;
+        // The token lives in the cache only until the Mac collects it, and never past the link's own ten minutes.
+        await putLink(dc, { ...p, state: 'approved', token, rowId: row.id });
         return out(200, Object.assign({ ok: true, name: p.name }, row.stored === 'memory' ? { stored: 'memory' } : {}));
       } catch (_) { return out(503, { error: 'That could not be saved. Try again.' }); }
     }

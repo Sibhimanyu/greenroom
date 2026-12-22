@@ -54,13 +54,13 @@ function json(res, status, body) {
   res.end(JSON.stringify(body));
 }
 
-function makeApp({ storeFor, libFor: libForIn = null, auth: authIn = null, clock = Date.now, env = process.env, fetch: fetchIn = undefined } = {}) {
+function makeApp({ storeFor, libFor: libForIn = null, auth: authIn = null, clock = Date.now, env = process.env, fetch: fetchIn = undefined, liveCache = null, instance = null } = {}) {
   const timers = [];   // every interval and delayed start of this app, so stop() can end them
   const setIv = (fn, ms) => { const t = setInterval(fn, ms); timers.push(t); return t; };
   const hostVersions = makeHostVersions();
   const macVersion = makeMacVersionGate(env === process.env ? undefined : { minimum: env.MIN_MAC_VERSION || undefined, opsToken: env.OPS_TOKEN });
   const cache = makeViewCache();
-  const reactions = makeReactions();
+  const reactions = makeReactions({ liveCache, instance });
   // A change event carries the view version, and (once set) the session's reactions and name, so an ask page applies them at once.
   // It also carries the session's live values (the question on screen, the join card, the take clock), so a page that connects starts right.
   const bus = makeBus({ payload: (code) => ({ v: cache.version(code), ...reactions.live(code), live: cohost.liveFor(code), room: { ...cohost.roomPublicFor(code), ...(hostVersions.cached(code) ? { hostUpdateRequired: true } : {}) } }) });
@@ -74,7 +74,7 @@ function makeApp({ storeFor, libFor: libForIn = null, auth: authIn = null, clock
   let lastReq = null;   // the most recent request: the Catalyst SDK needs one to act as the app (publishing and the token pair)
   const changes = makeChanges({ select: (t, w) => libBase(lastReq).select(t, w) });
   const libFor = (req) => withOnWrite(libBase(req), changes.onWrite);
-  const auth = authIn || makeAuth({ libFor, clock });
+  const auth = authIn || makeAuth({ libFor, clock, liveCache });
   // Operators must be signed in (accounts.md A1): the crew session is bound to the Catalyst user the request is signed in as.
   // Between AppSail instances, what happened is relayed through ONE Catalyst Data Streams channel, server to server (browsers never subscribe to it): set
   // DATASTREAMS_CHANNEL_ID and DATASTREAMS_USER_ID (session-ledger.md "Scale"). Unset: this process only, which is right while AppSail runs one instance.

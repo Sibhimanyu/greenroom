@@ -44,3 +44,46 @@ test('the default lookup with no Catalyst session answers signed out, never an e
   const auth = makeAuth();
   assert.deepEqual((await auth.handle({ method: 'GET', path: '/api/account/me', req: { headers: {}, url: '/api/account/me' } })).body, { signedIn: false });
 });
+
+// ---- the device link across instances (resilient-cloud row 26)
+test('device link: start on instance A, approve on B, poll on C, one shared cache', async () => {
+  const { makeLocalCache } = require('../appsail/local-cache');
+  let now = 5_000_000;
+  const clock = () => now;
+  const liveCache = makeLocalCache({ clock });
+  const rows = [];
+  const lib = { select: async (t, w) => rows.filter((r) => Object.keys(w || {}).every((k) => String(r[k]) === String(w[k]))), insert: async (t, r) => { const row = { id: String(rows.length + 1), ...r }; rows.push(row); return row; }, update: async () => {}, remove: async () => {} };
+  const mk = () => makeAuth({ lookup: async () => ({ user_id: 7, email_id: 'a@x.org', first_name: 'A' }), libFor: () => lib, clock, liveCache });
+  const A = mk(), B = mk(), C = mk();
+  const started = await A.handle({ method: 'POST', path: '/api/account/link', req: {}, body: { name: 'Studio Mac' }, now });
+  assert.equal(started.status, 200);
+  const dc = started.body.deviceCode;
+  assert.ok(await liveCache.get('dl:' + dc));
+  assert.equal(await liveCache.get('du:' + started.body.userCode), dc);
+  const p1 = await C.handle({ method: 'GET', path: '/api/account/link/' + dc, req: {}, now });
+  assert.deepEqual([p1.body.state, p1.body.name, p1.body.userCode], ['pending', 'Studio Mac', started.body.userCode]);
+  const ok = await B.handle({ method: 'POST', path: '/api/account/link/' + dc + '/approve', req: {}, headers: { 'x-greenroom': '1' }, now });
+  assert.equal(ok.status, 200);
+  now += 3000;
+  const got = await C.handle({ method: 'GET', path: '/api/account/link/' + dc, req: {}, now });
+  assert.equal(got.body.state, 'approved');
+  assert.match(got.body.token, /^[0-9a-f]{64}$/);
+  assert.equal(await liveCache.get('dl:' + dc), null, 'the token is gone once handed out');
+  assert.equal(await liveCache.get('du:' + started.body.userCode), null);
+  now += 3000;
+  assert.equal((await A.handle({ method: 'GET', path: '/api/account/link/' + dc, req: {}, now })).status, 404);
+  // the token works on any instance
+  assert.equal((await A.userFor({ headers: { authorization: 'Bearer ' + got.body.token } })).userId, '7');
+});
+
+test('device link: expires inside the value even when the cache still holds it', async () => {
+  const { makeLocalCache } = require('../appsail/local-cache');
+  let now = 5_000_000;
+  const liveCache = makeLocalCache({ clock: () => now });
+  const a = makeAuth({ lookup: async () => null, clock: () => now, liveCache });
+  const s = await a.handle({ method: 'POST', path: '/api/account/link', req: {}, now });
+  now += 11 * 60 * 1000;
+  const r = await makeAuth({ lookup: async () => null, clock: () => now, liveCache }).handle({ method: 'GET', path: '/api/account/link/' + s.body.deviceCode, req: {}, now });
+  assert.equal(r.status, 404);
+  assert.equal(r.body.state, 'expired');
+});

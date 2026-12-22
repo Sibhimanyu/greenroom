@@ -421,3 +421,32 @@ test('the session name: at most 10 a minute', async () => {
   for (let i = 0; i < 12; i++) codes.push((await c.call('POST', `/${c.code}/title`, { query: op.q, body: { title: 'N' + i }, now: 9000 + i })).status);
   assert.deepStrictEqual(codes, [...Array(10).fill(200), 429, 429]);
 });
+
+// ---- two instances (resilient-cloud row 23)
+test('two instances: crew totals are summed through the cache; one logical bucket per t', async () => {
+  const { makeLocalCache } = require('../appsail/local-cache');
+  let now = 1_000_000_003_000;
+  const liveCache = makeLocalCache({ clock: () => now });
+  const rows = [];
+  const store = { insertReactionBucket: async (code, b) => { rows.push({ ...b, counts: { ...b.counts } }); return true; }, listReactionBuckets: async () => rows.map((r) => ({ ...r })) };
+  const mk = (id) => { const crew = []; const rx = makeReactions({ clock: () => now, liveCache, instance: id, setTimer: () => ({ unref() {} }), clearTimer() {} }); rx.attach({ takeFor: () => 7, crew: (c, p) => crew.push(p) }); return { rx, crew }; };
+  const A = mk('a'), B = mk('b');
+  const session = { code: '123456', is_open: true };
+  const tap = (x, emoji, d) => x.rx.react({ session, body: { emoji, device: d }, store, now });
+  const settle = async () => { now += 1100; await new Promise((r) => setImmediate(r)); };
+  await tap(A, '👍', 'device-aaaa0001'); await settle(); await tap(A, '👍', 'device-aaaa0002'); await settle();
+  await tap(B, '👍', 'device-bbbb0001'); await settle(); await tap(B, '🔥', 'device-bbbb0002'); await settle();
+  const last = B.crew[B.crew.length - 1];
+  assert.deepStrictEqual(last.total, { '👍': 3, '🔥': 1 });
+  assert.deepStrictEqual(last.recent, { '👍': 3, '🔥': 1 });
+  // an instance silent for more than 15 s drops out of `recent`, not out of the total
+  const later = await liveCache.mergeMap('rr:123456', 'a', { total: { '👍': 2 }, recent: { '👍': 2 }, at: now - 20000 }, { ttlHours: 13 });
+  assert.ok(later.a);
+  // the same 10 s bucket written by both instances: one bucket, counts summed
+  now -= 4400; A.rx.flush('123456'); B.rx.flush('123456');
+  await new Promise((r) => setImmediate(r));
+  assert.strictEqual(rows.length, 2);
+  const got = await A.rx.closedAfter(store, '123456', 0);
+  assert.strictEqual(got.buckets.length, 1);
+  assert.deepStrictEqual(got.buckets[0].counts, { '👍': 3, '🔥': 1 });
+});

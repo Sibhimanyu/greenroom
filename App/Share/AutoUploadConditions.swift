@@ -16,6 +16,18 @@ enum AutoUploadConditions {
         return type != kIOPSBatteryPowerValue
     }
 
+    /// The battery's charge in percent; nil with no battery or when it cannot be read.
+    static var batteryPercent: Int? {
+        guard let info = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
+              let list = IOPSCopyPowerSourcesList(info)?.takeRetainedValue() as? [CFTypeRef] else { return nil }
+        for source in list {
+            guard let d = IOPSGetPowerSourceDescription(info, source)?.takeUnretainedValue() as? [String: Any],
+                  let now = d[kIOPSCurrentCapacityKey] as? Int, let full = d[kIOPSMaxCapacityKey] as? Int, full > 0 else { continue }
+            return now * 100 / full
+        }
+        return nil
+    }
+
     /// Wi-Fi or a cable, not a phone's hotspot or a cellular link (the path says "expensive").
     static func onWiFi() async -> Bool {
         await withCheckedContinuation { cont in

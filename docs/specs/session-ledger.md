@@ -221,7 +221,7 @@ Mac:
 - **Recently deleted**: a sidebar item under Sessions (signed in and N > 0), Restore / Delete now, data from `?trashed=1`, cached.
 - **Another Mac**: acts only on a row it has SEEN in the trashed list (never a merely missing one), never on a live row or the running session. A cloud delete unlinks every local folder and marks it “Deleted from the cloud · still on this Mac”; it never moves local files to the Trash.
 - **Outbox**: rename, trash, restore, each with a cid; replays at launch, at sign-in, when the network returns; an item is dropped after a 4xx other than 409/429.
-- **Auto upload**: on by default (switch in Settings > Account > WorkDrive); never while recording; waits for power and Wi-Fi/cable; checks free WorkDrive space; stops with "WorkDrive is full".
+- **Auto upload**: on by default (switch in Settings > Account > WorkDrive); never while recording; waits for Wi-Fi/cable and, on battery, for power at 20% charge or less (owner, 2026-12-22); what waits is kept in `Sharing/auto-uploads.json` and goes on after a quit; every wait, start, cancel, failure and finish is in the session log ("Cloud upload, <folder>: ..."); checks free WorkDrive space; stops with "WorkDrive is full".
 - **Migration** once per install when signed in: a folder without `library.id` takes it from `shares.json` sessionID, then the cloud key, then `rowCovering`; then `merge-duplicates` once and a refresh.
 - `CarrierRules.createBody` sends `sessionId` (the folder's library id) and `started`.
 - Not done: the "Remove the cloud video" wording on the Mac, a live read of WorkDrive free space.

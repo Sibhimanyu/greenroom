@@ -27,7 +27,7 @@ enum LibrarySyncRules {
     static let recentlyDeleted = "Recently deleted"
     static let workDriveFull = "WorkDrive is full"
     static let autoUploadSwitch = "Save new sessions to the cloud automatically"
-    static let autoUploadHelp = "When a session ends and WorkDrive is connected, its video goes up on its own: never while recording, and only on power and Wi-Fi. Only you can see it until you share it."
+    static let autoUploadHelp = "When a session ends and WorkDrive is connected, its video goes up on its own: never while recording, and on Wi-Fi, and on battery only above 20%. Only you can see it until you share it."
 
     static func renamedElsewhere(_ title: String) -> String { "Renamed elsewhere to \u{201C}\(title)\u{201D}" }
 
@@ -233,6 +233,8 @@ enum LibrarySyncRules {
         var hasRecording = true
         var recording: Bool
         var onPower: Bool
+        /// The battery's charge; nil when it could not be read.
+        var batteryPercent: Int? = nil
         var onWiFi: Bool
         /// Free bytes in the person's WorkDrive; nil when it could not be read (then the upload goes and the first refusal says so).
         var freeBytes: Int64?
@@ -252,10 +254,33 @@ enum LibrarySyncRules {
     /// The setting's value: on unless the person turned it off.
     static func autoUploadOn(stored: Bool?) -> Bool { stored ?? true }
 
+    /// On battery, uploads go above this charge (owner, 2026-12-22).
+    static let minimumBattery = 20
+    static let waitingForPower = "Waiting for power (the battery is at \(minimumBattery)% or less)"
+
+    /// `.never` for now only: signed out, or WorkDrive not connected. The session stays on the waiting list for the next launch.
+    static func neverForNow(_ i: AutoUploadInput) -> Bool { i.setting && (!i.signedIn || !i.connected) && !i.alreadyInCloud && i.hasRecording }
+
+    /// The sessions whose automatic upload has not started, kept in a file so a quit does not forget them.
+    struct AutoUploadQueue: Codable, Equatable {
+        struct Item: Codable, Equatable {
+            var folder: String
+            /// Whose session it is; nil until known.
+            var ownerID: String?
+            var ownerEmail: String?
+        }
+        private(set) var items: [Item] = []
+
+        mutating func put(_ item: Item) {
+            if let i = items.firstIndex(where: { $0.folder == item.folder }) { items[i] = item } else { items.append(item) }
+        }
+        mutating func remove(_ folder: String) { items.removeAll { $0.folder == folder } }
+    }
+
     static func autoUpload(_ i: AutoUploadInput) -> AutoUploadDecision {
         guard i.setting, i.signedIn, i.connected, i.isOwnSession, !i.alreadyInCloud, i.hasRecording else { return .never }
         if i.recording { return .wait("Waiting for the recording to stop") }
-        if !i.onPower { return .wait("Waiting for power") }
+        if !i.onPower, (i.batteryPercent ?? 0) <= minimumBattery { return .wait(waitingForPower) }
         if !i.onWiFi { return .wait("Waiting for Wi-Fi") }
         if let free = i.freeBytes, free < i.neededBytes { return .stop(workDriveFull) }
         return .start

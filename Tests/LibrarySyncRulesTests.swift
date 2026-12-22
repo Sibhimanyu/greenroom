@@ -132,7 +132,11 @@ final class LibrarySyncRulesTests: XCTestCase {
         XCTAssertEqual(R.autoUpload(input { $0.hasRecording = false }), .never)
         XCTAssertEqual(R.autoUpload(input { $0.hasRecording = false; $0.onPower = false }), .never)
         XCTAssertEqual(R.autoUpload(input { $0.recording = true; $0.onPower = false }), .wait("Waiting for the recording to stop"))
-        XCTAssertEqual(R.autoUpload(input { $0.onPower = false }), .wait("Waiting for power"))
+        // On battery: above 20% it goes (owner, 2026-12-22).
+        XCTAssertEqual(R.autoUpload(input { $0.onPower = false; $0.batteryPercent = 21 }), .start)
+        XCTAssertEqual(R.autoUpload(input { $0.onPower = false; $0.batteryPercent = 20 }), .wait(R.waitingForPower))
+        XCTAssertEqual(R.autoUpload(input { $0.onPower = false }), .wait(R.waitingForPower), "a charge that cannot be read waits")
+        XCTAssertEqual(R.autoUpload(input { $0.batteryPercent = 5 }), .start, "plugged in: any charge")
         XCTAssertEqual(R.autoUpload(input { $0.onWiFi = false }), .wait("Waiting for Wi-Fi"))
         XCTAssertEqual(R.autoUpload(input { $0.freeBytes = 100 }), .stop("WorkDrive is full"))
         XCTAssertEqual(R.autoUpload(input { $0.freeBytes = nil }), .start)
@@ -166,5 +170,26 @@ final class LibrarySyncRulesTests: XCTestCase {
         XCTAssertNotNil(r?.trashed); XCTAssertNotNil(r?.purgeAt)
         let back = SessionLibraryRules.restore(SessionLibraryRules.cache(r.map { [$0] } ?? [])!).first
         XCTAssertEqual(back?.rev, 4); XCTAssertEqual(back?.purgeAt, r?.purgeAt)
+    }
+
+    // An upload still waiting when Greenroom quits is waiting when it opens again (owner, 2026-12-22).
+    func testTheWaitingListKeepsOneEntryPerSessionAndSurvivesAQuit() throws {
+        var q = R.AutoUploadQueue()
+        q.put(.init(folder: "/a", ownerID: nil, ownerEmail: nil))
+        q.put(.init(folder: "/b", ownerID: "2", ownerEmail: "b"))
+        q.put(.init(folder: "/a", ownerID: "1", ownerEmail: "a"))
+        XCTAssertEqual(q.items.map(\.folder), ["/a", "/b"])
+        XCTAssertEqual(q.items[0].ownerID, "1")
+        XCTAssertEqual(try JSONDecoder().decode(R.AutoUploadQueue.self, from: JSONEncoder().encode(q)), q)
+        q.remove("/a")
+        XCTAssertEqual(q.items.map(\.folder), ["/b"])
+    }
+
+    func testOnlyASignInOrConnectionProblemKeepsASessionWaiting() {
+        XCTAssertTrue(R.neverForNow(input { $0.connected = false }))
+        XCTAssertTrue(R.neverForNow(input { $0.signedIn = false }))
+        XCTAssertFalse(R.neverForNow(input { $0.setting = false; $0.connected = false }))
+        XCTAssertFalse(R.neverForNow(input { $0.alreadyInCloud = true; $0.connected = false }))
+        XCTAssertFalse(R.neverForNow(input { $0.hasRecording = false; $0.connected = false }))
     }
 }

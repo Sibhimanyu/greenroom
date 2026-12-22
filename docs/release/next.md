@@ -28,6 +28,7 @@ Greenroom's service has changed, so sessions with an audience, a presenter or a 
 - Deleting a session moves it to Recently deleted for 30 days.
 
 ## Fixed
+- Automatic uploads also run on battery above 20%, and one that is waiting is no longer forgotten when Greenroom quits.
 - In big meetings the recording asks Zoom only for the people it shows, at the size it needs.
 - If Zoom refuses your screen share, you can now stop your screen from being recorded, from the Share menu.
 - Snap Windows Back moves only your windows. It no longer starts sharing again or turns your camera back on.

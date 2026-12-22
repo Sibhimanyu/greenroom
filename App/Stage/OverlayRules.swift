@@ -16,14 +16,19 @@
 import CoreGraphics
 import Foundation
 
-/// R21.1, R44.6: the choices, as saved (`SavedSettings.overlayChatStyle`, `overlayReactions`). Chat and reactions are two
-/// plain, independent switches; the chat is always the comment column, bottom-left of its box (or of the picture).
+/// R21.1, R44.6, R133: the choices, as saved (`SavedSettings.overlayChatStyle`, `overlayReactions`). Chat and reactions are two
+/// plain, independent switches; the chat is always the comment column, bottom-left of its box (or of the picture). A scene
+/// with a Chat or Reactions box shows it whatever its switch says (`effective(regions:)`).
 struct OverlaySettings: Equatable {
     /// R44.6: "Chat on the recording". The saved key is still `overlayChatStyle` ("off", "window", "liveComments"):
     /// `migratedChatOn` reads it.
     var chatOn = false
     /// What the owner chose for reactions; nil means never chosen, which is off.
     var reactionsChosen: Bool?
+    /// R133, never saved: this session has a meeting chat (false in Record and Stage). False: nothing shows, box or not.
+    var available = true
+    /// R133, never saved: messages stay until newer ones push them out (a Chat box); false: the 7 s fade.
+    var chatStays = false
 
     /// R44.6: on or off by itself; reactions show as rows even with the chat Off. Never chosen is off, so a host
     /// who never opens the panel gets today's recording (R12.2).
@@ -31,6 +36,17 @@ struct OverlaySettings: Equatable {
 
     /// Nothing to draw, whatever arrives.
     var isOff: Bool { !chatOn && !reactionsOn }
+
+    /// R133: THE rule for what a scene shows, given where its Chat and Reactions boxes are. A box shows its element whatever
+    /// the switch says, and its messages stay; the switches decide the scenes without that box. Without a meeting chat,
+    /// nothing. Everything that draws the program, checks it has content or snapshots it goes through here.
+    func effective(regions: OverlayRegions) -> OverlaySettings {
+        var s = self
+        s.chatOn = available && (chatOn || regions.chat != nil)
+        s.reactionsChosen = available && (reactionsOn || regions.reactions != nil)
+        s.chatStays = available && regions.chat != nil
+        return s
+    }
 
     /// R44.6: the saved chat style as it loads. There is no style choice any more: "off" (or nothing) is off, and both
     /// "liveComments" and the old "window" are on (a Window user gets the comment column).
@@ -77,6 +93,13 @@ struct OverlayFrame: Equatable {
     var messages: [OverlayMessage] = []
     var reactions: [OverlayReaction] = []
     var now: TimeInterval = 0
+
+    /// R133: this frame as a scene with these boxes shows it.
+    func effective(regions: OverlayRegions) -> OverlayFrame {
+        var f = self
+        f.settings = settings.effective(regions: regions)
+        return f
+    }
 }
 
 /// R30.6: the overlay style is a saved start setting (Settings > Studio) that carries into every meeting, so
@@ -152,8 +175,9 @@ enum OverlayRules {
         let slot: Double
     }
 
-    /// The rows on screen at `now`, oldest first (the top of the column first, the newest last).
-    static func feed(messages: [OverlayMessage], now: TimeInterval, maxRows: Int = maxRowsLimit) -> [Row] {
+    /// The rows on screen at `now`, oldest first (the top of the column first, the newest last). With `stays` (R133, a Chat
+    /// box) a row never leaves for its age: only newer rows push it out past the last one.
+    static func feed(messages: [OverlayMessage], now: TimeInterval, maxRows: Int = maxRowsLimit, stays: Bool = false) -> [Row] {
         let items = Array(messages.filter { $0.arrival <= now }.sorted { ($0.arrival, $0.id) < ($1.arrival, $1.id) }.suffix(feedHistory))
 
         let limit = Double(max(maxRows, 1))
@@ -161,7 +185,7 @@ enum OverlayRules {
         var rows: [Row] = []
         for item in items.reversed() {
             let leave = item.arrival + commentHold
-            let present = now < leave ? 1.0 : max(0, 1 - (now - leave) / rowFade)
+            let present = stays || now < leave ? 1.0 : max(0, 1 - (now - leave) / rowFade)
             guard present > 0 else { continue }
             let entered = easeOut((now - item.arrival) / rowSlide)
             let slot = entered - 1 + carried
@@ -275,7 +299,7 @@ enum OverlayRules {
     /// untouched (R12.2) while the overlays are on but quiet.
     static func hasContent(_ frame: OverlayFrame) -> Bool {
         let s = frame.settings
-        if s.chatOn, !feed(messages: frame.messages, now: frame.now).isEmpty { return true }
+        if s.chatOn, !feed(messages: frame.messages, now: frame.now, stays: s.chatStays).isEmpty { return true }
         if s.reactionsOn, !floaters(frame.reactions, now: frame.now).isEmpty { return true }
         return false
     }

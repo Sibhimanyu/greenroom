@@ -782,7 +782,8 @@ recording control panel is missing, participants is missing, but instead we have
   same passes as the chat: switch, Snap Back, display change) the panel opens as its own window at the rectangle's top left and takes the rectangle's full size
   (2026-12-13: width and height, clamped to the screen's visible area and to the panel's minimum 360 x 400; `RecordingPanelRules.placedSize`). Its
   list layout adapts to the width it gets (R53 of studio-recording: 640 pt and wider is the two-column window; the floating panel is 440 until placed). One the owner moved stays. If the panel is already in the Meeting window's
-  side column or popped out, nothing opens (no second copy), and Greenroom never closes it. Default size 3 x 8 cells, minimum 360 x 400 pt.
+  side column or popped out, nothing opens (no second copy), and Greenroom never closes it (amended by studio-recording R135: a placed panel
+  never moves into the side column, and Start, a workspace choice or Snap Back takes it out of there). Default size 3 x 8 cells, minimum 360 x 400 pt.
 - R51.5 **The Add panel's first row.** The pop-up is held at its very top until the person scrolls, types or arrows (`PopoverPlacement.scrollY`),
   so its first row is never cut off. Short on room (small Settings window), the rest scrolls below.
 - R51.6 Not touched: the Room screen piece (being renamed Projector elsewhere) and the display / slot model.

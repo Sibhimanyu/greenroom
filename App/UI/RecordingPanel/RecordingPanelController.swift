@@ -92,8 +92,11 @@ final class RecordingPanelController {
     func toggle(takeKey: Bool = true) {
         // Popped out: its window comes forward, never a second copy (side-panels R5).
         if poppedOpen { PoppedPanels.shared.bringForward(.shots); return }
-        apply(RecordingPanelRules.toggle(surfaceIsWindow: surfaceIsWindow, sideOpen: sideOpen, floatingOpen: isOpen),
-              takeKey: takeKey)
+        let opening = RecordingPanelRules.toggle(surfaceIsWindow: surfaceIsWindow, workspacePlaces: LayoutShareChoice.placesRecordingPanel,
+                                                 sideOpen: sideOpen, floatingOpen: isOpen)
+        // Closed by the owner: no quiet workspace pass opens it again.
+        if opening.closeFloating && !opening.openSide { OwnerClosed.ledger.ownerClosed(.recordingPanel) }
+        apply(opening, takeKey: takeKey)
     }
 
     /// The Bar's Share menu item: always the floating panel (the Bar is the surface), and a
@@ -107,6 +110,8 @@ final class RecordingPanelController {
     func toggleSide() {
         guard let controls = meetingControls else { return }
         if controls.bringPoppedForward(.shots) { return }
+        // R135: the workspace gives it a window of its own; the button opens and closes that one.
+        if LayoutShareChoice.placesRecordingPanel { toggle(); controls.refresh(); return }
         controls.sidePanel = controls.sidePanel == .shots ? nil : .shots
         controls.refresh()
     }
@@ -115,7 +120,8 @@ final class RecordingPanelController {
     func surfaceChanged() {
         if poppedOpen { return } // its own window follows no surface
         guard let surface = MeetingSurfaceOwner.model.surface else { return }
-        apply(RecordingPanelRules.surfaceChanged(surfaceIsWindow: surface == .window, sideOpen: sideOpen, floatingOpen: isOpen),
+        apply(RecordingPanelRules.surfaceChanged(surfaceIsWindow: surface == .window,
+                                                 workspacePlaces: LayoutShareChoice.placesRecordingPanel, sideOpen: sideOpen, floatingOpen: isOpen),
               takeKey: false)
     }
 
@@ -257,6 +263,12 @@ final class RecordingPanelController {
         let visible = NSScreen.screens.first { $0.frame.intersects(frame) }?.visibleFrame.size ?? frame.size
         let size = RecordingPanelRules.placedSize(rect: frame.size, visible: visible)
         panel.setFrame(NSRect(x: frame.minX, y: frame.maxY - size.height, width: size.width, height: size.height), display: true)
+    }
+
+    /// The panel leaves the Meeting window's column, so a workspace can open it at its own place (R135).
+    func leaveSideColumn() {
+        apply(.init(closeSide: true), takeKey: false)
+        hostsChanged()
     }
 
     func close() {

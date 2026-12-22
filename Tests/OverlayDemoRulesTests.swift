@@ -7,9 +7,10 @@ final class OverlayDemoRulesTests: XCTestCase {
         OverlaySettings(chatOn: chat, reactionsChosen: reactions)
     }
 
-    // Spec: studio-recording R25.6
-    func testOffDrawsNothing() {
-        XCTAssertNil(R.frame(settings: settings(false, reactions: false), secondsSinceStart: 8))
+    // Spec: studio-recording R25.6 R133
+    func testOffDrawsNothingWithoutABox() {
+        let f = R.frame(settings: settings(false, reactions: false), secondsSinceStart: 8)!
+        XCTAssertFalse(OverlayRules.hasContent(f.effective(regions: OverlayRegions())))
     }
 
     // Spec: studio-recording R25.6
@@ -36,14 +37,14 @@ final class OverlayDemoRulesTests: XCTestCase {
         XCTAssertEqual(R.lines.map(\.at), R.lines.map(\.at).sorted())
     }
 
-    // Spec: studio-recording R25.6
+    // Spec: studio-recording R25.6 R133
     func testChatStyleAndReactionsAreChosenSeparately() {
         let reactionsOnly = R.frame(settings: settings(false, reactions: true), secondsSinceStart: 10)!
-        XCTAssertTrue(reactionsOnly.messages.isEmpty)
-        XCTAssertFalse(reactionsOnly.reactions.isEmpty)
+        XCTAssertFalse(reactionsOnly.settings.effective(regions: OverlayRegions()).chatOn)
+        XCTAssertTrue(reactionsOnly.settings.effective(regions: OverlayRegions()).reactionsOn)
         let chatOnly = R.frame(settings: settings(true, reactions: false), secondsSinceStart: 10)!
-        XCTAssertTrue(chatOnly.reactions.isEmpty)
-        XCTAssertFalse(chatOnly.messages.isEmpty)
+        XCTAssertTrue(chatOnly.settings.effective(regions: OverlayRegions()).chatOn)
+        XCTAssertFalse(chatOnly.settings.effective(regions: OverlayRegions()).reactionsOn)
     }
 
     // Spec: studio-recording R25.6
@@ -61,15 +62,25 @@ final class OverlayDemoRulesTests: XCTestCase {
         XCTAssertEqual(OverlayRules.floaters(f.reactions, now: f.now).map(\.id), ["demo-r0-1", "demo-r0-2", "demo-r0-3"], "the three hearts float, each its own (R52.5)")
     }
 
-    // Spec: studio-recording R44.6 (the sample shows exactly what is switched on, for each combination)
+    // Spec: studio-recording R44.6 R133 (the sample carries both; each scene shows what its switches and boxes say)
     func testTheSampleIsHonestForEachCombination() {
+        let box = CGRect(x: 0, y: 0, width: 400, height: 400)
         for chat in [false, true] {
             for reactions in [false, true] {
-                let f = R.frame(settings: settings(chat, reactions: reactions), secondsSinceStart: 10)
-                if !chat && !reactions { XCTAssertNil(f); continue }
-                XCTAssertEqual(!f!.messages.isEmpty, chat, "\(chat) \(reactions): comments only with the chat on")
-                XCTAssertEqual(!f!.reactions.isEmpty, reactions, "\(chat) \(reactions): reactions only with reactions on")
+                let f = R.frame(settings: settings(chat, reactions: reactions), secondsSinceStart: 10)!
+                let plain = f.settings.effective(regions: OverlayRegions())
+                XCTAssertEqual(plain.chatOn, chat, "comments without a box only with the chat on")
+                XCTAssertEqual(plain.reactionsOn, reactions, "reactions without a box only with reactions on")
+                XCTAssertTrue(OverlayRules.hasContent(f.effective(regions: OverlayRegions(chat: box, reactions: nil))),
+                              "a Chat box always shows the sample chat")
             }
         }
+    }
+
+    // Spec: studio-recording R133
+    func testNoSampleWithoutAMeetingChat() {
+        var s = settings(true, reactions: true)
+        s.available = false
+        XCTAssertNil(R.frame(settings: s, secondsSinceStart: 10))
     }
 }

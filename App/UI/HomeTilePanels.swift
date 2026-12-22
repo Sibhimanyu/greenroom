@@ -175,53 +175,73 @@ struct HomeTileChoice: Identifiable {
     var hint: String? = nil
 }
 
-/// A row of choice tiles: arrows move, Return picks, Esc closes the popover.
+/// A row of choice tiles: arrows move, Return picks, Esc closes the popover. A row that may hold more than fits
+/// `scrolls` (R134): the shared `CardStrip`, kept on the key-focused tile, else on the selected one.
 struct HomeTileChoiceRow: View {
     let choices: [HomeTileChoice]
     var tileWidth: CGFloat = HomeTileMetrics.tileWidth(count: 4)
     /// Lines a label may take. One keeps every tile the same height; a row of long names asks for two.
     var labelLines = 1
     var autofocus = false
+    var scrolls = false
+    /// A drawn picture in place of a choice's symbol (a scene's boxes); nil keeps the symbol.
+    var picture: (HomeTileChoice) -> AnyView? = { _ in nil }
     let pick: (Int) -> Void
 
     @State private var index = 0
     @State private var keyed = false
 
+    /// The tile a scrolling row keeps in view.
+    private var inView: String? {
+        keyed && choices.indices.contains(index) ? choices[index].id : choices.first { $0.selected }?.id
+    }
+
     var body: some View {
-        HStack(spacing: HomeTileMetrics.tileGap) {
-            ForEach(Array(choices.enumerated()), id: \.element.id) { offset, choice in
-                Button { pick(offset) } label: {
-                    VStack(spacing: 6) {
-                        Image(systemName: choice.symbol)
-                            .font(.system(size: 22, weight: .regular))
-                            .symbolBadge(choice.badge, size: 13)
-                            .frame(width: min(58, tileWidth - 6), height: 40)
-                        Text(choice.title)
-                            .font(.system(size: 11, weight: choice.selected ? .semibold : .regular))
-                            .foregroundStyle(choice.selected ? .primary : .secondary)
-                            // One line, always: the selected label's bolder
-                            // weight wrapped "Whole screen" to two lines and
-                            // made that tile taller than the rest (owner, 2026-11-24).
-                            .lineLimit(labelLines, reservesSpace: true)
-                            .multilineTextAlignment(.center)
-                            .minimumScaleFactor(labelLines == 1 ? 0.75 : 1)
-                            // A width to scale into, or the label never shrinks.
-                            .frame(maxWidth: tileWidth - 8)
-                    }
-                    .padding(.vertical, 6)
-                    .frame(width: tileWidth)
-                }
-                .greenroomTile(role: .choice(selected: choice.selected), radius: 10)
-                .unavailable(because: choice.reason)
-                .overlay { HomeTileKeyRing(show: keyed && index == offset, radius: 10) }
-                .help(choice.help ?? choice.title)
-                .accessibilityLabel(choice.title)
-                .accessibilityHint(choice.hint ?? "")
-                .accessibilityAddTraits(choice.selected ? .isSelected : [])
-            }
+        Group {
+            if scrolls { CardStrip(activeID: inView) { tiles } }
+            else { HStack(spacing: HomeTileMetrics.tileGap) { tiles } }
         }
         .homeTileKeys(axis: .horizontal, count: choices.count, index: $index, keyed: $keyed,
                       selected: choices.firstIndex { $0.selected }, autofocus: autofocus, pick: pick)
+    }
+
+    private var tiles: some View {
+        ForEach(Array(choices.enumerated()), id: \.element.id) { offset, choice in
+            Button { pick(offset) } label: {
+                VStack(spacing: 6) {
+                    Group {
+                        if let drawn = picture(choice) {
+                            drawn
+                        } else {
+                            Image(systemName: choice.symbol)
+                                .font(.system(size: 22, weight: .regular))
+                                .symbolBadge(choice.badge, size: 13)
+                        }
+                    }
+                        .frame(width: min(58, tileWidth - 6), height: 40)
+                    Text(choice.title)
+                        .font(.system(size: 11, weight: choice.selected ? .semibold : .regular))
+                        .foregroundStyle(choice.selected ? .primary : .secondary)
+                        // One line, always: the selected label's bolder
+                        // weight wrapped "Whole screen" to two lines and
+                        // made that tile taller than the rest (owner, 2026-11-24).
+                        .lineLimit(labelLines, reservesSpace: true)
+                        .multilineTextAlignment(.center)
+                        .minimumScaleFactor(labelLines == 1 ? 0.75 : 1)
+                        // A width to scale into, or the label never shrinks.
+                        .frame(maxWidth: tileWidth - 8)
+                }
+                .padding(.vertical, 6)
+                .frame(width: tileWidth)
+            }
+            .greenroomTile(role: .choice(selected: choice.selected), radius: 10)
+            .unavailable(because: choice.reason)
+            .overlay { HomeTileKeyRing(show: keyed && index == offset, radius: 10) }
+            .help(choice.help ?? choice.title)
+            .accessibilityLabel(choice.title)
+            .accessibilityHint(choice.hint ?? "")
+            .accessibilityAddTraits(choice.selected ? .isSelected : [])
+        }
     }
 }
 

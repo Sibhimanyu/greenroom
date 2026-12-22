@@ -119,5 +119,8 @@ final class WindowListTests: XCTestCase {
         XCTAssertTrue(WindowListRules.opensAsOwnWindow(sideOpen: false, poppedOpen: false))
         XCTAssertFalse(WindowListRules.opensAsOwnWindow(sideOpen: true, poppedOpen: false))
         XCTAssertFalse(WindowListRules.opensAsOwnWindow(sideOpen: false, poppedOpen: true))
+        // studio-recording R135: a pass the owner asked for moves it out of the side column; popped out stays.
+        XCTAssertTrue(WindowListRules.opensAsOwnWindow(sideOpen: true, poppedOpen: false, explicitPass: true))
+        XCTAssertFalse(WindowListRules.opensAsOwnWindow(sideOpen: false, poppedOpen: true, explicitPass: true))
     }
 }

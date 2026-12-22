@@ -411,14 +411,16 @@ final class LayoutEngine {
 
     /// The Recording panel (layouts-builder R51): opens as a window of its own at its rectangle at Start, and
     /// is re-placed by the same passes as the Chat; one the owner moved stays, one the owner closed stays closed.
-    /// Where it is already up in the Meeting window's side column or popped out, nothing opens (never a second
-    /// copy), and it is never closed here.
+    /// Popped out, nothing opens (never a second copy). In the Meeting window's side column, a pass the owner asked for
+    /// moves it out to its rectangle (studio-recording R135); a quiet pass leaves it.
     private func placeRecordingPanel(_ r: Resolution, frames: [UUID: LayoutFrames], trigger: PlacementTrigger) {
         guard let placed = r.recordingPanel, let frame = frames[placed.piece.id]?.ns else { return }
         let panel = RecordingPanelController.shared
-        guard WindowListRules.opensAsOwnWindow(sideOpen: panel.sideOpen, poppedOpen: panel.poppedOpen),
+        guard WindowListRules.opensAsOwnWindow(sideOpen: panel.sideOpen, poppedOpen: panel.poppedOpen,
+                                               explicitPass: LayoutPlacementRules.isExplicit(trigger)),
               LayoutPlacementRules.shouldPlace(trigger, placementState(placed.piece),
                                                ownerClosed: OwnerClosed.ledger.contains(.recordingPanel)) else { return }
+        if panel.sideOpen { panel.leaveSideColumn() }
         panel.show(takeKey: false, at: frame)
         recordPlacement(placed.piece)
     }

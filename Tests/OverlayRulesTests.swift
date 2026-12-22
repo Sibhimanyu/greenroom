@@ -254,6 +254,70 @@ final class OverlayRulesTests: XCTestCase {
         for size in R.Metrics.fontSizes { XCTAssertGreaterThanOrEqual(size, 28) }
         XCTAssertLessThan(R.Metrics.rowBubbleMaxWidth + R.Metrics.avatarSize + R.Metrics.avatarGap + R.Metrics.margin, DirectorRules.programSize.width / 2)
     }
+
+    // MARK: R133 a Chat or Reactions box always shows
+
+    private let boxRect = CGRect(x: 0, y: 0, width: 400, height: 600)
+
+    // Spec: studio-recording R133
+    func testABoxShowsItsElementWhateverTheSwitchSays() {
+        let off = OverlaySettings()
+        let both = off.effective(regions: OverlayRegions(chat: boxRect, reactions: boxRect))
+        XCTAssertTrue(both.chatOn)
+        XCTAssertTrue(both.reactionsOn)
+        XCTAssertTrue(both.chatStays)
+        let chatOnly = off.effective(regions: OverlayRegions(chat: boxRect, reactions: nil))
+        XCTAssertTrue(chatOnly.chatOn)
+        XCTAssertFalse(chatOnly.reactionsOn, "a Chat box says nothing about reactions")
+        let reactionsOnly = off.effective(regions: OverlayRegions(chat: nil, reactions: boxRect))
+        XCTAssertFalse(reactionsOnly.chatOn)
+        XCTAssertFalse(reactionsOnly.chatStays)
+        XCTAssertTrue(reactionsOnly.reactionsOn)
+    }
+
+    // Spec: studio-recording R133
+    func testWithoutABoxTheSwitchesDecideAndMessagesFade() {
+        XCTAssertTrue(OverlaySettings().effective(regions: OverlayRegions()).isOff)
+        let on = OverlaySettings(chatOn: true, reactionsChosen: true).effective(regions: OverlayRegions())
+        XCTAssertTrue(on.chatOn)
+        XCTAssertTrue(on.reactionsOn)
+        XCTAssertFalse(on.chatStays)
+    }
+
+    // Spec: studio-recording R133 R36.3
+    func testWithoutAMeetingChatABoxShowsNothing() {
+        let record = RecordModeRules.overlays(OverlaySettings(chatOn: true, reactionsChosen: true), mode: .record)
+        let stage = RecordModeRules.overlays(OverlaySettings(chatOn: true, reactionsChosen: true), mode: .stage)
+        for s in [record, stage] {
+            XCTAssertTrue(s.effective(regions: OverlayRegions(chat: boxRect, reactions: boxRect)).isOff)
+        }
+    }
+
+    // Spec: studio-recording R133
+    func testInAChatBoxMessagesStayUntilNewerOnesPushThemOut() {
+        let old = [msg("a", at: 0)]
+        XCTAssertTrue(R.feed(messages: old, now: 600).isEmpty, "without a box it fades")
+        XCTAssertEqual(R.feed(messages: old, now: 600, stays: true).map(\.id), ["a"])
+        XCTAssertEqual(R.feed(messages: old, now: 600, stays: true).first?.opacity, 1)
+        let many = (0..<8).map { msg("m\($0)", at: Double($0)) }
+        XCTAssertEqual(R.feed(messages: many, now: 600, maxRows: 3, stays: true).map(\.id), ["m5", "m6", "m7"])
+    }
+
+    // Spec: studio-recording R133 R21.4
+    func testHasContentHonoursAStayingChat() {
+        var f = OverlayFrame(settings: OverlaySettings(), messages: [msg("a", at: 0)], reactions: [], now: 600)
+        XCTAssertFalse(R.hasContent(f.effective(regions: OverlayRegions())), "switch off, no box")
+        XCTAssertTrue(R.hasContent(f.effective(regions: OverlayRegions(chat: boxRect, reactions: nil))))
+        f.messages = []
+        XCTAssertFalse(R.hasContent(f.effective(regions: OverlayRegions(chat: boxRect, reactions: nil))), "nothing said yet")
+    }
+
+    // Spec: studio-recording R133 (reactions in a box still float away)
+    func testReactionsInABoxStillFloatAway() {
+        let f = OverlayFrame(settings: OverlaySettings(), messages: [],
+                             reactions: [OverlayReaction(id: "r", sender: "B", glyph: "x", arrival: 0)], now: 600)
+        XCTAssertFalse(R.hasContent(f.effective(regions: OverlayRegions(chat: nil, reactions: boxRect))))
+    }
 }
 
 private extension Double {

@@ -40,6 +40,18 @@ final class StateAuditShotsTests: XCTestCase {
         XCTAssertEqual(OverlayIndicator.line(settings: s)?.text, "Reactions on the recording")
     }
 
+    // Spec: studio-recording R133
+    func testTheIndicatorCountsTheSceneOnAirsBoxes() {
+        let off = OverlaySettings()
+        var scene = ShotBuiltIns.design(ShotBuiltIns.myStageID)!
+        XCTAssertNil(OverlayIndicator.line(settings: off.effective(in: scene)))
+        scene.boxes.append(ShotBox(id: "chat", role: .chat, rect: UnitRect(x: 0.7, y: 0, w: 0.3, h: 1)))
+        XCTAssertEqual(OverlayIndicator.line(settings: off.effective(in: scene))?.text, "Chat on the recording")
+        XCTAssertNil(OverlayIndicator.line(settings: RecordModeRules.overlays(off, mode: .record).effective(in: scene)), "no meeting, no chat")
+        XCTAssertNotNil(RecordingPanelRules.boxKeepsOn("Chat", switchOn: false, shown: true))
+        XCTAssertNil(RecordingPanelRules.boxKeepsOn("Chat", switchOn: true, shown: true))
+    }
+
     // MARK: R30.17 the panel fits the screen
 
     // Spec: studio-recording R30.17

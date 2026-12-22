@@ -20,6 +20,7 @@ enum RecordModeRules {
         var off = saved
         off.chatOn = false
         off.reactionsChosen = false
+        off.available = false   // R133: a Chat box shows nothing either
         return off
     }
 

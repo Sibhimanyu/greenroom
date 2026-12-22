@@ -259,6 +259,17 @@ extension ShotDesign {
     }
 }
 
+// MARK: Chat and reactions in a scene (R133)
+
+extension OverlaySettings {
+    /// What this scene puts on the recording: its boxes and the switches, by the one rule (`effective(regions:)`). For the
+    /// words and marks that say so; the drawing has the resolved rectangles.
+    func effective(in design: ShotDesign) -> OverlaySettings {
+        func box(_ role: ShotRole) -> CGRect? { design.boxes.contains { $0.role == role } ? .zero : nil }
+        return effective(regions: OverlayRegions(chat: box(.chat), reactions: box(.reactions)))
+    }
+}
+
 // MARK: Built-ins
 
 enum ShotBuiltIns {

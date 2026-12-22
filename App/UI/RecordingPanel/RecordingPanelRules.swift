@@ -21,7 +21,12 @@ enum RecordingPanelRules {
 
     /// R21: under the overlay choices.
     /// R29.4: the meeting never sees the program, so the caption no longer says it might.
-    static let overlayCaption = "Only messages to everyone appear, never private ones. They are on the recording only."
+    static let overlayCaption = "Only messages to everyone appear, never private ones. They are on the recording only. A scene with a Chat or Reactions box always shows it."
+
+    /// R133: why a chip is on and cannot be turned off here: its switch is off, but the scene on air has the box.
+    static func boxKeepsOn(_ title: String, switchOn: Bool, shown: Bool) -> String? {
+        shown && !switchOn ? "This scene has a \(title) box, so it always shows." : nil
+    }
 
     // MARK: Size (R30.17)
 
@@ -51,8 +56,11 @@ enum RecordingPanelRules {
 
     enum Host: Equatable { case sidePanel, floating }
 
-    /// The Meeting window carries the panel as a side panel; the Bar, as the floating panel.
-    static func host(surfaceIsWindow: Bool) -> Host { surfaceIsWindow ? .sidePanel : .floating }
+    /// The Meeting window carries the panel as a side panel; the Bar, as the floating panel. R135: a workspace that gives
+    /// the panel a place of its own keeps it a window there, whatever the surface.
+    static func host(surfaceIsWindow: Bool, workspacePlaces: Bool = false) -> Host {
+        surfaceIsWindow && !workspacePlaces ? .sidePanel : .floating
+    }
 
     /// What to do to the two hosts, as one value, so no caller can leave both open.
     struct Opening: Equatable {
@@ -65,9 +73,9 @@ enum RecordingPanelRules {
 
     /// The shortcut: open the host the live surface uses, or close it when it is open.
     /// A stray open copy on the other host is closed in the same step.
-    static func toggle(surfaceIsWindow: Bool, sideOpen: Bool, floatingOpen: Bool) -> Opening {
+    static func toggle(surfaceIsWindow: Bool, workspacePlaces: Bool = false, sideOpen: Bool, floatingOpen: Bool) -> Opening {
         var out = Opening()
-        switch host(surfaceIsWindow: surfaceIsWindow) {
+        switch host(surfaceIsWindow: surfaceIsWindow, workspacePlaces: workspacePlaces) {
         case .sidePanel:
             if sideOpen { out.closeSide = true } else { out.openSide = true }
             out.closeFloating = floatingOpen
@@ -80,9 +88,9 @@ enum RecordingPanelRules {
 
     /// The surface changed while the panel was open: it moves to the other host, so the
     /// shot and choices (which live in the coordinator) carry over. A closed panel stays closed.
-    static func surfaceChanged(surfaceIsWindow: Bool, sideOpen: Bool, floatingOpen: Bool) -> Opening {
+    static func surfaceChanged(surfaceIsWindow: Bool, workspacePlaces: Bool = false, sideOpen: Bool, floatingOpen: Bool) -> Opening {
         var out = Opening()
-        switch host(surfaceIsWindow: surfaceIsWindow) {
+        switch host(surfaceIsWindow: surfaceIsWindow, workspacePlaces: workspacePlaces) {
         case .sidePanel:
             if floatingOpen { out.closeFloating = true; out.openSide = !sideOpen }
         case .floating:

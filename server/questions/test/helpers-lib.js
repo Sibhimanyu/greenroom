@@ -1,6 +1,7 @@
 'use strict';
 // A fake Data Store backend for libstore.js (what store.js `lib` is in production), and a makeLib on top of it.
 const { makeLib, makeMemory } = require('../appsail/libstore');
+const { guard } = require('./schema-guard');
 
 function fakeBackend({ missing = [] } = {}) {
   const tables = {};
@@ -9,9 +10,9 @@ function fakeBackend({ missing = [] } = {}) {
   const rows = (t) => (tables[t] = tables[t] || []);
   return {
     tables,
-    async insert(t, row) { gone(t); const id = String(++n); rows(t).push({ ...row, id }); return id; },
+    async insert(t, row) { gone(t); guard(t, row); const id = String(++n); rows(t).push({ ...row, id }); return id; },
     async select(t, where = {}) { gone(t); return rows(t).filter((r) => Object.entries(where).every(([k, v]) => String(r[k]) === String(v))).map((r) => ({ ...r })); },
-    async update(t, id, patch) { gone(t); Object.assign(rows(t).find((r) => r.id === id) || {}, patch); },
+    async update(t, id, patch) { gone(t); guard(t, patch); Object.assign(rows(t).find((r) => r.id === id) || {}, patch); },
     async remove(t, id) { gone(t); tables[t] = rows(t).filter((r) => r.id !== id); },
   };
 }

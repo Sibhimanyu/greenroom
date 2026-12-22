@@ -50,6 +50,8 @@ const { makeSessionAccess } = require('./session-access');
 const { makeLifecycle } = require('./lifecycle');
 const { makeUpcoming } = require('./upcoming');
 const { makeMigration } = require('./migrate-sessions');
+const { makeSchemaCheck } = require('./schema-check');
+const { isProduction } = require('./environment');
 const { makeZohoMail } = require('./zoho-mail');
 const { makeRegistry, makeDrain } = require('./drain');
 const { makeMemguard } = require('./memguard');
@@ -92,7 +94,7 @@ function makeApp({ storeFor, liveCache: liveCacheIn = null, files: filesIn = nul
   // The room state (live-truth.md) is the co-host room's: the stage streams ask it and are told when it changes; a call with the host key there counts as a host call.
   // The account and library tables (DeviceLink, LibSession, LibAccess) live in the Data Store once made in the console; until then in this memory.
   const libMemory = makeMemory();
-  const libBase = libForIn || ((req) => makeLib({ backend: storeFor(req).lib, memory: libMemory }));
+  const libBase = libForIn || ((req) => makeLib({ backend: storeFor(req).lib, memory: libMemory, strict: isProduction(req), onNotReady: (write) => T.mark(req, 'not_ready', write) }));
   // The change feed (changes.js, one-truth B1): every write through libFor tells it, so every account's versions move; the in-memory room state calls it directly (cohost.js).
   let lastReq = null;   // the most recent request: the Catalyst SDK needs one to act as the app (publishing and the token pair)
   const changes = makeChanges({ select: (t, w) => libBase(lastReq).select(t, w), liveCache, shared: liveCache.kind !== 'memory', instanceId: require('./instance').instanceId, deployId: env.DEPLOY_ID || '' });   // more than one instance: journal, versions and epoch through the shared cache (Phase 5)
@@ -149,6 +151,7 @@ function makeApp({ storeFor, liveCache: liveCacheIn = null, files: filesIn = nul
   const lifecycle = makeLifecycle({ clock, roomLive: (k) => cohost.liveOf(k), primeLive: (ks) => cohost.primeLive(ks) });   // one answer to "is it live?" for the library, the sessions and Upcoming (one-truth rule 1)
   const sessions = makeSessions({ clock, lifecycle, accessFor: (lib, req) => makeSessionAccess({ lib, onChange: req ? grants.changed(req) : null }), mailFrom: () => env.MAIL_FROM || '', hostUpdateRequired: (store, key) => hostVersions.blockedKey(store, key), auth, libFor, inviterMail: ({ req, me, to, subject, html }) => zohoMail.sendAs({ userId: me.userId, email: me.email, req, to, subject, html }), joinInvited: async (o) => { await cohost.ensureKey(o.key, lastReq ? storeFor(lastReq) : null); return cohost.joinInvited(o); }, crewFor: (...c) => cohost.crewOf(...c), crewForShared: (...c) => cohost.crewOfShared(...c), codeOfKey: (k) => cohost.codeOfKey(k), onInvitesChanged: (k) => cohost.invitesChanged(k), joinPresenter: (o) => stage.admitInvited(o), presenterCodeOfKey: (k) => stage.codeOfKey(k) });
   const migration = makeMigration({ libFor, env, clock });   // one-session S32: the one-time move from CrewPlan
+  const schemaCheck = makeSchemaCheck({ storeFor, env });
   const upcoming = makeUpcoming({ auth, libFor, sessions, env, clock, ...(fetchIn ? { fetchFn: fetchIn } : {}) });
   const library = makeLibrary({ clock, lifecycle, onLifecycle: (r) => { if (r.session_key) { changes.forKey(r.session_key, 'sessions'); changes.forKey(r.session_key, 'plans'); } }, mailFrom: () => env.MAIL_FROM || '', hostUpdateRequired: (store, key) => hostVersions.blockedKey(store, key), deliver: (o) => sessions.deliver(o), ledger: cohost.ledger, auth, libFor, packages, publisher, grants, onStarted: (o) => sessions.started(o), appendSection: (a) => cohost.appendSectionEvent(a), onSections: (row) => changes.forRow(row), roomLive: (k) => cohost.liveOf(k), roomLiveShared: (k) => cohost.liveOfShared(k), crewFor: (...codes) => cohost.crewOfShared(...codes), canConsole: (o) => sessions.canConsole(o), crewConsole: (o) => sessions.crewConsole(o), ownerConsole: async (o) => { await cohost.ensureKey(o.key, lastReq ? storeFor(lastReq) : null); return cohost.ownerJoin(o); } });
   reactions.attach({ takeFor: cohost.takeFor, gate: cohost.gateFor, crew: cohost.reactionsEvent, mac: cohost.reactionsNudge });
@@ -234,6 +237,7 @@ function makeApp({ storeFor, liveCache: liveCacheIn = null, files: filesIn = nul
     if (guard.soft() && req.method === 'POST' && /^\/api\/cohost\/[^/]+\/preview\/?$/.test(url.pathname)) return json(res, 429, { error: 'busy', retryMs: 2000 }, { 'Retry-After': '2' });
     if (url.pathname === '/api/internal/library-purge') return scheduledPurge(req, res);
     if (url.pathname === '/api/internal/migrate-sessions') { lastReq = req; return migration.route(req, res, url); }
+    if (url.pathname === '/api/internal/schema') return schemaCheck.route(req, res);
     if (url.pathname === '/api/admin/versions') { const r = macVersion.admin(req.method, req.headers); return json(res, r.status, r.body); }
     if (req.method !== 'OPTIONS') {
       const refusal = macVersion.check(req.headers);

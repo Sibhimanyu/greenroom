@@ -31,10 +31,12 @@ const PAGE = 300;
 function errorText(e) {
   try { return [e.code, e.errorCode, e.error_code, e.message, typeof e === 'string' ? e : '', e.response && e.response.data && JSON.stringify(e.response.data)].filter(Boolean).join(' '); } catch (_) { return null; }
 }
+// A bad VALUE ("invalid value for column x", too long, the wrong type) names a column too and is not a missing one: swallowing it would drop the write.
+const BAD_VALUE = /INVALID_(\w+_)?VALUE|(invalid|incorrect|wrong|illegal)\s+(\w+\s+)?value|value\s+(for|of|in)\b.*\bcolumn|too\s+(long|large)|max(imum)?\s*length|exceed|data\s*-?type|duplicate|mandatory/i;
 function isUnknownColumn(e) {
   if (!e) return false;
   const text = errorText(e);
-  if (text === null) return false;
+  if (text === null || BAD_VALUE.test(text)) return false;
   return /INVALID_COLUMN|COLUMN_NOT_FOUND|UNKNOWN_COLUMN/i.test(text) ||
     (/column/i.test(text) && /(invalid|unknown|not\s+(found|exist|present|available)|no such|does\s*n[o']t\s+exist)/i.test(text));
 }
@@ -42,7 +44,7 @@ function isUnknownColumn(e) {
 function isUnknownTable(e) {
   if (!e) return false;
   const text = errorText(e);
-  if (text === null) return false;
+  if (text === null || BAD_VALUE.test(text)) return false;
   return /INVALID_TABLE|TABLE_NOT_FOUND|UNKNOWN_TABLE|NO_SUCH_TABLE/i.test(text) ||
     (/table/i.test(text) && /(invalid|unknown|not\s+(found|exist|present|available)|no such|does\s*n[o']t\s+exist)/i.test(text));
 }

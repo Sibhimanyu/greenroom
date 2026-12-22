@@ -203,7 +203,7 @@ function makePublisher({
       running.delete(jobId);
     }
   }
-  const kick = (jobId, req) => { drive(jobId, req).catch((e) => console.error('youtube drive', e && e.message ? e.message : String(e))); };
+  const kick = (jobId, req) => { drive(jobId, { headers: (req && req.headers) || {} }).catch((e) => console.error('youtube drive', e && e.message ? e.message : String(e))); };
 
   // Jobs whose instance went away: any request lets this instance adopt them (throttled; one read of two small lists).
   async function sweep(req) {

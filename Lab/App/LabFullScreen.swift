@@ -296,7 +296,7 @@ final class LabFullScreenView: NSView {
     func viewKey(_ event: NSEvent) -> Bool {
         guard mode != .control, let model, let tile else { return false }
         let down = event.type == .keyDown
-        let mods = LabControlInputRules.modifiers(rawFlags: LabTalkKeyRules.stripping(event.modifierFlags.rawValue))
+        let mods = LabControlInputRules.modifiers(rawFlags: event.modifierFlags.rawValue)
         let key = LabFullScreenRules.viewKey(escape: event.keyCode == LabControlInputRules.escapeKeyCode,
                                              fullScreenChord: LabControlInputRules.isFullScreenChord(keyCode: event.keyCode, modifiers: mods),
                                              commandOrControl: mods.contains("command") || mods.contains("control"),

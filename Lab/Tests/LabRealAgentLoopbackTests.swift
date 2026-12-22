@@ -340,6 +340,105 @@ final class LabRealAgentLoopbackTests: XCTestCase {
         agent.disconnect()
     }
 
+    /// The same agent, reached through a relay that can misbehave.
+    private func wired() async throws -> (wire: LabFlakyWire, agent: LabRealAgent, sink: RecordingSink, helper: Tail) {
+        let (_, _, agent, sink, helper) = try await linkedAgent()
+        let wire = try await LabFlakyWire(to: try XCTUnwrap(endpoint))
+        agent.setEndpoint(wire.endpoint)
+        let linked = sink.read { $0.signals.filter { $0 == .connected }.count }
+        agent.disconnect()
+        agent.connect(sink: sink)
+        await waitUntil(10, "the link through the relay") { sink.read { $0.signals.filter { $0 == .connected }.count } > linked && agent.status().linked }
+        return (wire, agent, sink, helper)
+    }
+
+    /// Clicks and keys made while the device is silent are dropped, not queued. Here only the device's side is held back,
+    /// so whatever the host did send would reach the tester's Mac.
+    func testInputMadeWhileTheDeviceIsSilentNeverArrives() async throws {
+        let (wire, agent, sink, helperTail) = try await wired()
+        defer { wire.stop() }
+        agent.send(.sessionStart(name: "control", preview: false))
+        await waitUntil(20, "the session") { self.streaming(sink, preview: false) == 1 }
+        agent.send(.control(on: true))
+        await waitUntil(10, "control.started") { sink.read { $0.signals.contains(.controlStarted) } }
+
+        wire.holdDevice(true)
+        await waitUntil(9, "not responding") { agent.status().silentSince != nil }
+        agent.send(.controlInput(.button(x: 0.9, y: 0.9, button: .left, action: .click)))
+        agent.send(.controlInput(.key(name: "a", down: true, modifiers: [])))
+        try await Task.sleep(nanoseconds: 500_000_000)
+        wire.holdDevice(false)
+        await waitUntil(10, "it answers again") { agent.status().silentSince == nil }
+        XCTAssertTrue(agent.status().linked, "the same link, control still on")
+
+        agent.send(.controlInput(.button(x: 0.5, y: 0.25, button: .left, action: .click)))
+        await waitUntil(10, "the click made after") { self.injected(helperTail).contains { $0.contains("720.0, 225.0") } }
+        XCTAssertTrue(injected(helperTail).allSatisfy { $0.contains("720.0, 225.0") }, "nothing but the click made after, so no key: \(injected(helperTail))")
+        agent.send(.sessionStop)
+        agent.disconnect()
+    }
+
+    /// The set-up window asked for between two reconnection attempts must not turn the next one into a passing visit.
+    func testShowingSetupWhileReconnectingKeepsTheLink() async throws {
+        let (wire, agent, sink, _) = try await wired()
+        defer { wire.stop() }
+        let lost = { sink.read { $0.signals.contains { if case .lost = $0 { return true }; return false } } }
+        wire.cut(refuse: true)
+        await waitUntil(5, "the link lost") { !agent.status().linked && lost() }
+        try await Task.sleep(nanoseconds: 700_000_000)        // an attempt has failed and the next one is waiting
+        agent.showSetup()
+        wire.acceptAgain()
+        await waitUntil(15, "the link again") { agent.status().linked }
+        try await Task.sleep(nanoseconds: 2_000_000_000)
+        XCTAssertTrue(agent.status().linked, "and it stays")
+        agent.disconnect()
+    }
+
+    private func injected(_ tail: Tail) -> [String] {
+        tail.all.split(separator: "\n").compactMap { line in
+            guard line.hasPrefix("SELFTEST "), let d = line.dropFirst(9).data(using: .utf8),
+                  let o = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any], o["event"] as? String == "inject" else { return nil }
+            return o["action"] as? String
+        }
+    }
+
+    /// The address comes and goes five times in a row while the device is silent, a full session is asked for in the
+    /// gap (the device still holds the preview under the same id), and the set-up window is asked for too.
+    func testAnEndpointThatFlapsEndsLinkedWithExactlyOneSession() async throws {
+        let (agentBin, state, agent, sink, _) = try await linkedAgent()
+        await waitUntil(15, "the preview capability") { agent.status().capabilities.has(.preview) }
+        agent.send(.sessionStart(name: "grid", preview: true))
+        await waitUntil(20, "the preview") { self.streaming(sink, preview: true) == 1 }
+
+        let pid = try XCTUnwrap(processes.first).processIdentifier
+        kill(pid, SIGSTOP)
+        defer { kill(pid, SIGCONT) }
+        await waitUntil(9, "not responding") { agent.status().silentSince != nil }
+        for _ in 0..<5 {
+            agent.setEndpoint(nil)
+            agent.setEndpoint(endpoint)
+        }
+        agent.send(.sessionStart(name: "take", preview: false))
+        agent.showSetup()
+        await waitUntil(5, "the dead link to be dropped") { !agent.status().linked }
+        kill(pid, SIGCONT)
+
+        await waitUntil(30, "the link again") { agent.status().linked && agent.status().silentSince == nil }
+        await waitUntil(20, "the full session") { self.streaming(sink, preview: false) >= 1 }
+        await waitUntil(20, "its streams") { agent.readyStreams().isSuperset(of: ["screen", "mic", "talk"]) }
+        // Nothing late ends it or starts it a second time, and the link stays.
+        let pictures = sink.read { $0.pictures[.screen]?.count ?? 0 }
+        try await Task.sleep(nanoseconds: 3_000_000_000)
+        XCTAssertTrue(agent.status().linked)
+        XCTAssertEqual(streaming(sink, preview: false), 1)
+        XCTAssertEqual(streaming(sink, preview: true), 1)
+        XCTAssertTrue(agent.readyStreams().isSuperset(of: ["screen", "mic", "talk"]), "\(agent.readyStreams())")
+        XCTAssertGreaterThan(sink.read { $0.pictures[.screen]?.count ?? 0 }, pictures)
+        let status = agentStatus(agentBin, state)
+        XCTAssertNotNil(firstMatch(#"Session +(s\S+)"#, in: status), status)
+        agent.disconnect()
+    }
+
     private func streaming(_ sink: RecordingSink, preview: Bool) -> Int {
         sink.read { $0.signals.filter { $0 == .streaming(preview: preview) }.count }
     }

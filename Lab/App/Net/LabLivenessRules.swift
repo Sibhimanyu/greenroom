@@ -31,3 +31,31 @@ enum LabLivenessRules {
         "\(linked ? "Not responding" : "Reconnecting") \u{00B7} \(seconds) s"
     }
 }
+
+/// Control input for a machine that is not answering is dropped, not queued: queued clicks and keys would all arrive at
+/// once when the link recovers, long after the observer made them. The one exception is letting go of a key or a button
+/// whose press already went out, so nothing stays held down on the tester's Mac.
+struct LabInputGate {
+    private var keys = Set<String>()
+    private var buttons = Set<HostMouseButton>()
+
+    /// True: send it.
+    mutating func admit(_ input: LabControlInput, quiet: Bool) -> Bool {
+        switch input {
+        case .move, .scroll: return !quiet
+        case let .key(name, down, _):
+            guard down else { let held = keys.remove(name) != nil; return !quiet || held }
+            guard !quiet else { return false }
+            keys.insert(name)
+            return true
+        case let .button(_, _, button, action):
+            switch action {
+            case .up: let held = buttons.remove(button) != nil; return !quiet || held
+            case .down: guard !quiet else { return false }; buttons.insert(button); return true
+            case .click: return !quiet
+            }
+        }
+    }
+
+    mutating func reset() { keys = []; buttons = [] }
+}

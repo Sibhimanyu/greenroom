@@ -50,6 +50,14 @@ final class LabTalkSender {
         mic.end()
     }
 
+    /// One machine drops out of a talk that goes on for the others.
+    func drop(_ deviceID: String) {
+        lock.lock()
+        for c in targets where c.deviceID == deviceID { c.send(.talk(on: false)) }
+        targets.removeAll { $0.deviceID == deviceID }
+        lock.unlock()
+    }
+
     private func block(_ samples: [Float], start: Double) {
         lock.lock()
         if !targets.isEmpty {

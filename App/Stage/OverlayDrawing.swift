@@ -119,7 +119,8 @@ final class OverlayDrawing {
         // R44.6, R52: the chat is the comment column, bottom-left of the Chat box (or the picture), chats only. Reactions
         // float up the right side of the picture, or inside a design's Reactions box.
         if settings.chatOn {
-            out = column(OverlayRules.feed(messages: frame.messages, now: frame.now, maxRows: maxRows(for: regions.chat)),
+            out = column(OverlayRules.feed(messages: frame.messages, now: frame.now, maxRows: maxRows(for: regions.chat),
+                                           stays: settings.chatStays),
                          region: regions.chat, over: out)
         }
         if settings.reactionsOn {

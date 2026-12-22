@@ -1127,11 +1127,12 @@ final class SessionRecorder: StageFrameSink, StageLayerSink, StageOverlayFreeSin
         queue.async { [weak self] in self?.appendLayout(layout: layout, at: t) }
     }
 
-    /// A chat message went on the overlay (or came off), or a reaction arrived while Reactions were on. Any queue.
-    func noteOverlayEvent(_ entry: ProgramLayoutEntry) {
+    /// A chat message went on the overlay (or came off), or a reaction arrived that could be shown. `age`: seconds it had
+    /// already been up (a message from before the take, R133), so it replays as old as it was. Any queue.
+    func noteOverlayEvent(_ entry: ProgramLayoutEntry, age: Double = 0) {
         guard let t = positionNow() else { return }
         var e = entry
-        e.t = t
+        e.t = t - age
         queue.async { [weak self] in
             guard let self, let url = self.layoutURL, let line = ProgramLayoutStore.jsonLine(e) else { return }
             self.layoutTimeline?.entries.append(e)

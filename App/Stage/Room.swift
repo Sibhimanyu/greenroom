@@ -25,6 +25,8 @@ struct Room: Equatable {
     var recentSpeakers: [UInt32] = []
     var corner: Corner = DirectorRules.defaultCorner
     var widthFraction: Double = DirectorRules.defaultWidthFraction
+    /// R133: NOT the switches. The meeting has a chat (and reactions), so a scene's Chat or Reactions box resolves; what
+    /// shows is `OverlaySettings.effective(regions:)`.
     var chatOn = false
     var reactionsOn = false
 
@@ -96,10 +98,10 @@ enum RoomRules {
         room.ownScreenChosen = facts.ownScreenChosen
         room.corner = facts.corner
         room.widthFraction = facts.widthFraction
-        // R115.4: the chat and reactions the program draws (a Record take has neither), so a tile never counts them as on.
+        // R115.4, R133: whether there is a meeting chat (a Record take has none), so a tile counts a box only where it shows.
         let overlays = RecordModeRules.overlays(facts.overlaySettings, mode: facts.mode)
-        room.chatOn = overlays.chatOn
-        room.reactionsOn = overlays.reactionsOn
+        room.chatOn = overlays.available
+        room.reactionsOn = overlays.available
         var members: [RoomMember] = []
         var theirs: RoomRemoteShare?
         if !record {   // R36.3: Record mode has nobody else and no one else's share

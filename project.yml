@@ -275,6 +275,7 @@ targets:
       - path: App/Stage/ShotDesign.swift
       - path: App/Stage/SceneLibraryRules.swift
       - path: App/Stage/ShotBoxRules.swift
+      - path: App/Stage/ProgramLayoutSnapshot+Shot.swift
       - path: App/Stage/ShotOutlineRules.swift
       - path: App/Stage/Camera2Rules.swift
       - path: App/Stage/PhoneCameraRules.swift

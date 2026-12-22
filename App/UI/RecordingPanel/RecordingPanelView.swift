@@ -702,7 +702,9 @@ struct RecordingPanelView: View {
 
     // MARK: On the recording (R35.14)
 
-    private var overlaysOff: Bool { !s.overlays.chatOn && !s.overlays.reactionsOn }
+    /// R133: what the scene on air really adds, its boxes included.
+    private var shownOverlays: OverlaySettings { s.overlays.effective(in: s.shot.design) }
+    private var overlaysOff: Bool { shownOverlays.isOff }
 
     /// R36.3: the chat and reactions section is a meeting thing.
     private var showsOnRecording: Bool { RecordModeRules.showsOnTheRecording(mode: s.mode) }
@@ -737,7 +739,8 @@ struct RecordingPanelView: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 6) {
                 chatChip
-                chip("Reactions", on: s.overlays.reactionsOn, help: R.overlayCaption) { model.actions.setReactions(!s.overlays.reactionsOn) }
+                chip("Reactions", on: shownOverlays.reactionsOn, help: R.overlayCaption) { model.actions.setReactions(!s.overlays.reactionsOn) }
+                    .unavailable(because: R.boxKeepsOn("Reactions", switchOn: s.overlays.reactionsOn, shown: shownOverlays.reactionsOn))
                 Spacer(minLength: 0)
                 Button { model.actions.openStudioSettings() } label: {
                     Text("Settings\u{2026}").font(.system(size: 11, weight: .medium)).foregroundStyle(Brand.link)
@@ -775,7 +778,8 @@ struct RecordingPanelView: View {
 
     /// R44.6: Chat and Reactions are two plain chips.
     private var chatChip: some View {
-        chip("Chat", on: s.overlays.chatOn, help: R.overlayCaption) { model.actions.setChat(!s.overlays.chatOn) }
+        chip("Chat", on: shownOverlays.chatOn, help: R.overlayCaption) { model.actions.setChat(!s.overlays.chatOn) }
+            .unavailable(because: R.boxKeepsOn("Chat", switchOn: s.overlays.chatOn, shown: shownOverlays.chatOn))
     }
 
     // MARK: Key map (R35.2)

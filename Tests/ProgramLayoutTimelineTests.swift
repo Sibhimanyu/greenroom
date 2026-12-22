@@ -155,4 +155,86 @@ final class ProgramLayoutTimelineTests: XCTestCase {
         XCTAssertNil(decoded.look)
         XCTAssertNil(decoded.backgroundKind)
     }
+
+    // MARK: R133 a Chat box, recorded and replayed
+
+    private func program(_ roles: [ShotRole], settings: OverlaySettings = OverlaySettings()) -> ProgramLayoutSnapshot {
+        let design = ShotDesign(id: "custom-r133", name: "R", boxes: roles.enumerated().map { i, r in
+            ShotBox(id: "b\(i)", role: r, rect: UnitRect(x: Double(i) * 0.5, y: 0, w: 0.5, h: 1)) })
+        let sources = DirectorSources(ownerCameraOn: true, chatOn: settings.available, reactionsOn: settings.available)
+        return ProgramLayoutSnapshot.make(shot: .design(design), sources: sources, settings: settings, cameraShape: .rounded)
+    }
+    private func said(_ t: Double, _ id: String) -> ProgramLayoutEntry {
+        var e = ProgramLayoutEntry(t: t); e.chatShown = id; e.sender = "S"; e.text = "hi"; return e
+    }
+
+    // Spec: studio-recording R133
+    func testASceneWithAChatBoxIsRecordedShowingChatThatStays() {
+        let box = program([.myCamera, .chat])
+        XCTAssertTrue(box.chatOn)
+        XCTAssertEqual(box.chatStays, true)
+        XCTAssertNotNil(box.chatRegion)
+        let plain = program([.myCamera])
+        XCTAssertFalse(plain.chatOn, "no box, switch off")
+        XCTAssertNil(plain.chatStays)
+        var record = OverlaySettings(chatOn: true)
+        record = RecordModeRules.overlays(record, mode: .record)
+        XCTAssertFalse(program([.myCamera, .chat], settings: record).chatOn)
+    }
+
+    // Spec: studio-recording R133
+    func testReplayKeepsAChatBoxsMessagesAndFadesTheOthers() {
+        let line = timeline([ProgramLayoutEntry(t: 0, layout: program([.myCamera, .chat])), said(5, "a"),
+                             ProgramLayoutEntry(t: 100, layout: program([.myCamera]))])
+        let edits = TimelineEdits()
+        XCTAssertEqual(OverlayPlaybackRules.frame(at: 90, timeline: line, edits: edits)?.frame.messages.map(\.id), ["a"])
+        XCTAssertEqual(OverlayPlaybackRules.Prepared(line).frame(at: 90, edits: edits)?.frame.messages.map(\.id), ["a"])
+        XCTAssertNil(OverlayPlaybackRules.frame(at: 101, timeline: line, edits: edits), "the next scene has no box and the switch is off")
+        XCTAssertNil(OverlayPlaybackRules.Prepared(line).frame(at: 101, edits: edits))
+    }
+
+    // Spec: studio-recording R133 R63.6
+    func testAnOldFileWithoutChatStaysReplaysWithTheFade() throws {
+        let old = #"{"shot":"R","cameraShape":"rounded","chatOn":true,"reactionsOn":false,"boxes":[]}"#
+        let snapshot = try JSONDecoder().decode(ProgramLayoutSnapshot.self, from: Data(old.utf8))
+        XCTAssertNil(snapshot.chatStays)
+        let line = timeline([ProgramLayoutEntry(t: 0, layout: snapshot), said(5, "a")])
+        XCTAssertNotNil(OverlayPlaybackRules.frame(at: 6, timeline: line, edits: TimelineEdits()))
+        XCTAssertNil(OverlayPlaybackRules.frame(at: 60, timeline: line, edits: TimelineEdits()))
+        XCTAssertNil(OverlayPlaybackRules.Prepared(line).frame(at: 60, edits: TimelineEdits()))
+        let encoded = try XCTUnwrap(String(data: JSONEncoder().encode(snapshot), encoding: .utf8))
+        XCTAssertFalse(encoded.contains("chatStays"))
+    }
+
+    // Spec: studio-recording R133
+    func testATakeStartingLogsTheMessagesStillUpWithTheirAge() {
+        func m(_ id: String, at t: Double) -> OverlayMessage { OverlayMessage(id: id, sender: "x", text: "t", arrival: t) }
+        let all = (0..<8).map { m("m\($0)", at: Double($0)) }
+        var shown: Set<String> = ["from an earlier take"]
+        let events = OverlayPlaybackRules.takeStartChatEvents(messages: all, now: 100, shown: &shown)
+        XCTAssertEqual(events.map(\.message.id), ["m3", "m4", "m5", "m6", "m7"])
+        XCTAssertEqual(events.map(\.age), [97, 96, 95, 94, 93])
+        XCTAssertEqual(OverlayPlaybackRules.chatEvents(messages: all + [m("new", at: 101)], shown: &shown).map(\.id), ["new"],
+                       "none of the older ones is logged again as new")
+    }
+
+    // Spec: studio-recording R133
+    func testAMessageFromBeforeTheTakeIsInTheBoxAndNotInAFadingScene() {
+        let boxed = timeline([ProgramLayoutEntry(t: 0, layout: program([.myCamera, .chat])), said(-600, "a")])
+        XCTAssertEqual(OverlayPlaybackRules.frame(at: 0, timeline: boxed, edits: TimelineEdits())?.frame.messages.map(\.id), ["a"])
+        XCTAssertEqual(OverlayPlaybackRules.Prepared(boxed).frame(at: 0, edits: TimelineEdits())?.frame.messages.map(\.id), ["a"])
+        XCTAssertTrue(FinishedVideoRules.overlaysShow(timeline: boxed, edits: TimelineEdits(), range: nil))
+        let fading = timeline([ProgramLayoutEntry(t: 0, layout: program([.myCamera], settings: OverlaySettings(chatOn: true))),
+                               said(-600, "a")])
+        XCTAssertNil(OverlayPlaybackRules.frame(at: 0, timeline: fading, edits: TimelineEdits()))
+        XCTAssertFalse(FinishedVideoRules.overlaysShow(timeline: fading, edits: TimelineEdits(), range: nil))
+    }
+
+    // Spec: studio-recording R133
+    func testATakeWithNoChatBoxAndTheSwitchOffReplaysWithoutChat() {
+        var reaction = ProgramLayoutEntry(t: 2); reaction.reaction = "r"; reaction.glyph = "x"
+        let line = timeline([ProgramLayoutEntry(t: 0, layout: program([.myCamera])), said(1, "a"), reaction])
+        XCTAssertNil(OverlayPlaybackRules.frame(at: 2.5, timeline: line, edits: TimelineEdits()))
+        XCTAssertFalse(FinishedVideoRules.overlaysShow(timeline: line, edits: TimelineEdits(), range: nil))
+    }
 }

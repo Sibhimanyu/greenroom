@@ -16,9 +16,11 @@ extension ProgramLayoutSnapshot {
         // Every shot, built-in or designed, records the boxes the program draws (`ShotBoxRules`, R64.1).
         let made = ShotBoxRules.result(shot: shot, sources: sources)
         let boxes = made.boxes, chat = made.chatRegion, reactions = made.reactionsRegion
-        return ProgramLayoutSnapshot(shot: shot.label, cameraShape: "\(cameraShape)", chatOn: settings.chatOn,
-                                     reactionsOn: settings.reactionsOn, chatRegion: chat.map(LayerRect.init),
+        let shown = settings.effective(regions: OverlayRegions(chat: chat, reactions: reactions))   // R133
+        return ProgramLayoutSnapshot(shot: shot.label, cameraShape: "\(cameraShape)", chatOn: shown.chatOn,
+                                     reactionsOn: shown.reactionsOn, chatRegion: chat.map(LayerRect.init),
                                      reactionsRegion: reactions.map(LayerRect.init), boxes: boxes, look: look, lookImage: lookImage,
-                                     backgroundKind: backgroundKind, backgroundColour: backgroundColour)
+                                     backgroundKind: backgroundKind, backgroundColour: backgroundColour,
+                                     chatStays: shown.chatStays ? true : nil)
     }
 }

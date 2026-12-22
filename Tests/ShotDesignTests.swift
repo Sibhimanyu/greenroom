@@ -360,4 +360,15 @@ final class ShotDesignTests: XCTestCase {
         off.sharer = 7
         XCTAssertEqual(ShotDesignRules.sources(for: .sharer, off), [])
     }
+
+    // Spec: studio-recording R133
+    func testAChatBoxWithNoMessageSaysSoAndNeverNobodyNow() {
+        let d = design([.chat, .reactions, .share])
+        let meeting = sources(chat: true, reactions: true)
+        XCTAssertEqual(ShotEditorRules.emptyBoxes(d, meeting, hasMessages: false, hasReactions: false), ["b0", "b1", "b2"])
+        XCTAssertEqual(ShotEditorRules.emptyBoxes(d, meeting, hasMessages: true, hasReactions: true), ["b2"])
+        XCTAssertEqual(ShotEditorRules.emptyBoxLabel(.chat), "Chat: no messages yet")
+        XCTAssertEqual(ShotEditorRules.emptyBoxLabel(.reactions), "Reactions: none yet")
+        XCTAssertEqual(ShotEditorRules.emptyBoxLabel(.share), "\(ShotRole.share.title): nobody now")
+    }
 }

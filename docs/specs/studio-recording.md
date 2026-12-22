@@ -2434,3 +2434,13 @@ Owner (screenshots: Workspace 4 with the Meeting window at 8 of 12 and the Recor
 - R135.1. While the workspace in use places the Recording panel, its host is always its own window (`RecordingPanelRules.host(workspacePlaces:)`, `LayoutShareChoice.placesRecordingPanel`). Amends R14.6, which holds for every other workspace.
 - R135.2. The Meeting toolbar's Recording button, the shortcut and the menus open and close that window. Closed by the owner, it stays closed until Start, a workspace choice or Snap Back.
 - R135.3. Those three also move a panel out of the side column to its place (amends layouts-builder R51.4). A popped-out panel is left alone.
+
+### R133. A Chat or Reactions box always shows (2026-12-22, amends R44.6)
+
+A meeting scene with a Chat box showed no chat because "Chat on the recording" was off and overrode the box.
+
+- R133. While its scene is on air, a **Chat box** shows the chat and a **Reactions box** shows reactions, whatever the switches say. The switches (R44.6) decide only the scenes without that box. In a Chat box messages stay until newer ones push them out (no 7 s fade); scenes without one keep the fade. Reactions float away as before. Private messages never appear (R21.2), and Record and Stage takes, which have no meeting chat, show nothing. One rule decides it (`OverlaySettings.effective(regions:)`); the two facts behind it (`available`, `chatStays`) are never saved.
+  - The take's layout entries say what showed (`chatOn`, `reactionsOn`, and the optional `chatStays`; a file without it replays with the fade). Reactions that could show are logged to every meeting take, and a take that starts logs the newest messages already held, each with its age (a negative time), so a staying box replays as it looked.
+  - The marks that say what is on the recording (R30.6) and the panel's Chat and Reactions chips count the scene's boxes; a chip kept on by a box says so and cannot be turned off there.
+  - The scene editor says "Chat: no messages yet" and "Reactions: none yet" for empty boxes.
+- Status: built, unit-tested. Untested in the running app with a real meeting.

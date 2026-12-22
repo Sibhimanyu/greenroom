@@ -22,6 +22,7 @@ Greenroom's service has changed, so sessions with an audience, a presenter or a 
 - Deleting a session moves it to Recently deleted for 30 days.
 
 ## Fixed
+- A Chat or Reactions box in a scene always shows, even with its switch off, and messages stay in the Chat box until newer ones replace them.
 - The Recording panel opens where your workspace puts it, not inside the Meeting window.
 - A session that lost its Mac no longer stays "Live".
 - A session with no recording says so, and is not uploaded.

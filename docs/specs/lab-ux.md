@@ -2,6 +2,8 @@
 
 Design plan, written 2026-12-22. Applies to the host app (`Lab/App`) and to everything the agent shows on a tester's screen (`Lab/Agent/helper`). Follows [DESIGN.md](../../DESIGN.md) throughout: system font, mono only for machine facts, `Brand.green` from the asset catalog, lime only as a fill, Glass only for things that float, the window's own backdrop on pages, `.unavailable(because:)` on any faded button, `GreenroomSegmented` for switchers. Where this plan needs something DESIGN.md does not cover, it says so under "New to DESIGN.md".
 
+> **The host app's structure here is superseded by [lab-machines.md](lab-machines.md) (2026-12-22):** no sidebar, no Devices page, no New Session sheet, no separate control room. The tester-screen and set-up window sections still apply. Superseded sections are marked and kept as history.
+
 ## Who and what
 
 **The observer** sits at the host Mac for a whole session, often with a second observer beside them. They need four things at a glance: every tester's screen, who is talking, and whether recording is on. Everything else is one click away, never on screen by default.
@@ -18,6 +20,8 @@ Design plan, written 2026-12-22. Applies to the host app (`Lab/App`) and to ever
 
 ## Host app structure
 
+> **Superseded (2026-12-22)** by [lab-machines.md](lab-machines.md). Kept as history.
+
 One window, `NavigationSplitView` with a system sidebar:
 
 ```
@@ -33,6 +37,8 @@ Sidebar                      Content
 - A first run with no paired devices opens Devices with the setup guide (below).
 
 ## Devices
+
+> **Superseded (2026-12-22)** by [lab-machines.md](lab-machines.md). Kept as history.
 
 **Layout.** Two sections on the window backdrop:
 
@@ -67,6 +73,8 @@ The button is faded, and says why when pressed, while the device is in a session
 
 ## New Session
 
+> **Superseded (2026-12-22)** by [lab-machines.md](lab-machines.md). Kept as history.
+
 A sheet, not a wizard: one scrolling column, three groups, and the primary button pinned at the bottom.
 
 1. **Name.** Prefilled "Session, 22 Dec, 10:30".
@@ -76,6 +84,8 @@ A sheet, not a wizard: one scrolling column, three groups, and the primary butto
 **Start Session** opens the control room in its ready state. A device that is not connected is shown on its tile as waiting; the session can start without it.
 
 ## The control room
+
+> **Superseded (2026-12-22)** by [lab-machines.md](lab-machines.md). Kept as history.
 
 ```
 ┌ Toolbar ──────────────────────────────────────────────────────────────────┐
@@ -120,6 +130,8 @@ A sheet, not a wizard: one scrolling column, three groups, and the primary butto
 **Gaze calibration (Experimental).** From a tile's More menu, or automatically at Record when the option is on. The tile shows "Calibrating gaze… 4 of 9" over a dimmed picture while it runs. When it finishes, the tile caption says "Gaze calibrated", or in amber "Gaze calibration was rough. Ask Ana to sit square to the camera and try again." when the error is over 15%.
 
 ## Sessions and the session page
+
+> Sessions is now a tab beside Machines ([lab-machines.md](lab-machines.md)). The session page still applies.
 
 **Sessions** is a browse grid (borderless tiles on the backdrop, keyboard focus ring, no lasting selection): each tile is a mosaic of the devices' first screens, the session name, date, length, and testers. A toolbar search filters by name, tester or note text. Sorted newest first.
 
@@ -173,6 +185,8 @@ Everything here is drawn by the helper on its overlay panel. It is non-activatin
 
 ## Setting up a tester Mac
 
+> On the control room, pairing is now **+ Add machine**, then **Pair** ([lab-machines.md](lab-machines.md)). Where this section says Devices, a tile or New Session, read the Machines grid, a card and Record. The set-up window on the tester Mac has not been updated yet and still says Devices.
+
 The one exception to "nothing on the tester's screen": a normal, focused window, only while there is something to set up, never during a session. A small header shows the three steps.
 
 1. **Allow.** "Allow Greenroom Lab on this Mac", one sentence why, and a row per permission with its symbol, one line of why and its state: Allow, "Waiting for System Settings…", or a green "✓ Allowed". **Allow all** walks camera, microphone, screen, accessibility, input monitoring, opening the System Settings pane only where a switch is needed, with the hint "Switch on Greenroom Lab Helper in System Settings, then come back." Camera, microphone and screen are required; the other two are marked Optional and have **Skip for now**. The helper restarts itself when macOS needs it to.
@@ -184,6 +198,8 @@ A Mac that is already allowed and paired never sees it. `grlab setup` and **Show
 The control room's half: the setup guide (install, click Allow all, press Pair, with a small picture of the tester's window); Nearby rows say "Setting up permissions…" or "Ready to pair"; a paired tile with something off says "Needs permission on this Mac: …" in amber with the Show setup button, faded with a reason during a session or when the Mac is away; for 30 s after pairing the tile says "Ready for a session" and "Start a session: New Session". Both Macs take their words from `HelperSetupRules.swift`.
 
 ## Keyboard
+
+> **Superseded (2026-12-22)** by [lab-machines.md](lab-machines.md). Kept as history.
 
 | Action | Keys |
 |---|---|
@@ -208,6 +224,8 @@ These need the owner's approval before they become DESIGN.md rules. Until then t
 
 ## Build order
 
+> UX1 and UX2 built the structure that [lab-machines.md](lab-machines.md) has since replaced.
+
 1. **UX1: Structure and look (built 2026-12-22; renders in `.context/lab-ux-renders/`; untested on a live Mac: real window chrome, sidebar selection, drag, hold keys).** The sidebar, toolbar, Devices with Nearby, the setup guide, the pairing sheet with digit boxes and its states, New Session, and Sessions as a browse grid.
 2. **UX2: The control room (built 2026-12-22; renders in `.context/lab-ux-renders/`; untested on a live Mac: real window chrome, sidebar selection, drag, hold keys).** Toolbar status, the grid and tiles, focus with the inspector, notes, the shortcuts and the Session menu.
 3. **UX3: The session page (built 2026-12-22; renders in `.context/lab-ux-renders/`; untested on a live Mac: real window chrome, sidebar selection, drag, hold keys); the Transcript tab lists when each side spoke, because words are not transcribed.** Player, segmented testers, timeline lanes, the inspector tabs and the Heatmaps tab.
@@ -223,5 +241,7 @@ UX4 notes: `pairing.update`, `identify` and `gaze.skipped` are in `PROTOCOL.md` 
 - Identify stays.
 
 ## Live view, full screen, volume (2026-12-22)
+
+> **Superseded (2026-12-22)** by [lab-machines.md](lab-machines.md). Kept as history.
 
 See docs/specs/lab.md R47 to R49. Devices: a click on an online laptop opens it live (the Live page; toolbar "Record" and "Close"); the tile header gains ×. A controlled tile shows **Full screen** (⌃⌘F) beside its green banner. **Volume and Brightness…** in a tile's More menu opens a small popover of sliders. There are no tasks anywhere.

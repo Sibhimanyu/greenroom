@@ -4,7 +4,9 @@ Plan: the Phase 1 plan pasted 2026-12-21 (host app, agent, local pairing and rec
 
 ## Terms
 
-**Lab** is the host app on the observer's Mac. **Agent** (`grlab`) runs on each tester device. **Device** is a tester computer with an agent. **Session** is one lab study: its devices and the takes recorded in it. **Take** is one recording inside a session (the same word as in Greenroom). **Control room** is the live screen of a session.
+**Lab** is the host app on the observer's Mac. **Agent** (`grlab`) runs on each tester device. **Device** is a tester computer with an agent. **Session** is one lab study: its devices and the takes recorded in it. **Take** is one recording inside a session (the same word as in Greenroom). **Machine** is what the app calls a paired device. **Control room** was the live screen of a session; it is now the Machines grid and the machine windows.
+
+The host app's structure is described in [lab-machines.md](lab-machines.md). Where an older requirement below talks about a sidebar, a Devices screen, a New Session sheet or a control room page, lab-machines.md wins.
 
 ## Hard rules
 
@@ -42,12 +44,12 @@ Plan: the Phase 1 plan pasted 2026-12-21 (host app, agent, local pairing and rec
 
 ## Phase 1 requirements
 
-### R6. Devices screen
+### R6. Paired machines (was the Devices screen)
 
-- Lists paired devices with three states in Greenroom's own words (`WifiLink`): Connected (a control link is open), Ready (paired and found, no link), Not connected (not found). Order: Connected, Ready, Not connected, then by name.
-- Each row has a "..." menu and right-click menu with Remove, with a confirmation (wording from `WifiDeviceRules`). Remove forgets the device here.
+- The Machines grid shows one card per paired machine, with a one-word state (lab-machines.md, "The Machines grid").
+- Each card has a ⋯ menu and a right-click menu with Remove (under Agent), with a confirmation (wording from `WifiDeviceRules`). Remove forgets the device here.
 - Lab does not use `WifiDeviceBook`: that is a one-live-socket machine for phones, and Lab holds several live devices at once.
-- Status: built (M1) (`LabDeviceRules`, `LabDevicesView`).
+- Status: built (`LabMachinesView`, `LabMachineRules`). The M1 Devices screen is gone.
 
 ### R7. Paired devices persist
 
@@ -61,7 +63,7 @@ Plan: the Phase 1 plan pasted 2026-12-21 (host app, agent, local pairing and rec
 
 ### R9. Pair a device: click Pair, read the code off the tester's screen
 
-- Agents announce themselves with Bonjour. The Devices screen lists found-but-unpaired devices, each with a **Pair** button (the same row style as paired devices); an empty network says what to do ("Install the agent on a lab device and start it").
+- Agents announce themselves with Bonjour. **+ Add machine** lists found-but-unpaired machines, each with a **Pair** button, and the Machines grid shows a "ready to pair" banner. With nothing paired, the grid shows the setup steps.
 - Pressing Pair opens a sheet and asks the agent for a code (`pair.request`, R41). The code appears **on the tester's screen**, never on the host. The sheet says "Type the code shown on <device>'s screen" and takes 6 digits (digits only, at most six, "123 456" or "123-456" accepted; Pair is dimmed with a reason until six digits are typed). Cancel (button, Esc, closing the sheet) withdraws the request and the card goes away.
 - If the device cannot show a code (`no_display`: no helper connected, nobody signed in) the sheet says to run `sudo grlab pair` on the device and type that code instead. `busy` and `rate_limited` have their own words.
 - Status: built (`LabPairingRules`, `LabPairSheet`, `LabPairRequestClient`). Real pairing: R11, R35, R41.
@@ -79,33 +81,33 @@ Plan: the Phase 1 plan pasted 2026-12-21 (host app, agent, local pairing and rec
 ### R12. Sessions screen
 
 - Lists the session folders found under `~/Documents/Greenroom Lab/`, newest first, each with date and device count. A folder without `lab-session.json` is not listed. Empty state when there are none.
-- Status: built (M1) (`LabSessionStore.list`, `LabSessionsView`).
+- Status: built (M1) (`LabSessionStore.list`, `LabSessionsView`). It is the Sessions tab.
 
-### R13. Session setup
+### R13. Session setup (replaced 2026-12-22)
 
-- A sheet: name, devices, starting network per device. Create is dimmed with a reason until the name is real (not only separators), at least one device is picked, and every picked device is still paired.
-- Status: built (M1) (`LabSessionRules`, `LabSessionSetupSheet`).
+- There is no New Session sheet. The first Record makes the session: a default name, the recorded machines, and each machine's name as its tester label. Record the camera and calibrate gaze are in Settings.
+- Status: built (`LabControlRoomModel.record`, `LabSettingsView`).
 
 ### R14. The session folder
 
-- Create makes `~/Documents/Greenroom Lab/<Name> - <date>/` (a repeat gets "(2)"), holding `session.json` (shared `SessionMetadata`, title and `kind` "lab") and `lab-session.json` (devices).
+- The first Record makes `~/Documents/Greenroom Lab/<Name> - <date>/` (a repeat gets "(2)"), holding `session.json` (shared `SessionMetadata`, title and `kind` "lab") and `lab-session.json` (devices).
 - Lab's own fields live in `lab-session.json` and not in `session.json` because shared code rewrites `session.json` as `SessionMetadata` and would drop unknown fields.
 - Later takes add `T layers/`, `T voices/`, `T.lab.jsonl`, `T.<Device>.events.json`, `notes.jsonl` and `take-in-progress.json`, every name through `TakeFiles` first.
 - Status: built (M1) for the folder and the two files.
 
-### R15. At most four devices per session
+### R15. At most four machines per recording
 
-- A session uses up to 4 devices (owner, 2026-12-21). This sets the decode and disk budget (HEVC layers run about 4 to 5 Mbps each, so about 8 layers plus voices at most). The fifth device cannot be ticked and says why.
+- A recording takes up to 4 machines (owner, 2026-12-21). This sets the decode and disk budget (HEVC layers run about 4 to 5 Mbps each, so about 8 layers plus voices at most). Record all is faded, and says why, when more are connected. More can be paired.
 - Status: built (M1) (`LabDeviceRules.maxDevicesPerSession`).
 
 ### R16. Tasks (removed 2026-12-22)
 
-- Lab has no tasks: none in New Session, the control room, the log or the player. A `lab-session.json` with a `tasks` list still opens (the list is ignored), and a take whose log holds `task.*` lines still opens (those lines are left out).
+- Lab has no tasks anywhere: not in the app, the log or the player. A `lab-session.json` with a `tasks` list still opens (the list is ignored), and a take whose log holds `task.*` lines still opens (those lines are left out).
 
 ### R19. Control room placeholder
 
 - Opening or creating a session shows a Control room screen. In M1 it is an empty state naming the session, with a back link. M2 fills it in (`ControlRoomView` is the slot).
-- Status: replaced by the real control room in M2 (R24).
+- Status: replaced by the control room in M2 (R24), then by machine windows (lab-machines.md).
 
 ### R23. Look and feel
 
@@ -115,7 +117,7 @@ Plan: the Phase 1 plan pasted 2026-12-21 (host app, agent, local pairing and rec
 
 ### R24. Control room (M2)
 
-- A grid of device tiles, each the tester's screen with their camera in a corner; click to focus. Per tile: tester audio level and mute, talk button, pen tools, take control. Across the top: Record, Pause, Stop, the take clock, and a notes field that stamps each note on the take clock.
+- Superseded by lab-machines.md: a grid of machine cards, and one window per machine with View / Control, talk, listen, draw and Record. Notes are a field in the main window while anything records, and in a machine's inspector.
 - Pen tools draw over a tile, and marks go to the agent in device-normalised (0 to 1) coordinates. A talk button sends the observer's voice to one device or all.
 - The Lab target will not add a pixel-buffer entry point to `TakeLayers` (that file is shared and untouched). Lab builds a `StageLayerFrame` from each incoming pixel buffer (or wraps it) and calls the existing `TakeLayers.offer(_:mapped:)`.
 - Status: built (M2). Details in R29 to R33. Untested by eye: the UI was never launched.
@@ -146,7 +148,7 @@ Plan: the Phase 1 plan pasted 2026-12-21 (host app, agent, local pairing and rec
 
 ### R30. Recording a take (M2)
 
-- Record starts a take on every connected device in the session; devices with no link are left out and the console says how many record (`LabConsoleRules.recordingNote`). Pause and Resume cut the pause out of every track (`PauseClock`, via `LabTakeClock`). Stop closes everything, then reads each tester voice for speech (R31).
+- Record starts a take on the chosen machines that are connected (one, a selection, or Record all; 4 at most). A machine joins a recording only at its start. Pause and Resume cut the pause out of every track (`PauseClock`, via `LabTakeClock`). Stop closes everything, then reads each tester voice for speech (R31).
 - Session folder per take `Take N`: `Take N layers/<Device>/` (`screen.mp4`, `camera.mov`, `layers.json`), `Take N voices/` (`<Device> mic.m4a`, `Control room.m4a`, `voices.json`), `Take N.lab.jsonl` then `Take N.lab.json`, `Take N.<Device>.events.json` (clicks and keys, with the same privacy rules as `InputEventTracker`), `notes.jsonl` (session level; each note's `timedFrom` is the take). `Take N.mp4` is never written: it is only the name the shared file helpers take their stem from. Names come from `LabTakeFiles` (a Lab equivalent of `TakeFiles`, which it calls).
 - A take marker (`TakeMarkerStore`, `Take N.mp4` in the marker's `take-in-progress.json`) exists while recording. The Mac stays awake while a take runs (`StayAwake`).
 - Disk watchdog every 5 s from Lab's own folder: under 4 GB a warning, under 2 GB the take stops itself with "The take was stopped because under 2 GB of disk is left. Everything recorded so far is saved."
@@ -155,8 +157,8 @@ Plan: the Phase 1 plan pasted 2026-12-21 (host app, agent, local pairing and rec
 
 ### R31. Control room console (M2)
 
-- Top bar: Record, Pause or Resume, Stop (dimmed with a reason via `.unavailable(because:)`), the take clock, "Talk to all", then notes at the bottom. A note is stamped where its first keystroke fell and written to `notes.jsonl`; notes need a running take.
-- Tile: tester screen with camera in a corner, level meter and mute, hold-to-talk, pen tools (R32), take-control button (logs `control.start` and `control.end` and tells the device; injection is M7). A device that drops during a take logs `device.lost` and its tile says so.
+- Top bar: Record all, or the take clock with Pause or Resume and Stop while recording (dimmed with a reason via `.unavailable(because:)`). A note is stamped where its first keystroke fell and written to `notes.jsonl`; notes need a running take.
+- Machine window: tester screen with camera in a corner, listen, hold-to-talk, pen tools (R32) and the View / Control switch (logs `control.start` and `control.end` and tells the device; injection is M7). A device that drops during a take logs `device.lost` and its window says so.
 - Tester speech: after Stop, each tester voice is read with Greenroom's `SpeechActivity` and the spans become `tester.speech` events.
 - Status: built (M2).
 
@@ -180,7 +182,7 @@ Plan: the Phase 1 plan pasted 2026-12-21 (host app, agent, local pairing and rec
 ### R35. Host identity, trust store, pairing (M4)
 
 - The host's own P-256 self-signed identity (`LabHostIdentity`; the pattern of `WifiCamIdentity`, with Lab's folder) and a trust store (`LabTrustStore`), both files in Lab's support folder: `lab-host.p12` with its password in `lab-host.pass`, and `lab-trust.json`. A new identity is made only when there is no `.p12`; one that no password opens is renamed to `lab-host.p12.broken-<seconds>` first. Fingerprints are SHA-256 of the DER certificate, lowercase hex. Both sides pin: the host's TLS verify block accepts only the stored fingerprint; the agent serves only paired hosts on everything but the `pair` stream (its TLS handshake admits any certificate so a host can ask for a code).
-- Pairing is PROTOCOL.md section 5 through the Rust library (`LabPairingSession`): the agent's claimed fingerprint must equal the one seen in TLS; both MACs cover both fingerprints. The Pair button is on the device's own row (so a try is never spent on the wrong device); the person types the code shown on that device's screen and sees the agent's own `tries_left`; three wrong codes close the window and the sheet says so. Failures have words: not reachable, window closed, wrong code (N left), not trusted (a different key), timed out.
+- Pairing is PROTOCOL.md section 5 through the Rust library (`LabPairingSession`): the agent's claimed fingerprint must equal the one seen in TLS; both MACs cover both fingerprints. The Pair button is on the device's own row in Add machine (so a try is never spent on the wrong device); the person types the code shown on that device's screen and sees the agent's own `tries_left`; three wrong codes close the window and the sheet says so. Failures have words: not reachable, window closed, wrong code (N left), not trusted (a different key), timed out.
 - Status: built (M4). Tested: fingerprint and trust rules, a wrong code then the right code against a real `grlab` (loopback test).
 
 ### R36. The real connection (M4)
@@ -196,7 +198,7 @@ Plan: the Phase 1 plan pasted 2026-12-21 (host app, agent, local pairing and rec
 
 ### R39. Take control (M7 host side)
 
-- The tile's "Take control" asks the agent (`control.start`), waits for `control.started` or `control.denied` (the sentence says why), and only then forwards the mouse (move throttled to 60 Hz, clicks, scroll) and keys over the focused tile as `control.*`, mapped to 0 to 1 device coordinates (`LabControlInputRules`). While in control the tile has a green border and a banner; Esc or the button releases it (Shift-Esc sends Escape; command shortcuts other than Q, W, M, H go to the device). `control.start`, `control.click` and `control.end` are logged.
+- **Control** (the window's View / Control switch, or a card's Control) asks the agent (`control.start`), waits for `control.started` or `control.denied` (the sentence says why). A click on the screen then captures the keyboard and pointer, and the mouse (move throttled to 60 Hz, clicks, scroll) and keys go to the tester as `control.*`, mapped to 0 to 1 device coordinates (`LabControlInputRules`). Every key goes there, Esc and ⌘ chords included, except ⌃⌘F. Press and release ⌃⌥, or click outside the screen, to get the keyboard back; switching to View or closing the window ends control. The screen has a green border while captured. Keys macOS keeps are in **Send keys**, with **Type text…**. `control.start`, `control.click` and `control.end` are logged.
 - Status: built. Tested: coordinate and key mapping, the click injected on the device in the loopback test (selftest injector). Not tested: real CGEvent injection (needs Accessibility on a lab Mac), the capture view by hand.
 
 ### R40. Linking the pairing library (M4)
@@ -226,7 +228,7 @@ Plan: the Phase 1 plan pasted 2026-12-21 (host app, agent, local pairing and rec
 ### R44. Gaze heatmap from the webcam (EXPERIMENTAL)
 
 - Everything about gaze is labelled **Experimental**: a tag next to the Gaze option and over the picture, "Experimental" in the control room toggle, in the exported file's name (`Take 2 Pixel Gaze (Experimental) heatmap.png`) and caption, in `gaze.json` (`"experimental": true`) and here. It runs on this Mac only: no cloud, no new dependency (Vision and AVFoundation).
-- Calibration, during a take. Each tile has a **Calibrate gaze (Experimental)** button (dimmed with its reason when the device is not connected, no take is running, or it sends no camera), and the top bar has **Calibrate gaze at start (Experimental)**, which runs it on every device with a camera as Record is pressed (off by default, remembered). The host sends `gaze.calibrate {calibration_id, points (nine, a snake across the screen, kept 10% off the edges), dwell_ms 1500}` (PROTOCOL.md 6.9); the agent forwards it to the helper, which, after an 0.8 s lead-in, shows each dot on its overlay panel for the dwell (big, opaque: white ring with a dark halo, ink disc, lime centre, a ring closing in; click-through; excluded from the screen capture like marks) and answers `gaze.calibrated` with each dot's start and end on the agent clock. The host converts to the take clock and logs one `gaze.calibration` event per dot (`x`, `y`, `t`, `endMs`); the timeline shows one line per calibration. Calibration is required during the take and re-done per take: the dots' times are what tie camera frames to screen positions, so a calibration outside a take would have no frames to apply to.
+- Calibration, during a take. A recorded machine's inspector has a **Calibrate Gaze (Experimental)** button (dimmed with its reason when the device is not connected or sends no camera), and Settings has **Calibrate gaze when a recording starts** (Experimental), which runs it on every recorded device with a camera (off by default, remembered). The host sends `gaze.calibrate {calibration_id, points (nine, a snake across the screen, kept 10% off the edges), dwell_ms 1500}` (PROTOCOL.md 6.9); the agent forwards it to the helper, which, after an 0.8 s lead-in, shows each dot on its overlay panel for the dwell (big, opaque: white ring with a dark halo, ink disc, lime centre, a ring closing in; click-through; excluded from the screen capture like marks) and answers `gaze.calibrated` with each dot's start and end on the agent clock. The host converts to the take clock and logs one `gaze.calibration` event per dot (`x`, `y`, `t`, `endMs`); the timeline shows one line per calibration. Calibration is required during the take and re-done per take: the dots' times are what tie camera frames to screen positions, so a calibration outside a take would have no frames to apply to.
 - Estimate, after the take (like `tester.speech`; `LabGazeAnalyzer`): the device's camera layer is read at about 10 frames a second, Vision's `VNDetectFaceLandmarksRequest` finds the face, and `LabGazeRules.features` makes 10 numbers: each pupil's place inside its eye outline, head yaw, pitch and roll, the face box's centre and size. A ridge regression (pure Swift, `LabRidgeModel`, standardised inputs, lambda 1) fits features to 0..1 screen position on the frames inside each dot's window, skipping the first 400 ms of each dot (the eyes are still travelling); every frame with a face and confidence of 0.3 or more is predicted, then smoothed (median of 5, then exponential 0.4, per stretch; a gap over 0.5 s starts a new one) and clamped to the screen. `Take N.<Device>.gaze.json` holds `t`, `x`, `y`, `c` and the calibration: mean error on the calibration points in percent of the screen's width, and the frames used. No calibration, no camera layer, fewer than 24 usable calibration frames or fewer than 4 dots seen: no estimate.
 - Heatmap: the Gaze option uses `LabHeatmapRules` like the pointer (dwell-weighted, wider blur) and shows "Calibration error about N% of the screen", with a warning when the take was not calibrated, nothing was estimated, or the error is over 15%. The error is measured on the calibration points, so it flatters the rest of the screen.
 - What to expect: a few centimetres at best on a laptop with the head still and the face well lit from the front; worse with head movement, glasses glare, a dim room or a camera that is blocked or off-axis (an external monitor with a laptop camera, for instance). It tells you which half of a screen, or which block, drew the eye, not which word. It is a research aid, not a measurement; do not report a gaze map without its calibration error. If it is not accurate enough, the upgrade is a hardware eye tracker (Tobii or similar), which would write the same `gaze.json` shape.
@@ -276,8 +278,8 @@ None of this is edited or called in M1. M2 must route around it (a Lab-side wrap
 
 ### R45. Updating agents on request
 
-- The host learns the newest agent from the GitHub releases of `Sibhimanyu/greenroom` (newest non-draft `lab-agent-v*` with its tarball and `.sha256`), unauthenticated, at most once an hour (at launch and when Devices opens), cached in Lab's defaults, silent offline (`LabReleaseCheck`, `LabUpdateRules`). It learns each device's version from `hello` (a short link of its own when Devices opens).
-- Updates are **only on request** (owner decision): Update on the Devices tile or its ⋯ menu, never automatic. Never while the device is part of an open session, whether or not a take runs; the control room tile shows the line with the button faded and saying why.
+- The host learns the newest agent from the GitHub releases of `Sibhimanyu/greenroom` (newest non-draft `lab-agent-v*` with its tarball and `.sha256`), unauthenticated, at most once an hour (when the main window or Add machine opens), cached in Lab's defaults, silent offline (`LabReleaseCheck`, `LabUpdateRules`). It learns each device's version from `hello` (a short link of its own at the same moments).
+- Updates are **only on request** (owner decision): Update in a card's ⋯ menu (under Agent) or in the machine window's inspector, never automatic. Never while the machine is being recorded; the button is faded and says why.
 - `agent.update` and its safety checks and rollback: PROTOCOL.md 6.11. Terminal: `sudo grlab update [--version X.Y.Z] [--dry-run]`.
 - Status: built. Tested: version and release rules, tile states, the release cache; agent refusals, the swap, confirm and rollback in a temp install root with `launchctl` stubbed; a refusal from a real agent over the real connection. Not done: an update as root on a real Mac.
 
@@ -301,23 +303,21 @@ Taken out for now, kept in git history:
 
 ## Live view and tester controls (2026-12-22)
 
-### R47. Live view from Devices
+### R47. Live view in a machine window
 
-- A click on a paired device that is on the network opens it live: no New Session sheet. Screen, Listen, Talk, Draw, Control, full screen, volume and brightness all work. **Nothing is recorded and nothing is written to disk until Record.** An offline device's click shows its details, as before (and the tile menu has Details).
-- Another click adds that laptop to the same page, four at most (`LabLiveRules.openBlockReason`). Testers are "Tester 1", "Tester 2", ... in the order opened.
-- Record makes a normal session ("Session, 22 Dec, 10:30", today's defaults) with the laptops on the page and records a take; it shows in Sessions. A laptop added after that joins the session's list, and is recorded from the next take.
-- Each tile's × returns that laptop (dimmed while it is in a running take). "Close" (before Record) or "End Session" returns them all.
+- (Replaces "Live view from Devices"; see lab-machines.md.) The Machines grid shows a small live picture of each machine. Double-clicking a card opens it in its own window; several can be open. **Nothing is recorded and nothing is written to disk until Record.**
+- Screen, Listen, Talk, Draw, Control, full screen, volume and brightness work in the window. Closing it ends control, drawing and listening there.
+- A tester's label is the machine's name.
 - A connection that is not ready after 8 s is given up and tried again (`LabTLSChannel.connectTimeout`).
-- The same model and view as the control room (`LabControlRoomModel` with no session yet).
 
 ### R48. Full screen while controlling
 
-- **Full screen** on a controlled tile, or ⌃⌘F, opens a borderless window over the observer's display with the tester's screen letterboxed at its own shape; the pointer maps through that rectangle and the black bars send nothing.
-- Every key goes to the tester, Esc and ⌘Q included; only ⌃⌘F stays, and leaves. Keys macOS itself takes first (⌘Tab, ⌘Space, Mission Control, media keys) do not reach the tester.
+- Control opens full screen or the machine window, as set in Settings (default full screen); holding ⌥ does the other one. **Full screen** in the window's toolbar, or ⌃⌘F, opens a borderless window over the observer's display with the tester's screen letterboxed at its own shape; the pointer maps through that rectangle and the black bars send nothing.
+- Every key goes to the tester, Esc and ⌘Q included. ⌃⌘F leaves full screen; ⌃⌥ gives the keyboard back. Keys macOS itself takes first (⌘Tab, ⌘Space, Mission Control, media keys) do not reach the tester.
 - The pointer at the top edge shows a bar: **Exit full screen**, **End control**. Ending control by any route leaves full screen. Host only.
 - The picture is the session's stream (long edge 1920 px), scaled.
 
 ### R49. Volume and brightness
 
-- A tile's More menu, **Volume and Brightness…**: a volume slider, Mute, and a brightness slider, showing what the device reports (`device.levels`; agent 0.1.3). A value the Mac cannot set (an output without volume, an external display) is off with the reason. With an older agent the whole item is off.
+- **Volume** and **Brightness** in the machine window's toolbar (also a card's ⋯ menu under Sound and Display, and the selection bar for several): a volume slider, Mute, and a brightness slider, showing what the device reports (`device.levels`; agent 0.1.3). A value the Mac cannot set (an output without volume, an external display) is off with the reason. With an older agent they are off.
 - The host sends `device.set_volume` and `device.set_brightness` (PROTOCOL.md). During a take each committed change is logged (`device.volume`, `device.brightness`).

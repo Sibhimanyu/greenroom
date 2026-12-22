@@ -18,7 +18,7 @@ There is no separate lab network. The control room and the tester devices are on
 ## 2. The control room (the host)
 
 1. Build: `Lab/scripts/check.sh` builds everything Lab needs (it also builds the pairing library, the debug `grlab` and the helper if they are missing) and runs the tests. The app is `GreenroomLab` in `.build/LabDerivedData/Build/Products/Debug/`.
-2. Open Greenroom Lab > Devices. Devices found on the network that are not paired yet are listed with a **Pair** button.
+2. Open Greenroom Lab and press **+ Add machine** (⌘N). The sheet has the install command, and the machines found on the network that are not paired yet, each with a **Pair** button. A banner on the Machines grid also says when one is ready to pair.
 3. macOS asks once to allow Greenroom Lab to find devices on the local network. Allow it, or discovery is silent.
 4. The host's own identity (a self-signed certificate) is made on first use and kept in the Lab folder; its password is beside it in `lab-host.pass`. Trusted agents are kept there too, in `lab-trust.json`.
 
@@ -72,19 +72,19 @@ Publishing (maintainer): `Lab/scripts/release-agent.sh` builds the package and p
 
 Agents never update by themselves. To publish an update: raise `version` in `Lab/Agent/Cargo.toml`, run `Lab/scripts/release-agent.sh`, then run the `gh release create lab-agent-v<version>` command it prints. Both assets matter (the tarball and its `.sha256`), and the release must not be a draft.
 
-Greenroom Lab asks GitHub for the newest `lab-agent-v*` release when it starts and when Devices opens, at most once an hour. A laptop on an older version shows **Update available (0.1.0 → 0.2.0)** on its Devices tile. Press **Update**: it goes through Downloading, Checking, Installing and Restarting, then says **Updated to 0.2.0**. Update is faded while the laptop is in a session (end the session first) or not on the network. The laptop needs internet access to github.com.
+Greenroom Lab asks GitHub for the newest `lab-agent-v*` release when its main window or the Add machine sheet opens, at most once an hour. A laptop on an older version shows **Update available** on its card. Press **Update to 0.2.0** in the card's ⋯ menu (under Agent), or **Update** in its window's inspector: it goes through Downloading, Checking, Installing and Restarting, then says **Updated to 0.2.0**. Update is faded while the laptop is being recorded (stop first) or is not on the network. The laptop needs internet access to github.com.
 
-If the new version does not start within 30 seconds, the laptop puts the old one back by itself and the tile says so. The same update can be run on the laptop: `sudo grlab update` (`--version X.Y.Z` for a particular one, `--dry-run` to read the steps first). Going back to an older version is done with the install command and `GRLAB_VERSION`.
+If the new version does not start within 30 seconds, the laptop puts the old one back by itself and the card says so. The same update can be run on the laptop: `sudo grlab update` (`--version X.Y.Z` for a particular one, `--dry-run` to read the steps first). Going back to an older version is done with the install command and `GRLAB_VERSION`.
 
 A laptop whose agent is from before this feature needs the install command once. The log of an update is in `sudo grlab logs`.
 
 ### Permissions on the tester Mac
 
-The helper needs these, and its set-up window asks for each. Camera and Microphone have a macOS prompt; Screen Recording, Accessibility and Input Monitoring are a switch for **Greenroom Lab Helper** in System Settings > Privacy & Security, which the window opens. The first three rows are required. Reopen the window with `grlab setup` on the tester Mac, or **Show setup** on its Devices tile; `sudo grlab status` lists the state of each. If the helper is not in a list, log out and in once.
+The helper needs these, and its set-up window asks for each. Camera and Microphone have a macOS prompt; Screen Recording, Accessibility and Input Monitoring are a switch for **Greenroom Lab Helper** in System Settings > Privacy & Security, which the window opens. The first three rows are required. Reopen the window with `grlab setup` on the tester Mac, or **Show setup** on its card; `sudo grlab status` lists the state of each. If the helper is not in a list, log out and in once.
 
 | Permission | Needed for | Without it |
 |---|---|---|
-| Screen & System Audio Recording | the tester's screen | no screen picture; the tile says why |
+| Screen & System Audio Recording | the tester's screen | no screen picture; the card says why |
 | Camera | the tester's face (and, with the experimental gaze heatmap, where they look) | no camera picture, no gaze heatmap |
 | Microphone | the tester's voice | no tester audio |
 | Input Monitoring | the tester's clicks and keys in the event log | no `input.event`s |
@@ -98,17 +98,24 @@ The helper needs these, and its set-up window asks for each. Camera and Micropho
 
 ## 4. Pairing
 
-1. On the tester Mac the agent is already running and announcing itself, and the set-up window is on "Now pair this Mac". On the control room: Devices. The tester Mac appears under Nearby with a **Pair** button ("Setting up permissions…" until the required ones are allowed; pairing works either way).
+1. On the tester Mac the agent is already running and announcing itself, and the set-up window is on "Now pair this Mac". On the control room: **+ Add machine**. The tester Mac appears under Nearby machines with a **Pair** button ("Setting up permissions…" until the required ones are allowed; pairing works either way). The window on the tester Mac may still say "Devices"; use **+ Add machine**.
 2. Click **Pair**. The code appears in the set-up window; if that window is closed, a white card appears in the middle of the **tester's screen**: "Pairing with <control-room name>" and a 6-digit code, with a countdown (5 minutes). The code is shown only there; it is never sent to the control room.
 3. The Pair sheet on the control room says "Type the code shown on <device>'s screen". Type it, Pair. **Three wrong codes close the window** (the card goes away; click Pair again for a new code). Cancel closes the window and hides the card.
-4. Success: the device appears in Devices with its name and the card disappears. The two Macs now remember each other's certificate fingerprint; nothing else can connect to the agent, and the host will connect to nothing else.
+4. Success: the machine appears as a card in the Machines grid and the code card disappears. The two Macs now remember each other's certificate fingerprint; nothing else can connect to the agent, and the host will connect to nothing else.
 5. If the device cannot show a code (nobody is signed in on it, or the helper is not running or not allowed yet) the sheet says so and tells you to run `sudo grlab pair` on the device; type the code it prints instead (add `--user` or `--state-dir DIR` only for a development agent).
 6. Words the sheet uses: the device is not reachable (same network? access point isolating clients?), busy (another control room is pairing), asked too often (wait ten seconds), wrong code (with the tries left), window closed or expired (click Pair again), not trusted (the device showed a different key: someone is in the middle, or the agent was reinstalled; remove it and pair again), timed out.
-7. To end a pairing: on the tester, `sudo grlab unpair "<host name>"`; on the control room, remove the device from Devices. Either side forgetting it is enough to stop the link.
+7. To end a pairing: on the tester, `sudo grlab unpair "<host name>"`; on the control room, choose **Remove…** in the card's ⋯ menu (under Agent). Either side forgetting it is enough to stop the link.
 
-## 5. A session
+## 5. Using the machines
 
-New session > pick the paired devices > start. Then per tile: marks, talk, take control (Esc releases). Network shaping ("Wi-Fi choking") is not part of Lab for now; see "Later" in `docs/specs/lab.md`.
+Greenroom Lab has two tabs: **Machines** (one card for each paired Mac, with a small live picture) and **Sessions** (past recordings).
+
+- **Open a machine.** Double-click its card. It opens in its own window. **View** only watches. **Control** uses its keyboard and mouse: click the screen to type there, then press and release ⌃⌥ (or click outside the screen) to get your keyboard back.
+- **Full screen.** Settings (⌘,) chooses what Control opens: full screen (the default) or the machine window. Hold ⌥ while pressing Control to do the other one. ⌃⌘F leaves full screen.
+- **Talk, listen, draw, volume, brightness.** These are in the machine window's toolbar. Volume and brightness need agent 0.1.3 (brightness works on a built-in display only).
+- **Record.** Nothing is recorded or written to disk until you press Record. Use Record in a machine window or in a card's ⋯ menu (also right-click), or **Record all** at the top. A recording takes up to four machines and is saved as a session.
+
+Controls marked "Needs agent 0.1.4" are faded because no agent has them yet. Network shaping ("Wi-Fi choking") is not part of Lab for now; see "Later" in `docs/specs/lab.md`.
 
 ## Verified and not
 
@@ -125,14 +132,10 @@ New session > pick the paired devices > start. Then per tile: marks, talk, take 
 - The pairing card drawn by the real overlay window (the synthetic helper only reports it); its look on a real display.
 - The helper's real devices: ScreenCaptureKit, the camera, the microphone, the overlay window, the event tap, CGEvent injection, speaker playback; and all the permission prompts. Also the helper as a LaunchAgent, Gatekeeper, notarisation, multi-display.
 - Reconnect timing across a real cable pull; a host Mac sleeping mid-session.
-- The control-room UI by eye (the app was never launched for this work): the take-control capture view, the tile banner, the Pair sheet with a real device.
+- The control-room UI by eye (the app was never launched for this work): the Machines grid, the machine windows, the take-control capture view, the Pair sheet with a real device.
 - Windows and Linux agents (not written).
 - MDM/PPPC deployment of the helper.
 
 ## Experimental: gaze heatmap
 
-The gaze heatmap (docs/specs/lab.md R44) is made from the tester's laptop camera and is only as good as that picture. Tell testers before a calibrated take: keep the laptop camera unobstructed (no sticker or cover, lid at a normal angle), sit with the face lit from the front (a window or lamp behind the screen leaves a silhouette), keep the head fairly still, and look at each dot until it moves. The calibration shows nine dots for about 14 seconds when the observer presses Calibrate gaze on the tile, or as Record is pressed if "Calibrate gaze at start" is on. Glasses with glare and a second monitor off to the side both make it worse. Expect a few centimetres of error at best.
-
-## Live view, volume and brightness
-
-In Devices, click a laptop that is on the network to see it live; nothing is recorded until you press Record. A tile's More menu has **Volume and Brightness…** (needs agent 0.1.3; brightness works on a built-in display only). While controlling a laptop, ⌃⌘F fills your display with its screen and ⌃⌘F leaves.
+The gaze heatmap (docs/specs/lab.md R44) is made from the tester's laptop camera and is only as good as that picture. Tell testers before a calibrated take: keep the laptop camera unobstructed (no sticker or cover, lid at a normal angle), sit with the face lit from the front (a window or lamp behind the screen leaves a silhouette), keep the head fairly still, and look at each dot until it moves. The calibration shows nine dots for about 14 seconds when the observer presses Calibrate Gaze in a recorded machine's inspector, or as a recording starts if "Calibrate gaze when a recording starts" is on in Settings. Glasses with glare and a second monitor off to the side both make it worse. Expect a few centimetres of error at best.

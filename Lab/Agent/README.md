@@ -79,7 +79,7 @@ instead of the root-only service folder, so the whole thing can be driven withou
 
 ```sh
 grlab --user run --loopback &          # prints the fingerprint, listens on 127.0.0.1:8770
-grlab --user pair                      # code for the host's "Pair a device" sheet
+grlab --user pair                      # code for the host's Pair sheet (+ Add machine > Pair)
 grlab --user status
 ```
 
@@ -114,7 +114,7 @@ Lab/Agent/pairing-ffi/build-universal.sh       # -> Lab/Agent/target/universal/l
 
 ## Updates
 
-A host updates an installed agent from Greenroom Lab (Devices > Update), or an admin runs `sudo grlab update`. Both use
+A host updates an installed agent from Greenroom Lab (a machine's ⋯ menu > Agent > Update, or its window's inspector), or an admin runs `sudo grlab update`. Both use
 `src/update.rs` and the installer's file steps (`service::place_files`); PROTOCOL.md 6.11 has the checks and the rollback.
 `tests/update.rs` runs the whole path without root: a temp install root, a `file://` release folder and a stubbed `launchctl`
 (`UpdateEnv::for_tests`, which release builds do not contain).

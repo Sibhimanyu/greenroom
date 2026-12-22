@@ -25,7 +25,7 @@ async function run(h, ms, { pings = [], ticks = [], s }) {
 test('the Mac pings B: A (which made the room) never ends the session, and /open on B is created:false', () => withShared(async (h) => {
   const A = { app: h.app, get: (p, hd) => h.anon.get(p, hd), post: (p, b, hd) => h.anon.post(p, b, hd) };
   const B = await h.instance('instB');
-  const s = await h.macStart(ADA, { plan: false });
+  const s = await h.macStart(ADA);
   assert.equal(s.opened.body.created, true);
   const again = await B.post('/api/cohost/' + s.teamCode + '/open', {}, { ...V, ...s.hk });
   assert.equal(again.status, 200);
@@ -57,7 +57,7 @@ test('sweepGone on A leaves a session only B holds', () => withShared(async (h) 
 test('the host vanishes: at 10 minutes exactly one instance ends the session, once', () => withShared(async (h) => {
   const A = { app: h.app };
   const B = await h.instance('instB');
-  const s = await h.macStart(ADA, { plan: false });
+  const s = await h.macStart(ADA);
   await B.post('/api/cohost/' + s.teamCode + '/open', {}, { ...V, ...s.hk });   // B holds a copy too
   let ends = 0;
   for (const x of [A, B]) { const lib = x.app.modules.library; const was = lib.endedByServer; lib.endedByServer = async (o) => { ends++; return was(o); }; }
@@ -91,7 +91,7 @@ test('a host stream on this instance makes its key poll at the host tier', async
 
 test('a question made on app A is in app B\'s /public (makeApp level, one cache, one Data Store)', () => withShared(async (h) => {
   const B = await h.instance('instB');
-  const s = await h.macStart(ADA, { plan: false });
+  const s = await h.macStart(ADA);
   const pub = () => B.get('/api/questions/session/' + s.code + '/public?deviceId=dev-12345678');
   assert.equal((await h.mac(ADA).post('/api/questions/session/' + s.code + '/open', {}, s.hk)).status, 200);
   const rec = await h.mac(ADA).post('/api/cohost/' + s.teamCode + '/event', { cid: 'r1', kind: 'rec.start' }, s.hk);   // items are taken only while a take runs
@@ -108,7 +108,7 @@ test('a question made on app A is in app B\'s /public (makeApp level, one cache,
 const BOB = 'bob@x.org', CY = 'cy@x.org', DEE = 'dee@x.org';
 const joinToken = (inv) => inv.link.split('#i=')[1];
 const WEB = (email) => ({ 'x-test-user': email, 'x-greenroom': '1' });
-const invite = async (h, s, email, role) => (await h.web(ADA).post('/api/plans/' + s.planned.body.plan.id + '/invites', { email, role, send: false })).body.invite;
+const invite = async (h, s, email, role) => (await h.web(ADA).post('/api/library/sessions/' + s.id + '/invites', { email, role, send: false })).body.invite;
 const knock = (inst, s, tok) => inst.get('/api/cohost/' + s.teamCode + '/knock?t=' + tok);
 const hostRoster = async (inst, s) => (await inst.get('/api/cohost/' + s.teamCode + '/cohosts', { ...V, ...s.hk })).body.cohosts;
 const ticks = async (h, ...inst) => { for (let i = 0; i < 12; i++) { h.advance(100); for (const x of inst) await x.app.modules.fanout.tick(); } };

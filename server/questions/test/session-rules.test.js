@@ -72,7 +72,7 @@ test('S23 who manages: owner, planner, host; the early-start minutes', () => {
   assert.ok(!R.isPlanner({ planner_id: '' }, { userId: '' }));
   assert.equal(R.earlyStartMin(row, 0), 100);
   assert.equal(R.earlyStartMin(row, 100 * 60000 - 15 * 60000), 0);   // exactly 15 minutes early is not early
-  assert.equal(R.earlyStartMin(row, 100 * 60000 - 15 * 60000 - 1), 0);
+  assert.equal(R.earlyStartMin(row, 100 * 60000 - 15 * 60000 - 1), 15);   // one millisecond more than 15 minutes is early
   assert.equal(R.earlyStartMin(row, 100 * 60000 - 14 * 60000), 0);
   assert.equal(R.earlyStartMin({ ...row, started: 5 }, 0), 0);
   assert.equal(R.earlyStartMin({ ...row, planned_at: 0 }, 0), 0);

@@ -88,7 +88,7 @@ test('the Mac\'s room state posted through C and A reaches the presenter on B in
   await admit(h, r.tc, r.s, r.knockId);
   const pres = await sse(B.url + '/api/stage/' + r.tc + '/stream?role=presenter&t=' + r.token);
   // A crew member on C sends a command; the Mac records and pauses (its events land on different instances).
-  const inv = (await h.web(ADA).post('/api/plans/' + r.s.planned.body.plan.id + '/invites', { email: BOB, role: 'operator', send: false })).body.invite;
+  const inv = (await h.web(ADA).post('/api/library/sessions/' + r.s.id + '/invites', { email: BOB, role: 'operator', send: false })).body.invite;
   const jn = await C.post('/api/invite/' + joinToken(inv) + '/join', {}, WEB(BOB));
   assert.equal(jn.status, 200, jn.text);
   assert.equal((await C.post('/api/cohost/' + r.tc + '/action', { id: 'x1', rev: 1, type: 'setPaused', on: true }, { 'x-cohost-token': jn.body.cohostToken })).status, 200);

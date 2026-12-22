@@ -3,12 +3,12 @@
 // Data Store, listens on port 0 and answers as each surface would draw it. Fakes: sign-in (`x-test-user: <email>` stands for a web
 // session cookie; the Mac is a real DeviceLink row and a Bearer token) and the clock (`advance(ms)`).
 //   const h = await start();
-//   h.web(email).get('/api/plans')          a signed-in browser (sends x-greenroom: 1, as the pages do)
+//   h.web(email).get('/api/schedule/upcoming')         a signed-in browser (sends x-greenroom: 1, as the pages do)
 //   h.mac(email).post('/api/library/sessions', body, { 'x-host-key': k })    the Mac with its device token
 //   h.anon.get('/api/invite/<token>')       no sign-in
 //   await h.restart()                       a new app on the SAME Data Store; every in-memory room, cache and timer is gone
 //   h.advance(ms)                           moves the fake clock the app reads (sleep-free)
-//   await h.surfaces(email)                 what the library list, trash, plans, upcoming and connections would draw for that person
+//   await h.surfaces(email)                 what the library list, trash, upcoming and connections would draw for that person
 //   await h.stop()
 const http = require('node:http');
 const crypto = require('node:crypto');
@@ -123,17 +123,17 @@ async function start({ now = Date.now(), env = {}, fetch: fetchFn = undefined, s
   // What each surface would draw for this person, from the real endpoints.
   h.surfaces = async (email) => {
     const w = h.web(email);
-    const [sessions, trash, plans, upcoming, connections] = await Promise.all([
-      w.get('/api/library/sessions'), w.get('/api/library/sessions?trashed=1'), w.get('/api/plans'), w.get('/api/schedule/upcoming'), w.get('/api/account/connections'),
+    const [sessions, trash, upcoming, connections] = await Promise.all([
+      w.get('/api/library/sessions'), w.get('/api/library/sessions?trashed=1'), w.get('/api/schedule/upcoming'), w.get('/api/account/connections'),
     ]);
     const rows = (sessions.body && sessions.body.sessions) || [];
     // The live/ended word of each session: the library's own answer (open = live, otherwise ended).
     const words = Object.fromEntries(rows.map((r) => [r.id, r.open ? 'live' : 'ended']));
-    return { sessions, trash, plans, upcoming, connections, rows, words };
+    return { sessions, trash, upcoming, connections, rows, words };
   };
 
-  // The Mac starts a session: a room (host key), opened, saved to the library and, when asked, bound to a plan. Returns what later steps need.
-  h.macStart = async (email, { title = 'Optics', plan = true } = {}) => {
+  // The Mac starts a session: a room (host key), opened and saved to the library (the row is the session). `session`: the scheduled row to start.
+  h.macStart = async (email, { title = 'Optics', session = null } = {}) => {
     const mac = h.mac(email);
     const made = await mac.post('/api/questions/session', { title, teamCode: true });
     if (made.status !== 201) throw new Error('create session ' + made.status + ' ' + made.text);
@@ -141,10 +141,8 @@ async function start({ now = Date.now(), env = {}, fetch: fetchFn = undefined, s
     const hk = { 'x-host-key': hostKey };
     const opened = await mac.post('/api/cohost/' + teamCode + '/open', {}, hk);
     const started = h.now();
-    const saved = await mac.post('/api/library/sessions', { code, title, started }, hk);
-    let planned = null;
-    if (plan) planned = await mac.post('/api/plans', { title, live: { code } }, hk);
-    return { code, teamCode, hostKey, hk, opened, saved, planned, id: saved.body && saved.body.id, started, mac };
+    const saved = await mac.post('/api/library/sessions', { code, title, started, ...(session ? { session } : {}) }, hk);
+    return { code, teamCode, hostKey, hk, opened, saved, id: saved.body && saved.body.id, started, mac };
   };
   // The Mac ends it: the room closes, then the library row.
   h.macEnd = async (email, s) => {

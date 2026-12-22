@@ -25,7 +25,7 @@ async function sse(url, headers = {}) {
 const hostFrames = (st, type) => st.frames.filter((f) => f.event === 'host' && f.json && f.json.type === type && f.json.seq > 0);
 const sig = (st, type) => st.frames.filter((f) => f.event === 'signal' && f.json && f.json.type === type);
 
-const invite = async (h, s, email, role) => (await h.web(ADA).post('/api/plans/' + s.planned.body.plan.id + '/invites', { email, role, send: false })).body.invite;
+const invite = async (h, s, email, role) => (await h.web(ADA).post('/api/library/sessions/' + s.id + '/invites', { email, role, send: false })).body.invite;
 async function crew(h, s, email, inst, role = 'operator') {
   const tok = joinToken(await invite(h, s, email, role));
   const r = inst ? await inst.post('/api/invite/' + tok + '/join', {}, WEB(email)) : await h.web(email).post('/api/invite/' + tok + '/join', {});

@@ -69,7 +69,7 @@ async function resolve({ table, id, kind, rowOrPatch }, io) {
     // The trash list moves when a row goes into or out of Recently deleted, or goes for good.
     if (kind === 'remove' || kind === 'insert' || hasKey(given, 'trashed')) push(emails, 'trash', [String(row.id)]);
     // Upcoming (`plans`) moves when a session is scheduled, started, ended, cancelled, rescheduled or re-hosted (one-session plan 2.2), or goes.
-    const schedule = ['planned_at', 'cancelled', 'host_email', 'host_name', 'started', 'ended'];
+    const schedule = ['planned_at', 'cancelled', 'host_email', 'host_name', 'host_seen_at', 'title', 'started', 'ended'];
     if (Number(row.planned_at) > 0 && (kind !== 'update' || schedule.some((k) => hasKey(given, k)))) push(emails, 'plans', [String(row.id)]);
   } else if (CHILD_OF_SESSION.includes(table)) {
     const parent = row.session ? (await safe(() => io.select('LibSession', { id: String(row.session) }), []))[0] : null;

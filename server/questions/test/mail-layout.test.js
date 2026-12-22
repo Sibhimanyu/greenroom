@@ -3,7 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const ML = require('../appsail/mail-layout');
-const R = require('../appsail/plans-rules');
+const R = require('../appsail/session-rules');
 const SM = require('../appsail/share-mail');
 
 const LINK = 'https://gr.test/join/#i=abc&x=1';

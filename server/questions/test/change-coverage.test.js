@@ -16,7 +16,7 @@ const stripComments = (s) => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'
 test('every table that any lib.insert/update/remove writes has a topic or is listed as NO_TOPIC', () => {
   const seen = new Map();
   for (const f of files) for (const m of stripComments(read(f)).matchAll(/\blib\.(?:insert|update|remove)\(\s*'([A-Za-z]+)'/g)) seen.set(m[1], f);
-  assert.ok(seen.size >= 15, 'the scan finds the tables (' + seen.size + ')');
+  assert.ok(seen.size >= 14, 'the scan finds the tables (' + seen.size + ')');
   for (const [t, f] of seen) assert.ok(TOPIC_OF[t] || NO_TOPIC.includes(t), `${t} (written in ${f}) is in neither TOPIC_OF nor NO_TOPIC: add it to change-rules.js`);
   for (const t of Object.keys(TOPIC_OF)) assert.ok(!NO_TOPIC.includes(t), t + ' is in both');
   for (const t of [...Object.keys(TOPIC_OF), ...NO_TOPIC]) assert.ok(seen.has(t) || true);

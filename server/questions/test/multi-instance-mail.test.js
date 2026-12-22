@@ -10,7 +10,7 @@ const V = { 'x-greenroom-version': '99.0.0' };
 const withShared = async (fn) => { const h = await start({ shared: true }); try { await fn(h); } finally { await h.stop(); } };
 const joinToken = (inv) => inv.link.split('#i=')[1];
 const WEB = (email) => ({ 'x-test-user': email, 'x-greenroom': '1' });
-const invite = async (h, s, email, role) => (await h.web(ADA).post('/api/plans/' + s.planned.body.plan.id + '/invites', { email, role, send: false })).body.invite;
+const invite = async (h, s, email, role) => (await h.web(ADA).post('/api/library/sessions/' + s.id + '/invites', { email, role, send: false })).body.invite;
 const crew = async (h, s, email, inst) => {
   const tok = joinToken(await invite(h, s, email, 'operator'));
   const r = inst ? await inst.post('/api/invite/' + tok + '/join', {}, WEB(email)) : await h.web(email).post('/api/invite/' + tok + '/join', {});

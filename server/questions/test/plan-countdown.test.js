@@ -2,9 +2,9 @@
 // crew-invites.md I31: the countdown words, one list of cases for the server's function, the browser's copy and (mirrored) the Mac.
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const R = require('../appsail/plans-rules');
+const R = require('../appsail/session-rules');
 const W = require('../../short-link/site/shared/countdown.js');
-const fx = require('./plan-countdown-fixtures.json');
+const fx = require('./session-countdown-fixtures.json');
 
 for (const k of fx.cases) {
   test('countdown: ' + k.name, () => {

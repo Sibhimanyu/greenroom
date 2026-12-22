@@ -2,6 +2,8 @@
 // session-ledger.md L10 and phase 2's web timeline: a session is in the library from its start (live), End session finishes the same row, a session
 // made signed out is added later, and the session page's question spans come from the ledger when it has them (the old snapshot otherwise).
 const test = require('node:test');
+const R = require('../appsail/session-rules');
+const { stateOf } = require('../appsail/lifecycle');
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
 const { makeAuth } = require('../appsail/auth');
@@ -160,11 +162,11 @@ test('web timeline: events outside the session\'s own time window (an earlier vi
 });
 
 // ---- live-truth.md LT24: Live means a host is there
-function setupRooms({ rooms = {}, bootAt = T0, onServerEnded = null } = {}) {
+function setupRooms({ rooms = {}, bootAt = T0 } = {}) {
   const { lib, backend } = fakeLib();
   const auth = makeAuth({ lookup: async (req) => req.user || null, libFor: () => lib });
   let clockNow = bootAt;
-  const library = makeLibrary({ auth, libFor: () => lib, roomLive: (k) => rooms[k] || '', onServerEnded, clock: () => clockNow });
+  const library = makeLibrary({ auth, libFor: () => lib, roomLive: (k) => rooms[k] || '', clock: () => clockNow });
   const store = { async getSession() { return SESSION; }, async listQuestions() { return []; }, async listSessionEvents() { return []; } };
   const list = async (now) => (await library.handle({ method: 'GET', path: '/api/library/sessions', req: { user: ADA, headers: {} }, headers: {}, body: {}, store, now })).body.sessions;
   return { library, backend, lib, list, setClock: (n) => { clockNow = n; }, rooms };
@@ -197,9 +199,8 @@ test('LT24: a roomless open row stays open on the Mac\'s word (12 h rule only)',
   assert.equal(r.open, true); assert.equal(r.canConsole, undefined);
 });
 
-test('LT24: the sweep ends an open room row with no room, flags it lost and ends its plan; it leaves live, young and roomless rows', async () => {
-  const ended = [];
-  const s = setupRooms({ rooms: { liveKey: 'live' }, bootAt: T0, onServerEnded: async (o) => { ended.push(o.key); } });
+test('LT24: the sweep ends an open room row with no room, flags it lost, and its pending invites then read Didn\'t join; it leaves live, young and roomless rows', async () => {
+  const s = setupRooms({ rooms: { liveKey: 'live' }, bootAt: T0 });
   await s.lib.insert('LibSession', roomRow({ title: 'Gone' }));
   await s.lib.insert('LibSession', roomRow({ title: 'Here', session_key: 'liveKey' }));
   await s.lib.insert('LibSession', roomRow({ title: 'Rec', code: '', session_key: 'l:rec' }));
@@ -208,17 +209,17 @@ test('LT24: the sweep ends an open room row with no room, flags it lost and ends
   assert.equal(await s.library.sweepGone({}, T0 + 25 * 60_000), 1);
   const rows = s.backend.tables.LibSession;
   const gone = rows.find((r) => r.title === 'Gone');
-  assert.ok(Number(gone.ended) > 0); assert.equal(gone.ended_by, 'lost'); assert.deepEqual(ended, [SKEY]);
+  assert.ok(Number(gone.ended) > 0); assert.equal(gone.ended_by, 'lost');
+  assert.equal(R.inviteState({ state: 'pending' }, stateOf(gone, T0 + 25 * 60_000)), 'missed');
   for (const t of ['Here', 'Rec', 'Young']) assert.equal(Number(rows.find((r) => r.title === t).ended), 0, t);
   assert.equal((await s.list(T0 + 25 * 60_000)).find((r) => r.title === 'Gone').endedUnexpectedly, true);
 });
 
 test('LT25: the owner closes an open row of its own with the Mac\'s end time; not another person, not a live room; twice is the same answer', async () => {
-  const ended = [];
   const { lib, backend } = fakeLib();
   const auth = makeAuth({ lookup: async (req) => req.user || null, libFor: () => lib });
   const rooms = {};
-  const library = makeLibrary({ auth, libFor: () => lib, roomLive: (k) => rooms[k] || '', onSessionEnded: async (o) => { ended.push(o.key); } });
+  const library = makeLibrary({ auth, libFor: () => lib, roomLive: (k) => rooms[k] || '' });
   const store = { async getSession() { return null; }, async listQuestions() { return []; }, async listSessionEvents() { return []; } };
   const call = (user, id, body) => library.handle({ method: 'POST', path: `/api/library/sessions/${id}/close`, req: { user, headers: PAGE }, headers: PAGE, body, store, now: T0 + 9_000_000 });
   const { id } = await lib.insert('LibSession', roomRow());
@@ -229,7 +230,7 @@ test('LT25: the owner closes an open row of its own with the Mac\'s end time; no
   assert.equal((await call(BO, id, { ended: T0 + 100 })).status, 404);
   const r = await call(ADA, id, { ended: T0 + 3_000_000 });
   assert.equal(r.status, 200); assert.equal(r.body.ended, T0 + 3_000_000);
-  assert.equal(Number(backend.tables.LibSession[0].ended), T0 + 3_000_000); assert.deepEqual(ended, [SKEY]);
+  assert.equal(Number(backend.tables.LibSession[0].ended), T0 + 3_000_000); assert.equal(R.inviteState({ state: 'pending' }, stateOf(backend.tables.LibSession[0], T0 + 9_000_000)), 'missed');
   assert.equal((await call(ADA, id, { ended: T0 + 4_000_000 })).body.already, true);
 });
 

@@ -6,23 +6,32 @@ const assert = require('node:assert/strict');
 const { start } = require('./harness');
 
 const ADA = 'ada@x.org', BOB = 'bob@x.org', CY = 'cy@x.org', ZED = 'zed@x.org';   // ZED has nothing to do with anything: the feed must never move for them
-const planOf = (surf) => (surf.plans.body.plans || [])[0];
+const upOf = (surf) => (surf.upcoming.body.items || [])[0];
+const invitesOf = async (h, id, email = ADA) => (await h.web(email).get('/api/library/sessions/' + id + '/invites')).body;
+const invUrl = (id) => '/api/library/sessions/' + id + '/invites';
+// A session scheduled on the web and started from the Mac: the one row that is on Upcoming while it runs.
+async function scheduledStart(h, { title = 'Optics' } = {}) {
+  const made = await h.web(ADA).post('/api/library/sessions/schedule', { title, plannedAt: h.now(), mode: 'stage' });
+  assert.equal(made.status, 200, made.text);
+  const s = await h.macStart(ADA, { title, session: made.body.session.id });
+  assert.equal(s.saved.status, 200, s.saved.text);
+  assert.equal(s.id, made.body.session.id, 'the same row turned live');
+  return s;
+}
 const joinToken = (inv) => inv.link.split('#i=')[1];
 const withH = async (fn) => { const h = await start(); try { await fn(h); } finally { await h.stop(); } };
 const withH2 = async (opts, fn) => { const h = await start(opts); try { await fn(h); } finally { await h.stop(); } };
 
-test('1. start on the Mac: the owner sees open, the plan is live, Upcoming and the invitee agree', () => withH(async (h) => {
+test('1. start on the Mac: the owner sees open, the session is live, Upcoming and the invitee agree', () => withH(async (h) => {
   const f0 = await h.feeds([ADA, BOB, ZED]);
-  const s = await h.macStart(ADA);
+  const s = await scheduledStart(h);
   assert.equal(s.opened.status, 200);
   assert.equal(s.saved.body.open, true);
-  assert.equal(s.planned.body.plan.state, 'live');
-  const pid = s.planned.body.plan.id;
   const f1 = await h.feeds([ADA, BOB, ZED]);
   assert.deepEqual(h.moved(f0, f1, 'sessions'), [ADA], 'the owner\'s sessions moved, nobody else\'s');
   assert.deepEqual(h.moved(f0, f1, 'plans'), [ADA]);
   assert.equal(f1[ADA].epoch, f0[ADA].epoch);
-  const inv = await h.web(ADA).post('/api/plans/' + pid + '/invites', { email: BOB, role: 'moderator', send: false });
+  const inv = await h.web(ADA).post(invUrl(s.id), { email: BOB, role: 'moderator', send: false });
   assert.equal(inv.status, 200);
   const f2 = await h.feeds([ADA, BOB, ZED]);
   assert.deepEqual(h.moved(f1, f2, 'plans').sort(), [ADA, BOB], 'the invitee\'s plans moved with the owner\'s');
@@ -30,87 +39,86 @@ test('1. start on the Mac: the owner sees open, the plan is live, Upcoming and t
 
   for (const email of [ADA, BOB]) {
     const f = await h.surfaces(email);
-    for (const k of ['sessions', 'trash', 'plans', 'upcoming', 'connections']) assert.equal(f[k].status, 200, email + ' ' + k);
+    for (const k of ['sessions', 'trash', 'upcoming', 'connections']) assert.equal(f[k].status, 200, email + ' ' + k);
   }
   const owner = await h.surfaces(ADA);
   assert.equal(owner.rows.length, 1);
   assert.equal(owner.words[s.id], 'live');
-  assert.equal(planOf(owner).state, 'live');
-  assert.equal(owner.upcoming.body.items[0].state, 'live', 'Upcoming says the same as the plan');
+  assert.equal(owner.rows[0].state, 'live');
+  assert.equal(owner.upcoming.body.items.length, 1, 'one row, never a plan beside it');
+  assert.equal(upOf(owner).state, 'live', 'Upcoming says the same as the list');
   const invitee = await h.surfaces(BOB);
-  assert.equal(invitee.plans.body.invitedTo[0].state, 'live');
-  assert.equal(invitee.upcoming.body.items[0].state, 'live');
+  assert.equal(upOf(invitee).state, 'live');
+  assert.equal(upOf(invitee).relation, 'invited');
   assert.equal(invitee.trash.body.sessions.length, 0);
 }));
 
 test('2. invite a moderator from the operator\'s console: owner, Upcoming and the invitee show it', () => withH(async (h) => {
-  const s = await h.macStart(ADA);
-  const pid = s.planned.body.plan.id;
+  const s = await scheduledStart(h);
   const g0 = await h.feeds([ADA, BOB, CY, ZED]);
-  const opInv = (await h.web(ADA).post('/api/plans/' + pid + '/invites', { email: BOB, role: 'operator', send: false })).body.invite;
+  const opInv = (await h.web(ADA).post(invUrl(s.id), { email: BOB, role: 'operator', send: false })).body.invite;
   const joined = await h.web(BOB).post('/api/invite/' + joinToken(opInv) + '/join', {});
   assert.equal(joined.status, 200);
   assert.equal(joined.body.role, 'operator');
-  // The console finds its plan from its own invite, and may invite moderators and presenters only.
-  const consolePlan = await h.web(BOB).post('/api/plans/invited/' + opInv.id + '/plan', {});
-  assert.equal(consolePlan.status, 200);
-  assert.deepEqual(consolePlan.body.canInvite, ['moderator', 'presenter']);
-  const mod = await h.web(BOB).post('/api/plans/' + pid + '/invites', { email: CY, role: 'moderator', send: false });
+  // The join answer names the session, and the console may invite moderators and presenters only.
+  assert.equal(joined.body.session, s.id);
+  const console_ = await invitesOf(h, s.id, BOB);
+  assert.deepEqual(console_.canInvite, ['moderator', 'presenter']);
+  const mod = await h.web(BOB).post(invUrl(s.id), { email: CY, role: 'moderator', send: false });
   assert.equal(mod.status, 200);
-  assert.equal((await h.web(BOB).post('/api/plans/' + pid + '/invites', { email: 'dee@x.org', role: 'operator', send: false })).status >= 400, true, 'an operator cannot invite an operator');
+  assert.equal((await h.web(BOB).post(invUrl(s.id), { email: 'dee@x.org', role: 'operator', send: false })).status >= 400, true, 'an operator cannot invite an operator');
 
   const g1 = await h.feeds([ADA, BOB, CY, ZED]);
   assert.deepEqual(h.moved(g0, g1, 'plans').sort(), [ADA, BOB, CY], 'owner, the operator who joined and the moderator he invited all hear it');
   assert.deepEqual(h.moved(g0, g1, 'sessions').sort(), [ADA, BOB], 'the operator joining moves the live row (crew count) for those who see it');
   const owner = await h.surfaces(ADA);
-  const invites = planOf(owner).invites;
+  const invites = (await invitesOf(h, s.id)).invites;
   assert.deepEqual(invites.map((i) => [i.email, i.role, i.state]), [[BOB, 'operator', 'joined'], [CY, 'moderator', 'pending']]);
   assert.equal(invites[1].by, 'Bob', 'the owner can see who invited');
   const invitee = await h.surfaces(CY);
-  assert.equal(invitee.plans.body.invitedTo.length, 1);
-  assert.equal(invitee.plans.body.invitedTo[0].role, 'moderator');
-  assert.equal(invitee.plans.body.invitedTo[0].state, 'live');
-  assert.equal(invitee.upcoming.body.items[0].relation, 'invited');
+  assert.equal(invitee.upcoming.body.items.length, 1);
+  assert.equal(upOf(invitee).role, 'moderator');
+  assert.equal(upOf(invitee).state, 'live');
+  assert.equal(upOf(invitee).relation, 'invited');
   const op = await h.surfaces(BOB);
-  assert.equal(op.plans.body.invitedTo[0].inviteState, 'joined');
+  assert.equal(upOf(op).inviteState, 'joined');
 }));
 
-test('3. end on the Mac: no surface says live, the plan is ended', () => withH(async (h) => {
-  const s = await h.macStart(ADA);
-  const pid = s.planned.body.plan.id;
-  await h.web(ADA).post('/api/plans/' + pid + '/invites', { email: CY, role: 'moderator', send: false });
+test('3. end on the Mac: no surface says live, the session is ended', () => withH(async (h) => {
+  const s = await scheduledStart(h);
+  await h.web(ADA).post(invUrl(s.id), { email: CY, role: 'moderator', send: false });
   const e0 = await h.feeds([ADA, CY, ZED]);
   const { closed, ended } = await h.macEnd(ADA, s);
   assert.equal(closed.status, 200);
   assert.equal(ended.status, 200);
   const e1 = await h.feeds([ADA, CY, ZED]);
-  assert.deepEqual(h.moved(e0, e1, 'sessions').sort(), [ADA, CY], 'ending moves the owner and the invitee of the bound plan, not an unrelated account');
+  assert.deepEqual(h.moved(e0, e1, 'sessions').sort(), [ADA, CY], 'ending moves the owner and the invitee of the session, not an unrelated account');
   assert.deepEqual(h.moved(e0, e1, 'plans').sort(), [ADA, CY]);
 
   const owner = await h.surfaces(ADA);
   assert.equal(owner.words[s.id], 'ended');
-  assert.equal(planOf(owner).state, 'ended');
+  const after = await invitesOf(h, s.id);
+  assert.equal(after.session.state, 'ended');
+  assert.equal(after.invites[0].state, 'missed', 'Didn\'t join, never stuck Pending');
   assert.equal(owner.rows[0].open, undefined);
   assert.ok(owner.rows[0].ended > 0);
   assert.equal(owner.upcoming.body.items.some((i) => i.state === 'live'), false, 'Upcoming holds no live item');
   const invitee = await h.surfaces(CY);
-  assert.equal(invitee.plans.body.invitedTo.some((i) => i.state === 'live'), false, 'the invitee is not told it is live');
-  assert.equal(invitee.upcoming.body.items.some((i) => i.state === 'live'), false);
+  assert.equal(invitee.upcoming.body.items.some((i) => i.state === 'live'), false, 'the invitee is not told it is live');
 }));
 
-test('10. smoke test: every reachable /api/plans, /api/invite, /api/library and /api/account route answers 200', () => withH(async (h) => {
-  const s = await h.macStart(ADA);
-  const pid = s.planned.body.plan.id;
-  const inv = (await h.web(ADA).post('/api/plans/' + pid + '/invites', { email: BOB, role: 'moderator', send: false })).body.invite;
+test('10. smoke test: every reachable /api/schedule, /api/invite, /api/library and /api/account route answers 200', () => withH(async (h) => {
+  const s = await scheduledStart(h);
+  const inv = (await h.web(ADA).post(invUrl(s.id), { email: BOB, role: 'moderator', send: false })).body.invite;
   const me = h.web(ADA), mac = h.mac(ADA);
   const routes = [
-    [me, '/api/plans'], [me, '/api/plans?upcoming=1'], [h.anon, '/api/invite/' + joinToken(inv)],
+    [me, invUrl(s.id)], [mac, invUrl(s.id)], [h.anon, '/api/invite/' + joinToken(inv)],
     [me, '/api/library/sessions'], [me, '/api/library/sessions?trashed=1'], [me, '/api/library/sessions/' + s.id], [mac, '/api/library/sessions'], [mac, '/api/library/packages'],
     [me, '/api/account/me'], [mac, '/api/account/me'], [me, '/api/account/devices'], [me, '/api/account/connections'], [me, '/api/schedule/upcoming'],
   ];
   for (const [who, path] of routes) { const r = await who.get(path); assert.equal(r.status, 200, 'GET ' + path + ' -> ' + r.status + ' ' + r.text); }
   assert.equal((await h.web(BOB).post('/api/invite/' + joinToken(inv) + '/join', {})).status, 200);
-  // The live lists answer with a weak ETag and a repeat is a 304 (the check that would have caught the 500 on every plans call).
+  // The live lists answer with a weak ETag and a repeat is a 304 (the check that would have caught the 500 on every list call).
   for (const path of ['/api/library/sessions', '/api/library/sessions/' + s.id]) {
     const first = await me.get(path), tag = first.headers.get('etag');
     assert.ok(tag, path + ' has an ETag');
@@ -132,31 +140,29 @@ test('restart keeps the Data Store and loses memory', () => withH(async (h) => {
 
 test('advance moves the clock the app reads', () => withH(async (h) => {
   const t0 = h.now();
-  const plan = (await h.web(ADA).post('/api/plans', { title: 'Later', plannedAt: t0 + 3600000 })).body.plan;
-  assert.equal(plan.state, 'planned');
-  h.advance(8 * 24 * 3600000);   // a plan expires 7 days after its time (I16)
-  const after = await h.web(ADA).get('/api/plans?upcoming=1');
-  assert.equal(after.body.plans.length, 0, 'an expired plan is no longer upcoming');
+  const made = (await h.web(ADA).post('/api/library/sessions/schedule', { title: 'Later', plannedAt: t0 + 3600000, mode: 'stage' })).body.session;
+  assert.equal(made.state, 'scheduled');
+  h.advance(8 * 24 * 3600000);   // never started within 7 days of its time: Missed (S6)
+  assert.equal((await h.web(ADA).get('/api/schedule/upcoming')).body.items.length, 0, 'a missed session is no longer upcoming');
+  assert.equal((await h.web(ADA).get('/api/library/sessions')).body.sessions[0].state, 'missed');
 }));
 
 // Later phases fill these in (one-truth.md B3 and B4).
 const MIN10 = 10 * 60 * 1000;
-const storedPlans = (h) => h.store.lib.select('CrewPlan', {});
 const storedRows = (h) => h.store.lib.select('LibSession', {});
 
-test('4. quit without ending, then advance 10 min: the row is endedUnexpectedly and the plan is ended, with no request triggering anything', () => withH(async (h) => {
-  const s = await h.macStart(ADA);
-  await h.web(ADA).post('/api/plans/' + s.planned.body.plan.id + '/invites', { email: CY, role: 'moderator', send: false });
+test('4. quit without ending, then advance 10 min: the row is endedUnexpectedly and its invites read Didn\'t join, with no request triggering anything', () => withH(async (h) => {
+  const s = await scheduledStart(h);
+  await h.web(ADA).post(invUrl(s.id), { email: CY, role: 'moderator', send: false });
   const f0 = await h.feeds([ADA, CY, ZED]);
   // The Mac goes away. A little later nothing has changed yet: the host is lost, the room is still here.
   h.advance(60 * 1000); await h.tick();
   assert.equal((await storedRows(h))[0].ended, 0, 'a minute in, the row is still open');
   h.advance(MIN10); await h.tick();
   // Straight from the Data Store, before any list is asked for: the timers did this, not a request.
-  const row = (await storedRows(h))[0], plan = (await storedPlans(h))[0];
+  const row = (await storedRows(h))[0];
   assert.ok(Number(row.ended) > 0, 'the row ended by itself');
   assert.equal(row.ended_by, 'lost');
-  assert.equal(plan.state, 'ended', 'and so did its plan');
   const f1 = await h.feeds([ADA, CY, ZED]);
   assert.deepEqual(h.moved(f0, f1, 'sessions').sort(), [ADA, CY], 'the feed moved for the owner and the invitee');
   assert.deepEqual(h.moved(f0, f1, 'plans').sort(), [ADA, CY]);
@@ -164,26 +170,29 @@ test('4. quit without ending, then advance 10 min: the row is endedUnexpectedly 
   assert.equal(owner.rows[0].endedUnexpectedly, true);
   assert.equal(owner.rows[0].state, 'unexpected');
   assert.equal(owner.rows[0].stateWord, 'Ended unexpectedly');
-  assert.equal(planOf(owner).state, 'ended');
+  const after = await invitesOf(h, s.id);
+  assert.equal(after.session.state, 'unexpected');
+  assert.equal(after.invites[0].state, 'missed');
   assert.equal(owner.upcoming.body.items.some((i) => i.state === 'live'), false);
-  assert.equal((await h.surfaces(CY)).plans.body.invitedTo.length, 0);
+  assert.equal((await h.surfaces(CY)).upcoming.body.items.length, 0);
 }));
 
-test('4b. a plan whose row is not live never reads live, even before any sweep has run (D2)', () => withH(async (h) => {
-  const s = await h.macStart(ADA);
-  await h.restart();   // the room is gone with the memory; the stored plan still says live
-  assert.equal((await storedPlans(h))[0].state, 'live');
+test('4b. a session whose room is gone never reads live, even before any sweep has run (D2)', () => withH(async (h) => {
+  const s = await scheduledStart(h);
+  await h.restart();   // the room is gone with the memory; the stored row is still open
+  assert.equal(Number((await storedRows(h))[0].ended), 0);
   const owner = await h.surfaces(ADA);
   assert.equal(owner.rows[0].notEnded, true);
-  assert.equal(planOf(owner).state, 'notEnded', 'the plan says what its row says');
-  assert.equal(planOf(owner).stateWord, 'Not ended');
+  const view = await invitesOf(h, s.id);
+  assert.equal(view.session.state, 'notEnded', 'every surface says what the row says');
+  assert.equal(view.session.stateWord, 'Not ended');
   assert.equal(owner.upcoming.body.items.some((i) => i.state === 'live'), false, 'Upcoming never says Live now for it');
   assert.equal(s.id, owner.rows[0].id);
 }));
 
-test('5. restart mid-session: the plan and the row agree (not ended on both); the Mac\'s /open brings both back to live; the epoch changed', () => withH(async (h) => {
-  const s = await h.macStart(ADA);
-  await h.web(ADA).post('/api/plans/' + s.planned.body.plan.id + '/invites', { email: CY, role: 'moderator', send: false });
+test('5. restart mid-session: the list and the session agree (not ended on both); the Mac\'s /open brings both back to live; the epoch changed', () => withH(async (h) => {
+  const s = await scheduledStart(h);
+  await h.web(ADA).post(invUrl(s.id), { email: CY, role: 'moderator', send: false });
   const before = await h.feed(ADA);
   await h.restart();
   const after = await h.feed(ADA);
@@ -192,27 +201,27 @@ test('5. restart mid-session: the plan and the row agree (not ended on both); th
   const mid = await h.surfaces(ADA);
   assert.equal(mid.rows[0].notEnded, true);
   assert.equal(mid.rows[0].state, 'notEnded');
-  assert.equal(planOf(mid).state, 'notEnded');
-  assert.equal((await h.surfaces(CY)).plans.body.invitedTo.length, 0, 'the invitee is not told it is live');
+  assert.equal((await invitesOf(h, s.id)).session.state, 'notEnded');
+  assert.equal((await h.surfaces(CY)).upcoming.body.items.length, 0, 'the invitee is not told it is live');
   // The Mac is still there: its next call opens the room again.
   const back = await h.mac(ADA).post('/api/cohost/' + s.teamCode + '/open', {}, s.hk);
   assert.equal(back.status, 200);
   const ok = await h.surfaces(ADA);
   assert.equal(ok.rows[0].open, true);
   assert.equal(ok.rows[0].state, 'live');
-  assert.equal(planOf(ok).state, 'live');
-  assert.equal((await h.surfaces(CY)).plans.body.invitedTo[0].state, 'live');
+  assert.equal(upOf(ok).state, 'live');
+  assert.equal(upOf(await h.surfaces(CY)).state, 'live');
   // Left alone instead, the timer ends both after the grace.
 }));
 
-test('5b. restart and nobody comes back: after the grace the timer ends the row and the plan, with no request', () => withH(async (h) => {
-  const s = await h.macStart(ADA);
+test('5b. restart and nobody comes back: after the grace the timer ends the row, with no request', () => withH(async (h) => {
+  const s = await scheduledStart(h);
   await h.restart();
   await h.surfaces(ADA);   // the first request after the restart (gives the timer a context)
   const f0 = await h.feed(ADA);
   h.advance(MIN10 + 60 * 1000); await h.tick();
   assert.ok(Number((await storedRows(h))[0].ended) > 0);
-  assert.equal((await storedPlans(h))[0].state, 'ended');
+  assert.equal((await invitesOf(h, s.id)).session.state, 'unexpected');
   assert.notEqual((await h.feed(ADA)).topics.sessions, f0.topics.sessions);
   assert.equal(s.id, (await storedRows(h))[0].id);
 }));
@@ -223,7 +232,7 @@ test('5c. the cleanup job\'s endpoint ends open rows whose room is gone, so a qu
   await h.stop();
   const k = await start({ env: { PURGE_SECRET: 'sesame' } });
   try {
-    const s = await k.macStart(ADA);
+    const s = await scheduledStart(k);
     await k.restart();
     k.advance(MIN10 + 60 * 1000);
     assert.equal((await k.anon.post('/api/internal/library-purge', {}, { 'x-purge-secret': 'wrong' })).status, 403);
@@ -231,13 +240,12 @@ test('5c. the cleanup job\'s endpoint ends open rows whose room is gone, so a qu
     assert.equal(r.status, 200, r.text);
     assert.equal(r.body.gone, 1);
     assert.ok(Number((await k.store.lib.select('LibSession', {}))[0].ended) > 0);
-    assert.equal((await k.store.lib.select('CrewPlan', {}))[0].state, 'ended');
-    assert.ok(s.id);
+    assert.equal((await invitesOf(k, s.id)).session.state, 'unexpected');
   } finally { await k.stop(); }
 }));
 
 test('12 h rule: a session open for 12 hours with nobody ending it moves the feed once, with no write', () => withH(async (h) => {
-  const s = await h.macStart(ADA, { plan: false });   // the room dies and the row end by themselves long before; make the row a roomless one instead
+  const s = await h.macStart(ADA);   // the room dies and the row end by themselves long before; make the row a roomless one instead
   await h.macEnd(ADA, s);
   const mac = h.mac(ADA);
   const rec = await mac.post('/api/library/sessions', { key: 'abc123', title: 'Record', started: h.now() });
@@ -251,7 +259,7 @@ test('12 h rule: a session open for 12 hours with nobody ending it moves the fee
   assert.deepEqual(h.moved(f1, await h.feeds([ADA, ZED]), 'sessions'), [], 'told once');
 }));
 test('6. trash on the web: sessions and trash move for the owner, restore moves them back; nobody else hears it', () => withH(async (h) => {
-  const s = await h.macStart(ADA, { plan: false });
+  const s = await h.macStart(ADA);
   await h.macEnd(ADA, s);
   const t0 = await h.feeds([ADA, ZED]);
   const gone = await h.web(ADA).post('/api/library/sessions/' + s.id + '/trash', {});
@@ -299,7 +307,7 @@ test('7. reconnect YouTube: needsReconnect is false on /channels, and connection
   });
 });
 test('8. a session that recorded nothing: recorded:false, no cloud', () => withH(async (h) => {
-  const s = await h.macStart(ADA, { plan: false });
+  const s = await h.macStart(ADA);
   // Something happened in the room (a chat line) but no take ever started.
   assert.equal((await h.mac(ADA).post('/api/library/sessions/' + s.id + '/event', { cid: 'c1', kind: 'chat', at: h.now() + 1000, data: { from: 'Sam', text: 'Hello' } })).status, 201);
   await h.macEnd(ADA, s);
@@ -309,7 +317,7 @@ test('8. a session that recorded nothing: recorded:false, no cloud', () => withH
   assert.equal(owner.rows[0].hasPackage === true, false);
 }));
 test('9. share, then unshare: the sharee\'s sessions moved both times, an unrelated account\'s never', () => withH(async (h) => {
-  const s = await h.macStart(ADA, { plan: false });
+  const s = await h.macStart(ADA);
   await h.macEnd(ADA, s);
   const a0 = await h.feeds([ADA, BOB, ZED]);
   const shared = await h.web(ADA).post('/api/library/sessions/' + s.id + '/share', { email: BOB });
@@ -339,7 +347,7 @@ test('feed route: JSON snapshot for the cookie and the Mac, 401 signed out, SSE 
   let text = ''; while (!text.includes('event: v')) text += Buffer.from((await reader.read()).value).toString();
   assert.match(text, /event: v\ndata: {"epoch":"[0-9a-f]+","topics":{/);
   // a change reaches the open stream, coalesced
-  await h.web(ADA).post('/api/plans', { title: 'Later', plannedAt: h.now() + 3600000 });
+  await h.web(ADA).post('/api/library/sessions/schedule', { title: 'Later', plannedAt: h.now() + 3600000, mode: 'stage' });
   while (!text.includes('event: change')) text += Buffer.from((await reader.read()).value).toString();
   assert.match(text, /event: change\ndata: {"topic":"plans"/);
   const more = []; for (let i = 0; i < 5; i++) more.push(await open());

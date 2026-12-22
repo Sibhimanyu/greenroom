@@ -165,14 +165,18 @@ function makeLibrary({ hostUpdateRequired = async () => false, deliver = null, m
     const have = attach || retried || (roomless
       ? mineRows.find((r) => r.session_key === skey) || mineRows.find((r) => !r.session_key && !r.code && num(r.started) === started)
       : mineRows.find((r) => num(r.started) === started));
-    let id, stored = 'datastore';
+    let id, stored = 'datastore', saved = row;
     if (have) {
       id = have.id;
       // An ended row never goes back to open (a late start retry), and a title the person set stays when the Mac sends none.
       const patch = { ...row, youtube_id: yt || have.youtube_id || '', ...(attach ? { updated: now } : {}) };
       if (retried) { delete patch.owner_id; delete patch.owner_name; delete patch.owner_email; }   // a retry never moves the owner again
       if (LS.revOf(have) > 0) delete patch.title;   // renamed since: End session never takes the title back (L15)
+      if (num(have.planned_at) > 0 && have.title) delete patch.title;   // one row: the planner's title stands; the Mac's room title never replaces it (PATCH renames)
       if (open && num(have.ended) > 0) { delete patch.ended; delete patch.started; }
+      saved = patch;
+      // I36: the named host who starts it and has no name yet gets theirs.
+      if (attach && !have.host_name && me.name && have.host_email && have.host_email === normEmail(me.email) && String(have.planner_id) !== String(me.userId)) patch.host_name = clean(me.name, 80);
       await lib.update('LibSession', id, patch);
     } else { const r = await lib.insert('LibSession', row); id = r.id; stored = r.stored; }
     // The mode: a separate write too (a Data Store without the `mode` column never stops the save). A room is Stage unless the Mac says otherwise; a session
@@ -183,7 +187,7 @@ function makeLibrary({ hostUpdateRequired = async () => false, deliver = null, m
     if (skey && (!have || have.session_key !== skey)) { try { await lib.update('LibSession', id, { session_key: skey }); } catch (e) { console.error('library session_key not saved', e && e.message ? e.message : String(e)); } }
     // S14/S15: the scheduled row went live: the planner gets Can edit, and an early start tells the invitees who have not joined (sessions.js started). Never stops the save.
     if (attach && onStarted) {
-      try { await onStarted({ lib, access, me, row: { ...attach, ...row, id, session_key: skey, mode: wantMode }, early, req, now }); } catch (e) { console.error('start not announced', e && e.message ? e.message : String(e)); }
+      try { await onStarted({ lib, access, me, row: { ...attach, ...saved, id, session_key: skey, mode: wantMode }, early, req, now }); } catch (e) { console.error('start not announced', e && e.message ? e.message : String(e)); }
     }
     // Access: the owner and every signed-in crew member (session-access.js seedCrew).
     await access.seedCrew(id, row.owner_email, crew, me.userId);
@@ -279,11 +283,11 @@ function makeLibrary({ hostUpdateRequired = async () => false, deliver = null, m
       if (r.mine) r.sharedCount = await access.sharedCount(r.id, me);
     }
     rows.sort((a, b) => (b.started || b.plannedAt || 0) - (a.started || a.plannedAt || 0));
-    // A scheduled session (and one that ran from a schedule) lists who was invited, in the words S8 derives.
-    for (const r of rows) {
-      if (!r.mine || !r.plannedAt) continue;
+    // Who was invited, in the words S8 derives: on every scheduled session, and on the newest others (an ad-hoc live session takes invites too, S16).
+    for (const [n, r] of rows.entries()) {
+      if (!r.mine || !(r.plannedAt || n < COUNT_ROWS)) continue;
       const inv = (await lib.select('CrewInvite', { session: String(r.id) })).filter((i) => i.state !== 'revoked');
-      r.invites = SRL.applyInviteStates(inv.map((i) => ({ id: String(i.id), email: i.email, role: i.role, state: i.state === 'joined' ? 'joined' : 'pending' })), r.state);
+      if (inv.length || r.plannedAt) r.invites = SRL.applyInviteStates(inv.map((i) => ({ id: String(i.id), email: i.email, role: i.role, state: i.state === 'joined' ? 'joined' : 'pending' })), r.state);
     }
     await markUnrecorded({ rows, raw, store, now });
     // The web app's cards show how many notes and questions a session has: counted for the newest few only (each count is a lookup).

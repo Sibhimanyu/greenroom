@@ -106,10 +106,9 @@ test('epoch is the boot id: a new feed has another one', () => {
 // ---- who is told after a write
 const rowsDb = () => {
   const t = {
-    LibSession: [{ id: '5', owner_id: '7', owner_email: 'ada@x.org', session_key: 'k5', code: '111111', crew: JSON.stringify([{ name: 'Bob', email: 'bob@x.org' }, { name: 'NoMail' }]) }],
+    LibSession: [{ id: '5', owner_id: '7', owner_email: 'ada@x.org', host_email: 'host@x.org', planned_at: 1000, session_key: 'k5', code: '111111', crew: JSON.stringify([{ name: 'Bob', email: 'bob@x.org' }, { name: 'NoMail' }]) }],
     LibAccess: [{ id: '1', session: '5', email: 'shared@x.org' }],
-    CrewPlan: [{ id: '9', owner_id: '7', owner_email: 'ada@x.org', host_email: 'host@x.org', session_key: 'k5', state: 'live' }],
-    CrewInvite: [{ id: '3', plan: '9', email: 'cy@x.org' }],
+    CrewInvite: [{ id: '3', session: '5', email: 'cy@x.org' }],
     DeviceLink: [{ id: '2', user_id: '7', email: 'ada@x.org' }],
   };
   return { t, select: async (tb, w = {}) => (t[tb] || []).filter((r) => Object.entries(w).every(([k, v]) => String(r[k]) === String(v))).map((r) => ({ ...r })) };
@@ -117,7 +116,7 @@ const rowsDb = () => {
 async function told(db, job) { const { tm, c } = make({ select: db.select }); c.onWrite(job.table, job.id, job.kind, job.rowOrPatch); await c.idle(); const out = {}; for (const e of ['ada@x.org', 'bob@x.org', 'shared@x.org', 'host@x.org', 'cy@x.org', 'other@x.org']) { const s = c.snapshot(e).topics, base = c.snapshot('nobody@x.org').topics; out[e] = Object.keys(s).filter((t) => s[t] !== base[t]).sort(); } return out; }
 
 test('a LibSession write tells the owner, the sharees, the signed-in crew and the plan invitees, never an unrelated account', async () => {
-  const r = await told(rowsDb(), { table: 'LibSession', id: '5', kind: 'update', rowOrPatch: { title: 'x' } });
+  const r = await told(rowsDb(), { table: 'LibSession', id: '5', kind: 'update', rowOrPatch: { youtube_id: 'x' } });
   for (const e of ['ada@x.org', 'bob@x.org', 'shared@x.org', 'host@x.org', 'cy@x.org']) assert.deepEqual(r[e], ['sessions'], e);
   assert.deepEqual(r['other@x.org'], []);
 });
@@ -137,14 +136,16 @@ test('LibAccess add and remove tell the sharee even when the access row is gone'
   assert.notEqual(c.snapshot('gone@x.org').topics.sessions, c.snapshot('nobody@x.org').topics.sessions);
   assert.deepEqual(r['ada@x.org'], ['sessions']);
 });
-test('plans: CrewInvite tells the owner, the host, every invitee (plans only); a plan state change adds sessions', async () => {
+test('plans: CrewInvite tells the owner, the host, every invitee (plans only); a session state change adds sessions; a retired CrewPlan write tells nobody', async () => {
   const inv = await told(rowsDb(), { table: 'CrewInvite', id: '3', kind: 'update', rowOrPatch: { state: 'joined' } });
   for (const e of ['ada@x.org', 'host@x.org', 'cy@x.org']) assert.deepEqual(inv[e], ['plans'], e);
   assert.deepEqual(inv['other@x.org'], []);
-  const plan = await told(rowsDb(), { table: 'CrewPlan', id: '9', kind: 'update', rowOrPatch: { state: 'ended' } });
-  assert.deepEqual(plan['cy@x.org'], ['plans', 'sessions']);
-  const title = await told(rowsDb(), { table: 'CrewPlan', id: '9', kind: 'update', rowOrPatch: { title: 'T' } });
-  assert.deepEqual(title['cy@x.org'], ['plans']);
+  const ended = await told(rowsDb(), { table: 'LibSession', id: '5', kind: 'update', rowOrPatch: { ended: 2000 } });
+  assert.deepEqual(ended['cy@x.org'], ['plans', 'sessions']);
+  const video = await told(rowsDb(), { table: 'LibSession', id: '5', kind: 'update', rowOrPatch: { youtube_id: 'abc' } });
+  assert.deepEqual(video['cy@x.org'], ['sessions'], 'a write that changes nothing on Upcoming leaves it alone');
+  const old = await told(rowsDb(), { table: 'CrewPlan', id: '9', kind: 'update', rowOrPatch: { state: 'ended' } });
+  assert.deepEqual(Object.values(old).flat(), []);
 });
 test('connections and devices go to the owner only; OwnerNudge moves nothing', async () => {
   const conn = await told(rowsDb(), { table: 'ConnectionToken', id: '1', kind: 'insert', rowOrPatch: { id: '1', user_id: '7' } });

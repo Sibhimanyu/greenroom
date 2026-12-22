@@ -244,7 +244,8 @@ function makeSessions({ hostUpdateRequired = async () => false, auth, libFor, jo
       try {
         const token = R.newToken(randomBytes), link = R.linkFor(origin(req), token);
         const r = await deliver({ req, me, to: inv.email, what: 'early', content: R.earlyMailFor({ starterName: me.name || me.email, title: row.title, plannedAt: num(row.planned_at), role: inv.role, link, tz: zoneOf(req) }) });
-        await lib.update('CrewInvite', inv.id, { token_hash: R.hashToken(token), mail_state: r.mail, ...(r.mail === 'sent' ? { sent_at: now } : {}) });
+        // The old link only stops once its replacement has really left; a mail that failed leaves the invite as it was.
+        if (r.mail === 'sent') await lib.update('CrewInvite', inv.id, { token_hash: R.hashToken(token), mail_state: r.mail, sent_at: now });
       } catch (e) { console.error('early mail not sent', e && e.message ? e.message : String(e)); }   // never blocks the start
     }
     changed(row);

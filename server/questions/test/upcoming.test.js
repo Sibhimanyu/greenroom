@@ -31,14 +31,15 @@ test('U4 recurring: next occurrence only', () => {
   assert.equal(rows.length, 1); assert.equal(rows[0].start, NOW + 6 * 24 * H); assert.equal(rows[0].recurring, true);
 });
 
-test('U5 merge sorts by start and a plan with the same zoom meeting id is one row', () => {
-  const plans = U.planRows({ plans: [{ id: '1', title: 'Stage', plannedAt: NOW + 3 * H, state: 'planned', invites: [], zoomMeetingId: '111' }, { id: '2', title: 'Later', plannedAt: NOW + 9 * H, state: 'planned', invites: [] }], invitedTo: [{ id: '5', title: 'Inv', plannedAt: NOW + H, state: 'planned' }], hosting: [{ id: '6', title: 'Host', plannedAt: NOW + 5 * H, state: 'planned', invites: [] }] });
+test('U5 S28 S29 S30 merge sorts by start, a session with the same zoom meeting id is one row, an unlinked Zoom row offers Set up', () => {
+  const rows = U.sessionRows({ sessions: [{ id: '1', title: 'Stage', plannedAt: NOW + 3 * H, state: 'scheduled', invites: [], zoomMeetingId: '111' }, { id: '2', title: 'Later', plannedAt: NOW + 9 * H, state: 'scheduled', invites: [] }], invitedTo: [{ id: '5', title: 'Inv', plannedAt: NOW + H, state: 'scheduled' }], hosting: [{ id: '6', title: 'Host', plannedAt: NOW + 5 * H, state: 'scheduled', invites: [] }] });
   const zooms = U.zoomRows([{ id: 111, type: 2, topic: 'Same', start_time: iso(NOW + 3 * H) }, { id: 112, type: 2, topic: 'Other', start_time: iso(NOW + 2 * H) }], NOW);
-  const m = U.merge(plans, zooms);
+  const m = U.merge(rows, zooms);
   assert.deepEqual(m.map((r) => r.title), ['Inv', 'Other', 'Stage', 'Host', 'Later']);
-  assert.deepEqual(m.map((r) => r.kind), ['plan', 'zoom', 'plan', 'plan', 'plan']);
-  assert.deepEqual(m.filter((r) => r.kind === 'plan').map((r) => r.relation), ['invited', 'owner', 'hosting', 'owner']);
+  assert.deepEqual(m.map((r) => r.kind), ['session', 'zoom', 'session', 'session', 'session']);
+  assert.deepEqual(m.filter((r) => r.kind === 'session').map((r) => r.relation), ['invited', 'owner', 'hosting', 'owner']);
   assert.equal(m.filter((r) => r.zoomMeetingId === '111').length, 1);
+  assert.deepEqual(m.map((r) => !!r.canSetUp), [false, true, false, false, false]);
 });
 
 // ---- the route
@@ -50,9 +51,9 @@ async function setup({ fields, env = ENV, zoom } = {}) {
   if (fields !== undefined) await lib.insert('ConnectionVault', { user_id: '1', service: 'zoom', creds: fields === 'removed' ? C.tombstone(5) : C.encryptFields(fields, '1', 'zoom', env), updated: 1, last_used: 0 });
   const calls = [];
   const fetchFn = async (url, opt = {}) => { calls.push({ url: String(url), opt }); return zoom(String(url), opt); };
-  const plans = { upcomingFor: async () => ({ plans: [{ id: '1', title: 'My stage', plannedAt: NOW + 4 * H, state: 'planned', invites: [] }], invitedTo: [], hosting: [] }) };
+  const sessions = { upcomingFor: async () => ({ sessions: [{ id: '1', title: 'My stage', plannedAt: NOW + 4 * H, state: 'scheduled', invites: [] }], invitedTo: [], hosting: [] }) };
   const state = { now: NOW };
-  const up = makeUpcoming({ auth, libFor: () => lib, plans, env, clock: () => state.now, fetchFn });
+  const up = makeUpcoming({ auth, libFor: () => lib, sessions, env, clock: () => state.now, fetchFn });
   return { calls, state, get: (user = ADA) => up.handle({ method: 'GET', path: '/api/schedule/upcoming', req: { user, headers: {} }, now: state.now }) };
 }
 const KEYS = { s2sAccountId: 'ACCT', s2sClientId: 'CID', s2sClientSecret: 'SECRET-VALUE' };
@@ -112,7 +113,7 @@ test('U10 unreadable saved app is broken', async () => {
   const { lib } = fakeLib();
   const auth = makeAuth({ lookup: async (req) => req.user || null, libFor: () => lib });
   await lib.insert('ConnectionVault', { user_id: '1', service: 'zoom', creds: C.encryptFields(KEYS, '1', 'zoom', ENV), updated: 1 });
-  const up = makeUpcoming({ auth, libFor: () => lib, plans: { upcomingFor: async () => ({}) }, env: { CONNECTIONS_KEY: Buffer.alloc(32, 1).toString('base64') }, fetchFn: async () => { throw new Error('no'); } });
+  const up = makeUpcoming({ auth, libFor: () => lib, sessions: { upcomingFor: async () => ({}) }, env: { CONNECTIONS_KEY: Buffer.alloc(32, 1).toString('base64') }, fetchFn: async () => { throw new Error('no'); } });
   const r = await up.handle({ method: 'GET', path: '/api/schedule/upcoming', req: { user: ADA, headers: {} }, now: NOW });
   assert.deepEqual(r.body.zoom, { status: 'broken', message: U.MESSAGES.unreadable });
 });

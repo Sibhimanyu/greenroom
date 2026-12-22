@@ -24,7 +24,7 @@ final class LabMicCapture {
         }
     }
 
-    static let deniedMessage = "Microphone access is off for Greenroom Lab (System Settings \u{2192} Privacy & Security \u{2192} Microphone)."
+    static let deniedMessage = "Microphone access is off for Greenroom Lab. Allow it in System Settings \u{2192} Privacy & Security \u{2192} Microphone."
 
     private func run() {
         tap.onSamples = { [weak self] buffer in

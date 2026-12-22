@@ -87,23 +87,3 @@ struct LabStateDot: View {
     }
 }
 
-/// Press and hold to speak.
-struct LabHoldToTalk<Content: View>: View {
-    let fleet: LabControlRoomModel
-    let ids: [String]
-    let reason: String?
-    @ViewBuilder var label: () -> Content
-
-    var body: some View {
-        label()
-            .contentShape(Rectangle())
-            .gesture(DragGesture(minimumDistance: 0)
-                .onChanged { _ in if reason == nil { fleet.beginTalk(to: ids) } }
-                .onEnded { _ in fleet.endTalk() })
-            .unavailable(because: reason)
-            .help(reason ?? "Hold to talk")
-            .accessibilityLabel("Hold to talk")
-            .accessibilityHint("Press and hold to speak")
-            .accessibilityAddTraits(.isButton)
-    }
-}

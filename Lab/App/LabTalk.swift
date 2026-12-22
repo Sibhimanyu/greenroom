@@ -10,6 +10,8 @@ import Foundation
 protocol LabTalkMicSource: AnyObject {
     /// Mono 48 kHz floats and the host-clock second of the first one, on the microphone's own queue.
     var onBlock: (([Float], Double) -> Void)? { get set }
+    /// The microphone cannot be used (the sentence says why), on any queue.
+    var onProblem: ((String) -> Void)? { get set }
     func begin()
     func end()
 }
@@ -22,6 +24,7 @@ final class LabTalkSender {
     private let encoder: LabTalkEncoder
     private let lock = NSLock()
     private var targets: [LabAgentConnection] = []
+    private let tally = LabTally("talk encode")
 
     init(mic: LabTalkMicSource, encoder: LabTalkEncoder) {
         self.mic = mic
@@ -43,6 +46,7 @@ final class LabTalkSender {
         for c in targets { c.send(.talk(on: false)) }
         targets = []
         lock.unlock()
+        tally.flush()
         mic.end()
     }
 
@@ -50,6 +54,7 @@ final class LabTalkSender {
         lock.lock()
         if !targets.isEmpty {
             for packet in encoder.encode(samples, hostStart: start) {
+                tally.add("packets")
                 for c in targets { c.send(.talkAudio(packet)) }
             }
         }

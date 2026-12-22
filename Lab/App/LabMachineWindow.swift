@@ -104,10 +104,12 @@ private struct LabMachineContent: View {
             .onAppear {
                 quality = LabStreamQuality.stored(machine: tile.id)
                 fleet.windowOpened(tile.id)
+                registerTalkKey()
                 focused = true
                 takeRequest()
             }
             .onDisappear { fleet.windowClosed(tile.id) }
+            .onChange(of: window) { _, _ in registerTalkKey() }
             .onChange(of: hub.info(for: tile.id)) { _, _ in controls.reported() }
             .onChange(of: showInspector) { _, shown in if shown { Task { await controls.refreshApps() } } }
             .onChange(of: fleet.controlRequests[tile.id]) { _, _ in takeRequest() }
@@ -118,6 +120,12 @@ private struct LabMachineContent: View {
                 tile.wantsFullScreen = false
                 fleet.toggleFullScreen(tile, on: window?.screen)
             }
+    }
+
+    private func registerTalkKey() {
+        guard let window else { return }
+        let id = tile.id
+        LabTalkKey.shared.register(window) { [id] }
     }
 
     private var controlWhy: String? {
@@ -143,7 +151,7 @@ private struct LabMachineContent: View {
         guard press.modifiers.subtracting([.capsLock, .numericPad, .function]).isEmpty else { return .ignored }
         let down = press.phase == .down
         if press.key == .space {
-            if down { if away == nil { fleet.beginTalk(to: tile.id) } } else { fleet.endTalk() }
+            if down { if away == nil { fleet.talkDown([tile.id], source: .key) } } else { fleet.talkUp(.key) }
             return .handled
         }
         guard down else { return .ignored }
@@ -177,7 +185,7 @@ private struct LabMachineContent: View {
         // Talk, hear, mark and keep: what you do with the person at the machine.
         ToolbarItemGroup(placement: .primaryAction) {
             talk
-            Button { fleet.setMuted(!tile.muted, on: tile) } label: { Label("Listen", systemImage: tile.muted ? "headphones" : "headphones.circle.fill") }
+            Button { fleet.setMuted(!tile.muted, on: tile) } label: { Label("Listen", systemImage: tile.muted ? "headphones" : "headphones.circle.fill").foregroundStyle(tile.muted ? AnyShapeStyle(.primary) : AnyShapeStyle(Brand.green)) }
                 .unavailable(because: away).help(away ?? (tile.muted ? "Listen to \(tile.label) (M)" : "Stop listening. It is still recorded. (M)"))
                 .accessibilityAddTraits(tile.muted ? [] : .isSelected)
             let drawWhy = tile.hasScreen ? nil : "There is no picture to draw on yet."
@@ -231,11 +239,10 @@ private struct LabMachineContent: View {
         .segmentHelp { $0 == .view ? "Watch only" : (controlWhy ?? "Use its keyboard and mouse. Hold \u{2325} for the other of full screen and this window.") }
     }
 
-    /// Not a `Button`: a toolbar button drops the press-and-hold gesture. The frame is a toolbar button's hit area.
+    /// Not a `Button`: it needs the mouse going down and up. The frame is a toolbar button's hit area.
     private var talk: some View {
-        LabHoldToTalk(fleet: fleet, ids: [tile.id], reason: away) {
-            Label("Hold to talk", systemImage: tile.talking ? "mic.fill" : "mic")
-                .labelStyle(.iconOnly).frame(width: 36, height: 28)
+        LabTalkButton(fleet: fleet, ids: [tile.id], reason: away) { talking in
+            Image(systemName: talking ? "mic.fill" : "mic").frame(width: 36, height: 28)
         }
     }
 
@@ -334,6 +341,7 @@ struct LabMachineScreen: View {
                            stopControl: { fleet.setControl(false, on: tile) },
                            wakeWhy: controls.hub.canWake(tile.id) ? nil : "\(tile.label) has not told this Mac its network address.",
                            wake: wake)
+            if fleet.isTalking(toAnyOf: [tile.id]) { LabTalkPill(fleet: fleet) }
             if let toast = controls.toast { LabToastView(toast: toast) }
             if let notice = fleet.notice { floatingText(notice) }
         }

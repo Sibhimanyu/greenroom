@@ -21,6 +21,8 @@ final class LabMediaRouter: LabMediaSink, @unchecked Sendable {
     private var sizes: [String: [LabVideoTrack: CGSize]] = [:]
     private var _recorder: LabRecorder?
     private var _recordCamera = true
+    private var talkLevel: (db: Double, at: Double) = (-120, 0)
+    private let audioTally = LabTally("listen received")
     let monitor = LabMonitorMix()
     /// Called on the main queue.
     var onSignal: ((LabDeviceSignal, String) -> Void)?
@@ -72,11 +74,24 @@ final class LabMediaRouter: LabMediaSink, @unchecked Sendable {
     func labAudio(_ block: LabAudioBlock, device: String) {
         let db = PhoneMicRules.levelDB(block.samples)
         lock.lock(); levels[device] = (db, LabTakeClock.hostNow()); let recorder = _recorder; lock.unlock()
+        audioTally.add("micBlocks \(device.prefix(8))")
         monitor.play(block.samples, device: device)
         recorder?.audio(block, device: device)
     }
 
+    /// The control room's own microphone, for the talk pill.
+    func noteTalkLevel(_ samples: [Float]) {
+        let db = PhoneMicRules.levelDB(samples)
+        lock.lock(); talkLevel = (db, LabTakeClock.hostNow()); lock.unlock()
+    }
+
+    func talkDB(now: Double = LabTakeClock.hostNow()) -> Double? {
+        lock.lock(); defer { lock.unlock() }
+        return now - talkLevel.at < 0.5 ? talkLevel.db : nil
+    }
+
     func labSound(_ block: LabSoundBlock, device: String) {
+        audioTally.add("soundBlocks \(device.prefix(8))")
         monitor.play(LabSoundRules.mono(block.samples), device: LabMonitorMix.soundKey(device))
         recorder?.sound(block, device: device)
     }
@@ -200,6 +215,10 @@ final class LabControlRoomModel: ObservableObject {
     @Published var notice: String?
     @Published private(set) var takeNotes: [ScreenroomNote] = []
     @Published private(set) var talkTarget: String?
+    /// The machines being talked to, and the microphone's level (0 to 1) while they are.
+    @Published private(set) var talkIDs = Set<String>()
+    @Published private(set) var talkLevel = 0.0
+    private var press = LabTalkPress()
     /// Experimental (R44): run the gaze calibration on every recorded machine with a camera as the take starts.
     private(set) var autoCalibrateGaze = false
     /// True in an off-screen render: nothing is connected, no timer runs, and the state is set by hand (`applyPreview`).
@@ -222,7 +241,9 @@ final class LabControlRoomModel: ObservableObject {
     @Published private(set) var chosenDisplays: [String: UInt32] = [:]
 
     private let router = LabMediaRouter()
-    private let talkMic = LabTalkMic()
+    private let talkMic: LabTalkMicSource
+    /// Tests stand in for the hub's connections.
+    private let connectionOverride: ((String) -> LabAgentConnection?)?
     private lazy var talk = LabTalkSender(mic: talkMic, encoder: LabOpusTalkEncoder())
     /// Greenroom's own power hold (App/Recording/StayAwake.swift) with Lab's reason: the Mac stays awake while a take runs.
     private let stayAwake = StayAwake(hold: StayAwake.Hold(
@@ -242,7 +263,10 @@ final class LabControlRoomModel: ObservableObject {
     private var gazeRuns: [String: String] = [:]      // device id -> calibration id in flight
 
     init(hub: LabDeviceHub, store: LabSessionStore = LabSessionStore(), preview: Bool = false,
-         options: @escaping () -> LabSessionOptions = { LabSessionOptions() }) {
+         options: @escaping () -> LabSessionOptions = { LabSessionOptions() },
+         talkMic: LabTalkMicSource = LabTalkMic(), connections: ((String) -> LabAgentConnection?)? = nil) {
+        self.talkMic = talkMic
+        self.connectionOverride = connections
         self.hub = hub
         self.store = store
         self.isPreview = preview
@@ -251,8 +275,11 @@ final class LabControlRoomModel: ObservableObject {
         router.onClick = { [weak self] x, y, device in self?.clicked(x, y, device: device) }
         router.onSignal = { [weak self] signal, device in self?.handle(signal, device: device) }
         let router = router
-        talk.onVoice = { samples, start in router.recorder?.controlRoomAudio(samples, hostStart: start) }
-        talkMic.onProblem = { [weak self] text in DispatchQueue.main.async { self?.notice = text } }
+        talk.onVoice = { samples, start in
+            router.noteTalkLevel(samples)
+            router.recorder?.controlRoomAudio(samples, hostStart: start)
+        }
+        talkMic.onProblem = { [weak self] text in DispatchQueue.main.async { MainActor.assumeIsolated { self?.talkFailed(text) } } }
         syncTiles(hub.paired)
     }
 
@@ -359,6 +386,7 @@ final class LabControlRoomModel: ObservableObject {
             if want == .full { busy.insert(tile.id) }
             guard connected[tile.id] != nil, let conn = connection(of: tile), requested[tile.id] != want else { continue }
             requested[tile.id] = want
+            LabLog.log("stream \(tile.label) [\(tile.id)]: \(want.map(String.init(describing:)) ?? "none") (window=\(openWindows.contains(tile.id)) listening=\(!tile.muted) talking=\(tile.talking) recording=\(tile.recorded) grid=\(gridVisible))")
             tile.stream = nil
             tile.hasCamera = false
             let quality = LabStreamQuality.stored(machine: tile.id).settings
@@ -442,7 +470,7 @@ final class LabControlRoomModel: ObservableObject {
         hub.update(id: tile.id)
     }
 
-    private func connection(of tile: LabTile) -> LabAgentConnection? { hub.connection(for: tile.id) }
+    private func connection(of tile: LabTile) -> LabAgentConnection? { connectionOverride?(tile.id) ?? hub.connection(for: tile.id) }
 
     /// Opens a link to each machine on the network and drops one that is gone; a link that appears or goes during a take
     /// is logged (`device.connected`, `device.lost`).
@@ -478,6 +506,8 @@ final class LabControlRoomModel: ObservableObject {
                                              at: nowMs(), device: tile.id))
                 }
             }
+            // Nobody to hear: the microphone does not stay open.
+            if tile.talking, connected[tile.id] == nil { endTalk() }
             refreshFacts(tile)
             // The word is the link's: a real agent is `.connected` once its control link answered, so `wants` above does not set it.
             if tile.link != word { tile.link = word }
@@ -603,6 +633,7 @@ final class LabControlRoomModel: ObservableObject {
                 if abs(aspect - tile.cameraAspect) > 0.01 { tile.cameraAspect = aspect }
             }
         }
+        if talkTarget != nil { talkLevel = LabAudioRules.meter(db: router.talkDB()) }
         refreshStorage()
         refreshRoundTrips()
     }
@@ -833,20 +864,68 @@ final class LabControlRoomModel: ObservableObject {
         guard !picked.isEmpty else { return }
         let target = picked.count == 1 ? picked[0].id : LabEventRules.allTarget
         talkTarget = target
+        talkIDs = Set(picked.map(\.id))
         var connections: [LabAgentConnection] = []
         for tile in picked { if let c = connection(of: tile) { tile.talking = true; connections.append(c) } }
+        LabLog.log("talk begin: \(picked.map { "\($0.label) [\($0.id)] stream=\($0.stream.map(String.init(describing:)) ?? "none")" }.joined(separator: ", ")) connections=\(connections.count)")
         applyStreams()
         log(LabEventRules.talk(true, target: target, at: nowMs()))
         talk.begin(to: connections)
     }
 
     func endTalk() {
+        press.reset()
         guard let target = talkTarget else { return }
         talkTarget = nil
+        talkIDs = []
+        talkLevel = 0
+        LabLog.log("talk end")
         for tile in tiles where tile.talking { tile.talking = false }
         log(LabEventRules.talk(false, target: target, at: nowMs()))
         talk.end()
         applyStreams()
+    }
+
+    // MARK: Talk controls
+
+    /// A talk button or the talk key went down: a quick click latches, a hold is push to talk (`LabTalkPress`).
+    func talkDown(_ ids: [String], source: LabTalkSource, at now: Double = LabTakeClock.hostNow()) {
+        // Another machine's button while latched moves the talk there.
+        if press.isLatched, source == .pointer, talkIDs.isDisjoint(with: ids) { endTalk() }
+        switch press.down(source, at: now) {
+        case .begin:
+            // A talk already running without a press (nothing does that today) is left alone.
+            beginTalk(to: ids)
+            if talkTarget == nil { press.reset() }
+        case .end: finishTalk()
+        case .none: break
+        }
+    }
+
+    func talkUp(_ source: LabTalkSource, at now: Double = LabTakeClock.hostNow(), cancelled: Bool = false) {
+        if press.up(source, at: now, cancelled: cancelled) == .end { endTalk() }
+    }
+
+    /// The click that stops a latched talk: the press stays "stopping" until it comes up.
+    private func finishTalk() {
+        let stopping = press
+        endTalk()
+        press = stopping
+    }
+
+    func isTalking(toAnyOf ids: [String]) -> Bool { !talkIDs.isDisjoint(with: ids) }
+
+    /// "Talking to Lab-01", nil when nobody is being talked to.
+    var talkingWords: String? {
+        guard talkTarget != nil else { return nil }
+        let names = tiles.filter { talkIDs.contains($0.id) }.map(\.label)
+        return "Talking to " + (names.count == 1 ? names[0] : "\(names.count) machines")
+    }
+
+    private func talkFailed(_ text: String) {
+        LabLog.log("talk failed: \(text)")
+        endTalk()
+        notice = text
     }
 
     // MARK: Per machine
@@ -936,6 +1015,7 @@ final class LabControlRoomModel: ObservableObject {
     func setMuted(_ muted: Bool, on tile: LabTile) {
         guard tile.muted != muted else { return }
         tile.muted = muted
+        LabLog.log("listen \(muted ? "off" : "on"): \(tile.label) [\(tile.id)] output=\(LabLog.outputDeviceName())")
         router.monitor.setMuted(muted, device: tile.id)
         applyStreams()
     }

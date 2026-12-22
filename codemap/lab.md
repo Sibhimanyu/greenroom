@@ -22,7 +22,7 @@ A second macOS app in the same repo, separate from Greenroom: the host (control 
 | `LabMachineControls.swift`, `LabMachineMenus.swift`, `LabMachineControlRules.swift` | the window's machine controls: send, confirm, apps and outputs, toast; the Power / Apps / Input menu items (take a `LabCommandTarget`, shared with the grid), Sound and Display popovers, confirm and Open app / URL sheets; pure confirm, `device.info` wording, display and send rules |
 | `LabMachineNotices.swift`, `LabMachineNoticeRules.swift`, `LabStreamQuality.swift` | the notices strip over the picture (Wake, Stop control) and when Reconnecting replaces it; Picture menu items; Quality Auto / Sharp / Smooth per machine (sent as fps and size of a full session) and the tester's displays |
 | `LabMenuBar.swift` | menu bar extra: machines with Open, Control, Record; red dot while recording |
-| `LabMachineActions.swift`, `LabMachineParts.swift`, `LabWindowReader.swift`, `LabSpeakingBars.swift` | shared by grid, window and menu (state of a machine, open a window, faded item, hold to talk); setup and update notices, setup guide, rename sheet; the hosting `NSWindow`; meter bars |
+| `LabMachineActions.swift`, `LabMachineParts.swift`, `LabWindowReader.swift`, `LabSpeakingBars.swift` | shared by grid, window and menu (state of a machine, open a window, faded item); setup and update notices, setup guide, rename sheet; the hosting `NSWindow`; meter bars |
 | `LabUXComponents.swift`, `LabThumbnailStore.swift`, `LabSessionDetails.swift` | status dot/chip, mono field with Copy, floating bar, amber colours; cached last screens for machine cards; first frames and length for Sessions cards |
 | `LabAddMachineSheet.swift`, `LabPairSheet.swift` | Add machine (install command, found machines with Pair), the Pair sheet (asks for a code, then "Type the code shown on <machine>'s screen") |
 | `LabSessionsView.swift` | Sessions page: heading with count, card grid (mosaic of whole screens, search) |
@@ -37,6 +37,9 @@ A second macOS app in the same repo, separate from Greenroom: the host (control 
 | `LabMicCapture.swift` | the microphone for talk-back |
 | `LabAudioIO.swift`, `LabPictureView.swift` | monitor mix (per-device mute), talk mic; picture port for frames |
 | `LabTalk.swift` | `LabTalkSender`: a press sends `talk.on`, encodes the mic and sends the packets, a release sends `talk.off` |
+| `LabTalkControl.swift` | the one talk control (card hover bar, selection bar, window toolbar; an `NSView` press) and the "Talking to …" pill |
+| `LabTalkKey.swift` | the press rules (a click under 0.3 s latches, a hold is push to talk) and the right ⌥ monitor: each window registers whom it talks to; the key is swallowed and stripped from take control |
+| `LabLog.swift` | diagnostics: `~/Library/Application Support/Greenroom Lab/lab.log` (1 MB, one old file): talk, Listen, sessions, media streams, device notices; `LabTally` writes packet counts once a second |
 | `LabAnnotationCanvas.swift` | hosts Greenroom's pen canvas and toolbar over a tile |
 | `LabSessionPage.swift` (watch page + toolbar), `LabPlayerView.swift` (`LabWatchView`, lanes, inspector tabs incl. Heatmaps), `LabPlayerModel.swift`, `LabTakeLoader.swift`, `LabSpeechAnalyzer.swift` | session page, multi-track player, take reader, post-take speech |
 | `LabEventRules.swift`, `LabEventStore.swift`, `LabTakeFiles.swift`, `LabMarkRules.swift`, `LabConsoleRules.swift`, `LabSpeechRules.swift`, `LabTimelineRules.swift` | M2 pure rules, tested

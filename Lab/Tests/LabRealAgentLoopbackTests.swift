@@ -128,9 +128,9 @@ final class LabRealAgentLoopbackTests: XCTestCase {
         return codes.last
     }
 
-    // MARK: The test
+    // MARK: A paired, linked agent and helper
 
-    func testPairsStreamsMarksControlsAndTalksAgainstARealAgentAndHelper() async throws {
+    private func linkedAgent() async throws -> (agentBin: URL, state: String, agent: LabRealAgent, sink: RecordingSink, helper: Tail) {
         let agentBin = try binary(env: "GRLAB_BIN", relative: ["Agent/target/debug/grlab"])
         let helperBin = try binary(env: "LABHELPER_BIN", relative: [
             "../.build/LabHelperDerivedData/Build/Products/Debug/GreenroomLabHelper.app/Contents/MacOS/GreenroomLabHelper",
@@ -146,7 +146,7 @@ final class LabRealAgentLoopbackTests: XCTestCase {
         let (_, agentOut) = try run(agentBin, ["--state-dir", state, "run", "--loopback", "--port", String(port), "--name", "Loopback Lab Mac"])
         let agentTail = Tail(agentOut)
         await waitUntil(10, "the agent to listen") { agentTail.all.contains("listening on") && agentTail.all.contains("helper socket") }
-        guard let helperSocket = firstMatch(#"helper socket (\S+)"#, in: agentTail.all) else { return XCTFail("no helper socket in: \(agentTail.all)") }
+        guard let helperSocket = firstMatch(#"helper socket (\S+)"#, in: agentTail.all) else { XCTFail("no helper socket in: \(agentTail.all)"); throw CancellationError() }
 
         let (_, helperOut) = try run(helperBin, ["--selftest", "--socket", helperSocket])
         let helperTail = Tail(helperOut)
@@ -161,21 +161,21 @@ final class LabRealAgentLoopbackTests: XCTestCase {
         // Press Pair: the agent has the helper show a code on the tester's screen. (Wait for the helper to be up first.)
         await waitUntil(15, "the helper to connect to the agent") { self.agentStatus(agentBin, state).contains("Helper     connected") }
         let requested = await LabPairRequestClient(endpoint: endpoint, host: host, hostName: "Control room").request()
-        guard case let .success(window) = requested else { return XCTFail("pair.request failed: \(requested); agent said: \(agentTail.all)") }
+        guard case let .success(window) = requested else { XCTFail("pair.request failed: \(requested); agent said: \(agentTail.all)"); throw CancellationError() }
         XCTAssertEqual(window, 300, "the window is five minutes")
         // The code never comes over the wire: read it off the helper's (selftest) screen, as the person would.
         await waitUntil(10, "the code on the tester's screen") { self.shownCode(helperTail.all) != nil }
-        guard let code = shownCode(helperTail.all) else { return XCTFail("no pairing.show in the helper's output: \(helperTail.all)") }
+        guard let code = shownCode(helperTail.all) else { XCTFail("no pairing.show in the helper's output: \(helperTail.all)"); throw CancellationError() }
 
         // A wrong code is refused and counted; the right one pairs.
         let wrong = code == "000000" ? "111111" : "000000"
         let refused = await LabPairingClient(endpoint: endpoint, host: host, hostName: "Control room", code: wrong).run()
-        guard case let .failure(.refused(reason, tries)) = refused else { return XCTFail("a wrong code should be refused, got \(refused); agent said: \(agentTail.all)") }
+        guard case let .failure(.refused(reason, tries)) = refused else { XCTFail("a wrong code should be refused, got \(refused); agent said: \(agentTail.all)"); throw CancellationError() }
         XCTAssertEqual(reason, "wrong_code")
         XCTAssertEqual(tries, 2)
 
         let paired = await LabPairingClient(endpoint: endpoint, host: host, hostName: "Control room", code: code).run()
-        guard case let .success(ok) = paired else { return XCTFail("pairing failed: \(paired)") }
+        guard case let .success(ok) = paired else { XCTFail("pairing failed: \(paired)"); throw CancellationError() }
         XCTAssertTrue(LabFingerprint.isValid(ok.agent.fingerprint))
         let trust = LabTrustStore(keychain: LabMemoryKeychain())
         XCTAssertTrue(trust.save(ok.agent))
@@ -190,6 +190,63 @@ final class LabRealAgentLoopbackTests: XCTestCase {
         await waitUntil(10, "clock samples") { agent.clockSnapshot().samples >= 3 }
         XCTAssertNotNil(agent.clockSnapshot().offsetUs)
         XCTAssertTrue(agent.status().linked)
+
+        return (agentBin, state, agent, sink, helperTail)
+    }
+
+    private func speakerPlays(_ tail: Tail) -> Int { tail.all.components(separatedBy: "\"speaker.play\"").count - 1 }
+
+    private func talkPackets(_ n: Int) -> [Data] {
+        let encoder = LabOpusTalkEncoder()
+        var packets: [Data] = []
+        for i in 0..<n { packets += encoder.encode([Float](repeating: 0, count: 960), hostStart: Double(i) * 0.02) }
+        return packets
+    }
+
+    /// Talk pressed on a preview, and Listen turned on while talking (the preview gives way to a full session).
+    func testTalkAndListenFromARunningPreview() async throws {
+        let (_, _, agent, sink, helperTail) = try await linkedAgent()
+        await waitUntil(15, "the preview capability") { agent.status().capabilities.has(.preview) }
+
+        // Talk before the talk stream exists: the packets wait for it, none are lost.
+        agent.send(.sessionStart(name: "grid", preview: true))
+        agent.send(.talk(on: true))
+        let first = talkPackets(10)
+        XCTAssertFalse(first.isEmpty)
+        for p in first { agent.send(.talkAudio(p)) }
+        await waitUntil(20, "the waiting packets at the speaker") { self.speakerPlays(helperTail) == first.count }
+        XCTAssertFalse(agent.readyStreams().contains("mic"))
+
+        // Listen: what `LabStreamRules` asks for once a tile is unmuted.
+        agent.send(.sessionStart(name: "listen", preview: false))
+        await waitUntil(20, "the full session") { sink.read { $0.signals.contains(.streaming(preview: false)) } }
+        await waitUntil(20, "the streams") { agent.readyStreams().isSuperset(of: ["mic", "sound", "talk"]) }
+        await waitUntil(20, "the tester's microphone") { sink.read { $0.audio.reduce(0) { $0 + $1.samples.count } >= 9_600 } }
+
+        // What arrived goes into the playback path (the mix is turned down: the selftest tone is not for this room).
+        let router = LabMediaRouter()
+        router.monitor.outputVolume = 0
+        router.monitor.setMuted(false, device: "d")
+        for block in sink.read({ Array($0.audio.prefix(5)) }) { router.labAudio(block, device: "d") }
+        XCTAssertGreaterThan(router.monitor.scheduled, 0, "PCM reaches a player")
+        router.monitor.stop()
+
+        // The talk carries on over the new session.
+        let before = speakerPlays(helperTail)
+        await waitUntil(5, "the speaker again") {
+            self.talkPackets(5).forEach { agent.send(.talkAudio($0)) }
+            return self.speakerPlays(helperTail) > before
+        }
+        agent.send(.talk(on: false))
+        agent.send(.sessionStop)
+        try await Task.sleep(nanoseconds: 300_000_000)
+        agent.disconnect()
+    }
+
+    // MARK: The test
+
+    func testPairsStreamsMarksControlsAndTalksAgainstARealAgentAndHelper() async throws {
+        let (agentBin, state, agent, sink, helperTail) = try await linkedAgent()
 
         // Machine controls against the real agent and the selftest helper's pretend Mac.
         await waitUntil(15, "the capabilities") { agent.status().capabilities.has(.preview) && agent.status().capabilities.has(.appsList) }

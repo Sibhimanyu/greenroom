@@ -394,6 +394,8 @@ struct LabMachineCard: View {
             HStack(spacing: 6) {
                 if !model.selection.isEmpty { LabSelectionBadge(selected: selected) }
                 if case .recording(let ms) = state { LabRecPill(ms: ms, paused: fleet.state == .paused) }
+                if tile.talking { badge("Talking", "mic.fill") }
+                if !tile.muted { badge("Listening", "speaker.wave.2.fill") }
             }
             .padding(8)
             .allowsHitTesting(false)
@@ -453,16 +455,26 @@ struct LabMachineCard: View {
         .padding(.horizontal, 10)
     }
 
+    private func badge(_ word: String, _ symbol: String) -> some View {
+        Label(word, systemImage: symbol).font(.system(size: 11, weight: .semibold)).foregroundStyle(.white)
+            .padding(.horizontal, 8).padding(.vertical, 4).background(Capsule().fill(Brand.buttonFill))
+    }
+
     private var quickActions: some View {
         let away = tile.isConnected ? nil : "\(tile.label) is not connected."
         let shape = RoundedRectangle(cornerRadius: 11, style: .continuous)
         return HStack(spacing: 2) {
             quick("Open", "macwindow", reason: nil) { openWindow.machine(tile.id, model: model) }
             quick("Control", "cursorarrow", reason: away) { openWindow.machine(tile.id, control: true, model: model) }
-            LabHoldToTalk(fleet: fleet, ids: [tile.id], reason: away) { quickLabel("Talk", "mic") }
-            quick(tile.muted ? "Listen" : "Mute", tile.muted ? "speaker.wave.2" : "speaker.slash", reason: away) {
+            LabTalkButton(fleet: fleet, ids: [tile.id], reason: away) { talking in
+                quickLabel(talking ? "Talking" : "Talk", talking ? "mic.fill" : "mic").padding(.horizontal, 4)
+            }
+            // Filled while this Mac plays the tester.
+            quick(tile.muted ? "Listen" : "Listening", tile.muted ? "speaker.wave.2" : "speaker.wave.2.fill", reason: away) {
                 fleet.setMuted(!tile.muted, on: tile)
             }
+            .foregroundStyle(tile.muted ? AnyShapeStyle(.primary) : AnyShapeStyle(Color.white))
+            .background { if !tile.muted { RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Brand.buttonFill) } }
         }
         .padding(4)
         .greenroomGlass(in: shape, interactive: true)
@@ -723,7 +735,9 @@ struct LabSelectionBar: View {
         HStack(spacing: 4) {
             Text("\(ids.count) selected").font(.system(size: 12.5, weight: .bold)).padding(.leading, 8).padding(.trailing, 12)
             item("Record", "record.circle", reason: fleet.recordBlockReason(ids)) { model.record(ids) }
-            LabHoldToTalk(fleet: fleet, ids: ids, reason: none) { label("Talk to all", "mic") }
+            LabTalkButton(fleet: fleet, ids: ids, reason: none) { talking in
+                label(talking ? "Talking" : "Talk to all", talking ? "mic.fill" : "mic")
+            }
             item("Volume", "speaker.wave.2", reason: connected.contains { $0.levels?.volume != nil } ? nil : LabLevelRules.noVolume) { showing = .volume }
                 .popover(isPresented: Binding(get: { showing == .volume }, set: { if !$0 { showing = nil } })) { slider(.volume) }
             item("Brightness", "sun.max", reason: connected.contains { $0.levels?.brightness != nil } ? nil : LabLevelRules.noBrightness) { showing = .brightness }

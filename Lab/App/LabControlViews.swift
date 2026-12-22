@@ -159,10 +159,12 @@ final class LabControlCaptureView: NSView {
 
     override func flagsChanged(with event: NSEvent) {
         var held = Set<LabCaptureRules.Modifier>()
-        if event.modifierFlags.contains(.control) { held.insert(.control) }
-        if event.modifierFlags.contains(.option) { held.insert(.option) }
-        if event.modifierFlags.contains(.command) { held.insert(.command) }
-        if event.modifierFlags.contains(.shift) { held.insert(.shift) }
+        // The right ⌥ is the control room's talk key, never part of a chord here.
+        let flags = NSEvent.ModifierFlags(rawValue: LabTalkKeyRules.stripping(event.modifierFlags.rawValue))
+        if flags.contains(.control) { held.insert(.control) }
+        if flags.contains(.option) { held.insert(.option) }
+        if flags.contains(.command) { held.insert(.command) }
+        if flags.contains(.shift) { held.insert(.shift) }
         note(capture.flags(held))
         super.flagsChanged(with: event)
     }
@@ -179,7 +181,7 @@ final class LabControlCaptureView: NSView {
     @discardableResult
     private func key(_ event: NSEvent, down: Bool) -> Bool {
         capture.used()
-        let mods = LabControlInputRules.modifiers(rawFlags: event.modifierFlags.rawValue)
+        let mods = LabControlInputRules.modifiers(rawFlags: LabTalkKeyRules.stripping(event.modifierFlags.rawValue))
         if LabControlInputRules.isFullScreenChord(keyCode: event.keyCode, modifiers: mods) {
             if down, !event.isARepeat { onFullScreen?() }
             return true
@@ -191,7 +193,7 @@ final class LabControlCaptureView: NSView {
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         guard window?.firstResponder === self, event.type == .keyDown, key(event, down: true) else { return false }
-        let mods = LabControlInputRules.modifiers(rawFlags: event.modifierFlags.rawValue)
+        let mods = LabControlInputRules.modifiers(rawFlags: LabTalkKeyRules.stripping(event.modifierFlags.rawValue))
         // AppKit swallows the key-up of a ⌘ key, which would leave it held down on the tester.
         if mods.contains("command"), !LabControlInputRules.isFullScreenChord(keyCode: event.keyCode, modifiers: mods) { key(event, down: false) }
         return true

@@ -20,7 +20,7 @@ struct GreenroomLabApp: App {
         Window("Greenroom Lab", id: LabModel.mainWindowID) {
             LabRootView(model: model, fleet: model.fleet)
                 .tint(Brand.green)
-                .onAppear { FieldFocusRelease.install() }
+                .onAppear { FieldFocusRelease.install(); LabTalkKey.shared.install(model.fleet) }
         }
         .defaultSize(width: 1200, height: 760)
         .commands { LabCommands(model: model, fleet: model.fleet) }

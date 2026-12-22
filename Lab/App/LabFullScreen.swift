@@ -36,6 +36,8 @@ final class LabFullScreenController {
         guard tile.inControl, let screen = wanted ?? NSApp.keyWindow?.screen ?? NSScreen.main else { return }
         tileID = tile.id
         let window = LabFullScreenWindow(contentRect: screen.frame, styleMask: .borderless, backing: .buffered, defer: false)
+        let talkID = tile.id
+        LabTalkKey.shared.register(window) { [talkID] }
         window.isReleasedWhenClosed = false
         window.backgroundColor = .black
         window.collectionBehavior = [.fullScreenAuxiliary]

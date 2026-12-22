@@ -22,6 +22,8 @@ struct LabRootView: View {
             }
         }
         .overlay(alignment: .bottom) { undoBar }
+        .overlay(alignment: .top) { LabTalkPill(fleet: fleet).padding(.top, 8) }
+        .onChange(of: window) { _, new in registerTalkKey(new) }
         .frame(minWidth: 960, minHeight: 620)
         .toolbar { toolbar }
         .navigationTitle("Greenroom Lab")
@@ -34,6 +36,17 @@ struct LabRootView: View {
                 HStack { Spacer(); Button("Done") { model.showingGuide = false }.keyboardShortcut(.defaultAction) }.padding(16)
             }
             .frame(width: 520)
+        }
+    }
+
+    /// The talk key in the main window means the selected machines, or all of them.
+    private func registerTalkKey(_ window: NSWindow?) {
+        guard let window else { return }
+        LabTalkKey.shared.register(window) { [weak model, weak fleet] in
+            MainActor.assumeIsolated {
+                guard let model, let fleet else { return [] }
+                return model.selection.isEmpty ? fleet.tiles.map(\.id) : fleet.tiles.map(\.id).filter(model.selection.contains)
+            }
         }
     }
 

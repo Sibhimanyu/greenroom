@@ -20,6 +20,9 @@ struct LabCommands: Commands {
             Button(fleet.state == .paused ? "Resume" : "Pause") { fleet.pauseOrResume() }
                 .keyboardShortcut("p", modifiers: .command).disabled(!fleet.state.isRunning)
             Button("Stop") { fleet.stop() }.keyboardShortcut(".", modifiers: .command).disabled(!fleet.state.isRunning)
+            Divider()
+            // A hint, not a command: a menu cannot hold a key down.
+            Button("Hold to Talk   right \u{2325}") {}.disabled(true)
         }
         CommandGroup(after: .help) {
             Button("Lab Setup Guide") { model.showingGuide = true }

@@ -23,8 +23,18 @@ final class LabMonitorMix {
     private var muted: [String: Bool] = [:]
     private var pending: [String: Int] = [:]
     private let lock = NSLock()
+    private let tally = LabTally("playback")
+    /// The engine stops itself when the Mac's output changes; the next block starts it again.
+    private var startFailed = false
     /// Blocks waiting in a player: past this the monitor is behind and drops, so it never lags the room.
     private static let maxPending = 12
+
+    /// Buffers handed to a player, and the mix's own volume (tests play silently).
+    private(set) var scheduled = 0
+    var outputVolume: Float {
+        get { engine.mainMixerNode.outputVolume }
+        set { engine.mainMixerNode.outputVolume = newValue }
+    }
 
     /// Listening to a tester is their voice and what their Mac plays.
     func setMuted(_ isMuted: Bool, device: String) {
@@ -44,14 +54,18 @@ final class LabMonitorMix {
         let behind = (pending[device] ?? 0) >= Self.maxPending
         if !behind { pending[device, default: 0] += 1 }
         lock.unlock()
+        if behind { tally.add("droppedBehind") }
         guard let player, !behind, !samples.isEmpty,
               let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(samples.count)),
               let channel = buffer.floatChannelData?[0] else { return }
         samples.withUnsafeBufferPointer { channel.update(from: $0.baseAddress!, count: samples.count) }
         buffer.frameLength = AVAudioFrameCount(samples.count)
+        guard startEngine() else { tally.add("droppedNoEngine"); lock.lock(); pending[device, default: 1] -= 1; lock.unlock(); return }
         player.scheduleBuffer(buffer) { [weak self] in
             self?.lock.lock(); self?.pending[device, default: 1] -= 1; self?.lock.unlock()
         }
+        lock.lock(); scheduled += 1; lock.unlock()
+        tally.add("buffers")
         if !player.isPlaying { player.play() }
     }
 
@@ -62,8 +76,23 @@ final class LabMonitorMix {
         engine.connect(p, to: engine.mainMixerNode, format: format)
         p.volume = LabAudioRules.monitorGain(muted: muted[device] ?? true)
         players[device] = p
-        if !engine.isRunning { try? engine.start() }
         return p
+    }
+
+    private func startEngine() -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        if engine.isRunning { return true }
+        do {
+            try engine.start()
+            // A stopped engine's players stop with it, and what they held is gone.
+            pending = [:]
+            startFailed = false
+            LabLog.log("playback engine started, output=\(LabLog.outputDeviceName()) volume=\(engine.mainMixerNode.outputVolume)")
+        } catch {
+            if !startFailed { LabLog.log("playback engine failed to start: \(error), output=\(LabLog.outputDeviceName())") }
+            startFailed = true
+        }
+        return engine.isRunning
     }
 
     func stop() {
@@ -85,16 +114,21 @@ final class LabTalkMic: LabTalkMicSource {
     private let lock = NSLock()
     private var running = false
     private var closing: DispatchWorkItem?
+    private let tally = LabTally("talk mic")
+    private var heard = false
     private static let lingerSeconds = 1.5
 
     /// Opens the microphone (asking for permission the first time).
     func begin() {
         lock.lock(); closing?.cancel(); closing = nil; let already = running; running = true; lock.unlock()
         if already { return }
-        switch AVCaptureDevice.authorizationStatus(for: .audio) {
+        let status = AVCaptureDevice.authorizationStatus(for: .audio)
+        LabLog.log("talk mic: authorization=\(["notDetermined", "restricted", "denied", "authorized"][min(max(status.rawValue, 0), 3)])")
+        switch status {
         case .authorized: open()
         case .notDetermined:
             AVCaptureDevice.requestAccess(for: .audio) { [weak self] ok in
+                LabLog.log("talk mic: access request \(ok ? "granted" : "refused")")
                 if ok { self?.open() } else { self?.fail(LabMicCapture.deniedMessage) }
             }
         default: fail(LabMicCapture.deniedMessage)
@@ -107,6 +141,8 @@ final class LabTalkMic: LabTalkMicSource {
             guard let self else { return }
             self.lock.lock(); self.running = false; self.closing = nil; self.lock.unlock()
             self.tap.stop()
+            self.tally.flush()
+            LabLog.log("talk mic closed")
         }
         lock.lock(); closing?.cancel(); closing = item; lock.unlock()
         DispatchQueue.global().asyncAfter(deadline: .now() + Self.lingerSeconds, execute: item)
@@ -116,13 +152,18 @@ final class LabTalkMic: LabTalkMicSource {
         // The permission question can outlast the press: then there is nothing to open for.
         lock.lock(); let wanted = running; lock.unlock()
         guard wanted else { return }
+        lock.lock(); heard = false; lock.unlock()
         tap.onSamples = { [weak self] buffer in
-            guard let self, let block = AudioMixer.floats(from: buffer) else { return }
+            guard let self else { return }
+            guard let block = AudioMixer.floats(from: buffer) else { self.tally.add("unreadableBuffers"); return }
+            self.lock.lock(); let first = !self.heard; self.heard = true; self.lock.unlock()
+            if first { LabLog.log("talk mic: first buffer received") }
+            self.tally.add("samples", block.samples.count / 2)
             self.onBlock?(TakeVoices.mono(block.samples), block.time)
         }
         tap.start(uid: "") { [weak self] outcome in
             switch outcome {
-            case .running: break
+            case .running(let name): LabLog.log("talk mic capture started: \(name)")
             case .denied: self?.fail(LabMicCapture.deniedMessage)
             case .noDevice: self?.fail("This Mac has no microphone to talk with.")
             case .failed(let why): self?.fail("The microphone could not start: \(why)")

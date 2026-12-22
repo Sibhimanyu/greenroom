@@ -99,6 +99,11 @@ final class LabRealAgent: LabAgentConnection, LabCommanding, @unchecked Sendable
     private var mediaRetries: [String: Int] = [:]
     private var markWire = LabMarkWire()
     private var talking = false
+    /// Talk packets waiting for the talk stream to open (20 ms each, so about a second), oldest dropped first.
+    private var talkPending: [Data] = []
+    static let talkPendingLimit = 50
+    private let talkTally = LabTally("talk send")
+    private let receiveTally = LabTally("media received")
     private var controlID: String?
     private var controlActive = false
     private var controlCounter = 0
@@ -248,6 +253,19 @@ final class LabRealAgent: LabAgentConnection, LabCommanding, @unchecked Sendable
         queue.async { [self] in handle(command) }
     }
 
+    private func log(_ message: String) { LabLog.log("\(deviceName) [\(deviceID.prefix(8))]: \(message)") }
+
+    private func sendTalk(_ packet: Data) {
+        guard mediaReady.contains("talk"), let ch = media["talk"] else {
+            talkPending.append(packet)
+            talkTally.add("buffered")
+            if talkPending.count > Self.talkPendingLimit { talkPending.removeFirst(); talkTally.add("droppedNotReady") }
+            return
+        }
+        ch.send(binary: LabWire.opusFrame(packet, hostMicros: LabClockRules.hostMicros(LabTakeClock.hostNow())))
+        talkTally.add("sent")
+    }
+
     /// Identify (R-UX4): the device shows its name and `testerLabel` on its screen for 3 s. Goes out only on a live control link.
     func identify(testerLabel: String) {
         queue.async { [self] in
@@ -294,6 +312,7 @@ final class LabRealAgent: LabAgentConnection, LabCommanding, @unchecked Sendable
     private func handle(_ command: LabHostCommand) {
         switch command {
         case let .sessionStart(_, preview, fps, maxDimension):
+            log("session start wanted preview=\(preview) (linked=\(linkedNow) running=\(sessionRunning) pending=\(startPending) runningPreview=\(previewSession))")
             // The protocol has no way to change a running session, so the other kind or another size is a new one.
             let resized = !preview && (fps != fullFps || maxDimension != fullMaxDimension)
             if preview != previewSession || resized, sessionRunning || startPending { stopRunningSession() }
@@ -302,6 +321,7 @@ final class LabRealAgent: LabAgentConnection, LabCommanding, @unchecked Sendable
             wantsSession = true
             reconcileSession()
         case .sessionStop:
+            log("session stop wanted")
             wantsSession = false
             reconcileSession()
         case .marks(let state):
@@ -310,11 +330,16 @@ final class LabRealAgent: LabAgentConnection, LabCommanding, @unchecked Sendable
             for m in messages { sendHost(m) }
         case .talk(let on):
             talking = on
-            guard sessionRunning else { return }
+            if !on {
+                if !talkPending.isEmpty { log("talk ended before the talk stream was ready, \(talkPending.count) packets dropped") }
+                talkPending = []
+                talkTally.flush()
+            }
+            guard sessionRunning else { log("talk.\(on ? "on" : "off") waits: no session running"); return }
+            log("talk.\(on ? "on" : "off") sent (talk stream ready=\(mediaReady.contains("talk")))")
             sendHost(on ? .talkOn : .talkOff)
         case .talkAudio(let packet):
-            guard mediaReady.contains("talk"), let ch = media["talk"] else { return }
-            ch.send(binary: LabWire.opusFrame(packet, hostMicros: LabClockRules.hostMicros(LabTakeClock.hostNow())))
+            sendTalk(packet)
         case .control(let on):
             if on {
                 guard sessionRunning, !sentPreview else { sink?.labSignal(.controlDenied("\(deviceName) has no session running yet."), device: deviceID); return }
@@ -474,6 +499,7 @@ final class LabRealAgent: LabAgentConnection, LabCommanding, @unchecked Sendable
             if hello != nil { updateSnapshot { $0.info = info } }
         case .error(let code, let text, let fatal, let holder):
             if code == "busy" { updateSnapshot { $0.holder = holder } }
+            log("agent error \(code): \(text)\(fatal ? " (fatal)" : "")")
             if fatal { lastFatal = (code, text); return }
             // An agent from before R45 does not know the message.
             if updating, code == "unknown_type", text.contains("agent.update") {
@@ -492,9 +518,11 @@ final class LabRealAgent: LabAgentConnection, LabCommanding, @unchecked Sendable
             let t4 = LabClockRules.hostMicros(LabTakeClock.hostNow())
             if let s = pings.pong(id: id, t2: t2, t3: t3, t4: t4) { clock.add(s, nowHostUs: t4) }
         case .sessionStarted(let id, let streams, _):
+            log("session.started \(id) streams=\(streams)")
             guard id == sessionID else { return }
             sessionStarted(streams: streams)
         case .sessionStopped(let id, let reason):
+            log("session.stopped \(id) reason=\(reason)")
             guard id == sessionID else { if hello?.sessionID == id { hello?.sessionID = nil; reconcileSession() }; return }
             sessionRunning = false; startPending = false; controlActive = false; controlID = nil
             for (_, ch) in media { ch.close() }
@@ -557,6 +585,7 @@ final class LabRealAgent: LabAgentConnection, LabCommanding, @unchecked Sendable
             sessionID = sid
             startPending = true
             sentPreview = previewSession && h.capabilities.has(.preview)
+            log("session.start \(sid) preview=\(previewSession) sentPreviewFlag=\(sentPreview) sound=\(!previewSession && h.capabilities.has(.systemAudio))")
             control.send(text: previewSession
                          ? LabWire.sessionStart(id: sid, camera: false, mic: false, fps: LabStreamRules.previewFps, maxDimension: LabStreamRules.previewMaxDimension,
                                                 preview: sentPreview)
@@ -568,7 +597,7 @@ final class LabRealAgent: LabAgentConnection, LabCommanding, @unchecked Sendable
     }
 
     private func stopRunningSession() {
-        if let sid = sessionID { control?.send(text: LabWire.sessionStop(id: sid)) }
+        if let sid = sessionID { log("session.stop \(sid)"); control?.send(text: LabWire.sessionStop(id: sid)) }
         sessionRunning = false; startPending = false
         for (_, ch) in media { ch.close() }
         media = [:]; mediaReady = []; mediaRetries = [:]
@@ -582,7 +611,7 @@ final class LabRealAgent: LabAgentConnection, LabCommanding, @unchecked Sendable
         feed?.reset()
         for name in streams where ["screen", "camera", "mic", "sound", "talk"].contains(name) { openMedia(name) }
         if !sentPreview { for m in markWire.resync() { sendHost(m) } }
-        if talking { sendHost(.talkOn) }
+        if talking { log("talk.on sent with the new session"); sendHost(.talkOn) }
         sink?.labSignal(.streaming(preview: previewSession), device: deviceID)
     }
 
@@ -641,9 +670,11 @@ final class LabRealAgent: LabAgentConnection, LabCommanding, @unchecked Sendable
             levels = new
             sink?.labSignal(.levels(new), device: deviceID)
         case .deviceConnected(let device, let detail):
+            log("device.connected \(device) \(detail ?? "")")
             if device == "helper" { hello?.helperConnected = true }
             sink?.labSignal(.source(name: device, connected: true, detail: detail), device: deviceID)
         case .deviceLost(let device, let reason):
+            log("device.lost \(device): \(reason)")
             // The device's speaker closing after a talk is not a loss.
             if device == "speaker", reason == "stopped" { break }
             if device == "helper" { hello?.helperConnected = false }
@@ -660,18 +691,26 @@ final class LabRealAgent: LabAgentConnection, LabCommanding, @unchecked Sendable
         mediaReady.remove(stream)
         let ch = LabTLSChannel(endpoint: endpoint, identity: identity.identity, pin: .fingerprint(fingerprint), queue: queue)
         media[stream] = ch
+        log("stream \(stream) opening")
         ch.onReady = { [weak self, weak ch] in
             guard let self, let ch, self.media[stream] === ch else { return }
             ch.send(text: LabWire.open(stream: stream, hostID: identity.hostID, hostName: self.env.hostName(), sessionID: sid))
             self.mediaReady.insert(stream)
             self.mediaRetries[stream] = 0
+            self.log("stream \(stream) ready")
+            if stream == "talk" {
+                let waiting = self.talkPending
+                self.talkPending = []
+                waiting.forEach(self.sendTalk)
+            }
         }
         ch.onFrame = { [weak self, weak ch] frame in
             guard let self, let ch, self.media[stream] === ch else { return }
             self.handleMedia(stream, frame)
         }
-        ch.onClose = { [weak self, weak ch] _ in
+        ch.onClose = { [weak self, weak ch] why in
             guard let self, let ch, self.media[stream] === ch else { return }
+            self.log("stream \(stream) closed: \(why)")
             self.media[stream] = nil
             self.mediaReady.remove(stream)
             guard self.sessionRunning, self.linkedNow else { return }
@@ -693,13 +732,15 @@ final class LabRealAgent: LabAgentConnection, LabCommanding, @unchecked Sendable
             switch WifiCamWire.parsePhoneMessage(text) {
             case .config(let cfg):
                 if stream == "screen" { feed.screen.configure(cfg) } else if stream == "camera" { feed.camera.configure(cfg) }
-            case .audio(let cfg): if stream == "mic" { feed.mic.configure(cfg) } else if stream == "sound" { feed.sound.configure(cfg) }
+            case .audio(let cfg): log("stream \(stream) audio config"); if stream == "mic" { feed.mic.configure(cfg) } else if stream == "sound" { feed.sound.configure(cfg) }
             case .audioOff(let why):
+                log("stream \(stream) audio off: \(why)")
                 if stream == "mic" || stream == "sound" { sink?.labSignal(.source(name: stream, connected: false, detail: LabAgentWords.sourceLost(device: stream, reason: why, name: deviceName)), device: deviceID) }
-            default: break
+            default: if stream == "talk" { log("talk stream said: \(text.prefix(200))") }
             }
         case .binary(let data):
-            guard let header = WifiCamWire.parseFrameHeader(data) else { return }
+            guard let header = WifiCamWire.parseFrameHeader(data) else { receiveTally.add("\(stream) badFrames \(deviceID.prefix(8))"); return }
+            if stream == "mic" || stream == "sound" { receiveTally.add("\(stream)Packets \(deviceID.prefix(8))") }
             let payload = Data(data.dropFirst(WifiCamWire.FrameHeader.payloadOffset))
             let host = clock.hostSeconds(forAgentUs: header.timestampMicros)
             switch stream {

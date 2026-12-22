@@ -3,6 +3,7 @@ import XCTest
 final class LabTalkTests: XCTestCase {
     private final class Mic: LabTalkMicSource {
         var onBlock: (([Float], Double) -> Void)?
+        var onProblem: ((String) -> Void)?
         var open = false
         func begin() { open = true }
         func end() { open = false }

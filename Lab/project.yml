@@ -243,6 +243,9 @@ targets:
       - path: App/LabTimelineRules.swift
       - path: App/LabActionLog.swift
       - path: App/LabLogExport.swift
+      - path: App/LabReportRules.swift
+      - path: App/LabReportHTML.swift
+      - path: App/LabReportCollect.swift
       - path: App/LabAskRules.swift
       - path: App/LabTakeLoader.swift
       - path: App/LabPlayerComposition.swift

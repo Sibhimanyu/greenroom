@@ -204,7 +204,7 @@ async fn real_main() -> Result<()> {
             let r = agent::admin_request(&t.admin_socket, "pair.open", None).await?;
             let d = ok_data(r)?;
             println!("Pairing code for {}: {}", d["name"].as_str().unwrap_or("this device"), d["code"].as_str().unwrap_or("?"));
-            println!("In Greenroom Lab > Devices, click Pair on this device, then type the code within {} minutes. Three wrong tries close the window.", d["expires_in_s"].as_u64().unwrap_or(300) / 60);
+            println!("In Greenroom Lab, press + Add machine, then Pair next to this Mac, and type the code within {} minutes. Three wrong tries close the window.", d["expires_in_s"].as_u64().unwrap_or(300) / 60);
             let before = hosts(&ok_data(agent::admin_request(&t.admin_socket, "status", None).await?)?);
             loop {
                 tokio::time::sleep(Duration::from_secs(1)).await;

@@ -312,21 +312,21 @@ struct SetupSpinner: View {
     }
 }
 
-/// What to look for on the other Mac: its Devices list with this Mac's row and the Pair button.
+/// What to look for on the other Mac: its Add machine sheet with this Mac's row and the Pair button.
 private struct PairIllustration: View {
     let deviceName: String
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("On the control-room Mac").font(.system(size: 10.5, weight: .semibold)).foregroundStyle(.secondary)
-            Text("Devices").font(.system(size: 13, weight: .bold))
+            Text("Add a machine").font(.system(size: 13, weight: .bold))
             HStack(spacing: 10) {
                 Image(systemName: "laptopcomputer").foregroundStyle(.secondary)
                 Text(deviceName).font(.system(size: 12, weight: .semibold)).lineLimit(1)
                 Spacer(minLength: 8)
                 Text("Pair").font(.system(size: 11.5, weight: .semibold)).foregroundStyle(.white)
                     .padding(.horizontal, 14).padding(.vertical, 4)
-                    .background(Capsule().fill(Brand.buttonFill))
+                    .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Brand.buttonFill))
             }
             .padding(.horizontal, 10).padding(.vertical, 8)
             .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 8, style: .continuous))

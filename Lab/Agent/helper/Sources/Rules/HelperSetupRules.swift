@@ -100,9 +100,9 @@ enum SetupRules {
     static let readyBody = "You can close this window. Greenroom Lab runs quietly in the background and shows nothing until a test starts."
     static let readySeconds: TimeInterval = 5
 
-    /// "On the control-room Mac, open Greenroom Lab > Devices and press Pair next to “Ana's MacBook”."
+    /// "On the control-room Mac, open Greenroom Lab, press + Add machine, then Pair next to “Ana's MacBook”."
     static func pairInstruction(deviceName: String) -> String {
-        "On the control-room Mac, open Greenroom Lab > Devices and press Pair next to \u{201C}\(deviceName)\u{201D}."
+        "On the control-room Mac, open Greenroom Lab, press + Add machine, then Pair next to \u{201C}\(deviceName)\u{201D}."
     }
 
     static func missing(_ p: HelperPermissions) -> [SetupPermission] { SetupPermission.allCases.filter { !$0.allowed(p) } }

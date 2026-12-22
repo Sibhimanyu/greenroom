@@ -141,6 +141,22 @@ enum ConnectionsRules {
     // MARK: The account is the single truth: a removal sticks
 
     enum KeySharing: String { case account, macOnly }
+
+    // AM4: the choice and the edit times are each account's own.
+    static func keySharingKey(_ s: Service, account: String?) -> String { "connections.keySharing.\(s.rawValue)" + (account.map { ".\($0)" } ?? "") }
+    static func editedAtKey(_ s: Service, account: String?) -> String { "connections.ownAppEditedAt.\(s.rawValue)" + (account.map { ".\($0)" } ?? "") }
+
+    /// The per-Mac values of an earlier build go to the account signed in at the first launch of this one. `account` nil: nobody
+    /// was, so they are forgotten and whoever signs in is asked.
+    static func assignOwnAppValues(_ defaults: UserDefaults, to account: String?) {
+        for s in Service.allCases where s.hasOwnApp {
+            for (old, new) in [(keySharingKey(s, account: nil), account.map { keySharingKey(s, account: $0) }),
+                               (editedAtKey(s, account: nil), account.map { editedAtKey(s, account: $0) })] {
+                if let new, defaults.object(forKey: new) == nil, let value = defaults.object(forKey: old) { defaults.set(value, forKey: new) }
+                defaults.removeObject(forKey: old)
+            }
+        }
+    }
     static func mayPushKeys(_ choice: KeySharing?) -> Bool { choice == .account }
     static func askToShareKeys(choice: KeySharing?, hasLocalKeys: Bool, signedIn: Bool) -> Bool {
         signedIn && hasLocalKeys && choice == nil

@@ -69,6 +69,8 @@ enum AccountRules {
     struct Profile: Equatable {
         var name: String
         var email: String
+        /// The server's `userId` (/api/account/me); nil until it has said.
+        var userId: String? = nil
         var initials: String {
             let letters = name.split(separator: " ").prefix(2).compactMap(\.first)
             return String(letters).uppercased()
@@ -90,7 +92,45 @@ enum AccountRules {
         guard o["signedIn"] as? Bool == true else { return .signedOut }
         let email = o["email"] as? String ?? ""
         let name = (o["name"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? email
-        return .signedIn(Profile(name: name, email: email))
+        return .signedIn(Profile(name: name, email: email, userId: (o["userId"] as? String).flatMap { $0.isEmpty ? nil : $0 }))
+    }
+
+    // MARK: Whose queued work it is (account-safety.md AM2 to AM4)
+
+    /// The account queued work belongs to. `email` is only for the waiting line.
+    struct Owner: Codable, Equatable { var id: String; var email: String }
+
+    /// Whether queued work may go out now. Nothing goes while the signed-in account is not known (`current` nil). Work stamped with
+    /// an owner goes only for that account. Work from before stamps goes when the server can check it (`serverChecks`: it names a
+    /// session the server knows) or when a person has just pressed for it (`asked`).
+    static func mayRun(owner: String?, current: String?, serverChecks: Bool = false, asked: Bool = false) -> Bool {
+        guard let current else { return false }
+        if let owner { return owner == current }
+        return serverChecks || asked
+    }
+
+    /// Stamped work of an account that is not the signed-in one: it is kept and shown as waiting.
+    static func waits(owner: String?, current: String?) -> Bool { owner != nil && owner != current }
+
+    /// Whether this account's pages show the record: its own, or one from before stamps. Unknown account: as before.
+    static func visible(owner: String?, current: String?) -> Bool { owner == nil || current == nil || owner == current }
+
+    /// A refusal ends a job only when it is this account's own. A job from before stamps, or one the account changed under, is kept.
+    static func dropsOnRefusal(owner: String?, current: String?) -> Bool { owner != nil && owner == current }
+
+    static func waitingLine(_ email: String?) -> String {
+        "Waiting for \(email.flatMap { $0.isEmpty ? nil : $0 } ?? "its owner") to sign in"
+    }
+
+    // MARK: Keeping the sign-in (AM5)
+
+    static let notSavedLine = "Your Mac couldn\u{2019}t save the sign-in. Try again."
+
+    /// Keeps an approved token. When the Keychain refuses, the fresh token is revoked so nothing is left linked. False: not signed in.
+    static func keepToken(_ token: String, save: (String) -> Bool, revoke: (String) async -> Void) async -> Bool {
+        if save(token) { return true }
+        await revoke(token)
+        return false
     }
 
     /// What this Mac calls itself on the link page.

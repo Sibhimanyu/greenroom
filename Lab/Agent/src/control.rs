@@ -38,8 +38,8 @@ pub const COMMANDS: &[&str] = &[
     "test.finish",
 ];
 
-/// Capability names that are not commands: `preview` (`session.start` may carry `preview:true`, PROTOCOL.md 6.3).
-pub const FEATURES: &[&str] = &["preview", "system_audio"];
+/// Capability names that are not commands: `preview` (6.3), `system_audio` (6.3) and `pointer` (the laser pointer, 6.18).
+pub const FEATURES: &[&str] = &["preview", "system_audio", "pointer"];
 pub const PREVIEW_DEFAULT_FPS: u32 = 3;
 pub const PREVIEW_MAX_FPS: u32 = 5;
 pub const PREVIEW_DEFAULT_DIMENSION: u32 = 640;

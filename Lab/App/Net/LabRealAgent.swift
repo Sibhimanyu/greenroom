@@ -308,6 +308,9 @@ final class LabRealAgent: LabAgentConnection, LabCommanding, @unchecked Sendable
             let messages = markWire.messages(to: state)
             guard sessionRunning, !sentPreview else { return }
             for m in messages { sendHost(m) }
+        case .pointer(let message):
+            guard sessionRunning, !sentPreview, hello?.capabilities.has(.pointer) == true else { return }
+            sendHost(message)
         case .talk(let on):
             talking = on
             guard sessionRunning else { return }

@@ -43,6 +43,7 @@ final class HelperController {
 
     private var overlay: OverlayPresenting?
     private var board = MarkBoard()
+    private var pointerTrail = PointerTrail()
     private var gate = ControlGate()
     private var injector: InputInjecting?
     private var speaker: TalkPlaying?
@@ -484,6 +485,7 @@ final class HelperController {
         closeSpeaker()
         gate.endAll()
         board = MarkBoard()
+        pointerTrail = PointerTrail()
         overlay?.hide()
     }
 
@@ -550,6 +552,14 @@ final class HelperController {
         switch m {
         case .markBegin, .markPoints, .markEnd, .markErase, .markClear:
             if board.apply(m) { overlay?.update(board) }
+        case .pointerMove, .pointerClick, .pointerHide:
+            let now = ProcessInfo.processInfo.systemUptime
+            switch m {
+            case let .pointerMove(x, y): pointerTrail.move(x: x, y: y, at: now)
+            case let .pointerClick(x, y): pointerTrail.click(x: x, y: y, at: now)
+            default: pointerTrail.hide()
+            }
+            overlay?.showPointer(pointerTrail)
         case .talkOn:
             guard platform.capabilities.speaker, !talkOn else { return }
             speakerClose?.cancel(); speakerClose = nil

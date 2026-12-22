@@ -519,3 +519,30 @@ final class HelperLevelRulesTests: XCTestCase {
         XCTAssertEqual(HelperJSON.encode(DeviceLevels().message), #"{"type":"device.levels"}"#)
     }
 }
+
+/// The observer's laser pointer (PROTOCOL.md 6.18).
+final class HelperPointerRulesTests: XCTestCase {
+    func testTheDotStaysThenFadesByOneSecond() {
+        XCTAssertEqual(PointerTrail.opacity(age: 0.5), 1)
+        XCTAssertEqual(PointerTrail.opacity(age: 0.85), 0.5, accuracy: 0.001)
+        XCTAssertEqual(PointerTrail.opacity(age: 1.0), 0)
+    }
+
+    func testTheTrailIsShortTheRippleEndsAndHideIsAtOnce() {
+        var trail = PointerTrail()
+        for i in 0..<30 { trail.move(x: Double(i) / 100, y: 0.5, at: Double(i) / 30) }
+        XCTAssertLessThanOrEqual(trail.frame(at: 1).trail.count, 11)
+        trail.click(x: 0.3, y: 0.5, at: 1)
+        XCTAssertEqual(trail.frame(at: 1.3).ripples.first?.progress ?? 0, 0.5, accuracy: 0.001)
+        XCTAssertTrue(trail.isVisible(at: 1.9))
+        XCTAssertFalse(trail.isVisible(at: 2.1))
+        trail.hide()
+        XCTAssertFalse(trail.isVisible(at: 1.1))
+    }
+
+    func testPointerMessagesDrawOnTheBoardOfMarksNot() {
+        var board = MarkBoard()
+        XCTAssertFalse(board.apply(.pointerMove(x: 0.5, y: 0.5)))
+        XCTAssertTrue(board.marks.isEmpty)
+    }
+}

@@ -48,6 +48,9 @@ final class HelperControllerTests: XCTestCase {
         private var _scenes: [CalibrationScene?] = []
         func presentCard(_ card: TesterCard?) { lock.lock(); _cards.append(card); lock.unlock() }
         func showCalibration(_ scene: CalibrationScene?) { lock.lock(); _scenes.append(scene); lock.unlock() }
+        private var _trails: [PointerTrail] = []
+        func showPointer(_ trail: PointerTrail) { lock.lock(); _trails.append(trail); lock.unlock() }
+        var trails: [PointerTrail] { lock.lock(); defer { lock.unlock() }; return _trails }
         /// Every card the overlay was asked to show, in order (nil: none).
         var cards: [TesterCard?] { lock.lock(); defer { lock.unlock() }; return _cards }
         var scenes: [CalibrationScene?] { lock.lock(); defer { lock.unlock() }; return _scenes }
@@ -275,6 +278,20 @@ final class HelperControllerTests: XCTestCase {
         XCTAssertEqual(p.overlay.lastBoard?.marks.first?.points.count, 2)
         send(c, .forward(.markClear))
         wait("clear") { p.overlay.lastBoard?.marks.isEmpty == true }
+        send(c, .captureStop)
+    }
+
+    func testThePointerIsDrawnOnTheOverlayAndNeverTouchesTheMouse() {
+        let (c, p, _) = make()
+        send(c, .captureStart(sessionID: "s", screen: false, camera: false, mic: false, fps: nil, maxDimension: nil, agentClockUS: 0))
+        send(c, .forward(.pointerMove(x: 0.2, y: 0.4)))
+        send(c, .forward(.pointerClick(x: 0.6, y: 0.4)))
+        send(c, .forward(.pointerHide))
+        wait("three pointer updates") { p.overlay.trails.count >= 3 }
+        XCTAssertEqual(p.overlay.trails[1].ripples.count, 1)
+        XCTAssertEqual(p.overlay.trails[1].samples.last?.x, 0.6)
+        XCTAssertTrue(p.overlay.trails[2].samples.isEmpty)
+        XCTAssertTrue(p.overlay.boards.isEmpty)
         send(c, .captureStop)
     }
 

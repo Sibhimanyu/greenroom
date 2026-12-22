@@ -93,6 +93,8 @@ enum LabHostCommand: Equatable {
     case sessionStop
     /// The strokes now on the device's overlay, in 0 to 1 device coordinates (the whole set: sending it again is harmless).
     case marks(LabMarkRules.State)
+    /// The observer's laser pointer: `.pointerMove`, `.pointerClick` or `.pointerHide` (PROTOCOL.md 6.18).
+    case pointer(HostMessage)
     case talk(on: Bool)
     /// One Opus packet of the control room's voice: 20 ms, 48 kHz, mono (the wire's kind 4; `LabOpusTalkEncoder` makes them).
     case talkAudio(Data)

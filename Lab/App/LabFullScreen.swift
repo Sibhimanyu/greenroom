@@ -57,6 +57,7 @@ final class LabFullScreenController {
         self.window = nil
         tileID = nil
         (window.contentView as? LabFullScreenView)?.capture.tearDown()
+        (window.contentView as? LabFullScreenView)?.stopPointing()
         bag.removeAll()
         NSApp.presentationOptions = presentation
         window.orderOut(nil)
@@ -67,6 +68,10 @@ final class LabFullScreenController {
 /// The picture, the capture view over the whole window (it maps through the letterboxed rect) and the top bar.
 private final class LabFullScreenView: NSView {
     let capture = LabControlCaptureView()
+    /// Over the capture view while the bar's Pointer is on: the mouse points and nothing is clicked. Keys still go.
+    private let pointer = LabPointerTrackingView()
+    private var pointerWatch: AnyCancellable?
+    private weak var model: LabControlRoomModel?
     private let picture: NSHostingView<LabPictureView>
     private let bar: NSHostingView<LabFullScreenBar>
     private weak var tile: LabTile?
@@ -74,14 +79,25 @@ private final class LabFullScreenView: NSView {
 
     init(frame: CGRect, tile: LabTile, model: LabControlRoomModel, exit: @escaping () -> Void) {
         self.tile = tile
+        self.model = model
         picture = NSHostingView(rootView: LabPictureView(port: tile.screenPort))
-        bar = NSHostingView(rootView: LabFullScreenBar(label: tile.label, exit: exit, endControl: { [weak model, weak tile] in
+        bar = NSHostingView(rootView: LabFullScreenBar(tile: tile, label: tile.label, exit: exit, togglePointer: { [weak model, weak tile] in
+            MainActor.assumeIsolated { if let model, let tile { model.setPointing(!tile.pointing, on: tile) } }
+        }, canPoint: model.canPoint(tile), endControl: { [weak model, weak tile] in
             MainActor.assumeIsolated { if let model, let tile { model.setControl(false, on: tile) } }
         }))
         super.init(frame: frame)
         addSubview(picture)
         addSubview(capture)
+        addSubview(pointer)
         addSubview(bar)
+        pointer.isHidden = true
+        pointer.pictureRect = { [weak self] in self?.pictureRect() ?? .zero }
+        pointer.connect(tile: tile, model: model)
+        pointerWatch = tile.$pointing.sink { [weak self] on in
+            self?.pointer.isHidden = !on
+            self?.capture.mouseIsPointer = on
+        }
         bar.isHidden = true
         capture.pictureRect = { [weak self] in self?.pictureRect() ?? .zero }
         capture.onInput = { [weak model, weak tile] input in
@@ -102,6 +118,8 @@ private final class LabFullScreenView: NSView {
 
     required init?(coder: NSCoder) { nil }
 
+    func stopPointing() { if let model, let tile { model.setPointing(false, on: tile) } }
+
     override var isFlipped: Bool { true }
 
     private func pictureRect() -> CGRect {
@@ -112,21 +130,31 @@ private final class LabFullScreenView: NSView {
         super.layout()
         picture.frame = pictureRect()
         capture.frame = bounds
+        pointer.frame = bounds
         let width = min(bounds.width, bar.fittingSize.width)
         bar.frame = CGRect(x: (bounds.width - width) / 2, y: 0, width: width, height: LabFullScreenRules.barHeight)
         window?.invalidateCursorRects(for: capture)
+        window?.invalidateCursorRects(for: pointer)
     }
 }
 
 private struct LabFullScreenBar: View {
+    @ObservedObject var tile: LabTile
     let label: String
     let exit: () -> Void
+    let togglePointer: () -> Void
+    let canPoint: Bool
     let endControl: () -> Void
 
     var body: some View {
         HStack(spacing: 12) {
             Circle().strokeBorder(Brand.green, lineWidth: 2).frame(width: 9, height: 9)
             Text(label).font(.system(size: 12, weight: .semibold))
+            if canPoint {
+                Button(action: togglePointer) { Label("Pointer", systemImage: tile.pointing ? "smallcircle.filled.circle.fill" : "smallcircle.filled.circle") }
+                    .help(tile.pointing ? "Use its mouse again" : "Point without clicking. Your keys still go to it.")
+                    .accessibilityAddTraits(tile.pointing ? .isSelected : [])
+            }
             Button("Exit full screen  \u{2303}\u{2318}F", action: exit)
             Button("End control", action: endControl)
         }

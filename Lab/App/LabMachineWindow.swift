@@ -150,6 +150,7 @@ private struct LabMachineContent: View {
         switch press.characters.lowercased() {
         case "m": fleet.setMuted(!tile.muted, on: tile); return .handled
         case "d": fleet.setDrawing(!tile.drawing, on: tile); return .handled
+        case "p": if tile.pointing || fleet.pointerBlockReason(for: tile) == nil { fleet.setPointing(!tile.pointing, on: tile) }; return .handled
         default: return .ignored
         }
     }
@@ -183,6 +184,7 @@ private struct LabMachineContent: View {
             let drawWhy = tile.hasScreen ? nil : "There is no picture to draw on yet."
             Button { fleet.setDrawing(!tile.drawing, on: tile) } label: { Label("Draw", systemImage: tile.drawing ? "pencil.tip.crop.circle.fill" : "pencil.tip.crop.circle") }
                 .unavailable(because: drawWhy).help(drawWhy ?? "Draw on its screen (D)")
+            LabPointerButton(fleet: fleet, tile: tile)
             record
         }
         if #available(macOS 26, *) { ToolbarSpacer(.fixed, placement: .primaryAction) }
@@ -358,6 +360,7 @@ struct LabMachineScreen: View {
                 camera(in: rect)
                 LabPenLayer(tile: tile, annotation: tile.annotation, reference: reference).frame(width: size.width, height: size.height)
                 if tile.inControl { LabControlCapture(tile: tile, model: fleet).frame(width: size.width, height: size.height) }
+                if tile.pointing { LabPointerCapture(tile: tile, model: fleet).frame(width: size.width, height: size.height) }
                 if tile.drawing { drawBar(width: size.width) }
             }
         }

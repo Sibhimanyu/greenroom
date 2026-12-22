@@ -92,7 +92,7 @@ final class LabMachineControlsTests: XCTestCase {
                                       .setAudioOutput(id: "x"), .setInputVolume(1), .doNotDisturb(true), .typeText("t"),
                                       .setClipboard("t"), .getClipboard, .prepare(LabPreset()), .finish(LabAfterTest())]
         XCTAssertEqual(Set(commands.map(\.capability)).count, commands.count)
-        XCTAssertEqual(commands.count, LabCapability.allCases.count - 2, "everything but preview and system_audio")
+        XCTAssertEqual(commands.count, LabCapability.allCases.count - 3, "everything but preview, system_audio and pointer")
     }
 
     func testThePreviewFlagIsSentOnlyWhenAsked() throws {

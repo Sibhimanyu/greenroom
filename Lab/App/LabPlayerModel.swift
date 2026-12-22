@@ -35,6 +35,10 @@ final class LabPlayerModel: ObservableObject {
     @Published private(set) var isPlaying = false
     @Published private(set) var screenAspect: CGFloat = 16.0 / 9
     @Published private(set) var marks: [LabMarkRecord] = []
+    /// The observer's laser pointer on this tester's screen (positions and clicks), and when the tool went off.
+    @Published private(set) var observerPointer = LabPointerTrack()
+    @Published private(set) var pointerOffs: [Int] = []
+    @Published var showObserverPointer = true
     @Published private(set) var speech: [ClosedRange<Double>] = []
     @Published var hearTester = true { didSet { applyMix() } }
     @Published var hearControlRoom = true { didSet { applyMix() } }
@@ -153,6 +157,7 @@ final class LabPlayerModel: ObservableObject {
         player.replaceCurrentItem(with: item)
         applyMix()
         currentMs = 0; marks = []
+        loadObserverPointer(device: folderName)
         await loadSpeech(device: device)
         soundSpans = []
         if let url = device.soundFile {
@@ -162,6 +167,20 @@ final class LabPlayerModel: ObservableObject {
         heatData = LabHeatmapData.load(take: LabTakeFiles.takeURL(name: takeName, in: folder), device: folderName, screenFile: device.screenFile,
                                        aspect: Double(screenAspect), totalMs: totalMs)
         refreshHeatmap()
+    }
+
+    private func loadObserverPointer(device folderName: String) {
+        let take = LabTakeFiles.takeURL(name: takeName, in: folder)
+        observerPointer = LabPointerStore.load(device: LabObserverPointerRules.storeName(device: folderName), for: take) ?? LabPointerTrack()
+        pointerOffs = events.filter { $0.kind == .pointerOff && $0.device == deviceIDs[folderName] }.map(\.t)
+    }
+
+    var observerPointerSpans: [(start: Int, end: Int)] { LabObserverPointerRules.spans(observerPointer, offs: pointerOffs) }
+
+    /// The playhead now, finer than `currentMs` (10 a second) so the pointer glides.
+    var playheadMs: Int {
+        let time = player.currentTime()
+        return isPlaying && time.isNumeric ? Int((time.seconds * 1000).rounded()) : currentMs
     }
 
     // MARK: Heatmaps

@@ -200,7 +200,7 @@ Agent's first message after `open` is `hello`. Everything is JSON text. `->` hos
     "permissions":{"screen":true,"camera":true,"mic":true,"accessibility":false,"input":false}}
 ```
 
-* `capabilities` (0.1.4+, also on `status`): what this device can do now: the command names of 6.14, `preview` and `system_audio`. Left out while empty
+* `capabilities` (0.1.4+, also on `status`): what this device can do now: the command names of 6.14, `preview`, `system_audio` and `pointer`. Left out while empty
   (no helper yet); a `status` follows when the helper has said. A host fades what is not listed.
 * A second host's `error{code:"busy"}` also carries `holder`, the name of the host that holds the device.
 * `session_id` non-null: a session is already running (the host reconnected); resume by opening media streams for it.
@@ -283,6 +283,21 @@ on a click-through overlay that is excluded from the screen recording. Colour is
 (the `ScreenAnnotation.Tool` cases). `id`: 1 to 64 chars, unique per stroke. `mark.points` adds points to a stroke that is
 still being drawn (at most 4096 points per message). `mark.erase` removes one stroke by id; `mark.clear` removes all.
 Needs a running session. Points outside `0..1` are `invalid`. The agent forwards valid marks to the helper unchanged, in order, and does not reply.
+
+### 6.18 Laser pointer (0.1.5+, capability `pointer`)
+
+```json
+-> {"type":"pointer.move","x":0.51,"y":0.26}
+-> {"type":"pointer.click","x":0.51,"y":0.26}
+-> {"type":"pointer.hide"}
+```
+
+The observer points at the tester's screen. `x`, `y` as marks (`0..1` of the captured display, origin top-left). The helper draws a
+soft dot with a short trail on the same click-through overlay as marks (so it is excluded from the screen recording), a ripple for
+`pointer.click`, and takes the dot away 1 s after the last message (`pointer.hide`: at once). It **never** moves the tester's cursor
+and never clicks. The host sends `pointer.move` at most 30 times a second, keeping only the newest position, and sends nothing while
+the observer's cursor rests or is off the picture. Needs a running session (not a preview); no reply. Send only when `capabilities`
+lists `pointer`. The host logs `pointer.on|off|click` itself and keeps the positions beside the take for its player.
 
 ### 6.6 Talk-back
 
@@ -605,7 +620,7 @@ Service to helper:
 * `identify` (from the host's control `identify`, 6.10): a card with the device name and the tester label for 3 s. It shows over a
   pairing card, which comes back after it.
 * The card, the calibration dim and the dot all live in the one overlay panel, so the capture exclusion that covers marks covers them.
-* `forward.message` is a host message passed on **unchanged**: `mark.begin|points|end|erase|clear` (draw on the overlay),
+* `forward.message` is a host message passed on **unchanged**: `mark.begin|points|end|erase|clear` (draw on the overlay), `pointer.move|click|hide` (6.18),
   `talk.on|off` (open/close the speaker path), `control.start|end` (take control), `control.click|move|scroll|key` (inject input) and `gaze.calibrate` (6.9: draw the calibration dots on the overlay), and `device.set_volume|set_brightness` (6.13).
 * `capture.start.agent_clock_us` is the agent clock at the moment the message is sent; the helper stamps frames with
   `agent_clock_us + (its monotonic time now - its monotonic time when it received this message)`, so all stamps are on one clock.

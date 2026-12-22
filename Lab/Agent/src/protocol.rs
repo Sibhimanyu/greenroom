@@ -308,6 +308,14 @@ pub enum Message {
     #[serde(rename = "mark.clear")]
     MarkClear {},
 
+    // ---- laser pointer (host to agent, PROTOCOL.md 6.18): drawn only, never moves or clicks the cursor ----
+    #[serde(rename = "pointer.move")]
+    PointerMove { x: f64, y: f64 },
+    #[serde(rename = "pointer.click")]
+    PointerClick { x: f64, y: f64 },
+    #[serde(rename = "pointer.hide")]
+    PointerHide {},
+
     // ---- talk-back ----
     #[serde(rename = "talk.on")]
     TalkOn {},
@@ -691,6 +699,9 @@ impl Message {
                 | Message::MarkEnd { .. }
                 | Message::MarkErase { .. }
                 | Message::MarkClear {}
+                | Message::PointerMove { .. }
+                | Message::PointerClick { .. }
+                | Message::PointerHide {}
                 | Message::TalkOn {}
                 | Message::TalkOff {}
                 | Message::ControlClick { .. }
@@ -730,7 +741,11 @@ impl Message {
                 pts(points)
             }
             Message::MarkEnd { id: i } | Message::MarkErase { id: i } => id(i),
-            Message::ControlClick { x, y, .. } | Message::ControlMove { x, y } | Message::ControlScroll { x, y, .. } => {
+            Message::ControlClick { x, y, .. }
+            | Message::ControlMove { x, y }
+            | Message::ControlScroll { x, y, .. }
+            | Message::PointerMove { x, y }
+            | Message::PointerClick { x, y } => {
                 if (Point { x: *x, y: *y }).is_normalised() { Ok(()) } else { Err("x and y must be within 0..1".into()) }
             }
             Message::SessionStart { session_id, .. } | Message::SessionStop { session_id } => id(session_id),
@@ -784,6 +799,21 @@ mod tests {
         assert_eq!(v["tool"], "pen");
         assert_eq!(v["points"][0]["x"], 0.1);
         assert_eq!(Message::from_json(&j).unwrap(), m);
+    }
+
+    #[test]
+    fn pointer_messages_have_the_documented_shape_and_stay_on_the_screen() {
+        for (m, j) in [
+            (Message::PointerMove { x: 0.25, y: 1.0 }, r#"{"type":"pointer.move","x":0.25,"y":1.0}"#),
+            (Message::PointerClick { x: 0.5, y: 0.5 }, r#"{"type":"pointer.click","x":0.5,"y":0.5}"#),
+            (Message::PointerHide {}, r#"{"type":"pointer.hide"}"#),
+        ] {
+            assert_eq!(m.to_json(), j);
+            assert_eq!(Message::from_json(j).unwrap(), m);
+            assert!(m.is_helper_bound() && m.validate().is_ok());
+        }
+        assert!(Message::PointerMove { x: 1.1, y: 0.0 }.validate().is_err());
+        assert!(Message::PointerClick { x: 0.0, y: -0.1 }.validate().is_err());
     }
 
     #[test]

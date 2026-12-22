@@ -42,6 +42,8 @@ final class LabControlCaptureView: NSView {
     var onPointer: ((CGFloat) -> Void)?
     /// Where the tester's picture is inside this view; nil means the whole of it.
     var pictureRect: (() -> CGRect)?
+    /// The Pointer tool is on: the mouse does not go to the tester (tracking areas report moves even when covered).
+    var mouseIsPointer = false
     private var picture: CGRect { pictureRect?() ?? bounds }
     private var throttle = LabControlInputRules.throttle()
     private var capture = LabCaptureRules()
@@ -136,7 +138,7 @@ final class LabControlCaptureView: NSView {
 
     private func move(_ event: NSEvent) {
         onPointer?(convert(event.locationInWindow, from: nil).y)
-        guard capture.captured, let p = unit(event), throttle.accept(t: event.timestamp, x: p.x, y: p.y) else { return }
+        guard !mouseIsPointer, capture.captured, let p = unit(event), throttle.accept(t: event.timestamp, x: p.x, y: p.y) else { return }
         onInput?(.move(x: p.x, y: p.y))
     }
 

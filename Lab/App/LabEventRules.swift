@@ -15,6 +15,9 @@ import Foundation
 enum LabEventKind: String, Codable, CaseIterable, Equatable {
     case markBegin = "mark.begin", markEnd = "mark.end", markErase = "mark.erase", markClear = "mark.clear"
     case talkStart = "talk.start", talkEnd = "talk.end"
+    /// The observer's laser pointer: the tool on and off, and each "look here" click. Positions are in the take's
+    /// `.observer.pointer` sidecar.
+    case pointerOn = "pointer.on", pointerOff = "pointer.off", pointerClick = "pointer.click"
     /// Derived after the take from the tester's voice file (silence detection), not live.
     case testerSpeech = "tester.speech"
     /// Reserved now, implemented by M7 (take control): the UI logs them today.
@@ -141,6 +144,11 @@ enum LabEventRules {
     static func control(_ kind: LabEventKind, at ms: Int, device: String, x: Double? = nil, y: Double? = nil,
                         button: String? = nil) -> LabEvent {
         var p = LabEventPayload(); p.x = x; p.y = y; p.button = button
+        return make(kind, at: ms, device: device, payload: p)
+    }
+
+    static func pointer(_ kind: LabEventKind, at ms: Int, device: String, x: Double? = nil, y: Double? = nil) -> LabEvent {
+        var p = LabEventPayload(); p.x = x; p.y = y
         return make(kind, at: ms, device: device, payload: p)
     }
 

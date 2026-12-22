@@ -74,3 +74,16 @@ final class LabMachineControlRulesTests: XCTestCase {
         for bad in ["", "two words", "file:///etc/passwd", "ftp://x.test", "https://"] { XCTAssertNil(LabSendRules.url(bad), bad) }
     }
 }
+
+final class LabInspectorRulesTests: XCTestCase {
+    func testOnlyALinkedMachineWithoutTheControlsNeedsAnUpdate() {
+        XCTAssertTrue(LabInspectorRules.needsUpdate(connected: true, linked: true, canListApps: false))
+        XCTAssertFalse(LabInspectorRules.needsUpdate(connected: true, linked: true, canListApps: true))
+        XCTAssertFalse(LabInspectorRules.needsUpdate(connected: false, linked: false, canListApps: false))
+    }
+
+    func testTheHintLeavesPointingOutWhenTheMachineCannot() {
+        XCTAssertEqual(LabWindowHint.words(canPoint: true), "Press P to point, D to draw, \u{2303}\u{2318}F for full screen")
+        XCTAssertEqual(LabWindowHint.words(canPoint: false), "Press D to draw, \u{2303}\u{2318}F for full screen")
+    }
+}

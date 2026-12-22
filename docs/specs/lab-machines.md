@@ -36,7 +36,7 @@ No sidebar. One main window, the **Machines** grid, with a slim top bar; every o
 
 Double-click a card or press **Open**. Each machine opens in its own window (several can be open, side by side or in Spaces). The screen fills the window; chrome is one toolbar and an optional inspector.
 
-**Toolbar, left to right**: machine name and state · **View / Control** switch · Hold to talk · Listen · Draw · Record · spacer · Volume · Brightness · Power menu · Full screen · Inspector.
+**Toolbar, left to right**: machine name and state · **View / Control** switch · Talk, Listen · Pointer, Draw · Record, Gaze · Apps (Keys and apps in control), Sound, Display, Power · Full screen, Inspector. Icons only, grouped by intent; one that is on is filled, one that cannot run is faded and says why on hover and on a press. Under 1000 pt the Apps to Power group is one Machine menu, so a 900 pt window has no overflow menu. The picture's own controls (Fit / Actual pixels, Heatmap) float at its bottom left, and a dismissible line names P, D and ⌃⌘F the first time.
 
 **View mode** (default): watch only; clicks do nothing on the tester; Draw marks work.
 
@@ -49,11 +49,11 @@ Double-click a card or press **Open**. Each machine opens in its own window (sev
 **Opening in full screen** is a choice, not forced:
 - Settings → "Taking control opens: **Full screen** / **The machine window**" (default: full screen, as asked).
 - Hold ⌥ while pressing Control to do the other one this time.
-- In full screen: pointer at the top edge reveals the toolbar; ⌃⌘F leaves; it opens while viewing or in control, and taking or ending control stays in it; on a second display, full screen goes to the display the window was on.
+- In full screen: pointer at the top edge reveals the toolbar; ⌃⌘F leaves; it opens while viewing or in control, and taking or ending control stays in it; on a second display, full screen goes to the display the window was on. The bar is centred below the notch: machine and mode, Pointer, Draw, Take or End control, Exit, with their keys.
 
 **Picture**: Fit (default) / Actual pixels (scrolls) · Quality Auto / Sharp (higher bitrate, lower fps) / Smooth · Display picker when the tester has more than one screen · the tester's real pointer is drawn even when you are not controlling.
 
-**Inspector** (⌥⌘I, a right-hand panel): system (model, chip, memory, macOS, disk free), battery and charging, Wi-Fi name and quality, agent version (Update), permissions (each with a fix), apps running (Quit, Force quit), the session's notes for this machine.
+**Inspector** (⌥⌘I, a right-hand panel): system (model, chip, memory, macOS, disk free), battery and charging, Wi-Fi name and quality, agent version (Update), permissions (each with a fix), apps running (Quit, Force quit), the session's notes for this machine. What was not reported is left out; all permissions allowed is one line; an older agent is one card with Update instead of an error per section; recent clicks are dots on a small dark map of the screen.
 
 ## Things you can control on a machine
 

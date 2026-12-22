@@ -4,7 +4,7 @@
 (function () {
   const S = window.GreenroomSignin, R = window.AppRules, Sh = window.GreenroomShell, el = S.el;
   const id = new URLSearchParams(location.search).get("id") || "";
-  let ctx = null, d = null, full = null, take = 1, vid = null, player = null, playerReady = false, tickTimer = 0, nowItems = [], activeTab = "timeline", versions = null;
+  let ctx = null, d = null, full = null, take = 1, vid = null, player = null, playerReady = false, tickTimer = 0, nowItems = [], lastHit = null, passed = false, activeTab = "timeline", versions = null;
   // Sections (docs/specs/sections.md): `sec` is the section helper (sections.js); `partId` the section a part-mode viewer is watching; `span` its start, end and the clip's lead.
   let sec = null, partId = "", span = null, partTimer = 0, shareOpen = null;
   const partOn = () => R.isPart(d);
@@ -130,9 +130,11 @@
     if (stopAt !== null) {
       if (t >= stopAt - 0.05) { const end = stopAt; stopAt = null; pauseVideo(); if (tl) tl.setTime(end); } else if (t < stopFrom - 1 || t > stopAt + 1) stopAt = null;
     }
-    let hit = null;
-    for (const x of nowItems) if (x.seek <= t) hit = x;
-    for (const x of nowItems) x.node.classList.toggle("now", x === hit);
+    // One row is lit at a time: the one picked, until the video plays on to another row; then the one playing.
+    const hit = t < 0.05 && !isPlaying() ? null : R.nowRow(nowItems, t, selected), key = hit ? hit.ref || hit.seek : null;
+    if (key !== lastHit) { lastHit = key; if (hit && hit.ref !== selected && isPlaying()) { passed = true; markList(false); } }
+    const held = !!document.querySelector("#tabpanel .item.sel");
+    for (const x of nowItems) x.node.classList.toggle("now", x === hit && !held);
   }
   // `o.scrub`: a drag on the timeline moves the video without starting it. Anything else (an item, a list row) jumps and plays.
   function seek(sec, o) {
@@ -198,17 +200,19 @@
     return el("div", { class: "tl-wrap" }, tl.el, noticeBox);
   }
   // Select an item (from the timeline, a list row or a chip): both sides light up and the list scrolls to it. null clears.
-  function selectRef(ref, mark) {
-    selected = ref;
+  // `fromList`: the row is already under the pointer, so the list stays still.
+  function selectRef(ref, mark, fromList) {
+    selected = ref; passed = false;
     if (tl) tl.select(ref, mark);
-    markList(true);
+    markList(!fromList);
+    markNow();
   }
   function markList(scroll) {
     const panel = document.getElementById("tabpanel"); if (!panel) return;
     let node = selected ? panel.querySelector('[data-ref="' + selected + '"]') : null;
     if (selected && !node && tabSelect) { tabSelect("timeline", false); node = document.getElementById("tabpanel").querySelector('[data-ref="' + selected + '"]'); }
     for (const n of document.querySelectorAll("#tabpanel .item.sel")) n.classList.remove("sel");
-    if (node) { node.classList.add("sel"); if (scroll) node.scrollIntoView({ block: "nearest" }); }
+    if (node && !passed) { node.classList.add("sel"); if (scroll) node.scrollIntoView({ block: "nearest" }); }
   }
 
   // A saved cloud session with no live room: no notes, questions or video to show.
@@ -706,15 +710,15 @@
     const span = placed && it.end !== null && it.end !== undefined ? R.spanLabel(seekAt, it.end - ps) : "";
     const extra = it.kind === "note" ? [R.emoji(it.reactions)].filter(Boolean) : it.kind === "question" ? [it.votes ? R.plural(it.votes, "vote") : "", it.answered ? "answered" : ""].filter(Boolean) : [];
     const kindWord = it.kind === "note" ? (span ? "Feedback section" : "Feedback") : it.kind === "question" ? "Question" : "Clip";
-    const kids = [el("span", { class: "tm", title: placed ? "In the video" : "Time of day" }, time), el("span", { class: "k" }, kindWord + (span ? " · " + span : "")), el("span", { class: "x" }, it.text),
+    const kids = [el("span", { class: "tm", title: placed ? null : "Time of day" }, time), el("span", { class: "k" }, kindWord + (span ? " · " + span : "")), el("span", { class: "x" }, it.text),
       el("span", { class: "m" }, (it.kind === "clip" ? [] : [it.who + (it.role ? " (" + it.role + ")" : "")]).concat(extra).filter(Boolean).join(" · "))];
     if (!placed && it.why) kids.push(el("span", { class: "why" }, it.cut ? it.why : "No place in the video: " + it.why));
-    const main = el("button", { class: "main", type: "button", title: placed && canSeek ? "Jump to " + time + " in the video" : placed ? "Select" : "Select (no place in the video)" }, ...kids);
-    const node = el("div", { class: "item" + (placed ? " placed" : " unplaced") + (it.faded ? " faded" : "") + (selected === it.ref ? " sel" : ""), "data-ref": it.ref }, main);
+    const main = el("button", { class: "main", type: "button" }, ...kids);
+    const node = el("div", { class: "item" + (placed ? " placed" : " unplaced") + (it.faded ? " faded" : "") + (selected === it.ref && !passed ? " sel" : ""), "data-ref": it.ref }, main);
     if (it.cut && viewSource !== "recording" && (vid || preview)) { const w = el("button", { class: "btn small", type: "button" }, "Watch in the recording"); w.addEventListener("click", () => watchSource("recording")); node.append(w); }
     main.addEventListener("click", () => {
       const x = by.get(it.ref), m = x && x.marks[0] ? x.marks[0] : null;
-      selectRef(it.ref, m);
+      selectRef(it.ref, m, true);
       if (placed && canSeek) seek(seekAt);
     });
     // The relations the model found: where it sits inside another item, and what a range holds. Each chip selects the other item.
@@ -726,7 +730,7 @@
         node.append(row);
       }
     }
-    if (placed && canSeek) nowItems.push({ seek: seekAt, node });
+    if (placed && canSeek) nowItems.push({ seek: seekAt, ref: it.ref, node });
     return node;
   }
   // A chat line: placed in the video from its time of day (R.wallToVideo); a click jumps the video there, like any other item.
@@ -735,20 +739,20 @@
     if (v !== null && !partOn() && mapState.map) v = R.takeToOut(mapState.map, 1, v * 1000);   // the wall clock gives take time; the video's map turns it into the video's
     const seekAt = v !== null && (!partOn() || !span || R.inPart(v, span)) ? v - ps : null;
     const time = seekAt !== null ? R.clock(seekAt) : R.timeOf(m.at);
-    const main = el("button", { class: "main", type: "button", title: seekAt !== null && canSeek ? "Jump to " + time + " in the video" : "Sent while the recording was not running" },
-      el("span", { class: "tm", title: seekAt !== null ? "In the video" : "Time of day" }, time), el("span", { class: "k" }, "Chat · " + m.from + " to " + m.to), el("span", { class: "x" }, m.text));
-    const node = el("div", { class: "item" + (seekAt !== null ? " placed" : " unplaced") }, main);
-    if (seekAt !== null && canSeek) { main.addEventListener("click", () => seek(seekAt)); nowItems.push({ seek: seekAt, node }); }
+    const main = el("button", { class: "main", type: "button", title: seekAt !== null ? null : "Sent while the recording was not running" },
+      el("span", { class: "tm", title: seekAt !== null ? null : "Time of day" }, time), el("span", { class: "k" }, "Chat · " + m.from + " to " + m.to), el("span", { class: "x" }, m.text));
+    const node = el("div", { class: "item" + (seekAt !== null ? " placed" : " unplaced"), "data-seek": seekAt }, main);
+    if (seekAt !== null && canSeek) { main.addEventListener("click", () => { selectRef(null, null, true); seek(seekAt); }); nowItems.push({ seek: seekAt, node }); }
     return node;
   }
   // Public Zoom chat of a Meeting: placed in the video when it was sent during a recording, else the time of day and "Not recorded".
   function chatNode(c, canSeek) {
     const p = R.chatPlace(c, full && R.perTake(full, preview) ? take : (d.takes && d.takes[0] ? d.takes[0].no : 1)), ps = partStartSec();
     const seekAt = p.placed ? c.take - ps : null;
-    const main = el("button", { class: "main", type: "button", title: seekAt !== null && canSeek ? "Jump to " + p.label + " in the video" : p.note || "Select" },
-      el("span", { class: "tm", title: p.placed ? "In the video" : "Time of day" }, p.label), el("span", { class: "k" }, "Chat · " + c.from + (p.note ? " · " + p.note : "")), el("span", { class: "x" }, c.text));
-    const node = el("div", { class: "item" + (seekAt !== null ? " placed" : " unplaced") }, main);
-    if (seekAt !== null && canSeek) { main.addEventListener("click", () => seek(seekAt)); nowItems.push({ seek: seekAt, node }); }
+    const main = el("button", { class: "main", type: "button", title: seekAt !== null ? null : p.note || null },
+      el("span", { class: "tm", title: p.placed ? null : "Time of day" }, p.label), el("span", { class: "k" }, "Chat · " + c.from + (p.note ? " · " + p.note : "")), el("span", { class: "x" }, c.text));
+    const node = el("div", { class: "item" + (seekAt !== null ? " placed" : " unplaced"), "data-seek": seekAt }, main);
+    if (seekAt !== null && canSeek) { main.addEventListener("click", () => { selectRef(null, null, true); seek(seekAt); }); nowItems.push({ seek: seekAt, node }); }
     return node;
   }
   function tabBody(tab) {
@@ -761,11 +765,11 @@
       const all = R.timeline(d, partOn() ? {} : listOpts(videoDuration())).filter((x) => (tab === "timeline" || x.kind === kind) && (!partOn() || !span || R.inPart(x.seek, span)));
       if (!all.length && !(tab === "timeline" && ((d.messages || []).length || (d.chat || []).length))) none(R.isLive(d.session) ? "Questions, feedback and clips show up here as the session goes on." : tab === "questions" ? "No questions were asked in this session." : tab === "notes" ? "No feedback was saved for this session." : tab === "clips" ? "No clips were marked in this session." : "No feedback, questions or clips were saved for this session.");
       // "All" also holds the chats, in time order with everything else.
-      const rows = all.map((it) => ({ at: it.at, node: () => itemNode(it, canSeek) }));
-      if (tab === "timeline") for (const m of d.messages || []) rows.push({ at: m.at, node: () => msgNode(m, canSeek) });
-      if (tab === "timeline") for (const c of d.chat || []) rows.push({ at: c.at, node: () => chatNode(c, canSeek) });
-      rows.sort((a, b) => a.at - b.at);
-      for (const r of rows) wrap.append(r.node());
+      const rows = all.map((it) => ({ at: it.at, seek: it.seek, node: itemNode(it, canSeek) }));
+      const add = (at, node) => rows.push({ at, seek: node.dataset.seek === undefined ? null : Number(node.dataset.seek) + partStartSec(), node });
+      if (tab === "timeline") for (const m of d.messages || []) add(m.at, msgNode(m, canSeek));
+      if (tab === "timeline") for (const c of d.chat || []) add(c.at, chatNode(c, canSeek));
+      for (const r of R.listOrder(rows)) wrap.append(r.node);
       if (canSeek && nowItems.length && all.length) wrap.append(el("p", { class: "hint" }, "Click an item to jump the video to it. Items showing a time of day have no place in the video."));
     } else if (tab === "chat") {
       for (const c of d.chat || []) wrap.append(chatNode(c, canSeek));

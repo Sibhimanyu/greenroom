@@ -990,3 +990,16 @@ test('I49 "Nobody was invited." never shows for a plan that had invites', () => 
   assert.equal(R.nobodyWords({ invites: [], invitedCount: 0 }, false), 'Nobody was invited.');
   assert.match(R.nobodyWords({ invites: [], invitedCount: 0 }, true), /^Nobody invited yet/);
 });
+
+test('the list beside the video runs in the video order; unplaced rows sit where they happened', () => {
+  const rows = [{ id: 'n', at: 50, seek: 24 }, { id: 'clip', at: 900, seek: 0 }, { id: 'late', at: 100, seek: 77 }, { id: 'u1', at: 60, seek: null }, { id: 'u2', at: 999, seek: null }];
+  assert.deepEqual(R.listOrder(rows).map((x) => x.id), ['clip', 'n', 'u1', 'late', 'u2']);
+});
+test('one row is playing: the latest begun, and the picked one among equals', () => {
+  const items = [{ ref: 'a', seek: 0 }, { ref: 'c', seek: 30 }, { ref: 'b', seek: 0 }, { ref: 'd', seek: 24 }];
+  assert.equal(R.nowRow(items, 0, 'b').ref, 'b');
+  assert.equal(R.nowRow(items, 0, null).ref, 'a');
+  assert.equal(R.nowRow(items, 23.9, 'd').ref, 'd');
+  assert.equal(R.nowRow(items, 31, 'a').ref, 'c');
+  assert.equal(R.nowRow([], 5, null), null);
+});

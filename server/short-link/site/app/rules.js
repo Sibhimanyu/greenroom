@@ -434,6 +434,21 @@
     return notes.concat(qs, cl).sort((a, b) => a.at - b.at);
   };
 
+  // The list beside the video: rows with a place run in the video's order. A row without one (time of day only) goes after the last placed row that had happened by then.
+  R.listOrder = (rows) => {
+    const has = (x) => x.seek !== null && x.seek !== undefined;
+    const placed = rows.filter(has).sort((a, b) => a.seek - b.seek || a.at - b.at), rest = rows.filter((x) => !has(x)).sort((a, b) => a.at - b.at);
+    const spot = (u) => placed.reduce((n, p, i) => (p.at <= u.at ? i + 1 : n), 0), out = [];
+    for (let i = 0; i <= placed.length; i++) { out.push(...rest.filter((u) => spot(u) === i)); if (i < placed.length) out.push(placed[i]); }
+    return out;
+  };
+  // The row the video is at: the latest one begun. Among rows that begin together, the picked one. A player lands a little before where it was sent, hence the slack.
+  R.nowRow = (items, t, picked) => {
+    let hit = null;
+    for (const x of items) if (x.seek <= t + 0.3 && (!hit || x.seek > hit.seek || (x.seek === hit.seek && picked && x.ref === picked))) hit = x;
+    return hit;
+  };
+
   // ---- the timeline under the video (docs/specs/session-timeline.md)
   // Where a wall-clock moment falls in the video, in seconds: needs where the recording began and the pauses (an array, empty when it never paused).
   // Null when either is unknown, when the moment was inside a pause, before the start, or after the end: never a guess.

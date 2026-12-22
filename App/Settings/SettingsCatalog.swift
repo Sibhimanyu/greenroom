@@ -205,6 +205,7 @@ enum SettingsCatalog {
         excluded("editor.saveVersionUpgradeNoteDismissed", .bool(false), "Whether this Mac has shown the editor Save and Export upgrade note.", note: "Local"),
         excluded("youtubeMigrationNoticeShown", .unset, "Whether this Mac has told its person once that YouTube moved to the Greenroom account."),
         excluded("zoomUserRefreshToken", .unset, "A token: each Mac signs in itself."),
+        excluded("pendingSessionCloses", .unset, "Keychain: session closes this Mac still has to deliver."),
         excluded("zoomUserProfile", .unset, "An account: each Mac signs in itself."),
         excluded("zoomUserGrantedScopes", .unset, "An account: each Mac signs in itself."),
         excluded("zoomUserClientID", .unset, "An account: each Mac signs in itself."),

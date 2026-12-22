@@ -350,7 +350,7 @@ function makeLibrary({ hostUpdateRequired = async () => false, deliver = null, m
     try {
       const key = await ledgerKeyOf({ store, row });   // the room's key, or x + the row id for a session with none (SC22: a Meeting or Record session)
       if (!key || !isLedgerKey(key)) return [];
-      const kinds = [...LEDGER_QUESTION_KINDS, ...LR.MAC_KINDS, 'rec.start', 'rec.pause', 'rec.resume', 'rec.stop'];
+      const kinds = [...LEDGER_QUESTION_KINDS, ...LR.MAC_KINDS, 'rec.start', 'rec.pause', 'rec.resume', 'rec.stop', 'rec.void'];
       return TL.latestVersions(eventsOfVisit((await store.listSessionEvents(key)).filter((e) => kinds.includes(e.kind)), window));
     } catch (_) { return []; }
   }

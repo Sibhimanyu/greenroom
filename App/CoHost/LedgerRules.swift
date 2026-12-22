@@ -119,6 +119,8 @@ enum LedgerRules {
         var file: String? = nil
         /// A section asked for while nothing recorded (sections.md SC26): it has no take time and the service holds it as the queue. Never sent as a field.
         var queued: Bool? = nil
+        /// The session the item was made in (`LiveTruthRules.Room.tag`). Nil in an old file: its folder's room.
+        var room: String? = nil
     }
 
     /// `POST /<code>/event`.
@@ -150,8 +152,43 @@ enum LedgerRules {
         text.split(separator: "\n").compactMap { $0.data(using: .utf8).flatMap { try? JSONDecoder().decode(OutboxItem.self, from: $0) } }
     }
 
-    /// An answer that settles an item: stored (201), already stored (200 with `duplicate`), or refused for good (400: it would never go through).
-    static func settles(status: Int) -> Bool { status == 200 || status == 201 || status == 400 }
+    /// An answer that settles an item, so the line moves on: stored (2xx), or refused for good. A recording event leaves only when stored or
+    /// malformed (400). Anything else (a section) also leaves when the service says it never will take it (404, 409, 410, 413), so one refused
+    /// edit never holds back what follows. 401 and 403 stop the line; so does a 404 for the ROOM (`not found`: the service restarted and the
+    /// room is being made again).
+    static func settles(status: Int, kind: String, data: Data = Data()) -> Bool {
+        if (200..<300).contains(status) || status == 400 { return true }
+        if kind.hasPrefix("rec.") { return false }
+        if status == 404 { return !isNoRoom(data) }
+        return status == 409 || status == 410 || status == 413
+    }
+
+    /// The service's words for a room it does not have.
+    static func isNoRoom(_ data: Data) -> Bool {
+        ((try? JSONSerialization.jsonObject(with: data)) as? [String: Any])?["error"] as? String == "not found"
+    }
+
+    /// The eid the service stored a section under: its answer to a `section.start` (`{event: {id}}`) names another one when it had already made
+    /// the take's opening itself.
+    static func storedEid(inAnswer data: Data) -> String? {
+        let event = ((try? JSONSerialization.jsonObject(with: data)) as? [String: Any])?["event"] as? [String: Any]
+        return (event?["id"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+    }
+
+    /// The waiting items with a section's eid replaced.
+    static func renaming(_ outbox: [OutboxItem], eid old: String, to new: String) -> [OutboxItem] {
+        outbox.map { item in
+            var item = item
+            if item.eid == old { item.eid = new }
+            return item
+        }
+    }
+
+    /// The items of one session: its own, and those that say none (they belong to the file they were read from).
+    static func belonging(_ outbox: [OutboxItem], to tag: String?) -> [OutboxItem] {
+        guard let tag else { return outbox }
+        return outbox.filter { $0.room == nil || $0.room == tag }
+    }
 
     /// Items are sent oldest first and a failure stops the line (order matters for the take's clock).
     static let maxOutbox = 200

@@ -516,12 +516,12 @@
   function poll(gen) {
     fetch(STAGE + "/" + code + "/state", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).then((j) => { if (j && gen === connGen) roomState(j); }).catch(() => {});
     fetch(STAGE + "/" + code + "/signals?role=presenter&after=" + lastSeq + "&t=" + encodeURIComponent(token), { cache: "no-store" })
-      .then((r) => { if (gen !== connGen) return null; if (r.status === 403) { endSession("Another presenter took over, or this code was replaced. Type the code again."); return null; } if (r.status === 404) { roomVanished(gen); return null; } return r.ok ? r.json() : null; })
+      .then((r) => { if (gen !== connGen) return null; if (r.status === 403) { endSession("Another presenter took over, or this code was replaced. Type the code again."); return null; } goneSeen = Rules.goneStep(goneSeen, r.status, Date.now()); if (goneSeen && goneSeen.gone) { goneSeen = null; roomVanished(gen); return null; } return r.ok ? r.json() : null; })
       .then((j) => { if (j && gen === connGen) j.signals.forEach(onSignal); }).catch(() => {});
   }
   // The service forgot the room while we were in it (a restart of the server): the Mac makes the room again under the same code, and
   // this page knocks again with that code (the old token is gone) and waits to be let in, for a minute and a half, before it gives up.
-  let vanishedUntil = 0;
+  let vanishedUntil = 0, goneSeen = null;   // goneSeen: the 404s in a row (Rules.goneStep)
   function roomVanished(gen) {
     if (ended || gen !== connGen || vanishedUntil) return;
     vanishedUntil = Date.now() + Rules.vanishGraceMs;
@@ -559,7 +559,10 @@
     apiPost("/join", join).then((r) => {
       if (gen !== connGen || ended) return;
       if (r.status === 404 && Rules.vanishedStillWaiting(vanishedUntil, Date.now())) { clearTimeout(retryTimer); retryTimer = setTimeout(() => { if (!ended) connect(); }, Rules.vanishRetryMs); return; }   // the Mac is making the room again
-      if (r.status === 404) { vanishedUntil = 0; const f = firstJoin; if (f) { forgetCode(); code = ""; f(false, Rules.STALE_LINE); } else endSession("That code no longer works. Ask the host for the code."); return; }
+      // A reconnect's 404 ends nothing until it has been said three times (goneStep); a code just typed is answered at once.
+      goneSeen = Rules.goneStep(goneSeen, r.status, Date.now());
+      if (r.status === 404 && !firstJoin && !goneSeen.gone) { retryLater(gen); return; }
+      if (r.status === 404) { goneSeen = null; vanishedUntil = 0; const f = firstJoin; if (f) { forgetCode(); code = ""; f(false, Rules.STALE_LINE); } else endSession("That code no longer works. Ask the host for the code."); return; }
       if (r.status === 200 && r.body && r.body.knockId && r.body.presenterToken) {
         tMark("knock"); vanishedUntil = 0;
         if (firstJoin) { token = ""; waitForHost(gen, r.body.presenterToken); }

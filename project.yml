@@ -541,6 +541,7 @@ targets:
       - path: App/Questions/CardMotionRules.swift
       - path: App/Questions/QuestionPlacementRules.swift
       - path: App/Questions/SessionCodeLedger.swift
+      - path: App/Questions/PendingCloseRules.swift
       - path: App/Presentation/StageRTCRules.swift
       - path: App/Presentation/StageRecoveryRules.swift
       - path: App/Network/NetworkChangeRules.swift
@@ -553,6 +554,7 @@ targets:
       - path: App/CoHost/UpcomingRules.swift
       - path: App/CoHost/PlanCountdown.swift
       - path: App/CoHost/LedgerRules.swift
+      - path: App/CoHost/LedgerStore.swift
       - path: App/CoHost/LiveTruthRules.swift
       - path: App/CoHost/ReactionsRules.swift
       - path: App/Screenroom/NoteByline.swift

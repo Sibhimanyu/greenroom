@@ -21,7 +21,13 @@ enum LiveTruthRules {
     /// Seconds between `POST /api/cohost/<code>/ping` while the room runs. The service calls the host lost after 20 s of silence.
     static let pingInterval: TimeInterval = 5
     static let pingPath = ["ping"]
-    static let pingBody = Data("{}".utf8)
+    /// What this Mac is doing now, so a take the service closed during a gap is opened again (LS3). Nothing known yet: nothing said.
+    static func pingBody(state: LedgerRules.RecState?, takeNo: Int) -> Data {
+        guard let state else { return Data("{}".utf8) }
+        let recording = state == .off ? "off" : (state == .paused ? "paused" : "on")
+        let o: [String: Any] = state == .off ? ["recording": recording] : ["recording": recording, "takeNo": max(1, takeNo)]
+        return (try? JSONSerialization.data(withJSONObject: o, options: [.sortedKeys])) ?? Data("{}".utf8)
+    }
 
     // MARK: Recording state changes become events
 
@@ -60,12 +66,13 @@ enum LiveTruthRules {
         var takeNo: Int
     }
 
-    /// `take_no` in the service's answer to a `rec.start` (a number, or a decimal string).
+    /// `takeNo` in the service's answer to a `rec.start` (`take_no` is read too; a number, or a decimal string).
     static func takeNo(inAnswer data: Data) -> Int? {
         guard let o = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return nil }
         let n: Int?
-        if let s = o["take_no"] as? String { n = Int(s) }
-        else if let v = o["take_no"] as? NSNumber, CFGetTypeID(v) != CFBooleanGetTypeID() { n = Int(exactly: v.int64Value) }
+        let any = o["takeNo"] ?? o["take_no"]
+        if let s = any as? String { n = Int(s) }
+        else if let v = any as? NSNumber, CFGetTypeID(v) != CFBooleanGetTypeID() { n = Int(exactly: v.int64Value) }
         else { n = nil }
         guard let n, n >= 1 else { return nil }
         return n
@@ -138,11 +145,13 @@ enum LiveTruthRules {
         case keep
     }
 
-    static func recoveryAnswer(status: Int?) -> RecoveryAnswer {
+    static func recoveryAnswer(status: Int?, kind: String = "rec.stop", data: Data = Data()) -> RecoveryAnswer {
         guard let status else { return .keep }
+        // A section the service does not know is one item's refusal; a 404 for anything else is the session gone.
+        if status == 404, !kind.hasPrefix("rec."), !data.isEmpty, !LedgerRules.isNoRoom(data) { return .settle }
         if status == 404 || status == 410 { return .dropAll }
         // 409 (not recording / ended) would never go through either.
-        if LedgerRules.settles(status: status) || status == 409 { return .settle }
+        if LedgerRules.settles(status: status, kind: kind, data: data) || status == 409 { return .settle }
         return .keep
     }
 
@@ -150,6 +159,13 @@ enum LiveTruthRules {
     struct Room: Codable, Equatable {
         var code: String
         var hostKey: String
+
+        /// Which session an outbox item belongs to, without writing the key on every line (FNV-1a of the host key; a code can change).
+        var tag: String {
+            var h: UInt64 = 0xcbf29ce484222325
+            for b in hostKey.utf8 { h = (h ^ UInt64(b)) &* 0x100000001b3 }
+            return String(h, radix: 16)
+        }
     }
 
     static let roomFileName = "ledger.room.json"
@@ -163,6 +179,7 @@ enum LiveTruthRules {
                   let kind = r["kind"] as? String else { continue }
             if kind == "rec.start" { starts += 1; open = (r["take_no"] as? Int) ?? starts }
             else if kind == "rec.stop" { open = nil }
+            else if kind == "rec.void" { open = (r["take_no"] as? Int) ?? starts }   // the service's synthetic stop, cancelled
         }
         for item in outbox {
             if item.kind == "rec.start" { starts += 1; open = item.takeNo }

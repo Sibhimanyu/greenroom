@@ -40,6 +40,7 @@
   // Two people at once: who put the question and the join card on screen, the last things anyone did, who is editing, a note about a clash.
   let slotInfo = { question: null, joinCard: null, activity: [] }, presence = {}, qConflict = null, lastPress = null, editBeat = 0, editBeatId = null;
   const pending = new Map();                // action id -> {key, type, timer, args, ack}  (ack: Rules.ackStart..., see K6.1)
+  const unanswered = new Map();             // presses that must not happen twice and got no answer (Rules.pressId)
   // Crew data (docs/specs/crew-catalyst-sync.md): records from the server, the outbox of unsent notes/messages, and whether the Mac is there.
   let recs = R.recStore(), outbox = [], macState = null, lastCatch = 0, liveVals = {};
   const inflight = new Set();
@@ -606,6 +607,7 @@
     // K6.1: `received` means the Mac has it and is running it. The control goes quiet ("Sent to the Mac"); the final answer comes later.
     if (a.received) { const q = pending.get(a.id); if (q && q.ack) { q.ack = R.ackReceived(q.ack, Date.now()); update(); } return; }
     if (Number.isInteger(a.seq) && a.seq > lastAck) lastAck = a.seq;
+    R.answered(unanswered, a.id);
     const p = pending.get(a.id); if (!p) return;
     clearTimeout(p.timer); pending.delete(a.id);
     if (p.type === "addSlide") { upload = null; if (p.item) p.item.resolve(a.ok ? { ok: true } : { ok: false, error: a.error || "The Mac could not add it." }); }
@@ -657,11 +659,13 @@
     if (pendingKeys().has(key)) return false;
     if (macDown() && R.needsMac(type)) { toast("The Mac is not connected. Try again when it is back.", true); return false; }
     const gate = R.pressGate(lastPress, key, Date.now()); if (!gate.ok) return false; lastPress = gate.last;   // a fast double-click is one press
-    const id = uid(), body = R.makeAction(type, args, rev, id);
+    const sig = R.onceSig(type, args), press = R.pressId(unanswered, sig, uid(), Date.now());
+    const id = press.id, body = R.makeAction(type, args, rev, id);
+    if (press.again) body.again = true;
     // Applied at once; put back (with the reason) if the Mac or the server says no. A newer snapshot from the Mac is the truth and wins.
     const before = state, opt = R.optimistic(state, type, args, Date.now() + offset);
     if (opt !== before && !demo) state = opt;
-    pending.set(id, { key, type, timer: 0, args, ack: R.ackStart(Date.now()), prev: opt !== before && !demo ? before : null, opt: opt !== before && !demo ? opt : null }); update();
+    pending.set(id, { key, type, timer: 0, args, body, sig, ack: R.ackStart(Date.now()), prev: opt !== before && !demo ? before : null, opt: opt !== before && !demo ? opt : null }); update();
     if (demo) { demo.handle(id, type, args || {}); return true; }
     let r = null;
     for (let i = 0; i < 3; i++) {
@@ -741,8 +745,20 @@
       setTimeout(() => { demo.addSlide(it.name, it.url, it.kind === "pdf"); it.resolve({ ok: true }); }, 700);
     }, 160);
   }
+  // The answer for a sent file never came: ask again for that same upload, so the slide is added once.
+  function waitForSlide(it, aid, uploadId) {
+    it.status = "adding"; it.pct = 100; if (upload) upload.phase = "adding";
+    pending.set(aid, { key: "upload", type: "addSlide", item: it, timer: setTimeout(() => { it.sent = { aid, uploadId }; fail(aid, "The Mac did not take the slide. Is Greenroom still open on it?"); it.resolve({ ok: false, error: "The Mac did not take it. Is Greenroom still open on it?" }); }, 90000) });
+    renderRecv(); update(true);
+  }
   async function sendFile(it) {
     const file = it.file, give = (t) => it.resolve({ ok: false, error: t });
+    if (it.sent) {
+      const { uploadId } = it.sent; it.sent = null;
+      const f = await call("POST", "/" + code + "/upload/" + uploadId + "/finish", { again: true });
+      if (f.ok && f.body) return waitForSlide(it, f.body.actionId, uploadId);
+      return give(f.status === 404 ? "The Mac may already have this one. Check the Screen row before sending it again." : R.failText(f.status, f.body && f.body.error));
+    }
     const r = await call("POST", "/" + code + "/upload", { name: file.name, size: file.size, type: R.uploadMime(file.name, file.type) });
     if (!r.ok || !r.body) return give(R.failText(r.status, r.body && r.body.error));
     const id = r.body.uploadId;
@@ -757,10 +773,7 @@
     }
     const f = await call("POST", "/" + code + "/upload/" + id + "/finish", {});
     if (!f.ok || !f.body) return give(R.failText(f.status, f.body && f.body.error));
-    it.status = "adding"; it.pct = 100; if (upload) upload.phase = "adding";
-    const aid = f.body.actionId;
-    pending.set(aid, { key: "upload", type: "addSlide", item: it, timer: setTimeout(() => { fail(aid, "The Mac did not take the slide. Is Greenroom still open on it?"); it.resolve({ ok: false, error: "The Mac did not take it. Is Greenroom still open on it?" }); }, 90000) });
-    renderRecv(); update(true);
+    waitForSlide(it, f.body.actionId, id);
   }
   // A finished upload's new card shows up in the next snapshot: pair it with its file, flash it and bring it into view.
   function claimSlides() {
@@ -1406,7 +1419,8 @@
     if (qReply === id) qReply = null;
     // Show carries what this person saw on screen (compare-and-set); "Show yours anyway" (force) skips the check.
     if (action === "show") { qConflict = null; if (!args.force && args.expect === undefined) args = Object.assign({}, args, { expect: R.slotExpect(state) }); }
-    const pid = uid(), cid = action === "add" ? uid() : "";
+    const sig = action === "add" ? "question:add:" + String(args.text || "") : "";
+    const pid = uid(), cid = action === "add" ? R.pressId(unanswered, sig, uid(), Date.now()).id : "";
     // The change shows at once; the answer confirms it or puts it back.
     const before = state;
     if (action !== "add") state = R.applyQuestionEvent(state, { action, by: { id: myId, name: myName() }, at: Date.now() + offset, id, text: args.text, reply: action === "reply" ? args.text : undefined, on: action === "everyoneSees" ? !!args.on : undefined });
@@ -1414,6 +1428,7 @@
     pending.set(pid, { key, type: "question", timer: 0, args, ack: null, direct: true }); update(true);
     const r = await api("POST", "/" + code + "/question", R.questionBody(action, args, cid));
     pending.delete(pid);
+    if (r.status === 0 || r.status >= 500) R.unanswered(unanswered, sig, cid, Date.now()); else if (cid) R.answered(unanswered, cid);
     if (!r.ok) {
       if (state === guess) state = before;
       if (action === "remove") qUndo = null;
@@ -1722,7 +1737,11 @@
       if (!p.ack) continue;
       const n = R.ackTick(p.ack, Date.now(), macUp()); if (n === p.ack) continue;
       p.ack = n;
-      if (n.phase === "lost") fail(id, R.LOST_TEXT); else if (n.phase === "timeout") fail(id, "The Mac did not answer. Is Greenroom still open on it?");
+      if (n.phase !== "lost" && n.phase !== "timeout") continue;
+      // Ask once before saying so: the answer may only have been lost on the way.
+      if (p.body && !p.asked) { p.asked = n.phase; p.ack = R.ackStart(Date.now()); call("POST", "/" + code + "/action", Object.assign({}, p.body, { again: true })); update(); continue; }
+      R.unanswered(unanswered, p.sig, id, Date.now());
+      fail(id, (p.asked || n.phase) === "lost" ? R.LOST_TEXT : "The Mac did not answer. Is Greenroom still open on it?");
     }
     if (armed && armed.until <= Date.now()) { armed = null; update(); }
     if (qUndo && qUndo.until <= Date.now()) { qUndo = null; update(true); }

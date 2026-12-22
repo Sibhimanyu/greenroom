@@ -91,6 +91,7 @@ enum SectionRules {
         var out = Decoded()
         var order = 0
         var clock: (no: Int, start: Int, paused: Int, pausedAt: Int?)?
+        var stopped: (no: Int, start: Int, paused: Int, pausedAt: Int?)?
         for line in ledgerText.split(separator: "\n") {
             guard let d = line.data(using: .utf8), let r = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any],
                   let kind = r["kind"] as? String else { continue }
@@ -109,7 +110,12 @@ enum SectionRules {
             }
             if kind == "rec.stop", let t = whole(r["take_no"]) ?? clock?.no, let ms = whole(r["take_ms"]) ?? wallMs {
                 out.takeEnds.append(TakeEnd(takeNo: t, endMs: ms))
+                stopped = clock
                 clock = nil
+            } else if kind == "rec.void", let t = whole(r["take_no"]) {
+                // The service's synthetic stop, cancelled: the take is open again.
+                out.takeEnds.removeAll { $0.takeNo == t }
+                if stopped?.no == t { clock = stopped }
             } else if kind == "rec.start", let t = whole(r["take_no"]) ?? clock?.no {
                 out.takeStarts.append(t)
                 out.takeStartTimes.append(TakeStart(takeNo: t, at: at ?? 0))

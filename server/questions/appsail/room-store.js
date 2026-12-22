@@ -20,10 +20,17 @@ function makeRoomStore({ cache, clock = Date.now, instanceId = 'i', settleMs = 3
 
   const meta = (sk) => (sk ? cache.get('rm:' + sk) : Promise.resolve(null));
   async function skOf(code) { const v = code ? await cache.get('rc:' + code) : null; return typeof v === 'string' && v ? v : null; }
-  // The meta of the room a code belongs to: rc -> rm. null when either is missing.
+  // A read where "could not ask" is not "not there" (LS9): it throws an error marked `unasked`, which the routes answer with 503.
+  async function sure(key) {
+    if (!cache.ask) return cache.get(key);
+    const r = await cache.ask(key);
+    if (!r.known) throw Object.assign(new Error('cache unavailable'), { unasked: true });
+    return r.value;
+  }
+  // The meta of the room a code belongs to: rc -> rm. null when either is missing; throws (`unasked`) when the cache could not be asked.
   async function byCode(code) {
-    const sk = await skOf(code);
-    const m = sk ? await meta(sk) : null;
+    const sk = code ? await sure('rc:' + code) : null;
+    const m = typeof sk === 'string' && sk ? await sure('rm:' + sk) : null;
     return m ? { sk, meta: m } : null;
   }
   // Writes the meta and an alias for each code (rm last, so a reader that finds the meta finds its aliases too is not promised: rc first means rm may be missing, which reads as no room).
@@ -77,7 +84,7 @@ function makeRoomStore({ cache, clock = Date.now, instanceId = 'i', settleMs = 3
   const ended = (code) => (code ? cache.get('re:' + code) : Promise.resolve(null));
   const delEnded = (code) => (code ? cache.del('re:' + code) : Promise.resolve(false));
 
-  return { meta, skOf, byCode, putMeta, addCode, patchMeta, delRoom, host, seen, markLost, claimEnd, putEnded, ended, delEnded, SEEN_EVERY_MS, META_HOURS };
+  return { meta, sure, skOf, byCode, putMeta, addCode, patchMeta, delRoom, host, seen, markLost, claimEnd, putEnded, ended, delEnded, SEEN_EVERY_MS, META_HOURS };
 }
 
 module.exports = { makeRoomStore, META_HOURS, HOST_HOURS, ENDED_HOURS, SEEN_EVERY_MS };

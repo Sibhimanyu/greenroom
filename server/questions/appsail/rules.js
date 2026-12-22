@@ -16,7 +16,7 @@ const MAX_NAME = 40;
 const MAX_REPLY = 500;
 const MAX_TITLE = 120;
 const STATUSES = ['new', 'shown', 'answered', 'hidden'];
-const LIMITS = { questionsPerMinute: 5, votesPerMinute: 60, windowMs: 60 * 1000 };
+const LIMITS = { questionsPerMinute: 5, votesPerMinute: 60, windowMs: 60 * 1000, sameQuestionMs: 2 * 60 * 1000 };
 
 // randomBytes(n) -> iterable of n bytes. Rejection sampling keeps it unbiased (a byte under 250 -> byte % 10).
 function makeCode(randomBytes) {

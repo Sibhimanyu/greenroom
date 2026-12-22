@@ -2,113 +2,131 @@
 //  YouTubeAccountViews.swift
 //  Greenroom
 //
-//  The YouTube account pieces Settings -> YouTube and the setup guide's
-//  YouTube step share, so both say the same thing the same way:
-//
-//  - `YouTubeAppChoiceRow`: "Greenroom's Google app | Your own Google app",
-//    one segmented control bound to the stored choice, and the chosen
-//    option's one grey line.
-//  - `YouTubeAccountLine`: the chosen option's account (channel picture and
-//    name, or a status), and its Sign in / Use another account / Sign out.
-//
-//  Words and states come from `YouTubeAccountRules`. Plain values and
-//  closures only, so both render off screen (scripts/render/youtube.sh,
-//  youtube-guide.sh).
+//  The YouTube connection pieces Settings -> Connections -> YouTube and the setup guide's YouTube step share, so both say the
+//  same thing the same way: one view of the account's connection (`YouTubeConnectionView`), fed by `YouTubeServerRules.Page`.
+//  The server holds the connection; this only shows it: the status, the channels (Make default, Reconnect, Disconnect), the
+//  Connect button, the own Google app line with Remove, and a problem in plain words. Plain values and closures only, so both
+//  render off screen (scripts/render/youtube.sh, youtube-guide.sh).
 //
 import SwiftUI
 
-/// The choice: which Google app signing in and uploading use.
-struct YouTubeAppChoiceRow: View {
-    /// The stored choice (`youtubeUsesOwnApp`); a pick animates the sections' fold.
-    @Binding var usesOwnApp: Bool
-
-    private var option: Binding<YouTubeAppOption> {
-        Binding(get: { YouTubeAppOption(prefersOwnApp: usesOwnApp) },
-                set: { picked in Collapse.animate { usesOwnApp = picked.prefersOwnApp } })
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            GreenroomSegmented("How Greenroom connects to YouTube", selection: option,
-                               options: YouTubeAppOption.allCases) { option in
-                Text(option.title)
-            }
-            .segmentHelp { $0.note }
-            Text(option.wrappedValue.note)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .contain)
-    }
-}
-
-/// The chosen option's account: who is signed in (or a status) and its buttons.
-struct YouTubeAccountLine: View {
-    let choice: YouTubeAccountChoice
-    var avatarURL: String? = nil
-    var uploading = false
-    /// A failed sign-in's or a missing channel's words, under the line.
-    var problem: String? = nil
+struct YouTubeConnectionView: View {
+    let page: YouTubeServerRules.Page
+    /// A connect that did not start, in the server's words (or ours).
+    var message: String? = nil
     var signIn: () -> Void = {}
-    var signOut: () -> Void = {}
+    var connect: () -> Void = {}
+    var makeDefault: (String) -> Void = { _ in }
+    var reconnect: () -> Void = {}
+    var disconnect: (String) -> Void = { _ in }
+    var removeOwnApp: () -> Void = {}
+    var setUpOwnApp: () -> Void = {}
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 12) {
-                if choice.signedInHere {
-                    YouTubeChannelAvatar(url: avatarURL, size: 32)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(choice.account).font(.body.weight(.medium))
-                        Text(choice.selected == .greenroom ? "Through Greenroom\u{2019}s Google app"
-                                                           : "Through your own Google app")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                } else {
-                    StatusBadge(text: choice.account, tone: StatusBadge.Tone(choice.accountTone))
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                Spacer(minLength: 8)
-                if uploading { ProgressView().controlSize(.small) }
-                buttons
+        VStack(alignment: .leading, spacing: 10) {
+            if let notice = page.notice {
+                Label(notice, systemImage: "info.circle")
+                    .font(.callout)
+                    .foregroundStyle(Brand.netText)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            if let note = problem ?? choice.hint {
-                Text(note)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .textSelection(.enabled)
+            HStack(spacing: 12) {
+                StatusBadge(text: page.status, tone: StatusBadge.Tone(page.tone))
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 8)
+                if page.connecting { ProgressView().controlSize(.small) }
+                if page.offersSignIn {
+                    Button(YouTubeServerRules.Words.signInTitle, action: signIn)
+                        .buttonStyle(.borderedProminent).tint(Brand.buttonFill)
+                        .help("Opens the Account page, where you sign in to Greenroom. YouTube is kept in your account.")
+                }
+            }
+            if !page.rows.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    ForEach(page.rows) { row in channelRow(row) }
+                }
+            }
+            if let button = page.connect {
+                HStack(spacing: 10) {
+                    Button(action: connect) {
+                        Label(button.title, systemImage: page.rows.isEmpty ? "person.crop.circle" : "plus.circle")
+                    }
+                    .unavailable(because: button.reason)
+                    .help("Opens Google in your browser. Pick the channel when Google asks which one. The connection is kept in your Greenroom account, on the web too.")
+                    Spacer(minLength: 8)
+                }
+                Text(YouTubeServerRules.addHint)
+                    .font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if let own = page.ownAppLine {
+                HStack(spacing: 8) {
+                    Text(own).font(.callout)
+                    Spacer(minLength: 8)
+                    Button(YouTubeServerRules.Words.removeOwnTitle, action: removeOwnApp)
+                        .help("Removes your own Google app from your Greenroom account. Greenroom\u{2019}s app is used instead, and channels connected through yours need connecting again.")
+                }
+            } else if page.usesGreenroomApp {
+                Text(YouTubeServerRules.Words.greenroomApp).font(.callout).foregroundStyle(.secondary)
+                if page.offersOwnAppSetup {
+                    Button(YouTubeServerRules.Words.useOwnTitle, action: setUpOwnApp)
+                        .help("Opens the setup guide\u{2019}s YouTube step: for when Greenroom\u{2019}s Google app has reached Google\u{2019}s 100-person limit, or to have your own daily upload limit.")
+                }
+            } else if page.offersOwnAppSetup {
+                Button(YouTubeServerRules.Words.useOwnTitle, action: setUpOwnApp)
+                    .help("Opens the setup guide\u{2019}s YouTube step: for when Greenroom\u{2019}s Google app has reached Google\u{2019}s 100-person limit, or to have your own daily upload limit.")
+            }
+            if let problem = page.problem {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Label(problem.message, systemImage: "exclamationmark.triangle.fill")
+                        .font(.callout)
+                        .foregroundStyle(Brand.netText)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 8)
+                    if problem.canRemoveOwnApp {
+                        Button(YouTubeServerRules.Words.removeOwnTitle, action: removeOwnApp)
+                            .buttonStyle(.borderedProminent).tint(Brand.buttonFill)
+                    }
+                }
+            }
+            if let message {
+                Text(message).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .contain)
     }
 
-    @ViewBuilder
-    private var buttons: some View {
-        ForEach(choice.buttons, id: \.self) { button in
-            switch button {
-            case .signIn:
-                if choice.waiting {
-                    ProgressView().controlSize(.small)
+    private func channelRow(_ row: YouTubeServerRules.Row) -> some View {
+        HStack(spacing: 10) {
+            YouTubeChannelAvatar(url: row.avatarURL, size: 28)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(row.name).font(.body.weight(.medium)).lineLimit(1)
+                if row.needsReconnect {
+                    Text(YouTubeServerRules.Words.reconnectNote).font(.caption).foregroundStyle(Brand.netText)
                 }
-                Button(action: signIn) {
-                    Label("Sign in with Google", systemImage: "person.crop.circle")
+            }
+            if row.isDefault {
+                Text(YouTubeServerRules.defaultTag)
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 6).padding(.vertical, 2)
+                    .background(Capsule().fill(Color.secondary.opacity(0.15)))
+            }
+            Spacer(minLength: 8)
+            ForEach(row.actions, id: \.self) { action in
+                Button(YouTubeServerRules.title(action)) {
+                    switch action {
+                    case .makeDefault: makeDefault(row.id)
+                    case .reconnect: reconnect()
+                    case .disconnect: disconnect(row.id)
+                    }
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(Brand.buttonFill)
-                .unavailable(because: choice.signInReason)
-                .help("Opens Google in your browser to choose an account. Greenroom can upload and edit your own videos, nothing else.")
-            case .useAnotherAccount:
-                Button("Use another account", action: signIn)
-                    .unavailable(because: choice.signInReason)
-                    .help("Google shows its account chooser. The current sign-in is removed once the new one is in.")
-            case .signOut:
-                Button("Sign out", action: signOut)
-                    .help("Signs out here and tells Google to remove Greenroom\u{2019}s access.")
+                .help(YouTubeServerRules.help(action, channel: row.name))
             }
         }
+        .accessibilityElement(children: .contain)
     }
 }
 

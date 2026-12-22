@@ -124,7 +124,7 @@ enum ZoomRouteRules {
 
 /// Where Home's and the menu bar's Zoom problem opens.
 enum ZoomHomeFix: Equatable {
-    /// Settings -> Zoom.
+    /// Settings -> Connections -> Zoom.
     case settings
     /// The setup guide's Zoom step, at your own Zoom apps.
     case setupGuide
@@ -212,7 +212,7 @@ enum ZoomRouteWords {
 
 /// What the failure card's button does instead of Try again.
 enum StartFailureFix: Equatable {
-    /// Settings -> Zoom with "Your own Zoom apps" chosen.
+    /// Settings -> Connections -> Zoom with "Your own Zoom apps" chosen.
     case openOwnZoomApps
     var title: String { "Open Settings" }
 }
@@ -236,10 +236,10 @@ enum ZoomRefusalRules {
             why = "Zoom refused to start this meeting on your account. "
                 + "Greenroom\u{2019}s Zoom app can only start meetings on the Zoom account that made it, "
                 + "and Zoom has not opened it to other accounts yet. \(who) is a different one. "
-                + "To host from Greenroom now, use your own Zoom apps: Settings \u{2192} Zoom \u{2192} Your own Zoom apps."
+                + "To host from Greenroom now, use your own Zoom apps: Settings \u{2192} Connections \u{2192} Zoom \u{2192} Your own Zoom apps."
         case .ownApps, .none:
             why = "Zoom refused to start this meeting. Your Meeting SDK app and your Server-to-Server app "
-                + "need to be on the same Zoom account. Check both in Settings \u{2192} Zoom."
+                + "need to be on the same Zoom account. Check both in Settings \u{2192} Connections \u{2192} Zoom."
         }
         return (ZoomRouteWords.failure(why, route: route), .openOwnZoomApps)
     }
@@ -262,7 +262,7 @@ enum ZoomRefusalRules {
         wasRefused(route: route, accountID: accountID, refused: refused) ? "Zoom: this account can\u{2019}t host yet" : nil
     }
 
-    /// Under the sign-in's status in Settings -> Zoom.
+    /// Under the sign-in's status in Settings -> Connections -> Zoom.
     static func settingsNote(route: ZoomRoute, accountID: String, refused: Set<String>) -> String? {
         wasRefused(route: route, accountID: accountID, refused: refused)
             ? "Zoom refused the last Start with this account. Greenroom\u{2019}s Zoom app can\u{2019}t start meetings on it yet, so choose Your own Zoom apps above."

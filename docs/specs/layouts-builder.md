@@ -752,7 +752,7 @@ with what the meeting sees or what is recorded.
   same on both. Help: "Add an app or the meeting window to this display"; VoiceOver: "Add a window to the main display" / "...second
   display". The Add panel and its behaviour (and forking Leave my windows alone into "My workspace") are unchanged. An empty canvas
   says "Drag a window here, or use Add a window below" (Leave my windows alone: "Your windows stay where they are"). The dashed
-  strip that adds a second display keeps its own words ("Second display", "For a room screen or another monitor") and now uses a
+  strip that adds a second display keeps its own words ("Second display", "For an audience screen or another monitor") and now uses a
   display glyph, not a plus, so the plus belongs to Add a window alone. Words: `LayoutEditorRules.addWindow*`, `emptyCanvasText`.
 - R50.7 **Trivial states, walked.** One display: the main canvas, its Add a window, the Second display strip. Two displays: two canvases
   at one height, each with its own Add a window, the Second menu above the second. A workspace with no pieces: the empty hint, the
@@ -1027,7 +1027,7 @@ what everyone sees. Record the date and the R numbers against each line.
 - Hidden-from-everyone look: the page says striped; f5d4b97 says faded.
 - Per-phase flags were planned and not built.
 
-**R50.9 (2026-12-13, studio-recording R54).** The piece "Room screen" is now the **Projector**: the recording without your camera, drawn by the program while a session runs, a calm card otherwise. It has no inspector row ("Show my camera" is gone; an old `showsMyCamera` key is ignored). Saved workspaces keep the piece kind `roomScreen`.
+**R50.9 (2026-12-13, studio-recording R54).** The piece "Room screen" (now "Audience screen") is the **Projector**: the recording without your camera, drawn by the program while a session runs, a calm card otherwise. It has no inspector row ("Show my camera" is gone; an old `showsMyCamera` key is ignored). Saved workspaces keep the piece kind `roomScreen`.
 
 **R55 (2026-12-16): one workspace for both modes (Record mode).** The workspace picked on Home serves a plain Record session as well as a meeting. Stage still has no workspace and never moves a window.
 - R55.1 Record's Get ready holds the workspace with `sessionArranges = movesWindows` (Leave my windows alone: nothing moves), opens its apps that open at start and places app windows and the Recording panel with an explicit `.start` pass, before the picture and countdown. It does not apply the meeting's `.start` setup event (dropping for-this-meeting changes is a meeting's start).

@@ -60,17 +60,12 @@ enum ButtonReasons {
         return nil
     }
 
-    static func youtubeUpload(title: String, madeForKids: Bool?, signedIn: Bool, uploading: Bool) -> String? {
+    static func youtubeUpload(title: String, madeForKids: Bool?, connected: Bool, uploading: Bool) -> String? {
         if uploading { return "The upload is under way." }
-        if !signedIn { return "Sign in with Google first." }
+        if !connected { return "Connect YouTube first." }
         if title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return "Give the video a title first." }
         if madeForKids == nil { return "Answer \u{201C}Made for kids\u{201D} first." }
         return nil
-    }
-
-    static func postLink(link: String, posting: Bool) -> String? {
-        if posting { return "Posting is under way." }
-        return link.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Paste the link first." : nil
     }
 
     // MARK: Settings

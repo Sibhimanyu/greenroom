@@ -1,4 +1,4 @@
-/* Greenroom chooser (greenroom.onslate.in/): same look as the presenter page (DESIGN.md): off-white page, white cards,
+/* Greenroom chooser (greenroom.catalystappsail.in/): same look as the presenter page (DESIGN.md): off-white page, white cards,
    one centered 420px column, lime only as a fill, green text via --green-text. Light only. */
 :root {
   --bg: #FAFAF7; --soft: #FFFFFF; --ink: #101828; --body: #475467; --faint: #667085; --line: #EAECF0; --line-strong: #D0D5DD;
@@ -21,13 +21,6 @@ main { flex: 1; display: flex; width: 100%; max-width: 420px; margin: 0 auto; pa
 .mark { display: block; height: 56px; width: auto; margin: 0 auto 20px; }
 h1 { text-wrap: balance; font-size: clamp(28px, 7vw, 36px); line-height: 1.1; letter-spacing: -.025em; font-weight: 800; margin: 0 0 8px; }
 .lede { color: var(--body); font-size: 17px; margin: 0 0 24px; }
-.picks { display: grid; gap: 12px; text-align: left; }
-.pick { display: grid; gap: 2px; padding: 16px 18px; color: var(--ink); text-decoration: none; background: var(--soft); border: 1.5px solid var(--line); border-radius: 14px; min-height: 72px; touch-action: manipulation; }
-.pick:hover { border-color: var(--line-strong); }
-.pick:active { transform: translateY(1px); }
-.pt { font-size: 18px; font-weight: 800; letter-spacing: -.01em; }
-.pl { color: var(--body); font-size: 15px; line-height: 1.45; }
-@media (prefers-reduced-motion: no-preference) { .pick { transition: border-color .15s; } }
 
 .hform { display: grid; gap: 16px; justify-items: center; margin: 0 0 8px; }
 .boxes { display: flex; gap: 8px; justify-content: center; max-width: 100%; }
@@ -58,10 +51,21 @@ h1 { text-wrap: balance; font-size: clamp(28px, 7vw, 36px); line-height: 1.1; le
 .hmsg { min-height: 1.5em; margin: 0 0 8px; color: var(--body); font-size: 15px; }
 .hmsg.err { color: var(--danger); }
 /* The team view replaces the code box and the full list: only what a team code opens. */
-.back { font: inherit; font-size: 15px; font-weight: 600; color: var(--ink); background: none; border: 0; min-height: 44px; padding: 8px 12px; margin: 4px auto 0; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 h1:focus { outline: none; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 [hidden] { display: none !important; }
+.grow { flex: 1; }
+.acct { display: flex; align-items: center; gap: 8px; position: relative; }
+.signin, .yours { font: inherit; font-weight: 700; font-size: 15px; color: var(--ink); text-decoration: none; min-height: 40px; display: inline-flex; align-items: center; padding: 0 16px; border: 1.5px solid var(--line-strong); border-radius: 10px; background: var(--soft); }
+.signin:hover, .yours:hover { border-color: var(--faint); }
+.avbtn .photo { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; border-radius: inherit; }
+.avbtn { position: relative; overflow: hidden; padding: 0; width: 40px; height: 40px; border-radius: 50%; border: 1.5px solid var(--line-strong); background: var(--lime-tint, #EEF6DC); color: var(--ink); font: 800 13px var(--sans); cursor: pointer; }
+.amenu { position: absolute; right: 0; top: calc(100% + 8px); z-index: 9; min-width: 220px; padding: 6px; background: var(--soft); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 8px 28px rgba(16, 24, 40, .14); }
+.amenu b, .amenu span { display: block; padding: 6px 10px; overflow-wrap: anywhere; line-height: 1.3; }
+.amenu span { color: var(--faint); font-size: 13px; padding-top: 0; border-bottom: 1px solid var(--line); margin-bottom: 4px; padding-bottom: 8px; }
+.amenu a { display: flex; align-items: center; min-height: 38px; padding: 0 10px; border-radius: 8px; color: var(--ink); font-weight: 600; text-decoration: none; }
+.amenu a:hover { background: var(--bg); }
+@media (max-width: 479px) { .yours { display: none; } }
 
 
 /* DARK MODE (2026-12-17). The page declares `color-scheme: light dark`, so Safari's adaptive dark mode leaves it alone, and follows the
@@ -86,3 +90,60 @@ html { background: var(--bg); }
 
 /* Shows the page once this file has loaded (shell.html hides #app until then, so the bare markup never flashes). */
 #app { visibility: visible !important; }
+
+/* "App feedback": a quiet text button in the page flow (Heresay opens from data-heresay-open; no floating pill). */
+.fbkrow { margin: 20px 0 0; text-align: center; }
+.fbk { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 12px; border: 0; background: none; color: var(--faint); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; border-radius: 10px; }
+.fbk:hover { color: var(--ink); }
+.fbk [data-heresay-mark] { display: inline-flex; flex: none; width: 18px; height: 18px; }
+
+/* Approved code-entry layout. The scanner and code logic stay in home.js. */
+@font-face { font-family: "Mona Sans"; src: url("/app/fonts/mona-sans.woff2") format("woff2"); font-weight: 200 900; font-display: swap; }
+:root { color-scheme: light; --bg: #fff; --soft: #fff; --ink: #0E2416; --body: #2B3A2F; --faint: #5A6A5E; --line: #E8E1D5; --line-strong: #DCD2C2; --brand-deep: #00401C; --brand-green: #2F6118; --accent-lime: #78C000; --net-text: #96600A; --green: var(--accent-lime); --green-text: var(--brand-green); --on-green: var(--ink); --danger: #B42318; --sans: "Mona Sans", system-ui, sans-serif; }
+body { font: 450 15px/1.5 var(--sans); }
+.bar { min-height: 68px; width: 100%; max-width: 1440px; margin: auto; padding: 0 28px; border: 0; }
+main { max-width: 1440px; display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 56px; align-items: center; padding: 24px 28px 96px; }
+.screen { text-align: left; max-width: 500px; margin: 0; }
+.eyebrow { display: flex; align-items: center; gap: 8px; color: var(--net-text); font-size: 13px; font-weight: 600; }
+.eyebrow::before { content: ""; width: 7px; height: 7px; border-radius: 2px; background: var(--accent-lime); }
+h1 { font-size: clamp(36px,4.6vw,60px); font-weight: 560; letter-spacing: -.04em; line-height: 1; margin: 14px 0 12px; }
+.lede { font-size: 17px; color: var(--faint); margin: 0; }
+.hform { margin: 28px 0 0; gap: 14px; justify-items: stretch; }
+.boxes { width: 100%; justify-content: flex-start; }
+.boxes input { width: 64px; height: 76px; border-radius: 18px; font: 600 32px/1 var(--sans); }
+.hgo { max-width: none; min-height: 54px; border-radius: 99px; background: var(--brand-deep); color: white; font-weight: 560; }
+.scan-wrap { max-width: none; margin: 0; }
+.scanbtn, .signin, .yours { border-radius: 99px; font-weight: 560; }
+.or { display: flex; align-items: center; gap: 12px; color: var(--faint); font-size: 13px; margin: 10px 0 14px; }
+.or::before, .or::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+.hmsg:empty { min-height: 0; margin: 0; }
+.where { display: grid; gap: 8px; margin-top: 26px; padding: 14px 16px; border-radius: 18px; background: #F5F2EC; font-size: 14px; }
+.where p { margin: 0; display: flex; gap: 10px; align-items: baseline; }
+.where p::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 2px; background: var(--accent-lime); }
+.where p { display: block; } .where p::before { display: inline-block; margin-right: 10px; }
+.fbkrow { text-align: left; margin-top: 26px; } .fbk { padding-left: 0; }
+.entry-photo { position: relative; height: min(720px,calc(100vh - 190px)); min-height: 480px; aspect-ratio: 4/5; border-radius: 32px; overflow: hidden; }
+.entry-photo img { width: 100%; height: 100%; object-fit: cover; }
+.entry-photo::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg,transparent 45%,rgba(8,24,14,.7)); }
+.photo-caption { position: absolute; z-index: 1; left: 32px; right: 32px; bottom: 30px; color: white; }
+.photo-caption span { font-size: 13px; } .photo-caption p { max-width: 13ch; font-size: clamp(30px,3.4vw,44px); line-height: 1.04; letter-spacing: -.035em; margin: 8px 0 0; }
+@media(max-width: 860px) { .bar { min-height: 60px; padding: 0 16px; } main { display: block; padding: 8px 16px 40px; } .screen { max-width: none; } h1 { font-size: 36px; margin: 8px 0 6px; } .hform { margin-top: 20px; } .boxes { gap: 6px; } .boxes input { flex: 1; width: 0; height: 60px; font-size: 26px; border-radius: 14px; } .boxes input:nth-child(3) { margin-right: 4px; } .entry-photo { display: none; } }
+.code-example { position: absolute; z-index: 1; right: 26px; top: 26px; width: 212px; padding: 16px; border-radius: 22px; background: rgba(255,255,255,.94); box-shadow: 0 30px 60px -30px rgba(0,0,0,.6); }
+.code-example b { display: block; font-size: 13px; }
+.code-example div { display: grid; place-items: center; height: 180px; margin: 12px 0 10px; border-radius: 14px; background: #F5F2EC; color: var(--body); font-size: 12px; }
+.code-example strong { display: block; font-size: 26px; letter-spacing: .18em; color: var(--faint); line-height: 1.1; }
+.code-example small { color: var(--faint); font-size: 11.5px; }
+
+/* Join page alignment (2026-12-21): the form column and the photo fill the bar's width, so the photo's right edge lines up with
+   the avatar; the photo stretches to the form column's height (top on the eyebrow, bottom on App feedback); the six code boxes span
+   the Continue button's width. Light only: the dark --lime-tint no longer leaks into the avatar. */
+:root { --lime-tint: #EEF6DC; }
+main { width: 100%; margin: 0 auto; grid-template-columns: minmax(0, 520px) minmax(0, 1fr); gap: clamp(40px, 6vw, 96px); align-items: stretch; }
+.screen { max-width: 520px; width: 100%; }
+.entry-photo { height: auto; min-height: 480px; aspect-ratio: auto; width: 100%; }
+.entry-photo img { position: absolute; inset: 0; }
+.boxes { gap: 10px; }
+.boxes input { flex: 1 1 0; width: 0; }
+.boxes input:nth-child(3) { margin-right: 12px; }
+.code-example div { color: var(--ink); }
+@media (max-width: 860px) { main { display: flex; flex-direction: column; } .screen { margin: auto 0; } }

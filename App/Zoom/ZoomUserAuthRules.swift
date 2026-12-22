@@ -79,9 +79,13 @@ enum ZoomOAuth {
     static let sdkSignatureProduction = "https://greenroom-60083782173.catalystserverless.in/server/sdk_signature/execute/signature"
     static let sdkSignatureDevelopment = "https://greenroom-60083782173.development.catalystserverless.in/server/sdk_signature/execute/signature"
     static func sdkSignature(isDebug: Bool) -> String { isDebug ? sdkSignatureDevelopment : sdkSignatureProduction }
-    /// Every build signs with Development until the Production function has its Zoom keys (owner, console);
-    /// then this becomes `sdkSignature(isDebug:)` per build. 1.14.0 ships with today's behaviour.
-    static let sdkSignatureEndpoint: String = sdkSignature(isDebug: true)
+    static let sdkSignatureEndpoint: String = {
+        #if DEBUG
+        return sdkSignature(isDebug: true)
+        #else
+        return sdkSignature(isDebug: false)
+        #endif
+    }()
 
     /// The Zoom account ID that owns Greenroom's Zoom app. Empty: not known to
     /// the app (the JWT carries only the client ID), so the sign-in check says
@@ -325,7 +329,7 @@ enum ZoomCredentialRules {
         return signedIn ? .notFinished : .missingKeys
     }
 
-    static let notFinishedText = "Sign in with Zoom isn\u{2019}t finished setting up yet. Choose Your own Zoom apps in Settings \u{2192} Zoom for now."
+    static let notFinishedText = "Sign in with Zoom isn\u{2019}t finished setting up yet. Choose Your own Zoom apps in Settings \u{2192} Connections \u{2192} Zoom for now."
 }
 
 // MARK: - Plain words for failures

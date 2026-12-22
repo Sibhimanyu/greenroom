@@ -27,6 +27,9 @@ struct VoiceLaneSetting: Codable, Equatable {
 struct VoiceMixSettings: Codable, Equatable {
     var useSeparate = true
     var lanes: [String: VoiceLaneSetting] = [:]
+    /// Several microphones (docs/specs/multiple-mics.md E3): the track made Main for the whole take, by file name. Nil: the
+    /// take's own Main (the recording's sound, or the owner's voice).
+    var mainFile: String?
 
     func lane(_ file: String) -> VoiceLaneSetting { lanes[file] ?? VoiceLaneSetting() }
 
@@ -54,6 +57,7 @@ struct VoiceMixSettings: Codable, Equatable {
     mutating func prune(to files: [String]) {
         let keep = Set(files)
         lanes = lanes.filter { keep.contains($0.key) }
+        if let main = mainFile, !keep.contains(main) { mainFile = nil }
     }
 
     /// One volume per file, in the order given. R2.2 mute is silent; R2.3 with

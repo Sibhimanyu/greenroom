@@ -1,5 +1,5 @@
 // The home page: six code boxes (3 + 3), or a QR scan. The code is checked, then only what it allows is offered (S9.14): the audience's code goes
-// straight to Ask; the team's code asks Present or Co-host. The page it opens takes the code from its address and
+// straight to Ask; the presenter's code goes straight to Present (there is no choice screen: the crew joins by invite at /cohost/). The page it opens takes the code from its address and
 // checks it again itself, so it never asks for the code again. A code in the address (/?team=CODE from the console's QR, and the
 // older /?c=CODE and /#CODE) is checked the same way; a code that is over or wrong stays here and says so.
 // index.html is a bootstrap that never changes (Slate caches it for a year) and loads only this file, so this file loads rules.js itself, with a fresh ?t=.
@@ -17,19 +17,10 @@
   function start() {
   var R = window.HomeRules;
   var $ = function (id) { return document.getElementById(id); };
-  var input = $("hcode"), boxesEl = $("hboxes"), form = $("hform"), msg = $("hmsg"), title = $("homeTitle"), lede = $("homeLede");
+  var input = $("hcode"), boxesEl = $("hboxes"), form = $("hform"), msg = $("hmsg");
   if (!input || !form || !R) return;
-  var TITLE = title.textContent, LEDE = lede.textContent;
   var hasCam = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia) && window.isSecureContext !== false;
   $("scanWrap").hidden = !hasCam;
-  // One view at a time: the code box, or the choice a team code has.
-  function showChoice(code) {
-    var on = !!code;
-    form.hidden = on; msg.hidden = on; $("scanWrap").hidden = on || !hasCam; $("teamPick").hidden = !on;
-    title.textContent = on ? "You’re on the team" : TITLE;
-    lede.textContent = on ? "Code " + R.groupCode(code) + ". What are you here to do?" : LEDE;
-    if (on) title.focus();
-  }
   function say(t, bad) { msg.textContent = t; msg.className = "hmsg" + (bad ? " err" : ""); }
   function busy(on) { $("hgo").disabled = on; boxes.forEach(function (b) { b.readOnly = on; }); }
   function leave(path) { location.href = path; }
@@ -81,24 +72,13 @@
     window.GreenroomApi.find(code).then(function (f) { return { s: f.status, b: f.body || {} }; }).then(function (r) {
       var n = r.s === 200 ? R.next(r.b.kind, code) : { step: "none" };
       if (n.step === "go") { say("Opening…"); leave(n.path); return; }
-      // A scanned /present/ or /cohost/ link: a team code goes straight to that page, no choice.
-      if (n.step === "choose" && straight) { say("Opening…"); leave(straight); return; }
+      // A scanned /present/ or an old /cohost/ link: a presenter code goes straight to that page (an old crew QR lands on the crew sign-in page).
+      if (n.step === "go" && straight && n.option.id === "present") { say("Opening…"); leave(straight); return; }
       busy(false); busyNow = false;
-      if (n.step === "choose") {
-        $("pickPresent").href = R.pathFor(R.OPTIONS.present, code); $("pickCohost").href = R.pathFor(R.OPTIONS.cohost, code);
-        say(""); showChoice(code); return;
-      }
       say(R.errorFor(r.s, r.b), true); boxesEl.classList.add("bad");
     }).catch(function () { busy(false); busyNow = false; say("Can’t reach Greenroom. Check your connection.", true); });
   }
   form.addEventListener("submit", function (e) { e.preventDefault(); go(input.value); });
-  ["pickPresent", "pickCohost"].forEach(function (id) {
-    $(id).addEventListener("click", function (e) {
-      if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return;
-      e.preventDefault(); leave($(id).getAttribute("href"));
-    });
-  });
-  $("teamBack").addEventListener("click", function () { showChoice(null); setCodeValue(""); say(""); boxes[0].focus(); });
 
   // ---- scan a QR code (the audience page's scanner): the camera opens full screen, a Greenroom link or code runs the typed-code check.
   var sheet = $("sheet"), cam = $("cam"), stream = null, scanning = false, detector = null, canvas = null, opener = null, errTimer = null;
@@ -181,4 +161,40 @@
     setCodeValue(given); go(given);
   }
   }
+})();
+
+// The account corner: "Sign in" top right for someone signed out; for someone signed in, "Your sessions" and an avatar menu. The code box above
+// never needs an account, so a failed lookup just leaves "Sign in" there. (Plain DOM calls; the name goes in as text.)
+(function () {
+  "use strict";
+  var box = document.getElementById("acct");
+  if (!box || !window.fetch) return;
+  fetch("/api/account/me", { cache: "no-store", credentials: "include" }).then(function (r) { return r.ok ? r.json() : null; }).then(function (me) {
+    // Heresay knows the reporter from the Greenroom sign-in (signed out: anonymous).
+    var hs = function () { var H = window.Heresay; if (!H || typeof H.identify !== "function") return false; if (me && me.signedIn) H.identify({ id: me.userId || undefined, label: me.name || undefined, email: me.email || undefined }); else H.identify(); return true; };
+    if (!hs()) window.addEventListener("load", hs, { once: true });
+    if (!me || !me.signedIn) return;
+    var R = window.HomeRules, who = me.name || me.email || "You";
+    var yours = document.createElement("a"); yours.className = "yours"; yours.href = "/app/sessions/"; yours.textContent = "Your sessions";
+    var btn = document.createElement("button"); btn.type = "button"; btn.className = "avbtn"; btn.setAttribute("aria-haspopup", "menu"); btn.setAttribute("aria-expanded", "false");
+    btn.setAttribute("aria-label", "Account menu for " + who); btn.textContent = R && R.initials ? R.initials(me.name, me.email) : who[0].toUpperCase();
+    // The photo over the initials (shared/photos.js; this page loads it itself because index.html never changes).
+    if (me.email) {
+      var lay = function () { if (window.GreenroomPhotos) window.GreenroomPhotos.decorate(btn, me.email); };
+      if (window.GreenroomPhotos) lay(); else { var ps = document.createElement("script"); ps.src = "/shared/photos.js?t=" + Date.now(); ps.onload = lay; document.body.appendChild(ps); }
+    }
+    var menu = null;
+    function close() { if (menu) { menu.remove(); menu = null; btn.setAttribute("aria-expanded", "false"); } }
+    btn.addEventListener("click", function () {
+      if (menu) { close(); return; }
+      menu = document.createElement("div"); menu.className = "amenu"; menu.setAttribute("role", "menu");
+      var n = document.createElement("b"); n.textContent = who; menu.appendChild(n);
+      if (me.name && me.email) { var e = document.createElement("span"); e.textContent = me.email; menu.appendChild(e); }
+      [["Home", "/app/"], ["Your sessions", "/app/sessions/"], ["Account", "/app/account/"]].forEach(function (x) { var a = document.createElement("a"); a.href = x[1]; a.textContent = x[0]; a.setAttribute("role", "menuitem"); menu.appendChild(a); });
+      box.appendChild(menu); btn.setAttribute("aria-expanded", "true"); menu.querySelector("a").focus();
+    });
+    document.addEventListener("click", function (e) { if (menu && !box.contains(e.target)) close(); });
+    document.addEventListener("keydown", function (e) { if (e.key === "Escape" && menu) { close(); btn.focus(); } });
+    box.replaceChildren(yours, btn);
+  }).catch(function () { /* stays "Sign in" */ });
 })();

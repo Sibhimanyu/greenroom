@@ -43,7 +43,7 @@ function serveStatic(req, res, url, root = ROOT) {
     if (e || !st.isFile()) return notFound(req, res, root);
     const etag = etagOf(st);
     const headers = {
-      ...PAGE_HEADERS, 'Content-Type': r.type, 'Cache-Control': Rules.CACHE_CONTROL, ETag: etag, 'Last-Modified': st.mtime.toUTCString(),
+      ...PAGE_HEADERS, ...Rules.extraHeaders(r.file), 'Content-Type': r.type, 'Cache-Control': Rules.CACHE_CONTROL, ETag: etag, 'Last-Modified': st.mtime.toUTCString(),
     };
     const inm = req.headers['if-none-match'];
     if (inm && inm.split(',').some((t) => t.trim() === etag || t.trim() === 'W/' + etag || t.trim() === '*')) {

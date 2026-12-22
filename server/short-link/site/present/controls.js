@@ -13,9 +13,9 @@
     '<picture><source media="(prefers-color-scheme: dark)" srcset="/logo-dark.svg"><img class="logo" src="/logo.svg" alt="Greenroom" width="108" height="26"></picture>' +
     '<div class="body" role="status" aria-live="polite"><h1 id="t"></h1><p class="line" id="l"></p><p class="conn" id="c" data-dot="wait"><span class="dot"></span><span id="ct"></span></p>' +
     '<div class="actions"><button class="btn stop" id="stop" type="button">Stop presenting</button>' +
-    '<button class="btn" id="back" type="button">Put it back on the big screen</button>' +
+    '<button class="btn" id="back" type="button">Put it back on the audience screen</button>' +
     '<button class="btn" id="close" type="button">Close</button></div></div>' +
-    '<p class="note" id="n">Audience questions show on the big screen.</p>';
+    '<p class="note" id="n">Audience questions show on the audience screen.</p>';
   const $ = (k) => document.getElementById(k);
 
   let st = null, seenLive = false, lastSeen = Date.now(), closed = false, stopping = false, closeTimer = 0, shown = "";

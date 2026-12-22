@@ -21,6 +21,12 @@ final class CoHostRulesTests: XCTestCase {
 
     // MARK: Snapshot
 
+    func testTheHostsNameGoesToTheCrewOnlyWhenKnown() throws {
+        XCTAssertEqual(AccountRules.hostName(.init(name: " Meera S ", email: "")), "Meera S")
+        XCTAssertNil(AccountRules.hostName(.init(name: AccountRules.unknownName, email: "")))
+        XCTAssertNil(AccountRules.hostName(nil))
+    }
+
     func testSnapshotKnockCarriesTheBrowserLineOrNothing() {
         var i = input()
         i.knock = Knock(id: "k1", label: "Sibhi", browser: "Chrome 131 on macOS")
@@ -109,8 +115,8 @@ final class CoHostRulesTests: XCTestCase {
         XCTAssertEqual(R.decode(type: "goToSlide", args: ["to": 4]), .command(.goToSlide(4)))
         XCTAssertEqual(R.decode(type: "allowKnock", args: ["knockId": "k"]), .command(.allowKnock("k")))
         XCTAssertEqual(R.decode(type: "removeSlide", args: ["slideId": "s"]), .command(.removeSlide("s")))
-        XCTAssertEqual(R.decode(type: "removePresenter", args: [:]), .command(.removePresenter))
-        XCTAssertEqual(CoHostRules.Command.removePresenter.logName, "remove the presenter")
+        XCTAssertEqual(R.decode(type: "removePresenter", args: [:]), .command(.removePresenter(nil)))
+        XCTAssertEqual(CoHostRules.Command.removePresenter(nil).logName, "remove the presenter")
         XCTAssertEqual(R.decode(type: "note", args: ["text": "  hi "]), .command(.note("hi")))
         XCTAssertEqual(R.decode(type: "record", args: [:]), .command(.record))
     }
@@ -310,5 +316,18 @@ final class CoHostRulesTests: XCTestCase {
         let without = R.snapshot(i, clock: nil, nowMs: 5, thumbs: [:])
         XCTAssertNil(without.slideCards.first { $0.isPresenter }?.thumb)
         XCTAssertFalse(with.sameAs(R.snapshot(i, clock: nil, nowMs: 5, thumbs: [key: 5])), "a new revision is a new snapshot")
+    }
+
+    func testPresenterCardCarriesThePersonsNameAndOnAirForTheServer() throws {
+        var i = input()
+        i.slideCards = [.init(id: "presenter", title: "Presenter\u{2019}s screen", onAir: true, isPresenter: true, person: "Asha"),
+                        .init(id: "s1", title: "Slide 1", onAir: false)]
+        let snap = R.snapshot(i, clock: nil, nowMs: 5, thumbs: [:])
+        let json = try JSONSerialization.jsonObject(with: JSONEncoder().encode(snap)) as? [String: Any]
+        let cards = try XCTUnwrap(json?["slideCards"] as? [[String: Any]])
+        XCTAssertEqual(cards[0]["name"] as? String, "Asha")
+        XCTAssertEqual(cards[0]["onAir"] as? Bool, true)
+        XCTAssertEqual(cards[0]["isPresenter"] as? Bool, true)
+        XCTAssertNil(cards[1]["name"], "a slide has no person")
     }
 }

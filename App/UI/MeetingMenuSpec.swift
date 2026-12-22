@@ -11,7 +11,8 @@
 import Foundation
 
 struct MenuEntry {
-    enum Kind { case item, header, separator, submenu }
+    /// `.activity` is the Activity section (JobViews): drawn by the panel from the live job list, never by a builder's rows.
+    enum Kind { case item, header, separator, submenu, activity }
 
     var kind: Kind
     var title = ""
@@ -32,6 +33,7 @@ struct MenuEntry {
     }
     static func header(_ title: String) -> MenuEntry { MenuEntry(kind: .header, title: title) }
     static var separator: MenuEntry { MenuEntry(kind: .separator) }
+    static var activity: MenuEntry { MenuEntry(kind: .activity) }
     static func submenu(_ title: String, checked: Bool = false, enabled: Bool = true,
                         note: String? = nil, _ children: [MenuEntry]) -> MenuEntry {
         MenuEntry(kind: .submenu, title: title, checked: checked, enabled: enabled, note: note,
@@ -42,7 +44,7 @@ struct MenuEntry {
     var flatTitles: [String] {
         switch kind {
         case .item, .header: return [title]
-        case .separator: return []
+        case .separator, .activity: return []
         case .submenu: return [title] + children.flatMap(\.flatTitles)
         }
     }

@@ -20,7 +20,7 @@ test('addresses map to files', () => {
 });
 
 test('a folder without the slash is a 301 to the slash', () => {
-  for (const d of ['ask', 'cohost', 'home', 'present', 'shared']) assert.deepEqual(resolve('/' + d), { redirect: '/' + d + '/', status: 301 });
+  for (const d of ['ask', 'cohost', 'home', 'hop', 'join', 'present', 'shared', 'app/planned', 'app/scheduled']) assert.deepEqual(resolve('/' + d), { redirect: '/' + d + '/', status: 301 });
 });
 
 test('the old audience links are a 302 to /ask/#CODE', () => {

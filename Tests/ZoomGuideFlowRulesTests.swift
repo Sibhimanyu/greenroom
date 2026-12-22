@@ -20,7 +20,7 @@ final class ZoomGuideFlowRulesTests: XCTestCase {
                            meetingAppNeedsFix: sdkFix, hostingAppNeedsFix: s2sFix)
     }
 
-    private static let notConnected = "Zoom isn\u{2019}t connected yet; you can finish this later in Settings \u{2192} Zoom."
+    private static let notConnected = "Zoom isn\u{2019}t connected yet; you can finish this later in Settings \u{2192} Connections \u{2192} Zoom."
     private static let notChecked = "Zoom is set up. Run Check Zoom setup to make sure it works."
     private static let setUp = "Set up Zoom\u{2026}"
     private static let cont = "Continue setup\u{2026}"

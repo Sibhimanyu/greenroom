@@ -116,7 +116,7 @@ enum SidePanelRules {
         case .chat: return "Chat"
         case .people: return "Participants (\(people))"
         case .shots: return "Recording"
-        case .notes: return "Notes"
+        case .notes: return "Feedback"
         }
     }
 

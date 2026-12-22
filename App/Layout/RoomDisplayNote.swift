@@ -20,12 +20,12 @@ enum RoomDisplayNote: Equatable {
     case mirrored
 
     static let openDisplaysSettingsURL = "x-apple.systempreferences:com.apple.Displays-Settings.extension"
-    static let hint = "Set the room's screen as an extended display (not mirrored) in System Settings → Displays."
+    static let hint = "Set the audience screen as an extended display (not mirrored) in System Settings → Displays."
 
     var text: String {
         switch self {
-        case .connect: return "Connect the room display"
-        case .mirrored: return "Your room display is mirrored. Set it to extended to use the Projector."
+        case .connect: return "Connect the audience screen"
+        case .mirrored: return "Your audience screen is mirrored. Set it to extended to use the audience screen."
         }
     }
 

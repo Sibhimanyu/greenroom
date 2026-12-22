@@ -46,6 +46,9 @@ enum EditComposition {
         /// One composition track per voice file given to `build`, in that order
         /// (empty unless separate voices are on). Spec: editor-voice-tracks R3.1.
         var voiceTracks: [AVMutableCompositionTrack] = []
+        /// The take's own mixed sound track, when it plays (not replaced by separate voices). Several microphones: its volume
+        /// is turned down when another track is made Main (docs/specs/multiple-mics.md E4).
+        var recordingAudio: AVMutableCompositionTrack?
         /// The take's layer tracks for the program's own drawing, when `build` was given a `TakeComposeSource` (R64.3).
         var programTracks: TakeTrackIDs?
         /// Composition time to recording time for the take's layers (Spec: editor-layers R4).
@@ -280,6 +283,7 @@ enum EditComposition {
         }
         var built = Built(composition: composition, infos: infos, placements: placements,
                           voiceTracks: voiceTracks.map(\.track))
+        if !separate { built.recordingAudio = compAudio }
         if let program, !programIDs.isEmpty {
             built.programTracks = TakeTrackIDs(ids: programIDs, source: program)
             built.layerMap = LayerTimeMap(pieces: layerPieces, speed: speed, videoStart: videoStart)
@@ -311,9 +315,15 @@ enum EditComposition {
 
     /// The whole audio mix: the voices' balance plus any extra parameters (the
     /// background music's). Nil when there is nothing to set.
-    static func audioMix(for built: Built, volumes: [Float],
+    static func audioMix(for built: Built, volumes: [Float], recordingVolume: Float = 1,
                          extra: [AVAudioMixInputParameters] = []) -> AVAudioMix? {
-        let parameters: [AVAudioMixInputParameters] = voiceMixParameters(for: built, volumes: volumes) + extra
+        var parameters: [AVAudioMixInputParameters] = voiceMixParameters(for: built, volumes: volumes)
+        if recordingVolume != 1, let track = built.recordingAudio {
+            let own = AVMutableAudioMixInputParameters(track: track)
+            own.setVolume(recordingVolume, at: .zero)
+            parameters.append(own)
+        }
+        parameters += extra
         guard !parameters.isEmpty else { return nil }
         let mix = AVMutableAudioMix()
         mix.inputParameters = parameters

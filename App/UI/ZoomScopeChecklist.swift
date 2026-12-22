@@ -7,7 +7,7 @@
 //  own Copy, and a "Missing" mark after a Check Zoom setup found it missing;
 //  above them Copy scopes (all) and, when the check found any, Copy missing.
 //  Zoom's scope search takes one name at a time, so the lists copy one per line.
-//  (Settings -> Zoom had its own copy of this until 2026-11-26; it moved here
+//  (Settings -> Connections -> Zoom had its own copy of this until 2026-11-26; it moved here
 //  so there is one source.)
 //
 import AppKit

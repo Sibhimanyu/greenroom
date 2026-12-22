@@ -255,6 +255,19 @@ enum TakeComposeRules {
         return .composable(TakeComposePlan(needs: ordered, entries: entries, movable: movable, maskedCameras: masked, maskAvailable: available))
     }
 
+    // MARK: Which layer files a save decodes
+
+    /// The layer files (`TakeComposeSource.File.key`) a frame needs decoded. A fallback mask movie (`camera1.mask`) is read only
+    /// where the picture uses the camera's mask (`wantedMasks`); the composition used to ask for every file every frame, so a
+    /// take with masks it never drew still paid for decoding them. The picture files are always needed.
+    static func requiredKeys(_ keys: [String], wantedMasks: Set<ComposePiece>) -> [String] {
+        keys.filter { key in
+            guard key.hasSuffix(".mask") else { return true }
+            guard let piece = ComposePiece(rawValue: String(key.dropLast(".mask".count))) else { return true }
+            return wantedMasks.contains(piece)
+        }
+    }
+
     // MARK: Look
 
     /// The look a camera is drawn with: the person's choice over the recorded one, and "Normal" for a camera with no mask.

@@ -101,12 +101,21 @@ final class SessionsQueryTests: XCTestCase {
 
 /// Status chips, day headings and transcript search (SessionsQuery.swift).
 final class SessionsTimelineTests: XCTestCase {
+    func testRetainedFolderShowsItsCloudDeletion() {
+        var card = SessionCardModel(id: "a", title: "A", kind: .recording, date: Date(), duration: nil,
+                                    isUploaded: false, isAnalysed: false)
+        card.deletedFromCloud = true
+        XCTAssertEqual(SessionChips.chips(for: card).first?.text, "Deleted from the cloud · still on this Mac")
+        card.deletedFromCloud = false
+        XCTAssertFalse(SessionChips.chips(for: card).contains { $0.id == "deletedCloud" })
+    }
+
     func testChipsSayWhatIsLeft() {
         var c = SessionCardModel(id: "a", title: "A", kind: .classSession, date: Date(), duration: 60,
                                  isUploaded: false, isAnalysed: false)
         XCTAssertTrue(SessionChips.chips(for: c).isEmpty)
         c.hasVideo = true; c.momentCount = 3; c.isAnalysed = true
-        XCTAssertEqual(SessionChips.chips(for: c).map(\.text), ["Not shared", "3 notes", "Feedback ready"])
+        XCTAssertEqual(SessionChips.chips(for: c).map(\.text), ["Not shared", "3 pieces of feedback", "Feedback ready"])
         c.isUploaded = true; c.uploadPrivacy = "unlisted"
         XCTAssertEqual(SessionChips.chips(for: c).first?.text, "On YouTube \u{00B7} Unlisted")
         XCTAssertFalse(SessionsNeed.notShared.matches(c))

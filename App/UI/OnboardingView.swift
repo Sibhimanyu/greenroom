@@ -27,13 +27,19 @@ struct OnboardingView: View {
     @State private var permissionStart: SetupPermission?
     /// A deep link into the Zoom step, handed to `ZoomGuideStep`, which clears it.
     @State private var zoomJump: ZoomGuideSpot?
+    /// Connectors the person skipped on the Connect step (only this open guide remembers it).
+    @State private var skippedConnectors: Set<ConnectionsRules.Service> = []
+    @ObservedObject private var account = AccountStore.shared
+    @ObservedObject private var share = ShareController.shared
 
     private enum SetupPage: Int, CaseIterable, Identifiable {
-        case welcome, zoom, layout, permissions, youtube, cues, ready
+        case welcome, account, connect, zoom, layout, permissions, youtube, cues, ready
         var id: Self { self }
         var title: String {
             switch self {
             case .welcome: "Welcome"
+            case .account: "Sign in"
+            case .connect: "Connect"
             case .zoom: "Zoom"
             case .layout: "Workspace"
             case .permissions: "Permissions"
@@ -45,6 +51,7 @@ struct OnboardingView: View {
         var section: String {
             switch self {
             case .welcome: "Getting started"
+            case .account, .connect: "Your accounts"
             case .zoom, .layout, .permissions: "The basics"
             case .youtube, .cues: "Optional features"
             case .ready: "Your setup"
@@ -52,7 +59,9 @@ struct OnboardingView: View {
         }
         var nextTitle: String {
             switch self {
-            case .welcome: "Connect Zoom"
+            case .welcome: "Sign in to Greenroom"
+            case .account: "Connect your services"
+            case .connect: "Set up Zoom"
             case .zoom: "Set up your meeting"
             case .layout: "Check permissions"
             case .permissions: "Explore optional features"
@@ -62,6 +71,12 @@ struct OnboardingView: View {
         }
         var isOptional: Bool { self == .youtube || self == .cues }
     }
+
+    /// The steps in order. Sign in is one of them; it can be passed over.
+    private static let pages: [SetupPage] = SetupPage.allCases
+    private func page(before p: SetupPage) -> SetupPage? { Self.pages.firstIndex(of: p).flatMap { $0 > 0 ? Self.pages[$0 - 1] : nil } }
+    private func page(after p: SetupPage) -> SetupPage? { Self.pages.firstIndex(of: p).flatMap { $0 + 1 < Self.pages.count ? Self.pages[$0 + 1] : nil } }
+    private func number(_ p: SetupPage) -> Int { (Self.pages.firstIndex(of: p) ?? 0) + 1 }
 
     private var chatConfigured: Bool {
         !coordinator.sdkClientID.isEmpty && !coordinator.sdkClientSecret.isEmpty
@@ -83,7 +98,7 @@ struct OnboardingView: View {
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Set up Greenroom").font(.headline)
-                    Text("\(step.section) · \(step.rawValue + 1) of \(SetupPage.allCases.count)")
+                    Text("\(step.section) · \(number(step)) of \(Self.pages.count)")
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer()
@@ -122,6 +137,8 @@ struct OnboardingView: View {
     private var content: some View {
         switch step {
         case .welcome: welcomeStep
+        case .account: accountStep
+        case .connect: connectStep
         case .zoom: credentialsStep
         case .layout: setupStep
         case .permissions: permissionsStep
@@ -137,9 +154,9 @@ struct OnboardingView: View {
         VStack(alignment: .leading, spacing: 24) {
             stepHeader("A calmer start to every meeting", "Set up your camera, meeting and workspace once. Greenroom brings them together when you press Start.")
             VStack(alignment: .leading, spacing: 20) {
-                guideRow("1", "Check the basics", "Install the apps and connect your Zoom account.")
+                guideRow("1", "Connect your services", "Sign in to Greenroom if you like, then connect Zoom, YouTube and WorkDrive.")
                 guideRow("2", "Make it yours", "Choose your working app, camera shape and permissions.")
-                guideRow("3", "Add what you need", "YouTube uploads and live suggestions are optional.")
+                guideRow("3", "Add what you need", "Live suggestions are optional.")
             }
             Divider()
             Label("Your changes save as you go.", systemImage: "checkmark.circle")
@@ -149,7 +166,45 @@ struct OnboardingView: View {
         }
     }
 
-    // "Check Zoom setup": the coordinator's one checker, shared with Settings -> Zoom.
+    // MARK: Sign in and Connect (docs/specs/connections-ux.md)
+
+    private var accountStep: some View {
+        let signingIn: Bool = { if case .signingIn = account.state { return true }; return false }()
+        let code: String = { if case .signingIn(let c) = account.state { return c }; return "" }()
+        return AccountGuideStep(profileName: account.profile?.name, profileEmail: account.profile?.email,
+                                signingIn: signingIn, code: code, problem: account.problem,
+                                onSignIn: { account.signIn() }, onCancel: { account.cancel() }, onSignOut: { account.signOut() })
+            .id(SetupPage.account)
+    }
+
+    private var connectFacts: ConnectionsRules.GuideFacts {
+        let channels = coordinator.youtubeStore.signedIn ? coordinator.youtubeChannels.filter { !$0.needsReconnect } : []
+        var connecting = false
+        if case .connecting = share.connection { connecting = true }
+        return ConnectionsRules.GuideFacts(
+            signedIn: account.isSignedIn, accountAvailable: true,
+            zoomReady: coordinator.zoomRouteChoice.tone == .good, zoomLine: coordinator.zoomRouteChoice.status,
+            youtubeChannels: channels.count, youtubeFirstName: channels.first?.name,
+            workDriveReady: share.isConnected, workDriveConnecting: connecting, skipped: skippedConnectors)
+    }
+
+    private var connectStep: some View {
+        ConnectGuideStep(
+            cards: ConnectionsRules.guideCards(connectFacts),
+            onPrimary: { service in
+                switch service {
+                case .zoom: coordinator.openZoomSetupGuide()
+                case .youtube: coordinator.openYouTubeSetupGuide(at: .ownApp)
+                case .workdrive: share.connectWorkDrive()
+                }
+            },
+            onSkip: { skippedConnectors.insert($0) },
+            onUndoSkip: { skippedConnectors.remove($0) })
+        .task { if account.isSignedIn { await share.refreshConnection() } }
+        .id(SetupPage.connect)
+    }
+
+    // "Check Zoom setup": the coordinator's one checker, shared with Settings -> Connections -> Zoom.
     private var setupChecker: ZoomSetupChecker { coordinator.zoomSetupChecker }
     private var isTesting: Bool { setupChecker.isRunning }
     private var testResults: [ZoomCheckLine] { setupChecker.lines }
@@ -177,7 +232,7 @@ struct OnboardingView: View {
         step = .permissions
     }
 
-    /// Settings -> YouTube's "Set up… / Edit setup…": the YouTube step, own-app part open.
+    /// Settings -> Connections -> YouTube's "Set up… / Edit setup…": the YouTube step, own-app part open.
     private func goToYouTubeSpot() {
         guard let spot = coordinator.youtubeGuideSpot else { return }
         coordinator.youtubeGuideSpot = nil
@@ -344,6 +399,7 @@ struct OnboardingView: View {
                     Label(failure.detail, systemImage: "exclamationmark.triangle")
                         .font(.callout).foregroundStyle(.red)
                 }
+                summaryRow("Connections", detail: connectionsSummary, page: .connect)
                 summaryRow("Meeting workspace", detail: "\(WorkspaceSwitchRules.isOn(chosenTemplate) ? (chosenTemplate?.name ?? "") : WorkspaceSwitchRules.offValue)", page: .layout)
                 summaryRow("Permissions", detail: permissionSummary, page: .permissions)
                 Divider()
@@ -357,6 +413,12 @@ struct OnboardingView: View {
             .padding(.horizontal, 8)
         }
         .id(SetupPage.ready)
+    }
+
+    private var connectionsSummary: String {
+        ConnectionsRules.guideCards(connectFacts).map { c in
+            "\(c.service.title): " + (c.skipped ? "skipped" : c.state.word.lowercased())
+        }.joined(separator: " \u{00B7} ")
     }
 
     private var permissionSummary: String {
@@ -377,26 +439,26 @@ struct OnboardingView: View {
         }
     }
 
-    // MARK: YouTube (optional) - the same choice as Settings → YouTube, as
+    // MARK: YouTube (optional) - the same choice as Settings → Connections → YouTube, as
     // a guided step (YouTubeGuideStep), because someone who records wants to
     // know uploads can land on the channel before the first meeting.
 
     private var youtubeStep: some View {
-        let status = coordinator.youtubeStatus
-        return YouTubeGuideStep(
-            usesOwnApp: $coordinator.youtubeUsesOwnApp,
+        YouTubeGuideStep(
             clientID: $coordinator.youtubeClientID,
             clientSecret: $coordinator.youtubeClientSecret,
             uploadMode: $coordinator.youtubeUploadMode,
             madeForKids: $coordinator.youtubeMadeForKids,
-            account: coordinator.youtubeAccountFacts,
-            channel: coordinator.youtubeChannel,
-            problem: !coordinator.youtubeConnected && !coordinator.youtubeSigningIn && status.hasPrefix("Not connected:")
-                ? String(status.dropFirst("Not connected: ".count)) : nil,
-            signIn: { Task { await coordinator.signInToYouTube() } },
-            signOut: { Task { await coordinator.signOutOfYouTube() } },
+            page: coordinator.youtubePage,
+            message: coordinator.youtubeStore.message,
+            signIn: { coordinator.openSettings(tab: "account") },
+            connect: { Task { await coordinator.youtubeStore.connect() } },
+            makeDefault: { coordinator.makeYouTubeChannelDefault($0) },
+            disconnect: { id in Task { await coordinator.disconnectYouTubeChannel(id) } },
+            removeOwnApp: { Task { await coordinator.removeYouTubeOwnApp() } },
             jump: $youtubeJump)
         .id(SetupPage.youtube)
+        .task { await coordinator.youtubeStore.watch() }
     }
 
     // MARK: Cues (optional) - the same rows as Settings → Cues. In the
@@ -459,7 +521,7 @@ struct OnboardingView: View {
     private var footer: some View {
         VStack(spacing: 16) {
             HStack(spacing: 4) {
-                ForEach(SetupPage.allCases) { page in
+                ForEach(Self.pages) { page in
                     Button { step = page } label: {
                         VStack(spacing: 8) {
                             Circle()
@@ -474,7 +536,7 @@ struct OnboardingView: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("\(page.title), step \(page.rawValue + 1) of \(SetupPage.allCases.count)")
+                    .accessibilityLabel("\(page.title), step \(number(page)) of \(Self.pages.count)")
                     .accessibilityValue(page == step ? "Current step" : "Jump to step")
                     .help("Go to \(page.title)")
                 }
@@ -483,7 +545,7 @@ struct OnboardingView: View {
             if step != .permissions {
             HStack(spacing: 12) {
                 Button("Back") {
-                    if let previous = SetupPage(rawValue: step.rawValue - 1) { step = previous }
+                    if let previous = page(before: step) { step = previous }
                 }
                 .disabled(step == .welcome)
                 if step.isOptional {
@@ -496,8 +558,8 @@ struct OnboardingView: View {
                     Text("Changes save automatically").font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer()
-                Button(step.nextTitle) {
-                    if let next = SetupPage(rawValue: step.rawValue + 1) { step = next }
+                Button(step == .account ? ConnectionsRules.guideNextTitle(onAccountPage: account.isSignedIn) : step.nextTitle) {
+                    if let next = page(after: step) { step = next }
                     else { coordinator.completeOnboarding() }
                 }
                 .buttonStyle(.borderedProminent)

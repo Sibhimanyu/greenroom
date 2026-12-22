@@ -148,15 +148,17 @@ final class SessionNotes: ObservableObject {
     /// every action here reads it.
     @Published private(set) var blockReason: String? = NotesRules.startRecordingReason
     private var lastPhase = RecordingPhase.idle
+    /// A take has run in this session, so a shut box says "restarts" rather than "starts".
+    private var tookBefore = false
 
     /// The take's state now, for the one rule.
     private var takePhase: RecordingPhase { coordinator?.recordingPhase ?? .idle }
 
     /// The same rule read right now (not the published copy), for an action that arrives from outside.
-    var noteBlockNow: String? { NotesRules.block(takePhase) }
+    var noteBlockNow: String? { NotesRules.block(takePhase, tookBefore: tookBefore) }
 
     /// Why a button that opens notes cannot (nil: it may; closing is always fine).
-    var openBlockReason: String? { NotesRules.openBlock(takePhase, isOpen: SidePanelRules.notesOpen(barWanted: effectiveEnabled, inPanel: inPanel)) }
+    var openBlockReason: String? { NotesRules.openBlock(takePhase, isOpen: SidePanelRules.notesOpen(barWanted: effectiveEnabled, inPanel: inPanel), tookBefore: tookBefore) }
 
     /// A button, key or menu item that opens notes: runs `toggle` when it may, else says why (a toast), so a shortcut
     /// and a menu item are as plain about it as the faded buttons are.
@@ -170,7 +172,8 @@ final class SessionNotes: ObservableObject {
         let phase = takePhase
         if NotesRules.keepsUnsent(was: lastPhase, now: phase, draft: draft) { saveUnsent() }
         lastPhase = phase
-        let reason = NotesRules.block(phase)
+        if phase.isRecording { tookBefore = true }
+        let reason = NotesRules.block(phase, tookBefore: tookBefore)
         if reason != blockReason { blockReason = reason }
         let live = liveFolder
         if live == nil {
@@ -178,6 +181,7 @@ final class SessionNotes: ObservableObject {
             // close() below has written the draft (side-panels R8).
             if wasLive {
                 wasLive = false
+                tookBefore = false
                 manualOverride = nil
                 inPanel = false
                 PoppedPanels.shared.close(.notes)
@@ -227,18 +231,30 @@ final class SessionNotes: ObservableObject {
         }
     }
 
-    /// A note from a co-host's browser (stage-cohost C4), saved at the current moment with its author's name in the words.
-    /// Returns whether it was saved. The draft being typed is left alone.
+    /// A note from a co-host's browser through the old `note` action (stage-cohost C4), saved with its author as a field (K7.1),
+    /// not glued into the words. It needs no recording: without one it is timed from the session's start. Returns whether it
+    /// was saved. The draft being typed is left alone.
     @discardableResult
     func addNote(_ text: String, by author: String) -> Bool {
-        guard NotesRules.block(takePhase) == nil else { return false }
         guard let folder = folder ?? liveFolder else { return false }
         let at = position
-        var note = ScreenroomNote(atMs: at.ms, text: CoHostRules.noteText(name: author, text: text), markedAt: Date())
+        var note = ScreenroomNote(atMs: at.ms, text: text, markedAt: Date())
         note.timedFrom = at.timedFrom
+        note.takeNo = CoHostService.shared.currentTakeNo
+        note.by = NoteAuthor(id: "", name: author, role: CoHostRules.roleOperator)
         guard ScreenroomNotesFile.append(note, in: folder) else { return false }
         if folder == self.folder { notes.append(note) }
         return true
+    }
+
+    /// The crew's notes, pulled from the service (K7): folded into this session's `notes.jsonl` by their id (an edit replaces,
+    /// a delete removes), each with its author as a field.
+    func applyCrewNotes(_ crew: [CrewRules.Note], in folder: URL) {
+        let start = coordinator?.sessionStartedAt.map { Int64(($0.timeIntervalSince1970 * 1000).rounded()) }
+        let existing = ScreenroomNotesFile.load(in: folder)
+        guard let next = CrewRules.syncNotes(crew, into: existing, sessionStartMs: start) else { return }
+        ScreenroomNotesFile.replace(next, in: folder)
+        if folder == self.folder { notes = ScreenroomNotesFile.load(in: folder) }
     }
 
     /// Commits the note being typed. Bound to Return. Only while a take is open (`NotesRules`).
@@ -256,7 +272,16 @@ final class SessionNotes: ObservableObject {
         var note = ScreenroomNote(atMs: draftAtMs ?? at.ms, text: text,
                                   markedAt: draftStartedAt ?? Date())
         note.timedFrom = draftAtMs == nil ? at.timedFrom : draftTimedFrom
-        if ScreenroomNotesFile.append(note, in: folder) {
+        note.takeNo = CoHostService.shared.currentTakeNo
+        if CoHostService.shared.canPostNotes {
+            // The crew is in the room: the note goes to the service too, so everyone sees it, and comes back through the pull
+            // (K7). If the service does not take it, it is saved here as before; the host's note is never lost.
+            let take = note.timedFrom == nil ? Double(note.atMs) / 1000 : nil
+            Task { @MainActor [weak self] in
+                if await CoHostService.shared.postHostNote(text, take: take) { return }
+                if ScreenroomNotesFile.append(note, in: folder), folder == self?.folder { self?.notes.append(note) }
+            }
+        } else if ScreenroomNotesFile.append(note, in: folder) {
             notes.append(note)
         }
         clearDraft()
@@ -420,7 +445,7 @@ private struct SessionNotesBar: View {
                                stamp: notes.stampLabel,
                                timingRecording: notes.timingRecording,
                                count: notes.notes.count,
-                               last: notes.notes.last?.text,
+                               last: notes.notes.last.map(NoteByline.lastLine),
                                commit: notes.commit,
                                blockReason: notes.blockReason,
                                close: notes.toggle)
@@ -451,9 +476,9 @@ struct SessionNotesBarContent: View {
                     .foregroundStyle(draft.isEmpty ? AnyShapeStyle(.secondary) : AnyShapeStyle(Brand.text))
                     .frame(width: 48, alignment: .leading)
                     .help(timingRecording
-                          ? "Where this note lands in the recording. It is stamped at your first keystroke."
-                          : "Not recording, so no note can be added.")
-                TextField(blockReason ?? "Type a note, Return to save", text: $draft)
+                          ? "Where this feedback lands in the recording. It is stamped at your first keystroke."
+                          : "Not recording, so no feedback can be added.")
+                TextField(blockReason ?? "Type feedback, Return to save", text: $draft)
                     .textFieldStyle(.plain)
                     .font(.system(size: 14))
                     .disabled(blockReason != nil)
@@ -464,7 +489,7 @@ struct SessionNotesBarContent: View {
                 Label("\(count)", systemImage: "note.text")
                     .font(.system(size: 12).monospacedDigit())
                     .foregroundStyle(.secondary)
-                    .help("\(count) note\(count == 1 ? "" : "s") in this session. They open in Sessions, under Notes.")
+                    .help("\(count) piece\(count == 1 ? "" : "s") of feedback in this session. They open in Sessions, under Feedback.")
                 // The bar could not be put away from itself (owner, 2026-11-15).
                 Button(action: close) {
                     Image(systemName: "xmark")
@@ -475,8 +500,8 @@ struct SessionNotesBarContent: View {
                         .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
-                .help("Close the notes bar. Notes in the meeting bar or the menu bar opens it again.")
-                .accessibilityLabel("Close the notes bar")
+                .help("Close the feedback bar. Feedback in the meeting bar or the menu bar opens it again.")
+                .accessibilityLabel("Close the feedback bar")
             }
             Text(blockReason ?? last.map { "Saved: \($0)" }
                  ?? "Timed to the recording")
@@ -560,9 +585,9 @@ struct SessionNotesPanelView: View {
                             .font(.system(size: 12, weight: .semibold, design: .monospaced))
                             .monospacedDigit()
                             .foregroundStyle(notes.draft.isEmpty ? AnyShapeStyle(.secondary) : AnyShapeStyle(Brand.text))
-                            .help("Where this note lands in the recording. It is stamped at your first keystroke.")
+                            .help("Where this feedback lands in the recording. It is stamped at your first keystroke.")
                     }
-                    TextField(notes.blockReason ?? "Type a note, Return to save", text: $notes.draft)
+                    TextField(notes.blockReason ?? "Type feedback, Return to save", text: $notes.draft)
                         .textFieldStyle(.plain)
                         .font(.system(size: 14))
                         .disabled(notes.blockReason != nil)
@@ -579,7 +604,7 @@ struct SessionNotesPanelView: View {
             .padding(12)
             Divider()
             if notes.notes.isEmpty {
-                Text("No notes yet. Type one above; it saves with the recording.")
+                Text("No feedback yet. Type it above; it saves with the recording.")
                     .font(.system(size: 13))
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
@@ -589,14 +614,21 @@ struct SessionNotesPanelView: View {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 8) {
                         ForEach(notes.notes.reversed()) { note in
+                            let line = NoteByline.line(for: note, live: true)
                             HStack(alignment: .firstTextBaseline, spacing: 10) {
                                 Text(ScreenroomAnalysisPane.stamp(note.atMs))
                                     .font(.system(size: 11, weight: .medium, design: .monospaced))
                                     .foregroundStyle(.secondary)
-                                Text(note.text)
-                                    .font(.system(size: 13))
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    .textSelection(.enabled)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(line.caption).font(.system(size: 11)).foregroundStyle(.secondary)
+                                    Text(line.words)
+                                        .font(.system(size: 13))
+                                        .textSelection(.enabled)
+                                    if !line.reactions.isEmpty {
+                                        Text(line.reactions.map(\.label).joined(separator: "  ")).font(.system(size: 11)).foregroundStyle(.secondary)
+                                    }
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
                             }
                         }
                     }

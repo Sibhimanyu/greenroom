@@ -19,6 +19,7 @@ struct SessionRow<Menu: View>: View {
     var term = ""
     var onSelect: () -> Void = {}
     var onOpen: () -> Void = {}
+    var onShare: () -> Void = {}
     var onOpenAt: (Double) -> Void = { _ in }
     @ViewBuilder let menu: () -> Menu
 
@@ -52,7 +53,7 @@ struct SessionRow<Menu: View>: View {
 
     private var rowBody: some View {
         HStack(spacing: 16) {
-            SessionThumbnail(image: image, kind: card.kind, radius: 8)
+            SessionThumbnail(image: image, kind: card.kind, radius: 8, symbol: card.isRemote ? card.cloud.symbol : nil)
                 .frame(width: thumbWidth, height: thumbWidth * 9 / 16)
                 .overlay(alignment: .bottomTrailing) {
                     if let d = card.duration {
@@ -71,7 +72,9 @@ struct SessionRow<Menu: View>: View {
                     .foregroundStyle(.primary)
                     .lineLimit(1)
                     .truncationMode(.middle)
-                Text("\(card.kind.label) \u{00B7} \(SessionsFormat.time(card.date))")
+                Text(card.isRemote
+                     ? ([card.modeLabel, card.remoteOwner, SessionsFormat.time(card.date)].filter { !$0.isEmpty }.joined(separator: " \u{00B7} "))
+                     : "\(card.modeLabel) \u{00B7} \(SessionsFormat.time(card.date))")
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .padding(.bottom, 6)
@@ -99,11 +102,11 @@ struct SessionRow<Menu: View>: View {
 
     private var actions: some View {
         HStack(spacing: 8) {
-            Button { onOpen() } label: { Label("Watch", systemImage: "play.fill") }
+            Button { onOpen() } label: {
+                card.isRemote ? Label("Open", systemImage: "arrow.up.forward.app") : Label("Watch", systemImage: "play.fill")
+            }
             if card.hasVideo && !card.isUploaded {
-                // The session's page holds Share; this is the shortcut to it.
-                Button { onOpen() } label: { Label("Share\u{2026}", systemImage: "square.and.arrow.up") }
-                    .tint(Brand.net)
+                Button { onShare() } label: { Label("Share\u{2026}", systemImage: "square.and.arrow.up") }
             }
             SwiftUI.Menu { menu() } label: { Image(systemName: "ellipsis") }
                 .menuIndicator(.hidden)

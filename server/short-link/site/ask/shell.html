@@ -1,7 +1,7 @@
 <meta name="color-scheme" content="light dark">
 <style>/* Hidden until this page's stylesheet arrives: the bootstrap injects this markup before it requests the css, so without this the bare HTML shows first on a slow load. The stylesheet ends with #app { visibility: visible !important; }. If the css fails, the bootstrap replaces #app and this style goes with it. */ #app { visibility: hidden; }</style>
 <header class="top">
-  <picture><source media="(prefers-color-scheme: dark)" srcset="/logo-dark.svg">
+  <picture>
     <img class="logo" src="/logo.svg" alt="Greenroom" width="120" height="29">
   </picture>
   <button type="button" class="iconbtn" id="invite" aria-label="Invite someone: show this session's code and QR code">
@@ -11,7 +11,7 @@
 
 <main>
   <section id="enter" hidden>
-    <picture><source media="(prefers-color-scheme: dark)" srcset="/mark-dark.svg">
+    <picture>
       <img class="mark" src="/mark.svg" alt="" width="56" height="58">
     </picture>
     <h1>Ask the speaker a question</h1>
@@ -42,7 +42,20 @@
         <p class="wbody">You can ask questions here as soon as it begins. Keep this page open; it updates by itself.</p>
       </div>
     </div>
-    <p id="offline" class="notice warn" role="status" hidden>Reconnecting. Questions may be out of date.</p>
+    <div id="gate" class="waiting gate" role="status" hidden>
+      <span class="wdot" aria-hidden="true"></span>
+      <div>
+        <p class="wtitle" id="gate-title"></p>
+        <p class="wbody" id="gate-line"></p>
+      </div>
+    </div>
+    <p id="offline" class="notice warn" role="status" hidden>Reconnecting… Questions may be out of date.</p>
+    <div class="question-columns"><div class="question-compose">
+    <section id="react" class="reactbox" aria-labelledby="react-h" hidden>
+      <h2 class="asklabel" id="react-h">How is it going?</h2>
+      <div id="react-row" class="react-row" role="group" aria-label="Send a reaction"></div>
+      <p id="react-msg" class="react-msg" role="status" aria-live="polite"></p>
+    </section>
     <form id="ask-form" class="askbox" autocomplete="off" hidden>
       <label class="asklabel" for="text">Ask a question</label>
       <textarea id="text" maxlength="280" rows="3" placeholder="Type your question for the speaker"></textarea>
@@ -58,6 +71,7 @@
       </div>
       <p id="ask-msg" class="msg" role="status"></p>
     </form>
+    </div><div class="question-list">
     <div class="listhead">
       <h2 id="listtitle">Questions</h2>
       <div class="seg" id="seg" role="group" aria-label="Order">
@@ -67,16 +81,38 @@
     </div>
     <ul id="list"></ul>
     <p id="empty" class="empty" hidden></p>
+    </div></div>
   </section>
+  <p class="fbkrow"><button type="button" class="fbk" data-heresay-open><span data-heresay-mark="currentColor"></span>App feedback</button></p>
 </main>
 
+
+<div id="react-sheet" class="rsheet" role="dialog" aria-modal="true" aria-labelledby="react-sheet-h" hidden>
+  <div class="rsheet-card" id="react-sheet-card" tabindex="-1">
+    <div class="rsheet-head">
+      <h2 id="react-sheet-h">Pick a reaction</h2>
+      <button type="button" class="iconbtn rclose" id="react-close" aria-label="Close">
+        <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </div>
+    <div id="react-grid" class="rgrid" role="group" aria-label="Common reactions"></div>
+    <form id="react-custom-form" class="rcustom" autocomplete="off" novalidate>
+      <label for="react-custom">Or type any emoji</label>
+      <div class="rcustom-row">
+        <input id="react-custom" type="text" maxlength="24" placeholder="Type an emoji" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="send">
+        <button type="submit" class="btn primary" id="react-custom-send">Send</button>
+      </div>
+      <p id="react-custom-err" class="msg err" role="status"></p>
+    </form>
+  </div>
+</div>
 
 <div id="invite-card" class="invite" role="dialog" aria-modal="true" aria-label="Invite someone to ask" hidden>
   <div class="invite-card">
     <p class="invite-lead">Join with this code</p>
     <p class="invite-code" id="invite-code"></p>
     <svg id="invite-qr" class="invite-qr" role="img" aria-label="QR code for this session" shape-rendering="crispEdges"><path fill="#101828"/></svg>
-    <p class="invite-hint">Scan it, or go to <span data-site-host>greenroom.onslate.in</span> and type the code.</p>
+    <p class="invite-hint">Scan it, or go to <span data-site-host>greenroom.catalystappsail.in</span> and type the code.</p>
     <button type="button" class="btn" id="invite-close">Close</button>
   </div>
 </div>

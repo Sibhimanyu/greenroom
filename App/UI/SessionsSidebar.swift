@@ -37,18 +37,36 @@ struct SessionsSidebar: View {
     @ObservedObject var model: SessionsSidebarModel
     @EnvironmentObject private var coordinator: CoordinatorController
     @AppStorage("sessionsShow") private var show: SessionsShow = .everything
+    /// The Library choice: all, on this Mac, in the cloud, shared with me.
+    @AppStorage("sessionsPlace") private var place: CloudPlace = .all
     /// The NEEDS YOU choice ("" for none), read by the list (SessionsLayout).
     @AppStorage("sessionsNeed") private var needRaw = ""
     @ObservedObject private var index = SessionsIndex.shared
+    /// Recently deleted is open (library-sync.md); any other sidebar choice closes it.
+    @AppStorage("sessionsRecentlyDeleted") private var deletedOpen = false
+    @ObservedObject private var library = LibraryClient.shared
+    @ObservedObject private var account = AccountStore.shared
 
-    private enum Item: Hashable { case show(SessionsShow), need(SessionsNeed) }
+    private enum Item: Hashable { case place(CloudPlace), show(SessionsShow), need(SessionsNeed), deleted }
 
     var body: some View {
         let query = SessionsQuery(cards: index.enrich(model.snapshot.cards))
-        let selected: Item = SessionsNeed(rawValue: needRaw).map(Item.need) ?? .show(show)
+        let selected: Item = deletedOpen ? .deleted : SessionsNeed(rawValue: needRaw).map(Item.need) ?? (show != .everything ? .show(show) : .place(place))
         List(selection: Binding<Item?>(get: { selected }, set: choose)) {
             Section("Library") {
-                ForEach(SessionsShow.allCases) { option in
+                ForEach(CloudPlace.allCases) { option in
+                    Label(option.rawValue, systemImage: option.symbol)
+                        .badge(query.count(for: option))
+                        .tag(Item.place(option))
+                }
+                if LibrarySyncRules.showsRecentlyDeleted(signedIn: account.isSignedIn, count: library.trashed.count) {
+                    Label(LibrarySyncRules.recentlyDeleted, systemImage: "trash")
+                        .badge(library.trashed.count)
+                        .tag(Item.deleted)
+                }
+            }
+            Section("Kind") {
+                ForEach(SessionsShow.allCases.filter { $0 != .everything }) { option in
                     Label(option.rawValue, systemImage: option.symbol)
                         .badge(query.count(for: option))
                         .tag(Item.show(option))
@@ -65,9 +83,7 @@ struct SessionsSidebar: View {
         .listStyle(.sidebar)
         .safeAreaInset(edge: .bottom, spacing: 0) {
             VStack(spacing: 0) {
-                #if DEBUG
                 AccountChip()
-                #endif
                 storageFooter
             }
         }
@@ -80,9 +96,12 @@ struct SessionsSidebar: View {
     /// as picking a folder in Finder shows that folder.
     private func choose(_ value: Item?) {
         guard let value else { return }
+        deletedOpen = value == .deleted
         switch value {
-        case .show(let option): show = option; needRaw = ""
-        case .need(let option): show = .everything; needRaw = option.rawValue
+        case .place(let option): place = option; show = .everything; needRaw = ""
+        case .show(let option): show = option; place = .all; needRaw = ""
+        case .need(let option): show = .everything; place = .all; needRaw = option.rawValue
+        case .deleted: break
         }
         if case .sessions = coordinator.mainPage { return }
         if !coordinator.mainPage.isHome { coordinator.mainPage = .sessions }
@@ -126,8 +145,7 @@ struct SessionsSidebar: View {
         .help("Show the folder in Finder.")
     }
 
-    /// Amber means "leaves your Mac" (DESIGN.md), so a disk that is merely
-    /// getting full stays secondary. Only the critical case is drawn in a
+    /// A disk that is merely getting full stays secondary. Only the critical case is drawn in a
     /// warning colour, with an icon so it does not rest on colour alone.
     private var critical: Bool { model.snapshot.warningIsCritical == true }
 }

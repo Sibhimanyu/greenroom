@@ -30,6 +30,12 @@ the session** (End Session stops the tape and closes the file in the background)
 
 **Open / Answered** (stage-questions Q1): the two piles a question is in. Being on screen is a state of an open question, not a third pile. Service words: `new` = Open, `shown` = Open and on screen, `answered` = Answered, `hidden` = deleted. _Avoid_: "queue", "dismissed", "hidden" in UI text.
 
+## Feedback
+
+**Feedback** (owner, 2026-12-19): one section of a session that holds both halves of "how did it go". The **crew's feedback** is the timed remarks the host, operators and moderators type while the recording runs, each stamped on the take's clock, with reactions, one list. The **written feedback** is what Greenroom's analysis writes about the recording afterwards (Get feedback, its steps, the summary, the report, and **Feedback settings** for who writes it). On the Mac session page they are the Feedback tab (`SessionFeedbackPanel`, rules in `SessionFeedbackRules`); on the web session page the Feedback tab and the Feedback timeline lane show the crew's feedback (the written feedback lives on the Mac). A **Feedback ready** chip on a session means the written half exists. The crew page's Feedback nav item is where operators and moderators add theirs.
+
+**Notes** is retired as a UI word: it is Feedback everywhere a person reads it (menu bar Show Feedback, the feedback bar, the Stage console's Feedback card, the crew page, the web session, the report's "Every piece of feedback"). The code keeps its old names on purpose (`SessionNotes`, `NotesRules`, `CrewNote`, `notes.jsonl`, the `/note` routes, `notesOn`, the `.note` kind); renaming them would break saved sessions and shared links. _Avoid_: "notes" in copy, and "App feedback" for either half: **App feedback** is only the Heresay Report button.
+
 ## Layers
 
 One input of a take's picture saved on its own, beside the MP4, so a later edit
@@ -209,7 +215,7 @@ neighbours. Spec: `docs/specs/zoom-setup-flow.md`. Decision: `docs/adr/0003-one-
 
 **Layout**: (in the code and these docs; the app says **workspace**, owner decision 2026-12-13, so every word a person reads says "workspace(s)": the Home tile "Workspace", Settings > Workspaces, shortcut names, toasts, the setup guide. The public website docs/ still say layout. Swift types and files keep `Layout...`.) A main-display arrangement, plus optionally a second-display arrangement used only when that display is connected: where each window goes and where the owner's camera sits. What the owner arranges is what everyone in the meeting sees, except windows hidden from everyone. The camera is the one piece that can be in everyone's picture without being on the owner's screen. Exactly one layout is active at a time.
 
-**Piece**: one thing placed in a layout: an app, the Meeting window, Chat, a meeting view, the Room screen, or the camera.
+**Piece**: one thing placed in a layout: an app, the Meeting window, Chat, a meeting view, the Audience screen, or the camera.
 
 **Camera piece**: the owner's camera as a piece. Its spot, size and shape belong to the layout it sits in.
 
@@ -249,9 +255,9 @@ neighbours. Spec: `docs/specs/zoom-setup-flow.md`. Decision: `docs/adr/0003-one-
 
 **Restore original**: puts one built-in layout back as Greenroom shipped it, leaving every other layout alone. _Avoid_: reset (that brings back every built-in at once).
 
-**Room screen**: a piece for a second display that people in the room watch. It shows what everyone sees.
+**Audience screen** (was "Room screen", "big screen"; the Mac window is the Projector in code): a piece for a second display that people in the room watch. It shows what everyone sees.
 
-**Show my camera** (Room screen): whether the owner's own webcam is drawn on the Room screen. On by default. Off, the room sees what everyone sees without the owner's camera. Saved per layout.
+**Show my camera** (Audience screen): whether the owner's own webcam is drawn on the Audience screen. On by default. Off, the room sees what everyone sees without the owner's camera. Saved per layout.
 
 **Layouts tab**: the one place to build layouts, camera included. Replaces the separate Webcam and Layout tabs.
 
@@ -298,12 +304,34 @@ Code lives in `App/YouTube/`.
 
 **Sign in with Google**: the one way to connect a YouTube channel from Greenroom. Any Google account, chosen in Google's account chooser in the browser. _Avoid_: Connect Google account, Disconnect (say **Sign out**).
 
-**Greenroom's Google app**: the one shared Google OAuth client every copy of Greenroom signs in through (`YouTubeOAuth.sharedClient`). Unverified by Google on purpose, so Google warns "Google hasn't verified this app" and allows 100 people in total.
+**Greenroom's Google app**: the one shared Google OAuth client the Greenroom server connects YouTube through (`GOOGLE_CLIENT_ID` on the server). Unverified by Google on purpose, so Google warns "Google hasn't verified this app" and allows 100 people in total.
 
-**Your own Google app**: a Google Cloud OAuth client (Desktop app) the person made and pasted into Settings -> YouTube, for when Greenroom's Google app is full. Which of the two signs in is `YouTubeRouteRules`.
+**Your own Google app**: a Google Cloud OAuth client the person made and pasted into the setup guide's YouTube step (saved to their Greenroom account), for when Greenroom's Google app is full. The server uses it when the account has one (`app.own`).
 
 **Upload sheet**: the sheet where a recording is sent to YouTube: title, description, visibility, **Made for kids**, YouTube's terms line, and the Upload button. Every upload from Greenroom starts here, except Upload automatically.
 
 **Made for kids**: YouTube's audience question, Yes or No, asked before every upload from the sheet and needed for Upload automatically. Sent as `status.selfDeclaredMadeForKids`.
 
 **Upload in YouTube Studio**: the way that needs no sign-in. Opens YouTube's upload page, shows the recording in Finder and copies the title and description. _Avoid_: manual upload, fallback (in UI text).
+
+**Hop device** (`HopRules`, stage-hop H1): a laptop at the audience screen that shows the audience screen over the Wi-Fi when the cable does not reach the host Mac. One per session; the audience screen is on this Mac or on a hop device, never both. It opens `/hop/`, knocks, and the host lets it in like a presenter. _Avoid_: second projector, remote projector, mirror.
+
+## Section
+
+A named stretch of one **take**, usually one presenter's turn (sections.md SC1). Started by the Mac when the on-air presenter changes, or by the host or an operator ("New section"); adjusted afterwards by the owner and people who can edit. It is a version-by-version record on the session ledger (`section.start`, `section.edit`, `section.assign`), never a file. Feedback, questions and reactions belong to the section that holds their take time. The owner can share a Can view person **only some sections**: "Whole video, their feedback" (the whole video plays, the feedback is only theirs) or "Only their part" (they get a **section clip**, a passthrough cut of that stretch, and nothing else). _Avoid_: "chapter", "segment", "part" for the thing itself (a person sees "their part" only in the share choice).
+
+**Scheduled session** (`CrewPlan`, crew-invites.md): a session a person set up ahead of time with a title, a date, an optional **Host** and an invite list; the Mac starts it and invited crew join by link. In code it is a "plan" (`CrewPlan`, `/api/plans`, `/app/planned/`); on screen it is always "scheduled". _Avoid_: "plan", "booking", "event" (in UI text).
+
+## One session (one-session.md)
+
+**Session** (library sense, `LibSession`): one row from the moment it is scheduled or started, to its purge. Invites, crew access, sharing, recordings and YouTube hang off it. Its state is worked out from the row's times, never stored. (The Mac's "Session" above is the time the picture is up; this is the whole record.) _Avoid_: "plan", a second record for the same session.
+
+**Scheduled**: a session with a planned time that has not started and is not past 7 days. It shows on Upcoming. Starting it on the Mac turns the same row live, same id and same invites. Replaces the "Scheduled session" entry above once built.
+
+**Visit**: one run of a room, which is one session row. A room can be run many times; each visit is its own row, and an invite on one visit never admits anyone to the next.
+
+**Missed**: a scheduled session that never started within 7 days of its planned time. Its pending invites read Missed.
+
+**Didn't join**: an invite nobody used, read once the session is over (ended or ended unexpectedly). The owner can still **Share recording** with that person. _Avoid_: "Pending", "Expired" for an invite after the end.
+
+**Not recorded**: the session ran but no take was made, so there is nothing to open. Shown instead of "Ended".

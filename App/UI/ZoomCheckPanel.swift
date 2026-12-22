@@ -221,7 +221,7 @@ struct ZoomSignInCheckRow: View {
     }
 }
 
-/// "Check Zoom setup" in Settings -> Zoom: the same button, row and panel as
+/// "Check Zoom setup" in Settings -> Connections -> Zoom: the same button, row and panel as
 /// Check sign-in, fed by the coordinator's one `ZoomSetupChecker` (the setup
 /// guide runs the same one).
 struct ZoomSetupCheckRow: View {

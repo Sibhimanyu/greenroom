@@ -113,6 +113,10 @@ enum CoHostRules {
         /// "Ravi \u{00B7} phone".
         var label: String
         var connected: Bool
+        /// `operator` or `moderator` (C10). A service that sends none (an older one) means operator: everyone could do everything.
+        var role: String = CoHostRules.roleOperator
+        /// L11: the session owner's own console from the web (the same person as the host). An operator the 2-operator cap does not count.
+        var isOwner = false
     }
 
     /// A co-host waiting at the door.
@@ -150,7 +154,9 @@ enum CoHostRules {
         guard let o = any as? [String: Any], let id = text(o["id"], max: 64), let name = text(o["name"], max: 120) else { return nil }
         let kind = (o["kind"] as? String) == "phone" ? "phone" : "desktop"
         return Person(id: id, name: name, kind: kind, label: (o["label"] as? String) ?? "\(name) \u{00B7} \(kind)",
-                      connected: (o["connected"] as? Bool) ?? false)
+                      connected: (o["connected"] as? Bool) ?? false,
+                      role: (o["role"] as? String) == roleModerator ? roleModerator : roleOperator,
+                      isOwner: (o["owner"] as? Bool) == true)
     }
 
     private static func request(_ any: Any?) -> Request? {
@@ -189,17 +195,54 @@ enum CoHostRules {
             case joined(Person)
             case watching(Int)
             case action(Incoming)
+            /// A crew note or message was written at the service (K3): the Mac pulls `records?after=`.
+            case record
+            /// A bucket of audience reactions closed (K9.4): the Mac pulls `reactions?after=`.
+            case reactions
+            /// The crew changed the five reactions or the switch (K9.4).
+            case reactionSet(ReactionsRules.ChosenSet)
+            /// Who put the question and the join card on the room screen, and the last things anyone did (a nudge: seq 0).
+            case slot(CoHostConcurrency.SlotInfo)
+            /// The invite list changed (anyone invited, resent, withdrew or joined; a nudge: seq 0): read the plan again.
+            case invites
             case other
         }
         var seq: Int
         /// The server's clock, ms since 1970.
         var at: Int64
         var payload: Payload
+        /// `{type:"title", data:{title, by}}`: an operator renamed the session. The payload is `.other` so older switches keep
+        /// compiling; `CrewLink.handleTitle` reads this.
+        var title: TitleChange? = nil
     }
+
+    struct TitleChange: Equatable {
+        var title: String
+        var by: String
+        /// The Mac's own host key made this change (`by.id == "host"`): the server echoing the Mac's rename back. Not applied again.
+        var byHost = false
+    }
+
+    /// The name to send to the service after the host renamed the session on the Mac (K10): nil when nothing changed (the service
+    /// already has it, or it came from there) or the name is blank.
+    static func titleToSend(name: String, synced: String) -> String? {
+        guard let t = renamedTitle(name), t != synced else { return nil }
+        return t
+    }
+
+    /// The new session name from a title event: trimmed, at most 80 characters, nil when blank.
+    static func renamedTitle(_ raw: String) -> String? {
+        let t = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        return t.isEmpty ? nil : String(t.prefix(80))
+    }
+
+    static func renameLog(title: String, by: String) -> String { "Session renamed to \(title) by \(by)" }
 
     /// One action from a co-host, decoded.
     struct Incoming: Equatable {
         var id: String
+        /// The service's number for this action: the order the Mac applies them in.
+        var seq: Int = 0
         /// The snapshot rev the co-host was looking at (for the log).
         var rev: Int
         var at: Int64
@@ -224,14 +267,25 @@ enum CoHostRules {
         case "knock-gone": payload = text(d["id"], max: 64).map { .knockGone($0) } ?? .other
         case "joined": payload = person(d).map { .joined($0) } ?? .other
         case "watching": payload = .watching(max(0, int(d["count"]) ?? 0))
+        case "record": payload = .record
+        case "reactions": payload = .reactions
+        case "invites": payload = .invites
+        case "slot": payload = .slot(CoHostConcurrency.decodeSlot(d))
+        case "reactionSet": payload = ReactionsRules.decodeSet(d).map { .reactionSet($0) } ?? .other
         case "action":
             guard let id = text(d["id"], max: 64), let kind = d["type"] as? String else { payload = .other; break }
             let from = (d["from"] as? [String: Any]) ?? [:]
             let name = (from["name"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "A co-host"
             var args = d
             for k in ["id", "rev", "type", "from", "at"] { args.removeValue(forKey: k) }
-            payload = .action(Incoming(id: id, rev: int(d["rev"]) ?? 0, at: int64(d["at"]) ?? at, fromName: name, type: kind,
+            payload = .action(Incoming(id: id, seq: seq, rev: int(d["rev"]) ?? 0, at: int64(d["at"]) ?? at, fromName: name, type: kind,
                                        decoded: decode(type: kind, args: args)))
+        case "title":
+            payload = .other
+            guard let raw = d["title"] as? String, let title = renamedTitle(raw) else { break }
+            let who = d["by"] as? [String: Any]
+            let name = ((who?["name"] as? String) ?? (d["by"] as? String)).flatMap { $0.isEmpty ? nil : $0 } ?? "a co-host"
+            return HostEvent(seq: seq, at: at, payload: .other, title: TitleChange(title: title, by: name, byHost: who?["id"] as? String == "host"))
         default: payload = .other
         }
         return HostEvent(seq: seq, at: at, payload: payload)
@@ -274,7 +328,13 @@ enum CoHostRules {
         case record, togglePause, stopRecording, keepRecording
         case pickLayout(String)
         case toggleCamera(String)
-        case usePresentation, stopPresenting, removePresenter
+        /// Set, never toggled: two people pressing the same thing both mean the same target.
+        case setCamera(String, Bool)
+        case setPaused(Bool)
+        case setProjector(Bool)
+        case usePresentation, stopPresenting
+        /// Which presenter slot (1 to 4); nil is the one on air (or slot 1).
+        case removePresenter(Int?)
         case goToSlide(Int)
         case setJoinCard(Bool)
         case clearQuestion, startFresh
@@ -302,9 +362,12 @@ enum CoHostRules {
             case .keepRecording: return "keep recording"
             case .pickLayout(let id): return "pick layout \(id)"
             case .toggleCamera(let id): return "camera on or off (\(id))"
+            case .setCamera(let id, let on): return "camera \(on ? "on" : "off") (\(id))"
+            case .setPaused(let on): return on ? "pause" : "resume"
+            case .setProjector(let on): return "projector \(on ? "on" : "off")"
             case .usePresentation: return "put the slides in the recording"
             case .stopPresenting: return "stop the presenter\u{2019}s slides"
-            case .removePresenter: return "remove the presenter"
+            case .removePresenter(let slot): return slot.map { "remove presenter \($0)" } ?? "remove the presenter"
             case .goToSlide(let to): return "go to slide \(to + 1)"
             case .setJoinCard(let on): return "join card \(on ? "on" : "off")"
             case .clearQuestion: return "clear the question"
@@ -348,6 +411,18 @@ enum CoHostRules {
         return s
     }
 
+    /// A JSON boolean only: `1` and `0` also read as a Swift Bool, and the server refuses them.
+    private static func flag(_ any: Any?) -> Bool? {
+        guard let n = any as? NSNumber, CFGetTypeID(n) == CFBooleanGetTypeID() else { return nil }
+        return n.boolValue
+    }
+    /// The server's `ID_RE`: what a layout, question, knock or slide id may be.
+    private static func ident(_ args: [String: Any], _ key: String) -> String? {
+        guard let s = word(args, key), s.count <= 64,
+              s.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || "_.:-".contains($0)) }) else { return nil }
+        return s
+    }
+
     /// An action's type and arguments (the wire names `questionId`, `knockId`, `cameraId`, `micId`, `slideId`) as a command.
     static func decode(type: String, args: [String: Any]) -> Decoded {
         func some(_ c: Command?) -> Decoded { c.map { .command($0) } ?? .refused(badArgumentsError) }
@@ -358,13 +433,21 @@ enum CoHostRules {
         case "stopRecording": return .command(.stopRecording)
         case "keepRecording": return .command(.keepRecording)
         case "end": return .refused(hostOnlyError)   // owner, 2026-12-16: only the host ends the session
-        case "pickLayout": return some(word(args, "preset").map { .pickLayout($0) })
+        case "pickLayout": return some(ident(args, "preset").map { .pickLayout($0) })
         case "toggleCamera": return some(word(args, "cameraId").map { .toggleCamera($0) })
+        case "setCamera":
+            guard let id = word(args, "cameraId"), let on = flag(args["on"]) else { return .refused(badArgumentsError) }
+            return .command(.setCamera(id, on))
+        case "setPaused": return some(flag(args["on"]).map { .setPaused($0) })
+        case "setProjector": return some(flag(args["on"]).map { .setProjector($0) })
         case "usePresentation": return .command(.usePresentation)
         case "stopPresenting": return .command(.stopPresenting)
-        case "removePresenter": return .command(.removePresenter)
-        case "goToSlide": return some(int(args["to"]).map { .goToSlide($0) })
-        case "setJoinCard": return some((args["on"] as? Bool).map { .setJoinCard($0) })
+        case "removePresenter":
+            guard let raw = args["slot"] else { return .command(.removePresenter(nil)) }
+            guard let slot = wholeNumber(raw), (1...HotSwitchRules.maxPresenters).contains(slot) else { return .refused(badArgumentsError) }
+            return .command(.removePresenter(slot))
+        case "goToSlide": return some(wholeNumber(args["to"]).flatMap { (0...100_000).contains($0) ? .goToSlide($0) : nil })
+        case "setJoinCard": return some(flag(args["on"]).map { .setJoinCard($0) })
         case "clearQuestion": return .command(.clearQuestion)
         case "startFresh": return .command(.startFresh)
         case "question":
@@ -378,31 +461,31 @@ enum CoHostRules {
             case "restore": action = .restore
             default: action = nil
             }
-            guard let action, let id = word(args, "questionId") else { return .refused(badArgumentsError) }
+            guard let action, let id = ident(args, "questionId") else { return .refused(badArgumentsError) }
             return .command(.question(action, id))
-        case "setEveryoneSees": return some((args["on"] as? Bool).map { .setEveryoneSees($0) })
+        case "setEveryoneSees": return some(flag(args["on"]).map { .setEveryoneSees($0) })
         case "replyQuestion":
-            guard let id = word(args, "questionId"), let t = args["text"] as? String, case .ok(let clean) = QuestionsRules.cleanReply(t) else { return .refused(badArgumentsError) }
+            guard let id = ident(args, "questionId"), let t = args["text"] as? String, case .ok(let clean) = QuestionsRules.cleanReply(t) else { return .refused(badArgumentsError) }
             return .command(.replyQuestion(id, clean))
         case "editQuestion":
-            guard let id = word(args, "questionId"), let t = args["text"] as? String, case .ok(let clean) = QuestionsRules.cleanQuestion(t) else { return .refused(badArgumentsError) }
+            guard let id = ident(args, "questionId"), let t = args["text"] as? String, case .ok(let clean) = QuestionsRules.cleanQuestion(t) else { return .refused(badArgumentsError) }
             return .command(.editQuestion(id, clean))
         case "addQuestion":
             guard let t = args["text"] as? String, case .ok(let clean) = QuestionsRules.cleanQuestion(t) else { return .refused(badArgumentsError) }
             return .command(.addQuestion(clean))
-        case "allowKnock": return some(word(args, "knockId").map { .allowKnock($0) })
-        case "declineKnock": return some(word(args, "knockId").map { .declineKnock($0) })
+        case "allowKnock": return some(ident(args, "knockId").map { .allowKnock($0) })
+        case "declineKnock": return some(ident(args, "knockId").map { .declineKnock($0) })
         case "pickMic":
-            guard let id = args["micId"] as? String, id.count <= 400 else { return .refused(badArgumentsError) }
+            guard let id = args["micId"] as? String, id.count <= 200 else { return .refused(badArgumentsError) }
             return .command(.pickMic(id))
-        case "setMacSound": return some((args["on"] as? Bool).map { .setMacSound($0) })
+        case "setMacSound": return some(flag(args["on"]).map { .setMacSound($0) })
         case "clip":
             // Only the lengths the Mac offers: anything else is refused here, as the server refuses it too.
             guard let minutes = wholeNumber(args["minutes"]), ClipRules.isAllowed(minutes: minutes) else { return .refused(badArgumentsError) }
             return .command(.clip(minutes))
         case "toggleProjector": return .command(.toggleProjector)
-        case "pickSlide": return some(word(args, "slideId").map { .pickSlide($0) })
-        case "removeSlide": return some(word(args, "slideId").map { .removeSlide($0) })
+        case "pickSlide": return some(ident(args, "slideId").map { .pickSlide($0) })
+        case "removeSlide": return some(ident(args, "slideId").map { .removeSlide($0) })
         case "note":
             guard let t = args["text"] as? String else { return .refused(badArgumentsError) }
             let clean = t.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -422,8 +505,12 @@ enum CoHostRules {
         case .pickLayout(let id):
             if id == "custom" { return "Custom is the layout you have now." }
             return s.layoutCards.contains { $0.id == id } ? nil : "That layout is not here any more."
-        case .toggleCamera(let id): return s.cameras.contains { $0.id == id } ? nil : "That camera is not available."
-        case .removePresenter: return s.presenter.connected ? nil : "There is no presenter to remove."
+        case .toggleCamera(let id), .setCamera(let id, _): return s.cameras.contains { $0.id == id } ? nil : "That camera is not available."
+        case .removePresenter(let slot):
+            // With several presenters each has its own card, so a named slot can be checked; a standby one counts.
+            let cards = s.slideCards.filter(\.isPresenter)
+            let there = slot.flatMap { n in cards.count >= 2 ? cards.contains { $0.id == HotSwitchRules.role(slot: n) } : nil } ?? s.presenter.connected
+            return there ? nil : "There is no presenter to remove."
         case .clip: return s.clip.available ? nil : (s.clip.reason ?? ClipRules.bufferOffReason)
         case .goToSlide(let to):
             guard let slide = s.presenter.slide else { return "There are no slides to move through." }
@@ -446,6 +533,98 @@ enum CoHostRules {
 
     /// A co-host's note, saved with its name so the report says who wrote it.
     static func noteText(name: String, text: String) -> String { "\(name) (co-host): \(text)" }
+
+
+    // MARK: Roles (C10)
+
+    static let roleOperator = "operator"
+    static let roleModerator = "moderator"
+    static let maxOperators = 2
+    static let maxModerators = 15
+    static let makeOperatorTitle = "Make operator"
+    static let makeModeratorTitle = "Make moderator"
+
+    /// Invited operators only: the owner's web console is not counted against the two (L11).
+    static func operatorCount(_ people: [Person]) -> Int { people.filter { $0.role == roleOperator && !$0.isOwner }.count }
+    /// An operator seat is free (at most two operators at once).
+    static func canMakeOperator(_ people: [Person]) -> Bool { operatorCount(people) < maxOperators }
+    /// The role Allow gives: a moderator unless the host chose "Make operator" (offered only while a seat is free).
+    static func admitRole(makeOperator: Bool, people: [Person]) -> String {
+        makeOperator && canMakeOperator(people) ? roleOperator : roleModerator
+    }
+    static func roleTitle(_ role: String) -> String { role == roleModerator ? "Moderator" : "Operator" }
+    /// The button on a person's row: demote an operator, or promote a moderator (only while a seat is free). The owner's web console has none.
+    static func roleChange(of person: Person, among people: [Person]) -> (role: String, title: String)? {
+        if person.isOwner { return nil }
+        if person.role == roleOperator { return (roleModerator, makeModeratorTitle) }
+        return canMakeOperator(people) ? (roleOperator, makeOperatorTitle) : nil
+    }
+    static func admitBody(id: String, allow: Bool, role: String) -> Data? {
+        var o: [String: Any] = ["id": id, "allow": allow]
+        if allow { o["role"] = role == roleOperator ? roleOperator : roleModerator }
+        return try? JSONSerialization.data(withJSONObject: o, options: [.sortedKeys])
+    }
+    static func roleBody(id: String, role: String) -> Data? {
+        try? JSONSerialization.data(withJSONObject: ["id": id, "role": role == roleOperator ? roleOperator : roleModerator], options: [.sortedKeys])
+    }
+
+    // MARK: The loop's watchdog and its log (K6.4)
+
+    /// The host stream's keep-alive comes every 20 s: no event, no byte and no phase change for this long means the loop is stuck
+    /// (a half-open connection that never delivers an error), so it is cancelled and started again.
+    static let watchdogLimit: TimeInterval = 45
+    static let watchdogTick: TimeInterval = 5
+
+    static func watchdogExpired(lastActivity: TimeInterval, now: TimeInterval) -> Bool { now - lastActivity >= watchdogLimit }
+
+    enum LoopPhase: String, Equatable {
+        case openingRoom, roomReady, streamOpen, streamClosed, polling, waiting, restarted
+    }
+
+    /// One log line per phase change, so a silent loop cannot happen again.
+    static func phaseLine(_ phase: LoopPhase, detail: String? = nil) -> String {
+        let words: String
+        switch phase {
+        case .openingRoom: words = "opening the room"
+        case .roomReady: words = "the room is ready"
+        case .streamOpen: words = "the stream is open"
+        case .streamClosed: words = "the stream closed"
+        case .polling: words = "polling for actions"
+        case .waiting: words = "waiting before trying again"
+        case .restarted: words = "restarted by the watchdog"
+        }
+        guard let detail, !detail.isEmpty else { return "loop: \(words)" }
+        return "loop: \(words) (\(detail))"
+    }
+
+    static func watchdogLine(silentFor: TimeInterval, phase: LoopPhase) -> String {
+        phaseLine(.restarted, detail: "nothing heard for \(Int(silentFor)) s, last phase: \(phase.rawValue)")
+    }
+
+    // MARK: Acks (K6.1)
+
+    /// Whether the Mac sends `{id, ok:true, received:true}` the moment an action arrives. OFF until the service tells a received-ack
+    /// from the final one: today `POST /ack` takes ANY `ok:true` as the action's end (the page would stop waiting for the result).
+    static let sendsReceivedAck = true
+
+    static func ackBody(id: String, error: String? = nil, message: String? = nil, received: Bool = false) -> Data? {
+        var o: [String: Any] = ["id": id, "ok": received ? true : error == nil]
+        if received { o["received"] = true }
+        else if let error { o["error"] = error }
+        else if let message { o["message"] = message }
+        return try? JSONSerialization.data(withJSONObject: o, options: [.sortedKeys])
+    }
+
+    // MARK: Which actions run beside the queue (K6.2)
+
+    /// Slow ones (the service answers over the network, or a file is fetched) must not hold up the console commands behind them.
+    /// Console commands (record, pause, stop, layouts, slides, presenter, cameras, sound, projector) stay in arrival order (C2.6).
+    static func runsBesideQueue(_ command: Command) -> Bool {
+        switch command {
+        case .addQuestion, .editQuestion, .replyQuestion, .setEveryoneSees, .clip, .addSlide: return true
+        default: return false
+        }
+    }
 
     // MARK: Slides sent from a phone (C4: Add slide)
 
@@ -480,15 +659,17 @@ enum CoHostRules {
 
     /// The take's start (and where it paused), kept steady between snapshots so an unchanged take is an unchanged
     /// snapshot: the start moves only when it drifts by more than 1.5 s or the take paused or resumed.
-    static func takeClock(previous: TakeClock?, nowMs: Int64, elapsedMs: Int64?, paused: Bool) -> TakeClock? {
+    /// `pausedTotalMs`: the pauses that ended so far (the page's clock subtracts them from `takeStartedAt`, which is the real start, not a start moved
+    /// by the pauses). `pausedAtHint`: when the open pause began (the moment of the transition, not of this snapshot).
+    static func takeClock(previous: TakeClock?, nowMs: Int64, elapsedMs: Int64?, paused: Bool, pausedTotalMs: Int64 = 0, pausedAtHint: Int64? = nil) -> TakeClock? {
         guard let elapsedMs else { return nil }
         if paused {
-            let at = previous?.pausedAt ?? nowMs
-            let start = at - elapsedMs
+            let at = pausedAtHint ?? previous?.pausedAt ?? nowMs
+            let start = at - elapsedMs - pausedTotalMs
             if let p = previous, p.pausedAt != nil, abs(p.startedAt - start) < 1500 { return p }
             return TakeClock(startedAt: start, pausedAt: at)
         }
-        let start = nowMs - elapsedMs
+        let start = nowMs - elapsedMs - pausedTotalMs
         if let p = previous, p.pausedAt == nil, abs(p.startedAt - start) < 1500 { return p }
         return TakeClock(startedAt: start, pausedAt: nil)
     }
@@ -563,11 +744,20 @@ enum CoHostRules {
         var onAir: Bool, isPresenter: Bool
         var thumb: String?
         var thumbRev: Int
+        /// Hot switch (stage-webrtc S28): a presenter who is connected but not the one on air; only present (true) then.
+        var standby: Bool? = nil
+        /// The presenter's own name (the server names an auto section after the on-air presenter); only on presenter cards that have one.
+        var name: String? = nil
+        /// Which presenter slot (1 to 4) a presenter card is for, when there are several; the page sends it with a new section.
+        var slot: Int? = nil
 
         func encode(to e: Encoder) throws {
             var c = e.container(keyedBy: CodingKeys.self)
+            try c.encodeIfPresent(name, forKey: .name)
+            try c.encodeIfPresent(slot, forKey: .slot)
             try c.encode(id, forKey: .id); try c.encode(title, forKey: .title); try c.encode(onAir, forKey: .onAir)
             try c.encode(isPresenter, forKey: .isPresenter); try c.encode(thumb, forKey: .thumb); try c.encode(thumbRev, forKey: .thumbRev)
+            try c.encodeIfPresent(standby, forKey: .standby)
         }
     }
 
@@ -608,6 +798,8 @@ enum CoHostRules {
     struct Snapshot: Codable, Equatable {
         var macNow: Int64
         var sessionName: String
+        /// The signed-in host's name, so the crew sees it instead of "Host"; left out when unknown.
+        var hostName: String? = nil
         var recording: Bool, paused: Bool, countingDown: Bool, saving: Bool, takeBusy: Bool
         var takeStartedAt: Int64?
         var pausedAt: Int64?
@@ -647,6 +839,7 @@ enum CoHostRules {
         func encode(to e: Encoder) throws {
             var c = e.container(keyedBy: CodingKeys.self)
             try c.encode(macNow, forKey: .macNow); try c.encode(sessionName, forKey: .sessionName)
+            try c.encodeIfPresent(hostName, forKey: .hostName)
             try c.encode(recording, forKey: .recording); try c.encode(paused, forKey: .paused)
             try c.encode(countingDown, forKey: .countingDown); try c.encode(saving, forKey: .saving); try c.encode(takeBusy, forKey: .takeBusy)
             try c.encode(takeStartedAt, forKey: .takeStartedAt); try c.encode(pausedAt, forKey: .pausedAt)
@@ -673,6 +866,7 @@ enum CoHostRules {
     /// the console are made from the same things.
     struct Input {
         var sessionName = ""
+        var hostName: String?
         var recording = false, paused = false, countingDown = false, saving = false, takeBusy = false
         var recordHelp = "", pauseHelp = "", endHelp = ""
         var endAsk: EndAskInput?
@@ -720,7 +914,7 @@ enum CoHostRules {
 
     /// The console as C7.5 says it. `thumbs`: the thumbnail keys the service has uploaded, with their revisions (a card
     /// whose picture is not there names none, so the page never asks for what the server does not have).
-    static func snapshot(_ i: Input, clock: TakeClock?, nowMs: Int64, thumbs: [String: Int]) -> Snapshot {
+    static func snapshot(_ i: Input, clock: TakeClock?, nowMs: Int64, thumbs: [String: Int], pausedTotalMs: Int64 = 0) -> Snapshot {
         let phaseName: String, slide: SlidePosition?
         switch i.phase {
         case .waiting: phaseName = "waiting"; slide = nil
@@ -744,9 +938,14 @@ enum CoHostRules {
                               thumb: thumbs[key] == nil ? nil : key, thumbRev: thumbs[key] ?? 0)
         }
         let slides = i.slideCards.map { card -> SlideCard in
-            let key = thumbKey("slide", card.id)
+            // The Mac uploads ONE live presenter picture (`slide-presenter`): it is the on-air presenter's, whichever slot that is.
+            // A presenter who stands by has no picture here, only its name and "Standing by".
+            let key = card.isPresenter ? presenterThumbKey : thumbKey("slide", card.id)
+            let none = card.standby
             return SlideCard(id: card.id, title: card.title, onAir: card.onAir, isPresenter: card.isPresenter,
-                             thumb: thumbs[key] == nil ? nil : key, thumbRev: thumbs[key] ?? 0)
+                             thumb: none || thumbs[key] == nil ? nil : key, thumbRev: none ? 0 : thumbs[key] ?? 0,
+                             standby: card.isPresenter && card.standby ? true : nil,
+                             name: card.isPresenter ? card.person : nil, slot: card.slot)
         }
         // Newest first, at most 100: a long list must still fit one snapshot.
         let questions = i.questions.sorted { $0.created > $1.created }.prefix(maxQuestions).map {
@@ -759,9 +958,9 @@ enum CoHostRules {
                    detail: $0.detail, startedAt: $0.startedAt.map(ms), timeoutSec: endAskTimeoutSec)
         }
         return Snapshot(
-            macNow: nowMs, sessionName: i.sessionName,
+            macNow: nowMs, sessionName: i.sessionName, hostName: i.hostName,
             recording: i.recording, paused: i.paused, countingDown: i.countingDown, saving: i.saving, takeBusy: i.takeBusy,
-            takeStartedAt: clock?.startedAt, pausedAt: clock?.pausedAt, pausedTotalMs: 0,
+            takeStartedAt: clock?.startedAt, pausedAt: clock?.pausedAt, pausedTotalMs: Int(max(0, pausedTotalMs)),
             recordHelp: i.recordHelp, pauseHelp: i.pauseHelp, endHelp: i.endHelp, endAsk: ask,
             presenter: presenter, layoutCards: layouts, cameraShape: i.cameraShape, slideCards: slides,
             showJoinCard: i.showJoinCard, everyoneSees: i.everyoneSees,
@@ -818,20 +1017,45 @@ enum CoHostRules {
         var requests: [Request] = []
         var people: [Person] = []
         var problem: String?
+        /// "Allow owner remote control" (L11): on unless the host turned it off.
+        var ownerControl = true
     }
 
-    static let sectionTitle = "Co-hosts"
+    // MARK: The owner's console from the web (session-ledger.md L11)
+
+    /// "Ada": the name once, how the owner's own console from the web shows in the list; everybody else keeps their label.
+    static func personLabel(_ p: Person) -> String { p.isOwner ? p.name : p.label }
+    /// The line under the name: "Owner \u{00B7} Here now", else "Operator \u{00B7} Here now".
+    static func personRole(_ p: Person) -> String { p.isOwner ? "Owner" : roleTitle(p.role) }
+    static let ownerControlTitle = "Allow owner remote control"
+    static let ownerControlHelp = "Lets you open this session\u{2019}s console from the web, signed in as yourself, with no code. Turn it off and any web console is removed and none can open."
+    static let ownerControlKey = "greenroom.allowOwnerRemoteControl"
+    static func ownerRemoveHelp(_ name: String) -> String { "Closes \(name)\u{2019}s console on the web. It can be opened again from the web unless Allow owner remote control is off." }
+    static func ownerControlBody(allow: Bool) -> Data? { try? JSONSerialization.data(withJSONObject: ["allow": allow], options: [.sortedKeys]) }
+    /// What a stored setting means: on unless it was switched off (default on).
+    static func ownerControlAllowed(stored: Bool?) -> Bool { stored ?? true }
+    /// The list once the Mac switched remote control off: every web console of the owner is gone (the service removes them too).
+    static func withoutOwner(_ people: [Person]) -> [Person] { people.filter { !$0.isOwner } }
+
+    static let sectionTitle = "Crew"
     static let startingText = "Getting ready\u{2026}"
-    static let nobodyText = "Nobody has joined yet."
-    static let serviceHelp = "Co-hosts connect through a hosted service, so they can be on any network."
+    static let nobodyText = "Nobody has joined yet. Invite them by email: the crew joins by invite, signed in."
+    static let serviceHelp = "The crew connects through a hosted service, so they can be on any network."
     static let removeTitle = "Remove"
     static let unreachable = "Can\u{2019}t reach the co-host service. Trying again."
     static let didNotGoThrough = "That didn\u{2019}t go through. Check the connection."
     static let newCodeNote = "New code keeps co-hosts who are in."
 
     static func knockLine(_ label: String) -> String { "\(label) wants to co-host" }
-    static func removeHelp(_ name: String) -> String { "Signs \(name) out. They can ask to join again with the code." }
+    static func removeHelp(_ name: String) -> String { "Signs \(name) out. They can join again from their invite." }
     static func personDetail(_ p: Person) -> String { p.connected ? "Here now" : "Not connected" }
+    /// The one status under the name: "Owner \u{00B7} on the web" for the owner's own console, else "Operator \u{00B7} Here now".
+    static func personStatus(_ p: Person) -> String {
+        p.isOwner ? personRole(p) + " \u{00B7} " + (p.connected ? "on the web" : "not connected") : personRole(p) + " \u{00B7} " + personDetail(p)
+    }
+    /// The owner's row says Disconnect (it closes the web console, which can open again); everybody else is removed.
+    static func removeTitle(for p: Person) -> String { p.isOwner ? disconnectTitle : removeTitle }
+    static let disconnectTitle = "Disconnect"
 
     /// "Three co-hosts are already in" is the server's own sentence; anything else is the generic one.
     static func problemText(status: Int, data: Data) -> String {

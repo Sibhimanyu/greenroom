@@ -50,6 +50,7 @@ extension CoordinatorController: SessionRunHost {
         settings.recordsVoices = plan.voices
         settings.recordsOwnShareTrack = plan.ownShareTrackAlone
         settings.recordsPhoneMic = PhoneMicRules.takeWantsPhoneMic(pairedPhones: wifiCamera.pairedCount)   // R122
+        settings.extraMics = extraMicPicks()   // docs/specs/multiple-mics.md
         settings.voiceOwnerName = zoomChatClient.myName ?? ""
         settings.voiceOwnerUserID = zoomChatClient.myUserID ?? 0
         settings.voiceNameLookup = { [weak self] id, done in
@@ -76,6 +77,8 @@ extension CoordinatorController: SessionRunHost {
     }
 
     func takeIsRolling(wantsMeetingAudio: Bool) {
+        SessionLibrary.shared.takeClock = { [weak self] in self?.recorder?.elapsedMilliseconds }
+        SessionLibrary.shared.takeBegan()
         refreshSoundRoutes()
         if let recorder { startLayerEvents(recorder) }
         if wantsMeetingAudio, let recorder { startMeetingAudio(for: recorder) }

@@ -44,10 +44,10 @@
   var QA = { text: "How does the grading work for the group project?", name: "Priya" };
   var QB = { text: "Could you walk us through how the final grade is worked out, and whether the group project counts for more than the individual assignments or the same?", name: "Daniel Okonkwo" };
 
-  var site = /\.catalystappsail\.in$/.test(location.hostname) ? location.origin : "https://greenroom.onslate.in";   // this page's own address
+  var site = location.origin;   // this page's own address
   if (!stage) {
     document.body.className = "motion";
-    document.body.innerHTML = '<div class="m-wrap"><div class="m-bar" id="bar"></div><iframe class="m-frame" id="frame" src="motion.html?stage=1" title="Room screen preview"></iframe>' +
+    document.body.innerHTML = '<div class="m-wrap"><div class="m-bar" id="bar"></div><iframe class="m-frame" id="frame" src="motion.html?stage=1" title="Audience screen preview"></iframe>' +
       '<p class="m-note">The room picture is fake; the cards are the real overlay code. "Slow motion" plays everything 4 times slower.</p></div>';
     var frame = document.getElementById("frame"), bar = document.getElementById("bar"), timers = [];
     var send = function (m) { frame.contentWindow.postMessage(m, "*"); };

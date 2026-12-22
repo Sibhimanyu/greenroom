@@ -3,7 +3,7 @@
 <div id="chrome">
 <header class="bar">
   <a class="brand" href="/" aria-label="Greenroom home">
-    <picture><source media="(prefers-color-scheme: dark)" srcset="/logo-dark.svg">
+    <picture>
       <img class="logo" src="/logo.svg" alt="Greenroom" width="120" height="29">
     </picture>
   </a>
@@ -11,45 +11,57 @@
   <p id="chip" class="chip" data-state="connecting" role="status" hidden><span class="dot"></span><span id="chipText" class="sr">Connecting</span></p>
 </header>
 
+<p id="hostLost" class="hostlost" role="status" hidden></p>
+
 <main id="main">
   <section id="codeScreen" class="screen" aria-labelledby="codeTitle">
-    <picture><source media="(prefers-color-scheme: dark)" srcset="/mark-dark.svg"><img class="mark" src="/mark.svg" alt="" width="56" height="58"></picture>
-    <h1 id="codeTitle">Present on the big screen</h1>
+    <picture><img class="mark" src="/mark.svg" alt="" width="56" height="58"></picture>
+    <h1 id="codeTitle">Present on the audience screen</h1>
     <p class="lede">Enter the code from Greenroom.</p>
     <form id="codeForm" class="form" autocomplete="off" novalidate>
       <div id="boxes" class="boxes" role="group" aria-label="Code, six digits"></div>
       <input id="pcode" type="hidden">
-      <label class="namefield" for="pname"><span>Your name <em>optional</em></span>
-        <input id="pname" type="text" autocomplete="name" maxlength="40" placeholder="So the host knows it is you" enterkeyhint="go"></label>
+      <label class="namefield" for="pname"><span>Your name</span>
+        <input id="pname" type="text" autocomplete="name" maxlength="40" placeholder="So the host knows who is knocking" enterkeyhint="go" required aria-required="true">
+        <span id="pnameMsg" class="fieldmsg" role="alert"></span></label>
       <button id="codeBtn" class="btn primary wide" type="submit"><span class="spin" aria-hidden="true"></span><span class="t">Ask to present</span></button>
     </form>
     <p id="codeMsg" class="msg" role="status"></p>
+    <div id="inviteBox" class="invitebox" hidden>
+      <p id="inviteLine" class="lede"></p>
+      <button id="inviteBtn" class="btn wide" type="button">Join as presenter</button>
+      <p id="inviteMsg" class="msg" role="status"></p>
+    </div>
+    <p class="fbkrow"><button type="button" class="fbk" data-heresay-open><span data-heresay-mark="currentColor"></span>App feedback</button></p>
   </section>
 
   <section id="start" class="screen" hidden aria-labelledby="startTitle">
-    <picture><source media="(prefers-color-scheme: dark)" srcset="/mark-dark.svg"><img class="mark" src="/mark.svg" alt="" width="56" height="58"></picture>
-    <h1 id="startTitle" tabindex="-1">Present on the big screen</h1>
+    <picture><img class="mark" src="/mark.svg" alt="" width="56" height="58"></picture>
+    <h1 id="startTitle" tabindex="-1">Present on the audience screen</h1>
     <p id="startLine" class="lede startcode"></p>
     <div class="form">
-      <label class="namefield" for="startName"><span>Your name <em>optional</em></span>
-        <input id="startName" type="text" autocomplete="name" maxlength="40" placeholder="So the host knows it is you" enterkeyhint="go"></label>
+      <label class="namefield" for="startName"><span>Your name</span>
+        <input id="startName" type="text" autocomplete="name" maxlength="40" placeholder="So the host knows who is knocking" enterkeyhint="go" required aria-required="true">
+        <span id="startNameMsg" class="fieldmsg" role="alert"></span></label>
       <button id="startBtn" class="btn primary wide" type="button">Start</button>
       <button id="startOther" class="textbtn" type="button">Use a different code</button>
     </div>
+    <p class="fbkrow"><button type="button" class="fbk" data-heresay-open><span data-heresay-mark="currentColor"></span>App feedback</button></p>
   </section>
 
   <section id="trouble" class="screen" hidden aria-labelledby="troubleTitle">
-    <picture><source media="(prefers-color-scheme: dark)" srcset="/mark-dark.svg"><img class="mark still" src="/mark.svg" alt="" width="56" height="58"></picture>
+    <picture><img class="mark still" src="/mark.svg" alt="" width="56" height="58"></picture>
     <h1 id="troubleTitle" tabindex="-1">That didn&rsquo;t work</h1>
     <p id="troubleLine" class="lede" role="alert"></p>
     <div class="row">
       <button id="troubleAgain" class="btn primary" type="button">Try again</button>
       <button id="troubleOther" class="textbtn" type="button">Use a different code</button>
     </div>
+    <p class="fbkrow"><button type="button" class="fbk" data-heresay-open><span data-heresay-mark="currentColor"></span>App feedback</button></p>
   </section>
 
   <section id="knock" class="screen" hidden aria-labelledby="knockHead">
-    <picture><source media="(prefers-color-scheme: dark)" srcset="/mark-dark.svg"><img id="knockMark" class="mark pulse" src="/mark.svg" alt="" width="56" height="58"></picture>
+    <picture><img id="knockMark" class="mark pulse" src="/mark.svg" alt="" width="56" height="58"></picture>
     <h1 id="knockHead" tabindex="-1">Waiting for the host to let you in&hellip;</h1>
     <p class="quiet"><span id="knockCode" class="mono"></span> &middot; <span id="knockName"></span></p>
     <div class="row">
@@ -60,7 +72,7 @@
 
   <section id="connect" class="screen" hidden aria-labelledby="connectTitle">
     <div id="orb" class="orb" data-s="busy" aria-hidden="true">
-      <picture><source media="(prefers-color-scheme: dark)" srcset="/mark-dark.svg"><img class="mark" src="/mark.svg" alt="" width="56" height="58"></picture>
+      <picture><img class="mark" src="/mark.svg" alt="" width="56" height="58"></picture>
       <svg class="tick" viewBox="0 0 24 24" width="36" height="36"><path d="M6 12.5l4 4 8-9" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>
     </div>
     <h1 id="connectTitle" tabindex="-1">Connecting to the Mac&hellip;</h1>
@@ -72,18 +84,23 @@
   </section>
 
   <section id="ownwin" class="screen" hidden aria-labelledby="ownwinTitle">
-    <picture><source media="(prefers-color-scheme: dark)" srcset="/mark-dark.svg"><img class="mark" src="/mark.svg" alt="" width="56" height="58"></picture>
+    <picture><img class="mark" src="/mark.svg" alt="" width="56" height="58"></picture>
     <h1 id="ownwinTitle" tabindex="-1">Greenroom is in its own window</h1>
-    <p id="ownwinLine" class="lede">So only that window moves to the big screen. Your other tabs stay here.</p>
+    <p id="ownwinLine" class="lede">So only that window moves to the audience screen. Your other tabs stay here.</p>
     <div class="row">
       <p id="ownwinConn" class="ownconn" data-dot="wait" hidden><span class="dot"></span><span id="ownwinConnText"></span></p>
       <button id="ownwinStop" class="btn wide ownstop" type="button" hidden>Stop presenting</button>
-      <button id="ownwinBack" class="btn wide" type="button" hidden>Put it back on the big screen</button>
+      <button id="ownwinBack" class="btn wide" type="button" hidden>Put it back on the audience screen</button>
       <button id="ownwinCtl" class="textbtn" type="button" hidden>Show controls</button>
       <button id="ownwinShow" class="btn primary wide" type="button">Show the Greenroom window</button>
       <button id="ownwinHere" class="textbtn" type="button">Present from this tab instead</button>
-      <p id="ownwinNote" class="quiet ownnote">Go will then move this whole window, with its tabs, to the big screen.</p>
+      <p id="ownwinNote" class="quiet ownnote">Go will then move this whole window, with its tabs, to the audience screen.</p>
     </div>
+  </section>
+
+  <section id="endedScreen" class="screen" hidden aria-labelledby="endedTitle">
+    <picture><img class="mark still" src="/mark.svg" alt="" width="56" height="58"></picture>
+    <h1 id="endedTitle" tabindex="-1" role="status">Session ended. Thank you.</h1>
   </section>
 
   <section id="ready" class="screen" hidden aria-labelledby="readyTitle">
@@ -95,7 +112,7 @@
 
     <div id="cap" class="cap">
       <div id="steps" class="steps" aria-hidden="true" hidden></div>
-      <h1 id="readyTitle" tabindex="-1">Plug in the big screen</h1>
+      <h1 id="readyTitle" tabindex="-1">Plug in the audience screen</h1>
       <p id="readyLine" class="lede"></p>
       <button id="fixBtn" class="textbtn fixbtn" type="button" hidden>Show me where</button>
 
@@ -112,11 +129,12 @@
         <button id="stepNo" class="btn wide" type="button" hidden>No</button>
       </div>
       <p id="copyLink" class="quiet copylink" hidden></p>
-      <p id="liveStatus" class="livestatus" hidden><span id="pill" class="pill" data-state="connecting"><span class="dot"></span><span id="pillText">Connecting&hellip;</span></span></p>
+      <p id="liveStatus" class="livestatus" hidden><span id="pill" class="pill" data-state="connecting"><span class="dot"></span><span id="pillText">Connecting&hellip;</span></span><span id="roleBadge" class="rolebadge" hidden></span></p>
+      <p id="roleLine" class="quiet roleline" hidden></p>
       <p id="allowHelp" class="quiet" hidden></p>
       <button id="ctlBtn" class="textbtn" type="button" hidden>Open controls on this laptop</button>
       <p id="ctlNote" class="quiet" hidden>Your browser blocked the controls window. Allow pop-ups for this page, then press the button.</p>
-      <p id="stoppedLine" class="quiet" hidden>Presentation stopped. Nothing is going to the big screen.</p>
+      <p id="stoppedLine" class="quiet" hidden>Presentation stopped. Nothing is going to the audience screen.</p>
       <p id="error" class="error" role="alert" hidden></p>
       <button id="errorAgain" class="btn" type="button" hidden>Share again</button>
     </div>
@@ -130,13 +148,13 @@
 </div>
 
 <div id="stage">
-  <section id="room" class="stagescreen room" aria-label="The big screen">
+  <section id="room" class="stagescreen room" aria-label="The audience screen">
     <div id="roomFrame"><video id="roomVideo" muted playsinline autoplay disablepictureinpicture></video></div>
   </section>
 
   <div id="hsStage" class="hsl hsfull" hidden aria-hidden="true"></div>
 
-  <!-- The way out on the big screen (S13.10): shown for 2.5 s after the mouse moves here while live and full screen, never in the capture. -->
+  <!-- The way out on the audience screen (S13.10): shown for 2.5 s after the mouse moves here while live and full screen, never in the capture. -->
   <div id="exitBar" class="exitbar" role="toolbar" aria-label="Presenting controls" data-show="0">
     <button id="exitStop" class="xb stop" type="button" tabindex="-1">Stop presenting</button>
     <button id="exitFs" class="xb" type="button" tabindex="-1">Exit full screen</button>

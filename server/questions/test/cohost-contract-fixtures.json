@@ -1,0 +1,478 @@
+{
+  "about": "One contract for crew actions and the room snapshot: the server (cohost-contract.test.js) and the Mac (Tests/CoHostContractTests.swift) both run it.",
+  "actions": [
+    {"type": "record", "cap": "record", "valid": [{"args": {}, "mac": ["record"]}], "invalid": []},
+    {"type": "togglePause", "cap": "record", "valid": [{"args": {}, "mac": ["togglePause"]}], "invalid": []},
+    {"type": "stopRecording", "cap": "record", "valid": [{"args": {}, "mac": ["stopRecording"]}], "invalid": []},
+    {"type": "keepRecording", "cap": "record", "valid": [{"args": {}, "mac": ["keepRecording"]}], "invalid": []},
+    {
+      "type": "setPaused",
+      "cap": "record",
+      "valid": [{"args": {"on": true}, "mac": ["setPaused", true]}, {"args": {"on": false}, "mac": ["setPaused", false]}],
+      "invalid": [{}, {"on": "yes"}, {"on": 1}, {"on": null}]
+    },
+    {
+      "type": "pickLayout",
+      "cap": "layout",
+      "valid": [{"args": {"preset": "side-by-side"}, "mac": ["pickLayout", "side-by-side"]}],
+      "invalid": [{}, {"preset": ""}, {"preset": 7}, {"preset": "has space"}, {"preset": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"}]
+    },
+    {
+      "type": "toggleCamera",
+      "cap": "cameras",
+      "valid": [{"args": {"cameraId": "cam 1"}, "mac": ["toggleCamera", "cam 1"]}],
+      "invalid": [
+        {},
+        {"cameraId": ""},
+        {
+          "cameraId": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+        }
+      ]
+    },
+    {
+      "type": "setCamera",
+      "cap": "cameras",
+      "valid": [{"args": {"cameraId": "cam1", "on": false}, "mac": ["setCamera", "cam1", false]}],
+      "invalid": [{"cameraId": "cam1"}, {"on": true}, {"cameraId": "cam1", "on": 1}]
+    },
+    {
+      "type": "setProjector",
+      "cap": "projector",
+      "valid": [{"args": {"on": true}, "mac": ["setProjector", true]}, {"args": {"on": false}, "mac": ["setProjector", false]}],
+      "invalid": [{}, {"on": "yes"}, {"on": 1}, {"on": null}]
+    },
+    {"type": "toggleProjector", "cap": "projector", "valid": [{"args": {}, "mac": ["toggleProjector"]}], "invalid": []},
+    {"type": "usePresentation", "cap": "screen", "valid": [{"args": {}, "mac": ["usePresentation"]}], "invalid": []},
+    {"type": "stopPresenting", "cap": "presenter", "valid": [{"args": {}, "mac": ["stopPresenting"]}], "invalid": []},
+    {
+      "type": "removePresenter",
+      "cap": "presenter",
+      "valid": [
+        {"args": {}, "mac": ["removePresenter", null]},
+        {"args": {"slot": 1}, "mac": ["removePresenter", 1]},
+        {"args": {"slot": 2}, "mac": ["removePresenter", 2]},
+        {"args": {"slot": 4}, "mac": ["removePresenter", 4]}
+      ],
+      "invalid": [{"slot": 0}, {"slot": 5}, {"slot": 2.5}, {"slot": "2"}, {"slot": null}, {"slot": true}]
+    },
+    {
+      "type": "goToSlide",
+      "cap": "screen",
+      "valid": [{"args": {"to": 0}, "mac": ["goToSlide", 0]}, {"args": {"to": 12}, "mac": ["goToSlide", 12]}],
+      "invalid": [{}, {"to": -1}, {"to": 100001}, {"to": "2"}, {"to": 2.5}, {"to": true}]
+    },
+    {
+      "type": "setJoinCard",
+      "cap": "joinCard",
+      "valid": [{"args": {"on": true}, "mac": ["setJoinCard", true]}, {"args": {"on": false}, "mac": ["setJoinCard", false]}],
+      "invalid": [{}, {"on": "yes"}, {"on": 1}, {"on": null}]
+    },
+    {"type": "clearQuestion", "cap": "questions", "valid": [{"args": {}, "mac": ["clearQuestion"]}], "invalid": []},
+    {
+      "type": "question",
+      "cap": "questions",
+      "valid": [
+        {"args": {"action": "show", "questionId": "123456"}, "mac": ["question", "show", "123456"]},
+        {"args": {"action": "hide", "questionId": "123456"}, "mac": ["question", "hide", "123456"]},
+        {"args": {"action": "answered", "questionId": "123456"}, "mac": ["question", "answered", "123456"]},
+        {"args": {"action": "remove", "questionId": "123456"}, "mac": ["question", "remove", "123456"]},
+        {"args": {"action": "reopen", "questionId": "123456"}, "mac": ["question", "reopen", "123456"]},
+        {"args": {"action": "restore", "questionId": "123456"}, "mac": ["question", "restore", "123456"]}
+      ],
+      "invalid": [{"action": "purge", "questionId": "123456"}, {"action": "show"}, {"questionId": "123456"}]
+    },
+    {"type": "startFresh", "cap": "startFresh", "valid": [{"args": {}, "mac": ["startFresh"]}], "invalid": []},
+    {
+      "type": "setEveryoneSees",
+      "cap": "questions",
+      "valid": [{"args": {"on": true}, "mac": ["setEveryoneSees", true]}, {"args": {"on": false}, "mac": ["setEveryoneSees", false]}],
+      "invalid": [{}, {"on": "yes"}, {"on": 1}, {"on": null}]
+    },
+    {
+      "type": "replyQuestion",
+      "cap": "questions",
+      "valid": [
+        {"args": {"questionId": "123456", "text": " thanks\n all "}, "mac": ["replyQuestion", "123456", "thanks all"], "clean": {"questionId": "123456", "text": "thanks all"}},
+        {"args": {"questionId": "123456", "text": ""}, "mac": ["replyQuestion", "123456", ""]}
+      ],
+      "invalid": [
+        {"text": "no id"},
+        {"questionId": "123456"},
+        {
+          "questionId": "123456",
+          "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+        }
+      ]
+    },
+    {
+      "type": "editQuestion",
+      "cap": "questions",
+      "valid": [{"args": {"questionId": "123456", "text": "  Fixed   words "}, "mac": ["editQuestion", "123456", "Fixed words"], "clean": {"questionId": "123456", "text": "Fixed words"}}],
+      "invalid": [
+        {"text": "no id"},
+        {"questionId": "123456", "text": "   "},
+        {
+          "questionId": "123456",
+          "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+        }
+      ]
+    },
+    {
+      "type": "addQuestion",
+      "cap": "questions",
+      "valid": [{"args": {"text": "  Why now?  "}, "mac": ["addQuestion", "Why now?"], "clean": {"text": "Why now?"}}],
+      "invalid": [
+        {},
+        {"text": "   "},
+        {
+          "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+        }
+      ]
+    },
+    {
+      "type": "allowKnock",
+      "cap": "presenter",
+      "valid": [{"args": {"knockId": "k:1"}, "mac": ["allowKnock", "k:1"]}],
+      "invalid": [{}, {"knockId": ""}, {"knockId": 7}, {"knockId": "has space"}, {"knockId": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"}]
+    },
+    {
+      "type": "declineKnock",
+      "cap": "presenter",
+      "valid": [{"args": {"knockId": "k_2"}, "mac": ["declineKnock", "k_2"]}],
+      "invalid": [{}, {"knockId": ""}, {"knockId": 7}, {"knockId": "has space"}, {"knockId": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"}]
+    },
+    {
+      "type": "pickMic",
+      "cap": "sound",
+      "valid": [{"args": {"micId": ""}, "mac": ["pickMic", ""]}, {"args": {"micId": "BuiltIn Mic:0"}, "mac": ["pickMic", "BuiltIn Mic:0"]}],
+      "invalid": [
+        {},
+        {"micId": 3},
+        {
+          "micId": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+        }
+      ]
+    },
+    {
+      "type": "setMacSound",
+      "cap": "sound",
+      "valid": [{"args": {"on": true}, "mac": ["setMacSound", true]}, {"args": {"on": false}, "mac": ["setMacSound", false]}],
+      "invalid": [{}, {"on": "yes"}, {"on": 1}, {"on": null}]
+    },
+    {
+      "type": "clip",
+      "cap": "clip",
+      "valid": [{"args": {"minutes": 1}, "mac": ["clip", 1]}, {"args": {"minutes": 2}, "mac": ["clip", 2]}, {"args": {"minutes": 5}, "mac": ["clip", 5]}],
+      "invalid": [{}, {"minutes": 3}, {"minutes": "2"}, {"minutes": true}]
+    },
+    {
+      "type": "pickSlide",
+      "cap": "slides",
+      "valid": [{"args": {"slideId": "presenter2"}, "mac": ["pickSlide", "presenter2"]}],
+      "invalid": [{}, {"slideId": ""}, {"slideId": 7}, {"slideId": "has space"}, {"slideId": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"}]
+    },
+    {
+      "type": "removeSlide",
+      "cap": "slides",
+      "valid": [{"args": {"slideId": "s-1"}, "mac": ["removeSlide", "s-1"]}],
+      "invalid": [{}, {"slideId": ""}, {"slideId": 7}, {"slideId": "has space"}, {"slideId": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"}]
+    },
+    {
+      "type": "note",
+      "cap": "notes",
+      "valid": [{"args": {"text": "  hi "}, "mac": ["note", "hi"], "clean": {"text": "hi"}}],
+      "invalid": [
+        {},
+        {"text": "   "},
+        {
+          "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+        }
+      ]
+    }
+  ],
+  "serverActions": [{"type": "addSlide", "cap": "slides", "args": {"uploadId": "abc123", "name": "a.png", "size": 10, "mime": "image/png"}, "mac": ["addSlide", "abc123", "a.png", 10, "image/png"]}],
+  "refused": [
+    {"type": "end", "server": "Only the host can end the session.", "mac": "Only the host can end the session."},
+    {"type": "copyQuestionsLink", "server": "unknown action", "mac": "That needs the Mac."},
+    {"type": "addCamera", "server": "unknown action", "mac": "That needs the Mac."},
+    {"type": "commitNote", "server": "unknown action", "mac": "That needs the Mac."},
+    {"type": "dropSlides", "server": "unknown action", "mac": "That needs the Mac."},
+    {"type": "toggleSlideCamera", "server": "unknown action", "mac": "The Mac does not know that action."},
+    {"type": "setSlideCamera", "server": "unknown action", "mac": "The Mac does not know that action."},
+    {"type": "markMoment", "server": "unknown action", "mac": "The Mac does not know that action."}
+  ],
+  "states": [
+    {
+      "name": "idle, nobody presenting",
+      "state": {
+        "macNow": 1800000000000,
+        "sessionName": "Intro to Rust",
+        "recording": false,
+        "paused": false,
+        "countingDown": false,
+        "saving": false,
+        "takeBusy": false,
+        "takeStartedAt": null,
+        "pausedAt": null,
+        "pausedTotalMs": 0,
+        "recordHelp": "Record",
+        "pauseHelp": "Pause",
+        "endHelp": "End",
+        "endAsk": null,
+        "presenter": {
+          "phase": "waiting",
+          "text": "Waiting for a presenter",
+          "tone": "quiet",
+          "code": "483920",
+          "slide": null,
+          "prevTarget": null,
+          "nextTarget": null,
+          "knock": null,
+          "inRecording": false,
+          "tile": "No presenter",
+          "connected": false,
+          "stats": null
+        },
+        "layoutCards": [{"id": "side-by-side", "title": "Side by side", "selected": true, "thumb": "layout-side-by-side", "thumbRev": 2}],
+        "cameraShape": "rounded",
+        "slideCards": [{"id": "presenter", "title": "Presenter’s screen", "onAir": true, "isPresenter": true, "thumb": null, "thumbRev": 0}],
+        "showJoinCard": false,
+        "everyoneSees": false,
+        "shownQuestion": null,
+        "questions": [],
+        "questionsNote": null,
+        "questionsProblem": null,
+        "questionsLink": null,
+        "cameras": [{"id": "c1", "name": "FaceTime", "symbol": "camera", "on": true, "detail": ""}],
+        "cameraNote": null,
+        "microphones": [{"id": "m1", "name": "Mic"}],
+        "micSelection": "",
+        "micName": "Mic",
+        "macSound": false,
+        "recordsMacSound": false,
+        "phoneMic": null,
+        "projector": {"title": "Audience screen", "compactTitle": "Screen", "lit": false, "enabled": true, "help": ""},
+        "notesSaved": 0,
+        "noteStamp": "0:00",
+        "clip": {"available": false, "reason": "Turn on the clip buffer."}
+      },
+      "web": {
+        "mode": "idle",
+        "recordWords": "Not recording",
+        "askConfirmType": null,
+        "removePresenterEnabled": false,
+        "usePresentationEnabled": false,
+        "clipAvailable": false,
+        "takeSeconds": null,
+        "onAirName": "",
+        "sectionPresenters": []
+      }
+    },
+    {
+      "name": "paused, two presenters",
+      "state": {
+        "macNow": 1800000000000,
+        "sessionName": "Intro to Rust",
+        "recording": true,
+        "paused": true,
+        "countingDown": false,
+        "saving": false,
+        "takeBusy": false,
+        "takeStartedAt": 1799999900000,
+        "pausedAt": 1799999960000,
+        "pausedTotalMs": 5000,
+        "recordHelp": "Record",
+        "pauseHelp": "Pause",
+        "endHelp": "End",
+        "endAsk": null,
+        "presenter": {
+          "phase": "slides",
+          "text": "Slide 3 of 12",
+          "tone": "live",
+          "code": "483920",
+          "slide": {"current": 3, "count": 12},
+          "prevTarget": 1,
+          "nextTarget": 3,
+          "knock": {"id": "k1", "label": "Ravi", "browser": "Chrome 131 on macOS"},
+          "inRecording": true,
+          "tile": "Slides",
+          "connected": true,
+          "stats": null
+        },
+        "layoutCards": [{"id": "side-by-side", "title": "Side by side", "selected": true, "thumb": "layout-side-by-side", "thumbRev": 2}],
+        "cameraShape": "rounded",
+        "slideCards": [
+          {"id": "presenter", "title": "Asha", "onAir": true, "isPresenter": true, "thumb": null, "thumbRev": 0, "name": "Asha", "slot": 1},
+          {"id": "presenter2", "title": "Ravi", "onAir": false, "isPresenter": true, "thumb": null, "thumbRev": 0, "name": "Ravi", "slot": 2, "standby": true},
+          {"id": "s1", "title": "Intro", "onAir": false, "isPresenter": false, "thumb": null, "thumbRev": 0}
+        ],
+        "showJoinCard": true,
+        "everyoneSees": false,
+        "shownQuestion": {"id": "123456", "text": "Why?", "name": "Asha"},
+        "questions": [{"id": "123456", "text": "Why?", "name": "Asha", "votes": 2, "status": "shown", "created": "2027-01-15T08:00:00Z", "reply": "", "shownAt": 1799999950000}],
+        "questionsNote": null,
+        "questionsProblem": null,
+        "questionsLink": null,
+        "cameras": [{"id": "c1", "name": "FaceTime", "symbol": "camera", "on": true, "detail": ""}],
+        "cameraNote": null,
+        "microphones": [{"id": "m1", "name": "Mic"}],
+        "micSelection": "",
+        "micName": "Mic",
+        "macSound": false,
+        "recordsMacSound": false,
+        "phoneMic": null,
+        "projector": {"title": "Audience screen", "compactTitle": "Screen", "lit": false, "enabled": true, "help": ""},
+        "notesSaved": 0,
+        "noteStamp": "0:00",
+        "clip": {"available": true, "reason": null}
+      },
+      "web": {
+        "mode": "recording",
+        "recordWords": "Paused",
+        "askConfirmType": null,
+        "removePresenterEnabled": true,
+        "usePresentationEnabled": true,
+        "clipAvailable": true,
+        "takeSeconds": 55,
+        "onAirName": "Asha",
+        "sectionPresenters": [{"name": "Asha", "slot": 1}, {"name": "Ravi", "slot": 2}]
+      }
+    },
+    {
+      "name": "the Mac asks whether to stop",
+      "state": {
+        "macNow": 1800000000000,
+        "sessionName": "Intro to Rust",
+        "recording": true,
+        "paused": false,
+        "countingDown": false,
+        "saving": false,
+        "takeBusy": false,
+        "takeStartedAt": 1799999900000,
+        "pausedAt": null,
+        "pausedTotalMs": 5000,
+        "recordHelp": "Record",
+        "pauseHelp": "Pause",
+        "endHelp": "End",
+        "endAsk": {"kind": "stopRecording", "title": "Stop recording?", "keep": "Keep recording", "confirm": "Stop", "detail": "", "startedAt": 1799999999000, "timeoutSec": 8},
+        "presenter": {
+          "phase": "slides",
+          "text": "Slide 3 of 12",
+          "tone": "live",
+          "code": "483920",
+          "slide": {"current": 3, "count": 12},
+          "prevTarget": 1,
+          "nextTarget": 3,
+          "knock": {"id": "k1", "label": "Ravi", "browser": "Chrome 131 on macOS"},
+          "inRecording": true,
+          "tile": "Slides",
+          "connected": true,
+          "stats": null
+        },
+        "layoutCards": [{"id": "side-by-side", "title": "Side by side", "selected": true, "thumb": "layout-side-by-side", "thumbRev": 2}],
+        "cameraShape": "rounded",
+        "slideCards": [
+          {"id": "presenter", "title": "Asha", "onAir": true, "isPresenter": true, "thumb": null, "thumbRev": 0, "name": "Asha", "slot": 1},
+          {"id": "presenter2", "title": "Ravi", "onAir": false, "isPresenter": true, "thumb": null, "thumbRev": 0, "name": "Ravi", "slot": 2, "standby": true},
+          {"id": "s1", "title": "Intro", "onAir": false, "isPresenter": false, "thumb": null, "thumbRev": 0}
+        ],
+        "showJoinCard": true,
+        "everyoneSees": false,
+        "shownQuestion": {"id": "123456", "text": "Why?", "name": "Asha"},
+        "questions": [{"id": "123456", "text": "Why?", "name": "Asha", "votes": 2, "status": "shown", "created": "2027-01-15T08:00:00Z", "reply": "", "shownAt": 1799999950000}],
+        "questionsNote": null,
+        "questionsProblem": null,
+        "questionsLink": null,
+        "cameras": [{"id": "c1", "name": "FaceTime", "symbol": "camera", "on": true, "detail": ""}],
+        "cameraNote": null,
+        "microphones": [{"id": "m1", "name": "Mic"}],
+        "micSelection": "",
+        "micName": "Mic",
+        "macSound": false,
+        "recordsMacSound": false,
+        "phoneMic": null,
+        "projector": {"title": "Audience screen", "compactTitle": "Screen", "lit": false, "enabled": true, "help": ""},
+        "notesSaved": 0,
+        "noteStamp": "0:00",
+        "clip": {"available": true, "reason": null}
+      },
+      "web": {
+        "mode": "recording",
+        "recordWords": "Recording",
+        "askConfirmType": "stopRecording",
+        "removePresenterEnabled": true,
+        "usePresentationEnabled": true,
+        "clipAvailable": true,
+        "takeSeconds": 95,
+        "onAirName": "Asha",
+        "sectionPresenters": [{"name": "Asha", "slot": 1}, {"name": "Ravi", "slot": 2}]
+      }
+    },
+    {
+      "name": "the host is ending, one presenter card",
+      "state": {
+        "macNow": 1800000000000,
+        "sessionName": "Intro to Rust",
+        "recording": false,
+        "paused": false,
+        "countingDown": false,
+        "saving": false,
+        "takeBusy": false,
+        "takeStartedAt": null,
+        "pausedAt": null,
+        "pausedTotalMs": 0,
+        "recordHelp": "Record",
+        "pauseHelp": "Pause",
+        "endHelp": "End",
+        "endAsk": {"kind": "endSession", "title": "End the session?", "keep": "Keep going", "confirm": "End", "detail": "", "startedAt": null, "timeoutSec": 8},
+        "presenter": {
+          "phase": "waiting",
+          "text": "Waiting for a presenter",
+          "tone": "quiet",
+          "code": "483920",
+          "slide": null,
+          "prevTarget": null,
+          "nextTarget": null,
+          "knock": null,
+          "inRecording": false,
+          "tile": "No presenter",
+          "connected": false,
+          "stats": null
+        },
+        "layoutCards": [{"id": "side-by-side", "title": "Side by side", "selected": true, "thumb": "layout-side-by-side", "thumbRev": 2}],
+        "cameraShape": "rounded",
+        "slideCards": [{"id": "presenter", "title": "Presenter’s screen", "onAir": true, "isPresenter": true, "thumb": null, "thumbRev": 0, "name": "Meera"}],
+        "showJoinCard": false,
+        "everyoneSees": false,
+        "shownQuestion": null,
+        "questions": [],
+        "questionsNote": null,
+        "questionsProblem": null,
+        "questionsLink": null,
+        "cameras": [{"id": "c1", "name": "FaceTime", "symbol": "camera", "on": true, "detail": ""}],
+        "cameraNote": null,
+        "microphones": [{"id": "m1", "name": "Mic"}],
+        "micSelection": "",
+        "micName": "Mic",
+        "macSound": false,
+        "recordsMacSound": false,
+        "phoneMic": null,
+        "projector": {"title": "Audience screen", "compactTitle": "Screen", "lit": false, "enabled": true, "help": ""},
+        "notesSaved": 0,
+        "noteStamp": "0:00",
+        "clip": {"available": false, "reason": "Turn on the clip buffer."}
+      },
+      "web": {
+        "mode": "idle",
+        "recordWords": "Not recording",
+        "askConfirmType": null,
+        "removePresenterEnabled": false,
+        "usePresentationEnabled": false,
+        "clipAvailable": false,
+        "takeSeconds": null,
+        "onAirName": "Meera",
+        "sectionPresenters": [{"name": "Meera", "slot": null}]
+      }
+    }
+  ]
+}

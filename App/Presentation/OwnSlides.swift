@@ -108,7 +108,7 @@ final class OwnSlides: ObservableObject {
 
     /// The screen source: a slide's id, or `OwnSlideRules.presenterID` for the presenter's screen.
     func pick(_ id: String) {
-        guard id == OwnSlideRules.presenterID || items.contains(where: { $0.id == id }) else { return }
+        guard OwnSlideRules.isPresenterCard(id) || items.contains(where: { $0.id == id }) else { return }
         onAir = OwnSlideRules.picking(id, current: onAir)
     }
 

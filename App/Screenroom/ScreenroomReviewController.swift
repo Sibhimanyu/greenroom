@@ -23,6 +23,10 @@ final class ScreenroomReviewController: ObservableObject {
     @Published private(set) var selected: ScreenroomPresentation?
 
     @Published private(set) var notes: [ScreenroomNote] = []
+    /// The host's private messages with the crew, read only, from the session folder's `crew.json` (K7.2).
+    @Published private(set) var crewMessages: [CrewRules.Message] = []
+    /// What the audience tapped, read only, from the session folder's `reactions.json` (K9.3); nil when nobody tapped.
+    @Published private(set) var reactionSummary: ReactionsRules.Summary?
     @Published var scoring: ScreenroomScoring = ScreenroomScoring(rubric: ScreenroomRubricStore.current())
     @Published private(set) var analysis: ScreenroomAnalysis?
     @Published private(set) var cohortFindings: [ScreenroomCohort.Finding] = []
@@ -369,6 +373,8 @@ final class ScreenroomReviewController: ObservableObject {
         status = nil
         guard let presentation else {
             notes = []
+            crewMessages = []
+            reactionSummary = nil
             analysis = nil
             metrics = nil
             presence = nil
@@ -381,6 +387,9 @@ final class ScreenroomReviewController: ObservableObject {
         }
 
         notes = presentation.notes()
+        reactionSummary = ReactionsRules.summary(ReactionsRules.decode(try? Data(contentsOf: presentation.folder.appendingPathComponent(ReactionsRules.fileName))))
+        crewMessages = CrewMessagesRules.hostMessages(
+            CrewRules.decode(try? Data(contentsOf: presentation.folder.appendingPathComponent(CrewRules.fileName))).messages)
         // An existing rubric is this presentation's own snapshot. A new one
         // starts from whatever the teacher is marking the rest of the cohort
         // on - see ScreenroomRubric for why the snapshot then stops following it.
@@ -935,7 +944,7 @@ extension ScreenroomReviewController {
               !notes.isEmpty, !isExportingVideo else { return }
         isExportingVideo = true
         videoProgress = 0
-        status = "Rendering the notes into the video\u{2026}"
+        status = "Rendering the feedback into the video\u{2026}"
         defer { isExportingVideo = false; videoProgress = 0 }
 
         let output = selected.folder.appendingPathComponent(ScreenroomVideoExport.annotatedFileName)

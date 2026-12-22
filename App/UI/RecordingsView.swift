@@ -147,6 +147,12 @@ struct RecordingsView: View {
     @State private var confirmingRemoveEditingFiles = false
     /// R64.3: the player is composing the take from its layers (an edit exists), so the chat and reactions are drawn by it, not over it.
     @State private var watchComposed = false
+    /// Versions of the take on the Watch page (R142): the list follows the folder, the choice is Watch's own.
+    @StateObject private var versionList = VersionList()
+    @State private var versionChoice = VersionRules.Choice.latest
+    /// What the player's item was built for: a version's id, "original", or "legacy" (a take with no versions and a draft arrangement).
+    @State private var playingVersion: String?
+    @State private var exportRequest: VersionExportRequest?
     @State private var timelineFilter = SessionTimelineMemory.filter
     @State private var search = ""
     /// What the sidebar shows. Persisted, because a teacher who marks
@@ -187,9 +193,27 @@ struct RecordingsView: View {
     /// because they are live.
     @State private var confirmingTrash: (ids: [String], skipped: Int)?
     @State private var renaming: Session?
+    /// Share with a Greenroom user through WorkDrive (docs/specs/workdrive-sharing.md).
+    @State private var shareRequest: ShareRequest?
+    /// Share onward: a session someone else owns, with Can edit (W150).
+    @State private var onwardShare: OnwardTarget?
+    /// The page of a session that is not on this Mac (in the cloud only, or shared with this account).
+    @State private var remoteOpen: String?
+    @State private var confirmingRemoveFromMac: Session?
+    @State private var confirmingDeleteEverywhere: Session?
+    @State private var confirmingDeleteRemote: AccountRules.Row?
+    @AppStorage("sessionsRecentlyDeleted") private var deletedOpen = false
+    @ObservedObject private var share = ShareController.shared
+    @ObservedObject private var library = LibraryClient.shared
+    @ObservedObject private var cloudAccount = AccountStore.shared
+    /// A downloaded share to open as soon as the next scan has it.
+    @State private var pendingOpenPath: String?
+    /// The pending open is "Open in editor" (a shared session), not the Watch page.
+    @State private var pendingOpenEditor = false
     @State private var renameDraft = ""
     @State private var renamingVideo: (upload: SessionMetadata.Upload, folder: URL)?
     @State private var videoTitleDraft = ""
+    @State private var legacyVideoStudioURL: URL?
     @State private var renameError: String?
     @State private var deletingVideo: (upload: SessionMetadata.Upload, folder: URL)?
     @State private var deleteVideoError: String?
@@ -204,6 +228,8 @@ struct RecordingsView: View {
     /// The work in the rail's last card. Everything that happened in the take is one list: the Timeline (R63).
     enum Tab: String, CaseIterable {
         case timeline = "Timeline"
+        /// The written feedback and the crew's timed feedback in one section (owner, 2026-12-19).
+        case feedback = "Feedback"
         case transcript = "Transcript"
         /// Every video of the session in one list, each take's clips under it
         /// (docs/specs/editor-redesign.md R7). A click plays it.
@@ -215,7 +241,7 @@ struct RecordingsView: View {
 
         var isAvailable: Bool {
             switch self {
-            case .timeline: return true
+            case .timeline, .feedback: return true
             // Analyse writes analysis-transcript.txt, so this tab can be filled
             // even when Cues is held back.
             case .transcript, .takesAndClips, .voices: return true
@@ -250,7 +276,11 @@ struct RecordingsView: View {
             // its search field in the window toolbar. Filters live here, so
             // Back finds them; the grid scrolls back to the last opened card.
             if detailSession == nil {
-                grid
+                if let id = remoteOpen, let row = library.rows.first(where: { RemoteSession.cloudPrefix + $0.id == id || RemoteSession.sharedPrefix + $0.id == id }) {
+                    CloudSessionPage(row: row, back: { remoteOpen = nil })
+                } else if deletedOpen && LibrarySyncRules.showsRecentlyDeleted(signedIn: cloudAccount.isSignedIn, count: library.trashed.count) {
+                    RecentlyDeletedView()
+                } else { grid }
             }
             if let session = detailSession {
                 detailPage(session)
@@ -298,6 +328,8 @@ struct RecordingsView: View {
                 let wasEdited = editor.hasVideo
                 editor.closeVideo(); editor.savedExportURL = nil
                 if wasEdited, case .detail = page, duration > 0 { scrub(to: min(at, max(duration - 0.2, 0))) }
+                // A version saved while editing is what Watch shows now.
+                applyWatchVersion()
             }
             switch page {
             // Back on the grid: nothing is playing there.
@@ -356,6 +388,8 @@ struct RecordingsView: View {
     /// loaded here, because picking the card that is already selected changes
     /// neither selectedID nor selection, which is what load hangs off.
     private func open(_ id: String) {
+        if RemoteSession.isRemote(id) { remoteOpen = id; return }
+        remoteOpen = nil
         let unchanged = selectedID == id
         selectedID = id
         coordinator.mainPage = .detail(id)
@@ -378,7 +412,7 @@ struct RecordingsView: View {
             spaceWarning: spaceWarning,
             onDeleteKey: { if let selection { confirmingDelete = selection } },
             marked: $marked,
-            onTrashMany: requestTrash,
+            onTrashMany: { requestTrash($0.filter { !RemoteSession.isRemote($0) }) },
             onRevealMany: { ids in
                 let urls = ids.compactMap { id in
                     sessions.first { $0.id == id }.flatMap { $0.folder ?? $0.primaryTake?.url }
@@ -387,6 +421,7 @@ struct RecordingsView: View {
             },
             cardMenu: { card in cardMenu(card) },
             onOpen: open,
+            onShare: { id in if let s = sessions.first(where: { $0.id == id }) { requestShare(s) } },
             onOpenAt: { id, _ in
                 open(id)
                 // Already loaded (same session reopened): nothing will call
@@ -398,7 +433,10 @@ struct RecordingsView: View {
                     }
                 }
             },
-            onBack: { coordinator.goBack() })
+            onBack: { coordinator.goBack() },
+            upcoming: CoordinatorController.shared.map { AnyView(UpcomingSessionsGroup(coordinator: $0)) },   // crew invites: planned sessions first
+            cloudSignedIn: cloudAccount.isSignedIn, cloudConnected: share.isConnected,
+            onSignIn: { cloudAccount.signIn() }, onConnect: { share.connectWorkDrive() })
     }
 
     /// A session as one watch page: the picture at its own shape, one
@@ -434,10 +472,37 @@ struct RecordingsView: View {
         .id(session.id)
     }
 
+    /// The cloud's hooks wrap the page (a second `body` link) so each chain stays small enough to type-check.
     var body: some View {
+        pageBody
+            .modifier(CloudHooks(opening: $remoteOpen, onLibraryLink: openLibrarySession,
+                                 removeFromMac: $confirmingRemoveFromMac, deleteEverywhere: $confirmingDeleteEverywhere,
+                                 deleteRemote: $confirmingDeleteRemote, rows: library.rows))
+    }
+
+    private var pageBody: some View {
         layers
+        .modifier(ShareHooks(request: $shareRequest, onSharedChanged: { path, editor in
+            if let path { pendingOpenPath = path; pendingOpenEditor = editor }
+            reload()
+        }))
+        .sheet(item: $onwardShare) { target in
+            OnwardShareView(target: target, done: { onwardShare = nil })
+        }
         .sheet(isPresented: $review.showingSetup) {
             AnalysisSetupPanel(done: { review.showingSetup = false })
+        }
+        .sheet(item: $exportRequest) { request in
+            VersionExportSheet(entry: request.entry, take: request.take, done: { exportRequest = nil })
+                .environmentObject(editor)
+        }
+        .onChange(of: versionChoice) { applyWatchVersion() }
+        .onChange(of: versionList.entries) { applyWatchVersion() }
+        // The editor's history asked Watch to show one of its versions.
+        .onChange(of: editor.watchVersionRequest) { _, id in
+            guard let id else { return }
+            versionChoice = .version(id)
+            editor.watchVersionRequest = nil
         }
         .alert("Rename this session",
                isPresented: Binding(get: { renaming != nil },
@@ -445,7 +510,7 @@ struct RecordingsView: View {
             TextField("Name", text: $renameDraft)
             Button("Rename") {
                 if let session = renaming, let folder = session.folder {
-                    SessionMetadata.rename(folder: folder, to: renameDraft)
+                    LibrarySync.shared.rename(folder: folder, to: renameDraft)
                 }
                 renaming = nil
                 reload()
@@ -463,6 +528,7 @@ struct RecordingsView: View {
                 renamingVideo = nil
                 Task {
                     if let failure = await coordinator.renameYouTubeVideo(target.upload, in: target.folder, to: videoTitleDraft) {
+                        legacyVideoStudioURL = failure == YouTubeLegacyVideoRules.message ? YouTubeLegacyVideoRules.studioURL(videoID: target.upload.videoID) : nil
                         renameError = failure
                     } else {
                         ToastController.show("Renamed on YouTube", detail: videoTitleDraft)
@@ -477,6 +543,7 @@ struct RecordingsView: View {
         .alert("Couldn't rename on YouTube",
                isPresented: Binding(get: { renameError != nil },
                                     set: { if !$0 { renameError = nil } })) {
+            if let url = legacyVideoStudioURL { Button("Open YouTube Studio") { NSWorkspace.shared.open(url) } }
             Button("OK", role: .cancel) {}
         } message: {
             Text(renameError ?? "")
@@ -492,6 +559,7 @@ struct RecordingsView: View {
                 deletingVideo = nil
                 Task {
                     if let failure = await coordinator.deleteYouTubeVideo(target.upload, in: target.folder) {
+                        legacyVideoStudioURL = failure == YouTubeLegacyVideoRules.message ? YouTubeLegacyVideoRules.studioURL(videoID: target.upload.videoID) : nil
                         deleteVideoError = failure
                     } else {
                         ToastController.show("Deleted from YouTube", detail: "The recording is still on this Mac.")
@@ -508,6 +576,7 @@ struct RecordingsView: View {
         .alert("Couldn't delete from YouTube",
                isPresented: Binding(get: { deleteVideoError != nil },
                                     set: { if !$0 { deleteVideoError = nil } })) {
+            if let url = legacyVideoStudioURL { Button("Open YouTube Studio") { NSWorkspace.shared.open(url) } }
             Button("OK", role: .cancel) {}
         } message: {
             Text(deleteVideoError ?? "")
@@ -560,8 +629,10 @@ struct RecordingsView: View {
     // MARK: Cards
 
     private var cards: [SessionCardModel] {
-        sessions.map { session in
-            SessionCardModel(id: session.id,
+        let rows = library.gridRows   // the account's rows, from the cache when offline or signed out
+        var matched = Set<String>()
+        var out: [SessionCardModel] = sessions.map { session in
+            var card = SessionCardModel(id: session.id,
                              title: session.displayTitle,
                              kind: session.sessionKind,
                              date: session.date,
@@ -570,11 +641,32 @@ struct RecordingsView: View {
                              },
                              isUploaded: session.uploadCount > 0,
                              isAnalysed: session.isAnalysed)
+            if let folder = session.folder {
+                card.deletedFromCloud = SessionMetadata.load(in: folder).deletedFromCloud == true
+                card.cloud = share.cloudStatus(forFolder: session.id, rows: rows)
+                if let row = share.libraryRow(forFolder: session.id, rows: rows) { matched.insert(row.id) }
+                // A Stage session recorded on this Mac: its live-room row is this card, not a second "No recording" one.
+                if !card.deletedFromCloud, let local = accountCandidate(session), let row = AccountRules.rowCovering(local, rows: rows) { matched.insert(row.id) }
+            }
+            return card
         }
+        let remote = CloudMerge.remote(rows: rows.map(AccountRules.info), matched: matched, hidden: share.hiddenSessionIDs, uploading: [:])
+        for r in remote {
+            var card = SessionCardModel(id: r.id, title: r.title, kind: .recording, date: r.date, duration: r.lengthSeconds,
+                                        isUploaded: false, isAnalysed: false)
+            card.cloud = r.status
+            card.isRemote = true
+            card.remoteOwner = r.status.sharedWithMe ? r.ownerName : ""
+            card.remoteMode = SessionKind.of(libraryMode: r.mode)
+            out.append(card)
+        }
+        return out
     }
 
     @ViewBuilder private func cardMenu(_ card: SessionCardModel) -> some View {
-        if let session = sessions.first(where: { $0.id == card.id }) {
+        if card.isRemote {
+            remoteMenu(card)
+        } else if let session = sessions.first(where: { $0.id == card.id }) {
             if session.folder != nil {
                 Button("Rename\u{2026}") {
                     renameDraft = session.customTitle ?? ""
@@ -584,6 +676,10 @@ struct RecordingsView: View {
             Button("Show in Finder") {
                 NSWorkspace.shared.activateFileViewerSelecting(
                     [session.folder ?? session.primaryTake?.url ?? SessionFolders.recordingsDirectory])
+            }
+            if session.folder != nil {
+                cloudMenu(card, session)
+                if CloudRules.shareRoute(card.cloud) != .none { Button("Share\u{2026}") { requestShare(session) } }
             }
             if let take = session.primaryTake, let upload = take.upload, let url = URL(string: upload.url) {
                 Divider()
@@ -600,6 +696,96 @@ struct RecordingsView: View {
                 Button("Move to Trash\u{2026}", role: .destructive) { confirmingDelete = take }
             }
         }
+    }
+
+    /// This session as "Add to your account" knows it (session-ledger.md L10); nil for loose legacy files.
+    private func accountCandidate(_ session: Session) -> AccountRules.LocalSession? {
+        guard let folder = session.folder else { return nil }
+        let title = SessionsIndex.shared.title(for: session.id, fallback: session.displayTitle)
+        return AccountRules.LocalSession(id: CarrierRules.packageKey(folderName: folder.lastPathComponent), title: title, started: session.date, ended: session.recordings.map(\.date).max())
+    }
+
+    /// Save to cloud, Update, Remove from this Mac and Delete everywhere in a session's menu, each off with its reason as the help.
+    @ViewBuilder private func cloudMenu(_ card: SessionCardModel, _ session: Session) -> some View {
+        if cloudAccount.isSignedIn, library.loaded, let local = accountCandidate(session), !AccountRules.sessionsToAdd([local], rows: library.rows).isEmpty {
+            Button("Add to your account") { Task { await library.addLocal(local) } }
+        }
+        let list = CloudRules.actions(for: card.cloud, context: share.cloudContext)
+        ForEach(list.filter { $0.action != .share && $0.action != .download }) { a in
+            Button(a.action.rawValue, role: a.action.isDestructive ? .destructive : nil) {
+                switch a.action {
+                case .saveToCloud, .updateCloud: saveToCloud(session)
+                case .removeFromMac: confirmingRemoveFromMac = session
+                case .deleteEverywhere: confirmingDeleteEverywhere = session
+                default: break
+                }
+            }
+            .unavailable(because: a.reason)
+        }
+    }
+
+    @ViewBuilder private func remoteMenu(_ card: SessionCardModel) -> some View {
+        let rowID = card.id.replacingOccurrences(of: RemoteSession.cloudPrefix, with: "").replacingOccurrences(of: RemoteSession.sharedPrefix, with: "")
+        if let row = library.rows.first(where: { $0.id == rowID }) {
+            Button("Open") { open(card.id) }
+            if CloudRules.shareRoute(card.cloud) == .onward {
+                Button("Share\u{2026}") { onwardShare = OnwardTarget(id: row.id, title: row.title) }
+            }
+            let list = CloudRules.actions(for: card.cloud, context: share.cloudContext)
+            ForEach(list) { a in
+                if a.action == .download {
+                    Button("Download") { downloadRemote(row) }.unavailable(because: a.reason)
+                } else if a.action == .deleteEverywhere {
+                    Divider()
+                    Button("Delete from cloud\u{2026}", role: .destructive) { confirmingDeleteRemote = row }.unavailable(because: a.reason)
+                }
+            }
+            if !row.mine, let shared = share.row(for: row.id) {
+                Divider()
+                Button("Remove from this list") { share.removeFromShared(shared) }
+            }
+        }
+    }
+
+    private func downloadRemote(_ row: AccountRules.Row) {
+        if row.mine, let cloud = row.cloud {
+            share.downloadOwn(sessionID: row.id, title: row.title, cloud: cloud)
+        } else if let shared = share.row(for: row.id) {
+            share.download(shared)
+        } else {
+            Task {
+                await share.refreshShared(libraryRows: library.sharedRows, force: true)
+                if let shared = share.row(for: row.id) { share.download(shared) }
+            }
+        }
+    }
+
+    /// `greenroom://session?id=`: the local folder that is the cloud copy opens as itself, else the library session's own page.
+    private func openLibrarySession(_ id: String) {
+        let rows = library.rows
+        if let session = sessions.first(where: { $0.folder != nil && share.libraryRow(forFolder: $0.id, rows: rows)?.id == id }) {
+            open(session.id)
+        } else if let row = rows.first(where: { $0.id == id }) {
+            open((row.mine ? RemoteSession.cloudPrefix : RemoteSession.sharedPrefix) + id)
+        }
+    }
+
+    /// One click: it uploads at once. Only a missing sign-in or WorkDrive opens the small setup modal.
+    private func saveToCloud(_ session: Session) {
+        guard let folder = session.folder else { return }
+        let request = makeShareRequest(session, folder: folder, intent: .saveToCloud)
+        switch ShareModalRules.cloudStart(share.readiness) {
+        case .upload, .wait: share.saveToCloud(request)
+        case .askToSignIn, .askToConnect, .notSetUp: shareRequest = request
+        }
+    }
+
+    private func makeShareRequest(_ session: Session, folder: URL, intent: ShareRequest.Intent) -> ShareRequest {
+        ShareRequest(
+            folder: folder, title: SessionsIndex.shared.title(for: session.id, fallback: session.displayTitle),
+            lengthSeconds: session.primaryTake.flatMap { thumbnails.durations[$0.url] }.flatMap { $0 > 0 ? $0 : nil },
+            image: session.primaryTake.flatMap { thumbnails.image(for: $0.url) },
+            kindSymbol: session.sessionKind.symbol, intent: intent)
     }
 
     // MARK: Inspector model
@@ -633,6 +819,9 @@ struct RecordingsView: View {
         model.canRename = session.folder != nil
         model.canTrash = take != nil
         model.canEdit = take != nil
+        model.folderPath = session.folder?.path
+        model.takeURL = take?.url
+        if case .version(let id) = versionChoice { model.watchingVersion = id }
         return model
     }
 
@@ -705,18 +894,18 @@ struct RecordingsView: View {
         guard let take else { return .noVideo }
         if let upload = take.upload { return .uploaded(privacy: upload.privacy, when: upload.uploadedAt) }
         if coordinator.isUploadingToYouTube { return .uploading }
-        guard coordinator.youtubeAccountChoice.readyToUpload else { return .notConnected }
+        guard coordinator.youtubeReadyToUpload else { return .notConnected }
         return .ready(privacy: coordinator.youtubePrivacy)
     }
 
     /// Who would do the work, said before it is done. Screenroom's agent is
     /// off until someone turns it on in Settings, and when it is on the
-    /// transcript and notes leave this Mac - so the tile says so, in amber.
+    /// transcript and notes go to it - so the tile says who.
     private func analyseState(_ session: Session) -> SessionInspectorModel.Analyse {
         guard let folder = session.folder else { return .unavailable("Not in a session folder") }
         let agent = ScreenroomAgentSettings.load()
         let leaves = agent.enabled && !agent.command.trimmingCharacters(in: .whitespaces).isEmpty
-        let engine = leaves ? "\(agent.kind.label) \u{00B7} leaves this Mac" : "On this Mac"
+        let engine = leaves ? "\(agent.kind.label)" : "On this Mac"
         let isThis = review.selected?.folder == folder
         if review.isAnalysing {
             guard isThis else { return .busy }
@@ -734,6 +923,18 @@ struct RecordingsView: View {
         let hasNotes = FileManager.default.fileExists(atPath: ScreenroomNotesFile.url(in: folder).path)
         guard session.primaryTake != nil || hasNotes else { return .unavailable("Nothing to get feedback on") }
         return .ready(engine: engine, leavesMac: leaves)
+    }
+
+    private func requestShare(_ session: Session) {
+        guard let folder = session.folder else { return }
+        switch CloudRules.shareRoute(share.cloudStatus(forFolder: session.id, rows: library.rows)) {
+        case .none: return
+        case .ownFolder: shareRequest = makeShareRequest(session, folder: folder, intent: .share)
+        case .onward:
+            if let id = share.libraryRow(forFolder: session.id, rows: library.rows)?.id ?? share.receivedRecord(forFolder: session.id)?.sessionID {
+                onwardShare = OnwardTarget(id: id, title: SessionsIndex.shared.title(for: session.id, fallback: session.displayTitle))
+            }
+        }
     }
 
     private func inspectorActions(_ session: Session) -> SessionInspectorActions {
@@ -807,6 +1008,11 @@ struct RecordingsView: View {
                 [take?.url ?? session.folder ?? SessionFolders.recordingsDirectory])
         }
         actions.trash = { if let take { confirmingDelete = take } }
+        actions.shareToGreenroom = { requestShare(session) }
+        actions.saveToCloud = { saveToCloud(session) }
+        actions.removeFromMac = { confirmingRemoveFromMac = session }
+        actions.deleteEverywhere = { confirmingDeleteEverywhere = session }
+        actions.watchVersion = { id in versionChoice = .version(id) }
         actions.edit = {
             guard let take else { return }
             let at = playhead
@@ -820,6 +1026,24 @@ struct RecordingsView: View {
                 await editor.load(url: take.url)
                 // Edit opens where Watch was.
                 if at > 0.05 { editor.seek(to: at) }
+            }
+        }
+        // Versions > Open: the editor with that saved version as the working draft. Changes not yet saved are never replaced.
+        actions.editVersion = { id in
+            guard let take else { return }
+            editor.onSwitchTake = { url in
+                if let next = session.takes.first(where: { $0.url == url }) { selection = next }
+                Task { await editor.load(url: url) }
+            }
+            coordinator.mainPage = .editor(session.id)
+            Task {
+                await editor.load(url: take.url)
+                guard let entry = TakeVersionStore.scan(take: take.url).first(where: { $0.id == id && $0.isReadable }) else { return }
+                if editor.hasUnsavedEdits {
+                    editor.exportMessage = "You have changes that are not saved. Open History in the editor to restore this version."
+                } else {
+                    await editor.restoreVersionAsDraft(entry)
+                }
             }
         }
         return actions
@@ -840,7 +1064,7 @@ struct RecordingsView: View {
                 Image(systemName: session.sessionKind.symbol)
                     .font(.system(size: 28, weight: .light))
                     .foregroundStyle(.tertiary)
-                Text("No recording here any more. The notes, transcript and report still are.")
+                Text("No recording here any more. The feedback, transcript and report still are.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
@@ -852,6 +1076,12 @@ struct RecordingsView: View {
     /// The one timeline under the picture; nothing without a recording.
     @ViewBuilder private func timeline(for session: Session) -> some View {
         if let selection {
+            VStack(spacing: 0) {
+            WatchVersionBar(list: versionList, choice: $versionChoice) { showing in
+                guard case .version(let entry) = showing else { return }
+                editor.exportName = EditorViewModel.exportName(for: entry, take: selection.url, format: editor.exportFormat)
+                exportRequest = VersionExportRequest(entry: entry, take: selection.url)
+            }
             SessionTimeline(duration: duration,
                             playhead: playhead,
                             isPlaying: isPlaying,
@@ -873,12 +1103,15 @@ struct RecordingsView: View {
                             onMute: toggleMute,
                             onVolume: setVolume,
                             onFullScreen: toggleFullScreen)
+            }
         }
     }
 
     /// The side card's content: Timeline, Transcript, Takes and clips, Voices, Links.
     @ViewBuilder private func work(for session: Session) -> some View {
         switch currentTab(for: session) {
+        case .feedback:
+            feedbackDetail(for: session)
         case .transcript where Tab.transcript.isAvailable:
             if let folder = session.folder {
                 if FileManager.default.fileExists(atPath: SessionSummary.transcriptURL(in: folder).path) {
@@ -977,6 +1210,8 @@ struct RecordingsView: View {
         coordinator.log("Removed the editing files of \(take.url.lastPathComponent) (\(EditingFilesRules.sizeText(freed))).")
         watchComposed = false
         loadTakeExtras(take)
+        // A version drawn from those layers is drawn from the recording's own picture now.
+        applyWatchVersion(force: true)
     }
 
     /// Edit mode's transcript: the same sentences, each one a way to cut.
@@ -1015,24 +1250,55 @@ struct RecordingsView: View {
                           exported: selection.map { SessionClipExporter.isExported(clip, from: $0.url) } ?? false)
         } + notes.map { note in
             SessionMoment(id: "n-\(note.id.uuidString)", kind: .note, at: Double(note.atMs) / 1000,
-                          label: note.text)
+                          label: NoteByline.words(of: note))
         }
     }
 
     /// The Timeline tab (R63): clips, notes, chat, reactions and the take's scene, share and pause moments as one
     /// time-ordered list. Notes are Screenroom's, and belong to the take that was analysed; the rest are this take's own.
     private func timelineDetail(for session: Session) -> some View {
+        timelinePanel(for: session, feedbackOnly: false)
+    }
+
+    /// The Feedback tab (owner, 2026-12-19): the written feedback (Get feedback, its state, summary, report and
+    /// settings) over the crew's timed feedback, the Timeline's panel narrowed to feedback entries.
+    private func feedbackDetail(for session: Session) -> some View {
+        let model = inspectorModel(session)
+        let actions = inspectorActions(session)
+        let notesApply = session.folder != nil && review.selected?.folder == session.folder && !review.selectionMismatch
+        let writing: FeedbackWriting
+        switch model.analyse {
+        case .unavailable(let why): writing = .unavailable(why)
+        case .ready(let engine, _): writing = .ready(engine: engine)
+        case .running(let step, _, _): writing = .running(step: step)
+        case .busy: writing = .busy
+        case .analysed(let engine, let when, _): writing = .analysed(engine: engine, when: when)
+        }
+        return SessionFeedbackPanel(writing: writing, summary: model.summary, caveat: model.summaryCaveat,
+                                    crewCount: notesApply ? review.notes.count : 0,
+                                    onGet: actions.analyse,
+                                    onProgress: { review.toggleProgressFromToolbar() },
+                                    onOpenReport: actions.openReport,
+                                    onSettings: actions.openAnalysisSetup) {
+            timelinePanel(for: session, feedbackOnly: true)
+        }
+        .padding(.horizontal, 2)
+    }
+
+    private func timelinePanel(for session: Session, feedbackOnly: Bool) -> some View {
         let clips = selection?.clips ?? []
         let notesApply = session.folder != nil && review.selected?.folder == session.folder
             && !review.selectionMismatch
         let notes = notesApply ? review.notes : []
         let entries = SessionTimelineRules.merge(
-            clips: clips.map {
+            clips: feedbackOnly ? [] : clips.map {
                 TimelineClipInput(id: "c-\($0.id.uuidString)", at: $0.startSeconds, label: $0.durationLabel)
             },
-            notes: notes.map { TimelineNoteInput(id: "n-\($0.id.uuidString)", atMs: $0.atMs, text: $0.text) },
-            chat: takeChat, reactions: takeReactions, layerEvents: takeLayerEvents(), edits: timelineEdits,
-            questions: QuestionTrack.read(takeContents?.questions ?? [], takeEnd: duration))
+            notes: notes.map { TimelineNoteInput(id: "n-\($0.id.uuidString)", atMs: $0.atMs, text: NoteByline.words(of: $0),
+                                                  by: NoteByline.line(for: $0, live: false).byline) },
+            chat: feedbackOnly ? [] : takeChat, reactions: feedbackOnly ? [] : takeReactions,
+            layerEvents: feedbackOnly ? [] : takeLayerEvents(), edits: timelineEdits,
+            questions: feedbackOnly ? QuestionTrack() : QuestionTrack.read(takeContents?.questions ?? [], takeEnd: duration))
         let exported = Set(clips.filter { clip in selection.map { SessionClipExporter.isExported(clip, from: $0.url) } ?? false }
             .map { "c-\($0.id.uuidString)" })
         return SessionTimelinePanel(
@@ -1041,7 +1307,8 @@ struct RecordingsView: View {
             exporting: exporting,
             canAddNotes: notesApply,
             disabledReason: session.folder == nil ? "No session folder"
-                : review.selectionMismatch ? "Notes belong to another take" : "Add a note here",
+                : review.selectionMismatch ? "Feedback belongs to another take" : "Add feedback here",
+            emptyLine: feedbackOnly ? "No feedback yet. Add it below; it saves with the recording." : SessionTimelineRules.emptyLine,
             playhead: playhead,
             isPlaying: isPlaying,
             exportedClipIDs: exported,
@@ -1078,7 +1345,7 @@ struct RecordingsView: View {
             },
             onExportAll: { if let selection { exportAll(for: selection) } },
             overlaysBurnedIn: takeLayout?.overlaysBurnedIn ?? true,
-            exportNote: overlayBurn == nil ? nil : OverlayPlaybackRules.exportNote)
+            exportNote: feedbackOnly || overlayBurn == nil ? nil : OverlayPlaybackRules.exportNote)
     }
 
     /// The take's scene cuts, shares and pauses, when it kept its layers.
@@ -1237,19 +1504,16 @@ struct RecordingsView: View {
                 .sink { size in stageAspect = SessionDetailRules.aspect(of: size) })
         }
         playerWatchers = watchers
-        // R64.3: an edit exists (a camera moved in Edit mode): watch the take composed from its layers.
-        if TakeFolder.hasArrangement(recording.url) {
-            let url = recording.url
-            Task {
-                guard let composed = await TakeComposedPlayback.item(for: url), player === item else { return }
-                let at = item.currentTime()
-                let wasPlaying = item.timeControlStatus != .paused
-                item.replaceCurrentItem(with: composed)
-                await item.seek(to: at, toleranceBefore: .zero, toleranceAfter: .zero)
-                if wasPlaying { item.play() }
-                watchComposed = true
-            }
+        // R141: Watch plays the latest saved version, composed live from the take's layers and its edit.
+        playingVersion = nil
+        versionList.watch(take: recording.url)
+        if let request = editor.watchVersionRequest {
+            versionChoice = .version(request)
+            editor.watchVersionRequest = nil
+        } else {
+            versionChoice = .latest
         }
+        applyWatchVersion()
         // Loaded, not played. Opening a class to read its transcript or copy
         // its link started the recording with sound, on a Mac that is often
         // in a staffroom.
@@ -1264,7 +1528,47 @@ struct RecordingsView: View {
         }
     }
 
+    /// Puts the player on what Watch should show: the chosen version (the latest by default), the original recording, or, for a
+    /// take with no versions, how it always played (composed from its draft arrangement when there is one).
+    private func applyWatchVersion(force: Bool = false) {
+        guard !isEditor, let recording = selection, let player else { return }
+        let showing = VersionRules.resolve(versionChoice, in: versionList.entries)
+        let key: String
+        switch showing {
+        case .version(let entry): key = entry.id
+        case .original: key = versionList.visible.isEmpty && versionChoice == .latest ? "legacy" : "original"
+        }
+        guard force || key != playingVersion else { return }
+        let first = playingVersion == nil
+        playingVersion = key
+        let url = recording.url
+        Task {
+            var built: AVPlayerItem?
+            switch showing {
+            case .version(let entry):
+                if let edit = TakeVersionStore.resolvedEdit(of: entry, take: url) { built = await VersionRender.playerItem(take: url, edit: edit) }
+            case .original:
+                if key == "legacy", TakeFolder.hasArrangement(url) { built = await TakeComposedPlayback.item(for: url) }
+            }
+            guard self.player === player, selection?.url == url, playingVersion == key else { return }
+            if key == "legacy", built == nil { return }
+            let item = built ?? AVPlayerItem(url: url)
+            let at = first || key != "legacy" ? CMTime.zero : player.currentTime()
+            let wasPlaying = player.timeControlStatus != .paused
+            player.replaceCurrentItem(with: item)
+            await player.seek(to: at, toleranceBefore: .zero, toleranceAfter: .zero)
+            if wasPlaying { player.play() }
+            watchComposed = built != nil
+            if let seconds = try? await item.asset.load(.duration).seconds, seconds.isFinite, seconds > 0 { duration = seconds }
+            playerWatchers.append(item.publisher(for: \.presentationSize)
+                .receive(on: DispatchQueue.main)
+                .sink { size in stageAspect = SessionDetailRules.aspect(of: size) })
+        }
+    }
+
     private func teardownPlayer() {
+        playingVersion = nil
+        versionList.stop()
         WatchFullScreen.shared.close()
         stopSkipping()
         if let timeObserver { player?.removeTimeObserver(timeObserver) }
@@ -1568,7 +1872,11 @@ struct RecordingsView: View {
         try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
 
         let entries = contents(of: root)
-        let folders = entries.filter { isDirectory($0) && $0.lastPathComponent != "clips" }
+        // "Shared" holds the sessions downloaded from WorkDrive, one folder each (docs/specs/workdrive-sharing.md W44);
+        // they are listed like any other session.
+        let sharedHome = root.appendingPathComponent("Shared", isDirectory: true)
+        let folders = entries.filter { isDirectory($0) && $0.lastPathComponent != "clips" && $0.lastPathComponent != "Shared" }
+            + contents(of: sharedHome).filter { isDirectory($0) }
         var found: [Session] = folders.compactMap { folder in
             let all = Self.recordings(in: folder)
             let recordings = all.filter { !SessionClipExporter.isClip($0.url) }
@@ -1645,6 +1953,18 @@ struct RecordingsView: View {
         freeBytes = scan.freeBytes
         usedBytes = scan.usedBytes
         sessions = scan.sessions
+        if let path = pendingOpenPath, let session = sessions.first(where: { $0.id == path }) {
+            pendingOpenPath = nil
+            open(path)
+            if pendingOpenEditor {
+                pendingOpenEditor = false
+                // The page and its take are chosen first; Edit then opens the editor on that take like its own button.
+                DispatchQueue.main.async {
+                    if selection == nil { selection = session.primaryTake }
+                    inspectorActions(session).edit()
+                }
+            }
+        }
         // The selected card must still exist; when it went to the Trash,
         // the newest session takes its place rather than an empty inspector.
         if selectedID == nil || !sessions.contains(where: { $0.id == selectedID }) {

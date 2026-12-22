@@ -49,6 +49,11 @@ final class ProjectorPacingTests: XCTestCase {
         XCTAssertTrue(StageControlWords.capsAsking(fps: 45).contains(#""fps":30"#))
         XCTAssertTrue(StageControlWords.capsAsking(fps: 60).contains(#""videoData":true"#))
         XCTAssertTrue(StageControlWords.caps.contains(#""fps":30"#))
+        // The projector flag is separate from fps: open on a weak link is projector true at 30.
+        XCTAssertTrue(StageControlWords.caps.contains(#""projector":false"#))
+        XCTAssertTrue(StageControlWords.capsAsking(fps: 60, projector: true).contains(#""projector":true"#))
+        let weak = StageControlWords.capsAsking(fps: 30, projector: true)
+        XCTAssertTrue(weak.contains(#""projector":true"#) && weak.contains(#""fps":30"#))
     }
 
     func testTheConsoleLineReportsSixtyWhenTheFeedIsSixty() {

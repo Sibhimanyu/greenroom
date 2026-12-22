@@ -43,6 +43,14 @@ struct EditorSupport: ViewModifier {
                 ExportOptionsSheet()
                     .environmentObject(vm)
             }
+            .sheet(isPresented: $vm.showVersionHistory) {
+                VersionHistorySheet(onWatch: { id in
+                    // Back asks first if the draft has changes, then Watch opens on this version.
+                    vm.watchVersionRequest = id
+                    vm.backRequests += 1
+                })
+                    .environmentObject(vm)
+            }
             .sheet(isPresented: $vm.showShortcuts) {
                 EditorShortcutSheet(done: { vm.showShortcuts = false })
             }
@@ -56,9 +64,9 @@ struct EditorSupport: ViewModifier {
                 Button("Keep Editing", role: .cancel) {}
                 Button("Leave and Keep Edits") { vm.closeVideo() }
                 Button("Discard Edits", role: .destructive) { vm.discardEditsAndClose() }
-                Button("Save\u{2026}") { vm.showExportOptions = true }
+                Button("Save as a Version and Leave") { vm.saveVersion(); vm.closeVideo() }
             } message: {
-                Text("Your edits stay with this take and open again next time. Save makes a new video from them; Discard removes them.")
+                Text("Your edits stay with this take as a working draft and open again next time. Save keeps them as a new version; Discard removes the draft.")
             }
             // P6 (R78): another take picked in the switcher while there are edits.
             .confirmationDialog("Edit another take?",
@@ -71,9 +79,11 @@ struct EditorSupport: ViewModifier {
                 Button("Discard Edits and Switch", role: .destructive) {
                     if let url = vm.pendingTakeSwitch { vm.discardEdits(thenSwitchTo: url) }
                 }
-                Button("Save\u{2026}") { vm.pendingTakeSwitch = nil; vm.showExportOptions = true }
+                Button("Save as a Version and Switch") {
+                    if let url = vm.pendingTakeSwitch { vm.saveVersion(); vm.switchTake(to: url) }
+                }
             } message: {
-                Text("Your edits stay with this take and open again next time. Save makes a new video from them; Discard removes them.")
+                Text("Your edits stay with this take as a working draft and open again next time. Save keeps them as a new version; Discard removes the draft.")
             }
             // Back (the page's button, \u{2318}[, or the Watch switch)
             // arrives here as a request. Esc is not Back (R45).
@@ -83,13 +93,13 @@ struct EditorSupport: ViewModifier {
     }
 
     private func handleBack() {
-        guard !vm.isExporting, vm.savedExportURL == nil else { return }
-        if !vm.hasVideo {
-            onBack()
-        } else if vm.hasUnsavedEdits {
-            chrome.showDiscardConfirm = true
-        } else {
-            vm.closeVideo()
+        // A save never holds the owner in the editor: it runs on without the open video (editor-redesign R91).
+        switch EditorSaveRules.back(hasVideo: vm.hasVideo, hasUnsavedEdits: vm.hasUnsavedEdits,
+                                    savedCardUp: vm.savedExportURL != nil, savingThisTake: vm.isExportingHere) {
+        case .ignore: break
+        case .leavePage: onBack()
+        case .askAboutEdits: chrome.showDiscardConfirm = true
+        case .closeVideo: vm.closeVideo()
         }
     }
 }
@@ -210,19 +220,19 @@ struct EditStage: View {
             // Status toast floats over the picture: messages at the bottom of
             // a scrolling panel went unseen.
             .overlay(alignment: .top) { messageToast }
-            // Saving takes a while (two encode passes with effects): make the
+            // Exporting takes a while (two encode passes with effects): make the
             // progress impossible to miss.
             .overlay {
-                if vm.isExporting {
+                if vm.isExportingHere {
                     ZStack {
                         Color.black.opacity(0.55)
                         VStack(spacing: 14) {
                             ProgressView(value: vm.exportProgress)
                                 .progressViewStyle(.circular)
                                 .controlSize(.large)
-                            Text("Saving\u{2026} \(Int(vm.exportProgress * 100))%")
+                            Text("Exporting\u{2026} \(EditorSaveRules.percent(vm.exportProgress))%")
                                 .font(.title3.weight(.semibold))
-                            Text("Your edits are being put into the video.")
+                            Text("The video file is being made. You can leave; it keeps going.")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                             Button("Cancel") { vm.cancelExport() }
@@ -337,7 +347,7 @@ final class EditorKeyMonitor {
 
     @MainActor
     private static func handle(_ event: NSEvent, vm: EditorViewModel) -> Bool {
-        guard vm.hasVideo, vm.savedExportURL == nil, !vm.isExporting,
+        guard vm.hasVideo, vm.savedExportURL == nil, !vm.isExportingHere,
               let window = event.window,
               window.styleMask.contains(.titled), window.attachedSheet == nil,
               window.title == "Greenroom" else { return false }
@@ -363,7 +373,7 @@ final class EditorKeyMonitor {
         case .fit: vm.timelineZoom = TimelineZoom.fit
         case .save:
             // The same as the toolbar's Save: quiet until there is something to save.
-            if vm.hasUnsavedEdits { vm.showExportOptions = true }
+            if vm.hasUnsavedEdits { vm.saveVersion() }
         case .shortcuts: vm.showShortcuts = true
         case .playPause: vm.togglePlay()
         case .step(let seconds): vm.step(by: seconds)
@@ -405,7 +415,7 @@ final class EditorKeyMonitor {
     }
 }
 
-/// The Save sheet (docs/specs/editor-redesign.md R51 to R54): the length, the name, what it is for, and the
+/// The Export sheet (docs/specs/editor-redesign.md R51 to R54, R145): the length, the file name, what it is for, and the
 /// format and size for anyone who wants to choose them by hand. Return saves, Esc cancels.
 struct ExportOptionsSheet: View {
     @EnvironmentObject private var vm: EditorViewModel
@@ -417,10 +427,11 @@ struct ExportOptionsSheet: View {
             choice: Binding(get: { vm.saveFor }, set: { vm.saveFor = $0 }),
             format: $vm.exportFormat, size: $vm.exportQuality,
             estimate: vm.estimatedSizeWord, byHand: $byHand,
+            sendOffer: vm.renderOfferTitle, sendToSession: $vm.sendRenderToSession,
             cancel: { vm.showExportOptions = false },
             save: {
                 vm.showExportOptions = false
-                vm.exportPanelAndRun()
+                vm.exportDraftChoosingFile()
             })
     }
 }
@@ -434,12 +445,15 @@ struct ExportOptionsContent: View {
     @Binding var size: ExportQuality
     let estimate: String?
     @Binding var byHand: Bool
+    /// The session's name when "Send the render to the session" may be offered (owner, or an editor whose access is active); nil hides it.
+    var sendOffer: String? = nil
+    var sendToSession: Binding<Bool> = .constant(false)
     var cancel: () -> Void = {}
     var save: () -> Void = {}
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
-            Text("Save the edited video")
+            Text("Export the video")
                 .font(.title3.weight(.bold))
 
             HStack {
@@ -450,10 +464,10 @@ struct ExportOptionsContent: View {
             }
 
             VStack(alignment: .leading, spacing: 6) {
-                Text("Name").font(.callout).foregroundStyle(.secondary)
+                Text("File name").font(.callout).foregroundStyle(.secondary)
                 TextField("File name", text: $name)
                     .textFieldStyle(.greenroom)
-                Text("It becomes a new recording next to this one. This one stays as it is.")
+                Text("A video file to share. You choose where it goes next. Your recording and its versions stay as they are.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }
@@ -468,6 +482,18 @@ struct ExportOptionsContent: View {
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+            }
+
+            if let offer = sendOffer {
+                VStack(alignment: .leading, spacing: 4) {
+                    Toggle(DirectEditRules.sendSwitchTitle, isOn: sendToSession)
+                        .toggleStyle(.switch)
+                        .tint(Brand.green)
+                    Text(DirectEditRules.sendSwitchLine(sessionTitle: offer))
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
 
             DisclosureGroup("Format and size", isExpanded: $byHand) {
@@ -487,7 +513,7 @@ struct ExportOptionsContent: View {
                 Button("Cancel", action: cancel)
                     .buttonStyle(EditorButtonStyle(kind: .secondary, height: 34))
                     .keyboardShortcut(.cancelAction)
-                Button("Save", action: save)
+                Button("Export\u{2026}", action: save)
                     .buttonStyle(EditorButtonStyle(kind: .primary, height: 34))
                     .keyboardShortcut(.defaultAction)
             }

@@ -231,7 +231,7 @@ extension HomeView {
         let room = template.flatMap {
             RoomDisplayNote.note(for: $0, connectedDisplays: displays.count, isMirrored: DisplayResolver.hasMirroredDisplay())
         }
-        // R36.2: one note at a time: the room display, then the share hint, then the second display. The room
+        // R36.2: one note at a time: the audience screen, then the share hint, then the second display. The room
         // note stands on its own, so a layout that places no window still says its Projector has no display.
         if let template, let footer = ShareHintRules.footer(
             hasRow: previewRow != nil, room: room?.text,

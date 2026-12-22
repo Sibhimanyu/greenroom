@@ -63,8 +63,8 @@ final class LayerInstruction: NSObject, AVVideoCompositionInstructionProtocol {
         switch kind {
         case .clip(let track, _):
             requiredSourceTrackIDs = [NSNumber(value: track)]
-        case .program(let ids, _):
-            requiredSourceTrackIDs = ids.all.map { NSNumber(value: $0) }
+        case .program(let ids, let composer):
+            requiredSourceTrackIDs = composer.requiredTracks(ids).map { NSNumber(value: $0) }
         }
         super.init()
     }
@@ -112,10 +112,38 @@ enum LayerAlphaSplit {
         return alpha
     }
 
+    /// A buffer from a pool kept per size and format: a save makes two of these per camera per frame, and an
+    /// IOSurface allocation each time was a measurable part of a frame (scripts/bench-export.sh).
     private static func make(_ w: Int, _ h: Int, _ format: OSType) -> CVPixelBuffer? {
-        var b: CVPixelBuffer?
-        CVPixelBufferCreate(nil, w, h, format, [kCVPixelBufferIOSurfacePropertiesKey: [:] as CFDictionary] as CFDictionary, &b)
-        return b
+        LayerBufferPools.shared.buffer(w, h, format)
+    }
+}
+
+/// Reusable pixel buffers, one pool per (width, height, format). A buffer goes back to its pool when nothing holds it any more.
+final class LayerBufferPools: @unchecked Sendable {
+    static let shared = LayerBufferPools()
+    private struct Key: Hashable { let w: Int, h: Int, format: OSType }
+    private let lock = NSLock()
+    private var pools: [Key: CVPixelBufferPool] = [:]
+
+    func buffer(_ w: Int, _ h: Int, _ format: OSType) -> CVPixelBuffer? {
+        let key = Key(w: w, h: h, format: format)
+        lock.lock()
+        var pool = pools[key]
+        if pool == nil {
+            var made: CVPixelBufferPool?
+            CVPixelBufferPoolCreate(nil, [kCVPixelBufferPoolMinimumBufferCountKey: 4] as CFDictionary, [
+                kCVPixelBufferWidthKey: w, kCVPixelBufferHeightKey: h, kCVPixelBufferPixelFormatTypeKey: format,
+                kCVPixelBufferIOSurfacePropertiesKey: [:] as CFDictionary,
+            ] as CFDictionary, &made)
+            pool = made
+            if let made { pools[key] = made }
+        }
+        lock.unlock()
+        guard let pool else { return nil }
+        var out: CVPixelBuffer?
+        CVPixelBufferPoolCreatePixelBuffer(nil, pool, &out)
+        return out
     }
 }
 
@@ -123,6 +151,8 @@ enum LayerAlphaSplit {
 
 final class LayerVideoCompositor: NSObject, AVVideoCompositing {
     private let queue = DispatchQueue(label: "greenroom.editor.layers.compositor", qos: .userInitiated)
+    private let renderQueue = DispatchQueue(label: "greenroom.editor.layers.render", qos: .userInitiated, attributes: .concurrent)
+    private static let sRGB = CGColorSpace(name: CGColorSpace.sRGB)!
 
     var sourcePixelBufferAttributes: [String: Any]? {
         [kCVPixelBufferPixelFormatTypeKey as String: [kCVPixelFormatType_32BGRA]]
@@ -148,14 +178,20 @@ final class LayerVideoCompositor: NSObject, AVVideoCompositing {
             case .clip(let track, let segment):
                 picture = Self.clip(request, recipe: recipe, track: track, segment: segment)
             case .program(let ids, let composer):
-                picture = Self.program(request, recipe: recipe, ids: ids, composer: composer)
+                picture = ExportProbe.time("graph (draw, no render)") { Self.program(request, recipe: recipe, ids: ids, composer: composer) }
             }
             let size = recipe.geometry.renderSize
             let finished = recipe.post?(picture, t) ?? picture
-            recipe.renderer.context.render(finished, to: output, bounds: CGRect(origin: .zero, size: size),
-                                           colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!)
             recipe.renderLock.unlock()
-            request.finish(withComposedVideoFrame: output)
+            // The picture is only a description until it is rendered; the render needs none of the drawer's state, so it runs
+            // off this queue (a CIContext is safe to use from several threads) while the next frame's picture is being drawn.
+            self.renderQueue.async {
+                ExportProbe.time("render (CIContext)") {
+                    recipe.renderer.context.render(finished, to: output, bounds: CGRect(origin: .zero, size: size),
+                                                   colorSpace: Self.sRGB)
+                }
+                request.finish(withComposedVideoFrame: output)
+            }
         }
     }
 

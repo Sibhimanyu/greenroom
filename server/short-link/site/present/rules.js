@@ -36,11 +36,14 @@
     const c = Rules.cleanCode(input);
     return c.length > 3 ? c.slice(0, 3) + " " + c.slice(3) : c;
   };
-  // The optional "Your name" the host sees when you knock: control characters out, spaces collapsed, at most 40 characters.
+  // The "Your name" the host sees when you knock: control characters out, spaces collapsed, at most 40 characters.
   Rules.NAME_MAX = 40;
   Rules.cleanName = function (input) {
     return String(input == null ? "" : input).replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g, " ").replace(/\s+/g, " ").trim().slice(0, Rules.NAME_MAX).trim();
   };
+  // The name is required (owner, 2026-12-20): "" when it is fine, else the plain words to show under the field. Same words for the server's name_required.
+  Rules.NAME_MSG = "Enter your name so the host knows who is knocking.";
+  Rules.nameProblem = function (input) { return Rules.cleanName(input) ? "" : Rules.NAME_MSG; };
   // What the page shows for each answer to a knock (S12.3). `again` says whether Try again is offered.
   Rules.KNOCK_WAIT_MS = 130000;   // the server expires a knock at 2 minutes; this is the page's own backstop
   Rules.knockView = function (state) {
@@ -51,13 +54,14 @@
   Rules.isCode = function (c) { return /^[0-9]{6}$/.test(String(c || "")); };
 
   // A code arriving in the address is checked with the server (GET /api/questions/code/:code) before the page uses it. `wanted` is the
-  // kind this page takes ("team" for Present and Co-host, "audience" for Ask). "" when the code fits; else the short error to show.
+  // kind this page takes ("presenter" for Present, "audience" for Ask; the server's old word "team" counts as "presenter" for one release). "" when the code fits; else the short error to show.
   Rules.codeProblem = (wanted, status, body) => {
     if (status === 429) return "Too many tries. Wait a minute, then try again.";
     if (body && body.ended) return "That session has ended. Ask the host for the new code.";
     if (status !== 200 || !body) return "That code is not valid. Check it in Greenroom.";
-    if (body.kind === wanted) return "";
-    return body.kind === "audience" ? "That code is for asking questions. Use the team code from Greenroom." : "That code is for the team. Use the audience code to ask a question.";
+    const kind = body.kind === "team" ? "presenter" : body.kind, want = wanted === "team" ? "presenter" : wanted;
+    if (kind === want) return "";
+    return kind === "audience" ? "That code is for asking questions. Use the presenter code from Greenroom." : "That code is for presenters. Use the audience code to ask a question.";
   };
 
   // Reconnect delay for attempt n (0-based): 0.5 s doubling to 5 s.
@@ -77,8 +81,35 @@
     const reason = data && data.reason;
     if (reason === "replaced") return { rejoin: false, message: "Another presenter took over." };
     if (reason === "removed") return { rejoin: false, message: "The host removed you from presenting." };
+    if (reason === "closed") return { rejoin: false, message: "The host ended the session." };
+    if (reason === "room-screen") return { rejoin: false, message: "The host switched the audience screen to the presenter\u2019s laptop. You\u2019re no longer needed on stage." };
     if (reason === "rotated") return { rejoin: false, message: "The host started a new session. Enter the code to ask to join again." };
     return { rejoin: false, message: "Greenroom ended the presentation." };
+  };
+
+  // ---------- Live truth (docs/specs/stage-webrtc.md, live-truth plan A, B, E): what the Mac's room state means for this page.
+  Rules.HOST_LOST_LINE = "The host\u2019s Mac stopped responding. Anything recorded is safe on that Mac. Waiting for it to come back.";
+  Rules.ENDED_LINE = "Session ended. Thank you.";
+  Rules.STALE_LINE = "That session has ended. Enter the new code from the host.";
+  Rules.STREAM_DEAD_MS = 12000;   // the server pings every 5 s: 12 s of silence and the stream is dead
+  Rules.streamDead = function (lastAt, now) { return lastAt > 0 && now - lastAt >= Rules.STREAM_DEAD_MS; };
+  // The `room` event / GET .../state object -> the cleaned view, or null when it is not one.
+  Rules.roomView = function (r) {
+    if (!r || typeof r !== "object") return null;
+    const rec = r.recording === "on" || r.recording === "paused" ? r.recording : "off";
+    return { host: r.host === "lost" ? "lost" : "live", ended: r.ended === true, endedBy: typeof r.endedBy === "string" ? r.endedBy : "", recording: rec, takeNo: Number.isInteger(r.takeNo) ? r.takeNo : null };
+  };
+  // What the page does about a room view: "end" (stop the share, show Session ended), "lost" (banner, share keeps running), "ok".
+  Rules.roomAction = function (view) { return !view ? "ok" : view.ended ? "end" : view.host === "lost" ? "lost" : "ok"; };
+  // A bye reason that is the end of the session itself (the others keep their own words and flow).
+  Rules.byeIsEnd = function (data) { return !!(data && data.reason === "closed"); };
+  // A remembered code is checked with GET .../mode before it is shown: 404 means the room is gone ("gone"); a network failure or any other answer
+  // keeps the code ("keep": we cannot tell, and the join will say).
+  Rules.codeCheck = function (status) { return status === 404 ? "gone" : "keep"; };
+  // Which remembered codes to check, first wins: the link (#code or ?c=), then the stored one. Never more than one, never an invalid one.
+  Rules.rememberedCode = function (hash, query, saved) {
+    const list = [hash, query, saved].map((x) => Rules.cleanCode(x)).filter((x) => Rules.isCode(x));
+    return list[0] || "";
   };
 
   // Splits `size` bytes into [start, end) chunks of at most `max` bytes (the still channel's 16 KB).
@@ -161,7 +192,32 @@
   // The frame rate the page aims for (docs/specs/stage-webrtc.md S18). `macFps` is what the Mac's `caps` says (60 only while its
   // Projector is open); the connection check's verdict may cap it: only a great (or not yet judged) connection keeps 60. Mirrors
   // `ProjectorPacing.targetFPS` on the Mac.
-  Rules.targetFps = function (macFps, verdict) { return macFps >= 60 && (!verdict || verdict === "great") ? 60 : 30; };
+  // `standby` (several presenters, this one not on air): 2 fps, whatever else.
+  Rules.targetFps = function (macFps, verdict, standby) { return standby === true ? 2 : macFps >= 60 && (!verdict || verdict === "great") ? 60 : 30; };
+  // Hot switch between presenters (the Mac lets in up to 4; one is on air, the rest stand by). `caps.standby` is present only when
+  // several presenters are possible. A standby page sends a small, slow picture so the next switch is instant.
+  Rules.STANDBY = { width: 320, fps: 2, bitrate: 150000 };
+  Rules.roleState = function (caps) { return caps && typeof caps.standby === "boolean" ? (caps.standby ? "standby" : "onair") : ""; };
+  Rules.roleWords = function (state) {
+    if (state === "standby") return { badge: "Standing by", line: "You\u2019re connected. The host will put you on." };
+    if (state === "onair") return { badge: "On air", line: "" };
+    return { badge: "", line: "" };
+  };
+  // After a hot switch (owner 2026-12-20): what the page says to a presenter whose role just changed, replacing the standby line until the next change.
+  Rules.ROLE_OFF = "You\u2019re off the audience screen now.";
+  Rules.ROLE_IN = "You\u2019re in the recording.";
+  Rules.roleChangeLine = function (was, now) {
+    if (was === "onair" && now === "standby") return Rules.ROLE_OFF;
+    if (was === "standby" && now === "onair") return Rules.ROLE_IN;
+    return "";
+  };
+  // The standby picture for a source of srcW x srcH: at most 320 wide, even numbers, never larger than the source, shape kept.
+  Rules.standbyLevel = function (srcW, srcH) {
+    const S = Rules.STANDBY;
+    if (!(srcW > 0) || !(srcH > 0)) return { fps: S.fps, size: null, bitrate: S.bitrate };
+    const k = Math.min(1, S.width / srcW);
+    return { fps: S.fps, size: { w: Math.max(2, Math.floor(srcW * k / 2) * 2), h: Math.max(2, Math.floor(srcH * k / 2) * 2) }, bitrate: S.bitrate };
+  };
   // The best ladder step for a target: 60 starts at step 0, 30 at step 1.
   Rules.startStep = function (fps) { return fps >= 60 ? 0 : 1; };
   // The step after the target changed from `oldFps` to `newFps`: a ceiling moves the step only when the target no longer
@@ -173,7 +229,7 @@
     return step;
   };
   // What the track fallback may send (RTCRtpSender encoding): 6 Mbps at 30 fps, 9 at 60.
-  Rules.trackTune = function (fps) { return fps >= 60 ? { maxBitrate: 9000000, maxFramerate: 60 } : { maxBitrate: 6000000, maxFramerate: 30 }; };
+  Rules.trackTune = function (fps, standby) { if (standby === true) return { maxBitrate: Rules.STANDBY.bitrate + 100000, maxFramerate: Rules.STANDBY.fps }; return fps >= 60 ? { maxBitrate: 9000000, maxFramerate: 60 } : { maxBitrate: 6000000, maxFramerate: 30 }; };
   Rules.videoStep = function (step) { return LADDER[Math.max(0, Math.min(LADDER.length - 1, step | 0))]; };
   // A size inside 1920x1080 at `scale`, even numbers (H.264), never larger than the source.
   Rules.fitSize = function (w, h, scale) {
@@ -449,8 +505,28 @@
   // A presenter opens the link and is set up with no help: one big line and a picture per step, and the page moves on by itself.
   // Every decision is here: which step shows, the words, the hints, what to ask the browser for, and what to tell the Mac.
   Rules.NEEDS_LAPTOP = { title: "Present from a laptop", line: "Presenting needs a laptop with Ulaa, Chrome or Edge. Open this page on your laptop and enter the code again." };
-  Rules.LEFT_LINE = "Greenroom left the big screen.";
-  Rules.STOPPED_LINE = "Presentation stopped. Nothing is going to the big screen.";
+  // The one calm note under the live share-only screen: back on the room screen (for BACK_MS), the room screen off, or its display gone.
+  Rules.shareOnlyNote = function (ctx) {
+    ctx = ctx || {};
+    if (ctx.quiet === true) return Rules.QUIET_LINE;
+    // The room screen is a place on the Mac (this Mac or a hop device) that is not showing: projector stays true, `reason` says why.
+    if (ctx.projector === true && ctx.reason === "noDisplay") return Rules.NO_DISPLAY_LINE;
+    if (ctx.projector === true && ctx.reason === "off") return Rules.PROJECTOR_OFF_LINE;
+    if (ctx.projector === true) return ctx.back ? Rules.BACK_LINE : "";
+    if (ctx.projector === false) return ctx.reason === "noDisplay" ? Rules.NO_DISPLAY_LINE : Rules.PROJECTOR_OFF_LINE;
+    return "";
+  };
+  Rules.PROJECTOR_OFF_LINE = "The audience screen is off on the Mac. Keep sharing: the recording still gets your screen.";
+  Rules.PROJECTOR_ON_LINE = "Greenroom\u2019s audience screen is on. You can unplug the audience screen from this laptop and leave full screen.";
+  Rules.NO_DISPLAY_LINE = "The audience screen isn\u2019t showing right now. Keep sharing.";
+  Rules.QUIET_LINE = "Nothing new is coming from the window you share. Bring it back to show it on the audience screen.";
+  Rules.BACK_LINE = "Back on the audience screen";
+  Rules.SEND_FAIL = "Your browser could not send the picture. Try Chrome.";
+  Rules.BACK_MS = 3000;       // how long "Back on the audience screen" stays
+  Rules.CAPS_DEBOUNCE_MS = 2000;   // the flow changes only after the same caps held this long (a flicker restarts nothing)
+  Rules.SHARE_ONLY_LINUX = "Your system opens its own screen picker. Choose Entire Screen (a window or tab works too), then press Share.";
+  Rules.LEFT_LINE = "Greenroom left the audience screen.";
+  Rules.STOPPED_LINE = "Presentation stopped. Nothing is going to the audience screen.";
   Rules.SETUP_STEPS = ["extend", "allow", "share", "go"];   // the thin step indicator; "live" is all of them done
   // Which screen to show, from what the page knows. Steps already satisfied are skipped by this order:
   //   canCapture        getDisplayMedia exists (a phone or tablet has none: "laptop")
@@ -460,9 +536,81 @@
   //   shared            the laptop screen is being captured; surface: what `track.getSettings().displaySurface` said
   //   fullscreen        document.fullscreenElement is set; wasLive: the page was live before (so leaving is a loss)
   //   currentIsInternal / sameSize / currentIsTarget / asked: see bigScreenVerdict
+  // Which flow the presenter is in. "share": the Mac's Projector draws the room screen, so the presenter only shares. "room": the
+  // presenter's laptop drives the big screen (extend, allow, share, go). `projector` is caps.projector; `soLive` says the presenter is
+  // already live in the share flow (it stays, whatever the Projector does next); `roomLive` says they are live in the room flow
+  // and still full screen on the big screen (it stays until they leave full screen). An old Mac never says projector: always "room".
+  // S29: `mode` ("share" | "room"), when the Mac said it, decides the flow and `projector` is only the old Mac's way of saying it. `soLive` and
+  // `roomLive` still hold: live in the share flow stays share; live and full screen on the big screen stays room until they leave it.
+  Rules.flowFor = function (o) {
+    o = o || {};
+    if (o.soLive === true) return "share";
+    if (o.mode === "share" && o.roomLive !== true) return "share";
+    if (o.mode === "room") return "room";
+    if (o.mode !== "share" && o.projector === true && o.roomLive !== true) return "share";
+    return "room";
+  };
+  // ---------- S29: the Mac's mode, known before any step. `st` = { mode, from, seq }: mode null | "share" | "room"; from "" | "admit" | "caps"; seq the
+  // newest caps number heard on this link (-1: none). Events: { kind: "admit", mode } (the knock answer), { kind: "caps", mode, projector, seq }.
+  Rules.MODE_WAIT_MS = 8000;   // an old Mac that never says anything: after this the page goes on as if the audience screen were the laptop
+  Rules.cleanMode = function (m) { return m === "share" || m === "room" ? m : null; };
+  Rules.modeStart = function () { return { mode: null, from: "", seq: -1, changed: false, stale: false }; };
+  Rules.modeEvent = function (st, ev) {
+    st = st || Rules.modeStart(); ev = ev || {};
+    const keep = Object.assign({}, st, { changed: false, stale: false });
+    if (ev.kind === "admit") {
+      const m = Rules.cleanMode(ev.mode);
+      if (!m || st.from === "caps") return keep;          // the Mac's own caps are newer than the service's word
+      return { mode: m, from: "admit", seq: st.seq, changed: m !== st.mode, stale: false };
+    }
+    if (ev.kind === "caps") {
+      const seq = typeof ev.seq === "number" ? ev.seq : null;
+      if (seq !== null && seq < st.seq) return Object.assign(keep, { stale: true });   // an older caps that arrived late
+      const m = Rules.cleanMode(ev.mode) || (ev.projector === true ? "share" : ev.projector === false ? "room" : null);   // an old Mac: its projector word
+      return { mode: m || st.mode, from: "caps", seq: seq !== null ? seq : st.seq, changed: !!m && m !== st.mode, stale: false };
+    }
+    return keep;
+  };
+  // A new link to the Mac numbers its caps from the start again; what is known stays.
+  // The service's word on the join answer may then update it (a mode that changed while the link was down), and the first caps of the new link has the last word.
+  Rules.modeNewLink = function (st) { st = st || Rules.modeStart(); return { mode: st.mode, from: st.mode ? "admit" : "", seq: -1, changed: false, stale: false }; };
+  // True while the page knows nothing yet: it shows "Getting ready" and never a step. `projector` is the old Mac's debounced word (true/false/undefined).
+  Rules.modeWaiting = function (o) {
+    o = o || {};
+    if (o.gaveUp === true || o.soLive === true || o.wasLive === true) return false;
+    return !Rules.cleanMode(o.mode) && o.projector !== true && o.projector !== false;
+  };
+  // When to ask the Mac for caps again: `askedAt` the times it was asked (ms), `now`, still unknown. At most 3 asks, 2.5 s apart.
+  Rules.capsAskAgain = function (o) {
+    o = o || {};
+    return o.known !== true && (o.asks | 0) < 3 && (o.asks | 0) > 0 && o.now - o.lastAt >= 2500;
+  };
+  // Live in the room flow and still really there: the tab is on the big screen and the screen is still extended. Unplugging the big
+  // screen or leaving full screen ends it at once (then, with the Projector on, the presenter simply goes on in the share flow).
+  Rules.roomLiveNow = function (o) {
+    o = o || {};
+    return o.wasLive === true && o.mode === "room" && o.fullscreen === true && o.extended !== false;
+  };
+  // The Mac's `caps` as the page acts on it. `st` = { eff, reason, raw, rawReason, since } (all null at first). The first caps is adopted at
+  // once (nothing is on screen yet); after that a change counts only when the same value has held CAPS_DEBOUNCE_MS, so a Projector
+  // flickering on and off moves nothing. Returns the new state; `eff` is what the page acts on, `changed` says it just moved.
+  Rules.debounceCaps = function (st, caps, now) {
+    st = st || { eff: null, reason: "", raw: null, rawReason: "", since: 0 };
+    const v = caps && caps.projector === true ? true : caps && caps.projector === false ? false : null;
+    if (v === null) return Object.assign({}, st, { changed: false });
+    const reason = caps.reason === "noDisplay" || (v === true && caps.reason === "off") ? caps.reason : "";
+    if (st.eff === null) return { eff: v, reason, raw: v, rawReason: reason, since: now, changed: true };
+    if (v !== st.raw || reason !== st.rawReason) return { eff: st.eff, reason: st.reason, raw: v, rawReason: reason, since: now, changed: false };
+    if ((v !== st.eff || reason !== st.reason) && now - st.since >= Rules.CAPS_DEBOUNCE_MS) return { eff: v, reason, raw: v, rawReason: reason, since: st.since, changed: true };
+    return Object.assign({}, st, { changed: false });
+  };
   Rules.setupStep = function (o) {
     o = o || {};
     if (o.canCapture === false) return "laptop";
+    if (o.waiting === true) return "wait";   // S29: the Mac has not said which flow this is yet: no step at all
+    // The Projector is on at the Mac (caps.projector): only Share, then Live. No extend, no Allow screens, no Go, no full screen; `isExtended`
+    // and `hasScreenDetails` are ignored (owner, 2026-12-18), so Safari and Firefox can present too.
+    if (Rules.flowFor(o) === "share") return o.shared ? "plive" : "pshare";
     if (!o.hasScreenDetails) return "browser";
     // the big screen went away while live (HDMI out, AirPlay dropped): a calm "lost" screen; the share and the link keep running
     if (o.isExtended !== true) return o.wasLive && o.shared ? "lost" : "extend";
@@ -542,14 +690,17 @@
     const p = String(platform || "").toLowerCase(), u = String(ua || "");
     if (/mac/.test(p)) return "mac";
     if (/win/.test(p)) return "windows";
+    if (/^linux/.test(p)) return "linux";   // "Linux" only: Android, Chrome OS and the rest are "other"
     if (p) return "other";
     if (/Windows/.test(u)) return "windows";
     if (/Macintosh|Mac OS X/.test(u)) return "mac";
+    if (/Linux|X11/.test(u) && !/Android|CrOS/.test(u)) return "linux";
     return "other";
   };
   Rules.EXTEND_HINTS = {
     mac: "If both screens show the same thing, open System Settings \u203A Displays and choose Extended.",
     windows: "If both screens show the same thing, press Win+P and choose Extend.",
+    linux: "If both screens show the same thing, open Settings \u203A Displays and choose Join Displays (or Extend).",
     other: "If both screens show the same thing, open your display settings and choose Extend.",
   };
   Rules.extendHint = function (platform) { return Rules.EXTEND_HINTS[platform] || Rules.EXTEND_HINTS.other; };
@@ -558,15 +709,20 @@
   Rules.stepView = function (step, ctx) {
     ctx = ctx || {};
     switch (step) {
+      case "wait": return { title: "Getting ready\u2026", line: "Greenroom is telling this page what to do next.", button: "" };
       case "laptop": return { title: Rules.NEEDS_LAPTOP.title, line: Rules.NEEDS_LAPTOP.line, button: "" };
       case "browser": return { title: "Open this in Ulaa or Chrome", line: "Ulaa, Chrome and Edge can put slides on a second screen. Brave may need its Shields turned off for this page.", button: "Copy link" };
-      case "extend": return { title: "Plug in the big screen as an extended display", line: Rules.extendHint(ctx.platform), button: "" };
-      case "lost": return { title: "The big screen disconnected", line: "Plug it back in, or turn AirPlay back on. Greenroom will be ready to go back on.", button: "" };
+      case "extend": return { title: "Plug in the audience screen as an extended display", line: Rules.extendHint(ctx.platform), button: "" };
+      case "lost": return { title: "The audience screen disconnected", line: "Plug it back in, or turn AirPlay back on. Greenroom will be ready to go back on.", button: "" };
       case "allow": return { title: "Let Greenroom use both screens", line: "When your browser asks, choose Allow. If you missed it, press the button again.", button: "Allow screens" };
-      case "share": return { title: "Share your laptop screen", line: "In the list, pick your laptop screen, not the big screen, then press Share. Picked the wrong one? Press Share again.", button: "Share screen" };
-      case "go": return { title: "Put Greenroom on the big screen", line: "One tap moves this page there. If nothing moves, press Go again.", button: "Go", note: ctx.left ? Rules.LEFT_LINE : "" };
-      case "confirm": return { title: "Is the slide on the big screen?", line: "", button: "Yes", no: "No" };
-      case "live": return { title: "You’re live", line: "The slides are on the big screen, with audience questions on top.", button: "Stop presenting" };
+      case "share": return { title: "Share your laptop screen", line: ctx.platform === "linux"
+        ? "Your system opens its own screen picker. Choose Entire Screen, then your laptop screen only, then press Share. Picked the wrong one? Press Share again."
+        : "In the list, pick your laptop screen, not the audience screen, then press Share. Picked the wrong one? Press Share again.", button: "Share screen" };
+      case "go": return { title: "Put Greenroom on the audience screen", line: "One tap moves this page there. If nothing moves, press Go again.", button: "Go", note: ctx.left ? Rules.LEFT_LINE : "" };
+      case "confirm": return { title: "Is the slide on the audience screen?", line: "", button: "Yes", no: "No" };
+      case "pshare": return { title: "Share your screen", line: "Greenroom shows it on the audience screen.", button: ctx.stopped ? "Share again" : "Share screen", note: ctx.platform === "linux" ? Rules.SHARE_ONLY_LINUX : "" };
+      case "plive": return { title: "You\u2019re on the audience screen", line: "Greenroom is showing your screen there, with audience questions on top.", button: "Stop sharing", note: Rules.shareOnlyNote(ctx) };
+      case "live": return { title: "You’re live", line: "The slides are on the audience screen, with audience questions on top.", button: "Stop presenting", note: ctx.projector === true ? Rules.PROJECTOR_ON_LINE : "" };
       default: return { title: "", line: "", button: "" };
     }
   };
@@ -612,16 +768,38 @@
       audio: false, selfBrowserSurface: "exclude", surfaceSwitching: "exclude", monitorTypeSurfaces: "include", preferCurrentTab: false,
     };
   };
+  // The share-only flow (the Mac's Projector draws it): a whole screen is the default pick, but a window or a tab is fine, so `displaySurface`
+  // is only a hint and nothing is judged afterwards (no laptop-versus-big-screen verdict). Never this tab; no switching afterwards.
+  Rules.shareOnlyOptions = function (screen) {
+    return {
+      video: Rules.roomCaptureVideo(screen, { displaySurface: "monitor" }),
+      // surfaceSwitching "include": the browser's own "share this tab/window instead" works here; the room flow keeps "exclude".
+      audio: false, selfBrowserSurface: "exclude", surfaceSwitching: "include", monitorTypeSurfaces: "include", preferCurrentTab: false,
+    };
+  };
+  // Can this browser knock at all? Any desktop browser that can capture a screen (Safari and Firefox too): whether it can ALSO do the
+  // room flow (canPresentHere) only matters once the Mac says its Projector is off.
+  Rules.canKnockHere = function (o) {
+    o = o || {};
+    const phone = o.mobile === true || /Android|iPhone|iPad|iPod|Mobile/.test(String(o.ua || ""));
+    return !!o.canCapture && !phone;
+  };
+  // The picker pointers' words in the share-only flow: any screen, window or tab, so the middle one is not "your laptop".
+  Rules.pickerStepsShareOnly = function (platform) { return ["Entire screen", platform === "mac" ? "Choose a screen" : "Your screen", "Share"]; };
   // The picker only hints, so after the pick the track says what was really shared: only a whole screen ("monitor"), and it must be
   // the laptop's own (internal) screen, never the big screen. o = { surface, settings: {width,height}, screens (plain copies), dpr }.
   Rules.PICK_SCREEN_NOTE = "Pick your laptop screen";
-  Rules.BIG_SCREEN_PICKED_NOTE = "That is the big screen. Pick your laptop screen";
+  Rules.BIG_SCREEN_PICKED_NOTE = "That is the audience screen. Pick your laptop screen";
   Rules.SHARE_AGAIN = "Share again";
+  Rules.BOTH_SCREENS_NOTE = "That is both screens. Pick only your laptop screen";
   Rules.shareVerdict = function (o) {
     o = o || {};
     if (o.surface !== "monitor") return { ok: false, note: Rules.PICK_SCREEN_NOTE, again: Rules.SHARE_AGAIN };
+    if (Rules.capturedWholeDesktop(o.settings, o.screens, o.dpr)) return { ok: false, note: Rules.BOTH_SCREENS_NOTE, again: Rules.SHARE_AGAIN };
     const idx = Rules.capturedScreenIndex(o.settings, o.screens, o.dpr), sc = idx >= 0 && o.screens ? o.screens[idx] : null;
-    if (sc && sc.isInternal === false) return { ok: false, note: Rules.BIG_SCREEN_PICKED_NOTE, again: Rules.SHARE_AGAIN };
+    // "isInternal false" only means "the big screen" where the browser knows the built-in panel (some screen says true): on Linux
+    // every screen says false, which is "unknown", never a refusal.
+    if (sc && sc.isInternal === false && Rules.internalKnown(o.screens)) return { ok: false, note: Rules.BIG_SCREEN_PICKED_NOTE, again: Rules.SHARE_AGAIN };
     return { ok: true, note: null };
   };
   // What Stop does, in order, so the page and the tests agree: the Mac is told first, then the capture ends.
@@ -660,6 +838,31 @@
     const fresh = pick(true);
     return fresh >= 0 ? fresh : pick(false);
   };
+  // Does the browser know which screen is the laptop's own panel? Only when some screen says isInternal === true (Chrome knows built-in
+  // panels on Mac, Windows and ChromeOS; on Linux every screen says false, or nothing). Otherwise `isInternal` is UNKNOWN.
+  Rules.internalKnown = function (screens) { return (screens || []).some((s) => s && s.isInternal === true); };
+  // The screen list with `isInternal` made trustworthy. Known: unchanged. Unknown: the screen the tab sat on before it was sent anywhere
+  // (`laptopIdx`: the laptop, since the page starts and shares there) becomes the internal one and the others not, when there is more
+  // than one screen; with no such index every `isInternal` is left undefined (never false) so no rule reads it as "the big screen".
+  Rules.resolveInternal = function (screens, laptopIdx) {
+    const list = screens || [];
+    if (!list.length || Rules.internalKnown(list)) return list;
+    const ok = list.length > 1 && laptopIdx >= 0 && laptopIdx < list.length;
+    return list.map((s, i) => Object.assign({}, s, { isInternal: ok ? i === laptopIdx : undefined }));
+  };
+  // The capture is the whole desktop (two screens stitched together, as "Entire screen" is on older X11): its size is the bounding box
+  // of the screens (in CSS pixels or device pixels) and no single screen has that shape. Needs two or more screens.
+  Rules.capturedWholeDesktop = function (settings, screens, dpr) {
+    const w = settings && settings.width, h = settings && settings.height, list = (screens || []).filter((s) => s && s.width > 0 && s.height > 0);
+    if (!(w > 0 && h > 0) || list.length < 2) return false;
+    const x0 = Math.min(...list.map((s) => s.left || 0)), y0 = Math.min(...list.map((s) => s.top || 0));
+    const bw = Math.max(...list.map((s) => (s.left || 0) + s.width)) - x0, bh = Math.max(...list.map((s) => (s.top || 0) + s.height)) - y0;
+    const near = (a, b) => Math.abs(a - b) <= Math.max(4, b * 0.02);
+    const scale = dpr > 0 ? dpr : 1;
+    const wide = (near(w, bw) && near(h, bh)) || (near(w, bw * scale) && near(h, bh * scale));
+    const single = list.some((s) => (near(w, s.width) && near(h, s.height)) || (near(w, s.width * scale) && near(h, s.height * scale)));
+    return wide && !single;
+  };
   // Which screen a capture shows, from its size: the one screen whose shape (and, if several share it, size) matches. -1 when
   // that cannot be told (two displays of the same size and shape).
   Rules.capturedScreenIndex = function (settings, screens, dpr) {
@@ -672,6 +875,23 @@
     const exact = shape.filter((i) => Math.round(screens[i].width * scale) === w && Math.round(screens[i].height * scale) === h);
     return exact.length === 1 ? exact[0] : -1;
   };
+  // B (owner 2026-12-20, "what the people see is what the recording should see"): is a screen of the captured shape still in the list?
+  // true when it cannot be told (no size, no list), so only a plain loss says false.
+  Rules.screenListed = function (settings, screens) {
+    const w = settings && settings.width, h = settings && settings.height;
+    if (!(w > 0 && h > 0) || !screens || !screens.length) return true;
+    return screens.some((sc) => sc && sc.width > 0 && sc.height > 0 && Math.abs(sc.width / sc.height - w / h) < 0.01);
+  };
+  // The state the Mac is told on `control` as {"type":"screen","state":...}: "none" when the shared picture is gone (the capture ended or
+  // muted, or the display it shows is no longer listed, which a frozen capture does not report itself), else "live". A display that was
+  // never matched at the start (`listedAtStart` false) cannot be called gone: a wrong "none" blacks out the recording.
+  Rules.screenState = function (o) {
+    o = o || {};
+    if (o.ended || o.muted) return "none";
+    if (o.listedAtStart === true && o.listedNow === false) return "none";
+    return "live";
+  };
+  Rules.screenMessage = function (state) { return { type: "screen", state: state === "none" ? "none" : "live" }; };
   // Two screens of one size and shape cannot be told apart by comparing sizes.
   Rules.sameSize = function (a, b) { return !!a && !!b && a.width > 0 && a.height > 0 && a.width === b.width && a.height === b.height; };
   // What the Mac is told on `control` when the tab loses the big screen (hidden, or left full screen) and when it is back.
@@ -681,7 +901,9 @@
   // else, or anything unknown, hides it at once (a full-screen tab that macOS moved to the laptop would show an endless mirror).
   Rules.roomVerdict = function (o) {
     o = o || {};
-    return !o.hidden && !!o.fullscreen && !!o.detailsKnown && o.currentIsInternal === false && o.isExtended === true ? "show" : "hide";
+    // Where the browser cannot say (not a boolean), the screen the tab was sent to counts as the big one: it is another screen than the laptop's.
+    const big = o.currentIsInternal === false || (typeof o.currentIsInternal !== "boolean" && o.currentIsTarget === true);
+    return !o.hidden && !!o.fullscreen && !!o.detailsKnown && big && o.isExtended === true ? "show" : "hide";
   };
   Rules.roomMessage = function (state) { return state === "lost" || state === "ok" ? { type: "room", state } : null; };
   // The message to send when the state changed from `prev` to `next` (null: nothing changed, or not live yet).
@@ -742,7 +964,7 @@
     const h = Rules.cleanCode(fromHash), r = Rules.cleanCode(remembered);
     return Rules.isCode(h) ? h : Rules.isCode(r) ? r : "";
   };
-  Rules.START_VIEW = { title: "Present on the big screen", button: "Start", other: "Use a different code", troubleTitle: "That didn\u2019t work", again: "Try again" };
+  Rules.START_VIEW = { title: "Present on the audience screen", button: "Start", other: "Use a different code", troubleTitle: "That didn\u2019t work", again: "Try again" };
   Rules.startLine = function (code) { return Rules.isCode(Rules.cleanCode(code)) ? "Code " + Rules.groupCode(code) : ""; };
   // What the trouble screen says: the page's own words, or a plain line when a path had none.
   Rules.troubleLine = function (message) { const m = String(message || "").trim(); return m || "Greenroom couldn\u2019t reach the host. Try again."; };
@@ -763,11 +985,11 @@
   Rules.ownWindowFeatures = function (p) { return "popup,width=" + p.width + ",height=" + p.height + ",left=" + p.left + ",top=" + p.top; };
   // The calm screen the original tab shows once the window is open.
   Rules.OWN_WINDOW_VIEW = {
-    title: "Greenroom is in its own window", line: "So only that window moves to the big screen. Your other tabs stay here.",
-    button: "Show the Greenroom window", here: "Present from this tab instead", hereNote: "Go will then move this whole window, with its tabs, to the big screen.",
+    title: "Greenroom is in its own window", line: "So only that window moves to the audience screen. Your other tabs stay here.",
+    button: "Show the Greenroom window", here: "Present from this tab instead", hereNote: "Go will then move this whole window, with its tabs, to the audience screen.",
   };
   // Shown above Go when the page is still in a tab (the pop-up was blocked, or "Present from this tab instead").
-  Rules.GO_TAB_WARNING = "Go moves this whole window, with its other tabs, to the big screen. Drag this tab out into its own window first, or press Go anyway.";
+  Rules.GO_TAB_WARNING = "Go moves this whole window, with its other tabs, to the audience screen. Drag this tab out into its own window first, or press Go anyway.";
   Rules.goWarning = function (o) { return o && o.step === "go" && !o.own ? Rules.GO_TAB_WARNING : ""; };
 
   // ---------- The laptop controls window (owner, 2026-12-18; docs/specs/stage-webrtc.md S13.8)
@@ -819,7 +1041,7 @@
   Rules.controlsMessage = function (m) {
     if (!m || typeof m !== "object") return null;
     if (m.t === "state") return Rules.controlsState(m);
-    if (m.t === "beat" || m.t === "stop" || m.t === "back" || m.t === "hello" || m.t === "bye" || m.t === "controls" || m.t === "focus" || m.t === "focused" || m.t === "unfocused") return { t: m.t };
+    if (m.t === "beat" || m.t === "stop" || m.t === "back" || m.t === "hello" || m.t === "bye" || m.t === "controls" || m.t === "focus" || m.t === "focused" || m.t === "unfocused" || m.t === "ended") return { t: m.t };
     return null;
   };
   // The window has not heard the tab since `lastSeen` (ms): closed after CTL.closedMs.
@@ -828,17 +1050,17 @@
   // key: live | off (not on the big screen) | starting | stopped | closed. dot: ok | wait | bad. stop/back: which buttons show.
   Rules.controlsView = function (st, seenLive, closed) {
     const base = { stop: false, back: false, close: false, conn: "" };
-    if (closed) return Object.assign(base, { key: "closed", title: "Greenroom closed", line: "The page that was presenting is gone. Nothing is going to the big screen.", dot: "bad", close: true });
+    if (closed) return Object.assign(base, { key: "closed", title: "Greenroom closed", line: "The page that was presenting is gone. Nothing is going to the audience screen.", dot: "bad", close: true });
     if (!st) return Object.assign(base, { key: "starting", title: "Getting ready…", line: "Waiting for the Greenroom page.", dot: "wait" });
     if (!st.live) {
-      if (seenLive) return Object.assign(base, { key: "stopped", title: "Presentation stopped", line: "Nothing is going to the big screen.", dot: "wait" });
-      return Object.assign(base, { key: "starting", title: "Getting ready…", line: "Your slides are about to go to the big screen.", dot: "wait", stop: true });
+      if (seenLive) return Object.assign(base, { key: "stopped", title: "Presentation stopped", line: "Nothing is going to the audience screen.", dot: "wait" });
+      return Object.assign(base, { key: "starting", title: "Getting ready…", line: "Your slides are about to go to the audience screen.", dot: "wait", stop: true });
     }
     const conn = st.conn === "ok" ? "Connected to Greenroom" : st.conn === "connecting" ? "Connecting to Greenroom…" : "Connection lost. Trying again…";
     const dot = st.conn === "ok" ? "ok" : st.conn === "connecting" ? "wait" : "bad";
-    if (st.roomState === "ok") return Object.assign(base, { key: "live", title: "You’re live", line: "Your slides are on the big screen.", dot, conn, stop: true });
-    if (st.roomState === "lost") return Object.assign(base, { key: "off", title: "The big screen disconnected", line: "Plug it back in, or turn AirPlay back on.", dot: "bad", conn, stop: true, back: true });
-    return Object.assign(base, { key: "off", title: "Not on the big screen", line: "Your slides left the big screen. Press Go in the Greenroom tab to put them back.", dot: "wait", conn, stop: true, back: true });
+    if (st.roomState === "ok") return Object.assign(base, { key: "live", title: "You’re live", line: "Your slides are on the audience screen.", dot, conn, stop: true });
+    if (st.roomState === "lost") return Object.assign(base, { key: "off", title: "The audience screen disconnected", line: "Plug it back in, or turn AirPlay back on.", dot: "bad", conn, stop: true, back: true });
+    return Object.assign(base, { key: "off", title: "Not on the audience screen", line: "Your slides left the audience screen. Press Go in the Greenroom tab to put them back.", dot: "wait", conn, stop: true, back: true });
   };
 
   // ---------- The way out on the big screen (owner, 2026-12-18; docs/specs/stage-webrtc.md S13.10)

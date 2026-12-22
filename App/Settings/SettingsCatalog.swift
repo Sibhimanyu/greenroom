@@ -90,8 +90,8 @@ enum SettingsCatalog {
         SettingsEntry(key: key, defaultValue: def, disposition: .importOnly(transferKey: transferKey ?? key))
     }
 
-    private static func excluded(_ key: String, _ def: SettingDefault = .unset, _ reason: String) -> SettingsEntry {
-        SettingsEntry(key: key, defaultValue: def, disposition: .excluded(reason: reason))
+    private static func excluded(_ key: String, _ def: SettingDefault = .unset, _ reason: String, note: String = "") -> SettingsEntry {
+        SettingsEntry(key: key, defaultValue: def, disposition: .excluded(reason: reason), note: note)
     }
 
     /// Every persisted key (docs/specs/saved-settings.md D10): the saved settings, each built from its own
@@ -104,12 +104,15 @@ enum SettingsCatalog {
         // Zoom and YouTube credentials (the secrets live in the Keychain).
         travels("zoomSDKClientSecret", .string(""), as: "sdkClientSecret"),
         travels("zoomS2SClientSecret", .string(""), as: "s2sClientSecret"),
+        excluded("greenroom.allowOwnerRemoteControl", .bool(true), "Whether the owner may open this Mac\u{2019}s live session from the web; a security choice each Mac makes for itself."),
         excluded("wifiPairedDevices", .unset, "The phones and browsers paired with this Mac over wifi; a device is paired to one Mac, so the list stays here."),
+        excluded("greenroom.photoHost", .unset, "Which Zoho data centre\u{2019}s photo host this Mac last heard from the service; the Zoho photo sign-in lives on this Mac only."),
         excluded("zoomSDKAppID", .unset, "The Marketplace app ID the Zoom window last saw for the Meeting app; it only builds links on this Mac."),
         excluded("zoomS2SAppID", .unset, "The Marketplace app ID the Zoom window last saw for the Hosting app; it only builds links on this Mac."),
         excluded("zoomRefusedAccountIDs", .string(""), "Zoom accounts that Zoom refused on this Mac's sign-in; learned per Mac."),
         excluded("zoomPrefersSignIn", .bool(false), "Picks between this Mac's Zoom sign-in and the pasted apps; the sign-in does not travel, so neither does the choice."),
         travels("youtubeClientSecret", .string("")),
+        excluded("sectionsAutoStart", .bool(true), "New section when the presenter changes: a switch on the Stage console that follows the Stage sessions run from this Mac."),
 
         // The picture and the person.
         travels("cameraDirectorSettings", .derived("CameraDirectorSettings()"), as: "cameraDirector"),
@@ -156,6 +159,9 @@ enum SettingsCatalog {
         excluded("sessionsShow", .unset, "View state of this Mac's Sessions page."),
         excluded("sessionsSort", .unset, "View state of this Mac's Sessions page."),
         excluded("sessionsNeed", .unset, "View state of this Mac's Sessions page."),
+        excluded("sessionsPlace", .unset, "View state of this Mac's Sessions page."),
+        excluded("saveNewSessionsToCloud", .bool(true), "Per Mac: whether this Mac uploads its new sessions to the account's cloud (needs this Mac's own sign-in). On unless turned off."),
+        excluded("sessionsRecentlyDeleted", .unset, "View state of this Mac's Sessions page."),
         excluded("sessionsSidebarHidden", .unset, "View state of this Mac's window."),
         excluded("sessionPanelHidden", .unset, "View state of this Mac's window."),
         excluded("editorBlockHeight", .unset, "View state of this Mac's window."),
@@ -187,17 +193,21 @@ enum SettingsCatalog {
         excluded("wifiCameraIdentityPassword", .unset, "The password of this Mac's own phone-over-wifi certificate; it never leaves the Keychain."),
         excluded("wifiCameraIdentityIP", .unset, "The address this Mac's own phone-over-wifi certificate was made for; it belongs to this Mac and its network."),
         excluded("wifiCameraIdentityIPs", .unset, "The last few addresses this Mac's own phone-over-wifi certificate names; they belong to this Mac and its networks."),
-        excluded("youtubeRefreshToken", .unset, "A token: each Mac connects its own account."),
+        excluded("roomScreenPlace", .string("presenterLaptop"), "Who drives the audience screen (the presenter laptop, this Mac, a hop device); it depends on the cables of the room this Mac is in."),
         excluded("stageRoomCode", .unset, "This Mac\u{2019}s Stage room: the code is its own, made on the first Stage visit."),
         excluded("stageRoomHostKey", .unset, "A key: it proves this Mac owns its Stage room, so it never travels."),
-        excluded("youtubeTokenApp", .unset, "Which Google app issued this Mac's token; goes with the token."),
+        excluded("youtubeChannel", .unset, "The legacy YouTube channel belongs to this Mac's desktop sign-in.", note: "Local"),
+        excluded("youtubeTokenApp", .unset, "The Google desktop app that issued this Mac's legacy YouTube token.", note: "Local"),
+        excluded("youtubeMoveToAccountOffered", .unset, "Whether this Mac offered to move its legacy YouTube sign-in.", note: "Local"),
+        excluded("connections.keySharing.*", .unset, "Each service's choice about sharing this Mac's own-app keys with the account.", note: "Local"),
+        excluded("editor.saveVersionUpgradeNoteDismissed", .bool(false), "Whether this Mac has shown the editor Save and Export upgrade note.", note: "Local"),
+        excluded("youtubeMigrationNoticeShown", .unset, "Whether this Mac has told its person once that YouTube moved to the Greenroom account."),
         excluded("zoomUserRefreshToken", .unset, "A token: each Mac signs in itself."),
         excluded("zoomUserProfile", .unset, "An account: each Mac signs in itself."),
         excluded("zoomUserGrantedScopes", .unset, "An account: each Mac signs in itself."),
         excluded("zoomUserClientID", .unset, "An account: each Mac signs in itself."),
         excluded("zoomS2SAccountIdentity", .unset, "Read from Zoom on this Mac: who sent a report."),
-        excluded("account.mock.preset", .unset, "Debug account mock."),
-        excluded("account.mock.signedIn", .unset, "Debug account mock."),
+        excluded("greenroomDeviceToken", .unset, "A token: each Mac signs in to its own Greenroom account."),
         excluded("GreenroomRawVideoSpike", .bool(false), "A debug switch."),
         excluded("debug.*", .unset, "DEBUG-build switches; a Release build never reads or writes them."),
         excluded("secret_*", .unset, "Where secrets were kept before the Keychain; SecretStore's one-time migration moves and deletes them."),

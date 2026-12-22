@@ -59,13 +59,16 @@ targets:
       - path: App/WifiCam/Web
         type: folder
         optional: true
+    configFiles:
+      Debug: Config/Greenroom.xcconfig
+      Release: Config/Greenroom.xcconfig
     settings:
       base:
         PRODUCT_NAME: Greenroom
         PRODUCT_BUNDLE_IDENTIFIER: com.sibhimanyu.greenroom
         # Bump alongside each GitHub release tag (vX.Y.Z).
-        MARKETING_VERSION: "1.16.0"
-        CURRENT_PROJECT_VERSION: "66"
+        MARKETING_VERSION: "1.17.0"
+        CURRENT_PROJECT_VERSION: "67"
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_FILE: App/Info.plist
         # Brand mark (App/Assets.xcassets) - regenerate the PNGs with the
@@ -137,23 +140,17 @@ targets:
     # app won't launch. Confirmed working: repeated xcodebuild + launch
     # cycles with no dyld errors, and a real Meeting SDK join succeeding.
     postbuildScripts:
-      # The shared Google desktop client's secret (YouTube sign-in). Not in the repo
-      # (public; GitHub push protection): read from ~/.greenroom-google-oauth-secret
-      # into Contents/Resources/GoogleOAuth.plist (a file of its own: Xcode rewrites
-      # Info.plist late in Release, which wiped a key written there in 1.10.5).
-      # Release fails without it; Debug only warns.
-      - name: Embed the Google client secret
+      # The desktop client that issued 1.16 tokens must remain available to refresh them.
+      - name: Embed legacy Google desktop client secret
         script: |
           set -eu
           SECRET_FILE="${HOME}/.greenroom-google-oauth-secret"
           OUT="${CODESIGNING_FOLDER_PATH}/Contents/Resources/GoogleOAuth.plist"
-          rm -f "$OUT"
           if [ -s "$SECRET_FILE" ]; then
+            /usr/libexec/PlistBuddy -c "Clear dict" "$OUT" 2>/dev/null || true
             /usr/libexec/PlistBuddy -c "Add :ClientSecret string $(tr -d '\n' < "$SECRET_FILE")" "$OUT" >/dev/null
           elif [ "${CONFIGURATION}" = "Release" ]; then
-            echo "error: missing $SECRET_FILE (the Google desktop client secret); Release builds need it."; exit 1
-          else
-            echo "warning: no $SECRET_FILE; Sign in with Google will say not available in this Debug build."
+            echo "error: legacy Google desktop client secret is missing"; exit 1
           fi
       # Debug only: stamps "branch @ commit" into the built Info.plist so the
       # Home window can say which build it is (ContentView.homeSubtitle, behind
@@ -293,6 +290,7 @@ targets:
       - path: App/Stage/RecordTileRules.swift
       - path: App/WifiCam/WifiCamWire.swift
       - path: App/WifiCam/PhoneMicRules.swift
+      - path: App/Recording/ExtraMicRules.swift
       - path: App/WifiCam/WifiFeedRules.swift
       - path: App/WifiCam/WifiCamDecoder.swift
       - path: App/WifiCam/WifiDeviceRules.swift
@@ -368,6 +366,8 @@ targets:
       - path: App/Recording/TakeFiles.swift
       - path: App/Recording/TakeFolderRules.swift
       - path: App/Recording/TakeEditDocument.swift
+      - path: App/Recording/TakeVersionRules.swift
+      - path: App/Recording/TakeVersionStore.swift
       - path: App/Recording/TakeFolder.swift
       - path: App/Recording/FinishedVideoRules.swift
       - path: App/Recording/FinishedVideo.swift
@@ -420,15 +420,22 @@ targets:
       - path: App/Audio/WhisperLoops.swift
       - path: App/Editor/TimelineClipMap.swift
       - path: App/Editor/EditSequence.swift
+      - path: App/Editor/TimeMapRules.swift
       - path: App/Editor/EditComposition.swift
       - path: App/Editor/VoiceTracksRules.swift
       - path: App/Editor/EditUndoRules.swift
       - path: App/Editor/TimelineLaneRules.swift
       - path: App/Editor/QuestionLaneRules.swift
+      - path: App/Editor/SectionLaneRules.swift
+      - path: App/Presentation/SectionRules.swift
+      - path: App/Presentation/SectionStore.swift
+      - path: App/Share/ShareScopeRules.swift
+      - path: App/Share/SectionClipRules.swift
       - path: App/Editor/EditorPageRules.swift
       - path: App/Editor/InspectorRules.swift
       - path: App/Editor/EditorKeyRules.swift
       - path: App/Editor/SaveSheetRules.swift
+      - path: App/Editor/EditorSaveRules.swift
       - path: App/Editor/ExportScaler.swift
       - path: App/Editor/LayerRecomposeRules.swift
       - path: App/Editor/TakeComposeRules.swift
@@ -442,6 +449,7 @@ targets:
       - path: App/Editor/ScreenEdits.swift
       - path: App/Editor/LegacyLayerAdapter.swift
       - path: App/Editor/LayerCompositor.swift
+      - path: App/Editor/ExportProbe.swift
       - path: App/Editor/TakeComposeSource.swift
       - path: App/Stage/CameraEffects.swift
       - path: App/UI/PreviewFrameRules.swift
@@ -497,6 +505,18 @@ targets:
       - path: App/UI/StageConsole/PresenterCardRules.swift
       - path: App/Stage/OwnSlideRules.swift
       - path: App/UI/StageConsole/StageSessionRules.swift
+      - path: App/Account/AccountRules.swift
+      - path: App/Account/SessionLibraryRules.swift
+      - path: App/Account/LibrarySyncRules.swift
+      - path: App/Account/RecordingFactsRules.swift
+      - path: App/Account/ConnectionsRules.swift
+      - path: App/Account/ChangeFeedRules.swift
+      - path: App/Account/ZoomPresenceRules.swift
+      - path: App/Account/ServiceClient.swift
+      - path: App/Account/DirectoryClient.swift
+      - path: App/UI/PeopleFieldRules.swift
+      - path: App/Account/PhotoRules.swift
+      - path: App/Account/LibraryClient.swift
       - path: App/Questions/QuestionsRules.swift
       - path: App/Questions/QuestionsCardRules.swift
       - path: App/Questions/CardMotionRules.swift
@@ -507,13 +527,46 @@ targets:
       - path: App/Network/NetworkChangeRules.swift
       - path: App/Network/KickGate.swift
       - path: App/CoHost/CoHostRules.swift
+      - path: App/CoHost/CoHostConcurrencyRules.swift
+      - path: App/CoHost/CrewRules.swift
+      - path: App/CoHost/CrewInviteRules.swift
+      - path: App/CoHost/CrewInviteClient.swift
+      - path: App/CoHost/UpcomingRules.swift
+      - path: App/CoHost/PlanCountdown.swift
+      - path: App/CoHost/LedgerRules.swift
+      - path: App/CoHost/LiveTruthRules.swift
+      - path: App/CoHost/ReactionsRules.swift
+      - path: App/Screenroom/NoteByline.swift
+      - path: App/UI/StageConsole/CrewMessagesRules.swift
       - path: App/Presentation/PresenterVideoRules.swift
       - path: App/Presentation/StillRules.swift
       - path: App/Presentation/StageCropRules.swift
       - path: App/Stage/ProjectorPacing.swift
+      - path: App/Presentation/ProjectorStateRules.swift
+      - path: App/Presentation/HopRules.swift
+      - path: App/Presentation/HotSwitchRules.swift
+      - path: App/Presentation/RoomScreenChoice.swift
       - path: App/Zoom/MeetingEndWords.swift
       - path: App/RecordStartFlow.swift
       - path: App/SessionPhase.swift
+      - path: App/Share/ZohoRules.swift
+      - path: App/Share/CloudRules.swift
+      - path: App/Share/SessionLinkRules.swift
+      - path: App/Share/CloudLifecycleRules.swift
+      - path: App/Share/ShareModalRules.swift
+      - path: App/Share/ShareConnectRules.swift
+      - path: App/Jobs/JobRules.swift
+      - path: App/Share/ShareProblem.swift
+      - path: App/Share/ShareManifestRules.swift
+      - path: App/Share/ShareStateRules.swift
+      - path: App/Share/WorkDriveClient.swift
+      - path: App/Share/CarrierRules.swift
+      - path: App/Share/CarrierClient.swift
+      - path: App/Share/LiveWorkDriveClient.swift
+      - path: App/Share/ShareEngine.swift
+      - path: App/Share/DirectEditRules.swift
+      - path: App/Share/DirectEditor.swift
+      - path: App/Share/ShareReceiver.swift
       - path: App/ButtonReasons.swift
       - path: App/Recording/SessionRunRules.swift
       - path: App/Recording/StayAwake.swift
@@ -587,6 +640,7 @@ targets:
       - path: App/UI/SessionsQuery.swift
       - path: App/UI/SessionTitleSuggester.swift
       - path: App/UI/SessionDetailRules.swift
+      - path: App/UI/SessionFeedbackRules.swift
       - path: App/UI/TakesAndClipsRules.swift
       - path: App/UI/TranscriptEditRules.swift
       - path: App/UI/SessionNoteEditRules.swift
@@ -620,12 +674,11 @@ targets:
       - path: App/Zoom/MeetingEditRules.swift
       - path: App/Zoom/MeetingsDirectory.swift
       - path: App/Zoom/ZoomOwnKeys.swift
-      - path: App/YouTube/YouTubeOAuth.swift
-      - path: App/YouTube/YouTubeRouteRules.swift
-      - path: App/YouTube/YouTubeAccountChoiceRules.swift
+      - path: App/YouTube/YouTubeServerRules.swift
       - path: App/YouTube/YouTubeGuideFlowRules.swift
       - path: App/YouTube/YouTubeUploadRules.swift
       - path: App/YouTube/YouTubeErrorRules.swift
+      - path: App/YouTube/YouTubeRetryRules.swift
       - path: App/YouTube/YouTubeChapterRules.swift
     settings:
       base:

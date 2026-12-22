@@ -47,9 +47,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // (docs/specs/crash-safe-recording.md R11). Off the main thread; does nothing when all is well.
         Task.detached(priority: .utility) { await CrashRecovery.run(log: { CoordinatorController.sessionLog($0) }) }
         MainActor.assumeIsolated {
+            // Live email suggestions in every email box (PeopleField): this account's directory, its own address, and the connect row.
+            PeopleFieldHooks.directory = DirectoryClient.shared
+            PeopleFieldHooks.ownEmail = { AccountStore.shared.profile?.email }
+            PeopleFieldHooks.connect = { ShareController.shared.connectWorkDrive() }
+            Task { await ProfilePhotoStore.shared.refreshSession() }   // is a Zoho sign-in for colleague photos already there?
+            AccountChangeFeed.shared.start()   // one stream says which list moved; the lists re-read on it (one-truth 3b)
+            CrewPlanWatch.shared.start()   // crew invites: plans read at launch and kept fresh; the 10-minute notice
             // The Sessions page opens on this, so its window can grow without
             // waiting on a walk of the recordings folder.
             RecordingsView.prewarm()
+            // A share upload that was running when the app quit carries on (docs/specs/workdrive-sharing.md W22).
+            JobCenter.shared.install()
+            ShareController.resumeIfNeeded()
             // What each key does, and its default, is in ShortcutModel; the
             // bindings are Settings -> Shortcuts. ShortcutRuntime registers them
             // and keeps them registered as they change.
@@ -82,14 +92,55 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func application(_ application: NSApplication, open urls: [URL]) {
         MainActor.assumeIsolated {
             for url in urls where url.scheme?.lowercased() == "greenroom" {
+                // greenroom://oauth/zoho is the Zoho sign-in coming back; the sign-in session reads it itself.
+                if url.host?.lowercased() == "oauth" { continue }
+                // greenroom://session?id=<library session id>: the web page's "Edit in Greenroom" (W155). The id waits in the share
+                // controller; the Sessions page opens it once the sign-in and the library are there (or says why it cannot).
+                if url.host?.lowercased() == "session" {
+                    if let id = SessionLinkRules.sessionID(from: url) {
+                        ShareController.shared.pendingLibraryOpen = id
+                        NSApp.activate(ignoringOtherApps: true)
+                        Self.showSessionsPage(then: id)
+                    }
+                    continue
+                }
                 CoordinatorController.shared?.handleZoomURL(url)
+            }
+        }
+    }
+
+    /// A cold launch hands the link over before the coordinator exists: wait for it (up to ~5 s) rather than dropping the link.
+    @MainActor private static func showSessionsPage(then id: String) {
+        if let coordinator = CoordinatorController.shared {
+            coordinator.mainPage = .sessions
+            NotificationCenter.default.post(name: .openLibrarySession, object: id)
+            return
+        }
+        Task { @MainActor in
+            for _ in 0..<20 {
+                try? await Task.sleep(nanoseconds: 250_000_000)
+                if let coordinator = CoordinatorController.shared {
+                    coordinator.mainPage = .sessions
+                    NotificationCenter.default.post(name: .openLibrarySession, object: id)
+                    return
+                }
             }
         }
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         MainActor.assumeIsolated {
-            guard let coordinator = CoordinatorController.shared else { return .terminateNow }
+            // Jobs that are still running die with the app (cloud uploads resume): ask first (editor-redesign R95, background-jobs). A system
+            // logout or restart gets no question.
+            let quitReason = NSAppleEventManager.shared().currentAppleEvent?
+                .attributeDescriptor(forKeyword: AEKeyword(kAEQuitReason))?.enumCodeValue
+            var savingEditor: EditorViewModel?
+            if !LiveExit.isSystemEnd(quitReason: quitReason) {
+                // Every job still running (an export, an upload) is one question: "2 jobs still running. Quit anyway?"
+                guard JobCenter.shared.confirmQuit(systemEnding: false) else { return .terminateCancel }
+                if let editor = EditorViewModel.current, editor.isExporting { savingEditor = editor }
+            }
+            guard let coordinator = CoordinatorController.shared else { savingEditor?.abandonSaveForQuit(); return .terminateNow }
             // Before prepareForTermination, not after: that begins tearing the
             // session down, so asking afterwards would be asking about something
             // already half-ended.
@@ -99,6 +150,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 .attributeDescriptor(forKeyword: AEKeyword(kAEQuitReason))?.enumCodeValue
             let systemEnding = LiveExit.isSystemEnd(quitReason: reason)
             guard coordinator.confirmQuitWhileLive(systemEnding: systemEnding) else { return .terminateCancel }
+            savingEditor?.abandonSaveForQuit()
             coordinator.prepareForTermination()
             // A recording gets a graceful, WAITED-FOR finish before this
             // process exits, and the cameras and screen capture are stopped,

@@ -66,6 +66,14 @@ final class SessionThumbnails: ObservableObject {
         }
     }
 
+    /// The picture that goes into a cloud package beside the recording (`poster.jpg`): the same frame the Sessions grid shows
+    /// (10% in, at most 640 px wide), as a JPEG. Nil for a file nothing can decode.
+    nonisolated static func posterJPEG(for url: URL) async -> Data? {
+        let made = await make(url)
+        guard let image = made.image, let tiff = image.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff) else { return nil }
+        return rep.representation(using: .jpeg, properties: [.compressionFactor: 0.75])
+    }
+
     // MARK: Making one
 
     private nonisolated static func make(_ url: URL) async -> (image: NSImage?, duration: Double?) {

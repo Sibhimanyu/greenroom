@@ -9,6 +9,7 @@ final class PresenterChannel: @unchecked Sendable {
     private var sender: ((String) -> Void)?
     /// The WebRTC `control` channel (docs/specs/stage-webrtc.md); both paths get every card while both are live.
     private var rtcSender: ((String) -> Void)?
+    private weak var rtcOwner: AnyObject?
     private var current: [String: String] = [:]   // kind -> the message that shows it
 
     /// Server only: a presenter socket is live (a closure that sends text to it) or gone (nil).
@@ -18,8 +19,13 @@ final class PresenterChannel: @unchecked Sendable {
     }
 
     /// The presenter over WebRTC: a closure that sends text on its `control` channel, or nil when it is gone.
-    func attachRTC(_ send: ((String) -> Void)?) {
-        lock.lock(); rtcSender = send; let all = current.sorted { $0.key < $1.key }.map(\.value); lock.unlock()
+    /// With several presenters in (stage-webrtc S28) only the one on air has the line; `owner` is the peer, so one that stood by
+    /// and closes never cuts the line of the one that took over.
+    func attachRTC(owner: AnyObject, _ send: ((String) -> Void)?) {
+        lock.lock()
+        if send == nil, rtcOwner !== owner { lock.unlock(); return }
+        rtcSender = send; rtcOwner = send == nil ? nil : owner
+        let all = current.sorted { $0.key < $1.key }.map(\.value); lock.unlock()
         if let send { for message in all { send(message) } }
     }
 

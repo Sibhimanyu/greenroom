@@ -68,6 +68,23 @@ struct ScreenroomNote: Codable, Identifiable, Hashable {
     /// skips it like any unknown key.
     var timedFrom: String? = nil
 
+    /// Who wrote it, when it was not the host typing on this Mac (a crew member's note: docs/specs/crew-catalyst-sync.md K7.1).
+    /// Absent for the host's own notes and for every line written before crew notes had an author field; those older crew
+    /// notes carry "Ravi (co-host): text" in `text` (`CrewRules.legacyAuthor` reads it). Optional, so old lines still decode.
+    var by: NoteAuthor? = nil
+
+    /// The id of the crew record this note was made from (the service's id), so an edit or a delete that arrives later
+    /// finds it again. Absent for notes that did not come from the service.
+    var crewId: String? = nil
+
+    /// The take this note belongs to: the session ledger's number for it (live-truth D). `atMs` is milliseconds into that take. Absent for
+    /// notes from before take numbers and for any taken with nothing recording.
+    var takeNo: Int? = nil
+
+    /// Who reacted to it and how (`NoteReactions.set` names the four), from the service. Absent for a note nobody reacted to
+    /// and for every line written before reactions existed.
+    var reactions: [String: [NoteReactor]]? = nil
+
     /// Still 2, though v2's `author` field is gone again.
     ///
     /// v2 added an author so more than one evaluator could write into one
@@ -89,6 +106,20 @@ struct ScreenroomNote: Codable, Identifiable, Hashable {
         let seconds = total % 60
         return String(format: "%d:%02d", minutes, seconds)
     }
+}
+
+/// Someone who reacted to a note: the service's id and name (the host is `"host"`).
+struct NoteReactor: Codable, Hashable {
+    var id: String
+    var name: String
+}
+
+/// The author of a note that is not the host's own: who, by the service's id, and as what.
+struct NoteAuthor: Codable, Hashable {
+    var id: String
+    var name: String
+    /// `host`, `operator` or `moderator`.
+    var role: String
 }
 
 /// Reads and writes a presentation's `notes.jsonl`.

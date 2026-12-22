@@ -88,9 +88,8 @@ enum Brand {
     /// matters is the only thing carrying colour.
     static let recessive = Color(nsColor: .tertiaryLabelColor)
 
-    /// "Leaves your Mac", DESIGN.md's `--net` #B9770E: glyphs, strokes,
-    /// arrows that cross out of the Mac. Green means local; this is the other
-    /// half of that rule. Not for small text - see `netText`.
+    /// DESIGN.md's `--net` #B9770E: amber, for warnings and network or connection trouble (no longer "leaves your
+    /// Mac": owner decision 2026-12-18). Not for small text - see `netText`.
     static let net = Color(nsColor: NSColor(srgbRed: 0xB9 / 255, green: 0x77 / 255,
                                             blue: 0x0E / 255, alpha: 1))
 
@@ -124,11 +123,13 @@ struct GreenroomApp: App {
         startingUpdater: true, updaterDelegate: UpdateGate.shared, userDriverDelegate: nil)
 
     init() {
+        let updater = updaterController
+        MandatoryUpdateScreen.shared.start { updater.checkForUpdates(nil) }
         Heresay.configure(
             key: "pk_Bt1i6kv0DKI4Wcm-AzYdlYu2",
             url: URL(string: "https://heresay-sibhi.web.app")!,
             // Steps: "What's going on?" rows, then the text (owner's pick, 2026-11-24).
-            style: HeresayStyle(layout: .steps),
+            style: HeresayStyle(label: "App feedback", layout: .steps),
             // .crash included: after a crash Heresay's own prompt offers the report, and
             // Greenroom's redacted log errors reach it through AppLog (docs/specs/crash-reports.md).
             nudge: .all

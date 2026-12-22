@@ -9,15 +9,28 @@ async function deleteAll(del, table, ids) {
   for (const part of R.chunk(ids)) await del(table, part);
 }
 
-// Returns { sessions, questions, votes, stopped }. `stopped` is true when time ran short (the rest is for the next run).
+// Returns { sessions, questions, votes, crewNotes, crewMessages, reactions, stopped }. `stopped` is true when time ran short (the rest is for the next run).
+// Sessions saved in a library are skipped (their rows stay, and the next page of the query starts after them).
 async function sweep({ run, del, now, remainingMs = () => Infinity }) {
-  const done = { sessions: 0, questions: 0, votes: 0, stopped: false };
+  const keptCache = new Map();
+  const kept = async (code) => {
+    if (!keptCache.has(code)) {
+      let is = false;
+      try { is = rowsOf(await run(R.keptQuery(code)), 'LibSession').length > 0; } catch (e) { if (!R.isMissingTable(e)) throw e; }
+      keptCache.set(code, is);
+    }
+    return keptCache.get(code);
+  };
+  let offset = 0;
+  const done = { sessions: 0, questions: 0, votes: 0, crewNotes: 0, crewMessages: 0, reactions: 0, stopped: false };
   for (;;) {
     if (!R.shouldContinue(remainingMs())) { done.stopped = true; return done; }
-    const sessions = rowsOf(await run(R.expiredSessionsQuery(now)), 'QSession').filter((s) => R.isCode(String(s.code)));
+    const sessions = rowsOf(await run(R.expiredSessionsQuery(now, R.BATCH, offset)), 'QSession').filter((s) => R.isCode(String(s.code)));
     if (!sessions.length) return done;
     let removedAny = false;
+    const offsetBefore = offset;
     for (const s of sessions) {
+      if (await kept(String(s.code))) { offset++; continue; }
       for (;;) {
         if (!R.shouldContinue(remainingMs())) { done.stopped = true; return done; }
         const qs = rowsOf(await run(R.questionsQuery(String(s.code))), 'Question').map((q) => String(q.ROWID));
@@ -29,10 +42,53 @@ async function sweep({ run, del, now, remainingMs = () => Infinity }) {
         }
         await deleteAll(del, 'Question', qs); done.questions += qs.length;
       }
+      // The crew's notes and messages go with their session (a table not made yet is skipped).
+      for (const table of R.CREW_TABLES) {
+        for (;;) {
+          if (!R.shouldContinue(remainingMs())) { done.stopped = true; return done; }
+          let ids;
+          try { ids = rowsOf(await run(R.crewRowsQuery(table, String(s.code))), table).map((x) => String(x.ROWID)); } catch (e) { if (R.isMissingTable(e)) break; throw e; }
+          if (!ids.length) break;
+          await deleteAll(del, table, ids);
+          done[table === 'CrewNote' ? 'crewNotes' : table === 'QReaction' ? 'reactions' : 'crewMessages'] += ids.length;
+        }
+      }
+      // The session ledger's rows go with their session too; they are keyed by the session (its ROWID in base 36), not by the room code.
+      const key = R.sessionKey(s.ROWID);
+      if (key) {
+        for (const table of R.LEDGER_TABLES) {
+          for (;;) {
+            if (!R.shouldContinue(remainingMs())) { done.stopped = true; return done; }
+            let ids;
+            try { ids = rowsOf(await run(R.crewRowsQuery(table, key)), table).map((x) => String(x.ROWID)); } catch (e) { if (R.isMissingTable(e)) break; throw e; }
+            if (!ids.length) break;
+            await deleteAll(del, table, ids);
+            done.ledgerRows = (done.ledgerRows || 0) + ids.length;
+          }
+        }
+      }
       await del('QSession', [String(s.ROWID)]); done.sessions++; removedAny = true;
     }
-    if (!removedAny) return done;   // never loop on rows that could not go
+    if (!removedAny && offset === offsetBefore) return done;   // never loop on rows that could not go
   }
 }
 
 module.exports = { sweep };
+
+// Phase 3 (resilient-cloud-design.md): live bytes (upload chunks, thumbnails, previews) are deleted with their room, and this is the net under that:
+// every object under live/ older than 24 hours goes. `bucket` is a Stratus bucket (listPagedObjects, deleteObjects); no LIVE_BUCKET means no bucket: skipped.
+async function sweepLive({ bucket, now, olderThanMs = 24 * 3600 * 1000, remainingMs = () => Infinity, pageSize = 200 }) {
+  if (!bucket) return { skipped: true, deleted: 0 };
+  let deleted = 0, token;
+  for (;;) {
+    if (!R.shouldContinue(remainingMs())) return { deleted, stopped: true };
+    const page = await bucket.listPagedObjects({ prefix: 'live/', maxKeys: String(pageSize), ...(token ? { continuationToken: token } : {}) });
+    const old = (page.contents || []).filter((o) => o && o.key && !/\/$/.test(o.key) && now - Date.parse(o.last_modified) > olderThanMs).map((o) => ({ key: o.key }));
+    if (old.length) { await bucket.deleteObjects(old); deleted += old.length; }
+    token = page.next_continuation_token;
+    if (!token || String(page.truncated) !== 'true') return { deleted };
+    if (old.length) token = undefined;   // objects were removed, so the listing moved: start again from the top
+  }
+}
+
+module.exports.sweepLive = sweepLive;

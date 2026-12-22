@@ -18,7 +18,7 @@ enum CardOwnerRules {
         case otherTab
         /// The whole screen: it may capture our page, so the page must never draw.
         case screen
-        /// "Present on the room screen" (owner, 2026-12-15): the laptop plugs into the room display and the presenter page
+        /// "Present on the room screen" (owner, 2026-12-15): the laptop plugs into the audience screen and the presenter page
         /// plays the capture full screen there, so the room watches the PAGE; the page's cards are on the other display
         /// and are never in the capture.
         case roomScreen
@@ -63,7 +63,7 @@ enum CardOwnerRules {
         var text: String {
             switch self {
             case .roomWaitsForPresenter: return "The card is in the recording. The room sees it when the presenter shares again."
-            case .ownSlideRoomShowsLaptop: return "Your slide and its cards are in the recording; the room screen shows the presenter\u{2019}s laptop."
+            case .ownSlideRoomShowsLaptop: return "Your slide and its cards are in the recording; the audience screen shows the presenter\u{2019}s laptop."
             case .roomMissesOtherTab: return "Questions go into the recording, but the room won\u{2019}t see them: the presenter is sharing another tab."
             case .roomMissesScreen: return "Questions go into the recording, but the room won\u{2019}t see them: the presenter is sharing their whole screen."
             case .roomMissesUnknown: return "Questions go into the recording, but the room won\u{2019}t see them: the presenter\u{2019}s page didn\u{2019}t say how it shares."

@@ -2,7 +2,7 @@
 //  ZoomSignInSection.swift
 //  Greenroom
 //
-//  The "Sign in with Zoom" block shared by Settings -> Zoom and the setup
+//  The "Sign in with Zoom" block shared by Settings -> Connections -> Zoom and the setup
 //  guide's Zoom step, and the folding row the setup guide's own-apps block uses.
 //  In Settings it is `compact`: the page's status line already says who is
 //  signed in and carries Sign in / Cancel, so the block holds the rest.
@@ -36,7 +36,7 @@ struct ZoomSignInSection: View {
     let onCancel: () -> Void
     /// Returns true when Zoom confirmed the revoke, false when only the local copy was removed.
     let onSignOut: () async -> Bool
-    /// Settings -> Zoom: no account line, Sign in or waiting row (the status line has them).
+    /// Settings -> Connections -> Zoom: no account line, Sign in or waiting row (the status line has them).
     var compact = false
 
     @State private var signOutNote: String?

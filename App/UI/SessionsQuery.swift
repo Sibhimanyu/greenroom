@@ -42,6 +42,25 @@ enum SessionKind: String, CaseIterable, Hashable {
         }
     }
 
+    /// The mode as the card says it (one-truth Phase A): Meeting, Recording or Stage (the old "Presentation").
+    var modeLabel: String {
+        switch self {
+        case .classSession: return "Meeting"
+        case .recording: return "Recording"
+        case .presentation: return "Stage"
+        }
+    }
+
+    /// The kind a library row's `mode` stands for.
+    static func of(libraryMode: SessionLibraryRules.Mode?) -> SessionKind? {
+        switch libraryMode {
+        case .meeting: return .classSession
+        case .stage: return .presentation
+        case .record: return .recording
+        case nil: return nil
+        }
+    }
+
     var symbol: String {
         switch self {
         case .classSession: return "person.2"
@@ -66,7 +85,10 @@ struct SessionCardModel: Identifiable, Hashable {
     // know these; SessionsIndex reads them from the folder and merges them in
     // (SessionsIndex.enrich), so the defaults mean "not known yet".
     /// The folder holds a recording that could be shared.
+    var deletedFromCloud = false
     var hasVideo = false
+    /// The folder was read (`hasVideo` is a finding, not the default).
+    var folderRead = false
     /// Clips plus notes: the marks drawn on the session's timeline.
     var momentCount = 0
     /// "unlisted", "public"... of the last upload, when there is one.
@@ -74,6 +96,16 @@ struct SessionCardModel: Identifiable, Hashable {
     /// A transcript with at least one spoken line exists, so a search can
     /// look inside this class.
     var hasTranscript = false
+    /// Where it is kept: this Mac, the cloud, shared (App/Share/CloudRules.swift).
+    var cloud = CloudStatus()
+    /// There is no folder on this Mac: a cloud-only session, or one shared with this account. Its kind is not known.
+    var isRemote = false
+    /// A cloud-only or shared session's mode, from its library row; nil when the service did not say. (`kind` is a placeholder for these.)
+    var remoteMode: SessionKind?
+    /// The word for the mode on the card; empty for a remote card that does not know it.
+    var modeLabel: String { isRemote ? (remoteMode?.modeLabel ?? "") : kind.modeLabel }
+    /// Who made it, for a session shared with this account (searchable).
+    var remoteOwner = ""
 }
 
 /// One thing still to do (or already done) about a session, drawn as a chip.
@@ -112,6 +144,32 @@ enum SessionChips {
     /// "Feedback ready". Empty for a session with nothing to say.
     static func chips(for card: SessionCardModel) -> [SessionChip] {
         var out: [SessionChip] = []
+        let c = card.cloud
+        if card.deletedFromCloud { out.append(.init(id: "deletedCloud", text: "Deleted from the cloud · still on this Mac", symbol: nil, tone: .plain)) }
+        // A folder on this Mac with no video: no cloud copy is made of it, so no "In the cloud" either.
+        if !card.isRemote, card.folderRead, !card.hasVideo, !c.isLive, c.uploading == nil {
+            out.append(.init(id: "cloud", text: "No recording", symbol: "text.bubble", tone: .plain))
+            return out
+        }
+        if c.noRecording {
+            out.append(.init(id: "cloud", text: c.isLive ? "Live now" : "No recording", symbol: c.isLive ? "antenna.radiowaves.left.and.right" : "text.bubble", tone: .plain))
+            return out
+        }
+        switch c.presence {
+        case .uploading: out.append(.init(id: "cloud", text: "Uploading \(Int(min(max(c.uploading ?? 0, 0), 1) * 100))%", symbol: c.symbol, tone: .amber))
+        case .cloudAndMac: out.append(.init(id: "cloud", text: "In the cloud", symbol: c.symbol, tone: .amber))
+        case .cloudOnly: out.append(.init(id: "cloud", text: c.sharedWithMe ? "Not on this Mac" : "Cloud only", symbol: c.symbol, tone: .amber))
+        case .stopped: out.append(.init(id: "cloud", text: c.label, symbol: c.symbol, tone: .amber))
+        case .onMacOnly: break
+        }
+        if c.presence == .cloudAndMac || c.presence == .cloudOnly, c.remote.isStopped, let line = c.attemptLine {
+            out.append(.init(id: "cloudUpdate", text: line, symbol: "exclamationmark.triangle", tone: .amber))
+        }
+        if c.uploading == nil, c.problem != nil, !c.inCloud, c.presence != .stopped {
+            out.append(.init(id: "cloudProblem", text: "Upload stopped", symbol: "exclamationmark.triangle", tone: .amber))
+        }
+        if c.isShared { out.append(.init(id: "shared", text: c.sharedLabel, symbol: c.sharedSymbol, tone: .plain)) }
+        if let v = c.versionsLabel { out.append(.init(id: "versions", text: v, symbol: "clock.arrow.circlepath", tone: .plain)) }
         if card.isUploaded {
             let privacy = card.uploadPrivacy.map { " \u{00B7} " + $0.prefix(1).uppercased() + $0.dropFirst() } ?? ""
             out.append(.init(id: "yt", text: "On YouTube" + privacy, symbol: "play.rectangle.fill", tone: .amber))
@@ -120,7 +178,7 @@ enum SessionChips {
         }
         if card.momentCount > 0 {
             out.append(.init(id: "moments",
-                             text: card.momentCount == 1 ? "1 note" : "\(card.momentCount) notes",
+                             text: card.momentCount == 1 ? "1 piece of feedback" : "\(card.momentCount) pieces of feedback",
                              symbol: "flag", tone: .plain))
         }
         if card.isAnalysed {
@@ -340,6 +398,8 @@ struct SessionsQuery {
     /// Sessions whose transcript matches `search`, by session id.
     var transcriptHits: [String: [TranscriptHit]] = [:]
     var sort: SessionsSort = .newest
+    /// The sidebar's Library choice: all, on this Mac, in the cloud, shared with me.
+    var place: CloudPlace = .all
     var now = Date()
     var calendar: Calendar = .current
 
@@ -347,13 +407,14 @@ struct SessionsQuery {
 
     var isSearching: Bool { !trimmedSearch.isEmpty }
     /// A search or a status is narrowing the grid (the Show choice is not a filter).
-    var isFiltering: Bool { isSearching || status != nil || need != nil }
+    var isFiltering: Bool { isSearching || status != nil || need != nil || place != .all }
 
     private func matchesSearch(_ card: SessionCardModel) -> Bool {
         let query = trimmedSearch
         guard !query.isEmpty else { return true }
         return card.title.localizedCaseInsensitiveContains(query)
-            || card.kind.label.localizedCaseInsensitiveContains(query)
+            || (card.isRemote && card.remoteOwner.localizedCaseInsensitiveContains(query))
+            || (!card.isRemote && card.kind.label.localizedCaseInsensitiveContains(query))
             || !(transcriptHits[card.id] ?? []).isEmpty
     }
 
@@ -361,7 +422,7 @@ struct SessionsQuery {
     /// the Status counts are counted over.
     var ofKind: [SessionCardModel] {
         cards.filter { card in
-            (show.kind == nil || card.kind == show.kind) && matchesSearch(card)
+            (show.kind == nil || (!card.isRemote && card.kind == show.kind)) && place.matches(card.cloud) && matchesSearch(card)
         }
     }
 
@@ -372,7 +433,12 @@ struct SessionsQuery {
 
     /// The sidebar badge: every session of that kind, whatever is searched.
     func count(for option: SessionsShow) -> Int {
-        cards.filter { option.kind == nil || $0.kind == option.kind }.count
+        cards.filter { option.kind == nil || (!$0.isRemote && $0.kind == option.kind) }.count
+    }
+
+    /// The sidebar badge of the Library group: every session in that place, whatever is searched.
+    func count(for option: CloudPlace) -> Int {
+        cards.filter { option.matches($0.cloud) }.count
     }
 
     /// The sidebar's Needs you badge: over every session, whatever is searched.
@@ -415,7 +481,8 @@ struct SessionsQuery {
 
     /// The window subtitle: what the grid shows, and how many.
     var subtitle: String {
-        var parts = [show.rawValue]
+        var parts = [place == .all ? show.rawValue : place.rawValue]
+        if place != .all, show != .everything { parts.append(show.rawValue) }
         if let status { parts.append(status.rawValue) }
         if let need { parts.append(need.rawValue) }
         let n = visible.count

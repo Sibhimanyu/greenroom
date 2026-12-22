@@ -35,8 +35,8 @@ enum ZoomUserAuthError: LocalizedError, Equatable {
         case .cancelled: return "Sign-in was cancelled."
         case .timedOut: return "Zoom didn\u{2019}t answer within five minutes. Try signing in again."
         case .refused(let why): return why
-        case .notSignedIn: return "You\u{2019}re not signed in with Zoom. Settings \u{2192} Zoom \u{2192} Sign in with Zoom."
-        case .signInExpired: return "Your Zoom sign-in has expired. Sign in again in Settings \u{2192} Zoom."
+        case .notSignedIn: return "You\u{2019}re not signed in with Zoom. Settings \u{2192} Connections \u{2192} Zoom \u{2192} Sign in with Zoom."
+        case .signInExpired: return "Your Zoom sign-in has expired. Sign in again in Settings \u{2192} Connections \u{2192} Zoom."
         case .requestFailed(let why): return "Zoom refused that: \(why)"
         case .badResponse: return "Zoom\u{2019}s answer wasn\u{2019}t what Greenroom expected."
         }

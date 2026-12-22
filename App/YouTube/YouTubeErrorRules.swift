@@ -11,14 +11,27 @@
 //
 import Foundation
 
+enum YouTubeLegacyVideoRules {
+    static let message = "This video was uploaded from a channel that isn’t connected. Open it in YouTube Studio."
+    static func needsStudio(channelID: String?, status: Int) -> Bool {
+        (channelID?.isEmpty ?? true) && (status == 403 || status == 404)
+    }
+    static func studioURL(videoID: String) -> URL? {
+        guard !videoID.isEmpty, videoID.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_") }) else { return nil }
+        return URL(string: "https://studio.youtube.com/video/\(videoID)/edit")
+    }
+}
+
 /// A button under a YouTube problem.
 enum YouTubeAction: String, Equatable, CaseIterable {
-    case signIn, signInAnother, openStudio, tryAgain, createChannel, openCloudConsole
+    case signIn, connect, reconnect, addChannel, openStudio, tryAgain, createChannel, openCloudConsole
 
     var title: String {
         switch self {
-        case .signIn: return "Sign in again"
-        case .signInAnother: return "Use another account"
+        case .signIn: return "Sign in to Greenroom"
+        case .connect: return "Connect YouTube"
+        case .reconnect: return "Reconnect YouTube"
+        case .addChannel: return "Add a channel"
         case .openStudio: return "Upload in YouTube Studio"
         case .tryAgain: return "Try again"
         case .createChannel: return "Create a channel"
@@ -33,9 +46,12 @@ struct YouTubeProblem: Equatable {
         case quotaUsedUp
         /// YouTube's own per-account limit on uploads.
         case accountUploadLimit
-        /// The refresh token was revoked, expired, or refused.
+        /// The account's YouTube connection ended or needs connecting again.
         case signInEnded
+        /// Nobody is signed in to Greenroom.
         case notSignedIn
+        /// Signed in to Greenroom, but no channel is connected.
+        case notConnected
         /// A token from before the scope widened.
         case needsPermission
         /// The Google account has no YouTube channel.
@@ -44,6 +60,8 @@ struct YouTubeProblem: Equatable {
         case apiNotEnabled
         /// The connection kept dropping, or Google's servers had trouble.
         case connection
+        /// YouTube refused this channel: the signed-in person does not own or manage it.
+        case channelCantTake
         case unreadable
         case other
     }
@@ -73,8 +91,19 @@ enum YouTubeErrorRules {
         return (json["error"] as? String, json["error_description"] as? String)
     }
 
-    /// An HTTP error from the YouTube Data API.
-    static func problem(status: Int, reason: String?, message: String, sharedApp: Bool) -> YouTubeProblem {
+    /// Reasons that mean "this channel can't take it": forbidden, a channel the sign-in has no rights on, or none.
+    static let channelRefusedReasons: Set<String> = [
+        "forbidden", "insufficientPermissions", "ACCESS_TOKEN_SCOPE_INSUFFICIENT", "youtubeSignupRequired",
+        "channelClosed", "channelSuspended", "channelNotFound",
+    ]
+
+    /// An HTTP error from the YouTube Data API. `channelName`, when the upload went to a known channel, makes a
+    /// refusal of that channel say which channel it was.
+    static func problem(status: Int, reason: String?, message: String, sharedApp: Bool,
+                        channelName: String? = nil) -> YouTubeProblem {
+        if let channelName, let reason, channelRefusedReasons.contains(reason) {
+            return channelCantTake(channelName)
+        }
         switch reason ?? "" {
         case "quotaExceeded", "dailyLimitExceeded":
             return problem(.quotaUsedUp, sharedApp: sharedApp)
@@ -97,6 +126,17 @@ enum YouTubeErrorRules {
         return p
     }
 
+    /// YouTube would not take the upload to this channel. Names it, and says what to check.
+    static func channelCantTake(_ channelName: String) -> YouTubeProblem {
+        let name = channelName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let which = name.isEmpty ? "this channel" : "\u{201C}\(name)\u{201D}"
+        return YouTubeProblem(
+            kind: .channelCantTake,
+            title: "YouTube won\u{2019}t take uploads to \(which)",
+            detail: "Check that you own or manage \(name.isEmpty ? "it" : which) (a channel you were only added to in YouTube Studio can\u{2019}t take uploads from apps), or pick another channel.",
+            actions: [.addChannel, .openStudio])
+    }
+
     static func problem(_ kind: YouTubeProblem.Kind, sharedApp: Bool) -> YouTubeProblem {
         switch kind {
         case .quotaUsedUp:
@@ -112,24 +152,29 @@ enum YouTubeErrorRules {
                 actions: [.openStudio])
         case .signInEnded:
             return YouTubeProblem(
-                kind: kind, title: "Your Google sign-in has ended",
-                detail: "It was signed out or access was removed. Sign in again, then upload.",
-                actions: [.signIn, .openStudio])
+                kind: kind, title: "The YouTube connection has ended",
+                detail: "It was removed or needs a new permission. Reconnect YouTube, then upload.",
+                actions: [.reconnect, .openStudio])
         case .notSignedIn:
             return YouTubeProblem(
-                kind: kind, title: "Not signed in to YouTube",
-                detail: "Sign in with Google to upload from Greenroom, or upload in YouTube Studio.",
+                kind: kind, title: "Sign in to Greenroom to connect YouTube",
+                detail: "Connect YouTube to your Greenroom account, or upload in YouTube Studio.",
                 actions: [.signIn, .openStudio])
+        case .notConnected:
+            return YouTubeProblem(
+                kind: kind, title: "YouTube isn\u{2019}t connected",
+                detail: "Connect YouTube to upload from Greenroom, or upload in YouTube Studio.",
+                actions: [.connect, .openStudio])
         case .needsPermission:
             return YouTubeProblem(
                 kind: kind, title: "Google needs a new permission",
-                detail: "Sign in again and allow Greenroom to manage your YouTube videos.",
-                actions: [.signIn])
+                detail: "Reconnect YouTube and allow Greenroom to manage your YouTube videos.",
+                actions: [.reconnect])
         case .noChannel:
             return YouTubeProblem(
                 kind: kind, title: "This Google account has no YouTube channel yet",
-                detail: "Create a channel on YouTube, or sign in with the account that has one.",
-                actions: [.createChannel, .signInAnother])
+                detail: "Create a channel on YouTube, or connect the account that has one.",
+                actions: [.createChannel, .reconnect])
         case .apiNotEnabled:
             return YouTubeProblem(
                 kind: kind, title: "YouTube is turned off for your Google app",
@@ -140,6 +185,8 @@ enum YouTubeErrorRules {
                 kind: kind, title: "The upload couldn\u{2019}t reach YouTube",
                 detail: "The connection kept dropping. Check the internet connection and try again.",
                 actions: [.tryAgain, .openStudio])
+        case .channelCantTake:
+            return channelCantTake("")
         case .unreadable:
             return YouTubeProblem(
                 kind: kind, title: "The recording couldn\u{2019}t be read",

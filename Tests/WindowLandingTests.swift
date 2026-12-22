@@ -107,7 +107,7 @@ final class FullScreenDetectorTests: XCTestCase {
     }
 
     func testOurOwnWindowsAreIgnored() {
-        XCTAssertFalse(showing(screen, [WindowSnapshot(pid: own, layer: 0, bounds: screen.frame)]), "the Projector's own full screen")
+        XCTAssertFalse(showing(screen, [WindowSnapshot(pid: own, layer: 0, bounds: screen.frame)]), "the audience screen's own full screen")
     }
 
     func testMenuBarsAndOverlaysAboveLayerZeroAreIgnored() {

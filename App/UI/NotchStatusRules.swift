@@ -324,7 +324,7 @@ struct IslandPrompt: Equatable {
     var help: String?
     var uploadTitle = "Upload"
     var timeout: TimeInterval = IslandRules.promptTimeout
-    /// An upload offer (amber, leaves this Mac) or a confirmation of something
+    /// An upload offer or a confirmation of something
     /// that ends for other people, like End Meeting for All (red, Zoom's End).
     var style: Style = .upload
     /// The button that answers no; it is also what a timeout counts as.

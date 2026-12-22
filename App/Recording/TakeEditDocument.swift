@@ -6,7 +6,7 @@
 //  Everything a person decides about a take lives here, as pure Codable values: trim, removed stretches, split marks, speed,
 //  crop, joined takes, text and arrows, background music, the voice mix, the arrangement with its timed edits (camera moves,
 //  hide the camera, screen blur and zoom, the camera look) and the comments taken out of the video. Edit mode reads and writes
-//  nothing else; Save writes this document and renders a video from the ORIGINAL take, so an edit is never an edit of an edit.
+//  nothing else; Save keeps a frozen copy of it as a version (`TakeVersionStore`), and Export renders a version from the ORIGINAL take.
 //  Times of cuts, speed, splits, text and the trim are on the editor's timeline of the original; times inside the arrangement
 //  are on the recording clock (`LayerEdit`). Foundation and CoreGraphics only; the tests compile this file as it is. The
 //  disk is `TakeFolder`'s (it also reads the three older files into this one).
@@ -52,7 +52,9 @@ struct TakeEditDocument: Codable, Equatable {
     struct Span: Codable, Equatable { var id: UUID; var start: Double; var end: Double }
     struct SpeedSpan: Codable, Equatable { var id: UUID; var start: Double; var end: Double; var factor: Double }
     /// Another take joined after this one, with its own trim.
-    struct Join: Codable, Equatable { var id: UUID; var path: String; var trimStart: Double; var trimEnd: Double }
+    /// `relativePath` is only set inside a saved version (`TakeVersionRules`): the file's place from the session folder, so the
+    /// version still finds it when the folder is somewhere else. `path` stays as the fallback.
+    struct Join: Codable, Equatable { var id: UUID; var path: String; var trimStart: Double; var trimEnd: Double; var relativePath: String? }
     struct Annotation: Codable, Equatable {
         var id: UUID
         /// `EditedEffects.Annotation.Kind` raw word.
@@ -66,6 +68,8 @@ struct TakeEditDocument: Codable, Equatable {
     }
     struct Music: Codable, Equatable {
         var path: String
+        /// As `Join.relativePath`.
+        var relativePath: String?
         var volume: Double
         var start: Double
         var duration: Double

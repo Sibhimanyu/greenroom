@@ -261,7 +261,7 @@ enum ScreenroomAgent {
             out.append("## The teacher's notes")
             out.append("")
             for note in notes {
-                out.append("- `\(note.offsetLabel)` \(note.text)")
+                out.append("- `\(note.offsetLabel)` \(NoteByline.exportText(for: note))")
             }
             out.append("")
         }

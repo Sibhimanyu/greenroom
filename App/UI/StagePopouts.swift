@@ -22,10 +22,10 @@ struct StagePresenterChip: View {
         #endif
         // S12.4: while somebody knocks the button says so, lit amber.
         let phase = feed.presenterPhase(link: rtc.link)
-        let value = StageKnockRules.chipValue(base: PresentationRules.presenterChipValue(phase), knocks: rtc.knocks)
+        let value = StageKnockRules.chipValue(base: PresentationRules.presenterChipValue(phase), knocks: StageKnockRules.presenters(rtc.knocks))
         Button { isOpen.toggle() } label: {
             DockFace(symbol: "play.rectangle.on.rectangle", value: value, lit: ![.waiting, .stopped, .disconnected, .reconnecting].contains(phase),
-                     warn: !rtc.knocks.isEmpty)
+                     warn: !StageKnockRules.presenters(rtc.knocks).isEmpty)
         }
         .buttonStyle(DockButtonStyle())
         .greenroomPopover(isPresented: $isOpen) {

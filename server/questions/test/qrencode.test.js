@@ -19,9 +19,9 @@ function decode(text, scale = 6) {
 
 test('qr: the join link decodes back, and parseQr reads the code from it', () => {
   const url = joinLink('483920');
-  assert.equal(url, 'https://greenroom.onslate.in/ask/#483920');
+  assert.equal(url, 'https://greenroom.catalystappsail.in/ask/#483920');
   assert.equal(decode(url), url);
-  assert.equal(parseQr(decode(url), 'greenroom.onslate.in'), '483920');
+  assert.equal(parseQr(decode(url), 'greenroom.catalystappsail.in'), '483920');
 });
 
 test('qr: sizes from version 1 to 6 decode', () => {

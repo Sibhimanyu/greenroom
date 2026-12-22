@@ -2,25 +2,33 @@
 //  AccountSettingsTab.swift
 //  Greenroom
 //
-//  Settings -> Account: the Thriveni sign-in (dummy for now, see AccountStore).
-//  Also home to the account chip's destination and the Post to Thriveni sheet.
+//  Settings -> Account: the Greenroom sign-in (docs/specs/accounts.md A3). "Sign in to Greenroom" opens the browser to link this
+//  Mac; signed in shows the name and email and Sign out. Also the sidebar chip that opens this tab.
 //
 import SwiftUI
 
 struct AccountSettingsTab: View {
     @ObservedObject private var account = AccountStore.shared
+    @ObservedObject private var library = LibraryClient.shared
+    /// The browsers that can open a web page, for "Open in".
+    static func browsers(for page: URL) -> [URL] {
+        NSWorkspace.shared.urlsForApplications(toOpen: page).filter { !$0.path.contains("/Greenroom") }
+    }
 
     var body: some View {
         Form {
             switch account.state {
             case .signedOut:
                 Section("Account") {
-                    Text("Sign in with Thriveni to upload recordings to the Zoho Schools YouTube channel and post them to your assignments.")
+                    Text("Sign in to keep your sessions and your connections (Zoom, YouTube, WorkDrive) in your Greenroom account, and to see sessions other people shared with you.")
                         .foregroundStyle(.secondary)
-                    Button("Sign in with Thriveni") { account.signIn() }
+                    Button("Sign in to Greenroom") { account.signIn() }
                         .buttonStyle(.borderedProminent)
+                    if let problem = account.problem {
+                        Label(problem, systemImage: "exclamationmark.triangle.fill").foregroundStyle(Brand.netText)
+                    }
                 }
-            case .signingIn:
+            case .signingIn(let code):
                 Section("Account") {
                     HStack(spacing: 10) {
                         ProgressView().controlSize(.small)
@@ -28,43 +36,84 @@ struct AccountSettingsTab: View {
                         Spacer()
                         Button("Cancel") { account.cancel() }
                     }
+                    if !code.isEmpty {
+                        Text("The page shows the code \(code).").font(.callout).foregroundStyle(.secondary)
+                    }
+                    if let page = account.linkPage {
+                        // The browser didn't come up? Open the same page again, in a browser of your choice, or copy it.
+                        HStack(spacing: 8) {
+                            Text("Nothing opened?").font(.callout).foregroundStyle(.secondary)
+                            Button("Open again") { NSWorkspace.shared.open(page) }
+                            Menu("Open in") {
+                                ForEach(Self.browsers(for: page), id: \.self) { app in
+                                    Button(FileManager.default.displayName(atPath: app.path).replacingOccurrences(of: ".app", with: "")) {
+                                        NSWorkspace.shared.open([page], withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration())
+                                    }
+                                }
+                            }
+                            .fixedSize()
+                            Button("Copy link") {
+                                NSPasteboard.general.clearContents()
+                                NSPasteboard.general.setString(page.absoluteString, forType: .string)
+                            }
+                        }
+                        .controlSize(.small)
+                    }
                 }
             case .signedIn(let profile):
                 Section("Account") {
-                    LabeledContent("Name", value: profile.name)
+                    LabeledContent {
+                        Text(profile.name)
+                    } label: {
+                        HStack(spacing: 8) { PersonAvatar(name: profile.name, email: profile.email, size: 24, tint: .solid, letters: profile.initials); Text("Name") }
+                    }
                     LabeledContent("Email", value: profile.email)
-                    LabeledContent("Role", value: profile.role)
                     Button("Sign out") { account.signOut() }
+                    if let problem = library.saveProblem {
+                        Label(problem, systemImage: "exclamationmark.triangle.fill").foregroundStyle(Brand.netText)
+                    }
+                    Text("Sign out also removes this Mac from your account. Your other Macs are listed on the web.")
+                        .font(.callout).foregroundStyle(.secondary)
                 }
-                Section("Access") {
-                    accessRow("Upload to the Zoho Schools YouTube channel", granted: profile.scopes.contains(.youtubeUpload))
-                    accessRow("Post links to Thriveni assignments", granted: profile.scopes.contains(.thriveniPost))
+                Section("Colleague photos") {
+                    ColleaguePhotosRow()
+                }
+                Section("Connections") {
+                    Text("Zoom, YouTube and WorkDrive are kept with this account. Set them up, or change them, in Connections.")
+                        .font(.callout).foregroundStyle(.secondary)
+                    Button("Open Connections") { NotificationCenter.default.post(name: .showSettingsTab, object: ConnectionsRules.tabID) }
                 }
             }
-            #if DEBUG
-            Section("Mock access (debug)") {
-                Picker("Mock access", selection: $account.preset) {
-                    ForEach(AccountStore.ScopePreset.allCases) { Text($0.title).tag($0) }
-                }
-            }
-            #endif
         }
         .formStyle(.grouped)
         .scrollContentBackground(.hidden)
+        .task { await account.refresh() }
     }
+}
 
-    private func accessRow(_ title: String, granted: Bool) -> some View {
-        LabeledContent {
-            if granted {
-                StatusBadge(text: "Granted", tone: .good)
-            } else {
-                Text("Ask your Thriveni admin for access")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
+// MARK: - Colleague photos
+
+/// "Show photos" opens Zoho's own sign-in once; after that the photos load with that sign-in. "Sign out of Zoho photos" clears only
+/// the Zoho cookies Greenroom's web view holds.
+struct ColleaguePhotosRow: View {
+    @ObservedObject private var photos = ProfilePhotoStore.shared
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 10) {
+                Text("Colleague photos")
+                Spacer()
+                if photos.hasSession {
+                    Label("Shown", systemImage: "checkmark.circle.fill").foregroundStyle(Brand.link)
+                    Button("Sign out of Zoho photos") { Task { await photos.signOutOfZoho() } }
+                } else {
+                    Button("Show photos") { ZohoPhotoSession.shared.open() }
+                }
             }
-        } label: {
-            Text(title)
+            Text("Shows your colleagues\u{2019} real pictures next to their names. You sign in to Zoho once, on Zoho\u{2019}s own page; Greenroom never sees your password.")
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
+        .task { await photos.refreshSession() }
     }
 }
 
@@ -91,95 +140,19 @@ struct AccountChip: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help(account.profile == nil ? "Sign in with Thriveni." : "Account settings.")
+        .help(account.profile == nil ? "Sign in to Greenroom." : "Account settings.")
     }
 
-    private var label: String { account.profile?.name ?? "Sign in" }
+    private var label: String { account.profile.map { $0.name } ?? "Sign in" }
 
     @ViewBuilder private var avatar: some View {
         if let profile = account.profile {
-            Text(profile.initials)
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.white)
-                .frame(width: 24, height: 24)
-                .background(Brand.green, in: Circle())
+            PersonAvatar(name: profile.name, email: profile.email, size: 24, tint: .solid, letters: profile.initials)
         } else {
             Image(systemName: "person.crop.circle")
                 .font(.title3)
                 .foregroundStyle(.secondary)
                 .frame(width: 24, height: 24)
-        }
-    }
-}
-
-// MARK: - Post to Thriveni
-
-struct PostToThriveniButton: View {
-    @ObservedObject private var account = AccountStore.shared
-    let link: String
-    @State private var showing = false
-
-    private var allowed: Bool { account.has(.thriveniPost) }
-
-    var body: some View {
-        Button("Post to Thriveni") { showing = true }
-            .disabled(!allowed)
-            .help(allowed ? "Posts this link to one of your Thriveni assignments."
-                          : (account.profile == nil
-                             ? "Sign in with Thriveni in Settings \u{2192} Account first."
-                             : "Your Thriveni account can\u{2019}t post to assignments. Ask your Thriveni admin for access."))
-            .sheet(isPresented: $showing) { PostToThriveniSheet(link: link) }
-    }
-}
-
-struct PostToThriveniSheet: View {
-    @Environment(\.dismiss) private var dismiss
-    @State var link: String
-    @State private var assignment = ThriveniMock.assignments[0]
-    @State private var note = ""
-    @State private var posting = false
-    @State private var postedTo: ThriveniMock.Assignment?
-
-    init(link: String) {
-        _link = State(initialValue: link.isEmpty ? "https://youtu.be/XXXXXXXX" : link)
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text("Post to Thriveni").font(.title3.weight(.semibold))
-            if let postedTo {
-                StatusBadge(text: "Posted to \(postedTo.label)", tone: .good)
-                HStack { Spacer(); Button("Done") { dismiss() }.keyboardShortcut(.defaultAction) }
-            } else {
-                Picker("Assignment", selection: $assignment) {
-                    ForEach(ThriveniMock.assignments) { item in
-                        Text("\(item.label) (due \(item.due.formatted(date: .abbreviated, time: .omitted)))").tag(item)
-                    }
-                }
-                TextField("YouTube link", text: $link)
-                TextField("Note (optional)", text: $note, axis: .vertical)
-                    .lineLimit(2...4)
-                HStack {
-                    Spacer()
-                    if posting { ProgressView().controlSize(.small) }
-                    Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
-                    Button("Post") { post() }
-                        .keyboardShortcut(.defaultAction)
-                        .unavailable(because: ButtonReasons.postLink(link: link, posting: posting), shortcut: .defaultAction)
-                }
-            }
-        }
-        .padding(20)
-        .frame(width: 460)
-    }
-
-    private func post() {
-        posting = true
-        let target = assignment
-        Task {
-            try? await ThriveniMock.post(link: link, to: target, note: note)
-            posting = false
-            postedTo = target
         }
     }
 }

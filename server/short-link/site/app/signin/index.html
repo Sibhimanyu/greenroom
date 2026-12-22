@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#FAFAF7">
+<title>Sign in - Greenroom</title>
+<link rel="icon" href="/favicon.svg?v=2" type="image/svg+xml">
+<link rel="stylesheet" href="/app/app.css">
+</head>
+<body>
+<header class="signin-header"><a href="/" aria-label="Greenroom home"><img src="/logo.svg" alt="Greenroom" width="120" height="29"></a></header>
+<div class="gate signin-page">
+  <main class="card-wrap">
+    <div class="box">
+      <div class="signin-banner" aria-hidden="true"><img src="/app/img/signin-wide.webp" alt=""></div>
+      <span class="signin-eyebrow">Your account</span>
+      <h1 id="title" tabindex="-1">Sign in to Greenroom</h1>
+      <p id="lede" class="lede">Use your Zoho account to run and review your sessions.</p>
+      <div id="signinBox" class="signin-box" data-state="loading" aria-live="polite">
+        <div class="skel" aria-hidden="true"><span></span></div>
+      </div>
+      <p id="msg" class="msg" role="status"></p>
+      <p class="trust"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>Greenroom never sees your password.</p>
+      <p class="fine">Joining with a code? <a href="/">Enter it here</a></p>
+    </div>
+    <p class="fbkrow"><button type="button" class="fbk" data-heresay-open><span data-heresay-mark="currentColor"></span>App feedback</button></p>
+  </main>
+  <aside class="signin-photo" aria-hidden="true"><img src="/app/img/signin.webp" alt=""><div><span>Greenroom</span><p>Run the session. Keep the record.</p></div></aside>
+</div>
+<script src="/shared/signin.js"></script>
+<script src="/app/rules.js"></script>
+<script src="/app/signin/signin.js"></script>
+<script src="https://heresay-sibhi.web.app/sdk/v1.js" data-label="App feedback" data-key="pk_8Y6s_bRTEb7alKdqgXUzpnrL" data-layout="steps" data-position="none" data-intro="auto" defer></script>
+</body>
+</html>

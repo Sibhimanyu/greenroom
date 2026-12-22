@@ -19,6 +19,7 @@ final class ShortcutModelTests: XCTestCase {
         XCTAssertEqual(b.combo(for: .action(.clip1)), .controlOptionCommand(kVK_ANSI_1))
         XCTAssertEqual(b.combo(for: .action(.clip2)), .controlOptionCommand(kVK_ANSI_2))
         XCTAssertEqual(b.combo(for: .action(.clip5)), .controlOptionCommand(kVK_ANSI_5))
+        XCTAssertEqual(b.combo(for: .action(.newSection)), .controlOptionCommand(kVK_ANSI_N))
         XCTAssertNil(b.combo(for: mic), "new actions ship unbound")
         XCTAssertNil(b.combo(for: .layout(nil)))
     }
@@ -127,7 +128,7 @@ final class ShortcutModelTests: XCTestCase {
                 XCTAssertNil(ReservedShortcuts.reason(for: d), "\(action) default \(d.glyphs) is refused")
             }
         }
-        XCTAssertEqual(seen.count, 13, "eleven before, Stop video's Control-Option-Command-V (R49), and the recording panel's T")
+        XCTAssertEqual(seen.count, 14, "eleven before, Stop video's Control-Option-Command-V (R49), the recording panel's T, and New section's N (sections SC7)")
     }
 
     func testRecorderRules() {
@@ -219,7 +220,7 @@ final class ShortcutModelTests: XCTestCase {
     func testGroupsMatchThePage() {
         let groups = ShortcutCatalog.grouped(layouts: [])
         XCTAssertEqual(groups.map(\.group.title), ["Session", "Meeting", "Workspace", "Greenroom"])
-        XCTAssertEqual(groups[0].slots.count, 9)
+        XCTAssertEqual(groups[0].slots.count, 10)
         XCTAssertEqual(groups[1].slots.count, 11 + MeetingView.allCases.count, "the eleven meeting actions and one per view")
     }
 

@@ -1,6 +1,6 @@
 import XCTest
 
-/// Settings -> Zoom is one choice of two ("Your own Zoom apps" or "Sign in
+/// Settings -> Connections -> Zoom is one choice of two ("Your own Zoom apps" or "Sign in
 /// with Zoom"), and the chosen one IS what Start uses (owner, 2026-11-26:
 /// "visibility based on what option is selected"). One table: every route
 /// state, and what the page shows for it.

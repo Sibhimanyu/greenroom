@@ -47,8 +47,7 @@
 //
 //  Colour follows DESIGN.md exactly: `Brand.fill` (the logo's lime) for
 //  fills, `Brand.text` for anything green with words in it, and no amber
-//  anywhere - amber means "leaves your Mac" in this app and a rubric line is
-//  not network traffic.
+//  anywhere - a rubric line is not a warning.
 //
 import Charts
 import SwiftUI
@@ -132,6 +131,8 @@ struct ScreenroomReportView: View {
                 if review.scoring.markedCount > 0 { rubric }
                 if !review.notes.isEmpty { timeline }
                 if !review.notes.isEmpty { noteList }
+                if !review.crewMessages.isEmpty { messageList }
+                if let reactions = review.reactionSummary { reactionList(reactions) }
                 if !review.questionTrack.isEmpty { questionList }
                 if !review.words.isEmpty { transcript }
                 if !review.cohortFindings.isEmpty { consistency }
@@ -232,7 +233,7 @@ struct ScreenroomReportView: View {
     private func feedback(_ analysis: ScreenroomAnalysis) -> some View {
         let points = numbered(analysis)
         let lead = points.first { $0.tone == .change }
-        return section("FEEDBACK", trailing: "from \(analysis.engine)") {
+        return section("WRITTEN FEEDBACK", trailing: "from \(analysis.engine)") {
             VStack(alignment: .leading, spacing: 20) {
                 if let headline = analysis.headline, !headline.isEmpty {
                     Text(headline)
@@ -766,7 +767,7 @@ struct ScreenroomReportView: View {
                     mapRow("Facing") { presenceStrip(seen, height: 16) }
                 }
                 if !review.notes.isEmpty {
-                    mapRow("Notes") { tickRow(review.notes.map(\.atMs), span: span, height: 16) }
+                    mapRow("Feedback") { tickRow(review.notes.map(\.atMs), span: span, height: 16) }
                 }
                 if let analysis = review.analysis, analysis.hasPoints,
                    numbered(analysis).contains(where: { $0.point.atMs != nil }) {
@@ -1667,7 +1668,7 @@ struct ScreenroomReportView: View {
     private var timeline: some View {
         let span = max(Double(review.metrics?.durationMs ?? 0),
                        Double((review.notes.map(\.atMs).max() ?? 0) + 1))
-        return section("WHEN THE NOTES LANDED") {
+        return section("WHEN THE FEEDBACK LANDED") {
             VStack(alignment: .leading, spacing: 6) {
                 GeometryReader { geo in
                     ZStack(alignment: .leading) {
@@ -1696,7 +1697,7 @@ struct ScreenroomReportView: View {
     }
 
     private var noteList: some View {
-        section("EVERY NOTE", trailing: "click one to play it") {
+        section("EVERY PIECE OF FEEDBACK", trailing: "click one to play it") {
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(Array(review.notes.enumerated()), id: \.element.id) { index, note in
                     Button {
@@ -1708,11 +1709,20 @@ struct ScreenroomReportView: View {
                                 .monospacedDigit()
                                 .foregroundStyle(Brand.text)
                                 .frame(width: 44, alignment: .leading)
-                            Text(note.text)
-                                .font(.callout)
-                                .foregroundStyle(.primary)
-                                .multilineTextAlignment(.leading)
-                                .fixedSize(horizontal: false, vertical: true)
+                            let line = NoteByline.line(for: note, live: false)
+                            VStack(alignment: .leading, spacing: 2) {
+                                if line.byline != nil {
+                                    Text(line.caption).font(.caption).foregroundStyle(.secondary)
+                                }
+                                Text(line.words)
+                                    .font(.callout)
+                                    .foregroundStyle(.primary)
+                                    .multilineTextAlignment(.leading)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                if !line.reactions.isEmpty {
+                                    Text(line.reactions.map(\.label).joined(separator: "  ")).font(.caption).foregroundStyle(.secondary)
+                                }
+                            }
                             Spacer(minLength: 0)
                         }
                         .padding(.vertical, 8)
@@ -1722,6 +1732,48 @@ struct ScreenroomReportView: View {
                     if index < review.notes.count - 1 {
                         Divider().opacity(0.5)
                     }
+                }
+            }
+        }
+    }
+
+    // MARK: Private messages with the crew (read only, from crew.json)
+
+    private var messageList: some View {
+        section("PRIVATE MESSAGES", trailing: "between you and the crew") {
+            VStack(alignment: .leading, spacing: 14) {
+                ForEach(Array(CrewMessagesRules.pageThreads(review.crewMessages).enumerated()), id: \.offset) { _, thread in
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(thread.role.map { NoteByline.byline(name: thread.name, role: $0) } ?? thread.name)
+                            .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                        ForEach(thread.messages, id: \.id) { m in
+                            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                                Text(CrewMessagesRules.clock(m.at))
+                                    .font(.system(size: 11, weight: .semibold, design: .monospaced)).monospacedDigit()
+                                    .foregroundStyle(Brand.text).frame(width: 44, alignment: .leading)
+                                Text((m.from.id == CrewRules.hostId ? "You: " : "") + m.text)
+                                    .font(.callout).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                                Spacer(minLength: 0)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: What the audience tapped (read only, from reactions.json)
+
+    private func reactionList(_ summary: ReactionsRules.Summary) -> some View {
+        section("AUDIENCE REACTIONS", trailing: "\(summary.total) \(summary.total == 1 ? "tap" : "taps")") {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 14) {
+                    ForEach(summary.totals, id: \.emoji) { item in
+                        Text("\(item.emoji) \(item.count)").font(.callout).monospacedDigit()
+                    }
+                }
+                if let at = summary.busiestAt {
+                    Text("Busiest around \(QuestionWords.clock(at))").font(.caption).foregroundStyle(.secondary)
                 }
             }
         }
@@ -1763,7 +1815,7 @@ struct ScreenroomReportView: View {
                 ForEach(review.cohortFindings) { finding in
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         // Shape and label, never colour alone - and never
-                        // amber, which means "leaves your Mac" in this app.
+                        // amber: this is not a warning.
                         Image(systemName: finding.weight == .check
                               ? "exclamationmark.circle.fill" : "equal.circle")
                             .font(.caption)
@@ -1802,9 +1854,9 @@ struct ScreenroomReportView: View {
     }
 
     private var provenanceLine: String {
-        var parts: [String] = ["Notes typed live during the presentation."]
+        var parts: [String] = ["Feedback typed live during the presentation."]
         if let analysis = review.analysis {
-            parts.append("The written sections came from \(analysis.engine), reading those notes and nothing else \u{2014} not the recording.")
+            parts.append("The written sections came from \(analysis.engine), reading that feedback and nothing else \u{2014} not the recording.")
         }
         if let metrics = review.metrics, metrics.wordCount > 0 {
             parts.append(metrics.verbatim

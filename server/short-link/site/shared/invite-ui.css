@@ -1,0 +1,64 @@
+/* The shared invite dialog and pending list (shared/invite-ui.js; crew-invites.md I47, I48). Tokens only; lime is a fill, never text; green text is --green-text. */
+.iu-form { display: grid; gap: 14px; }
+.iu-f { display: grid; gap: 6px; min-width: 0; }
+.iu-lab { font-size: 13.5px; font-weight: 600; color: var(--ink); }
+.iu-input, .iu-form .pf-input.field { width: 100%; box-sizing: border-box; min-height: 42px; margin: 0; padding: 8px 12px; font: inherit; font-size: 15px; color: var(--ink); background: var(--soft); border: 1.5px solid var(--line-strong); border-radius: 10px; outline: none; }
+.iu-input::placeholder { color: var(--faint); }
+.iu-input:focus { border-color: var(--green-text); box-shadow: 0 0 0 2px color-mix(in srgb, var(--green-text) 18%, transparent); }
+.iu-input.mono { font-family: var(--mono); font-size: 13px; }
+.iu-form .pf-list { z-index: 60; }
+.iu-form .pf-box { min-height: 42px; }
+.iu-seg { display: flex; align-items: stretch; gap: 2px; padding: 2px; background: var(--soft2); border: 1px solid var(--line); border-radius: 10px; }
+.iu-opt { flex: 1 1 0; min-height: 38px; padding: 0 12px; border: 0; border-radius: 8px; background: transparent; color: var(--body); font: inherit; font-size: 14.5px; font-weight: 600; cursor: pointer; touch-action: manipulation; }
+.iu-opt:hover { color: var(--ink); }
+.iu-opt[aria-checked="true"] { background: var(--soft); color: var(--ink); box-shadow: 0 1px 2px rgba(16, 24, 40, .14), 0 0 0 1px var(--line-strong); }
+.iu-div { flex: none; width: 1px; margin: 6px 4px; background: var(--line-strong); }
+.iu-help { margin: -6px 0 0; font-size: 13.5px; color: var(--body); min-height: 1.4em; }
+.iu-chk { display: flex; align-items: center; gap: 8px; color: var(--ink); font-size: 14.5px; font-weight: 600; }
+.iu-chk input { width: 18px; height: 18px; margin: 0; accent-color: var(--green-text); }
+.iu-msg { white-space: pre-line; margin: 0; font-size: 14px; color: var(--body); }
+.iu-msg:empty { display: none; }
+.iu-msg.ok { color: var(--green-text); }
+.iu-msg.warn { color: var(--warn-text); }
+.iu-msg.err { color: var(--danger); }
+.iu-res { display: grid; gap: 8px; }
+.iu-link { display: grid; grid-template-columns: 1fr auto; gap: 4px 8px; align-items: center; }
+.iu-link b { grid-column: 1 / -1; font-size: 13px; font-weight: 600; color: var(--ink); overflow: hidden; text-overflow: ellipsis; }
+.iu-res[hidden] { display: none; }
+.iu-res .iu-input { min-width: 0; }
+.iu-btns { display: flex; justify-content: flex-end; gap: 8px; }
+@media (max-width: 639px) { .iu-form .pf-list { position: static; margin-top: 6px; max-height: 220px; box-shadow: none; min-width: 0; } .iu-btns > * { flex: 1; } }
+
+/* The list */
+.iu-grp { margin: 14px 0 6px; font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--faint); }
+.iu-grp:first-child { margin-top: 0; }
+.iu-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 0; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: var(--soft); }
+.iu-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 10px 12px; }
+.iu-row + .iu-row { border-top: 1px solid var(--line); }
+.iu-av { flex: none; width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; background: var(--lime-tint); color: var(--green-text); font-size: 12.5px; font-weight: 700; }
+.iu-who { flex: 1 1 200px; min-width: 0; display: grid; gap: 3px; }
+.iu-who b { font-size: 14.5px; font-weight: 600; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.iu-meta { display: flex; align-items: center; gap: 6px 8px; flex-wrap: wrap; font-size: 13px; color: var(--body); }
+.iu-chip { padding: 1px 8px; border-radius: 999px; background: var(--soft2); border: 1px solid var(--line); color: var(--body); font-size: 12px; font-weight: 600; }
+.iu-row[data-state="missed"] .iu-who b, .iu-row[data-state="missed"] .iu-av { color: var(--faint); }
+.iu-st.ok { color: var(--green-text); font-weight: 600; }
+.iu-st.warn { color: var(--warn-text); font-weight: 600; }
+.iu-ago { color: var(--faint); }
+.iu-acts { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-left: auto; }
+.iu-ask { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 13.5px; color: var(--ink); font-weight: 600; }
+.iu-say { flex-basis: 100%; font-size: 13px; color: var(--body); }
+.iu-say:empty { display: none; }
+.iu-say.err { color: var(--danger); }
+.iu-acts .done { color: var(--green-text); }
+.iu-none { margin: 0; color: var(--faint); font-size: 14px; }
+@media (max-width: 639px) { .iu-acts { margin-left: 0; flex-basis: 100%; } }
+
+.iu-revoke { color: var(--danger); }
+.iu-acts .b, .iu-acts .btn, .iu-ask .b, .iu-ask .btn { min-height: 32px; padding: 0 10px; font-size: 13.5px; }
+.iu-acts .b, .iu-acts .btn { border: 1px solid var(--line-strong); }
+.iu-acts .iu-revoke { border-color: var(--danger-line, var(--line-strong)); }
+
+.iu-row .iu-acts button, .iu-row .iu-ask button { min-height: 32px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: 999px; background: var(--soft); color: var(--ink); font: inherit; font-size: 13.5px; font-weight: 600; cursor: pointer; }
+.iu-row .iu-acts button:disabled { opacity: .6; cursor: default; }
+.iu-row .iu-acts button.iu-revoke { color: var(--danger); border-color: var(--danger-line, var(--line-strong)); }
+.iu-row .iu-ask button:last-child { background: var(--danger); border-color: var(--danger); color: #fff; }

@@ -26,6 +26,9 @@ struct AudienceQuestion: Equatable, Identifiable {
     /// Set on this Mac for a question the host or a co-host typed in (the service keeps no author): "Host" or the co-host's
     /// name. Empty for the audience. Shown in the lists; never on a card (the card draws `name`, which is empty for these).
     var author: String = ""
+    /// Set when someone on the crew added it from their page (K8): "Meera S · Moderator". The service tells (`author`); the Mac keeps
+    /// it for the rest of the session. Empty for the audience and for the host's own. The lists read "Added by Meera S · Moderator".
+    var addedBy: String = ""
     /// The private reply the host or a co-host sent to whoever asked (only the host's list has it; S9.11).
     var reply: String = ""
     /// Its words were changed by the host or a co-host while this Mac was watching (the service keeps no flag; see `QuestionsService`).
@@ -168,7 +171,7 @@ enum QuestionsRules {
             let votes = (r["votes"] as? Int) ?? Int((r["votes"] as? Double) ?? 0)
             return AudienceQuestion(id: id, text: text, name: (r["name"] as? String) ?? "", votes: max(votes, 0),
                                     status: (r["status"] as? String).flatMap(QuestionStatus.init(rawValue:)) ?? .new,
-                                    created: (r["created"] as? String) ?? "", reply: (r["reply"] as? String) ?? "")
+                                    created: (r["created"] as? String) ?? "", addedBy: addedByLabel(r["author"]), reply: (r["reply"] as? String) ?? "")
         }
         return Listing(open: (o["open"] as? Bool) ?? true, questions: qs, everyoneSees: (o["everyoneSees"] as? Bool) ?? false)
     }
@@ -236,8 +239,28 @@ enum QuestionsRules {
         }
     }
 
-    /// Who is shown in the lists: the author when the host or a co-host typed it, else the audience name.
-    static func listName(_ q: AudienceQuestion) -> String { q.author.isEmpty ? q.name : q.author }
+    /// "Meera S · Moderator" from the service's `author` `{id, name, role}`; empty when there is none or no name.
+    static func addedByLabel(_ any: Any?) -> String {
+        guard let o = any as? [String: Any], let name = (o["name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty else { return "" }
+        return name + " \u{00B7} " + (o["role"] as? String == "operator" ? "Operator" : "Moderator")
+    }
+
+    /// Who is shown in the lists: "Added by Meera S · Moderator" for a crew question, the author when the host typed it, else the audience name.
+    static func listName(_ q: AudienceQuestion) -> String {
+        if !q.addedBy.isEmpty { return "Added by " + q.addedBy }
+        return q.author.isEmpty ? q.name : q.author
+    }
+
+    /// Fills `addedBy` from what this Mac already learned (the service forgets authors when it restarts) and returns what it knows now.
+    static func withCrewAuthors(_ all: [AudienceQuestion], known: [String: String]) -> (list: [AudienceQuestion], known: [String: String]) {
+        var known = known
+        let list = all.map { q -> AudienceQuestion in
+            var m = q
+            if !q.addedBy.isEmpty { known[q.id] = q.addedBy } else if let k = known[q.id] { m.addedBy = k }
+            return m
+        }
+        return (list, known)
+    }
 
     /// The list as the service sent it, with the authors this Mac knows.
     static func withAuthors(_ all: [AudienceQuestion], _ authors: [String: String]) -> [AudienceQuestion] {
@@ -250,44 +273,53 @@ enum QuestionsRules {
 
     // MARK: The team code (S9.14)
 
-    /// What the console's Team QR carries, one link per role: each goes straight in (the person still knocks).
+    /// What the console's Presenter QR carries: straight into presenting (the person still knocks, unless invited by email).
     static func presentLink(teamCode: String) -> String { serviceOrigin + "/present/#" + teamCode }
-    static func cohostLink(teamCode: String) -> String { serviceOrigin + "/cohost/#" + teamCode }
 
-    /// Who a team link is for: one button each under the team code, each opening its own QR sheet.
+    /// Who a code link is for. The crew no longer joins with a code (crew-signin-only): only the presenter and the hop device do.
     enum TeamLinkRole: String, CaseIterable, Identifiable {
-        case presenter = "Presenter", cohost = "Co-host"
+        case presenter = "Presenter"
+        /// The hop device (docs/specs/stage-hop.md): opened from the Projector card, not from the code banner.
+        case hop = "Hop device"
+        /// The one the code banner shows a button for (the hop device's QR is opened from the Projector card).
+        static var allCases: [TeamLinkRole] { [.presenter] }
         var id: String { rawValue }
         /// The console button that opens this role's QR.
         var qrButton: String { rawValue + " QR" }
         var qrHelp: String {
             switch self {
             case .presenter: return "Show a QR that opens straight into presenting."
-            case .cohost: return "Show a QR that joins as co-host."
+            case .hop: return HopRules.showQRHelp
             }
         }
         /// The sheet's title.
         var sheetTitle: String {
             switch self {
             case .presenter: return "Invite a presenter"
-            case .cohost: return "Invite a co-host"
+            case .hop: return HopRules.sheetTitle
             }
         }
         var scanLine: String {
             switch self {
             case .presenter: return "Opens straight into presenting."
-            case .cohost: return "Asks for their name, then joins as co-host."
+            case .hop: return HopRules.sheetScanLine
             }
         }
         func link(teamCode: String) -> String {
             switch self {
             case .presenter: return QuestionsRules.presentLink(teamCode: teamCode)
-            case .cohost: return QuestionsRules.cohostLink(teamCode: teamCode)
+            case .hop: return HopRules.link(origin: serviceOrigin, teamCode: teamCode)
             }
         }
     }
     static let audienceLabel = "Audience"
-    static let teamLabel = "Team"
+    static let audienceHelp = "The code the audience types at \(shortAddress) to ask questions."
+    static let audienceQRButton = "Audience QR"
+    static let audienceQRHelp = "Show a QR that opens the questions page for the audience."
+    static let audienceSheetTitle = "Audience questions"
+    static let audienceScanLine = "Anyone can scan this to ask a question."
+    static let audienceSheetHelp = "Opens the questions page with the code already in it."
+    static let teamLabel = "Presenter code"
     static let oneCodeLabel = "Code"
     /// The team code to show beside the audience's, or nil when the service gave only one code (it does both jobs):
     /// the same number is never shown twice as if it were two.
@@ -304,8 +336,8 @@ enum QuestionsRules {
 
     /// The code as typed: digits only, no grouping space.
     static func copyText(code: String) -> String { code.filter(\.isNumber) }
-    static func copyAccessibilityLabel(_ kind: CodeKind) -> String { kind == .audience ? "Copy audience code" : "Copy team code" }
-    static func copyHelp(_ kind: CodeKind) -> String { kind == .audience ? "Copy the audience code" : "Copy the team code" }
+    static func copyAccessibilityLabel(_ kind: CodeKind) -> String { kind == .audience ? "Copy audience code" : "Copy presenter code" }
+    static func copyHelp(_ kind: CodeKind) -> String { kind == .audience ? "Copy the audience code" : "Copy the presenter code" }
     /// A click copies the first choice; the right-click menu lists them all.
     static func copyChoices(_ kind: CodeKind, code: String) -> [CopyChoice] {
         let digits = copyText(code: code)
@@ -314,14 +346,13 @@ enum QuestionsRules {
             return [CopyChoice(title: "Copy code", text: digits), CopyChoice(title: "Copy link", text: joinLink(code: digits))]
         case .team:
             return [CopyChoice(title: "Copy code", text: digits),
-                    CopyChoice(title: "Copy presenter link", text: presentLink(teamCode: digits)),
-                    CopyChoice(title: "Copy co-host link", text: cohostLink(teamCode: digits))]
+                    CopyChoice(title: "Copy presenter link", text: presentLink(teamCode: digits))]
         }
     }
     static let copyAddressChoice = CopyChoice(title: "Copy address", text: serviceOrigin)
     static let copyAddressHelp = "Copy the site address"
     static let teamQRStatus = "You will be asked to let them in."
-    static let teamHelp = "For presenters and co-hosts only. It is never on the room screen or in the recording."
+    static let teamHelp = "For presenters only. The crew joins by invite, not with a code. It is never on the audience screen or in the recording."
 
     // MARK: Private questions and replies (S9.11)
 

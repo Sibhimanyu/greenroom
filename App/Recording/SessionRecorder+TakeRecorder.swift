@@ -11,6 +11,7 @@ extension SessionRecorder: TakeRecorder {
         recordsVoices = settings.recordsVoices
         recordsOwnShareTrack = settings.recordsOwnShareTrack
         recordsPhoneMic = settings.recordsPhoneMic
+        extraMics = settings.extraMics
         voiceOwnerName = settings.voiceOwnerName
         voiceOwnerUserID = settings.voiceOwnerUserID
         voiceNameLookup = settings.voiceNameLookup

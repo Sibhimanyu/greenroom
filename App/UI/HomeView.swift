@@ -30,6 +30,8 @@ import SwiftUI
 
 struct HomeView: View {
     @EnvironmentObject var coordinator: CoordinatorController
+    /// My Stage sessions still to come, listed in My Meetings beside the Zoom meetings (signed in only).
+    @ObservedObject var crewClient = CrewInviteClient.shared
     @Environment(\.openSettings) var openSettings
     @Environment(\.undoManager) var undoManager
     @Environment(\.accessibilityReduceMotion) var reduceMotion
@@ -125,6 +127,7 @@ struct HomeView: View {
                 if statusShown {
                     statusLog.frame(maxWidth: .infinity).padding(.top, 12)
                 }
+                if mode == .stage { UpcomingHomeCard(coordinator: coordinator).padding(.top, 12) }   // crew invites: planned sessions
             }
             // Side margins come from ContentView (one value, sideMargin).
             Spacer(minLength: 0)

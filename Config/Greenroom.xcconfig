@@ -1,0 +1,6 @@
+// Build settings that are not secrets, plus the optional include of the ones that are.
+// Greenroom.xcodeproj is generated from project.yml; this file is the target's configFile.
+// (WorkDrive needs no key on this Mac: the Zoho client lives on the Greenroom service, docs/specs/workdrive-sharing.md W1.)
+
+// Optional: a clean clone has no Secrets.xcconfig and still builds.
+#include? "Secrets.xcconfig"

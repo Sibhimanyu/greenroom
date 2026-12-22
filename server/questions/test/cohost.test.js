@@ -27,7 +27,7 @@ const JPEG = (len = 100) => Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0])
 
 async function setup() {
   const store = fakeStore();
-  const cohost = makeCohost({ randomBytes: rnd, setInterval: noTimers, startSeq: 0 });
+  const cohost = makeCohost({ legacyKnock: true, randomBytes: rnd, setInterval: noTimers, startSeq: 0 });
   const created = await handle({ method: 'POST', path: '/api/questions/session', body: { title: 't', teamCode: true }, store, now: 1000, randomBytes: rnd });
   const { code: audienceCode, teamCode: code, hostKey } = created.body;   // the stage and co-host rooms are the TEAM code's
   void audienceCode;
@@ -43,7 +43,7 @@ async function setup() {
 // A co-host who knocked and was allowed.
 async function joined(ctx, name = 'Ravi', o = {}) {
   const j = await ctx.call('POST', '/join', { body: { code: ctx.code, name }, headers: o.headers });
-  const admit = await ctx.call('POST', `/${ctx.code}/admit`, { headers: ctx.host, body: { id: j.body.knockId, allow: true } });
+  const admit = await ctx.call('POST', `/${ctx.code}/admit`, { headers: ctx.host, body: { id: j.body.knockId, allow: true, role: o.role || 'operator' } });
   return { token: j.body.cohostToken, q: { t: j.body.cohostToken }, id: j.body.knockId, j, admit };
 }
 const hostEvents = async (ctx, after = 0) => (await ctx.call('GET', `/${ctx.code}/host/actions`, { headers: ctx.host, query: { after: String(after) } })).body.events;
@@ -139,12 +139,14 @@ test('knocks expire after 2 minutes and the host hears knock-gone; 5 pending at 
   assert.strictEqual((await c2.call('POST', '/join', { body: { code: c2.code, name: 'P6' }, now: 5000 })).status, 429);
 });
 
-test('at most 3 admitted co-hosts; remove frees a place and says bye removed', async () => {
+test('seats: 2 operators, moderators up to the ceiling; remove frees a place and says bye removed', async () => {
   const c = await setup();
-  const a = await joined(c, 'A'); await joined(c, 'B'); await joined(c, 'C');
+  const a = await joined(c, 'A'); await joined(c, 'B');
   const d = await c.call('POST', '/join', { body: { code: c.code, name: 'D' } });
-  const no = await c.call('POST', `/${c.code}/admit`, { headers: c.host, body: { id: d.body.knockId, allow: true } });
+  const no = await c.call('POST', `/${c.code}/admit`, { headers: c.host, body: { id: d.body.knockId, allow: true, role: 'operator' } });
   assert.strictEqual(no.status, 409);
+  assert.strictEqual(no.body.error, 'Two operators are already in.');
+  await joined(c, 'M1', { role: 'moderator' });
   const list = (await c.call('GET', `/${c.code}/cohosts`, { headers: c.host })).body;
   assert.strictEqual(list.cohosts.length, 3);
   assert.strictEqual(list.knocks.length, 1);
@@ -413,7 +415,9 @@ test('upload: chunks in, finish queues addSlide for the Mac, the Mac fetches the
   assert.strictEqual(ev.data.from.name, 'Ravi');
   assert.strictEqual((await c.call('GET', `/${c.code}/upload/${u.id}`, { query: a.q })).status, 403);   // co-hosts cannot fetch
   const got = await c.call('GET', `/${c.code}/upload/${u.id}`, { headers: c.host });
-  assert.ok(got.raw.equals(buf));
+  const parts = []; for await (const p of got.pipe.chunks) parts.push(p);
+  assert.ok(Buffer.concat(parts).equals(buf));
+  assert.strictEqual(got.pipe.length, buf.length);
   assert.strictEqual(got.contentType, 'application/pdf');
   assert.strictEqual((await c.call('POST', `/${c.code}/upload/${u.id}/delete`, { headers: c.host })).status, 200);
   assert.strictEqual((await c.call('GET', `/${c.code}/upload/${u.id}`, { headers: c.host })).status, 404);
@@ -468,7 +472,18 @@ test('rooms end with the questions room; expiry follows the questions session', 
   assert.strictEqual((await c.call('POST', '/join', { body: { code: c.code, name: 'x' } })).status, 404);
 });
 
-test('stream caps: 2 per co-host (newest wins), 8 per IP', async () => {
+test('stream caps: 50 per IP (a classroom behind one Wi-Fi), the 51st is refused, another IP is not', async () => {
+  const c = await setup();
+  assert.strictEqual(C.MAX_STREAMS_PER_IP, 50);
+  const open = async (k, ip) => { const r = fakeRes(); return c.cohost.subscribe(r, (await c.call('GET', `/${c.code}/stream`, { query: k.q })).stream, { ip }); };
+  const crew = [];
+  for (let i = 0; i < 26; i++) crew.push(await joined(c, 'P' + i, { role: 'moderator' }));   // a co-host holds 2 streams at most: 25 people fill 50
+  for (const k of crew.slice(0, 25)) { assert.ok(await open(k, '9.9.9.9')); assert.ok(await open(k, '9.9.9.9')); }
+  assert.strictEqual(await open(crew[25], '9.9.9.9'), false);
+  assert.strictEqual(await open(crew[25], '8.8.8.8'), true);
+});
+
+test('stream caps: 2 per co-host (newest wins)', async () => {
   const c = await setup();
   const a = await joined(c);
   const open = async (ip) => { const r = fakeRes(); const ok = c.cohost.subscribe(r, (await c.call('GET', `/${c.code}/stream`, { query: a.q })).stream, { ip }); return { r, ok }; };
@@ -520,13 +535,10 @@ test('an open host stream keeps the room alive past 12 hours (the sweep does not
   assert.equal((await c.call('GET', `/${c.code}/cohosts`, { headers: c.host, now: 30 * H + 1 })).status, 200);
 });
 
-test('uploads: capped per room and across all rooms', () => {
+test('uploads: only the per-file cap is left (no room or all-rooms byte caps)', () => {
   const C = require('../appsail/cohost-rules.js');
-  const MB = 1024 * 1024;
-  assert.equal(C.uploadRoomFor(10 * MB, 0, 0), true);
-  assert.equal(C.uploadRoomFor(10 * MB, 75 * MB, 75 * MB), false, 'room full');
-  assert.equal(C.uploadRoomFor(10 * MB, 20 * MB, 155 * MB), false, 'all rooms full');
-  assert.equal(C.uploadRoomFor(5 * MB, 20 * MB, 155 * MB), true);
+  assert.equal(C.uploadRoomFor, undefined);
+  assert.equal(C.MAX_UPLOAD_BYTES, 25 * 1024 * 1024);
 });
 
 // ---- a server restart (docs/specs/stage-cohost.md): the Mac opens the room again; numbers never repeat an older one
@@ -534,18 +546,33 @@ test('restart: open says created, a room made after a restart starts its numbers
   const c = await setup();
   assert.strictEqual(c.inv.body.created, true);
   const again = await c.call('POST', `/${c.code}/open`, { headers: c.host, body: {} });
-  assert.deepStrictEqual(again.body, { ok: true, created: false });
+  assert.strictEqual(again.body.created, false);
   const a = await joined(c, 'A');
   const before = (await hostEvents(c)).map((e) => e.seq);
   assert.ok(before.length > 0);
-  const cohost2 = makeCohost({ randomBytes: rnd, setInterval: noTimers, startSeq: 7000000 });
+  const cohost2 = makeCohost({ legacyKnock: true, randomBytes: rnd, setInterval: noTimers, startSeq: 7000000 });
   const call2 = (method, path, o = {}) => cohost2.handle({ method, path: '/api/cohost' + path, headers: o.headers || {}, query: o.query || {}, body: o.body, store: c.store, now: 9000, ip: '1.1.1.1' });
   assert.strictEqual((await call2('GET', `/${c.code}/knock`, { query: a.q })).status, 404);                       // the room is gone
   assert.strictEqual((await call2('POST', '/join', { body: { code: c.code, name: 'A', cohostToken: a.token } })).status, 404);
   const opened = await call2('POST', `/${c.code}/open`, { headers: c.host, body: {} });
-  assert.deepStrictEqual(opened.body, { ok: true, created: true });
+  assert.strictEqual(opened.body.created, true);
   const k = await call2('POST', '/join', { body: { code: c.code, name: 'A', cohostToken: a.token } });   // the old token is unknown: a fresh knock
   assert.ok(k.body.knockId);
   const ev = (await call2('GET', `/${c.code}/host/actions`, { headers: c.host, query: { after: String(Math.max(...before)) } })).body.events;
   assert.ok(ev.length > 0 && ev.every((e) => e.seq > Math.max(...before)));
+});
+
+test('I46 invitesChanged: the crew stream and the Mac host stream both hear "invites"; a stranger key hears nothing', async () => {
+  const c = await setup();
+  const a = await joined(c, 'A');
+  const key = require('../appsail/ledger-rules').sessionKey(c.store.sessions[c.code] || c.store.sessions[c.audienceCode]);
+  const crew = fakeRes(), mac = fakeRes();
+  c.cohost.subscribe(crew, (await c.call('GET', `/${c.code}/stream`, { query: a.q })).stream, { ip: '1.1.1.1' });
+  c.cohost.subscribe(mac, (await c.call('GET', `/${c.code}/host/stream`, { headers: c.host })).stream, { ip: '9.9.9.9' });
+  assert.doesNotMatch(crew.text(), /event: invites/);
+  c.cohost.invitesChanged('zzzzzzzz');
+  assert.doesNotMatch(crew.text(), /event: invites/);
+  c.cohost.invitesChanged(key);
+  assert.match(crew.text(), /event: invites\ndata: {"at":\d+}/);
+  assert.match(mac.text(), /"type":"invites"/);
 });

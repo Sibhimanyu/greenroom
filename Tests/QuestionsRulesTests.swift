@@ -17,13 +17,12 @@ final class QuestionsRulesTests: XCTestCase {
     func testTeamCopyChoices() {
         XCTAssertEqual(QuestionsRules.copyChoices(.team, code: "375 168"), [
             .init(title: "Copy code", text: "375168"),
-            .init(title: "Copy presenter link", text: QuestionsRules.serviceOrigin + "/present/#375168"),
-            .init(title: "Copy co-host link", text: QuestionsRules.serviceOrigin + "/cohost/#375168")])
+            .init(title: "Copy presenter link", text: QuestionsRules.serviceOrigin + "/present/#375168")])
     }
 
     func testCopyLabelsAndAddress() {
         XCTAssertEqual(QuestionsRules.copyAccessibilityLabel(.audience), "Copy audience code")
-        XCTAssertEqual(QuestionsRules.copyAccessibilityLabel(.team), "Copy team code")
+        XCTAssertEqual(QuestionsRules.copyAccessibilityLabel(.team), "Copy presenter code")
         XCTAssertEqual(QuestionsRules.copyAddressChoice.text, QuestionsRules.serviceOrigin)
     }
 
@@ -124,11 +123,10 @@ final class QuestionsRulesTests: XCTestCase {
         XCTAssertNil(QuestionsRules.shownTeamCode(code: "483920", teamCode: "483920"), "one code is not shown as two")
         XCTAssertEqual(QuestionsRules.shownTeamCode(code: "483920", teamCode: "481903"), "481903")
         XCTAssertEqual(QuestionsRules.presentLink(teamCode: "481903"), QuestionsRules.serviceOrigin + "/present/#481903")
-        XCTAssertEqual(QuestionsRules.cohostLink(teamCode: "481903"), QuestionsRules.serviceOrigin + "/cohost/#481903")
-        XCTAssertEqual(QuestionsRules.TeamLinkRole.cohost.link(teamCode: "481903"), QuestionsRules.cohostLink(teamCode: "481903"))
-        XCTAssertEqual(QuestionsRules.TeamLinkRole.allCases, [.presenter, .cohost], "Presenter is the default, first")
-        XCTAssertEqual(QuestionsRules.TeamLinkRole.allCases.map(\.qrButton), ["Presenter QR", "Co-host QR"], "one button per role, no switch")
-        XCTAssertEqual(QuestionsRules.TeamLinkRole.cohost.sheetTitle, "Invite a co-host")
+        XCTAssertEqual(QuestionsRules.TeamLinkRole.allCases, [.presenter], "the crew joins by invite: no co-host code or QR")
+        XCTAssertEqual(QuestionsRules.TeamLinkRole.allCases.map(\.qrButton), ["Presenter QR"])
+        XCTAssertEqual(QuestionsRules.TeamLinkRole.presenter.sheetTitle, "Invite a presenter")
+        XCTAssertEqual(QuestionsRules.teamLabel, "Presenter code")
         XCTAssertNil(QuestionsRules.decodeSession(Data(#"{"code":"AB"}"#.utf8)))
     }
 

@@ -6,7 +6,7 @@
 //  "One document"): what Edit mode keeps in memory (trim, cuts, splits, speed, crop, joined takes, text and arrows, music, the
 //  voice mix, effects, the arrangement) becomes the document and back. Opening a take puts its saved edit back exactly
 //  (`restoreEditDocument`); every change is written a moment later, and when the video closes, switches or is saved
-//  (`saveEditDocument`). Save then renders a video from the ORIGINAL take; it never re-encodes an edited file. The Timeline
+//  (`saveEditDocument`). Save keeps a frozen copy as a version (`TakeVersionStore`); Export renders a version from the ORIGINAL take. The Timeline
 //  panel's removals are the same document, but not the editor's to change: they are read from disk each time.
 //
 import AVFoundation

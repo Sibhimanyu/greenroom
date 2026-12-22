@@ -171,7 +171,7 @@ final class ProjectorRenderer {
         defer { NSGraphicsContext.restoreGraphicsState() }
         NSColor(srgbRed: StageFrame.ink.red, green: StageFrame.ink.green, blue: StageFrame.ink.blue, alpha: 1).setFill()
         NSRect(origin: .zero, size: size).fill()
-        let title = NSAttributedString(string: "Projector", attributes: [
+        let title = NSAttributedString(string: "Audience screen", attributes: [
             .font: NSFont.systemFont(ofSize: 64, weight: .semibold), .foregroundColor: NSColor.white])
         let caption = NSAttributedString(string: text, attributes: [
             .font: NSFont.systemFont(ofSize: 26), .foregroundColor: NSColor(srgbRed: 152.0 / 255, green: 162.0 / 255, blue: 179.0 / 255, alpha: 1)])

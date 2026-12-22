@@ -31,6 +31,15 @@ final class CoHostService: ObservableObject {
 
     /// What the console's Co-hosts section shows.
     @Published private(set) var panel = CoHostRules.Panel()
+    /// The section running now ("Now: Asha's talk"); the console and the crew page say it. Sections run only inside a take and reset at its stop.
+    @Published private(set) var sectionNow: String?
+    /// The recording clock (ms) the running section began at, for "from 12:04".
+    @Published private(set) var sectionStartMs: Int?
+    /// The section waiting for the recording (sections.md SC26): asked for here or on the crew page, held by the service, opens the next take.
+    @Published private(set) var sectionQueued: SectionRules.Queued?
+    private var lastAutoSectionAt: TimeInterval?
+    private var lastAutoSection: (eid: String, slot: Int?, startMs: Int?, takeNo: Int)?
+    private var sectionCount = 0
 
     private weak var feed: StageConsoleFeed?
     private var bag: Set<AnyCancellable> = []
@@ -47,12 +56,19 @@ final class CoHostService: ObservableObject {
     private var requests: [CoHostRules.Request] = []
     private var people: [CoHostRules.Person] = []
     private var problem: String?
+    /// "Allow owner remote control" (L11, session-ledger.md): the owner may open this session's console from the web. Remembered on this Mac, on unless switched off.
+    private(set) var ownerControl: Bool = CoHostRules.ownerControlAllowed(stored: UserDefaults.standard.object(forKey: CoHostRules.ownerControlKey) as? Bool)
     /// Rides through a Wi-Fi change (stage-mode S18): cuts the waiting stream and the backoff when the network returns.
     private lazy var kick = NetworkKick(onLost: { [weak self] in self?.networkLost() }, onBack: { [weak self] in self?.networkBack() })
     /// Since when the service has been unreachable (uptime seconds), nil while it answers.
     private var failingSince: TimeInterval?
     private var watching = 0
     private var skew = CoHostRules.ClockSkew()
+    /// The session name the service has (K10): what it was made with, what the Mac last sent, or what a crew rename brought.
+    private let reactionStore = ReactionStore()
+    private var reactionsPulling = false
+    private var reactionsAgain = false
+    private var titleSynced = QuestionsRules.defaultTitle
 
     // Publishing
     private var rev = 0
@@ -68,9 +84,36 @@ final class CoHostService: ObservableObject {
     private var presenterThumbSent: CGImage?
     private var lastPresenterJPEG: Data?
 
+    /// Thumbnails go up beside the snapshot, never in front of it (K6.3).
+    private var thumbTask: Task<Void, Never>?
+
+    // The loop's watchdog (K6.4): the phase it is in, and when it last did or heard anything (system uptime)
+    private var phase = CoHostRules.LoopPhase.openingRoom
+    private var lastActivity = ProcessInfo.processInfo.systemUptime
+    private var housekeeping: Task<Void, Never>?
+
+    // The crew's records (crew-catalyst-sync K2 to K4, K7)
+    private let crew = CrewStore()
+    /// The session ledger's files: the mirror of what the service holds and the outbox of what this Mac makes (session-ledger.md L2, L3).
+    private let ledger = LedgerStore()
+    private var recSeen: LedgerRules.RecState?
+    /// Pauses that ended, for the snapshot's `pausedTotalMs` (the page clock stops on pause).
+    private var pauseClock = LiveTruthRules.PauseClock()
+    /// The recording clock last seen, ms: a `rec.stop` is sent after the recorder has gone, when the clock reads nothing.
+    private var lastElapsedMs: Int64?
+    private var pingTask: Task<Void, Never>?
+    /// The end sequence has begun: the take is over for the ledger, whatever the console still draws while its file closes.
+    private var ending = false
+    private var outboxFlushing = false
+    private var pullChain: Task<Void, Never>?
+    private var pullWaiting = false
+
     // Actions
     private var actionChain: Task<Void, Never>?
     private var handled: [String] = []
+    /// Two people at once: the highest service number run per control, and who last changed the recording ("Already stopped by Ravi").
+    private var appliedSeq: [String: Int] = [:]
+    private var lastRecordChange: CoHostConcurrency.LastChange?
 
     // While watched
     private var levelsTask: Task<Void, Never>?
@@ -99,7 +142,11 @@ final class CoHostService: ObservableObject {
     func attach(feed: StageConsoleFeed) {
         guard self.feed == nil else { return }
         self.feed = feed
-        feed.changes.sink { [weak self] in self?.changed() }.store(in: &bag)
+        feed.changes.sink { [weak self] in
+            // Recording start / stop / pause / resume go out at once, one event per transition, not behind the publish debounce (live-truth B).
+            self?.noteRecStateNow()
+            self?.changed()
+        }.store(in: &bag)
         // A new presenter thumbnail (about every 3 s while the picture moves) goes out with the next snapshot.
         PresenterThumbnail.shared.$image.dropFirst().sink { [weak self] _ in self?.changed() }.store(in: &bag)
         changed()
@@ -133,12 +180,30 @@ final class CoHostService: ObservableObject {
             // Another session (a different host key) is a new room. A new team code on the SAME session keeps everyone who is in:
             // the service keeps the room, so the loop is only pointed at the new code.
             if running, QuestionsRules.teamCodeChange(heldKey: runKey, heldCode: runCode, nowKey: creds.hostKey, nowCode: creds.teamCode) != .none { stop() }
-            if !running { start(code: creds.teamCode, key: creds.hostKey) }
+            if !running {
+                titleSynced = QuestionsRules.sessionTitle(feed.coordinator.className)
+                start(code: creds.teamCode, key: creds.hostKey)
+            }
+            sendTitleIfRenamed(code: creds.teamCode, key: creds.hostKey, name: feed.coordinator.className)
             schedulePublish()
         } else if running {
             stop()
         }
         updatePanel()
+    }
+
+    /// The host renamed the session on the Mac: tell the service so the ask page and the crew page follow (K10). The service's
+    /// echo (`by.id == "host"`) is ignored, so there is no loop; a failed call is tried again at the next change.
+    private func sendTitleIfRenamed(code: String, key: String, name: String) {
+        guard let title = CoHostRules.titleToSend(name: name, synced: titleSynced) else { return }
+        titleSynced = title
+        let mine = generation
+        Task { [weak self] in
+            guard let self, let body = try? JSONSerialization.data(withJSONObject: ["title": title]) else { return }
+            let r = await self.call(code: code, key: key, path: ["title"], json: body)
+            guard mine == self.generation else { return }
+            if r == nil || !(200..<300).contains(r!.1), self.titleSynced == title { self.titleSynced = "" }   // try again next time
+        }
     }
 
     private func start(code: String, key: String) {
@@ -149,11 +214,18 @@ final class CoHostService: ObservableObject {
         let mine = generation
         feed?.refreshDevices()
         OwnSlides.shared.loadIfNeeded()
+        enter(.openingRoom)
         loop = Task { [weak self] in await self?.run(generation: mine, code: code, key: key) }
+        housekeeping = Task { [weak self] in await self?.keepHouse(generation: mine) }
+        pingTask = Task { [weak self] in await self?.pingLoop(generation: mine) }
     }
 
     private func stop() {
         guard running else { return }
+        housekeeping?.cancel(); housekeeping = nil
+        pingTask?.cancel(); pingTask = nil
+        thumbTask?.cancel(); thumbTask = nil
+        pullChain = nil; pullWaiting = false
         running = false
         generation += 1
         kick.detach()
@@ -162,9 +234,10 @@ final class CoHostService: ObservableObject {
         actionChain?.cancel(); actionChain = nil
         roomReady = false
         lastPublished = nil; clock = nil; dirty = false; forcePending = false
+        resetSections(); sectionQueued = nil; pauseClock.reset(); lastElapsedMs = nil
         thumbs = [:]; thumbsRefused = []; presenterThumbSent = nil; lastPresenterJPEG = nil
         PresenterThumbnail.shared.want("cohost", false)
-        requests = []; people = []; problem = nil; failingSince = nil; lastSeq = 0
+        requests = []; people = []; problem = nil; failingSince = nil; lastSeq = 0; appliedSeq = [:]; lastRecordChange = nil; recSeen = nil; ledger.room = nil; ending = false
         setWatching(0)
         runCode = nil; runKey = nil
     }
@@ -172,17 +245,19 @@ final class CoHostService: ObservableObject {
     private func updatePanel() {
         // The presenter's live picture is only made while a co-host is in (no work for nobody).
         PresenterThumbnail.shared.want("cohost", running && roomReady && !people.isEmpty)
-        let next = CoHostRules.Panel(code: runCode, ready: roomReady, requests: requests, people: people, problem: problem)
+        let next = CoHostRules.Panel(code: runCode, ready: roomReady, requests: requests, people: people, problem: problem, ownerControl: ownerControl)
         if next != panel { panel = next }
     }
 
     // MARK: The console's buttons
 
     /// Allow or decline a co-host who knocked. The knock leaves the list once the service took the answer.
-    func admit(_ id: String, allow: Bool) {
+    /// `makeOperator`: the host chose "Make operator" (C10); otherwise the new person is a moderator.
+    func admit(_ id: String, allow: Bool, makeOperator: Bool = false) {
         guard running, roomReady, let code = runCode, let key = runKey else { return }
         let mine = generation
-        let body = (try? JSONSerialization.data(withJSONObject: ["id": id, "allow": allow] as [String: Any])) ?? Data("{}".utf8)
+        let role = CoHostRules.admitRole(makeOperator: makeOperator, people: people)
+        let body = CoHostRules.admitBody(id: id, allow: allow, role: role) ?? Data("{}".utf8)
         Task { [weak self] in
             guard let self else { return }
             let result = await self.call(code: code, key: key, path: ["admit"], json: body)
@@ -197,6 +272,47 @@ final class CoHostService: ObservableObject {
             }
             self.updatePanel()
         }
+    }
+
+    /// Promote or demote someone who is in (C10). The list is read again once the service has taken it.
+    func setRole(_ id: String, role: String) {
+        guard running, roomReady, let code = runCode, let key = runKey, let body = CoHostRules.roleBody(id: id, role: role) else { return }
+        let mine = generation
+        Task { [weak self] in
+            guard let self else { return }
+            let result = await self.call(code: code, key: key, path: ["role"], json: body)
+            guard mine == self.generation else { return }
+            if let status = result?.1, (200..<300).contains(status) {
+                self.problem = nil
+                await self.refreshListing(generation: mine)
+            } else {
+                self.problem = CoHostRules.problemText(status: result?.1 ?? 0, data: result?.0 ?? Data())
+            }
+            self.updatePanel()
+        }
+    }
+
+    /// The "Allow owner remote control" switch. Off removes every web console of the owner and refuses new ones; on lets them open again from the web.
+    func setOwnerControl(_ on: Bool) {
+        guard on != ownerControl else { return }
+        ownerControl = on
+        UserDefaults.standard.set(on, forKey: CoHostRules.ownerControlKey)
+        if !on { people = CoHostRules.withoutOwner(people) }
+        updatePanel()
+        guard running, roomReady, let code = runCode, let key = runKey else { return }
+        let mine = generation
+        Task { [weak self] in
+            guard let self else { return }
+            await self.sendOwnerControl(code: code, key: key, generation: mine)
+            await self.refreshListing(generation: mine)
+        }
+    }
+
+    /// Tells the service the switch (a room made new starts with it on, so it is sent after the room opens when it is off, and again after every change).
+    private func sendOwnerControl(code: String, key: String, generation mine: Int) async {
+        let result = await call(code: code, key: key, path: ["owner-control"], json: CoHostRules.ownerControlBody(allow: ownerControl) ?? Data("{}".utf8))
+        guard mine == generation else { return }
+        if let status = result?.1, !(200..<300).contains(status) { problem = CoHostRules.didNotGoThrough; updatePanel() }
     }
 
     func remove(_ id: String) {
@@ -225,6 +341,7 @@ final class CoHostService: ObservableObject {
         while !Task.isCancelled, mine == generation {
             // 1. the room, opened (again after a restart of the service)
             // A Wi-Fi switch cuts the request instead of letting it wait out its timeout.
+            enter(.openingRoom)
             let opened = await kick.interruptible { [self] in await openRoom(code: code, key: key) }
             if opened.kicked, mine == generation, !Task.isCancelled {
                 failures = StageSignalRules.failuresAfterNetworkChange(failures, reconnects: true)
@@ -239,23 +356,32 @@ final class CoHostService: ObservableObject {
                     let wait = StageRecoveryRules.delay(attempt: tried + 1)
                     log(StageRecoveryRules.logLine(what: "Co-host", attempt: tried, status: lastOpenStatus, waiting: wait))
                     recreateFailures = tried + 1
+                    enter(.waiting, "\(Int(wait)) s")
                     if await kick.nap(wait) { recreateFailures = 0 }
-                } else if await kick.nap(StageSignalRules.retryDelay(failures: failures)) { failures = StageSignalRules.failuresAfterNetworkChange(failures, reconnects: true) }
+                } else {
+                    let wait = StageSignalRules.retryDelay(failures: failures)
+                    enter(.waiting, "\(Int(wait)) s, the room call answered \(lastOpenStatus)")
+                    if await kick.nap(wait) { failures = StageSignalRules.failuresAfterNetworkChange(failures, reconnects: true) }
+                }
                 continue
             }
             guard mine == generation else { return }
             failures = 0
             if let made = lastOpenMade {
                 // A room made new counts its signals again; one the service still had keeps its place (S22).
-                if StageRecoveryRules.cohostResend(made).resetSequence { lastSeq = 0 }
+                if StageRecoveryRules.cohostResend(made).resetSequence { lastSeq = 0; appliedSeq = [:] }
                 if recreateFailures != nil { log("the room is back under code \(code)\(made.existed == true ? " (the service still had it)" : "")") }
             }
             recreateFailures = nil
             roomReady = true; problem = nil; failingSince = nil
             lastPublished = nil; thumbs = [:]; thumbsRefused = []; presenterThumbSent = nil; lastPresenterJPEG = nil
             updatePanel()
+            enter(.roomReady)
+            if !ownerControl { await sendOwnerControl(code: code, key: key, generation: mine) }
             await refreshListing(generation: mine)
             schedulePublish(force: true)
+            requestPull()
+            requestReactionsPull(readSet: true)
             // 2. what the co-hosts do: the stream, then polling while it is down
             var heard = await kick.interruptible { [self] in await listen(code: code, key: key, generation: mine) }
             // The other end closes a healthy stream about once a minute: open it again at once (it replays from `lastSeq`),
@@ -263,6 +389,7 @@ final class CoHostService: ObservableObject {
             while heard.value == .reopen, !heard.kicked, !Task.isCancelled, mine == generation {
                 try? await Task.sleep(nanoseconds: UInt64(StageSignalRules.reconnectAfterClose * 1e9))
                 guard !Task.isCancelled, mine == generation else { return }
+                touch()
                 heard = await kick.interruptible { [self] in await listen(code: code, key: key, generation: mine) }
             }
             guard !Task.isCancelled, mine == generation else { return }
@@ -279,8 +406,50 @@ final class CoHostService: ObservableObject {
             case .dropped: failures += 1; reachFailed()
             case .ended: failures = 0
             }
+            enter(.waiting, "\(Int(StageSignalRules.retryDelay(failures: failures))) s")
             if await kick.nap(StageSignalRules.retryDelay(failures: failures)) { failures = StageSignalRules.failuresAfterNetworkChange(failures, reconnects: true) }
         }
+    }
+
+    // MARK: The watchdog (K6.4)
+
+    private func enter(_ next: CoHostRules.LoopPhase, _ detail: String? = nil) {
+        phase = next
+        touch()
+        log(CoHostRules.phaseLine(next, detail: detail))
+    }
+
+    private func touch() { lastActivity = ProcessInfo.processInfo.systemUptime }
+
+    /// Once every few seconds: the watchdog, the safety-net pull of the crew's records.
+    private func keepHouse(generation mine: Int) async {
+        var sincePull: TimeInterval = 0
+        while !Task.isCancelled, mine == generation {
+            try? await Task.sleep(nanoseconds: UInt64(CoHostRules.watchdogTick * 1e9))
+            guard !Task.isCancelled, mine == generation else { return }
+            let now = ProcessInfo.processInfo.systemUptime
+            if CoHostRules.watchdogExpired(lastActivity: lastActivity, now: now) {
+                restartLoop(silentFor: now - lastActivity)
+                return
+            }
+            sincePull += CoHostRules.watchdogTick
+            if sincePull >= CrewRules.safetyPullInterval, roomReady { sincePull = 0; requestPull() }
+        }
+    }
+
+    /// The loop is stuck (it neither heard nor did anything for `watchdogLimit`): cancel it and start it again, keeping the
+    /// place in the host stream so no action is replayed or missed.
+    private func restartLoop(silentFor: TimeInterval) {
+        guard running, let code = runCode, let key = runKey else { return }
+        log(CoHostRules.watchdogLine(silentFor: silentFor, phase: phase))
+        let seq = lastSeq
+        stop()
+        start(code: code, key: key)
+        lastSeq = seq
+        phase = .restarted
+        touch()
+        schedulePublish(force: true)
+        updatePanel()
     }
 
     // MARK: A change of network (stage-mode S18)
@@ -337,6 +506,7 @@ final class CoHostService: ObservableObject {
         case .reopen: return .reopen
         case .dropped:
             var polls = 0
+            enter(.polling)
             while !Task.isCancelled, mine == generation, polls < StageSignalRules.pollsBeforeStreamRetry {
                 switch await poll(code: code, key: key, generation: mine) {
                 case .gone: return .gone
@@ -353,21 +523,24 @@ final class CoHostService: ObservableObject {
     private func stream(code: String, key: String, generation mine: Int) async -> Outcome {
         guard let url = CoHostRules.url(origin: origin, code: code, path: ["host", "stream"], query: [("after", String(lastSeq))]) else { return .dropped }
         var request = URLRequest(url: url)
+        GreenroomServerVersion.add(to: &request)
         request.setValue(key, forHTTPHeaderField: "X-Host-Key")
         request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
         request.timeoutInterval = StageSignalRules.streamIdleTimeout
         do {
-            let (bytes, response) = try await streamSession.bytes(for: request)
+            let (bytes, response) = try await streamSession.greenroomBytes(for: request)
             let status = (response as? HTTPURLResponse)?.statusCode ?? 0
             if CoHostRules.isGone(status: status) { return .gone }
             guard status == 200 else { return .dropped }
             problem = nil; failingSince = nil; updatePanel()
             let openedAt = Date()
+            enter(.streamOpen)
             log("listening for co-hosts")
             var parser = SSEParser()
             var line = [UInt8]()
             for try await byte in bytes {
                 if Task.isCancelled || mine != generation { return .ended }
+                touch()   // any byte, a keep-alive too: the stream is alive
                 if byte == 10 {
                     if line.last == 13 { line.removeLast() }
                     let text = String(decoding: line, as: UTF8.self)
@@ -382,9 +555,11 @@ final class CoHostService: ObservableObject {
                 }
             }
             let openFor = Date().timeIntervalSince(openedAt)
+            enter(.streamClosed, "after \(Int(openFor)) s")
             if StageSignalRules.isHealthyClose(openFor: openFor) { log("the co-host stream was closed after \(Int(openFor)) s; listening again at once"); return .reopen }
             return .dropped
         } catch {
+            if !Task.isCancelled { enter(.streamClosed, "went quiet or failed") }
             return Task.isCancelled ? .ended : .dropped
         }
     }
@@ -395,6 +570,7 @@ final class CoHostService: ObservableObject {
         guard (200..<300).contains(result.1) else { return .dropped }
         guard mine == generation else { return .ended }
         reachOK()
+        touch()
         let decoded = CoHostRules.decodePoll(result.0)
         for event in decoded.events { handle(event, generation: mine) }
         if let last = decoded.last { lastSeq = max(lastSeq, last) }
@@ -404,7 +580,41 @@ final class CoHostService: ObservableObject {
     // MARK: Events in
 
     private func handle(_ event: CoHostRules.HostEvent, generation mine: Int) {
-        guard mine == generation, event.seq > lastSeq else { return }
+        guard mine == generation else { return }
+        if case .record = event.payload {
+            // A crew note or message was written. Pulling is idempotent, so a replay does no harm; the event's own number is NOT
+            // taken as a place in the action stream (it may count records, not actions).
+            requestPull()
+            return
+        }
+        // Nudges carry seq 0 and no SSE id (K9.4, K10): they never move the action position, so they are handled before the check.
+        switch event.payload {
+        case .reactions:
+            requestReactionsPull()
+            return
+        case .invites:
+            Task { await CrewInviteClient.shared.refresh() }
+            return
+        case .reactionSet(let chosen):
+            reactionStore.use(folder: feed?.coordinator.sessionFolder)
+            reactionStore.set(chosen)
+            return
+        case .slot(let info):
+            QuestionsService.shared.setSlotInfo(info)
+            return
+        default: break
+        }
+        if event.title != nil {
+            if let change = event.title, !change.byHost { titleSynced = change.title }   // the service has it: do not send it back
+            CrewLink.shared.handleTitle(event, coordinator: feed?.coordinator)
+            return
+        }
+        guard event.seq > lastSeq else {
+            // An older number that reaches us late and was never run: it still gets an answer. If a newer action on the same control
+            // already ran it is dropped as overtaken; otherwise it runs (nothing newer is in its way).
+            if case .action(let incoming) = event.payload, !handled.contains(incoming.id) { enqueue(incoming, generation: mine) }
+            return
+        }
         lastSeq = event.seq
         skew.observe(macNow: Self.nowMs, serverAt: event.at)
         switch event.payload {
@@ -420,7 +630,7 @@ final class CoHostService: ObservableObject {
             Task { [weak self] in await self?.refreshListing(generation: mine) }
         case .action(let incoming):
             enqueue(incoming, generation: mine)
-        case .other: break
+        case .record, .reactions, .reactionSet, .slot, .invites, .other: break   // a crew rename (C10) arrives as .other with a title
         }
     }
 
@@ -531,7 +741,9 @@ final class CoHostService: ObservableObject {
         let model = feed.model()
         let now = Date()
         let elapsed = model.elapsed(now).map { Int64(($0 * 1000).rounded()) }
-        return (model.coHostInput(questionsLink: feed.questionsLink, macSound: feed.macSoundSetting), elapsed)
+        var input = model.coHostInput(questionsLink: feed.questionsLink, macSound: feed.macSoundSetting)
+        input.hostName = AccountRules.hostName(AccountStore.shared.profile)
+        return (input, elapsed)
     }
 
     private var thumbRevs: [String: Int] { thumbs.mapValues(\.rev) }
@@ -539,11 +751,14 @@ final class CoHostService: ObservableObject {
     /// One snapshot, sent. Nil: done (or nothing to send); a number: try again after that many seconds.
     private func publishOnce(force: Bool, generation mine: Int) async -> TimeInterval? {
         guard let code = runCode, let key = runKey, let (input, elapsed) = currentInput() else { return nil }
-        await uploadThumbs(input, code: code, key: key, generation: mine)
-        guard mine == generation else { return nil }
+        noteRecState(recording: input.recording, paused: input.paused, elapsedMs: elapsed)
+        // K6.3: the snapshot goes first with the thumbnails already up there; new ones are uploaded beside it afterwards, and a second
+        // snapshot names them. Recording, pause and layout state never wait behind an upload.
+        startThumbs(input, code: code, key: key, generation: mine)
         let nowMs = Self.nowMs
-        let nextClock = CoHostRules.takeClock(previous: clock, nowMs: nowMs, elapsedMs: elapsed, paused: input.paused)
-        let snapshot = CoHostRules.snapshot(input, clock: nextClock, nowMs: nowMs, thumbs: thumbRevs)
+        let nextClock = CoHostRules.takeClock(previous: clock, nowMs: nowMs, elapsedMs: elapsed, paused: input.paused,
+                                              pausedTotalMs: pauseClock.total, pausedAtHint: pauseClock.pausedAt)
+        let snapshot = CoHostRules.snapshot(input, clock: nextClock, nowMs: nowMs, thumbs: thumbRevs, pausedTotalMs: pauseClock.total)
         if !force, let last = lastPublished, snapshot.sameAs(last) { return nil }
         guard let body = CoHostRules.encode(snapshot, rev: rev + 1) else {
             problem = CoHostRules.didNotGoThrough; updatePanel()
@@ -574,7 +789,20 @@ final class CoHostService: ObservableObject {
         }
     }
 
-    // MARK: Thumbnails (uploaded before a snapshot names them)
+    // MARK: Thumbnails (uploaded beside the snapshot; a second snapshot names them)
+
+    /// Uploads what is missing in a task of its own (one at a time) and asks for another snapshot when the thumbnails changed.
+    private func startThumbs(_ input: CoHostRules.Input, code: String, key: String, generation mine: Int) {
+        guard thumbTask == nil else { return }
+        let before = thumbRevs
+        thumbTask = Task { [weak self] in
+            guard let self else { return }
+            await self.uploadThumbs(input, code: code, key: key, generation: mine)
+            guard mine == self.generation else { return }
+            self.thumbTask = nil
+            if self.thumbRevs != before { self.schedulePublish() }
+        }
+    }
 
     private func uploadThumbs(_ input: CoHostRules.Input, code: String, key: String, generation mine: Int) async {
         let shape = RecordingCameraShape(rawValue: input.cameraShape) ?? .rounded
@@ -657,6 +885,21 @@ final class CoHostService: ObservableObject {
     // MARK: Actions in (C7.4): one entry point, the console's own closures
 
     private func enqueue(_ action: CoHostRules.Incoming, generation mine: Int) {
+        guard !handled.contains(action.id) else { return }   // the service queues one id once; a retry or a replay must not run twice
+        handled.append(action.id)
+        if handled.count > 300 { handled.removeFirst(100) }
+        // K6.1: "received" at once, before anything runs. Off until the service can tell it from the final answer.
+        if CoHostRules.sendsReceivedAck {
+            Task { [weak self] in await self?.ack(action.id, received: true, generation: mine) }
+        }
+        // K6.2: slow commands run beside the queue; console commands keep their arrival order.
+        if case .command(let command) = action.decoded, CoHostRules.runsBesideQueue(command) {
+            Task { [weak self] in
+                guard let self, !Task.isCancelled, mine == self.generation else { return }
+                await self.run(action, generation: mine)
+            }
+            return
+        }
         let previous = actionChain
         actionChain = Task { [weak self] in
             await previous?.value
@@ -666,13 +909,15 @@ final class CoHostService: ObservableObject {
     }
 
     private func run(_ action: CoHostRules.Incoming, generation mine: Int) async {
-        guard !handled.contains(action.id) else { return }   // the service queues one id once; a retry or a replay must not run twice
-        handled.append(action.id)
-        if handled.count > 300 { handled.removeFirst(100) }
         let name = action.fromName
         if skew.isStale(macNow: Self.nowMs, serverAt: action.at) {
             log(CoHostRules.refusedLogLine(name: name, type: action.type, why: CoHostRules.tooOld))
             await ack(action.id, error: CoHostRules.tooOld, generation: mine)
+            return
+        }
+        if case .command(let c) = action.decoded, CoHostConcurrency.overtaken(target: CoHostConcurrency.target(of: c), seq: action.seq, applied: appliedSeq) {
+            log(CoHostRules.refusedLogLine(name: name, type: action.type, why: "overtaken"))
+            await ack(action.id, error: CoHostConcurrency.overtakenText, generation: mine)
             return
         }
         switch action.decoded {
@@ -685,6 +930,32 @@ final class CoHostService: ObservableObject {
                 await ack(action.id, error: why, generation: mine)
                 return
             }
+            // Set, never toggled: a control that is already where this action wants it is a success that changes nothing, and the
+            // recording controls say who got there first.
+            if let (input, _) = currentInput() {
+                let snapshot = CoHostRules.snapshot(input, clock: nil, nowMs: Self.nowMs, thumbs: [:])
+                let facts = CoHostConcurrency.Facts(snapshot)
+                switch CoHostConcurrency.verdict(command, facts: facts, last: lastRecordChange) {
+                case .refuse(let why):
+                    log(CoHostRules.refusedLogLine(name: name, type: action.type, why: why))
+                    await ack(action.id, error: why, generation: mine)
+                    return
+                case .alreadyDone(let words):
+                    log("Co-host \(name): \(command.logName) (already so)")
+                    appliedSeq = CoHostConcurrency.marking(CoHostConcurrency.target(of: command), seq: action.seq, in: appliedSeq)
+                    await ack(action.id, error: nil, message: words, generation: mine)
+                    return
+                case .perform:
+                    if CoHostConcurrency.alreadyThere(command, snapshot: snapshot) {
+                        log("Co-host \(name): \(command.logName) (already so)")
+                        appliedSeq = CoHostConcurrency.marking(CoHostConcurrency.target(of: command), seq: action.seq, in: appliedSeq)
+                        await ack(action.id, error: nil, generation: mine)
+                        return
+                    }
+                }
+                if let change = CoHostConcurrency.change(of: command, facts: facts) { lastRecordChange = .init(change: change, by: name) }
+            }
+            appliedSeq = CoHostConcurrency.marking(CoHostConcurrency.target(of: command), seq: action.seq, in: appliedSeq)
             log(CoHostRules.logLine(name: name, command: command))
             if case .addSlide(let uploadId, let fileName, _, let mime) = command {
                 // The fetch is slow: it does not hold up the actions behind it.
@@ -739,15 +1010,22 @@ final class CoHostService: ObservableObject {
         switch command {
         case .record: a.record()
         case .togglePause: a.togglePause()
-        case .stopRecording: a.stopRecording()   // the first press arms `endAsk`, a second confirms (C2.5)
+        case .stopRecording:
+            // The crew page already asked (hold to confirm), so this is a confirmed stop: a press that only armed the Mac's own
+            // "Stop recording?" is pressed again at once, and the crew are never asked twice.
+            a.stopRecording()
+            if feed.model().endAsk != nil { a.stopRecording() }
         case .keepRecording: a.keepRecording()
         case .pickLayout(let id):
             guard feed.model().layoutCards.contains(where: { $0.id == id }) else { return "That layout is not here any more." }
             a.pickLayout(id)
-        case .toggleCamera(let id): a.toggleCamera(id)
+        case .toggleCamera(let id), .setCamera(let id, _): a.toggleCamera(id)   // `run` has already checked a set one is not where it wants to be
+        case .setPaused: a.togglePause()
+        case .setProjector: a.toggleProjector()
         case .usePresentation: a.usePresentation()
         case .stopPresenting: a.stopPresenting()
-        case .removePresenter: a.removePresenter()
+        case .removePresenter(let slot):
+            if let slot { a.removePresenterSlot(slot) } else { a.removePresenter() }
         case .goToSlide(let to): a.goToSlide(to)
         case .setJoinCard(let on): a.setJoinCard(on)
         case .clearQuestion: a.clearQuestion()
@@ -761,8 +1039,7 @@ final class CoHostService: ObservableObject {
         case .pickSlide(let id): a.pickSlide(id)
         case .removeSlide(let id): a.removeSlide(id)
         case .note(let text):
-            if let reason = SessionNotes.shared.noteBlockNow { return reason }
-            if !SessionNotes.shared.addNote(text, by: name) { return "The Mac couldn\u{2019}t save the note." }
+            if !SessionNotes.shared.addNote(text, by: name) { return "The Mac couldn\u{2019}t save the feedback." }
         case .addQuestion, .setEveryoneSees, .replyQuestion, .editQuestion, .clip: break   // `run` answers these after the service has
         case .addSlide: break   // `run` sends it to `importUpload`
         }
@@ -798,17 +1075,343 @@ final class CoHostService: ObservableObject {
         _ = await call(code: code, key: key, path: ["upload", uploadId, "delete"], json: Data("{}".utf8))
     }
 
+    // MARK: The host's Show goes through the crew's door
+
+    /// Whether the room is up, so the host's Show can go through the service and be checked against what the crew did.
+    var canCallQuestions: Bool { running && roomReady }
+
+    /// `POST .../question` with the host key: the same compare-and-set and the same attribution as a crew member's call.
+    func questionCall(_ body: [String: Any]) async -> (Data, Int)? {
+        guard running, roomReady, let code = runCode, let key = runKey,
+              let data = try? JSONSerialization.data(withJSONObject: body, options: [.sortedKeys]) else { return nil }
+        return await call(code: code, key: key, path: ["question"], json: data)
+    }
+
     // MARK: Network
 
     /// `POST /ack`: every action gets one answer (ok, or the words the co-host's page shows).
     /// `message` is what happened when it worked (a clip says which), shown by the page in place of its fixed line.
-    private func ack(_ id: String, error: String?, message: String? = nil, generation mine: Int) async {
-        guard mine == generation, let code = runCode, let key = runKey else { return }
-        var body: [String: Any] = ["id": id, "ok": error == nil]
-        if let error { body["error"] = error }
-        else if let message { body["message"] = message }
-        guard let data = try? JSONSerialization.data(withJSONObject: body) else { return }
+    private func ack(_ id: String, error: String? = nil, message: String? = nil, received: Bool = false, generation mine: Int) async {
+        guard mine == generation, let code = runCode, let key = runKey,
+              let data = CoHostRules.ackBody(id: id, error: error, message: message, received: received) else { return }
         _ = await call(code: code, key: key, path: ["ack"], json: data)
+    }
+
+    // MARK: The crew's records (crew-catalyst-sync K2 to K4, K7)
+
+    /// Notes written at this Mac can go to the service while the room is up.
+    var canPostNotes: Bool { running && roomReady }
+
+    /// A pull, soon: after a `record` event, on entering the room and every few seconds. Pulls run one after another; one that is
+    /// already waiting its turn covers a second request.
+    private func requestPull() {
+        flushLedgerOutbox()
+        guard running, !pullWaiting else { return }
+        pullWaiting = true
+        let previous = pullChain
+        let mine = generation
+        pullChain = Task { [weak self] in
+            await previous?.value
+            guard let self else { return }
+            self.pullWaiting = false
+            guard mine == self.generation else { return }
+            _ = await self.pullOnce(generation: mine)
+        }
+    }
+
+    /// Pulls `records?after=lastSeq` until an answer is empty, saves after each. Returns how many records it took in.
+    @discardableResult
+    private func pullOnce(generation mine: Int) async -> Int {
+        guard let code = runCode, let key = runKey, let feed else { return 0 }
+        crew.use(folder: feed.coordinator.sessionFolder)
+        ledger.use(folder: feed.coordinator.sessionFolder)
+        var total = 0, rounds = 0, count = 0
+        repeat {
+            let cursor = crew.lastSeq
+            guard let (data, status) = await call(code: code, key: key, path: ["records"], query: CrewRules.recordsQuery(after: cursor), method: "GET"),
+                  mine == generation, (200..<300).contains(status), let answer = CrewRules.decodeRecords(data) else { return total }
+            // Every kind goes into the mirror (ledger.jsonl). The answer repeats the newest rows on purpose (a row that committed late can sit
+            // below the cursor), so only rows past the cursor count as news, or this loop would never see an empty answer (S2).
+            ledger.mirror(data)
+            count = LedgerRules.newCount(seqs: LedgerRules.seqs(in: data), cursor: cursor)
+            if count > 0 { refreshQueued() }
+            total += count
+            rounds += 1
+            crew.apply(answer.records, last: answer.last)
+        } while CrewRules.pullContinues(lastCount: count, rounds: rounds)
+        return total
+    }
+
+    // MARK: The Mac as a producer (session-ledger.md L2, L4)
+
+    /// The recorder's own state, read now (no model, no debounce).
+    private func noteRecStateNow() {
+        guard running, let c = feed?.coordinator else { return }
+        let elapsed = c.recordingElapsed().map { Int64(($0 * 1000).rounded()) }
+        noteRecState(recording: c.isRecording, paused: c.isRecordingPaused, elapsedMs: elapsed)
+    }
+
+    /// Recording state changes become rec.start / rec.pause / rec.resume / rec.stop in the outbox, then go to the service in order, each
+    /// the moment it happens and each as its own event (a stop and a start close together are two events). The same client id on a retry
+    /// makes the same event, so a flaky link never duplicates one.
+    private func noteRecState(recording: Bool, paused: Bool, elapsedMs: Int64?) {
+        guard !ending else { return }
+        let now = LedgerRules.recState(recording: recording, paused: paused)
+        if let e = elapsedMs { lastElapsedMs = e }
+        let kinds = LedgerRules.transitions(from: recSeen, to: now)
+        recSeen = now
+        guard !kinds.isEmpty else { return }
+        enqueueRec(kinds, now: now, elapsedMs: elapsedMs ?? (now == .off ? lastElapsedMs : nil))
+    }
+
+    private func enqueueRec(_ kinds: [String], now: LedgerRules.RecState, elapsedMs: Int64?) {
+        let at = Self.nowMs
+        if kinds.contains("rec.start") { pauseClock.reset() }
+        pauseClock.advance(to: now, nowMs: at)
+        ledger.use(folder: feed?.coordinator.sessionFolder)
+        if let code = runCode, let key = runKey { ledger.room = LiveTruthRules.Room(code: code, hostKey: key) }
+        let takeNo = kinds.contains("rec.start") ? ledger.takes + 1 : max(1, ledger.takes)
+        let file = feed?.coordinator.recorder?.recordingURL?.lastPathComponent
+        ledger.enqueue(LedgerRules.items(for: kinds, takeMs: elapsedMs.map { Int($0) }, takeNo: takeNo, macAt: at, file: file) { UUID().uuidString })
+        if kinds.contains("rec.start") { startTakeSection(takeNo: takeNo) }
+        if kinds.contains("rec.stop") { resetSections() }
+        flushLedgerOutbox()
+    }
+
+    /// The take number the notes of this moment belong to: the open take's, nil with nothing recording.
+    var currentTakeNo: Int? { recSeen == .running || recSeen == .paused ? max(1, ledger.takes) : nil }
+
+    /// Takes begun so far this session (the console's notes box says "restarts" once there has been one).
+    var takesSoFar: Int { ledger.takes }
+
+    // MARK: Sections (sections.md SC5 to SC8; live-truth D)
+
+    /// A take ended: no section carries over (a section never spans takes).
+    private func resetSections() {
+        sectionNow = nil; sectionStartMs = nil; lastAutoSectionAt = nil; lastAutoSection = nil; sectionCount = 0
+    }
+
+    /// A take began: its first section starts at 0. The queued one (SC26, asked for here or on the crew page) is it; else one named after
+    /// whoever is on air, else "Part N". Every take has one.
+    private func startTakeSection(takeNo: Int) {
+        refreshQueued()
+        if let q = sectionQueued {
+            // The service turns the queue into this take's first section at the rec.start (the queue item went out before it). Nothing else is
+            // sent, and no slip window is opened: a presenter change soon after starts a new section, it never renames the person's.
+            sectionQueued = nil
+            sectionCount += 1; sectionNow = q.name; sectionStartMs = 0
+            lastAutoSectionAt = nil; lastAutoSection = nil
+            return
+        }
+        let on = PresenterRTC.shared.onAirSlot.flatMap { slot in PresenterRTC.shared.presenters.first { $0.slot == slot } }
+        let who = on.map { SectionRules.Presenter(slot: $0.slot, name: $0.name) }
+        if case .start(let name, let slot) = SectionRules.openingAction(onAir: who, part: takeNo) {
+            enqueueSection(eid: SectionRules.newEid(), name: name, slot: slot == 0 ? nil : slot, source: .auto, takeMs: 0, takeNo: takeNo)
+            lastAutoSectionAt = ProcessInfo.processInfo.systemUptime
+        }
+    }
+
+    /// The queue as it is now: what this Mac has not sent yet, else what the ledger mirror holds (a section queued on the crew page shows here too).
+    private func refreshQueued() {
+        let next = SectionRules.currentQueue(mirror: SectionRules.queued(ledgerText: ledger.mirrorText()),
+                                             outbox: LedgerRules.queuedSection(in: ledger.outbox))
+        if next != sectionQueued { sectionQueued = next }
+    }
+
+    private func enqueueSection(eid: String, name: String, slot: Int?, source: SectionRules.Source, takeMs: Int?, takeNo: Int) {
+        ledger.use(folder: feed?.coordinator.sessionFolder)
+        sectionCount += 1
+        sectionNow = name
+        sectionStartMs = takeMs
+        if source == .auto { lastAutoSection = (eid, slot, takeMs, takeNo) }
+        ledger.enqueue([LedgerRules.sectionItem(eid: eid, name: name, source: source, slot: slot, takeMs: takeMs, takeNo: takeNo,
+                                                macAt: Self.nowMs, cid: UUID().uuidString)])
+        flushLedgerOutbox()
+    }
+
+    /// Starts a section (the host's button, key N, ⌃⌥⌘N). Recording: now. Not recording: it is queued and becomes the first section of the take
+    /// the moment recording starts, the same as on the crew page (SC26); asking again replaces the queue. `name` empty: the default "Section N".
+    /// Answers the name used, empty when nothing started or was queued.
+    @discardableResult
+    func startSection(name: String, slot: Int? = nil, source: SectionRules.Source = .manual) -> String {
+        let recording = recSeen == .running || recSeen == .paused
+        if SectionRules.startsNow(recording: recording) {
+            let used = SectionRules.name(typed: name, existing: sectionCount)
+            let takeNo = max(1, ledger.takes)
+            let elapsed = feed.map { $0.model().elapsed(Date()) }.flatMap { $0 }.map { Int(($0 * 1000).rounded()) }
+            enqueueSection(eid: SectionRules.newEid(), name: used, slot: slot, source: source, takeMs: elapsed, takeNo: takeNo)
+            return used
+        }
+        guard source == .manual, !ending else { return "" }
+        ledger.use(folder: feed?.coordinator.sessionFolder)
+        let existing = SectionRules.sections(ledgerText: ledger.mirrorText()).count
+        let used = SectionRules.name(typed: name, existing: existing)
+        ledger.enqueue([LedgerRules.queuedSectionItem(eid: SectionRules.newEid(), name: used, slot: slot, takeNo: ledger.takes + 1,
+                                                      macAt: Self.nowMs, cid: UUID().uuidString)])
+        refreshQueued()
+        flushLedgerOutbox()
+        return used
+    }
+
+    /// The on-air presenter changed (from `CoordinatorController+Sections`): start, or rename the one a slip just made (SC5).
+    func presenterChanged(prev: SectionRules.Presenter?, next: SectionRules.Presenter?) {
+        let recording = recSeen == .running || recSeen == .paused
+        let now = ProcessInfo.processInfo.systemUptime
+        switch SectionRules.autoAction(prev: prev, next: next, lastAutoAt: lastAutoSectionAt, now: now, recording: recording,
+                                       enabled: SectionSettings.autoStart) {
+        case .none: return
+        case .start(let name, let slot):
+            lastAutoSectionAt = now
+            let takeNo = max(1, ledger.takes)
+            let elapsed = feed.map { $0.model().elapsed(Date()) }.flatMap { $0 }.map { Int(($0 * 1000).rounded()) }
+            enqueueSection(eid: SectionRules.newEid(), name: name, slot: slot, source: .auto, takeMs: elapsed, takeNo: takeNo)
+        case .renameLast(let name, let slot):
+            guard let last = lastAutoSection else { return }
+            lastAutoSectionAt = now
+            ledger.use(folder: feed?.coordinator.sessionFolder)
+            sectionNow = name
+            lastAutoSection = (last.eid, slot, last.startMs, last.takeNo)
+            // A rename is a new version of the same section: the same start, the whole state again.
+            ledger.enqueue([LedgerRules.sectionItem(kind: "section.edit", eid: last.eid, name: name, source: .auto, slot: slot,
+                                                    takeMs: last.startMs, takeNo: last.takeNo, macAt: Self.nowMs, cid: UUID().uuidString)])
+            flushLedgerOutbox()
+        }
+    }
+
+    /// Sends what is waiting, oldest first; the first one that does not get through stops the line (the next call tries it again).
+    private func flushLedgerOutbox() {
+        guard running, roomReady, !outboxFlushing, !ledger.outbox.isEmpty else { return }
+        let mine = generation
+        Task { [weak self] in await self?.flushOutbox(generation: mine) }
+    }
+
+    private func flushOutbox(generation mine: Int) async {
+        guard running, roomReady, !outboxFlushing, let code = runCode, let key = runKey else { return }
+        outboxFlushing = true
+        defer { outboxFlushing = false }
+        while mine == generation, let item = ledger.outbox.first {
+            guard let body = LedgerRules.eventBody(item),
+                  let (data, status) = await call(code: code, key: key, path: ["event"], json: body),
+                  LedgerRules.settles(status: status) else { return }
+            if item.kind == "rec.start", (200..<300).contains(status) { keepTakeNo(from: data, for: item) }
+            ledger.settle(cid: item.cid)
+        }
+    }
+
+    /// The service numbered the take it just stored (`take_no`): kept against the take's file in `session.json`, and the count follows it.
+    private func keepTakeNo(from data: Data, for item: LedgerRules.OutboxItem) {
+        guard let n = LiveTruthRules.takeNo(inAnswer: data) else { return }
+        ledger.adoptTakeNo(n)
+        guard let folder = ledger.folder, let file = item.file ?? feed?.coordinator.recorder?.recordingURL?.lastPathComponent else { return }
+        var meta = SessionMetadata.load(in: folder)
+        meta.takes = LiveTruthRules.setting(meta.takes ?? [], file: file, takeNo: n)
+        meta.save(in: folder)
+    }
+
+    // MARK: The heartbeat (live-truth A)
+
+    /// `POST .../ping` every 5 s while the room runs: the service judges the host by the last call it heard.
+    private func pingLoop(generation mine: Int) async {
+        while !Task.isCancelled, mine == generation {
+            try? await Task.sleep(nanoseconds: UInt64(LiveTruthRules.pingInterval * 1e9))
+            guard !Task.isCancelled, mine == generation else { return }
+            guard roomReady, let code = runCode, let key = runKey else { continue }
+            _ = await call(code: code, key: key, path: LiveTruthRules.pingPath, json: LiveTruthRules.pingBody, timeout: 4)
+        }
+    }
+
+    // MARK: The end of a session (End session and quit; live-truth A)
+
+    /// Final snapshot, `rec.stop` if a take was open (the take itself is finished by the caller first), the outbox flushed. The room is closed
+    /// by the caller AFTER this returns. Every step is one call; quit bounds the whole thing (`LiveTruthRules.quitWait`).
+    func finishForEnd() async {
+        guard running, roomReady else { return }
+        let mine = generation
+        ending = true
+        // A take the console still says is rolling is stopped here: the stop must reach the service before the room closes.
+        if recSeen == .running || recSeen == .paused {
+            let kinds = LiveTruthRules.forcedStop(from: recSeen)
+            recSeen = .off
+            enqueueRec(kinds, now: .off, elapsedMs: lastElapsedMs)
+        }
+        await publishTask?.value
+        guard mine == generation else { return }
+        _ = await publishOnce(force: true, generation: mine)
+        while outboxFlushing, mine == generation { try? await Task.sleep(nanoseconds: 40_000_000) }
+        await flushOutbox(generation: mine)
+    }
+
+    // MARK: Audience reactions (K9.3, K9.4)
+
+    /// A pull of the closed buckets, soon. Pulls run one at a time; one asked for meanwhile runs again once when it ends.
+    private func requestReactionsPull(readSet: Bool = false) {
+        guard running, roomReady else { return }
+        if reactionsPulling { reactionsAgain = true; return }
+        reactionsPulling = true
+        let mine = generation
+        Task { [weak self] in
+            guard let self else { return }
+            if readSet { await self.readReactionSet(generation: mine) }
+            repeat {
+                self.reactionsAgain = false
+                await self.pullReactions(generation: mine, final: false)
+            } while self.reactionsAgain && mine == self.generation
+            self.reactionsPulling = false
+        }
+    }
+
+    private func readReactionSet(generation mine: Int) async {
+        guard let code = runCode, let key = runKey,
+              let (data, status) = await call(code: code, key: key, path: ["reaction-set"], method: "GET"),
+              mine == generation, (200..<300).contains(status),
+              let chosen = ReactionsRules.decodeSet((try? JSONSerialization.jsonObject(with: data))) else { return }
+        reactionStore.use(folder: feed?.coordinator.sessionFolder)
+        reactionStore.set(chosen)
+    }
+
+    /// Pulls `reactions?after=lastT` until the answer says there is no more, saving after each; at End session also the open bucket.
+    private func pullReactions(generation mine: Int, final: Bool) async {
+        guard let code = runCode, let key = runKey, let feed else { return }
+        reactionStore.use(folder: feed.coordinator.sessionFolder)
+        var rounds = 0
+        while rounds < ReactionsRules.maxRounds {
+            guard let (data, status) = await call(code: code, key: key, path: ["reactions"], query: ReactionsRules.query(after: reactionStore.file.lastT), method: "GET"),
+                  mine == generation, (200..<300).contains(status), let answer = ReactionsRules.decodeAnswer(data) else { return }
+            rounds += 1
+            reactionStore.apply(answer.buckets, last: answer.last, open: (final && !answer.more) ? answer.open : nil)
+            if !answer.more { return }
+        }
+    }
+
+    /// A note the host wrote on this Mac, sent to the service (it comes back through the pull). False when it did not go through,
+    /// so the caller keeps it itself.
+    func postHostNote(_ text: String, take: Double?) async -> Bool {
+        guard running, roomReady, let code = runCode, let key = runKey,
+              let body = CrewRules.noteBody(cid: UUID().uuidString, text: text, take: take) else { return false }
+        let mine = generation
+        guard let (data, status) = await call(code: code, key: key, path: ["note"], json: body), (200..<300).contains(status) else { return false }
+        if mine == generation, let record = CrewRules.decodeRecordAnswer(data) {
+            crew.use(folder: feed?.coordinator.sessionFolder)
+            crew.apply([record], last: nil)
+        }
+        return true
+    }
+
+    /// End session (K7.3): pull until nothing is left (at most 10 s), then tell the service the Mac has it all. Called before the room
+    /// is closed.
+    func finishCrewRecords() async {
+        guard running, roomReady, let code = runCode, let key = runKey else { return }
+        let mine = generation
+        await pullChain?.value
+        let started = Date()
+        var count = 0
+        repeat {
+            count = await pullOnce(generation: mine)
+        } while mine == generation && CrewRules.endPullContinues(lastCount: count, elapsed: Date().timeIntervalSince(started))
+        await pullReactions(generation: mine, final: true)
+        guard mine == generation, let body = CrewRules.doneBody(seq: crew.lastSeq) else { return }
+        _ = await call(code: code, key: key, path: ["records", "done"], json: body)
+        log("crew records saved up to \(crew.lastSeq)")
     }
 
     /// One host call: the host key on it, JSON or raw bytes (a picture) in the body. Nil when the service could not be reached.
@@ -816,6 +1419,7 @@ final class CoHostService: ObservableObject {
                       json: Data? = nil, raw: Data? = nil, timeout: TimeInterval = 15) async -> (Data, Int)? {
         guard let url = CoHostRules.url(origin: origin, code: code, path: path, query: query) else { return nil }
         var request = URLRequest(url: url)
+        GreenroomServerVersion.add(to: &request)
         request.httpMethod = method ?? ((json != nil || raw != nil) ? "POST" : "GET")
         request.timeoutInterval = timeout
         request.setValue(key, forHTTPHeaderField: "X-Host-Key")
@@ -826,7 +1430,7 @@ final class CoHostService: ObservableObject {
             request.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
             request.httpBody = raw
         }
-        guard let (data, response) = try? await session.data(for: request) else { return nil }
+        guard let (data, response) = try? await session.greenroomData(for: request) else { return nil }
         return (data, (response as? HTTPURLResponse)?.statusCode ?? 0)
     }
 

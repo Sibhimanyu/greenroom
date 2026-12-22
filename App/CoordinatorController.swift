@@ -81,9 +81,6 @@ final class CoordinatorController: ObservableObject {
             return Date().timeIntervalSince(started)
         }
 
-        // S9: close the audience question session (bounded to 1.5 s) alongside everything else.
-        let questionsClosed = Task { await QuestionsService.shared.closeForQuit(timeout: 1.5) }
-
         // The recorder is the authority on whether a recording is live.
         let recordStart = Date()
         if LiveExit.quitTakeStep(isRecording: isRecording, fileClosing: phase.isSavingRecording) == .stopNow, let recorder {
@@ -102,6 +99,17 @@ final class CoordinatorController: ObservableObject {
         }
         mark("record", from: recordStart)
 
+        // A normal quit counts as End session (live-truth A): the take is whole now, so the final snapshot, rec.stop and the ledger outbox go
+        // first, then the room is closed with `end`. At most `LiveTruthRules.quitWait` seconds for all of it, then the quit goes on anyway.
+        let cloudStart = Date()
+        let cloudClosed = Task { @MainActor in
+            await CoHostService.shared.finishForEnd()
+            await QuestionsService.shared.closeForQuit(timeout: LiveTruthRules.closeTimeout(spent: Date().timeIntervalSince(cloudStart)))
+        }
+        // Waited for here, before the stage is taken down: tearing the stage down ends the co-host run these calls belong to.
+        _ = await Self.boundedWait(seconds: LiveTruthRules.quitWait) { await cloudClosed.value }
+        mark("cloud", from: cloudStart)
+
         let stageStart = Date()
         cameraDirector.stop()
         zoomChatClient.useStageVideo(nil)
@@ -111,7 +119,6 @@ final class CoordinatorController: ObservableObject {
         stopStage()
         mark("stage", from: stageStart)
 
-        _ = await Self.boundedWait(seconds: 2) { await questionsClosed.value }
         phases.append("meeting-close=\(Int(await meetingClosed.value * 1000))ms")
 
         // Appended to a file rather than NSLog'd: applicationWillTerminate
@@ -563,6 +570,7 @@ final class CoordinatorController: ObservableObject {
         QuestionsService.shared.start()   // S9/S14.7: the room is made sure of, not opened; Start Session opens it
         PresenterRTC.shared.start()       // S11: the presenter code and the WebRTC link follow that session
         CoHostService.shared.attach(feed: stageConsoleFeed)   // stage-cohost: it runs while a session and an invite exist
+        SectionWatch.shared.start()       // sections SC5: a new presenter on air starts a section
     }
 
     /// "New code" (stage-webrtc.md S12.1): the Mac's room is replaced by a new one, which also starts the presenter's
@@ -618,6 +626,7 @@ final class CoordinatorController: ObservableObject {
         wifiCamera.endPresenterSession()
         HostSlideMirror.shared.set(id: nil, image: nil)   // S15.10: the presenter's page is told before it is let go
         PresenterRTC.shared.stop()
+        SectionWatch.shared.stop()
         CoHostService.shared.detach()
         PresentationFeed.shared.clearDeck()
         PresentationFeed.shared.reset()
@@ -644,7 +653,7 @@ final class CoordinatorController: ObservableObject {
     /// Where a check's "Show me where" asked the setup guide to open; the
     /// guide jumps there and clears it.
     @Published var zoomGuideSpot: ZoomGuideSpot?
-    /// Where Settings -> YouTube's "Set up… / Edit setup…" asked the guide to open; cleared once used.
+    /// Where Settings -> Connections -> YouTube's "Set up… / Edit setup…" asked the guide to open; cleared once used.
     @Published var youtubeGuideSpot: YouTubeGuideSpot?
     /// The permission step a fix (Home's "Finish setup", a Mic / Camera / Screen pill, the island) asked the
     /// guide to open on; the guide jumps there and clears it. Also set at launch when the guide was closed by a
@@ -767,8 +776,10 @@ final class CoordinatorController: ObservableObject {
     var zoomRouteFacts: ZoomRouteFacts { zoomCredentials.routeFacts }
     /// The route Start will use right now.
     var zoomRoute: ZoomRoute { zoomCredentials.route }
-    /// What Settings -> Zoom shows for the chosen way (`ZoomRouteChoiceRules`).
+    /// What Settings -> Connections -> Zoom shows for the chosen way (`ZoomRouteChoiceRules`).
     var zoomRouteChoice: ZoomRouteChoice { zoomCredentials.routeChoice }
+    /// What the last try of the own Zoom app keys said (CM31): set by `ensureZoomSDKReady`, cleared when the keys change.
+    var zoomOwnAppHealth: ZoomPresenceRules.Health = .unknown
     var zoomRESTSource: ZoomCredentialRules.RESTSource { zoomCredentials.restSource }
     /// nil when neither a Zoom sign-in nor pasted S2S credentials exist.
     var zoomAccess: ZoomRESTAccess? { zoomCredentials.access }
@@ -907,7 +918,7 @@ final class CoordinatorController: ObservableObject {
         zoomSignInChecker.run(user: zoomUser, endpoint: ZoomOAuth.sdkSignatureEndpoint, refused: zoomRefusedAccounts)
     }
 
-    /// The failure card's Open Settings (error 63): Settings -> Zoom with your own Zoom apps chosen.
+    /// The failure card's Open Settings (error 63): Settings -> Connections -> Zoom with your own Zoom apps chosen.
     func openZoomOwnApps() {
         zoomPrefersSignIn = false
         NSApp.activate(ignoringOtherApps: true)
@@ -1317,6 +1328,18 @@ final class CoordinatorController: ObservableObject {
         return limit.map { Array(uids.prefix($0)) } ?? uids
     }
 
+    /// Microphones turned on besides Main (docs/specs/multiple-mics.md): each is recorded on its own track in a take.
+    /// Changes apply to the next take; a take freezes its list when it starts.
+    @Published var extraMicUIDs: [String] = SavedSettings.extraMicUIDs.load(from: .standard) {
+        didSet { if extraMicUIDs != oldValue { SavedSettings.extraMicUIDs.save(extraMicUIDs, to: .standard) } }
+    }
+
+    /// The extra microphones a take starting now would read: enabled, connected, and not the Main device.
+    func extraMicPicks() -> [ExtraMicRules.Pick] {
+        ExtraMicRules.picks(enabled: extraMicUIDs, main: micDeviceUID, systemDefaultUID: MicrophoneTap.systemDefaultUID,
+                            available: LocalDeviceResolver.availableMicrophones().map { .init(uid: $0.id, name: $0.name) })
+    }
+
     /// The microphone the meeting and the recording take. Empty means the
     /// system's input.
     @Published var micDeviceUID: String = SavedSettings.micDeviceUID.load(from: .standard) {
@@ -1556,28 +1579,24 @@ final class CoordinatorController: ObservableObject {
             SecretStore.set(youtubeClientSecret, forKey: "youtubeClientSecret")
         }
     }
-    /// Settings -> YouTube's choice, "Your own Google app" (true) or
-    /// "Greenroom's Google app" (false): what signing in and uploading use
-    /// (YouTubeRouteRules, YouTubeAccountRules).
-    @Published var youtubeUsesOwnApp: Bool {
-        didSet { SavedSettings.youtubeUsesOwnApp.save(youtubeUsesOwnApp, to: defaults) }
-    }
     /// The Made for Kids answer, nil until the person first gives one (the
     /// upload sheet preselects it; automatic uploads need it).
     @Published var youtubeMadeForKids: Bool? = SavedSettings.youtubeMadeForKids.load(from: .standard)
-    /// The signed-in account's channel, for "Signed in as".
-    @Published var youtubeChannel: YouTubeChannel? = SavedSettings.youtubeChannel.load(from: .standard)
+    /// The channel uploads start on and automatic uploads use; the last one an upload went to. Empty: the first.
+    @Published var youtubeDefaultChannelID: String = SavedSettings.youtubeDefaultChannelID.load(from: .standard)
+    /// The account's one YouTube connection, held by the server (YouTubeConnectionStore). Its changes redraw whatever reads
+    /// the coordinator's YouTube properties.
+    let youtubeStore = YouTubeConnectionStore.shared
+    var youtubeBag = Set<AnyCancellable>()
     /// The upload sheet, when it is up (main window).
     @Published var youtubeUploadDraft: YouTubeUploadDraft?
     /// The last upload that failed, with its plain words and buttons.
     @Published var youtubeFailure: YouTubeUploadFailure?
-    @Published var youtubeSigningIn = false
-    @Published var youtubeConnected = YouTubeAuth.isConnected
+    /// Which failed uploads were already tried again after a connect (CM20).
+    var youtubeAutoRetry = ConnectRetryRules.Gate()
     @Published var isUploadingToYouTube = false
     /// 0...1 while an upload runs, for the menu bar; nil otherwise.
     @Published var youtubeUploadProgress: Double?
-    /// The last connect / disconnect outcome, shown under the button.
-    @Published var youtubeStatus = ""
     /// Which display the screen capture shares. Empty means "the main one",
     /// which is what almost everyone wants and what this always did. Stored by
     /// display UUID so the choice survives unplugging and reconnecting.
@@ -1715,6 +1734,7 @@ final class CoordinatorController: ObservableObject {
             savedSettingSubscriptions = Self.boundSettings.map { $0.observe(self, defaults) }   // after every load above: loading is not a change
             preview.connect(self)
             Self.shared = self
+            ConnectionsStore.shared.attach(self)   // own-app credentials follow the Greenroom account (connections.md)
             installStopVideoHooks()
             observeDisplays()
             installProjectorTracking()
@@ -1769,10 +1789,6 @@ final class CoordinatorController: ObservableObject {
         browserSearchSuggestions = searchSuggestions
         BrowserWindowController.searchSuggestions = searchSuggestions
         youtubeClientSecret = "" // loaded lazily via loadSecretsIfNeeded()
-        youtubeUsesOwnApp = YouTubeRouteRules.initialPrefersOwnApp(
-            saved: SavedSettings.youtubeUsesOwnApp.load(from: defaults),
-            ownClientComplete: !SavedSettings.youtubeClientID.load(from: defaults).isEmpty
-                && !(SecretStore.get("youtubeClientSecret") ?? "").isEmpty)
         // On unless the teacher turned it off; Macs that stored the old default
         // (off) are flipped once, so the new default actually reaches them.
         // R23.9: auto-record starts off at every launch; a change this run is saved as usual.
@@ -1875,22 +1891,16 @@ final class CoordinatorController: ObservableObject {
         // Heresay reports say who sent them: the Sign in with Zoom profile when signed in
         // (fires once at launch for a restored sign-in), else the own-apps account from
         // GET /users/me (stored, so it holds from launch), else nobody.
-        zoomUser.$profile
-            .combineLatest(meetingsDirectory.$account)
-            .sink { profile, account in
-                func clean(_ s: String?) -> String? {
-                    let t = s?.trimmingCharacters(in: .whitespaces) ?? ""
-                    return t.isEmpty ? nil : t
-                }
-                var name = clean(profile?.name), email = clean(profile?.email)
-                if name == nil && email == nil {
-                    name = clean(account?.name)
-                    email = clean(account?.email)
-                }
-                if name == nil && email == nil {
-                    Heresay.identify()
+        // Heresay knows the reporter from the Greenroom sign-in (accounts.md A3), not from Zoom (owner, 2026-12-18).
+        // Signed out (or signing in): anonymous.
+        AccountStore.shared.$state
+            .removeDuplicates()
+            .sink { state in
+                if case .signedIn(let profile) = state {
+                    let name = profile.name.trimmingCharacters(in: .whitespaces), email = profile.email.trimmingCharacters(in: .whitespaces)
+                    Heresay.identify(label: name.isEmpty ? nil : name, email: email.isEmpty ? nil : email)
                 } else {
-                    Heresay.identify(label: name, email: email)
+                    Heresay.identify()
                 }
             }
             .store(in: &cancellables)
@@ -1954,6 +1964,7 @@ final class CoordinatorController: ObservableObject {
             MainActor.assumeIsolated { self?.recorder?.appendTrack(.phoneMic(id: id, name: name), samples, at: time, mono: true) }
         }
         mergeDuplicateWifiDevicesOnce()   // R57.1
+        startYouTube()
         // Own-apps credentials are in but no identity is stored yet: ask once, in the background.
         if zoomAccount == nil && ownS2SComplete && !zoomUser.isSignedIn {
             Task { @MainActor [weak self] in self?.refreshZoomAccount() }
@@ -2449,8 +2460,15 @@ final class CoordinatorController: ObservableObject {
     /// The folder goes (an empty one is removed) and the session's clock stops.
     func releaseSessionFolder() {
         sessionStartedAt = nil
+        if let folder = sessionFolder, FileManager.default.fileExists(atPath: folder.path), !SessionFolderRules.isEffectivelyEmpty(folder) { SessionLibrary.shared.sessionEnded(folder: folder) }
         discardEmptySessionFolder()
+        announceFinished(sessionFolder)
         sessionFolder = nil
+    }
+    /// A session folder that kept something is done: "Save new sessions to the cloud automatically" listens (ShareController).
+    private func announceFinished(_ folder: URL?) {
+        guard let folder, FileManager.default.fileExists(atPath: folder.path) else { return }
+        NotificationCenter.default.post(name: .sessionFolderFinished, object: folder)
     }
     /// A meeting start's layout: the card chosen in Settings right now, held for the whole meeting.
     func holdMeetingLayout(_ template: LayoutTemplate?) {
@@ -3056,6 +3074,7 @@ final class CoordinatorController: ObservableObject {
             log("Couldn't clip \u{2014} the mark could not be written to \(folder.lastPathComponent).")
             return .failed("The mark could not be saved.")
         }
+        SessionLibrary.shared.clipMarked(id: clip.id, markedAt: clip.markedAt, startMs: start, endMs: end)
 
         let clipped = clip.durationLabel
         log("Clipped the last \(clipped) (\(Self.offsetLabel(start)) to \(Self.offsetLabel(end))).")
@@ -3136,6 +3155,8 @@ final class CoordinatorController: ObservableObject {
         // Also counts a folder holding only leftovers as empty (a lone events
         // sidecar, an empty notes.jsonl); see SessionFolderRules for the rule.
         guard SessionFolderRules.isEffectivelyEmpty(folder) else { return }
+        // The session left nothing: its row (made at its start) goes too.
+        SessionLibrary.shared.folderRemoved(path: folder.path, link: SessionMetadata.load(in: folder).library)
         try? FileManager.default.removeItem(at: folder)
         log("Removed empty session folder: \(folder.lastPathComponent)")
     }
@@ -3270,6 +3291,7 @@ final class CoordinatorController: ObservableObject {
         chatForwarded = messages.count
         for message in messages[fresh] {
             noteOverlayChat(message)
+            SessionLibrary.shared.publicChat(id: message.id, from: message.isOutgoing ? "You" : message.senderName, text: message.content, at: message.timestamp, isPrivate: message.isPrivateForRecording)
             guard let recorder, recorder.isRecording, recorder.recordsChat else { continue }
             recorder.appendChat(ChatLogEntry(
                 id: message.id,
@@ -3544,9 +3566,13 @@ final class CoordinatorController: ObservableObject {
 
     /// Finishes the tape, adopts the clip marks and closes the take's
     /// session. Returns the saved file's path.
-    func finishTake() async -> String? {
+    func finishTake(endsSession: Bool = true) async -> String? {
         let saved = await sessionRun.stopTake(.recordTake)
+        // A Stage take that ends while the session goes on keeps the session's folder, clock and row.
+        if !endsSession, sessionMode == .stage { return saved }
+        if let folder = sessionFolder, FileManager.default.fileExists(atPath: folder.path), !SessionFolderRules.isEffectivelyEmpty(folder) { SessionLibrary.shared.sessionEnded(folder: folder) }
         discardEmptySessionFolder()
+        announceFinished(sessionFolder)
         sessionFolder = nil
         sessionStartedAt = nil
         return saved
@@ -3739,7 +3765,7 @@ final class CoordinatorController: ObservableObject {
     /// What every meeting needs before the SDK connects, hosted or joined: the SDK ready, the display
     /// quiet, Greenroom's picture installed as the camera, its size and the microphone told to Zoom.
     private func prepareMeetingClient(signer: ZoomMeetingSDKClient.Signer) async throws {
-        try await zoomChatClient.ensureReady(signer: signer)
+        try await ensureZoomSDKReady(signer: signer)
         await settleBeforeJoining()
 
         try await ensurePictureInstalled()
@@ -3766,7 +3792,7 @@ final class CoordinatorController: ObservableObject {
         var zak: String?
         if let access = zoomAccess {
             zak = try? await withStartTimeout(10, step: "Getting your Zoom key",
-                                              advice: "Check your Zoom account in Settings \u{2192} Zoom.") {
+                                              advice: "Check your Zoom account in Settings \u{2192} Connections \u{2192} Zoom.") {
                 try await access.fetchZAK()
             }
             if zak == nil { log("No Zoom key for this account; joining without one.") }
@@ -3833,7 +3859,7 @@ final class CoordinatorController: ObservableObject {
             } else {
                 mark(.creating, .active)
                 zak = try await withStartTimeout(20, step: "Getting your host key from Zoom",
-                                                 advice: "Check your Zoom account in Settings \u{2192} Zoom.") {
+                                                 advice: "Check your Zoom account in Settings \u{2192} Connections \u{2192} Zoom.") {
                     try await access.fetchZAK()
                 }
                 mark(.creating, .done)
@@ -4671,7 +4697,7 @@ final class CoordinatorController: ObservableObject {
         let created: ZoomServerToServerClient.CreatedMeeting
         do {
             created = try await withStartTimeout(30, step: "Creating the meeting",
-                advice: "Check your internet connection and the Server-to-Server credentials in Settings (\u{2318},) \u{2192} Zoom, then press Try again.") {
+                advice: "Check your internet connection and the Server-to-Server credentials in Settings (\u{2318},) \u{2192} Connections \u{2192} Zoom, then press Try again.") {
                 try await self.createMeetingViaAPI()
             }
         } catch {
@@ -4771,7 +4797,7 @@ final class CoordinatorController: ObservableObject {
     /// path carries the real error to the log.
     func prefetchSDKAuth() async {
         guard let signer = try? zoomSDKSigner() else { return }
-        try? await zoomChatClient.ensureReady(signer: signer)
+        try? await ensureZoomSDKReady(signer: signer)
     }
 
     /// Quietly gets the two slow, silent parts of Start done while idle: the
@@ -4788,7 +4814,7 @@ final class CoordinatorController: ObservableObject {
             await access?.warm()
             guard let self, let signer = try? self.zoomSDKSigner() else { return }
             guard !self.phase.isStartOrStopInFlight, !self.isConnectingChat else { return }
-            try? await self.zoomChatClient.ensureReady(signer: signer)
+            try? await self.ensureZoomSDKReady(signer: signer)
         }
     }
 

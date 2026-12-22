@@ -102,7 +102,7 @@ struct ScreenroomSettingsTab: View {
         } else {
             why = "Feedback written on this Mac needs macOS 26 with Apple Intelligence"
         }
-        return "\(why), so the report has the counts and your notes, with no written feedback. Turn on an agent to have it written."
+        return "\(why), so the report has the counts and the feedback given during the talk, with nothing written about it. Turn on an agent to have it written."
     }
 
     /// The offered sizes, then anything else already on disk, one tile each.
@@ -270,25 +270,21 @@ struct ScreenroomPageContent<Setup: View>: View {
             ChoiceTile(title: "My agent", selected: agentOn, badge: "arrow.up.right") {
                 tileSymbol("terminal", selected: agentOn)
             } action: { Collapse.animate { agentOn = true } }
-            .help("Hand each presentation to an agent you already run: a bigger model than the one on this Mac, reading the transcript, the stills and your notes.")
+            .help("Hand each presentation to an agent you already run: a bigger model than the one on this Mac, reading the transcript, the stills and the feedback given during the talk.")
         }
         .padding(.vertical, 4)
     }
 
     @ViewBuilder private var writerStatus: some View {
         if agentOn {
-            Label {
-                Text("Leaves your Mac \u{00B7} read-only, no video")
-            } icon: {
-                Image(systemName: "arrow.up.right.circle.fill").foregroundStyle(Brand.net)
-            }
+            Label("Your agent \u{00B7} read-only, no video", systemImage: "terminal.fill")
             .font(.callout)
-            .help("This is the one part of Greenroom that can leave your Mac. It reads a copy of the presentation\u{2019}s folder without the recording, read-only, but what a cloud agent does with a transcript and stills of a named student is between you and it.")
+            .help("It reads a copy of the presentation\u{2019}s folder without the recording, read-only, but what a cloud agent does with a transcript and stills of a named student is between you and it.")
         } else if localWriter {
             StatusBadge(text: "Written on this Mac", tone: .good)
                 .help(localWriterHelp)
         } else {
-            StatusBadge(text: "Counts and notes only", tone: .waiting)
+            StatusBadge(text: "Counts and feedback only", tone: .waiting)
                 .help(localWriterHelp)
         }
     }
@@ -464,16 +460,16 @@ private struct ScreenroomFlowPicture: View {
                           : "Apple\u{2019}s, until whisper is set up. It tidies speech, so filler words are not counted. Either way the audio never leaves this Mac.")
                 node("doc.text.fill", "Report", at: CGPoint(x: xs[2], y: rowY), active: true,
                      badge: !agentOn && localWriter ? "sparkles" : nil)
-                    .help(agentOn ? "Counts, your notes, and the agent\u{2019}s feedback."
-                          : localWriter ? "Counts, your notes, and feedback written on this Mac."
-                          : "Counts and your notes. No written feedback without a model.")
+                    .help(agentOn ? "Counts, the feedback given, and the agent\u{2019}s written feedback."
+                          : localWriter ? "Counts, the feedback given, and feedback written on this Mac."
+                          : "Counts and the feedback given. No written feedback without a model.")
                 node("terminal.fill", agentName, at: CGPoint(x: agentX, y: rowY), active: agentOn,
                      dashed: !agentOn)
                     .help(agentOn ? "Reads a read-only copy of the folder, without the recording."
                                   : "Off. Pick \u{201C}My agent\u{201D} to hand it each presentation.")
 
-                PictureChip(text: agentOn ? "LEAVES YOUR MAC" : "STAYS ON THIS MAC",
-                            dot: agentOn ? Brand.net : Brand.green)
+                PictureChip(text: agentOn ? "YOUR AGENT" : "ON THIS MAC",
+                            dot: Brand.green)
                     .offset(x: 12, y: 12)
             }
         }

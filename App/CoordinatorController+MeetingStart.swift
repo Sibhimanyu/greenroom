@@ -52,7 +52,7 @@ extension CoordinatorController: MeetingStartHost {
             let why = zoomSDKAuthChoice == .notFinished ? ZoomCredentialRules.notFinishedText : zoomRouteMissingText
             reason = "Can't start yet \u{2014} \(why)"
         case .needsMorePermission:
-            reason = "\(zoomAttentionTitle). Settings (\u{2318},) \u{2192} Zoom \u{2192} Sign in again, then press Start."
+            reason = "\(zoomAttentionTitle). Settings (\u{2318},) \u{2192} Connections \u{2192} Zoom \u{2192} Sign in again, then press Start."
         case .cannotCreate:
             reason = "Can't create a meeting yet \u{2014} \(zoomRouteMissingText)"
         case .noMeetingChosen:
@@ -101,6 +101,10 @@ extension CoordinatorController: MeetingStartHost {
         holdSessionFolder(SessionFolders.uniqueSessionFolder(
             named: SessionFolders.sessionFolderName(className: className, started: startedAt),
             in: SessionFolders.recordingsDirectory), startedAt: startedAt)
+        // The session is in the account from its start (one-truth Phase A): the folder is made now, the row too when someone is signed in.
+        if let folder = sessionFolder {
+            SessionLibrary.shared.sessionBegan(folder: folder, mode: .meeting, typedTitle: SessionFolders.sanitizedClassName(className), startedAt: startedAt)
+        }
     }
 
     func showStartOnIsland() { beginStartOnIsland() }

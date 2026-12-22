@@ -5,17 +5,21 @@ import XCTest
 /// card's state and label, which card is open, and where a deep link lands.
 final class YouTubeGuideFlowRulesTests: XCTestCase {
 
-    private func account(own: Bool = false, id: String = "", secret: String = "", signedIn: Bool = false,
-                         token: YouTubeGoogleApp = .shared, channel: String? = nil) -> YouTubeAccountChoice {
-        YouTubeAccountRules.choice(YouTubeAccountFacts(
-            route: YouTubeRouteFacts(prefersOwnApp: own, sharedClientID: "123-abc.apps.googleusercontent.com",
-                                     ownClientID: id, ownClientSecret: secret),
-            signedIn: signedIn, tokenApp: token, channelName: channel, signingIn: false))
+    private func ch(_ id: String, reconnect: Bool = false) -> YouTubeConnectedChannel {
+        YouTubeConnectedChannel(id: id, name: "Sample Channel", avatarURL: nil, needsReconnect: reconnect)
+    }
+
+    private func account(signedIn: Bool = false, channels: [YouTubeConnectedChannel] = [],
+                         problem: YouTubeAppProblem? = nil, connecting: Bool = false) -> YouTubeServerRules.Page {
+        YouTubeServerRules.page(.init(
+            signedIn: signedIn,
+            listing: signedIn ? YouTubeListing(configured: true, channels: channels, ownApp: false, clientIdTail: "", problem: problem) : nil,
+            connecting: connecting))
     }
 
     private struct Row {
         let name: String
-        let account: YouTubeAccountChoice
+        let account: YouTubeServerRules.Page
         let mode: YouTubeUploadMode
         let kids: Bool?
         let accountState: YouTubeGuideCardState
@@ -27,38 +31,34 @@ final class YouTubeGuideFlowRulesTests: XCTestCase {
 
     func testTheCardTable() {
         let rows: [Row] = [
-            Row(name: "fresh: not signed in, Ask", account: account(), mode: .ask, kids: nil,
+            Row(name: "fresh: signed out, Ask", account: account(), mode: .ask, kids: nil,
                 accountState: .notStarted, afterState: .done, open: .account,
-                accountLabel: "Not signed in", afterLabel: "Ask whether to upload"),
-            Row(name: "signed in with Greenroom's, Ask: all done, both folded",
-                account: account(signedIn: true, channel: "Sample Channel"), mode: .ask, kids: false,
+                accountLabel: "Sign in to Greenroom to connect YouTube", afterLabel: "Ask whether to upload"),
+            Row(name: "connected, Ask: all done, both folded",
+                account: account(signedIn: true, channels: [ch("A")]), mode: .ask, kids: false,
                 accountState: .done, afterState: .done, open: nil,
-                accountLabel: "Signed in as Sample Channel", afterLabel: "Ask whether to upload"),
-            Row(name: "own app not set up", account: account(own: true), mode: .ask, kids: nil,
+                accountLabel: "Connected as Sample Channel", afterLabel: "Ask whether to upload"),
+            Row(name: "signed in, no channel", account: account(signedIn: true), mode: .ask, kids: nil,
                 accountState: .notStarted, afterState: .done, open: .account,
-                accountLabel: "Not signed in", afterLabel: "Ask whether to upload"),
-            Row(name: "own app half pasted", account: account(own: true, id: "x"), mode: .ask, kids: nil,
+                accountLabel: "No channel connected", afterLabel: "Ask whether to upload"),
+            Row(name: "waiting for Google", account: account(signedIn: true, connecting: true), mode: .ask, kids: nil,
                 accountState: .inProgress, afterState: .done, open: .account,
-                accountLabel: "Not signed in", afterLabel: "Ask whether to upload"),
-            Row(name: "signed in, Upload automatically without the answer: card 2 opens",
-                account: account(signedIn: true, channel: "Sample Channel"), mode: .automatic, kids: nil,
+                accountLabel: "No channel connected", afterLabel: "Ask whether to upload"),
+            Row(name: "connected, Upload automatically without the answer: card 2 opens",
+                account: account(signedIn: true, channels: [ch("A")]), mode: .automatic, kids: nil,
                 accountState: .done, afterState: .needsAnswer, open: .afterRecording,
-                accountLabel: "Signed in as Sample Channel", afterLabel: "Needs the Made for Kids answer"),
-            Row(name: "signed in, Upload automatically, answered",
-                account: account(signedIn: true, channel: "Sample Channel"), mode: .automatic, kids: false,
-                accountState: .done, afterState: .done, open: nil,
-                accountLabel: "Signed in as Sample Channel", afterLabel: "Upload automatically"),
-            Row(name: "not signed in, Upload automatically without the answer: the account first",
+                accountLabel: "Connected as Sample Channel", afterLabel: "Needs the Made for Kids answer"),
+            Row(name: "signed out, Upload automatically without the answer: the account first",
                 account: account(), mode: .automatic, kids: nil,
                 accountState: .notStarted, afterState: .needsAnswer, open: .account,
-                accountLabel: "Not signed in", afterLabel: "Needs the Made for Kids answer"),
-            Row(name: "Do nothing", account: account(), mode: .off, kids: nil,
-                accountState: .notStarted, afterState: .done, open: .account,
-                accountLabel: "Not signed in", afterLabel: "Do nothing"),
-            Row(name: "own chosen, signed in through Greenroom's: not done",
-                account: account(own: true, id: "x", secret: "y", signedIn: true, token: .shared), mode: .ask, kids: nil,
+                accountLabel: "Sign in to Greenroom to connect YouTube", afterLabel: "Needs the Made for Kids answer"),
+            Row(name: "own app broken: in progress", account: account(signedIn: true, problem: .ownAppBroken), mode: .ask, kids: nil,
                 accountState: .inProgress, afterState: .done, open: .account,
-                accountLabel: "Not signed in with your own Google app", afterLabel: "Ask whether to upload"),
+                accountLabel: "Your own Google app isn\u{2019}t working", afterLabel: "Ask whether to upload"),
+            Row(name: "the only channel needs reconnecting: not done",
+                account: account(signedIn: true, channels: [ch("A", reconnect: true)]), mode: .ask, kids: nil,
+                accountState: .inProgress, afterState: .done, open: .account,
+                accountLabel: "Reconnect YouTube", afterLabel: "Ask whether to upload"),
         ]
         for row in rows {
             let flow = YouTubeGuideFlowRules.flow(account: row.account, mode: row.mode, madeForKids: row.kids)

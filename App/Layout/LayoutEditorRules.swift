@@ -100,7 +100,7 @@ enum LayoutEditorRules {
     static func stripShowsDetail(width: CGFloat) -> Bool { width >= 110 }
     /// The strip's two lines of words, centred under its + (R29.3).
     static let stripTitle = "Second display"
-    static let stripDetail = "For a room screen or another monitor"
+    static let stripDetail = "For an audience screen or another monitor"
 
     /// R30.2: an empty second display goes without asking.
     static func removeSecondNeedsConfirmation(secondPieceCount: Int) -> Bool { secondPieceCount > 0 }

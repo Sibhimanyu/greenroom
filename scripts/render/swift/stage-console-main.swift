@@ -86,6 +86,28 @@ func baseModel() -> StageConsoleModel {
     m.shownQuestion = sampleQuestions[0]
     m.noteStamp = "12:48"
     m.notesSaved = 2
+    // The crew's notes thread and private messages (made-up people).
+    func sampleNote(_ text: String, by: NoteAuthor?, at: Int, minute: Int, take: Bool = true, reactions: [String: [NoteReactor]]? = nil) -> NoteLine {
+        var n = ScreenroomNote(atMs: at, text: text, markedAt: Date(timeIntervalSince1970: 1_700_000_000 + Double(minute) * 60))
+        n.by = by; n.timedFrom = take ? nil : "session"; n.crewId = by == nil ? nil : "n\(minute)"; n.reactions = reactions
+        return NoteByline.line(for: n, live: true, timeZone: TimeZone(identifier: "UTC")!)
+    }
+    let ravi = NoteAuthor(id: "c1", name: "Ravi K", role: "operator"), zoya = NoteAuthor(id: "c2", name: "Zoya M", role: "moderator")
+    m.noteLines = [
+        sampleNote("Slide 4 text is cut off on the projector.", by: ravi, at: 252_000, minute: 3,
+                   reactions: ["+1": [NoteReactor(id: "host", name: "Meera"), NoteReactor(id: "c2", name: "Zoya M")], "on-it": [NoteReactor(id: "c1", name: "Ravi K")]]),
+        sampleNote("Good pace, keep going.", by: zoya, at: 300_000, minute: 4, take: false, reactions: ["important": [NoteReactor(id: "c1", name: "Ravi K")]]),
+        sampleNote("Remember to mention the handout.", by: nil, at: 330_000, minute: 5),
+    ]
+    func message(_ seq: Int, from: String, to: String, _ text: String) -> CrewRules.Message {
+        CrewRules.Message(seq: seq, id: "m\(seq)", from: .init(id: from, name: from == "host" ? "Meera" : (from == "c1" ? "Ravi K" : "Zoya M"), role: from == "host" ? "host" : (from == "c1" ? "operator" : "moderator")),
+                          to: to, text: text, at: 1_700_000_000_000 + Int64(seq) * 60_000)
+    }
+    let all = [message(1, from: "c1", to: "host", "Projector is fine now."), message(2, from: "host", to: "c1", "Thanks, keep an eye on slide 4."),
+               message(3, from: "c1", to: "host", "Will do. Can I switch to the wide layout at the break?"), message(4, from: "c2", to: "host", "Question 3 is a duplicate of question 1.")]
+    let people = [CrewRules.Who(id: "c1", name: "Ravi K", role: "operator"), CrewRules.Who(id: "c2", name: "Zoya M", role: "moderator"), CrewRules.Who(id: "c3", name: "Asha P", role: "moderator")]
+    m.messages = CrewMessagesState(rows: CrewMessagesRules.rows(messages: all, people: people, peopleKnown: true, readSeq: ["c1": 2]),
+                                   messages: CrewMessagesRules.hostMessages(all), connected: true)
     return m
 }
 
@@ -146,7 +168,31 @@ func render<V: View>(_ view: V, size: NSSize, dark: Bool, _ name: String) {
     return PageStandIn(model: m, program: feed, draft: "")
 }
 
+/// STAGE_UI=1 (scripts/render/stage-ui.sh): only the left rail and the Questions card on their own, at real and stress widths.
+@MainActor func focused() {
+    var rail = baseModel()
+    rail.hopPlace = .presenterLaptop; rail.phase = .waiting
+    rail.presentation = StageConsoleRules.presentationTile(.waiting, isSource: true)
+    var fresh = baseModel()
+    fresh.questions = []; fresh.shownQuestion = nil
+    for dark in [false, true] {
+        let tag = dark ? "dark" : "light"
+        for w in [280, 340, 230] {
+            render(StageConsoleSidebar(model: rail).frame(width: CGFloat(w)).background(Color(nsColor: .underPageBackgroundColor)).tint(Brand.green),
+                   size: NSSize(width: w, height: 1100), dark: dark, "rail-\(w)-\(tag)")
+        }
+        for (name, m) in [("empty", fresh), ("full", baseModel())] {
+            for w in [380, 300, 240] {
+                render(QuestionsCardView(model: m).padding(12).frame(width: CGFloat(w), height: 520, alignment: .top)
+                        .background(Color(nsColor: .windowBackgroundColor)).tint(Brand.green),
+                       size: NSSize(width: w, height: 520), dark: dark, "questions-\(name)-\(w)-\(tag)")
+            }
+        }
+    }
+}
+
 MainActor.assumeIsolated {
+    if ProcessInfo.processInfo.environment["STAGE_UI"] != nil { focused(); return }
     let size = NSSize(width: 1512, height: 945)
     for dark in [false, true] {
         let tag = dark ? "dark" : "light"
@@ -154,6 +200,40 @@ MainActor.assumeIsolated {
         var live = baseModel()
         live.knock = Knock(id: "k1", label: "Priya")
         render(page(live), size: size, dark: dark, "console-\(tag)-1512x945")
+        // The Room screen card and the bar's room screen words, in each state (stage-hop H1 to H12).
+        @MainActor func room(_ name: String, place: HopRules.Place, display: RoomScreenChoice.DisplayState, open: Bool = false, link: HopRules.Link = .off, knock: Bool = false) {
+            var m = baseModel()
+            m.hopPlace = place; m.roomDisplay = display; m.projectorWindowOpen = open; m.hopLink = link
+            m.hopCode = "481903"
+            if knock { m.hopKnock = Knock(id: "h1", label: "Room laptop", browser: "Chrome") }
+            m.projector = RoomScreenChoice.bar(place: place, windowOpen: open, display: display, link: link, displayName: "DELL U2720Q")
+            render(page(m), size: size, dark: dark, "room-screen-\(name)-\(tag)-1512x945")
+        }
+        room("laptop", place: .presenterLaptop, display: .none)
+        // Hot switch (stage-webrtc S28): three presenters in the Screen row, Marcus on air; the knock card says which slot Allow takes.
+        @MainActor func picker(_ name: String, onAir: Int, ownSlideOnAir: Bool = false, laptop: Bool = false) {
+            var m = baseModel()
+            let place: HopRules.Place = laptop ? .presenterLaptop : .thisMac
+            m.hopPlace = place; m.roomDisplay = laptop ? .none : .ready; m.projectorWindowOpen = !laptop
+            m.switchHint = HotSwitchRules.laptopHint(place: place, presenterCount: 3)
+            m.projector = RoomScreenChoice.bar(place: place, windowOpen: !laptop, display: laptop ? .none : .ready, link: .off, displayName: "DELL U2720Q")
+            let tiles = HotSwitchRules.tiles([.init(slot: 1, name: "Priya"), .init(slot: 2, name: "Marcus"), .init(slot: 3, name: "Lena")], onAir: onAir)
+            m.slideCards = OwnSlideRules.cards([.init(id: "s1", name: "Intro", file: "s1.png")], onAir: ownSlideOnAir ? .init(id: "s1") : nil, presenters: tiles, presenterOnAir: onAir)
+            m.presenterImages = [1: sampleScreen(tint: 0.0) ?? sampleScreen()!, 2: sampleScreen(tint: 0.25) ?? sampleScreen()!, 3: sampleScreen(tint: 0.5) ?? sampleScreen()!]
+            m.knock = Knock(id: "k2", label: "Dev")
+            m.knockAllowTitle = HotSwitchRules.allowTitle(place: .thisMac, occupied: [1, 2, 3])
+            render(page(m), size: size, dark: dark, "screen-picker-\(name)-\(tag)-1512x945")
+        }
+        picker("marcus-on-air", onAir: 2)
+        picker("priya-on-air", onAir: 1)
+        picker("laptop-priya-on-air", onAir: 1, laptop: true)
+        picker("own-slide-on-air", onAir: 1, ownSlideOnAir: true)
+        room("thismac-on", place: .thisMac, display: .ready, open: true)
+        room("thismac-off", place: .thisMac, display: .ready)
+        room("thismac-nodisplay", place: .thisMac, display: .none)
+        room("thismac-mirrored", place: .thisMac, display: .mirrored)
+        room("hop-waiting", place: .hopDevice, display: .none, link: .waiting, knock: true)
+        room("hop-live", place: .hopDevice, display: .none, link: .live)
         var votes = baseModel()
         votes.everyoneSees = true
         render(page(votes), size: size, dark: dark, "console-everyone-sees-\(tag)-1512x945")
@@ -185,6 +265,13 @@ MainActor.assumeIsolated {
         folded.moments.answered = [:]
         folded.questionsStart.undo = QuestionsCardRules.Undo(id: "2", until: Date().addingTimeInterval(3600))
         render(page(folded), size: size, dark: dark, "questions-notes-folded-\(tag)-1512x945")
+        // The Messages panel (C9): the list with unread counts, then one thread.
+        var inbox = baseModel()
+        inbox.messagesStart = (true, nil)
+        render(page(inbox), size: size, dark: dark, "console-messages-list-\(tag)-1512x945")
+        var thread = baseModel()
+        thread.messagesStart = (true, "c1")
+        render(page(thread), size: size, dark: dark, "console-messages-thread-\(tag)-1512x945")
         // End session asked (the toolbar's two-step).
         var ending = baseModel()
         ending.endAsk = .init(kind: .endSession, title: StageSessionRules.endSessionWords(recording: true).title, keep: "Keep going", confirm: "End session", detail: "", startedAt: Date(), timeout: 6)
@@ -193,11 +280,11 @@ MainActor.assumeIsolated {
 }
 
 /// A made-up presenter screen: a dark editor with a few coloured lines.
-func sampleScreen() -> CGImage? {
+func sampleScreen(tint: CGFloat = 0) -> CGImage? {
     let w = 320, h = 180
     guard let c = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
                             bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
-    c.setFillColor(CGColor(red: 0.06, green: 0.09, blue: 0.16, alpha: 1)); c.fill(CGRect(x: 0, y: 0, width: w, height: h))
+    c.setFillColor(CGColor(red: 0.06 + tint * 0.3, green: 0.09, blue: 0.16 + (0.5 - tint) * 0.2, alpha: 1)); c.fill(CGRect(x: 0, y: 0, width: w, height: h))
     let lines: [(CGFloat, CGFloat, CGFloat, CGColor)] = [(28, 140, 70, CGColor(red: 0.47, green: 0.75, blue: 0, alpha: 1)), (40, 124, 110, CGColor(red: 0.49, green: 0.83, blue: 0.99, alpha: 1)),
                                                       (40, 108, 84, CGColor(red: 0.99, green: 0.9, blue: 0.54, alpha: 1)), (28, 92, 50, CGColor(red: 0.47, green: 0.75, blue: 0, alpha: 1)),
                                                       (40, 76, 130, CGColor(red: 0.49, green: 0.83, blue: 0.99, alpha: 1)), (40, 60, 96, CGColor(red: 0.98, green: 0.66, blue: 0.83, alpha: 1))]

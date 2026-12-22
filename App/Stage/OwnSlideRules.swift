@@ -80,16 +80,39 @@ enum OwnSlideRules {
         var onAir: Bool
         /// The presenter's screen card: first in the row, never removed.
         var isPresenter: Bool = false
+        /// Hot switch (stage-webrtc S28): the presenter slot this card is (1 to 4), nil for the single presenter's card and for slides.
+        var slot: Int? = nil
+        /// A presenter who is connected but not the one feeding the recording and the room (its card says "Standby · not in the recording").
+        var standby: Bool = false
+        /// The presenter's own name (a person), for the crew snapshot; nil on slides and when the presenter has none yet.
+        var person: String? = nil
     }
 
     /// The screen row: the presenter's screen first, then the host's own slides. Exactly one is `onAir`.
     static func cards(_ items: [Item], onAir: OnAir?) -> [Card] {
+        cards(items, onAir: onAir, presenters: [], presenterOnAir: nil)
+    }
+
+    /// The same with several presenters let in (the room screen is drawn by this Mac): one card per presenter, in slot order, each
+    /// named by its person and with a live picture; the one on air is lit while the presenter is the screen source, and the others
+    /// say they stand by. With fewer than two presenters it is the single "Presenter's screen" card, as ever.
+    static func cards(_ items: [Item], onAir: OnAir?, presenters: [HotSwitchRules.Tile], presenterOnAir: Int?) -> [Card] {
         let live = onAir.flatMap { current in items.contains { $0.id == current.id } ? current : nil }
         let own = items.enumerated().map { index, item in
             Card(id: item.id, title: displayTitle(item.name, position: index + 1), onAir: live?.id == item.id)
         }
-        return [Card(id: presenterID, title: presenterTitle, onAir: live == nil, isPresenter: true)] + own
+        guard presenters.count >= 2 else {
+            let who = presenters.first.map(\.title).flatMap { $0.isEmpty ? nil : $0 }
+            return [Card(id: presenterID, title: presenterTitle, onAir: live == nil, isPresenter: true, person: who)] + own
+        }
+        let cards = presenters.map { t in
+            Card(id: HotSwitchRules.role(slot: t.slot), title: t.title, onAir: live == nil && t.onAir, isPresenter: true, slot: t.slot, standby: !t.onAir, person: t.title)
+        }
+        return cards + own
     }
+
+    /// Whether a card id is one of the presenter cards (`presenter`, `presenter2` ...).
+    static func isPresenterCard(_ id: String) -> Bool { HotSwitchRules.slot(role: id) != nil }
 
     /// A clean card name: a random hash prefix ("32210dd9f484-IMG_1586") and any extension are dropped; a name that then
     /// means nothing ("", hex or digits only, "Slide") is "Slide 3" by its place in the row.
@@ -110,7 +133,7 @@ enum OwnSlideRules {
     /// Pressing the presenter's card makes the presenter's screen the source; pressing a slide makes that slide the source.
     /// Nothing here knows about layouts.
     static func picking(_ id: String, current: OnAir?) -> OnAir? {
-        if id == presenterID { return nil }
+        if isPresenterCard(id) { return nil }
         if let current, current.id == id { return current }
         return OnAir(id: id)
     }

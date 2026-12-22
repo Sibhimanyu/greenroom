@@ -1,22 +1,25 @@
-# Next release
+## This update is required
+Greenroom's service has changed, so sessions with an audience, a presenter or a crew need this version. Your recordings and settings stay as they are.
 
-## Easier setup
+## New
+- **Sign in with Zoho.** Your sessions are listed on your Mac and at greenroom.catalystappsail.in, with recordings, questions, feedback and clips together.
+- **Schedule a Stage session** from the web or the Mac, name who hosts it, and invite people by email. Upcoming also shows meetings from your Zoom account.
+- **A crew for your session.** Operators run the console with you, and moderators handle questions and feedback. The crew signs in and joins by invite.
+- **Run it from the web.** Open the console of a live session in any browser: change the layout, record, clip and stop.
+- **Save to the cloud and share.** Keep a full, editable session in WorkDrive and choose who can view or edit it.
+- **YouTube with several channels.** Connect more than one and choose the channel for each upload, from the Mac or the web.
+- **Several presenters,** up to four, with one on air at a time.
+- **Several microphones at once,** each on its own track.
+- **Sections and a timeline.** Split a session by speaker or topic, and jump to any clip, question or feedback in the video.
+- **Save keeps a version** in the editor. Export makes the file, and both carry on while you do something else.
 
-- Close setup from any page, including with Escape. Changes save as you go.
-- Jump directly between steps using labeled progress dots, skip optional features together, and review a setup summary before finishing.
-- Follow shorter instructions with detailed configuration tucked behind disclosures.
+## Changed
+- Crew notes are now called Feedback.
+- The crew no longer joins with a code. Send an invite instead.
+- Presenters join with their own presenter code or by invite, and always give their name.
+- Deleting a session moves it to Recently deleted for 30 days.
 
-## Clearer Zoom connection setup
-
-- Open the Zoom app builder directly, with instructions and credential fields grouped by app type.
-- Copy each required hosting permission separately, matching Zoom’s one-at-a-time scope search.
-- Run eleven setup checks covering Meeting SDK credentials, hosting credentials and activation, all seven hosting scopes, scheduled meeting lookup, and the hosting-token endpoint.
-- View progress and results in a dedicated panel. Permission checks do not create or end a meeting.
-
-## More compact Settings
-
-- Keep illustrations while reducing card height, diagram padding, and repeated section gaps across all seven tabs.
-- Use a compact Webcam preview with an enlarge option for fine adjustments.
-- Show the camera angle readout beside switch timing and transition controls; pair related YouTube and Layout controls too.
-- Choose a microphone from a native dropdown, retaining system-default input, refresh, and saved disconnected-device handling.
-- Keep the Cues debug workbench available on demand rather than expanding it on every visit.
+## Fixed
+- A session that lost its Mac no longer stays "Live".
+- A session with no recording says so, and is not uploaded.
+- The Mac and the crew reconnect by themselves when the service restarts.

@@ -1,0 +1,1378 @@
+//
+//  ShareController.swift
+//  Greenroom
+//
+//  The app-side owner of sharing (docs/specs/workdrive-sharing.md): whether WorkDrive is connected to this Greenroom account,
+//  the sharer's records and running upload, the sessions shared with this account with their downloads, and the saved versions
+//  that go between people. Views read it; the work is done by `ShareEngine`, `ShareReceiver` and `CarrierClient`, which know
+//  nothing of the UI. One upload at a time; it waits while a recording runs (W24), keeps the Mac awake (W23) and says when it
+//  is done with a banner (W25).
+//
+import AppKit
+import AVFoundation
+import Combine
+import Foundation
+
+extension Notification.Name {
+    /// Something landed in `Documents/Greenroom/Shared`: the Sessions page scans again (object: a folder path to open, or nil).
+    static let shareControllerLoaded = Notification.Name("GreenroomShareControllerLoaded")
+    /// object: a session folder path to open (nil: only rescan). userInfo `["editor": true]` opens it in the editor.
+    static let sharedSessionsChanged = Notification.Name("GreenroomSharedSessionsChanged")
+    /// The editor kept a new version. object: the take's file URL; userInfo `["id": <version id>]`.
+    static let takeVersionSaved = Notification.Name("GreenroomTakeVersionSaved")
+    /// A session folder that kept something is done (object: its URL): the auto-save to the cloud listens.
+    static let sessionFolderFinished = Notification.Name("GreenroomSessionFolderFinished")
+    /// A `greenroom://session?id=` link (the web page's "Open in the Mac app"): the Sessions page opens it (object: library session id).
+    static let openLibrarySession = Notification.Name("GreenroomOpenLibrarySession")
+    /// An export finished (object: the video's file URL; userInfo `["folder": <session folder path>, "seconds": <length>, "send": Bool]`).
+    /// `send` true: the person asked to send the render to the session (W169).
+    static let renderFinished = Notification.Name("GreenroomRenderFinished")
+}
+
+/// A flag one thread sets and another reads.
+final class PauseFlag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value = false
+    var isSet: Bool { get { lock.lock(); defer { lock.unlock() }; return value } set { lock.lock(); value = newValue; lock.unlock() } }
+}
+
+struct ShareRequest: Identifiable, Equatable {
+    var id: String { folder.path }
+    var folder: URL
+    var title: String
+    var lengthSeconds: Double?
+    /// A frame of the recording for the modal's header (nil: the glyph).
+    var image: NSImage?
+    var kindSymbol = "play.rectangle"
+    /// What opened it: the Share modal, or Save to cloud asking for a sign-in or WorkDrive it is missing.
+    var intent: Intent = .share
+    enum Intent: Equatable { case share, saveToCloud }
+}
+
+@MainActor
+final class ShareController: ObservableObject {
+    static let shared: ShareController = {
+        let c = ShareController()
+        loaded = c
+        DispatchQueue.main.async { NotificationCenter.default.post(name: .shareControllerLoaded, object: nil) }
+        return c
+    }()
+    /// Set once sharing has been touched; views that only show a job (the pill) wait for it, so launch never reads the Keychain.
+    private(set) static var loaded: ShareController?
+
+    /// Whether this Greenroom account has connected WorkDrive (hidden carrier of shared sessions).
+    enum Connection: Equatable {
+        case unknown
+        /// The server has no Zoho client yet.
+        case notSetUp
+        case notConnected
+        /// The browser is open on Zoho's consent page.
+        case connecting
+        case connected(ZohoRegion?)
+    }
+
+    struct Job: Equatable {
+        var folderPath: String
+        var title: String
+        var progress: ShareProgress
+        var updating: Bool
+    }
+
+    // WorkDrive connection
+    @Published private(set) var connection: Connection = .unknown
+    @Published var problem: ShareProblem?
+
+    // Sharing
+    @Published private(set) var records: [ShareRecord] = []
+    @Published private(set) var job: Job?
+    @Published private(set) var changedFolders: Set<String> = []
+    @Published private(set) var shareProblems: [String: String] = [:]
+    /// What the service says about each session this Mac shared (people and versions), by library session id.
+    @Published private(set) var ownPackages: [String: CarrierPackageInfo] = [:]
+    @Published private(set) var ownPeople: [String: [AccountRules.Person]] = [:]
+
+    // Shared list
+    @Published private(set) var rows: [SharedRow] = []
+    @Published private(set) var isRefreshing = false
+    @Published private(set) var listProblem: ShareProblem?
+    @Published private(set) var lastRefresh: Date?
+    @Published private(set) var downloadProgress: [String: Double] = [:]
+    @Published private(set) var downloadFailures: [String: String] = [:]
+    @Published private(set) var packageInfos: [String: CarrierPackageInfo] = [:]
+
+    let carrier: CarrierClient
+    /// The sharer's own WorkDrive (token from the service).
+    let client: WorkDriveClient
+    /// Sessions whose automatic upload is waiting (power, Wi-Fi, a recording): their card line is the reason, and clears when it starts.
+    private var autoWaiting = Set<String>()
+    private let store: ShareRecordStore
+    private let receiver: ShareReceiver
+    private var entries: [SharedEntry] = []
+    private var received: [SharedRecord] = []
+    private let receivedURL: URL
+    private let pendingURL: URL
+    private let rendersURL: URL
+    /// Sends saved versions and renders straight into the owner's WorkDrive folder with this Mac's own WorkDrive token (W167 to W169).
+    let direct: DirectEditor
+    /// Why a session's saved versions are waiting, by session folder path ("Your versions will be sent when you connect WorkDrive.").
+    @Published private(set) var directNotes: [String: String] = [:]
+    /// The renders people sent to each session, and which one plays, by library session id.
+    @Published private(set) var renderLists: [String: RenderList] = [:]
+    private var control = TransferControl()
+    private var jobTask: Task<Void, Never>?
+    private var connectTask: Task<Void, Never>?
+    private var downloadTasks: [String: (Task<Void, Never>, TransferControl)] = [:]
+    private var openAfter: [String: Bool] = [:]
+    private let awake = StayAwake(hold: .shareUpload, log: { CoordinatorController.sessionLog($0) },
+                                  beginLine: "Keeping the Mac awake while uploading a shared session.",
+                                  endLine: "The Mac may sleep again (the share upload ended).")
+    private let pause = PauseFlag()
+    private var recordingWatch: AnyCancellable?
+    private var versionObserver: NSObjectProtocol?
+    private var renderObserver: NSObjectProtocol?
+    private var renderTasks: [String: (Task<Void, Never>, TransferControl)] = [:]
+    private var finishedObserver: NSObjectProtocol?
+    private var libraryWatch: AnyCancellable?
+    /// The person's own Pause on the Activity row (the recording's pause is `pause`).
+    private let userPause = PauseFlag()
+    /// A library session a `greenroom://session?id=` link named before the Sessions page was up.
+    var pendingLibraryOpen: String?
+    /// "Share this section…" from the editor: the section to tick in the next Share modal (sections.md SC11); the modal clears it.
+    @Published var sectionToTick: String?
+    /// Section clips being made, by job id (sections.md SC18).
+    var clipTasks: [String: (Task<Void, Never>, TransferControl)] = [:]
+    /// A Share modal asked for from outside the Sessions page (the card after a recording); the page opens it.
+    @Published var pendingRequest: ShareRequest?
+    /// Why a `greenroom://session?id=` link did not open (signed out, another account, offline); the Sessions page shows it.
+    @Published var linkNotice: SessionLinkRules.Notice?
+
+    private init() {
+        let carrier = CarrierClient(service: AccountStore.shared.service)
+        self.carrier = carrier
+        client = LiveWorkDriveClient(tokens: carrier)
+        store = FileShareStore(url: FileShareStore.standardURL)
+        receiver = ShareReceiver(source: carrier)
+        let dir = FileShareStore.standardURL.deletingLastPathComponent()
+        receivedURL = dir.appendingPathComponent("received.json")
+        pendingURL = dir.appendingPathComponent("pending-versions.json")
+        rendersURL = dir.appendingPathComponent("pending-renders.json")
+        direct = DirectEditor(client: client, service: carrier)
+        records = store.load()
+        received = Self.loadReceived(receivedURL)
+    }
+
+    // MARK: launch
+
+    /// At launch: listen for saved versions, and carry on a share upload that was running when the app quit. Reads only the
+    /// small records files, so a Mac that never shared does nothing.
+    static func resumeIfNeeded() {
+        let c = ShareController.shared
+        c.installVersionRelay()
+        c.installRenderRelay()
+        c.installAutoSave()
+        c.installReconcile()
+        c.watchAccount()
+        Task { @MainActor in
+            await c.flushPendingVersions()
+            guard AccountStore.shared.isSignedIn else { return }
+            // The service's copy is the truth: read it first, correct this Mac's records, and only then carry on what is still wanted.
+            await LibraryClient.shared.refresh()
+            c.reconcile()
+            await c.resumeRenders()
+            let rows = LibraryClient.shared.loaded ? LibraryClient.shared.rows.map(AccountRules.info) : nil
+            let open = c.records.filter { ShareReconcileRules.needsResume($0, rows: rows) }
+            guard !open.isEmpty else { return }
+            await c.refreshConnection()
+            guard c.isConnected else { return }
+            for r in open where c.record(for: r.folderPath) != nil { c.start(r, updating: r.lastUpdated != nil) }
+        }
+    }
+
+    /// This Mac's records are a cache of the service's rows: whenever the library list arrives, they are corrected (a copy deleted
+    /// on the web is forgotten here; "finished" is only believed while the service has a committed copy).
+    private func installReconcile() {
+        guard libraryWatch == nil else { return }
+        libraryWatch = LibraryClient.shared.$rows.dropFirst().sink { [weak self] _ in
+            DispatchQueue.main.async {
+                self?.reconcile()
+                // A grant that became active lets what waited go.
+                Task { await self?.flushPendingVersions(); await self?.pollSectionClips() }
+            }
+        }
+    }
+
+    func reconcile() {
+        guard AccountStore.shared.isSignedIn, LibraryClient.shared.loaded else { return }
+        let busy = Set(records.filter { r in
+            let meta = SessionMetadata.load(in: URL(fileURLWithPath: r.folderPath))
+            return JobCenter.shared.isActive(Self.jobID(r.folderPath)) || r.folderPath == job?.folderPath
+                || LibrarySyncRules.ignoresDeletedShare(deletedLinkID: meta.deletedCloudLink?.id, recordID: r.sessionID)
+        }.map(\.folderPath))
+        let fixed = ShareReconcileRules.reconcile(records, rows: LibraryClient.shared.rows.map(AccountRules.info), skipping: busy)
+        for (old, new) in zip(records, fixed) where old != new { upsert(new) }
+    }
+
+    // MARK: WorkDrive connection
+
+    var isConnected: Bool { if case .connected = connection { return true }; return false }
+
+    var connectionKind: ShareConnectionKind {
+        switch connection {
+        case .unknown: return .unknown
+        case .notSetUp: return .notSetUp
+        case .notConnected: return .notConnected
+        case .connecting: return .connecting
+        case .connected: return .connected
+        }
+    }
+
+    /// Signed in and WorkDrive connected, as the Share modal and Save to cloud read it.
+    var readiness: ShareReadiness {
+        ShareModalRules.readiness(signedIn: AccountStore.shared.isSignedIn, connection: connectionKind)
+    }
+
+    /// Asks the service whether this account has connected WorkDrive. Signed out of Greenroom reads as not connected.
+    /// The last WorkDrive status the service gave (Mail state and the fixed sender included); nil until asked or signed out.
+    @Published private(set) var carrierStatus: CarrierStatus?
+
+    func refreshConnection() async {
+        guard AccountStore.shared.isSignedIn else { connection = .unknown; carrierStatus = nil; return }
+        do {
+            let s = try await carrier.status()
+            carrierStatus = s
+            if !s.configured { connection = .notSetUp }
+            else if s.connected {
+                let was = isConnected
+                connection = .connected(s.region)
+                if problem?.needsSignIn == true { problem = nil }
+                if !was { Task { await flushPendingVersions() }; resumeInterrupted() }
+            }
+            else if connection != .connecting { connection = .notConnected }
+        } catch {
+            let p = ShareProblemRules.map(error: error)
+            if p == .signedOut { connection = .unknown } else if p != .noNetwork, !isConnected { problem = p }
+        }
+    }
+
+    /// "Connect WorkDrive": opens Zoho's consent page in the browser (through the service) and waits for it to finish.
+    /// "Allow Zoho Mail" under an invite or share: the connect page asking for the Mail permission too (WorkDrive's as well when not connected yet).
+    func allowZohoMail() { connectWorkDrive(mail: true) }
+
+    /// `mail`: also ask for the Mail permission. When WorkDrive is connected already the wait ends when the service says Mail is on or was
+    /// refused, not when WorkDrive is connected (it is).
+    func connectWorkDrive(mail: Bool = false) {
+        guard connectTask == nil, AccountStore.shared.isSignedIn else { return }
+        problem = nil
+        if !isConnected { connection = .connecting }
+        connectTask = Task { [weak self] in
+            guard let self else { return }
+            defer { connectTask = nil }
+            do {
+                let url = try await carrier.connectURL(mail: mail)
+                NSWorkspace.shared.open(url)
+            } catch {
+                let p = ShareProblemRules.map(error: error)
+                problem = p
+                connection = p == .notSetUp ? .notSetUp : .notConnected
+                return
+            }
+            // The page confirms in the browser; here the status is asked until it says connected (five minutes at most).
+            let deadline = Date().addingTimeInterval(300)
+            while !Task.isCancelled, Date() < deadline {
+                try? await Task.sleep(nanoseconds: 3_000_000_000)
+                if Task.isCancelled { return }
+                if let s = try? await carrier.status(), s.connected, !mail || s.mailState == "on" || s.mailState == "blocked" {
+                    connection = .connected(s.region)
+                    carrierStatus = s
+                    CoordinatorController.sessionLog("WorkDrive: connected (\(s.region?.rawValue ?? "?")).")
+                    await flushPendingVersions()
+                    await resumeRenders()
+                    resumeInterrupted()
+                    if mail { await resendFallbacks() }
+                    return
+                }
+            }
+            if !isConnected { connection = .notConnected }
+        }
+    }
+
+    func cancelConnecting() {
+        connectTask?.cancel(); connectTask = nil
+        if connection == .connecting { connection = .notConnected }
+    }
+
+    func disconnectWorkDrive() async {
+        cancelJob()
+        do {
+            try await carrier.disconnect()
+            connection = .notConnected
+            CoordinatorController.sessionLog("WorkDrive: disconnected.")
+        } catch { problem = ShareProblemRules.map(error: error) }
+    }
+
+    /// An API call said the sign-in or the connection is over: show it where the person looks.
+    func note(_ p: ShareProblem, askToast: String? = nil) {
+        guard p.needsSignIn else { return }
+        problem = p
+        if let askToast {
+            ToastController.show("WorkDrive needs you", detail: askToast, kind: .failure, action: { [weak self] in
+                guard let self else { return }
+                if AccountStore.shared.isSignedIn { self.connectWorkDrive() } else { AccountStore.shared.signIn() }
+            })
+        }
+        if p == .notConnected || p == .reconnect { connection = .notConnected }
+    }
+
+    /// The Greenroom sign-out: nothing of the shared lists stays.
+    func accountSignedOut() {
+        cancelJob()
+        connectTask?.cancel(); connectTask = nil
+        connection = .unknown
+        rows = []; entries = []; packageInfos = [:]; ownPackages = [:]; ownPeople = [:]
+    }
+
+    // MARK: sharing (sharer)
+
+    func record(for folderPath: String) -> ShareRecord? {
+        guard let record = records.first(where: { $0.folderPath == folderPath }) else { return nil }
+        let meta = SessionMetadata.load(in: URL(fileURLWithPath: folderPath))
+        if LibrarySyncRules.ignoresDeletedShare(deletedLinkID: meta.deletedCloudLink?.id, recordID: record.sessionID) { return nil }
+        return record
+    }
+
+    func share(_ request: ShareRequest, emails: [String], role: ShareRole, note: String, options: ShareOptions) {
+        var r = record(for: request.folder.path)
+            ?? ShareRecord(folderPath: request.folder.path, title: request.title, recipients: [], role: role, note: note, options: options)
+        for e in emails where !r.recipients.contains(where: { $0.caseInsensitiveCompare(e) == .orderedSame }) { r.recipients.append(e) }
+        r.title = request.title; r.role = role; r.note = note; r.options = options
+        lengths[r.folderPath] = request.lengthSeconds
+        upsert(r)
+        start(r, updating: r.lastUpdated != nil)
+    }
+
+    /// The modal's Share: each person with their own Can view / Can edit (and, for Can view, a section limit; sections.md SC12).
+    /// Uploads, then shares with the new people.
+    func share(_ request: ShareRequest, people: [(email: String, role: ShareRole)], note: String, options: ShareOptions,
+               scopes: [String: SharePersonScope] = [:]) {
+        var r = record(for: request.folder.path)
+            ?? ShareRecord(folderPath: request.folder.path, title: request.title, recipients: [], role: .viewer, note: note, options: options)
+        var roles = r.personRoles ?? [:]
+        for p in people {
+            if !r.recipients.contains(where: { $0.caseInsensitiveCompare(p.email) == .orderedSame }) { r.recipients.append(p.email) }
+            roles[p.email.lowercased()] = p.role
+        }
+        r.personRoles = roles
+        var limits = r.personScopes ?? [:]
+        for p in people {
+            let key = p.email.lowercased()
+            if let scope = ShareScopeRules.effective(scopes[key], role: p.role) { limits[key] = scope } else { limits[key] = nil }
+        }
+        r.personScopes = limits.isEmpty ? nil : limits
+        r.title = request.title; r.note = note; r.options = options
+        lengths[r.folderPath] = request.lengthSeconds
+        upsert(r)
+        start(r, updating: r.lastUpdated != nil)
+    }
+
+    /// Changes what a Can view person who already has the session sees (whole, or sections; SC14: the owner's). The share call replaces it.
+    func setScope(_ scope: SharePersonScope?, for email: String, in record: ShareRecord) {
+        guard let id = record.sessionID else { return }
+        let role = ShareStatusRules.role(for: email, in: record)
+        let limit = ShareScopeRules.effective(scope, role: role)
+        Task {
+            do {
+                try await carrier.setScope(sessionID: id, email: email, role: role, scope: limit)
+                var r = record
+                var limits = r.personScopes ?? [:]
+                limits[email.lowercased()] = limit
+                r.personScopes = limits.isEmpty ? nil : limits
+                store.save(r)
+                records = store.load()
+                await refreshOwn(r)
+                await pollSectionClips()
+            } catch {
+                shareProblems[record.folderPath] = ShareProblemRules.map(error: error).message
+            }
+        }
+    }
+
+    /// Changes what someone who already has the session can do. UNVERIFIED: assumes the service's share call replaces a role.
+    func setRole(_ role: ShareRole, for email: String, in record: ShareRecord) {
+        guard let id = record.sessionID else { return }
+        Task {
+            do {
+                try await carrier.share(sessionID: id, email: email, role: role)
+                var r = record
+                var roles = r.personRoles ?? [:]
+                roles[email.lowercased()] = role
+                r.personRoles = roles
+                // A limit is for Can view only: Can edit drops it (sections.md SC12).
+                if role == .editor, var limits = r.personScopes { limits[email.lowercased()] = nil; r.personScopes = limits.isEmpty ? nil : limits }
+                store.save(r)
+                records = store.load()
+                await refreshOwn(r)
+            } catch {
+                shareProblems[record.folderPath] = ShareProblemRules.map(error: error).message
+            }
+        }
+    }
+
+    /// Share onward (Can edit on someone else's session): each address through the service, which checks the rule again.
+    /// Returns nil, or a plain sentence for the first thing that failed.
+    func shareOnward(sessionID: String, emails: [String], role: ShareRole, scope: SharePersonScope? = nil) async -> String? {
+        var problem: String?
+        for e in emails {
+            do { try await carrier.share(sessionID: sessionID, email: e, role: role, scope: scope) }
+            catch { problem = problem ?? ShareProblemRules.map(error: error).message }
+        }
+        return problem
+    }
+
+    private var lengths: [String: Double?] = [:]
+
+    // MARK: connect when needed (docs/specs/connect-when-needed.md CM10 to CM20)
+
+    /// Session folders whose upload or share stopped because the sign-in or WorkDrive ran out in the middle: they carry on by
+    /// themselves when the person has signed in or connected again.
+    private(set) var interrupted = Set<String>()
+    /// Section clips that stopped for WorkDrive: made again when it is connected.
+    var clipsWaiting: [(want: SectionClipRules.Want, sessionID: String, folder: String)] = []
+    private var lastConnectionLook: Date?
+    private var accountWatch: AnyCancellable?
+
+    private func resumeInterrupted() {
+        let paths = interrupted; interrupted = []
+        for path in paths { if let r = record(for: path) { start(r, updating: r.lastUpdated != nil) } }
+        let clips = clipsWaiting; clipsWaiting = []
+        for c in clips { startClip(c.want, sessionID: c.sessionID, folder: c.folder) }
+    }
+
+    /// Looks at the sign-in again when it changes, so a sheet waiting for it carries on.
+    func watchAccount() {
+        guard accountWatch == nil else { return }
+        accountWatch = AccountStore.shared.$state.map { if case .signedIn = $0 { return true }; return false }
+            .removeDuplicates().dropFirst().receive(on: DispatchQueue.main)
+            .sink { [weak self] signedIn in if signedIn { Task { await self?.refreshConnection() } } }
+    }
+
+    /// Settings and the Share sheet ask again every 30 s while visible and when the app comes to the front (CM19), so a change made on
+    /// the web shows here. `activated`: the app just came to the front.
+    func refreshConnectionIfDue(activated: Bool = false) async {
+        guard ShareConnectRules.refreshDue(last: lastConnectionLook, now: Date(), activated: activated) else { return }
+        lastConnectionLook = Date()
+        await refreshConnection()
+    }
+
+    /// The invitations that left from Greenroom's address (or did not leave) go again from the sender's own, now that Zoho Mail is
+    /// allowed (CM14). Quiet: what comes back updates the lines under the people.
+    func resendFallbacks() async {
+        for var r in records {
+            guard let id = r.sessionID, let all = r.deliveries else { continue }
+            let todo = ShareConnectRules.fallbackResend(all, order: r.recipients.map { $0.lowercased() })
+            guard !todo.isEmpty else { continue }
+            var fresh = all
+            for email in todo {
+                let original = r.recipients.first { $0.lowercased() == email } ?? email
+                let d = try? await carrier.shareReportingDelivery(sessionID: id, email: original, role: ShareStatusRules.role(for: original, in: r),
+                                                                  scope: ShareStatusRules.scope(for: original, in: r), resend: true)
+                if let d { fresh[email] = d }
+            }
+            r.deliveries = fresh
+            upsert(r)
+        }
+    }
+
+    func update(_ record: ShareRecord) { start(record, updating: true) }
+
+    private func upsert(_ r: ShareRecord) {
+        if let i = records.firstIndex(where: { $0.folderPath == r.folderPath }) { records[i] = r } else { records.append(r) }
+        store.save(r)
+    }
+
+    static func jobID(_ folderPath: String) -> String { "cloud:\(folderPath)" }
+
+    /// Asks for an upload: it joins the Activity centre, which starts it when no other upload runs (one big upload at a time).
+    /// The record is marked open at once, so a queued upload survives a restart too (`resumeIfNeeded`).
+    private func start(_ record: ShareRecord, updating: Bool) {
+        guard AccountStore.shared.isSignedIn else { problem = .signedOut; return }
+        guard isConnected else { problem = connection == .notSetUp ? .notSetUp : .notConnected; return }
+        let folder = URL(fileURLWithPath: record.folderPath)
+        // A session removed from this Mac (kept in the cloud) must never be "updated": an empty folder would read as every file deleted.
+        guard FileManager.default.fileExists(atPath: folder.path) else {
+            shareProblems[record.folderPath] = "This session is not on this Mac. Download it first."
+            return
+        }
+        // Nothing recorded: there is no cloud copy to make (the session itself lives in the library without one).
+        guard !Self.videoSizes(in: folder).isEmpty else {
+            shareProblems[record.folderPath] = ShareModalRules.noRecordingLine
+            return
+        }
+        let id = Self.jobID(record.folderPath)
+        guard !JobCenter.shared.isActive(id) else { return }
+        shareProblems[record.folderPath] = nil
+        var open = record
+        open.jobOpen = true; open.stopped = false; open.lastProblem = nil
+        upsert(open)
+        let path = record.folderPath
+        var item = JobItem(id: id, kind: .cloudUpload, title: record.title, state: .queued)
+        item.sessionPath = path
+        var controls = JobCenter.Controls()
+        controls.pause = { [weak self] in self?.userPause.isSet = true }
+        controls.resume = { [weak self] in self?.userPause.isSet = false }
+        controls.cancel = { [weak self] in self?.cancelUpload(folder: path) }
+        controls.retry = { [weak self] in
+            guard let self, let r = self.record(for: path) else { return }
+            self.start(r, updating: updating)
+        }
+        controls.start = { [weak self] in
+            guard let self else { return }
+            self.begin(self.record(for: path) ?? open, updating: updating)
+        }
+        JobCenter.shared.add(item, controls: controls)
+    }
+
+    /// Cancel from the Activity row: a running upload stops; one still waiting is taken off the queue.
+    private func cancelUpload(folder path: String) {
+        if job?.folderPath == path { cancelJob(); return }
+        guard var r = record(for: path) else { return }
+        r.jobOpen = false; r.stopped = true
+        guard r.lastUpdated == nil, let id = r.sessionID else { upsert(r); return }
+        // A first upload that never ran: the service forgets the session too.
+        upsert(r)
+        let service = carrier
+        Task { @MainActor in
+            let removed = (try? await service.cancelUpload(sessionID: id)) ?? false
+            if removed { store.remove(folderPath: path); records = store.load() }
+            await LibraryClient.shared.refresh()
+        }
+    }
+
+    /// The queue let this upload go: it is the only one running.
+    private func begin(_ record: ShareRecord, updating: Bool) {
+        guard job == nil else { return }
+        let folder = URL(fileURLWithPath: record.folderPath)
+        let ctl = TransferControl()
+        control = ctl
+        job = Job(folderPath: record.folderPath, title: record.title,
+                  progress: ShareProgress(doneBytes: 0, totalBytes: 0, currentName: ""), updating: updating)
+        awake.begin()
+        watchRecording()
+        let length = lengths[record.folderPath] ?? nil
+        let identity = ShareIdentity(name: AccountStore.shared.profile?.name ?? "", zuid: "",
+                                     greenroomVersion: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")
+        let flag = pause
+        let mine = userPause
+        let jobID = Self.jobID(record.folderPath)
+        let engine = ShareEngine(client: client, service: carrier, store: store)
+        jobTask = Task { [weak self] in
+            var scan = await Task.detached(priority: .utility) { ShareScanner.scan(folder: folder, options: record.options) }.value
+            scan.lengthSeconds = length
+            // A picture of the session goes in the package (a frame 10% in, about 640 px wide): the web lists show it.
+            if let video = CloudCommitRules.mainVideo(in: scan.files), case .file(let url)? = scan.sources[video.path],
+               !scan.files.contains(where: { $0.path == CloudCommitRules.posterName }), let jpeg = await SessionThumbnails.posterJPEG(for: url) {
+                scan.addPoster(jpeg)
+            }
+            do {
+                let done = try await engine.run(record: record, scan: scan, identity: identity, control: ctl,
+                                                shouldPause: { flag.isSet || mine.isSet },
+                                                progress: { p in Task { @MainActor in self?.setProgress(p) } })
+                self?.finished(done, updating: updating)
+            } catch is CancellationError {
+                self?.ended(folder: record.folderPath, message: nil)
+                JobCenter.shared.remove(jobID)
+                await LibraryClient.shared.refresh()   // the service forgot a canceled first upload: the list agrees
+            } catch {
+                let p = ShareProblemRules.map(error: error)
+                self?.note(p)
+                if ShareConnectRules.interruptedByConnection(p) { self?.interrupted.insert(record.folderPath) }
+                self?.ended(folder: record.folderPath, message: p.message)
+                JobCenter.shared.fail(jobID, reason: p.message, network: p == .noNetwork)
+            }
+        }
+    }
+
+    private func setProgress(_ p: ShareProgress) {
+        guard var j = job else { return }
+        if abs(p.fraction - j.progress.fraction) < 0.002, p.paused == j.progress.paused, p.currentName == j.progress.currentName { return }
+        j.progress = p
+        job = j
+        let userPaused = userPause.isSet
+        let state: JobState? = p.paused ? .paused : (userPaused ? nil : .running)
+        let detail: String??
+        if p.paused { detail = .some(userPaused ? "Paused \u{B7} \(JobTextRules.percent(p.fraction))" : "Waiting for the recording to finish") }
+        else { detail = userPaused ? nil : .some(nil) }
+        JobCenter.shared.update(Self.jobID(j.folderPath), progress: p.fraction, bytesDone: p.doneBytes, bytesTotal: p.totalBytes,
+                                state: state, detail: detail)
+    }
+
+    private func finished(_ record: ShareRecord, updating: Bool) {
+        let folder = URL(fileURLWithPath: record.folderPath)
+        var meta = SessionMetadata.load(in: folder)
+        if meta.deletedFromCloud == true, let id = record.sessionID,
+           !LibrarySyncRules.ignoresDeletedShare(deletedLinkID: meta.deletedCloudLink?.id, recordID: id) {
+            meta.library = LibraryLink(id: id, key: CarrierRules.packageKey(folderName: folder.lastPathComponent), rev: nil)
+            meta.deletedCloudLink = nil; meta.deletedFromCloud = nil; meta.localOnly = nil
+            meta.save(in: folder)
+        }
+        upsert(record)
+        changedFolders.remove(record.folderPath)
+        Task { await refreshOwn(record); await LibraryClient.shared.refresh(); await pollSectionClips() }
+        ended(folder: record.folderPath, message: nil)
+        var note: String?
+        if !record.recipients.isEmpty {
+            let who = record.recipients.count == 1 ? record.recipients[0] : ShareAgoRules.people(record.recipients.count)
+            note = "Ready for \(who) in Greenroom."
+        }
+        JobCenter.shared.finish(Self.jobID(record.folderPath), note: note)
+    }
+
+    private func ended(folder: String, message: String?) {
+        job = nil
+        awake.end()
+        recordingWatch = nil
+        pause.isSet = false
+        userPause.isSet = false
+        records = store.load()
+        if let message { shareProblems[folder] = message }
+    }
+
+    private func watchRecording() {
+        guard let c = CoordinatorController.shared else { return }
+        pause.isSet = c.isRecording
+        recordingWatch = c.$isRecording.sink { [pause] in pause.isSet = $0 }
+    }
+
+    var isPausedForRecording: Bool { job?.progress.paused == true }
+
+    func cancelJob() {
+        control.cancel()
+        jobTask?.cancel()
+    }
+
+    /// Ends the sharing. `deleteCopy` also removes the copy in the sharer's WorkDrive. The session on this Mac stays.
+    func stopSharing(_ record: ShareRecord, deleteCopy: Bool) {
+        Task {
+            do {
+                try await ShareEngine(client: client, service: carrier, store: store).stopSharing(record, deleteCopy: deleteCopy)
+                records = store.load()
+                changedFolders.remove(record.folderPath)
+                if let id = record.sessionID { ownPackages[id] = nil; ownPeople[id] = nil }
+            } catch {
+                let p = ShareProblemRules.map(error: error)
+                note(p)
+                shareProblems[record.folderPath] = p.message
+            }
+        }
+    }
+
+    /// The service's view of one shared session: its versions and who has it. Quiet when it cannot be read.
+    func refreshOwn(_ record: ShareRecord) async {
+        guard let id = record.sessionID, AccountStore.shared.isSignedIn else { return }
+        if let info = try? await carrier.packageInfo(sessionID: id) { ownPackages[id] = info }
+        if let people = await LibraryClient.shared.people(id) { ownPeople[id] = people }
+    }
+
+    /// Takes a person off a shared session (the host only; the service refuses anyone else).
+    func removePerson(_ email: String, from record: ShareRecord) {
+        guard let id = record.sessionID else { return }
+        Task {
+            do {
+                try await carrier.unshare(sessionID: id, email: email)
+                var r = record
+                r.recipients.removeAll { $0.caseInsensitiveCompare(email) == .orderedSame }
+                r.sharedWith.removeAll { $0.caseInsensitiveCompare(email) == .orderedSame }
+                store.save(r)
+                records = store.load()
+                await refreshOwn(r)
+            } catch {
+                shareProblems[record.folderPath] = ShareProblemRules.map(error: error).message
+            }
+        }
+    }
+
+    /// Whether the session changed since the last upload (the "Update share" button). Hashes on a background thread.
+    func refreshChangeState(folderPath: String) {
+        guard let r = record(for: folderPath), job == nil, FileManager.default.fileExists(atPath: folderPath) else { return }
+        Task {
+            let plan = await Task.detached(priority: .utility) { () -> SharePlan in
+                let scan = ShareScanner.scan(folder: URL(fileURLWithPath: folderPath), options: r.options)
+                return ShareDiffRules.plan(uploaded: r.uploaded.filter { $0.path != ShareManifest.fileName }, current: scan.files)
+            }.value
+            if ShareStatusRules.canUpdate(plan) { changedFolders.insert(folderPath) } else { changedFolders.remove(folderPath) }
+        }
+    }
+
+    // MARK: the cloud (a session kept without sharing it)
+
+    /// What this account allows right now, for `CloudRules.actions`.
+    var cloudContext: CloudContext {
+        CloudContext(signedIn: AccountStore.shared.isSignedIn, connected: isConnected, notSetUp: connection == .notSetUp, busy: job != nil)
+    }
+
+    /// The library's row for a folder on this Mac (this Mac's own record first, then the folder's key), nil when none.
+    func libraryRow(forFolder path: String, rows: [AccountRules.Row]) -> AccountRules.Row? {
+        if SessionMetadata.load(in: URL(fileURLWithPath: path)).deletedFromCloud == true { return nil }
+        // The id the folder stores (its session.json `library`) is the join; the guesses below are for folders that have none (one-truth Phase A).
+        if let linked = SessionLibraryRules.row(for: SessionMetadata.load(in: URL(fileURLWithPath: path)).library, in: rows) { return linked }
+        let infos = rows.map(AccountRules.info)
+        let id = CloudMerge.row(forFolder: (path as NSString).lastPathComponent, recordSessionID: record(for: path)?.sessionID,
+                                receivedSessionID: receivedRecord(forFolder: path)?.sessionID, in: infos)?.id
+        return rows.first { $0.id == id }
+    }
+
+    /// Where a session folder on this Mac is kept, for its card and its page.
+    func cloudStatus(forFolder path: String, rows: [AccountRules.Row], localVersions: Int = 0) -> CloudStatus {
+        let removed = SessionMetadata.load(in: URL(fileURLWithPath: path)).deletedFromCloud == true
+        let rec = removed ? nil : record(for: path)
+        let row = libraryRow(forFolder: path, rows: rows)
+        return CloudMerge.status(row: row.map(AccountRules.info), uploading: uploadFraction(for: path),
+                                 problem: shareProblems[path] ?? rec?.lastProblem, changedSinceUpload: changedFolders.contains(path),
+                                 localVersions: localVersions, published: rec?.sessionID != nil && rec?.lastUpdated != nil,
+                                 shared: !removed && receivedRecord(forFolder: path) != nil, sharedCanEdit: !removed && (receivedRecord(forFolder: path)?.canEdit ?? false),
+                                 libraryAnswered: LibraryClient.shared.loaded && LibraryClient.shared.listProblem == nil)
+    }
+
+    /// "Save to cloud": the same upload as sharing (the sharer's own WorkDrive, resumable, one file at a time, the pill shows
+    /// progress), with nobody added. The library session is made at once, so the web shows it as soon as it is published.
+    func saveToCloud(_ request: ShareRequest) {
+        guard AccountStore.shared.isSignedIn else { problem = .signedOut; return }
+        var r = record(for: request.folder.path)
+            ?? ShareRecord(folderPath: request.folder.path, title: request.title, recipients: [], role: .viewer, note: "", options: ShareOptions())
+        r.title = request.title
+        lengths[r.folderPath] = request.lengthSeconds
+        upsert(r)
+        start(r, updating: r.lastUpdated != nil)
+    }
+
+    /// "Update the cloud copy" for a cloud-only or shared record.
+    func updateCloud(folderPath: String) {
+        guard let r = record(for: folderPath) else { return }
+        start(r, updating: true)
+    }
+
+    /// 0...1 while this session's upload runs, else nil.
+    func uploadFraction(for folderPath: String) -> Double? {
+        guard job?.folderPath == folderPath else { return nil }
+        return job?.progress.fraction ?? 0
+    }
+
+    /// The setting "Save new sessions to the cloud automatically" (on unless turned off).
+    var autoSaveEnabled: Bool { LibrarySyncRules.autoUploadOn(stored: UserDefaults.standard.object(forKey: CloudRules.autoSaveKey) as? Bool) }
+
+    private func installAutoSave() {
+        guard finishedObserver == nil else { return }
+        finishedObserver = NotificationCenter.default.addObserver(forName: .sessionFolderFinished, object: nil, queue: .main) { [weak self] n in
+            guard let folder = n.object as? URL else { return }
+            MainActor.assumeIsolated { self?.autoSave(folder) }
+        }
+    }
+
+    /// A session just ended: when the setting is on and the account is ready, it goes up on its own (`LibrarySyncRules.autoUpload`): never while a
+    /// recording runs, only on power and Wi-Fi (else it waits and asks again each minute), after a look at WorkDrive's free space. A few seconds
+    /// first, so the recorder has closed its files. Progress is the Activity centre's, like any upload.
+    private func autoSave(_ folder: URL) {
+        guard autoSaveEnabled, AccountStore.shared.isSignedIn, SessionMetadata.load(in: folder).deletedFromCloud != true else { return }
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 6_000_000_000)
+            await refreshConnection()
+            let path = folder.path
+            defer { if autoWaiting.remove(path) != nil { shareProblems[path] = nil } }
+            while FileManager.default.fileExists(atPath: path) {
+                let files = Self.videoSizes(in: folder)
+                let onWiFi = await AutoUploadConditions.onWiFi()
+                let free = await freeWorkDriveBytes()
+                let decision = LibrarySyncRules.autoUpload(.init(
+                    setting: autoSaveEnabled, signedIn: AccountStore.shared.isSignedIn, connected: cloudContext.connected && cloudContext.signedIn,
+                    isOwnSession: true, alreadyInCloud: record(for: path)?.lastUpdated != nil, hasRecording: !files.isEmpty,
+                    recording: CoordinatorController.shared?.isRecording == true,
+                    onPower: AutoUploadConditions.onPower, onWiFi: onWiFi, freeBytes: free, neededBytes: LibrarySyncRules.neededBytes(fileSizes: files)))
+                switch decision {
+                case .never: return
+                case .stop(let line):
+                    autoWaiting.remove(path); shareProblems[path] = line
+                    ToastController.show(line, detail: "The session stays on this Mac.", kind: .failure)
+                    return
+                case .wait(let why):
+                    shareProblems[path] = why; autoWaiting.insert(path)
+                    try? await Task.sleep(nanoseconds: 60_000_000_000)
+                case .start:
+                    shareProblems[path] = nil; autoWaiting.remove(path)
+                    let title = SessionMetadata.load(in: folder).title ?? folder.lastPathComponent
+                    let length = await Self.length(of: folder)
+                    saveToCloud(ShareRequest(folder: folder, title: title, lengthSeconds: length))
+                    return
+                }
+            }
+        }
+    }
+
+    /// Free bytes in this person's WorkDrive. The live client does not read it yet (the field is unverified), so this is nil there and a full
+    /// WorkDrive is still caught by the upload's own refusal (`ShareProblem.storageFull`).
+    private func freeWorkDriveBytes() async -> Int64? { try? await client.freeBytes() }
+
+    static func videoSizes(in folder: URL) -> [Int64] {
+        let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.fileSizeKey])) ?? []
+        return files.filter { ["mov", "mp4", "m4v"].contains($0.pathExtension.lowercased()) }
+            .compactMap { (try? $0.resourceValues(forKeys: [.fileSizeKey]))?.fileSize.map(Int64.init) }
+    }
+
+    /// The longest video in a session folder, in seconds (nil when none can be read).
+    static func length(of folder: URL) async -> Double? {
+        let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+        var best: Double?
+        for f in files where ["mov", "mp4", "m4v"].contains(f.pathExtension.lowercased()) {
+            if let d = try? await AVURLAsset(url: f).load(.duration).seconds, d.isFinite, d > (best ?? 0) { best = d }
+        }
+        return best
+    }
+
+    /// "Stop sharing" that keeps the session in the cloud: everyone else loses access, the cloud copy stays.
+    func stopSharingKeepCloud(_ record: ShareRecord) {
+        guard let id = record.sessionID else { return }
+        Task {
+            do {
+                var emails = Set(record.sharedWith.map { $0.lowercased() })
+                for p in await LibraryClient.shared.people(id) ?? [] where !p.isOwner { emails.insert(p.email.lowercased()) }
+                for e in emails { try await carrier.unshare(sessionID: id, email: e) }
+                var r = record
+                r.recipients = []; r.sharedWith = []
+                store.save(r)
+                records = store.load()
+                ownPeople[id] = nil
+                await refreshOwn(r)
+                await LibraryClient.shared.refresh()
+            } catch {
+                let p = ShareProblemRules.map(error: error)
+                note(p)
+                shareProblems[record.folderPath] = p.message
+            }
+        }
+    }
+
+    /// "Delete everywhere": the cloud copy and its library entry go (through the service, with the owner's own WorkDrive token).
+    /// The session on this Mac is never touched.
+    func deleteEverywhere(sessionID: String, folderPath: String?) {
+        Task {
+            do {
+                try await carrier.removePackage(sessionID: sessionID, deleteCopy: true)
+                if let folderPath { store.remove(folderPath: folderPath); changedFolders.remove(folderPath); shareProblems[folderPath] = nil }
+                records = store.load()
+                ownPackages[sessionID] = nil; ownPeople[sessionID] = nil; packageInfos[sessionID] = nil
+                await LibraryClient.shared.refresh()
+                NotificationCenter.default.post(name: .sharedSessionsChanged, object: nil)
+            } catch {
+                let p = ShareProblemRules.map(error: error)
+                note(p)
+                if let folderPath { shareProblems[folderPath] = p.message } else { problem = p }
+            }
+        }
+    }
+
+    /// "Remove from this Mac": the folder goes to the Trash (never unlinked); the cloud copy stays. The caller has checked
+    /// `CloudRules.actions` (the cloud copy is whole).
+    func removeFromThisMac(folder: URL) {
+        do {
+            try FileManager.default.trashItem(at: folder, resultingItemURL: nil)
+        } catch {
+            shareProblems[folder.path] = "That could not be moved to the Trash."
+            return
+        }
+        if var r = received.first(where: { $0.localFolder == folder.path }) { r.downloadedUpdated = nil; setReceived(r) }
+        rebuildRows()
+        NotificationCenter.default.post(name: .sharedSessionsChanged, object: nil)
+    }
+
+    /// The receiver's record for a folder on this Mac, when that folder was downloaded from a share.
+    func receivedRecord(forFolder path: String) -> SharedRecord? { received.first { $0.localFolder == path && $0.downloadedUpdated != nil } }
+
+    /// Library sessions the person hid from the Shared list.
+    var hiddenSessionIDs: Set<String> { Set(received.filter(\.hidden).map(\.sessionID)) }
+
+    /// "Download" of the owner's own cloud-only session: into the Sessions folder under its own name, then an ordinary local
+    /// session that already knows its cloud copy (nothing is uploaded again).
+    func downloadOwn(sessionID: String, title: String, cloud: CloudInfo, thenEditor: Bool = false) {
+        guard downloadTasks[sessionID] == nil else { return }
+        let name = cloud.key.isEmpty ? ShareDownloadRules.folderName(title: title, from: "", taken: []) : cloud.key
+        let folder = SessionFolders.recordingsDirectory.appendingPathComponent(name, isDirectory: true)
+        downloadFailures[sessionID] = nil
+        downloadProgress[sessionID] = 0
+        if thenEditor { openAfter[sessionID] = true }
+        registerDownload(sessionID, title: title, folder: folder,
+                         retry: { [weak self] in self?.downloadOwn(sessionID: sessionID, title: title, cloud: cloud, thenEditor: thenEditor) })
+        let ctl = TransferControl()
+        let rx = receiver
+        let updated = cloud.updated.map { String(Int64($0.timeIntervalSince1970 * 1000)) } ?? ""
+        let task = Task { [weak self] in
+            do {
+                let manifest = try await rx.download(sessionID: sessionID, updated: updated, into: folder, control: ctl) { f in
+                    Task { @MainActor in self?.setDownloadProgress(sessionID, f) }
+                }
+                await self?.ownDownloadDone(sessionID, title: title, cloud: cloud, folder: folder, manifest: manifest)
+            } catch is CancellationError {
+                self?.downloadEnded(sessionID, failure: nil)
+            } catch {
+                let p = ShareProblemRules.map(error: error)
+                self?.note(p)
+                self?.downloadEnded(sessionID, failure: p.message)
+            }
+        }
+        downloadTasks[sessionID] = (task, ctl)
+    }
+
+    private func ownDownloadDone(_ id: String, title: String, cloud: CloudInfo, folder: URL, manifest: ShareManifest) async {
+        var r = record(for: folder.path) ?? ShareRecord(folderPath: folder.path, title: title, recipients: [], role: .viewer, note: "", options: ShareOptions())
+        r.sessionID = id
+        r.remoteFolderID = cloud.folderID.isEmpty ? nil : cloud.folderID
+        r.uploaded = manifest.files
+        r.created = manifest.created
+        r.lastUpdated = Date()
+        upsert(r)
+        await installVersions(sessionID: id, into: folder)
+        let open = openAfter.removeValue(forKey: id)
+        JobCenter.shared.finish(Self.downloadJobID(id))
+        downloadEnded(id, failure: nil)
+        NotificationCenter.default.post(name: .sharedSessionsChanged, object: open == nil ? nil : folder.path,
+                                        userInfo: open == true ? ["editor": true] : nil)
+    }
+
+    // MARK: the Shared list (receiver)
+
+    /// Builds the list from the sessions the service says are shared with this account: for each one that has a package, what
+    /// the package is (title, who, how big, when it last changed).
+    func refreshShared(libraryRows: [AccountRules.Row], force: Bool = false) async {
+        guard AccountStore.shared.isSignedIn, !isRefreshing else { return }
+        guard force || ShareListRulesAccess.needs(lastRefresh) else { return }
+        isRefreshing = true
+        defer { isRefreshing = false }
+        var found: [SharedEntry] = []
+        var firstProblem: ShareProblem?
+        for row in libraryRows where row.hasPackage {
+            do {
+                guard let info = try await carrier.packageInfo(sessionID: row.id), info.ready else { continue }
+                packageInfos[row.id] = info
+                found.append(SharedEntry(sessionID: row.id, title: info.title.isEmpty ? row.title : info.title,
+                                         fromName: info.ownerName.isEmpty ? row.ownerName : info.ownerName,
+                                         sharedAt: info.updated, updated: info.updated.map { String(Int64($0.timeIntervalSince1970 * 1000)) } ?? "",
+                                         lengthSeconds: info.lengthSeconds, sizeBytes: info.size, canEdit: row.canEdit || info.canEdit))
+            } catch {
+                firstProblem = firstProblem ?? ShareProblemRules.map(error: error)
+            }
+        }
+        entries = found
+        listProblem = firstProblem
+        if let p = firstProblem { note(p) }
+        lastRefresh = Date()
+        rebuildRows()
+    }
+
+    private func rebuildRows() {
+        rows = SharedListRules.rows(entries: entries, records: received, progress: downloadProgress, failures: downloadFailures)
+    }
+
+    /// The row of the Shared list for a library session, nil when it has no package on this account.
+    func row(for sessionID: String) -> SharedRow? { rows.first { $0.entry.sessionID == sessionID } }
+
+    static var sharedRoot: URL { SessionFolders.recordingsDirectory.appendingPathComponent("Shared", isDirectory: true) }
+
+    func download(_ row: SharedRow, thenOpen: Bool = false, inEditor: Bool = false) {
+        let id = row.entry.sessionID
+        guard downloadTasks[id] == nil, !row.entry.needsNewerGreenroom else { return }
+        let existing = received.first { $0.sessionID == id }
+        let taken = Set((try? FileManager.default.contentsOfDirectory(atPath: Self.sharedRoot.path)) ?? [])
+        let name = existing.map { ($0.localFolder as NSString).lastPathComponent }
+            ?? ShareDownloadRules.folderName(title: row.entry.title, from: row.entry.fromName, taken: taken)
+        let folder = Self.sharedRoot.appendingPathComponent(name, isDirectory: true)
+        var record = existing ?? SharedRecord(sessionID: id, title: row.entry.title, fromName: row.entry.fromName,
+                                              localFolder: folder.path, downloadedUpdated: nil)
+        record.hidden = false
+        record.canEdit = row.entry.canEdit
+        setReceived(record)
+        downloadFailures[id] = nil
+        downloadProgress[id] = 0
+        if thenOpen || inEditor { openAfter[id] = inEditor }
+        registerDownload(id, title: row.entry.title, folder: folder,
+                         retry: { [weak self] in self?.download(row, thenOpen: thenOpen, inEditor: inEditor) })
+        rebuildRows()
+        let ctl = TransferControl()
+        let rx = receiver
+        let updated = row.entry.updated
+        let task = Task { [weak self] in
+            do {
+                _ = try await rx.download(sessionID: id, updated: updated, into: folder, control: ctl) { f in
+                    Task { @MainActor in self?.setDownloadProgress(id, f) }
+                }
+                await self?.downloadDone(id, updated: updated, folder: folder)
+            } catch is CancellationError {
+                self?.downloadEnded(id, failure: nil)
+            } catch {
+                let p = ShareProblemRules.map(error: error)
+                self?.note(p)
+                self?.downloadEnded(id, failure: p.message)
+            }
+        }
+        downloadTasks[id] = (task, ctl)
+    }
+
+    static func downloadJobID(_ sessionID: String) -> String { "download:\(sessionID)" }
+
+    /// A download is a job too: it runs at once (it does not wait in a queue) and shows in the Activity centre.
+    private func registerDownload(_ id: String, title: String, folder: URL, retry: @escaping () -> Void) {
+        var item = JobItem(id: Self.downloadJobID(id), kind: .download, title: title, state: .running)
+        item.sessionPath = folder.path
+        var controls = JobCenter.Controls()
+        controls.cancel = { [weak self] in self?.cancelDownload(id) }
+        controls.retry = retry
+        JobCenter.shared.add(item, controls: controls)
+    }
+
+    private func setDownloadProgress(_ id: String, _ f: Double) {
+        guard downloadProgress[id] != nil else { return }
+        JobCenter.shared.update(Self.downloadJobID(id), progress: f)
+        downloadProgress[id] = f
+        rebuildRows()
+    }
+
+    private func downloadDone(_ id: String, updated: String, folder: URL) async {
+        if var r = received.first(where: { $0.sessionID == id }) {
+            r.downloadedUpdated = updated
+            r.downloadedAt = Date()
+            r.localFolder = folder.path
+            setReceived(r)
+        }
+        await installVersions(sessionID: id, into: folder)
+        JobCenter.shared.finish(Self.downloadJobID(id))
+        downloadEnded(id, failure: nil)
+        let open = openAfter.removeValue(forKey: id)
+        NotificationCenter.default.post(name: .sharedSessionsChanged, object: open == nil ? nil : folder.path,
+                                        userInfo: open == true ? ["editor": true] : nil)
+    }
+
+    private func downloadEnded(_ id: String, failure: String?) {
+        downloadTasks[id] = nil
+        downloadProgress[id] = nil
+        openAfter[id] = nil
+        let jid = Self.downloadJobID(id)
+        if let failure { JobCenter.shared.fail(jid, reason: failure) }
+        else if JobCenter.shared.isActive(jid) { JobCenter.shared.remove(jid) }
+        if let failure { downloadFailures[id] = failure }
+        rebuildRows()
+    }
+
+    func cancelDownload(_ id: String) { downloadTasks[id]?.1.cancel(); downloadTasks[id]?.0.cancel() }
+
+    /// "Open in editor": downloads the session first when it is not on this Mac, then opens it in the editor.
+    func openInEditor(_ row: SharedRow) {
+        if let folder = row.localFolder, row.state == .ready || row.state == .updated {
+            let id = row.entry.sessionID
+            Task {
+                await installVersions(sessionID: id, into: URL(fileURLWithPath: folder))
+                NotificationCenter.default.post(name: .sharedSessionsChanged, object: folder, userInfo: ["editor": true])
+            }
+        } else {
+            download(row, inEditor: true)
+        }
+    }
+
+    /// Opens a downloaded share in Watch, or downloads it first.
+    func open(_ row: SharedRow) {
+        if let folder = row.localFolder, row.state == .ready || row.state == .updated {
+            NotificationCenter.default.post(name: .sharedSessionsChanged, object: folder)
+        } else {
+            download(row, thenOpen: true)
+        }
+    }
+
+    /// Hides the share in this list. Nothing is deleted on the service or on this Mac.
+    func removeFromShared(_ row: SharedRow) {
+        var r = received.first { $0.sessionID == row.entry.sessionID }
+            ?? SharedRecord(sessionID: row.entry.sessionID, title: row.entry.title, fromName: row.entry.fromName,
+                            localFolder: "", downloadedUpdated: nil)
+        r.hidden = true
+        setReceived(r)
+        rebuildRows()
+    }
+
+    private func setReceived(_ r: SharedRecord) {
+        if let i = received.firstIndex(where: { $0.sessionID == r.sessionID }) { received[i] = r } else { received.append(r) }
+        try? FileManager.default.createDirectory(at: receivedURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        if let d = try? JSONEncoder().encode(received) { try? d.write(to: receivedURL, options: .atomic) }
+    }
+
+    private static func loadReceived(_ url: URL) -> [SharedRecord] {
+        guard let d = try? Data(contentsOf: url) else { return [] }
+        return (try? JSONDecoder().decode([SharedRecord].self, from: d)) ?? []
+    }
+
+    // MARK: saved versions (people editing the same session)
+
+    /// Puts the versions other people saved into a local copy of the session, where the editor's history finds them.
+    /// Returns how many files were new.
+    @discardableResult
+    func installVersions(sessionID: String, into folder: URL) async -> Int {
+        guard let info = try? await carrier.packageInfo(sessionID: sessionID) else { return 0 }
+        if records.contains(where: { $0.sessionID == sessionID }) { ownPackages[sessionID] = info } else { packageInfos[sessionID] = info }
+        var added = 0
+        for v in info.versions.prefix(50) {
+            guard let file = try? await carrier.version(sessionID: sessionID, versionID: v.id) else { continue }
+            if ShareVersionFiles.install(path: file.path, content: file.content, in: folder) { added += 1 }
+        }
+        return added
+    }
+
+    /// Brings every saved version into the folder, then opens the editor on it.
+    func openVersions(sessionID: String, folder: URL) {
+        Task {
+            await installVersions(sessionID: sessionID, into: folder)
+            NotificationCenter.default.post(name: .sharedSessionsChanged, object: folder.path, userInfo: ["editor": true])
+        }
+    }
+
+    /// The editor kept a version: when the session is shared (by this Mac, or with this Mac as an editor), the version goes into the
+    /// owner's WorkDrive folder with this Mac's own token and is registered with the service (W168), so the others see
+    /// "Meera saved a new version". It is queued first, with the stage it reached, so a lost connection or a restart carries on.
+    func versionSaved(take: URL, versionID: String) {
+        let folder = take.deletingLastPathComponent()
+        let path = CarrierRules.versionPath(takeFileName: take.lastPathComponent, versionID: versionID)
+        let own = records.first { $0.folderPath == folder.path && $0.sessionID != nil }
+        let copy = received.first { $0.localFolder == folder.path && !$0.hidden }
+        guard let sessionID = own?.sessionID ?? copy?.sessionID,
+              CarrierRules.shouldUploadSavedVersion(role: copy?.canEdit == true ? .editor : .viewer, ownsShare: own != nil),
+              AccountStore.shared.isSignedIn else { return }
+        var pending = Self.loadPending(pendingURL)
+        let job = DirectVersionJob(sessionID: sessionID, folder: folder.path, path: path)
+        if !pending.contains(where: { $0.folder == job.folder && $0.path == job.path }) { pending.append(job) }
+        Self.savePending(pending, to: pendingURL)
+        Task { await flushPendingVersions() }
+    }
+
+    private var flushing = false
+
+    /// Sends every version that is waiting, from the stage each reached. One that cannot go for a reason that will pass (no network,
+    /// WorkDrive not connected, access not active yet, access changed) stays with a line saying why; one that cannot be read is dropped.
+    func flushPendingVersions() async {
+        guard !flushing, AccountStore.shared.isSignedIn else { return }
+        flushing = true
+        defer { flushing = false }
+        let url = pendingURL
+        let byName = AccountStore.shared.profile?.name ?? AccountStore.shared.profile?.email ?? ""
+        for p in Self.loadPending(url) {
+            guard CarrierRules.isVersionPath(p.path), FileManager.default.fileExists(atPath: URL(fileURLWithPath: p.folder).appendingPathComponent(p.path).path) else {
+                Self.removePending(p, at: url); continue
+            }
+            // Small beside a big upload: runs at once and never speaks (JobNotificationRules).
+            let jid = "version:\(p.folder)/\(p.path)"
+            JobCenter.shared.add(JobItem(id: jid, kind: .versionUpload, title: (p.folder as NSString).lastPathComponent, state: .running,
+                                         progress: 0), controls: JobCenter.Controls())
+            do {
+                _ = try await direct.sendVersion(p, byName: byName, save: { Self.updatePending($0, at: url) })
+                Self.removePending(p, at: url)
+                directNotes[p.folder] = nil
+                JobCenter.shared.finish(jid)
+                if let sid = Optional(p.sessionID) { Task { await self.refreshVersions(sessionID: sid) } }
+            } catch is CancellationError {
+                JobCenter.shared.remove(jid)
+            } catch let waiting as DirectNotActive {
+                JobCenter.shared.remove(jid)
+                let row = LibraryClient.shared.rows.first { $0.id == p.sessionID }
+                directNotes[p.folder] = waiting.grant.flatMap { DirectEditRules.grantLine($0, owner: row?.ownerName ?? "", person: "", forOwner: false) }
+                    ?? DirectEditRules.queuedLine
+            } catch {
+                JobCenter.shared.remove(jid)
+                let problem = ShareProblemRules.map(error: error)
+                switch DirectEditRules.afterFailure(problem) {
+                case .keep(let note): directNotes[p.folder] = note
+                case .drop:
+                    Self.removePending(p, at: url)
+                    shareProblems[p.folder] = problem.message
+                }
+            }
+        }
+    }
+
+    /// The versions list of a session read again after this Mac registered one.
+    private func refreshVersions(sessionID: String) async {
+        guard let info = try? await carrier.packageInfo(sessionID: sessionID) else { return }
+        if records.contains(where: { $0.sessionID == sessionID }) { ownPackages[sessionID] = info } else { packageInfos[sessionID] = info }
+    }
+
+    nonisolated private static func loadPending(_ url: URL) -> [DirectVersionJob] {
+        guard let d = try? Data(contentsOf: url) else { return [] }
+        return (try? JSONDecoder().decode([DirectVersionJob].self, from: d)) ?? []
+    }
+
+    nonisolated private static let pendingLock = NSLock()
+
+    nonisolated private static func updatePending(_ job: DirectVersionJob, at url: URL) {
+        pendingLock.lock(); defer { pendingLock.unlock() }
+        var list = loadPending(url)
+        if let i = list.firstIndex(where: { $0.folder == job.folder && $0.path == job.path }) { list[i] = job }
+        savePending(list, to: url)
+    }
+
+    nonisolated private static func removePending(_ job: DirectVersionJob, at url: URL) {
+        pendingLock.lock(); defer { pendingLock.unlock() }
+        savePending(loadPending(url).filter { !($0.folder == job.folder && $0.path == job.path) }, to: url)
+    }
+
+    nonisolated private static func savePending(_ list: [DirectVersionJob], to url: URL) {
+        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        if list.isEmpty { try? FileManager.default.removeItem(at: url) } else if let d = try? JSONEncoder().encode(list) { try? d.write(to: url, options: .atomic) }
+    }
+
+    // MARK: renders sent to the session (W169)
+
+    /// What the Export sheet may offer for a session folder: the session it belongs to, when this account may send a render to it.
+    func renderOffer(forFolder path: String) -> (sessionID: String, title: String)? {
+        guard AccountStore.shared.isSignedIn, isConnected else { return nil }
+        let sid = records.first { $0.folderPath == path && $0.sessionID != nil }?.sessionID
+            ?? received.first { $0.localFolder == path && !$0.hidden }?.sessionID
+        guard let sid, let row = LibraryClient.shared.rows.first(where: { $0.id == sid }),
+              DirectEditRules.canSendRender(isOwner: row.mine, canEdit: row.canEdit, grant: row.edit, copyReady: row.cloud?.ready == true) else { return nil }
+        return (sid, row.title)
+    }
+
+    /// The person's own edit-access line for a session, when it is not active (nil otherwise).
+    func editLine(forSession id: String) -> String? {
+        guard let row = LibraryClient.shared.rows.first(where: { $0.id == id }), !row.mine, row.canEdit, let g = row.edit else { return nil }
+        return DirectEditRules.grantLine(g, owner: row.ownerName, person: "", forOwner: false)
+    }
+
+    func refreshRenders(sessionID: String) async {
+        if let list = try? await carrier.renders(sessionID: sessionID) { renderLists[sessionID] = list }
+    }
+
+    /// "Use for preview and YouTube" (owner or Can edit): the service remembers the choice for the web preview and YouTube.
+    func usePlay(sessionID: String, source: String) async {
+        do { try await carrier.setPlay(sessionID: sessionID, source: source) }
+        catch { problem = ShareProblemRules.map(error: error); return }
+        await refreshRenders(sessionID: sessionID)
+    }
+
+    private func installRenderRelay() {
+        guard renderObserver == nil else { return }
+        renderObserver = NotificationCenter.default.addObserver(forName: .renderFinished, object: nil, queue: .main) { [weak self] n in
+            guard let file = n.object as? URL, n.userInfo?["send"] as? Bool == true, let folder = n.userInfo?["folder"] as? String else { return }
+            let seconds = n.userInfo?["seconds"] as? Double
+            let version = n.userInfo?["versionId"] as? String
+            MainActor.assumeIsolated { self?.sendRender(file: file, folder: folder, lengthSeconds: seconds, versionId: version) }
+        }
+    }
+
+    /// Queues the exported video for the session's `renders/` folder as an Activity job; it survives a restart.
+    func sendRender(file: URL, folder: String, lengthSeconds: Double?, versionId: String? = nil) {
+        guard let offer = renderOffer(forFolder: folder),
+              let size = (try? FileManager.default.attributesOfItem(atPath: file.path))?[.size] as? NSNumber else { return }
+        let job = RenderUploadJob(sessionID: offer.sessionID, folder: folder, file: file.path, title: offer.title,
+                                  remoteName: DirectEditRules.renderFileName(localName: file.lastPathComponent, at: Date()),
+                                  size: size.int64Value, lengthSeconds: lengthSeconds, versionId: versionId)
+        Self.updateRender(job, at: rendersURL, insert: true)
+        startRender(job)
+    }
+
+    /// At launch and after WorkDrive connects: renders that were on their way carry on.
+    func resumeRenders() async {
+        let waiting = Self.loadRenders(rendersURL)
+        guard !waiting.isEmpty, AccountStore.shared.isSignedIn else { return }
+        if !isConnected { await refreshConnection() }
+        guard isConnected else { return }
+        for j in waiting where FileManager.default.fileExists(atPath: j.file) { startRender(j) }
+        for j in waiting where !FileManager.default.fileExists(atPath: j.file) { Self.removeRender(j, at: rendersURL) }
+    }
+
+    private func startRender(_ job: RenderUploadJob) {
+        let id = job.jobID
+        guard !JobCenter.shared.isActive(id) else { return }
+        var item = JobItem(id: id, kind: .renderUpload, title: job.title, state: .queued)
+        item.sessionPath = job.folder
+        item.outputPath = job.file
+        var controls = JobCenter.Controls()
+        controls.cancel = { [weak self] in self?.cancelRenderUpload(file: job.file) }
+        controls.retry = { [weak self] in
+            guard let self, let j = Self.loadRenders(self.rendersURL).first(where: { $0.file == job.file }) else { return }
+            self.startRender(j)
+        }
+        controls.start = { [weak self] in self?.runRender(file: job.file) }
+        JobCenter.shared.add(item, controls: controls)
+    }
+
+    private func runRender(file: String) {
+        let url = rendersURL
+        guard let job = Self.loadRenders(url).first(where: { $0.file == file }) else { JobCenter.shared.remove("render-up:" + file); return }
+        let id = job.jobID
+        let ctl = TransferControl()
+        let task = Task { [weak self] in
+            guard let self else { return }
+            defer { renderTasks[id] = nil }
+            do {
+                _ = try await direct.sendRender(job, control: ctl, save: { Self.updateRender($0, at: url) },
+                                                progress: { done, total in
+                    Task { @MainActor in JobCenter.shared.update(id, progress: total > 0 ? Double(done) / Double(total) : 0, bytesDone: done, bytesTotal: total) }
+                })
+                Self.removeRender(job, at: url)
+                JobCenter.shared.finish(id, note: "People with the session can play it and publish it.")
+                await LibraryClient.shared.refresh()
+            } catch is CancellationError {
+                let latest = Self.loadRenders(url).first { $0.file == file } ?? job
+                await direct.cancelRender(latest)
+                Self.removeRender(job, at: url)
+                JobCenter.shared.remove(id)
+            } catch let waiting as DirectNotActive {
+                let row = LibraryClient.shared.rows.first { $0.id == job.sessionID }
+                let why = waiting.grant.flatMap { DirectEditRules.grantLine($0, owner: row?.ownerName ?? "", person: "", forOwner: false) } ?? DirectEditRules.queuedLine
+                JobCenter.shared.fail(id, reason: why)
+            } catch {
+                let problem = ShareProblemRules.map(error: error)
+                if DirectEditRules.afterFailure(problem) == .drop { Self.removeRender(job, at: url) }
+                JobCenter.shared.fail(id, reason: problem.message, network: problem == .noNetwork)
+            }
+        }
+        renderTasks[id] = (task, ctl)
+    }
+
+    /// Cancel from the Activity row: a running send stops (its task trashes the partial file); one that waits or failed is cleaned up now.
+    private func cancelRenderUpload(file: String) {
+        let id = "render-up:" + file
+        if let (task, ctl) = renderTasks[id] { ctl.cancel(); task.cancel(); return }
+        let url = rendersURL
+        guard let job = Self.loadRenders(url).first(where: { $0.file == file }) else { return }
+        Self.removeRender(job, at: url)
+        Task { await direct.cancelRender(job) }
+    }
+
+    nonisolated private static let rendersLock = NSLock()
+
+    nonisolated private static func loadRenders(_ url: URL) -> [RenderUploadJob] {
+        guard let d = try? Data(contentsOf: url) else { return [] }
+        return (try? JSONDecoder().decode([RenderUploadJob].self, from: d)) ?? []
+    }
+
+    nonisolated private static func updateRender(_ job: RenderUploadJob, at url: URL, insert: Bool = false) {
+        rendersLock.lock(); defer { rendersLock.unlock() }
+        var list = loadRenders(url)
+        if let i = list.firstIndex(where: { $0.file == job.file }) { list[i] = job } else if insert { list.append(job) }
+        saveRenders(list, to: url)
+    }
+
+    nonisolated private static func removeRender(_ job: RenderUploadJob, at url: URL) {
+        rendersLock.lock(); defer { rendersLock.unlock() }
+        saveRenders(loadRenders(url).filter { $0.file != job.file }, to: url)
+    }
+
+    nonisolated private static func saveRenders(_ list: [RenderUploadJob], to url: URL) {
+        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        if list.isEmpty { try? FileManager.default.removeItem(at: url) } else if let d = try? JSONEncoder().encode(list) { try? d.write(to: url, options: .atomic) }
+    }
+
+    private func installVersionRelay() {
+        guard versionObserver == nil else { return }
+        versionObserver = NotificationCenter.default.addObserver(forName: .takeVersionSaved, object: nil, queue: .main) { [weak self] n in
+            guard let take = n.object as? URL, let id = n.userInfo?["id"] as? String else { return }
+            MainActor.assumeIsolated { self?.versionSaved(take: take, versionID: id) }
+        }
+    }
+}
+
+/// Keeps `SharedListRules` (which also compiles in the tests) out of the main-actor class body.
+enum ShareListRulesAccess {
+    static func needs(_ last: Date?) -> Bool { SharedListRules.needsRefresh(last: last, now: Date()) }
+}

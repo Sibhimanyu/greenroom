@@ -20,6 +20,10 @@ import re, sys, pathlib
 # callback name -> why it only ever fires on the main thread (the callee is @MainActor, a window/control, a main-queue
 # timer or notification, or a Zoom SDK delegate, which the SDK calls on main).
 MAIN_ONLY = {
+    "retry": "JobCenter is @MainActor and calls a job's Controls closures only from its own methods (Try again, a network return)",
+    "onConnected": "YouTubeConnectionStore is @MainActor and fires it from refresh(), on main",
+    "legacyCredentials": "YouTubeConnectionStore and its token lookup are @MainActor; the provider is @MainActor too",
+    "start": "JobCenter is @MainActor and calls a job's start closure only from schedule(), on main",
     "onSelfViewPlaced": "LayoutEngine is @MainActor and fires it from placeRecordWindows, a main-thread placing pass",
     "logEvents": "QuestionsService is @MainActor and calls it from its own methods (the one place its list is replaced)",
     "takeClock": "QuestionsService is @MainActor and reads it in setQuestions; the recorder call takes its own lock",
@@ -31,6 +35,7 @@ MAIN_ONLY = {
     "handler": "NSEvent local key monitor: delivered on the main thread",
     # Callee is @MainActor or a window/control: UI events and main-queue work.
     "onChange": "SecondCamera.reevaluate runs from want/letGo/update, all called on main (R66.3)",
+    "onPlaceChange": "HopProjector is @MainActor and fires it from choose(), on main",
     "onOpenChange": "RoomScreen is @MainActor; it fires this from open/close on main",
     "onOpenAsWindow": "RecordSelfViewHost is @MainActor; the bubble's button fires it on main",
     "onWindowClosed": "RecordSelfViewHost is @MainActor; windowWillClose fires it on main",

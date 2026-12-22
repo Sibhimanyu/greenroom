@@ -27,8 +27,8 @@ test('demo mode only on localhost and 127.0.0.1 at #demo', () => {
 });
 
 test('the presenter link carries the team code, grouped or not', () => {
-  assert.strictEqual(R.presenterLink('205236'), 'https://greenroom.onslate.in/present/#205236');
-  assert.strictEqual(R.presenterLink('205 236'), 'https://greenroom.onslate.in/present/#205236');
+  assert.strictEqual(R.presenterLink('205236'), 'https://greenroom.catalystappsail.in/present/#205236');
+  assert.strictEqual(R.presenterLink('205 236'), 'https://greenroom.catalystappsail.in/present/#205236');
   assert.strictEqual(R.presenterLink('205236', 'https://greenroom.catalystappsail.in'), 'https://greenroom.catalystappsail.in/present/#205236');
   assert.strictEqual(R.presenterLink('205236', 'https://greenroom-50047860247.development.catalystappsail.in'), 'https://greenroom-50047860247.development.catalystappsail.in/present/#205236');
   assert.strictEqual(R.presenterLink('2052', 'https://greenroom.catalystappsail.in'), '');
@@ -37,7 +37,7 @@ test('the presenter link carries the team code, grouped or not', () => {
 });
 
 test('tiles: projector, join card, clear (only with a question up), note, Clip, Add a presenter; never slide steps', () => {
-  const base = { recording: false, clip: { available: true, reason: null }, projector: { title: 'Projector', lit: false, enabled: true }, showJoinCard: false, presenter: {} };
+  const base = { recording: false, clip: { available: true, reason: null }, projector: { title: 'Audience screen', lit: false, enabled: true }, showJoinCard: false, presenter: {} };
   let t = R.tiles(base);
   assert.deepStrictEqual(t.tiles.map((x) => x.id), ['projector', 'joincard', 'note', 'clip', 'addslide', 'presenter']);
   assert.strictEqual(t.step, null);
@@ -45,7 +45,7 @@ test('tiles: projector, join card, clear (only with a question up), note, Clip, 
   assert.strictEqual(t.tiles.find((x) => x.id === 'marker'), undefined, 'Add marker is gone');
   const clipTile = t.tiles.find((x) => x.id === 'clip');
   assert.deepStrictEqual([clipTile.title, clipTile.sub, clipTile.enabled, clipTile.local, clipTile.act], ['Clip', 'Save the last few minutes', true, 'clipSheet', undefined]);
-  t = R.tiles(Object.assign({}, base, { recording: true, projector: { title: 'Projector', lit: true, enabled: true }, shownQuestion: { text: 'Why?' }, showJoinCard: true,
+  t = R.tiles(Object.assign({}, base, { recording: true, projector: { title: 'Audience screen', lit: true, enabled: true }, shownQuestion: { text: 'Why?' }, showJoinCard: true,
     presenter: { slide: { current: 4, count: 12 }, prevTarget: 3, nextTarget: 5 } }));
   assert.deepStrictEqual(t.tiles.map((x) => x.id), ['projector', 'joincard', 'clear', 'note', 'clip', 'addslide', 'presenter']);
   assert.ok(t.tiles[0].on && t.tiles[1].on && t.tiles.find((x) => x.id === 'clip').enabled);
@@ -58,8 +58,8 @@ test('the strip words: recording and presenter', () => {
   assert.deepStrictEqual(R.recordWords({ recording: false }), { on: false, paused: false, text: 'Not recording' });
   assert.deepStrictEqual(R.recordWords({ recording: true, paused: true }), { on: true, paused: true, text: 'Paused' });
   assert.strictEqual(R.recordWords({ recording: false, countingDown: true }).text, 'Starting\u2026');
-  const on = { connected: true, phase: "streaming", text: 'Priya\u2019s MacBook \u00B7 Presenting on the room screen' };
-  assert.strictEqual(R.presenterWords({ presenter: on }), 'Priya\u2019s MacBook \u00B7 on the room screen');
+  const on = { connected: true, phase: "streaming", text: 'Priya\u2019s MacBook \u00B7 Presenting on the audience screen' };
+  assert.strictEqual(R.presenterWords({ presenter: on }), 'Priya\u2019s MacBook \u00B7 on the audience screen');
   assert.ok(!/slide|\d\/\d/i.test(R.presenterWords({ presenter: Object.assign({ slide: { current: 4, count: 12 } }, on) })));
   assert.strictEqual(R.presenterWords({ presenter: {} }), 'Waiting for a presenter');
   assert.strictEqual(R.presenterWords({ presenter: { phase: 'waiting', connected: false } }), 'Waiting for a presenter');
@@ -67,7 +67,7 @@ test('the strip words: recording and presenter', () => {
 });
 
 test('presenterShort: the name and a dot state, never slide counts', () => {
-  assert.deepStrictEqual(R.presenterShort({ presenter: { connected: true, phase: 'streaming', text: 'Priya\u2019s MacBook \u00B7 Presenting on the room screen' } }), { text: 'Priya\u2019s MacBook', state: 'live' });
+  assert.deepStrictEqual(R.presenterShort({ presenter: { connected: true, phase: 'streaming', text: 'Priya\u2019s MacBook \u00B7 Presenting on the audience screen' } }), { text: 'Priya\u2019s MacBook', state: 'live' });
   assert.deepStrictEqual(R.presenterShort({ presenter: {} }), { text: 'No presenter', state: 'none' });
   assert.strictEqual(R.presenterShort({ presenter: { knock: { label: 'Safari' }, connected: false } }).state, 'knock');
 });
@@ -233,7 +233,7 @@ test('actions: shape fits the server rules, and args cannot override id/rev/type
   assert.strictEqual(R.makeAction('record', null, undefined, 'i').rev, 0);
   assert.strictEqual(R.makeAction('record', {}, 1, 'a b/c!' + 'z'.repeat(80)).id.length, 64);
   // every type the page sends is one the server accepts
-  for (const t of ['record', 'togglePause', 'stopRecording', 'keepRecording', 'end', 'usePresentation', 'stopPresenting', 'clearQuestion', 'startFresh', 'toggleProjector', 'toggleSlideCamera', 'removePresenter']) {
+  for (const t of ['record', 'togglePause', 'stopRecording', 'keepRecording', 'usePresentation', 'stopPresenting', 'clearQuestion', 'startFresh', 'toggleProjector', 'removePresenter']) {
     assert.ok(A.validateAction(R.makeAction(t, {}, 1, 'i1')).ok, t);
   }
   const good = [['toggleCamera', { cameraId: 'c1' }], ['pickLayout', { preset: 'p' }], ['goToSlide', { to: 2 }], ['setJoinCard', { on: true }], ['setMacSound', { on: false }],
@@ -284,7 +284,7 @@ test('uploads: size, type, and 256 KB chunks that cover the file exactly', () =>
 const snap = (o) => Object.assign({
   recording: false, paused: false, countingDown: false, saving: false, takeBusy: false, takeStartedAt: null, endAsk: null,
   presenter: { phase: 'waiting', slide: null, prevTarget: null, nextTarget: null, knock: null, inRecording: false },
-  projector: { title: 'Projector', lit: false, enabled: true, help: '' }, pauseHelp: 'Pause recording',
+  projector: { title: 'Audience screen', lit: false, enabled: true, help: '' }, pauseHelp: 'Pause recording',
 }, o);
 
 test('controls mirror the snapshot', () => {
@@ -431,9 +431,9 @@ test('the Top / New switch and vote counts exist only while everyone sees all qu
 test('notes need an open take (rolling or paused)', () => {
   assert.strictEqual(R.notesBlock({ recording: true, paused: false, saving: false }), null);
   assert.strictEqual(R.notesBlock({ recording: true, paused: true, saving: false }), null);
-  assert.strictEqual(R.notesBlock({ recording: false }), 'Start recording to add notes.');
-  assert.strictEqual(R.notesBlock({ recording: false, saving: true }), 'Start recording to add notes.');
-  assert.strictEqual(R.notesBlock(null), 'Start recording to add notes.');
+  assert.strictEqual(R.notesBlock({ recording: false }), 'Start recording to add feedback.');
+  assert.strictEqual(R.notesBlock({ recording: false, saving: true }), 'Start recording to add feedback.');
+  assert.strictEqual(R.notesBlock(null), 'Start recording to add feedback.');
 });
 
 test('Clip: the tile says why it is off, a Mac without Clip says so, and the sheet offers 1, 2 and 5 minutes', () => {
@@ -513,4 +513,584 @@ test('a server restart: the page knocks again every 3 s for 90 s while the Mac m
   assert.strictEqual(R.vanishedStillWaiting(50000, 49999), true);
   assert.strictEqual(R.vanishedStillWaiting(50000, 50000), false);
   assert.strictEqual(R.failKind(404), 'ended');   // the page treats this as "the room vanished" before it says the session ended
+});
+
+// ---------- Notes thread and private messages (stage-cohost C8, C9)
+const T0 = Date.UTC(2026, 11, 18, 12, 31);
+const ME = { id: 'me', role: 'cohost' }, HOST = { id: 'host', role: 'host' };
+const NOTES = [
+  { id: 'n2', by: { id: 'host', name: 'Meera S', role: 'host' }, text: 'Slide 3 is next', at: T0 + 60000, take: 252, editedAt: null },
+  { id: 'n1', by: { id: 'me', name: 'Ravi K', role: 'cohost' }, text: 'Echo on the mic', at: T0, take: null, editedAt: T0 + 5000 },
+  { id: 'n3', by: { id: 'c2', name: 'Arjun P', role: 'cohost' }, text: 'Gone', at: T0 + 120000, take: 3700, editedAt: null, deleted: true },
+  { id: 'n4', by: { id: 'c2', name: 'Arjun P', role: 'cohost' }, text: 'Q4 is a good one', at: T0 + 180000, take: 3700, editedAt: null },
+];
+
+test('note permissions: authors edit their own, the host edits any, a co-host never edits another person\'s', () => {
+  assert.strictEqual(R.canEdit(NOTES[1], ME), true);
+  assert.strictEqual(R.canEdit(NOTES[0], ME), false);
+  assert.strictEqual(R.canEdit(NOTES[0], HOST), true);
+  assert.strictEqual(R.canEdit(NOTES[1], HOST), true);
+  assert.strictEqual(R.canEdit(null, ME), false);
+  assert.strictEqual(R.canEdit(NOTES[1], null), false);
+  assert.strictEqual(R.canEdit(NOTES[1], { id: undefined, role: 'cohost' }), false);
+});
+
+test('note rows: oldest first, deleted hidden, author label, wall-clock time and the take chip', () => {
+  const rows = R.noteRows(NOTES, ME, { locale: 'en-GB', timeZone: 'UTC' });
+  assert.deepStrictEqual(rows.map((r) => r.id), ['n1', 'n2', 'n4']);
+  const [mine, host, other] = rows;
+  assert.deepStrictEqual([mine.label, mine.isMe, mine.isHost, mine.time, mine.take, mine.takeText, mine.edited, mine.canEdit], ['You', true, false, '12:31', null, '', true, true]);
+  assert.deepStrictEqual([host.label, host.isMe, host.isHost, host.time, host.take, host.takeText, host.edited, host.canEdit], ['Meera S', false, true, '12:32', '04:12', 'at 04:12 in the take', false, false]);
+  assert.deepStrictEqual([other.label, other.initial, other.take, other.canEdit], ['Arjun P', 'A', '1:01:40', false]);
+  assert.strictEqual(R.noteRows(NOTES, HOST, { timeZone: 'UTC' }).every((r) => r.canEdit), true, 'the host may edit every note');
+  assert.deepStrictEqual(R.noteRows(null, ME), []);
+});
+
+test('take stamps are mm:ss, and h:mm:ss from an hour', () => {
+  assert.strictEqual(R.takeStamp(0), '00:00'); assert.strictEqual(R.takeStamp(252), '04:12'); assert.strictEqual(R.takeStamp(3599.9), '59:59'); assert.strictEqual(R.takeStamp(3725), '1:02:05');
+  assert.strictEqual(R.wallClock(Date.UTC(2026, 0, 1, 0, 5), { locale: 'en-GB', timeZone: 'UTC' }), '0:05');
+  assert.strictEqual(R.wallClock(Date.UTC(2026, 0, 1, 0, 5), { locale: 'en-US', timeZone: 'UTC' }).replace(/\s/g, ' '), '12:05 AM');
+});
+
+test('note and message actions are told apart by note id and recipient', () => {
+  assert.notStrictEqual(R.actionKey('noteDelete', { noteId: 'a' }), R.actionKey('noteDelete', { noteId: 'b' }));
+  assert.notStrictEqual(R.actionKey('dm', { to: 'host' }), R.actionKey('dm', { to: 'c2' }));
+  assert.strictEqual(R.noteOk('  '), false); assert.strictEqual(R.noteOk('hi'), true);
+});
+
+test('message unread counting: only theirs, only when that thread is not in view, never twice for one id', () => {
+  let s = R.dmStore();
+  const m = (id, from, to, at) => ({ id, from, to, text: 't' + id, at });
+  s = R.dmIngest(s, m('1', 'c2', 'me', 1), 'me', null);
+  s = R.dmIngest(s, m('2', 'c2', 'me', 2), 'me', null);
+  s = R.dmIngest(s, m('3', 'host', 'me', 3), 'me', null);
+  assert.deepStrictEqual(s.unread, { c2: 2, host: 1 });
+  assert.strictEqual(R.dmUnreadTotal(s), 3);
+  s = R.dmIngest(s, m('2', 'c2', 'me', 2), 'me', null);
+  assert.strictEqual(R.dmUnreadTotal(s), 3, 'a repeat id is ignored');
+  assert.strictEqual(s.threads.c2.length, 2);
+  s = R.dmIngest(s, m('4', 'me', 'c2', 4), 'me', null);
+  assert.strictEqual(R.dmUnreadTotal(s), 3, 'our own message is never unread');
+  assert.deepStrictEqual(s.threads.c2.map((x) => x.id), ['1', '2', '4']);
+  s = R.dmIngest(s, m('5', 'c2', 'me', 5), 'me', 'c2');
+  assert.strictEqual(s.unread.c2, 2, 'the open thread in view does not count');
+  s = R.dmRead(s, 'c2');
+  assert.deepStrictEqual(s.unread, { host: 1 });
+  assert.strictEqual(R.dmRead(s, 'nobody'), s);
+  assert.strictEqual(R.dmIngest(s, { id: 'x' }, 'me', null), s, 'a malformed message changes nothing');
+});
+
+test('peer list: host first, other co-hosts in order, never yourself, people who left are marked', () => {
+  let s = R.dmStore();
+  s = R.dmRemember(s, [{ id: 'me', name: 'Ravi K' }, { id: 'c2', name: 'Arjun P' }, { id: 'c3', name: 'Zoya' }]);
+  s = R.dmIngest(s, { id: '1', from: 'c3', to: 'me', text: 'bye', at: 1 }, 'me', null);
+  s = R.dmIngest(s, { id: '2', from: 'host', to: 'me', text: 'Ready?', at: 2 }, 'me', null);
+  s = R.dmIngest(s, { id: '3', from: 'me', to: 'c2', text: 'Hi', at: 3 }, 'me', null);
+  const list = R.peerList('Meera S', [{ id: 'me', name: 'Ravi K' }, { id: 'c2', name: 'Arjun P' }], 'me', s);
+  assert.deepStrictEqual(list.map((p) => p.id), ['host', 'c2', 'c3']);
+  assert.deepStrictEqual(list.map((p) => p.name), ['Meera S', 'Arjun P', 'Zoya']);
+  assert.deepStrictEqual(list.map((p) => p.left), [false, false, true]);
+  assert.deepStrictEqual(list.map((p) => p.unread), [1, 0, 1]);
+  assert.deepStrictEqual(list[1].last, { text: 'Hi', at: 3, mine: true });
+  assert.strictEqual(list.find((p) => p.id === 'me'), undefined);
+  assert.strictEqual(R.peerList(null, [], 'me', null)[0].name, 'Host');
+  assert.deepStrictEqual(R.peerList('Meera S', [{ id: 'c2', name: 'Arjun P' }], 'host', null).map((p) => p.id), ['c2'], 'the host sees only co-hosts');
+});
+
+test('the composer: disabled with the reason for someone who left; Enter sends, Shift+Enter does not', () => {
+  assert.deepStrictEqual(R.dmComposer({ name: 'Arjun', left: false }), { enabled: true, reason: '' });
+  const gone = R.dmComposer({ name: 'Zoya', left: true });
+  assert.strictEqual(gone.enabled, false); assert.match(gone.reason, /Zoya left the session/);
+  assert.strictEqual(R.dmComposer(null).enabled, false);
+  assert.strictEqual(R.enterSends('Enter', false, false), true);
+  assert.strictEqual(R.enterSends('Enter', true, false), false);
+  assert.strictEqual(R.enterSends('Enter', false, true), false);
+  assert.strictEqual(R.enterSends('a', false, false), false);
+  assert.strictEqual(R.dmOk(' '), false); assert.strictEqual(R.dmOk('x'.repeat(R.DM_MAX + 1)), false); assert.strictEqual(R.dmOk('hello'), true);
+});
+
+test('the message toast shows the name and the first words', () => {
+  assert.strictEqual(R.dmToast('Meera', 'Ready when you are'), 'Meera: Ready when you are');
+  const t = R.dmToast('Meera', 'Could you put the agenda slide up as soon as Priya finishes sharing her screen please');
+  assert.ok(t.startsWith('Meera: Could you put the agenda') && t.endsWith('…') && t.length < 64, t);
+});
+
+// ---------- Roles (C10)
+test('role capabilities: operators run everything, moderators only the questions, notes and messages', () => {
+  const stage = ['record', 'layout', 'screen', 'slides', 'presenter', 'addPresenter', 'projector', 'clip', 'cameras', 'sound', 'startFresh', 'levels', 'fullPreview'];
+  const talk = ['questions', 'questionShow', 'notes', 'messages', 'joinCard'];
+  talk.forEach((c) => { ['host', 'operator', 'moderator'].forEach((r) => assert.strictEqual(R.can(r, c), true, r + ' ' + c)); });
+  stage.forEach((c) => { assert.strictEqual(R.can('operator', c), true, 'operator ' + c); assert.strictEqual(R.can('host', c), true); assert.strictEqual(R.can('moderator', c), false, 'moderator ' + c); });
+  assert.strictEqual(R.can('stranger', 'questions'), false); assert.strictEqual(R.can(undefined, 'record'), false);
+  assert.strictEqual(R.can('moderator', 'addPresenter'), false, 'a moderator cannot add a presenter');
+  assert.strictEqual(R.can('moderator', 'preview'), false, 'a moderator never sees the live feed');
+  assert.strictEqual(R.can('moderator', 'levels'), false);
+  ['host', 'operator'].forEach((r) => assert.strictEqual(R.can(r, 'preview'), true, r + ' preview'));
+});
+
+test('role words and the default: no role, or an unknown one, is the least privileged (moderator)', () => {
+  assert.deepStrictEqual(['host', 'operator', 'moderator'].map(R.roleLabel), ['Host', 'Operator', 'Moderator']);
+  assert.strictEqual(R.roleOf(undefined), 'moderator'); assert.strictEqual(R.roleOf('operator'), 'operator'); assert.strictEqual(R.roleOf('moderator'), 'moderator'); assert.strictEqual(R.roleOf('weird'), 'moderator'); assert.strictEqual(R.roleOf('host'), 'host');
+  assert.strictEqual(R.youText('moderator'), 'You · Moderator');
+  assert.match(R.NEEDS_OPERATOR, /needs an operator/);
+});
+
+test('seats: 2 operators at once; moderators have no cap and show a plain count', () => {
+  const crew = (ops, mods) => [].concat(Array(ops).fill({ role: 'operator' }), Array(mods).fill({ role: 'moderator' }));
+  assert.strictEqual(R.seatsLeft([], 'operator'), 2); assert.strictEqual(R.seatsLeft([], 'moderator'), Infinity, 'no cap on moderators');
+  assert.strictEqual(R.seatsLeft(crew(1, 3), 'operator'), 1); assert.strictEqual(R.seatsLeft(crew(1, 3), 'moderator'), Infinity);
+  assert.strictEqual(R.seatsLeft(crew(2, 0), 'operator'), 0); assert.strictEqual(R.seatsLeft(crew(5, 0), 'operator'), 0, 'never below zero');
+  assert.strictEqual(R.seatsLeft([{}], 'operator'), 2, 'no role counts as moderator, so it takes no operator seat');
+  assert.strictEqual(R.seatsLeft(crew(0, 40), 'moderator'), Infinity); assert.strictEqual(R.seatsLeft(null, 'bogus'), 0);
+  assert.strictEqual(R.seatsText(crew(2, 3)), 'Operators 2 of 2 · Moderators 3');
+});
+
+test('a moderator\'s top bar reads the recording as words', () => {
+  assert.strictEqual(R.recordReadout({ recording: true }, '12:04'), 'Recording 12:04');
+  assert.strictEqual(R.recordReadout({ recording: true, paused: true }, '12:04'), 'Paused 12:04');
+  assert.strictEqual(R.recordReadout({ recording: false }, '0:00'), 'Not recording');
+});
+
+test('peer list carries each person\'s role (none means moderator)', () => {
+  const l = R.peerList('Meera S', [{ id: 'a', name: 'A', role: 'moderator' }, { id: 'b', name: 'B' }], 'me', null);
+  assert.deepStrictEqual(l.map((p) => p.role), ['host', 'moderator', 'moderator']);
+});
+
+// ---------- crew sync (docs/specs/crew-catalyst-sync.md)
+const note = (id, seq, o) => Object.assign({ kind: 'note', seq, id, by: { id: 'me', name: 'Ravi', role: 'operator' }, text: 't' + id, at: 1000 * seq, take: null, editedAt: null, deleted: false }, o);
+const msg = (id, seq, from, to, text) => ({ kind: 'message', seq, id, from: { id: from, name: from, role: 'operator' }, to, text, at: 1000 * seq });
+
+test('K3 records: upsert by id, an older seq never overwrites, a tombstone hides and a restore brings it back', () => {
+  let s = R.recStore();
+  s = R.recIngest(s, note('a', 1)); s = R.recIngest(s, note('b', 2));
+  assert.strictEqual(R.recNotes(s).length, 2); assert.strictEqual(s.last, '2'); assert.strictEqual(s.any, true);
+  const same = R.recIngest(s, note('a', 1, { text: 'old' }));
+  assert.strictEqual(same, s, 'a repeat changes nothing');
+  s = R.recIngest(s, note('a', 3, { text: 'edited', editedAt: 3000 }));
+  assert.strictEqual(R.recNotes(s).find((n) => n.id === 'a').text, 'edited');
+  assert.strictEqual(R.recIngest(s, note('a', 2, { text: 'stale' })).notes.a.text, 'edited', 'stale seq ignored');
+  s = R.recIngest(s, note('a', 4, { deleted: true, at: 1000 }));
+  assert.deepStrictEqual(R.noteRows(R.recNotes(s), { id: 'me', role: 'operator' }, { timeZone: 'UTC' }).map((r) => r.id), ['b']);
+  s = R.recIngest(s, note('a', 5, { deleted: false, at: 1000 }));
+  assert.deepStrictEqual(R.noteRows(R.recNotes(s), { id: 'me', role: 'operator' }, { timeZone: 'UTC' }).map((r) => r.id), ['a', 'b']);
+  assert.strictEqual(s.last, '5');
+  assert.strictEqual(R.recIngest(s, { kind: 'bogus', id: 'x', seq: 9 }), s);
+});
+
+test('K3 records: messages are kept apart from notes and turn into thread messages', () => {
+  const s = R.recIngestAll(null, [note('a', 1), msg('m1', 2, 'c2', 'me', 'hi'), msg('m2', 3, 'me', 'c2', 'yo')]);
+  assert.strictEqual(R.recNotes(s).length, 1);
+  assert.deepStrictEqual(R.recMessages(s).map((m) => [m.id, m.from, m.to, m.text]), [['m1', 'c2', 'me', 'hi'], ['m2', 'me', 'c2', 'yo']]);
+  const dm = R.recMessages(s).reduce((st, m) => R.dmIngest(st, m, 'me', null), R.dmStore());
+  assert.strictEqual(dm.unread.c2, 1); assert.strictEqual(dm.threads.c2.length, 2);
+});
+
+test('K3 records: notes come from records once any arrived, else from state.notes', () => {
+  const st = { notes: [note('old', 1)] };
+  assert.strictEqual(R.notesSource(R.recStore(), st)[0].id, 'old');
+  assert.strictEqual(R.notesSource(null, null).length, 0);
+  assert.strictEqual(R.notesSource(R.recIngest(R.recStore(), note('new', 1)), st)[0].id, 'new');
+  assert.strictEqual(R.notesSource(R.recIngest(R.recStore(), msg('m', 1, 'c2', 'me', 'x')), st).length, 0, 'once records flow, the server is the truth, even with no notes');
+});
+
+test('K4.3 outbox: no signal keeps it quietly sending, a refusal fails at once, server errors fail after three, success drops', () => {
+  const it = R.outboxItem('note', 'cid1', { text: 'hello' }, 5);
+  assert.deepStrictEqual([it.state, it.tries, it.kind, it.text], ['sending', 0, 'note', 'hello']);
+  assert.strictEqual(R.outboxAfter(it, { ok: true, status: 201 }).act, 'drop');
+  let r = R.outboxAfter(it, { ok: false, status: 0 });
+  assert.strictEqual(r.item.state, 'sending'); assert.strictEqual(r.item.tries, 0, 'no signal is not a try');
+  r = R.outboxAfter(it, { ok: false, status: 403, error: 'Only the author or the host can change this note.' });
+  assert.strictEqual(r.item.state, 'failed'); assert.strictEqual(r.item.error, 'Only the author or the host can change this note.');
+  let x = it; for (let i = 0; i < 2; i++) x = R.outboxAfter(x, { ok: false, status: 500 }).item;
+  assert.strictEqual(x.state, 'sending'); x = R.outboxAfter(x, { ok: false, status: 503 }).item;
+  assert.strictEqual(x.state, 'failed'); assert.strictEqual(x.text, 'hello', 'the typed words are kept');
+  assert.strictEqual(R.outboxRetry(x).state, 'sending'); assert.strictEqual(R.outboxRetry(x).tries, 0);
+  assert.strictEqual(R.outboxAfter(it, { ok: false, status: 429 }).item.tries, 1);
+});
+
+test('K4.3 outbox: keys by code and cid; resend is oldest first, only unsent and not already on the way', () => {
+  assert.strictEqual(R.outboxKey('205236', 'c1'), 'gr.cohost.out:205236:c1');
+  assert.strictEqual(R.outboxOwns('gr.cohost.out:205236:c1', '205236'), true);
+  assert.strictEqual(R.outboxOwns('gr.cohost.out:111111:c1', '205236'), false);
+  assert.strictEqual(R.outboxOwns('gr.cohost', '205236'), false);
+  const items = [R.outboxItem('note', 'b', {}, 20), R.outboxItem('message', 'a', {}, 10), Object.assign(R.outboxItem('note', 'f', {}, 5), { state: 'failed' }), R.outboxItem('note', 'c', {}, 30)];
+  assert.deepStrictEqual(R.outboxFlushable(items, new Set(['c'])).map((i) => i.cid), ['a', 'b']);
+});
+
+test('K4.3 outbox merge: unsent notes at the bottom as Sending, failed ones say so, edits and deletes show at once', () => {
+  const me = { id: 'me', role: 'operator', name: 'Ravi' }, notes = [note('a', 1), note('b', 2, { by: { id: 'c2', name: 'Arjun', role: 'operator' } })];
+  const ob = [R.outboxItem('note', 'k1', { text: 'new one' }, 5000), Object.assign(R.outboxItem('note', 'k2', { text: 'bad' }, 6000), { state: 'failed', error: 'Not sent.' })];
+  const rows = R.noteRowsWith(notes, ob, me, { timeZone: 'UTC' });
+  assert.deepStrictEqual(rows.map((r) => r.id), ['a', 'b', 'o:k1', 'o:k2']);
+  assert.deepStrictEqual(rows.slice(2).map((r) => [r.pending, r.label, r.canEdit]), [['sending', 'You', false], ['failed', 'You', false]]);
+  assert.strictEqual(rows[0].pending, undefined);
+  const edit = R.noteRowsWith(notes, [R.outboxItem('noteEdit', 'e', { noteId: 'a', text: 'changed' }, 9)], me, {});
+  assert.deepStrictEqual([edit[0].text, edit[0].edited, edit[0].pending], ['changed', true, 'sending']);
+  assert.deepStrictEqual(R.noteRowsWith(notes, [R.outboxItem('noteDelete', 'd', { noteId: 'a' }, 9)], me, {}).map((r) => r.id), ['b'], 'a delete hides it at once');
+  const failedDel = R.noteRowsWith(notes, [Object.assign(R.outboxItem('noteDelete', 'd', { noteId: 'a' }, 9), { state: 'failed' })], me, {});
+  assert.deepStrictEqual([failedDel.length, failedDel[0].pending], [2, 'failed']);
+  const gone = [note('a', 1, { deleted: true }), notes[1]];
+  assert.deepStrictEqual(R.noteRowsWith(gone, [R.outboxItem('noteRestore', 'r', { noteId: 'a' }, 9)], me, {}).map((r) => r.id), ['a', 'b'], 'undo shows it at once');
+});
+
+test('K4.3 outbox merge: unsent messages sit at the end of that person\'s thread only', () => {
+  const th = [{ id: 'm1', from: 'c2', to: 'me', text: 'hi', at: 1 }];
+  const ob = [R.outboxItem('message', 'k', { to: 'c2', text: 'later' }, 5), R.outboxItem('message', 'j', { to: 'host', text: 'elsewhere' }, 6), R.outboxItem('note', 'n', { text: 'x' }, 7)];
+  const t = R.dmThreadWith(th, ob, 'c2', 'me');
+  assert.deepStrictEqual(t.map((m) => [m.id, m.pending, m.from]), [['m1', undefined, 'c2'], ['o:k', 'sending', 'me']]);
+  assert.deepStrictEqual(R.dmThreadWith(null, [], 'c2', 'me'), []);
+});
+
+test('K5.2 the Mac offline: nothing known counts as online; controls and tiles fade with the reason; notes stay', () => {
+  assert.strictEqual(R.macOnline(null), true); assert.strictEqual(R.macOnline({ online: true }), true); assert.strictEqual(R.macOnline({ online: false }), false);
+  assert.strictEqual(R.needsMac('note'), false); assert.strictEqual(R.needsMac('message'), false); assert.strictEqual(R.needsMac('record'), true);
+  const st = { recording: true, presenter: { connected: true, phase: 'streaming' }, projector: { enabled: true, title: 'Audience screen' }, shownQuestion: { text: 'Why?' } };
+  const on = R.controls(st, true), off = R.controls(st, false);
+  assert.ok(on.pauseEnabled && on.stopEnabled && on.stopPresentingEnabled && on.removePresenterEnabled && on.projectorEnabled);
+  assert.ok(!off.pauseEnabled && !off.stopEnabled && !off.stopPresentingEnabled && !off.removePresenterEnabled && !off.projectorEnabled && !off.recordEnabled);
+  assert.strictEqual(off.pauseHelp, R.MAC_WAIT); assert.strictEqual(R.controls({ recording: false }, false).recordHelp, R.MAC_WAIT);
+  assert.strictEqual(R.controls(st).recordHelp, '', 'no argument means online');
+  const tiles = R.tiles(st, false).tiles;
+  const needs = tiles.filter((t) => t.id !== 'note' && t.id !== 'presenter');   // the QR is the server's, not the Mac's
+  assert.ok(needs.every((t) => !t.enabled && t.help === R.MAC_WAIT), 'every tile that needs the Mac is faded and says why');
+  assert.strictEqual(tiles.find((t) => t.id === 'note').enabled, true, 'notes keep working');
+  assert.ok(R.tiles(st, true).tiles.find((t) => t.id === 'joincard').enabled);
+  assert.match(R.MAC_OFFLINE, /Feedback and messages still save/);
+});
+
+test('K6.1 an action: busy until received, quiet until done; no received in 5 s is lost; 20 s after received is a timeout', () => {
+  let a = R.ackStart(1000);
+  assert.ok(R.ackBusy(a) && !R.ackQuiet(a));
+  assert.strictEqual(R.ackTick(a, 5999, true), a);
+  assert.strictEqual(R.ackTick(a, 6000, true).phase, 'lost');
+  assert.match(R.LOST_TEXT, /did not get that/);
+  a = R.ackReceived(a, 1400);
+  assert.ok(!R.ackBusy(a) && R.ackQuiet(a), 'other controls and this one are not spinning, just quiet');
+  assert.strictEqual(R.ackTick(a, 20000, true), a, 'the 5 s no longer applies');
+  assert.strictEqual(R.ackTick(a, 21400, true).phase, 'timeout');
+  assert.strictEqual(R.ackReceived(R.ackReceived(a, 9000), 9500).at, 1400, 'a second received changes nothing');
+  assert.strictEqual(R.ackDone().phase, 'done');
+  assert.strictEqual(R.ackTick(R.ackDone(), 99999, true).phase, 'done');
+  assert.strictEqual(R.ACK_TIMEOUT_MS, 20000);
+});
+
+test('K5.2 no per-button timeouts while the Mac is offline: the clocks stand still, then run from the moment it is back', () => {
+  let a = R.ackStart(0);
+  a = R.ackTick(a, 30000, false); assert.strictEqual(a.phase, 'sending');
+  assert.strictEqual(R.ackTick(a, 34000, true).phase, 'sending');
+  assert.strictEqual(R.ackTick(a, 35000, true).phase, 'lost');
+  let b = R.ackReceived(R.ackStart(0), 100);
+  b = R.ackTick(b, 60000, false); assert.strictEqual(b.phase, 'received');
+  assert.strictEqual(R.ackTick(b, 79999, true).phase, 'received');
+  assert.strictEqual(R.ackTick(b, 80000, true).phase, 'timeout');
+});
+
+test('roles: the UI gates with can(); a 403 for an operator action has fixed words', () => {
+  assert.strictEqual(R.can('moderator', 'record'), false); assert.strictEqual(R.can('operator', 'record'), true);
+  assert.strictEqual(R.can('moderator', 'notes'), true); assert.strictEqual(R.can('moderator', 'messages'), true);
+  assert.strictEqual(R.NEEDS_OPERATOR, 'That needs an operator.');
+  assert.strictEqual(R.failText(403, R.NEEDS_OPERATOR), 'That needs an operator.');
+  assert.strictEqual(R.roleOf('moderator'), 'moderator'); assert.strictEqual(R.roleOf(undefined), 'moderator');
+});
+
+test('shell: phone, tablet rail or desktop from the window size, landscape phones fold too', () => {
+  assert.strictEqual(R.shellFor(1440, 900), 'desktop');
+  assert.strictEqual(R.shellFor(1180, 820), 'tablet');
+  assert.strictEqual(R.shellFor(820, 1180), 'tablet');
+  assert.strictEqual(R.shellFor(390, 844), 'phone');
+  assert.strictEqual(R.shellFor(844, 390), 'phone');
+});
+
+test('two interfaces: nav, tabs, home and the picture per role', () => {
+  const ids = (l) => l.map((i) => i.id);
+  assert.deepStrictEqual(ids(R.navItems('operator')), ['stage', 'questions', 'notes', 'messages', 'crew']);
+  assert.deepStrictEqual(ids(R.navItems('moderator')), ['overview', 'questions', 'notes', 'messages', 'crew']);
+  assert.strictEqual(R.navItems('operator').find((i) => i.id === 'notes').label, 'Feedback');
+  assert.strictEqual(R.tabItems('moderator').find((i) => i.id === 'notes').label, 'Feedback');
+  assert.deepStrictEqual(ids(R.tabItems('operator')), ['stage', 'questions', 'notes', 'more']);
+  assert.deepStrictEqual(ids(R.tabItems('moderator')), ['overview', 'questions', 'notes', 'messages', 'crew']);
+  assert.strictEqual(R.homePage('operator'), 'stage'); assert.strictEqual(R.homePage('moderator'), 'overview');
+  assert.strictEqual(R.pageFor('moderator', 'stage', 'desktop'), 'overview');
+  assert.strictEqual(R.pipShows('moderator', 'notes', 'desktop', false), false);
+  assert.strictEqual(R.pipShows('operator', 'notes', 'desktop', false), true);
+  assert.strictEqual(R.pipShows('operator', 'stage', 'desktop', false), false);
+  assert.strictEqual(R.pipShows('operator', 'notes', 'desktop', true), false);
+});
+
+test('note reactions: chips in fixed order with counts and mine, toggle payload, optimistic apply', () => {
+  const chips = R.reactionChips({ done: [{ id: 'b', name: 'B' }], '+1': [{ id: 'a', name: 'A' }, { id: 'me', name: 'M' }] }, 'me');
+  assert.deepStrictEqual(chips.map((c) => [c.id, c.count, c.mine]), [['+1', 2, true], ['done', 1, false]]);
+  assert.deepStrictEqual(R.reactionPayload('c1', '+1', true), { cid: 'c1', reaction: '+1', on: true });
+  const on = R.applyReaction({}, { id: 'me', name: 'M' }, '+1', true);
+  assert.deepStrictEqual(on['+1'], [{ id: 'me', name: 'M' }]);
+  assert.strictEqual(R.reactionChips(R.applyReaction(on, { id: 'me', name: 'M' }, '+1', false), 'me').length, 0);
+  assert.strictEqual(R.topReaction({ '+1': [{ id: 'a' }, { id: 'b' }] }).count, 2);
+});
+
+test('questions go straight to the server: body per action, local update from the event, no Mac needed', () => {
+  assert.deepStrictEqual(R.questionBody('add', { text: 'hi' }, 'c1'), { action: 'add', cid: 'c1', text: 'hi' });
+  assert.deepStrictEqual(R.questionBody('show', { questionId: 'q1' }, 'c1'), { action: 'show', questionId: 'q1' });
+  assert.deepStrictEqual(R.questionBody('everyoneSees', { on: true }, 'c1'), { action: 'everyoneSees', on: true });
+  const st = { questions: [{ id: 'q1', status: 'new', text: 'a' }, { id: 'q2', status: 'new', text: 'b' }], everyoneSees: false };
+  const shown = R.applyQuestionEvent(st, { action: 'show', id: 'q1' });
+  assert.strictEqual(shown.questions[0].status, 'shown'); assert.strictEqual(shown.shownQuestion.id, 'q1');
+  assert.strictEqual(st.questions[0].status, 'new');
+  assert.strictEqual(R.needsMac('question'), false); assert.strictEqual(R.needsMac('record'), true);
+});
+
+test('session name: 1 to 80 characters, operators rename', () => {
+  assert.strictEqual(R.cleanTitle('  a   b '), 'a b');
+  assert.strictEqual(R.titleOk(''), false); assert.strictEqual(R.titleOk('x'.repeat(81)), false); assert.strictEqual(R.titleOk('Intro'), true);
+  assert.strictEqual(R.can('operator', 'rename'), true); assert.strictEqual(R.can('moderator', 'rename'), false);
+  assert.strictEqual(R.can('moderator', 'audience'), true);
+});
+
+test('audience reactions: one emoji per slot, five distinct, swap on a duplicate, strip chips', () => {
+  assert.strictEqual(R.oneEmoji('👍'), '👍'); assert.ok(!R.oneEmoji('👍👍'));
+  assert.ok(!R.oneEmoji('ab')); assert.ok(!R.oneEmoji(''));
+  assert.strictEqual(R.reactionSetOk(R.AUDIENCE_DEFAULT), true);
+  assert.strictEqual(R.reactionSetOk(['👍', '👍', '❤️', '😂', '🤔']), false);
+  assert.strictEqual(R.reactionSetOk(['👍', '❤️']), false);
+  assert.deepStrictEqual(R.setSlot(R.AUDIENCE_DEFAULT, 0, '👍'), ['👍', '❤️', '👏', '😂', '🤔']);
+  assert.deepStrictEqual(R.reactionSetBody({ enabled: false }), { enabled: false });
+  const chips = R.audienceChips(R.AUDIENCE_DEFAULT, { '👍': 2 }, { '👍': 5 });
+  assert.strictEqual(chips.length, 5); assert.deepStrictEqual([chips[1].recent, chips[1].total], [2, 5]);
+});
+
+test('watchdog: a stream with no event (ping included) for 12 s is stale; a long timer gap means the device woke', () => {
+  assert.strictEqual(R.PING_MS, 5000); assert.strictEqual(R.STALE_MS, 12000);
+  assert.strictEqual(R.streamStale(1000, 1000 + 12000), false);
+  assert.strictEqual(R.streamStale(1000, 1000 + 12001), true);
+  assert.strictEqual(R.streamStale(0, 5), true);
+  assert.strictEqual(R.streamStale(1000, 1000 + 26000, 25000), true);
+  assert.strictEqual(R.wakeJump(1000, 1000 + 5200, 5000), false);
+  assert.strictEqual(R.wakeJump(1000, 1000 + 31000, 5000), true);
+  assert.strictEqual(R.wakeJump(0, 99999, 5000), false);
+  assert.strictEqual(R.liveness({ lastEventAt: 1000, now: 2000 }), 'ok');
+  assert.strictEqual(R.liveness({ lastEventAt: 1000, now: 20000 }), 'reopen');
+  assert.strictEqual(R.liveness({ lastEventAt: 1000, now: 2000, woke: true }), 'reopen');
+  assert.strictEqual(R.liveness({ lastEventAt: 1000, now: 2000, force: true }), 'reopen');
+});
+
+test('crew page: no floating Heresay pill; "App feedback" is our own item (sidebar and More tab) using Heresay\'s own attributes', () => {
+  const fs = require('node:fs'), path = require('node:path');
+  const dir = path.join(__dirname, '../../short-link/site/cohost');
+  const idx = fs.readFileSync(path.join(dir, 'index.html'), 'utf8');
+  const tag = idx.match(/<script[^>]*heresay[^>]*>/)[0];
+  assert.ok(/data-position="none"/.test(tag), tag);
+  const js = fs.readFileSync(path.join(dir, 'cohost.js'), 'utf8');
+  const items = js.match(/<button[^>]*data-heresay-open[^>]*>.*?<\/button>/g) || [];
+  assert.strictEqual(items.length, 2, 'sidebar and More tab');
+  for (const i of items) { assert.ok(i.includes('data-heresay-mark'), i); assert.ok(i.includes('App feedback'), i); }
+});
+
+test('hot switch: only a presenter card that is not standing by shows the live picture', () => {
+  const st = { presenter: { connected: true } };
+  assert.strictEqual(R.cardShowsLive({ isPresenter: true, onAir: true }), true);
+  assert.strictEqual(R.cardShowsLive({ isPresenter: true, standby: false }), true);
+  assert.strictEqual(R.cardShowsLive({ isPresenter: true, standby: true }), false);
+  assert.strictEqual(R.cardShowsLive({ id: 'slide1' }), false);
+  const sb = R.presenterThumb(st, { isPresenter: true, standby: true, thumb: 'presenter', thumbRev: 3 });
+  assert.strictEqual(sb.has, false);
+  assert.strictEqual(sb.label, 'Standby \u00B7 not in the recording');
+  assert.strictEqual(R.presenterThumb(st, { isPresenter: true, thumb: 'presenter', thumbRev: 3 }).has, true);
+  assert.strictEqual(R.cardSub({ isPresenter: true, standby: true }), 'Connected');
+  assert.strictEqual(R.cardSub({ isPresenter: true }), 'Live from the presenter');
+  assert.strictEqual(R.cardSub({ isPresenter: true, onAir: true }), 'Showing');
+  assert.strictEqual(R.cardSub({ id: 's' }), 'Slide');
+});
+
+test('notes as sections: a note with an end says so, "ends" and "canEnd" follow the take clock, and the outbox bodies are end true/false', () => {
+  const R = require('../../short-link/site/cohost/rules.js');
+  const me = { id: 'u1' }, by = { id: 'u1', name: 'Ana', role: 'operator' };
+  const rows = R.noteRows([{ id: 'a', by, text: 'x', at: 1, take: 65, takeEnd: 130 }, { id: 'b', by, text: 'y', at: 2, take: 70 }, { id: 'c', by, text: 'z', at: 3, take: null }], me, {});
+  assert.deepEqual(rows.map((r) => [r.ends, r.canEnd]), [[true, false], [false, true], [false, false]]);
+  assert.match(rows[0].takeText, /from 01:05 to 02:10 in the take/);
+  assert.match(rows[1].takeText, /^at /);
+  assert.deepEqual(R.noteChangeBody({ kind: 'noteEnd', cid: 'k' }), { cid: 'k', end: true });
+  assert.deepEqual(R.noteChangeBody({ kind: 'noteEndClear', cid: 'k' }), { cid: 'k', end: false });
+});
+
+test('the crew page and the server agree on roles: same capabilities per role, same default (the server is the source of truth)', () => {
+  for (const role of ['host', 'operator', 'moderator']) {
+    assert.deepStrictEqual([...R.CAPS[role]].sort(), [...A.CAPS[role]].sort(), role + ' capabilities differ between site/cohost/rules.js and appsail/cohost-rules.js');
+  }
+  assert.deepStrictEqual(Object.keys(R.CAPS).sort(), Object.keys(A.CAPS).sort());
+  assert.deepStrictEqual([...A.ROLES].sort(), ['moderator', 'operator']);
+  assert.strictEqual(A.DEFAULT_ROLE, 'moderator');
+  for (const unknown of [undefined, null, '', 'weird', 'cohost']) assert.strictEqual(R.roleOf(unknown), A.DEFAULT_ROLE, 'unknown role ' + String(unknown));
+  for (const r of A.ROLES) assert.strictEqual(R.roleOf(r), r);
+  // The owner's decision: moderators show questions and the join card; they never see the picture.
+  for (const cap of ['questions', 'questionShow', 'joinCard', 'audience']) assert.ok(A.can('moderator', cap) && R.can('moderator', cap), cap);
+  for (const cap of ['preview', 'levels', 'fullPreview', 'record']) assert.ok(!A.can('moderator', cap) && !R.can('moderator', cap), cap);
+  // Every server action gate is a capability both sides know.
+  for (const cap of new Set(Object.values(A.ACTION_CAP))) for (const role of ['host', 'operator', 'moderator']) assert.strictEqual(R.can(role, cap), A.can(role, cap), role + ' ' + cap);
+});
+
+test('L11 the owner\'s console: the link, the names and the seats (the owner is the host, not one more crew member)', () => {
+  assert.strictEqual(R.consoleLink('#console=53069000530566407'), '53069000530566407');
+  assert.strictEqual(R.consoleLink('#console=12;x'), null);
+  assert.strictEqual(R.consoleLink('#123456'), null);
+  const me = { id: 'o', name: 'Ada Lovelace', label: 'Ada Lovelace', role: 'operator', owner: true };
+  const ana = { id: 'a', name: 'Ana', label: 'Ana', role: 'operator' };
+  assert.strictEqual(R.ownerName(me, 'o'), 'You (from the web)');
+  assert.strictEqual(R.ownerName(me, 'a'), 'Ada Lovelace (owner, from the web)');
+  assert.deepStrictEqual(R.labelled([me, ana], 'a').map((c) => c.label), ['Ada Lovelace (owner, from the web)', 'Ana']);
+  assert.deepStrictEqual(R.labelled([me, ana], 'o').map((c) => c.label), ['You (from the web)', 'Ana']);
+  // two invited operators still fit when the owner is in; the owner does not use a seat
+  const two = [me, ana, { id: 'b', role: 'operator' }];
+  assert.strictEqual(R.seatsLeft(two, 'operator'), 0);
+  assert.strictEqual(R.seatsLeft([me, ana], 'operator'), 1);
+  assert.match(R.seatsText([me, ana]), /^Operators 1 of 2/);
+  assert.strictEqual(R.invitedOnly(two).length, 2);
+  // nobody messages the owner's console apart from the host: it is not a peer, and the owner has no "Host" to write to
+  assert.deepStrictEqual(R.peerList('Ada', [me, ana], 'a').map((p) => p.id), ['host']);
+  assert.deepStrictEqual(R.peerList('Ada', [me, ana], 'o').map((p) => p.id), ['a']);
+  assert.match(R.byeMessage('removed', true).title, /web/);
+  assert.match(R.byeMessage('removed', false).title, /removed/);
+  assert.match(R.consoleRefusal(401, null), /Sign in/);
+  assert.strictEqual(R.consoleRefusal(409, { error: 'This session is not live.' }), 'This session is not live.');
+});
+
+// ---- Sections on the crew page (docs/specs/sections.md SC5 to SC8)
+test('section records: the highest version wins, a removal hides, a held one waits for the recording', () => {
+  const rec = (id, ver, extra) => ({ kind: 'section', id, ver, seq: String(ver + 100), name: 'Opening', takeNo: 1, startMs: 0, endMs: null, source: 'auto', assignee: null, held: false, deleted: false, ...extra });
+  let s = R.recStore();
+  s = R.recIngest(s, rec('s1', 1)); s = R.recIngest(s, rec('s1', 2, { name: 'Asha', startMs: 5000 }));
+  assert.strictEqual(R.recIngest(s, rec('s1', 1)), s, 'an older version changes nothing');
+  assert.equal(R.sectionsList(s)[0].name, 'Asha');
+  assert.deepEqual(R.sectionNow(s, 4000, true), null, 'before the section starts: no section');
+  assert.deepEqual(R.sectionNow(s, 9000, true), { name: 'Asha', held: false, startMs: 5000 });
+  assert.equal(R.sectionNow(s, 9000, false), null, 'not recording: nothing is "now"');
+  s = R.recIngest(s, rec('s2', 1, { startMs: null, held: true, name: 'Ben' }));
+  assert.deepEqual(R.sectionNow(s, 0, false), { name: 'Ben', held: true });
+  assert.equal(R.SECTION_HELD, 'Starts when recording starts.');
+  assert.equal(R.sectionPanel(s, 724000, true).line, 'Now: Asha \u00B7 from 0:05', 'now line carries the start');
+  assert.deepEqual(R.sectionPanel(R.recStore(), 0, false), { enabled: true, line: 'No section yet.' }, 'before recording the button queues one (SC26)');
+  assert.equal(R.sectionPanel(R.recStore(), 0, false, false).enabled, false, 'host lost or session ended: off');
+  assert.equal(R.sectionPanel(s, 0, false).line, '\u201CBen\u201D \u00B7 Starts when recording starts.', 'a queued name shows as the web has always said it');
+  assert.equal(R.canQueueSection({ host: 'live', recording: 'off' }, false), true);
+  assert.equal(R.canQueueSection({ host: 'lost', recording: 'off' }, true), false);
+  assert.equal(R.canQueueSection({ host: 'live', ended: true }, true), false);
+  assert.equal(R.canQueueSection(null, true), true);
+  assert.equal(R.sectionPanel(R.recStore(), 0, true).line, 'No section yet.');
+  assert.equal(R.SECTION_BUTTON, 'Start new section');
+  s = R.recIngest(s, rec('s1', 3, { deleted: true }));
+  assert.equal(R.sectionsList(s).length, 1, 'a removed section is gone');
+  assert.equal(R.recStore().notes && Object.keys(R.recIngest(R.recStore(), rec('x', 1)).notes).length, 0, 'sections never land among the notes');
+});
+
+test('sections: only operators and the host start one; the key is S outside text and with no modifier; the body is named and capped', () => {
+  assert.equal(R.canSection('operator'), true); assert.equal(R.canSection('host'), true); assert.equal(R.canSection('moderator'), false);
+  assert.equal(R.canSection(undefined), false);
+  assert.equal(R.sectionKey('s', {}, false, 'operator'), true); assert.equal(R.sectionKey('S', {}, false, 'operator'), true);
+  assert.equal(R.sectionKey('s', {}, true, 'operator'), false, 'typing');
+  assert.equal(R.sectionKey('s', { meta: true }, false, 'operator'), false);
+  assert.equal(R.sectionKey('s', {}, false, 'moderator'), false);
+  const store = R.recStore();
+  assert.deepEqual(R.sectionCall('c1', '  ', 0, store), { cid: 'c1', name: 'Section 1' });
+  assert.deepEqual(R.sectionCall('c1', 'Q  &  A', 2, store), { cid: 'c1', name: 'Q & A', slot: 2 });
+  assert.equal(R.sectionCall('c1', 'x'.repeat(90), 9, store).name.length, 60); assert.equal(R.sectionCall('c1', 'x', 9, store).slot, undefined);
+  assert.deepEqual(R.sectionPresenters({ slideCards: [{ id: 'a', title: 'Asha screen', isPresenter: true, slot: 1 }, { id: 'b', title: 'Slide', isPresenter: false }] }), [{ name: 'Asha', slot: 1 }]);
+  assert.ok(!R.CAPS.operator.includes('section'), 'the server’s caps list is the one the page mirrors; sections have their own check');
+});
+
+test('crew gate (crew-signin-only.md): live crew invites first, then the ones to come by time; presenter invites are not crew', () => {
+  const list = [
+    { id: '1', role: 'moderator', state: 'scheduled', plannedAt: 300 }, { id: '2', role: 'operator', state: 'live', plannedAt: 50 },
+    { id: '3', role: 'operator', state: 'scheduled', plannedAt: 100 }, { id: '4', role: 'presenter', state: 'live', plannedAt: 10 }, null,
+  ];
+  const g = R.crewInvites(list);
+  assert.deepStrictEqual(g.live.map((x) => x.id), ['2']);
+  assert.deepStrictEqual(g.soon.map((x) => x.id), ['3', '1']);
+  assert.strictEqual(g.presenter, true);
+  assert.deepStrictEqual(R.crewInvites(undefined), { live: [], soon: [], presenter: false });
+  assert.strictEqual(R.crewInvites([{ role: 'presenter', state: 'scheduled' }]).presenter, false);
+  assert.deepStrictEqual([R.roleName('operator'), R.roleName('moderator'), R.roleName('presenter')], ['Operator', 'Moderator', 'Presenter']);
+});
+
+test('site standard: no page has the floating Heresay pill, and each has its own "App feedback" opener', () => {
+  const fs = require('node:fs'), path = require('node:path');
+  const site = path.join(__dirname, '../../short-link/site');
+  const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]);
+  const files = walk(site);
+  const pages = files.filter((f) => f.endsWith('.html') && /<script[^>]*heresay[^>]*sdk/.test(fs.readFileSync(f, 'utf8')));
+  assert.ok(pages.length >= 13, 'found ' + pages.length);   // the Scheduled page is now a redirect (one-session)
+  for (const f of pages) {
+    const tag = fs.readFileSync(f, 'utf8').match(/<script[^>]*heresay[^>]*sdk[^>]*>/)[0];
+    assert.ok(/data-position="none"/.test(tag), f + ': ' + tag);
+    assert.ok(!/data-panel=/.test(tag), f + ': the panel stays centred');
+    const dir = path.dirname(f);
+    const own = files.filter((g) => path.dirname(g) === dir && /\.(html|js)$/.test(g)).concat(files.filter((g) => /[\\/](app[\\/]shell\.js|home[\\/]shell\.html)$/.test(g) && (dir === path.join(site, 'app') || dir.startsWith(path.join(site, 'app')) || dir === site)));
+    assert.ok(own.some((g) => fs.readFileSync(g, 'utf8').includes('data-heresay-open')), f + ' needs a data-heresay-open item');
+  }
+});
+
+test('I42/I43/I44 the Crew Invite: owner operator+moderator, operator moderator, moderator none; a presenter is never crew', () => {
+  assert.deepStrictEqual(R.inviteRoles('operator', true), ['operator', 'moderator']);
+  assert.deepStrictEqual(R.inviteRoles('operator', false), ['moderator']);
+  assert.deepStrictEqual(R.inviteRoles('moderator', false), []);
+  assert.deepStrictEqual(R.inviteRoles(undefined, false), []);
+  assert.ok(!R.inviteRoles('operator', true).includes('presenter'));
+  assert.strictEqual(R.presenterInviteAllowed(null, true), true);
+  assert.strictEqual(R.presenterInviteAllowed('operator', false), true);
+  assert.strictEqual(R.presenterInviteAllowed('moderator', false), false);
+  assert.strictEqual(R.presenterInviteAllowed(undefined, false), false);
+  // The dialog's one line under the role changes with the choice; the presenter has no choice.
+  assert.strictEqual(R.inviteRoleHelp('operator'), 'Runs the show with you. Two at most.');
+  assert.strictEqual(R.inviteRoleHelp('moderator'), 'Looks after questions and notes.');
+  assert.match(R.inviteRoleHelp('presenter'), /not part of the crew/i);
+  assert.strictEqual(R.inviteRoleHelp('nobody'), '');
+  assert.strictEqual(R.inviteDefaultRole(['operator', 'moderator']), 'moderator');
+  assert.strictEqual(R.inviteDefaultRole(['presenter']), 'presenter');
+  assert.strictEqual(R.inviteDefaultRole([]), '');
+  // The result after Send says whether the mail went.
+  assert.deepStrictEqual(R.inviteResult({ email: 'a@b.c', mail: 'sent' }, true), { ok: true, text: 'Invite sent to a@b.c' });
+  assert.strictEqual(R.inviteResult({ email: 'a@b.c', mail: 'failed' }, true).text, 'Invite added. Email not sent: the email did not go out');
+  assert.strictEqual(R.inviteResult({ email: 'a@b.c', mail: 'needs_mail' }, true).ok, false);
+  assert.match(R.inviteResult({ email: 'a@b.c', mail: 'none' }, false).text, /^Invite added\. Email not sent: you chose not to/);
+  assert.match(R.inviteResult({ email: 'a@b.c' }, true).text, /not set up/);
+  // Presenters are not crew: not counted, no seat; the presenter list keeps live invites only.
+  const mixed = [{ id: 'a', role: 'operator' }, { id: 'b', role: 'presenter' }, { id: 'c', role: 'moderator' }, { id: 'o', owner: true, role: 'operator' }];
+  assert.deepStrictEqual(R.invitedOnly(mixed).map((c) => c.id), ['a', 'c']);
+  assert.strictEqual(R.seatsLeft(mixed, 'operator'), 1);
+  assert.deepStrictEqual(R.presenterInvites([{ id: 1, role: 'presenter', state: 'pending' }, { id: 2, role: 'presenter', state: 'revoked' }, { id: 3, role: 'moderator', state: 'pending' }, { id: 4, role: 'presenter', state: 'joined' }]).map((i) => i.id), [1, 4]);
+  assert.strictEqual(R.presenterInviteWords({ state: 'joined' }), 'Joined');
+  assert.strictEqual(R.presenterInviteWords({ state: 'pending', mail: 'sent' }), 'Invited');
+assert.match(R.inviteMailResult({ mail: 'sent', email: 'a@b.c' }, true), /Email sent to a@b\.c/);
+  assert.match(R.inviteMailResult({ mail: 'failed', email: 'a@b.c' }, true), /did not go out/);
+});
+
+test('the invite dialog is the shared one: picker, a segmented role, plain labels, Cancel and Send invite (source check, I47)', () => {
+  const fs = require('fs'), path = require('path');
+  const site = path.join(__dirname, '../../short-link/site');
+  const src = fs.readFileSync(path.join(site, 'cohost/cohost.js'), 'utf8');
+  const i = src.indexOf('async function openInvite'), body = src.slice(i, src.indexOf('function openConfirm', i));
+  assert.match(body, /GreenroomInviteUI\.inviteForm/);
+  const ui = fs.readFileSync(path.join(site, 'shared/invite-ui.js'), 'utf8');
+  assert.match(ui, /GreenroomPeopleField\.create/);
+  assert.match(ui, /role: "radiogroup"/);
+  assert.doesNotMatch(ui, /<select|"select"|>Email<|"Done"/);
+  assert.match(ui, /"Cancel"/);
+  assert.match(ui, /"Send invite"/);
+  assert.match(ui, /"Email them the link"|Email them the link/);
+  // a scheduled session builds the very same form, and both use the one session routes
+  assert.match(fs.readFileSync(path.join(site, 'app/schedule.js'), 'utf8'), /IU\.inviteForm/);
+  assert.match(src, /"\/api\/library\/sessions\/" \+ enc\(inviteSid\(\)\) \+ "\/invites"/);
+  assert.match(src, /ownerOpen && ownerLib\) \|\| sessionId/, 'the console session id: the library row, or the one the join answered');
+  assert.match(src, /r\.body\.session \|\| x\.session/);
+});
+
+test('crew gate: an invite to a live unscheduled session is found, for crew and for a presenter', () => {
+  const x = { id: '1', session: '9', relation: 'invited', state: 'live', unscheduled: true, plannedAt: 1 };
+  const crew = R.crewInvites([{ ...x, role: 'operator' }]);
+  assert.deepStrictEqual([crew.live.length, crew.soon.length, crew.presenter], [1, 0, false]);
+  assert.strictEqual(R.crewInvites([{ ...x, role: 'presenter' }]).presenter, true);
+});
+
+test('Start recording asks first: both buttons open the hold-to-confirm, nothing sends "record" straight away', () => {
+  const src = require('node:fs').readFileSync(require('node:path').join(__dirname, '../../short-link/site/cohost/cohost.js'), 'utf8');
+  assert.ok(src.includes('data-local="confirm" data-val="record"') && src.includes('{ local: "confirm", val: "record"'));
+  assert.ok(!/act: "record"/.test(src));
+  assert.equal((src.match(/send\("record"/g) || []).length, 1);
 });

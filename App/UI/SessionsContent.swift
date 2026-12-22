@@ -61,6 +61,8 @@ struct SessionsLayout<CardMenu: View>: View {
     /// A card was double-clicked, or Return pressed on the focused one: open
     /// its page. A single click only selects. The grid itself never shows a session's detail.
     var onOpen: (String) -> Void = { _ in }
+    /// The row's Share…: opens the Share modal for that session.
+    var onShare: (String) -> Void = { _ in }
     /// A transcript result was clicked: open the session at that second.
     /// The time is also left in SessionsPendingSeek.shared for the page to
     /// take; a host that does not pass this still opens the session.
@@ -73,16 +75,26 @@ struct SessionsLayout<CardMenu: View>: View {
     var isActive = true
     /// The window subtitle to hold while another page is up.
     var subtitleOverride: String?
+    /// Planned sessions at the top (crew invites): drawn above the day groups, not while searching. Nil where the grid is drawn on its own.
+    var upcoming: AnyView?
 
     @FocusState private var focusedID: String?
     @ObservedObject private var index = SessionsIndex.shared
     /// The sidebar's NEEDS YOU choice ("" for none).
     @AppStorage("sessionsNeed") private var needRaw = ""
+    /// The sidebar's Library choice.
+    @AppStorage("sessionsPlace") private var place: CloudPlace = .all
+    /// Whether this Greenroom account is signed in and has WorkDrive connected, for the empty states' words.
+    var cloudSignedIn = false
+    var cloudConnected = false
+    /// "Sign in" and "Connect WorkDrive" in the empty states.
+    var onSignIn: () -> Void = {}
+    var onConnect: () -> Void = {}
 
     private var query: SessionsQuery {
         SessionsQuery(cards: index.enrich(cards), show: show, status: status,
                       need: SessionsNeed(rawValue: needRaw), search: search,
-                      transcriptHits: index.hits(for: search), sort: sort, now: now)
+                      transcriptHits: index.hits(for: search), sort: sort, place: place, now: now)
     }
 
     /// The detail column's content. The sidebar is the window's own column
@@ -144,6 +156,8 @@ struct SessionsLayout<CardMenu: View>: View {
                     .background(RoundedRectangle(cornerRadius: 10).fill(spaceWarning.color.opacity(0.12)))
                     .padding(.bottom, 12)
                 }
+
+                if let upcoming, !q.isSearching { upcoming.padding(.bottom, 16) }
 
                 if groups.isEmpty {
                     empty(q)
@@ -223,6 +237,7 @@ struct SessionsLayout<CardMenu: View>: View {
                        selection = card.id
                        onOpen(card.id)
                    },
+                   onShare: { onShare(card.id) },
                    onOpenAt: { seconds in
                        selection = card.id
                        SessionsPendingSeek.shared.set(card.id, seconds: seconds)
@@ -273,7 +288,17 @@ struct SessionsLayout<CardMenu: View>: View {
     private func empty(_ q: SessionsQuery) -> some View {
         if q.isSearching {
             ContentUnavailableView.search(text: search)
-        } else if status != nil || needRaw != "" {
+        } else if place != .all, status == nil, needRaw == "", show == .everything {
+            VStack(spacing: 12) {
+                ContentUnavailableView(place.emptyTitle, systemImage: place.symbol,
+                                       description: Text(place.emptyHint(signedIn: cloudSignedIn, connected: cloudConnected)))
+                if place.needsAccount, !cloudSignedIn {
+                    Button("Sign in to Greenroom", action: onSignIn).buttonStyle(.borderedProminent)
+                } else if place == .inTheCloud, !cloudConnected {
+                    Button("Connect WorkDrive", action: onConnect).buttonStyle(.borderedProminent)
+                }
+            }
+        } else if status != nil || needRaw != "" || place != .all {
             ContentUnavailableView("Nothing matches",
                                    systemImage: "line.3.horizontal.decrease.circle",
                                    description: Text("Choose All sessions in the sidebar to see more."))
@@ -350,6 +375,8 @@ struct SessionThumbnail: View {
     let image: NSImage?
     let kind: SessionKind
     var radius: CGFloat = 10
+    /// A glyph in place of the kind's (a session that is not on this Mac shows its cloud).
+    var symbol: String?
 
     var body: some View {
         Color.secondary.opacity(0.12)
@@ -360,7 +387,7 @@ struct SessionThumbnail: View {
                         .resizable()
                         .aspectRatio(contentMode: .fill)
                 } else {
-                    Image(systemName: kind.symbol)
+                    Image(systemName: symbol ?? kind.symbol)
                         .font(.system(size: 28, weight: .light))
                         .foregroundStyle(.tertiary)
                 }
@@ -374,7 +401,7 @@ struct KindBadge: View {
     let kind: SessionKind
 
     var body: some View {
-        let label = Label(kind.label.uppercased(), systemImage: kind.symbol)
+        let label = Label(kind.modeLabel.uppercased(), systemImage: kind.symbol)
             .font(.system(size: 10, weight: .bold))
             .tracking(0.4)
             .padding(.horizontal, 8)
@@ -441,6 +468,12 @@ struct SessionInspectorModel {
     var canTrash: Bool = true
     /// The selected take has a video the editor can open.
     var canEdit: Bool = false
+    /// The session folder, for sharing through WorkDrive (nil for loose recordings).
+    var folderPath: String?
+    /// The take on the page, whose saved versions the Versions section lists.
+    var takeURL: URL?
+    /// The saved version Watch is showing now, when it is not the latest.
+    var watchingVersion: String?
     var youtubeConnected: Bool = false
     /// The last upload of this take did not go through: plain words and buttons.
     var youtubeProblem: YouTubeProblem?
@@ -449,7 +482,7 @@ struct SessionInspectorModel {
     var headerMeta: String {
         var parts = ["\(SessionsFormat.day(date, now: Date())) \(SessionsFormat.time(date))"]
         if let duration { parts.append(SessionsFormat.length(duration)) }
-        parts.append(kind.label)
+        parts.append(kind.modeLabel)
         if let takeName { parts.append(takeName) }
         return parts.joined(separator: " \u{00B7} ")
     }
@@ -476,6 +509,16 @@ struct SessionInspectorActions {
     var showInFinder: () -> Void = {}
     var trash: () -> Void = {}
     var edit: () -> Void = {}
+    /// Opens the Share sheet for WorkDrive (docs/specs/workdrive-sharing.md).
+    var shareToGreenroom: () -> Void = {}
+    /// "Save to cloud" (the same upload as sharing, with nobody added).
+    var saveToCloud: () -> Void = {}
+    /// The editor, with one saved version of the edit opened as the working draft.
+    var editVersion: (String) -> Void = { _ in }
+    /// Watch shows one saved version.
+    var watchVersion: (String) -> Void = { _ in }
+    var removeFromMac: () -> Void = {}
+    var deleteEverywhere: () -> Void = {}
     /// Opens Settings on the YouTube tab.
     var connectYouTube: () -> Void = {}
     /// A button under an upload problem.

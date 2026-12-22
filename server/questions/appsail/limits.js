@@ -6,8 +6,8 @@
 
 const MIN = 60 * 1000;
 const HOUR = 60 * MIN;
-const IP_LIMITS = { questionsPerMinute: 10, votesPerMinute: 120, newDevicesPerHour: 50, joinsPerMinute: 10, signalsPerMinute: 600, stagePerMinute: 20, linksPerMinute: 20 };
-const PER_MINUTE = { question: 'questionsPerMinute', vote: 'votesPerMinute', join: 'joinsPerMinute', signal: 'signalsPerMinute', stage: 'stagePerMinute', link: 'linksPerMinute' };
+const IP_LIMITS = { questionsPerMinute: 60, votesPerMinute: 120, newDevicesPerHour: 50, joinsPerMinute: 10, signalsPerMinute: 600, stagePerMinute: 20, linksPerMinute: 20, reactsPerMinute: 600, devlinkPerMinute: 10, devpollPerMinute: 120 };
+const PER_MINUTE = { question: 'questionsPerMinute', vote: 'votesPerMinute', join: 'joinsPerMinute', signal: 'signalsPerMinute', stage: 'stagePerMinute', link: 'linksPerMinute', react: 'reactsPerMinute', devlink: 'devlinkPerMinute', devpoll: 'devpollPerMinute' };
 // Codes are 6 digits (10^6), so a guess at a code must be expensive: every lookup of a code that is not a live
 // room counts as a miss against the caller's IP, and past the limit the IP is refused BEFORE any lookup (so even a
 // right guess gets nothing). 15 misses a minute and 100 an hour: one IP needs months to cover the space.

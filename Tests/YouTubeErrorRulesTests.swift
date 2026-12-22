@@ -3,6 +3,14 @@ import XCTest
 /// Google's upload and sign-in errors, in plain words, each with the
 /// buttons that get the person going again.
 final class YouTubeErrorRulesTests: XCTestCase {
+    func testLegacyVideoChannelErrorsOfferStudio() {
+        XCTAssertTrue(YouTubeLegacyVideoRules.needsStudio(channelID: nil, status: 403))
+        XCTAssertTrue(YouTubeLegacyVideoRules.needsStudio(channelID: "", status: 404))
+        XCTAssertFalse(YouTubeLegacyVideoRules.needsStudio(channelID: "channel", status: 404))
+        XCTAssertFalse(YouTubeLegacyVideoRules.needsStudio(channelID: nil, status: 500))
+        XCTAssertEqual(YouTubeLegacyVideoRules.studioURL(videoID: "abc_12")?.absoluteString, "https://studio.youtube.com/video/abc_12/edit")
+        XCTAssertNil(YouTubeLegacyVideoRules.studioURL(videoID: "../bad"))
+    }
 
     private func body(_ reason: String, _ message: String = "detail") -> Data {
         Data(#"{"error":{"code":403,"message":"\#(message)","errors":[{"reason":"\#(reason)","message":"\#(message)"}]}}"#.utf8)
@@ -40,29 +48,35 @@ final class YouTubeErrorRulesTests: XCTestCase {
         for p in [YouTubeErrorRules.problem(.signInEnded, sharedApp: true),
                   YouTubeErrorRules.problem(status: 401, reason: "authError", message: "", sharedApp: true)] {
             XCTAssertEqual(p.kind, .signInEnded)
-            XCTAssertEqual(p.title, "Your Google sign-in has ended")
-            XCTAssertEqual(p.detail, "It was signed out or access was removed. Sign in again, then upload.")
-            XCTAssertEqual(p.actions, [.signIn, .openStudio])
+            XCTAssertEqual(p.title, "The YouTube connection has ended")
+            XCTAssertEqual(p.detail, "It was removed or needs a new permission. Reconnect YouTube, then upload.")
+            XCTAssertEqual(p.actions, [.reconnect, .openStudio])
         }
     }
 
     func testNotSignedIn() {
         let p = YouTubeErrorRules.problem(.notSignedIn, sharedApp: true)
-        XCTAssertEqual(p.title, "Not signed in to YouTube")
+        XCTAssertEqual(p.title, "Sign in to Greenroom to connect YouTube")
         XCTAssertEqual(p.actions, [.signIn, .openStudio])
+    }
+
+    func testSignedInButNoChannel() {
+        let p = YouTubeErrorRules.problem(.notConnected, sharedApp: true)
+        XCTAssertEqual(p.title, "YouTube isn\u{2019}t connected")
+        XCTAssertEqual(p.actions, [.connect, .openStudio])
     }
 
     func testAnOldTokenWithoutTheRightPermission() {
         let p = YouTubeErrorRules.problem(status: 403, reason: "insufficientPermissions", message: "", sharedApp: true)
         XCTAssertEqual(p.kind, .needsPermission)
-        XCTAssertEqual(p.actions, [.signIn])
+        XCTAssertEqual(p.actions, [.reconnect])
     }
 
     func testAGoogleAccountWithNoChannel() {
         let p = YouTubeErrorRules.problem(status: 401, reason: "youtubeSignupRequired", message: "", sharedApp: true)
         XCTAssertEqual(p.kind, .noChannel)
         XCTAssertEqual(p.title, "This Google account has no YouTube channel yet")
-        XCTAssertEqual(p.actions, [.createChannel, .signInAnother])
+        XCTAssertEqual(p.actions, [.createChannel, .reconnect])
     }
 
     func testYourOwnAppWithoutTheAPIOn() {
@@ -91,8 +105,9 @@ final class YouTubeErrorRulesTests: XCTestCase {
     }
 
     func testButtonWords() {
-        XCTAssertEqual(YouTubeAction.signIn.title, "Sign in again")
-        XCTAssertEqual(YouTubeAction.signInAnother.title, "Use another account")
+        XCTAssertEqual(YouTubeAction.signIn.title, "Sign in to Greenroom")
+        XCTAssertEqual(YouTubeAction.connect.title, "Connect YouTube")
+        XCTAssertEqual(YouTubeAction.reconnect.title, "Reconnect YouTube")
         XCTAssertEqual(YouTubeAction.openStudio.title, "Upload in YouTube Studio")
         XCTAssertEqual(YouTubeAction.tryAgain.title, "Try again")
         XCTAssertEqual(YouTubeAction.createChannel.title, "Create a channel")

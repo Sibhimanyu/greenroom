@@ -15,6 +15,7 @@ import AppKit
 struct ContentView: View {
     @EnvironmentObject private var coordinator: CoordinatorController
     @EnvironmentObject private var editor: EditorViewModel
+    @ObservedObject private var jobs = JobCenter.shared
     /// The crash prompt (docs/specs/crash-reports.md R5).
     @Environment(\.openSettings) private var openSettings
     /// Hidden by default: the log is diagnostic detail, opened when something
@@ -26,6 +27,7 @@ struct ContentView: View {
     @State private var heldMinHeight: CGFloat = 0
     /// The same, for width: Home is narrower than the pages, so the minimum
     /// follows the window out and back instead of forcing it open first.
+    @ObservedObject private var sessionLibrary = SessionLibrary.shared
     @State private var heldMinWidth: CGFloat = ContentView.defaultWindowWidth
     /// The frame Home had before a page widened the window, so Back returns
     /// to it rather than to wherever the page left things.
@@ -206,6 +208,10 @@ struct ContentView: View {
             YouTubeUploadSheet(draft: draft)
                 .environmentObject(coordinator)
         }
+        // Sessions made while signed out: one sheet adds them to the account (one-truth Phase A).
+        .sheet(isPresented: $sessionLibrary.sheetUp) { AdoptSessionsSheet(library: sessionLibrary) }
+        .task { SessionLibrary.shared.accountReady() }
+        .crewPlanning()   // crew invites: "Plan a session" and the Start offer
         // Control-Command-S, the system's own sidebar key, which the single
         // View menu item (SidebarCommands) no longer carries. Present but
         // invisible: the menu shows one item.
@@ -259,6 +265,7 @@ struct ContentView: View {
         // from an anchored top edge, so nothing above the divider moves - see
         // resizeWindow.
         .onChange(of: statusShown) { _, _ in resizeWindow(animated: true) }
+        .onReceive(CrewInviteClient.shared.$plans) { _ in resizeWindow(animated: true) }   // crew invites: the Upcoming card comes and goes
         // Edit grows about the middle, not down from the top (owner, 2026-11-16).
         .onChange(of: previewShown) { _, shown in previewChanged(shown) }
         // The picture's shape changed (the share target did): the card, and
@@ -332,6 +339,9 @@ struct ContentView: View {
                    minHeight: max(0, heldMinHeight - Self.titleBarCredit), maxHeight: .infinity)
             .overlay(alignment: .topLeading) { pageLayers }
             .clipped()
+            // A save outlives the editor page: its progress stays in view everywhere else (editor-redesign R93).
+            .overlay(alignment: .bottomTrailing) { saveIndicator }
+            .overlay(alignment: .bottom) { ShareIndicator().padding(16) }
         // The toolbar: Back (and \u{2318}[) on a page, Sessions / Setup guide /
         // Settings on Home. One unified toolbar on every page, so the title bar
         // never changes height during a page change. Subtitle only, never a
@@ -339,12 +349,17 @@ struct ContentView: View {
         .pageToolbar(back: chromeOnPage ? PageBack(label: backLabel, action: { if isEditorPage { editor.backRequests += 1 } else { coordinator.goBack() } }) : nil,
                      subtitle: chromeOnPage ? pageSubtitle : homeSubtitle)
         .toolbar {
+            // Activity: uploads, saves and exports, on every page while any runs or finished lately.
+            if !jobs.activity.isEmpty || !jobs.recentlyFinished.isEmpty {
+                ToolbarItem(placement: .primaryAction) { ActivityToolbarButton() }
+            }
             // The Stage console's controls are a labelled bar along the page's bottom (S10.9), not toolbar items.
             if !chromeOnPage {
                 // The switcher is the toolbar's centre and the only main choice;
                 // the leading side is empty. Sessions, Help and Settings are the
                 // places and utilities, trailing.
                 modeSwitcherItem
+                if coordinator.sessionMode == .stage { ToolbarItem(placement: .primaryAction) { CrewPlanButton() } }
                 ToolbarItem(placement: .primaryAction) {
                     Button {
                         coordinator.mainPage = .sessions
@@ -415,6 +430,24 @@ struct ContentView: View {
     /// Home and the pages, one over the other. Mounted by state (not by
     /// `onPage`) so the outgoing one stays up for the whole change, and so a
     /// new page is mounted already at opacity 0.
+    @ViewBuilder private var saveIndicator: some View {
+        if EditorSaveRules.showsIndicator(saving: editor.isExporting, progressShownHere: editor.isExportingHere) {
+            SaveProgressPill(name: editor.exportingName, fraction: editor.exportProgress,
+                             open: { returnToSavingTake() },
+                             cancel: { editor.cancelExport() })
+                .padding(16)
+                .transition(.opacity)
+        }
+    }
+
+    /// Back to the take being saved: its editor page, with its edits (they were written when the save began).
+    private func returnToSavingTake() {
+        guard let take = editor.exportingSource else { return }
+        let folder = take.deletingLastPathComponent()
+        coordinator.mainPage = .editor(folder.path)
+        Task { await editor.load(url: take) }
+    }
+
     private var pageLayers: some View {
         ZStack(alignment: .topLeading) {
             if homeMounted {
@@ -618,6 +651,7 @@ struct ContentView: View {
         // the row's height: the preview's, or the column's if taller (HomeView.rowHeight).
         var height: CGFloat = HomeView.verticalMargin * 2 + HomeView.rowHeight
         if statusShown { height += HomeView.statusLogHeight + 12 }
+        height += CrewUpcomingLayout.extraHeight(stage: coordinator.meetingMode == .stage)   // crew invites: the Upcoming card
         return height
     }
 

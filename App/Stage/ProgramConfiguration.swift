@@ -104,7 +104,7 @@ enum ProgramViewer: Hashable, CaseIterable {
         switch self {
         case .take: return "the take"
         case .homePreview: return "Home\u{2019}s preview"
-        case .projector: return "the Projector"
+        case .projector: return "the audience screen"
         case .recordingPanel: return "the Recording panel"
         case .console: return "the Stage console"
         case .cohost: return "a co-host\u{2019}s browser"

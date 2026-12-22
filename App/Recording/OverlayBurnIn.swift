@@ -47,12 +47,14 @@ struct OverlayBurnIn: Equatable {
     /// Draws the overlays at `t` (seconds in the take) over `base`, at the picture's own size; `base` is returned when nothing shows.
     final class Painter: @unchecked Sendable {
         private let burn: OverlayBurnIn
+        /// The timeline read once: a save asks for every frame of the take.
+        private let prepared: OverlayPlaybackRules.Prepared
         private let drawing = OverlayDrawing()
         private let lock = NSLock()
-        init(_ burn: OverlayBurnIn) { self.burn = burn }
+        init(_ burn: OverlayBurnIn) { self.burn = burn; self.prepared = OverlayPlaybackRules.Prepared(burn.timeline) }
 
         func draw(over base: CIImage, at t: Double) -> CIImage {
-            guard let shown = OverlayPlaybackRules.frame(at: t, timeline: burn.timeline, edits: burn.edits) else { return base }
+            guard let shown = prepared.frame(at: t, edits: burn.edits) else { return base }
             let scale = max(0.1, base.extent.width / DirectorRules.programSize.width)
             lock.lock(); defer { lock.unlock() }
             let overlay = drawing.apply(to: CIImage(color: .clear).cropped(to: base.extent), shown.frame, scale: scale, regions: shown.regions)

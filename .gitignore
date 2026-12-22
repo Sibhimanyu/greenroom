@@ -50,3 +50,12 @@ apptics-config.plist
 
 # AppSail copy of the site (scripts/appsail-site.sh)
 server/questions/appsail/public/
+
+# Zoho client secret for WorkDrive sharing (docs/specs/workdrive-sharing.md): never committed
+Config/Secrets.xcconfig
+
+# AppSail Development secrets, merged into app-config.json only while deploying (scripts/appsail-deploy-dev.sh)
+scripts/appsail-dev.env
+
+# Installed packages (never commit; worktrees symlink them)
+node_modules

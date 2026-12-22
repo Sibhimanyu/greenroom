@@ -134,12 +134,13 @@ enum ScreenroomReport {
         }
 
         if !notes.isEmpty {
-            out.append("## Notes taken during the presentation")
+            out.append("## Feedback given during the presentation")
             out.append("")
             out.append("Each one is timed from the start of the recording.")
             out.append("")
             for note in notes {
-                out.append("- `\(note.offsetLabel)` \(escape(note.text))")
+                out.append("- `\(note.offsetLabel)` \(NoteByline.exportText(for: note, escape: escape))"
+                       + (NoteReactions.summary(note.reactions).isEmpty ? "" : " (\(NoteReactions.summary(note.reactions)))"))
             }
             out.append("")
         }
@@ -160,9 +161,9 @@ enum ScreenroomReport {
         out.append("---")
         out.append("")
         if let analysis {
-            out.append("_Notes typed live during the presentation. The written sections came from \(escape(analysis.engine)), reading those notes and nothing else \u{2014} not the recording._")
+            out.append("_Feedback typed live during the presentation. The written sections came from \(escape(analysis.engine)), reading that feedback and nothing else \u{2014} not the recording._")
         } else {
-            out.append("_Notes typed live during the presentation._")
+            out.append("_Feedback typed live during the presentation._")
         }
         out.append("")
         return out.joined(separator: "\n")

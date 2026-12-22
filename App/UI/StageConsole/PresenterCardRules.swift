@@ -63,7 +63,7 @@ enum PresenterCardRules {
 
     static let roomLine = "Showing on the presenter\u{2019}s laptop"
     /// The presenter's tab lost the big screen (it was hidden, or left full screen); the page says so on `control` (`room` `lost`).
-    static let roomLostLine = "The room screen lost the slides"
+    static let roomLostLine = "The audience screen lost the slides"
     /// The one line under the Presenter card while the laptop plays the picture on the room screen: the loss wins over the plain line.
     static func roomStatus(lost: Bool) -> String { lost ? roomLostLine : roomLine }
     static let sharpWord = "Sharp"

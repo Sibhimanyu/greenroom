@@ -50,6 +50,14 @@ final class QuestionsService: ObservableObject {
     private var ledger = SessionCodeLedger()
     private var title = QuestionsRules.defaultTitle
     private var running = false
+    /// When Start Session opened the room (the visit's start), for the account's library record.
+    private var openedAt: Date?
+    /// The account's row of the running session (its id), once made: the live console invites on it.
+    @Published private(set) var libraryRowID: String?
+    /// The scheduled session this room's session is (one-session S14); nil for an unscheduled one.
+    private var scheduledID: String?
+    /// The clips and question spans of the take, read from the session folder just before End session and sent with the library save (RecordingFactsRules).
+    var recordingFacts: [String: Any]?
     /// Start Session was pressed: the room is (to be) open. Survives a "New code", which opens the new room.
     private var wanted = false
     /// The loop is still making sure of the room, so nothing is open yet.
@@ -63,9 +71,16 @@ final class QuestionsService: ObservableObject {
     private var changeChain: Task<Void, Never>?
     /// The question this Mac pressed Show on last; wins if the service reports several shown.
     private var pressedShownID: String?
+    /// Two people at once: who put the question and the join card on screen (the service's `slot` nudge), and the calm note shown
+    /// when someone else got there first. A second Show on the same question while the note is up puts it on anyway.
+    @Published private(set) var slotInfo: CoHostConcurrency.SlotInfo?
+    @Published private(set) var slotNote: String?
+    private var clashQuestionID: String?
+    private var slotNoteTask: Task<Void, Never>?
     private var qrCache: (code: String, png: Data?)?
     /// Who typed each question the host or a co-host added (question id to author), for this session's list only.
     private var authors: [String: String] = [:]
+    private var crewAuthors: [String: String] = [:]
     /// Questions whose words changed while this Mac was watching (the "Edited" mark; the service keeps no flag).
     private var editedIDs: Set<String> = []
     private let hostDeviceId = QuestionsRules.hostDeviceId(UUID().uuidString)
@@ -178,6 +193,14 @@ final class QuestionsService: ObservableObject {
         wanted = false
         kick.detach()
         let closing = (code, hostKey)
+        // A normal quit counts as End session (live-truth.md LT25): the account's row gets its end too, or it would stay Live until the service gives up.
+        if let code = closing.0, let key = closing.1, let started = openedAt, AccountStore.shared.isSignedIn {
+            let crew = CoHostService.shared.panel.people.map { AccountRules.CrewName(name: $0.name, role: $0.role) }
+            await LibraryClient.shared.saveEnded(code: code, hostKey: key, title: title, started: started, ended: Date(), crew: crew, recording: recordingFacts, session: scheduledID, retryDelay: 200_000_000)
+        }
+        recordingFacts = nil
+        openedAt = nil
+        scheduledID = nil
         reset()
         guard let code = closing.0, let key = closing.1 else { return }
         await Self.close(code: code, key: key, base: base, session: session, timeout: timeout)
@@ -199,10 +222,20 @@ final class QuestionsService: ObservableObject {
         wanted = false
         guard !preparing else { return }   // nothing was opened yet, so nothing to close
         let closing = (code, hostKey)
+        // A signed-in Mac keeps the ended session in its account (accounts.md A4), before the room closes: the service still knows the crew.
+        if let code = closing.0, let key = closing.1, let started = openedAt, AccountStore.shared.isSignedIn {
+            let crew = CoHostService.shared.panel.people.map { AccountRules.CrewName(name: $0.name, role: $0.role) }
+            await LibraryClient.shared.saveEnded(code: code, hostKey: key, title: title, started: started, ended: Date(), crew: crew, recording: recordingFacts, session: scheduledID)
+        }
+        recordingFacts = nil
+        openedAt = nil
+        scheduledID = nil
+        let wasLive = sessionStarted
         reset()
         if let code = closing.0, let key = closing.1 {
             await Self.close(code: code, key: key, base: base, session: session, timeout: 15)
         }
+        if wasLive { Task { await CrewInviteClient.shared.refresh() } }   // the service has ended the plan by now
         if running { begin(forceNew: false, replacing: nil) }
     }
 
@@ -234,7 +267,8 @@ final class QuestionsService: ObservableObject {
             guard mine == self.generation else { return }
             switch outcome {
             case .opened:
-                self.setQuestions([], by: self.actor); self.pressedShownID = nil; self.problem = nil; self.authors = [:]; self.editedIDs = []
+                self.openedAt = Date()
+                self.setQuestions([], by: self.actor); self.pressedShownID = nil; self.problem = nil; self.authors = [:]; self.crewAuthors = [:]; self.editedIDs = []
                 self.publishCards()
                 _ = await self.refresh(code: code, key: key, generation: mine)
             case .newRoom: self.roomLost(generation: mine)
@@ -243,13 +277,35 @@ final class QuestionsService: ObservableObject {
         }
     }
 
+    /// The session is in the account from its start (session-ledger.md L10): a signed-in Mac makes the library row now. End session finishes the same row.
+    private func listFromStart(code: String, key: String) {
+        guard AccountStore.shared.isSignedIn, let started = openedAt else { return }
+        Task { _ = await makeRow(code: code, key: key, started: started) }
+    }
+
+    /// The row's id goes into the session folder's session.json (one-truth Phase A), so the grid joins by it.
+    private func makeRow(code: String, key: String, started: Date) async -> String? {
+        guard case .made(let id) = await LibraryClient.shared.makeRoomRow(code: code, hostKey: key, title: title, started: started, session: scheduledID) else { return nil }
+        libraryRowID = id
+        SessionLibrary.shared.roomRowMade(id: id)
+        await LibraryClient.shared.refresh()
+        return id
+    }
+
+    /// The running session's row, made now if it never got through (the console's Invite needs it).
+    func ensureLibraryRow() async -> String? {
+        if let libraryRowID { return libraryRowID }
+        guard AccountStore.shared.isSignedIn, let code, let key = hostKey, let started = openedAt else { return nil }
+        return await makeRow(code: code, key: key, started: started)
+    }
+
     private func reset() {
         generation += 1
         loop?.cancel(); loop = nil
         ledger.drop()
         emit(QuestionLogRules.sessionEnded(questions), lookup: questions)
-        code = nil; hostKey = nil; teamCode = nil; questions = []; problem = nil; isOpen = true; everyoneSees = false; pendingSettings = 0; sessionStarted = false; preparing = false; pendingChanges = 0
-        pressedShownID = nil; changeChain = nil; authors = [:]; editedIDs = []
+        code = nil; hostKey = nil; teamCode = nil; questions = []; problem = nil; isOpen = true; everyoneSees = false; pendingSettings = 0; sessionStarted = false; preparing = false; pendingChanges = 0; openedAt = nil; libraryRowID = nil
+        pressedShownID = nil; changeChain = nil; authors = [:]; crewAuthors = [:]; editedIDs = []
         publishCards()
     }
 
@@ -263,6 +319,7 @@ final class QuestionsService: ObservableObject {
     /// session had started).
     private func roomLost(generation mine: Int) {
         guard mine == generation, running else { return }
+        if sessionStarted, code != nil { Task { await CrewInviteClient.shared.refresh() } }   // the service ended it
         reset()
         begin(forceNew: false, replacing: nil)
     }
@@ -292,8 +349,11 @@ final class QuestionsService: ObservableObject {
             switch await open(code: code, key: key) {
             case .opened:
                 guard mine == generation else { return }
-                sessionStarted = true; problem = nil
+                sessionStarted = true; problem = nil; openedAt = Date()
                 publishCards()
+                if let chosen = CrewInviteClient.shared.takeChosen() { scheduledID = chosen }   // the session chosen at Start goes in the room save
+                listFromStart(code: code, key: key)
+                Task { await CrewInviteClient.shared.refresh() }
             case .newRoom:
                 roomLost(generation: mine)
                 return
@@ -376,7 +436,9 @@ final class QuestionsService: ObservableObject {
         guard mine == generation, pendingChanges == 0 else { return .ok }   // a button press in flight owns the list until it lands
         isOpen = listing.open
         if pendingSettings == 0 { everyoneSees = listing.everyoneSees }
-        let merged = QuestionsRules.markingEdited(QuestionsRules.withAuthors(listing.questions, authors), editedIDs)
+        let crew = QuestionsRules.withCrewAuthors(listing.questions, known: crewAuthors)
+        crewAuthors = crew.known
+        let merged = QuestionsRules.markingEdited(QuestionsRules.withAuthors(crew.list, authors), editedIDs)
         if merged != questions { setQuestions(merged, by: nil); publishCards() }
         return .ok
     }
@@ -385,11 +447,12 @@ final class QuestionsService: ObservableObject {
     private func listen(code: String, key: String, generation mine: Int) async {
         guard let url = QuestionsRules.sessionURL(code, "stream", base: base) else { return }
         var request = URLRequest(url: url)
+        GreenroomServerVersion.add(to: &request)
         request.setValue(key, forHTTPHeaderField: "X-Host-Key")
         request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
         request.timeoutInterval = QuestionsRules.streamIdleTimeout
         do {
-            let (bytes, response) = try await streamSession.bytes(for: request)
+            let (bytes, response) = try await streamSession.greenroomBytes(for: request)
             guard (response as? HTTPURLResponse)?.statusCode == 200 else { return }
             for try await line in bytes.lines {
                 if Task.isCancelled || mine != generation { return }
@@ -416,7 +479,29 @@ final class QuestionsService: ObservableObject {
 
     // MARK: Buttons
 
+    func setSlotInfo(_ info: CoHostConcurrency.SlotInfo) { if slotInfo != info { slotInfo = info } }
+
+    /// "Shown by Meera S · 4:12" for the question on screen / the join card, when a crew member did it.
+    var shownByLine: String? { CoHostConcurrency.shownByLine(slotInfo, shownID: shown?.id) }
+    var joinCardByLine: String? { CoHostConcurrency.joinCardLine(slotInfo, isOn: showJoinCard) }
+
+    private func setSlotNote(_ text: String?, for id: String?) {
+        slotNoteTask?.cancel()
+        slotNote = text
+        clashQuestionID = text == nil ? nil : id
+        guard text != nil else { return }
+        slotNoteTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(CoHostConcurrency.clashNoteSeconds * 1_000_000_000))
+            guard !Task.isCancelled else { return }
+            self?.slotNote = nil; self?.clashQuestionID = nil
+        }
+    }
+
     func perform(_ action: QuestionAction, on id: String) {
+        if action == .show || action == .hide, CoHostService.shared.canCallQuestions, hostKey != nil {
+            applyThroughService(action, id: id)
+            return
+        }
         apply(QuestionsRules.changes(action, id: id, in: questions))
     }
 
@@ -566,6 +651,42 @@ final class QuestionsService: ObservableObject {
         }
     }
 
+    /// The host's Show and Hide go through the same door as the crew's (`POST .../question`): the service checks the screen is as the
+    /// host last saw it. If someone else got there first the list is put back and a note says who; pressing Show again forces it.
+    private func applyThroughService(_ action: QuestionAction, id: String) {
+        let changes = QuestionsRules.changes(action, id: id, in: questions)
+        guard !changes.isEmpty else { return }
+        let mine = generation
+        let expect = shown?.id
+        let force = action == .show && clashQuestionID == id
+        setSlotNote(nil, for: nil)
+        setQuestions(QuestionsRules.applying(changes, to: questions), by: actor)
+        for change in changes {
+            if change.status == .shown { pressedShownID = change.id } else if change.id == pressedShownID { pressedShownID = nil }
+        }
+        publishCards()
+        pendingChanges += 1
+        let body = action == .show ? CoHostConcurrency.showBody(id: id, onScreen: expect, force: force) : CoHostConcurrency.hideBody(id: id)
+        let previous = changeChain
+        changeChain = Task { [weak self] in
+            await previous?.value
+            guard let self else { return }
+            let result = await CoHostService.shared.questionCall(body)
+            guard mine == self.generation else { return }
+            self.pendingChanges -= 1
+            if let (data, status) = result, let clash = CoHostConcurrency.clash(status: status, body: data) {
+                self.pressedShownID = nil
+                self.setSlotNote(clash.text, for: id)
+            } else if let (_, status) = result, (200..<300).contains(status) {
+                // done; the list below confirms it
+            } else {
+                self.pressedShownID = nil
+                self.problem = "That didn\u{2019}t go through. Check the connection."
+            }
+            if self.pendingChanges == 0, let code = self.code, let key = self.hostKey { _ = await self.refresh(code: code, key: key, generation: mine) }
+        }
+    }
+
     // MARK: What the room sees
 
     private func publishCards() {
@@ -582,25 +703,27 @@ final class QuestionsService: ObservableObject {
 
     private func send(_ url: URL, method: String, key: String?, json: [String: Any]?) async throws -> (Data, Int) {
         var request = URLRequest(url: url)
+        GreenroomServerVersion.add(to: &request)
         request.httpMethod = method
         if let key { request.setValue(key, forHTTPHeaderField: "X-Host-Key") }
         if let json {
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             request.httpBody = try JSONSerialization.data(withJSONObject: json)
         }
-        let (data, response) = try await session.data(for: request)
+        let (data, response) = try await session.greenroomData(for: request)
         return (data, (response as? HTTPURLResponse)?.statusCode ?? 0)
     }
 
     private nonisolated static func close(code: String, key: String, base: URL, session: URLSession, timeout: TimeInterval, reason: String? = nil) async {
         guard let url = QuestionsRules.sessionURL(code, "close", base: base) else { return }
         var request = URLRequest(url: url)
+        GreenroomServerVersion.add(to: &request)
         request.httpMethod = "POST"
         request.timeoutInterval = timeout
         request.setValue(key, forHTTPHeaderField: "X-Host-Key")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         // `end`: the session is over, so the service forgets both codes now (S9.15).
         request.httpBody = Data((reason.map { "{\"end\":true,\"reason\":\"\($0)\"}" } ?? "{\"end\":true}").utf8)
-        _ = try? await session.data(for: request)
+        _ = try? await session.greenroomData(for: request)
     }
 }

@@ -4,7 +4,7 @@ import CoreGraphics
 /// ADR 0002: one arrangement per display. The runtime rule (R26).
 final class OneArrangementResolverTests: XCTestCase {
     private let main = LayoutScreen(id: "MAIN", name: "Built-in", visibleFrame: CGRect(x: 0, y: 0, width: 1440, height: 875), isMain: true)
-    private let second = LayoutScreen(id: "SECOND", name: "Projector", visibleFrame: CGRect(x: 1440, y: 100, width: 1920, height: 1050), isMain: false)
+    private let second = LayoutScreen(id: "SECOND", name: "Audience screen", visibleFrame: CGRect(x: 1440, y: 100, width: 1920, height: 1050), isMain: false)
     private let primaryHeight: CGFloat = 900
 
     private let app = LayoutPiece(kind: .app(AppPiece(bundleID: "com.example.app")), rect: UnitRect(x: 0, y: 0, w: 0.5, h: 1))

@@ -2,7 +2,7 @@
 //  LayoutBuiltIns.swift
 //  Greenroom
 //
-//  The three built-in workspaces (Q28, R39; six from P9 until 2026-11-26): what each places, plus the
+//  The four built-in workspaces (Q28, R39, R56; six from P9 until 2026-11-26): what each places, plus the
 //  one-line description the Workspaces inspector shows when nothing is selected. Also Restore original
 //  for one built-in, and what "Leave my windows alone" means for the Start path. A workspace only tiles
 //  windows (layouts-builder R50): no camera, no share.
@@ -18,8 +18,9 @@ extension LayoutLibrary {
     static let retiredStarterKeys = [teachFromBrowser, talkToMeeting, present]
     static let roomLaptop = "room-laptop"
     static let leaveAlone = "leave-alone"
+    static let producer = "producer"
 
-    /// The three, in the order the strip shows them (R39.1).
+    /// The four, in the order the strip shows them (R39.1).
     static func builtIns() -> [LayoutTemplate] {
         let third = 1.0 / 12
         func browser(width: Double) -> LayoutPiece {
@@ -48,7 +49,13 @@ extension LayoutLibrary {
             oneDisplay: [browser(width: 0.75), rajChat],
             extraDisplays: [ExtraDisplay(pieces: [rajPanel, rajGallery]),
                             ExtraDisplay(pieces: [LayoutPiece(kind: .roomScreen, rect: .full)])])
-        return [leave, raj, room]
+        // Producer (R56, owner, 2026-12-22): for whoever runs the recording and does not present. Everyone on the left two
+        // thirds, the Recording panel (scenes, Cut, who is shown) full height beside it, nothing over anything.
+        let studio = LayoutTemplate(
+            name: "Producer", starter: producer,
+            oneDisplay: [LayoutPiece(kind: .meeting(fillsDisplay: false, startsHidden: false), rect: UnitRect(x: 0, y: 0, w: 8 * third, h: 1)),
+                         LayoutPiece(kind: .recordingPanel, rect: UnitRect(x: 8 * third, y: 0, w: 4 * third, h: 1))])
+        return [leave, raj, room, studio]
     }
 
     /// The id of Leave my windows alone, the layout there is always an answer to fall back to.
@@ -207,6 +214,7 @@ extension LayoutLibrary {
     static func description(forStarter key: String) -> String? {
         switch key {
         case roomLaptop: return "People in the room watch the audience screen while you work on the laptop."
+        case producer: return "For whoever runs the recording: see everyone, with the scenes and controls beside them."
         case leaveAlone: return "Moves no windows. Add a window to start your own workspace from it."
         case rajMode: return "Share the browser with chat; your Recording panel and everyone on the second screen; the audience screen on the third."
         default: return nil

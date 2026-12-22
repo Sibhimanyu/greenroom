@@ -133,10 +133,12 @@ enum ShotTileRules {
 
         // R33.3: an edited Active speaker, Everyone or My stage is its tile (it keeps its key); the other edited
         // built-ins and the custom shots follow the pinned tiles, in their saved order.
-        let pinnedCount = shots.prefix { pinnedKeys[$0.id] != nil }.count
+        let pinnedCount = (shots.lastIndex { pinnedKeys[$0.id] != nil } ?? -1) + 1   // a sharer's tile may lead them (R20.8)
         // R36.3: with no meeting only the designs whose roles exist without one (Me, My camera) are offered.
         let designs = library.panelDesigns
             .filter { RecordModeRules.offers($0, mode: mode) }
+            // R146: Discussion is about other people; alone it would only be you again.
+            .filter { !others.isEmpty || !ShotBuiltIns.ownTile.contains($0.id) || library.isEdited($0.id) }
         shots.insert(contentsOf: designs.map { (id: "design-\($0.id)", shot: Shot.design($0), label: $0.name) }, at: pinnedCount)
 
         // R36.3: in a Record take the owner's own tiles are named for the slot, not by name.
@@ -227,7 +229,7 @@ enum ShotTileRules {
         for (key, sceneID) in SceneKeyRules.ids(in: library) {
             let own: String?
             if ShotBuiltIns.pinned.contains(sceneID) { own = sceneID }
-            else if library.isEdited(sceneID) || !ShotBuiltIns.isBuiltIn(sceneID) { own = "design-\(sceneID)" }
+            else if library.isEdited(sceneID) || !ShotBuiltIns.isBuiltIn(sceneID) || ShotBuiltIns.ownTile.contains(sceneID) { own = "design-\(sceneID)" }
             else if sceneID == ShotBuiltIns.shareCameraID || sceneID == ShotBuiltIns.sideBySideID {
                 // A built-in with a person tile: its first tile (the scene, cast).
                 own = shots.first { $0.shot.design.id == sceneID && !$0.shot.cast.isEmpty }?.id

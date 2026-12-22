@@ -281,6 +281,9 @@ extension OverlaySettings {
 enum ShotBuiltIns {
     static let activeSpeakerID = "activeSpeaker", everyoneID = "everyone", myStageID = "myStage"
     static let shareCameraID = "shareCamera", sideBySideID = "sideBySide"
+    static let discussionID = "discussion"
+    /// R146: built-ins with no tile made from people (as Share + camera and Side by side have): offered like your own scenes.
+    static let ownTile: Set<String> = [discussionID]
     /// R49.2: the two-camera built-ins went with the second camera box; a saved copy of either is dropped on load.
     static let removedIDs: Set<String> = ["meAndCamera2", "camera2"]
 
@@ -308,6 +311,12 @@ enum ShotBuiltIns {
                    boxes: [ShotBox(id: "sideBySide-1", role: .activeSpeaker, rect: pair[0], radius: ShotStandard.radius, border: true, nameChip: true),
                            ShotBox(id: "sideBySide-2", role: .secondSpeaker, rect: pair[1], radius: ShotStandard.radius, border: true, nameChip: true)],
                    locked: true),
+        // R146: the shared screen with the chat under it, and the two latest speakers beside them.
+        ShotStandard.normalized(ShotDesign(id: discussionID, name: "Discussion", boxes: [
+            ShotBox(id: "discussion-1", role: .share, rect: ShotStandard.discussion.screen),
+            ShotBox(id: "discussion-2", role: .activeSpeaker, rect: ShotStandard.discussion.first),
+            ShotBox(id: "discussion-3", role: .secondSpeaker, rect: ShotStandard.discussion.second),
+            ShotBox(id: "discussion-4", role: .chat, rect: ShotStandard.discussion.under)], locked: true)),
     ]
 
     static func design(_ id: String) -> ShotDesign? { all.first { $0.id == id } }
@@ -420,12 +429,12 @@ struct ShotLibrary: Equatable {
 
     // MARK: Which designs the Studio panel offers (R33.3)
 
-    /// The designs that get a tile of their own after the three pinned ones, in order: the edited copies of the
-    /// other built-ins, then the custom shots. A design that cannot resolve to anything new is dropped by the tile
+    /// The designs that get a tile of their own after the three pinned ones, in order: Discussion (R146), the edited copies
+    /// of the other built-ins, then the custom shots. A design that cannot resolve to anything new is dropped by the tile
     /// rules (R32.2 applies to them too).
     var panelDesigns: [ShotDesign] {
         all.filter { d in
-            !ShotBuiltIns.pinned.contains(d.id) && (!ShotBuiltIns.isBuiltIn(d.id) || isEdited(d.id))
+            !ShotBuiltIns.pinned.contains(d.id) && (!ShotBuiltIns.isBuiltIn(d.id) || isEdited(d.id) || ShotBuiltIns.ownTile.contains(d.id))
         }
     }
 

@@ -117,7 +117,7 @@ final class ShotEditorRulesTests: XCTestCase {
         var lib = ShotLibrary()
         lib.save(ShotDesign(id: "custom-a", name: "A", boxes: [ShotBox(role: .myCamera, rect: rect(0, 0, 0.5, 0.5))]))
         XCTAssertTrue(R.keyLine(for: "everyone", library: lib).hasPrefix("Key 2"))
-        XCTAssertTrue(R.keyLine(for: "custom-a", library: lib).hasPrefix("Key 6"), "R41.4: after the five built-ins")
+        XCTAssertTrue(R.keyLine(for: "custom-a", library: lib).hasPrefix("Key 7"), "R41.4: after the six built-ins")
         XCTAssertEqual(R.keyLine(for: "custom-zzz", library: lib), "Appears in the Recording panel once saved")
         for i in 0..<8 { lib.save(ShotDesign(id: "custom-\(i)", name: "N\(i)", boxes: [ShotBox(role: .myCamera, rect: rect(0, 0, 0.5, 0.5))])) }
         XCTAssertTrue(R.keyLine(for: "custom-7", library: lib).hasPrefix("Click only"))

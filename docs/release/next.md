@@ -15,6 +15,8 @@ Greenroom's service has changed, so sessions with an audience, a presenter or a 
 - **The shared video follows your edit.** When you save an edit to a session in the cloud, its video on the web updates by itself.
 
 ## Changed
+- A new built-in workspace, Producer, for whoever runs the recording: the meeting beside the Recording panel.
+- A new built-in scene, Discussion: the shared screen with the chat under it, and the two latest speakers beside them.
 - People in an Everyone box keep their places when someone speaks, and you appear only once when the scene also has your camera.
 - Choose who is in the Everyone box from the Recording panel, for each meeting.
 - Sharing "In my video" is now called "My scene". It works the same: everyone gets the same picture as the recording.

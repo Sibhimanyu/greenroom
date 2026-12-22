@@ -133,7 +133,8 @@ final class StartingSceneTests: XCTestCase {
     // Spec: studio-recording R134
     func testHomeOffersEverySceneInTheLibrarysOrder() {
         let me = ShotBuiltIns.myStageID
-        XCTAssertTrue(StartingScene.choices(library: ShotLibrary()).allSatisfy { $0.symbol != nil }, "an untouched built-in keeps its symbol")
+        XCTAssertEqual(StartingScene.choices(library: ShotLibrary()).filter { $0.symbol == nil }.map(\.design.id), [ShotBuiltIns.discussionID],
+                       "an untouched built-in keeps its symbol; Discussion is drawn (R146)")
         var edited = ShotBuiltIns.design(me)!
         edited.boxes[0].rect = UnitRect(x: 0, y: 0, w: 0.5, h: 0.5)
         let lib = ShotLibrary(saved: [custom("custom-a", "Talk"), edited], order: ["custom-a", me])

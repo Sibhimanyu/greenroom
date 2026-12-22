@@ -37,7 +37,7 @@ final class FreshInstallTests: XCTestCase {
 
     func testEmptyDefaultsGiveTheThreeBuiltInsWithLeaveMyWindowsAloneActive() {
         let library = launch()
-        XCTAssertEqual(library.templates.map(\.starter), [LayoutLibrary.leaveAlone, LayoutLibrary.rajMode, LayoutLibrary.roomLaptop])
+        XCTAssertEqual(library.templates.map(\.starter), [LayoutLibrary.leaveAlone, LayoutLibrary.rajMode, LayoutLibrary.roomLaptop, LayoutLibrary.producer])
         XCTAssertEqual(library.activeID, library.leaveAloneID)
         XCTAssertNotNil(library.active)
         XCTAssertEqual(library.active?.movesWindows, false, "a fresh Mac must not arrange windows on its first Start")

@@ -110,6 +110,10 @@ protocol PermissionSetup: AnyObject {
     var onPairingPlaceChange: (() -> Void)? { get set }
     /// Opens the window, unless a session is running or nothing is left to do.
     func show()
+    /// Asks on this Mac for whatever of these is missing: macOS's prompt, or the one-permission card (also during a
+    /// session). Never called for a preview. `explicit`: the observer asked, so the card may come back at once.
+    @discardableResult
+    func ask(_ permissions: [SetupPermission], explicit: Bool) -> [SetupPermission: PermissionAskOutcome]
     /// What the agent says about this Mac.
     func setDevice(name: String, paired: Bool)
     /// The pairing in progress (nil: none). True: the window shows it, so no overlay card is needed.

@@ -109,6 +109,8 @@ final class HelperController {
         var soundOpus: OpusEncoder?
         var soundAnnounced = false
         var logger: InputLogging?
+        /// Devices that reported `denied`; started again when the permission arrives.
+        var refused: Set<String> = []
         /// The input tap is running, so Esc can be heard (and skips a calibration).
         var escapeWorks = false
         init(id: String, clock: AgentClockMap, fps: Int, maxDimension: Int?, preview: Bool) {
@@ -123,7 +125,7 @@ final class HelperController {
         self.platform = platform
         self.send = send
         self.log = log
-        platform.setup.onPermissionsChange = { [weak self] p in self?.q.async { self?.sendText(.permissions(p)) } }
+        platform.setup.onPermissionsChange = { [weak self] p in self?.q.async { self?.sendText(.permissions(p)); self?.resumeGranted(p) } }
         platform.setup.onRename = { [weak self] name in self?.q.async { self?.sendText(.rename(name: name)) } }
         platform.setup.onPairingPlaceChange = { [weak self] in self?.q.async { self?.refreshCard() } }
     }
@@ -286,6 +288,10 @@ final class HelperController {
         session = s
         if !preview { platform.setup.setSessionActive(true) }          // closes the setup window before anything is captured
         let caps = platform.capabilities
+        if !preview {
+            platform.setup.ask(PermissionAskRules.session(screen: screen && caps.screen, camera: camera && caps.camera, mic: mic && caps.mic,
+                                                          sound: sound, inputLog: caps.inputLog), explicit: false)
+        }
 
         if caps.overlay && !preview {
             let o = overlay ?? platform.makeOverlay()
@@ -315,7 +321,11 @@ final class HelperController {
         source.start(maxDimension: s.maxDimension, fps: s.fps, onFrame: { [weak self] pixels, host in
             self?.onPicture(pipe, session: s, pixels: pixels, hostSeconds: host)
         }, onState: { [weak self] status, detail in
-            self?.q.async { if self?.session === s { self?.report(device, status, detail) } }
+            self?.q.async {
+                guard let self, self.session === s else { return }
+                if status == .denied { s.refused.insert(device) }
+                self.report(device, status, detail)
+            }
         })
     }
 
@@ -354,6 +364,7 @@ final class HelperController {
         }, onState: { [weak self] status, detail in
             self?.q.async {
                 guard let self, self.session === s else { return }
+                if status == .denied { s.refused.insert("mic") }
                 self.report("mic", status, detail)
                 switch status {
                 case .running: self.announceMic(s)
@@ -399,6 +410,7 @@ final class HelperController {
         }, onState: { [weak self] status, detail in
             self?.q.async {
                 guard let self, self.session === s else { return }
+                if status == .denied { s.refused.insert("sound") }
                 self.report("sound", status, detail)
                 switch status {
                 case .running: self.announceSound(s)
@@ -436,6 +448,7 @@ final class HelperController {
             }
         }
         s.escapeWorks = started
+        if !started { s.refused.insert("input") }
         report("input", started ? .running : .denied, started ? nil : "Input Monitoring is off for Greenroom Lab Helper (System Settings \u{2192} Privacy & Security \u{2192} Input Monitoring).")
     }
 
@@ -485,6 +498,41 @@ final class HelperController {
         gate.endAll()
         board = MarkBoard()
         overlay?.hide()
+    }
+
+    // MARK: A permission arrived
+
+    /// Starts again, mid-session, whatever was refused for a permission that is now allowed. (Screen Recording and Input
+    /// Monitoring are usually only seen by a new process: the set-up coordinator restarts the helper, and the service
+    /// sends `capture.start` again.)
+    private func resumeGranted(_ p: HelperPermissions) {
+        guard let s = session, !s.preview else { return }
+        if p.screen, s.refused.remove("screen") != nil { restartPicture(.screen, in: s) }
+        if p.camera, s.refused.remove("camera") != nil { restartPicture(.camera, in: s) }
+        if p.mic, s.refused.remove("mic") != nil {
+            s.mic?.stop()
+            s.micBlocker = OpusBlocker()
+            startMic(in: s)
+        }
+        if p.screen, s.refused.remove("sound") != nil {
+            s.sound?.stop()
+            s.soundBlocker = OpusBlocker(); s.soundBlocker.channels = HelperSoundRules.channels
+            startSound(in: s)
+        }
+        if p.input, s.refused.remove("input") != nil {
+            s.logger?.stop()
+            startInputLog(in: s)
+        }
+    }
+
+    private func restartPicture(_ stream: HelperStream, in s: Session) {
+        if let old = s.pictures.removeValue(forKey: stream) {
+            old.source.stop()
+            old.encoder?.flush()
+            old.encoder?.invalidate()
+        }
+        let source = stream == .camera ? platform.makeCamera() : platform.makeScreen(excludingWindow: { [weak self] in self?.overlay?.windowID })
+        startPicture(stream, in: s, device: stream.jsonName, source: source)
     }
 
     // MARK: Volume and brightness
@@ -554,7 +602,8 @@ final class HelperController {
             guard platform.capabilities.speaker, !talkOn else { return }
             speakerClose?.cancel(); speakerClose = nil
             // Echo cancellation opens the microphone, which a preview never does.
-            let vp = session?.preview != true && platform.needsEchoCancellation()
+            // Without the microphone permission there is nothing to cancel, and voice processing would need it to play.
+            let vp = session?.preview != true && platform.setup.permissions.mic && platform.needsEchoCancellation()
             if speakerOpen == nil || speakerWantedEchoCancellation != vp { openSpeaker(echoCancelled: vp) }
             talkOn = speakerOpen != nil
             guard let open = speakerOpen else { report("speaker", .unavailable, "The speaker could not start."); return }
@@ -571,6 +620,7 @@ final class HelperController {
         case .controlStart(let id):
             let inj = injector ?? platform.makeInjector()
             injector = inj
+            if platform.capabilities.inputInject && !inj.isTrusted { platform.setup.ask([.accessibility], explicit: false) }
             sendText(.relay(gate.start(controlID: id, trusted: platform.capabilities.inputInject && inj.isTrusted)))
         case .controlEnd(let id):
             gate.end(controlID: id)

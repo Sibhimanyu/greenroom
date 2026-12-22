@@ -79,6 +79,10 @@ macOS does not tell a running process about some new grants (Screen Recording ab
 grant it does not. A helper started by hand or by macOS's "Quit & Reopen" hands over to the LaunchAgent's job.
 `--render-cards DIR` also writes `tester-setup-*.png`.
 
+**Asking when something is missing** (0.1.5, `Rules/HelperPermissionAskRules.swift`, PROTOCOL.md 6.18): a session, take control or the
+host's `permissions.ask` raises macOS's prompt, or a one-permission card in a non-activating panel (`tester-ask-*.png`), also during
+a session, at most once per permission every 10 minutes unless the host asked. Previews never ask.
+
 ## What is tested, and how
 
 * **Unit tests** (`xcodebuild test`, 54): IPC messages (every message in `../tests/fixtures/helper_ipc.json` round-trips), framing,

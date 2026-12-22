@@ -42,6 +42,12 @@ final class SyntheticSetup: PermissionSetup {
         SelftestReport.emit(["event": "setup.show"])
     }
     func setSessionActive(_ active: Bool) { sessionActive = active }
+    /// Every ask, in order. A permission this stands for as missing answers `card`; nothing is ever shown.
+    private(set) var asks: [(permissions: [SetupPermission], explicit: Bool)] = []
+    func ask(_ permissions: [SetupPermission], explicit: Bool) -> [SetupPermission: PermissionAskOutcome] {
+        asks.append((permissions, explicit))
+        return Dictionary(uniqueKeysWithValues: permissions.map { ($0, $0.allowed(self.permissions) ? .allowed : .card) })
+    }
 }
 
 final class SyntheticPlatform: HelperPlatform {

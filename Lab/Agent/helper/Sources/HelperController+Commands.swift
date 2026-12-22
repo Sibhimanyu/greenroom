@@ -42,7 +42,7 @@ extension HelperController {
         let machine = platform.machine
         commandQueue.async { [weak self] in
             let supported = machine.supportedCommands()
-            self?.q.async { self?.sendText(.controls(supported + ["preview", "system_audio"])) }
+            self?.q.async { self?.sendText(.controls(supported + ["preview", "system_audio", "permissions.ask"])) }
         }
         lastInfo = nil
         sendInfo()
@@ -96,6 +96,10 @@ extension HelperController {
         let invalid = ControlFailure("invalid", "That request is missing something or has something odd in it.")
         let machine = platform.machine
         switch r.name {
+        case "permissions.ask":
+            guard let permission = r.permission.flatMap(SetupPermission.init(wireName:)) else { return answer(r, invalid) }
+            let outcome = platform.setup.ask([permission], explicit: true)[permission]
+            answer(r, text: outcome?.rawValue)
         case "power.lock": perform(r) { $0.lockScreen() }
         case "power.display_sleep": perform(r) { $0.sleepDisplay() }
         case "power.log_out":

@@ -461,6 +461,9 @@ pub struct CommandRequest {
     pub preset: Option<Preset>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub after: Option<AfterTest>,
+    /// `permissions.ask`: one of `control::PERMISSION_NAMES`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub permission: Option<String>,
 }
 
 /// `test.prepare`.

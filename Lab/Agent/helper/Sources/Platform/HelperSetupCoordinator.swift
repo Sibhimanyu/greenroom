@@ -10,6 +10,9 @@
 //  (`--permission-probe`, same app, so same privacy identity) reads the current answer; when it says yes and this
 //  process still says no, the helper restarts itself (its LaunchAgent, or a plain relaunch).
 //
+//  The other thing it can show is the card: one permission, when a test needs it and it is missing
+//  (`PermissionAsker`, PROTOCOL.md 6.18). That one may come up during a session, in a panel that never takes focus.
+//
 //  All state lives on the main thread; `permissions` is also readable from the controller's queue. Untested on a real
 //  Mac: the prompts, the deep links, the restart.
 //
@@ -66,7 +69,7 @@ enum HelperLaunchJob {
     static var isLoaded: Bool { launchctl(["print", target]) }
 }
 
-final class HelperSetupCoordinator: NSObject, PermissionSetup, NSWindowDelegate, @unchecked Sendable {
+final class HelperSetupCoordinator: NSObject, PermissionSetup, PermissionSystem, NSWindowDelegate, @unchecked Sendable {
     static let showNotification = Notification.Name("com.sibhimanyu.greenroom.lab.setup.show")
     /// Reopen the window (and carry on "Allow all") after a restart, if it was this recent.
     private static let resumeKey = "setup.resume", resumeWalkKey = "setup.resumeWalk", lastRestartKey = "setup.lastRestart"
@@ -91,6 +94,12 @@ final class HelperSetupCoordinator: NSObject, PermissionSetup, NSWindowDelegate,
     private var probing = false
     private var ticks = 0
     private var startDecided = false
+    private var card: NSPanel?
+    private var cardQueue: [SetupPermission] = []
+    /// Asked for and still missing: what a grant is worth a restart for, even during a session.
+    private var awaiting: Set<SetupPermission> = []
+    private lazy var asker = PermissionAsker(system: self)
+    private static let cardShownKey = "permission.cardShownAt", promptedKey = "permission.prompted."
 
     override init() {
         super.init()
@@ -116,6 +125,108 @@ final class HelperSetupCoordinator: NSObject, PermissionSetup, NSWindowDelegate,
     }
 
     func show() { main { self.request() } }
+
+    @discardableResult
+    func ask(_ permissions: [SetupPermission], explicit: Bool) -> [SetupPermission: PermissionAskOutcome] {
+        asker.ask(permissions, explicit: explicit)
+    }
+
+    // MARK: PermissionSystem (any thread)
+
+    func state(of permission: SetupPermission) -> PermissionState {
+        switch permission {
+        case .camera, .microphone:
+            switch AVCaptureDevice.authorizationStatus(for: permission == .camera ? .video : .audio) {
+            case .authorized: return .granted
+            case .notDetermined: return .notDetermined
+            default: return .denied
+            }
+        case .screen, .accessibility, .inputMonitoring:
+            if permission.allowed(HelperProbe.current()) { return .granted }
+            // macOS does not say "never asked" for these: remember that this helper has.
+            return UserDefaults.standard.bool(forKey: Self.promptedKey + permission.rawValue) ? .denied : .notDetermined
+        }
+    }
+
+    var cardShownAt: [String: Date] {
+        get { UserDefaults.standard.dictionary(forKey: Self.cardShownKey) as? [String: Date] ?? [:] }
+        set { UserDefaults.standard.set(newValue, forKey: Self.cardShownKey) }
+    }
+
+    func prompt(_ permission: SetupPermission) {
+        main {
+            self.awaiting.insert(permission)
+            self.systemPrompt(permission)
+        }
+    }
+
+    private func systemPrompt(_ permission: SetupPermission) {
+        if permission.needsSwitch { UserDefaults.standard.set(true, forKey: Self.promptedKey + permission.rawValue) }
+        switch permission {
+        case .camera, .microphone:
+            AVCaptureDevice.requestAccess(for: permission == .camera ? .video : .audio) { _ in DispatchQueue.main.async { self.tick() } }
+        case .screen:
+            CGRequestScreenCaptureAccess()
+        case .accessibility:
+            _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)     // kAXTrustedCheckOptionPrompt
+        case .inputMonitoring:
+            CGRequestListenEventAccess()
+        }
+    }
+
+    // MARK: The card (main thread)
+
+    func showCard(_ permissions: [SetupPermission]) {
+        main {
+            self.update(with: HelperProbe.current())          // the card is drawn from what is true now
+            self.awaiting.formUnion(permissions)
+            self.cardQueue = permissions + self.cardQueue.filter { !permissions.contains($0) }
+            self.refreshCard()
+            self.card?.orderFrontRegardless()
+            self.schedule()
+        }
+    }
+
+    private func refreshCard(restarting: Bool = false) {
+        if !restarting { cardQueue.removeAll { $0.allowed(snapshot.permissions) } }
+        guard let permission = cardQueue.first else { closeCard(); return }
+        let view = PermissionCardView(permission: permission, restarting: restarting,
+                                      open: { [weak self] in self?.openSettings(permission) },
+                                      restart: { [weak self] in self?.restart() },
+                                      later: { [weak self] in self?.cardQueue.removeFirst(); self?.refreshCard() })
+        let host = NSHostingView(rootView: view)
+        let size = host.fittingSize
+        if let panel = card {
+            var frame = panel.frameRect(forContentRect: CGRect(origin: .zero, size: size))
+            frame.origin = CGPoint(x: panel.frame.minX, y: panel.frame.maxY - frame.height)
+            panel.contentView = host
+            panel.setFrame(frame, display: true)
+        } else {
+            // Non-activating: whatever the tester is typing into keeps the keyboard.
+            let panel = NSPanel(contentRect: CGRect(origin: .zero, size: size), styleMask: [.titled, .closable, .nonactivatingPanel],
+                                backing: .buffered, defer: false)
+            panel.title = SetupRules.windowTitle
+            panel.contentView = host
+            panel.isReleasedWhenClosed = false
+            panel.hidesOnDeactivate = false
+            panel.becomesKeyOnlyIfNeeded = true
+            panel.level = .floating
+            panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+            panel.delegate = self
+            panel.center()
+            card = panel
+            panel.orderFrontRegardless()
+        }
+    }
+
+    private func closeCard() {
+        cardQueue = []
+        guard let panel = card else { return }
+        card = nil
+        panel.delegate = nil
+        panel.orderOut(nil)
+        schedule()
+    }
 
     func setSessionActive(_ active: Bool) {
         main {
@@ -216,6 +327,7 @@ final class HelperSetupCoordinator: NSObject, PermissionSetup, NSWindowDelegate,
     }
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
+        if sender === card { closeCard(); return false }
         close(remember: false)
         return false
     }
@@ -317,14 +429,8 @@ final class HelperSetupCoordinator: NSObject, PermissionSetup, NSWindowDelegate,
                 remember()
                 openSettings(permission)          // refused before: macOS will not ask again
             }
-        case .screen:
-            CGRequestScreenCaptureAccess()
-            openSettings(permission)
-        case .accessibility:
-            _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)     // kAXTrustedCheckOptionPrompt
-            openSettings(permission)
-        case .inputMonitoring:
-            CGRequestListenEventAccess()
+        case .screen, .accessibility, .inputMonitoring:
+            systemPrompt(permission)
             openSettings(permission)
         }
     }
@@ -338,7 +444,7 @@ final class HelperSetupCoordinator: NSObject, PermissionSetup, NSWindowDelegate,
 
     /// Every second while the window is open, every ten while it is closed.
     private func schedule() {
-        let every: TimeInterval = window == nil ? 10 : 1
+        let every: TimeInterval = window == nil && card == nil ? 10 : 1
         if timer?.timeInterval == every { return }
         timer?.invalidate()
         let t = Timer(timeInterval: every, repeats: true) { [weak self] _ in self?.tick() }
@@ -350,17 +456,18 @@ final class HelperSetupCoordinator: NSObject, PermissionSetup, NSWindowDelegate,
         ticks += 1
         let now = HelperProbe.current()
         update(with: now)
-        // A grant this process cannot see yet: ask a fresh one (every other second while the window is open).
-        guard !sessionActive, !probing, !(now.screen && now.input && now.accessibility), window == nil || ticks % 2 == 0 else { return }
+        // A grant this process cannot see yet: ask a fresh one (every other second while something is on screen).
+        let missing = SetupPermission.allCases.filter { !$0.allowed(now) && ($0.needsSwitch || awaiting.contains($0)) }
+        guard !probing, !missing.isEmpty, !sessionActive || !awaiting.isEmpty, (window == nil && card == nil) || ticks % 2 == 0 else { return }
         probing = true
         DispatchQueue.global(qos: .utility).async {
             let fresh = HelperProbe.fresh()
             DispatchQueue.main.async {
                 self.probing = false
-                guard let fresh, !self.sessionActive else { return }
+                guard let fresh else { return }
                 let here = HelperProbe.current()
-                if (fresh.screen && !here.screen) || (fresh.input && !here.input) { self.restartOnce(showing: fresh) }
-                else if fresh.accessibility && !here.accessibility { self.restartOnce(showing: fresh) }
+                let gained = SetupPermission.allCases.filter { $0.allowed(fresh) && !$0.allowed(here) }
+                if !PermissionAskRules.restartsFor(gained, inSession: self.sessionActive, awaiting: self.awaiting).isEmpty { self.restartOnce(showing: fresh) }
             }
         }
     }
@@ -377,6 +484,8 @@ final class HelperSetupCoordinator: NSObject, PermissionSetup, NSWindowDelegate,
             if let waiting = snapshot.waiting, waiting.allowed(now) { snapshot.waiting = nil; if window != nil { NSApp.activate(ignoringOtherApps: true) } }
             refresh()
         }
+        if card != nil, let first = cardQueue.first, first.allowed(now) { refreshCard() }
+        awaiting = awaiting.filter { !$0.allowed(now) }
         advance()
     }
 
@@ -391,10 +500,13 @@ final class HelperSetupCoordinator: NSObject, PermissionSetup, NSWindowDelegate,
         let defaults = UserDefaults.standard
         if let last = defaults.object(forKey: Self.lastRestartKey) as? Date, Date().timeIntervalSince(last) < 120 { return }
         defaults.set(Date(), forKey: Self.lastRestartKey)
-        if window != nil {
-            snapshot.permissions = fresh
-            snapshot.restarting = true
-            refresh()
+        if window != nil || card != nil {
+            if window != nil {
+                snapshot.permissions = fresh
+                snapshot.restarting = true
+                refresh()
+            }
+            if card != nil { refreshCard(restarting: true) }
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { self.restart() }
         } else {
             restart()
@@ -402,7 +514,8 @@ final class HelperSetupCoordinator: NSObject, PermissionSetup, NSWindowDelegate,
     }
 
     private func restart() {
-        guard !sessionActive else { return }
+        // During a session only for something this Mac was just asked for; the service sends `capture.start` again.
+        guard !sessionActive || !awaiting.isEmpty else { return }
         if window != nil { remember() }
         UserDefaults.standard.synchronize()
         if HelperLaunchJob.startedByLaunchd, HelperLaunchJob.launchctl(["kickstart", "-k", HelperLaunchJob.target]) { return }

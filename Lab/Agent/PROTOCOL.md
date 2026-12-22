@@ -200,7 +200,7 @@ Agent's first message after `open` is `hello`. Everything is JSON text. `->` hos
     "permissions":{"screen":true,"camera":true,"mic":true,"accessibility":false,"input":false}}
 ```
 
-* `capabilities` (0.1.4+, also on `status`): what this device can do now: the command names of 6.14, `preview` and `system_audio`. Left out while empty
+* `capabilities` (0.1.4+, also on `status`): what this device can do now: the command names of 6.14 (`permissions.ask` from 0.1.5), `preview` and `system_audio`. Left out while empty
   (no helper yet); a `status` follows when the helper has said. A host fades what is not listed.
 * A second host's `error{code:"busy"}` also carries `holder`, the name of the host that holds the device.
 * `session_id` non-null: a session is already running (the host reconnected); resume by opening media streams for it.
@@ -443,6 +443,7 @@ One message asks for one thing; one `command.result` answers it. `name` is also 
 | `audio.set_output` | `device` (an output `id`) | | helper |
 | `audio.set_input_volume` | `level` 0...1 | | helper |
 | `focus.dnd` | `on` | | helper; listed only if the Mac has the shortcuts `Greenroom Lab Focus On` and `Greenroom Lab Focus Off` (there is no public API) |
+| `permissions.ask` (0.1.5+) | `permission`: `screen`, `camera`, `mic`, `accessibility` or `input` | `text`: `allowed`, `prompted` or `card` | helper (6.18) |
 | `input.type_text` | `text` (1 to 4000 characters) | | helper; typed as characters (layout independent), newline = Return, tab = Tab; needs Accessibility |
 | `clipboard.set` | `text` (64 KiB) | | helper |
 | `clipboard.get` | | `text` | helper; refuses what a password manager marked concealed |
@@ -514,6 +515,33 @@ A sleeping Mac has no agent. The host keeps `device.info.mac` and sends a **magi
 `SO_BROADCAST`. It works only if "Wake for network access" is on, the Mac is on the same subnet, and the access point passes broadcasts to
 sleeping clients (often it does not, or only on power). Bonjour Sleep Proxy may wake it too. There is no reply: watch for the device to
 reappear, and say "Wake may not work on this network" if it does not.
+
+### 6.18 Asking on the tester's Mac (0.1.5+)
+
+A missing permission is asked for on the tester's Mac, not only reported to the host.
+
+* **When a session starts** (never a preview), for each permission its streams need: `screen` and `sound` need Screen Recording (`screen`),
+  `camera` needs `camera`, `mic` needs `mic`, the input log needs `input`. `control.start` without Accessibility asks for `accessibility`
+  (and is still answered `control.denied`: send it again once `permissions.accessibility` is true). Talk-back needs none.
+* **Never asked yet**: macOS's own prompt comes up. For the three that need a switch in System Settings (`screen`, `accessibility`,
+  `input`) the card below comes too, because macOS cannot say whether its prompt will appear.
+* **Refused** (macOS will not ask again): a small card on the tester's screen, "Greenroom Lab needs the Microphone so the observer can
+  hear you", with a button that opens that pane of System Settings and **Not now**. It never takes keyboard focus. Unlike the set-up
+  window it can come up during a session (and is then in the screen recording). By itself it comes back at most once per permission
+  every 10 minutes.
+* The host can ask at any time, without a session and without the 10 minutes:
+
+  ```json
+  -> {"type":"command","request_id":"a1","name":"permissions.ask","permission":"mic"}
+  <- {"type":"command.result","request_id":"a1","name":"permissions.ask","ok":true,"text":"card"}
+  ```
+
+  `text` says what happened on that Mac: `allowed` (nothing to do), `prompted` (macOS's prompt is up) or `card`. The answer does not
+  wait for the tester: a grant shows as `permissions` in a later `status`. Send it only when `capabilities` lists `permissions.ask`.
+* **After a grant** a running session starts the refused stream by itself and reports `device.connected`. Screen Recording and Input
+  Monitoring are only seen by a new process, so the helper restarts itself (during a session only for one it asked for): the host gets
+  `device.lost` `helper`, then `device.connected` `helper`, and the service sends `capture.start` again.
+* A refused stream is reported as before: `device.lost` with the reason, and `permissions` in `status` says which are missing.
 
 ## 7. Safety: a host that goes quiet
 
@@ -593,6 +621,7 @@ Service to helper:
   real helper never prints or logs the code).
 * `device.state`: the name the control room sees and whether any host is paired; sent after the helper connects and when either changes. The set-up window uses it for its Pair and Ready steps. It is sent after a mid-session `capture.start`, so the window cannot open over a session.
 * `setup.show` (6.12, or `grlab setup`): open the set-up window.
+* `permissions.ask` (6.18) comes as a `forward`ed `command`; on `capture.start` without `preview` and on `control.start` the helper asks by itself.
 * `capture.start.sound:true` (left out otherwise): capture what this Mac plays with ScreenCaptureKit (48 kHz stereo,
   `excludesCurrentProcessAudio`), send it as `audio` text + Opus blocks on stream `5`, report it as `capture.state` device `sound`.
 * `capture.start.preview:true` (left out otherwise): screen only, no overlay, input log, camera or microphone, and the set-up window is not closed.

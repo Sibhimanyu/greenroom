@@ -10,6 +10,7 @@
     {"type":"pairing.show","code":"123456","host_name":"Control room A","expires_at":1766400000},
     {"type":"pairing.hide"},
     {"type":"setup.show"},
+    {"type":"forward","message":{"type":"command","request_id":"r9","name":"permissions.ask","permission":"mic"}},
     {"type":"device.state","name":"Ana's MacBook","paired":false},
     {"type":"pairing.update","state":"wrong_code","tries_left":2},
     {"type":"pairing.update","state":"wrong_code","tries_left":1},

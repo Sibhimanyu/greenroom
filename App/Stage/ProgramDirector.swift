@@ -392,7 +392,8 @@ struct ProgramDirector {
         let room = state.room
         return ShotTileRules.tiles(others: room.others, owner: room.owner, share: room.share, recentSpeakers: room.recentSpeakers,
                                    live: state.shot, queued: queued, corner: room.corner, widthFraction: room.widthFraction,
-                                   library: state.library, chatOn: room.chatOn, reactionsOn: room.reactionsOn, mode: state.mode)
+                                   library: state.library, chatOn: room.chatOn, reactionsOn: room.reactionsOn, mode: state.mode,
+                                   hidden: room.hidden)
     }
 
     /// Brings the published picture of the panel up to date: the tiles, Back, the sharer.

@@ -4,8 +4,8 @@
 //
 //  Each other person's camera and the share, as plain frames for studio
 //  recording (docs/specs/studio-recording.md, P2). One Zoom raw-data renderer
-//  per person and one for the share; `sync` adds and removes them as the room
-//  changes. The local user is never subscribed (the stage picture is ours).
+//  per person and one for the share; `sync` carries out the plan it is given
+//  (who and at what size, `PeopleFeedRules`, R142). The local user is never subscribed (the stage picture is ours).
 //
 //  Zoom types stay in this file. Frames leave as `PeopleFrame`: an I420 frame
 //  copied into a pooled planar CVPixelBuffer (`420YpCbCr8Planar`, no
@@ -30,6 +30,8 @@ extension PeopleTier {
     /// The only place a tier becomes a Zoom size.
     var zoomResolution: ZoomSDKResolution {
         switch self {
+        case .p90: return ZoomSDKResolution_90P
+        case .p180: return ZoomSDKResolution_180P
         case .p360: return ZoomSDKResolution_360P
         case .p720: return ZoomSDKResolution_720P
         case .p1080: return ZoomSDKResolution_1080P
@@ -86,6 +88,9 @@ final class ZoomPeopleVideoFeed {
         return book.contains(token)
     }
 
+    /// How many listen now.
+    var listenerCount: Int { lock.lock(); defer { lock.unlock() }; return book.values.count }
+
     private var listeners: [Listener] { lock.lock(); defer { lock.unlock() }; return book.values }
 
     fileprivate final class Track: NSObject, ZoomSDKRendererDelegate {
@@ -96,8 +101,19 @@ final class ZoomPeopleVideoFeed {
         var subscribed = false
         var retryState = SubscribeRetry()
         var retry: DispatchWorkItem?
+        /// The plan's size for this source, and whether it is still wanted (R142).
+        var ask: PeopleFeedRules.Ask
+        /// Zoom refused it: ask one size lower.
+        var refused = false
+        /// A size change Zoom refused, not to be asked again each tick.
+        var refusedSize: PeopleTier?
 
-        init(id: UInt32, isShare: Bool, feed: ZoomPeopleVideoFeed) { self.id = id; self.isShare = isShare; self.feed = feed }
+        init(id: UInt32, isShare: Bool, ask: PeopleFeedRules.Ask, feed: ZoomPeopleVideoFeed) {
+            self.id = id; self.isShare = isShare; self.ask = ask; self.feed = feed
+        }
+
+        /// The size to ask Zoom for now.
+        var tier: PeopleTier { isShare ? PeopleRules.shareTier : PeopleFeedRules.askTier(ask.tier, refused: refused) }
 
         func onSubscribedUserDataOn() { if !isShare { feed?.listeners.forEach { $0.onCameraChange?(id, true) } } }
         func onSubscribedUserDataOff() { if !isShare { feed?.listeners.forEach { $0.onCameraChange?(id, false) } } }
@@ -112,6 +128,8 @@ final class ZoomPeopleVideoFeed {
     private var started = false
     /// Who had a camera on at the last `sync`, to see a camera turn on (R28.2).
     private var lastCameraOn: Set<UInt32> = []
+    /// The plan in one line, without names; logged when it changes and with each refusal (R142).
+    private var summary = ""
 
     // Shared with the SDK threads.
     private let lock = NSLock()
@@ -164,10 +182,11 @@ final class ZoomPeopleVideoFeed {
 
     /// R28.2: raw recording came on, or the camera did: every refused track starts its quick schedule again, now.
     private func retryRefused() {
-        for track in Array(people.values) + (share.map { [$0] } ?? []) where !track.subscribed {
+        for track in Array(people.values) + (share.map { [$0] } ?? []) where !track.subscribed && track.ask.needed {
             if track.retryState.trigger() || track.renderer == nil {
+                track.refused = false
                 track.retry?.cancel()
-                subscribe(track, tier: PeopleRules.tier(count: people.count))
+                subscribe(track)
             }
         }
     }
@@ -183,40 +202,50 @@ final class ZoomPeopleVideoFeed {
         if let share { release(share) }
         share = nil
         lastCameraOn = []
+        summary = ""
         if let token = rawObserver { raw.stopObserving(token); rawObserver = nil }
         if holdsRaw { holdsRaw = false; raw.release(.video) }
         Self.note("off: renderers destroyed.")
     }
 
-    /// Main thread. One renderer for each of `people` (the local user left out)
-    /// and one for the share's source, none when nil; the rest are destroyed.
-    func sync(people wanted: [UInt32], shareSourceID: UInt32?, cameraOn: Set<UInt32> = []) {
+    /// Main thread. One renderer for each person in `plan` (the local user left out), at its size, and one for the
+    /// share's source, none when nil; the rest are destroyed. `summary` is the plan's log line.
+    func sync(plan: [UInt32: PeopleFeedRules.Ask], shareSourceID: UInt32?, cameraOn: Set<UInt32> = [], summary line: String) {
         guard started else { return }
         // R28.2: a camera turning on is a reason to ask again for a person Zoom refused.
         let newlyOn = cameraOn.subtracting(lastCameraOn)
         lastCameraOn = cameraOn
+        if line != summary { summary = line; Self.note("\(line).") }
         let me = ZoomSDK.shared().getMeetingService()?.getMeetingActionController().getMyself()?.getUserID()
-        let others = Set(wanted).subtracting(me.map { [$0] } ?? [])
-        let tier = PeopleRules.tier(count: others.count)
+        var wanted = plan
+        if let me { wanted[me] = nil }
 
-        for id in people.keys where !others.contains(id) {
+        for id in Array(people.keys) where wanted[id] == nil {
             if let track = people.removeValue(forKey: id) { release(track) }
         }
-        for id in others.sorted() {
-            if let track = people[id] {
-                if !track.subscribed, newlyOn.contains(id), track.retryState.trigger() {
-                    Self.note("user \(id): camera on; asking again.")
-                    track.retry?.cancel()
-                    subscribe(track, tier: tier)
-                }
-                if track.subscribed, track.renderer?.getResolution() != tier.zoomResolution {
-                    let r = track.renderer?.setResolution(tier.zoomResolution)
-                    Self.note("user \(id): size -> \(tier) (\(r.map { ZoomMeetingSDKClient.errorName($0) } ?? "no renderer")).")
-                }
-            } else {
-                let track = Track(id: id, isShare: false, feed: self)
+        // The biggest first: Zoom serves them in the order asked.
+        for (id, ask) in wanted.sorted(by: { ($1.value.tier, $0.key) < ($0.value.tier, $1.key) }) {
+            guard let track = people[id] else {
+                let track = Track(id: id, isShare: false, ask: ask, feed: self)
                 people[id] = track
-                subscribe(track, tier: tier)
+                subscribe(track)
+                continue
+            }
+            if ask.tier != track.ask.tier { track.refused = false }   // a new size is asked as planned
+            track.ask = ask
+            if track.subscribed {
+                let tier = track.tier
+                guard tier != track.refusedSize, track.renderer?.getResolution() != tier.zoomResolution else { continue }
+                let r = track.renderer?.setResolution(tier.zoomResolution)
+                track.refusedSize = r == ZoomSDKError_Success ? nil : tier
+                Self.note("user \(id): size -> \(tier) (\(r.map { ZoomMeetingSDKClient.errorName($0) } ?? "no renderer")).")
+            } else if newlyOn.contains(id), track.retryState.trigger() {
+                Self.note("user \(id): camera on; asking again.")
+                track.refused = false
+                track.retry?.cancel()
+                subscribe(track)
+            } else if ask.needed, track.retry == nil {
+                subscribe(track)   // its retry fell due while it was not wanted
             }
         }
 
@@ -224,34 +253,35 @@ final class ZoomPeopleVideoFeed {
             release(old); share = nil
         }
         if let id = shareSourceID, share == nil {
-            let track = Track(id: id, isShare: true, feed: self)
+            let track = Track(id: id, isShare: true, ask: PeopleFeedRules.Ask(tier: PeopleRules.shareTier), feed: self)
             share = track
-            subscribe(track, tier: PeopleRules.shareTier)
+            subscribe(track)
         }
     }
 
     // MARK: Renderers (main thread)
 
-    private func subscribe(_ track: Track, tier: PeopleTier) {
+    private func subscribe(_ track: Track) {
         track.retry = nil
         guard started, track.isShare ? share === track : people[track.id] === track else { return }
         // R28.1: with no raw recording a subscribe says NoLicense; try to hold it first (it may have been refused
         // earlier, say a participant the host has not allowed yet).
         _ = ensureRawRecording()
         guard let controller = ZoomSDK.shared().getRawDataController() else {
-            refuse(track, tier: tier, why: "no raw data controller"); return
+            refuse(track, why: "no raw data controller"); return
         }
         if track.renderer == nil {
             var made: ZoomSDKRenderer?
             let r = controller.createRender(&made)
             guard r == ZoomSDKError_Success, let made else {
-                refuse(track, tier: tier, why: "createRender \(ZoomMeetingSDKClient.errorName(r)) = \(r.rawValue)"); return
+                refuse(track, why: "createRender \(ZoomMeetingSDKClient.errorName(r)) = \(r.rawValue)"); return
             }
             made.delegate = track
             track.renderer = made
         }
         guard let renderer = track.renderer else { return }
-        let wish = track.isShare ? PeopleRules.shareTier : tier
+        let wish = track.tier
+        track.refusedSize = nil
         _ = renderer.setResolution(wish.zoomResolution)
         let r = renderer.subscribe(track.id, rawDataType: track.isShare ? ZoomSDKRawDataType_Share : ZoomSDKRawDataType_Video)
         if r == ZoomSDKError_Success {
@@ -265,23 +295,26 @@ final class ZoomPeopleVideoFeed {
                 if !got { Self.note("\(Self.label(track)): subscribed 6 s ago, no frame yet.") }
             }
         } else {
-            refuse(track, tier: tier, why: "subscribe \(ZoomMeetingSDKClient.errorName(r)) = \(r.rawValue)")
+            refuse(track, why: "subscribe \(ZoomMeetingSDKClient.errorName(r)) = \(r.rawValue)")
         }
     }
 
     /// A refusal (R28.2): ask again soon, then slowly, and never give up for good. Each new reason, and
     /// the move to the slow schedule, is said once; the listeners hear of the refusal once.
-    private func refuse(_ track: Track, tier: PeopleTier, why: String) {
+    private func refuse(_ track: Track, why: String) {
+        track.refused = true
         let verdict = track.retryState.failed(why: why)
         if verdict.logIt {
             let wait = Int(verdict.wait)
-            Self.note("\(Self.label(track)): refused (\(why)); asking again in \(wait) s, and after that whenever raw recording or the camera turns on.")
+            Self.note("\(Self.label(track)): refused (\(why)); asking again in \(wait) s while wanted, and after that whenever raw recording or the camera turns on. Plan: \(summary).")
         }
         if verdict.reportRefusal { listeners.forEach { $0.onRefused?(track.id, why) } }
         let work = DispatchWorkItem { [weak self, weak track] in
             guard let self, let track else { return }
-            let now = PeopleRules.tier(count: self.people.count)
-            self.subscribe(track, tier: now)
+            track.retry = nil
+            // R142: only while the person is still wanted; `sync` asks when they are again.
+            guard track.ask.needed else { return }
+            self.subscribe(track)
         }
         track.retry = work
         DispatchQueue.main.asyncAfter(deadline: .now() + verdict.wait, execute: work)

@@ -410,6 +410,7 @@ final class RecordingPanelController {
         next.shot = d.shot
         next.choices = RecordingPanelRules.choices(c.shotChoices, showing: d.shot)
         next.people = d.room.others
+        next.hidden = c.everyoneHidden
         next.ownerName = d.room.owner.name
         next.speakerName = RecordingPanelRules.speakerCaption(speaker: c.program?.shownSpeaker, ownerName: d.room.owner.name, people: d.room.others)
         next.studioOn = c.studioOn
@@ -481,6 +482,8 @@ final class RecordingPanelController {
         a.setChat = { [weak self] on in self?.coordinator?.overlaySettings.chatOn = on; self?.refresh() }
         a.setReactions = { [weak self] on in self?.coordinator?.overlaySettings.reactionsChosen = on; self?.refresh() }
         a.setFades = { [weak self] on in self?.coordinator?.setDirectorFades(on); self?.refresh() }
+        a.setHidden = { [weak self] id, hidden in self?.coordinator?.setHiddenFromEveryone(id, hidden); self?.refresh() }
+        a.showAll = { [weak self] in self?.coordinator?.everyoneHidden = []; self?.refresh() }
         a.close = { [weak self] in self?.close() }
         a.editShots = { [weak self] in
             guard let c = self?.coordinator else { return }

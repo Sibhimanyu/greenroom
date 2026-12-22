@@ -157,6 +157,7 @@ enum SettingsCatalog {
         excluded("setupScreenReopened", .bool(false), "Whether this Mac already reopened Greenroom for Screen Recording; per Mac."),
         excluded("watchPlayerVolume", .unset, "Per Mac listening level."),
         excluded("studio.onRecordingOpen", .bool(true), "Whether the Recording panel's \"On the recording\" section is folded open; view state of this Mac."),
+        excluded("studio.inEveryoneOpen", .bool(true), "Whether the Recording panel's \"In Everyone\" section is folded open; view state of this Mac."),
         excluded("sessionsShow", .unset, "View state of this Mac's Sessions page."),
         excluded("sessionsSort", .unset, "View state of this Mac's Sessions page."),
         excluded("sessionsNeed", .unset, "View state of this Mac's Sessions page."),

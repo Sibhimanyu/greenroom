@@ -77,6 +77,7 @@ extension CoordinatorController {
         lastRemoteShare = false
         shotChoices = ShotChoices()
         directorPanelOpen = false
+        everyoneHidden = []   // R141: for this meeting only
         tearDownChannels()
     }
 
@@ -218,6 +219,7 @@ extension CoordinatorController {
         facts.ownerCameraOn = !cameraIsOff
         facts.overlaySettings = overlaySettings
         facts.recentSpeakers = program?.recentSpeakerIDs ?? []
+        facts.hidden = everyoneHidden
         facts.corner = choices.corner
         facts.widthFraction = choices.widthFraction
         facts.sharePictureArrived = program?.sharePictureArrived ?? false
@@ -294,6 +296,7 @@ extension CoordinatorController {
 
     private func stopDirectorFeed() {
         directorFeedWanted = false
+        peopleFeedPlanner = PeopleFeedPlanner()
         if let token = directorFeedToken {
             zoomChatClient.peopleFeed.removeListener(token)
             directorFeedToken = nil
@@ -301,7 +304,8 @@ extension CoordinatorController {
         program?.clearPeople()
     }
 
-    /// Follows the Room: who to subscribe, who has a camera on. Runs on the one 0.5 s clock while the feed is wanted.
+    /// Follows the Room and what is drawn: who to subscribe and at what size (R142, `PeopleFeedRules`). Runs on the one
+    /// 0.5 s clock while the feed is wanted.
     func syncPeopleFeed(_ room: Room) {
         guard directorFeedWanted, let program else { return }
         let feed = zoomChatClient.peopleFeed
@@ -310,6 +314,7 @@ extension CoordinatorController {
                 feed.removeListener(token)
                 directorFeedToken = nil
                 program.clearPeople()
+                peopleFeedPlanner = PeopleFeedPlanner()
             }
             return
         }
@@ -318,9 +323,26 @@ extension CoordinatorController {
             var mine = ZoomPeopleVideoFeed.Listener()
             mine.onFrame = { [weak program] frame in program?.offer(frame) }
             directorFeedToken = feed.addListener(mine)
+            peopleFeedPlanner = PeopleFeedPlanner()
         }
-        feed.sync(people: room.others.map(\.id), shareSourceID: room.shareSourceID,
-                  cameraOn: Set(room.others.filter(\.cameraOn).map(\.id)))
+        let plan = peopleFeedPlanner.plan(program.peopleDemand(next: director.state.switcher.next),
+                                          now: ProcessInfo.processInfo.systemUptime)
+        feed.sync(plan: plan, shareSourceID: room.shareSourceID,
+                  cameraOn: Set(room.others.filter(\.cameraOn).map(\.id)),
+                  summary: PeopleFeedRules.summary(plan, windowUnits: windowVideoUnits, share: room.shareSourceID != nil))
+    }
+
+    /// The shared units the Meeting window and the view windows hold now, for the log line only (R142).
+    private var windowVideoUnits: Int {
+        let meeting = zoomChatClient.meetingWindowVideoUsage(), views = zoomChatClient.viewVideo.liveUsage
+        return VideoTier.allCases.reduce(0) { $0 + (meeting.count($1) + views.count($1)) * $1.sharedUnits }
+    }
+
+    // MARK: In Everyone (R141)
+
+    /// Hides a person from Everyone boxes (or shows them again), for this meeting only.
+    func setHiddenFromEveryone(_ id: UInt32, _ hidden: Bool) {
+        if hidden { everyoneHidden.insert(id) } else { everyoneHidden.remove(id) }
     }
 
     // MARK: Share Nothing (R11)

@@ -2186,12 +2186,16 @@ final class CoordinatorController: ObservableObject {
     var sharePlateCompositor: ChannelCompositor?
     /// R13.4: the 0.3 s cross-fade between shots.
     @Published var directorFades = true
+    /// R141: left out of Everyone boxes, for this meeting only (cleared with the program; never saved).
+    @Published var everyoneHidden: Set<UInt32> = []
     /// The recording panel (P7) is open; its previews need the people feed (R12.5).
     @Published var directorPanelOpen = false { didSet { if oldValue != directorPanelOpen { syncDirectorFeed() } } }
     /// The people feed is wanted (the live shot or the open panel needs it); `syncPeopleFeed` runs it on the 0.5 s clock.
     var directorFeedWanted = false
     /// The director's listener on Zoom's people feed (shared with the debug probe).
     var directorFeedToken: Int?
+    /// R142: what the people feed holds, moved a tick at a time (reset whenever the feed lets go).
+    var peopleFeedPlanner = PeopleFeedPlanner()
     /// Recording as a participant (studio-recording R16): the rules for asking the host.
     /// Nothing that needs Zoom's raw data starts until these say allowed.
     @Published var recordPermission = RecordPermissionRules()

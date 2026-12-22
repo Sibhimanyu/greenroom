@@ -57,9 +57,14 @@ enum PeopleRules {
     }
 }
 
-/// The size asked of Zoom for one video source.
-enum PeopleTier: Equatable {
-    case p360, p720, p1080
+/// The size asked of Zoom for one video source, smallest first.
+enum PeopleTier: Int, Comparable, CaseIterable {
+    case p90 = 90, p180 = 180, p360 = 360, p720 = 720, p1080 = 1080
+
+    static func < (a: PeopleTier, b: PeopleTier) -> Bool { a.rawValue < b.rawValue }
+
+    /// The next size down, if any.
+    var lower: PeopleTier? { Self.allCases.last { $0 < self } }
 }
 
 /// R3.4: unique file names for one take's person tracks. Reuses the voices'

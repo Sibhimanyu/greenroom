@@ -118,6 +118,7 @@ startingLookID	string("")	excluded(reason: "Only read to migrate the old startin
 startingSceneID	string("myStage")	travels(transferKey: "startingSceneID")	An id this Mac's scenes lack falls back to Me.
 startingShot	string("myStage")	importOnly(transferKey: "startingShot")	
 studio.enabled	bool(true)	excluded(reason: "Whether this Mac mixes recordings from scenes; a choice about this Mac\'s setup (studio-recording R41).")	
+studio.inEveryoneOpen	bool(true)	excluded(reason: "Whether the Recording panel\'s \"In Everyone\" section is folded open; view state of this Mac.")	
 studio.onRecordingOpen	bool(true)	excluded(reason: "Whether the Recording panel\'s \"On the recording\" section is folded open; view state of this Mac.")	
 updateSharedVideoOnSave	bool(true)	excluded(reason: "Per Mac: whether a saved edit made on this Mac updates the shared video (needs this Mac\'s own sign-in and files). On unless turned off.")	
 userDisplayName	derived("NSFullUserName()")	travels(transferKey: "userDisplayName")	

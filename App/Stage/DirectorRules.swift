@@ -181,6 +181,9 @@ struct ProgramCell: Equatable {
 /// camera on, most recent speaker first.
 struct DirectorSources: Equatable {
     var people: [UInt32]
+    /// R140, R141: the other people in an Everyone box, in the grid's own order, hidden ones left out; nil when
+    /// no order is kept (then `people`).
+    var everyone: [UInt32]?
     var ownerCameraOn: Bool
     var ownerScreenOn: Bool
     var shareOn: Bool
@@ -199,7 +202,8 @@ struct DirectorSources: Equatable {
 
     init(people: [UInt32] = [], ownerCameraOn: Bool = false, ownerScreenOn: Bool = false,
          shareOn: Bool = false, speaker: UInt32? = nil, recent: [UInt32] = [], sharer: UInt32? = nil,
-         chatOn: Bool = false, reactionsOn: Bool = false, camera2On: Bool = false) {
+         chatOn: Bool = false, reactionsOn: Bool = false, camera2On: Bool = false, everyone: [UInt32]? = nil) {
+        self.everyone = everyone
         self.camera2On = camera2On
         self.recent = recent
         self.sharer = sharer
@@ -230,14 +234,17 @@ enum ProgramFreshnessRules {
         var reactionsOn = false
     }
 
-    static func sources(room: Room, live: Live) -> DirectorSources {
+    /// `seats` is the program's own Everyone order (R140), brought up to date here.
+    static func sources(room: Room, live: Live, seats: inout EveryoneSeats) -> DirectorSources {
         let onCamera = room.others.filter(\.cameraOn).map(\.id)
+        let everyone = seats.update(present: EveryoneSeats.eligible(others: room.others, hidden: room.hidden),
+                                    speaker: live.speaker, recent: live.recent)
         return DirectorSources(
             people: DirectorRules.peopleOrder(onCamera: onCamera, recentSpeakers: live.recent),
             ownerCameraOn: room.owner.cameraOn, ownerScreenOn: live.ownerScreenOn,
             shareOn: room.hasRemoteShare && live.sharePictureHeld,
             speaker: live.speaker, recent: live.recent, sharer: room.share?.sharerID,
-            chatOn: live.chatOn, reactionsOn: live.reactionsOn, camera2On: live.camera2On)
+            chatOn: live.chatOn, reactionsOn: live.reactionsOn, camera2On: live.camera2On, everyone: everyone)
     }
 
     /// Whether the held share frame is drawn: while the Room has someone else's share, whatever the frame's age.

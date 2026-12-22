@@ -88,6 +88,10 @@ enum ExportRules {
             case .cameraPlacement: add(edit.target == .screen ? "The screen move" : "The camera move")
             case .followPerson: add("Follow person")
             case .hideCamera: add("Hiding the camera")
+            case .boxPlacement: add("The box move")
+            case .hideBox: add("Hiding a box")
+            case .showInBox: add("Showing someone else")
+            case .leaveOut: add("Leaving people out")
             }
         }
         if arrangement.look != nil { add("The camera background") }

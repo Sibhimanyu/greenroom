@@ -34,6 +34,9 @@ final class EditorTakeCompose: ObservableObject {
     private(set) var videoStart = 0.0
     /// The scenes the recording went through (the faint ticks on the Camera lane), from `layers.json`.
     private(set) var sceneIndex: LayerSceneIndex?
+    /// R148: who was in the meeting when, and their names told apart. Empty for any other take.
+    private(set) var presence = MeetingPresence()
+    private(set) var names: [UInt32: String] = [:]
     private var take: URL?
 
     /// The switch changed: the preview item is built again.
@@ -102,6 +105,10 @@ final class EditorTakeCompose: ObservableObject {
         arrangement = loaded.arrangement
         if let source = loaded.source {
             sceneIndex = LayerSceneIndex(events: source.document.events)
+            if source.plan.meeting {
+                presence = MeetingPresence(events: source.document.events)
+                names = SceneBoxWords.names(people: source.plan.people, presence: presence)
+            }
             videoStart = loaded.videoStart
             // On whenever the take can be composed; `load` builds the preview item right after.
             let previous = onChange
@@ -125,7 +132,7 @@ final class EditorTakeCompose: ObservableObject {
 
     /// A drag in progress: shown by the player at once, not saved. It is the move the release would make, at `time` (recording
     /// clock), with the current scope.
-    func drag(_ piece: ComposePiece, to rect: NormRect, at time: Double, takeEnd: Double) {
+    func drag(_ piece: SceneBox, to rect: NormRect, at time: Double, takeEnd: Double) {
         var next = arrangement
         next.edits = CameraChanges.moving(piece, to: TakeComposeRules.clampedNorm(rect), at: time, scope: moveScope,
                                           from: rect, in: arrangement.edits, takeEnd: takeEnd).set
@@ -151,6 +158,8 @@ final class EditorTakeCompose: ObservableObject {
         capabilities = nil
         source = nil
         sceneIndex = nil
+        presence = MeetingPresence()
+        names = [:]
         arrangement = TakeArrangement()
         draft = nil
         moveScope = .fromHere
@@ -176,14 +185,14 @@ extension EditorViewModel {
     /// The arranger moved a box (live): the player shows it, nothing is saved.
     func arrangeDrag(id: String, rect: UnitRect) {
         guard let piece = ComposePiece(rawValue: id) else { return }
-        takeCompose.drag(piece, to: NormRect(x: rect.x, y: rect.y, width: rect.w, height: rect.h),
+        takeCompose.drag(.piece(piece), to: NormRect(x: rect.x, y: rect.y, width: rect.w, height: rect.h),
                          at: composeRecordingTime, takeEnd: takeEndRecording)
     }
 
     /// The drag ended: the camera is there from the playhead on (or for the whole take, by the picker), one undo step.
     func arrangeCommit(id: String, rect: UnitRect) {
         guard let piece = ComposePiece(rawValue: id) else { return }
-        commitCameraMove(NormRect(x: rect.x, y: rect.y, width: rect.w, height: rect.h), piece: piece, requireMovable: false)
+        commitCameraMove(NormRect(x: rect.x, y: rect.y, width: rect.w, height: rect.h), piece: .piece(piece), requireMovable: false)
     }
 
     /// The camera look ("Normal", "Blur", "Image"); nil goes back to the recorded one.
@@ -236,18 +245,12 @@ struct EditorTakeComposeSection: View {
                     .help("On: the picture is drawn again from the screen and camera files saved with this take, by the same drawing the recording used. Off: the recording's own picture.")
                 if compose.isOn {
                     layerChips(plan)
-                    HStack(spacing: 8) {
-                        Text("Applies").font(.system(size: 12)).foregroundStyle(.secondary)
-                        GreenroomSegmented("Applies", selection: $compose.moveScope,
-                                           options: [CameraMoveScope.fromHere, .wholeTake]) {
-                            Text($0 == .fromHere ? "From here on" : "Whole take")
-                        }
-                        .controlSize(.small)
-                    }
-                    .help("From here on: a move, shape or layout changes the picture at the playhead and stays until the next change (a diamond on the Camera lane). Whole take: it holds all through.")
-                    layoutCards(plan)
+                    // A selected box's own section has the picker; one on the page is enough.
+                    if vm.selectedSceneBox == nil { SceneScopePicker(compose: compose) }
+                    // The pre-made layouts place the screen and your cameras only; a meeting's scenes have other boxes.
+                    if !plan.meeting { layoutCards(plan) }
                     if plan.hasCamera1, plan.canChangeAnyLook {
-                        Picker("Camera 1 background", selection: lookBinding) {
+                        Picker("\(vm.boxTitle(.camera1)) background", selection: lookBinding) {
                             Text("As recorded").tag("")
                             Text("Normal").tag("Normal")
                             Text("Blur").tag("Blur")
@@ -266,21 +269,22 @@ struct EditorTakeComposeSection: View {
         }
     }
 
-    /// One chip per layer: a quick way to select it (the screen too, which a click on the picture may leave to the marks).
+    /// One chip per box: a quick way to select it (the screen too, which a click on the picture may leave to the marks; a
+    /// hidden box has nothing on the picture to click). A meeting's boxes are the ones of the scene at the playhead.
     private func layerChips(_ plan: TakeComposePlan) -> some View {
-        let layers = plan.layerPieces
-        return HStack(spacing: 6) {
+        let layers = plan.meeting ? vm.sceneBoxesAtPlayhead : plan.layerPieces.map(SceneBox.piece)
+        return LazyVGrid(columns: [GridItem(.adaptive(minimum: plan.meeting ? 116 : 72), spacing: 6)], alignment: .leading, spacing: 6) {
             ForEach(layers, id: \.self) { piece in
                 let on = vm.selectedLayer == piece
                 Button { vm.selectLayer(piece) } label: {
-                    Text(piece.title).font(.system(size: 11, weight: on ? .semibold : .regular)).lineLimit(1)
+                    Text(vm.boxTitle(piece)).font(.system(size: 11, weight: on ? .semibold : .regular)).lineLimit(1)
                         .padding(.horizontal, 9).padding(.vertical, 4)
                         .background(Capsule().fill(on ? Brand.green.opacity(0.2) : Color.primary.opacity(0.06)))
                         .foregroundStyle(on ? Brand.green : Color.primary)
                         .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
-                .help("Select \(piece.title.lowercased()) in the picture")
+                .help("Select \(vm.boxTitle(piece)) in the picture")
                 .accessibilityAddTraits(on ? .isSelected : [])
             }
         }

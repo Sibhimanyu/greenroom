@@ -109,31 +109,33 @@ struct CameraViewerInfo: Equatable {
     var shape: WebcamShape
     /// The Cutout stands on the bottom edge and is sized by its height.
     var cutout: Bool
-    /// Presenter and the full-frame talking head have a fixed picture: nothing to drag.
-    var movable: Bool
+    /// The widths the size slider and a resize allow (a box that is not a camera may fill the picture).
+    var widths: ClosedRange<Double> = CameraDrag.widthFractions
     /// The recorded layout's own margin (fractions of the canvas width and height): the spots sit this far in.
     var marginX: Double
     var marginY: Double
     var canvas: CGSize
 
-    /// The camera piece at a moment, from the layout the picture is drawn with (the arrangement and the timed edits over the
-    /// recorded layout). Nil when that camera is not drawn. The bounds are the screen's box, or the whole picture without one.
-    static func make(layout: ProgramLayoutSnapshot, piece: ComposePiece = .camera1) -> CameraViewerInfo? {
+    /// A box at a moment, from the layout the picture is drawn with (the arrangement and the timed edits over the recorded
+    /// layout). Nil when it is not drawn. A camera stays on the screen's box where the layout has your screen; without one, and
+    /// for every other box, the whole picture is its room.
+    static func make(layout: ProgramLayoutSnapshot, piece: SceneBox = .camera1) -> CameraViewerInfo? {
         let size = TakeComposeRules.programSize
-        guard let box = layout.boxes.first(where: { TakeComposeRules.piece(of: $0) == piece }) else { return nil }
+        guard let box = layout.boxes.first(where: { LayerEditRules.layer(of: $0) == piece }) else { return nil }
         func norm(_ r: LayerRect) -> NormRect {
             NormRect(x: r.x / size.width, y: r.y / size.height, width: r.width / size.width, height: r.height / size.height)
         }
         let rect = norm(box.rect)
-        let screen = TakeEditRules.screenBox(in: layout).map { norm($0.rect) }
+        let screen = piece.isCamera ? TakeEditRules.screenBox(in: layout).map { norm($0.rect) } : nil
         let bounds = screen ?? NormRect(x: 0, y: 0, width: 1, height: 1)
-        let cutout = layout.cameraShape == "cutout"
-        let shape: WebcamShape = layout.cameraShape == "circle" ? .circle : (cutout ? .cutout : .roundedRectangle)
+        let cutout = piece.isCamera && layout.cameraShape == "cutout"
+        let shape: WebcamShape = piece.isCamera && layout.cameraShape == "circle" ? .circle : (cutout ? .cutout : .roundedRectangle)
         // The spots sit as far in from the screen's edge as the camera's box is now (the layout's own margin), or a 2 % margin.
         let marginX = screen.map { max(0, ($0.x + $0.width) - (rect.x + rect.width)) } ?? 0.02
         let marginY = screen.map { max(0, ($0.y + $0.height) - (rect.y + rect.height)) } ?? 0.02
         return CameraViewerInfo(rect: rect, bounds: bounds, aspect: max(0.1, box.rect.width / max(box.rect.height, 1)),
-                                shape: shape, cutout: cutout, movable: screen != nil,
+                                shape: shape, cutout: cutout,
+                                widths: piece.isCamera ? CameraDrag.widthFractions : TakeComposeRules.minimumFraction...1,
                                 marginX: min(marginX, 0.1), marginY: min(marginY, 0.1), canvas: size)
     }
 }
@@ -324,8 +326,8 @@ enum CameraWords {
 /// `from` (a Glide). It lasts until the next change, or the end of the take. Recording time, like every layer edit.
 struct CameraChange: Equatable, Identifiable {
     var id: UUID
-    /// The camera it moves (each camera has its own changes; a change of one never ends another's).
-    var piece: ComposePiece = .camera1
+    /// The box it moves (each box has its own changes; a change of one never ends another's).
+    var piece: SceneBox = .camera1
     var time: Double
     /// Where the next change starts (or the take ends).
     var end: Double
@@ -353,7 +355,7 @@ enum CameraChanges {
     /// A new change this close to an existing one replaces its box instead of adding a second diamond.
     static let mergeWindow = 0.1
 
-    static func isChange(_ edit: LayerEdit) -> Bool { edit.kind == .cameraPlacement }
+    static func isChange(_ edit: LayerEdit) -> Bool { edit.kind.isPlacement }
 
     static func change(from edit: LayerEdit) -> CameraChange? {
         guard isChange(edit) else { return nil }
@@ -386,7 +388,7 @@ enum CameraChanges {
     /// every edit keeps its place in the list.
     static func normalized(_ set: LayerEditSet, takeEnd: Double) -> LayerEditSet {
         var out = set
-        for piece in ComposePiece.allCases {
+        for piece in Set(set.edits.filter(isChange).map(\.target)) {
             let ordered = set.edits.filter { isChange($0) && $0.target == piece }.sorted { $0.start < $1.start }
             for (i, e) in ordered.enumerated() {
                 let end = i + 1 < ordered.count ? ordered[i + 1].start : takeEnd
@@ -402,7 +404,7 @@ enum CameraChanges {
     /// its `from` stay), so a nudge or a second drag in the same place does not stack diamonds. Returns the set and
     /// the id of the change.
     static func placing(_ rect: NormRect, at time: Double, glide: Bool, duration: Double = defaultGlide, from: NormRect,
-                        in set: LayerEditSet, takeEnd: Double, piece: ComposePiece = .camera1,
+                        in set: LayerEditSet, takeEnd: Double, piece: SceneBox = .camera1,
                         shape: String? = nil, stack: Int? = nil,
                         id: UUID = UUID()) -> (set: LayerEditSet, id: UUID) {
         var out = set
@@ -421,7 +423,7 @@ enum CameraChanges {
     }
 
     /// The one entry for a camera move, by scope: from `time` on (until the next move of that camera), or the whole take.
-    static func moving(_ piece: ComposePiece, to rect: NormRect, at time: Double, scope: CameraMoveScope, glide: Bool = false,
+    static func moving(_ piece: SceneBox, to rect: NormRect, at time: Double, scope: CameraMoveScope, glide: Bool = false,
                        from: NormRect, in set: LayerEditSet, takeEnd: Double,
                        shape: String? = nil, stack: Int? = nil) -> (set: LayerEditSet, id: UUID) {
         switch scope {
@@ -436,7 +438,7 @@ enum CameraChanges {
 
     /// A layer's shape or stacking place changed at `time` (by `scope`): its box stays at `rect`, the one asked for is set, the
     /// other stays what was in force. The same single model as a move: a change from `time` on, or one key for the whole take.
-    static func styling(_ piece: ComposePiece, shape: String? = nil, stack: Int? = nil, rect: NormRect, at time: Double,
+    static func styling(_ piece: SceneBox, shape: String? = nil, stack: Int? = nil, rect: NormRect, at time: Double,
                         scope: CameraMoveScope, from: NormRect, in set: LayerEditSet, takeEnd: Double) -> (set: LayerEditSet, id: UUID) {
         let base = inForce(at: time, in: set, piece: piece)
         let newShape = shape ?? base?.shape, newStack = stack ?? base?.stack
@@ -452,7 +454,7 @@ enum CameraChanges {
     /// "For the whole take": the camera sits at `rect` from the first frame to the last. Every other move of that camera is
     /// replaced by this one key at 0 (the single model: a whole-take move is a key at 0); other cameras and other edits stay.
     /// A move that already starts at 0 keeps its id, so the lane's diamond is the same one.
-    static func placingWholeTake(_ rect: NormRect, piece: ComposePiece = .camera1, in set: LayerEditSet, takeEnd: Double,
+    static func placingWholeTake(_ rect: NormRect, piece: SceneBox = .camera1, in set: LayerEditSet, takeEnd: Double,
                                  shape: String? = nil, stack: Int? = nil, id: UUID = UUID()) -> (set: LayerEditSet, id: UUID) {
         let keep = set.edits.first { isChange($0) && $0.target == piece && $0.start <= 0 }?.id ?? id
         var out = set
@@ -463,7 +465,7 @@ enum CameraChanges {
     }
 
     /// The camera's rect as the moves put it at `time` (the recorded one when it has none). Used to show a drag in progress.
-    static func rect(of piece: ComposePiece, at time: Double, in set: LayerEditSet) -> NormRect? {
+    static func rect(of piece: SceneBox, at time: Double, in set: LayerEditSet) -> NormRect? {
         set.edits.last { isChange($0) && $0.target == piece && $0.isActive(at: time) }?.rect(at: time)
     }
 
@@ -495,7 +497,7 @@ enum CameraChanges {
     }
 
     /// The change in force at `time`: the last one that has begun.
-    static func inForce(at time: Double, in set: LayerEditSet, piece: ComposePiece = .camera1) -> CameraChange? {
+    static func inForce(at time: Double, in set: LayerEditSet, piece: SceneBox = .camera1) -> CameraChange? {
         changes(in: set).last { $0.piece == piece && $0.time <= time + 1e-9 }
     }
 
@@ -542,7 +544,9 @@ enum CameraPlace {
             h = min(max(widthFraction, CameraDrag.cutoutHeightFractions.lowerBound), CameraDrag.cutoutHeightFractions.upperBound)
             w = h * H * a / W
         } else {
-            w = min(max(widthFraction, CameraDrag.widthFractions.lowerBound), CameraDrag.widthFractions.upperBound)
+            // A box that may fill the picture is never taller than it, keeping its shape.
+            let tallest = info.widths.upperBound > CameraDrag.widthFractions.upperBound ? H * a / W : info.widths.upperBound
+            w = min(max(widthFraction, info.widths.lowerBound), min(info.widths.upperBound, tallest))
             h = w * W / a / H
         }
         var r = NormRect(x: info.rect.midX - w / 2, y: info.rect.midY - h / 2, width: w, height: h)
@@ -555,7 +559,9 @@ enum CameraPlace {
 
     /// The slider's value for a box: its width (a Cutout: height) as a fraction of the canvas.
     static func sizeValue(_ info: CameraViewerInfo) -> Double { info.cutout ? info.rect.height : info.rect.width }
-    static func sizeRange(cutout: Bool) -> ClosedRange<Double> { cutout ? CameraDrag.cutoutHeightFractions : CameraDrag.widthFractions }
+    static func sizeRange(_ info: CameraViewerInfo) -> ClosedRange<Double> {
+        info.cutout ? CameraDrag.cutoutHeightFractions : info.widths
+    }
 }
 
 // MARK: - The blur box (R73)

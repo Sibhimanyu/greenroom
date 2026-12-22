@@ -462,7 +462,7 @@ final class EditorViewModel: ObservableObject {
     var redrawLayerBlurID: UUID?
     /// P5: the camera bubble is selected in the viewer (ring and handles; its camera change, if one is in force, is the
     /// inspector's page).
-    @Published var selectedLayer: ComposePiece?
+    @Published var selectedLayer: SceneBox?
     /// Some layer (the screen or a camera) is selected in the viewer.
     var cameraBoxSelected: Bool {
         get { selectedLayer != nil }

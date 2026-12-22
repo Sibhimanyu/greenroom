@@ -678,16 +678,6 @@ struct LaneTimeline: View {
 
     // MARK: Screen and Camera (P4)
 
-    private func layerIcon(_ block: LayerBlock) -> String {
-        switch block.kind {
-        case .hideCamera: VisibilitySymbol.everyoneSees(false).name
-        case .cameraPlacement: "arrow.up.left.and.arrow.down.right"
-        case .blurRegion: VisibilitySymbol.blur.name
-        case .screenZoom: "plus.magnifyingglass"
-        case .followPerson: "figure.walk"
-        }
-    }
-
     @ViewBuilder
     private func layerLane(_ lane: LayerLane, axis: TimelineAxis, plan: LanePlan) -> some View {
         let kind: LaneKind = lane == .screen ? .screen : .camera
@@ -734,7 +724,7 @@ struct LaneTimeline: View {
                                                : row * (LanePlan.layerRowHeight + LanePlan.gap)
                 bar(start: block.start, end: block.end, axis: axis, height: LanePlan.layerRowHeight,
                     fill: lane == .screen ? Brand.green.opacity(0.55) : Color.primary.opacity(0.22),
-                    foreground: .primary, icon: layerIcon(block),
+                    foreground: .primary, icon: block.kind.symbol,
                     label: block.label, selected: data.selectedLayerEdit == block.id,
                     onSelect: { actions.selectLayerEdit(block.id) },
                     onChange: { actions.setLayerEdit(block.id, $0, $1) })
@@ -774,9 +764,9 @@ struct LaneTimeline: View {
         .onTapGesture { actions.selectLayerEdit(mark.id) }
         .accessibilityElement(children: .ignore)
         .accessibilityAddTraits(mark.selected ? [.isButton, .isSelected] : .isButton)
-        .accessibilityLabel("Camera move")
+        .accessibilityLabel(mark.label)
         .accessibilityValue(mark.value)
-        .help("A camera change. Click to edit it.")
+        .help("\(mark.label). Click to edit it.")
     }
 
     /// One draggable bar: the body moves it, the ends resize it. Drawn at its own size; the caller offsets it.

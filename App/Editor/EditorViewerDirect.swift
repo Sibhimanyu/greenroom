@@ -30,7 +30,7 @@ extension EditorViewModel {
 
     /// The camera as the viewer needs it at a recording time: the recorded layout with the arrangement and the edits laid over
     /// it, so it is what the picture shows. Nil with the take not drawn from its layers, no camera drawn, or no layout there.
-    func cameraInfo(atRecording t: Double, piece: ComposePiece = .camera1) -> CameraViewerInfo? {
+    func cameraInfo(atRecording t: Double, piece: SceneBox = .camera1) -> CameraViewerInfo? {
         guard layerAccess.lanesShown, let source = takeCompose.source,
               let frame = TakeEditRules.frame(at: t, timeline: source.timeline, arrangement: takeCompose.arrangement) else { return nil }
         return CameraViewerInfo.make(layout: frame.layout, piece: piece)
@@ -64,7 +64,7 @@ extension EditorViewModel {
             CameraMark(id: c.id, time: LayerEditTimes.timeline(c.time, videoStart: takeCompose.videoStart),
                        duration: c.glide ? c.duration : 0, glide: c.glide,
                        value: CameraChanges.accessibilityValue(c, videoStart: takeCompose.videoStart, clock: LaneWords.clock),
-                       selected: selectedLayerEditID == c.id)
+                       selected: selectedLayerEditID == c.id, label: "\(boxTitle(c.piece)): moved")
         }
     }
 
@@ -73,7 +73,7 @@ extension EditorViewModel {
     }
 
     /// The camera's box just before a recording time (a Glide starts there).
-    private func cameraRect(justBefore t: Double, piece: ComposePiece = .camera1) -> NormRect? {
+    private func cameraRect(justBefore t: Double, piece: SceneBox = .camera1) -> NormRect? {
         cameraInfo(atRecording: max(0, t - 0.001), piece: piece)?.rect
     }
 
@@ -81,7 +81,7 @@ extension EditorViewModel {
 
     /// A click on a layer in the viewer (or its chip): selected, the keyboard is the viewer's, and the change of that layer in
     /// force at the playhead (if any) is the inspector's page.
-    func selectLayer(_ piece: ComposePiece) {
+    func selectLayer(_ piece: SceneBox) {
         selection = nil
         clearObjectSelections()
         selectedLayer = piece
@@ -93,14 +93,14 @@ extension EditorViewModel {
     func selectCameraBox() { selectLayer(selectedLayer ?? .camera1) }
 
     /// Where a layer is at a recording time, as the picture draws it.
-    private func layerRect(_ piece: ComposePiece, atRecording t: Double) -> NormRect? {
+    private func layerRect(_ piece: SceneBox, atRecording t: Double) -> NormRect? {
         layerStates(atRecording: t).first { $0.piece == piece }?.rect
     }
 
     /// The layer was dragged, resized, nudged or placed: it ends up at `rect` (fractions of the canvas) from the playhead on,
     /// until its next change; with the scope on "For the whole take" it sits there all through. One undo step (`coalesce`: a
     /// burst of nudges is one). Its shape and stacking place stay as they were.
-    func commitCameraMove(_ rect: NormRect, piece: ComposePiece = .camera1, coalesce: Bool = false, requireMovable: Bool = true) {
+    func commitCameraMove(_ rect: NormRect, piece: SceneBox = .camera1, coalesce: Bool = false, requireMovable: Bool = true) {
         guard layerAccess.isUsable, layerRect(piece, atRecording: composeRecordingTime) != nil else { return }
         let t = LayerEditTimes.recording(playhead, videoStart: takeCompose.videoStart)
         if coalesce { pushUndoCoalesced() } else { pushUndo() }
@@ -117,7 +117,7 @@ extension EditorViewModel {
     }
 
     /// The floating bar: the shape of a layer, from the playhead on or for the whole take.
-    func setLayerShape(_ piece: ComposePiece, _ shape: LayerShape) {
+    func setLayerShape(_ piece: SceneBox, _ shape: LayerShape) {
         guard layerAccess.isUsable, let state = layerStatesAtPlayhead.first(where: { $0.piece == piece }),
               LayerEditRules.allowedShapes(piece, plan: takeCompose.plan).contains(shape) else { return }
         applyLayerStyle(piece, state: state) { CameraChanges.styling(piece, shape: shape.rawValue, rect: state.rect, at: $0, scope: takeCompose.moveScope,
@@ -125,12 +125,12 @@ extension EditorViewModel {
     }
 
     /// Bring to front, or send to back.
-    func stackLayer(_ piece: ComposePiece, toFront: Bool) {
+    func stackLayer(_ piece: SceneBox, toFront: Bool) {
         guard layerAccess.isUsable, let state = layerStatesAtPlayhead.first(where: { $0.piece == piece }),
               let source = takeCompose.source,
               let base = source.timeline.layout(at: composeRecordingTime) else { return }
-        var explicit: [ComposePiece: Int] = [:]
-        for p in ComposePiece.allCases {
+        var explicit: [SceneBox: Int] = [:]
+        for p in Set(CameraChanges.changes(in: takeCompose.edits).map(\.piece)) {
             if let n = CameraChanges.inForce(at: composeRecordingTime, in: takeCompose.edits, piece: p)?.stack { explicit[p] = n }
         }
         let stacks = LayerEditRules.stacks(in: base, explicit: explicit)
@@ -139,7 +139,7 @@ extension EditorViewModel {
                                                                        from: state.rect, in: takeCompose.edits, takeEnd: takeEndRecording) }
     }
 
-    private func applyLayerStyle(_ piece: ComposePiece, state: LayerEditRules.LayerState,
+    private func applyLayerStyle(_ piece: SceneBox, state: LayerEditRules.LayerState,
                                  _ make: (Double) -> (set: LayerEditSet, id: UUID)) {
         let t = LayerEditTimes.recording(playhead, videoStart: takeCompose.videoStart)
         pushUndo()
@@ -157,7 +157,7 @@ extension EditorViewModel {
         let placements = LayerEditRules.placements(layoutID: id, plan: plan)
         guard !placements.isEmpty else { return }
         let t = LayerEditTimes.recording(playhead, videoStart: takeCompose.videoStart)
-        var current: [ComposePiece: NormRect] = [:]
+        var current: [SceneBox: NormRect] = [:]
         for s in layerStates(atRecording: max(0, t - 0.001)) { current[s.piece] = s.rect }
         pushUndo()
         if !takeCompose.isOn { takeCompose.isOn = true }
@@ -171,7 +171,7 @@ extension EditorViewModel {
         guard let change = takeCompose.edits.edit(id: id).flatMap(CameraChanges.change(from:)) else { return }
         pushUndoCoalesced()
         lastChangeGlide = glide
-        let from = change.from ?? cameraRect(justBefore: change.time) ?? change.rect
+        let from = change.from ?? cameraRect(justBefore: change.time, piece: change.piece) ?? change.rect
         takeCompose.setEdits(CameraChanges.styled(id: id, glide: glide, duration: duration, from: from, in: takeCompose.edits,
                                              takeEnd: takeEndRecording))
     }
@@ -179,7 +179,7 @@ extension EditorViewModel {
     /// The Place tiles: the change's box moves to a spot of the layout.
     func placeCameraChange(id: UUID, spot: String) {
         guard let change = takeCompose.edits.edit(id: id).flatMap(CameraChanges.change(from:)),
-              var info = cameraInfo(atRecording: change.time) else { return }
+              var info = cameraInfo(atRecording: change.time, piece: change.piece) else { return }
         info.rect = change.rect
         guard let rect = CameraPlace.rect(spot: spot, for: info) else { return }
         pushUndo()
@@ -189,7 +189,7 @@ extension EditorViewModel {
     /// The Size slider.
     func sizeCameraChange(id: UUID, widthFraction: Double) {
         guard let change = takeCompose.edits.edit(id: id).flatMap(CameraChanges.change(from:)),
-              var info = cameraInfo(atRecording: change.time) else { return }
+              var info = cameraInfo(atRecording: change.time, piece: change.piece) else { return }
         info.rect = change.rect
         pushUndoCoalesced()
         takeCompose.setEdits(CameraChanges.moved(id: id, to: CameraPlace.resized(info, widthFraction: widthFraction),
@@ -207,7 +207,7 @@ extension EditorViewModel {
 
     /// VoiceOver's adjustable action: a little bigger or smaller.
     func resizeCamera(by step: Double) {
-        guard let info = cameraInfo, info.movable else { return }
+        guard let info = cameraInfo else { return }
         commitCameraMove(CameraPlace.resized(info, widthFraction: CameraPlace.sizeValue(info) + step), coalesce: true)
     }
 
@@ -225,7 +225,7 @@ extension EditorViewModel {
 
     // MARK: the keyboard
 
-    private enum NudgeTarget { case layer(ComposePiece), blur(UUID) }
+    private enum NudgeTarget { case layer(SceneBox), blur(UUID) }
 
     private var nudgeTarget: NudgeTarget? {
         if let piece = selectedLayer, layerStatesAtPlayhead.contains(where: { $0.piece == piece }) { return .layer(piece) }
@@ -255,7 +255,7 @@ extension EditorViewModel {
 
     /// VoiceOver's "Move left" and the like: a step of 10 points, whether or not the viewer has the keyboard.
     func moveCamera(dx: Int, dy: Int) {
-        guard let info = cameraInfo, info.movable, viewerContainerSize.width > 0 else { return }
+        guard let info = cameraInfo, viewerContainerSize.width > 0 else { return }
         let space = viewerSpace(container: viewerContainerSize)
         commitCameraMove(ViewerNudge.moved(info.rect, dx: dx, dy: dy, big: true, space: space, bounds: info.bounds,
                                            cutout: info.cutout), coalesce: true)
@@ -272,4 +272,6 @@ struct CameraMark: Identifiable, Equatable {
     var glide: Bool
     var value: String
     var selected: Bool
+    /// "Active speaker: moved".
+    var label = "Camera move"
 }

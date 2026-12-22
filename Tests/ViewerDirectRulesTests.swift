@@ -118,14 +118,14 @@ final class ViewerDirectRulesTests: XCTestCase {
     func testTheViewerKnowsTheCameraFromTheResolvedLayout() {
         let info = CameraViewerInfo.make(layout: layout())
         XCTAssertNotNil(info)
-        XCTAssertTrue(info!.movable)
         XCTAssertEqual(info!.aspect, 1, accuracy: 1e-9)
         XCTAssertFalse(info!.cutout)
         XCTAssertEqual(info!.bounds, whole)
         XCTAssertEqual(info!.rect.x, 1400.0 / 1920, accuracy: 1e-9)
         XCTAssertNil(CameraViewerInfo.make(layout: layout(camera: false)), "a hidden camera has no box")
         XCTAssertTrue(CameraViewerInfo.make(layout: layout(shape: "cutout"))!.cutout)
-        XCTAssertEqual(CameraViewerInfo.make(layout: layout(screen: false))?.movable, false, "nothing to stay inside: not moved by hand")
+        // Spec: studio-recording R148.10. With no screen of yours in the layout the whole picture is its room.
+        XCTAssertEqual(CameraViewerInfo.make(layout: layout(screen: false))?.bounds, whole)
     }
 
     private let bounds = CGRect(x: 0, y: 0, width: 800, height: 450)
@@ -450,7 +450,7 @@ final class ViewerDirectRulesTests: XCTestCase {
         XCTAssertLessThanOrEqual(bigger.x + bigger.width, 1 + 1e-9)
         XCTAssertLessThanOrEqual(bigger.y + bigger.height, 1 + 1e-9)
         XCTAssertEqual(CameraPlace.resized(info, widthFraction: 5).width, 0.6, accuracy: 1e-9, "never past the shape's limit")
-        XCTAssertEqual(CameraPlace.sizeRange(cutout: false), 0.08...0.6)
+        XCTAssertEqual(CameraPlace.sizeRange(info), 0.08...0.6)
     }
 
     // MARK: The blur box (R73)

@@ -43,9 +43,9 @@ final class EditorFollow: ObservableObject {
     /// The follow edit of a camera in force at the playhead, or the one selected.
     func edit(for piece: ComposePiece) -> LayerEdit? {
         guard let vm else { return nil }
-        if let selected = vm.selectedLayerEdit, selected.kind == .followPerson, selected.target == piece { return selected }
+        if let selected = vm.selectedLayerEdit, selected.kind == .followPerson, selected.target == .piece(piece) { return selected }
         let t = vm.composeRecordingTime
-        return vm.takeCompose.edits.active(at: t).last { $0.kind == .followPerson && $0.target == piece }
+        return vm.takeCompose.edits.active(at: t).last { $0.kind == .followPerson && $0.target == .piece(piece) }
     }
 
     func state(for piece: ComposePiece) -> FollowState {
@@ -131,7 +131,7 @@ final class EditorFollow: ObservableObject {
     private func start(_ person: FollowDetection, piece: ComposePiece, seedT: Double, end: Double, sourceW: Double, sourceH: Double) {
         guard let vm, let source = vm.takeCompose.source,
               let camera = source.files.first(where: { $0.key == TakeLayerKind.camera1.rawValue }),
-              let state = vm.layerStates(atRecording: seedT).first(where: { $0.piece == piece }) else { return }
+              let state = vm.layerStates(atRecording: seedT).first(where: { $0.piece == .piece(piece) }) else { return }
         let canvas = TakeComposeRules.programSize
         let width = state.rect.width * Double(canvas.width), height = state.rect.height * Double(canvas.height)
         guard width > 1, height > 1 else { return }
@@ -237,7 +237,7 @@ struct ViewerFollowPick: View {
 
     var body: some View {
         if let pending = follow.pending,
-           let state = vm.layerStatesAtPlayhead.first(where: { $0.piece == pending.piece }),
+           let state = vm.layerStatesAtPlayhead.first(where: { $0.piece == .piece(pending.piece) }),
            abs(vm.composeRecordingTime - pending.seedT) < 0.75 {
             let layer = FollowBox(x: state.rect.x, y: state.rect.y, w: state.rect.width, h: state.rect.height)
             let canvas = TakeComposeRules.programSize

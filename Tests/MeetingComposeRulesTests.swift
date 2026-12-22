@@ -144,7 +144,7 @@ final class MeetingComposeRulesTests: XCTestCase {
                          snap([box("share", ["share"]), box("secondSpeaker", ["person(2)"])]))
         guard let p = plan(m, t) else { return XCTFail() }
         let source = TakeComposeSource(take: URL(fileURLWithPath: "/tmp/T.mp4"), plan: p, timeline: t, document: doc, removed: TimelineEdits())
-        XCTAssertEqual(source.files.count, 11)   // share + ten people; nothing draws you
+        XCTAssertEqual(source.files.count, 12)   // share + ten people, and your camera in case you are put in a box (R148.11)
         let tracks = TakeTrackIDs(ids: Dictionary(uniqueKeysWithValues: source.files.enumerated().map { ($1.key, CMPersistentTrackID($0 + 1)) }),
                                   source: source)
         let composer = TakeComposer(source: source, arrangement: TakeArrangement())
@@ -157,5 +157,38 @@ final class MeetingComposeRulesTests: XCTestCase {
         XCTAssertEqual(asked(21, 24), ["share", "person.2"])
         XCTAssertEqual(asked(26, 29), ["share"])   // gone: their card, nothing to decode
         XCTAssertEqual(asked(5, 15), ["person.2", "person.5", "person.9"])
+    }
+
+    // MARK: A short file that has all the take needs (R148.8)
+
+    /// People's files are stopped on purpose when the Mac is busy: one that reaches the end of its last stretch on air composes.
+    func testAShortFileThatCoversEveryStretchOnAirIsUsable() {
+        func m(_ seconds: Double, events: [LayerEvent]) -> TakeLayerManifest {
+            var doc = LayerDocument(take: "T.mp4", canvas: LayerSize(width: 1920, height: 1080), frameRate: 30, firstFramePTS: 0)
+            doc.tracks.camera = info("camera.mov", seconds: 60)
+            doc.tracks.people = [PersonLayerTrack(id: 1, name: "Asha", info: info("person-1.mp4", "short", seconds: seconds)),
+                                 PersonLayerTrack(id: 2, name: "Ben", info: info("person-2.mp4", seconds: 60))]
+            doc.events = [named(1, "Asha"), on(1, 0), on(2, 0)] + events
+            return TakeLayerManifest(document: doc, fileExists: { _ in true })
+        }
+        // Asha is on air from 0 to 10, then Ben to the end.
+        let t = timeline(snap([box("activeSpeaker", ["person(1)"])]), snap([box("activeSpeaker", ["person(2)"])]))
+        let p = plan(m(9.6, events: []), t)
+        XCTAssertEqual(p?.people.first?.onAir, true, "within half a second of 10")
+        XCTAssertEqual(p?.people.first?.until, 10, "held over the fraction it lacks, and a name card after it")
+        XCTAssertEqual(plan(m(30, events: []), t)?.people.first?.until, 30, "what it has past its time on air is still offered")
+        XCTAssertNotNil(line(m(9, events: []), t), "a second short of its time on air")
+        // On air to the end of the take: the file must reach it.
+        let whole = timeline(snap([box("activeSpeaker", ["person(1)"])]))
+        XCTAssertNil(line(m(59.8, events: []), whole))
+        XCTAssertNotNil(line(m(30, events: []), whole))
+        // The person left at 20: only that much was on air.
+        XCTAssertNil(line(m(20, events: [on(1, 20, false)]), whole))
+    }
+
+    func testAShortShareThatCoversItsTimeOnAirIsUsable() {
+        let t = timeline(snap([box("share", ["share"])]), snap([box("activeSpeaker", ["person(9)"])]))
+        XCTAssertNil(line(manifest(share: info("share.mp4", "short", seconds: 9.8), events: [shareOn(0)]), t))
+        XCTAssertNotNil(line(manifest(share: info("share.mp4", "short", seconds: 8), events: [shareOn(0)]), t))
     }
 }

@@ -247,6 +247,8 @@ final class SourceScanTests: XCTestCase {
                       "a text field, not a button: its placeholder and the line under it are the reason (NotesRules)"),
             Allowance("App/UI/SessionNotesBar.swift", ".disabled(notes.blockReason != nil)",
                       "a text field, not a button: its placeholder and the line under it are the reason (NotesRules)"),
+            Allowance("App/Editor/SceneBoxViews.swift", ".disabled(row.locked)",
+                      "a tick box, not a button: the last person stays ticked, and its help says so"),
             Allowance("App/UI/Unavailable.swift", ".disabled(reason != nil)", "the modifier itself: the content stays inert under the press layer"),
             Allowance("App/UI/ZoomBarView.swift", ".disabled(!enabled)",
                       "meeting control outside a meeting: the whole bar is inert and Home says no meeting is up"),

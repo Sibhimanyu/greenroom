@@ -26,7 +26,7 @@ enum ShotBoxRules {
             // The owner's own camera in the Sharer's camera box is "My camera": the picture Edit mode can move.
             let role = box.role == .sharer && box.sources == [.ownerCamera] ? ShotRole.myCamera : box.role
             return Box(role: role.rawValue, sources: box.sources.map { "\($0)" }, rect: LayerRect(box.rect), radius: box.radius,
-                       border: box.border, fit: box.fit.rawValue, nameChip: box.nameChip)
+                       border: box.border, fit: box.fit.rawValue, nameChip: box.nameChip, cast: shot.cast.person(for: box.role))
         }
         let regions = ShotDesignRules.overlayRegions(shot, sources)
         return Result(boxes: boxes, chatRegion: regions.chat, reactionsRegion: regions.reactions)

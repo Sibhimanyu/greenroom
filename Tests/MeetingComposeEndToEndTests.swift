@@ -252,6 +252,63 @@ final class MeetingComposeEndToEndTests: XCTestCase {
         assertCard(try await frame(out, 3.75)[150, 750], "her card, with nothing to decode")
     }
 
+    // MARK: R148.10, R148.11: a person's changes show in the exported frames
+
+    private func editing(_ set: LayerEditSet) -> TakeEditDocument {
+        var edit = TakeEditDocument()
+        edit.arrangement.edits = set
+        return edit
+    }
+
+    private func assertCanvas(_ p: (r: Int, g: Int, b: Int), _ message: String, file: StaticString = #filePath, line: UInt = #line) {
+        assert(p, is: (16, 24, 40), message, file: file, line: line)
+    }
+
+    // Spec: studio-recording R148.10, R148.11
+    func testAMovedSwappedHiddenAndLeftOutBoxShowInTheExportedFrames() async throws {
+        try await writeTake()
+        var set = LayerEditSet(edits: [.placement(NormRect(x: 0, y: 0, width: 0.5, height: 0.5), start: 0, end: 1, piece: .activeSpeaker)])
+        set = SceneBoxEdits.show("person.1", in: .activeSpeaker, at: 1, scope: .fromHere, set: set, takeEnd: 4).set
+        set = SceneBoxEdits.leaveOut(["person.1"], at: 2, scope: .fromHere, set: set, takeEnd: 4).set
+        set = SceneBoxEdits.hide(true, .screen, at: 3, scope: .fromHere, set: set, takeEnd: 4).set
+        let (_, out) = try await export(editing(set))
+
+        var p = try await frame(out, 0.5)
+        assert(p[480, 270], is: Self.red, "the speaker's box, moved to the top left")
+        assertCanvas(p[1440, 810], "where it was")
+
+        assert(try await frame(out, 1.5)[960, 540], is: Self.red, "Asha shown where Ben spoke")
+
+        p = try await frame(out, 2.5)
+        assert(p[480, 270], is: Self.yellow, "Everyone without Asha: you")
+        assert(p[1440, 270], is: Self.green, "Ben moves up into her place")
+        assertCard(p[560, 850], "and Chitra's card")
+        for x in [200, 480, 960, 1440, 1700] {
+            for y in [200, 270, 810, 900] { XCTAssertFalse(p[x, y].r > 180 && p[x, y].g < 80, "Asha is in no cell (\(x), \(y))") }
+        }
+
+        p = try await frame(out, 3.25)
+        assertCanvas(p[960, 200], "the shared screen is hidden")
+        assert(p[336, 837], is: Self.red, "the speakers stay")
+        assert(p[1584, 837], is: Self.green, "both of them")
+    }
+
+    /// A take whose scenes never drew you still has your camera: it is read only while a box asks for you.
+    // Spec: studio-recording R148.11
+    func testYouCanBeShownInATakeThatNeverDrewYou() async throws {
+        try await writeTake()
+        let layout = ProgramLayoutTimeline(overlaysBurnedIn: false, entries: [
+            ProgramLayoutEntry(t: 0, layout: snapshot(speakerDesign, sources(speaker: 1)))])
+        try JSONEncoder().encode(layout).write(to: ProgramLayoutStore.jsonURL(for: take))
+        let source = try XCTUnwrap(TakeFolder.read(take).composeSource)
+        XCTAssertEqual(source.plan.needs, [])
+        XCTAssertTrue(source.plan.hasYou)
+        let set = SceneBoxEdits.show("you", in: .activeSpeaker, at: 2, scope: .fromHere, set: LayerEditSet(), takeEnd: 4).set
+        let (_, out) = try await export(editing(set))
+        assert(try await frame(out, 1.0)[960, 540], is: Self.red, "Asha, as recorded")
+        assert(try await frame(out, 3.0)[960, 540], is: Self.yellow, "you")
+    }
+
     // MARK: R148.9: the composed picture is the program's
 
     /// A flat frame as Zoom gives one: three planes (BT.601, video range).

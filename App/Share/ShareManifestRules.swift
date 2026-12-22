@@ -149,6 +149,7 @@ enum ShareIncludeRules {
         if name == "presentation-with-notes.mp4" { return .skip("render") }
         if name == TakeFilesNames.marker || name == TakeFilesNames.pendingClips { return .skip("unfinished") }
         if name.hasSuffix(".jsonl"), name != "notes.jsonl" { return .skip("live log") }
+        if name.contains(TakeFilesNames.unreadable), name.hasSuffix(".json") { return .skip("damaged edit, kept aside") }
         if name.hasSuffix(".partial") || name.hasSuffix(".tmp") || name.hasSuffix(".part") { return .skip("unfinished") }
         let lower = name.lowercased()
         if lower.contains(".chat.") && !options.includeChat { return .skip("chat") }
@@ -160,6 +161,8 @@ enum ShareIncludeRules {
     enum TakeFilesNames {
         static let marker = "take-in-progress.json"
         static let pendingClips = "pending-clips.json"
+        /// `DraftAside.mark`.
+        static let unreadable = ".unreadable-"
     }
 }
 
@@ -208,6 +211,18 @@ struct SharePlan: Equatable {
 }
 
 enum ShareDiffRules {
+    /// What an update compares with: the cloud's own manifest, over what this Mac remembers uploading. A file where the two disagree (an
+    /// update that was cancelled half way) is sent again: its hash is blanked. No manifest in the cloud: this Mac's memory alone.
+    static func base(cloud: [ShareFile]?, record: [ShareFile]) -> [ShareFile] {
+        var byPath: [String: ShareFile] = [:]
+        for f in record where f.path != ShareManifest.fileName { byPath[f.path] = f }
+        for f in cloud ?? [] where f.path != ShareManifest.fileName {
+            if let mine = byPath[f.path] { if mine != f { byPath[f.path] = ShareFile(path: f.path, size: f.size, hash: "") } }
+            else { byPath[f.path] = f }
+        }
+        return byPath.values.sorted { $0.path < $1.path }
+    }
+
     static func plan(uploaded: [ShareFile], current: [ShareFile]) -> SharePlan {
         let old = Dictionary(uniqueKeysWithValues: uploaded.map { ($0.path, $0) })
         var up: [ShareFile] = [], same: [ShareFile] = []

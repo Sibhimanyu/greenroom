@@ -470,17 +470,26 @@ struct RenderList: Equatable {
     var play: String?
 }
 
+/// Which take an automatic video is of: the take's file name and its number in the session.
+struct RenderAuto: Codable, Equatable, Sendable {
+    var takeFile: String
+    var takeNo: Int
+}
+
 /// What a render says about itself besides its file (docs/specs/time-maps.md TM9): the time map of the video and the saved version it
 /// was made from. Either may be missing (an old render, or a version that was not saved).
 struct RenderExtras: Equatable, Sendable {
     var timeMap: TimeMap?
     var versionId: String?
+    /// Set on a video the Mac made by itself from a saved edit (workdrive-sharing.md SV8).
+    var auto: RenderAuto?
 
     /// The fields of a request body. A map the server cannot keep (more than 2,000 stretches) is left out, not cut.
     var fields: [String: Any] {
         var o: [String: Any] = [:]
         if let m = timeMap, m.segs.count <= TimeMapRules.maxSegments, let obj = TimeMapRules.jsonObject(m) { o["timeMap"] = obj }
         if let v = versionId, !v.isEmpty { o["versionId"] = String(v.prefix(64)) }
+        if let a = auto { o["auto"] = true; o["takeFile"] = a.takeFile; o["takeNo"] = a.takeNo }
         return o
     }
 }

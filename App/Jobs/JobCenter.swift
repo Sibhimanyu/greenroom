@@ -199,7 +199,7 @@ final class JobCenter: ObservableObject {
             start?()
         }
         // A job still waiting says why.
-        for i in items.indices where items[i].state == .queued && items[i].detail == nil {
+        for i in items.indices where items[i].state == .queued && !items[i].held && items[i].detail == nil {
             items[i].detail = "Waiting for the other job"
         }
     }
@@ -221,7 +221,8 @@ final class JobCenter: ObservableObject {
         guard let i = items.firstIndex(where: { $0.id == id }) else { return }
         let job = items[i]
         let decision = JobNotificationRules.decide(kind: job.kind, outcome: outcome, alreadyNotified: job.notified,
-                                                   appActive: NSApp.isActive, viewingSession: Self.viewing(job.sessionPath))
+                                                   appActive: NSApp.isActive, viewingSession: Self.viewing(job.sessionPath),
+                                                   quietSuccess: job.quietSuccess)
         guard decision != .none else { return }
         items[i].notified = true
         switch decision {

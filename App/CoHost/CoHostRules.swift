@@ -1047,7 +1047,7 @@ enum CoHostRules {
     static let newCodeNote = "New code keeps co-hosts who are in."
 
     static func knockLine(_ label: String) -> String { "\(label) wants to co-host" }
-    static func removeHelp(_ name: String) -> String { "Signs \(name) out. They can join again from their invite." }
+    static func removeHelp(_ name: String) -> String { "Signs \(name) out and ends the access they got by joining. What you shared with them stays. Invite them again to let them back." }
     static func personDetail(_ p: Person) -> String { p.connected ? "Here now" : "Not connected" }
     /// The one status under the name: "Owner \u{00B7} on the web" for the owner's own console, else "Operator \u{00B7} Here now".
     static func personStatus(_ p: Person) -> String {

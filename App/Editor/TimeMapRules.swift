@@ -175,16 +175,18 @@ enum TimeMapRules {
         return try? JSONSerialization.jsonObject(with: data)
     }
 
-    /// Take number of `file` among the session's takes, in time order (1-based); nil for a clip or any other file.
-    static func takeNumber(of file: URL, takes: [URL]) -> Int? {
-        takes.firstIndex { $0.standardizedFileURL == file.standardizedFileURL }.map { $0 + 1 }
+    /// Take number of `file` among the session's takes (`takes`, in time order): the number the session gave the file
+    /// (`mapping`, session.json), else its place by date, as the editor numbers the open take. Nil for a clip or any other file.
+    static func takeNumber(of file: URL, takes: [URL], mapping: [LiveTruthRules.TakeRef] = []) -> Int? {
+        guard let take = takes.first(where: { $0.standardizedFileURL == file.standardizedFileURL }) else { return nil }
+        return LiveTruthRules.openTakeNo(mapping: mapping, open: take.lastPathComponent, takesByDate: takes.map(\.lastPathComponent))
     }
 
     /// Where each file of an edit came from: a file that is one of the session's takes is that take; anything else is inserted media.
-    static func sources(files: [URL], takes: [URL], videoStarts: [Double]) -> [TimeMapSource] {
+    static func sources(files: [URL], takes: [URL], videoStarts: [Double], mapping: [LiveTruthRules.TakeRef] = []) -> [TimeMapSource] {
         files.enumerated().map { i, url in
             let start = videoStarts.indices.contains(i) ? videoStarts[i] : 0
-            if let no = takeNumber(of: url, takes: takes) { return .take(no, name: url.lastPathComponent, videoStart: start) }
+            if let no = takeNumber(of: url, takes: takes, mapping: mapping) { return .take(no, name: url.lastPathComponent, videoStart: start) }
             return .media(url.lastPathComponent)
         }
     }

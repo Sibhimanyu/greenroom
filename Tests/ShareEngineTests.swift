@@ -195,6 +195,69 @@ final class ShareEngineTests: XCTestCase {
         XCTAssertFalse(done.jobOpen)
     }
 
+    // Removing somebody while the upload runs stays removed (AC7).
+    func testSomebodyRemovedDuringTheUploadIsNotSharedWithAndStaysRemoved() async throws {
+        let fake = FakeWorkDriveClient(), store = MemoryShareStore(), svc = FakePackageService(drive: fake)
+        var r = record()
+        r.recipients = ["kim@example.com", "lee@example.com"]
+        store.save(r)
+        let path = session.path
+        let removedOnce = Box(false)
+        let done = try await run(engine(fake, store, svc), r, pause: {
+            if !removedOnce.value, var now = store.records[path] {
+                removedOnce.value = true
+                now.recipients = ["kim@example.com"]; now.personRoles = ["kim@example.com": .viewer]
+                store.save(now)
+            }
+            return false
+        })
+        XCTAssertEqual(svc.shared.map(\.email), ["kim@example.com"])
+        XCTAssertEqual(svc.shared.first?.role, .viewer, "the role changed during the upload is the one used")
+        XCTAssertEqual(done.recipients, ["kim@example.com"])
+        XCTAssertEqual(store.records[path]?.recipients, ["kim@example.com"])
+    }
+
+    func testARecordRemovedDuringTheUploadSharesWithNobody() async throws {
+        let fake = FakeWorkDriveClient(), store = MemoryShareStore(), svc = FakePackageService(drive: fake)
+        let r = record()
+        store.save(r)
+        let path = session.path
+        let stopped = Box(false)
+        _ = try? await run(engine(fake, store, svc), r, pause: {
+            if !stopped.value, store.records[path] != nil { stopped.value = true; store.remove(folderPath: path) }
+            return false
+        })
+        XCTAssertTrue(svc.shared.isEmpty, "sharing was stopped while it uploaded")
+    }
+
+    // An update compares with the cloud's own manifest (AC9).
+    func testAnUpdateAfterACanceledOnePutsTheCloudCopyRight() async throws {
+        let fake = FakeWorkDriveClient(), store = MemoryShareStore()
+        let e = engine(fake, store)
+        let first = try await run(e, record())
+        // Half an update: the edit file reached the cloud, this Mac then went back to what it had, and its record never learned of it.
+        let folder = try XCTUnwrap(first.remoteFolderID)
+        _ = try await fake.upload(data: Data(#"{"trim":[9,9]}"#.utf8), name: "T.edit.json", parentID: folder, overwrite: true)
+        var manifest = try XCTUnwrap(ShareManifestCoding.decode(try XCTUnwrap(fake.tree(folder)["greenroom-share.json"])))
+        manifest.files = manifest.files.map { $0.path == "T.edit.json" ? ShareFile(path: $0.path, size: 14, hash: "sha256:other") : $0 }
+        _ = try await fake.upload(data: try ShareManifestCoding.encode(manifest), name: "greenroom-share.json", parentID: folder, overwrite: true)
+        _ = try await run(e, first)
+        XCTAssertEqual(String(decoding: try XCTUnwrap(fake.tree(folder)["T.edit.json"]), as: UTF8.self), #"{"trim":[0,5]}"#)
+        let after = try XCTUnwrap(ShareManifestCoding.decode(try XCTUnwrap(fake.tree(folder)["greenroom-share.json"])))
+        XCTAssertEqual(after.files.sorted { $0.path < $1.path }, ShareScanner.scan(folder: session, options: ShareOptions()).files.sorted { $0.path < $1.path })
+    }
+
+    func testAnUpdateStopsWhenTheCloudCannotBeRead() async throws {
+        let fake = FakeWorkDriveClient(), store = MemoryShareStore()
+        let e = engine(fake, store)
+        let first = try await run(e, record())
+        try write(#"{"trim":[1,6]}"#, "T.edit.json")
+        let before = fake.uploadLog.count
+        fake.downloadFailure = .serverTrouble(503)
+        do { _ = try await run(e, first); XCTFail("should stop") } catch {}
+        XCTAssertEqual(fake.uploadLog.count, before, "nothing is changed on a guess")
+    }
+
     func testCancelOfAFirstUploadForgetsIt() async throws {
         let fake = FakeWorkDriveClient(), store = MemoryShareStore()
         let control = TransferControl()

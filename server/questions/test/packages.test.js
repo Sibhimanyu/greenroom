@@ -19,7 +19,7 @@ const jres = (json, status = 200) => ({ ok: status < 400, status, json: async ()
 function setup({ connected = ['1'] } = {}) {
   const { lib, backend } = fakeLib();
   const auth = makeAuth({ lookup: async (req) => req.user || null, libFor: () => lib });
-  const wdState = { folders: { PKGFOLDER1: [{ id: 'fm', name: 'greenroom-share.json', size: 50 }, { id: 'f1', name: 'session.json', size: 10 }, { id: 'f2', name: 'layers', folder: true }] , f2: [{ id: 'f3', name: 'cam.mov', size: 5000 }] }, calls: [], files: {}, n: 0, down: false, linkFail: false };
+  const wdState = { folders: { PKGFOLDER1: [{ id: 'fm', name: 'greenroom-share.json', size: 50 }, { id: 'f1', name: 'session.json', size: 10 }, { id: 'f2', name: 'layers', folder: true }] , f2: [{ id: 'f3', name: 'cam.mov', size: 5000 }] }, calls: [], files: { fm: '{"files":[]}' }, n: 0, down: false, linkFail: false };
   const kids = (id) => (wdState.folders[id] || []).map((c) => ({ id: c.id, attributes: { name: c.name, is_folder: !!c.folder, storage_info: { size_in_bytes: c.size || 0 } } }));
   const fetch = async (url, o = {}) => {
     wdState.calls.push({ url, method: o.method, auth: o.headers && o.headers.Authorization, body: o.body });
@@ -262,7 +262,7 @@ test('remove: only the owner; without deleteCopy the WorkDrive copy stays; with 
   const ok = await s.call(ADA, 'POST', `/api/library/sessions/${id}/package/remove`, { body: { deleteCopy: true } });
   assert.deepEqual(ok.body, { ok: true });
   assert.match(s.wd.trashed, /\/files\/PKGFOLDER1$/);
-  assert.deepEqual([s.backend.tables.LibPackage.length, s.backend.tables.LibVersion.length, s.backend.tables.LibAccess.length, s.backend.tables.LibSession.length], [0, 0, 0, 0]);
+  assert.deepEqual([s.backend.tables.LibPackage.length, s.backend.tables.LibVersion.length, s.backend.tables.LibAccess.length, s.backend.tables.LibSession.length], [0, 0, 1, 1]);   // the owner's row and the session stay (AC4)
   // Without deleteCopy.
   const s2 = setup();
   const p2 = await published(s2);
@@ -343,14 +343,14 @@ test('publish updates ended for a package-only session from lengthSeconds', asyn
   assert.equal(l.ended - l.started, 120_000);
 });
 
-test('remove with deleteCopy on an unshared cloud session trashes the folder and leaves no rows', async () => {
+test('remove with deleteCopy on an unshared cloud session trashes the folder and keeps the session without a copy', async () => {
   const s = setup();
   const { id } = await published(s);
   const r = await s.call(ADA, 'POST', `/api/library/sessions/${id}/package/remove`, { body: { deleteCopy: true } });
   assert.deepEqual(r.body, { ok: true });
   assert.match(s.wd.trashed, /\/files\/PKGFOLDER1$/);
-  for (const t of ['LibPackage', 'LibVersion', 'LibAccess', 'LibSession']) assert.equal((s.backend.tables[t] || []).length, 0, t);
-  assert.deepEqual((await s.call(ADA, 'GET', '/api/library/sessions')).body.sessions, []);
+  for (const t of ['LibPackage', 'LibVersion']) assert.equal((s.backend.tables[t] || []).length, 0, t);
+  assert.deepEqual((await s.call(ADA, 'GET', '/api/library/sessions')).body.sessions.map((x) => x.hasPackage), [false]);
 });
 
 test('remove when WorkDrive says the folder is already gone still succeeds', async () => {
@@ -360,7 +360,7 @@ test('remove when WorkDrive says the folder is already gone still succeeds', asy
   const r = await s.call(ADA, 'POST', `/api/library/sessions/${id}/package/remove`, { body: { deleteCopy: true } });
   assert.deepEqual(r.body, { ok: true });
   assert.equal(s.wd.trashed, undefined);
-  assert.equal(s.backend.tables.LibPackage.length, 0); assert.equal(s.backend.tables.LibSession.length, 0);
+  assert.equal(s.backend.tables.LibPackage.length, 0); assert.equal(s.backend.tables.LibSession.length, 1);
 });
 
 test('GET /api/library/packages lists only the caller’s own packages', async () => {

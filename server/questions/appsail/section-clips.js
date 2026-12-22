@@ -84,6 +84,7 @@ function makeSectionClips({ ops, copiesOf, writeGate, clock = Date.now }) {
     if (!r || String(r.session) !== String(row.id)) return err(404, 'not found');
     const mine = String(r.by_user) === String(me.userId);
     if (!mine && !(ev === 'cancel' && grant.isOwner)) return err(403, 'Only the person who sent this clip can do that.');
+    if (!grant.isOwner && !grant.canEdit) return err(403, 'You can no longer edit this session.');
     const b = body && typeof body === 'object' ? body : {};
     const fileId = typeof b.fileId === 'string' && P.isFolderId(b.fileId) ? b.fileId : '';
     const st = SR.clipDerive(r, now);
@@ -112,7 +113,14 @@ function makeSectionClips({ ops, copiesOf, writeGate, clock = Date.now }) {
     if (!patch.ok) return err(409, 'That clip cannot do that right now.', 'illegal_transition');
     if (ev === 'cancel') {
       const target = r.file_id || fileId;
-      if (target) { try { await ops.trash(ctx, target); } catch (_) { /* best effort: the partial file may stay in WorkDrive */ } }
+      const pkg = target ? await copiesOf(lib).of(row.id) : null;
+      if (pkg) {   // only a file WorkDrive shows in this session's sections/ folder, and never another clip's; unreadable: nothing is trashed
+        try {
+          const others = new Set((await rowsOf(lib, row)).filter((x) => x.id !== r.id).map((x) => String(x.file_id)));
+          const folder = await ops.sectionsFolder(ctx, pkg);
+          if (folder && !others.has(target) && (await ops.listFolder(ctx, folder)).some((c) => !c.isFolder && c.id === target)) await ops.trash(ctx, target);
+        } catch (_) { /* best effort: the partial file may stay in WorkDrive */ }
+      }
     }
     if (Object.keys(patch.patch).length) await lib.update('LibSectionClip', r.id, patch.patch);
     if (ev === 'commit') { const pkg = await copiesOf(lib).of(row.id); if (pkg) { await lib.update('LibPackage', pkg.id, { updated: now }); ops.changed(pkg); } }

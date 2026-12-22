@@ -12,6 +12,11 @@ import AppKit
 import Combine
 import Foundation
 
+extension Notification.Name {
+    /// The service says a session this account sees has changed (its sections too): an open editor reads them again.
+    static let librarySessionsChanged = Notification.Name("GreenroomLibrarySessionsChanged")
+}
+
 @MainActor
 final class AccountChangeFeed {
     static let shared = AccountChangeFeed()
@@ -137,6 +142,7 @@ final class AccountChangeFeed {
 
     private func refetch(_ topics: Set<ChangeFeedRules.Topic>) async {
         for r in ChangeFeedRules.refetchers(for: topics) { await run(r) }
+        if topics.contains(.sessions) { NotificationCenter.default.post(name: .librarySessionsChanged, object: nil) }
     }
 
     /// One at a time per refetcher; a change that arrives while it runs makes it run once more.

@@ -81,9 +81,11 @@ final class SectionClipper {
         guard let folder = start.folderID else { throw ShareProblem.other("Greenroom has no folder for this section yet. Try again in a moment.") }
         let name = want.fileName
         let service = self.service
+        let throttle = ProgressThrottle()
         do {
             let item = try await client.upload(fileURL: cut.file, name: name, parentID: folder, overwrite: true, control: control, progress: { sent in
                 progress(sent, size)
+                guard throttle.shouldSend(done: sent, total: size) else { return }
                 Task.detached { try? await service.clipProgress(sessionID: sessionID, clipID: start.id, body: SectionClipRules.progressBody(doneBytes: sent, fileID: nil)) }
             })
             try await service.commitClip(sessionID: sessionID, clipID: start.id,

@@ -5,7 +5,8 @@
 //   POST .../renders                 {name, size, lengthSeconds?, timeMap?, versionId?}              (owner, active editor) -> {id, existing, state, folderId, fileId?, upDone}
 //   POST .../renders/<id>/progress   {doneBytes, fileId?}                      (the uploader)         -> {ok, state, percent}
 //   POST .../renders/<id>/commit     {fileId, size?, lengthSeconds?}           (the uploader)         -> {ok, state, id, source}   only after WorkDrive holds that file, in renders/, with the declared size
-//   POST .../renders/<id>/cancel     {fileId?}                                 (the uploader, the owner) -> {ok, state}   the partial file is trashed
+//   POST .../renders/<id>/cancel     {fileId?}                                 (the uploader, the owner) -> {ok, state}   the partial file is trashed only if it is in renders/
+//   progress, commit and cancel need edit access now (or the owner)
 //   GET  .../renders                                                           (anyone with access)   -> {renders:[...], play, default, sources}   (packages.js: it needs WorkDrive)
 // A row that nobody has spoken for in 30 minutes while uploading reads as failed (renders-rules.js STALE_MS) and is saved as failed when seen.
 // ops: {rendersFolder(ctx) -> id|'', listFolder(ctx, folderId) -> [{id,name,isFolder,size}] (the caller's own token), trash(ctx, fileId) -> void (best effort), changed(pkg)}
@@ -51,6 +52,39 @@ function makeRenders({ ops, copiesOf, writeGate, clock = Date.now }) {
     try { await lib.update('LibRender', id, patch); } catch (_) { /* the render is fine without its map */ }
   }
 
+  // The automatic mark (SV8), written on its own like the map: without its columns the video is sent as an ordinary render.
+  async function keepAuto(lib, id, auto) {
+    if (!auto) return;
+    try { await lib.update('LibRender', id, { auto_edit: '1', take_file: auto.takeFile, take_no: auto.takeNo }); } catch (_) { /* an ordinary render then */ }
+  }
+
+  // SV8: once an automatic video is ready, the ones it replaces go to the WorkDrive trash. Best effort: what cannot be trashed stays listed
+  // and is tried again when the next one is ready. A video a YouTube upload is still reading is left alone.
+  async function tidy(ctx, id) {
+    const { lib, row, now } = ctx;
+    try {
+      const rows = await rowsOf(lib, row);
+      const made = rows.find((r) => String(r.id) === String(id));
+      let busy = new Set();
+      try { busy = new Set((await lib.select('YouTubeJob', { session: String(row.id) })).filter((j) => j.state === 'pending' || j.state === 'uploading').map((j) => j.source)); } catch (_) { /* no YouTube table */ }
+      const gone = RR.superseded(rows, made, row.play || '', now).filter((old) => !busy.has(RR.sourceOf(old)));
+      if (!gone.length) return;
+      // As in cancel: only a file WorkDrive shows in this session's own renders/ folder, and never one another ready render plays.
+      const pkg = await copiesOf(lib).of(row.id);
+      const folder = pkg && await ops.rendersFolder(ctx, pkg);
+      if (!folder) return;
+      const held = new Set((await ops.listFolder(ctx, folder)).filter((c) => !c.isFolder).map((c) => c.id));
+      for (const old of gone) {
+        const file = String(old.file_id || '');
+        const shared = rows.some((r) => r.id !== old.id && r.state === 'ready' && String(r.file_id) === file);
+        try {
+          if (held.has(file) && !shared) await ops.trash(ctx, file);
+          await lib.update('LibRender', old.id, { state: 'canceled', up_at: now });
+        } catch (_) { /* tried again with the next one */ }
+      }
+    } catch (_) { /* the new video is in; tidying is extra */ }
+  }
+
   async function create(ctx) {
     const { lib, me, row, body, headers, now } = ctx;
     const g = writeGate(me, headers); if (g) return g;
@@ -66,6 +100,7 @@ function makeRenders({ ops, copiesOf, writeGate, clock = Date.now }) {
     const made = await lib.insert('LibRender', { session: String(row.id), file_id: '', name: p.name, size: p.size, length_s: p.lengthSeconds, by_id: String(me.userId), by_name: clean(me.name, 80), by_email: normEmail(me.email), made: now, state: 'uploading', up_done: 0, up_at: now });
     if (made.stored === 'memory') { await lib.remove('LibRender', made.id); return NOT_READY; }
     await keepMap(lib, made.id, p);
+    await keepAuto(lib, made.id, p.auto);
     return out(200, { id: made.id, existing: false, state: 'uploading', folderId: await folderOf(), fileId: '', upDone: 0 });
   }
 
@@ -77,6 +112,7 @@ function makeRenders({ ops, copiesOf, writeGate, clock = Date.now }) {
     const r = (await lib.select('LibRender', { id: rid }))[0];
     if (!r || String(r.session) !== String(row.id)) return err(404, 'not found');
     if (!mineOrOwner(r, ctx, ev === 'cancel')) return err(403, 'Only the person who sent this render can do that.');
+    if (!grant.isOwner && !grant.canEdit) return err(403, 'You can no longer edit this session.');   // having started it is not enough
     const b = body && typeof body === 'object' ? body : {};
     const fileId = typeof b.fileId === 'string' && P.isFolderId(b.fileId) ? b.fileId : '';
     const st = RR.derive(r, now);
@@ -102,21 +138,24 @@ function makeRenders({ ops, copiesOf, writeGate, clock = Date.now }) {
     } else patch = RR.apply(r, ev, now, { doneBytes: b.doneBytes, fileId });
     if (!patch.ok) return err(409, 'That render cannot do that right now.', 'illegal_transition');
     if (ev === 'cancel') {
-      let target = r.file_id || fileId;
+      // Only a file WorkDrive shows in this session's own renders/ folder, and never another render's: a file id is never taken on trust.
+      // The Mac may not have said which file: then the one with this render's name. WorkDrive cannot be read: nothing is trashed.
+      const target = r.file_id || fileId;
       const pkg = await copiesOf(lib).of(row.id);
-      if (!target && pkg) {   // the Mac never said which file: the one that carries this render's name, unless it is another render's
+      if (pkg) {
         try {
           const others = new Set((await rowsOf(lib, row)).filter((x) => x.id !== r.id).map((x) => String(x.file_id)));
           const folder = await ops.rendersFolder(ctx, pkg);
-          const f = folder && (await ops.listFolder(ctx, folder)).find((c) => !c.isFolder && c.name === r.name && !others.has(c.id));
-          if (f) target = f.id;
-        } catch (_) { /* nothing to trash that we can find */ }
+          const f = folder && (await ops.listFolder(ctx, folder)).find((c) => !c.isFolder && !others.has(c.id) && (target ? c.id === target : c.name === r.name));
+          if (f) await ops.trash(ctx, f.id);
+        } catch (_) { /* best effort: the partial file may stay in WorkDrive */ }
       }
-      if (target) { try { await ops.trash(ctx, target); } catch (_) { /* best effort: the partial file may stay in WorkDrive */ } }
     }
     if (Object.keys(patch.patch).length) await lib.update('LibRender', r.id, patch.patch);
     if (ev === 'commit') await keepMap(lib, r.id, RR.parseCreate({ name: r.name || 'x.mp4', size: 1, timeMap: b.timeMap, versionId: b.versionId }));
     if (ev === 'commit') {
+      await keepAuto(lib, r.id, RR.parseAuto(b));
+      await tidy(ctx, r.id);
       const pkg = await copiesOf(lib).of(row.id);
       if (pkg) { await lib.update('LibPackage', pkg.id, { updated: now }); ops.changed(pkg); }
     }

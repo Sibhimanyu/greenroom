@@ -49,12 +49,20 @@ struct TakeEditDocument: Codable, Equatable {
     /// The chat messages and reactions taken out of the video (R63.4).
     var removals = TimelineEdits()
 
+    /// The saved version this draft was started from (R157): a version id, "" when it was started on the recording itself, nil
+    /// when that is not known (a draft from before). Not an edit: `VersionRules.comparable` leaves it out.
+    var baseVersion: String?
+
     struct Span: Codable, Equatable { var id: UUID; var start: Double; var end: Double }
     struct SpeedSpan: Codable, Equatable { var id: UUID; var start: Double; var end: Double; var factor: Double }
     /// Another take joined after this one, with its own trim.
     /// `relativePath` is only set inside a saved version (`TakeVersionRules`): the file's place from the session folder, so the
     /// version still finds it when the folder is somewhere else. `path` stays as the fallback.
-    struct Join: Codable, Equatable { var id: UUID; var path: String; var trimStart: Double; var trimEnd: Double; var relativePath: String? }
+    struct Join: Codable, Equatable {
+        var id: UUID; var path: String; var trimStart: Double; var trimEnd: Double; var relativePath: String?
+        /// The whole length of the joined file, so it can be taken out when the file is gone (R154). Nil in older drafts.
+        var duration: Double?
+    }
     struct Annotation: Codable, Equatable {
         var id: UUID
         /// `EditedEffects.Annotation.Kind` raw word.
@@ -104,7 +112,7 @@ struct TakeEditDocument: Codable, Equatable {
     // MARK: Codable (every field but the version may be missing: a later version adds some)
 
     private enum Key: String, CodingKey {
-        case version, trimStart, trimEnd, cuts, splits, speed, crop, joins, annotations, music, effects, voices, arrangement, removals
+        case version, trimStart, trimEnd, cuts, splits, speed, crop, joins, annotations, music, effects, voices, arrangement, removals, baseVersion
     }
 
     init() {}
@@ -125,6 +133,7 @@ struct TakeEditDocument: Codable, Equatable {
         voices = try c.decodeIfPresent(VoiceMixSettings.self, forKey: .voices)
         arrangement = try c.decodeIfPresent(TakeArrangement.self, forKey: .arrangement) ?? TakeArrangement()
         removals = try c.decodeIfPresent(TimelineEdits.self, forKey: .removals) ?? TimelineEdits()
+        baseVersion = try c.decodeIfPresent(String.self, forKey: .baseVersion)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -143,6 +152,63 @@ struct TakeEditDocument: Codable, Equatable {
         try c.encodeIfPresent(voices, forKey: .voices)
         if !arrangement.isEmpty { try c.encode(arrangement, forKey: .arrangement) }
         if !removals.isEmpty { try c.encode(removals, forKey: .removals) }
+        try c.encodeIfPresent(baseVersion, forKey: .baseVersion)
+    }
+}
+
+/// Why a draft file that is there cannot be used (R155).
+enum DraftProblem: Equatable {
+    /// Not JSON, cut short, unreadable bytes.
+    case damaged
+    /// Written by a newer Greenroom.
+    case newerFormat
+
+    /// Said once, when the take is opened in the editor.
+    var notice: String {
+        let why = self == .newerFormat ? "was made by a newer Greenroom" : "is damaged"
+        return "This take's saved edit \(why) and cannot be opened. It stays as it is. Before anything new is saved, a copy of it is kept beside the take."
+    }
+}
+
+/// Reading a draft has three answers (R155): there is none, here it is, or it is there and cannot be used.
+enum TakeEditRead: Equatable {
+    case missing
+    case readable(TakeEditDocument)
+    case unreadable(DraftProblem)
+}
+
+/// Files that are there and cannot be used are moved aside, never written over.
+enum DraftAside {
+    static let mark = ".unreadable-"
+
+    /// `T.edit.json` becomes `T.edit.unreadable-<stamp>.json` beside it. Nil when it could not be moved.
+    @discardableResult
+    static func move(_ url: URL, now: Date = Date(), fileManager fm: FileManager = .default) -> URL? {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyyMMdd'T'HHmmss"
+        let base = url.deletingPathExtension().lastPathComponent + mark + f.string(from: now)
+        let folder = url.deletingLastPathComponent()
+        var target = folder.appendingPathComponent(base + ".json")
+        var n = 2
+        while fm.fileExists(atPath: target.path) {
+            target = folder.appendingPathComponent("\(base)-\(n).json")
+            n += 1
+        }
+        do { try fm.moveItem(at: url, to: target) } catch { return nil }
+        return target
+    }
+
+    /// The copies kept aside for one take (they go to the Trash with it).
+    static func copies(of take: URL, fileManager fm: FileManager = .default) -> [URL] {
+        let folder = take.deletingLastPathComponent()
+        let stem = take.deletingPathExtension().lastPathComponent
+        let prefixes = [TakeFiles.Sidecar.edit, .arrangement, .removals].map {
+            stem + "." + String($0.fileExtension.dropLast(".json".count)) + mark
+        }
+        return ((try? fm.contentsOfDirectory(atPath: folder.path)) ?? [])
+            .filter { name in name.hasSuffix(".json") && prefixes.contains { name.hasPrefix($0) } }
+            .sorted().map { folder.appendingPathComponent($0) }
     }
 }
 
@@ -164,18 +230,39 @@ enum TakeEditStore {
         return try? encoder.encode(document)
     }
 
-    /// Nil when there is no usable file (then the older files are read).
-    static func load(for take: URL) -> TakeEditDocument? {
-        (try? Data(contentsOf: url(for: take))).flatMap(decode)
+    static func read(for take: URL, fileManager fm: FileManager = .default) -> TakeEditRead {
+        let file = url(for: take)
+        guard fm.fileExists(atPath: file.path) else { return .missing }
+        guard let data = try? Data(contentsOf: file) else { return .unreadable(.damaged) }
+        if let document = decode(data) { return .readable(document) }
+        return .unreadable(isNewer(data) ? .newerFormat : .damaged)
     }
 
-    /// An empty document is no file. True when the disk now says what the document says.
+    /// The file says a version above this build's.
+    static func isNewer(_ data: Data) -> Bool {
+        struct Header: Decodable { var version: Int }
+        guard let header = try? JSONDecoder().decode(Header.self, from: data) else { return false }
+        return header.version > TakeEditDocument.currentVersion
+    }
+
+    /// Nil when there is no usable file.
+    static func load(for take: URL) -> TakeEditDocument? {
+        if case .readable(let document) = read(for: take) { return document }
+        return nil
+    }
+
+    /// An empty document is no file. True only when the disk now says what the document says. A file that cannot be read is
+    /// moved aside first (R155).
     @discardableResult
-    static func save(_ document: TakeEditDocument, for take: URL) -> Bool {
+    static func save(_ document: TakeEditDocument, for take: URL, fileManager fm: FileManager = .default) -> Bool {
         let target = url(for: take)
+        if case .unreadable = read(for: take, fileManager: fm), DraftAside.move(target, fileManager: fm) == nil { return false }
         if document.isEmpty {
-            try? FileManager.default.removeItem(at: target)
-            return true
+            guard fm.fileExists(atPath: target.path) else {
+                // No file to remove, but the take must still be reachable for "no edit" to be true.
+                return fm.fileExists(atPath: target.deletingLastPathComponent().path)
+            }
+            return (try? fm.removeItem(at: target)) != nil
         }
         guard let data = encode(document) else { return false }
         return (try? data.write(to: target, options: .atomic)) != nil

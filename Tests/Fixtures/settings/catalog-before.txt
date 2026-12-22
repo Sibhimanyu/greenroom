@@ -117,6 +117,7 @@ startingSceneID	string("myStage")	travels(transferKey: "startingSceneID")	An id 
 startingShot	string("myStage")	importOnly(transferKey: "startingShot")	
 studio.enabled	bool(true)	excluded(reason: "Whether this Mac mixes recordings from scenes; a choice about this Mac\'s setup (studio-recording R41).")	
 studio.onRecordingOpen	bool(true)	excluded(reason: "Whether the Recording panel\'s \"On the recording\" section is folded open; view state of this Mac.")	
+updateSharedVideoOnSave	bool(true)	excluded(reason: "Per Mac: whether a saved edit made on this Mac updates the shared video (needs this Mac\'s own sign-in and files). On unless turned off.")	
 userDisplayName	derived("NSFullUserName()")	travels(transferKey: "userDisplayName")	
 watchPlayerVolume	unset	excluded(reason: "Per Mac listening level.")	
 wifiCameraIdentityIP	unset	excluded(reason: "The address this Mac\'s own phone-over-wifi certificate was made for; it belongs to this Mac and its network.")	

@@ -26,15 +26,17 @@ final class LayerRecipe: @unchecked Sendable {
     let infos: [EditComposition.SegmentInfo]
     /// The editor's effects after the geometry: the picture and the composition time in, a picture out.
     let post: (@Sendable (CIImage, Double) -> CIImage)?
+    /// Each joined clip's own chat and reactions (the take's own are the composer's).
+    let overlays: FinishedVideo.EditOverlays?
     let renderer: StageRenderer
     let renderLock = NSLock()
     /// Frames rendered, for the tool's report (counts a frame once).
     private(set) var rebuilt = 0
 
     init(map: LayerTimeMap, geometry: EditComposition.Geometry, infos: [EditComposition.SegmentInfo],
-         post: (@Sendable (CIImage, Double) -> CIImage)?) {
+         post: (@Sendable (CIImage, Double) -> CIImage)?, overlays: FinishedVideo.EditOverlays? = nil) {
         self.map = map; self.geometry = geometry
-        self.infos = infos; self.post = post
+        self.infos = infos; self.post = post; self.overlays = overlays
         self.renderer = StageRenderer(canvas: geometry.canvas)
     }
 
@@ -226,7 +228,9 @@ final class LayerVideoCompositor: NSObject, AVVideoCompositing {
         let f = EditSequence.fit(source: source, canvas: geometry.canvas)
         let bottom = geometry.canvas.height - f.ty - source.height * f.scale
         let cropBottom = geometry.canvas.height - geometry.cropOrigin.y - geometry.renderSize.height
-        return CIImage(cvPixelBuffer: frame)
+        var own = CIImage(cvPixelBuffer: frame)
+        if let overlays = recipe.overlays { own = overlays.draw(over: own, segment: segment, at: request.compositionTime.seconds) }
+        return own
             .transformed(by: CGAffineTransform(scaleX: f.scale, y: f.scale))
             .transformed(by: CGAffineTransform(translationX: f.tx - geometry.cropOrigin.x, y: bottom - cropBottom))
             .composited(over: black)

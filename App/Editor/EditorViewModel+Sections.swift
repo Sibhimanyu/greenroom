@@ -7,6 +7,7 @@
 //  add at the playhead, remove) is kept in `sections.edits.json` at once, so the lane answers straight away and nothing is lost offline, then
 //  sent through the library route (`CarrierClient.sectionsCall`). These are edits to the SESSION, not to the video: they are not in undo.
 //
+import Combine
 import Foundation
 
 extension EditorViewModel {
@@ -29,11 +30,18 @@ extension EditorViewModel {
         guard let folder = sectionFolder else { sections = []; return }
         sections = SectionStore.sections(folder: folder, recordingLengthMs: takeEndMsForSections)
         Task { await syncSections(folder: folder) }
+        if sectionWatch == nil {
+            sectionWatch = NotificationCenter.default.publisher(for: .librarySessionsChanged).receive(on: DispatchQueue.main).sink { [weak self] _ in
+                guard let self, let folder = sectionFolder else { return }
+                Task { await self.syncSections(folder: folder) }
+            }
+        }
     }
 
     /// The service's list is the base when it answers; this Mac's unsent edits go over it, then they are sent.
     func syncSections(folder: URL) async {
         guard let sid = ShareController.shared.sessionID(forFolder: folder.path), AccountStore.shared.isSignedIn else { return }
+        let take = gate.openSerial
         var entries = SectionStore.loadEntries(folder: folder)
         for i in entries.indices where !entries[i].sent {
             do { try await ShareController.shared.carrier.sectionsCall(sessionID: sid, edit: entries[i].edit); entries[i].sent = true }
@@ -44,7 +52,7 @@ extension EditorViewModel {
             }
         }
         SectionStore.save(entries, folder: folder)
-        if let remote = try? await ShareController.shared.carrier.sections(sessionID: sid), sectionFolder == folder {
+        if let remote = try? await ShareController.shared.carrier.sections(sessionID: sid), gate.isSameTake(take), sectionFolder == folder {
             let unsent = entries.filter { !$0.sent }.map(\.edit)
             let end = takeEndMsForSections
             sections = SectionRules.applying(unsent, to: remote) { _ in end }

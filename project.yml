@@ -374,6 +374,20 @@ targets:
       - path: App/Recording/OverlayBurnIn.swift
       - path: App/Stage/OverlayDrawing.swift
       - path: App/Editor/FastExportEngine.swift
+      - path: App/Editor/ExportRules.swift
+      - path: App/Editor/SafeOutput.swift
+      - path: App/Editor/ExportRecipeBuilder.swift
+      - path: App/Editor/ExportRunner.swift
+      - path: App/Editor/VideoExporter.swift
+      - path: App/Editor/VersionRender.swift
+      - path: App/Editor/EffectsRenderer.swift
+      - path: App/Editor/EditorVoices.swift
+      - path: App/Editor/TakeComposer.swift
+      - path: App/Editor/RecordingEvents.swift
+      - path: App/Stage/PeopleFrame.swift
+      - path: App/Stage/CameraShapeDrawing.swift
+      - path: App/Editor/FollowCropDrawing.swift
+      - path: App/Stage/ShotDrawing.swift
       - path: App/Layout/UnitRect.swift
       - path: App/Layout/LayoutTemplate.swift
       - path: App/Layout/LayoutBuiltIns.swift
@@ -420,6 +434,10 @@ targets:
       - path: App/Audio/WhisperLoops.swift
       - path: App/Editor/TimelineClipMap.swift
       - path: App/Editor/EditSequence.swift
+      - path: App/Editor/ZoomRules.swift
+      - path: App/Editor/MusicRules.swift
+      - path: App/Editor/EffectsRenderer.swift
+      - path: App/Editor/VideoExporter.swift
       - path: App/Editor/TimeMapRules.swift
       - path: App/Editor/EditComposition.swift
       - path: App/Editor/VoiceTracksRules.swift
@@ -436,6 +454,7 @@ targets:
       - path: App/Editor/EditorKeyRules.swift
       - path: App/Editor/SaveSheetRules.swift
       - path: App/Editor/EditorSaveRules.swift
+      - path: App/Editor/TakeOpenRules.swift
       - path: App/Editor/ExportScaler.swift
       - path: App/Editor/LayerRecomposeRules.swift
       - path: App/Editor/TakeComposeRules.swift
@@ -565,6 +584,7 @@ targets:
       - path: App/Share/LiveWorkDriveClient.swift
       - path: App/Share/ShareEngine.swift
       - path: App/Share/DirectEditRules.swift
+      - path: App/Share/SharedVideoRules.swift
       - path: App/Share/DirectEditor.swift
       - path: App/Share/ShareReceiver.swift
       - path: App/ButtonReasons.swift

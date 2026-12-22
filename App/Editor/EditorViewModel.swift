@@ -72,6 +72,7 @@ final class EditorViewModel: ObservableObject {
     @Published var selectedMarkID: UUID?
     /// Sections (docs/specs/sections.md): the open take's session, and the block clicked on the Sections lane.
     @Published var sections: [SectionRules.Section] = []
+    var sectionWatch: AnyCancellable?
     @Published var selectedSectionID: String?
     /// P6: this session's takes and clips, in the Watch list's order and with its names (EditorTakes.swift).
     @Published var sessionSources: [JoinSource] = []
@@ -88,7 +89,7 @@ final class EditorViewModel: ObservableObject {
     /// P6: Save as its own video, per marked clip.
     @Published var clipSaves: [UUID: ClipSaveState] = [:]
     /// P6: what opens another take for editing (the session page sets it: it also moves Watch to that take).
-    var onSwitchTake: ((URL) -> Void)?
+    var onSwitchTake: ((URL, TakeLeaving) -> Void)?
     /// The picked-stretch page of the inspector has its speed dial open (the transport's Speed button asks for it).
     @Published var speedPanelOpen = false
     /// 1 = the whole bar fits the window; more zooms the bar in.
@@ -306,6 +307,20 @@ final class EditorViewModel: ObservableObject {
     // MARK: the take's edit document (EditorEditDocument.swift)
     /// False while a take loads and after it closes: nothing is written then, so a half-loaded editor can never replace a take's edit.
     var documentReady = false
+    /// One owner for the open take (R151, R152): load ordering and "is this still the same take".
+    let gate = LoadGate()
+    /// R156: the draft could not be written. Stays until a write works.
+    @Published var draftFailure: String?
+    /// R153: what the draft holds that cannot be shown; written back with every save.
+    @Published var unshown = UnshownEdits()
+    var missingVoiceFiles: [String] = []
+    var missingLayerFiles: [String] = []
+    /// R154: a take that needs a joined video located or taken out before its edit can be applied.
+    @Published var blocked: BlockedTake?
+    /// R157: the version this draft was started from (`TakeEditDocument.baseVersion`).
+    var draftBase: String?
+    /// R157: asked before saving over someone else's version.
+    @Published var newerAsk: NewerAsk?
     /// What the disk holds for this take's Edit mode (the document without the Timeline removals).
     var savedDocument = TakeEditDocument()
     var autosave: AnyCancellable?
@@ -356,6 +371,12 @@ final class EditorViewModel: ObservableObject {
         history.pushCoalesced(snapshot(), at: Date())
     }
 
+    /// R160: click ripples, keystrokes and auto zoom are undo steps like any other switch.
+    private func effectWillChange(from old: Bool, to new: Bool) {
+        guard old != new, !undoSuspended, hasVideo else { return }
+        history.push(snapshot())
+    }
+
     private func voicesWillChange(from old: VoiceMixSettings) {
         guard !undoSuspended, hasVideo else { return }
         var before = snapshot()
@@ -379,12 +400,22 @@ final class EditorViewModel: ObservableObject {
     }
 
     var overlayClipLength: Double { max(0, overlayAudioClipEnd - overlayAudioClipStart) }
-    /// How long the audio occupies on the edited timeline.
-    var overlayEffectiveLength: Double {
-        guard overlayClipLength > 0 else { return 0 }
-        return overlayAudioLoops
-            ? max(0, totalEditedDuration - overlayAudioStart)
-            : min(overlayClipLength, max(0, totalEditedDuration - overlayAudioStart))
+    /// Where the music is in the saved video, in final time, as the export places it (PV2). `sped` false: the player is
+    /// showing the take with "preview edits" off, at 1x.
+    func musicPlacement(sped: Bool = true) -> MusicPlacement? {
+        guard overlayAudioURL != nil else { return nil }
+        return MusicPlacement(videoDuration: sped ? editedDuration : totalEditedDuration,
+                              start: sped ? timeline.finalTime(fromEdited: overlayAudioStart) : overlayAudioStart,
+                              clipStart: overlayAudioClipStart, clipEnd: overlayAudioClipEnd,
+                              fileDuration: overlayAudioDuration, loops: overlayAudioLoops, fades: overlayAudioFades)
+    }
+
+    /// The music's first and last moment on the timeline (nil with no music file or clip).
+    var overlayTimelineSpan: (start: Double, end: Double)? {
+        guard overlayAudioURL != nil, overlayClipLength > 0 else { return nil }
+        let start = timelineTime(forEdited: overlayAudioStart)
+        guard let placed = musicPlacement() else { return (start, start) }
+        return (start, max(start, timeline.timelineTime(forFinal: placed.end)))
     }
     /// Live preview player for the background audio, kept in sync with the
     /// main player so edits are heard while editing, not just after export.
@@ -398,12 +429,15 @@ final class EditorViewModel: ObservableObject {
         didSet { schedulePreviewComposition() }
     }
     @Published var showClickRipples = false {
+        willSet { effectWillChange(from: showClickRipples, to: newValue) }
         didSet { schedulePreviewComposition() }
     }
     @Published var showKeystrokes = false {
+        willSet { effectWillChange(from: showKeystrokes, to: newValue) }
         didSet { schedulePreviewComposition() }
     }
     @Published var autoZoom = false {
+        willSet { effectWillChange(from: autoZoom, to: newValue) }
         didSet { schedulePreviewComposition() }
     }
 
@@ -740,8 +774,6 @@ final class EditorViewModel: ObservableObject {
 
     // MARK: timeline → edited → final time mapping
 
-    /// Speed ranges on the EDITED domain, for the exporter.
-    private func editedSpeedRanges() -> [ExportRecipe.SpeedRange] { timeline.speedRanges }
 
     /// Timeline time -> final exported time, from a snapshot of the cuts and
     /// speed (nil when the instant is cut or trimmed away). Safe to call from
@@ -751,11 +783,6 @@ final class EditorViewModel: ObservableObject {
         if identity { return { $0 } }
         let timeline = self.timeline
         return { timeline.finalTime(forTimeline: $0) }
-    }
-
-    /// Everything the effects pass draws, mapped to the final timeline.
-    private func builtEffects() -> EditedEffects? {
-        builtEffects(map: timelineToFinalMap(), crop: cropRect, includeAnnotations: true)
     }
 
     /// The recorded-input effects of EVERY segment (annotations stay with the
@@ -803,7 +830,7 @@ final class EditorViewModel: ObservableObject {
             effects.keyChips = keyChips.sorted { $0.t < $1.t }
         }
         if autoZoom {
-            effects.zoomKeyframes = Self.zoomKeyframes(fromFinalClicks: ripplePoints)
+            effects.zoomKeyframes = ExportRecipeBuilder.zoomKeyframes(fromFinalClicks: ripplePoints)
         }
         if includeAnnotations {
             effects.annotations = annotations.compactMap { annotation in
@@ -819,53 +846,18 @@ final class EditorViewModel: ObservableObject {
         return effects.isEmpty ? nil : effects
     }
 
-    /// Clusters clicks (gaps > 3s split), zooms to 1.8× around their running
-    /// center, follows, then eases back out.
-    static func zoomKeyframes(
-        fromFinalClicks clicks: [(t: Double, x: Double, y: Double)]) -> [EditedEffects.ZoomKeyframe] {
-        guard !clicks.isEmpty else { return [] }
-        let zoom = 1.8
-        var frames: [EditedEffects.ZoomKeyframe] = []
-
-        var cluster: [(t: Double, x: Double, y: Double)] = []
-        func flush() {
-            guard let first = cluster.first, let last = cluster.last else { return }
-            var center = CGPoint(x: first.x, y: first.y)
-            frames.append(.init(t: first.t - 0.8, center: center, scale: 1))
-            frames.append(.init(t: first.t - 0.05, center: center, scale: zoom))
-            for click in cluster.dropFirst() {
-                center = CGPoint(x: center.x * 0.55 + click.x * 0.45,
-                                 y: center.y * 0.55 + click.y * 0.45)
-                frames.append(.init(t: click.t, center: center, scale: zoom))
-            }
-            frames.append(.init(t: last.t + 0.9, center: center, scale: zoom))
-            frames.append(.init(t: last.t + 1.8, center: center, scale: 1))
-            cluster = []
-        }
-        for click in clicks {
-            if let lastT = cluster.last?.t, click.t - lastT > 3.0 { flush() }
-            cluster.append(click)
-        }
-        flush()
-
-        // Overlapping ease-out/ease-in between close clusters: keep times
-        // strictly increasing, dropping the frames that run backwards.
-        var cleaned: [EditedEffects.ZoomKeyframe] = []
-        for frame in frames.sorted(by: { $0.t < $1.t }) {
-            if let previous = cleaned.last, frame.t <= previous.t + 0.01 { continue }
-            cleaned.append(frame)
-        }
-        return cleaned
-    }
 
     func setOverlayAudio(url: URL?) {
         // The first change below pushes the one undo step.
         music = EditorMusic(url: url)
+        // A new piece replaces a kept one that was not found (the step before still has it).
+        if url != nil { unshown.music = nil }
         if let url {
+            let take = gate.openSerial
             Task { @MainActor in
                 let seconds = (try? await AVURLAsset(url: url).load(.duration))?.seconds ?? 0
                 // Only if it is still this file (an undo may have moved on).
-                guard overlayAudioURL == url else { return }
+                guard gate.isSameTake(take), overlayAudioURL == url else { return }
                 let wasSuspended = undoSuspended
                 undoSuspended = true
                 overlayAudioDuration = seconds
@@ -894,22 +886,11 @@ final class EditorViewModel: ObservableObject {
     /// cut regions, exactly like the export).
     func syncOverlayPreview() {
         guard overlayAudioURL != nil, overlayClipLength > 0.05 else { return }
-        var target = editedTime(forTimeline: playhead) - overlayAudioStart
-        // Live fade envelope, mirroring the exported ramps.
-        var volume = Float(overlayAudioVolume)
-        if overlayAudioFades {
-            let length = overlayEffectiveLength
-            let fade = min(1.5, max(0.2, length / 3))
-            let envelope = min(1, max(0, target / fade)) * min(1, max(0, (length - target) / fade))
-            volume *= Float(min(1, max(0, envelope)))
-        }
-        overlayPlayer.volume = volume
-        let inWindow = target >= 0 && target < overlayEffectiveLength
-        // Loop + clip-window mapping into the audio FILE's own timeline.
-        if inWindow {
-            target = overlayAudioClipStart + target.truncatingRemainder(dividingBy: overlayClipLength)
-        }
-        if isPlaying && inWindow {
+        let now = previewEdits ? timeline.finalTimeClamped(forTimeline: playhead) : editedTime(forTimeline: playhead)
+        let placed = musicPlacement(sped: previewEdits)
+        overlayPlayer.volume = Float(overlayAudioVolume * (placed?.gain(at: now) ?? 0))
+        let target = placed?.fileTime(at: now)
+        if isPlaying, let target {
             let current = overlayPlayer.currentTime().seconds
             if abs(current - target) > 0.25 {
                 overlayPlayer.seek(to: CMTime(seconds: target, preferredTimescale: 600),
@@ -966,87 +947,191 @@ final class EditorViewModel: ObservableObject {
         var splits: [Double]
         /// R64.3: the take's arrangement with its timed edits (P4: a value type, in the same undo step).
         var arrangement: TakeArrangement
+        var effects: TakeEditDocument.Effects
+        var unshown: UnshownEdits
     }
 
     private func snapshot() -> Snapshot {
         Snapshot(cuts: cuts, trimStart: trimStart, trimEnd: trimEnd, cropRect: cropRect,
                  mergeClips: mergeClips, annotations: annotations, speedSegments: speedSegments,
                  music: music, voices: voices.settings, splits: splits,
-                 arrangement: takeCompose.arrangement)
+                 arrangement: takeCompose.arrangement,
+                 effects: .init(clickRipples: showClickRipples, keystrokes: showKeystrokes, autoZoom: autoZoom),
+                 unshown: unshown)
     }
 
     // MARK: loading
 
-    func load(url: URL) async {
-        // The take being left keeps its edit; the new one is only written once its saved edit is back.
-        saveEditDocument()
-        documentReady = false
+    /// Everything about a take, read before anything of the open one is changed (R151).
+    private struct OpenTake {
+        var url: URL
+        var mediaURL: URL
+        var duration: Double
+        var videoSize: CGSize
+        var document: TakeEditDocument
+        var problem: DraftProblem?
+        var joined: [MergeClip] = []
+        var missing: [Int] = []
+        var durations: [Double] = []
+        var voices: EditorVoices.Loaded?
+        var compose: EditorTakeCompose.Loaded?
+    }
+
+    private struct NoVideoTrack: LocalizedError {
+        let name: String
+        var errorDescription: String? { "\(name) has no video track." }
+    }
+
+    private func read(url: URL, leaving: TakeLeaving) async throws -> OpenTake {
         // A saved edit is a video made from its original, so what is opened is the original (no edit of an edit).
         let mediaURL = EditOrigin.original(of: url, source: Self.savedFrom)
-        do {
-            let asset = AVURLAsset(url: mediaURL)
-            let durationTime = try await asset.load(.duration)
-            let videoTracks = try await asset.loadTracks(withMediaType: .video)
-            guard let track = videoTracks.first else {
-                errorMessage = "\(url.lastPathComponent) has no video track."
-                return
+        let asset = AVURLAsset(url: mediaURL)
+        let durationTime = try await asset.load(.duration)
+        let videoTracks = try await asset.loadTracks(withMediaType: .video)
+        guard let track = videoTracks.first else { throw NoVideoTrack(name: url.lastPathComponent) }
+        let (naturalSize, transform) = try await track.load(.naturalSize, .preferredTransform)
+        let oriented = naturalSize.applying(transform)
+
+        let disk = TakeFolder.readState(of: mediaURL)
+        var document = disk.document
+        var problem = disk.problem
+        if case .replaceDraft(let replacement) = leaving { document = replacement; problem = nil }
+        var open = OpenTake(url: url, mediaURL: mediaURL, duration: durationTime.seconds,
+                            videoSize: CGSize(width: abs(oriented.width), height: abs(oriented.height)),
+                            document: document, problem: problem)
+
+        for (index, join) in document.joins.enumerated() {
+            let joinURL = URL(fileURLWithPath: join.path)
+            if FileManager.default.fileExists(atPath: join.path), var clip = await makeMergeClip(url: joinURL, id: join.id) {
+                clip.trimStart = min(max(0, join.trimStart), clip.duration)
+                clip.trimEnd = min(max(join.trimEnd, clip.trimStart), clip.duration)
+                open.joined.append(clip)
+                open.durations.append(clip.duration)
+            } else {
+                open.missing.append(index)
+                open.durations.append(JoinRemoval.length(join))
             }
-            let (naturalSize, transform) = try await track.load(.naturalSize, .preferredTransform)
-            let oriented = naturalSize.applying(transform)
+        }
+        guard open.missing.isEmpty else { return open }
+        open.voices = await EditorVoices.read(take: mediaURL, saved: document.voices)
+        open.compose = await EditorTakeCompose.read(take: mediaURL, edit: document)
+        return open
+    }
 
-            sourceURL = mediaURL
-            duration = durationTime.seconds
-            videoSize = CGSize(width: abs(oriented.width), height: abs(oriented.height))
-            fileSizeText = Self.fileSizeText(for: url)
-
-            cuts = []
-            trimStart = 0
-            trimEnd = duration
-            cropRect = nil
-            mergeClips = []
-            clearObjectSelections()
-            selection = nil
-            timelineZoom = 1
-            history.clear()
-            playhead = 0
-            errorMessage = nil
-            exportMessage = nil
-            lastExportURL = nil
-            exportName = defaultExportName()
-            pendingTakeSwitch = nil
-            refreshTakes()
-            recordingEvents = RecordingEvents.load(for: url)
-            showClickRipples = false
-            showKeystrokes = false
-            autoZoom = false
-            annotations = []
-            pendingAnnotationKind = nil
-            pendingLayerBlur = false
-            redrawLayerBlurID = nil
-            selectedAnnotationID = nil
-            selectedLayerEditID = nil
-            speedSegments = []
-            splits = []
-            shuttleSpeed = 0
-
-            voices.onChange = { [weak self] in self?.voicesChanged() }
-            voices.onSettingsChanging = { [weak self] old in self?.voicesWillChange(from: old) }
-            let document = TakeFolder.readEdit(of: mediaURL)
-            await voices.open(take: mediaURL, saved: document.voices)
-            takeCompose.onChange = { [weak self] in self?.layersChanged() }
-            takeCompose.onArrangementChange = { [weak self] in self?.objectWillChange.send(); self?.applyCropPreview() }
-            await takeCompose.open(take: mediaURL)
-            draftRemovals = document.removals
-            versions.watch(take: mediaURL)
-            await restoreEditDocument(document)
-
+    /// Opens a take. Nothing of the open one changes until the new one has been read, and then in one step (R151); false when
+    /// it could not be opened, the open take could not be saved, or a newer load came after.
+    @discardableResult
+    func load(url: URL, leaving: TakeLeaving = .keepDraft) async -> Bool {
+        blocked = nil
+        // Already open: what the editor holds is newer than what a read would find, so it stays.
+        if leaving == .keepDraft, documentReady, sourceURL == EditOrigin.original(of: url, source: Self.savedFrom) {
+            gate.cancel()
+            return true
+        }
+        let outcome = await gate.run(read: { try await self.read(url: url, leaving: leaving) },
+                                     apply: { self.apply($0, leaving: leaving) })
+        switch outcome {
+        case .applied:
+            guard blocked == nil else { return true }
+            let serial = gate.openSerial
             previewSignature = []
             previewBuildTask?.cancel()
             await buildPreviewItem()
             attachTimeObserverIfNeeded()
-        } catch {
-            errorMessage = "Could not load video: \(error.localizedDescription)"
+            return gate.isSameTake(serial)
+        case .failed(let why):
+            errorMessage = "Could not load video: \(why)"
+            return false
+        case .refused, .stale:
+            return false
         }
+    }
+
+    /// The one step: no `await` in here. False when the open take's draft could not be written (R156).
+    private func apply(_ open: OpenTake, leaving: TakeLeaving) -> Bool {
+        let document = open.document
+        if !open.missing.isEmpty {
+            // The open take, if any, stays as it is; the card asks what to do about the other one.
+            errorMessage = nil
+            blocked = BlockedTake(url: open.mediaURL, document: document, missing: open.missing[0],
+                                  originalDuration: open.duration, durations: open.durations)
+            return true
+        }
+        let sameTake = sourceURL == open.mediaURL
+        switch leaving {
+        case .keepDraft:
+            guard saveEditDocument() else { return false }
+        case .discardDraft:
+            guard discardDraft() else { return false }
+        case .replaceDraft(let replacement):
+            if !sameTake, !saveEditDocument() { return false }
+            guard TakeFolder.saveEdit(replacement, for: open.mediaURL) else {
+                errorMessage = Self.cannotWriteLine
+                return false
+            }
+        }
+        documentReady = false
+        gate.takeChanged()
+        follow.reset()
+        player.pause()
+        previewBuildTask?.cancel()
+        previewBuilt = nil
+        previewOverlays = nil
+        player.replaceCurrentItem(with: nil)
+
+        let mediaURL = open.mediaURL
+        sourceURL = mediaURL
+        duration = open.duration
+        videoSize = open.videoSize
+        fileSizeText = Self.fileSizeText(for: open.url)
+
+        cuts = []
+        trimStart = 0
+        trimEnd = duration
+        cropRect = nil
+        mergeClips = []
+        clearObjectSelections()
+        selection = nil
+        timelineZoom = 1
+        history.clear()
+        playhead = 0
+        errorMessage = nil
+        exportMessage = nil
+        draftFailure = nil
+        newerAsk = nil
+        lastExportURL = nil
+        exportName = defaultExportName()
+        pendingTakeSwitch = nil
+        sections = []
+        refreshTakes()
+        recordingEvents = RecordingEvents.load(for: open.url)
+        showClickRipples = false
+        showKeystrokes = false
+        autoZoom = false
+        annotations = []
+        pendingAnnotationKind = nil
+        pendingLayerBlur = false
+        redrawLayerBlurID = nil
+        selectedAnnotationID = nil
+        selectedLayerEditID = nil
+        speedSegments = []
+        splits = []
+        shuttleSpeed = 0
+
+        voices.onChange = { [weak self] in self?.voicesChanged() }
+        voices.onSettingsChanging = { [weak self] old in self?.voicesWillChange(from: old) }
+        if let loaded = open.voices { voices.apply(loaded) }
+        missingVoiceFiles = open.voices?.missingFiles ?? []
+        takeCompose.onChange = { [weak self] in self?.layersChanged() }
+        takeCompose.onArrangementChange = { [weak self] in self?.objectWillChange.send(); self?.applyCropPreview() }
+        if let loaded = open.compose { takeCompose.apply(loaded) }
+        missingLayerFiles = VersionRender.missingLayers(take: mediaURL, program: takeCompose.source)
+        draftRemovals = document.removals
+        versions.watch(take: mediaURL)
+        draftBase = VersionRules.baseOnOpen(document, latest: versions.latest)
+        restoreEditDocument(document, joined: open.joined)
+        if let problem = open.problem { errorMessage = problem.notice }
+        return true
     }
 
     private static func fileSizeText(for url: URL) -> String {
@@ -1095,7 +1180,8 @@ final class EditorViewModel: ObservableObject {
                 program: takeCompose.activeSource)
             guard !Task.isCancelled, signature == currentPreviewSignature() else { return }
             previewBuilt = built
-            previewOverlays = built.programTracks == nil
+            // Joined clips draw their own in a composed take too (EX8).
+            previewOverlays = built.programTracks == nil || !mergeClips.isEmpty
                 ? FinishedVideo.overlays(forEditOf: segments.map(\.url),
                                          pieces: EditComposition.wholeFilePieces(fileDurations: segments.map(\.fileDuration)), speed: [])
                 : nil
@@ -1159,9 +1245,7 @@ final class EditorViewModel: ObservableObject {
                 // Live speed preview: the player runs faster inside a speed
                 // span (pitch preserved via the item's algorithm).
                 let playhead = self.playhead
-                let baseFactor = self.speedSegments.first(where: {
-                    playhead >= $0.start && playhead < $0.end
-                })?.factor ?? 1
+                let baseFactor = self.timeline.speedFactor(atTimeline: playhead)
                 // A speed change and a held L multiply.
                 let factor = baseFactor * shuttle
                 self.activePreviewRate = factor
@@ -1364,6 +1448,10 @@ final class EditorViewModel: ObservableObject {
         speedSegments = snapshot.speedSegments
         splits = snapshot.splits
         takeCompose.setArrangement(snapshot.arrangement)
+        showClickRipples = snapshot.effects.clickRipples
+        showKeystrokes = snapshot.effects.keystrokes
+        autoZoom = snapshot.effects.autoZoom
+        unshown = snapshot.unshown
         selection = nil
         if let selected = selectedCutID, !cuts.contains(where: { $0.id == selected }) {
             selectedCutID = nil
@@ -1416,6 +1504,16 @@ final class EditorViewModel: ObservableObject {
 
     private var previewCompositionTask: Task<Void, Never>?
 
+    /// The auto zoom in the picture the player is drawing: its keyframes (in time order) and the player's time -> the
+    /// effects' time. Set by `applyCropPreview`, so the overlays go through what is really on screen (PV1).
+    @Published private var previewZoomKeyframes: [EditedEffects.ZoomKeyframe] = []
+    private var previewZoomTime: (Double) -> Double? = { $0 }
+
+    /// The part of the picture the viewer shows at the playhead.
+    var viewerZoom: ZoomWindow {
+        previewZoomKeyframes.isEmpty ? .identity : ZoomWindow.at(previewZoomTime(playhead), sorted: previewZoomKeyframes)
+    }
+
     /// Rebuilds the preview composition ~150 ms after the last change to
     /// anything it depends on (toggles, events, cuts, trim, speed, merge).
     private func schedulePreviewComposition() {
@@ -1439,20 +1537,23 @@ final class EditorViewModel: ObservableObject {
         let crop = cropPreviewActive ? cropRect : nil
         let geometry = EditComposition.geometry(canvas: videoSize, crop: crop)
         let validCrop = crop != nil && geometry.isValid
+        // The recorded-input effects (never while cropping), built once for whichever picture is drawn below. Their auto zoom
+        // is kept for the overlays.
+        let map = timelineToFinalMap(identity: !previewEdits)
+        let effects = hasRecordedEvents && !isCropping ? builtEffects(map: map, crop: crop, includeAnnotations: false) : nil
+        previewZoomTime = map
+        previewZoomKeyframes = (videoSize != .zero && geometry.isValid ? effects?.zoomKeyframes : nil)?.sorted { $0.t < $1.t } ?? []
 
         // Edit from layers: the one composed picture, the export's own function (`FinishedVideo.composedEdit`), with the effects
         // as its last step (Spec: editor-layers R3.3, R6.6). Annotations stay with the overlay, as below.
         if let tracks = built.programTracks {
             var post: (@Sendable (CIImage, Double) -> CIImage)?
-            if hasRecordedEvents, !isCropping, geometry.isValid {
-                let map = timelineToFinalMap(identity: !previewEdits)
-                if let effects = builtEffects(map: map, crop: crop, includeAnnotations: false) {
-                    let step = EffectsRenderer.postStep(effects: effects, size: geometry.renderSize)
-                    post = { image, t in map(t).map { step(image, $0) } ?? image }
-                }
+            if let effects, geometry.isValid {
+                let step = EffectsRenderer.postStep(effects: effects, size: geometry.renderSize)
+                post = { image, t in map(t).map { step(image, $0) } ?? image }
             }
             item.videoComposition = FinishedVideo.composedEdit(for: built, composer: TakeComposer(source: tracks.source, arrangement: takeCompose.shown),
-                                                               crop: validCrop ? crop : nil, post: post)
+                                                               crop: validCrop ? crop : nil, post: post, overlays: previewOverlays)
             return
         }
 
@@ -1462,27 +1563,21 @@ final class EditorViewModel: ObservableObject {
             let shown = EditComposition.geometry(canvas: first.size, crop: validCrop ? crop : nil)
             guard shown.isValid else { return }
             var post: (@Sendable (CIImage, Double) -> CIImage)?
-            if hasRecordedEvents, !isCropping {
-                let map = timelineToFinalMap(identity: !previewEdits)
-                if let effects = builtEffects(map: map, crop: crop, includeAnnotations: false) {
-                    let step = EffectsRenderer.postStep(effects: effects, size: shown.renderSize)
-                    post = { image, t in map(t).map { step(image, $0) } ?? image }
-                }
+            if let effects {
+                let step = EffectsRenderer.postStep(effects: effects, size: shown.renderSize)
+                post = { image, t in map(t).map { step(image, $0) } ?? image }
             }
             item.videoComposition = FinishedVideo.editComposition(for: item.asset, geometry: shown, infos: built.infos,
                                                                   placements: built.placements, overlays: overlays, post: post)
             return
         }
 
-        // Recorded-input effects (never while cropping).
-        if hasRecordedEvents, !isCropping, videoSize != .zero, geometry.isValid {
-            let map = timelineToFinalMap(identity: !previewEdits)
-            if let effects = builtEffects(map: map, crop: crop, includeAnnotations: false) {
-                item.videoComposition = EffectsRenderer.previewComposition(
-                    for: item.asset, effects: effects, geometry: geometry,
-                    infos: built.infos, placements: built.placements, timeMap: map)
-                return
-            }
+        // Recorded-input effects.
+        if let effects, videoSize != .zero, geometry.isValid {
+            item.videoComposition = EffectsRenderer.previewComposition(
+                for: item.asset, effects: effects, geometry: geometry,
+                infos: built.infos, placements: built.placements, timeMap: map)
+            return
         }
 
         guard validCrop || built.infos.count > 1 else {
@@ -1516,12 +1611,13 @@ final class EditorViewModel: ObservableObject {
 
     /// Appends clips directly (used by the Library picker in the merge menu).
     func addMergeClips(urls: [URL]) {
+        let take = gate.openSerial
         Task {
             var clips: [MergeClip] = []
             for url in urls {
                 if let clip = await makeMergeClip(url: url) { clips.append(clip) }
             }
-            guard !clips.isEmpty else { return }
+            guard gate.isSameTake(take), !clips.isEmpty else { return }
             pushUndo()
             mergeClips.append(contentsOf: clips)
         }
@@ -1555,41 +1651,51 @@ final class EditorViewModel: ObservableObject {
     }
     // MARK: export
 
-    private func currentRecipe() -> ExportRecipe? {
-        guard sourceURL != nil else { return nil }
-        return ExportRecipe(
-            segmentURLs: sequence.segments.map(\.url),
-            pieces: timeline.pieces,
-            cropRectNormalized: cropRect,
-            overlayAudio: overlayAudioURL.map {
-                // Placed where its picture is in the exported (sped-up) video.
-                ExportRecipe.OverlayAudio(url: $0, volume: Float(overlayAudioVolume),
-                                          start: timeline.finalTime(fromEdited: overlayAudioStart),
-                                          clipStart: overlayAudioClipStart,
-                                          clipEnd: overlayAudioClipEnd,
-                                          loops: overlayAudioLoops,
-                                          fades: overlayAudioFades)
-            },
-            speedRanges: editedSpeedRanges(),
-            voiceURLs: voices.activeURLs,
-            voicesBesideRecordingSound: voices.besideRecordingSound,
-            voiceVolumes: voices.activeVolumes, recordingVolume: voices.activeRecordingVolume,
-            effects: builtEffects(),
-            program: takeCompose.activeSource,
-            arrangement: takeCompose.arrangement)
+    /// The draft as it is now, through the builder a saved version goes through (`ExportRecipeBuilder`). Throws the reason it
+    /// cannot be rendered.
+    private func currentRecipe(take: URL, edit: TakeEditDocument) throws -> ExportRecipe {
+        var files = RecipeFiles(take: RecipeClip(url: take, duration: duration, size: videoSize, events: recordingEvents))
+        for clip in mergeClips where FileManager.default.fileExists(atPath: clip.url.path) {
+            files.joins[clip.id] = RecipeClip(url: clip.url, duration: clip.duration, size: clip.size, events: clip.events)
+        }
+        files.musicExists = edit.music.map { FileManager.default.fileExists(atPath: $0.path) } ?? true
+        files.voices = voices.recipeVoices(take: take, saved: edit.voices)
+        files.program = takeCompose.source
+        files.layersOn = takeCompose.isOn || takeCompose.source == nil
+        files.missingLayers = VersionRender.missingLayers(take: take, program: takeCompose.source)
+        return try ExportRecipeBuilder.build(edit: edit, files: files)
     }
 
     /// "Export video": the working draft, as the editor shows it now, rendered to a file. A video file is for sharing; saving
     /// the edit is `saveVersion()`, which renders nothing. One render runs at a time: a second waits in the Activity centre.
     func exportDraft(to outputURL: URL) {
-        guard let take = sourceURL, let recipe = currentRecipe() else { return }
+        guard let take = sourceURL else { return }
         // The draft is written first, so what is exported is what opens again.
         saveEditDocument()
-        submitExport(take: take, output: outputURL) { [weak self] in
-            // The saved version this video is the picture of: only when nothing in the draft is newer than it (time-maps.md TM9).
-            let version = self.flatMap { vm in VersionRules.hasUnsavedChanges(draft: vm.versionDraft(), latest: vm.versions.latestEdit) ? nil : vm.versions.latest?.id }
-            self?.runExport(recipe: recipe, take: take, to: outputURL, lengthSeconds: self?.editedDuration, versionId: version)
+        var edit = currentEditDocument()
+        edit.removals = TakeFolder.removals(of: take)
+        let recipe: ExportRecipe
+        do {
+            recipe = try currentRecipe(take: take, edit: edit)
+        } catch {
+            errorMessage = error.localizedDescription
+            return
         }
+        // The saved version this video is the picture of, decided now: only when nothing in the draft is newer (time-maps.md TM9).
+        let versionId = VersionRules.hasUnsavedChanges(draft: versionDraft(), latest: versions.latestEdit) ? nil : versions.latest?.id
+        submitExport(exportRequest(.draft(recipe), take: take, to: outputURL, lengthSeconds: editedDuration,
+                                   versionId: versionId, edit: edit))
+    }
+
+    /// Everything else the press decides. The "send" switch is read once, here, and put back off; it only counts where the
+    /// session may take a render.
+    private func exportRequest(_ content: ExportRequest.Content, take: URL, to outputURL: URL, lengthSeconds: Double?,
+                               versionId: String?, edit: TakeEditDocument) -> ExportRequest {
+        let send = sendRenderToSession && ShareController.shared.renderOffer(forFolder: take.deletingLastPathComponent().path) != nil
+        sendRenderToSession = false
+        return ExportRequest(content: content, take: take, output: outputURL, format: exportFormat, quality: exportQuality,
+                             lengthSeconds: lengthSeconds, versionId: versionId, sendToSession: send,
+                             title: Self.takeName(for: take), edit: edit)
     }
 
     /// The session the Export sheet may send the render to (nil: the switch is not offered): the person owns it or may edit it with
@@ -1605,72 +1711,55 @@ final class EditorViewModel: ObservableObject {
             errorMessage = VersionRules.cannotOpenLine + "."
             return
         }
-        submitExport(take: take, output: outputURL) { [weak self] in
-            guard let self else { return }
-            // Shown at once (the pill), while the recipe is built.
-            exportingSource = take
-            isExporting = true
-            exportProgress = 0
-            Task {
-                guard let recipe = await VersionRender.recipe(take: take, edit: edit) else {
-                    self.isExporting = false
-                    self.errorMessage = "Could not read this version's video to export it."
-                    JobCenter.shared.fail(Self.renderJobID(outputURL), reason: "Could not read this version's video to export it.")
-                    return
-                }
-                self.runExport(recipe: recipe, take: take, to: outputURL, lengthSeconds: entry.summary.lengthSeconds, versionId: entry.id)
-            }
-        }
+        submitExport(exportRequest(.version(edit), take: take, to: outputURL, lengthSeconds: entry.summary.lengthSeconds,
+                                   versionId: entry.id, edit: edit))
     }
 
     static func renderJobID(_ output: URL) -> String { "render:\(output.path)" }
 
-    /// Puts a render in the Activity centre; it starts when no other render runs (renders go one at a time).
-    private func submitExport(take: URL, output: URL, start: @escaping () -> Void) {
+    /// Puts a render in the Activity centre; it starts when no other render runs (renders go one at a time). An output that is
+    /// one of the edit's own files is refused before anything starts.
+    private func submitExport(_ request: ExportRequest) {
+        let output = request.output
         let id = Self.renderJobID(output)
         guard !JobCenter.shared.isActive(id) else { errorMessage = EditorSaveRules.alreadyRunning; return }
-        var item = JobItem(id: id, kind: .render, title: Self.takeName(for: take), state: .queued)
-        item.sessionPath = take.deletingLastPathComponent().path
+        guard !ExportRules.isInput(output, of: request.inputs) else {
+            errorMessage = ExportProblem.outputIsInput.errorDescription
+            return
+        }
+        var item = JobItem(id: id, kind: .render, title: request.title, state: .queued)
+        item.sessionPath = request.take.deletingLastPathComponent().path
         item.outputPath = output.path
         var controls = JobCenter.Controls()
         controls.cancel = { [weak self] in
             guard let self, isExporting, exportOutput == output else { return }
             cancelExport()
         }
-        controls.retry = { [weak self] in self?.submitExport(take: take, output: output, start: start) }
-        controls.start = start
+        controls.retry = { [weak self] in self?.submitExport(request) }
+        controls.start = { [weak self] in self?.runExport(request) }
         JobCenter.shared.add(item, controls: controls)
     }
 
-    private func runExport(recipe: ExportRecipe, take originalURL: URL, to outputURL: URL, lengthSeconds: Double?, versionId: String? = nil) {
-        // The switch is read once, here, and put back off; it only counts where the session may take a render.
-        let sendToSession = sendRenderToSession && renderOfferTitle != nil
-        sendRenderToSession = false
-        let format = exportFormat
-        let maxHeight = exportQuality.maxHeight
-        let takeName = Self.takeName(for: originalURL)
+    private func runExport(_ request: ExportRequest) {
+        let outputURL = request.output
         let jobID = Self.renderJobID(outputURL)
-        exportingSource = originalURL
+        exportingSource = request.take
         exportOutput = outputURL
         isExporting = true
         exportProgress = 0
         exportMessage = nil
         errorMessage = nil
 
+        // One task for the whole job, so Cancel also reaches a version whose recipe is still being built.
         exportTask = Task {
             do {
-                try FileManager.default.createDirectory(at: outputURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-                try await VideoExporter.export(recipe: recipe, to: outputURL,
-                                               hevc: format.isHEVC, maxHeight: maxHeight,
-                                               fileType: format.fileType) { [weak self] fraction in
+                // The time map of what is made goes beside it (time-maps.md TM5): the web places every item through it.
+                try await ExportRunner.run(request, timeMap: { await TimeMapExport.map(for: $0, take: $1) }) { [weak self] fraction in
                     Task { @MainActor in
                         self?.exportProgress = fraction
                         JobCenter.shared.update(jobID, progress: fraction)
                     }
                 }
-                // The time map of what was just made, beside it (time-maps.md TM5): the web places every item through it.
-                let timeMap = await TimeMapExport.map(for: recipe, take: originalURL)
-                TimeMapExport.writeSidecar(timeMap, forVideo: outputURL)
                 isExporting = false
                 exportOutput = nil
                 lastExportURL = outputURL
@@ -1678,20 +1767,18 @@ final class EditorViewModel: ObservableObject {
                 JobCenter.shared.finish(jobID, outputPath: outputURL.path)
                 // Told to everyone who cares; `ShareController` sends it to the session when asked (W169).
                 NotificationCenter.default.post(name: .renderFinished, object: outputURL, userInfo: [
-                    "folder": originalURL.deletingLastPathComponent().path, "seconds": lengthSeconds as Any, "send": sendToSession,
-                    "versionId": versionId as Any])
-            } catch is CancellationError {
-                isExporting = false
-                exportOutput = nil
-                exportMessage = nil
-                try? FileManager.default.removeItem(at: outputURL)
-                JobCenter.shared.remove(jobID)
+                    "folder": request.take.deletingLastPathComponent().path, "seconds": request.lengthSeconds as Any,
+                    "send": request.sendToSession, "versionId": request.versionId as Any])
             } catch {
                 isExporting = false
                 exportOutput = nil
-                try? FileManager.default.removeItem(at: outputURL)
-                errorMessage = "Export failed: \(error.localizedDescription)"
-                JobCenter.shared.fail(jobID, reason: error.localizedDescription)
+                if error is CancellationError || Task.isCancelled {
+                    exportMessage = nil
+                    JobCenter.shared.remove(jobID)
+                } else {
+                    errorMessage = "Export failed: \(error.localizedDescription)"
+                    JobCenter.shared.fail(jobID, reason: error.localizedDescription)
+                }
             }
         }
     }
@@ -1699,7 +1786,7 @@ final class EditorViewModel: ObservableObject {
     /// Quit asked to stop the export: cancel it and take its half-made file away now, as the process is ending.
     func abandonSaveForQuit() {
         exportTask?.cancel()
-        if let exportOutput { try? FileManager.default.removeItem(at: exportOutput) }
+        SafeOutput.abandonAll()
     }
 
     func cancelExport() {
@@ -1734,22 +1821,42 @@ final class EditorViewModel: ObservableObject {
         return panel.runModal() == .OK ? panel.url : nil
     }
 
-    /// Keeps the working draft as the next version: instant, nothing is rendered (docs/specs/editor-redesign.md R140).
+    /// What Save did.
+    enum VersionSaveOutcome: Equatable {
+        case saved, nothingNew
+        /// Someone else's newer version: the question is up (R157).
+        case asking
+        case failed
+    }
+
+    /// Keeps the working draft as the next version: instant, nothing is rendered (docs/specs/editor-redesign.md R140). `then`
+    /// runs once the draft is safely kept (leave, switch): not when a write failed or a question is up.
     @discardableResult
-    func saveVersion() -> TakeVersion? {
-        guard hasVideo, documentReady, let take = sourceURL else { return nil }
+    func saveVersion(anyway: Bool = false, then: (() -> Void)? = nil) -> VersionSaveOutcome {
+        closeIfTakeGone()
+        guard hasVideo, documentReady, let take = sourceURL else { return .failed }
         // The draft is on disk first, so a version and the draft never disagree after a crash.
-        saveEditDocument()
+        guard saveEditDocument() else { return .failed }
         draftRemovals = TakeFolder.readEdit(of: take).removals
         let draft = versionDraft()
+        versions.refresh()
         guard VersionRules.hasUnsavedChanges(draft: draft, latest: versions.latestEdit) else {
             exportMessage = VersionRules.alreadySaved
-            return nil
+            then?()
+            return .nothingNew
+        }
+        if !anyway, let message = VersionRules.askBeforeSave(base: draftBase, latest: versions.latest, me: TakeVersionStore.authorName()) {
+            // After the dialog that asked for the save has gone, or SwiftUI drops this one.
+            DispatchQueue.main.async { [weak self] in self?.newerAsk = NewerAsk(message: message, then: then) }
+            return .asking
         }
         do {
-            let version = try TakeVersionStore.save(edit: draft, lengthSeconds: editedDuration, take: take, parent: versions.latest?.id,
+            let version = try TakeVersionStore.save(edit: draft, lengthSeconds: editedDuration, take: take,
+                                                    parent: VersionRules.parent(base: draftBase, latest: versions.latest),
                                                     timeMap: timeline.isEmpty ? nil : TimeMapExport.cachedMap(timeline: timeline, take: take))
             versions.refresh()
+            draftBase = version.id
+            saveEditDocument()
             objectWillChange.send()
             // People sharing this session are told (small file only; docs/specs/workdrive-sharing.md W90).
             NotificationCenter.default.post(name: .takeVersionSaved, object: take, userInfo: ["id": version.id])
@@ -1763,22 +1870,53 @@ final class EditorViewModel: ObservableObject {
                 UserDefaults.standard.set(true, forKey: noteKey)
             }
             exportMessage = versions.entries.first { $0.id == version.id }.map(VersionRules.savedMessage) ?? "Saved"
-            return version
+            then?()
+            return .saved
         } catch {
             errorMessage = "Could not save the version. Check that the folder is writable."
-            return nil
+            return .failed
         }
     }
 
     /// "Restore as draft": the version becomes the working draft and the take opens again on it. The caller has asked about
-    /// unsaved changes first (`VersionRules.restoreNeedsAsk`).
+    /// unsaved changes first (`VersionRules.restoreNeedsAsk`). Said to be done only when it was.
     func restoreVersionAsDraft(_ entry: VersionEntry) async {
-        guard let take = sourceURL, let edit = TakeVersionStore.resolvedEdit(of: entry, take: take) else { return }
-        // Nothing the editor holds may be written over the draft while it is replaced.
-        documentReady = false
-        TakeFolder.saveEdit(edit, for: take)
-        await load(url: take)
-        exportMessage = "Restored \(VersionRules.title(entry)) as the working draft"
+        guard let take = sourceURL, var edit = TakeVersionStore.resolvedEdit(of: entry, take: take) else { return }
+        edit.baseVersion = entry.id
+        if await load(url: take, leaving: .replaceDraft(edit)), blocked == nil {
+            exportMessage = "Restored \(VersionRules.title(entry)) as the working draft"
+        }
+    }
+
+    // MARK: a joined video that is gone (R154)
+
+    /// "Locate\u{2026}": the file picked takes the missing one's place in the draft.
+    func locateMissingJoin() {
+        guard let blocked, blocked.document.joins.indices.contains(blocked.missing) else { return }
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.movie, .mpeg4Movie, .quickTimeMovie]
+        panel.message = "Choose \(blocked.name)"
+        guard panel.runModal() == .OK, let file = panel.url else { return }
+        Task {
+            let join = blocked.document.joins[blocked.missing]
+            guard let clip = await makeMergeClip(url: file, id: join.id), JoinRemoval.fits(join, duration: clip.duration) else {
+                errorMessage = JoinRemoval.tooShort
+                return
+            }
+            var document = blocked.document
+            document.joins[blocked.missing].path = file.path
+            document.joins[blocked.missing].relativePath = nil
+            document.joins[blocked.missing].duration = clip.duration
+            await load(url: blocked.url, leaving: .replaceDraft(document))
+        }
+    }
+
+    /// "Remove It": the join goes and what is after it moves back.
+    func removeMissingJoin() {
+        guard let blocked else { return }
+        let document = JoinRemoval.removing(blocked.missing, from: blocked.document,
+                                            originalDuration: blocked.originalDuration, durations: blocked.durations)
+        Task { await load(url: blocked.url, leaving: .replaceDraft(document)) }
     }
 
     /// The name someone gave the take, when it has one (editor-redesign R13), else its file name.
@@ -1788,10 +1926,21 @@ final class EditorViewModel: ObservableObject {
     }
 
     /// Closes the editing session entirely — back to the empty "Load a video"
-    /// state. Callers confirm first when hasUnsavedEdits.
-    func closeVideo() {
+    /// state. Callers confirm first when hasUnsavedEdits. False, and nothing closes, when the draft could not be written
+    /// (R156). `saving: false` writes nothing: the draft was discarded, or the take is gone.
+    @discardableResult
+    func closeVideo(saving: Bool = true) -> Bool {
+        if saving, !saveEditDocument() { return false }
+        gate.cancel()
+        gate.takeChanged()
+        blocked = nil
+        newerAsk = nil
+        draftFailure = nil
+        draftBase = nil
+        unshown = UnshownEdits()
+        missingVoiceFiles = []
+        missingLayerFiles = []
         follow.reset()
-        saveEditDocument()
         documentReady = false
         versions.stop()
         draftRemovals = TimelineEdits()
@@ -1837,5 +1986,31 @@ final class EditorViewModel: ObservableObject {
         }
         lastExportURL = nil
         savedDocument = TakeEditDocument()
+        return true
     }
+
+    /// R161: the take was trashed or moved while open. The editor closes and writes nothing, so nothing is made again.
+    func closeIfTakeGone() {
+        guard let take = sourceURL, TakeGone.isGone(take) else { return }
+        closeVideo(saving: false)
+    }
+}
+
+/// A take whose edit cannot be applied until the person says what to do about a joined video (R154).
+struct BlockedTake: Equatable {
+    var url: URL
+    var document: TakeEditDocument
+    /// The first join that could not be opened.
+    var missing: Int
+    var originalDuration: Double
+    var durations: [Double]
+
+    var name: String { URL(fileURLWithPath: document.joins[missing].path).lastPathComponent }
+}
+
+/// The question before saving over someone else's newer version, and what was to happen after the save.
+struct NewerAsk: Identifiable {
+    let id = UUID()
+    var message: String
+    var then: (() -> Void)?
 }

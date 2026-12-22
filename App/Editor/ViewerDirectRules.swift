@@ -23,8 +23,9 @@ struct ViewerSpace: Equatable {
     /// The part of the canvas that is shown (the crop; the whole canvas without one).
     let visible: NormRect
 
-    /// `shown` is the picture the player draws (the cropped size when the crop preview is on).
-    init(container: CGSize, shown: CGSize, crop: NormRect? = nil) {
+    /// `shown` is the picture the player draws (the cropped size when the crop preview is on). `zoom` is the auto zoom
+    /// that picture has right now (PV1): only its window is visible, so boxes are drawn and read through it.
+    init(container: CGSize, shown: CGSize, crop: NormRect? = nil, zoom: ZoomWindow = .identity) {
         if container.width > 0, container.height > 0, shown.width > 0, shown.height > 0 {
             let scale = min(container.width / shown.width, container.height / shown.height)
             let size = CGSize(width: shown.width * scale, height: shown.height * scale)
@@ -35,6 +36,11 @@ struct ViewerSpace: Equatable {
         }
         var v = crop ?? NormRect(x: 0, y: 0, width: 1, height: 1)
         if v.width <= 0 || v.height <= 0 { v = NormRect(x: 0, y: 0, width: 1, height: 1) }
+        if !zoom.isIdentity {
+            let w = zoom.window
+            v = NormRect(x: v.x + Double(w.minX) * v.width, y: v.y + Double(w.minY) * v.height,
+                         width: v.width * Double(w.width), height: v.height * Double(w.height))
+        }
         visible = v
     }
 

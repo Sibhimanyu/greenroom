@@ -26,19 +26,6 @@ import CoreMedia
 import CoreVideo
 import ZoomSDK
 
-/// One video frame of one person (or of the share), on the host clock.
-struct PeopleFrame {
-    /// The person's Zoom user id; for the share, the share source id.
-    var userID: UInt32
-    var isShare: Bool
-    /// `kCVPixelFormatType_420YpCbCr8Planar`, from a pool: do not keep it long.
-    var pixelBuffer: CVPixelBuffer
-    /// The host clock when the frame arrived.
-    var hostTime: CMTime
-    var width: Int
-    var height: Int
-}
-
 extension PeopleTier {
     /// The only place a tier becomes a Zoom size.
     var zoomResolution: ZoomSDKResolution {

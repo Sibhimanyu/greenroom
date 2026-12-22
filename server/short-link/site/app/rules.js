@@ -318,12 +318,14 @@
   // The take to show: the asked one when the session has it, else the first.
   R.pickTake = (d, asked) => { const nos = R.takeNos(d), n = Number(asked); return nos.includes(n) ? n : (nos[0] || 1); };
   // Whether the picker applies to the video shown: not for an edit or export (their own map places every item) nor a section clip.
-  R.perTake = (d, p) => R.hasTakes(d) && !(p && (p.kind === "render" || p.kind === "export" || p.kind === "section"));
+  // A take's own automatic video says which take it is (`takeNo`), so the picker stays for it.
+  R.perTake = (d, p) => R.hasTakes(d) && !(p && (p.kind === "section" || ((p.kind === "render" || p.kind === "export") && !p.takeNo)));
   // The preview address for a take (and a source, when one was picked).
   R.previewQuery = (take, source, partId) => {
     if (partId) return "?source=" + encodeURIComponent("section:" + partId);
     const q = [];
-    if (source) q.push("source=" + encodeURIComponent(source)); else if (take) q.push("take=" + Number(take));
+    if (source) q.push("source=" + encodeURIComponent(source));
+    if (take && (!source || source === "recording")) q.push("take=" + Number(take));
     return q.length ? "?" + q.join("&") : "";
   };
   // The detail cut down to one take: its notes, questions, chat, reaction buckets, sections and clips; times stay on that take's own clock.
@@ -900,11 +902,19 @@
   // The Renders list: newest first; ready ones can be used, the one in use says so. `playing` = the source the server says plays now (its `default`, else the session's `play`).
   R.renderRows = (renders, { playing, canChoose, now } = {}) => (renders || []).slice().sort((a, b) => Number(b.at) - Number(a.at)).map((r) => {
     const ready = r.state === "ready";
-    const meta = [r.by || "Someone", R.dateTime(r.at, now), r.size ? R.sizeLabel(r.size) : "", r.lengthSeconds ? R.clock(r.lengthSeconds) : ""].filter(Boolean).join(" · ");
+    const meta = [r.by || "Someone", R.dateTime(r.at, now), r.size ? R.sizeLabel(r.size) : "", r.lengthSeconds ? R.clock(r.lengthSeconds) : "", r.auto ? "From a saved edit" : ""].filter(Boolean).join(" · ");
     const status = r.state === "uploading" ? "Sending " + (r.percent || 0) + "%" : r.state === "failed" ? "Did not finish" : ready ? "" : "Cancelled";
     const inUse = ready && !!playing && playing === r.source;
     return { id: r.id, source: r.source, title: r.name || "Render", meta, status, state: r.state, inUse, canUse: !!canChoose && ready && !inUse };
   });
+  // SV10: whether a saved edit's video is newer than the pinned choice. `take`: the take shown, 0 when the session has one.
+  R.newerEdit = (renders, play, take) => {
+    if (!play) return false;
+    const edits = (renders || []).filter((r) => r.auto && r.state === "ready" && r.source !== play && (!take || Number(r.takeNo) === take));
+    if (!/^render:/.test(play)) return edits.length > 0;
+    const pinned = (renders || []).find((r) => r.source === play);
+    return !!pinned && edits.some((r) => Number(r.at) > Number(pinned.at));
+  };
   // The YouTube dialog's Video menu: every ready render, then the owner's export, then the recording (only the ones that exist). `selected` is what the server would pick by default.
   R.videoChoices = ({ renders, sources, ownerName, youAreOwner, selected, now } = {}) => {
     const out = [];
@@ -1007,7 +1017,7 @@
   // The same for one session page: its state, takes and recording facts.
   R.sessionSignature = (d) => {
     const s = (d && d.session) || {};
-    return [s.id, s.rev || 0, s.state || "", s.plannedAt || 0, (s.host && s.host.email) || "", s.open ? 1 : 0, s.endedUnexpectedly ? 1 : 0, s.ended || 0, s.recorded === false ? 0 : 1, s.youtubeId || "", s.cloud ? (s.cloud.state || "") + ":" + (s.cloud.versions || 0) : "-", R.takeNos(d).join("."), (d && d.people ? d.people.map((x) => (x.email || "") + ":" + (x.role || "")).join("|") : "")].join(",");
+    return [s.id, s.rev || 0, s.state || "", s.plannedAt || 0, (s.host && s.host.email) || "", s.open ? 1 : 0, s.endedUnexpectedly ? 1 : 0, s.ended || 0, s.recorded === false ? 0 : 1, s.youtubeId || "", s.cloud ? (s.cloud.state || "") + ":" + (s.cloud.versions || 0) : "-", R.takeNos(d).join("."), JSON.stringify((d && d.sections) || []), (d && d.people ? d.people.map((x) => (x.email || "") + ":" + (x.role || "")).join("|") : "")].join(",");
   };
   // A page that is live (or whose session is live) keeps asking; one that has ended stops.
   R.sessionPollDelay = (d) => (d && d.session && d.session.open ? R.POLL_FAST_MS : 0);

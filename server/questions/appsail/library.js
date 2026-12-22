@@ -98,7 +98,7 @@ function summary(row, mine, role, now = 0, ctx = {}) {
 }
 
 // libFor(req) -> lib (libstore.js); crewFor(code) -> [{id, name, role, userId?, email?}] (cohost.crewOf).
-function makeLibrary({ hostUpdateRequired = async () => false, deliver = null, mailFrom = () => process.env.MAIL_FROM || '', origin = originOf, ledger = null, auth, libFor, crewFor = () => [], ownerConsole = null, crewConsole = null, canConsole = null, packages = null, publisher = null, grants = null, appendSection = null, onStarted = null, roomLive = null, roomLiveShared = null, primeLive = null, clock = Date.now, lifecycle = null, onLifecycle = null }) {
+function makeLibrary({ hostUpdateRequired = async () => false, deliver = null, mailFrom = () => process.env.MAIL_FROM || '', origin = originOf, ledger = null, auth, libFor, crewFor = () => [], ownerConsole = null, crewConsole = null, canConsole = null, packages = null, publisher = null, grants = null, appendSection = null, onSections = null, onStarted = null, roomLive = null, roomLiveShared = null, primeLive = null, clock = Date.now, lifecycle = null, onLifecycle = null }) {
   const life = lifecycle || makeLifecycle({ clock, roomLive, primeLive });   // the one lifecycle (lifecycle.js); the app passes the same one to plans
   const bootAt = life.bootAt;
   roomLive = roomLive || life.roomLive;
@@ -484,7 +484,9 @@ function makeLibrary({ hostUpdateRequired = async () => false, deliver = null, m
     return out(200, { id: String(row.id), title, rev });
   }
 
-  async function trash({ lib, me, row, now }) {
+  // The WorkDrive permissions follow: gone while it is in Recently deleted, back when it is restored. A hiccup is retried by the grants sweep.
+  const grantsFollow = async (req, row) => { if (grants) { try { await grants.changed(req)(String(row.id), null); } catch (_) { /* the sweep tries again */ } } };
+  async function trash({ lib, me, row, req, now }) {
     if (String(row.owner_id) !== String(me.userId)) return err(403, 'Only the owner can delete a session.');
     if (LS.isTrashed(row)) return out(200, { id: String(row.id), ...LS.trashedView(row), rev: LS.revOf(row) });
     let stored = false;
@@ -494,20 +496,25 @@ function makeLibrary({ hostUpdateRequired = async () => false, deliver = null, m
     }
     if (!stored) return NOT_READY();
     const rev = await bump(lib, row, now);
+    await grantsFollow(req, row);
     const back = await rowOf(lib, row.id);
     return out(200, { id: String(row.id), ...LS.trashedView(back), rev });
   }
 
-  async function restore({ lib, me, row, now }) {
+  async function restore({ lib, me, row, req, now }) {
     if (String(row.owner_id) !== String(me.userId)) return err(403, 'Only the owner can restore a session.');
     if (!LS.isTrashed(row)) return out(200, { id: String(row.id), rev: LS.revOf(row) });
     await lib.update('LibSession', row.id, { trashed: null });
     if (LS.isTrashed(await rowOf(lib, row.id))) { await lib.update('LibSession', row.id, { trashed: '' }); if (LS.isTrashed(await rowOf(lib, row.id))) return NOT_READY(); }
+    await grantsFollow(req, row);
     return out(200, { id: String(row.id), rev: await bump(lib, row, now) });
   }
 
   // L17: everything of a session, for good. WorkDrive first (it can fail: then nothing else is touched and the purge is tried again).
   async function purgeRow({ lib, row, store, req }) {
+    // People first: every share and WorkDrive permission goes before the copy does (grants retries a permission WorkDrive would not give up).
+    const access = makeSessionAccess({ lib, onChange: grants ? grants.changed(req) : null });
+    for (const a of await lib.select('LibAccess', { session: String(row.id) })) if (a.role !== 'owner') await access.revoke(row, a.email);
     if (packages && packages.purgeCopy) { const bad = await packages.purgeCopy({ lib, row, req }); if (bad) return bad; }
     else for (const t of ['LibVersion', 'LibRender', 'LibPackage', 'LibSectionClip']) for (const r of await lib.select(t, { session: String(row.id) })) await lib.remove(t, r.id);
     for (const a of await lib.select('LibAccess', { session: String(row.id) })) await lib.remove('LibAccess', a.id);
@@ -649,16 +656,19 @@ function makeLibrary({ hostUpdateRequired = async () => false, deliver = null, m
         const g = await writeGate(me, headers); if (g) return g;
         const cid = LS.cidOf((body || {}).cid), ck = me.userId + ':' + id + ':' + parts[1];
         const seen = cid && cids.get(ck, cid); if (seen) return seen;
-        const r = parts[1] === 'trash' ? await trash({ lib, me, row, now }) : await restore({ lib, me, row, now });
+        const r = parts[1] === 'trash' ? await trash({ lib, me, row, req, now }) : await restore({ lib, me, row, req, now });
         if (cid) cids.set(ck, cid, r);
         return r;
       }
       if (parts[1] === 'preview' && parts.length === 2) return method === 'GET' && packages ? await packages.preview({ lib, me, row, grant, req, now, query }) : err(405, 'method not allowed');
       if (parts[1] === 'sections') {
         if (method === 'POST') { const g = await writeGate(me, headers); if (g) return g; }
-        return await sec.handle(method, parts.slice(2), { lib, me, row, grant, body: body || {}, headers, req, query, store, now });
+        const r = await sec.handle(method, parts.slice(2), { lib, me, row, grant, body: body || {}, headers, req, query, store, now });
+        // A section change (the ledger is not the Data Store, so the feed hears nothing by itself): everyone who sees this row, ended or not.
+        if (method === 'POST' && parts.length === 2 && r.status < 300 && onSections) { try { await onSections(row); } catch (_) { /* the next refresh shows it */ } }
+        return r;
       }
-      if (parts[1] === 'renders') return packages ? await packages.renders(method, parts.slice(2), { lib, me, row, grant, body: body || {}, headers, req, now }) : err(404, 'not found');
+      if (parts[1] === 'renders') return packages ? await packages.renders(method, parts.slice(2), { lib, me, row, grant, body: body || {}, headers, req, query, now }) : err(404, 'not found');
       if (parts[1] === 'play' && parts.length === 2) return method === 'POST' && packages ? await packages.play({ lib, me, row, grant, body: body || {}, headers, req, now }) : err(405, 'method not allowed');
       if (parts[1] === 'package') return packages ? await packages.handle(method, parts.slice(2), { lib, me, row, grant, body: body || {}, headers, req, now }) : err(404, 'not found');
       if (parts[1] === 'youtube') return publisher ? await publisher.handle(method, parts.slice(2), { lib, me, row, grant, body: body || {}, headers, req, now }) : err(404, 'not found');
@@ -671,6 +681,8 @@ function makeLibrary({ hostUpdateRequired = async () => false, deliver = null, m
         if (sc.error) return sc.error;
         const email = normEmail((body || {}).email);
         const had = !!email && (await lib.select('LibAccess', { session: row.id })).some((a) => a.email === email);
+        // "Send again" is for people still on the list: it never adds back somebody who was removed meanwhile.
+        if ((body || {}).resend === true && !had) return out(409, { error: 'That person no longer has access, so nothing was sent.', code: 'no_access' });
         const r = await access.share(row, grant, (body || {}).email, (body || {}).role, sc.scope);
         // The person is told by email when they are new (or the sharer asks again with resend); what happened rides on the answer and never fails the share.
         if (r.status === 200 && email && deliver && (!had || (body || {}).resend === true)) {

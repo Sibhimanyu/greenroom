@@ -13,6 +13,7 @@
 // Pure: no network, no clock of its own.
 const STALE_MS = 10 * 60 * 1000;
 const STATES = ['pending', 'uploading', 'ready', 'canceled', 'failed'];
+const { safePath } = require('./packages-rules');
 const num = (v) => Number(v) || 0;
 
 // event -> {from: [states it may start in], to}. Anything else is refused (409 illegal_transition).
@@ -98,4 +99,22 @@ function verifyCommit(claimed, tree) {
   return { ok: true, posterId };
 }
 
-module.exports = { STALE_MS, STATES, TRANSITIONS, MANIFEST_NAME, stored, isLive, derive, apply, cloudView, verifyCommit, percentOf };
+// The manifest (greenroom-share.json) names every file of the package with its size: each must be in WorkDrive with that size. `ok` is the answer of
+// verifyCommit, passed through when all are there. A path WorkDrive's listing could never show (packages-rules safePath) is not asked for.
+function verifyManifest(text, tree, ok) {
+  let list;
+  try { list = JSON.parse(text).files; } catch (_) { list = null; }
+  if (!Array.isArray(list)) return { ok: false, reason: 'The manifest in WorkDrive cannot be read.' };
+  const same = (p) => p.normalize('NFC');   // a Mac may spell an accent as two characters where WorkDrive uses one
+  const have = new Map((tree || []).map((f) => [same(f.path), f]));
+  for (const c of list) {
+    const path = String((c && c.path) || '');
+    if (!safePath(path) || path === MANIFEST_NAME) continue;
+    const w = have.get(same(path));
+    if (!w) return { ok: false, reason: `${path} is not in WorkDrive.` };
+    if (num(c.size) !== num(w.size)) return { ok: false, reason: `${path} is not the size the Mac sent.` };
+  }
+  return ok;
+}
+
+module.exports = { verifyManifest, STALE_MS, STATES, TRANSITIONS, MANIFEST_NAME, stored, isLive, derive, apply, cloudView, verifyCommit, percentOf };

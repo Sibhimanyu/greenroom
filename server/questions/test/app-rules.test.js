@@ -970,6 +970,9 @@ test('sessionSignature moves on end, take list and recording facts; sessionPollD
   const sig = R.sessionSignature(d);
   assert.equal(R.sessionSignature({ ...d, notes: [1] }), sig);
   assert.notEqual(R.sessionSignature({ ...d, takes: [{ no: 1 }, { no: 2 }] }), sig, 'a new take');
+  const part = { ...d, sections: [{ id: 's1', name: 'Asha', takeNo: 1, startMs: 0, endMs: 9 }] };
+  assert.notEqual(R.sessionSignature(part), sig, 'a section');
+  assert.notEqual(R.sessionSignature({ ...part, sections: [{ ...part.sections[0], name: 'Ben' }] }), R.sessionSignature(part), 'a renamed section');
   assert.notEqual(R.sessionSignature({ session: { ...d.session, open: false, ended: 9 }, takes: d.takes }), sig, 'ended');
   assert.equal(R.sessionPollDelay(d), 10000);
   assert.equal(R.sessionPollDelay({ session: { open: false, ended: 9 } }), 0);
@@ -1009,4 +1012,19 @@ test('S33 Open console is the server\'s word: an operator or planner with canCon
   assert.deepEqual(R.liveAction(op), { kind: 'console', label: 'Open console', href: '/cohost/#console=7' });
   assert.equal(R.liveAction(ed), null);
   assert.deepEqual(R.liveNow([op, ed]).map((x) => x.id), ['7']);
+});
+
+test('the shared video follows the edit: a take keeps its picker on its own automatic video, and a pinned older choice says so (SV9, SV10)', () => {
+  const d = { takes: [{ no: 1 }, { no: 2 }] };
+  assert.equal(R.perTake(d, { kind: 'render', takeNo: 2 }), true);
+  assert.equal(R.perTake(d, { kind: 'render' }), false);
+  assert.equal(R.previewQuery(2, 'recording', ''), '?source=recording&take=2');
+  assert.equal(R.previewQuery(2, 'render:4', ''), '?source=render%3A4');
+  const renders = [{ source: 'render:1', state: 'ready', at: 1 }, { source: 'render:2', state: 'ready', at: 5, auto: true, takeNo: 1 }];
+  assert.equal(R.newerEdit(renders, 'render:1', 0), true);
+  assert.equal(R.newerEdit(renders, 'render:2', 0), false);
+  assert.equal(R.newerEdit(renders, '', 0), false);
+  assert.equal(R.newerEdit(renders, 'recording', 0), true);
+  assert.equal(R.newerEdit(renders, 'render:1', 2), false, 'an edit of another take');
+  assert.equal(R.newerEdit(renders, 'render:9', 0), false, 'the pinned one is gone: the automatic choice plays');
 });

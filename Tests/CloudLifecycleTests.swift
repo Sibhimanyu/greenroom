@@ -127,6 +127,18 @@ final class CloudLifecycleTests: XCTestCase {
 
     // MARK: the engine tells the service
 
+    func testVideoAndClipProgressIsPostedAtMostEveryFiveSecondsPlusTheLast() {
+        let clock = Box(Date(timeIntervalSince1970: 1_000))
+        let t = ProgressThrottle(now: { clock.value })
+        var sent: [Int64] = []
+        for i in 1...100 {
+            clock.value = Date(timeIntervalSince1970: 1_000 + Double(i) * 0.2)
+            if t.shouldSend(done: Int64(i), total: 100) { sent.append(Int64(i)) }
+        }
+        XCTAssertEqual(sent, [1, 26, 51, 76, 100])
+        XCTAssertFalse(t.shouldSend(done: 100, total: 100), "the last one only once")
+    }
+
     func testAnUploadBeginsThenCommitsWithThePosterAndNothingElseSaysReady() async throws {
         let fake = FakeWorkDriveClient(), store = MemoryShareStore(), svc = FakePackageService(drive: fake)
         _ = try await run(engine(fake, store, svc), record(), poster: true)

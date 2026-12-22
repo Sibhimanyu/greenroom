@@ -129,6 +129,26 @@ enum CloudProgressRules {
     }
 }
 
+/// Render and section clip progress: at most every five seconds, and always the last one (like the package upload).
+final class ProgressThrottle: @unchecked Sendable {
+    private let now: () -> Date
+    private let lock = NSLock()
+    private var lastAt: Date?
+    private var lastPercent: Int?
+
+    init(now: @escaping () -> Date = Date.init) { self.now = now }
+
+    func shouldSend(done: Int64, total: Int64) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        let percent = CloudProgressRules.percent(done: done, total: total)
+        let t = now()
+        let last = total > 0 && done >= total && lastPercent != 100
+        guard last || CloudProgressRules.shouldSend(lastAt: lastAt, lastPercent: lastPercent, now: t, percent: percent) else { return false }
+        lastAt = t; lastPercent = percent
+        return true
+    }
+}
+
 // MARK: - The record is a cache
 
 enum ShareReconcileRules {

@@ -19,7 +19,7 @@
     const seg = el("div", { class: "seg takepick", role: "group", "aria-label": "Recording" });
     for (const n of R.takeNos(full)) {
       const b = el("button", { type: "button", "aria-pressed": n === take ? "true" : "false" }, R.takeLabel(n));
-      b.addEventListener("click", () => { if (n === take) return; take = n; selected = null; try { const u = new URL(location.href); u.searchParams.set("take", String(n)); history.replaceState(null, "", u); } catch (_) {} applyTake(); render(); });
+      b.addEventListener("click", () => { if (n === take) return; take = n; selected = null; rendersInfo = null; try { const u = new URL(location.href); u.searchParams.set("take", String(n)); history.replaceState(null, "", u); } catch (_) {} applyTake(); render(); });
       seg.append(b);
     }
     pickerBox.append(el("div", { class: "tools" }, seg));
@@ -622,7 +622,7 @@
         if (only) { location.href = "/app/sessions/"; return; }
         close(); versions = null; await reload(); render(); Sh.toast("The cloud video is removed.");
       });
-      body.append(el("p", null, only ? "This removes the saved copy from your WorkDrive and everyone’s access. The session on your Mac is not touched." : "This removes the video from your WorkDrive and everyone’s access to it. The session, its notes and questions stay here. To delete the whole session, use Delete at the top."), msg, el("div", { class: "row" }, cancel, go));
+      body.append(el("p", null, only ? "This removes the saved copy from your WorkDrive and everyone’s access. The session stays in your list without a cloud copy, and on your Mac." : "This removes the video from your WorkDrive and everyone’s access to it. The session, its notes and questions stay here. To delete the whole session, use Delete at the top."), msg, el("div", { class: "row" }, cancel, go));
       setTimeout(() => cancel.focus(), 0);
     }, opener);
   }
@@ -690,12 +690,13 @@
           el("div", { class: "grow" }, el("b", null, r.title), el("span", null, r.meta)),
           r.status ? el("span", { class: "badge" + (r.state === "failed" ? " warn" : "") }, r.status) : null, act));
       }
-      const foot = el("div", { class: "hint" }, info.play ? "You chose what plays here." : "By default the newest render plays, then the host’s own export, then the recording.");
+      const newer = R.newerEdit(info.renders, info.play, R.hasTakes(full) ? take : 0);
+      const foot = el("div", { class: "hint" }, info.play ? (newer ? "You chose what plays here. A newer edit exists." : "You chose what plays here.") : "By default the newest render plays, then the host’s own export, then the recording.");
       if (canChoose && info.play) { const b = el("button", { class: "btn ghost small", type: "button" }, "Back to automatic"); b.addEventListener("click", () => choose("", b)); foot.append(" ", b); }
       body.replaceChildren(ul, foot);
       if (rows.some((r) => r.state === "uploading")) rendersTimer = setTimeout(() => { if (box.isConnected) load(); }, 5000);
     };
-    const load = () => S.api(base + "/renders").then((r) => { if (r.status === 200) rendersInfo = r.body; if (box.isConnected || !rendersInfo) draw(); });
+    const load = () => S.api(base + "/renders" + (R.hasTakes(full) ? "?take=" + take : "")).then((r) => { if (r.status === 200) rendersInfo = r.body; if (box.isConnected || !rendersInfo) draw(); });
     draw(); load();
     return box;
   }

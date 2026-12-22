@@ -18,9 +18,9 @@ async function world() {
   await lib.insert('LibAccess', { session: s2.id, email: 'meera@example.org', role: 'editor' });
   const other = await lib.insert('LibSession', { owner_id: '9', owner_email: 'jon@example.org', owner_name: 'Jon Ames', started: T0 - 3 * 86400000, crew: '[]' });
   await lib.insert('LibAccess', { session: other.id, email: 'ada@example.org', role: 'invited' });
-  const plan = await lib.insert('CrewPlan', { owner_id: '1', title: 'x', plannedAt: T0 + 86400000, updated: T0 - 3600000, host_email: 'priya@example.org', host_name: 'Priya Nair' });
-  await lib.insert('CrewInvite', { plan: plan.id, email: 'asha@example.org', role: 'moderator', state: 'pending' });
-  await lib.insert('CrewInvite', { plan: plan.id, email: 'withdrawn@example.org', role: 'moderator', state: 'revoked' });
+  const plan = await lib.insert('LibSession', { owner_id: '8', planner_id: '1', title: 'x', started: 0, planned_at: T0 + 86400000, updated: T0 - 3600000, crew: '[]', host_email: 'priya@example.org', host_name: 'Priya Nair' });
+  await lib.insert('CrewInvite', { session: plan.id, email: 'asha@example.org', role: 'moderator', state: 'pending' });
+  await lib.insert('CrewInvite', { session: plan.id, email: 'withdrawn@example.org', role: 'moderator', state: 'revoked' });
   return { lib, backend };
 }
 const authFor = (me) => ({ userFor: async () => me });
@@ -50,7 +50,7 @@ test('P2 every place a recent person can come from, and never me or a withdrawn 
 test('P4 an empty box ranks the newest contact first', async () => {
   const { d } = await make();
   const r = await S(d, '');
-  assert.deepEqual(emails(r).slice(0, 4), ['asha@example.org', 'priya@example.org', 'meera@example.org', 'jon@example.org'], 'the plan from an hour ago (the tie by email), then a day ago, then three days ago');
+  assert.deepEqual(emails(r).slice(0, 4), ['asha@example.org', 'priya@example.org', 'meera@example.org', 'jon@example.org'], 'the scheduled session from an hour ago (the tie by email), then a day ago, then three days ago');
 });
 
 test('P3 matching: the start of the name, any word of the name, or the email', () => {
@@ -215,7 +215,7 @@ test('P12 /recent answers up to 8 recent people and asks no one', async () => {
 
 test('P2 a Data Store table that fails leaves its people out and does not fail the call', async () => {
   const { lib } = await world();
-  const broken = { select: async (t, w) => { if (t === 'CrewPlan') throw new Error('down'); return lib.select(t, w); } };
+  const broken = { select: async (t, w) => { if (w && w.planner_id) throw new Error('down'); return lib.select(t, w); } };
   const d = makeDirectory({ auth: authFor(ME), workdrive: wd(), libFor: () => broken, clock: () => T0, fetchFn: cliq([]) });
   const r = await S(d, '');
   assert.equal(r.status, 200);

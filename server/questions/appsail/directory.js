@@ -4,7 +4,7 @@
 //   (a person also has `zuid` when it is known: the Zoho user id, for the photo)
 //   GET /api/directory/people?emails=a@x.org,b@y.org -> {photoHost?, people:{<email>:{zuid,name}}}   email -> Zoho user id, for photos (shared cache)
 //   GET /api/directory/recent          -> {people:[{email,name,source:'recent'}]}   up to 8
-// Recent people come from the Data Store (sessions, access, invites, plans); the organisation is searched through Zoho Cliq's Users API
+// Recent people come from the Data Store (sessions run or scheduled, access, invites); the organisation is searched through Zoho Cliq's Users API
 // (GET /api/v2/users?search=, scope ZohoCliq.Users.READ) with the token of the account's WorkDrive connection (workdrive.js tokenFor).
 // An org problem never fails the call. q is never logged. Answers are cached 60 s per account and q; 30 calls an account a minute.
 const D = require('./directory-rules');
@@ -37,9 +37,15 @@ function makeDirectory({ auth, workdrive, libFor, clock = Date.now, fetchFn = (.
     try { lib = libFor ? libFor(req) : null; } catch (_) { lib = null; }
     if (!lib) return pool.list();
     const safe = async (fn) => { try { return await fn(); } catch (_) { return []; } };
-    const mine = (await safe(() => lib.select('LibSession', { owner_id: me.userId }))).sort((a, b) => (Number(b.started) || 0) - (Number(a.started) || 0)).slice(0, LOOK_BACK);
+    // My sessions, run or scheduled: the ones I own and the ones I planned (someone else may have run it).
+    const recency = (s) => Number(s.started) || Number(s.updated) || Number(s.planned_at) || 0;
+    const byId = new Map();
+    for (const col of ['owner_id', 'planner_id']) for (const s of await safe(() => lib.select('LibSession', { [col]: String(me.userId) }))) byId.set(String(s.id), s);
+    const mine = [...byId.values()].sort((a, b) => recency(b) - recency(a)).slice(0, LOOK_BACK);
     for (const s of mine) {
-      const at = Number(s.started) || 0;
+      const at = recency(s);
+      if (s.host_email) pool.add(s.host_email, s.host_name, at);
+      for (const i of await safe(() => lib.select('CrewInvite', { session: String(s.id) }))) if (i.state !== 'revoked') pool.add(i.email, '', at);
       const crew = parseCrew(s.crew);
       for (const c of crew) if (c && c.email) pool.add(c.email, c.name, at);
       for (const a of await safe(() => lib.select('LibAccess', { session: s.id }))) {
@@ -55,12 +61,6 @@ function makeDirectory({ auth, workdrive, libFor, clock = Date.now, fetchFn = (.
         const s = (await safe(() => lib.select('LibSession', { id: g.session })))[0];
         if (s && s.owner_email) pool.add(s.owner_email, s.owner_name, Number(s.started) || 0);
       }
-    }
-    const plans = (await safe(() => lib.select('CrewPlan', { owner_id: me.userId }))).sort((a, b) => (Number(b.updated || b.plannedAt) || 0) - (Number(a.updated || a.plannedAt) || 0)).slice(0, LOOK_BACK);
-    for (const p of plans) {
-      const at = Number(p.updated) || Number(p.plannedAt) || 0;
-      if (p.host_email) pool.add(p.host_email, p.host_name, at);
-      for (const i of await safe(() => lib.select('CrewInvite', { plan: String(p.id) }))) if (i.state !== 'revoked') pool.add(i.email, '', at);
     }
     return pool.list();
   }

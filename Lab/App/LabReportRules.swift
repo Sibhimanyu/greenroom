@@ -26,7 +26,7 @@ struct LabReportCounts: Equatable {
     /// the caller's: they are not events of this kind.
     static func of(_ events: [LabEvent], device: String? = nil) -> LabReportCounts {
         var c = LabReportCounts()
-        for e in events where device == nil || e.device == nil || e.device == device {
+        for e in events where device.map({ LabEventRules.concerns(e, device: $0) }) ?? true {
             if e.kind == .controlStart { c.takeovers += 1 }
             if e.kind == .talkStart { c.talkBacks += 1 }
             if LabMomentGroup.of(e) == .problem { c.problems += 1 }
@@ -136,7 +136,7 @@ enum LabReportRules {
     /// the take's own start and stop.
     static func momentGroups(events: [LabEvent], device: String, deviceNames: [String: String]) -> [LabReportMomentGroup] {
         let skipped: Set<LabEventKind> = [.testerSpeech, .recordingStart, .recordingStop]
-        let mine = events.filter { ($0.device == nil || $0.device == device) && !skipped.contains($0.kind) }
+        let mine = events.filter { LabEventRules.concerns($0, device: device) && !skipped.contains($0.kind) }
         let items = LabTimelineRules.items(events: mine, notes: [], deviceNames: deviceNames)
         return ([.problem, .control, .talk, .other] as [LabMomentGroup]).compactMap { group in
             let found = items.filter { $0.group == group && !$0.isNote }.map { LabReportMoment(ms: $0.ms, text: $0.text) }

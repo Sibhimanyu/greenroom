@@ -36,7 +36,7 @@ enum LabLaneRules {
     private static func talkApplies(_ e: LabEvent, device: String?) -> Bool {
         // With no tester chosen the lane is the whole talk, which goes on after one machine drops out of it.
         guard let device else { return e.payload.reason != LabEventRules.droppedReason }
-        return e.device == nil || e.device == device
+        return LabEventRules.concerns(e, device: device)
     }
 
     // MARK: Positions
@@ -133,10 +133,12 @@ enum LabSeekRules {
         return at.last { $0 < here - (playing ? 1500 : 50) }
     }
 
-    enum Key: Equatable { case playPause, skip(seconds: Int), moment(forward: Bool), back }
+    enum Key: Equatable { case playPause, skip(seconds: Int), moment(forward: Bool), back, tester(Int) }
 
     /// The watch page's keys. `code` is the hardware key code, so the arrows work on every layout.
-    static func key(code: UInt16, characters: String, shift: Bool, commandOrControlOrOption: Bool) -> Key? {
+    static func key(code: UInt16, characters: String, shift: Bool, commandOrControlOrOption: Bool, commandOnly: Bool = false) -> Key? {
+        // ⌘1 to ⌘9: that tester (0-based).
+        if commandOnly, let n = Int(characters), (1...9).contains(n) { return .tester(n - 1) }
         guard !commandOrControlOrOption else { return nil }
         switch code {
         case 123: return shift ? .skip(seconds: -1) : .moment(forward: false)

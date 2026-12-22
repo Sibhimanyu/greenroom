@@ -53,7 +53,8 @@ enum LabLogExport {
                 return LabLogRow(take: take, takeTime: clock(e.t), takeMs: e.t, absoluteTime: wall(e),
                                  device: e.device.map { deviceNames[$0] ?? $0 }, actor: e.actor.rawValue,
                                  type: LabEventRules.category(e).rawValue, event: e.kind.rawValue, text: text,
-                                 ok: e.payload.ok, detail: e.payload.detail ?? e.payload.target.map { deviceNames[$0] ?? $0 }, tag: mark?.name)
+                                 ok: e.payload.ok, detail: e.payload.detail ?? e.payload.targets.map { $0.map { deviceNames[$0] ?? $0 }.joined(separator: ", ") }
+                                     ?? e.payload.target.map { deviceNames[$0] ?? $0 }, tag: mark?.name)
             }
             // A note whose event was lost is still a line of the log.
             for n in notes where !noteIDs.contains(n.id.uuidString) {

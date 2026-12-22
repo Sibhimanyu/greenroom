@@ -15,6 +15,30 @@ final class LabLaneRulesTests: XCTestCase {
         XCTAssertNil(LabLaneRules.bar(bars, atMs: 2500))
     }
 
+    func testATalkToSomeMachinesIsOnTheirLanesOnly() {
+        let events = [LabEventRules.talk(true, to: ["b", "a"], at: 1000), LabEventRules.talk(false, to: ["a", "b"], at: 2000)]
+        XCTAssertEqual(events[0].payload.targets, ["a", "b"])
+        for device in ["a", "b", nil] as [String?] { XCTAssertEqual(LabLaneRules.speech(events: events, device: device, totalMs: 10_000).count, 1) }
+        XCTAssertEqual(LabLaneRules.speech(events: events, device: "c", totalMs: 10_000), [])
+        let items = LabTimelineRules.items(events: events, notes: [], deviceNames: ["a": "Lab-01", "b": "Lab-02", "c": "Lab-03"])
+        XCTAssertEqual(items.first?.text, "Started talking to Lab-01 and Lab-02")
+        XCTAssertEqual(LabTimelineRules.filtered(items, device: "a").count, 2)
+        XCTAssertEqual(LabTimelineRules.filtered(items, device: "c"), [])
+        XCTAssertEqual(LabTimelineRules.describe(events[0], deviceNames: ["a": "Lab-01", "b": "Lab-02"]), "Started talking to everyone")
+        XCTAssertEqual(LabReportCounts.of(events, device: "a").talkBacks, 1)
+        XCTAssertEqual(LabReportCounts.of(events, device: "c").talkBacks, 0)
+        XCTAssertEqual(LabReportCounts.of(events).talkBacks, 1)
+    }
+
+    /// Takes written before the list: "all" is everyone.
+    func testAnOlderTalkToAllStillMeansEveryone() throws {
+        let line = #"{"v":1,"id":"x","t":10,"kind":"talk.start","actor":"observer","payload":{"target":"all"}}"#
+        let event = try JSONDecoder().decode(LabEvent.self, from: Data(line.utf8))
+        XCTAssertNil(event.payload.targets)
+        XCTAssertEqual(LabLaneRules.speech(events: [event], device: "c", totalMs: 100).count, 1)
+        XCTAssertEqual(LabReportCounts.of([event], device: "c").talkBacks, 1)
+    }
+
     func testAnOpenTalkRunsToTheEnd() {
         let bars = LabLaneRules.speech(events: [LabEventRules.talk(true, target: "all", at: 9000)], device: "a", totalMs: 10_000)
         XCTAssertEqual(bars.first?.endMs, 10_000)

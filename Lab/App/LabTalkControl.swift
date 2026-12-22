@@ -12,6 +12,10 @@ struct LabTalkButton<Content: View>: View {
     @ObservedObject var fleet: LabControlRoomModel
     let ids: [String]
     let reason: String?
+    /// Another tooltip for where the right ⌥ does not work.
+    var help: String? = nil
+    /// false: the label draws its own filled state.
+    var fills = true
     /// `talking`: draw the filled state.
     @ViewBuilder var label: (_ talking: Bool) -> Content
 
@@ -20,11 +24,11 @@ struct LabTalkButton<Content: View>: View {
     var body: some View {
         let talking = fleet.isTalking(toAnyOf: ids)
         label(talking)
-            .background { if talking { RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Brand.buttonFill) } }
+            .background { if talking, fills { RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Brand.buttonFill) } }
             .foregroundStyle(talking ? AnyShapeStyle(Color.white) : AnyShapeStyle(.primary))
             .overlay { if reason == nil { LabPressArea(down: { fleet.talkDown(ids, source: .pointer) }, up: { fleet.talkUp(.pointer, cancelled: $0) }) } }
             .unavailable(because: reason)
-            .help(reason ?? (talking ? "Talking. Click to stop." : Self.hint))
+            .help(reason ?? (talking ? "Talking. Click to stop." : help ?? Self.hint))
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(talking ? "Talking. Stop" : "Talk")
             .accessibilityAddTraits(.isButton)

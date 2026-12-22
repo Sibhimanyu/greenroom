@@ -53,6 +53,9 @@ enum LabViewKey: Equatable {
     case exit
     case pointer
     case draw
+    /// Space held, as in the machine window.
+    case talk
+    case listen
     /// Another window part's (a ⌘ shortcut, a pen letter while drawing).
     case pass
     /// Nothing, quietly.
@@ -79,7 +82,14 @@ extension LabFullScreenRules {
     static func viewKey(escape: Bool, fullScreenChord: Bool, commandOrControl: Bool, letter: String, drawing: Bool) -> LabViewKey {
         if fullScreenChord { return .exit }
         if escape { return .escape }
-        if commandOrControl || drawing { return .pass }
+        if commandOrControl { return .pass }
+        // Talk and Listen work with a pen down too: no pen has these keys.
+        switch LabShortcuts.machineKey(letter) {
+        case .talk: return .talk
+        case .listen: return .listen
+        default: break
+        }
+        if drawing { return .pass }
         switch letter.lowercased() {
         case "p": return .pointer
         case "d": return .draw
@@ -93,8 +103,8 @@ struct LabEscapeHold: Equatable {
     static let hintAfter = 0.5
     static let exitAfter = 1.5
     static let hint = "Keep holding Esc to exit full screen"
-    static let viewHint = "Move to the top for Pointer, Draw and Take control. Hold Esc or press \u{2303}\u{2318}F to leave."
-    static let firstTimeHint = "Hold Esc or press \u{2303}\u{2318}F to leave full screen. \u{2303}\u{2325} gives you your keyboard back."
+    static let viewHint = "Hold Space to talk, press M to listen. Move to the top for more. Hold Esc or press \u{2303}\u{2318}F to leave."
+    static let firstTimeHint = "Talk and Listen are in the bar at the top. Hold Esc or press \u{2303}\u{2318}F to leave. \u{2303}\u{2325} gives you your keyboard back."
 
     private(set) var since: Double?
     private var exited = false

@@ -19,6 +19,8 @@ struct LabTimelineItem: Equatable, Identifiable {
     /// A tagged note's tag, and whether words were typed for it.
     var mark: LabNoteMark? = nil
     var hasWords = true
+    /// A talk to several machines: the ones it was to. The line is shown for those only.
+    var targets: [String]? = nil
 
     /// Whether the chip for `group` shows this line. A tagged note with words is also a note.
     func matches(_ focus: LabMomentGroup) -> Bool {
@@ -49,7 +51,7 @@ enum LabTimelineRules {
             }
             out.append(LabTimelineItem(id: e.id, ms: e.t, symbol: symbol(for: e),
                                        text: describe(e, deviceNames: e.kind == .testerSpeech ? deviceNames.merging(speakerNames) { $1 } : deviceNames), device: e.device, isNote: false,
-                                       category: LabEventRules.category(e), group: LabMomentGroup.of(e)))
+                                       category: LabEventRules.category(e), group: LabMomentGroup.of(e), targets: e.payload.targets))
         }
         for n in notes {
             // The `note` event is skipped above; the note itself is the one line (and shows even if its event was lost).
@@ -126,14 +128,21 @@ enum LabTimelineRules {
             return id == LabEventRules.allTarget ? "everyone" : (deviceNames[id] ?? "a device")
         }
         let who = e.device.map { deviceNames[$0] ?? "a device" } ?? "the control room"
+        /// "everyone" only when nobody was left out.
+        func talked() -> String {
+            guard let ids = e.payload.targets else { return name(e.payload.target ?? e.device) }
+            if !deviceNames.isEmpty, Set(ids).isSuperset(of: deviceNames.keys) { return "everyone" }
+            let names = ids.map { name($0) }.sorted()
+            return names.count < 2 ? names.first ?? "nobody" : names.dropLast().joined(separator: ", ") + " and " + names[names.count - 1]
+        }
         switch e.kind {
         case .markBegin, .markEnd:
             let tool = e.payload.tool.map { toolWord($0) } ?? "mark"
             return "Drew \(tool) on \(who)"
         case .markErase: return "Rubbed out a mark on \(who)"
         case .markClear: return "Cleared the marks on \(who)"
-        case .talkStart: return "Started talking to \(name(e.payload.target ?? e.device))"
-        case .talkEnd: return "Stopped talking to \(name(e.payload.target ?? e.device))"
+        case .talkStart: return "Started talking to \(talked())"
+        case .talkEnd: return "Stopped talking to \(talked())"
         case .pointerOn: return "Started pointing on \(who)"
         case .pointerOff: return "Stopped pointing on \(who)"
         case .pointerClick: return "Pointed \u{201C}look here\u{201D} on \(who)"
@@ -212,7 +221,7 @@ enum LabTimelineRules {
     /// Items for one device plus the ones for nobody in particular (notes, talk to all).
     static func filtered(_ items: [LabTimelineItem], device: String?) -> [LabTimelineItem] {
         guard let device else { return items }
-        return items.filter { $0.device == nil || $0.device == device }
+        return items.filter { $0.targets?.contains(device) ?? ($0.device == nil || $0.device == device) }
     }
 }
 

@@ -147,6 +147,26 @@ final class LabTalkModelTests: XCTestCase {
         XCTAssertNil(fleet.talkingWords)
     }
 
+    func testATakeSaysWhichMachinesWereTalkedTo() async throws {
+        let dir2 = dir.appendingPathComponent("three")
+        let devices = LabDeviceStore(directory: dir2)
+        devices.save((1...3).map { LabPairedDevice(id: "d\($0)", name: "Mac \($0)", pairedAt: 0) })
+        let hub = LabDeviceHub(store: devices, trust: LabTrustStore(keychain: LabMemoryKeychain()), network: false)
+        let connection = connection
+        let three = LabControlRoomModel(hub: hub, store: LabSessionStore(root: dir2), talkMic: mic, connections: { _ in connection })
+        for tile in three.tiles { tile.link = .connected }
+        three.startTimeout = 0
+        three.record(["d1", "d2", "d3"])
+        three.beginTalk(to: ["d1", "d2"])
+        three.endTalk()
+        let take = LabTakeFiles.takeURL(name: "Take 1", in: try XCTUnwrap(three.folder))
+        three.stop()
+        try await Task.sleep(nanoseconds: 1_500_000_000)
+        let talk = LabEventStore.load(for: take).filter { $0.kind == .talkStart || $0.kind == .talkEnd }
+        XCTAssertEqual(talk.map(\.payload.targets), [["d1", "d2"], ["d1", "d2"]])
+        XCTAssertEqual(LabReportCounts.of(talk, device: "d3").talkBacks, 0)
+    }
+
     func testAClickLatchesAndTheNextClickStops() {
         fleet.talkDown(["d1"], source: .pointer, at: 0)
         fleet.talkUp(.pointer, at: 0.1)

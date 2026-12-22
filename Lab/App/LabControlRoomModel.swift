@@ -307,8 +307,6 @@ final class LabControlRoomModel: ObservableObject {
     /// How long a talk (held or latched) waits for a machine that stopped answering, after the link rules have said so.
     static let talkLinkGrace = 3.0
     private var talkLostAt: [String: Double] = [:]
-    /// Dropped from the talk that is still running, so a take that begins now says so too.
-    private var talkDropped = Set<String>()
     /// True in an off-screen render: nothing is connected, no timer runs, and the state is set by hand (`applyPreview`).
     let isPreview: Bool
 
@@ -1091,10 +1089,7 @@ final class LabControlRoomModel: ObservableObject {
             }
             if case .ready(let e) = tile.gaze { log(LabEventRules.gaze(.gazeDone, at: 0, device: tile.id, reason: LabGazeQuality.of(errorPercent: e).rawValue)) }
         }
-        if let talkTarget {
-            log(LabEventRules.talk(true, target: talkTarget, at: 0))
-            for id in talkDropped.sorted() { log(LabEventRules.talkDropped(id, at: 0)) }
-        }
+        if talkTarget != nil { log(LabEventRules.talk(true, to: Array(talkIDs), at: 0)) }
         var lines: [String] = []
         if !late.isEmpty { lines.append("Recording started after waiting \(Int(startTimeout)) seconds: \(late.joined(separator: "; ")).") }
         if !away.isEmpty {
@@ -1430,21 +1425,21 @@ final class LabControlRoomModel: ObservableObject {
         for tile in picked { if let c = connection(of: tile) { tile.talking = true; connections.append(c) } }
         LabLog.log("talk begin: \(picked.map { "\($0.label) [\($0.id)] stream=\($0.stream.map(String.init(describing:)) ?? "none")" }.joined(separator: ", ")) connections=\(connections.count)")
         applyStreams()
-        log(LabEventRules.talk(true, target: target, at: nowMs()))
+        log(LabEventRules.talk(true, to: picked.map(\.id), at: nowMs()))
         talk.begin(to: connections)
     }
 
     func endTalk() {
         press.reset()
-        guard let target = talkTarget else { return }
+        guard talkTarget != nil else { return }
+        let ids = Array(talkIDs)
         talkTarget = nil
         talkIDs = []
         talkLevel = 0
         talkLostAt = [:]
-        talkDropped = []
         LabLog.log("talk end")
         for tile in tiles where tile.talking { tile.talking = false }
-        log(LabEventRules.talk(false, target: target, at: nowMs()))
+        log(LabEventRules.talk(false, to: ids, at: nowMs()))
         talk.end()
         applyStreams()
     }
@@ -1471,7 +1466,6 @@ final class LabControlRoomModel: ObservableObject {
         talkLostAt[tile.id] = nil
         tile.talking = false
         talk.drop(tile.id)
-        talkDropped.insert(tile.id)
         log(LabEventRules.talkDropped(tile.id, at: nowMs()))
         applyStreams()
     }

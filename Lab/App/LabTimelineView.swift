@@ -179,13 +179,13 @@ struct LabTimelineView: View {
 
 /// The watch page's keys, while its window is the one typed into and no text field has the cursor.
 struct LabKeyCatcher: NSViewRepresentable {
-    let handle: (LabSeekRules.Key) -> Void
+    let handle: (LabSeekRules.Key) -> Bool
 
     func makeNSView(context: Context) -> CatcherView { CatcherView() }
     func updateNSView(_ view: CatcherView, context: Context) { view.handle = handle }
 
     final class CatcherView: NSView {
-        var handle: ((LabSeekRules.Key) -> Void)?
+        var handle: ((LabSeekRules.Key) -> Bool)?
         private var monitor: Any?
 
         override func viewDidMoveToWindow() {
@@ -201,10 +201,10 @@ struct LabKeyCatcher: NSViewRepresentable {
             guard let window, event.window === window, window.attachedSheet == nil, !(window.firstResponder is NSText),
                   let key = LabSeekRules.key(code: event.keyCode, characters: event.charactersIgnoringModifiers ?? "",
                                              shift: event.modifierFlags.contains(.shift),
-                                             commandOrControlOrOption: !event.modifierFlags.isDisjoint(with: [.command, .control, .option]))
+                                             commandOrControlOrOption: !event.modifierFlags.isDisjoint(with: [.command, .control, .option]),
+                                             commandOnly: event.modifierFlags.intersection([.command, .control, .option, .shift]) == .command)
             else { return false }
-            handle?(key)
-            return true
+            return handle?(key) ?? false
         }
     }
 }

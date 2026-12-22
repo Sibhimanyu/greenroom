@@ -27,6 +27,7 @@ struct LabWatchView: View {
                 if player.deviceChoices.count > 1 {
                     GreenroomSegmented("Tester", selection: Binding(get: { player.selected }, set: { id in Task { await player.select(id) } }),
                                        options: player.deviceChoices.map(\.folderName)) { Text(player.testerLabels[$0] ?? $0) }
+                        .segmentHelp { testerHelp($0) }
                         .frame(maxWidth: .infinity, alignment: .center)
                 }
                 picture
@@ -43,13 +44,25 @@ struct LabWatchView: View {
         } message: { Text(player.clipError ?? "") }
     }
 
-    private func handle(_ key: LabSeekRules.Key) {
+    private func testerHelp(_ folderName: String) -> String {
+        let name = player.testerLabels[folderName] ?? folderName
+        guard let i = player.deviceChoices.firstIndex(where: { $0.folderName == folderName }), i < LabShortcuts.tester.chords.count else { return "Show \(name)" }
+        return "Show \(name) (\(LabShortcuts.tester.chords[i].cap))"
+    }
+
+    /// False: not taken, the key goes on.
+    private func handle(_ key: LabSeekRules.Key) -> Bool {
         switch key {
+        case .tester(let index):
+            guard player.deviceChoices.indices.contains(index) else { return false }
+            let name = player.deviceChoices[index].folderName
+            if name != player.selected { Task { await player.select(name) } }
         case .playPause: player.togglePlay()
         case .skip(let seconds): player.skip(seconds: seconds)
         case .moment(let forward): player.jumpMoment(forward: forward)
         case .back: back()
         }
+        return true
     }
 
     // MARK: Picture

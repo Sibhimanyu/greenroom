@@ -72,6 +72,9 @@ struct LabEventPayload: Codable, Equatable {
     var marks: [LabMarkRecord]?
     // talk.*: a device id, or "all".
     var target: String?
+    // talk.* to several but not through one id: the machines talked to (`target` stays "all"). Missing: `target` says it,
+    // and "all" means everyone, as older takes wrote it.
+    var targets: [String]?
     // control.*: where, and which button ("left" or "right"), in 0 to 1 device coordinates.
     var x: Double?
     var y: Double?
@@ -146,9 +149,21 @@ enum LabEventRules {
 
     static func markClear(at ms: Int, device: String) -> LabEvent { make(.markClear, at: ms, device: device) }
 
-    static func talk(_ on: Bool, target: String, at ms: Int) -> LabEvent {
-        var p = LabEventPayload(); p.target = target
+    static func talk(_ on: Bool, target: String, at ms: Int, targets: [String]? = nil) -> LabEvent {
+        var p = LabEventPayload(); p.target = target; p.targets = targets
         return make(on ? .talkStart : .talkEnd, at: ms, device: target == allTarget ? nil : target, payload: p)
+    }
+
+    /// The talk to these machines: one is its own `target`, several are listed (never "all" by itself, which would
+    /// say the machines left out were talked to).
+    static func talk(_ on: Bool, to ids: [String], at ms: Int) -> LabEvent {
+        ids.count == 1 ? talk(on, target: ids[0], at: ms) : talk(on, target: allTarget, at: ms, targets: ids.sorted())
+    }
+
+    /// Whether an event is about this machine: its own, one about everyone, or a talk that lists it.
+    static func concerns(_ e: LabEvent, device: String) -> Bool {
+        if let list = e.payload.targets { return list.contains(device) }
+        return e.device == nil || e.device == device
     }
 
     /// One machine left a talk that goes on for the others (it stopped answering).
@@ -291,6 +306,6 @@ enum LabEventRules {
 
     /// The events of one device and the ones that belong to nobody in particular (notes, talk to all).
     static func forDevice(_ events: [LabEvent], device: String) -> [LabEvent] {
-        events.filter { $0.device == nil || $0.device == device }
+        events.filter { concerns($0, device: device) }
     }
 }

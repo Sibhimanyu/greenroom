@@ -268,6 +268,6 @@ final class LabRobustModelTests: XCTestCase {
         let take = LabTakeFiles.takeURL(name: "Take 1", in: try XCTUnwrap(fleet.folder))
         try await stopAndWait()
         let bars = LabLaneRules.speech(events: LabEventStore.load(for: take), device: "d2", totalMs: 60_000)
-        XCTAssertEqual(bars.filter { $0.source == .controlRoom }.map(\.endMs), [0])
+        XCTAssertEqual(bars.filter { $0.source == .controlRoom }, [])
     }
 }

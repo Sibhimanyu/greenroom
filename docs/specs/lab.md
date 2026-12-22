@@ -131,7 +131,7 @@ The host app's structure is described in [lab-machines.md](lab-machines.md). Whe
 
 ### R27. Event log (M2)
 
-- Every observer action and device signal is one stamped line in `T.lab.jsonl` (live), `T.lab.json` (final): `v`, `id`, `t` (ms into the take), `kind`, `device`, `actor`, payload. Kinds: `mark.*`, `talk.*`, `tester.speech`, `control.*`, `network.profile`, `device.volume`, `device.brightness`, `note`, `device.connected`, `device.lost`, `capture.stopped`, `capture.resumed`, `network.restored`.
+- Every observer action and device signal is one stamped line in `T.lab.jsonl` (live), `T.lab.json` (final): `v`, `id`, `t` (ms into the take), `kind`, `device`, `actor`, payload (`talk.*`: `target` is a device id or "all"; a talk to several machines also lists their ids in `targets`, and a line without the list means what `target` says). Kinds: `mark.*`, `talk.*`, `tester.speech`, `control.*`, `network.profile`, `device.volume`, `device.brightness`, `note`, `device.connected`, `device.lost`, `capture.stopped`, `capture.resumed`, `network.restored`.
 - Status: built (M2). `LabEventRules`, `LabEventStore`, tested. `control.*` kinds are reserved and logged by the UI now; injection is M7. `tester.speech` is found after the take (R31).
 
 ### R28. The agent (M3 and later)

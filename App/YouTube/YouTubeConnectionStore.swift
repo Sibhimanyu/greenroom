@@ -113,8 +113,8 @@ final class YouTubeConnectionStore: ObservableObject {
 
     var channels: [YouTubeConnectedChannel] { if let legacyChannel { return [legacyChannel] }; return listing?.channels ?? [] }
 
-    func page(defaultID: String, accountAvailable: Bool = SettingsTabs.buildHasAccount) -> YouTubeServerRules.Page {
-        var page = YouTubeServerRules.page(.init(signedIn: signedIn, accountAvailable: accountAvailable, listing: listing,
+    func page(defaultID: String) -> YouTubeServerRules.Page {
+        var page = YouTubeServerRules.page(.init(signedIn: signedIn, listing: listing,
                                       connecting: connecting, defaultID: defaultID, notice: migrationNotice))
         if let legacyChannel {
             page.status = "Connected as \(legacyChannel.name) · on this Mac"

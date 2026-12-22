@@ -3,7 +3,6 @@ import XCTest
 /// One YouTube connection per account, held by the server (docs/specs/youtube-channels.md M1-M12).
 final class YouTubeServerRulesTests: XCTestCase {
     func testSignedOutBuildDoesNotClaimThereIsNoAccount() {
-        XCTAssertEqual(YouTubeServerRules.Words.noAccountBuild, "YouTube isn’t connected on this Mac.")
     }
     func testLegacyChannelAndMoveOffer() {
         let old = YouTubeChannel(name: "Channel", avatarURL: nil)
@@ -34,8 +33,8 @@ final class YouTubeServerRulesTests: XCTestCase {
         YouTubeListing(configured: configured, channels: channels, ownApp: own, clientIdTail: tail, problem: problem)
     }
     private func page(signedIn: Bool = true, _ l: YouTubeListing? = nil, connecting: Bool = false, defaultID: String = "",
-                      notice: Bool = false, account: Bool = true) -> R.Page {
-        R.page(.init(signedIn: signedIn, accountAvailable: account, listing: l, connecting: connecting, defaultID: defaultID, notice: notice))
+                      notice: Bool = false) -> R.Page {
+        R.page(.init(signedIn: signedIn, listing: l, connecting: connecting, defaultID: defaultID, notice: notice))
     }
 
     func testTheCardSaysWhichGoogleAppIsInUseAndRemoveSitsOnTheBrokenOne() {
@@ -185,9 +184,6 @@ final class YouTubeServerRulesTests: XCTestCase {
         XCTAssertTrue(p.offersSignIn)
         XCTAssertNil(p.connect)
         XCTAssertFalse(p.readyToUpload)
-        let none = page(signedIn: false, account: false)
-        XCTAssertFalse(none.offersSignIn)
-        XCTAssertEqual(none.status, R.Words.noAccountBuild)
     }
 
     func testBeforeTheFirstAnswerItIsChecking() {

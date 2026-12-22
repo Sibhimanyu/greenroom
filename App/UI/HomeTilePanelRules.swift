@@ -261,16 +261,7 @@ enum RecordPanelRules {
 /// The Settings tabs, in toolbar order (derived from `MorePanelRules`' one list). Pure, so the order, the shortcuts and
 /// the Home "More" panel stay in step (HomeTilePanelRulesTests).
 enum SettingsTabs {
-    /// The real Account tab is currently exposed only in Debug builds.
-    #if DEBUG
-    static let buildHasAccount = true
-    #else
-    static let buildHasAccount = false
-    #endif
-
-    static func order(includingAccount: Bool) -> [String] {
-        MorePanelRules.tabs(includingAccount: includingAccount).map(\.id)
-    }
+    static let order: [String] = MorePanelRules.tabs.map(\.id)
 
     /// Home's "Look" More…: the camera, which Settings > Devices owns.
     static let cameraLookID = "camera"
@@ -311,22 +302,9 @@ enum MorePanelRules {
         var beta = false
     }
 
-    /// The Account tab is currently exposed only in Debug (SettingsView), so
-    /// a Release More panel must not list it.
-    #if DEBUG
-    static let tabs: [Tab] = tabs(includingAccount: true)
-    #else
-    static let tabs: [Tab] = tabs(includingAccount: false)
-    #endif
-
-    static func tabs(includingAccount: Bool) -> [Tab] {
-        (includingAccount ? [account] : []) + common
-    }
-
-    private static let account = Tab(id: "account", title: "Account", symbol: "person.crop.circle")
-
     /// The one list of tabs: `SettingsTabs.order` is derived from it.
-    private static let common: [Tab] = [
+    static let tabs: [Tab] = [
+        Tab(id: "account", title: "Account", symbol: "person.crop.circle"),
         Tab(id: "layout", title: "Workspaces", symbol: "rectangle.split.2x1"),
         Tab(id: "devices", title: "Devices", symbol: "headphones"),
         Tab(id: "studio", title: "Recording", symbol: "film"),

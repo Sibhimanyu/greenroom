@@ -211,7 +211,6 @@ enum YouTubeServerRules {
         static let greenroomAppBroken = "Greenroom\u{2019}s YouTube connection isn\u{2019}t working right now. Try again later."
         static let removeOwnFirst = "Remove your own Google app first."
         static let notice = "YouTube is now shared with your Greenroom account on the web. Connect once more."
-        static let noAccountBuild = "YouTube isn’t connected on this Mac."
         static let connectFailed = "Couldn\u{2019}t start the connection. Check the internet connection and try again."
         static let signInTitle = "Sign in to Greenroom"
         static let reconnectNote = "Needs to be connected again."
@@ -235,8 +234,6 @@ enum YouTubeServerRules {
 
     struct Facts: Equatable {
         var signedIn: Bool
-        /// The build has a Greenroom account at all.
-        var accountAvailable = true
         /// nil until the first answer.
         var listing: YouTubeListing?
         var connecting = false
@@ -289,8 +286,8 @@ enum YouTubeServerRules {
 
     static func page(_ f: Facts) -> Page {
         guard f.signedIn else {
-            return Page(status: f.accountAvailable ? Words.signedOut : Words.noAccountBuild, tone: .waiting,
-                        offersSignIn: f.accountAvailable, rows: [], connect: nil, ownAppLine: nil, problem: nil,
+            return Page(status: Words.signedOut, tone: .waiting,
+                        offersSignIn: true, rows: [], connect: nil, ownAppLine: nil, problem: nil,
                         notice: f.notice ? Words.notice : nil, offersOwnAppSetup: false, readyToUpload: false, connecting: false)
         }
         guard let l = f.listing else {

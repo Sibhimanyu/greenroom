@@ -28,3 +28,8 @@ Greenroom's service has changed, so sessions with an audience, a presenter or a 
 - An export that fails or is cancelled leaves no broken file behind.
 - The editor says so when a file is missing or your edit can't be saved, and keeps your edit.
 - Someone removed from the crew also loses the access they got by joining.
+- If a recording ends by itself, for example because the disk is full, its file is closed properly and all its parts are kept.
+- Greenroom tells you when the camera, screen or an extra microphone stops during a recording, and an extra microphone joins again when it is back.
+- A short loss of internet during a recording no longer stops questions for the rest of it.
+- Ending a session while offline still ends it for everyone once you are back online.
+- Uploads waiting on your Mac stay with the account that started them.

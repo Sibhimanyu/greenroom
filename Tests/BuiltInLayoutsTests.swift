@@ -272,6 +272,7 @@ extension BuiltInLayoutsTests {
         XCTAssertEqual(t.oneDisplay[1].kind, .recordingPanel)
         XCTAssertEqual(t.oneDisplay[0].rect.maxX, t.oneDisplay[1].rect.x, accuracy: 1e-9, "side by side, no overlap")
         XCTAssertEqual(t.oneDisplay[1].rect.maxX, 1, accuracy: 1e-9)
+        XCTAssertTrue(t.oneDisplay.allSatisfy(ShareOpening.opensHidden), "both open hidden from everyone")
         XCTAssertNotNil(LayoutLibrary.description(forStarter: LayoutLibrary.producer))
     }
 

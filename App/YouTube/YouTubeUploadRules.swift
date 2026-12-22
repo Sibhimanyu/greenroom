@@ -35,6 +35,8 @@ struct YouTubeUploadDetails: Equatable {
     var madeForKids: Bool
     /// The channel it goes to (`YouTubeConnectedChannel.id`). Empty means the default channel.
     var channelID: String = ""
+    /// That channel's name, kept so a missing one can be named.
+    var channelName: String = ""
 }
 
 /// A channel from channels.list?mine=true.

@@ -24,7 +24,7 @@ enum YouTubeLegacyVideoRules {
 
 /// A button under a YouTube problem.
 enum YouTubeAction: String, Equatable, CaseIterable {
-    case signIn, connect, reconnect, addChannel, openStudio, tryAgain, createChannel, openCloudConsole
+    case signIn, connect, reconnect, addChannel, openStudio, tryAgain, createChannel, openCloudConsole, chooseChannel
 
     var title: String {
         switch self {
@@ -36,6 +36,7 @@ enum YouTubeAction: String, Equatable, CaseIterable {
         case .tryAgain: return "Try again"
         case .createChannel: return "Create a channel"
         case .openCloudConsole: return "Open Google Cloud"
+        case .chooseChannel: return "Choose another channel"
         }
     }
 }
@@ -46,6 +47,8 @@ struct YouTubeProblem: Equatable {
         case quotaUsedUp
         /// YouTube's own per-account limit on uploads.
         case accountUploadLimit
+        /// The channel asked for is not one of the connected ones.
+        case channelMissing
         /// The account's YouTube connection ended or needs connecting again.
         case signInEnded
         /// Nobody is signed in to Greenroom.
@@ -126,6 +129,14 @@ enum YouTubeErrorRules {
         return p
     }
 
+    /// The channel asked for is not connected (account-safety.md AM1). `name`: empty when it is not known.
+    static func channelMissing(_ name: String) -> YouTubeProblem {
+        let channel = name.isEmpty ? "The channel this was for" : name
+        return YouTubeProblem(kind: .channelMissing, title: "That YouTube channel isn\u{2019}t connected",
+                              detail: "\(channel) isn\u{2019}t connected. Connect it, or choose another channel.",
+                              actions: [.connect, .chooseChannel, .openStudio])
+    }
+
     /// YouTube would not take the upload to this channel. Names it, and says what to check.
     static func channelCantTake(_ channelName: String) -> YouTubeProblem {
         let name = channelName.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -187,6 +198,8 @@ enum YouTubeErrorRules {
                 actions: [.tryAgain, .openStudio])
         case .channelCantTake:
             return channelCantTake("")
+        case .channelMissing:
+            return channelMissing("")
         case .unreadable:
             return YouTubeProblem(
                 kind: kind, title: "The recording couldn\u{2019}t be read",

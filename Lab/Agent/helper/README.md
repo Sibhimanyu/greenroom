@@ -11,7 +11,7 @@ marks and the pairing code on a click-through overlay, logs the tester's clicks 
 control room's voice (talk-back).
 
 ```
-Lab/Agent/helper/build.sh          # pairing-ffi, xcodegen, build, 89 tests, then tests/swift_helper.rs against the real agent
+Lab/Agent/helper/build.sh          # pairing-ffi, xcodegen, build, 99 tests, then tests/swift_helper.rs against the real agent
 GreenroomLabHelper --socket PATH [--selftest]     # --selftest: synthetic devices, no GUI; prints "SELFTEST {json}" lines
 ```
 
@@ -40,6 +40,7 @@ that is needed is rewritten here with a header comment naming the original.
 | Take control | none in Greenroom | new: `CGEvent.post` after Accessibility check | `HelperInput.swift`, `HelperInputRules.swift` (`InjectRules`, `ControlGate`) |
 | Device kind names | `App/WifiCam/WifiDeviceRules.swift`, `App/Stage/Camera2Rules.swift` | in place (`WifiCamWire` names `WifiDeviceKind`) | none |
 | Pairing | none (new) | `../pairing-ffi` for the maths (not part of the helper) | `HelperPairingCardRules.swift`, `HelperOverlay.swift`: the card that shows the code on the tester's screen (`pairing.show` / `pairing.hide`) |
+| Set-up window (permissions, pairing, ready) | none (new); `Lab/App/Shims/Brand.swift` for the colours | in place | `HelperSetupRules.swift` (also compiled into Greenroom Lab), `HelperSetupView.swift`, `HelperSetupCoordinator.swift`, `HelperSetupRender.swift` |
 
 ## How it is laid out
 
@@ -51,7 +52,7 @@ Sources/Rules/                     pure: card, identify and calibration rules (H
 Sources/Media/                     H264Encoder (VideoToolbox), OpusEncoder (AVAudioConverter)
 Sources/Capture/                   ScreenCaptureKit, camera, microphone
 Sources/Platform/                  the tester cards (HelperCardViews glass card via App/UI/Glass.swift compiled in place, HelperCardPresenter, HelperCalibrationPainter, HelperCardRender), the protocols between controller and machine; RealPlatform, SyntheticPlatform, overlay, input, speaker
-Tests/                             89 XCTests
+Tests/                             99 XCTests
 ```
 
 Everything the controller needs from the machine is a protocol (`HelperPlatform.swift`); `SyntheticPlatform` implements all of it
@@ -66,6 +67,17 @@ by the existing listen-only event tap. `GreenroomLabHelper --render-cards DIR` w
 
 NOT tested: the real Liquid Glass look, the enter/leave/shake animations and Reduce Motion in a live panel, the capture exclusion of the
 card and dim, the Esc tap with Input Monitoring granted, multi-display placement.
+
+## Set-up window (docs/specs/lab-ux.md, "Setting up a tester Mac")
+
+The one normal window the helper ever shows: 1 Allow, 2 Pair, 3 Ready. It opens at start when a required permission is missing or no
+host is paired, on `setup.show` and on `grlab setup` (`--show-setup`), and never during a session. While it is on step 2 it shows the
+pairing code itself; otherwise the code is on the overlay card, which floats above it.
+
+macOS does not tell a running process about some new grants (Screen Recording above all), so while the window is open a fresh child
+(`--permission-probe`) asks, and the helper restarts itself (`launchctl kickstart -k`, at most once in two minutes) when the child sees a
+grant it does not. A helper started by hand or by macOS's "Quit & Reopen" hands over to the LaunchAgent's job.
+`--render-cards DIR` also writes `tester-setup-*.png`.
 
 ## What is tested, and how
 
@@ -98,7 +110,10 @@ card and dim, the Esc tap with Input Monitoring granted, multi-display placement
 
 ## Permissions the tester must grant
 
-Screen & System Audio Recording (screen), Camera, Microphone, Input Monitoring (the input log: without it, no `input.event`),
-Accessibility (take control: without it `control.start` is answered `control.denied`). A missing permission is reported as
-`capture.state … denied`. macOS shows its own prompt for Camera, Microphone and Input Monitoring the first time; for Screen Recording
-and Accessibility the helper only reports (the person grants them in System Settings).
+Screen & System Audio Recording (screen), Camera and Microphone are needed; Accessibility (take control: without it `control.start` is
+answered `control.denied`) and Input Monitoring (without it, no `input.event`) are optional. The set-up window asks for each. No app can
+grant itself these: Camera and Microphone have a macOS prompt, the other three need a switch in System Settings. A missing permission is
+also reported as `capture.state … denied`, and as `helper.permissions`.
+
+Not tested for the window: the real prompts and System Settings panes, the grant probe and restart, "Quit & Reopen", `--show-setup`
+reaching the LaunchAgent's process, and the window on a real tester Mac (it has only been rendered off-screen).

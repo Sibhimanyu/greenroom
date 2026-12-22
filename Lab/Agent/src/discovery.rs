@@ -13,6 +13,8 @@ pub struct Advert {
     pub device_id: String,
     pub name: String,
     pub port: u16,
+    /// Required permissions are still missing: the control room says "Setting up permissions".
+    pub setup: bool,
 }
 
 impl Advert {
@@ -26,13 +28,17 @@ impl Advert {
         format!("{}.local.", self.instance())
     }
 
-    /// TXT record: exactly `id`, `name` and `v`.
+    /// TXT record: `id`, `name`, `v`, and `setup=1` only while the tester Mac still needs permissions.
     pub fn txt(&self) -> Vec<(String, String)> {
-        vec![
+        let mut txt = vec![
             ("id".into(), self.device_id.clone()),
             ("name".into(), self.name.chars().take(60).collect()),
             ("v".into(), PROTOCOL_VERSION.to_string()),
-        ]
+        ];
+        if self.setup {
+            txt.push(("setup".into(), "1".into()));
+        }
+        txt
     }
 }
 
@@ -65,13 +71,15 @@ mod tests {
     use super::*;
 
     fn advert() -> Advert {
-        Advert { device_id: "0123456789abcdef".into(), name: "Lab Mac 1".into(), port: 8770 }
+        Advert { device_id: "0123456789abcdef".into(), name: "Lab Mac 1".into(), port: 8770, setup: false }
     }
 
     #[test]
     fn txt_has_only_id_name_and_version() {
         let keys: Vec<String> = advert().txt().into_iter().map(|(k, _)| k).collect();
         assert_eq!(keys, ["id", "name", "v"]);
+        let still = Advert { setup: true, ..advert() };
+        assert_eq!(still.txt().last(), Some(&("setup".to_string(), "1".to_string())));
     }
 
     #[test]

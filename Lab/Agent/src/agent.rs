@@ -22,6 +22,7 @@ use crate::clock::MonotonicClock;
 use crate::config::{DeviceInfo, StateDir};
 use crate::discovery::{self, Advert, Advertisement};
 use crate::framing::{read_frame, write_frame, Frame};
+use crate::protocol::Permissions;
 use crate::helper_ipc::{self, Capabilities, CaptureStatus, FromHelper, MediaStream, PairingState, ToHelper};
 use crate::identity::Identity;
 use crate::media::{self, MediaText};
@@ -101,12 +102,17 @@ struct Session {
 struct HelperLink {
     tx: mpsc::UnboundedSender<Frame>,
     capabilities: Capabilities,
+    permissions: Option<Permissions>,
 }
 
 struct Shared {
     cfg: AgentConfig,
     identity: Identity,
-    device: DeviceInfo,
+    device: Mutex<DeviceInfo>,
+    /// The Bonjour advertisement, replaced when the name or the set-up state changes. None in development.
+    advert: Mutex<Option<Advertisement>>,
+    /// Port being advertised (0: not advertising).
+    advert_port: u16,
     clock: MonotonicClock,
     started: Instant,
     trust: Mutex<TrustStore>,
@@ -204,6 +210,72 @@ impl Shared {
         self.helper.lock().unwrap().is_some()
     }
 
+    fn device_id(&self) -> String {
+        self.device.lock().unwrap().device_id.clone()
+    }
+
+    fn device_name(&self) -> String {
+        self.device.lock().unwrap().name.clone()
+    }
+
+    /// What the helper's set-up window needs to know: the name, and whether any host is paired.
+    fn send_device_state(&self) {
+        let paired = !self.trust.lock().unwrap().peers().is_empty();
+        self.send_to_helper(&ToHelper::DeviceState { name: self.device_name(), paired });
+    }
+
+    /// (Re)publishes the Bonjour advertisement with the current name and set-up state.
+    fn advertise(&self) {
+        if self.advert_port == 0 {
+            return;
+        }
+        let setup = self.permissions().is_some_and(|p| !p.required_allowed());
+        let info = self.device.lock().unwrap().clone();
+        let a = Advert { device_id: info.device_id, name: info.name, port: self.advert_port, setup };
+        let mut slot = self.advert.lock().unwrap();
+        slot.take(); // withdraw the old record before registering the new one
+        match discovery::advertise(&a) {
+            Ok(v) => *slot = Some(v),
+            Err(e) => log(format!("could not advertise on the network: {e}")),
+        }
+    }
+
+    /// The tester named this Mac in the set-up window.
+    fn rename(&self, raw: &str) {
+        let name = card_text(raw).trim().to_string();
+        if name.is_empty() {
+            return;
+        }
+        let changed = {
+            let mut d = self.device.lock().unwrap();
+            if d.name == name {
+                false
+            } else {
+                d.name = name;
+                if let Err(e) = d.save(&self.cfg.state) {
+                    log(format!("could not save the new name: {e}"));
+                }
+                true
+            }
+        };
+        if changed {
+            self.advertise();
+        }
+        self.send_device_state();
+    }
+
+    fn permissions(&self) -> Option<Permissions> {
+        self.helper.lock().unwrap().as_ref().and_then(|h| h.permissions)
+    }
+
+    /// `setup.show`, from the host or `grlab setup`: never during a session (the window would be in the recording).
+    fn show_setup(&self) -> Result<(), (&'static str, &'static str)> {
+        if self.session.lock().unwrap().is_some() {
+            return Err(("session_active", "setup cannot show while a session is running"));
+        }
+        if self.send_to_helper(&ToHelper::SetupShow {}) { Ok(()) } else { Err(("helper_unavailable", "the session helper is not running on this device")) }
+    }
+
     fn session_id(&self) -> Option<String> {
         self.session.lock().unwrap().as_ref().map(|s| s.id.clone())
     }
@@ -265,7 +337,7 @@ impl Shared {
     }
 
     fn status_message(&self) -> Message {
-        Message::Status { helper_connected: self.helper_connected(), session_id: self.session_id() }
+        Message::Status { helper_connected: self.helper_connected(), session_id: self.session_id(), permissions: self.permissions() }
     }
 
     /// Ends the running session: capture off, media connections closed. Returns its id.
@@ -294,7 +366,6 @@ pub struct RunningAgent {
     pub device_name: String,
     shutdown: watch::Sender<bool>,
     tasks: Vec<JoinHandle<()>>,
-    _advert: Option<Advertisement>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -329,6 +400,7 @@ impl RunningAgent {
         for t in self.tasks {
             t.abort();
         }
+        self.shared.advert.lock().unwrap().take();
         self.shared.end_card(CardEnd::Hide);
         let _ = std::fs::remove_file(&self.shared.cfg.helper_socket);
         let _ = std::fs::remove_file(&self.shared.cfg.admin_socket);
@@ -349,6 +421,9 @@ fn unpair(shared: &Shared, query: &str) -> Vec<TrustedPeer> {
     for p in &gone {
         let _ = shared.bus.send(Bus::Revoked(p.fingerprint.clone()));
     }
+    if !gone.is_empty() {
+        shared.send_device_state();
+    }
     gone
 }
 
@@ -360,10 +435,14 @@ pub async fn start(cfg: AgentConfig) -> Result<RunningAgent> {
 
     let (media, _) = broadcast::channel(MEDIA_QUEUE);
     let (bus, _) = broadcast::channel(64);
+    let listener = transport::bind_listener(&cfg.bind)?;
+    let local_addr = listener.local_addr()?;
     let shared = Arc::new(Shared {
         cfg: cfg.clone(),
         identity: identity.clone(),
-        device: device.clone(),
+        device: Mutex::new(device.clone()),
+        advert: Mutex::new(None),
+        advert_port: if cfg.advertise { local_addr.port() } else { 0 },
         clock: MonotonicClock::new(),
         started: Instant::now(),
         trust: Mutex::new(trust),
@@ -388,24 +467,11 @@ pub async fn start(cfg: AgentConfig) -> Result<RunningAgent> {
     let authoriser: transport::Authoriser = Arc::new(|_fp| true);
     let tls = tokio_rustls::TlsAcceptor::from(transport::server_config(&identity, authoriser)?);
 
-    let listener = transport::bind_listener(&cfg.bind)?;
-    let local_addr = listener.local_addr()?;
+    // Bonjour, on the normal network.
+    shared.advertise();
+
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
     let mut tasks = Vec::new();
-
-    // Bonjour, on the normal network.
-    let advert = if cfg.advertise {
-        let a = Advert { device_id: device.device_id.clone(), name: device.name.clone(), port: local_addr.port() };
-        match discovery::advertise(&a) {
-            Ok(h) => Some(h),
-            Err(e) => {
-                log(format!("Bonjour advert failed: {e}"));
-                None
-            }
-        }
-    } else {
-        None
-    };
 
     // Accept loop.
     {
@@ -486,7 +552,6 @@ pub async fn start(cfg: AgentConfig) -> Result<RunningAgent> {
         device_name: device.name,
         shutdown: shutdown_tx,
         tasks,
-        _advert: advert,
     })
 }
 
@@ -680,7 +745,8 @@ async fn handle_pair_attempt(shared: Arc<Shared>, mut stream: Tls, host_fp: Stri
             }
             shared.pairing_closed(CardEnd::Paired);
             log(format!("paired with {host_name}"));
-            send_msg(&mut stream, &Message::PairPaired { device_id: shared.device.device_id.clone() }).await.ok();
+            shared.send_device_state();
+            send_msg(&mut stream, &Message::PairPaired { device_id: shared.device_id().clone() }).await.ok();
         }
         (false, pairing::Outcome::WrongCode { tries_left }) => {
             log(format!("pairing failed: {}", result.unwrap_err()));
@@ -723,8 +789,8 @@ async fn pair_exchange(shared: &Shared, stream: &mut Tls, code: &str, observed_h
         &Message::PairSpake {
             spake: b64.encode(&agent_spake),
             fingerprint: shared.identity.fingerprint.clone(),
-            device_id: Some(shared.device.device_id.clone()),
-            name: Some(shared.device.name.clone()),
+            device_id: Some(shared.device_id().clone()),
+            name: Some(shared.device_name()),
         },
     )
     .await?;
@@ -794,13 +860,14 @@ async fn handle_control(shared: Arc<Shared>, stream: Tls, fp: String) -> Result<
     let mut bus = shared.bus.subscribe();
     let hello = Message::Hello {
         v: PROTOCOL_VERSION,
-        device_id: shared.device.device_id.clone(),
-        name: shared.device.name.clone(),
+        device_id: shared.device_id(),
+        name: shared.device_name(),
         os: std::env::consts::OS.into(),
         agent_version: env!("CARGO_PKG_VERSION").into(),
         helper_connected: shared.helper_connected(),
         session_id: shared.session_id(),
         clock_us: shared.clock.now_us(),
+        permissions: shared.permissions(),
     };
     let mut result: Result<()> = send_msg(&mut wr, &hello).await.map_err(Into::into);
     if result.is_ok() {
@@ -904,9 +971,13 @@ fn on_control_text(shared: &Arc<Shared>, text: &str, t2: u64) -> Vec<Message> {
         Message::ControlStart { .. } | Message::ControlEnd { .. } | Message::TalkOn {} | Message::TalkOff {} => forward_to_helper(shared, msg),
         // Identify needs the helper's overlay, not a session: it is how the observer finds which laptop is which before one starts.
         Message::Identify { tester_label } => {
-            let sent = shared.send_to_helper(&ToHelper::Identify { device_name: card_text(&shared.device.name), tester_label: card_text(&tester_label) });
+            let sent = shared.send_to_helper(&ToHelper::Identify { device_name: card_text(&shared.device_name()), tester_label: card_text(&tester_label) });
             if sent { vec![] } else { vec![Message::error("helper_unavailable", "the session helper is not running on this device", false)] }
         }
+        Message::SetupShow {} => match shared.show_setup() {
+            Ok(()) => vec![],
+            Err((code, text)) => vec![Message::error(code, text, false)],
+        },
         m if m.is_helper_bound() => forward_to_helper(shared, m),
         _ => vec![Message::error("unknown_type", "this message is not accepted from a host", false)],
     }
@@ -1169,16 +1240,18 @@ async fn handle_helper(shared: Arc<Shared>, sock: tokio::net::UnixStream) -> Res
     });
     // A newer helper replaces the old one; remember which one this is so a late exit does not unregister its successor.
     let my_tx = tx.clone();
-    *shared.helper.lock().unwrap() = Some(HelperLink { tx, capabilities: Capabilities::default() });
+    *shared.helper.lock().unwrap() = Some(HelperLink { tx, capabilities: Capabilities::default(), permissions: None });
     my_tx.send(Frame::Text(ToHelper::ServiceHello { v: helper_ipc::IPC_VERSION }.to_json()))?;
     shared.send_to_host(Message::DeviceConnected { device: "helper".into(), detail: None });
     shared.send_to_host(shared.status_message());
 
-    // A helper that comes back mid-session picks the capture up again.
+    // A helper that comes back mid-session picks the capture up again. It is told about this Mac after the capture
+    // message, so its set-up window never opens over a running session.
     if let Some(s) = shared.session.lock().unwrap().clone() {
         let (screen, camera, mic) = (s.streams.contains(&StreamKind::Screen), s.streams.contains(&StreamKind::Camera), s.streams.contains(&StreamKind::Mic));
         shared.send_to_helper(&shared.start_capture_message(&s.id, screen, camera, mic, None, None));
     }
+    shared.send_device_state();
 
     let result: Result<()> = async {
         while let Some(frame) = read_frame(&mut rd).await? {
@@ -1227,6 +1300,17 @@ fn on_helper_message(shared: &Arc<Shared>, m: FromHelper) {
             shared.last_text.lock().unwrap().insert(stream, text.clone());
             let _ = shared.media.send(MediaItem::Text(stream, text));
         }
+        FromHelper::Permissions(p) => {
+            let changed = match shared.helper.lock().unwrap().as_mut() {
+                Some(h) => h.permissions.replace(p) != Some(p),
+                None => false,
+            };
+            if changed {
+                shared.send_to_host(shared.status_message());
+                shared.advertise();
+            }
+        }
+        FromHelper::Rename { name } => shared.rename(&name),
         FromHelper::Relay { message } => {
             if matches!(message, Message::InputEvent { .. } | Message::GazeCalibrated { .. } | Message::GazeSkipped { .. } | Message::ControlStarted { .. } | Message::ControlDenied { .. } | Message::DeviceConnected { .. } | Message::DeviceLost { .. }) {
                 shared.send_to_host(message);
@@ -1279,7 +1363,7 @@ fn admin_command(shared: &Arc<Shared>, line: &str) -> AdminReply {
     match req.cmd.as_str() {
         "pair.open" => {
             let code = shared.open_admin_window();
-            ok(serde_json::json!({ "code": code, "expires_in_s": pairing::WINDOW_MS / 1000, "device_id": shared.device.device_id, "name": shared.device.name }))
+            ok(serde_json::json!({ "code": code, "expires_in_s": pairing::WINDOW_MS / 1000, "device_id": shared.device_id(), "name": shared.device_name() }))
         }
         "status" => {
             let (open, remaining) = {
@@ -1289,18 +1373,23 @@ fn admin_command(shared: &Arc<Shared>, line: &str) -> AdminReply {
             };
             let peers: Vec<_> = shared.trust.lock().unwrap().peers().iter().map(|p| serde_json::json!({"name": p.name, "id": p.id, "fingerprint": p.fingerprint})).collect();
             ok(serde_json::json!({
-                "device_id": shared.device.device_id,
-                "name": shared.device.name,
+                "device_id": shared.device_id(),
+                "name": shared.device_name(),
                 "fingerprint": shared.identity.fingerprint,
                 "version": env!("CARGO_PKG_VERSION"),
                 "helper_connected": shared.helper_connected(),
                 "host_connected": shared.control.lock().unwrap().is_some(),
                 "session": shared.session_id(),
                 "updating": shared.updating.load(Ordering::SeqCst),
+                "permissions": shared.permissions(),
                 "pairing": { "open": open, "remaining_s": remaining },
                 "paired_hosts": peers,
             }))
         }
+        "setup.show" => match shared.show_setup() {
+            Ok(()) => ok(serde_json::json!({ "permissions": shared.permissions() })),
+            Err((_, text)) => fail(text),
+        },
         "unpair" => match req.host {
             Some(h) => {
                 let gone = unpair(shared, &h);

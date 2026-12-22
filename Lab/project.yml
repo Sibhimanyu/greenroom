@@ -178,6 +178,7 @@ targets:
       # HelperKeys / MoveThrottle (key names and mouse throttle for take control), OpusBlocker + OpusEncoder (talk-back).
       - path: Agent/helper/Sources/IPC/HelperMessages.swift
       - path: Agent/helper/Sources/Rules/HelperGazeRules.swift   # GazeRules: the helper's calibration timeline (LabGazePlan reads it)
+      - path: Agent/helper/Sources/Rules/HelperSetupRules.swift  # the set-up window's words and rules: both Macs say the same
       - path: Agent/helper/Sources/IPC/HelperFraming.swift
       - path: Agent/helper/Sources/Rules/HelperInputRules.swift
       - path: Agent/helper/Sources/Rules/HelperMediaRules.swift
@@ -254,6 +255,7 @@ targets:
       # HelperKeys / MoveThrottle (key names and mouse throttle for take control), OpusBlocker + OpusEncoder (talk-back).
       - path: Agent/helper/Sources/IPC/HelperMessages.swift
       - path: Agent/helper/Sources/Rules/HelperGazeRules.swift   # GazeRules: the helper's calibration timeline (LabGazePlan reads it)
+      - path: Agent/helper/Sources/Rules/HelperSetupRules.swift  # the set-up window's words and rules: both Macs say the same
       - path: Agent/helper/Sources/IPC/HelperFraming.swift
       - path: Agent/helper/Sources/Rules/HelperInputRules.swift
       - path: Agent/helper/Sources/Rules/HelperMediaRules.swift

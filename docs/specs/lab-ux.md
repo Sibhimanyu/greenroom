@@ -172,7 +172,19 @@ Everything here is drawn by the helper on its overlay panel. It is non-activatin
 
 **Marks.** As Greenroom draws them today, from the same painter, so a circle on the tester's screen looks exactly like the circle the observer drew. They are never in the recording's screen track; the event log has them.
 
-**Nothing else.** No menu bar icon, no Dock icon, and no indicator while idle or recording (the owner's rule). The operating system's own camera, microphone and screen-recording indicators stay, as the OS shows them.
+**Nothing else**, apart from the set-up window below. No menu bar icon, no Dock icon, and no indicator while idle or recording (the owner's rule). The operating system's own camera, microphone and screen-recording indicators stay, as the OS shows them.
+
+## Setting up a tester Mac
+
+The one exception to "nothing on the tester's screen": a normal, focused window, only while there is something to set up, never during a session. A small header shows the three steps.
+
+1. **Allow.** "Allow Greenroom Lab on this Mac", one sentence why, and a row per permission with its symbol, one line of why and its state: Allow, "Waiting for System Settings…", or a green "✓ Allowed". **Allow all** walks camera, microphone, screen, accessibility, input monitoring, opening the System Settings pane only where a switch is needed, with the hint "Switch on Greenroom Lab Helper in System Settings, then come back." Camera, microphone and screen are required; the other two are marked Optional and have **Skip for now**. The helper restarts itself when macOS needs it to.
+2. **Pair.** "Now pair this Mac", naming the button to press in Greenroom Lab, a small picture of it, and "This Mac appears as: <name>" with Edit. The code is shown large in this window.
+3. **Ready.** "This Mac is ready." It closes by itself after 5 s.
+
+A Mac that is already allowed and paired never sees it. `grlab setup` and **Show setup on <device>** open it again.
+
+The control room's half: the setup guide (install, click Allow all, press Pair, with a small picture of the tester's window); Nearby rows say "Setting up permissions…" or "Ready to pair"; a paired tile with something off says "Needs permission on this Mac: …" in amber with the Show setup button, faded with a reason during a session or when the Mac is away; for 30 s after pairing the tile says "Ready for a session" and "Start a session: New Session". Both Macs take their words from `HelperSetupRules.swift`.
 
 ## Keyboard
 

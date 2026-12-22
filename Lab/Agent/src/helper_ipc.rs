@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 use tokio::net::UnixListener;
 
 use crate::media::MediaText;
-use crate::protocol::{Message, StreamKind};
+use crate::protocol::{Message, Permissions, StreamKind};
 
 pub const IPC_VERSION: u32 = 1;
 
@@ -144,6 +144,13 @@ pub enum ToHelper {
     /// Show the identify card: this device's name and the tester's label, for 3 seconds.
     #[serde(rename = "identify")]
     Identify { device_name: String, tester_label: String },
+    /// Open the helper's "Allow Greenroom Lab on this Mac" window. The helper ignores it during a session, and when
+    /// nothing is missing.
+    #[serde(rename = "setup.show")]
+    SetupShow {},
+    /// This Mac's name and whether a host is paired with it, after `service.hello` and on change.
+    #[serde(rename = "device.state")]
+    DeviceState { name: String, paired: bool },
 }
 
 /// The outcome the pairing card shows (`pairing.update.state`).
@@ -183,6 +190,12 @@ pub enum FromHelper {
     /// A message for the host, passed through: `input.event`, `control.started`, `control.denied`.
     #[serde(rename = "relay")]
     Relay { message: Message },
+    /// Which macOS permissions are allowed: sent after `helper.hello` and on every change.
+    #[serde(rename = "helper.permissions")]
+    Permissions(Permissions),
+    /// The tester typed a new name for this Mac in the set-up window.
+    #[serde(rename = "device.rename")]
+    Rename { name: String },
 }
 
 impl ToHelper {

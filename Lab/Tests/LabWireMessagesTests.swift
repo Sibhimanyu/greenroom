@@ -134,4 +134,26 @@ final class LabWireMessagesTests: XCTestCase {
         XCTAssertEqual(LabAgentMessage.parse(#"{"type":"pair.waiting","expires_in_s":300}"#), .pairWaiting(expiresIn: 300))
         XCTAssertEqual(LabAgentMessage.parse(#"{"type":"pair.failed","reason":"no_display","tries_left":0}"#), .pairFailed(reason: "no_display", triesLeft: 0))
     }
+
+    func testHelloAndStatusCarryWhatTheDeviceHasAllowed() {
+        let p = #""permissions":{"screen":false,"camera":true,"mic":true,"accessibility":false,"input":false}"#
+        let expected = HelperPermissions(screen: false, camera: true, mic: true, accessibility: false, input: false)
+        guard case .hello(let h) = LabAgentMessage.parse(#"{"type":"hello","device_id":"913276a17af9ae91","clock_us":1,"# + p + "}") else { return XCTFail() }
+        XCTAssertEqual(h.permissions, expected)
+        XCTAssertEqual(LabAgentMessage.parse(#"{"type":"status","helper_connected":true,"# + p + "}"),
+                       .status(helperConnected: true, sessionID: nil, permissions: expected))
+        XCTAssertEqual(SetupRules.hostNotice(expected), "Needs permission on this Mac: Screen Recording, Accessibility, Input Monitoring")
+        XCTAssertNil(SetupRules.hostNotice(nil), "a device that has not said is not accused of anything")
+        XCTAssertEqual(LabWire.setupShow, #"{"type":"setup.show"}"#)
+    }
+
+    func testTheWordsAboutSetUpOnTheDevicesPage() {
+        XCTAssertEqual(LabDeviceRules.nearbyDetail(settingUp: true), "Setting up permissions\u{2026}")
+        XCTAssertEqual(LabDeviceRules.nearbyDetail(settingUp: false), "Ready to pair")
+        XCTAssertEqual(LabDeviceRules.showSetupTitle(name: "Lab Mac 1"), "Show setup on Lab Mac 1")
+        XCTAssertNil(LabDeviceRules.showSetupBlockReason(name: "Lab Mac 1", link: .ready, inSession: false))
+        XCTAssertNotNil(LabDeviceRules.showSetupBlockReason(name: "Lab Mac 1", link: .ready, inSession: true), "the window never opens over a session")
+        XCTAssertEqual(LabDeviceRules.showSetupBlockReason(name: "Lab Mac 1", link: .notConnected, inSession: false),
+                       "Lab Mac 1 is not on the network. Switch it on, then press this.")
+    }
 }

@@ -88,6 +88,40 @@ pub enum InputKind {
     Move,
 }
 
+/// The macOS permissions of the helper on the tester's Mac (`hello` and `status`, and `helper.permissions`).
+/// Screen Recording, Camera and Microphone are required; Accessibility (take control) and Input Monitoring (the
+/// click and key log, Esc to skip calibration) are not.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Permissions {
+    pub screen: bool,
+    pub camera: bool,
+    pub mic: bool,
+    pub accessibility: bool,
+    pub input: bool,
+}
+
+impl Permissions {
+    /// One line per permission, in the order the setup window asks, for `grlab status`.
+    pub fn summary(&self) -> Vec<String> {
+        [
+            ("Camera", self.camera, "required"),
+            ("Microphone", self.mic, "required"),
+            ("Screen Recording", self.screen, "required"),
+            ("Accessibility", self.accessibility, "for take control"),
+            ("Input Monitoring", self.input, "for the click log"),
+        ]
+        .iter()
+        .map(|(name, ok, need)| {
+            if *ok { format!("{name:<17} allowed") } else { format!("{name:<17} NOT allowed ({need})") }
+        })
+        .collect()
+    }
+
+    pub fn required_allowed(&self) -> bool {
+        self.screen && self.camera && self.mic
+    }
+}
+
 /// Every control-stream message. `type` is the tag; unknown fields are ignored, unknown types are an
 /// `error{code:"unknown_type"}` (not fatal).
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
@@ -119,6 +153,9 @@ pub enum Message {
         session_id: Option<String>,
         /// The agent's monotonic clock now, microseconds (a first, rough offset sample).
         clock_us: u64,
+        /// Absent until the helper has said (or when it is not running).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        permissions: Option<Permissions>,
     },
     #[serde(rename = "error")]
     Error {
@@ -132,7 +169,14 @@ pub enum Message {
         helper_connected: bool,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         session_id: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        permissions: Option<Permissions>,
     },
+
+    // ---- setup (PROTOCOL.md 6.12) ----
+    /// Host to agent: open the permission window on the tester's screen. Refused during a session.
+    #[serde(rename = "setup.show")]
+    SetupShow {},
 
     // ---- pairing ----
     /// Both directions. Host (side A) sends first; the agent (side B) answers.
@@ -529,6 +573,35 @@ mod tests {
         let done = Message::GazeCalibrated { calibration_id: "g1".into(), dots: vec![GazeDot { x: 0.1, y: 0.1, start: 5, end: 9 }], completed: true };
         assert_eq!(Message::from_json(&done.to_json()).unwrap(), done);
         assert!(!done.is_helper_bound(), "a host must not be able to send the helper's answer");
+    }
+
+    #[test]
+    fn setup_and_permissions_have_the_documented_shape() {
+        assert_eq!(Message::SetupShow {}.to_json(), r#"{"type":"setup.show"}"#);
+        assert!(!Message::SetupShow {}.is_helper_bound(), "it goes to the helper as its own message");
+        let p = Permissions { screen: false, camera: true, mic: true, accessibility: false, input: false };
+        let m = Message::Status { helper_connected: true, session_id: None, permissions: Some(p) };
+        assert_eq!(m.to_json(), r#"{"type":"status","helper_connected":true,"permissions":{"screen":false,"camera":true,"mic":true,"accessibility":false,"input":false}}"#);
+        assert_eq!(Message::from_json(&m.to_json()).unwrap(), m);
+        let old = Message::from_json(r#"{"type":"status","helper_connected":true}"#).unwrap();
+        assert!(matches!(old, Message::Status { permissions: None, .. }), "an older agent sends none");
+    }
+
+    #[test]
+    fn permission_summary_names_each_and_says_why_it_matters() {
+        let p = Permissions { screen: false, camera: true, mic: true, accessibility: false, input: true };
+        assert_eq!(
+            p.summary(),
+            vec![
+                "Camera            allowed",
+                "Microphone        allowed",
+                "Screen Recording  NOT allowed (required)",
+                "Accessibility     NOT allowed (for take control)",
+                "Input Monitoring  allowed",
+            ]
+        );
+        assert!(!p.required_allowed());
+        assert!(Permissions { screen: true, camera: true, mic: true, ..Default::default() }.required_allowed());
     }
 
     #[test]

@@ -22,7 +22,30 @@ enum SelftestReport {
     }
 }
 
+/// Everything allowed; records nothing but says when it was asked to open.
+final class SyntheticSetup: PermissionSetup {
+    var permissions = HelperPermissions(screen: true, camera: true, mic: true, accessibility: true, input: true)
+    var onPermissionsChange: ((HelperPermissions) -> Void)?
+    var onRename: ((String) -> Void)?
+    var onPairingPlaceChange: (() -> Void)?
+    private(set) var shown = 0
+    private(set) var device: (name: String, paired: Bool)?
+    private(set) var pairing: PairingCard?
+    /// A test sets this to stand for a window open at step 2.
+    var showsPairing = false
+    func setDevice(name: String, paired: Bool) { device = (name, paired) }
+    func presentPairing(_ card: PairingCard?) -> Bool { pairing = card; return showsPairing }
+    private(set) var sessionActive = false
+    func show() {
+        guard !sessionActive else { return }
+        shown += 1
+        SelftestReport.emit(["event": "setup.show"])
+    }
+    func setSessionActive(_ active: Bool) { sessionActive = active }
+}
+
 final class SyntheticPlatform: HelperPlatform {
+    let setup: PermissionSetup = SyntheticSetup()
     var displayFrame = CGRect(x: 0, y: 0, width: 1440, height: 900)
     var displayPixels = CGSize(width: 2880, height: 1800)
     var helperVersion: String { "0.1.0-selftest" }

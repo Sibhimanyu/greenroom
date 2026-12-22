@@ -18,13 +18,18 @@ struct HelperOptions {
     var selftest = false
     var version = false
     var renderCards: String?
+    var probe = false
+    var showSetup = false
+    var socketGiven = false
 
     static func parse(_ args: [String]) -> HelperOptions {
         var o = HelperOptions()
         var it = args.dropFirst().makeIterator()
         while let a = it.next() {
             switch a {
-            case "--socket": if let p = it.next() { o.socket = p }
+            case "--socket": if let p = it.next() { o.socket = p; o.socketGiven = true }
+            case "--permission-probe": o.probe = true
+            case "--show-setup": o.showSetup = true
             case "--selftest": o.selftest = true
             case "--version": o.version = true
             case "--render-cards": o.renderCards = it.next()
@@ -72,13 +77,24 @@ final class HelperRunner {
 }
 
 let options = HelperOptions.parse(CommandLine.arguments)
-if options.version { print("GreenroomLabHelper 0.1.0 ipc \(HelperIPC.version)"); exit(0) }
+if options.version { print("GreenroomLabHelper 0.1.1 ipc \(HelperIPC.version)"); exit(0) }
 signal(SIGPIPE, SIG_IGN)
+
+// Child of a running helper: what a new process is allowed to do (HelperProbe.fresh).
+if options.probe { print(HelperJSON.encode(HelperProbe.current())); exit(0) }
+// `grlab setup` without sudo: ask the helper already running in this login session.
+if options.showSetup {
+    if !HelperLaunchJob.launchctl(["kickstart", HelperLaunchJob.target]) { FileHandle.standardError.write(Data("The helper's login job is not loaded.\n".utf8)); exit(1) }
+    Thread.sleep(forTimeInterval: 1)
+    DistributedNotificationCenter.default().postNotificationName(HelperSetupCoordinator.showNotification, object: nil, userInfo: nil, deliverImmediately: true)
+    exit(0)
+}
 
 if let dir = options.renderCards {
     _ = NSApplication.shared        // SwiftUI's renderer wants the app object to exist; no window is made and no Dock icon (LSUIElement)
     do {
-        let files = try MainActor.assumeIsolated { try CardRender.renderAll(to: URL(fileURLWithPath: dir, isDirectory: true)) }
+        let url = URL(fileURLWithPath: dir, isDirectory: true)
+        let files = try MainActor.assumeIsolated { try CardRender.renderAll(to: url) + SetupRender.renderAll(to: url) }
         files.forEach { print($0.path) }
         exit(0)
     } catch {
@@ -91,10 +107,16 @@ if options.selftest {
     HelperRunner(options: options, platform: SyntheticPlatform()).start()
     RunLoop.main.run()
 } else {
+    // Opened by hand or by macOS's "Quit & Reopen" while the LaunchAgent is installed: that job is the one that runs.
+    if !options.socketGiven, !HelperLaunchJob.startedByLaunchd, HelperLaunchJob.isLoaded {
+        HelperLaunchJob.launchctl(["kickstart", HelperLaunchJob.target])
+        exit(0)
+    }
     let app = NSApplication.shared
     app.setActivationPolicy(.accessory)
     let platform = RealPlatform()
     let runner = HelperRunner(options: options, platform: platform)
     runner.start()
+    platform.permissionSetup.start()
     app.run()
 }

@@ -117,6 +117,11 @@ struct LabPairSheetBody: View {
                 Text(LabPairLineRules.title(deviceName: model.deviceName, onScreen: model.onScreen || !model.typing))
                     .font(.system(size: 20, weight: .bold)).tracking(-0.3).multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
+                if model.onScreen {
+                    // The words over the code on the tester's Mac, so the two people can tell they are on the same step.
+                    Text("That Mac says \u{201C}\(SetupRules.codeTitle)\u{201D}.").font(.callout).foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                }
                 content
             }
             footer

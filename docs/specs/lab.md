@@ -281,6 +281,13 @@ None of this is edited or called in M1. M2 must route around it (a Lab-side wrap
 - `agent.update` and its safety checks and rollback: PROTOCOL.md 6.11. Terminal: `sudo grlab update [--version X.Y.Z] [--dry-run]`.
 - Status: built. Tested: version and release rules, tile states, the release cache; agent refusals, the swap, confirm and rollback in a temp install root with `launchctl` stubbed; a refusal from a real agent over the real connection. Not done: an update as root on a real Mac.
 
+### R46. Setting up a tester Mac
+
+- The installer prints four short steps; the helper then shows a set-up window on the tester Mac that asks for the permissions, leads through pairing and says when the Mac is ready (lab-ux.md, "Setting up a tester Mac"). macOS does not let an app grant itself permissions, so Screen Recording, Accessibility and Input Monitoring remain one switch each in System Settings.
+- The tester can rename the Mac there. The agent reports permissions in `hello` and `status`, advertises `setup=1` while a required one is missing, and takes `setup.show` from a paired host (PROTOCOL.md 6.12, section 9).
+- Friendly instructions: `docs/lab/index.html`. Admin reference: `docs/lab-setup.md`.
+- Status: built in 0.1.1. Tested: rules, message fixtures on both sides, a loopback test (name, pairing state, permissions, `setup.show`), window and host renders off-screen. Not done: the installer under sudo, the real prompts, restart and window on a real tester Mac.
+
 ## Later
 
 - **Better gaze**: if the webcam estimate (R44) is not accurate enough for the questions the lab asks, a hardware eye tracker (Tobii or similar) on the tester device, writing the same `gaze.json`; or a longer calibration (more dots, a re-check at the end of the take to measure drift), and per-tester models kept between takes.

@@ -31,6 +31,8 @@ struct LabAgentStatus: Equatable {
     var system: String
     /// From `hello`; empty until it has been heard.
     var agentVersion: String = ""
+    /// What macOS has allowed there; nil when it has not said.
+    var permissions: HelperPermissions? = nil
 }
 
 struct LabDeviceRow: Equatable, Identifiable {
@@ -83,6 +85,20 @@ enum LabDeviceRules {
         guard selected.count < limit else { return selected }
         return selected + [id]
     }
+
+    /// A nearby device's line.
+    static func nearbyDetail(settingUp: Bool) -> String { settingUp ? "Setting up permissions\u{2026}" : "Ready to pair" }
+
+    static func showSetupTitle(name: String) -> String { "Show setup on \(name)" }
+
+    /// Why that button is faded: the device is away, or in a session (the set-up window never opens over one).
+    static func showSetupBlockReason(name: String, link: WifiLink, inSession: Bool) -> String? {
+        if inSession { return "Setup cannot show during a session. End the session, then press this again." }
+        return link == .notConnected ? "\(name) is not on the network. Switch it on, then press this." : nil
+    }
+
+    static let readyWords = "Ready for a session"
+    static let startHint = "Start a session: New Session"
 
     /// Why a device's checkbox cannot be ticked, or nil.
     static func selectBlockReason(id: String, selected: [String], limit: Int = maxDevicesPerSession) -> String? {

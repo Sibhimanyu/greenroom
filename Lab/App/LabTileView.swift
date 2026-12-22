@@ -233,7 +233,12 @@ struct LabTileView: View {
     // MARK: Caption under the controls
 
     @ViewBuilder private var caption: some View {
-        if model.hasMarks(tile) {
+        if let notice = model.permissionNotice(for: tile) {
+            // Something needed is off on the device: nothing else under the controls matters until it is on.
+            LabSetupNotice(notice: notice, deviceName: tile.device.name, reason: model.showSetupBlockReason(for: tile)) {
+                model.showSetup(on: tile)
+            }
+        } else if model.hasMarks(tile) {
             HStack(spacing: 6) {
                 Text("Marks are on \(tile.label)\u{2019}s screen").font(.system(size: 11)).foregroundStyle(.secondary)
                 Button("Clear") { model.clearMarks(on: tile) }.buttonStyle(.plain).font(.system(size: 11, weight: .semibold)).foregroundStyle(Brand.link)

@@ -89,6 +89,9 @@ final class HelperController {
         self.platform = platform
         self.send = send
         self.log = log
+        platform.setup.onPermissionsChange = { [weak self] p in self?.q.async { self?.sendText(.permissions(p)) } }
+        platform.setup.onRename = { [weak self] name in self?.q.async { self?.sendText(.rename(name: name)) } }
+        platform.setup.onPairingPlaceChange = { [weak self] in self?.q.async { self?.refreshCard() } }
     }
 
     // MARK: Entry points (any thread)
@@ -119,6 +122,7 @@ final class HelperController {
             _ = send(.text(HelperJSON.encode(FromHelper.helperHello(
                 v: HelperIPC.version, helperVersion: platform.helperVersion, uid: UInt32(getuid()), capabilities: platform.capabilities,
                 displayWidth: Int(platform.displayPixels.width), displayHeight: Int(platform.displayPixels.height)))), false)
+            sendText(.permissions(platform.setup.permissions))
         case let .captureStart(sessionID, screen, camera, mic, fps, maxDimension, agentClock):
             startCapture(id: sessionID, screen: screen, camera: camera, mic: mic, fps: fps, maxDimension: maxDimension, agentClockUS: agentClock)
         case .captureStop:
@@ -130,6 +134,10 @@ final class HelperController {
             forward(host)
         case let .pairingShow(code, hostName, expiresAt):
             showPairing(PairingCard(code: code, hostName: PairingCardRules.cleanHostName(hostName), expiresAt: Date(timeIntervalSince1970: TimeInterval(expiresAt))))
+        case let .deviceState(name, paired):
+            platform.setup.setDevice(name: name, paired: paired)
+        case .setupShow:
+            if session == nil { platform.setup.show() }     // never during a session
         case .pairingHide:
             hidePairing()
         case let .pairingUpdate(state, triesLeft):
@@ -149,7 +157,8 @@ final class HelperController {
 
     /// Shows what should be on top: a transient card (Identify, the calibration's) over the pairing card.
     private func refreshCard() {
-        let wanted = transient ?? pairing.map(TesterCard.pairing)
+        let inWindow = platform.setup.presentPairing(pairing)     // the set-up window shows the code itself at step 2
+        let wanted = transient ?? (inWindow ? nil : pairing.map(TesterCard.pairing))
         guard wanted != presented else { return }
         presented = wanted
         if wanted == nil { overlay?.presentCard(nil) } else { ensureOverlay().presentCard(wanted) }
@@ -225,6 +234,7 @@ final class HelperController {
         let now = CMClockGetTime(CMClockGetHostTimeClock()).seconds
         let s = Session(id: id, clock: AgentClockMap(agentAtAnchorUS: agentClockUS, anchorHostSeconds: now), fps: VideoSizeRules.clampedFPS(fps), maxDimension: maxDimension)
         session = s
+        platform.setup.setSessionActive(true)          // closes the setup window before anything is captured
         let caps = platform.capabilities
 
         if caps.overlay {
@@ -374,6 +384,7 @@ final class HelperController {
             if let logger = s.logger { logger.stop(); if announce { report("input", .stopped) } }
         }
         session = nil
+        platform.setup.setSessionActive(false)
         if talkOn { speaker?.stop(); talkOn = false; micFromSpeaker = false; if announce { report("speaker", .stopped) } }
         gate.endAll()
         board = MarkBoard()

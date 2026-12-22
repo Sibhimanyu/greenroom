@@ -9,6 +9,8 @@ final class HelperControllerTests: XCTestCase {
         let overlay = RecordingOverlay()
         let injector = RecordingInjector()
         let logger = RecordingLogger()
+        let fakeSetup = SyntheticSetup()
+        var setup: PermissionSetup { fakeSetup }
         var displayFrame: CGRect { inner.displayFrame }
         var displayPixels: CGSize { inner.displayPixels }
         var capabilities: HelperCapabilities { inner.capabilities }
@@ -410,5 +412,64 @@ final class HelperControllerTests: XCTestCase {
         wait("back to pairing", timeout: 6) { p.overlay.cards.count == 3 }
         let kinds = p.overlay.cards.map { $0?.kind }
         XCTAssertEqual(kinds, [.pairing, .identify, .pairing], "one card at a time: the newer over the older, then the older again")
+    }
+}
+
+/// The set-up window as the controller sees it (PROTOCOL.md section 9: permissions, device state, rename).
+final class HelperControllerSetupTests: XCTestCase {
+    private final class Sent {
+        private let lock = NSLock()
+        private var messages: [FromHelper] = []
+        func add(_ f: HelperFrame) {
+            if case .text(let t) = f, let m = try? HelperJSON.decode(FromHelper.self, from: t) { lock.lock(); messages.append(m); lock.unlock() }
+        }
+        var all: [FromHelper] { lock.lock(); defer { lock.unlock() }; return messages }
+    }
+
+    private func wait(_ condition: @escaping () -> Bool) {
+        let done = expectation(for: NSPredicate { _, _ in condition() }, evaluatedWith: nil)
+        wait(for: [done], timeout: 5)
+    }
+
+    private func send(_ controller: HelperController, _ m: ToHelper) { controller.handle(.text(HelperJSON.encode(m))) }
+
+    func testPermissionsFollowHelloAndChangesAndTheNameGoesBack() {
+        let platform = HelperControllerTests.TestPlatform()
+        let sent = Sent()
+        let controller = HelperController(platform: platform, send: { f, _ in sent.add(f); return true })
+        send(controller, .serviceHello(v: 1))
+        wait { sent.all.contains(.permissions(platform.fakeSetup.permissions)) }
+        send(controller, .deviceState(name: "Lab-04", paired: false))
+        wait { platform.fakeSetup.device?.name == "Lab-04" }
+        platform.fakeSetup.onPermissionsChange?(HelperPermissions(camera: true))
+        platform.fakeSetup.onRename?("Shree's Mac")
+        wait { sent.all.contains(.permissions(HelperPermissions(camera: true))) && sent.all.contains(.rename(name: "Shree's Mac")) }
+    }
+
+    func testSetupNeverShowsDuringASession() {
+        let platform = HelperControllerTests.TestPlatform()
+        let controller = HelperController(platform: platform, send: { _, _ in true })
+        send(controller, .setupShow)
+        wait { platform.fakeSetup.shown == 1 }
+        send(controller, .captureStart(sessionID: "s1", screen: false, camera: false, mic: false, fps: nil, maxDimension: nil, agentClockUS: 0))
+        send(controller, .setupShow)
+        wait { platform.fakeSetup.sessionActive }
+        send(controller, .captureStop)
+        wait { !platform.fakeSetup.sessionActive }
+        XCTAssertEqual(platform.fakeSetup.shown, 1)
+    }
+
+    func testTheWindowTakesTheCodeInPlaceOfTheCard() {
+        let platform = HelperControllerTests.TestPlatform()
+        platform.fakeSetup.showsPairing = true
+        let controller = HelperController(platform: platform, send: { _, _ in true })
+        let expires = UInt64(Date().timeIntervalSince1970) + 300
+        send(controller, .pairingShow(code: "123456", hostName: "Control room", expiresAt: expires))
+        wait { platform.fakeSetup.pairing?.code == "123456" }
+        XCTAssertTrue(platform.overlay.pairingCards.isEmpty, "one place at a time")
+        // The window closes: the card takes over.
+        platform.fakeSetup.showsPairing = false
+        platform.fakeSetup.onPairingPlaceChange?()
+        wait { !platform.overlay.pairingCards.isEmpty }
     }
 }

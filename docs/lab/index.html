@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<link rel="canonical" href="https://sibhimanyu.github.io/greenroom/lab/"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Set up Greenroom Lab on a tester Mac</title>
+<meta name="description" content="Install Greenroom Lab on a tester Mac, allow what macOS asks for, pair it with the control room, and remove it again.">
+<meta property="og:title" content="Set up Greenroom Lab on a tester Mac"><meta property="og:description" content="Install Greenroom Lab on a tester Mac, allow what macOS asks for, pair it with the control room, and remove it again.">
+<meta property="og:url" content="https://sibhimanyu.github.io/greenroom/lab/"><meta property="og:type" content="website"><meta property="og:image" content="https://sibhimanyu.github.io/greenroom/social-preview.png"><meta name="twitter:card" content="summary_large_image">
+<link rel="stylesheet" href="../site/site.css?v=13b828cb">
+<style>
+.lab{max-width:760px;padding-top:clamp(96px,14vh,140px);padding-bottom:clamp(64px,10vw,120px)}
+.lab h1{font-weight:600;font-size:clamp(34px,6vw,58px);line-height:1.02;letter-spacing:-.04em}
+.lab h2{font-weight:600;font-size:clamp(24px,3vw,32px);line-height:1.1;letter-spacing:-.03em;margin-top:clamp(56px,8vw,88px)}
+.lab h3{font-weight:600;font-size:18px;letter-spacing:-.01em;margin-top:30px}
+.lab p,.lab li{color:var(--mute);margin-top:12px}
+.lab .lede{font-size:clamp(18px,2vw,21px);line-height:1.5;margin-top:20px}
+.lab b{color:var(--ink);font-weight:600}
+.lab ul,.lab ol{padding-left:22px}
+.lab code{font:14px/1.5 ui-monospace,"SF Mono",Menlo,monospace;color:var(--ink);background:var(--soft);border-radius:6px;padding:2px 6px;overflow-wrap:anywhere}
+.lab-cmd{display:flex;align-items:center;gap:12px;margin-top:14px;background:var(--soft);border:1px solid var(--line);border-radius:14px;padding:12px 12px 12px 16px}
+.lab-cmd code{flex:1;background:none;padding:0}
+.lab-cmd button{flex:none;font:600 13px/1 inherit;color:#fff;background:var(--deep);border:0;border-radius:99px;padding:10px 16px;cursor:pointer}
+.lab-shot{display:block;width:100%;max-width:520px;height:auto;margin-top:18px;border:1px solid var(--line);border-radius:14px;box-shadow:0 24px 48px -32px rgba(14,36,22,.4)}
+</style>
+</head><body><svg width="0" height="0" style="position:absolute" aria-hidden="true"><filter id="mblur" x="-10%" y="-10%" width="120%" height="120%"><feGaussianBlur stdDeviation="26 3"/></filter></svg>
+<header class="nav"><div class="in">
+ <a class="brand" href="../index.html" aria-label="Greenroom home"><svg class="mark" viewBox="0 0 965 1000" aria-hidden="true"><path fill="var(--mark-a,#00401C)" d="M0 240C0 107.5 107.5 0 240 0h345c38.7 0 70 31.3 70 70v95c0 38.7-31.3 70-70 70H275c-22.1 0-40 17.9-40 40v450c0 22.1 17.9 40 40 40h415c22.1 0 40-17.9 40-40V598.4c0-12.8-11.9-22.3-24.4-19.5l-153.3 34.3c-37.8 8.4-75.2-15.3-83.6-53.1-8.4-37.7 15.3-75.2 53-83.6l205.1-45.8c2.1-.5 4.3-.7 6.5-.7H910c30.4 0 55 24.6 55 55v375c0 77.3-62.7 140-140 140H240C107.5 1000 0 892.5 0 760Z"/><path fill="var(--mark-b,#78C000)" d="M730 230c0-41.4 33.6-75 75-75h85c41.4 0 75 33.6 75 75v85c0 41.4-33.6 75-75 75h-85c-41.4 0-75-33.6-75-75Z"/></svg><span>Greenroom</span></a><span class="crumb">Lab</span>
+ <nav class="links" aria-label="Main"><a href="../index.html">Home</a><i class="nsep" aria-hidden="true"></i><a href="../meetings.html">Meetings</a><a href="../studio.html">Studio</a><a href="../stage.html">Stage</a><a href="../web.html">Web</a><i class="nsep" aria-hidden="true"></i><a href="../story.html">Story</a></nav>
+ <a class="pill dl" href="https://github.com/Sibhimanyu/greenroom/releases/download/v1.16.0/Greenroom-1.16.0.dmg">Download</a>
+ <button class="menu" aria-label="Menu" aria-expanded="false" aria-controls="sheet"><svg viewBox="0 0 24 24"><path d="M4 9h16M4 15h16"/></svg></button>
+</div></header>
+<nav class="sheet" id="sheet" aria-label="Menu"><a href="../index.html"><b>Home</b><span>Everything Greenroom does</span></a><a href="../meetings.html"><b>Meetings</b><span>Run a Zoom class or call</span></a><a href="../studio.html"><b>Studio</b><span>Record on your own</span></a><a href="../stage.html"><b>Stage</b><span>Give a talk in a room</span></a><a href="../web.html"><b>Web</b><span>Your sessions in the cloud</span></a><a href="../story.html"><b>Story</b><span>How it was built</span></a><a class="sheet-dl" href="https://github.com/Sibhimanyu/greenroom/releases/download/v1.16.0/Greenroom-1.16.0.dmg"><b>Download for Mac</b><span>Free and open source</span></a></nav>
+<main class="wrap lab">
+<h1>Set up a tester Mac</h1>
+<p class="lede">Greenroom Lab runs usability tests from one Mac, the control room. A small agent on each tester Mac sends its screen, camera and microphone to the control room over your own Wi-Fi, and lets the control room talk, draw on the screen and, if you allow it, take control. It shows nothing on the tester's screen until a test starts.</p>
+
+<h2>Before you start</h2>
+<ul>
+<li>The tester Mac runs <b>macOS 14 or later</b>, on Apple silicon or Intel.</li>
+<li>You can type an <b>administrator password</b> on it, once.</li>
+<li>Both Macs are on the <b>same Wi-Fi network</b>.</li>
+</ul>
+
+<h2>1. Install</h2>
+<p>On the tester Mac, open <b>Terminal</b>, paste this and press Return. It asks for the administrator password.</p>
+<div class="lab-cmd"><code id="lab-install">curl -fsSL https://sibhimanyu.github.io/greenroom/lab/install.sh | sudo sh</code><button type="button" data-copy="lab-install" aria-label="Copy the install command">Copy</button></div>
+<p>It finds the newest version, downloads it, checks the download and starts the agent. When it has finished, a set-up window opens on that Mac. Running the command again upgrades.</p>
+
+<h2>2. Allow</h2>
+<p>Click <b>Allow all</b>. macOS asks for the camera and microphone with a prompt. For Screen Recording, Accessibility and Input Monitoring it opens System Settings: switch on <b>Greenroom Lab Helper</b>, then come back. The window ticks each one off.</p>
+<p>Camera, Microphone and Screen Recording are needed. Accessibility (take control) and Input Monitoring (the log of clicks and keys) are optional; choose <b>Skip for now</b> to leave them off. If macOS asks about the local network, click <b>Allow</b>.</p>
+<img class="lab-shot" src="../site/img/lab/setup-partial.webp" width="1040" height="1258" alt="The set-up window: Camera and Microphone allowed, waiting for Screen Recording to be switched on in System Settings." loading="lazy" decoding="async">
+
+<h2>3. Pair</h2>
+<p>The window then says <b>Now pair this Mac</b>. You can change the name the control room will see.</p>
+<img class="lab-shot" src="../site/img/lab/setup-pair.webp" width="1040" height="894" alt="Step 2 of the set-up window: press Pair in Greenroom Lab on the control-room Mac." loading="lazy" decoding="async">
+<p>On the control-room Mac, open <b>Greenroom Lab &gt; Devices</b> and press <b>Pair</b> next to that name. A six-digit code appears on the tester Mac. Type it on the control-room Mac.</p>
+<img class="lab-shot" src="../site/img/lab/setup-code.webp" width="1040" height="770" alt="The tester Mac showing a six-digit pairing code." loading="lazy" decoding="async">
+<p>Both Macs confirm it, and the window says <b>This Mac is ready</b>. It closes by itself.</p>
+<img class="lab-shot" src="../site/img/lab/setup-done.webp" width="1040" height="698" alt="Step 3 of the set-up window: this Mac is ready." loading="lazy" decoding="async">
+
+<h2>Remove it</h2>
+<p>On the tester Mac:</p>
+<div class="lab-cmd"><code id="lab-remove">sudo grlab uninstall</code><button type="button" data-copy="lab-remove" aria-label="Copy the remove command">Copy</button></div>
+<p>Add <code>--purge</code> to also forget the pairing and the agent's settings. macOS keeps the permissions you granted; to reset them too, run:</p>
+<div class="lab-cmd"><code id="lab-reset">tccutil reset All com.sibhimanyu.greenroom.lab.agent.helper</code><button type="button" data-copy="lab-reset" aria-label="Copy the reset command">Copy</button></div>
+
+<h2>If something is not right</h2>
+<h3>The Mac does not show up under Nearby</h3>
+<p>Check that both Macs are on the same Wi-Fi network. Many office and guest networks block devices from finding each other; use a network that allows it, such as a small router of your own.</p>
+<h3>The set-up window did not open, or you closed it</h3>
+<p>On the tester Mac, run <code>grlab setup</code>. From the control room, a paired Mac that is missing a permission has a <b>Show setup</b> button on its tile.</p>
+<h3>Greenroom Lab Helper is not in the System Settings list</h3>
+<p>Log out of the tester Mac and back in, then run <code>grlab setup</code> again.</p>
+<h3>Check what is allowed</h3>
+<p><code>sudo grlab status</code> lists each permission, whether the helper is running and which control room is paired.</p>
+</main>
+<footer class="gfoot"><div class="wrap gfoot-in">
+ <div class="gfoot-top">
+  <div class="gfoot-brand"><a class="brand" href="../index.html"><svg class="mark" viewBox="0 0 965 1000" aria-hidden="true"><path fill="var(--mark-a,#00401C)" d="M0 240C0 107.5 107.5 0 240 0h345c38.7 0 70 31.3 70 70v95c0 38.7-31.3 70-70 70H275c-22.1 0-40 17.9-40 40v450c0 22.1 17.9 40 40 40h415c22.1 0 40-17.9 40-40V598.4c0-12.8-11.9-22.3-24.4-19.5l-153.3 34.3c-37.8 8.4-75.2-15.3-83.6-53.1-8.4-37.7 15.3-75.2 53-83.6l205.1-45.8c2.1-.5 4.3-.7 6.5-.7H910c30.4 0 55 24.6 55 55v375c0 77.3-62.7 140-140 140H240C107.5 1000 0 892.5 0 760Z"/><path fill="var(--mark-b,#78C000)" d="M730 230c0-41.4 33.6-75 75-75h85c41.4 0 75 33.6 75 75v85c0 41.4-33.6 75-75 75h-85c-41.4 0-75-33.6-75-75Z"/></svg><span>Greenroom</span></a><p>One room for the whole session. A Mac app for meetings, recordings and live talks, built in the open since August 2026.</p><a class="pill main gfoot-dl" href="https://github.com/Sibhimanyu/greenroom/releases/download/v1.16.0/Greenroom-1.16.0.dmg">Download for Mac</a></div>
+  <nav class="gfoot-cols" aria-label="Footer"><div class="fcol"><h3>Product</h3><ul><li><a href="../meetings.html">Meetings</a></li><li><a href="../studio.html">Studio</a></li><li><a href="../stage.html">Stage</a></li><li><a href="../web.html">Web</a></li><li><a href="https://github.com/Sibhimanyu/greenroom/releases/download/v1.16.0/Greenroom-1.16.0.dmg">Download for Mac</a></li><li><a href="../timeline.html">Every release</a></li></ul></div><div class="fcol"><h3>Learn</h3><ul><li><a href="../story.html">Our story</a></li><li><a href="../how-it-works.html">How it works</a></li><li><a href="../guide.html">Your first morning</a></li><li><a href="../help/zoom.html">Help with Zoom</a></li><li><a href="../help/stage.html">Help with Stage</a></li><li><a href="../support.html">Support</a></li></ul></div><div class="fcol"><h3>Open source</h3><ul><li><a href="https://github.com/Sibhimanyu/greenroom">Code on GitHub</a></li><li><a href="https://github.com/Sibhimanyu/greenroom/issues/new">Report a problem</a></li><li><a href="https://github.com/Sibhimanyu/greenroom/releases">Releases</a></li><li><a href="../map.html">Map of the code</a></li></ul></div><div class="fcol"><h3>Brand</h3><ul><li><a href="../brand.html">Brand guide</a></li><li><a href="https://github.com/Sibhimanyu/greenroom/blob/main/DESIGN.md">Design system</a></li><li><a href="https://github.com/Sibhimanyu/greenroom/tree/main/Branding">Logo files</a></li></ul></div><div class="fcol"><h3>Legal</h3><ul><li><a href="../privacy.html">Privacy</a></li><li><a href="../terms.html">Terms</a></li></ul></div></nav>
+ </div>
+ <div class="gfoot-lab"><span class="gfoot-lab-k">Greenroom Lab agent</span><code id="lab-cmd">curl -fsSL https://sibhimanyu.github.io/greenroom/lab/install.sh | sudo sh</code><button type="button" class="gfoot-lab-copy" data-copy="lab-cmd" aria-label="Copy the install command">Copy</button><a href="./">Instructions</a></div>
+<div class="gfoot-base"><span>Version 1.16.0 · macOS 14 or later</span><span>Free to download</span></div>
+ <div class="gfoot-word" aria-hidden="true"><svg class="mark" viewBox="0 0 965 1000" aria-hidden="true"><path fill="var(--mark-a,#00401C)" d="M0 240C0 107.5 107.5 0 240 0h345c38.7 0 70 31.3 70 70v95c0 38.7-31.3 70-70 70H275c-22.1 0-40 17.9-40 40v450c0 22.1 17.9 40 40 40h415c22.1 0 40-17.9 40-40V598.4c0-12.8-11.9-22.3-24.4-19.5l-153.3 34.3c-37.8 8.4-75.2-15.3-83.6-53.1-8.4-37.7 15.3-75.2 53-83.6l205.1-45.8c2.1-.5 4.3-.7 6.5-.7H910c30.4 0 55 24.6 55 55v375c0 77.3-62.7 140-140 140H240C107.5 1000 0 892.5 0 760Z"/><path fill="var(--mark-b,#78C000)" d="M730 230c0-41.4 33.6-75 75-75h85c41.4 0 75 33.6 75 75v85c0 41.4-33.6 75-75 75h-85c-41.4 0-75-33.6-75-75Z"/></svg><span>Greenroom</span></div>
+</div></footer>
+<script src="../site/site.js?v=b96583a3"></script>
+<script src="../download-link.js" defer></script>
+</body></html>

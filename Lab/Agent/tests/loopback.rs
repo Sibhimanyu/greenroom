@@ -570,3 +570,48 @@ async fn gaze_skipped_comes_back_from_the_helper_to_the_host() {
     assert_eq!(code, "unknown_type");
     l.agent.shutdown().await;
 }
+
+#[tokio::test]
+async fn the_set_up_window_hears_the_name_and_pairing_and_reports_permissions_to_the_host() {
+    let l = lab().await;
+    let mut helper = FakeHelper::connect(&l).await;
+    let first = helper.next_text_matching("device.state").await;
+    assert!(first.contains(r#""paired":false"#), "{first}");
+
+    let h = host("A");
+    let peer = pair_host(&l, &h).await;
+    let paired = helper.next_text_matching("device.state").await;
+    assert!(paired.contains(r#""paired":true"#), "{paired}");
+
+    helper.send(Frame::Text(FromHelper::Rename { name: "Shree's Mac".into() }.to_json())).await;
+    let renamed = helper.next_text_matching("device.state").await;
+    assert!(renamed.contains("Shree's Mac"), "{renamed}");
+
+    let none = Permissions { screen: false, camera: false, mic: false, accessibility: false, input: false };
+    helper.send(Frame::Text(FromHelper::Permissions(none).to_json())).await;
+
+    let mut c = control(&l, &h, &peer.fingerprint).await;
+    match c.recv().await.unwrap() {
+        Some(Message::Hello { name, permissions, .. }) => {
+            assert_eq!(name, "Shree's Mac");
+            assert_eq!(permissions, Some(none));
+        }
+        other => panic!("{other:?}"),
+    }
+    c.send(&Message::SetupShow {}).await.unwrap();
+    helper.next_text_matching("setup.show").await;
+
+    // A change reaches a connected host.
+    let all = Permissions { screen: true, camera: true, mic: true, accessibility: true, input: true };
+    helper.send(Frame::Text(FromHelper::Permissions(all).to_json())).await;
+    let got = c.recv_until(|m| if let Message::Status { permissions, .. } = m { (*permissions == Some(all)).then_some(()) } else { None }).await;
+    assert!(got.is_ok());
+
+    // Never during a session.
+    c.send(&Message::SessionStart { session_id: "s1".into(), screen: true, camera: false, mic: false, fps: None, max_dimension: None }).await.unwrap();
+    c.send(&Message::SetupShow {}).await.unwrap();
+    let code = c.recv_until(|m| if let Message::Error { code, .. } = m { Some(code.clone()) } else { None }).await.unwrap();
+    assert_eq!(code, "session_active");
+    let reply = agent::admin_request(&l.admin, "setup.show", None).await.unwrap();
+    assert!(!reply.ok);
+}

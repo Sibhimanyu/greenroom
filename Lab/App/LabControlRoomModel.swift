@@ -258,7 +258,8 @@ final class LabControlRoomModel: ObservableObject {
     func open() {
         guard !opened, !isPreview else { return }
         opened = true
-        hub.$statuses.receive(on: RunLoop.main).sink { [weak self] _ in self?.syncLinks() }.store(in: &bag)
+        // A status can change what a tile says (a permission taken away) without changing any link.
+        hub.$statuses.receive(on: RunLoop.main).sink { [weak self] _ in self?.syncLinks(); self?.objectWillChange.send() }.store(in: &bag)
         // The tiles' agent-update line.
         hub.$updatePhases.map { _ in () }.merge(with: hub.$latestRelease.map { _ in () })
             .receive(on: RunLoop.main).sink { [weak self] in self?.objectWillChange.send() }.store(in: &bag)
@@ -281,6 +282,10 @@ final class LabControlRoomModel: ObservableObject {
 
     /// What a tile says about its device's agent. In a room the button is always faded: the device is in a session.
     func updateDisplay(for tile: LabTile) -> LabUpdateDisplay { hub.updateDisplay(for: tile.id) }
+
+    func permissionNotice(for tile: LabTile) -> String? { hub.permissionNotice(for: tile.id) }
+    func showSetupBlockReason(for tile: LabTile) -> String? { hub.showSetupBlockReason(for: tile.id) }
+    func showSetup(on tile: LabTile) { hub.showSetup(id: tile.id) }
 
     private func connection(of tile: LabTile) -> LabAgentConnection? { hub.connection(for: tile.id) }
 

@@ -20,11 +20,13 @@ struct LabHello: Equatable {
     /// A session is already running (the host is reconnecting).
     var sessionID: String?
     var clockUs: UInt64
+    /// What macOS has allowed on the device; nil until its helper has said (or from an agent older than 0.1.1).
+    var permissions: HelperPermissions? = nil
 }
 
 enum LabAgentMessage: Equatable {
     case hello(LabHello)
-    case status(helperConnected: Bool, sessionID: String?)
+    case status(helperConnected: Bool, sessionID: String?, permissions: HelperPermissions? = nil)
     case error(code: String, message: String, fatal: Bool)
     case clockPong(id: UInt64, t1: UInt64, t2: UInt64, t3: UInt64)
     case sessionStarted(sessionID: String, streams: [String], tAgentUs: UInt64)
@@ -47,14 +49,18 @@ enum LabAgentMessage: Equatable {
               let type = obj["type"] as? String else { return nil }
         func str(_ k: String) -> String? { obj[k] as? String }
         func num(_ o: [String: Any], _ k: String) -> Double? { (o[k] as? NSNumber)?.doubleValue }
+        func permissions() -> HelperPermissions? {
+            guard let o = obj["permissions"], let data = try? JSONSerialization.data(withJSONObject: o) else { return nil }
+            return try? JSONDecoder().decode(HelperPermissions.self, from: data)
+        }
         func uint(_ k: String) -> UInt64? { (obj[k] as? NSNumber).flatMap { $0.int64Value >= 0 ? UInt64($0.int64Value) : nil } }
         switch type {
         case "hello":
             guard let id = str("device_id"), let clock = uint("clock_us") else { return nil }
             return .hello(LabHello(deviceID: id, name: str("name") ?? "Lab device", os: str("os") ?? "", agentVersion: str("agent_version") ?? "",
-                                   helperConnected: (obj["helper_connected"] as? Bool) ?? false, sessionID: str("session_id"), clockUs: clock))
+                                   helperConnected: (obj["helper_connected"] as? Bool) ?? false, sessionID: str("session_id"), clockUs: clock, permissions: permissions()))
         case "status":
-            return .status(helperConnected: (obj["helper_connected"] as? Bool) ?? false, sessionID: str("session_id"))
+            return .status(helperConnected: (obj["helper_connected"] as? Bool) ?? false, sessionID: str("session_id"), permissions: permissions())
         case "error":
             return .error(code: str("code") ?? "unknown", message: str("message") ?? "", fatal: (obj["fatal"] as? Bool) ?? false)
         case "clock.pong":
@@ -90,6 +96,8 @@ enum LabWire {
     static let version = 1
     static let pairDone = #"{"type":"pair.done"}"#
     static let pairCancel = #"{"type":"pair.cancel"}"#
+    /// Opens the set-up window on the device (PROTOCOL.md 6.12).
+    static let setupShow = #"{"type":"setup.show"}"#
     /// Media connections: ask for a key frame / a fresh encoder (WifiCamWire.keyframeMessage, restartMessage).
     static let keyframe = WifiCamWire.keyframeMessage
     static let restart = WifiCamWire.restartMessage

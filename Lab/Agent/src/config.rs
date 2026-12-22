@@ -67,6 +67,9 @@ pub fn service_admin_socket() -> PathBuf {
 pub struct DeviceInfo {
     pub device_id: String,
     pub name: String,
+    /// The last `--name` applied, so a restart with the same flag does not undo a name the tester typed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub flag_name: Option<String>,
 }
 
 impl DeviceInfo {
@@ -75,9 +78,10 @@ impl DeviceInfo {
         if let Ok(bytes) = std::fs::read(&path) {
             let mut info: DeviceInfo = serde_json::from_slice(&bytes)?;
             if let Some(n) = name_override {
-                if info.name != n {
+                if info.flag_name.as_deref() != Some(n) {
                     info.name = n.to_string();
-                    std::fs::write(&path, serde_json::to_vec_pretty(&info)?)?;
+                    info.flag_name = Some(n.to_string());
+                    info.save(dir)?;
                 }
             }
             return Ok(info);
@@ -86,9 +90,14 @@ impl DeviceInfo {
         let mut id = [0u8; 8];
         rand::RngCore::fill_bytes(&mut rand::thread_rng(), &mut id);
         let name = name_override.map(str::to_string).unwrap_or_else(|| gethostname::gethostname().to_string_lossy().into_owned());
-        let info = DeviceInfo { device_id: hex::encode(id), name };
-        std::fs::write(&path, serde_json::to_vec_pretty(&info)?)?;
+        let info = DeviceInfo { device_id: hex::encode(id), name, flag_name: name_override.map(str::to_string) };
+        info.save(dir)?;
         Ok(info)
+    }
+
+    pub fn save(&self, dir: &StateDir) -> Result<()> {
+        std::fs::write(dir.device_file(), serde_json::to_vec_pretty(self)?)?;
+        Ok(())
     }
 }
 
@@ -118,5 +127,16 @@ mod tests {
         let c = DeviceInfo::load_or_create(&dir, Some("Lab Mac 2")).unwrap();
         assert_eq!(c.device_id, a.device_id);
         assert_eq!(c.name, "Lab Mac 2");
+    }
+
+    #[test]
+    fn a_name_the_tester_typed_survives_a_restart_with_the_same_flag() {
+        let d = tempfile::tempdir().unwrap();
+        let dir = StateDir::new(d.path());
+        let mut a = DeviceInfo::load_or_create(&dir, Some("Lab Mac 1")).unwrap();
+        a.name = "Shree\u{2019}s MacBook".into();
+        a.save(&dir).unwrap();
+        assert_eq!(DeviceInfo::load_or_create(&dir, Some("Lab Mac 1")).unwrap().name, a.name);
+        assert_eq!(DeviceInfo::load_or_create(&dir, Some("Lab Mac 9")).unwrap().name, "Lab Mac 9", "a new flag wins");
     }
 }

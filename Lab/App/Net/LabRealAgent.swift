@@ -47,6 +47,7 @@ final class LabRealAgent: LabAgentConnection, @unchecked Sendable {
         var linked = false
         var system = ""
         var agentVersion = ""
+        var permissions: HelperPermissions?
     }
 
     private let env: LabAgentEnvironment
@@ -62,6 +63,8 @@ final class LabRealAgent: LabAgentConnection, @unchecked Sendable {
     private var wantsLink = false
     /// A short link only to read the version off `hello` (Devices), and the link an update holds open across the restart.
     private var peeking = false
+    /// "Show setup" was pressed while there was no link: send it on the next `hello`.
+    private var pendingSetup = false
     private var updating = false
     private var pendingUpdate: LabAgentRelease?
     private var updateGeneration = 0
@@ -103,7 +106,7 @@ final class LabRealAgent: LabAgentConnection, @unchecked Sendable {
     func status() -> LabAgentStatus {
         snapshotLock.lock(); defer { snapshotLock.unlock() }
         return LabAgentStatus(reachable: snapshot.reachable || snapshot.linked, linked: snapshot.linked, system: snapshot.system,
-                              agentVersion: snapshot.agentVersion)
+                              agentVersion: snapshot.agentVersion, permissions: snapshot.permissions)
     }
 
     /// The hub tells the agent where Bonjour found it; nil when it is gone.
@@ -222,6 +225,15 @@ final class LabRealAgent: LabAgentConnection, @unchecked Sendable {
         }
     }
 
+    /// Opens the set-up window on the device's own screen, over the live link or a short one of its own.
+    func showSetup() {
+        queue.async { [self] in
+            if linkedNow { control?.send(text: LabWire.setupShow); return }
+            pendingSetup = true
+            if control == nil, endpoint != nil { peeking = true; openControl() }
+        }
+    }
+
     // MARK: Commands
 
     private func handle(_ command: LabHostCommand) {
@@ -274,7 +286,7 @@ final class LabRealAgent: LabAgentConnection, @unchecked Sendable {
         let before = snapshot
         change(&snapshot)
         let changed = snapshot.reachable != before.reachable || snapshot.linked != before.linked || snapshot.system != before.system
-            || snapshot.name != before.name || snapshot.agentVersion != before.agentVersion
+            || snapshot.name != before.name || snapshot.agentVersion != before.agentVersion || snapshot.permissions != before.permissions
         snapshotLock.unlock()
         if changed { onChange?() }
     }
@@ -379,7 +391,8 @@ final class LabRealAgent: LabAgentConnection, @unchecked Sendable {
         let name = deviceName
         switch message {
         case .hello(let h): handleHello(h)
-        case .status(let helper, let session):
+        case .status(let helper, let session, let permissions):
+            updateSnapshot { $0.permissions = permissions }
             guard var h = hello else { return }
             h.helperConnected = helper; h.sessionID = session
             hello = h
@@ -419,9 +432,10 @@ final class LabRealAgent: LabAgentConnection, @unchecked Sendable {
 
     private func handleHello(_ h: LabHello) {
         helloTimeout?.cancel(); helloTimeout = nil
+        if pendingSetup { pendingSetup = false; control?.send(text: LabWire.setupShow) }
         if peeking {
             // Just long enough to hear the version (and, right behind it, a rollback the device still has to report).
-            updateSnapshot { $0.agentVersion = h.agentVersion; if !h.name.isEmpty { $0.name = h.name } }
+            updateSnapshot { $0.agentVersion = h.agentVersion; $0.permissions = h.permissions; if !h.name.isEmpty { $0.name = h.name } }
             queue.asyncAfter(deadline: .now() + 0.5) { [weak self] in
                 self?.dropPeek()
             }
@@ -433,6 +447,7 @@ final class LabRealAgent: LabAgentConnection, @unchecked Sendable {
         startPinging()
         updateSnapshot {
             $0.agentVersion = h.agentVersion
+            $0.permissions = h.permissions
             $0.linked = true; $0.reachable = true; $0.system = LabInputWords.system(os: h.os)
             if !h.name.isEmpty { $0.name = h.name }
         }

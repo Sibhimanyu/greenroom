@@ -196,6 +196,12 @@ extension HostMessage: Codable {
     }
 }
 
+/// The five macOS permissions the tester's Mac can give the helper (`helper.permissions`, and `permissions` in the
+/// host's `hello` and `status`). `mic` and `input` are the wire names of Microphone and Input Monitoring.
+struct HelperPermissions: Codable, Equatable {
+    var screen = false, camera = false, mic = false, accessibility = false, input = false
+}
+
 /// What the pairing card shows next (`pairing.update.state`).
 enum HelperPairingState: String, Codable, Equatable {
     case wrongCode = "wrong_code"
@@ -217,6 +223,10 @@ enum ToHelper: Equatable {
     case pairingUpdate(state: HelperPairingState, triesLeft: Int?)
     /// Show this device's name and the tester's label for a few seconds.
     case identify(deviceName: String, testerLabel: String)
+    /// Open the "Allow Greenroom Lab on this Mac" window (ignored during a session, and when nothing is missing).
+    case setupShow
+    /// This Mac's name on the lab network and whether a control room is paired with it (the set-up window's step 2).
+    case deviceState(name: String, paired: Bool)
 }
 
 extension ToHelper: Codable {
@@ -239,6 +249,8 @@ extension ToHelper: Codable {
         case "pairing.hide": self = .pairingHide
         case "pairing.update":
             self = .pairingUpdate(state: try c.decode(HelperPairingState.self, forKey: key("state")), triesLeft: try c.decodeIfPresent(Int.self, forKey: key("tries_left")))
+        case "setup.show": self = .setupShow
+        case "device.state": self = .deviceState(name: try c.decode(String.self, forKey: key("name")), paired: try c.decode(Bool.self, forKey: key("paired")))
         case "identify":
             self = .identify(deviceName: try c.decode(String.self, forKey: key("device_name")), testerLabel: try c.decodeIfPresent(String.self, forKey: key("tester_label")) ?? "")
         case let other:
@@ -263,6 +275,8 @@ extension ToHelper: Codable {
         case let .pairingUpdate(state, triesLeft):
             try put("type", "pairing.update"); try put("state", state)
             if let triesLeft { try put("tries_left", triesLeft) }
+        case .setupShow: try put("type", "setup.show")
+        case let .deviceState(name, paired): try put("type", "device.state"); try put("name", name); try put("paired", paired)
         case let .identify(deviceName, testerLabel):
             try put("type", "identify"); try put("device_name", deviceName); try put("tester_label", testerLabel)
         }
@@ -312,6 +326,10 @@ enum FromHelper: Equatable {
     case captureState(device: String, status: HelperCaptureStatus, detail: String?)
     case streamText(stream: String, text: HelperMediaText)
     case relay(HostMessage)
+    /// Which permissions are allowed; sent after `helper.hello` and whenever that changes.
+    case permissions(HelperPermissions)
+    /// The tester typed a new name for this Mac.
+    case rename(name: String)
 }
 
 extension FromHelper: Codable {
@@ -327,6 +345,8 @@ extension FromHelper: Codable {
             self = .captureState(device: try c.decode(String.self, forKey: key("device")), status: try c.decode(HelperCaptureStatus.self, forKey: key("status")),
                                  detail: try c.decodeIfPresent(String.self, forKey: key("detail")))
         case "stream.text": self = .streamText(stream: try c.decode(String.self, forKey: key("stream")), text: try c.decode(HelperMediaText.self, forKey: key("text")))
+        case "helper.permissions": self = .permissions(try HelperPermissions(from: decoder))
+        case "device.rename": self = .rename(name: try c.decode(String.self, forKey: key("name")))
         case "relay": self = .relay(try c.decode(HostMessage.self, forKey: key("message")))
         case let other:
             throw DecodingError.dataCorruptedError(forKey: key("type"), in: c, debugDescription: "unknown helper message \(other)")
@@ -345,6 +365,8 @@ extension FromHelper: Codable {
             if let detail { try put("detail", detail) }
         case let .streamText(stream, text): try put("type", "stream.text"); try put("stream", stream); try put("text", text)
         case let .relay(message): try put("type", "relay"); try put("message", message)
+        case let .permissions(p): try put("type", "helper.permissions"); try p.encode(to: encoder)
+        case let .rename(name): try put("type", "device.rename"); try put("name", name)
         }
     }
 }

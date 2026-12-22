@@ -1,5 +1,7 @@
 # Setting up a Greenroom Lab
 
+The admin reference. The friendly path, with pictures, is https://sibhimanyu.github.io/greenroom/lab/ (`docs/lab/index.html`).
+
 How to put a lab together: one control-room Mac running Greenroom Lab and up to four tester devices, each running `grlab` and the session helper, on the same Wi-Fi. Spec: `docs/specs/lab.md`. The wire contract: `Lab/Agent/PROTOCOL.md`.
 
 **Status, in one line:** the host and the device software are built and the pieces are tested together on one Mac over loopback. Nothing here has been run on a real lab (real service install over sudo, real permissions, several Macs on one Wi-Fi). Read "Verified and not" before you trust a result.
@@ -39,11 +41,11 @@ Options, as environment variables placed after `sudo` (for example `curl ... | s
 | Variable | Meaning |
 |---|---|
 | `GRLAB_NAME` | the name shown in Bonjour and on the host (default: the Mac's name) |
-| `GRLAB_VERSION=0.1.0` | install that version instead of the newest |
-| `GRLAB_TARBALL=/path/grlab-macos-0.1.0.tar.gz` | install from a local file (offline labs). A `.sha256` beside it is checked if present |
+| `GRLAB_VERSION=0.1.1` | install that version instead of the newest |
+| `GRLAB_TARBALL=/path/grlab-macos-0.1.1.tar.gz` | install from a local file (offline labs). A `.sha256` beside it is checked if present |
 | `GRLAB_DRY_RUN=1` | print every action and change nothing (no root needed) |
 
-Then: allow the helper in System Settings (next section), then pair it from Greenroom Lab (section 4). Remove everything with `sudo grlab uninstall` (`--purge` also forgets the identity and the trust store).
+It prints four numbered steps. Then a set-up window opens on the tester Mac: **Allow all** (the permissions, below), then pair it from Greenroom Lab (section 4). Remove everything with `sudo grlab uninstall` (`--purge` also forgets the identity and the trust store).
 
 ### The manual way
 
@@ -54,10 +56,10 @@ source ~/.cargo/env
 Lab/scripts/package-agent.sh                              # .build/lab-agent/grlab-macos-<version>.tar.gz (+ .sha256): grlab (arm64 + x86_64) and GreenroomLabHelper.app
 ```
 
-Copy the tarball to the tester Mac and either run the installer on it (`sudo GRLAB_TARBALL=/path/grlab-macos-0.1.0.tar.gz sh docs/lab/install.sh`) or by hand:
+Copy the tarball to the tester Mac and either run the installer on it (`sudo GRLAB_TARBALL=/path/grlab-macos-0.1.1.tar.gz sh docs/lab/install.sh`) or by hand:
 
 ```sh
-mkdir grlab-pkg && tar -xzf grlab-macos-0.1.0.tar.gz -C grlab-pkg && cd grlab-pkg
+mkdir grlab-pkg && tar -xzf grlab-macos-0.1.1.tar.gz -C grlab-pkg && cd grlab-pkg
 sudo ./grlab install --name "Lab Mac 1" --dry-run     # read what it will do first
 sudo ./grlab install --name "Lab Mac 1"                # copies grlab and the helper app (found beside it) into place, loads the jobs
 ```
@@ -78,7 +80,7 @@ A laptop whose agent is from before this feature needs the install command once.
 
 ### Permissions on the tester Mac
 
-The helper needs these. The first three prompt on first use; Screen Recording and Accessibility must be switched on by hand in System Settings > Privacy & Security, for **Greenroom Lab Helper**:
+The helper needs these, and its set-up window asks for each. Camera and Microphone have a macOS prompt; Screen Recording, Accessibility and Input Monitoring are a switch for **Greenroom Lab Helper** in System Settings > Privacy & Security, which the window opens. The first three rows are required. Reopen the window with `grlab setup` on the tester Mac, or **Show setup** on its Devices tile; `sudo grlab status` lists the state of each. If the helper is not in a list, log out and in once.
 
 | Permission | Needed for | Without it |
 |---|---|---|
@@ -96,8 +98,8 @@ The helper needs these. The first three prompt on first use; Screen Recording an
 
 ## 4. Pairing
 
-1. On the tester Mac the agent is already running and announcing itself. On the control room: Devices. The tester Mac appears under "Found on the network" with a **Pair** button.
-2. Click **Pair**. A white card appears in the middle of the **tester's screen**: "Pairing with <control-room name>" and a 6-digit code, with a countdown (5 minutes). The code is shown only there; it is never sent to the control room.
+1. On the tester Mac the agent is already running and announcing itself, and the set-up window is on "Now pair this Mac". On the control room: Devices. The tester Mac appears under Nearby with a **Pair** button ("Setting up permissions…" until the required ones are allowed; pairing works either way).
+2. Click **Pair**. The code appears in the set-up window; if that window is closed, a white card appears in the middle of the **tester's screen**: "Pairing with <control-room name>" and a 6-digit code, with a countdown (5 minutes). The code is shown only there; it is never sent to the control room.
 3. The Pair sheet on the control room says "Type the code shown on <device>'s screen". Type it, Pair. **Three wrong codes close the window** (the card goes away; click Pair again for a new code). Cancel closes the window and hides the card.
 4. Success: the device appears in Devices with its name and the card disappears. The two Macs now remember each other's certificate fingerprint; nothing else can connect to the agent, and the host will connect to nothing else.
 5. If the device cannot show a code (nobody is signed in on it, or the helper is not running or not allowed yet) the sheet says so and tells you to run `sudo grlab pair` on the device; type the code it prints instead (add `--user` or `--state-dir DIR` only for a development agent).
@@ -116,6 +118,7 @@ New session > pick the paired devices > start. Then per tile: marks, talk, take 
 - The agent's own Rust tests and the helper's tests.
 
 **Not verified (needs a real lab):**
+- The set-up window on a real Mac: the permission prompts, the System Settings panes, noticing a grant and restarting, `grlab setup`, and the installer's finish text under sudo.
 - `grlab install` for real, `launchctl`, starting at boot.
 - A real update on a real Mac (root swap, restart, rollback under launchd, privacy permissions afterwards). The update path is tested with a temp install root and a stubbed `launchctl`.
 - Bonjour between two real Macs on one Wi-Fi and the host's `NWBrowser` against it.

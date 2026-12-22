@@ -30,6 +30,8 @@ targets:
     sources:
       - path: Sources
       - path: Resources                                       # the asset catalog: the Greenroom Lab icon on the tester-screen card
+      - path: ../../App/Shims/Brand.swift                     # Lab's brand tokens (the setup window), backed by AccentColor
+        group: LabShims
       # ---- Greenroom, compiled in place from ../../../App ----
       - path: ../../../App/UI/Glass.swift                     # GreenroomGlassAppKit.makeBacking: the card's glass (NSGlassEffectView on 26)
       - path: ../../../App/WifiCam/WifiCamWire.swift          # the media frame format (header, avcC parsing)
@@ -56,8 +58,10 @@ targets:
         INFOPLIST_KEY_NSCameraUsageDescription: Greenroom Lab sends this device's camera picture to the control room during a test session.
         INFOPLIST_KEY_NSMicrophoneUsageDescription: Greenroom Lab sends this device's microphone to the control room during a test session.
         CODE_SIGN_ENTITLEMENTS: Support/helper.entitlements
-        MARKETING_VERSION: "0.1.0"
-        CURRENT_PROJECT_VERSION: "1"
+        MARKETING_VERSION: "0.1.1"
+        CURRENT_PROJECT_VERSION: "2"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
 
   grlab-helperTests:
     type: bundle.unit-test

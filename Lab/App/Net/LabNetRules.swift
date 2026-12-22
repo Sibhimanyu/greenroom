@@ -219,16 +219,19 @@ enum LabReconnectRules {
 struct LabDiscoveredDevice: Equatable, Identifiable {
     var id: String
     var name: String
+    /// The device says it still lacks a permission it needs (`setup=1`).
+    var settingUp = false
 }
 
 enum LabDiscoveryRules {
     static let serviceType = "_greenroomlab._tcp"
 
-    /// The TXT record is exactly `id`, `name`, `v` (PROTOCOL.md section 1). Nil for a record that is not a lab agent of this version.
+    /// The TXT record is `id`, `name`, `v`, and `setup=1` while the device is still being set up (PROTOCOL.md section 1). Nil for a record that is not a lab agent of this version.
     static func parse(txt: [String: String]) -> LabDiscoveredDevice? {
         guard txt["v"] == "1", let id = txt["id"], id.count == 16, id.utf8.allSatisfy({ ($0 >= 0x30 && $0 <= 0x39) || ($0 >= 0x61 && $0 <= 0x66) }) else { return nil }
         let name = (txt["name"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        return LabDiscoveredDevice(id: id, name: String(name.prefix(60)).isEmpty ? "Lab device" : String(name.prefix(60)))
+        return LabDiscoveredDevice(id: id, name: String(name.prefix(60)).isEmpty ? "Lab device" : String(name.prefix(60)),
+                                   settingUp: txt["setup"] == "1")
     }
 }
 

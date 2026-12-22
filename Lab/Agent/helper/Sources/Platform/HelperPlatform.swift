@@ -76,7 +76,28 @@ protocol TalkPlaying: AnyObject {
     func stop()
 }
 
+/// The permissions and the window that asks for them. One per helper (not per connection).
+protocol PermissionSetup: AnyObject {
+    /// What is allowed now, for this process.
+    var permissions: HelperPermissions { get }
+    /// Called on any thread when `permissions` changes. The newest controller takes it over.
+    var onPermissionsChange: ((HelperPermissions) -> Void)? { get set }
+    /// The tester saved a new name in the window.
+    var onRename: ((String) -> Void)? { get set }
+    /// Called when whether the window shows the pairing code itself has changed.
+    var onPairingPlaceChange: (() -> Void)? { get set }
+    /// Opens the window, unless a session is running or nothing is left to do.
+    func show()
+    /// What the agent says about this Mac.
+    func setDevice(name: String, paired: Bool)
+    /// The pairing in progress (nil: none). True: the window shows it, so no overlay card is needed.
+    func presentPairing(_ card: PairingCard?) -> Bool
+    /// A session closes the window and keeps it closed.
+    func setSessionActive(_ active: Bool)
+}
+
 protocol HelperPlatform: AnyObject {
+    var setup: PermissionSetup { get }
     /// The captured display in global points, and in pixels.
     var displayFrame: CGRect { get }
     var displayPixels: CGSize { get }

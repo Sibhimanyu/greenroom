@@ -17,7 +17,7 @@ the Swift session helper on the tester device (section 9).
 | Port | TCP **8770** by default (`grlab run --port`), advertised in Bonjour. Never 8742/8743 (the phone camera). |
 | Network | The ordinary network the Macs are already on (the same Wi-Fi as everything else): the agent listens on all interfaces, nothing is pinned. Traffic is protected by the pinned mutual TLS of section 2, not by where it flows. Video shares that network with whatever the tester is testing. |
 | Discovery | Bonjour `_greenroomlab._tcp` on every interface; the advert's addresses follow the Mac's. |
-| TXT record | exactly `id` (opaque 16 hex chars), `name` (display name, 60 chars max), `v` (protocol version, `1`). Nothing else. |
+| TXT record | exactly `id` (opaque 16 hex chars), `name` (display name, 60 chars max), `v` (protocol version, `1`), and `setup=1` only while a required permission (screen, camera, mic) is not allowed. Nothing else. |
 | Instance / host name | `grlab-<first 8 of id>` / `grlab-<first 8 of id>.local.`. Never the machine's own name. |
 
 Advertising proves only that a device exists. Every connection except pairing is refused without a paired key (the TLS handshake admits any certificate; the agent then answers `not_paired` on anything but the `pair` stream).
@@ -195,18 +195,20 @@ Agent's first message after `open` is `hello`. Everything is JSON text. `->` hos
 
 ```json
 <- {"type":"hello","v":1,"device_id":"913276a17af9ae91","name":"Lab Mac 1","os":"macos","agent_version":"0.1.0",
-    "helper_connected":true,"session_id":null,"clock_us":48213377}
+    "helper_connected":true,"session_id":null,"clock_us":48213377,
+    "permissions":{"screen":true,"camera":true,"mic":true,"accessibility":false,"input":false}}
 ```
 
 * `session_id` non-null: a session is already running (the host reconnected); resume by opening media streams for it.
 * `clock_us`: the agent's monotonic clock now, a rough first offset sample.
+* `permissions`: what macOS has allowed the helper (6.12). Left out until the helper has reported it, and by agents older than 0.1.1.
 
 ```json
 <- {"type":"status","helper_connected":true,"session_id":"s1"}
 <- {"type":"error","code":"busy","message":"...","fatal":true}
 ```
 
-`status` is pushed when the helper connects or disconnects. `error.fatal=true` means the agent closes next.
+`status` is pushed when the helper connects or disconnects and when the permissions change; it carries the same `permissions` object as `hello`. `error.fatal=true` means the agent closes next.
 Codes: `version`, `not_paired`, `unpaired`, `busy`, `replaced`, `silent`, `expected_open`, `bad_message`,
 `unknown_type`, `invalid` (field out of range; message says which), `no_session`, `session_active`,
 `helper_unavailable`.
@@ -355,6 +357,14 @@ Nothing updates by itself: the host asks, after the person presses **Update**.
 * After a reconnect during an update the agent repeats the current `agent.update.progress` after `hello`.
 * An agent from before this message answers `error{code:"unknown_type"}`: it needs the install command once.
 
+### 6.12 Set-up window on request
+
+```json
+-> {"type":"setup.show"}
+```
+
+The agent tells the helper (`setup.show`, section 9) to open its set-up window on the tester's screen. Refused with `error{code:"session_active"}` while a session runs (the window never opens over a test) and `helper_unavailable` without a helper. There is no success reply; progress shows as changes in `permissions`.
+
 ## 7. Safety: a host that goes quiet
 
 When the host link has been lost for **10 s** while a session runs, the agent stops capture and ends the session (`grlab` logs it):
@@ -415,6 +425,8 @@ Service to helper:
 {"type":"pairing.update","state":"closed"}
 {"type":"pairing.hide"}
 {"type":"identify","device_name":"Lab-04","tester_label":"Tester 2"}
+{"type":"device.state","name":"Lab-04","paired":false}
+{"type":"setup.show"}
 {"type":"forward","message":{"type":"mark.begin","id":"m1","tool":"pen","color":"#FF3B30","points":[{"x":0.1,"y":0.2}]}}
 ```
 
@@ -427,6 +439,9 @@ Service to helper:
   `pairing.hide` removes it at once, with no message: the admin command `grlab pair` replacing the window, or shutdown. The service also hides it if the
   helper link closes. In `--selftest` the synthetic overlay prints `SELFTEST {"event":"pairing.show","code":...}` (for tests only; a
   real helper never prints or logs the code).
+* `device.state`: the name the control room sees and whether any host is paired; sent after the helper connects and when either changes. The set-up window uses it for its Pair and Ready steps. It is sent after a mid-session `capture.start`, so the window cannot open over a session.
+* `setup.show` (6.12, or `grlab setup`): open the set-up window.
+* While the set-up window is on its Pair step it shows the pairing code itself, and the overlay card is not drawn.
 * `identify` (from the host's control `identify`, 6.10): a card with the device name and the tester label for 3 s. It shows over a
   pairing card, which comes back after it.
 * The card, the calibration dim and the dot all live in the one overlay panel, so the capture exclusion that covers marks covers them.
@@ -443,11 +458,15 @@ Helper to service:
  "capabilities":{"screen":true,"camera":true,"mic":true,"speaker":true,"overlay":true,"input_log":true,"input_inject":true}}
 {"type":"capture.state","device":"screen","status":"running","detail":"Built-in Retina Display"}
 {"type":"capture.state","device":"camera","status":"denied"}
+{"type":"helper.permissions","screen":false,"camera":true,"mic":true,"accessibility":false,"input":false}
+{"type":"device.rename","name":"Lab-04"}
 {"type":"stream.text","stream":"screen","text":{"type":"config","codec":"avc1.64001f","width":1920,"height":1080,"description":"<b64>"}}
 {"type":"relay","message":{"type":"input.event","t":48999000,"kind":"click","x":0.4,"y":0.6,"button":"left"}}
 {"type":"relay","message":{"type":"control.started","control_id":"c1"}}
 ```
 
+* `helper.permissions`: sent after `helper.hello` and on every change.
+* `device.rename`: the name typed in the set-up window; the agent saves it in its config, re-announces itself and answers with `device.state`.
 * `capture.state.status`: `running|stopped|denied|unavailable`; the service turns these into `device.connected` / `device.lost`.
 * `stream.text.text` is any section-8 text message (`config`, `audio`, `audioOff`); the service keeps the latest per stream and
   sends it to hosts as they connect.
@@ -486,9 +505,10 @@ microseconds since the agent process started. The host maps them onto its take c
 
 ## 11. Local admin commands (`grlab`)
 
-`grlab pair | status | unpair <host>` talk to the running agent over an owner-only Unix socket
+`grlab pair | status | setup | unpair <host>` talk to the running agent over an owner-only Unix socket
 (`/var/run/greenroomlab/admin.sock`) with one JSON line each way: `{"cmd":"pair.open"}`, `{"cmd":"status"}`,
-`{"cmd":"unpair","host":"Control room A"}` answered by `{"ok":true,"data":{...}}` or `{"ok":false,"error":"..."}`.
+`{"cmd":"unpair","host":"Control room A"}` `{"cmd":"setup.show"}` answered by `{"ok":true,"data":{...}}` or `{"ok":false,"error":"..."}`.
+`status` includes `permissions` when known. `grlab setup` run without root cannot reach the socket, so it asks the helper directly (`GreenroomLabHelper --show-setup`).
 This is not a network interface; the host never uses it.
 
 ## 12. What the Swift host must do (checklist)

@@ -18,6 +18,8 @@ struct LabFoundDevice: Equatable, Identifiable {
     var id: String
     var name: String
     var endpoint: NWEndpoint
+    /// It says it still lacks a permission it needs.
+    var settingUp = false
 }
 
 @MainActor
@@ -31,6 +33,8 @@ final class LabDeviceHub: ObservableObject {
     @Published private(set) var updatePhases: [String: LabUpdatePhase] = [:]
     /// The devices of the open control room: they are not offered an update.
     @Published var sessionDevices: Set<String> = []
+    /// The device paired a moment ago: its tile says it is ready and where to start.
+    @Published private(set) var justPaired: String?
     private var updateTimers: [String: Task<Void, Never>] = [:]
     private let releases: LabReleaseCheck?
 
@@ -96,6 +100,26 @@ final class LabDeviceHub: ObservableObject {
     func devicesOpened() {
         checkForUpdates()
         agents.forEach { $0.refreshVersion() }
+    }
+
+    // MARK: Permissions on the device
+
+    /// "Needs permission on this Mac: ...", nil when nothing is missing or the device has not said.
+    func permissionNotice(for id: String) -> String? { SetupRules.hostNotice(statuses[id]?.permissions) }
+
+    func showSetupBlockReason(for id: String) -> String? {
+        LabDeviceRules.showSetupBlockReason(name: paired.first { $0.id == id }?.name ?? "That device",
+                                            link: LabDeviceRules.link(for: statuses[id]), inSession: sessionDevices.contains(id))
+    }
+
+    func showSetup(id: String) {
+        guard showSetupBlockReason(for: id) == nil else { return }
+        agents.first { $0.deviceID == id }?.showSetup()
+    }
+
+    /// A device with something missing and no open link is asked again, so its tile clears once the tester has allowed it.
+    func recheckPermissions() {
+        for agent in agents where permissionNotice(for: agent.deviceID) != nil { agent.refreshVersion() }
     }
 
     private func updateBlockReason(for id: String) -> String? {
@@ -183,7 +207,7 @@ final class LabDeviceHub: ObservableObject {
     }
 
     private func discoveryChanged(_ results: [LabDiscovery.Found]) {
-        found = results.map { LabFoundDevice(id: $0.device.id, name: $0.device.name, endpoint: $0.endpoint) }
+        found = results.map { LabFoundDevice(id: $0.device.id, name: $0.device.name, endpoint: $0.endpoint, settingUp: $0.device.settingUp) }
         // Tell each agent where it is now (or that it is gone); one that has just appeared is asked its version.
         for agent in agents {
             agent.setEndpoint(found.first { $0.id == agent.deviceID }?.endpoint)
@@ -245,8 +269,18 @@ final class LabDeviceHub: ObservableObject {
             paired = LabDeviceRules.removing(id: entry.id, from: paired) + [entry]
             store.save(paired)
             agents.append(makeAgent(entry))
+            agents.last?.refreshVersion()
             refreshStatuses()
+            noteJustPaired(entry.id)
             return .paired
+        }
+    }
+
+    private func noteJustPaired(_ id: String) {
+        justPaired = id
+        Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 30_000_000_000)
+            if self?.justPaired == id { self?.justPaired = nil }
         }
     }
 

@@ -151,6 +151,9 @@ final class LabNetRulesTests: XCTestCase {
         XCTAssertEqual(LabDiscoveryRules.parse(txt: ["id": "913276a17af9ae91", "v": "1"])?.name, "Lab device")
         XCTAssertEqual(LabDiscoveryRules.parse(txt: ["id": "913276a17af9ae91", "name": String(repeating: "n", count: 90), "v": "1"])?.name.count, 60)
         XCTAssertEqual(LabDiscoveryRules.serviceType, "_greenroomlab._tcp")
+        XCTAssertEqual(ok?.settingUp, false)
+        XCTAssertEqual(LabDiscoveryRules.parse(txt: ["id": "913276a17af9ae91", "name": "x", "v": "1", "setup": "1"])?.settingUp, true,
+                       "a device still missing a permission says so")
     }
 
     // MARK: Take control input

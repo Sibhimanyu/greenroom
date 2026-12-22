@@ -11,6 +11,7 @@ use labagent::agent::{self, AgentConfig};
 use labagent::config::{self, StateDir, DEFAULT_PORT};
 use labagent::service::{self, InstallOptions};
 use labagent::commands::{CommandRunner, SystemRunner};
+use labagent::protocol::Permissions;
 use labagent::transport::BindSpec;
 use labagent::update::UpdateEnv;
 
@@ -61,6 +62,8 @@ enum Cmd {
     Pair,
     /// Show the agent's state: pairing, hosts, helper, session.
     Status,
+    /// Open the "Allow Greenroom Lab on this Mac" window on this screen (when permissions are missing).
+    Setup,
     /// Forget a paired host (by name, id or fingerprint); its key stops working at once.
     Unpair { host: String },
     /// Print the end of the agent's log.
@@ -219,6 +222,33 @@ async fn real_main() -> Result<()> {
             print_status(&s);
             Ok(())
         }
+        Cmd::Setup => {
+            // With sudo, ask the agent (it asks the helper). Without it the admin socket is closed to us, so the helper
+            // app itself posts the request to the running helper in this login session.
+            match agent::admin_request(&t.admin_socket, "setup.show", None).await {
+                Ok(r) => {
+                    let d = ok_data(r)?;
+                    let allowed = serde_json::from_value::<Permissions>(d["permissions"].clone()).ok();
+                    if allowed.is_some_and(|p| p.summary().iter().all(|l| l.ends_with(" allowed") && !l.contains("NOT"))) {
+                        println!("Everything is already allowed.");
+                    } else {
+                        println!("The setup window is open on this Mac's screen.");
+                    }
+                    Ok(())
+                }
+                Err(e) => {
+                    if is_root() || !std::path::Path::new(service::DEFAULT_HELPER).exists() {
+                        return Err(e);
+                    }
+                    let ok = std::process::Command::new(service::DEFAULT_HELPER).arg("--show-setup").status()?.success();
+                    if !ok {
+                        return Err(e);
+                    }
+                    println!("Asked the helper to open the setup window (it stays closed when nothing is missing).");
+                    Ok(())
+                }
+            }
+        }
         Cmd::Unpair { host } => {
             let d = ok_data(agent::admin_request(&t.admin_socket, "unpair", Some(host)).await?)?;
             println!("Unpaired: {}", d["removed"]);
@@ -311,6 +341,18 @@ fn print_status(s: &serde_json::Value) {
     println!("Helper     {}", if s["helper_connected"].as_bool().unwrap_or(false) { "connected" } else { "not running" });
     println!("Host       {}", if s["host_connected"].as_bool().unwrap_or(false) { "connected" } else { "none connected" });
     println!("Session    {}", s["session"].as_str().unwrap_or("none"));
+    match serde_json::from_value::<Permissions>(s["permissions"].clone()) {
+        Ok(p) => {
+            println!("Permissions:");
+            for line in p.summary() {
+                println!("  {line}");
+            }
+            if !p.required_allowed() {
+                println!("  Run  grlab setup  and click Allow all on this Mac.");
+            }
+        }
+        Err(_) => println!("Permissions unknown (the helper has not reported yet)"),
+    }
     let p = &s["pairing"];
     if p["open"].as_bool().unwrap_or(false) {
         println!("Pairing    open, {} s left", p["remaining_s"]);

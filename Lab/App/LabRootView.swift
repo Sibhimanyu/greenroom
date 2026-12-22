@@ -38,7 +38,7 @@ struct LabRootView: View {
         }
         .sheet(isPresented: $model.showingGuide) {
             VStack(spacing: 0) {
-                LabSetupGuide()
+                LabSetupGuide().padding([.horizontal, .top], 24)
                 HStack { Spacer(); Button("Done") { model.showingGuide = false }.keyboardShortcut(.defaultAction) }.padding(16)
             }
             .frame(width: 520)

@@ -9,7 +9,9 @@ import CoreAudio
 import Foundation
 
 final class RealPlatform: HelperPlatform {
-    var helperVersion: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.0" }
+    let permissionSetup = HelperSetupCoordinator()
+    var setup: PermissionSetup { permissionSetup }
+    var helperVersion: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.1" }
 
     var displayFrame: CGRect { CGDisplayBounds(CGMainDisplayID()) }
     var displayPixels: CGSize { CGSize(width: CGDisplayPixelsWide(CGMainDisplayID()), height: CGDisplayPixelsHigh(CGMainDisplayID())) }

@@ -18,15 +18,20 @@ struct LabPairedTile: Identifiable, Equatable {
     var thumbnail: CGImage?
     var pairedAt: Double
     var update: LabUpdateDisplay = .none
+    /// "Needs permission on this Mac: ..." when the device says something is off.
+    var setupNotice: String?
+    var setupReason: String?
+    var justPaired = false
 
     static func == (a: LabPairedTile, b: LabPairedTile) -> Bool {
-        a.id == b.id && a.name == b.name && a.chip == b.chip && a.system == b.system && a.pairedAt == b.pairedAt && a.update == b.update && (a.thumbnail == nil) == (b.thumbnail == nil)
+        a.id == b.id && a.name == b.name && a.chip == b.chip && a.system == b.system && a.pairedAt == b.pairedAt && a.update == b.update && (a.thumbnail == nil) == (b.thumbnail == nil) && a.setupNotice == b.setupNotice && a.setupReason == b.setupReason && a.justPaired == b.justPaired
     }
 }
 
 struct LabNearbyRow: Identifiable, Equatable {
     var id: String
     var name: String
+    var settingUp = false
 }
 
 struct LabDevicesPage: View {
@@ -39,6 +44,7 @@ struct LabDevicesPage: View {
     var showGuide: () -> Void = {}
     var identifyReason: String?
     var update: (LabPairedTile) -> Void = { _ in }
+    var showSetup: (LabPairedTile) -> Void = { _ in }
 
     @State private var info: String?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -65,7 +71,7 @@ struct LabDevicesPage: View {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 230, maximum: 320), spacing: 16, alignment: .top)], alignment: .leading, spacing: 16) {
                 ForEach(paired) { tile in
                     LabDeviceTileView(tile: tile, info: $info, rename: rename, identify: identify, remove: remove, identifyReason: identifyReason,
-                                      update: update)
+                                      update: update, showSetup: showSetup)
                         .transition(reduceMotion ? .opacity : .asymmetric(insertion: .opacity.combined(with: .offset(y: 12)), removal: .opacity))
                 }
             }
@@ -94,7 +100,8 @@ struct LabDevicesPage: View {
                             Image(systemName: "laptopcomputer").font(.system(size: 17)).foregroundStyle(.secondary).frame(width: 26)
                             VStack(alignment: .leading, spacing: 1) {
                                 Text(row.name).font(.system(size: 13, weight: .semibold))
-                                Text("Not paired yet").font(.system(size: 11)).foregroundStyle(.secondary)
+                                Text(LabDeviceRules.nearbyDetail(settingUp: row.settingUp)).font(.system(size: 11))
+                                    .foregroundStyle(row.settingUp ? AnyShapeStyle(Color.labAmberText) : AnyShapeStyle(.secondary))
                             }
                             Spacer(minLength: 8)
                             Button("Pair") { pair(row.id) }
@@ -129,6 +136,9 @@ struct LabDeviceTileView: View {
     var remove: (LabPairedTile) -> Void
     var identifyReason: String?
     var update: (LabPairedTile) -> Void = { _ in }
+    var showSetup: (LabPairedTile) -> Void = { _ in }
+
+    private var hasFooter: Bool { tile.update != .none || tile.setupNotice != nil || tile.justPaired }
 
     private var connected: Bool { tile.chip.dot == .connected }
 
@@ -141,8 +151,8 @@ struct LabDeviceTileView: View {
                     LabChipView(chip: tile.chip)
                 }
                 .padding(.horizontal, 4).padding(.bottom, 2)
-                // Room for the update line, drawn over the tile below (a button cannot sit inside the tile's button).
-                if tile.update != .none { updateRow.hidden().accessibilityHidden(true) }
+                // Room for the lines drawn over the tile below (a button cannot sit inside the tile's button).
+                if hasFooter { footer.hidden().accessibilityHidden(true) }
             }
             .padding(8)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -150,7 +160,7 @@ struct LabDeviceTileView: View {
         }
         .greenroomTile(role: .choice(selected: false), radius: 14)
         .overlay(alignment: .topTrailing) { menu.padding(14) }
-        .overlay(alignment: .bottomLeading) { if tile.update != .none { updateRow.padding(8) } }
+        .overlay(alignment: .bottomLeading) { if hasFooter { footer.padding(8) } }
         .popover(isPresented: Binding(get: { info == tile.id }, set: { if !$0 && info == tile.id { info = nil } }), arrowEdge: .bottom) {
             LabDeviceInfoView(name: tile.name, chip: tile.chip, system: tile.system, pairedAt: tile.pairedAt)
         }
@@ -160,10 +170,25 @@ struct LabDeviceTileView: View {
         .accessibilityHint("Opens the device's details")
     }
 
-    private var updateRow: some View {
-        LabUpdateRow(display: tile.update, deviceName: tile.name) { update(tile) }
-            .padding(.horizontal, 4).padding(.bottom, 2)
-            .frame(maxWidth: .infinity, alignment: .leading)
+    private var footer: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if let notice = tile.setupNotice {
+                LabSetupNotice(notice: notice, deviceName: tile.name, reason: tile.setupReason) { showSetup(tile) }
+            } else if tile.justPaired {
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 5) {
+                        Image(systemName: "checkmark.circle.fill").font(.system(size: 11))
+                        Text(LabDeviceRules.readyWords).font(.system(size: 11.5, weight: .semibold))
+                    }
+                    .foregroundStyle(Brand.text)
+                    Text(LabDeviceRules.startHint).font(.system(size: 11)).foregroundStyle(.secondary)
+                }
+                .accessibilityElement(children: .combine)
+            }
+            if tile.update != .none { LabUpdateRow(display: tile.update, deviceName: tile.name) { update(tile) } }
+        }
+        .padding(.horizontal, 4).padding(.bottom, 2)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var thumbnail: some View {
@@ -233,6 +258,28 @@ struct LabDeviceInfoView: View {
     }
 }
 
+// MARK: Permissions on the device
+
+/// What is off on the device, in amber, and the button that opens its set-up window there.
+struct LabSetupNotice: View {
+    let notice: String
+    let deviceName: String
+    var reason: String?
+    var show: () -> Void = {}
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(notice).font(.system(size: 11)).foregroundStyle(Color.labAmberText)
+                .fixedSize(horizontal: false, vertical: true)
+            Button(LabDeviceRules.showSetupTitle(name: deviceName), action: show)
+                .buttonStyle(.bordered).controlSize(.small).lineLimit(1)
+                .unavailable(because: reason)
+                .help(reason ?? "Opens the set-up window on \(deviceName)")
+        }
+        .accessibilityElement(children: .contain)
+    }
+}
+
 // MARK: Agent update
 
 /// The agent-update line of a device: available with Update, the running step, updated, or what went wrong with Try again.
@@ -287,32 +334,34 @@ struct LabUpdateRow: View {
 /// First run, and from Help: three numbered steps in a narrow column.
 struct LabSetupGuide: View {
     static let installCommand = "curl -fsSL https://sibhimanyu.github.io/greenroom/lab/install.sh | sudo sh"
+    static let instructions = URL(string: "https://sibhimanyu.github.io/greenroom/lab/")!
 
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Set up your lab laptops").font(.system(size: 20, weight: .heavy)).tracking(-0.3)
-                Text("Three steps, once per laptop.").font(.callout).foregroundStyle(.secondary)
+                    .accessibilityAddTraits(.isHeader)
+                HStack(spacing: 6) {
+                    Text("Three steps, once per laptop.").font(.callout).foregroundStyle(.secondary)
+                    Link("Full instructions", destination: Self.instructions).font(.callout)
+                }
             }
-            .accessibilityElement(children: .combine).accessibilityAddTraits(.isHeader)
             step(1, "Install on each lab laptop") {
-                Text("Open Terminal on the laptop and run:").font(.callout).foregroundStyle(.secondary)
+                body_("Open Terminal on the laptop, run this and type the admin password:")
                 LabMonoField(text: Self.installCommand, copyHelp: "Copy the install command")
             }
-            step(2, "Allow four things for Greenroom Lab Helper on that laptop") {
-                HStack(spacing: 8) {
-                    permission("Screen Recording", "rectangle.inset.filled.badge.record")
-                    permission("Camera", "camera")
-                    permission("Microphone", "mic")
-                    permission("Accessibility", "accessibility")
-                }
-                Text("System Settings, Privacy & Security.").font(.system(size: 11)).foregroundStyle(.secondary)
+            step(2, "On that laptop, click Allow all") {
+                body_("A set-up window opens by itself and asks for each permission macOS needs.")
+                LabTesterPreview()
             }
             step(3, "Come back here and press Pair") {
-                Text("The laptop appears under Nearby. Pair shows a code on its screen; type it here.").font(.callout).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                body_("The laptop appears under Nearby. Press Pair, then type the code its window shows.")
             }
         }
+    }
+
+    private func body_(_ text: String) -> some View {
+        Text(text).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
     }
 
     private func step<Content: View>(_ n: Int, _ title: String, @ViewBuilder content: () -> Content) -> some View {
@@ -328,15 +377,39 @@ struct LabSetupGuide: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Step \(n): \(title)")
     }
+}
 
-    private func permission(_ name: String, _ symbol: String) -> some View {
-        VStack(spacing: 5) {
-            Image(systemName: symbol).font(.system(size: 18)).frame(width: 40, height: 40)
-                .background(.quinary, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-            Text(name).font(.system(size: 10.5)).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
+/// What the tester sees: the set-up window in small. A picture, not controls.
+struct LabTesterPreview: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("What the tester sees").font(.system(size: 10.5, weight: .semibold)).foregroundStyle(.secondary)
+            VStack(spacing: 7) {
+                Text(SetupRules.allowTitle).font(.system(size: 12, weight: .bold))
+                VStack(spacing: 4) {
+                    ForEach(SetupPermission.allCases.filter(\.required), id: \.self) { permission in
+                        HStack(spacing: 8) {
+                            Image(systemName: permission.symbol).font(.system(size: 11)).foregroundStyle(.secondary).frame(width: 16)
+                            Text(permission.name).font(.system(size: 11))
+                            Spacer()
+                            if permission == .screen {
+                                Text("Allow").font(.system(size: 10, weight: .semibold)).padding(.horizontal, 7).padding(.vertical, 1)
+                                    .background(Capsule().fill(Color.primary.opacity(0.09)))
+                            } else {
+                                Text("\u{2713} Allowed").font(.system(size: 10, weight: .semibold)).foregroundStyle(Brand.text)
+                            }
+                        }
+                    }
+                }
+                Text(SetupRules.allowAll).font(.system(size: 10.5, weight: .semibold)).foregroundStyle(.white)
+                    .padding(.horizontal, 16).padding(.vertical, 3)
+                    .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Brand.buttonFill))
+            }
+            .padding(10).frame(width: 280)
+            .background(.quinary, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
         }
-        .frame(maxWidth: .infinity)
-        .accessibilityElement(children: .ignore).accessibilityLabel(name)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("The tester sees a window titled \(SetupRules.allowTitle), with an \(SetupRules.allowAll) button.")
     }
 }
 
@@ -355,22 +428,31 @@ struct LabDevicesView: View {
         return hub.rows.map { row in
             let device = hub.paired.first { $0.id == row.id }
             return LabPairedTile(id: row.id, name: row.name, chip: hub.chip(for: row.id, now: now), system: row.detail,
-                                 thumbnail: thumbnails[row.id], pairedAt: device?.pairedAt ?? 0, update: hub.updateDisplay(for: row.id))
+                                 thumbnail: thumbnails[row.id], pairedAt: device?.pairedAt ?? 0, update: hub.updateDisplay(for: row.id),
+                                 setupNotice: hub.permissionNotice(for: row.id), setupReason: hub.showSetupBlockReason(for: row.id),
+                                 justPaired: hub.justPaired == row.id)
         }
     }
 
     var body: some View {
         LabDevicesPage(
             paired: tiles,
-            nearby: hub.pairable.map { LabNearbyRow(id: $0.id, name: $0.name) },
+            nearby: hub.pairable.map { LabNearbyRow(id: $0.id, name: $0.name, settingUp: $0.settingUp) },
             pair: { id in pairing = hub.pairable.first { $0.id == id } },
             rename: { renaming = $0 },
             identify: { _ = hub.identify(id: $0.id) },
             remove: { removing = $0 },
             showGuide: { model.showingGuide = true },
             identifyReason: hub.identifyReason,
-            update: { hub.update(id: $0.id) })
+            update: { hub.update(id: $0.id) },
+            showSetup: { hub.showSetup(id: $0.id) })
         .onAppear { hub.devicesOpened() }
+        .task {
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 4_000_000_000)
+                hub.recheckPermissions()
+            }
+        }
         .sheet(item: $pairing) { device in LabPairSheet(hub: hub, device: device) { pairing = nil } }
         .sheet(item: $renaming) { tile in
             LabRenameSheet(current: tile.name, others: hub.paired.filter { $0.id != tile.id }.map(\.name)) { name in

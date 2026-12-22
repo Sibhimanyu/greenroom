@@ -400,6 +400,11 @@ html.static .hp-f{animation:none}
 .foot .wm{font-weight:700;color:#fff}
 .foot a{text-decoration:none;padding:4px 0}
 .foot a:hover{color:var(--on-night)}
+.foot .lab{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:22px;padding-top:18px;border-top:1px solid var(--night-rule)}
+.foot .lab .k{font:500 12px/1 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--on-night-soft)}
+.foot .lab code{font:13px/1.4 var(--mono);color:var(--on-night);background:rgba(255,255,255,.06);border:1px solid var(--night-rule);border-radius:6px;padding:6px 10px;overflow-x:auto;white-space:nowrap;max-width:100%}
+.foot .lab button{font:600 12.5px/1 var(--font);color:var(--on-night);background:transparent;border:1px solid var(--night-rule);border-radius:6px;padding:7px 12px;cursor:pointer}
+.foot .lab button:hover{border-color:var(--on-night-soft)}
 
 /* Stills (reduced motion) */
 .stills{display:none}
@@ -1097,13 +1102,26 @@ html.static.snapping .cam{left:0;top:0;margin:0}
     <footer class="foot"><div class="row">
       <span><b class="wm">Greenroom</b>. Built for the morning readers at Zoho Schools.</span>
       <nav aria-label="Footer"><a href="guide.html">Guide</a><a href="help/stage.html">Stage help</a><a href="zoom-setup.html">Zoom setup</a><a href="privacy.html">Privacy policy</a><a href="terms.html">Terms of use</a><a href="support.html">Support</a><a href="timeline.html">Timeline</a><a href="brand.html">Brand</a><a href="https://github.com/Sibhimanyu/greenroom">GitHub</a><a href="https://github.com/Sibhimanyu/greenroom/releases">Releases</a></nav>
-    </div></footer>
+    </div>
+    <div class="lab"><span class="k">Greenroom Lab agent</span><code id="lab-cmd">curl -fsSL https://sibhimanyu.github.io/greenroom/lab/install.sh | sudo sh</code><button type="button" id="lab-copy" aria-label="Copy the install command">Copy</button></div>
+    </footer>
   </div>
 </section>
 
 </main>
 <script src="https://cdn.jsdelivr.net/npm/gsap@3/dist/gsap.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/gsap@3/dist/ScrollTrigger.min.js"></script>
+<script>
+(function () {
+  var b = document.getElementById('lab-copy'), c = document.getElementById('lab-cmd');
+  if (!b || !c || !navigator.clipboard) { if (b) b.hidden = true; return; }
+  b.addEventListener('click', function () {
+    navigator.clipboard.writeText(c.textContent).then(function () {
+      b.textContent = 'Copied'; setTimeout(function () { b.textContent = 'Copy'; }, 1600);
+    });
+  });
+})();
+</script>
 <script src="download-link.js" defer></script>
 <script>
 (function () {

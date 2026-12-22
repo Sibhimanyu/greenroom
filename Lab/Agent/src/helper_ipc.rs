@@ -122,6 +122,9 @@ pub enum ToHelper {
         /// Screen only; see `session.start.preview`.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         preview: bool,
+        /// The lab's policy (`resume_after_user_stop` in the config file); left out when true.
+        #[serde(default = "yes", skip_serializing_if = "is_true")]
+        resume_after_user_stop: bool,
         /// Capture what this Mac plays too (never the helper's own sound).
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         sound: bool,
@@ -197,6 +200,11 @@ pub enum FromHelper {
         status: CaptureStatus,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         detail: Option<String>,
+        /// Set for a stream that stopped by itself or came back (6.20).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        code: Option<String>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        resuming: bool,
     },
     /// A `config` / `audio` / `audioOff` text message for a media stream, sent before frames and after any encoder restart.
     #[serde(rename = "stream.text")]
@@ -213,6 +221,13 @@ pub enum FromHelper {
     /// The tester typed a new name for this Mac in the set-up window.
     #[serde(rename = "device.rename")]
     Rename { name: String },
+}
+
+fn yes() -> bool {
+    true
+}
+fn is_true(b: &bool) -> bool {
+    *b
 }
 
 impl ToHelper {

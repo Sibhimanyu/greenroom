@@ -404,9 +404,26 @@ pub enum Message {
         device: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         detail: Option<String>,
+        /// `resumed`: a stream that stopped by itself is back (6.20).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        code: Option<String>,
     },
     #[serde(rename = "device.lost")]
-    DeviceLost { device: String, reason: String },
+    DeviceLost {
+        device: String,
+        /// The sentence a person reads.
+        reason: String,
+        /// Why it stopped by itself: `user_stopped`, `failed` or `interrupted` (6.20).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        code: Option<String>,
+        /// The device is starting it again.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        resuming: bool,
+    },
+
+    /// Agent to host: something happened to the device while the host could not see it (6.21). `kind`: `network_restored`.
+    #[serde(rename = "device.notice")]
+    DeviceNotice { kind: String, detail: String, off_seconds: u64 },
 
     // ---- volume and brightness (PROTOCOL.md 6.13); they need the session helper, not a session ----
     /// Host to agent to helper: the default output's volume (0..1) and mute.

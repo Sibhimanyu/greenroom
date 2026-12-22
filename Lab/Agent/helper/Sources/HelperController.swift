@@ -70,6 +70,7 @@ final class HelperController {
     private var levelTimer: DispatchSourceTimer?
     private var sentLevels: DeviceLevels?
     private let levelPollSeconds: Double
+    private let resumeRules: ResumeRules
 
     /// A calibration run in progress: the tracker and its 30 Hz timer.
     private final class GazeRun {
@@ -114,13 +115,23 @@ final class HelperController {
         var refused: Set<String> = []
         /// The input tap is running, so Esc can be heard (and skips a calibration).
         var escapeWorks = false
-        init(id: String, clock: AgentClockMap, fps: Int, maxDimension: Int?, preview: Bool) {
+        /// The lab's policy (PROTOCOL.md 6.20): start again after the person at this Mac stops the sharing.
+        let resumeAfterUserStop: Bool
+        /// Devices that stopped or paused by themselves and have not come back.
+        var lost: Set<String> = []
+        var resume: [String: ResumeState] = [:]
+        var pending: [String: DispatchWorkItem] = [:]
+        /// Which source of a device is the current one; a replaced source's late words are ignored.
+        var generation: [String: Int] = [:]
+        init(id: String, clock: AgentClockMap, fps: Int, maxDimension: Int?, preview: Bool, resumeAfterUserStop: Bool) {
             self.id = id; self.clock = clock; self.fps = fps; self.maxDimension = maxDimension; self.preview = preview
+            self.resumeAfterUserStop = resumeAfterUserStop
         }
     }
 
     init(platform: HelperPlatform, log: @escaping (String) -> Void = { _ in }, send: @escaping Sender, talkLingerSeconds: Double = TalkRules.lingerSeconds,
-         levelPollSeconds: Double = LevelRules.pollSeconds) {
+         levelPollSeconds: Double = LevelRules.pollSeconds, resumeRules: ResumeRules = ResumeRules()) {
+        self.resumeRules = resumeRules
         self.talkLingerSeconds = talkLingerSeconds
         self.levelPollSeconds = levelPollSeconds
         self.platform = platform
@@ -163,8 +174,9 @@ final class HelperController {
             sendText(.permissions(platform.setup.permissions))
             startLevels()
             startControls()
-        case let .captureStart(sessionID, screen, camera, mic, fps, maxDimension, agentClock, preview, sound):
-            startCapture(id: sessionID, screen: screen, camera: camera, mic: mic, fps: fps, maxDimension: maxDimension, agentClockUS: agentClock, preview: preview, sound: sound)
+        case let .captureStart(sessionID, screen, camera, mic, fps, maxDimension, agentClock, preview, sound, resume):
+            startCapture(id: sessionID, screen: screen, camera: camera, mic: mic, fps: fps, maxDimension: maxDimension, agentClockUS: agentClock, preview: preview, sound: sound,
+                         resumeAfterUserStop: resume)
         case .captureStop:
             // The end of a preview is not the end of a session: what was set up for a test stays.
             let wasSession = hasSession
@@ -280,12 +292,13 @@ final class HelperController {
 
     // MARK: Capture
 
-    private func startCapture(id: String, screen: Bool, camera: Bool, mic: Bool, fps: Int?, maxDimension: Int?, agentClockUS: UInt64, preview: Bool, sound: Bool) {
+    private func startCapture(id: String, screen: Bool, camera: Bool, mic: Bool, fps: Int?, maxDimension: Int?, agentClockUS: UInt64, preview: Bool, sound: Bool, resumeAfterUserStop: Bool) {
         stopEverything(announce: false)
         let now = CMClockGetTime(CMClockGetHostTimeClock()).seconds
         let s = Session(id: id, clock: AgentClockMap(agentAtAnchorUS: agentClockUS, anchorHostSeconds: now),
                         fps: preview ? VideoSizeRules.previewFPS(fps) : VideoSizeRules.clampedFPS(fps),
-                        maxDimension: preview ? VideoSizeRules.previewDimension(maxDimension) : maxDimension, preview: preview)
+                        maxDimension: preview ? VideoSizeRules.previewDimension(maxDimension) : maxDimension, preview: preview,
+                        resumeAfterUserStop: resumeAfterUserStop)
         session = s
         if !preview { platform.setup.setSessionActive(true) }          // closes the setup window before anything is captured
         let caps = platform.capabilities
@@ -319,13 +332,13 @@ final class HelperController {
     private func startPicture(_ stream: HelperStream, in s: Session, device: String, source: PictureSource) {
         let pipe = PicturePipe(stream: stream, source: source)
         s.pictures[stream] = pipe
+        let generation = watch(source, device: device, in: s)
         source.start(maxDimension: s.maxDimension, fps: s.fps, onFrame: { [weak self] pixels, host in
             self?.onPicture(pipe, session: s, pixels: pixels, hostSeconds: host)
         }, onState: { [weak self] status, detail in
             self?.q.async {
-                guard let self, self.session === s else { return }
-                if status == .denied { s.refused.insert(device) }
-                self.report(device, status, detail)
+                guard let self, self.session === s, s.generation[device] == generation else { return }
+                self.sourceState(device, status, detail, in: s)
             }
         })
     }
@@ -360,13 +373,13 @@ final class HelperController {
         s.opus = opus
         let source = platform.makeMic()
         s.mic = source
+        let generation = watch(source, device: "mic", in: s)
         source.start(onSamples: { [weak self] samples, host in
             self?.onMicSamples(samples, host, session: s, fromSpeaker: false)
         }, onState: { [weak self] status, detail in
             self?.q.async {
-                guard let self, self.session === s else { return }
-                if status == .denied { s.refused.insert("mic") }
-                self.report("mic", status, detail)
+                guard let self, self.session === s, s.generation["mic"] == generation else { return }
+                guard self.sourceState("mic", status, detail, in: s) else { return }
                 switch status {
                 case .running: self.announceMic(s)
                 case .denied: self.sendText(.streamText(stream: "mic", text: .audioOff(reason: "denied")))
@@ -406,13 +419,13 @@ final class HelperController {
         s.soundOpus = opus
         let source = platform.makeSystemAudio()
         s.sound = source
+        let generation = watch(source, device: "sound", in: s)
         source.start(onSamples: { [weak self] samples, host in
             self?.q.async { self?.onSoundSamples(samples, host, session: s) }
         }, onState: { [weak self] status, detail in
             self?.q.async {
-                guard let self, self.session === s else { return }
-                if status == .denied { s.refused.insert("sound") }
-                self.report("sound", status, detail)
+                guard let self, self.session === s, s.generation["sound"] == generation else { return }
+                guard self.sourceState("sound", status, detail, in: s) else { return }
                 switch status {
                 case .running: self.announceSound(s)
                 case .denied: self.sendText(.streamText(stream: "sound", text: .audioOff(reason: "denied")))
@@ -481,6 +494,8 @@ final class HelperController {
         endGaze(.cut)
         finishDone()
         if let s = session {
+            for work in s.pending.values { work.cancel() }
+            s.pending = [:]
             for (stream, pipe) in s.pictures {
                 pipe.source.stop()
                 pipe.encoder?.flush()
@@ -509,17 +524,13 @@ final class HelperController {
     /// sends `capture.start` again.)
     private func resumeGranted(_ p: HelperPermissions) {
         guard let s = session, !s.preview else { return }
-        if p.screen, s.refused.remove("screen") != nil { restartPicture(.screen, in: s) }
-        if p.camera, s.refused.remove("camera") != nil { restartPicture(.camera, in: s) }
+        if p.screen, s.refused.remove("screen") != nil { restart("screen", in: s) }
+        if p.camera, s.refused.remove("camera") != nil { restart("camera", in: s) }
         if p.mic, s.refused.remove("mic") != nil {
-            s.mic?.stop()
-            s.micBlocker = OpusBlocker()
-            startMic(in: s)
+            restart("mic", in: s)
         }
         if p.screen, s.refused.remove("sound") != nil {
-            s.sound?.stop()
-            s.soundBlocker = OpusBlocker(); s.soundBlocker.channels = HelperSoundRules.channels
-            startSound(in: s)
+            restart("sound", in: s)
         }
         if p.input, s.refused.remove("input") != nil {
             s.logger?.stop()
@@ -527,14 +538,116 @@ final class HelperController {
         }
     }
 
-    private func restartPicture(_ stream: HelperStream, in s: Session) {
-        if let old = s.pictures.removeValue(forKey: stream) {
+    // MARK: A stream that stopped by itself (PROTOCOL.md 6.20)
+
+    /// Listens to a new source for stopping or pausing on its own; returns which source of the device this is.
+    private func watch(_ source: AnyObject, device: String, in s: Session) -> Int {
+        let generation = (s.generation[device] ?? 0) + 1
+        s.generation[device] = generation
+        (source as? InterruptibleSource)?.onInterrupt = { [weak self] kind, why in
+            self?.q.async {
+                guard let self, self.session === s, s.generation[device] == generation else { return }
+                self.interrupted(device, kind, why, in: s)
+            }
+        }
+        return generation
+    }
+
+    private func interrupted(_ device: String, _ kind: CaptureInterruption, _ why: String, in s: Session) {
+        switch kind {
+        case .interrupted:
+            guard s.lost.insert(device).inserted else { return }
+            change(device, .unavailable, why, code: kind.code, resuming: true)
+        case .interruptionEnded:
+            if s.lost.contains(device), s.pending[device] == nil { scheduleResume(device, in: s) }
+        case .userStopped, .failed:
+            let resuming = kind == .failed || s.resumeAfterUserStop
+            tearDown(device, in: s)
+            s.lost.insert(device)
+            change(device, .unavailable, why, code: kind.code, resuming: resuming)
+            if resuming { scheduleResume(device, in: s) }
+            else { audioOff(device, "none", in: s) }
+        }
+    }
+
+    /// What a source says. False: a failed attempt to start again, already dealt with.
+    @discardableResult
+    private func sourceState(_ device: String, _ status: HelperCaptureStatus, _ detail: String?, in s: Session) -> Bool {
+        if status == .denied { s.refused.insert(device) }
+        guard s.lost.contains(device) else { report(device, status, detail); return true }
+        switch status {
+        case .running:
+            s.lost.remove(device)
+            s.resume[device, default: ResumeState()].running(now: ProcessInfo.processInfo.systemUptime)
+            change(device, .running, detail, code: "resumed", resuming: false)
+        case .denied:
+            // The permission was taken away: say so and ask for it, as for a first start (6.19).
+            report(device, status, detail)
+            if !s.preview, let permission = SetupPermission(wireName: device == "sound" ? "screen" : device) {
+                platform.setup.ask([permission], explicit: false)
+            }
+        default:
+            log("Starting \(device) again failed: \(detail ?? status.rawValue)")
+            tearDown(device, in: s)
+            scheduleResume(device, in: s)
+            return false
+        }
+        return true
+    }
+
+    private func scheduleResume(_ device: String, in s: Session) {
+        s.pending[device]?.cancel()
+        let delay = s.resume[device, default: ResumeState()].nextDelay(now: ProcessInfo.processInfo.systemUptime, rules: resumeRules)
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, self.session === s else { return }
+            self.restart(device, in: s)
+        }
+        s.pending[device] = work
+        q.asyncAfter(deadline: .now() + delay, execute: work)
+    }
+
+    /// Stops a device's source and forgets it, so nothing of it is streamed (or repeated by the idle timer).
+    private func tearDown(_ device: String, in s: Session) {
+        s.generation[device, default: 0] += 1
+        switch device {
+        case "mic":
+            s.mic?.stop(); s.mic = nil
+        case "sound":
+            s.sound?.stop(); s.sound = nil
+        default:
+            guard let stream = HelperStream(jsonName: device), let old = s.pictures.removeValue(forKey: stream) else { return }
             old.source.stop()
             old.encoder?.flush()
             old.encoder?.invalidate()
         }
-        let source = stream == .camera ? platform.makeCamera() : platform.makeScreen(excludingWindow: { [weak self] in self?.overlay?.windowID })
-        startPicture(stream, in: s, device: stream.jsonName, source: source)
+    }
+
+    /// A new source in place of whatever the device had.
+    private func restart(_ device: String, in s: Session) {
+        s.pending.removeValue(forKey: device)?.cancel()
+        tearDown(device, in: s)
+        switch device {
+        case "mic":
+            s.micBlocker = OpusBlocker()
+            startMic(in: s)
+        case "sound":
+            s.soundBlocker = OpusBlocker(); s.soundBlocker.channels = HelperSoundRules.channels
+            startSound(in: s)
+        default:
+            guard let stream = HelperStream(jsonName: device) else { return }
+            let source = stream == .camera ? platform.makeCamera() : platform.makeScreen(excludingWindow: { [weak self] in self?.overlay?.windowID })
+            startPicture(stream, in: s, device: device, source: source)
+        }
+    }
+
+    /// An audio stream that is not coming back by itself; if it ever does, it is announced afresh.
+    private func audioOff(_ device: String, _ reason: String, in s: Session) {
+        if device == "mic" { s.micAnnounced = false } else if device == "sound" { s.soundAnnounced = false } else { return }
+        sendText(.streamText(stream: device, text: .audioOff(reason: reason)))
+    }
+
+    private func change(_ device: String, _ status: HelperCaptureStatus, _ detail: String?, code: String, resuming: Bool) {
+        sendText(.captureChange(device: device, status: status, detail: detail, code: code, resuming: resuming))
     }
 
     // MARK: Volume and brightness

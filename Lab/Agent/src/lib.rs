@@ -14,6 +14,7 @@ pub mod framing;
 pub mod helper_ipc;
 pub mod identity;
 pub mod media;
+pub mod network;
 pub mod pairing;
 pub mod protocol;
 pub mod service;

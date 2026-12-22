@@ -11,9 +11,10 @@
 import AVFoundation
 import Foundation
 
-final class HelperMicCapture: MicSource {
+final class HelperMicCapture: MicSource, InterruptibleSource {
     static let deniedMessage = "Microphone access is off for Greenroom Lab Helper (System Settings \u{2192} Privacy & Security \u{2192} Microphone)."
 
+    var onInterrupt: ((CaptureInterruption, String) -> Void)?
     private let tap = MicrophoneTap()
     private var onState: ((HelperCaptureStatus, String?) -> Void)?
 
@@ -37,7 +38,8 @@ final class HelperMicCapture: MicSource {
         tap.onEvent = { [weak self] event in
             switch event {
             case .defaultInputChanged: break          // MicrophoneTap keeps reading the device it opened
-            case .deviceLost(let why): self?.onState?(.unavailable, why)
+            case .deviceLost(let why):
+                if let onInterrupt = self?.onInterrupt { onInterrupt(.failed, why) } else { self?.onState?(.unavailable, why) }
             }
         }
         tap.start(uid: "") { [weak self] outcome in

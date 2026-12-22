@@ -14,6 +14,7 @@
 use std::io;
 use std::net::{Ipv4Addr, SocketAddr};
 use std::sync::Arc;
+use std::time::Duration;
 
 use anyhow::Result;
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
@@ -21,7 +22,7 @@ use rustls::crypto::{ring, CryptoProvider, WebPkiSupportedAlgorithms};
 use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
 use rustls::server::danger::{ClientCertVerified, ClientCertVerifier};
 use rustls::{ClientConfig, DigitallySignedStruct, DistinguishedName, Error as TlsError, ServerConfig, SignatureScheme};
-use tokio::net::TcpListener;
+use tokio::net::{TcpListener, TcpStream};
 
 use crate::identity::{fingerprint, Identity};
 
@@ -138,6 +139,17 @@ impl BindSpec {
     }
 }
 
+/// How soon the OS gives up on a peer that vanished (Wi-Fi off): probes after this long idle, this far apart, this many.
+pub const KEEPALIVE_IDLE: Duration = Duration::from_secs(5);
+pub const KEEPALIVE_INTERVAL: Duration = Duration::from_secs(2);
+pub const KEEPALIVE_RETRIES: u32 = 3;
+
+/// For every accepted socket, so a dead media or talk connection does not linger.
+pub fn keep_alive(tcp: &TcpStream) -> io::Result<()> {
+    let k = socket2::TcpKeepalive::new().with_time(KEEPALIVE_IDLE).with_interval(KEEPALIVE_INTERVAL).with_retries(KEEPALIVE_RETRIES);
+    socket2::SockRef::from(tcp).set_tcp_keepalive(&k)
+}
+
 pub fn bind_listener(spec: &BindSpec) -> io::Result<TcpListener> {
     let domain = if spec.addr.is_ipv4() { socket2::Domain::IPV4 } else { socket2::Domain::IPV6 };
     let sock = socket2::Socket::new(domain, socket2::Type::STREAM, None)?;
@@ -183,6 +195,17 @@ mod tests {
         }
         .await;
         (srv.await.unwrap(), cli)
+    }
+
+    #[tokio::test]
+    async fn accepted_sockets_probe_a_silent_peer() {
+        let listener = bind_listener(&BindSpec::loopback()).unwrap();
+        let _client = TcpStream::connect(listener.local_addr().unwrap()).await.unwrap();
+        let (tcp, _) = listener.accept().await.unwrap();
+        keep_alive(&tcp).unwrap();
+        let s = socket2::SockRef::from(&tcp);
+        assert!(s.keepalive().unwrap());
+        assert_eq!((s.tcp_keepalive_time().unwrap(), s.tcp_keepalive_interval().unwrap(), s.tcp_keepalive_retries().unwrap()), (KEEPALIVE_IDLE, KEEPALIVE_INTERVAL, KEEPALIVE_RETRIES));
     }
 
     #[tokio::test]

@@ -11,7 +11,8 @@ import CoreMedia
 import Foundation
 import ScreenCaptureKit
 
-final class HelperSystemAudioCapture: NSObject, SystemAudioSource, SCStreamOutput, SCStreamDelegate {
+final class HelperSystemAudioCapture: NSObject, SystemAudioSource, SCStreamOutput, SCStreamDelegate, InterruptibleSource {
+    var onInterrupt: ((CaptureInterruption, String) -> Void)?
     private var stream: SCStream?
     private let queue = DispatchQueue(label: "greenroom.lab.helper.sound", qos: .userInteractive)
     private let lock = NSLock()
@@ -28,7 +29,7 @@ final class HelperSystemAudioCapture: NSObject, SystemAudioSource, SCStreamOutpu
     private func run() async {
         let content: SCShareableContent
         do { content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true) }
-        catch { onState?(.denied, HelperScreenCapture.permissionMessage); return }
+        catch { HelperScreenCapture.reportStartError(error, what: "sound", to: onState); return }
         guard let display = content.displays.first(where: { $0.displayID == CGMainDisplayID() }) ?? content.displays.first else {
             onState?(.unavailable, "No screen was found, so the sound cannot be captured."); return
         }
@@ -38,7 +39,7 @@ final class HelperSystemAudioCapture: NSObject, SystemAudioSource, SCStreamOutpu
             try stream.addStreamOutput(self, type: .audio, sampleHandlerQueue: queue)
             try await stream.startCapture()
         } catch {
-            onState?(.unavailable, "The sound could not be captured: \(error.localizedDescription)")
+            HelperScreenCapture.reportStartError(error, what: "sound", to: onState)
             return
         }
         lock.lock()
@@ -71,6 +72,8 @@ final class HelperSystemAudioCapture: NSObject, SystemAudioSource, SCStreamOutpu
 
     func stream(_ stream: SCStream, didStopWithError error: Error) {
         lock.lock(); let was = wanted; lock.unlock()
-        if was { onState?(.unavailable, "The sound capture stopped: \(error.localizedDescription)") }
+        guard was else { return }
+        let why = "The sound capture stopped: \(error.localizedDescription)"
+        if let onInterrupt { onInterrupt(HelperScreenCapture.kind(of: error), why) } else { onState?(.unavailable, why) }
     }
 }

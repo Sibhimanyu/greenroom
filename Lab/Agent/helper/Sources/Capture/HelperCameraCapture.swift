@@ -12,9 +12,12 @@
 import AVFoundation
 import Foundation
 
-final class HelperCameraCapture: NSObject, PictureSource, AVCaptureVideoDataOutputSampleBufferDelegate {
+final class HelperCameraCapture: NSObject, PictureSource, AVCaptureVideoDataOutputSampleBufferDelegate, InterruptibleSource {
     static let deniedMessage = "Camera access is off for Greenroom Lab Helper (System Settings \u{2192} Privacy & Security \u{2192} Camera)."
 
+    var onInterrupt: ((CaptureInterruption, String) -> Void)?
+    private var observers: [NSObjectProtocol] = []
+    private var deviceID: String?
     private let session = AVCaptureSession()
     private let output = AVCaptureVideoDataOutput()
     private let queue = DispatchQueue(label: "greenroom.lab.helper.camera", qos: .userInitiated)
@@ -49,13 +52,40 @@ final class HelperCameraCapture: NSObject, PictureSource, AVCaptureVideoDataOutp
             output.setSampleBufferDelegate(self, queue: queue)
             if !session.outputs.contains(output), session.canAddOutput(output) { session.addOutput(output) }
             session.commitConfiguration()
+            deviceID = device.uniqueID
+            observe()
             session.startRunning()
             onState?(session.isRunning ? .running : .unavailable, session.isRunning ? device.localizedName : "The camera did not start.")
         }
     }
 
+    /// Errors, another app taking the camera, the camera going away.
+    private func observe() {
+        guard observers.isEmpty else { return }
+        let center = NotificationCenter.default
+        let add = { [weak self] (name: NSNotification.Name, object: Any?, handler: @escaping (HelperCameraCapture, Notification) -> Void) in
+            guard let self else { return }
+            self.observers.append(center.addObserver(forName: name, object: object, queue: nil) { [weak self] note in
+                if let self { handler(self, note) }
+            })
+        }
+        add(.AVCaptureSessionRuntimeError, session) { me, note in
+            let why = (note.userInfo?[AVCaptureSessionErrorKey] as? NSError)?.localizedDescription ?? "unknown error"
+            me.onInterrupt?(.failed, "The camera stopped: \(why)")
+        }
+        add(.AVCaptureSessionWasInterrupted, session) { me, _ in me.onInterrupt?(.interrupted, "The camera was interrupted.") }
+        add(.AVCaptureSessionInterruptionEnded, session) { me, _ in me.onInterrupt?(.interruptionEnded, "The camera is free again.") }
+        add(.AVCaptureDeviceWasDisconnected, nil) { me, note in
+            me.queue.async {
+                if (note.object as? AVCaptureDevice)?.uniqueID == me.deviceID { me.onInterrupt?(.failed, "The camera was disconnected.") }
+            }
+        }
+    }
+
     func stop() {
         queue.async { [self] in
+            for o in observers { NotificationCenter.default.removeObserver(o) }
+            observers = []
             onFrame = nil
             output.setSampleBufferDelegate(nil, queue: nil)
             if session.isRunning { session.stopRunning() }

@@ -52,6 +52,10 @@ impl StateDir {
     pub fn log_file(&self) -> PathBuf {
         self.root.join("agent.log")
     }
+    /// The lab's policy, written by hand (`key = value` lines).
+    pub fn config_file(&self) -> PathBuf {
+        self.root.join("config")
+    }
 }
 
 /// The socket paths when installed as a service (a root-owned run folder).
@@ -60,6 +64,45 @@ pub fn service_helper_socket() -> PathBuf {
 }
 pub fn service_admin_socket() -> PathBuf {
     Path::new(SERVICE_RUN_DIR).join("admin.sock")
+}
+
+/// What the lab has decided for its machines, read from the `config` file each time a capture starts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Policy {
+    /// Start the screen and sound again after the person at the Mac presses "Stop Sharing".
+    pub resume_after_user_stop: bool,
+    /// Turn Wi-Fi back on and rejoin when it is switched off, disabled or dropped (6.21).
+    pub keep_network_on: bool,
+}
+
+impl Default for Policy {
+    fn default() -> Self {
+        Policy { resume_after_user_stop: true, keep_network_on: true }
+    }
+}
+
+impl Policy {
+    pub fn load(dir: &StateDir) -> Policy {
+        std::fs::read_to_string(dir.config_file()).map(|t| Policy::parse(&t)).unwrap_or_default()
+    }
+
+    /// `#` starts a comment; unknown keys are ignored. A value that is not a yes counts as a no: a mistyped setting
+    /// must not override the choice of the person at the Mac.
+    pub fn parse(text: &str) -> Policy {
+        let mut p = Policy::default();
+        for line in text.lines() {
+            let line = line.split('#').next().unwrap_or("");
+            if let Some((key, value)) = line.split_once('=') {
+                let yes = matches!(value.trim().to_ascii_lowercase().as_str(), "true" | "yes" | "on" | "1");
+                match key.trim() {
+                    "resume_after_user_stop" => p.resume_after_user_stop = yes,
+                    "keep_network_on" => p.keep_network_on = yes,
+                    _ => {}
+                }
+            }
+        }
+        p
+    }
 }
 
 /// What the agent calls itself. The id is random and meaningless; the name is the admin's label.
@@ -108,6 +151,32 @@ mod tests {
     #[test]
     fn default_port_clears_the_phone_camera() {
         const { assert!(DEFAULT_PORT != 8742 && DEFAULT_PORT != 8743) };
+    }
+
+    #[test]
+    fn the_resume_policy_is_on_unless_the_file_says_otherwise() {
+        let d = tempfile::tempdir().unwrap();
+        let dir = StateDir::new(d.path());
+        assert!(Policy::load(&dir).resume_after_user_stop, "no file");
+        for (text, expected) in [
+            ("", true),
+            ("# resume_after_user_stop = false\n", true),
+            ("resume_after_user_stop = false\n", false),
+            ("  resume_after_user_stop=OFF  # tester's choice\n", false),
+            ("resume_after_user_stop = flase\n", false),
+            ("resume_after_user_stop = false\nresume_after_user_stop = true\n", true),
+            ("something_else = 1\n", true),
+        ] {
+            std::fs::write(dir.config_file(), text).unwrap();
+            assert_eq!(Policy::load(&dir).resume_after_user_stop, expected, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn keeping_the_network_on_is_the_default() {
+        assert!(Policy::parse("").keep_network_on);
+        let p = Policy::parse("keep_network_on = false\n");
+        assert!(!p.keep_network_on && p.resume_after_user_stop);
     }
 
     #[test]

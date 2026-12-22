@@ -2,6 +2,17 @@
 
 The video editor, ported from Recorditor (`ZRecorditor @7210322`) and reshaped so it is not a window of its own: it is the Edit mode of a session's page. One `EditorViewModel` (a single app-wide `@StateObject` created in `App/GreenroomApp.swift` and injected as an environment object) holds all edit state for the loaded video: trim, cuts, speed segments, crop, merged extra clips (one continuous timeline with the original: every tool works anywhere on it), background audio, annotations (blur/text/arrow) and recorded-input effects (click ripples, keystroke chips, auto-zoom). `EditorView.swift` holds the picture, chrome, save sheet and keys; `EditorPage.swift` lays out the whole Edit page (viewer, transport, inspector, lanes); `App/UI/SessionDetailContent.swift` only hands it the page size and keeps the Watch layout. Export builds an `ExportRecipe` and renders with `VideoExporter` -> `FastExportEngine` (AVAssetReader -> AVAssetWriter, hardware encoders), optionally followed by an `EffectsRenderer` pass. **One edit document per take** (`<take>.edit.json`, `TakeEditDocument`, `App/Recording/TakeEditDocument.swift`): everything above plus the arrangement with its timed edits, the voice mix and the Timeline removals. Opening a take puts its saved edit back exactly (`EditorEditDocument.restoreEditDocument`); changes are written about a second later and when the video closes, switches or is saved (`saveEditDocument`). **Save keeps a VERSION** (editor-redesign R137 to R150): a frozen copy of the document in `<take>.versions/<id>.version.json`, instant, nothing rendered (`EditorViewModel.saveVersion`); Watch plays the latest version live (`VersionRender.playerItem`); a video file is made only by Export (`exportDraft`, `exportVersion`, `VersionRender.recipe` + `VideoExporter`). Old `– Edited` sessions stay as normal sessions (opening a saved video opens its original: `EditOrigin`).
 
+## Keeping edits safe (R149 to R160)
+
+- `TakeOpenRules.swift` (tested by `EditSafetyTests`): `LoadGate` (newest load wins, one apply step, `openSerial` for async
+  results), `TakeLeaving`, `UnshownEdits` (kept in the draft, not shown), `JoinRemoval` (a missing joined take), `TakeGone`.
+- `EditorViewModel.load(url:leaving:)` = `read` (async, touches nothing) then `apply` (no await). Add a new per-take value in
+  both. `EditorVoices` and `EditorTakeCompose` have the same `read` / `apply` split.
+- Every draft read and write goes through `TakeFolder.readState` / `saveEdit` / `updateEdit`; `saveEditDocument()` returns false
+  on failure and anything that would lose the edit must stop on it.
+- Gotcha: `removeMergeClip`, `moveMergeClip`, `moveJoin` and `dragJoin` do NOT move later cuts, speed or marks. Only removing a
+  MISSING join does (`JoinRemoval`).
+
 ## Files
 
 | Path | Owns | Key types / functions |

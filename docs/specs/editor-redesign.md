@@ -694,3 +694,37 @@ tests: `Tests/TakeVersionRulesTests.swift`.
   (Follow person is stored as camera edits), the Timeline removals. Not in it, and so not in a version: the export format and
   size (chosen at Export), the "Edit from layers" switch (a version always draws from the layers when the take has them).
 - R150 Not checked in the running app: all of the above (build and unit tests only).
+
+## P9. Edits are never lost (R149 to R160)
+
+Whatever goes wrong (a damaged file, a missing drive, a full disk, fast switching, quitting), the edit is still on disk or still
+open, and the person is told in one plain sentence. Pure rules: `TakeOpenRules.swift`, `TakeVersionRules.swift`, `TakeFolder`.
+
+- R149 One owner for the open take. A load reads everything about the take being opened before it changes anything, then applies
+  it in one step. If it cannot be opened, the take before stays open and keeps saving, and the error is shown. Opening the take
+  that is already open changes nothing.
+- R150 Only the newest load applies. A joined take, an overlay audio length, a Follow result or a section list that arrives after
+  the take has changed is dropped.
+- R151 What cannot be shown is kept: music and voices whose files are gone, marks and camera or screen edits of a kind this
+  version does not know, and layer edits whose layer files are gone. They are written back unchanged, carried into saved versions,
+  not counted as unsaved changes and not dropped by Undo. One line in the editor names what is missing. They come back when the
+  file does. Choosing new music replaces the kept music.
+- R152 A missing or unreadable JOINED take is different, because everything after it is timed on the joined timeline. The edit is
+  not applied or autosaved; a card names the file with "Locate…" (the file must hold the stored trim end), "Remove It" (the join
+  goes; later cuts, speed, splits, marks and music move back; what is wholly inside it goes) and "Close". The draft on disk is
+  unchanged until the person chooses, and Watch still plays the take. A join records its file's length for this.
+- R153 Reading a draft has three answers: missing, readable, unreadable (damaged, or a newer format). An unreadable file is never
+  written over: it is moved to `<take>.edit.unreadable-<stamp>.json` before the first write, and the person is told when the take
+  is opened. The same for the older edit files. These copies go to the Trash with their take.
+- R154 A draft write reports failure, including an empty document whose old file could not be removed. Leaving, switching, Save as
+  a Version, restore and discard then stay where they are. The message stays until a write works. "Restored" is said only after
+  it was.
+- R155 A draft knows the version it started from (`baseVersion`, optional, not an edit). Saving when the latest version is someone
+  else's and the draft did not start from it asks first, with "Save Anyway" and "Keep Editing". A version's `parent` is that base.
+  Your own newer versions, and drafts from before this, do not ask.
+- R156 Quit and logout write the draft at once. If that fails on a quit (not a logout), the person is asked.
+- R157 Watch reads the hidden comments from disk before it changes them, and again on leaving Edit.
+- R158 Click ripples, keystrokes and auto zoom are in Undo.
+- R159 A take trashed or moved while open closes the editor without writing (a drive that is not there does not), and no later
+  save makes its session folder again.
+- R160 Not in this work: export and render code, and sharing.

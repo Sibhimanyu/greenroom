@@ -3,6 +3,7 @@
 // has changed, and a stream (SSE) or a JSON snapshot to learn it. Clients re-fetch a topic's endpoint when its version differs from the one they hold.
 //   changed(emails[], topic, {ids})    set v[ak][topic] and tell the account's open streams (coalesced 250 ms per account)
 //   forKey(sessionKey, topic, {ids})   the same for everyone who sees the session with that key (library row, shares, crew, plan invitees); audience cached 60 s
+//   forRow(row, topic)                   the same for one library row (a section change on an ended session)
 //   forCode(code, topic, {throttleMs}) the same by audience code, at most once per throttleMs (default 30 s) per code (question and note counts)
 //   onWrite(table, id, kind, rowOrPatch)  libstore.js calls this after every Data Store write; resolved after the response, never throws
 //   snapshot(email) -> {epoch, topics}    serve({req,res,email,ip}) -> bool   the SSE stream (false: a cap is full, say 429)    closeAll()
@@ -115,6 +116,8 @@ function makeChanges({ select = async () => [], now = Date.now, setTimeout: setT
     if (!key) return;
     try { const a = await audienceOfKey(String(key)); changed(a.emails, topic, { ids: ids || a.ids }); } catch (e) { warn('changes: forKey ' + (e && e.message ? e.message : String(e))); }
   }
+  // The same for one library row, by its id: a session that has ended (no room) or has no session key.
+  const forRow = (row, topic = 'sessions') => track((async () => { changed(await CR.sessionEmails(row, io), topic, { ids: [String(row.id)] }); })());
   const codeTimes = new Map();   // code -> {at, timer}
   function forCode(code, topic = 'sessions', { throttleMs = 30000 } = {}) {
     if (!code) return;
@@ -274,7 +277,7 @@ function makeChanges({ select = async () => [], now = Date.now, setTimeout: setT
     pollTimer = setI(() => { poll().catch(() => {}); }, pollMs); if (pollTimer && pollTimer.unref) pollTimer.unref();
   }
 
-  return { get epoch() { return epoch; }, ready, snapshotAsync, writeJournal, changed, forKey, forCode, onWrite, learn, snapshot, serve, closeAll, flushAll, idle, stats, MAX_STREAMS_PER_ACCOUNT };
+  return { get epoch() { return epoch; }, ready, snapshotAsync, writeJournal, changed, forRow, forKey, forCode, onWrite, learn, snapshot, serve, closeAll, flushAll, idle, stats, MAX_STREAMS_PER_ACCOUNT };
 }
 
 module.exports = { makeChanges, frame, MAX_STREAMS_PER_ACCOUNT, MAX_STREAMS_PER_IP };

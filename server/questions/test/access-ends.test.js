@@ -442,3 +442,30 @@ test('AC10: an export or a chosen render still wins for both', async () => {
   assert.equal((await w.call(ADA, 'GET', `/api/library/sessions/${id}/preview`)).body.name, 'Edited.mp4');
   assert.equal((await w.packages.videoFor({ lib: w.lib, row, req: {}, source: '' })).file.path, 'Edited.mp4');
 });
+
+// ---- AC11: a section change is told to everyone who sees the session
+
+test('AC11: adding a section on an ended session tells the row; a refused change tells nobody', async () => {
+  const S = require('./helpers-sections');
+  const w = await S.world();
+  const told = [];
+  const { makeLibrary: make } = require('../appsail/library');
+  const auth = makeAuth({ lookup: async (req) => req.user || null, libFor: () => w.lib });
+  const lib = make({ auth, libFor: () => w.lib, packages: w.packages, appendSection: (a) => w.cohost.appendSectionEvent(a), onSections: (row) => told.push(String(row.id)) });
+  const post = (user, body) => lib.handle({ method: 'POST', path: w.base + '/sections', req: { user, headers: S.PAGE }, headers: S.PAGE, body, query: {}, store: w.store, now: w.now.v });
+  assert.equal((await post(S.ADA, { action: 'add', takeNo: 1, startMs: 60000, cid: 'z1' })).status, 201);
+  assert.deepEqual(told, [String(w.id)]);
+  assert.equal((await post(S.OUT, { action: 'add', takeNo: 1, startMs: 61000, cid: 'z2' })).status, 404);
+  assert.equal(told.length, 1);
+});
+
+test('AC11: the change feed reaches the owner and the people shared with, by row id', async () => {
+  const { makeChanges } = require('../appsail/changes');
+  const tables = { LibAccess: [{ session: '7', email: 'eve@x.org' }], CrewInvite: [] };
+  const changes = makeChanges({ select: async (t, where) => (tables[t] || []).filter((r) => Object.entries(where).every(([k, v]) => String(r[k]) === String(v))) });
+  const before = changes.snapshot('eve@x.org').topics.sessions || 0;
+  await changes.forRow({ id: '7', owner_email: 'ada@x.org' });
+  await changes.idle();
+  assert.notEqual(changes.snapshot('eve@x.org').topics.sessions || 0, before);
+  changes.closeAll();
+});

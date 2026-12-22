@@ -88,7 +88,7 @@ function makeApp({ storeFor, liveCache: liveCacheIn = null, files: filesIn = nul
   const libBase = libForIn || ((req) => makeLib({ backend: storeFor(req).lib, memory: libMemory }));
   // The change feed (changes.js, one-truth B1): every write through libFor tells it, so every account's versions move; the in-memory room state calls it directly (cohost.js).
   let lastReq = null;   // the most recent request: the Catalyst SDK needs one to act as the app (publishing and the token pair)
-  const changes = makeChanges({ select: (t, w) => libBase(lastReq).select(t, w) });
+  const changes = makeChanges({ select: (t, w) => libBase(lastReq).select(t, w), liveCache, shared: liveCache.kind !== 'memory', instanceId: require('./instance').instanceId, deployId: env.DEPLOY_ID || '' });   // more than one instance: journal, versions and epoch through the shared cache (Phase 5)
   const libFor = (req) => withOnWrite(libBase(req), changes.onWrite);
   const auth = authIn || makeAuth({ libFor, clock, liveCache });
   // Operators must be signed in (accounts.md A1): the crew session is bound to the Catalyst user the request is signed in as.
@@ -204,7 +204,7 @@ function makeApp({ storeFor, liveCache: liveCacheIn = null, files: filesIn = nul
     const me = await auth.userFor(req);
     if (!me || !me.email) return json(res, 401, { error: 'Sign in first.' });
     changes.learn(me.userId, me.email);
-    if (!String(req.headers.accept || '').includes('text/event-stream')) return json(res, 200, changes.snapshot(me.email));
+    if (!String(req.headers.accept || '').includes('text/event-stream')) return json(res, 200, await changes.snapshotAsync(me.email));
     if (drain.draining()) return refuseStream(res);
     streamsOpen.add(res);
     if (!changes.serve({ req, res, email: me.email, ip: clientIp(req) })) return json(res, 429, { error: 'too_many_streams' });

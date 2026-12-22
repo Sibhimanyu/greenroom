@@ -23,6 +23,7 @@ Greenroom's service has changed, so sessions with an audience, a presenter or a 
 - Deleting a session moves it to Recently deleted for 30 days.
 
 ## Fixed
+- Snap Windows Back moves only your windows. It no longer starts sharing again or turns your camera back on.
 - With screen sharing off, the meeting gets just your camera, even if you last shared inside your scene.
 - People in an Everyone box are arranged to fill its shape, so two people in a tall box are stacked and larger.
 - A Chat or Reactions box in a scene always shows, even with its switch off, and messages stay in the Chat box until newer ones replace them.

@@ -13,8 +13,8 @@
 //     shortcuts. Before a meeting it saves; during one it is for this meeting.
 //   - `savedEdit(_:meetingLive:)`: a settings import. Always saves; a live
 //     meeting gets it too unless that setting has a for-this-meeting change.
-//   - `apply(_:)`: Start, Snap Back, the meeting ending, Keep, Reset. Picking another
-//     workspace is not an event: it changes none of the three.
+//   - `apply(_:)`: Start, the meeting ending, Keep, Reset. Picking another
+//     workspace and Snap Back are not events: they move windows and change none of the three.
 //  Every call returns an `Effect`: which saved values changed (write the store)
 //  and which values in use changed (tell the Stage). Callers need no other rule.
 //
@@ -49,8 +49,9 @@ struct MeetingSetup: Equatable {
 
     /// The moments that reshape the setup.
     enum Event: Equatable {
-        /// Start, Snap Back and the meeting ending: every for-this-meeting change goes (R5.1).
-        case start, snapBack, meetingEnded
+        /// Start and the meeting ending: every for-this-meeting change goes (R5.1). NOT Snap Back: it moves windows, and once
+        /// put a stopped share, and a camera turned off, back in front of everyone (owner, 2026-12-22).
+        case start, meetingEnded
         /// Save that setting's for-this-meeting change and clear it (R4.4).
         case keep(Setting)
         /// Clear that setting's for-this-meeting change (R4.4).
@@ -119,7 +120,7 @@ struct MeetingSetup: Equatable {
     mutating func apply(_ event: Event) -> Effect {
         edit { me in
             switch event {
-            case .start, .snapBack, .meetingEnded:
+            case .start, .meetingEnded:
                 Setting.allCases.forEach { me.clear($0) }
             case .keep(let setting):
                 guard me.isForThisMeeting(setting) else { me.clear(setting); return }

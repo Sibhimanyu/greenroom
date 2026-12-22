@@ -1064,7 +1064,7 @@ final class CoordinatorController: ObservableObject {
         applySetupEffect(effect, before: before)
     }
 
-    /// Start, Snap Back and the meeting ending. Also what Stop video and the camera bubble's hidden
+    /// Start and the meeting ending. Also what Stop video and the camera bubble's hidden
     /// flag do at the same moments (R49, R6.3). A workspace switch is none of these: it changes no
     /// setup value (layouts-builder R50).
     func applySetupEvent(_ event: MeetingSetup.Event) {
@@ -1073,7 +1073,6 @@ final class CoordinatorController: ObservableObject {
         applySetupEffect(effect, before: before)
         switch event {
         case .start: noteSetupMoment(.start)
-        case .snapBack: noteSetupMoment(.snapBack)
         case .meetingEnded: noteSetupMoment(.end)
         case .keep, .reset: break
         }
@@ -4556,10 +4555,7 @@ final class CoordinatorController: ObservableObject {
         speakerTileQuickHidden = DisplayChange.hiddenAfterRetile(
             userInitiated: userInitiated, layoutStartsHidden: layoutEngine.startsHidden(template),
             hasPlacedSurface: layoutEngine.hasPlacedSurface(template), wasHidden: speakerTileQuickHidden)
-        if userInitiated {
-            // R5.1: Snap Back drops every for-this-meeting change; the layout's own values return.
-            applySetupEvent(.snapBack)
-        }
+        // meeting-setup R5.1: windows only. What is shared and the camera stay as they are now.
         Task {
             await layoutEngine.apply(template, open: openApps)
         }

@@ -7,8 +7,11 @@
 import SwiftUI
 
 struct LabLevelsView: View {
+    enum Part { case volume, brightness }
     @ObservedObject var tile: LabTile
     let model: LabControlRoomModel
+    /// The machine window shows one at a time, inside its Sound and Display popovers.
+    var parts: Set<Part> = [.volume, .brightness]
     @State private var volume: Double?
     @State private var brightness: Double?
     @State private var lastSent = Date.distantPast
@@ -17,14 +20,18 @@ struct LabLevelsView: View {
         let levels = tile.levels ?? LabDeviceLevels()
         VStack(alignment: .leading, spacing: 10) {
             Text(tile.device.name).font(.system(size: 13, weight: .semibold))
-            row("Volume", symbol: "speaker.wave.2", value: volume ?? levels.volume, reason: levels.volume == nil ? LabLevelRules.noVolume : nil,
-                changed: { v, commit in volume = commit ? nil : v; send(commit) { model.setVolume(v, muted: false, on: tile, commit: commit) } })
-            Toggle("Mute", isOn: Binding(get: { tile.levels?.muted ?? false },
-                                         set: { model.setVolume(tile.levels?.volume ?? 0, muted: $0, on: tile, commit: true) }))
-                .toggleStyle(.switch).controlSize(.small).disabled(levels.volume == nil)
-            row("Brightness", symbol: "sun.max", value: brightness ?? levels.brightness,
-                reason: levels.brightness == nil ? LabLevelRules.noBrightness : nil,
-                changed: { v, commit in brightness = commit ? nil : v; send(commit) { model.setBrightness(v, on: tile, commit: commit) } })
+            if parts.contains(.volume) {
+                row("Volume", symbol: "speaker.wave.2", value: volume ?? levels.volume, reason: levels.volume == nil ? LabLevelRules.noVolume : nil,
+                    changed: { v, commit in volume = commit ? nil : v; send(commit) { model.setVolume(v, muted: false, on: tile, commit: commit) } })
+                Toggle("Mute", isOn: Binding(get: { tile.levels?.muted ?? false },
+                                             set: { model.setVolume(tile.levels?.volume ?? 0, muted: $0, on: tile, commit: true) }))
+                    .toggleStyle(.switch).controlSize(.small).disabled(levels.volume == nil)
+            }
+            if parts.contains(.brightness) {
+                row("Brightness", symbol: "sun.max", value: brightness ?? levels.brightness,
+                    reason: levels.brightness == nil ? LabLevelRules.noBrightness : nil,
+                    changed: { v, commit in brightness = commit ? nil : v; send(commit) { model.setBrightness(v, on: tile, commit: commit) } })
+            }
         }
         .tint(Brand.green)
         .padding(14).frame(width: 260, alignment: .leading)

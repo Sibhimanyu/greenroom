@@ -243,6 +243,7 @@ targets:
       - path: App/LabMachineRules.swift
       - path: App/LabDragSelectRules.swift
       - path: App/LabMachineNoticeRules.swift
+      - path: App/LabMachineControlRules.swift
       - path: App/LabStreamQuality.swift
       - path: App/LabControlModeRules.swift
       - path: App/LabLevelRules.swift

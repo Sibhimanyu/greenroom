@@ -86,6 +86,7 @@ final class LabRealAgent: LabAgentConnection, LabCommanding, @unchecked Sendable
     private var wantsSession = false
     /// The wanted (and running) session is a grid preview: screen only, small and slow.
     private var previewSession = false
+    private var fullFps = 30, fullMaxDimension = 1920
     /// The running (or asked for) session went out with `preview: true`: no marks, control or gaze there.
     private var sentPreview = false
     private lazy var commands = LabCommandChannel(queue: queue)
@@ -292,9 +293,11 @@ final class LabRealAgent: LabAgentConnection, LabCommanding, @unchecked Sendable
 
     private func handle(_ command: LabHostCommand) {
         switch command {
-        case let .sessionStart(_, preview):
-            // The protocol has no way to change a running session, so the other kind is a new one.
-            if preview != previewSession, sessionRunning || startPending { stopRunningSession() }
+        case let .sessionStart(_, preview, fps, maxDimension):
+            // The protocol has no way to change a running session, so the other kind or another size is a new one.
+            let resized = !preview && (fps != fullFps || maxDimension != fullMaxDimension)
+            if preview != previewSession || resized, sessionRunning || startPending { stopRunningSession() }
+            if !preview { fullFps = fps; fullMaxDimension = maxDimension }
             previewSession = preview
             wantsSession = true
             reconcileSession()
@@ -557,7 +560,7 @@ final class LabRealAgent: LabAgentConnection, LabCommanding, @unchecked Sendable
             control.send(text: previewSession
                          ? LabWire.sessionStart(id: sid, camera: false, mic: false, fps: LabStreamRules.previewFps, maxDimension: LabStreamRules.previewMaxDimension,
                                                 preview: sentPreview)
-                         : LabWire.sessionStart(id: sid, camera: true))
+                         : LabWire.sessionStart(id: sid, camera: true, fps: fullFps, maxDimension: fullMaxDimension))
         } else if !wantsSession, sessionRunning || startPending {
             stopRunningSession()
         }

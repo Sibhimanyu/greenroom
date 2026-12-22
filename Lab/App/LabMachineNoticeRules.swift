@@ -6,8 +6,8 @@
 //
 import Foundation
 
-/// What the device says that only the notices use. TODO(protocol): no agent reports these yet; feed them through
-/// `LabMachineWindow(signals:)`. Locked and "controlled by" are `LabMachineFacts.locked` / `.controlledBy`.
+/// What the device says that only the notices use. Locked and "controlled by" are `LabMachineFacts.locked` / `.controlledBy`.
+/// TODO(protocol): no agent reports the tester's own mouse during control (`localInputDuringControl`).
 struct LabMachineSignals: Equatable {
     var secureInputActive = false
     var localInputDuringControl = false

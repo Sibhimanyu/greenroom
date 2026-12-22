@@ -28,7 +28,7 @@ function makeUpcoming({ auth, libFor, sessions, env = process.env, clock = Date.
     if (have && have.key === key && have.until > now) return have.token;
     const r = await fetchFn('https://zoom.us/oauth/token?grant_type=account_credentials&account_id=' + encodeURIComponent(k.account), { method: 'POST', headers: { Authorization: 'Basic ' + Buffer.from(k.id + ':' + k.secret).toString('base64') } });
     if (r.status === 400 || r.status === 401) throw Object.assign(new Error('keys'), { kind: 'keys' });
-    if (!r.ok) throw Object.assign(new Error('down'), { kind: 'down' });
+    if (!r.ok) throw Object.assign(new Error('down'), { kind: 'down', status: r.status, step: 'token' });
     const j = await r.json();
     if (!j || !j.access_token) throw Object.assign(new Error('keys'), { kind: 'keys' });
     tokens.set(String(me.userId), { token: j.access_token, until: now + Math.max(0, (Number(j.expires_in) || 3600) - 60) * 1000, key });
@@ -39,7 +39,7 @@ function makeUpcoming({ auth, libFor, sessions, env = process.env, clock = Date.
     if (r.status === 401) tokens.delete(String(me.userId));
     if (r.status === 401 || r.status === 400 && path.startsWith('/users')) { const j = await r.json().catch(() => ({})); throw Object.assign(new Error('scope'), { kind: Number(j && j.code) === 124 ? 'keys' : 'scope' }); }
     if (r.status === 403) throw Object.assign(new Error('scope'), { kind: 'scope' });
-    if (!r.ok) throw Object.assign(new Error('down'), { kind: 'down' });
+    if (!r.ok) throw Object.assign(new Error('down'), { kind: 'down', status: r.status, step: 'meetings' });
     return r.json();
   }
   async function zoomFor(lib, me, now) {
@@ -61,7 +61,7 @@ function makeUpcoming({ auth, libFor, sessions, env = process.env, clock = Date.
       }
     } catch (e) {
       res = { zoom: R.zoomProblem(e && e.kind || 'down'), rows: [] };
-      console.error('upcoming zoom', e && e.kind ? e.kind : 'down');   // the kind only
+      console.error('upcoming zoom', e && e.kind ? e.kind : 'down', e && e.status ? e.step + ' HTTP ' + e.status : e && !e.kind ? 'no answer ' + String((e.cause && e.cause.code) || e.name || '') : '');   // never the message: it could hold an address
     }
     const entry = { at: now, ...res };
     zoomCache.set(String(me.userId), entry);

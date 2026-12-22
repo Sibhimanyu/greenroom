@@ -98,7 +98,7 @@ function summary(row, mine, role, now = 0, ctx = {}) {
 }
 
 // libFor(req) -> lib (libstore.js); crewFor(code) -> [{id, name, role, userId?, email?}] (cohost.crewOf).
-function makeLibrary({ hostUpdateRequired = async () => false, deliver = null, mailFrom = () => process.env.MAIL_FROM || '', origin = originOf, ledger = null, auth, libFor, crewFor = () => [], ownerConsole = null, packages = null, publisher = null, grants = null, appendSection = null, onStarted = null, roomLive = null, roomLiveShared = null, primeLive = null, clock = Date.now, lifecycle = null, onLifecycle = null }) {
+function makeLibrary({ hostUpdateRequired = async () => false, deliver = null, mailFrom = () => process.env.MAIL_FROM || '', origin = originOf, ledger = null, auth, libFor, crewFor = () => [], ownerConsole = null, crewConsole = null, canConsole = null, packages = null, publisher = null, grants = null, appendSection = null, onStarted = null, roomLive = null, roomLiveShared = null, primeLive = null, clock = Date.now, lifecycle = null, onLifecycle = null }) {
   const life = lifecycle || makeLifecycle({ clock, roomLive, primeLive });   // the one lifecycle (lifecycle.js); the app passes the same one to plans
   const bootAt = life.bootAt;
   roomLive = roomLive || life.roomLive;
@@ -264,6 +264,11 @@ function makeLibrary({ hostUpdateRequired = async () => false, deliver = null, m
     }
   }
 
+  // S33: Open console for someone who is not the owner. Asked only of a live row with a room.
+  async function crewCanConsole(lib, row, me, now) {
+    if (!canConsole || String(row.owner_id) === String(me.userId) || num(row.ended) > 0 || !ROOM_KEY.test(row.session_key || '') || stateOf(row, now, ctx) !== 'live') return false;
+    try { return await canConsole({ lib, row, me }); } catch (_) { return false; }   // no button rather than no page
+  }
   async function list({ lib, access, copies, me, store, now }) {
     const mine = (await lib.select('LibSession', { owner_id: me.userId })).filter((r) => !LS.isTrashed(r));
     await life.prime(mine.filter((r) => !(num(r.ended) > 0)).map((r) => r.session_key));
@@ -273,7 +278,7 @@ function makeLibrary({ hostUpdateRequired = async () => false, deliver = null, m
     for (const g of await access.grantedTo(me)) {
       if (rows.some((r) => r.id === String(g.session)) || !ID_RE.test(String(g.session))) continue;
       const r = (await lib.select('LibSession', { id: g.session }))[0];
-      if (r && !LS.isTrashed(r)) { rows.push(summary(r, false, g.role, now, ctx)); raw.set(String(r.id), r); if (g.scope) scoped.set(String(r.id), g.scope); }
+      if (r && !LS.isTrashed(r)) { rows.push({ ...summary(r, false, g.role, now, ctx), ...(await crewCanConsole(lib, r, me, now) ? { canConsole: true } : {}) }); raw.set(String(r.id), r); if (g.scope) scoped.set(String(r.id), g.scope); }
     }
     for (const r of rows) {
       const v = await copies.view(raw.get(String(r.id)), { mine: r.mine, me, now, canEdit: canEditRole(r.role) });
@@ -373,10 +378,10 @@ function makeLibrary({ hostUpdateRequired = async () => false, deliver = null, m
       for (const [k, n] of Object.entries(zr.byEmoji)) totals[k] = (totals[k] || 0) + n;
       series.push(...zr.buckets); series.sort((a, b) => a.t - b.t); series.splice(600);
     }
-    const canShare = grant.canShare;
+    const canShare = grant.canShare, viaCrew = await crewCanConsole(lib, row, me, now);
     const takes = withLengths(TL.takesFromEvents(events), events);
     const body = {
-      session: { ...summary(row, role === 'owner', role, now, ctx), crew: crew.map((c) => ({ name: c.name, role: c.role })), you: { role } },
+      session: { ...summary(row, role === 'owner', role, now, ctx), ...(viaCrew ? { canConsole: true } : {}), crew: crew.map((c) => ({ name: c.name, role: c.role })), you: { role } },
       notes, questions, messages, chat: TL.chatFromEvents(events), reactions: { total, byEmoji: totals, buckets: series }, canShare,
       recording: TL.withLedgerQuestions(TL.parseRecording(row.timeline), events, num(row.started)),
       ...(takes.length ? { takes } : {}),
@@ -440,8 +445,13 @@ function makeLibrary({ hostUpdateRequired = async () => false, deliver = null, m
   }
 
   // L11: only the account that owns the row, only while the session is open, and only the live room that row is tied to (its `session_key`).
-  async function openConsole({ me, row, now, store }) {
+  async function openConsole({ me, row, now, store, lib, headers, req }) {
     if (!ownerConsole) return err(404, 'not found');
+    if (String(row.owner_id) !== String(me.userId)) {   // S33: an invited operator or the planner takes a crew seat
+      if (crewConsole) await life.prime([row.session_key]);
+      const r = crewConsole && statusOf(row, now, ctx) === 'live' ? await crewConsole({ lib, row, me, headers, now, store, req }) : null;
+      if (r) return r;
+    }
     if (String(row.owner_id) !== String(me.userId)) return err(403, 'Only the owner can open the console from the web.');
     if (await hostUpdateRequired(store, row.session_key)) return out(409, { error: 'host_update_required', message: "The host's Greenroom app needs updating before this session can run." });
     await life.prime([row.session_key]);
@@ -689,7 +699,7 @@ function makeLibrary({ hostUpdateRequired = async () => false, deliver = null, m
       if (parts[1] === 'console' && parts.length === 2) {
         if (method !== 'POST') return err(405, 'method not allowed');
         const g = await writeGate(me, headers); if (g) return g;
-        return await openConsole({ me, row, now, store });
+        return await openConsole({ me, row, now, store, lib, headers, req });
       }
       if (parts[1] === 'video' && parts.length === 2) {
         if (method !== 'POST') return err(405, 'method not allowed');

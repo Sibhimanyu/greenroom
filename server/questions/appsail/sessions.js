@@ -393,6 +393,29 @@ function makeSessions({ hostUpdateRequired = async () => false, auth, libFor, jo
     return out(200, { ...answer, invite: String(inv.id), session: String(row.id) });   // the invite's own id: the page joins again through it after a server restart
   }
 
+  // The web console for people who are not the owner (S33): an invited operator, or the planner once someone else runs the session. Both go through an invite,
+  // so the 2-operator cap, the host's Remove (I33) and rejoining after a restart work as for any crew member. The planner's invite is made the first time.
+  async function consoleInvite({ lib, row, me, make = false, now }) {
+    const email = R.normEmail(me && me.email);
+    if (!email || R.isOwner(row, me)) return null;
+    const own = (await invitesOf(lib, row)).filter((i) => R.normEmail(i.email) === email && i.role !== 'presenter');
+    const inv = own.find((i) => i.state !== 'revoked') || own.find(R.wasRemoved);
+    if (inv) return inv;
+    if (!R.isPlanner(row, me)) return null;
+    const mine = { session: String(row.id), email, role: 'operator', token_hash: R.hashToken(R.newToken(randomBytes)), mail_state: 'not_set_up', state: 'pending', invited_by: String(me.userId), sent_at: 0, joined_at: 0, created: now || 0 };
+    if (make) { mine.id = (await lib.insert('CrewInvite', mine)).id; changed(row); }
+    return mine;
+  }
+  async function canConsole({ lib, row, me }) {
+    const i = await consoleInvite({ lib, row, me });
+    return !!i && i.role === 'operator' && i.state !== 'revoked';
+  }
+  // null: this person has no way in here (the library answers).
+  async function crewConsole({ lib, row, me, headers, now, store, req }) {
+    const inv = await consoleInvite({ lib, row, me, make: true, now });
+    return inv ? await admit({ lib, inv, row, me, headers, now, store, req }) : null;
+  }
+
   // ---- routes
   async function libraryRoutes({ method, parts, req, headers, body, now }) {
     const first = parts[0];
@@ -499,7 +522,7 @@ function makeSessions({ hostUpdateRequired = async () => false, auth, libFor, jo
     if (!from) throw new Error('no fixed sender');
     await mail({ req, from, to, subject, text, html });
   }
-  return { handle, started, idle, onRemoved, crewJoined, openRowOf, deliver, sendPlain, upcomingFor, view, stateOf };
+  return { handle, canConsole, crewConsole, started, idle, onRemoved, crewJoined, openRowOf, deliver, sendPlain, upcomingFor, view, stateOf };
 }
 
 module.exports = { makeSessions, originOf };

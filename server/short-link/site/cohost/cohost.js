@@ -159,9 +159,13 @@
       r = { ok: x.ok, status: x.status, body: j };
     } catch (_) { /* r stays a failure */ }
     if (!r.ok || !r.body || !r.body.cohostToken) return endScreen("Couldn\u2019t open the console", R.consoleRefusal(r.status, r.body), false);
-    code = r.body.code; token = r.body.cohostToken; myId = r.body.id; joinRole = "operator"; ownerOpen = true; ownerLib = libId;
+    code = String(r.body.code); token = r.body.cohostToken; myId = r.body.id;
+    // S33: not the owner (an invited operator, or who planned it): an ordinary crew seat, held by their invite.
+    if (r.body.owner) { joinRole = "operator"; ownerOpen = true; ownerLib = libId; }
+    else { joinRole = r.body.role || null; ownerOpen = false; ownerLib = null; inviteId = r.body.invite ? String(r.body.invite) : null; sessionId = String(r.body.session || libId); knownSigned = true; }
     persist();
     useOrigin(await Api.originFor(code));
+    if (r.body.notice) toast(r.body.notice);
     enter();
   }
   // The owner's seat token stopped working (a server restart forgets the room's crew; the Mac opens the room again): ask the library for a fresh seat,

@@ -326,3 +326,30 @@ test('purging one visit after the room code changed leaves the other visit its t
   assert.deepEqual(h.fake.data.SessionEvent.map((e) => JSON.parse(e.data).text), ['chat two']);
   assert.deepEqual(h.fake.data.Question.map((q) => q.qbody), ['two']);
 }));
+
+test('S33 Open console: an invited operator and the planner get a crew seat, a moderator and a viewer do not, and Remove holds', () => withH(async (h) => {
+  const s = await schedule(h, ADA, { host: BOB });
+  const op = await invite(h, s.id, CY, 'operator'), mod = await invite(h, s.id, DEE, 'moderator');
+  const run = await h.macStart(BOB, { session: s.id });
+  assert.equal((await join(h, CY, op)).status, 200); assert.equal((await join(h, DEE, mod)).status, 200);
+  await h.store.lib.insert('LibAccess', { session: s.id, email: ZED, role: 'editor', invited_by: BOB });
+  const can = async (email) => [(await h.web(email).get(SAVE + '/' + s.id)).body.session.canConsole, (await listOf(h, email)).find((r) => r.id === s.id).canConsole];
+  for (const [email, want] of [[ADA, true], [BOB, true], [CY, true], [DEE, undefined], [ZED, undefined]]) assert.deepEqual(await can(email), [want, want], email);
+  const open = (email) => h.web(email).post(SAVE + '/' + s.id + '/console', {});
+  const cy = await open(CY);
+  assert.deepEqual([cy.status, cy.body.role, cy.body.owner, cy.body.invite, cy.body.session], [200, 'operator', undefined, String(op.id), s.id]);
+  assert.equal((await open(ZED)).status, 403, 'Can edit alone is no seat in the room');
+  const ada = await open(ADA);
+  assert.deepEqual([ada.status, ada.body.role, ada.body.owner], [200, 'operator', undefined]);
+  assert.equal((await open(ADA)).body.invite, ada.body.invite, 'one invite, one seat');
+  assert.equal((await h.store.lib.select('CrewInvite', { session: s.id })).filter((i) => i.email === ADA).length, 1);
+  assert.equal((await open(BOB)).body.owner, true);
+  assert.equal((await h.mac(BOB).post('/api/cohost/' + run.teamCode + '/remove', { id: ada.body.id }, run.hk)).status, 200);
+  for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r));
+  const back = await open(ADA);
+  assert.deepEqual([back.status, back.body.code], [403, 'removed']);
+  assert.deepEqual(await can(ADA), [undefined, undefined]);
+  await h.macEnd(BOB, run);
+  assert.equal((await open(CY)).body.cohostToken, undefined);
+  assert.deepEqual(await can(CY), [undefined, undefined]);
+}));

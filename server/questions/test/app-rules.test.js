@@ -1003,3 +1003,10 @@ test('one row is playing: the latest begun, and the picked one among equals', ()
   assert.equal(R.nowRow(items, 31, 'a').ref, 'c');
   assert.equal(R.nowRow([], 5, null), null);
 });
+
+test('S33 Open console is the server\'s word: an operator or planner with canConsole gets it and a Live card; Can edit alone gets neither', () => {
+  const op = { id: '7', open: true, started: 1, mine: false, role: 'editor', canConsole: true }, ed = { ...op, id: '8', canConsole: undefined };
+  assert.deepEqual(R.liveAction(op), { kind: 'console', label: 'Open console', href: '/cohost/#console=7' });
+  assert.equal(R.liveAction(ed), null);
+  assert.deepEqual(R.liveNow([op, ed]).map((x) => x.id), ['7']);
+});

@@ -479,6 +479,8 @@ function makeSessions({ hostUpdateRequired = async () => false, auth, libFor, jo
     if (asOp && !sentBy(inv, me)) return err(403, 'You can only change invites you sent.');   // I42
     if (parts[3] === 'resend' && parts.length === 4) return await resend({ lib, me, row, state, inv, req, now });
     if (parts[3] === 'share-recording' && parts.length === 4) return asOp ? err(404, 'not found') : await shareRecording({ lib, me, row, inv, state, req });   // I49, S26
+    // Crew who joined in the meantime have access: withdrawing the invite would only look like removing them.
+    if (parts[3] === 'revoke' && parts.length === 4 && inv.state === 'joined' && inv.role !== 'presenter') return err(409, 'They have already joined. Remove them from the crew instead.');
     if (parts[3] === 'revoke' && parts.length === 4) { await lib.update('CrewInvite', inv.id, { state: 'revoked' }); changed(row); return out(200, { ok: true }); }   // I11
     return err(404, 'not found');
   }
@@ -541,7 +543,7 @@ function makeSessions({ hostUpdateRequired = async () => false, auth, libFor, jo
       for (let tries = 0; tries < 2; tries++) {
         try {
           const was = (await lib.select('LibAccess', { session: String(row.id), email }))[0];
-          if (was && (was.role === 'editor' || was.role === 'crew') && String(was.invited_by) === uid) { await accessFor(lib, req).revoke(row, email, { by: row.owner_id }); ended = true; n += 1; }
+          if (was && (was.role === 'editor' || was.role === 'crew') && String(was.invited_by) === uid) { await accessFor(lib, req).revoke(row, email, { by: row.owner_id }); ended = true; }
           break;
         } catch (e) { console.error('crew access not removed', e && e.message ? e.message : String(e)); }
       }
@@ -551,7 +553,7 @@ function makeSessions({ hostUpdateRequired = async () => false, auth, libFor, jo
       if (i.email === email && i.state === 'joined') { await lib.update('CrewInvite', i.id, { state: 'revoked', mail_state: 'removed' }); n++; }
     }
     if (n || ended) changed(row);
-    return n;
+    return n || (ended ? 1 : 0);
   }
   // The hook the room calls once per signed-in crew person (cohost.js onCrewJoined): the open row gets their access row at once (S24; presenters never, S25).
   async function crewJoined({ lib, key, email, userId, role }) {

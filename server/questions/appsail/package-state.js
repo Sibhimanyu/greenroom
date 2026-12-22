@@ -105,11 +105,12 @@ function verifyManifest(text, tree, ok) {
   let list;
   try { list = JSON.parse(text).files; } catch (_) { list = null; }
   if (!Array.isArray(list)) return { ok: false, reason: 'The manifest in WorkDrive cannot be read.' };
-  const have = new Map((tree || []).map((f) => [f.path, f]));
+  const same = (p) => p.normalize('NFC');   // a Mac may spell an accent as two characters where WorkDrive uses one
+  const have = new Map((tree || []).map((f) => [same(f.path), f]));
   for (const c of list) {
     const path = String((c && c.path) || '');
     if (!safePath(path) || path === MANIFEST_NAME) continue;
-    const w = have.get(path);
+    const w = have.get(same(path));
     if (!w) return { ok: false, reason: `${path} is not in WorkDrive.` };
     if (num(c.size) !== num(w.size)) return { ok: false, reason: `${path} is not the size the Mac sent.` };
   }

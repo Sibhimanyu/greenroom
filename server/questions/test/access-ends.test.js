@@ -342,6 +342,34 @@ test('AC5: a store hiccup while removing is retried', async () => {
   assert.equal(await w.roleOf(w.id, OP), null);
 });
 
+test('AC5: a removal counts once and logs nothing', async () => {
+  const w = await liveWorld();
+  await w.joins(OP, 'operator');
+  const real = console.error; const logged = []; console.error = (...a) => logged.push(a.join(' '));
+  try { assert.equal(await w.kick(OP), 1); } finally { console.error = real; }
+  assert.deepEqual(logged, []);
+});
+
+test('the WorkDrive permission goes while a session is in Recently deleted, and comes back with a restore', async () => {
+  const w = world();
+  const id = await published(w);
+  await editor(w, id, EVE);
+  assert.equal(w.st.perms.length, 1);
+  assert.equal((await w.call(ADA, 'POST', `/api/library/sessions/${id}/trash`)).status, 200);
+  assert.equal(w.st.perms.length, 0);
+  assert.equal(await w.roleOf(id, EVE), null);
+  assert.equal((await w.call(ADA, 'POST', `/api/library/sessions/${id}/restore`)).status, 200);
+  assert.equal(w.st.perms.length, 1);
+  assert.equal(await w.roleOf(id, EVE), 'editor');
+});
+
+test('AC9: an accent spelled two ways is the same file', () => {
+  const S = require('../appsail/package-state');
+  const text = JSON.stringify({ files: [{ path: 'Cafe\u0301.mp4', size: 5 }] });
+  assert.equal(S.verifyManifest(text, [{ path: 'Caf\u00e9.mp4', size: 5 }], { ok: true }).ok, true);
+  assert.equal(S.verifyManifest(text, [{ path: 'Caf\u00e9.mp4', size: 4 }], { ok: true }).ok, false);
+});
+
 // ---- AC6: the attempt is recorded before the POST
 
 test('AC6: our share landed but its answer was lost: the permission is found again, kept as ours and removed by unshare', async () => {

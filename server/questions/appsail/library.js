@@ -484,7 +484,9 @@ function makeLibrary({ hostUpdateRequired = async () => false, deliver = null, m
     return out(200, { id: String(row.id), title, rev });
   }
 
-  async function trash({ lib, me, row, now }) {
+  // The WorkDrive permissions follow: gone while it is in Recently deleted, back when it is restored. A hiccup is retried by the grants sweep.
+  const grantsFollow = async (req, row) => { if (grants) { try { await grants.changed(req)(String(row.id), null); } catch (_) { /* the sweep tries again */ } } };
+  async function trash({ lib, me, row, req, now }) {
     if (String(row.owner_id) !== String(me.userId)) return err(403, 'Only the owner can delete a session.');
     if (LS.isTrashed(row)) return out(200, { id: String(row.id), ...LS.trashedView(row), rev: LS.revOf(row) });
     let stored = false;
@@ -494,15 +496,17 @@ function makeLibrary({ hostUpdateRequired = async () => false, deliver = null, m
     }
     if (!stored) return NOT_READY();
     const rev = await bump(lib, row, now);
+    await grantsFollow(req, row);
     const back = await rowOf(lib, row.id);
     return out(200, { id: String(row.id), ...LS.trashedView(back), rev });
   }
 
-  async function restore({ lib, me, row, now }) {
+  async function restore({ lib, me, row, req, now }) {
     if (String(row.owner_id) !== String(me.userId)) return err(403, 'Only the owner can restore a session.');
     if (!LS.isTrashed(row)) return out(200, { id: String(row.id), rev: LS.revOf(row) });
     await lib.update('LibSession', row.id, { trashed: null });
     if (LS.isTrashed(await rowOf(lib, row.id))) { await lib.update('LibSession', row.id, { trashed: '' }); if (LS.isTrashed(await rowOf(lib, row.id))) return NOT_READY(); }
+    await grantsFollow(req, row);
     return out(200, { id: String(row.id), rev: await bump(lib, row, now) });
   }
 
@@ -652,7 +656,7 @@ function makeLibrary({ hostUpdateRequired = async () => false, deliver = null, m
         const g = await writeGate(me, headers); if (g) return g;
         const cid = LS.cidOf((body || {}).cid), ck = me.userId + ':' + id + ':' + parts[1];
         const seen = cid && cids.get(ck, cid); if (seen) return seen;
-        const r = parts[1] === 'trash' ? await trash({ lib, me, row, now }) : await restore({ lib, me, row, now });
+        const r = parts[1] === 'trash' ? await trash({ lib, me, row, req, now }) : await restore({ lib, me, row, req, now });
         if (cid) cids.set(ck, cid, r);
         return r;
       }

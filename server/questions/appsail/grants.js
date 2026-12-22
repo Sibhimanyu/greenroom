@@ -16,6 +16,7 @@
 const GR = require('./grant-rules');
 const PS = require('./package-state');
 const { normEmail } = require('./session-access');
+const LS = require('./library-sync-rules');
 
 const SWEEP_EVERY_MS = 60 * 1000;
 const SWEEP_MAX = 20;
@@ -59,7 +60,8 @@ function makeGrants({ libFor, tokenFor, fetch = globalThis.fetch, clock = Date.n
   // One person on one session.
   async function checkOne({ lib, row, pkg, email, req, now, verify, force }) {
     const access = (await lib.select('LibAccess', { session: String(row.id), email }))[0];
-    const want = !!access && access.role === 'editor' && email !== normEmail(row.owner_email);
+    // In Recently deleted only the owner sees it, in WorkDrive too; a restore gives the permission back.
+    const want = !!access && access.role === 'editor' && email !== normEmail(row.owner_email) && !LS.isTrashed(row);
     let g = await rowFor(lib, row.id, email);
     // We asked WorkDrive to share and never heard the answer: a permission found for them now is ours (AC6).
     const trying = !!g && g.code === TRYING;

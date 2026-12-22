@@ -34,11 +34,66 @@ enum LabFullScreenRules {
     }
 }
 
+// MARK: Viewing or controlling, in full screen
+
+/// What full screen is doing. It stays up through every change between them; only the observer (or the window closing)
+/// leaves it.
+enum LabFullScreenMode: Equatable {
+    /// Watching: the mouse drives only the Pointer and Draw, nothing is input.
+    case view
+    /// Control was asked for and not yet answered; still watching.
+    case asking
+    case control
+}
+
+/// What a key does in full screen while not in control. Nothing goes to the tester.
+enum LabViewKey: Equatable {
+    /// Esc: held it leaves, pressed it turns Draw off.
+    case escape
+    case exit
+    case pointer
+    case draw
+    /// Another window part's (a ⌘ shortcut, a pen letter while drawing).
+    case pass
+    /// Nothing, quietly.
+    case drop
+}
+
+extension LabFullScreenRules {
+    static func mode(inControl: Bool, pending: Bool) -> LabFullScreenMode { inControl ? .control : pending ? .asking : .view }
+
+    /// nil when full screen can open: in control, or viewing a machine that has a picture.
+    static func openBlockReason(name: String, connected: Bool, hasScreen: Bool, inControl: Bool) -> String? {
+        if inControl { return nil }
+        if !connected { return "\(name) is not connected." }
+        return hasScreen ? nil : "There is no picture to show yet."
+    }
+
+    /// What the keyboard capture does on a change of mode: true starts it, false ends it, nil leaves it.
+    static func captureChange(from old: LabFullScreenMode, to new: LabFullScreenMode) -> Bool? {
+        if new == .control, old != .control { return true }
+        if old == .control, new != .control { return false }
+        return nil
+    }
+
+    static func viewKey(escape: Bool, fullScreenChord: Bool, commandOrControl: Bool, letter: String, drawing: Bool) -> LabViewKey {
+        if fullScreenChord { return .exit }
+        if escape { return .escape }
+        if commandOrControl || drawing { return .pass }
+        switch letter.lowercased() {
+        case "p": return .pointer
+        case "d": return .draw
+        default: return .drop
+        }
+    }
+}
+
 /// Holding Esc leaves full screen; a shorter press is the tester's. Times are seconds since boot.
 struct LabEscapeHold: Equatable {
     static let hintAfter = 0.5
     static let exitAfter = 1.5
     static let hint = "Keep holding Esc to exit full screen"
+    static let viewHint = "Move to the top for Pointer, Draw and Take control. Hold Esc or press \u{2303}\u{2318}F to leave."
     static let firstTimeHint = "Hold Esc or press \u{2303}\u{2318}F to leave full screen. \u{2303}\u{2325} gives you your keyboard back."
 
     private(set) var since: Double?

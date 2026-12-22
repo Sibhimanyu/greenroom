@@ -1,11 +1,14 @@
 //
 //  LabFullScreen.swift
 //
-//  Full screen while controlling a tester (docs/specs/lab.md R48): a borderless window of its own on the observer's display,
-//  their screen letterboxed at its own shape, every key and the mouse going to them. ⌃⌘F, ⌃⌥ or holding Esc (1.5 s; a
-//  shorter press goes to the tester) leaves. Everything is drawn below the notch. The pointer at the top shows a bar with "Exit full screen" and "End control". Ending control, by any route,
-//  closes the window. Host only: nothing changes on the tester. While the window is key the menu bar and Dock are hidden and
-//  it sits above the menu bar's level (`LabPresentationState`); cursors are `LabCursorRules`.
+//  Full screen over a tester (docs/specs/lab.md R48): a borderless window of its own on the observer's display, their screen
+//  letterboxed at its own shape. It opens while viewing or in control and stays through a change between the two
+//  (`LabFullScreenMode`). Viewing: the mouse drives only the Pointer and Draw, no key or click reaches the tester, and the
+//  top bar offers Pointer, Draw, Take control and Exit. In control: every key and the mouse go to them, and the bar offers
+//  Pointer (which pauses the mouse), Exit and End control; ending control, by any route, goes back to viewing. ⌃⌘F or
+//  holding Esc (1.5 s) leaves, and in control so does ⌃⌥ (a shorter Esc goes to the tester). Everything is drawn below the
+//  notch. While the window is key the menu bar and Dock are hidden and it sits above the menu bar's level
+//  (`LabPresentationState`); cursors are `LabCursorRules`.
 //
 import AppKit
 import Combine
@@ -16,6 +19,14 @@ private final class LabFullScreenWindow: NSWindow {
     override var canBecomeMain: Bool { true }
     /// AppKit would otherwise push the window below the menu bar it is replacing.
     override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
+
+    /// Keys while only viewing are the room's, whoever has the keyboard focus. True: taken.
+    var viewKeys: ((NSEvent) -> Bool)?
+
+    override func sendEvent(_ event: NSEvent) {
+        if event.type == .keyDown || event.type == .keyUp, viewKeys?(event) == true { return }
+        super.sendEvent(event)
+    }
 }
 
 @MainActor
@@ -33,11 +44,19 @@ final class LabFullScreenController {
         if isShowing { close() } else { show(tile, model: model, on: screen) }
     }
 
+    /// Full screen for this machine; already showing it, nothing changes.
+    func open(_ tile: LabTile, model: LabControlRoomModel, screen: NSScreen?) {
+        guard tileID != tile.id else { return }
+        close()
+        show(tile, model: model, on: screen)
+    }
+
     /// Closes it only if it shows that machine.
     func close(tile id: String) { if tileID == id { close() } }
 
     private func show(_ tile: LabTile, model: LabControlRoomModel, on wanted: NSScreen?) {
-        guard tile.inControl, let screen = wanted ?? NSApp.keyWindow?.screen ?? NSScreen.main else { return }
+        let why = LabFullScreenRules.openBlockReason(name: tile.label, connected: tile.isConnected, hasScreen: tile.hasScreen, inControl: tile.inControl)
+        guard why == nil, let screen = wanted ?? NSApp.keyWindow?.screen ?? NSScreen.main else { return }
         tileID = tile.id
         let window = LabFullScreenWindow(contentRect: screen.frame, styleMask: .borderless, backing: .buffered, defer: false)
         let talkID = tile.id
@@ -53,9 +72,9 @@ final class LabFullScreenController {
         window.makeKeyAndOrderFront(nil)
         hideSystemBars()
         watchKey(window)
-        content.capture.startCapture()
-        // Control ends (the bar, a lost link, Stop, the room closing): so does full screen.
-        tile.$inControl.dropFirst().filter { !$0 }.sink { [weak self] _ in self?.close() }.store(in: &bag)
+        window.viewKeys = { [weak content] event in MainActor.assumeIsolated { content?.viewKey(event) ?? false } }
+        content.attach()
+        LabLog.log("full screen: \(tile.label) [\(tile.id)] mode=\(tile.inControl ? "control" : "view")")
     }
 
     private func hideSystemBars() {
@@ -87,8 +106,7 @@ final class LabFullScreenController {
         guard let window else { return }
         self.window = nil
         tileID = nil
-        (window.contentView as? LabFullScreenView)?.capture.tearDown()
-        (window.contentView as? LabFullScreenView)?.stopPointing()
+        (window.contentView as? LabFullScreenView)?.tearDown()
         bag.removeAll()
         observers.forEach(NotificationCenter.default.removeObserver)
         observers = []
@@ -99,12 +117,19 @@ final class LabFullScreenController {
     }
 }
 
-/// The picture, the capture view over the whole window (it maps through the letterboxed rect) and the top bar.
-private final class LabFullScreenView: NSView {
+/// The picture, the pen canvas, the capture view over the whole window (it maps through the letterboxed rect), the pointer's
+/// view and the top bar. Not private: `Lab/Tests/LabPointerViewTests.swift` drives it in a window that is never shown.
+final class LabFullScreenView: NSView {
     let capture = LabControlCaptureView()
+    /// Greenroom's pens over their picture, while viewing with Draw on.
+    private let pen: LabCanvasHost
+    private let drawBar: NSHostingView<LabFullScreenDrawBar>
+    private(set) var mode = LabFullScreenMode.view
+    private var watches = Set<AnyCancellable>()
+    /// `model.notice` when control was asked for, so only a new one is repeated here.
+    private var noticeBefore: String?
     /// Over the capture view while the bar's Pointer is on: the mouse points and nothing is clicked. Keys still go.
     private let pointer = LabPointerTrackingView()
-    private var pointerWatch: AnyCancellable?
     private weak var model: LabControlRoomModel?
     private let picture: NSHostingView<LabPictureView>
     private let bar: NSHostingView<LabFullScreenBar>
@@ -123,28 +148,44 @@ private final class LabFullScreenView: NSView {
         self.tile = tile
         self.model = model
         picture = NSHostingView(rootView: LabPictureView(port: tile.screenPort))
-        bar = NSHostingView(rootView: LabFullScreenBar(tile: tile, label: tile.label, exit: exit, togglePointer: { [weak model, weak tile] in
-            MainActor.assumeIsolated { if let model, let tile { model.setPointing(!tile.pointing, on: tile) } }
-        }, canPoint: model.canPoint(tile), endControl: { [weak model, weak tile] in
-            MainActor.assumeIsolated { if let model, let tile { model.setControl(false, on: tile) } }
+        pen = LabCanvasHost(model: tile.annotation)
+        drawBar = NSHostingView(rootView: LabFullScreenDrawBar(model: tile.annotation, done: { [weak model, weak tile] in
+            MainActor.assumeIsolated { if let model, let tile { model.closeDrawing(on: tile) } }
         }))
+        bar = NSHostingView(rootView: LabFullScreenBar(model: model, tile: tile, exit: exit))
         super.init(frame: frame)
         // Placed below the notch by `layout`, so SwiftUI must not inset them a second time.
         picture.safeAreaRegions = []
         bar.safeAreaRegions = []
         notice.safeAreaRegions = []
         silence.safeAreaRegions = []
+        drawBar.safeAreaRegions = []
         addSubview(picture)
         addSubview(capture)
+        addSubview(pen)          // over the capture view, so a stroke is the pen's; hidden unless drawing
         addSubview(pointer)
+        addSubview(drawBar)
         addSubview(bar)
+        pen.isHidden = true
+        drawBar.isHidden = true
+        pen.canvas.onDone = { [weak model, weak tile] in
+            MainActor.assumeIsolated { if let model, let tile { model.closeDrawing(on: tile) } }
+        }
         pointer.isHidden = true
         pointer.pictureRect = { [weak self] in self?.pictureRect() ?? .zero }
         pointer.connect(tile: tile, model: model)
-        pointerWatch = tile.$pointing.sink { [weak self] on in
-            self?.pointer.isHidden = !on
-            self?.capture.mouseIsPointer = on
-        }
+        tile.$pointing.sink { [weak self] on in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.pointer.isHidden = !on
+                self.capture.mouseIsPointer = on || !self.pen.isHidden
+                self.needsLayout = true
+            }
+        }.store(in: &watches)
+        tile.$drawing.removeDuplicates().sink { [weak self] on in MainActor.assumeIsolated { self?.drawingChanged(on) } }.store(in: &watches)
+        tile.annotation.objectWillChange.sink { [weak self] _ in
+            DispatchQueue.main.async { self?.pen.canvas.needsDisplay = true }
+        }.store(in: &watches)
         addSubview(notice)
         addSubview(silence)
         silence.isHidden = true
@@ -160,16 +201,12 @@ private final class LabFullScreenView: NSView {
         bar.isHidden = true
         notice.isHidden = true
         capture.onEscapeExit = exit
+        capture.onEscapeTap = { [weak model, weak tile] in
+            MainActor.assumeIsolated { if let model, let tile, tile.drawing { model.closeDrawing(on: tile) } }
+        }
         capture.onEscapeHint = { [weak self] shown in
             guard let self else { return }
             MainActor.assumeIsolated { self.say(shown ? LabEscapeHold.hint : nil) }
-        }
-        if !UserDefaults.standard.bool(forKey: Self.hintShownKey) {
-            UserDefaults.standard.set(true, forKey: Self.hintShownKey)
-            say(LabEscapeHold.firstTimeHint)
-            DispatchQueue.main.asyncAfter(deadline: .now() + 6) { [weak self] in
-                if self?.notice.rootView.text == LabEscapeHold.firstTimeHint { self?.say(nil) }
-            }
         }
         capture.pictureRect = { [weak self] in self?.pictureRect() ?? .zero }
         capture.onInput = { [weak model, weak tile] input in
@@ -177,10 +214,14 @@ private final class LabFullScreenView: NSView {
         }
         capture.onFullScreen = exit
         // ⌃⌥ has nowhere to give the keyboard back to in full screen: it leaves it (control stays on, in the window).
-        capture.onCaptureChange = { [weak tile] captured in
-            MainActor.assumeIsolated { tile?.captured = captured }
-            if !captured { DispatchQueue.main.async { exit() } }
+        // Only in control: control ending releases the keyboard too, and that stays in full screen.
+        capture.onCaptureChange = { [weak self, weak tile] captured in
+            MainActor.assumeIsolated {
+                tile?.captured = captured
+                if !captured, self?.mode == .control { DispatchQueue.main.async { exit() } }
+            }
         }
+        capture.viewOnly = true
         capture.onPointer = { [weak self] fromTop in
             guard let self else { return }
             self.bar.isHidden = !LabFullScreenRules.showsBar(pointerFromTop: fromTop, barShown: !self.bar.isHidden, safeTop: self.safeTop)
@@ -190,7 +231,98 @@ private final class LabFullScreenView: NSView {
 
     required init?(coder: NSCoder) { nil }
 
-    func stopPointing() { if let model, let tile { model.setPointing(false, on: tile) } }
+    /// In the window now: takes the keyboard and follows the machine between viewing and control.
+    func attach() {
+        window?.makeFirstResponder(capture)
+        guard let tile else { return }
+        apply(LabFullScreenRules.mode(inControl: tile.inControl, pending: tile.controlPending))
+        // After the change is made (`@Published` speaks before it).
+        tile.$inControl.combineLatest(tile.$controlPending).dropFirst().receive(on: DispatchQueue.main).sink { [weak self, weak tile] _ in
+            MainActor.assumeIsolated {
+                if let self, let tile { self.apply(LabFullScreenRules.mode(inControl: tile.inControl, pending: tile.controlPending)) }
+            }
+        }.store(in: &watches)
+        if tile.drawing { window?.makeFirstResponder(pen.canvas) }
+        if mode != .control { sayBriefly(LabEscapeHold.viewHint) }
+    }
+
+    private func apply(_ next: LabFullScreenMode) {
+        let old = mode
+        guard old != next || capture.viewOnly != (next != .control) else { return }
+        mode = next   // first: releasing the keyboard below must not count as leaving
+        capture.viewOnly = next != .control
+        switch LabFullScreenRules.captureChange(from: old, to: next) {
+        case true?:
+            say(nil)
+            capture.startCapture()
+            if !UserDefaults.standard.bool(forKey: Self.hintShownKey) {
+                UserDefaults.standard.set(true, forKey: Self.hintShownKey)
+                sayBriefly(LabEscapeHold.firstTimeHint)
+            }
+        case false?:
+            capture.releaseCapture()
+            window?.makeFirstResponder(capture)
+        case nil:
+            break
+        }
+        if next == .asking { noticeBefore = model?.notice }
+        // Refused: their reason, which the machine window would show.
+        if old == .asking, next == .view, let model, let tile {
+            if let notice = model.notice, notice != noticeBefore { sayBriefly(notice) }
+            else if let denied = tile.deniedPermission { sayBriefly("\(denied.name) is off on \(tile.label).") }
+        }
+        needsLayout = true
+        // The bar's buttons differ by mode, and so does its width.
+        DispatchQueue.main.async { [weak self] in self?.needsLayout = true }
+    }
+
+    private func sayBriefly(_ text: String) {
+        say(text)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 6) { [weak self] in
+            if self?.notice.rootView.text == text { self?.say(nil) }
+        }
+    }
+
+    private func drawingChanged(_ on: Bool) {
+        pen.isHidden = !on
+        drawBar.isHidden = !on
+        capture.mouseIsPointer = on || tile?.pointing == true
+        if on { window?.makeFirstResponder(pen.canvas) }
+        else { pen.closeChrome(); if window?.firstResponder === pen.canvas { window?.makeFirstResponder(capture) } }
+        needsLayout = true
+    }
+
+    /// The keys while only viewing (`LabFullScreenRules.viewKey`). False: not taken.
+    func viewKey(_ event: NSEvent) -> Bool {
+        guard mode != .control, let model, let tile else { return false }
+        let down = event.type == .keyDown
+        let mods = LabControlInputRules.modifiers(rawFlags: LabTalkKeyRules.stripping(event.modifierFlags.rawValue))
+        let key = LabFullScreenRules.viewKey(escape: event.keyCode == LabControlInputRules.escapeKeyCode,
+                                             fullScreenChord: LabControlInputRules.isFullScreenChord(keyCode: event.keyCode, modifiers: mods),
+                                             commandOrControl: mods.contains("command") || mods.contains("control"),
+                                             letter: event.charactersIgnoringModifiers ?? "", drawing: tile.drawing)
+        switch key {
+        case .escape: capture.viewEscape(event, down: down)
+        case .exit: if down, !event.isARepeat { capture.onFullScreen?() }
+        case .pointer: if down, !event.isARepeat, tile.pointing || model.canPoint(tile) { model.setPointing(!tile.pointing, on: tile) }
+        case .draw: if down, !event.isARepeat { model.setDrawing(true, on: tile) }
+        case .drop: break
+        case .pass: return false
+        }
+        return true
+    }
+
+    /// The pointer stays on for the machine window, except in control, where the window cannot point.
+    func tearDown() {
+        watches.removeAll()
+        mode = .view
+        capture.tearDown()
+        pen.closeChrome()
+        if let model, let tile {
+            if tile.inControl { model.setPointing(false, on: tile) }
+            tile.canvas?.needsDisplay = true
+        }
+    }
 
     override var isFlipped: Bool { true }
 
@@ -207,8 +339,12 @@ private final class LabFullScreenView: NSView {
     override func layout() {
         super.layout()
         picture.frame = pictureRect()
+        pen.reference = LabMarkRules.referenceSize(aspect: tile?.screenAspect ?? 16.0 / 9)
+        pen.frame = pictureRect()
         capture.frame = bounds
         pointer.frame = bounds
+        let pens = drawBar.fittingSize
+        drawBar.frame = CGRect(x: (bounds.width - pens.width) / 2, y: safeTop + LabFullScreenRules.barHeight + 6, width: pens.width, height: pens.height)
         bar.frame = LabFullScreenRules.barFrame(width: bar.fittingSize.width, in: bounds.size, safeTop: safeTop)
         let words = silence.fittingSize
         silence.frame = CGRect(x: (bounds.width - words.width) / 2, y: (bounds.height - words.height) / 2, width: words.width, height: words.height)
@@ -228,26 +364,43 @@ private struct LabFullScreenNotice: View {
     }
 }
 
+private struct LabFullScreenDrawBar: View {
+    @ObservedObject var model: ScreenAnnotationModel
+    let done: () -> Void
+
+    var body: some View { LabDrawBar(model: model, onDone: done).tint(Brand.green) }
+}
+
 private struct LabFullScreenBar: View {
+    let model: LabControlRoomModel
     @ObservedObject var tile: LabTile
-    let label: String
     let exit: () -> Void
-    let togglePointer: () -> Void
-    let canPoint: Bool
-    let endControl: () -> Void
 
     var body: some View {
         HStack(spacing: 12) {
-            Circle().strokeBorder(Brand.green, lineWidth: 2).frame(width: 9, height: 9)
-            Text(label).font(.system(size: 12, weight: .semibold))
-            if canPoint {
-                Button(action: togglePointer) { Label("Pointer", systemImage: tile.pointing ? "smallcircle.filled.circle.fill" : "smallcircle.filled.circle") }
+            Circle().strokeBorder(tile.inControl ? Brand.green : Color.secondary, lineWidth: 2).frame(width: 9, height: 9)
+            Text(tile.label).font(.system(size: 12, weight: .semibold))
+            if model.canPoint(tile) {
+                Button { model.setPointing(!tile.pointing, on: tile) } label: { Label("Pointer", systemImage: tile.pointing ? "smallcircle.filled.circle.fill" : "smallcircle.filled.circle") }
                     .labHandCursor()
-                    .help(tile.pointing ? "Use its mouse again" : "Point without clicking. Your keys still go to it.")
+                    .help(tile.inControl ? (tile.pointing ? "Use its mouse again" : "Point without clicking. Your keys still go to it.")
+                                         : "Point at its screen; a click says look here. Nothing is clicked there. (P)")
                     .accessibilityAddTraits(tile.pointing ? .isSelected : [])
             }
+            if !tile.inControl {
+                Button { model.setDrawing(!tile.drawing, on: tile) } label: { Label("Draw", systemImage: tile.drawing ? "pencil.tip.crop.circle.fill" : "pencil.tip.crop.circle") }
+                    .labHandCursor().help("Draw on its screen (D)")
+                    .accessibilityAddTraits(tile.drawing ? .isSelected : [])
+            }
             Button("Exit full screen  \u{2303}\u{2318}F", action: exit).labHandCursor()
-            Button("End control", action: endControl).labHandCursor()
+            if tile.inControl {
+                Button("End control") { model.setControl(false, on: tile) }.labHandCursor()
+            } else if tile.controlPending {
+                Button("Cancel control request") { model.setControl(false, on: tile) }.labHandCursor()
+            } else {
+                let why = model.controlBlockReason(for: tile)
+                Button("Take control") { model.setControl(true, on: tile) }.labHandCursor().unavailable(because: why).help(why ?? "Use its keyboard and mouse")
+            }
         }
         .buttonStyle(LabBarButtonStyle())
         .padding(.horizontal, 16)

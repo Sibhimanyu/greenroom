@@ -107,6 +107,8 @@ final class LabRealAgent: LabAgentConnection, LabCommanding, @unchecked Sendable
     private var mediaRetries: [String: Int] = [:]
     private var markWire = LabMarkWire()
     private var talking = false
+    /// What lab.log has already said about the pointer since it was last put away.
+    private var pointerDropLogged = false, pointerSentLogged = false
     /// Talk packets waiting for the talk stream to open (20 ms each, so about a second), oldest dropped first.
     private var talkPending: [Data] = []
     static let talkPendingLimit = 50
@@ -344,8 +346,7 @@ final class LabRealAgent: LabAgentConnection, LabCommanding, @unchecked Sendable
             guard sessionRunning, !sentPreview else { return }
             for m in messages { sendHost(m) }
         case .pointer(let message):
-            guard sessionRunning, !sentPreview, hello?.capabilities.has(.pointer) == true else { return }
-            sendHost(message)
+            sendPointer(message)
         case .talk(let on):
             talking = on
             if !on {
@@ -385,6 +386,20 @@ final class LabRealAgent: LabAgentConnection, LabCommanding, @unchecked Sendable
     }
 
     private func sendHost(_ message: HostMessage) { control?.send(text: LabWire.host(message)) }
+
+    /// Says once, per time the tool is on, that it went out or why it did not (`pointer.hide` ends that time).
+    private func sendPointer(_ message: HostMessage) {
+        let why = LabObserverPointerRules.dropReason(sessionRunning: sessionRunning, preview: sentPreview,
+                                                     capable: hello?.capabilities.has(.pointer) == true)
+        let hide = message == .pointerHide
+        if let why {
+            if !pointerDropLogged { log("pointer dropped: \(why)"); pointerDropLogged = true }
+        } else {
+            sendHost(message)
+            if !hide, !pointerSentLogged { log("pointer sending to the device"); pointerSentLogged = true }
+        }
+        if hide { pointerDropLogged = false; pointerSentLogged = false }
+    }
 
     // MARK: The control connection
 

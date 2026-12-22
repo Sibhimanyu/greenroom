@@ -275,6 +275,11 @@ targets:
       - path: App/LabDrawRules.swift
       - path: App/LabPictureView.swift
       - path: App/LabAnnotationCanvas.swift
+      - path: App/LabStage.swift
+      - path: App/LabUXComponents.swift
+      - path: App/LabDrawBar.swift
+      - path: App/LabHeatOverlay.swift
+      - path: App/LabHeatmapRender.swift
       - path: App/LabControlViews.swift
       - path: App/LabFullScreen.swift
       - path: App/LabGazeAnalyzer.swift

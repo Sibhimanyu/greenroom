@@ -420,6 +420,7 @@ final class LabControlRoomModel: ObservableObject {
         for gone in tiles where !paired.contains(where: { $0.id == gone.id }) {
             if talkTarget == gone.id { endTalk() }
             setControl(false, on: gone)
+            fullScreen.close(tile: gone.id)
             release(gone)
             dropGaze(gone.id)
             connected[gone.id] = nil; requested[gone.id] = nil; openWindows.remove(gone.id)
@@ -1400,8 +1401,10 @@ final class LabControlRoomModel: ObservableObject {
 
     // MARK: Full screen
 
-    /// ⌃⌘F and the button: the controlled machine's screen fills `screen`, or goes back.
+    /// ⌃⌘F and the button: the machine's screen fills `screen`, viewing or in control, or goes back.
     func toggleFullScreen(_ tile: LabTile, on screen: NSScreen?) { fullScreen.toggle(tile, model: self, screen: screen) }
+    /// Control that was asked to open full screen: already there, it stays.
+    func openFullScreen(_ tile: LabTile, on screen: NSScreen?) { fullScreen.open(tile, model: self, screen: screen) }
 
     /// The size of a machine's screen picture, in pixels (Actual pixels).
     func screenSize(of tile: LabTile) -> CGSize? { router.size(of: tile.id, track: .screen) }
@@ -1501,6 +1504,13 @@ final class LabControlRoomModel: ObservableObject {
             controlInput(.key(name: s.name, down: true, modifiers: s.modifiers), on: tile)
             controlInput(.key(name: s.name, down: false, modifiers: s.modifiers), on: tile)
         }
+    }
+
+    /// Why control cannot be asked for now, nil when it can.
+    func controlBlockReason(for tile: LabTile) -> String? {
+        if !tile.isConnected { return "\(tile.label) is not connected." }
+        let facts = LabMachineInfoRules.facts(tile.facts, info: hub.info(for: tile.id), holder: hub.holder(for: tile.id))
+        return LabMachineNoticeRules.controlBlockReason(controlledByOtherHost: facts.controlledBy)
     }
 
     /// The machine can show a laser pointer (agent 0.1.5, capability `pointer`).

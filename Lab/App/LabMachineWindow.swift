@@ -118,7 +118,7 @@ private struct LabMachineContent: View {
             .onChange(of: tile.inControl) { _, on in
                 guard on, tile.wantsFullScreen else { return }
                 tile.wantsFullScreen = false
-                fleet.toggleFullScreen(tile, on: window?.screen)
+                fleet.openFullScreen(tile, on: window?.screen)
             }
     }
 
@@ -225,7 +225,7 @@ private struct LabMachineContent: View {
         if #available(macOS 26, *) { ToolbarSpacer(.fixed, placement: .primaryAction) }
         // This window.
         ToolbarItemGroup(placement: .primaryAction) {
-            let fullWhy = tile.inControl ? nil : "Switch to Control first: full screen is for using this machine."
+            let fullWhy = LabFullScreenRules.openBlockReason(name: tile.label, connected: tile.isConnected, hasScreen: tile.hasScreen, inControl: tile.inControl)
             Button { fleet.toggleFullScreen(tile, on: window?.screen) } label: { Label("Full screen", systemImage: "arrow.up.left.and.arrow.down.right") }
                 .unavailable(because: fullWhy).help(fullWhy ?? "Full screen (\u{2303}\u{2318}F)")
                 .keyboardShortcut("f", modifiers: [.control, .command])
@@ -318,9 +318,7 @@ struct LabMachineScreen: View {
     @Binding var display: UInt32?
     let facts: LabMachineFacts
     let signals: LabMachineSignals
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.displayScale) private var displayScale
-    @State private var dragOffset: CGSize = .zero
     @State private var gazeSettled = false
     @AppStorage("labCaptureHintShown") private var hintShown = false
 
@@ -329,9 +327,9 @@ struct LabMachineScreen: View {
             ZStack {
                 Color.black
                 if actualPixels, let pixels = fleet.screenSize(of: tile) {
-                    ScrollView([.horizontal, .vertical]) { stage(CGSize(width: pixels.width / displayScale, height: pixels.height / displayScale)) }
+                    ScrollView([.horizontal, .vertical]) { LabStage(fleet: fleet, tile: tile, size: CGSize(width: pixels.width / displayScale, height: pixels.height / displayScale)) }
                 } else {
-                    stage(LabGeometryRules.fit(aspect: tile.screenAspect, in: geo.size).size)
+                    LabStage(fleet: fleet, tile: tile, size: LabGeometryRules.fit(aspect: tile.screenAspect, in: geo.size).size)
                 }
                 overlays
             }
@@ -406,63 +404,6 @@ struct LabMachineScreen: View {
         fleet.logMachine(.machineWake, on: tile.id)
         if controls.hub.wake(tile.id) { controls.say("Wake signal sent. Wake may not work on this network.") }
         else { controls.say("The wake signal could not be sent.", failed: true) }
-    }
-
-    private func stage(_ size: CGSize) -> some View {
-        let rect = CGRect(origin: .zero, size: size)
-        let reference = LabMarkRules.referenceSize(aspect: tile.screenAspect)
-        return ZStack(alignment: .topLeading) {
-            if tile.hasScreen || tile.stillImage != nil {
-                Group {
-                    if let image = tile.stillImage { Image(decorative: image, scale: 1).resizable().aspectRatio(contentMode: .fill) }
-                    else { LabPictureView(port: tile.screenPort) }
-                }
-                .frame(width: size.width, height: size.height)
-                LabLiveHeatLayer(fleet: fleet, tile: tile).frame(width: size.width, height: size.height)
-                camera(in: rect)
-                LabPenLayer(tile: tile, annotation: tile.annotation, reference: reference, done: { fleet.closeDrawing(on: tile) }).frame(width: size.width, height: size.height)
-                if tile.inControl { LabControlCapture(tile: tile, model: fleet).frame(width: size.width, height: size.height) }
-                if tile.pointing { LabPointerCapture(tile: tile, model: fleet).frame(width: size.width, height: size.height) }
-                if tile.drawing { drawBar(width: size.width) }
-            }
-        }
-        .frame(width: size.width, height: size.height)
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("\(tile.label)\u{2019}s screen")
-    }
-
-    @ViewBuilder private func camera(in picture: CGRect) -> some View {
-        if (tile.hasCamera || tile.stillCamera != nil) && !tile.cameraHidden {
-            let r = LabCameraInsetRules.rect(in: picture, cameraAspect: tile.cameraAspect, corner: tile.cameraCorner)
-            Group {
-                if let image = tile.stillCamera { Image(decorative: image, scale: 1).resizable().aspectRatio(contentMode: .fill) }
-                else { LabPictureView(port: tile.cameraPort, gravity: .resizeAspectFill) }
-            }
-            .frame(width: r.width, height: r.height)
-            .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(.white.opacity(0.75), lineWidth: 1))
-            .offset(x: r.minX + dragOffset.width, y: r.minY + dragOffset.height)
-            .gesture(DragGesture()
-                .onChanged { dragOffset = $0.translation }
-                .onEnded { value in
-                    let end = CGPoint(x: r.midX + value.translation.width, y: r.midY + value.translation.height)
-                    dragOffset = .zero
-                    withAnimation(reduceMotion ? nil : .snappy(duration: 0.25)) {
-                        tile.cameraCorner = LabCameraInsetRules.nearestCorner(to: end, in: picture)
-                    }
-                })
-            .onTapGesture(count: 2) { fleet.toggleCameraHidden(on: tile) }
-            .help("Drag to a corner. Double-click to hide.")
-            .accessibilityLabel("\(tile.label)\u{2019}s camera")
-        }
-    }
-
-    private func drawBar(width: CGFloat) -> some View {
-        LabDrawBar(model: tile.annotation, onDone: { fleet.closeDrawing(on: tile) })
-            .tint(Brand.green)
-            .scaleEffect(min(1, width / 580), anchor: .top)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-            .padding(.top, 6)
     }
 
     // MARK: Edge states
@@ -543,19 +484,6 @@ struct LabMachineScreen: View {
         .padding(.horizontal, 12).padding(.vertical, 6).greenroomGlass(in: Capsule(), interactive: true)
         .padding(12)
         .accessibilityLabel("Picture")
-    }
-}
-
-/// The pen canvas over the picture, only taking the mouse while a drawing tool is picked.
-private struct LabPenLayer: View {
-    let tile: LabTile
-    @ObservedObject var annotation: ScreenAnnotationModel
-    let reference: CGSize
-    let done: () -> Void
-
-    var body: some View {
-        let live = tile.drawing && annotation.tool != .pointer
-        LabAnnotationCanvas(tile: tile, reference: reference, active: live, done: done).allowsHitTesting(live)
     }
 }
 

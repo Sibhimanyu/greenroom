@@ -20,18 +20,55 @@ final class LabLaneRulesTests: XCTestCase {
         XCTAssertEqual(bars.first?.endMs, 10_000)
     }
 
-    func testMoments() {
-        let lost = LabEventRules.device(connected: false, reason: "wifi", at: 4000, device: "a")
-        let ctl = LabEventRules.control(.controlStart, at: 2000, device: "a")
-        let click = LabEventRules.control(.controlClick, at: 2100, device: "a", x: 0.1, y: 0.1, button: "left")
-        let otherLost = LabEventRules.device(connected: false, reason: "x", at: 4500, device: "b")
+    func testMomentGroups() {
+        XCTAssertEqual(LabMomentGroup.of(LabEventRules.device(connected: false, reason: "wifi", at: 1, device: "a")), .problem)
+        XCTAssertEqual(LabMomentGroup.of(LabEventRules.control(.controlStart, at: 1, device: "a")), .control)
+        XCTAssertEqual(LabMomentGroup.of(LabEventRules.control(.controlClick, at: 1, device: "a", x: 0, y: 0, button: "left")), .control)
+        XCTAssertEqual(LabMomentGroup.of(LabEventRules.talk(true, target: "a", at: 1)), .talk)
+        XCTAssertEqual(LabMomentGroup.of(LabEventRules.speech(device: "a", startMs: 1, endMs: 2)), .talk)
         let note = ScreenroomNote(id: UUID(), atMs: 3000, text: "hesitated", markedAt: Date())
-        let events = [ctl, click, lost, otherLost]
-        let items = LabTimelineRules.items(events: events, notes: [note], deviceNames: ["a": "Ana", "b": "Ravi"])
-        let moments = LabLaneRules.moments(items: items, events: events, device: "a")
-        XCTAssertEqual(moments.map(\.kind), [.control, .note, .lost], "clicks are not moments; the other tester's loss is not shown")
-        XCTAssertTrue(moments.last!.isWarning)
-        XCTAssertFalse(moments.first!.isWarning)
+        let items = LabTimelineRules.items(events: [LabEventRules.control(.controlStart, at: 2000, device: "a")], notes: [note], deviceNames: [:])
+        XCTAssertEqual(items.map(\.group), [.control, .note])
+    }
+
+    func testJumpingBetweenMoments() {
+        let at = [2000, 10_000, 30_000]
+        func go(_ now: Int, _ forward: Bool, playing: Bool = false) -> Int? {
+            LabSeekRules.neighbour(momentsMs: at, currentMs: now, forward: forward, playing: playing)
+        }
+        XCTAssertEqual(go(0, true), 1000)
+        XCTAssertEqual(go(1000, true), 9000, "the moment already jumped to is not found again")
+        XCTAssertNil(go(29_000, true))
+        XCTAssertEqual(go(9000, false), 1000)
+        XCTAssertEqual(go(9800, false, playing: true), 1000, "while playing, back goes past the moment just started")
+        XCTAssertEqual(go(9800, false), 9000)
+        XCTAssertNil(go(1000, false))
+    }
+
+    func testKeys() {
+        func key(_ code: UInt16, _ c: String = "", shift: Bool = false, mod: Bool = false) -> LabSeekRules.Key? {
+            LabSeekRules.key(code: code, characters: c, shift: shift, commandOrControlOrOption: mod)
+        }
+        XCTAssertEqual(key(123), .moment(forward: false))
+        XCTAssertEqual(key(124), .moment(forward: true))
+        XCTAssertEqual(key(124, shift: true), .skip(seconds: 1))
+        XCTAssertEqual(key(49, " "), .playPause)
+        XCTAssertEqual(key(38, "j"), .skip(seconds: -5))
+        XCTAssertEqual(key(40, "K"), .playPause)
+        XCTAssertEqual(key(37, "l"), .skip(seconds: 5))
+        XCTAssertNil(key(37, "l", mod: true))
+        XCTAssertNil(key(0, "a"))
+    }
+
+    func testRulerClipAndName() {
+        XCTAssertEqual(LabSeekRules.rulerStepSeconds(totalMs: 60_000), 10)
+        XCTAssertEqual(LabSeekRules.rulerStepSeconds(totalMs: 724_000), 120)
+        XCTAssertEqual(LabSeekRules.clipRange(aroundMs: 60_000, totalMs: 100_000), 50_000...80_000)
+        XCTAssertEqual(LabSeekRules.clipRange(aroundMs: 3000, totalMs: 10_000), 0...10_000)
+        XCTAssertNil(LabSeekRules.clipRange(aroundMs: 0, totalMs: 0))
+        XCTAssertEqual(LabRenameRules.cleaned("  Checkout \n two "), "Checkout   two")
+        XCTAssertNil(LabRenameRules.cleaned("   "))
+        XCTAssertEqual(LabRenameRules.cleaned(String(repeating: "a", count: 90))?.count, LabSessionRules.maxNameLength)
     }
 
     func testPositions() {
@@ -40,9 +77,6 @@ final class LabLaneRulesTests: XCTestCase {
         XCTAssertEqual(LabLaneRules.ms(atFraction: 0.5, totalMs: 20_000), 10_000)
         XCTAssertEqual(LabLaneRules.ms(atFraction: 7, totalMs: 20_000), 20_000)
         XCTAssertEqual(LabLaneRules.ms(atFraction: -1, totalMs: 20_000), 0)
-        let m = [LabMoment(id: "1", ms: 5000, kind: .note, text: "x", symbol: "note.text"), LabMoment(id: "2", ms: 15_000, kind: .lost, text: "y", symbol: "display")]
-        XCTAssertEqual(LabLaneRules.nearestMoment(m, atFraction: 0.255, totalMs: 20_000)?.id, "1")
-        XCTAssertNil(LabLaneRules.nearestMoment(m, atFraction: 0.5, totalMs: 20_000))
     }
 
     func testTransport() {

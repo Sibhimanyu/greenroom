@@ -120,5 +120,14 @@ final class LabStartRulesTests: XCTestCase {
         XCTAssertFalse(track.segments.contains { $0.isEmpty }, "no black stretch")
         XCTAssertEqual(track.timeRange.start, .zero)
         XCTAssertEqual(track.timeRange.duration.seconds, 3, accuracy: 0.05)
+
+        // A clip is that stretch of the composition, as its own movie.
+        let clip = url.deletingPathExtension().appendingPathExtension("clip.mp4")
+        defer { try? FileManager.default.removeItem(at: clip) }
+        let video = try await AVMutableVideoComposition.videoComposition(withPropertiesOf: composition)
+        let saved = await LabClipExport.export(asset: composition, video: video, audio: nil, rangeMs: 1000...2500, to: clip)
+        XCTAssertTrue(saved)
+        let length = try await AVURLAsset(url: clip).load(.duration)
+        XCTAssertEqual(length.seconds, 1.5, accuracy: 0.1)
     }
 }

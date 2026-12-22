@@ -3,7 +3,7 @@
 //
 //  Sessions: the browse grid (docs/specs/lab-ux.md, "Sessions"). Each session is a tile: a mosaic of its testers' first screens
 //  (one, two or 2 x 2), the name, "22 Dec 2026, 10:30 · 12 min", and the testers' labels. The toolbar search looks in names, tester labels
-//  and notes. A click opens the watch page. `LabSessionsPage` takes plain values so it can be drawn off-screen.
+//  and notes. A click opens the watch page; Rename in the context menu edits the name in place. `LabSessionsPage` takes plain values so it can be drawn off-screen.
 //
 import SwiftUI
 
@@ -14,9 +14,11 @@ struct LabSessionTile: Identifiable, Equatable {
     var testers: String
     var images: [CGImage]
     var deviceCount: Int
+    /// False while the first screens are still being read.
+    var loaded = true
 
     static func == (a: LabSessionTile, b: LabSessionTile) -> Bool {
-        a.id == b.id && a.title == b.title && a.subtitle == b.subtitle && a.testers == b.testers && a.images.count == b.images.count
+        a.id == b.id && a.title == b.title && a.subtitle == b.subtitle && a.testers == b.testers && a.images.count == b.images.count && a.loaded == b.loaded
     }
 }
 
@@ -29,6 +31,8 @@ struct LabSessionsPage: View {
     var showInFinder: (String) -> Void = { _ in }
     var trash: (String) -> Void = { _ in }
     var showMachines: () -> Void = {}
+    var rename: (String, String) -> Void = { _, _ in }
+    @State private var renaming: String?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -51,21 +55,29 @@ struct LabSessionsPage: View {
             if tiles.isEmpty {
                 empty.frame(maxWidth: .infinity).padding(.top, 80)
             } else {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 250, maximum: 340), spacing: 16, alignment: .top)], spacing: 16) {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 260, maximum: 380), spacing: 16, alignment: .top)], alignment: .leading, spacing: 16) {
                     ForEach(tiles) { tile in
-                        Button { open(tile.id) } label: { LabSessionTileView(tile: tile) }
-                            .greenroomTile(role: .browse, radius: 12)
-                            .contextMenu {
-                                Button("Open") { open(tile.id) }
-                                Button("Show in Finder") { showInFinder(tile.id) }
-                                Divider()
-                                Button("Move to Trash", role: .destructive) { trash(tile.id) }
-                            }
-                            .accessibilityLabel("\(tile.title), \(tile.subtitle)")
-                            .accessibilityHint("Opens the session to watch it")
+                        if renaming == tile.id {
+                            LabSessionTileView(tile: tile, rename: { name in
+                                if let name { rename(tile.id, name) }
+                                renaming = nil
+                            })
+                        } else {
+                            Button { open(tile.id) } label: { LabSessionTileView(tile: tile) }
+                                .greenroomTile(role: .browse, radius: 14)
+                                .contextMenu {
+                                    Button("Open") { open(tile.id) }
+                                    Button("Rename") { renaming = tile.id }
+                                    Button("Show in Finder") { showInFinder(tile.id) }
+                                    Divider()
+                                    Button("Move to Trash", role: .destructive) { trash(tile.id) }
+                                }
+                                .accessibilityLabel("\(tile.title), \(tile.subtitle)")
+                                .accessibilityHint("Opens the session to watch it")
+                        }
                     }
                 }
-                .padding(20)
+                .padding(.horizontal, 12).padding(.vertical, 12)
             }
         }
     }
@@ -80,23 +92,41 @@ struct LabSessionsPage: View {
                 Button("Show Machines", action: showMachines).buttonStyle(.borderedProminent).tint(Brand.buttonFill)
             }
         } else {
-            Text(LabSessionBrowseRules.noResults(query: query)).font(.callout).foregroundStyle(.secondary)
+            VStack(spacing: 10) {
+                Image(systemName: "magnifyingglass").font(.system(size: 30)).foregroundStyle(.tertiary)
+                Text(LabSessionBrowseRules.noResults(query: query)).font(.callout).foregroundStyle(.secondary)
+                Text("Search looks in session names, testers and notes.").font(.system(size: 12)).foregroundStyle(.tertiary)
+            }
         }
     }
 }
 
 struct LabSessionTileView: View {
     let tile: LabSessionTile
+    /// Set while the name is being edited; called with nil when the edit is dropped.
+    var rename: ((String?) -> Void)? = nil
+    @State private var typed = ""
+    @FocusState private var focused: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            LabMosaic(images: tile.images, count: LabSessionBrowseRules.mosaicCount(devices: tile.deviceCount))
+            LabMosaic(images: tile.images, count: LabSessionBrowseRules.mosaicCount(devices: tile.deviceCount), loaded: tile.loaded)
                 .aspectRatio(16.0 / 9.0, contentMode: .fit)
                 .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                 .padding(8)
             VStack(alignment: .leading, spacing: 2) {
-                Text(tile.title).font(.system(size: 14, weight: .bold)).foregroundStyle(.primary).lineLimit(2).truncationMode(.tail)
-                    .multilineTextAlignment(.leading)
+                if let rename {
+                    TextField("Name", text: $typed).textFieldStyle(GreenroomFieldStyle())
+                        .focused($focused)
+                        .onAppear { typed = tile.title; focused = true }
+                        .onSubmit { rename(typed) }
+                        .onExitCommand { rename(nil) }
+                        .onChange(of: focused) { _, on in if !on { rename(typed) } }
+                        .accessibilityLabel("Session name")
+                } else {
+                    Text(tile.title).font(.system(size: 14, weight: .bold)).foregroundStyle(.primary).lineLimit(2).truncationMode(.tail)
+                        .multilineTextAlignment(.leading)
+                }
                 Text(tile.subtitle).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1)
                 if !tile.testers.isEmpty {
                     Text(tile.testers).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1)
@@ -109,34 +139,53 @@ struct LabSessionTileView: View {
     }
 }
 
-/// One, two (side by side) or four (2 x 2) first screens, each whole (letterboxed on dark, never cropped); a quiet block where a picture is not there yet.
+/// One, two (side by side) or four (2 x 2) first screens, each whole (never cropped), on a quiet ground; a session with
+/// no pictures says so.
 struct LabMosaic: View {
     let images: [CGImage]
     let count: Int
+    var loaded = true
 
     var body: some View {
+        Group {
+            if images.isEmpty { placeholder(loaded ? "No picture" : "Loading\u{2026}", symbol: loaded ? "film" : "clock") }
+            else { screens }
+        }
+        .background(Color.primary.opacity(0.05))
+        .accessibilityHidden(true)
+    }
+
+    private var screens: some View {
         GeometryReader { g in
             let columns = count >= 3 ? 2 : count
             let rows = count >= 3 ? 2 : 1
-            let w = (g.size.width - CGFloat(columns - 1) * 2) / CGFloat(columns)
-            let h = (g.size.height - CGFloat(rows - 1) * 2) / CGFloat(rows)
+            let w = (g.size.width - CGFloat(columns - 1) * 4) / CGFloat(columns)
+            let h = (g.size.height - CGFloat(rows - 1) * 4) / CGFloat(rows)
             ZStack(alignment: .topLeading) {
-                Color.black.opacity(0.9)
                 ForEach(0..<count, id: \.self) { i in
-                    cell(i).frame(width: w, height: h).clipped()
-                        .offset(x: CGFloat(i % columns) * (w + 2), y: CGFloat(i / columns) * (h + 2))
+                    cell(i).frame(width: w, height: h)
+                        .offset(x: CGFloat(i % columns) * (w + 4), y: CGFloat(i / columns) * (h + 4))
                 }
             }
         }
-        .accessibilityHidden(true)
     }
 
     @ViewBuilder private func cell(_ i: Int) -> some View {
         if images.indices.contains(i) {
             Image(decorative: images[i], scale: 1).resizable().aspectRatio(contentMode: .fit)
+                .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
         } else {
-            ZStack { Color.white.opacity(0.06); Image(systemName: "display").foregroundStyle(.white.opacity(0.25)) }
+            placeholder(nil, symbol: "display")
+                .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Color.primary.opacity(0.05)))
         }
+    }
+
+    private func placeholder(_ words: String?, symbol: String) -> some View {
+        VStack(spacing: 6) {
+            Image(systemName: symbol).font(.system(size: words == nil ? 14 : 22)).foregroundStyle(.tertiary)
+            if let words { Text(words).font(.system(size: 11)).foregroundStyle(.secondary) }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 
@@ -150,13 +199,14 @@ struct LabSessionsView: View {
                 return LabSessionTile(id: s.folderName, title: s.title,
                                       subtitle: LabSessionBrowseRules.subtitle(date: s.createdAt, seconds: d?.seconds ?? s.lengthSeconds),
                                       testers: LabSessionBrowseRules.testersWords(labels: s.testerLabels),
-                                      images: d?.images ?? [], deviceCount: s.deviceCount)
+                                      images: d?.images ?? [], deviceCount: s.deviceCount, loaded: d != nil)
             },
             query: model.search,
             recorded: model.sessions.count,
             open: { id in model.openSession = model.sessions.first { $0.folderName == id } },
             showInFinder: { id in if let s = model.sessions.first(where: { $0.folderName == id }) { model.showInFinder(s) } },
             trash: { id in if let s = model.sessions.first(where: { $0.folderName == id }) { model.trash(s) } },
-            showMachines: { model.tab = .machines })
+            showMachines: { model.tab = .machines },
+            rename: { id, name in if let s = model.sessions.first(where: { $0.folderName == id }) { model.rename(s, to: name) } })
     }
 }

@@ -2,9 +2,9 @@
 //  LabSessionPage.swift
 //
 //  One session, as the watch page (docs/specs/lab-ux.md, "The session page"; docs/specs/lab.md R30): the newest take plays
-//  in `LabWatchView` (switcher, picture, transport, lanes, inspector). A session with several takes gets a take menu in the
-//  toolbar. The toolbar also has Show in Finder, Export (a zip) and Delete (to the Trash, with Undo on
-//  the Sessions page). A session with no take says so.
+//  in `LabWatchView` (switcher, picture, transport, timeline, panel). A session with several takes gets a take menu in the
+//  toolbar. The toolbar also searches the moments, renames the session or take, shows it in Finder, exports (zip, log or a
+//  clip) and deletes (to the Trash, with Undo on the Sessions page). A session with no take says so.
 //
 import AppKit
 import SwiftUI
@@ -19,43 +19,80 @@ struct LabSessionPage: View {
     @State private var player: LabPlayerModel?
     @State private var tab: LabWatchTab = .moments
     @State private var exportMessage: String?
+    @State private var query = ""
+    @State private var renaming: Renaming?
+    @State private var typedName = ""
+
+    private enum Renaming { case session, take }
 
     var body: some View {
         Group {
-            if let player { LabWatchView(player: player, tab: $tab) }
+            if let player { LabWatchView(player: player, tab: $tab, back: close) }
             else { empty }
         }
         .toolbar {
             ToolbarItem(placement: .navigation) {
-                Button { player?.player.pause(); model.openSession = nil } label: { Label("Sessions", systemImage: "chevron.left") }
-                    .help("Back to all sessions").accessibilityLabel("Back to Sessions")
+                Button(action: close) { Label("Sessions", systemImage: "chevron.left") }
+                    .keyboardShortcut("[", modifiers: .command)
+                    .help("Back to all sessions (Esc)").accessibilityLabel("Back to Sessions")
             }
             if takes.count > 1 {
-                ToolbarItem(placement: .automatic) {
+                ToolbarItem(placement: .primaryAction) {
                     Menu {
                         ForEach(takes, id: \.self) { name in
-                            Button { take = name } label: { if name == take { Label(name, systemImage: "checkmark") } else { Text(name) } }
+                            Button { take = name } label: { if name == take { Label(takeTitle(name), systemImage: "checkmark") } else { Text(takeTitle(name)) } }
                         }
-                    } label: { Text(take ?? "Take") }
+                    } label: { Label(take.map(takeTitle) ?? "Take", systemImage: "film.stack").labelStyle(.titleAndIcon) }
                         .help("Which take to watch").accessibilityLabel("Take")
                 }
             }
-            ToolbarItemGroup(placement: .automatic) {
+            ToolbarItemGroup(placement: .primaryAction) {
+                Menu {
+                    Button("Rename Session\u{2026}") { typedName = session.title; renaming = .session }
+                    Button("Rename Take\u{2026}") { typedName = take.map(takeTitle) ?? ""; renaming = .take }.disabled(take == nil)
+                } label: { Label("Rename", systemImage: "pencil") }
+                    .help("Rename the session or this take")
                 Button { model.showInFinder(session) } label: { Label("Show in Finder", systemImage: "folder") }.help("Show in Finder")
-                Button { exportLog() } label: { Label("Export log\u{2026}", systemImage: "list.bullet.rectangle") }
-                    .help("Save every event of this session as CSV or JSON")
-                Button { export() } label: { Label("Export", systemImage: "square.and.arrow.up") }.help("Save the session as a zip")
+                Menu {
+                    Button("Clip of This Moment\u{2026}") { player.map { $0.saveClip(aroundMs: $0.currentMs) } }.disabled(player?.clipBlockReason != nil || player == nil)
+                    Button("Event Log (CSV or JSON)\u{2026}") { exportLog() }
+                    Button("Whole Session (zip)\u{2026}") { export() }
+                } label: { Label("Export", systemImage: "square.and.arrow.up") }
+                    .help("Save a clip, the log or the whole session")
                 Button { player?.player.pause(); model.trash(session) } label: { Label("Delete", systemImage: "trash") }
                     .help("Move this session to the Trash. You can undo it.")
             }
         }
-        .navigationSubtitle(session.title + (take.map { " \u{00B7} \($0)" } ?? ""))
+        .searchable(text: $query, prompt: "Search moments")
+        .onChange(of: query) { _, new in
+            player?.search = new
+            if !new.isEmpty { tab = .moments }
+        }
+        .navigationSubtitle(session.title + (take.map { " \u{00B7} \(takeTitle($0))" } ?? ""))
         .onAppear(perform: reload)
         .onChange(of: take) { _, _ in if model.previewPlayer == nil { openTake() } }
         .onDisappear { player?.player.pause() }
         .alert("Export", isPresented: Binding(get: { exportMessage != nil }, set: { if !$0 { exportMessage = nil } })) {
             Button("OK") { exportMessage = nil }
         } message: { Text(exportMessage ?? "") }
+        .alert(renaming == .take ? "Rename take" : "Rename session", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
+            TextField("Name", text: $typedName)
+            Button("Rename", action: rename)
+            Button("Cancel", role: .cancel) { renaming = nil }
+        }
+    }
+
+    private func close() {
+        player?.player.pause()
+        model.openSession = nil
+    }
+
+    private func takeTitle(_ name: String) -> String { model.takeTitle(session, take: name) }
+
+    private func rename() {
+        if renaming == .session { model.rename(session, to: typedName) }
+        else if let take { model.rename(session, take: take, to: typedName) }
+        renaming = nil
     }
 
     private var empty: some View {
@@ -79,6 +116,7 @@ struct LabSessionPage: View {
         guard let take, let file else { player = nil; return }
         player?.player.pause()
         player = model.playerModel(session: session, file: file, take: take)
+        player?.search = query
     }
 
     private func exportLog() {

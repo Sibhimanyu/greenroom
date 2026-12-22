@@ -133,15 +133,17 @@ A sheet, not a wizard: one scrolling column, three groups, and the primary butto
 
 > Sessions is now a tab beside Machines ([lab-machines.md](lab-machines.md)). The session page still applies.
 
-**Sessions** is a browse grid (borderless tiles on the backdrop, keyboard focus ring, no lasting selection): each tile is a mosaic of the devices' first screens, the session name, date, length, and testers. A toolbar search filters by name, tester or note text. Sorted newest first.
+**Sessions** is a browse grid (borderless tiles on the backdrop, keyboard focus ring, no lasting selection): each tile is a mosaic of the devices' first screens (a quiet block saying so when there are none), the session name, date, length, and testers. A toolbar search filters by name, tester or note text. Sorted newest first. Right-click → Rename edits the name in place. Record all and Add machine are not in this page's toolbar.
 
-**The session page** is the watch page:
+**The session page** is the watch page, on one backdrop with a hairline between the player and the side panel:
 
-- **Left, the player.** The chosen device's screen with its camera inset, as in the control room. Above it, a `GreenroomSegmented` switcher of the testers (Tester 1, Tester 2…). Below it, the transport (play, ±5 s, speed, the take menu) and the timeline.
-- **The timeline**, under the transport, one lane each: Speech (the tester and the control room, as bars), and Moments (glyphs for notes, take control, talk, marks, device lost). Hover shows the detail; click seeks.
-- **Right, the inspector**, with `GreenroomUnderlineTabs` (the watch page is the one place DESIGN.md allows them): **Moments** (the event and note list, clickable), **Transcript** (when made), **Heatmaps**.
+- **Left, the player.** A `GreenroomSegmented` switcher of the testers over the chosen device's screen with its camera inset. Below it, the transport: ±5 s, play, previous and next moment, the time, and menus for speed, Sound (which voices you hear) and Show (screen, camera, your pointer), then Save clip.
+- **The timeline**, under the transport: a time ruler and lanes sharing one playhead. Moments are ticks coloured by group (note, control, talk, problem, other), Clicks are the tester's own clicks (a burst of them is where they struggled), Speech, Mac sound and your pointer are bars. Press or drag to move, hover for detail.
+- **Keys** (not while a text field has the cursor): Space or K plays and pauses, J and L skip 5 s, ← and → jump to the previous and next moment, ⇧← and ⇧→ step 1 s, Esc or ⌘[ goes back.
+- **Right, the panel**, with `GreenroomUnderlineTabs` (the watch page is the one place DESIGN.md allows them): **Moments** (chips for Notes, Control, Talk and Problems, a types menu, rows that jump; a row can copy its line or save a clip), **Transcript** (when each side spoke), **Heatmaps**. The toolbar search narrows Moments and the timeline by their words.
+- **A clip** is 10 s before to 20 s after the moment, with the sounds that are on. Drawings and your pointer are not burned in.
 - **Heatmaps tab.** Type (Clicks, Pointer, Gaze **Experimental**), over the whole take. The heatmap draws over the player's picture, frozen at the start of the take, so the player becomes the heatmap view. Gaze shows its calibration accuracy in a line under the controls. **Export PNG**.
-- Toolbar: Show in Finder, Export (the session folder as a zip), Delete (to the Trash, with Undo).
+- Toolbar: take menu, Rename (session or take; names only, no folder or file is renamed), Show in Finder, Export (clip, event log, or the session folder as a zip), Delete (to the Trash, with Undo).
 
 ## On the tester's screen
 

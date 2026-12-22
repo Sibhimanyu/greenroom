@@ -82,6 +82,22 @@ struct LabSessionStore {
 
     func folder(_ folderName: String) -> URL { root.appendingPathComponent(folderName, isDirectory: true) }
 
+    /// The session's shown name; its folder keeps the old one.
+    func rename(_ folderName: String, to title: String) -> Bool {
+        var meta = SessionMetadata.load(in: folder(folderName))
+        meta.title = title
+        return meta.save(in: folder(folderName))
+    }
+
+    /// A take's shown name; its files keep "Take N".
+    func rename(take: String, in folderName: String, to title: String) -> Bool {
+        var meta = SessionMetadata.load(in: folder(folderName))
+        var names = meta.names ?? [:]
+        names[take] = title == take ? nil : title
+        meta.names = names.isEmpty ? nil : names
+        return meta.save(in: folder(folderName))
+    }
+
     enum CreateError: Error, Equatable { case blocked(String), disk }
 
     /// Makes the folder and writes `session.json` (SessionMetadata, kind "lab") and `lab-session.json`.

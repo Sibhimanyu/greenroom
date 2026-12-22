@@ -15,13 +15,16 @@ struct LabTimelineItem: Equatable, Identifiable {
     var device: String?
     var isNote: Bool
     var category: LabEventCategory = .note
+    var group: LabMomentGroup = .note
 }
 
 enum LabTimelineRules {
     /// Events and notes in time order. `deviceNames` maps a device id to the name people know it by.
     /// `note` events are folded into the note itself (they say "a note exists here"; the text is in notes.jsonl).
     /// Strokes show once, when they end; `mark.begin` is the log's, not the person's.
-    static func items(events: [LabEvent], notes: [ScreenroomNote], deviceNames: [String: String]) -> [LabTimelineItem] {
+    /// `speakerNames` (the tester labels, by device id) name who spoke: "Ana spoke", not the machine.
+    static func items(events: [LabEvent], notes: [ScreenroomNote], deviceNames: [String: String],
+                      speakerNames: [String: String] = [:]) -> [LabTimelineItem] {
         var out: [LabTimelineItem] = []
         var lastGazeEnd: [String: Int] = [:]
         // A note's tester (the `note` event's device) is where the note is shown; notes with none are about the session.
@@ -37,8 +40,8 @@ enum LabTimelineRules {
                 if let previous, e.t - previous < 3000 { continue }
             }
             out.append(LabTimelineItem(id: e.id, ms: e.t, symbol: symbol(for: e),
-                                       text: describe(e, deviceNames: deviceNames), device: e.device, isNote: false,
-                                       category: LabEventRules.category(e)))
+                                       text: describe(e, deviceNames: e.kind == .testerSpeech ? deviceNames.merging(speakerNames) { $1 } : deviceNames), device: e.device, isNote: false,
+                                       category: LabEventRules.category(e), group: LabMomentGroup.of(e)))
         }
         for n in notes {
             // The `note` event is skipped above; the note itself is the one line (and shows even if its event was lost).

@@ -1,0 +1,257 @@
+//
+//  LabMomentsPanel.swift
+//
+//  The watch page's side panel: Moments (chips by group, a types menu, rows that jump and can save a clip), Transcript
+//  (when each side spoke) and Heatmaps (one map of the whole take). It sits on the window's own backdrop.
+//
+import AppKit
+import SwiftUI
+
+struct LabWatchPanel: View {
+    @ObservedObject var player: LabPlayerModel
+    @Binding var tab: LabWatchTab
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        VStack(spacing: 0) {
+            GreenroomUnderlineTabs("Panel", selection: $tab, options: LabWatchTab.allCases) { Text($0.rawValue) }
+                .padding(.horizontal, 16).padding(.top, 12)
+            switch tab {
+            case .moments: moments
+            case .transcript: transcript
+            case .heatmaps: heatmaps
+            }
+        }
+        .frame(maxHeight: .infinity, alignment: .top)
+    }
+
+    // MARK: Moments
+
+    private var moments: some View {
+        VStack(spacing: 0) {
+            if !player.deviceItems.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    chips
+                    HStack {
+                        Text(countWords).font(.system(size: 11)).foregroundStyle(.secondary)
+                        Spacer()
+                        typesMenu
+                    }
+                }
+                .padding(.horizontal, 16).padding(.vertical, 8)
+            }
+            momentRows
+            if !player.deviceItems.isEmpty {
+                Divider()
+                Text("\u{2190} \u{2192} jump between moments \u{00B7} J K L skip and play")
+                    .font(.system(size: 11)).foregroundStyle(.secondary).padding(.vertical, 8)
+            }
+        }
+    }
+
+    private var countWords: String {
+        let n = player.visibleItems.count, all = player.deviceItems.count
+        if player.isFiltered { return "\(n) of \(all) shown" }
+        return n == 1 ? "1 moment" : "\(n) moments"
+    }
+
+    private var chips: some View {
+        HStack(spacing: 4) {
+            chip("All", group: nil)
+            ForEach([LabMomentGroup.note, .control, .talk, .problem], id: \.self) { g in
+                if player.deviceItems.contains(where: { $0.group == g }) { chip(g.title, group: g) }
+            }
+            Spacer(minLength: 0)
+        }
+    }
+
+    private func chip(_ title: String, group: LabMomentGroup?) -> some View {
+        let on = player.focus == group
+        let count = group.map { g in player.deviceItems.filter { $0.group == g }.count }
+        return Button { player.focus = on ? nil : group } label: {
+            HStack(spacing: 4) {
+                if let group { Circle().fill(group.color).frame(width: 6, height: 6) }
+                Text(title).font(.system(size: 11, weight: on ? .semibold : .medium)).lineLimit(1).fixedSize()
+            }
+            .padding(.horizontal, 8).frame(height: 22)
+            .background(Capsule().fill(Color.primary.opacity(on ? 0.20 : 0.05)))
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .help(count.map { "Show only \(title.lowercased()) (\($0))" } ?? "Show every moment")
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+
+    private var typesMenu: some View {
+        Menu {
+            ForEach(player.categories, id: \.self) { c in
+                Toggle(c.title, isOn: Binding(get: { !player.hiddenCategories.contains(c) },
+                                             set: { if $0 { player.hiddenCategories.remove(c) } else { player.hiddenCategories.insert(c) } }))
+            }
+            Divider()
+            Button("Show all") { player.hiddenCategories = [] }
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: "line.3.horizontal.decrease.circle")
+                Text(player.hiddenCategories.isEmpty ? "All types" : "\(player.hiddenCategories.count) types hidden")
+            }
+            .font(.system(size: 11)).foregroundStyle(.secondary).contentShape(Rectangle())
+        }
+        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().accessibilityLabel("Filter moments by type")
+    }
+
+    private var momentRows: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 2) {
+                    let items = player.visibleItems
+                    let current = player.currentIndex
+                    if items.isEmpty { momentsEmpty }
+                    ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+                        LabMomentRow(item: item, current: current == index,
+                                     jump: { player.jump(to: item) }, clip: { player.saveClip(aroundMs: item.ms) },
+                                     clipWhy: player.clipBlockReason)
+                            .id(item.id)
+                    }
+                }
+                .padding(.horizontal, 8).padding(.bottom, 8)
+            }
+            .onChange(of: player.currentIndex) { _, index in
+                if let index, player.visibleItems.indices.contains(index) {
+                    withAnimation(reduceMotion ? nil : .snappy(duration: 0.25)) { proxy.scrollTo(player.visibleItems[index].id, anchor: .center) }
+                }
+            }
+        }
+    }
+
+    private var momentsEmpty: some View {
+        let nothing = player.deviceItems.isEmpty
+        let words = nothing ? "Clicks, talk, notes and lost contact show up here."
+            : player.search.isEmpty ? "No moment of this kind for this tester." : "No moment matches \u{201C}\(player.search)\u{201D}."
+        return VStack(spacing: 8) {
+            LabPanelEmpty(symbol: nothing ? "clock" : "magnifyingglass", title: nothing ? "Nothing was logged" : "Nothing to show", words: words)
+            if !nothing { Button("Show all moments") { player.clearFilters() }.controlSize(.small) }
+        }
+    }
+
+    // MARK: Transcript
+
+    private var transcript: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 2) {
+                let bars = player.speechBars
+                if bars.isEmpty {
+                    LabPanelEmpty(symbol: "waveform", title: "Nobody spoke", words: "No speech was found in this take.")
+                } else {
+                    Text("Words are not written down yet. These are the times each side spoke.")
+                        .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, 8).padding(.bottom, 4)
+                }
+                ForEach(bars) { bar in
+                    let tester = bar.source == .tester
+                    Button { player.seek(toMs: max(0, bar.startMs - 500)) } label: {
+                        HStack(spacing: 8) {
+                            Text(ChatLogRules.clock(ms: bar.startMs)).font(.system(size: 11, design: .monospaced)).foregroundStyle(.secondary).frame(width: 40, alignment: .leading)
+                            Circle().fill(tester ? Brand.green : Color.secondary).frame(width: 6, height: 6)
+                            Text(tester ? (player.testerLabels[player.selected] ?? "Tester") : "Control room").font(.system(size: 12, weight: .medium))
+                            Spacer(minLength: 0)
+                            Text("\(max(0, (bar.endMs - bar.startMs) / 1000)) s").font(.system(size: 11)).monospacedDigit().foregroundStyle(.secondary)
+                        }
+                        .padding(.horizontal, 8).padding(.vertical, 6).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityHint("Plays from here")
+                }
+            }
+            .padding(8)
+        }
+    }
+
+    // MARK: Heatmaps
+
+    private var heatmaps: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                GreenroomSegmented("Heatmap", selection: $player.heatMode, options: LabHeatmapMode.allCases) { mode in
+                    Text(mode.title)
+                }
+                if player.heatMode.isExperimental { ExperimentalTag() }
+                if player.heatMode == .off {
+                    Text("Pick Clicks, Pointer or Gaze for one picture of the whole take. For a map that follows the video, use Heatmap on the picture.")
+                        .font(.system(size: 12)).foregroundStyle(.secondary)
+                } else {
+                    if player.heatmapBusy { ProgressView().controlSize(.small) }
+                    if let note = player.heatmap?.note, player.heatMode == .gaze {
+                        Label(note.text, systemImage: note.isWarning ? "exclamationmark.triangle" : "info.circle")
+                            .font(.system(size: 12)).foregroundStyle(note.isWarning ? Color.labAmberText : Color.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    if let error = player.heatmapError { Text(error).font(.system(size: 12)).foregroundStyle(Color.labAmberText) }
+                    Button("Export PNG\u{2026}") { player.exportHeatmap() }
+                        .unavailable(because: player.heatmap?.image == nil ? "There is no map to save yet." : nil)
+                        .help(player.heatMode.isExperimental ? "Saves the picture with \"Experimental\" in its name and caption" : "Saves the picture as a PNG")
+                }
+            }
+            .padding(16).frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+}
+
+private struct LabPanelEmpty: View {
+    let symbol: String
+    let title: String
+    let words: String
+
+    var body: some View {
+        VStack(spacing: 6) {
+            Image(systemName: symbol).font(.system(size: 22)).foregroundStyle(.tertiary)
+            Text(title).font(.system(size: 13, weight: .bold))
+            Text(words).font(.system(size: 12)).foregroundStyle(.secondary).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity).padding(.horizontal, 16).padding(.top, 32)
+    }
+}
+
+private struct LabMomentRow: View {
+    let item: LabTimelineItem
+    let current: Bool
+    let jump: () -> Void
+    let clip: () -> Void
+    let clipWhy: String?
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: jump) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(ChatLogRules.clock(ms: item.ms)).font(.system(size: 11, design: .monospaced)).foregroundStyle(.secondary).frame(width: 40, alignment: .leading)
+                Image(systemName: item.symbol).font(.system(size: 11, weight: .semibold)).foregroundStyle(item.group.color).frame(width: 16)
+                Text(item.text).font(.system(size: 12, weight: item.isNote ? .semibold : .regular)).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+            }
+            .padding(.leading, 8).padding(.trailing, 28).padding(.vertical, 6)
+            .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color.primary.opacity(current ? 0.10 : hovering ? 0.05 : 0)))
+            .overlay(alignment: .leading) {
+                if current { Capsule().fill(Brand.green).frame(width: 3).padding(.vertical, 4) }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .overlay(alignment: .trailing) {
+            if hovering {
+                Button(action: clip) { Image(systemName: "scissors").font(.system(size: 11)).frame(width: 24, height: 24).contentShape(Rectangle()) }
+                    .buttonStyle(.plain).unavailable(because: clipWhy).help(clipWhy ?? "Save a clip of this moment").accessibilityLabel("Save a clip")
+            }
+        }
+        .onHover { hovering = $0 }
+        .contextMenu {
+            Button("Jump Here", action: jump)
+            Button("Save Clip\u{2026}", action: clip).disabled(clipWhy != nil)
+            Button("Copy") {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString("\(ChatLogRules.clock(ms: item.ms))  \(item.text)", forType: .string)
+            }
+        }
+        .accessibilityHint("Jumps to this moment")
+        .accessibilityAddTraits(current ? .isSelected : [])
+    }
+}

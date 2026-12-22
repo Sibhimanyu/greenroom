@@ -12,6 +12,7 @@ Greenroom's service has changed, so sessions with an audience, a presenter or a 
 - **Several microphones at once,** each on its own track.
 - **Sections and a timeline.** Split a session by speaker or topic, and jump to any clip, question or feedback in the video.
 - **Save keeps a version** in the editor. Export makes the file, and both carry on while you do something else.
+- **The shared video follows your edit.** When you save an edit to a session in the cloud, its video on the web updates by itself.
 
 ## Changed
 - Crew notes are now called Feedback.
@@ -23,3 +24,7 @@ Greenroom's service has changed, so sessions with an audience, a presenter or a 
 - A session that lost its Mac no longer stays "Live".
 - A session with no recording says so, and is not uploaded.
 - The Mac and the crew reconnect by themselves when the service restarts.
+- Exports match the preview for zoom, blur and music.
+- An export that fails or is cancelled leaves no broken file behind.
+- The editor says so when a file is missing or your edit can't be saved, and keeps your edit.
+- Someone removed from the crew also loses the access they got by joining.

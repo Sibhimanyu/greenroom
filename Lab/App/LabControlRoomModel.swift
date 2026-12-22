@@ -21,6 +21,8 @@ final class LabMediaRouter: LabMediaSink, @unchecked Sendable {
     private var sizes: [String: [LabVideoTrack: CGSize]] = [:]
     private var _recorder: LabRecorder?
     private var _recordCamera = true
+    /// The newest full-size picture of each machine's running session: what a take may start from.
+    private var latest: [String: [LabVideoTrack: LabPicture]] = [:]
     let monitor = LabMonitorMix()
     /// Called on the main queue.
     var onSignal: ((LabDeviceSignal, String) -> Void)?
@@ -36,6 +38,25 @@ final class LabMediaRouter: LabMediaSink, @unchecked Sendable {
     var recorder: LabRecorder? {
         get { lock.lock(); defer { lock.unlock() }; return _recorder }
         set { lock.lock(); _recorder = newValue; lock.unlock() }
+    }
+
+    /// The machine is about to send another kind of picture: what it sent before no longer counts.
+    func forget(_ device: String) {
+        lock.lock(); latest[device] = nil; lock.unlock()
+    }
+
+    func has(_ track: LabVideoTrack, device: String) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        return latest[device]?[track] != nil
+    }
+
+    /// Gives the recorder the pictures already here (a still screen sends no new one) and every one after.
+    func attach(_ recorder: LabRecorder) {
+        lock.lock(); defer { lock.unlock() }
+        for (device, tracks) in latest {
+            for (track, picture) in tracks where track == .screen || _recordCamera { recorder.picture(picture, track: track, device: device) }
+        }
+        _recorder = recorder
     }
 
     func register(device: String, screen: LabPicturePort, camera: LabPicturePort) {
@@ -63,6 +84,7 @@ final class LabMediaRouter: LabMediaSink, @unchecked Sendable {
         // A grid preview's small picture never goes into a take: the take's writers take their size from the first frame.
         let preview = track == .screen && max(size.width, size.height) <= CGFloat(LabStreamRules.previewCeiling)
         let keep = track == .screen ? !preview : _recordCamera
+        if !preview { latest[device, default: [:]][track] = picture }
         lock.unlock()
         port?.show(picture.buffer)
         if track == .screen { LabThumbnailStore.shared.offer(picture.buffer, device: device) }
@@ -223,7 +245,9 @@ final class LabControlRoomModel: ObservableObject {
 
     private let router = LabMediaRouter()
     private let talkMic = LabTalkMic()
-    private lazy var talk = LabTalkSender(mic: talkMic, encoder: LabOpusTalkEncoder())
+    /// Tests speak without a microphone.
+    private let talkSource: LabTalkMicSource?
+    private lazy var talk = LabTalkSender(mic: talkSource ?? talkMic, encoder: LabOpusTalkEncoder())
     /// Greenroom's own power hold (App/Recording/StayAwake.swift) with Lab's reason: the Mac stays awake while a take runs.
     private let stayAwake = StayAwake(hold: StayAwake.Hold(
         begin: { ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleSystemSleepDisabled, .idleDisplaySleepDisabled],
@@ -231,6 +255,13 @@ final class LabControlRoomModel: ObservableObject {
         end: { ProcessInfo.processInfo.endActivity($0) }), log: { _ in })
     private var clock: LabTakeClock?
     private var recorder: LabRecorder?
+    /// How long Record waits for the full picture before starting without it (tests shorten it).
+    var startTimeout = LabStartGate.timeout
+    private var startPressed = 0.0
+    private var startTimer: Timer?
+    private var madeSessionForStart = false
+    /// Where the pictures arrive (tests feed it).
+    var mediaSink: LabMediaSink { router }
     private var timer: Timer?
     private var bag = Set<AnyCancellable>()
     /// The connection each linked tile holds, so a re-paired device (a new agent) is linked again.
@@ -242,11 +273,12 @@ final class LabControlRoomModel: ObservableObject {
     private var gazeRuns: [String: String] = [:]      // device id -> calibration id in flight
 
     init(hub: LabDeviceHub, store: LabSessionStore = LabSessionStore(), preview: Bool = false,
-         options: @escaping () -> LabSessionOptions = { LabSessionOptions() }) {
+         options: @escaping () -> LabSessionOptions = { LabSessionOptions() }, talkSource: LabTalkMicSource? = nil) {
         self.hub = hub
         self.store = store
         self.isPreview = preview
         self.options = options
+        self.talkSource = talkSource
         self.file = Self.emptyFile
         router.onClick = { [weak self] x, y, device in self?.clicked(x, y, device: device) }
         router.onSignal = { [weak self] signal, device in self?.handle(signal, device: device) }
@@ -359,6 +391,7 @@ final class LabControlRoomModel: ObservableObject {
             if want == .full { busy.insert(tile.id) }
             guard connected[tile.id] != nil, let conn = connection(of: tile), requested[tile.id] != want else { continue }
             requested[tile.id] = want
+            router.forget(tile.id)
             tile.stream = nil
             tile.hasCamera = false
             let quality = LabStreamQuality.stored(machine: tile.id).settings
@@ -419,6 +452,7 @@ final class LabControlRoomModel: ObservableObject {
         timer?.invalidate(); timer = nil
         bag.removeAll()
         fullScreen.close()
+        if state == .starting { cancelStart() }
         for tile in tiles { setControl(false, on: tile) }
         tiles.forEach(release)
         connected = [:]; requested = [:]
@@ -642,7 +676,7 @@ final class LabControlRoomModel: ObservableObject {
     func recordBlockReason(_ ids: [String]) -> String? {
         let picked = ids.compactMap(tile)
         return LabRecordRules.blockReason(names: picked.map(\.label), connected: picked.filter(\.isConnected).count,
-                                          running: state.isRunning, saving: state == .saving)
+                                          running: state.isRunning || state == .starting, saving: state == .saving)
     }
 
     /// Record all: every connected machine.
@@ -661,10 +695,42 @@ final class LabControlRoomModel: ObservableObject {
         takes = folder.map { LabTakeRules.takeNames(inFolderNames: (try? FileManager.default.contentsOfDirectory(atPath: $0.path)) ?? []) } ?? []
     }
 
+    /// Asks the machines for the full picture, then begins the take when it has arrived (`LabStartGate`).
     func record(_ ids: [String]) {
         guard recordBlockReason(ids) == nil else { notice = recordBlockReason(ids); return }
         let recording = ids.compactMap(tile).filter(\.isConnected)
-        guard createSessionIfNeeded(recording), let folder else { return }
+        madeSessionForStart = session == nil
+        guard createSessionIfNeeded(recording) else { return }
+        recordedIDs = Set(recording.map(\.id))
+        clockMs = 0; takeNotes = []; notice = nil; noteTags = [:]
+        for tile in tiles { tile.gaze = .none; tile.recentClicks = []; tile.recorded = recordedIDs.contains(tile.id) }
+        startPressed = LabTakeClock.hostNow()
+        state = .starting
+        // A previewing machine now sends the whole picture, the camera and the sound.
+        applyStreams()
+        checkStart()
+        guard state == .starting else { return }
+        let timer = Timer(timeInterval: 0.05, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.checkStart() }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        startTimer = timer
+    }
+
+    private func checkStart() {
+        guard state == .starting else { return }
+        let machines = recordedTiles.map {
+            LabStartGate.Machine(name: $0.label, hasScreen: router.has(.screen, device: $0.id), hasCamera: router.has(.camera, device: $0.id))
+        }
+        let decision = LabStartGate.decide(machines, cameraWanted: router.recordCamera,
+                                           elapsed: LabTakeClock.hostNow() - startPressed, timeout: startTimeout)
+        if case .start(let late) = decision { beginTake(late: late) }
+    }
+
+    private func beginTake(late: [String]) {
+        startTimer?.invalidate(); startTimer = nil
+        guard let folder else { return }
+        let recording = recordedTiles
         reloadTakes()
         let name = LabTakeRules.nextTakeName(existing: takes)
         let clock = LabTakeClock()
@@ -676,23 +742,34 @@ final class LabControlRoomModel: ObservableObject {
             DispatchQueue.main.async { MainActor.assumeIsolated { self?.storage(level) } }
         }
         self.clock = clock; self.recorder = recorder
-        recordedIDs = Set(recording.map(\.id))
-        takeName = name; clockMs = 0; takeNotes = []; notice = nil; noteTags = [:]
-        for tile in tiles { tile.gaze = .none; tile.recentClicks = []; tile.recorded = recordedIDs.contains(tile.id) }
-        recorder.start()
-        router.recorder = recorder
+        takeName = name
+        recorder.start { router.attach(recorder) }
         stayAwake.begin()
         state = .recording
-        // A previewing machine now sends the whole picture, the camera and the sound.
-        applyStreams()
         // What is true at the start, so a reader of the log never has to look back: who is there, the marks on screen.
         for tile in recording {
             log(LabEventRules.device(connected: true, reason: "start of take", at: 0, device: tile.id))
             if !tile.markState.marks.isEmpty { log(LabEventRules.markErase(at: 0, device: tile.id, remaining: tile.markState.marks)) }
         }
+        if !late.isEmpty {
+            let line = "Recording started after waiting \(Int(startTimeout)) seconds: \(late.joined(separator: "; "))."
+            notice = line
+            NSLog("Greenroom Lab: %@", line)
+        }
         reloadTakes()
         // The camera arrives a moment later; the calibration starts then (`tick`).
         gazeWanted = autoCalibrateGaze ? recordedIDs : []
+    }
+
+    /// Stop pressed before the take began: nothing was written, so nothing is kept.
+    private func cancelStart() {
+        startTimer?.invalidate(); startTimer = nil
+        if madeSessionForStart, let folder { try? FileManager.default.removeItem(at: folder) }
+        session = nil; folder = nil; file = Self.emptyFile
+        takes = []; takeName = nil; recordedIDs = []
+        for tile in tiles { tile.recorded = false }
+        state = .idle
+        applyStreams()
     }
 
     // MARK: Gaze calibration (experimental, R44)
@@ -733,6 +810,7 @@ final class LabControlRoomModel: ObservableObject {
     }
 
     func stop() {
+        if state == .starting { cancelStart(); return }
         guard state.isRunning, let recorder, let clock, let folder else { return }
         let host = LabTakeClock.hostNow()
         // A held talk button and an open take control end with the take.

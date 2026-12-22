@@ -135,6 +135,18 @@ enum LabPlayerRules {
     /// Whether a device has anything to play.
     static func isPlayable(_ d: LabTakeContents.DeviceTracks) -> Bool { d.screenFile != nil || d.cameraFile != nil }
 
+    /// Where the playhead sits when a take opens: the first time the screen has a picture.
+    static func openingMs(screenStartMs: Int, totalMs: Int) -> Int {
+        screenStartMs > 0 && screenStartMs < totalMs ? screenStartMs : 0
+    }
+
+    /// Before the screen's first picture the player holds that picture still; this says so. nil from then on (and for a
+    /// gap too short to notice).
+    static func screenStartsNote(currentMs: Int, screenStartMs: Int) -> String? {
+        guard screenStartMs >= 500, currentMs < screenStartMs else { return nil }
+        return "Screen starts at \(ChatLogRules.clock(ms: screenStartMs))"
+    }
+
     /// The seek bar's time label: "1:05 / 12:30".
     static func timeLabel(currentMs: Int, totalMs: Int) -> String {
         "\(ChatLogRules.clock(ms: currentMs)) / \(ChatLogRules.clock(ms: totalMs))"

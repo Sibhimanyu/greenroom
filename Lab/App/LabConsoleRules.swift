@@ -9,10 +9,14 @@ import Foundation
 
 enum LabTakeState: Equatable {
     case idle, recording, paused
+    /// Record was pressed; the take begins when the machines' full pictures have arrived (`LabStartGate`).
+    case starting
     /// Stop was pressed and the files are closing.
     case saving
 
     var isRunning: Bool { self == .recording || self == .paused }
+    /// Stop does something: it ends the take, or calls off one that has not begun.
+    var canStop: Bool { isRunning || self == .starting }
 }
 
 struct LabConsoleControls: Equatable {
@@ -29,7 +33,7 @@ enum LabConsoleRules {
         LabConsoleControls(canRecord: recordBlockReason(state: state, readyDevices: readyDevices, totalDevices: totalDevices) == nil,
                            recordReason: recordBlockReason(state: state, readyDevices: readyDevices, totalDevices: totalDevices),
                            canPause: state.isRunning, pauseWord: state == .paused ? "Resume" : "Pause",
-                           canStop: state.isRunning)
+                           canStop: state.canStop)
     }
 
     /// Record needs at least one session device with a live link. A device without one is left out of the take
@@ -38,6 +42,7 @@ enum LabConsoleRules {
         switch state {
         case .recording, .paused: return "A take is already recording."
         case .saving: return "The last take is still being saved."
+        case .starting: return "A take is starting."
         case .idle:
             if totalDevices == 0 { return "This session has no devices." }
             if readyDevices == 0 { return "No device in this session is connected." }

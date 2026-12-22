@@ -28,6 +28,7 @@ struct LabWatchView: View {
             }
             picture
             transport
+            layerToggles
             LabLanesView(player: player)
         }
         .padding(16)
@@ -51,9 +52,19 @@ struct LabWatchView: View {
                         else { LabPlayerLayer(player: player.player) }
                     }
                     .frame(width: fit.width, height: fit.height).clipped().offset(x: fit.minX, y: fit.minY)
-                    LabMarksOverlay(marks: player.marks, aspect: player.screenAspect)
+                    if screenShown, let words = LabPlayerRules.screenStartsNote(currentMs: player.currentMs, screenStartMs: player.screenStartMs) {
+                        Text(words).font(.system(size: 12, weight: .semibold)).foregroundStyle(.white)
+                            .padding(.horizontal, 12).padding(.vertical, 6).background(Color.black.opacity(0.7), in: Capsule())
+                            .padding(.top, 10).frame(width: fit.width, height: fit.height, alignment: .top).offset(x: fit.minX, y: fit.minY)
+                            .allowsHitTesting(false)
+                    }
+                    if !screenShown, player.cameraHidden {
+                        Text("Screen and camera are hidden. The sound still plays.").font(.system(size: 12)).foregroundStyle(.white.opacity(0.8))
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
+                    LabMarksOverlay(marks: screenShown ? player.marks : [], aspect: player.screenAspect)
                         .frame(width: fit.width, height: fit.height).offset(x: fit.minX, y: fit.minY).allowsHitTesting(false)
-                    if player.heatMode != .off, let heat = player.heatmap, let image = heat.image {
+                    if screenShown, player.heatMode != .off, let heat = player.heatmap, let image = heat.image {
                         Image(decorative: image, scale: 1).resizable().interpolation(.high)
                             .frame(width: fit.width, height: fit.height).offset(x: fit.minX, y: fit.minY).allowsHitTesting(false)
                             .transition(.opacity)
@@ -72,6 +83,27 @@ struct LabWatchView: View {
         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         .animation(reduceMotion ? nil : .snappy(duration: 0.25), value: player.heatMode)
         .accessibilityLabel("Recording of \(player.testerLabels[player.selected] ?? player.selected)")
+    }
+
+    private var screenShown: Bool { !player.screenHidden(player.selected) }
+
+    // MARK: Layers
+
+    /// What the picture is made of. Turning one off leaves the files alone.
+    private var layerToggles: some View {
+        HStack(spacing: 14) {
+            Text("Show").font(.system(size: 12)).foregroundStyle(.secondary)
+            if player.deviceChoices.count > 1 {
+                Toggle("Screen", isOn: Binding(get: { screenShown }, set: { player.setScreenHidden(!$0) }))
+                    .help("Show this machine\u{2019}s screen. Off also leaves it out of the exported zip.")
+            }
+            let cameraWhy = player.contents.devices.first { $0.folderName == player.selected }?.cameraFile == nil ? "This take has no camera from this tester." : nil
+            Toggle("Camera", isOn: Binding(get: { !player.cameraHidden }, set: { player.setCameraHidden(!$0) }))
+                .unavailable(because: cameraWhy)
+                .help("Show the tester\u{2019}s camera in this take. Off also leaves it out of the exported zip.")
+            if let error = player.viewError { Text(error).font(.system(size: 12)).foregroundStyle(Color.labAmberText) }
+        }
+        .toggleStyle(.checkbox).font(.system(size: 14))
     }
 
     // MARK: Transport

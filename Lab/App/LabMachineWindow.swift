@@ -273,7 +273,8 @@ private struct LabMachineContent: View {
 
     @ViewBuilder private var record: some View {
         if tile.recorded {
-            Button { fleet.stop() } label: { Label("Stop", systemImage: "stop.fill") }.help("Stop the recording")
+            Button { fleet.stop() } label: { Label("Stop", systemImage: "stop.fill") }
+                .help(fleet.state == .starting ? "Cancel: the recording has not started yet" : "Stop the recording")
         } else {
             let why = fleet.recordBlockReason([tile.id])
             Button { model.record([tile.id]) } label: { Label("Record", systemImage: "record.circle") }
@@ -316,7 +317,7 @@ struct LabMachineScreen: View {
         .overlay { if tile.captured { Rectangle().strokeBorder(Brand.green, lineWidth: 2).allowsHitTesting(false) } }
         .overlay(alignment: .bottom) { hint }
         .overlay(alignment: .bottomLeading) { pill }
-        .overlay(alignment: .topLeading) { if tile.recorded { LabRecPill(ms: fleet.clockMs, paused: fleet.state == .paused).padding(12) } }
+        .overlay(alignment: .topLeading) { if tile.recorded { LabRecPill(ms: fleet.clockMs, paused: fleet.state == .paused, starting: fleet.state == .starting).padding(12) } }
         .overlay(alignment: .top) { topNotices }
     }
 

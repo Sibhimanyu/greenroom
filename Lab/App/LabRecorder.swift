@@ -35,6 +35,34 @@ struct LabRecordedDevice: Equatable {
     var folderName: String
 }
 
+/// When a take may begin (t = 0): after Record, the machines switch from the small grid preview to the full picture,
+/// which takes seconds, so the take waits until every recorded machine has sent a full-size screen picture (and a camera
+/// picture when the camera is recorded), and no longer than `timeout`.
+enum LabStartGate {
+    static let timeout = 6.0
+
+    struct Machine: Equatable {
+        var name: String
+        var hasScreen: Bool
+        var hasCamera: Bool
+    }
+
+    enum Decision: Equatable {
+        case wait
+        /// `late`: one plain sentence per machine that was not there when the time ran out (empty: all were).
+        case start(late: [String])
+    }
+
+    static func decide(_ machines: [Machine], cameraWanted: Bool, elapsed: Double, timeout: Double = timeout) -> Decision {
+        let late = machines.compactMap { m -> String? in
+            let missing = [m.hasScreen ? nil : "screen", !cameraWanted || m.hasCamera ? nil : "camera"].compactMap { $0 }
+            return missing.isEmpty ? nil : "\(m.name) had sent no \(missing.joined(separator: " or ")) picture"
+        }
+        if late.isEmpty { return .start(late: []) }
+        return elapsed >= timeout ? .start(late: late) : .wait
+    }
+}
+
 struct LabTakeResult {
     var takeName: String
     var seconds: Double
@@ -112,7 +140,9 @@ final class LabRecorder {
     // MARK: Start
 
     /// Opens every writer. The clock must have begun (`LabTakeClock.begin`) so `start` is the take's first frame.
-    func start() {
+    /// `seed` runs once the writers accept pictures and before the first tick: the caller hands over the pictures it
+    /// already has, so the take's first frame is not empty.
+    func start(seed: () -> Void = {}) {
         guard let start = clock.start else { return }
         // Before any media: the marker crash recovery looks for (`TakeMarker`, `take-in-progress.json`).
         TakeMarkerStore.write(TakeMarker(file: LabConsoleRules.markerFileName(takeName: takeName), startedAt: Date(), pid: getpid()),
@@ -133,6 +163,7 @@ final class LabRecorder {
         }
         running = true
         lock.unlock()
+        seed()
 
         let tick = DispatchSource.makeTimerSource(queue: timerQueue)
         tick.schedule(deadline: .now(), repeating: .milliseconds(1000 / Self.frameRate), leeway: .milliseconds(2))

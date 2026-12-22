@@ -42,6 +42,8 @@ enum LabAwayRules {
 // MARK: State
 
 enum LabMachineState: Equatable {
+    /// Record was pressed; waiting for the full picture.
+    case starting
     case recording(ms: Int)
     case inUse
     case locked
@@ -63,6 +65,7 @@ enum LabMachineState: Equatable {
 
     var word: String {
         switch self {
+        case .starting: return "Starting recording\u{2026}"
         case .recording: return "Recording"
         case .inUse: return "In use by you"
         case .locked: return "Locked"
@@ -81,6 +84,7 @@ enum LabMachineState: Equatable {
 
     var dot: Dot {
         switch self {
+        case .starting: return .waiting
         case .recording: return .recording
         case .inUse: return .ring
         case .locked: return .lock
@@ -97,7 +101,7 @@ enum LabMachineState: Equatable {
     /// For sorting by status: what needs the observer first.
     var rank: Int {
         switch self {
-        case .recording: return 0
+        case .starting, .recording: return 0
         case .inUse: return 1
         case .ready: return 2
         case .running: return 3
@@ -117,6 +121,7 @@ enum LabMachineState: Equatable {
         var reachable = false
         var linked = false
         var recordingMs: Int?
+        var starting = false
         /// This Mac has (or is asking for) control. A window that only watches does not count.
         var controlling = false
         var facts = LabMachineFacts()
@@ -129,6 +134,7 @@ enum LabMachineState: Equatable {
 
     /// One state per card, first match wins. A recording stays "Recording" through a lost link: the take is still running.
     static func resolve(_ i: Input) -> LabMachineState {
+        if i.starting { return .starting }
         if let ms = i.recordingMs { return .recording(ms: ms) }
         if i.waking, !i.reachable { return .waking }
         if i.facts.asleep { return .asleep }

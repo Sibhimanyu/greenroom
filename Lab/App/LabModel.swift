@@ -129,13 +129,23 @@ final class LabModel: ObservableObject {
         NSWorkspace.shared.activateFileViewerSelecting([sessionStore.folder(session.folderName)])
     }
 
-    /// Zips the session folder to `destination` (`ditto`, which keeps the folder as the zip's top level).
+    /// Zips the session folder to `destination` (`ditto`, which keeps the folder as the zip's top level). With layers hidden
+    /// in the player it is `zip`, which can leave their video files out; the folder itself is not touched.
     func export(_ session: LabSessionSummary, to destination: URL) async -> String? {
         let source = sessionStore.folder(session.folderName)
+        let hidden = sessionStore.file(in: session.folderName)?.hiddenFilePatterns ?? []
         return await Task.detached {
             let p = Process()
-            p.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
-            p.arguments = ["-c", "-k", "--keepParent", source.path, destination.path]
+            if hidden.isEmpty {
+                p.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
+                p.arguments = ["-c", "-k", "--keepParent", source.path, destination.path]
+            } else {
+                // `zip` adds to an existing archive, and the person already agreed to replace it.
+                try? FileManager.default.removeItem(at: destination)
+                p.executableURL = URL(fileURLWithPath: "/usr/bin/zip")
+                p.currentDirectoryURL = source.deletingLastPathComponent()
+                p.arguments = ["-r", "-q", destination.path, source.lastPathComponent, "-x"] + hidden
+            }
             let err = Pipe(); p.standardError = err
             do { try p.run() } catch { return "The session could not be exported: \(error.localizedDescription)" }
             p.waitUntilExit()

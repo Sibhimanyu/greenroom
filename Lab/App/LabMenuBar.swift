@@ -48,7 +48,7 @@ struct LabMenuBarView: View {
                 Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 20, height: 20).accessibilityHidden(true)
                 Text("Greenroom Lab").font(.system(size: 13, weight: .bold))
                 Spacer()
-                if fleet.state.isRunning { LabRecPill(ms: fleet.clockMs, paused: fleet.state == .paused) }
+                if fleet.state.canStop { LabRecPill(ms: fleet.clockMs, paused: fleet.state == .paused, starting: fleet.state == .starting) }
             }
             Divider()
             if fleet.tiles.isEmpty { Text("No machine is paired.").font(.system(size: 12)).foregroundStyle(.secondary) }
@@ -60,7 +60,7 @@ struct LabMenuBarView: View {
             .frame(maxHeight: 360)
             .scrollBounceBehavior(.basedOnSize)
             Divider()
-            if fleet.state.isRunning {
+            if fleet.state.canStop {
                 entry("Stop recording", "stop.fill") { fleet.stop() }
             } else {
                 entry("Record all", "record.circle", reason: fleet.recordAllBlockReason) { model.record(fleet.tiles.map(\.id)) }

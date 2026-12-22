@@ -6,8 +6,8 @@
 //     {mail: 'needs_mail'} (no Zoho Mail scopes and no fixed sender) or {mail: 'failed'}.
 //   invitedAtOf(row)                            ms or 0
 //   sessionLink(origin, id)                     the address the email carries (works only for people with access)
-const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-const oneLine = (s, n) => String(s || '').replace(/[\r\n]+/g, ' ').trim().slice(0, n);
+const ML = require('./mail-layout');
+const oneLine = ML.oneLine;
 
 // When the row was made (the Data Store's own CREATEDTIME, or a `created` number): ms, or 0 when unknown. The share answer is not stored on the row (no column for it).
 const invitedAtOf = (row) => { const t = row && (row.created || (row.CREATEDTIME ? Date.parse(row.CREATEDTIME) : 0)); return Number.isFinite(Number(t)) && Number(t) > 0 ? Number(t) : 0; };
@@ -17,23 +17,19 @@ const sessionLink = (origin, id) => String(origin || '').replace(/\/+$/, '') + '
 function mailFor({ ownerName, title, mode, link }) {
   const owner = oneLine(ownerName, 80) || 'Someone';
   const name = oneLine(title, 120) || 'a session';
-  const access = mode === 'edit' ? 'You can edit it: save new versions from the Mac editor and share it onward.' : 'You can view it.';
-  const lines = [
-    owner + ' shared a session with you on Greenroom.',
-    '',
-    'Session: ' + name,
-    'Your access: ' + (mode === 'edit' ? 'Can edit' : 'Can view'),
-    access,
-    '',
-    'Open it here and sign in with this email address:',
-    link,
-    '',
-    'The link opens only for people the session is shared with. If you were not expecting this, you can ignore it.',
-  ];
-  const html = '<p>' + esc(lines[0]) + '</p><p><b>Session:</b> ' + esc(name) + '<br><b>Your access:</b> ' + (mode === 'edit' ? 'Can edit' : 'Can view') + '<br>' + esc(access) + '</p>' +
-    '<p>Open it here and sign in with this email address:</p><p><a href="' + esc(link) + '">' + esc(link) + '</a></p>' +
-    '<p>The link opens only for people the session is shared with. If you were not expecting this, you can ignore it.</p>';
-  return { subject: owner + ' shared "' + name + '" with you', text: lines.join('\n'), html };
+  const edit = mode === 'edit';
+  const m = ML.layout({
+    origin: ML.originOf(link),
+    preheader: name + '. ' + (edit ? 'You can edit it.' : 'You can view it.'),
+    heading: owner + ' shared a session with you',
+    intro: 'Open it and sign in with this email address.',
+    title: name,
+    details: [['Your access', edit ? 'Can edit' : 'Can view', edit ? 'Save new versions from the Mac editor and share it onward.' : 'You can watch it and read the notes.']],
+    note: 'The link opens only for people the session is shared with.',
+    button: { text: 'Open the session', link },
+    footer: 'Sent by Greenroom on behalf of ' + owner + '. If you were not expecting this, you can ignore it.',
+  });
+  return { subject: owner + ' shared "' + name + '" with you', text: m.text, html: m.html };
 }
 
 function deliveryOf(email, r, { from = '' } = {}) {

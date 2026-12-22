@@ -62,6 +62,14 @@
   R.planActions = (p) => p.hostingFor ? { invite: (p.state === "planned" && !p.expired) || p.state === "live", cancel: false, edit: false } : ({ invite: (p.state === "planned" && !p.expired) || p.state === "live", cancel: p.state === "planned", edit: p.state === "planned" });
   // "Host: Meera" on the planner's card (the name, else the start of the email); "" when the planner hosts.
   R.hostLine = (p) => (p && p.host && p.host.email ? "Host: " + (p.host.name || p.host.email.split("@")[0]) : "");
+  // What the planner is told about the host opening it: "Not opened yet" until the named host first opens the scheduled session, then "Opened 5 min ago".
+  // "" when there is no other host (the planner hosts) or the plan is not planned or live.
+  R.hostSeenLine = (p, now) => {
+    if (!p || !p.host || !p.host.email || p.hostingFor || !(p.state === "planned" || p.state === "live")) return "";
+    if (!(p.hostSeenAt > 0)) return "Not opened yet";
+    const age = Math.max(0, (now === undefined ? Date.now() : now) - p.hostSeenAt), min = Math.floor(age / 60000), h = Math.floor(min / 60), d = Math.floor(h / 24);
+    return "Opened " + (min < 1 ? "just now" : min < 60 ? min + " min ago" : h < 24 ? h + (h === 1 ? " hour ago" : " hours ago") : d + (d === 1 ? " day ago" : " days ago"));
+  };
   // Plans in the order the page shows them: live first, then the ones still to come soonest first, then the rest newest first.
   R.planOrder = (plans) => {
     const rank = (p) => (p.state === "live" ? 0 : p.state === "planned" && !p.expired ? 1 : 2);

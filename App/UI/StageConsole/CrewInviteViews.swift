@@ -420,7 +420,7 @@ struct PlanSessionSheet: View {
                     if let line = CrewInviteRules.hostingLine(plan) { Text(line).font(.system(size: 11)).foregroundStyle(.secondary) }
                 }
             }
-            if let host = plan.host { Text("Host: \(host.shown)").font(.system(size: 12)).foregroundStyle(.secondary) }
+            if let host = plan.host { Text("Host: \(host.shown)" + (CrewInviteRules.hostSeenLine(plan, now: now).map { " \u{00B7} " + $0 } ?? "")).font(.system(size: 12)).foregroundStyle(.secondary) }
             if let notice { Text(notice).font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
             if let problem { Text(problem).font(.system(size: 12)).foregroundStyle(Brand.netText) }
             CrewMailBanner(invites: plan.invites, resend: resend)

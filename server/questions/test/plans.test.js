@@ -65,7 +65,7 @@ async function setup({ mailFrom = 'greenroom@x.org', mailThrows = false, own = n
   removed = (o) => plans.onRemoved({ ...o, lib });
   const library = makeLibrary({ auth, libFor: () => lib, crewFor: (...c) => cohost.crewOf(...c), onSessionEnded: (o) => plans.endBound(o), onServerEnded: (o) => plans.endBound(o) });
   const T = Date.now();
-  const pcall = (user, method, path, body = {}, o = {}) => plans.handle({ method, path, req: { user, headers: {} }, headers: o.headers || PAGE, query: o.query || {}, body, store, ip: o.ip || '9.9.9.9', limits: o.limits || null, now: o.now || T });
+  const pcall = (user, method, path, body = {}, o = {}) => plans.handle({ method, path, req: { user, headers: o.headers || {} }, headers: o.headers || PAGE, query: o.query || {}, body, store, ip: o.ip || '9.9.9.9', limits: o.limits || null, now: o.now || T });
   const lcall = (user, method, path, body = {}, headers = PAGE) => library.handle({ method, path, req: { user, headers: {} }, headers, body, store, now: T });
   const mac = { ...host };   // the Mac's calls: the host key (and, on the real server, the device token)
   const startRoom = async (title = 'Optics', user = ADA) => (await pcall(user, 'POST', '/api/plans', { title, live: { code: aud } }, { headers: { ...PAGE, ...mac } })).body.plan;
@@ -125,7 +125,7 @@ test('I8 I9 I12 an invite: link in the answer once, only a hash stored, mail sen
   assert.match(inv.link, /^https:\/\/gr\.test\/join\/#i=[0-9a-f]{64}$/);
   assert.equal(c.mails.length, 1);
   assert.equal(c.mails[0].from, 'greenroom@x.org'); assert.equal(c.mails[0].to, 'maya@zoho.com');
-  assert.equal(c.mails[0].subject, 'Ada Lovelace invited you to run Optics on Greenroom');
+  assert.equal(c.mails[0].subject, 'Ada Lovelace invited you to run Optics');
   assert.ok(c.mails[0].text.includes(inv.link));
   const rows = await c.lib.select('CrewInvite', {});
   assert.equal(rows.length, 1);
@@ -458,7 +458,7 @@ test('I34 I35 a plan has a Host: default the planner, set by email, the host is 
   assert.equal(made.hostMail, 'sent');
   const m = c.mails.at(-1);
   assert.equal(m.to, 'meera@zoho.com');
-  assert.equal(m.subject, 'Ada Lovelace asked you to host Hosted on Greenroom');
+  assert.equal(m.subject, 'Ada Lovelace asked you to host Hosted');
   assert.match(m.text, /https:\/\/gr\.test\/app\/scheduled\//);
   assert.ok(!/\u2014/.test(m.text + m.subject));
   // soft: no sender set up
@@ -513,7 +513,7 @@ test('I36 the host invites, resends and revokes, but cannot cancel, edit or chan
   const made = (await withHost(c)).plan;
   const inv = (await c.pcall(MEERA, 'POST', `/api/plans/${made.id}/invites`, { email: 'maya@zoho.com', role: 'moderator', send: true }));
   assert.equal(inv.status, 200);
-  assert.equal(c.mails.at(-1).subject, 'Meera Iyer invited you to run Hosted on Greenroom');
+  assert.equal(c.mails.at(-1).subject, 'Meera Iyer invited you to run Hosted');
   const id = inv.body.invite.id;
   assert.equal((await c.pcall(MEERA, 'POST', `/api/plans/${made.id}/invites/${id}/resend`, {}, { now: c.T + 61000 })).status, 200);
   assert.equal((await c.pcall(MEERA, 'POST', `/api/plans/${made.id}/invites/${id}/revoke`)).status, 200);
@@ -612,7 +612,7 @@ test('presenter invite: roles allowed, mail says presenter, it lists under invit
   const inv = await c.invite(room.id, 'maya@zoho.com', 'presenter');
   assert.equal(inv.role, 'presenter');
   assert.match(c.mails.at(-1).subject, /invited you to present in Optics/);
-  assert.match(c.mails.at(-1).text, /Presenter\./);
+  assert.match(c.mails.at(-1).text, /Presenter/);
   assert.equal((await c.pcall(ADA, 'POST', `/api/plans/${room.id}/invites`, { email: 'raj@zoho.com', role: 'boss' })).status, 400);
   const mine = (await c.pcall(MAYA, 'GET', '/api/plans')).body.invitedTo;
   assert.equal(mine.length, 1); assert.equal(mine[0].role, 'presenter'); assert.equal(mine[0].state, 'live');
@@ -894,4 +894,45 @@ test('I46 every change to an invite pushes "invites changed" for the live room, 
   assert.equal(c.pushed.length, 6);   // withdrawn
   await c.plans.onRemoved({ lib: c.lib, key, user: { email: 'maya@zoho.com' } });
   assert.equal(c.pushed.length, 7);   // the host removed a joined person
+});
+
+// ---- the zone the mail speaks in, and "Not opened yet" for the host
+test('the invite and host mails print the inviter\'s own zone (X-Time-Zone), UTC when it is missing or bad', async () => {
+  const c = await setup();
+  const made = (await withHost(c)).plan;   // no header: UTC
+  assert.match(c.mails.at(-1).text, / UTC/);
+  const z = { headers: { ...PAGE, 'x-time-zone': 'Asia/Kolkata' } };
+  await c.pcall(ADA, 'POST', `/api/plans/${made.id}/invites`, { email: 'maya@zoho.com', role: 'moderator', send: true }, z);
+  assert.match(c.mails.at(-1).text, / IST/);
+  await c.pcall(ADA, 'POST', `/api/plans/${made.id}/invites`, { email: 'maya@zoho.com', role: 'moderator', send: true }, { headers: { ...PAGE, 'x-time-zone': 'Not/AZone' } });
+  assert.match(c.mails.at(-1).text, / UTC/);
+});
+
+test('host_seen_at rule: only the named host, only the first open, never the planner', () => {
+  const plan = { owner_id: '1', host_email: 'meera@zoho.com', state: 'planned', host_seen_at: 0 };
+  assert.equal(R.hostFirstOpen(plan, { userId: 9, email: 'Meera@Zoho.com' }), true);
+  assert.equal(R.hostFirstOpen(plan, { userId: 1, email: 'ada@x.org' }), false, 'the planner opening does not count');
+  assert.equal(R.hostFirstOpen(plan, { userId: 8, email: 'raj@zoho.com' }), false, 'a stranger does not count');
+  assert.equal(R.hostFirstOpen({ ...plan, host_seen_at: 5 }, { userId: 9, email: 'meera@zoho.com' }), false, 'first open only');
+  assert.equal(R.hostFirstOpen({ ...plan, state: 'canceled' }, { userId: 9, email: 'meera@zoho.com' }), false);
+  assert.equal(R.hostFirstOpen({ ...plan, host_email: '' }, { userId: 1, email: 'ada@x.org' }), false);
+  assert.ok(!('hostSeenAt' in R.publicPlan(plan)));
+  assert.equal(R.publicPlan({ ...plan, host_seen_at: 77 }).hostSeenAt, 77);
+});
+
+test('Not opened yet: the planner sees no hostSeenAt until the host opens it, once; the planner opening changes nothing', async () => {
+  const c = await setup();
+  const made = (await withHost(c)).plan;
+  const pl = async () => (await c.pcall(ADA, 'GET', '/api/plans')).body.plans.find((p) => p.id === made.id);
+  assert.ok(!('hostSeenAt' in await pl()));
+  assert.equal((await c.pcall(ADA, 'GET', `/api/plans/${made.id}`)).status, 200);
+  assert.ok(!('hostSeenAt' in await pl()), 'the planner looking is not the host looking');
+  await c.pcall(MEERA, 'GET', '/api/plans');   // the host's list (web Planned page, the Mac)
+  const first = (await pl()).hostSeenAt;
+  assert.ok(first > 0);
+  await c.pcall(MEERA, 'GET', `/api/plans/${made.id}`, undefined, { now: c.T + 5000 });
+  assert.equal((await pl()).hostSeenAt, first, 'the first open stays');
+  // a different host starts again as not opened
+  await c.pcall(ADA, 'POST', `/api/plans/${made.id}/rename`, { host: 'raj@zoho.com' });
+  assert.ok(!('hostSeenAt' in await pl()));
 });

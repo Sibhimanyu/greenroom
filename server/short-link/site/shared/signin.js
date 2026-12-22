@@ -75,9 +75,11 @@
     } catch (_) { return { signedIn: false, error: true }; }
   };
   // A call to our own API as the signed-in person (cookie), with the header the server wants on every change. Resolves {status, body}.
+  // The person's own IANA time zone, so the emails they trigger say the time in it (server: mail-layout.js whenText).
+  const zone = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || ""; } catch (_) { return ""; } };
   S.api = async (path, method, data) => {
     try {
-      const r = await fetch(path, { method: method || "GET", cache: "no-store", credentials: "include", headers: { "X-Greenroom": "1", "Content-Type": "text/plain;charset=UTF-8" }, body: data === undefined ? undefined : JSON.stringify(data) });
+      const r = await fetch(path, { method: method || "GET", cache: "no-store", credentials: "include", headers: { "X-Greenroom": "1", "Content-Type": "text/plain;charset=UTF-8", "X-Time-Zone": zone() }, body: data === undefined ? undefined : JSON.stringify(data) });
       let body = null; try { body = await r.json(); } catch (_) {}
       return { status: r.status, body: body || {} };
     } catch (_) { return { status: 0, body: {} }; }

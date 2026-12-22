@@ -87,7 +87,7 @@ struct UpcomingRow: View {
                 .lineLimit(1)
                 if let line = CrewUpcomingRules.invitedLine(plan) ?? CrewInviteRules.hostingLine(plan) {
                     Text(line).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
-                } else if let line = CrewInviteRules.startsElsewhere(plan, me: me) ?? CrewInviteRules.hostLine(plan, me: me) {
+                } else if let line = CrewInviteRules.startsElsewhere(plan, me: me) ?? CrewInviteRules.hostLine(plan, me: me).map({ l in CrewInviteRules.hostSeenLine(plan, now: now).map { l + " \u{00B7} " + $0 } ?? l }) {
                     Text(line).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
                 } else if showsInvitees {
                     if plan.invites.isEmpty { Text(CrewInviteRules.invitedCount(plan)).font(.system(size: 11)).foregroundStyle(.secondary) }

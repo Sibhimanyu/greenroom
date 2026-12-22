@@ -66,7 +66,7 @@ function makeConnections({ auth, libFor, env = process.env, clock = Date.now } =
       const o = open(await rowOf(lib, me.userId, s), me.userId, s);
       if (o.fields) {
         ownApps[s] = { fields: R.macFields(s, o.fields), updated: Number(o.row.updated) || 0 };
-        lib.update('ConnectionVault', o.row.id, { last_used: now }).catch(() => {});
+        libFor({ headers: req.headers }).update('ConnectionVault', o.row.id, { last_used: now }).catch(() => {});
       } else if (o.removed) ownApps[s] = { removed: true, at: o.removed, fields: R.macFields(s, {}), updated: 0 };
       else ownApps[s] = { fields: R.macFields(s, {}), updated: 0, ...(o.broken ? { broken: true } : {}) };
     }

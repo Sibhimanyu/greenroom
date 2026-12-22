@@ -31,6 +31,7 @@ const { makeLocalFanout, makePollFanout } = require('./fanout');
 const LR = require('./ledger-rules');
 const { makeReactions } = require('./reactions');
 const { makeAuth } = require('./auth');
+const T = require('./store-trouble');
 const { makeLib, makeMemory, withOnWrite } = require('./libstore');
 const { makeChanges } = require('./changes');
 const LibSync = require('./library-sync-rules');
@@ -57,7 +58,8 @@ const { SOFT_SESSIONS: CACHE_SOFT, MAX_SESSIONS: CACHE_MAX } = require('./viewca
 const { makeLiveCache, makeMemoryCache } = require('./live-cache');
 
 
-function json(res, status, body, headers = {}) {
+function json(res, asked, said, headers = {}) {
+  const { status, body } = T.answer(res.req, { status: asked, body: said });   // a failed store is 503, whatever the route made of it (AS3, AS4)
   res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...headers });
   res.end(JSON.stringify(body));
 }
@@ -215,7 +217,8 @@ function makeApp({ storeFor, liveCache: liveCacheIn = null, files: filesIn = nul
   // GET /api/account/changes: the account's change feed (changes.js). SSE for `Accept: text/event-stream`, else a JSON snapshot {epoch, topics}.
   async function accountChanges(req, res) {
     if (req.method !== 'GET') return json(res, 405, { error: 'method not allowed' });
-    const me = await auth.userFor(req);
+    let me = null;
+    try { me = await auth.userFor(req); } catch (e) { return json(res, 503, { error: T.WORDS.unavailable, code: 'unavailable' }); }
     if (!me || !me.email) return json(res, 401, { error: 'Sign in first.' });
     changes.learn(me.userId, me.email);
     if (!String(req.headers.accept || '').includes('text/event-stream')) return json(res, 200, await changes.snapshotAsync(me.email));
@@ -242,10 +245,11 @@ function makeApp({ storeFor, liveCache: liveCacheIn = null, files: filesIn = nul
     }
     if (url.pathname === '/api/mac-version' && req.method === 'GET') return json(res, 200, { ok: true });
     lastReq = req;
-    publisher.sweep(req).catch(() => {});   // adopt an upload whose instance went away (throttled)
-    library.sweep(req, storeFor(req)).catch(() => {});   // trashed more than 30 days ago: purged (throttled to an hour, L17)
-    library.sweepGone(req).catch(() => {});   // open room rows with no room here after a restart end (LT24)
-    grants.sweep(req).catch(() => {});      // edit grants: retry what is waiting, re-check old ones (throttled to a minute, W166)
+    const bg = { headers: req.headers };   // the background sweeps ride on this request: their store trouble is not its answer
+    publisher.sweep(bg).catch(() => {});   // adopt an upload whose instance went away (throttled)
+    library.sweep(bg, storeFor(bg)).catch(() => {});   // trashed more than 30 days ago: purged (throttled to an hour, L17)
+    library.sweepGone(bg).catch(() => {});   // open room rows with no room here after a restart end (LT24)
+    grants.sweep(bg).catch(() => {});      // edit grants: retry what is waiting, re-check old ones (throttled to a minute, W166)
     const pv = /^\/api\/library\/sessions\/([0-9m]{1,24})\/preview\/stream\/?$/.exec(url.pathname);
     if (pv) return previewStream(req, res, url, pv[1]);
     const th = /^\/api\/library\/sessions\/([0-9m]{1,24})\/thumb\/?$/.exec(url.pathname);
@@ -283,7 +287,7 @@ function makeApp({ storeFor, liveCache: liveCacheIn = null, files: filesIn = nul
       try {
         const kind = url.pathname.startsWith('/api/account/') ? 'account' : url.pathname.startsWith('/api/workdrive/') ? 'workdrive' : 'library';
         const query = Object.fromEntries(url.searchParams);
-        const r = url.pathname.startsWith('/api/connections/youtube/')
+        let r = url.pathname.startsWith('/api/connections/youtube/')
           ? await youtube.handle({ method: req.method, path: url.pathname, req, query, body })
           : kind === 'account' && url.pathname.startsWith('/api/account/connections')
           ? await connections.handle({ method: req.method, path: url.pathname, req, body })
@@ -292,6 +296,7 @@ function makeApp({ storeFor, liveCache: liveCacheIn = null, files: filesIn = nul
           : kind === 'workdrive'
             ? await workdrive.handle({ method: req.method, path: url.pathname, req, query, body })
             : (kind === 'library' && await sessions.handle({ method: req.method, path: url.pathname, req, query, body, store: storeFor(req), ip: clientIp(req), limits })) || await library.handle({ method: req.method, path: url.pathname, req, query, body, store: storeFor(req) });
+        r = T.answer(req, r);
         if (r && r.redirect) { res.writeHead(r.status, { Location: r.redirect, 'Cache-Control': 'no-store' }); return res.end(); }
         if (r && kind === 'library' && req.method === 'GET' && r.status === 200 && /^\/api\/library\/sessions(\/[^/]+)?\/?$/.test(url.pathname)) {
           // The live lists and the live session page re-ask often: an unchanged answer is a 304 (the browser keeps the body and revalidates).

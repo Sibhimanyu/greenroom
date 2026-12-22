@@ -898,13 +898,16 @@ test('I46 every change to an invite pushes "invites changed" for the live room, 
 
 // ---- I49 missed invites: "Didn't join", Share recording, the join page after the end
 async function endedWith(c, ...emails) {
+  const opts = typeof emails[emails.length - 1] === 'object' && !Array.isArray(emails[emails.length - 1]) ? emails.pop() : {};
   const room = await c.startRoom();
   const invs = [];
   for (const [email, role] of emails) invs.push(await c.invite(room.id, email, role));
   const started = c.T - 600000;
   await c.lcall(ADA, 'POST', '/api/library/sessions', { code: c.aud, title: 'Optics', started }, { ...PAGE, ...c.mac });
   await c.lcall(ADA, 'POST', '/api/library/sessions', { code: c.aud, title: 'Optics', started, ended: c.T }, { ...PAGE, ...c.mac });
-  return { room, invs, row: (await c.lib.select('LibSession', {}))[0] };
+  const row = (await c.lib.select('LibSession', {}))[0];
+  if (!opts.unrecorded) await c.lib.insert('LibPackage', { session: String(row.id), state: 'ready', committed: 5, length_s: 120, folder_id: 'f' });   // a real recording
+  return { room, invs, row };
 }
 const planOf = async (c, id) => (await c.pcall(ADA, 'GET', `/api/plans/${id}`)).body.plan;
 
@@ -975,7 +978,7 @@ test('I49 Share recording: operator invite gets Can edit, moderator and presente
 
 test('I49 Share recording is hidden and refused when not recorded, not over, joined, or not the owner', async () => {
   const c = await setup();
-  const { room, invs, row } = await endedWith(c, ['raj@zoho.com', 'moderator'], ['maya@zoho.com', 'moderator']);
+  const { room, invs, row } = await endedWith(c, ['raj@zoho.com', 'moderator'], ['maya@zoho.com', 'moderator'], { unrecorded: true });
   await c.lib.insert('LibPackage', { session: String(row.id), state: 'ready', committed: 5, length_s: 0, folder_id: 'f' });   // a committed copy with no video: Not recorded
   const p = await planOf(c, room.id);
   assert.equal(p.recording.available, false);

@@ -81,8 +81,10 @@ function makePlans({ hostUpdateRequired = async () => false, auth, libFor, joinI
   }
   async function recordingAvailable(lib, row) {
     if (!row || !(num(row.ended) > 0)) return false;
+    if (row.youtube_id) return true;
+    // Only a committed cloud copy with a length is a recording: no copy yet (still uploading, or never recorded) hides Share recording until one lands.
     const pkg = (await lib.select('LibPackage', { session: String(row.id) }))[0];
-    return !(pkg && PS.isLive(pkg) && !(num(pkg.length_s) > 0));
+    return !!(pkg && PS.isLive(pkg) && num(pkg.length_s) > 0);
   }
   async function enrich(lib, me, plan, v, now) {
     if (!v.invites.some((i) => i.state === 'missed')) return v;

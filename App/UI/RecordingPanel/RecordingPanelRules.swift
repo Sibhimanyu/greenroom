@@ -21,7 +21,7 @@ enum RecordingPanelRules {
 
     /// R21: under the overlay choices.
     /// R29.4: the meeting never sees the program, so the caption no longer says it might.
-    static let overlayCaption = "Only messages to everyone appear, never private ones. They are on the recording only."
+    static let overlayCaption = "Only messages to everyone appear, never private ones. They are on the recording only. A scene with a Chat or Reactions box always shows it."
 
     // MARK: Size (R30.17)
 

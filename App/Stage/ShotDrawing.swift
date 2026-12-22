@@ -301,15 +301,18 @@ final class ShotDrawing {
 
     private let overlayDrawing = OverlayDrawing()
 
+    /// R33: a design's Chat / Reactions boxes.
+    static func overlayRegions(_ shot: Shot, _ sources: DirectorSources) -> OverlayRegions {
+        let r = ShotDesignRules.overlayRegions(shot, sources)
+        return OverlayRegions(chat: r.chat, reactions: r.reactions)
+    }
+
     /// The chat and reactions over `base`, after the shot (and its cross-fade) is drawn, so the program, the
     /// meeting (when it takes the program) and the preview tiles all carry them (R21.4, R21.5). See `OverlayDrawing`.
     func applyOverlays(to base: CIImage, _ frame: OverlayFrame?, scale: CGFloat = 1, shot: Shot? = nil,
                        sources: DirectorSources? = nil) -> CIImage {
-        var regions = OverlayRegions()
-        if let shot, let sources {
-            let r = ShotDesignRules.overlayRegions(shot, sources)
-            regions = OverlayRegions(chat: r.chat, reactions: r.reactions)   // R33: a design's Chat / Reactions boxes
-        }
-        return overlayDrawing.apply(to: base, frame, scale: scale, regions: regions)
+        guard let frame, let shot, let sources else { return overlayDrawing.apply(to: base, frame, scale: scale) }
+        let regions = Self.overlayRegions(shot, sources)
+        return overlayDrawing.apply(to: base, frame.effective(regions: regions), scale: scale, regions: regions)
     }
 }

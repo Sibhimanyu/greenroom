@@ -26,9 +26,10 @@ extension CoordinatorController {
             if let recorder = self.recorder, recorder.isRecording, recorder.recordsReactions {
                 recorder.appendReaction(ReactionLogEntry(id: id, sender: name, glyph: glyph, time: Date(), positionMs: 0))
             }
-            // R63.6: the overlay is drawn later from the take, so a reaction that was on the overlay is kept in its timeline.
+            // R63.6, R133: the overlay is drawn later from the take, so a reaction that could be on the overlay (a switch, or
+            // a Reactions box) is kept in its timeline; the layout entries say whether it shows.
             if let recorder = self.recorder, recorder.isRecording, recorder.overlaysSeparate,
-               program?.appliedConfiguration?.overlays.reactionsOn == true {
+               program?.appliedConfiguration?.overlays.available == true {
                 recorder.noteOverlayEvent(ProgramLayoutEntry(t: 0, sender: name, reaction: id, glyph: glyph))
             }
             program?.noteReaction(OverlayReaction(id: id, sender: name, glyph: glyph,
@@ -50,6 +51,17 @@ extension CoordinatorController {
                                           arrival: ProcessInfo.processInfo.systemUptime))
         overlayChat = Array(overlayChat.suffix(OverlayRules.feedHistory))
         pushChatToProgram()
+    }
+
+    /// R133: the messages already up when a take starts (a Chat box keeps them) go in its timeline, with their age.
+    func logChatAtTakeStart() {
+        guard let recorder, recorder.isRecording, recorder.overlaysSeparate else { return }
+        let events = OverlayPlaybackRules.takeStartChatEvents(messages: overlayChat, now: ProcessInfo.processInfo.systemUptime,
+                                                              shown: &loggedChatShown)
+        for e in events {
+            recorder.noteOverlayEvent(ProgramLayoutEntry(t: 0, chatShown: e.message.id, sender: e.message.sender,
+                                                         text: e.message.text), age: e.age)
+        }
     }
 
     /// A meeting ended or a new one is starting. The overlay's chat, the messages already seen and the program's chat and

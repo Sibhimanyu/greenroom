@@ -24,7 +24,9 @@ struct OverlayBurnIn: Equatable {
     /// Nil: the picture already has them (no marker), or there is nothing to draw.
     static func make(timeline: ProgramLayoutTimeline?, edits: TimelineEdits) -> OverlayBurnIn? {
         guard let timeline, !timeline.overlaysBurnedIn,
-              timeline.entries.contains(where: { $0.chatShown != nil || $0.reaction != nil }) else { return nil }
+              timeline.entries.contains(where: { $0.chatShown != nil || $0.reaction != nil }),
+              // R133: reactions are logged even when no scene showed them.
+              timeline.entries.contains(where: { $0.layout.map { $0.chatOn || $0.reactionsOn } ?? false }) else { return nil }
         return OverlayBurnIn(timeline: timeline, edits: edits)
     }
 

@@ -29,7 +29,7 @@ struct ShotEditorCanvas: View {
     @Binding var selection: String?
     /// The real shot, drawn by the program's own drawing (nil: sample placeholders).
     var picture: CGImage?
-    /// Boxes whose role has nothing right now (nobody shares, nobody else has spoken): drawn dashed, labelled.
+    /// Boxes whose role has nothing right now (nobody shares, nobody else has spoken, no chat yet): drawn dashed, labelled.
     var emptyBoxes: Set<String> = []
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @FocusState private var focused: Bool
@@ -131,7 +131,7 @@ struct ShotEditorCanvas: View {
                                   style: StrokeStyle(lineWidth: selected ? 2 : 1, dash: empty ? [4, 3] : []))
             }
             if picture != nil || empty {
-                Text(empty ? "\(box.role.title): nobody now" : box.role.title)
+                Text(empty ? ShotEditorRules.emptyBoxLabel(box.role) : box.role.title)
                     .font(.system(size: 10, weight: .medium)).foregroundStyle(.white)
                     .padding(.horizontal, 5).padding(.vertical, 2)
                     .background(.black.opacity(0.6), in: Capsule())

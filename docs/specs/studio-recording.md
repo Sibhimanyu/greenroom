@@ -2418,3 +2418,12 @@ Nothing already recorded is deleted because something later failed.
 - R131. An extra microphone that goes away, or was busy when the take began, is tried again by uid with the main microphone's backoff and goes on in the same file, silence between. One notification for each loss. The retries stop with the take.
 - R132. A live `.jsonl` (chat, reactions, questions, layout) is removed only once its final `.json` is written (`TakeFiles.finishLog`); otherwise readers fall back to it and the next launch tries again. A crash marker's process number counts only if that process started before the take did.
 - Status: built, unit-tested. Untested in the running app; a real `AVAssetWriter` failure, a real camera or microphone unplug and the recorder's own shared close (R127, tested with a fake recorder) have not been exercised.
+
+### R133. A Chat or Reactions box always shows (2026-12-22, amends R44.6)
+
+A meeting scene with a Chat box showed no chat because "Chat on the recording" was off and overrode the box.
+
+- R133. While its scene is on air, a **Chat box** shows the chat and a **Reactions box** shows reactions, whatever the switches say. The switches (R44.6) decide only the scenes without that box. In a Chat box messages stay until newer ones push them out (no 7 s fade); scenes without one keep the fade. Reactions float away as before. Private messages never appear (R21.2), and Record and Stage takes, which have no meeting chat, show nothing. One rule decides it (`OverlaySettings.effective(regions:)`); the two facts behind it (`available`, `chatStays`) are never saved.
+  - The take's layout entries say what showed (`chatOn`, `reactionsOn`, and the optional `chatStays`; a file without it replays with the fade). Reactions that could show are logged to every meeting take, and a take that starts logs the newest messages already held, each with its age (a negative time), so a staying box replays as it looked.
+  - The scene editor says "Chat: no messages yet" and "Reactions: none yet" for empty boxes.
+- Status: built, unit-tested. Untested in the running app with a real meeting.

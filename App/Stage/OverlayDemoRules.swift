@@ -40,17 +40,17 @@ enum OverlayDemoRules {
         Reaction(at: 19.0, sender: "Sam Okoye", glyph: "\u{1F44F}"),
     ]
 
-    /// The overlay as it is `seconds` after the demo began, for the chosen settings. Nothing when the
-    /// overlays are off. The time inside the loop is the "now" of the frame, so the same rules that run the
+    /// The overlay as it is `seconds` after the demo began. Nothing without a meeting chat. Both kinds are always
+    /// there: the scene drawn decides what shows (R133, a box shows with its switch off). The time inside the loop is the "now" of the frame, so the same rules that run the
     /// recording's comment column and floating reactions run the demo.
     static func frame(settings: OverlaySettings, secondsSinceStart seconds: TimeInterval) -> OverlayFrame? {
-        guard !settings.isOff else { return nil }
+        guard settings.available else { return nil }
         let t = loopTime(seconds)
         let loop = Int((max(seconds, 0) / period).rounded(.down))
-        let messages: [OverlayMessage] = !settings.chatOn ? [] : lines.enumerated().compactMap { i, l in
+        let messages: [OverlayMessage] = lines.enumerated().compactMap { i, l in
             l.at <= t ? OverlayMessage(id: "demo-m\(i)", sender: l.sender, text: l.text, arrival: l.at) : nil
         }
-        let floating: [OverlayReaction] = !settings.reactionsOn ? [] : reactions.enumerated().compactMap { i, r in
+        let floating: [OverlayReaction] = reactions.enumerated().compactMap { i, r in
             r.at <= t ? OverlayReaction(id: "demo-r\(loop)-\(i)", sender: r.sender, glyph: r.glyph, arrival: r.at) : nil
         }
         return OverlayFrame(settings: settings, messages: messages, reactions: floating, now: t)

@@ -52,6 +52,8 @@ struct ProgramLayoutSnapshot: Codable, Equatable {
     var lookImage: String? = nil
     var backgroundKind: String? = nil
     var backgroundColour: String? = nil
+    /// R133 (additive, absent in earlier files: nil): the chat's messages stay until pushed out (the scene had a Chat box).
+    var chatStays: Bool? = nil
 
     var regions: OverlayRegions {
         OverlayRegions(chat: chatRegion.map(Self.rect), reactions: reactionsRegion.map(Self.rect))
@@ -60,6 +62,7 @@ struct ProgramLayoutSnapshot: Codable, Equatable {
         var s = OverlaySettings()
         s.chatOn = chatOn
         s.reactionsChosen = reactionsOn
+        s.chatStays = chatStays ?? false
         return s
     }
     private static func rect(_ r: LayerRect) -> CGRect { CGRect(x: r.x, y: r.y, width: r.width, height: r.height) }
@@ -169,8 +172,11 @@ enum OverlayPlaybackRules {
             var reactionList: [OverlayReaction] = []
             var inOrder = true, last = -Double.infinity
             for e in timeline.entries {
-                if e.t < last { inOrder = false }
-                last = e.t
+                // Chat is sorted below, and messages from before a take are logged with their age (negative times, R133).
+                if e.layout != nil || e.reaction != nil {
+                    if e.t < last { inOrder = false }
+                    last = e.t
+                }
                 if let layout = e.layout { times.append(e.t); snapshots.append(layout) }
                 if let id = e.reaction {
                     reactionList.append(OverlayReaction(id: id, sender: e.sender ?? "", glyph: e.glyph ?? "", arrival: e.t))
@@ -232,6 +238,15 @@ enum OverlayPlaybackRules {
     /// was logged and grows.
     static func chatEvents(messages: [OverlayMessage], shown: inout Set<String>) -> [OverlayMessage] {
         messages.filter { shown.insert($0.id).inserted }
+    }
+
+    /// R133: what a take that starts now logs: the messages that may still be on screen (the newest, as many as the column
+    /// ever holds), each with how long it has been up. `shown` starts over with everything held, so nothing older is
+    /// logged later as if it were new.
+    static func takeStartChatEvents(messages: [OverlayMessage], now: TimeInterval, shown: inout Set<String>)
+        -> [(message: OverlayMessage, age: Double)] {
+        shown = Set(messages.map(\.id))
+        return messages.suffix(OverlayRules.maxRowsLimit).map { ($0, max(0, now - $0.arrival)) }
     }
 }
 

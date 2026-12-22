@@ -316,14 +316,15 @@ enum StudioPageWords {
     static let recordingHeader = "On the recording"
     static let newLook = "New scene"
     static let chatTitle = "Chat on the recording"
-    static let chatDetail = "Messages from everyone show as live comments, bottom left."
+    static let chatDetail = "Messages from everyone show as live comments, bottom left. A scene with a Chat box always shows them."
     static let reactionsTitle = "Reactions on the recording"
-    static let reactionsDetail = "Hearts, claps and the like show as small rows, with or without the chat."
+    static let reactionsDetail = "Hearts, claps and the like float up the right side. A scene with a Reactions box always shows them."
     static let startTitle = "Start recording with the meeting"
     static let startDetail = "Turns off each time Greenroom opens."
 
     /// R44.6: the one line the editor's inspector says for a Chat or Reactions box.
     static func overlayBoxNote(_ role: ShotRole) -> String {
-        role == .chat ? "The chat sits at the bottom left of this box." : "Reactions show as rows at the bottom left of this box."
+        role == .chat ? "The chat sits at the bottom left of this box. It shows even with the chat switch off."
+            : "Reactions float up in this box. They show even with the reactions switch off."
     }
 }

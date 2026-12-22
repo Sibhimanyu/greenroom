@@ -252,25 +252,25 @@ final class ProgramCompositor: StageFrameSource, StageFrameSink, StageLayerSourc
         lock.unlock()
     }
 
-    /// R25.6: the overlay as the recording would draw it right now, for Home's Recording preview. Nil with both
-    /// off. Unlike `overlayFrame` it is returned even when nothing shows yet. Any thread.
+    /// R25.6: the overlay as the recording would draw it right now, for Home's Recording preview. Nil without a meeting
+    /// chat (Record, Stage). Any thread.
     func overlayPreviewFrame() -> OverlayFrame? {
         let now = ProcessInfo.processInfo.systemUptime
         lock.lock(); defer { lock.unlock() }
-        guard !overlaySettings.isOff else { return nil }
+        guard overlaySettings.available else { return nil }
         if demoOverlays { return OverlayDemoRules.frame(settings: overlaySettings, secondsSinceStart: now - demoStartedAt) }
         return OverlayFrame(settings: overlaySettings, messages: overlayMessages, reactions: overlayReactions, now: now)
     }
 
-    /// The overlays as they are at `now` (under `lock`), nil when nothing shows: the Stage may then pass through.
+    /// The overlays as they are at `now` (under `lock`), nil without a meeting chat. Not yet cut to a scene: each scene
+    /// drawn from it applies `OverlaySettings.effective` itself (R133, `ShotDrawing.applyOverlays`).
     private func overlayFrame(now: TimeInterval) -> OverlayFrame? {
-        guard !overlaySettings.isOff else { return nil }
+        guard overlaySettings.available else { return nil }
         // R62.4: before a meeting the program draws the looping sample itself (preview only: the flag is false for a take).
         let frame = demoOverlays
             ? OverlayDemoRules.frame(settings: overlaySettings, secondsSinceStart: now - demoStartedAt)
             : OverlayFrame(settings: overlaySettings, messages: overlayMessages, reactions: overlayReactions, now: now)
-        guard let frame else { return nil }
-        return OverlayRules.hasContent(frame) ? frame : nil
+        return frame
     }
 
     /// Who spoke most recently, newest first (the ids Zoom gave; the owner is `SpeakerDwell.owner`).
@@ -513,7 +513,10 @@ final class ProgramCompositor: StageFrameSource, StageFrameSink, StageLayerSourc
         }
         // R63.6: the recorder gets the picture without chat and reactions. With nothing to draw the one render serves everyone;
         // otherwise a second render adds the overlays for the viewers (the meeting's sender, the previews).
-        let overlaid = snap.inputs.overlay.map { _ in true } ?? false
+        // R133: whether the scene on air has anything to draw, with its own boxes; if not, one render serves everyone.
+        let overlaid = snap.inputs.overlay.map {
+            OverlayRules.hasContent($0.effective(regions: ShotDrawing.overlayRegions(snap.shot, snap.inputs.sources)))
+        } ?? false
         let wantsViewers = !sinks.isEmpty || !previewSinks.isEmpty
         let cleanRect = CGRect(origin: .zero, size: outputSize)
         context.render(image, to: buffer, bounds: cleanRect, colorSpace: sRGB)
@@ -563,7 +566,7 @@ final class ProgramCompositor: StageFrameSource, StageFrameSink, StageLayerSourc
         ProgramFreshnessRules.sources(room: room, live: .init(
             sharePictureHeld: share != nil, ownerScreenOn: layerFrame?.screen != nil, camera2On: freshCamera2(now: now) != nil,
             speaker: dwell.shown, recent: recentSpeakers,
-            chatOn: overlaySettings.chatOn, reactionsOn: overlaySettings.reactionsOn))
+            chatOn: overlaySettings.available, reactionsOn: overlaySettings.available))
     }
 
     /// R123 (P1): a picture of someone else's share has arrived (and the share has not ended since).

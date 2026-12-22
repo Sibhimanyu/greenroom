@@ -61,8 +61,9 @@ final class ShotEditorLive: ObservableObject {
     }
 
     private func updateEmpty(for design: ShotDesign) {
-        guard let sources = program?.previewInputs()?.sources else { emptyBoxes = []; return }
-        let empty = Set(design.boxes.filter { ShotDesignRules.sources(for: $0.role, sources).isEmpty }.map(\.id))
+        guard let inputs = program?.previewInputs() else { emptyBoxes = []; return }
+        let empty = ShotEditorRules.emptyBoxes(design, inputs.sources, hasMessages: !(inputs.overlay?.messages.isEmpty ?? true),
+                                               hasReactions: !(inputs.overlay?.reactions.isEmpty ?? true))
         if empty != emptyBoxes { emptyBoxes = empty }
     }
 

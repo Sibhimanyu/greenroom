@@ -74,3 +74,21 @@ async function sweep({ run, del, now, remainingMs = () => Infinity }) {
 }
 
 module.exports = { sweep };
+
+// Phase 3 (resilient-cloud-design.md): live bytes (upload chunks, thumbnails, previews) are deleted with their room, and this is the net under that:
+// every object under live/ older than 24 hours goes. `bucket` is a Stratus bucket (listPagedObjects, deleteObjects); no LIVE_BUCKET means no bucket: skipped.
+async function sweepLive({ bucket, now, olderThanMs = 24 * 3600 * 1000, remainingMs = () => Infinity, pageSize = 200 }) {
+  if (!bucket) return { skipped: true, deleted: 0 };
+  let deleted = 0, token;
+  for (;;) {
+    if (!R.shouldContinue(remainingMs())) return { deleted, stopped: true };
+    const page = await bucket.listPagedObjects({ prefix: 'live/', maxKeys: String(pageSize), ...(token ? { continuationToken: token } : {}) });
+    const old = (page.contents || []).filter((o) => o && o.key && !/\/$/.test(o.key) && now - Date.parse(o.last_modified) > olderThanMs).map((o) => ({ key: o.key }));
+    if (old.length) { await bucket.deleteObjects(old); deleted += old.length; }
+    token = page.next_continuation_token;
+    if (!token || String(page.truncated) !== 'true') return { deleted };
+    if (old.length) token = undefined;   // objects were removed, so the listing moved: start again from the top
+  }
+}
+
+module.exports.sweepLive = sweepLive;

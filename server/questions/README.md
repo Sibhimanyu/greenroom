@@ -271,3 +271,7 @@ npm test    # node --test, no dependencies
 `scripts/appsail-deploy-dev.sh` copies the site into `appsail/public/`, runs `npm test`, then `catalyst deploy --only appsail:greenroom -ni`
 from `server/questions`. The CLI deploys to the Development environment only; production is a step in the Catalyst console.
 Check `https://greenroom-50047860247.development.catalystappsail.in/` after the deploy.
+
+## Live bytes in Stratus (resilient-cloud-design.md Phase 3)
+
+Upload chunks, presenter thumbnails and the live preview go to a private Stratus bucket (`greenroom-live`) so any AppSail instance can serve them. Set env `LIVE_BUCKET=greenroom-live` on AppSail and on the `cleanup` function; unset, an in-memory twin is used (single instance). Keys live under `live/<sessionKey>/`, deleted when the room ends and by the nightly cleanup after 24 h.

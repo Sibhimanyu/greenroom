@@ -1,7 +1,7 @@
 'use strict';
 // The mailbox of a co-host room, shared between AppSail instances (resilient-cloud-design.md sections 2 and 4, Phase 4c), over live-cache.js.
 // Deviation from the design: the messages live in the Catalyst Cache, not in a LiveMail Data Store table (nothing for the owner to create; a message
-// lives minutes, the cache keeps it an hour). Every method returns a Promise and never throws (live-cache answers a miss or false on a failure).
+// lives minutes, the cache keeps it an hour). The `stage` channel (Phase 6: chan:'stage') is the same machinery under sl:/sj:/si: keys, so the Stage's signals never mix with the crew's. Every method returns a Promise and never throws (live-cache answers a miss or false on a failure).
 //
 //   ml:<sk>:<seq>   one message {seq, to, type, data, at, from?, ref?}                                                    1 h
 //   mj:<sk>:<inst>  that instance's index {items: [{s: seq, t: to, a: at, y: type}]}: ONE WRITER, so no update is ever lost   1 h
@@ -27,15 +27,16 @@ const BODIES_MAX = 2000;
 
 const slotOf = (id) => parseInt(crypto.createHash('sha256').update(String(id)).digest('hex').slice(0, 6), 16) % 1000;
 
-function makeMailStore({ cache, clock = Date.now, instanceId = 'i', settleMs = 300, keepMs = KEEP_MS, ackKeep = ACK_KEEP, cap = CAP } = {}) {
+function makeMailStore({ chan = 'mail', cache, clock = Date.now, instanceId = 'i', settleMs = 300, keepMs = KEEP_MS, ackKeep = ACK_KEEP, cap = CAP } = {}) {
   const slot = slotOf(instanceId);
   let lastSeq = 0;
   const mine = new Map();       // sk -> { items, regAt, regP, p, ver, wrote, loaded }
   const bodies = new Map();     // `${sk}:${seq}` -> message, so a body is fetched once per process
 
-  const bodyKey = (sk, seq) => 'ml:' + sk + ':' + seq;
-  const idxKey = (sk, inst) => 'mj:' + sk + ':' + inst;
-  const regKey = (sk) => 'mi:' + sk;
+  const P = chan === 'stage' ? ['sl', 'sj', 'si'] : ['ml', 'mj', 'mi'];
+  const bodyKey = (sk, seq) => P[0] + ':' + sk + ':' + seq;
+  const idxKey = (sk, inst) => P[1] + ':' + sk + ':' + inst;
+  const regKey = (sk) => P[2] + ':' + sk;
   const st = (sk) => { let s = mine.get(sk); if (!s) { s = { items: null, regAt: 0, regP: null, p: Promise.resolve(), ver: 0, wrote: 0 }; mine.set(sk, s); } return s; };
 
   // The next seq: sync, unique to this instance, strictly rising.

@@ -83,7 +83,6 @@ function makeApp({ storeFor, liveCache: liveCacheIn = null, files: filesIn = nul
   const streamsOpen = makeRegistry();   // every SSE response of this app (drain.js ends them; each is guarded against a slow reader)
   const refuseStream = (res) => json(res, 503, { error: 'draining', retryMs: 1000 }, { 'Retry-After': '1' });   // draining: a new SSE goes elsewhere
   // The room state (live-truth.md) is the co-host room's: the stage streams ask it and are told when it changes; a call with the host key there counts as a host call.
-  const stage = makeStage({ setInterval: setIv, roomState: (code) => cohost.roomStateFor(code), onHostCall: (code, now) => cohost.hostCall(code, now) });
   // The account and library tables (DeviceLink, LibSession, LibAccess) live in the Data Store once made in the console; until then in this memory.
   const libMemory = makeMemory();
   const libBase = libForIn || ((req) => makeLib({ backend: storeFor(req).lib, memory: libMemory }));
@@ -105,6 +104,8 @@ function makeApp({ storeFor, liveCache: liveCacheIn = null, files: filesIn = nul
       ],
     })
     : makeLocalFanout();
+  // The Stage (stage.js): shared between instances through the same cache and fan-out when there is more than one (Phase 6). cohost is made below; the arrows run later.
+  const stage = makeStage({ setInterval: setIv, roomState: (code) => cohost.roomStateFor(code), onHostCall: (code, now) => cohost.hostCall(code, now), fanout, liveCache, clock, instanceId });
   // What another instance did (a poke from the poll fanout): the audience's view copy is dropped and its pages told; a host version is read again.
   fanout.subscribe((key, msg, meta) => {
     if (!meta || !meta.remote || !msg || msg.type !== 'poke') return;
@@ -348,7 +349,7 @@ function makeApp({ storeFor, liveCache: liveCacheIn = null, files: filesIn = nul
       if (isStage) {
         const result = await stage.handle({
           method: req.method, path: url.pathname, headers: req.headers, query: Object.fromEntries(url.searchParams),
-          body, store: storeFor(req), ip: clientIp(req), limits,
+          body, store: storeFor(req), now: clock(), ip: clientIp(req), limits,
         });
         if (result.stream) {
           if (drain.draining()) return refuseStream(res);
@@ -392,11 +393,11 @@ function makeApp({ storeFor, liveCache: liveCacheIn = null, files: filesIn = nul
         // The stage and co-host rooms are keyed by the TEAM code, which the close answer carries.
         const team = result.body && result.body.teamCode;
         // The co-host room goes first: it tells every side the room ended (and by whom) before the stage room says `bye`.
-        if (team) { cohost.closeRoom(team, Date.now(), why, { endedBy: body && typeof body.endedBy === 'string' ? body.endedBy.slice(0, 80) : '' }); stage.closeRoom(team, Date.now(), why); }
+        if (team) { cohost.closeRoom(team, Date.now(), why, { endedBy: body && typeof body.endedBy === 'string' ? body.endedBy.slice(0, 80) : '' }); await stage.closeRoom(team, Date.now(), why); }
       }
       // New code: the rooms keep everyone who is in and learn the new way in (core.js answers {teamCode, previous}).
       if (req.method === 'POST' && result.status === 200 && /^\/api\/questions\/session\/[^/]+\/team-code\/?$/.test(url.pathname) && result.body && result.body.previous) {
-        stage.rotate(result.body.previous, result.body.teamCode);
+        await stage.rotate(result.body.previous, result.body.teamCode);
         cohost.rotate(result.body.previous, result.body.teamCode);
       }
       json(res, result.status, result.body);
@@ -425,7 +426,7 @@ function makeApp({ storeFor, liveCache: liveCacheIn = null, files: filesIn = nul
   };
   // The lifecycle clock (D1/D2): rooms lose and end their host, and open rows whose room is gone end, with no request needed. Every minute in the process
   // (it borrows the last request's SDK context, as the host-loss ending already does) and from the cleanup job's endpoint (a fresh context after a restart).
-  async function tick() { await cohost.tick(); if (lastReq) await library.sweepGone(lastReq, clock()); }
+  async function tick() { await cohost.tick(); await stage.tick(); if (lastReq) await library.sweepGone(lastReq, clock()); }
   const tickTimer = setIv(() => { tick().catch(() => {}); }, 60000);
   if (tickTimer.unref) tickTimer.unref();
   const stop = () => { guard.stop(); changes.closeAll(); for (const t of timers) { clearInterval(t); clearTimeout(t); } timers.length = 0; };

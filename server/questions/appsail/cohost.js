@@ -472,6 +472,7 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
     const remote = !!(meta && meta.remote);
     if (msg.type === 'poke') {
       if (remote) {
+        if (msg.part === 'stage') return;   // the Stage's own hint (stage.js)
         if (msg.part === 'mail') { drainMail(room).catch(() => {}); return; }
         if (msg.part === 'snap') { syncState(room, true).catch(() => {}); return; }
         if (msg.part === '*') { drainMail(room).catch(() => {}); readWatching(room).catch(() => {}); syncState(room, true).catch(() => {}); }

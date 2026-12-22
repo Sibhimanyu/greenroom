@@ -202,12 +202,12 @@ function makePlans({ hostUpdateRequired = async () => false, auth, libFor, joinI
     if (!(me.deviceId || fromOurPage(headers))) return err(403, 'forbidden');
     const state = R.stateFor(plan, row, now);
     // The knock offer in a wrong-email answer is for presenter invites only, and only while the presenter room is open (crew-signin-only.md).
-    const d = R.joinDecision({ plan, invite: row, user: me, now, knockCode: state === 'live' && row.role === 'presenter' ? presenterCodeOfKey(plan.session_key) : '' });
+    const d = R.joinDecision({ plan, invite: row, user: me, now, knockCode: state === 'live' && row.role === 'presenter' ? await presenterCodeOfKey(plan.session_key) : '' });
     if (!d.ok) return out(d.status, d.body);
     if (await hostUpdateRequired(store, plan.session_key)) return out(409, { error: 'host_update_required', message: "The host's Greenroom app needs updating before this session can run." });
     if (row.role === 'presenter') {   // not crew: into the stage's presenter room like an allowed knock, no seat in the crew room
       if (!joinPresenter) return err(404, 'not found');
-      const p = joinPresenter({ key: plan.session_key, user: me, now });
+      const p = await joinPresenter({ key: plan.session_key, user: me, now });
       if (!p.ok) return err(p.status, p.error, { state: 'live' });
       if (row.state !== 'joined') { await lib.update('CrewInvite', row.id, { state: 'joined', joined_at: now }); changed(plan); }   // I23
       return out(200, { code: p.code, presenterCode: p.presenterCode, presenterToken: p.presenterToken, mode: p.mode, slot: p.slot, role: 'presenter', path: '/present/', invite: String(row.id), signedIn: true, needsSignIn: false });

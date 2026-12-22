@@ -108,3 +108,19 @@ test('purge removes every message and index of the room', async () => {
   assert.equal(await cache.get('mi:s1'), null);
   assert.equal(await cache.get('mj:s1:instB'), null);
 });
+
+test('the stage channel keeps its own keys (sl/sj/si), apart from the crew\'s mailbox of the same room, and purges only its own', async () => {
+  const { cache, clock, inst } = mk();
+  const crew = inst('instA'), stage = inst('instB', { chan: 'stage' });
+  await crew.send('room1', { to: 'host', type: 'action', data: { n: 1 } });
+  await stage.send('room1', { to: 'host', type: 'offer', data: { n: 2 }, from: 'presenter2' });
+  clock.t += 1000;
+  assert.deepEqual((await crew.read('room1', { to: 'host' })).items.map((m) => m.type), ['action']);
+  const got = (await inst('instC', { chan: 'stage' }).read('room1', { to: 'host' })).items;
+  assert.deepEqual(got.map((m) => [m.type, m.from]), [['offer', 'presenter2']]);
+  assert.ok(await cache.get('si:room1') && await cache.get('mi:room1'));
+  await stage.purge('room1');
+  assert.equal(await cache.get('si:room1'), null);
+  assert.ok(await cache.get('mi:room1'), 'the crew registry stays');
+  assert.equal((await crew.read('room1', { to: 'host' })).items.length, 1);
+});

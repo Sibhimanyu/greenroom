@@ -7,7 +7,7 @@ const R = require('../../short-link/site/app/rules.js');
 const at = (y, m, d, h = 12, mi = 0) => new Date(y, m - 1, d, h, mi).getTime();
 const NOW = at(2026, 12, 18, 15, 0);
 
-test('the sidebar has Home, Sessions, Planned and Shared with me; a session lights the list it came from', () => {
+test('the sidebar has Home, Sessions and Shared with me; a session lights the list it came from', () => {
   assert.deepEqual(R.NAV.map((n) => n.label), ['Home', 'Sessions', 'Shared with me']);
   assert.ok(R.NAV.every((n) => n.href.startsWith('/app/')), 'nothing leaves the app');
   assert.equal(R.activeNav('session', true), 'sessions');
@@ -599,26 +599,41 @@ test('share scope: the line, the body, the error, and only Can view takes one', 
   assert.deepEqual(R.scopeDraft(null), { mode: 'whole', ids: [], video: 'part' });
 });
 
-test('crew invites: plan tags, invite lines, actions and the order of the page', () => {
-  assert.deepEqual(R.planTag({ state: 'live' }), { label: 'Live', tone: 'live' });
-  assert.equal(R.planTag({ state: 'planned', expired: true }).label, 'Expired');
-  assert.equal(R.planTag({ state: 'planned' }).label, 'Scheduled');
-  assert.equal(R.planTag({ state: 'canceled' }).label, 'Cancelled');
-  assert.equal(R.planTag({ state: 'ended' }).label, 'Ended');
+test('one-session: the state words come from the server, the mode tag says Stage or Meeting · Zoom', () => {
+  assert.equal(R.stateWord({ state: 'live', stateWord: 'Live now', open: true }), 'Live now');
+  assert.equal(R.stateWord({ state: 'scheduled', stateWord: '' }), 'Scheduled');
+  for (const w of ['Ended', 'Cancelled', 'Missed', 'Ended unexpectedly', 'Not ended']) assert.equal(R.stateWord({ state: 'x', stateWord: w }), w);
+  assert.equal(R.stateWord({ state: 'ended', stateWord: 'Ended', recorded: false }), 'Not recorded');
+  assert.equal(R.stateWord({ state: 'live', stateWord: 'Live now', recorded: false, open: true }), 'Live now');
+  assert.deepEqual([{ state: 'live' }, { state: 'scheduled' }, { state: 'missed' }, { state: 'cancelled' }, { state: 'ended' }].map(R.stateTone), ['live', 'plain', 'warn', 'quiet', 'quiet']);
+  assert.deepEqual(['stage', 'meeting', 'record', undefined].map(R.modeTag), ['Stage', 'Meeting · Zoom', 'Recording', 'Stage']);
+  assert.equal(R.hasCrew({ mode: 'meeting' }), false);
+  assert.equal(R.hasCrew({ mode: 'stage' }), true);
+});
+
+test('crew invites: invite lines, what a scheduled session allows, and Live now, Upcoming and Past', () => {
   assert.deepEqual(R.inviteLine({ state: 'joined', mail: 'sent' }), { label: 'Joined', tone: 'ok', copy: false });
   assert.deepEqual(R.inviteLine({ state: 'pending', mail: 'sent' }), { label: 'Sent', tone: 'plain', copy: false });
   assert.deepEqual(R.inviteLine({ state: 'pending', mail: 'not_set_up' }), { label: 'Email not set up', tone: 'warn', copy: true });
   assert.equal(R.inviteLine({ state: 'pending', mail: 'failed' }).copy, true);
   assert.equal(R.inviteLine({ state: 'expired', mail: 'sent' }).label, 'Expired');
-  assert.deepEqual(R.planActions({ state: 'planned' }), { invite: true, cancel: true, edit: true });
-  assert.deepEqual(R.planActions({ state: 'live' }), { invite: true, cancel: false, edit: false });
-  assert.deepEqual(R.planActions({ state: 'planned', expired: true }), { invite: false, cancel: true, edit: true });
-  assert.deepEqual(R.planActions({ state: 'ended' }), { invite: false, cancel: false, edit: false });
-  const order = R.planOrder([
-    { id: 'a', state: 'ended', plannedAt: 5 }, { id: 'b', state: 'planned', plannedAt: 90 }, { id: 'c', state: 'live', plannedAt: 1 },
-    { id: 'd', state: 'planned', plannedAt: 40 }, { id: 'e', state: 'planned', expired: true, plannedAt: 3 }, { id: 'f', state: 'canceled', plannedAt: 8 },
-  ]).map((p) => p.id);
-  assert.deepEqual(order, ['c', 'd', 'b', 'f', 'a', 'e']);
+  assert.equal(R.inviteLine({ state: 'missed', mail: 'sent' }).label, 'Didn’t join');
+  assert.equal(R.inviteLine({ state: 'cancelled', mail: 'sent' }).label, 'Cancelled');
+  assert.deepEqual(R.scheduledActions({ state: 'scheduled' }, 'owner'), { edit: true, cancel: true });
+  assert.deepEqual(R.scheduledActions({ state: 'scheduled' }, 'crew'), { edit: false, cancel: false }, 'the host does not edit or cancel');
+  for (const state of ['live', 'ended', 'cancelled', 'missed']) assert.deepEqual(R.scheduledActions({ state }, 'owner'), { edit: false, cancel: false }, state);
+  assert.deepEqual(['scheduled', 'cancelled', 'missed', 'live', 'ended'].map((state) => R.isPlanOnly({ state, started: 0 })), [true, true, true, false, false]);
+  const items = [{ kind: 'session', id: '1', state: 'live' }, { kind: 'session', id: '9', session: '2', state: 'live', relation: 'invited' }, { kind: 'session', id: '3', state: 'scheduled' }, { kind: 'zoom', id: 'zoom-1' }];
+  const split = R.splitUpcoming(items, [{ id: '1' }]);
+  assert.deepEqual(split.live.map((i) => i.id), ['9'], 'a live one the library already shows is not shown twice');
+  assert.deepEqual(split.upcoming.map((i) => i.id), ['3', 'zoom-1']);
+  const rows = [
+    { id: 'a', mine: true, state: 'ended', started: 50, ended: 60 }, { id: 'b', mine: true, state: 'scheduled', started: 0, plannedAt: 90 },
+    { id: 'c', mine: true, state: 'live', started: 80, open: true }, { id: 'd', mine: true, state: 'cancelled', started: 0, plannedAt: 70 },
+    { id: 'e', mine: true, state: 'missed', started: 0, plannedAt: 40 },
+  ];
+  assert.deepEqual(R.past(rows, { view: 'mine' }).map((s) => s.id), ['d', 'a', 'e'], 'scheduled is in Upcoming, live in Live now');
+  assert.deepEqual(R.view(rows, { view: 'mine' }).map((s) => s.id), ['c', 'd', 'a', 'e'], 'no list of what happened shows a scheduled one');
 });
 
 test('crew invites: the date box round-trips in local time', () => {
@@ -629,21 +644,20 @@ test('crew invites: the date box round-trips in local time', () => {
   assert.equal(R.fromLocalInput('tomorrow'), null);
 });
 
-test('crew invites: the host line and what a hosting plan can do', () => {
+test('crew invites: the host line and Not opened yet / Opened', () => {
   assert.equal(R.hostLine({ host: { email: 'meera@zoho.com', name: 'Meera' } }), 'Host: Meera');
   assert.equal(R.hostLine({ host: { email: 'meera@zoho.com', name: '' } }), 'Host: meera');
   assert.equal(R.hostLine({ host: null }), '');
-  const h = { host: { email: 'm@z.com' }, state: 'planned' };
+  const h = { host: { email: 'm@z.com' }, state: 'scheduled' };
   assert.equal(R.hostSeenLine(h, 1e8), 'Not opened yet');
   assert.equal(R.hostSeenLine({ ...h, hostSeenAt: 1e8 - 5 * 60000 }, 1e8), 'Opened 5 min ago');
   assert.equal(R.hostSeenLine({ ...h, hostSeenAt: 1e8 - 30 * 1000 }, 1e8), 'Opened just now');
   assert.equal(R.hostSeenLine({ ...h, hostSeenAt: 1e8 - 2 * 3600000 }, 1e8), 'Opened 2 hours ago');
-  assert.equal(R.hostSeenLine({ host: null, state: 'planned' }, 1), '');
+  assert.equal(R.hostSeenLine({ host: null, state: 'scheduled' }, 1), '');
   assert.equal(R.hostSeenLine({ ...h, hostingFor: true }, 1), '', 'the host does not see it about themselves');
   assert.equal(R.hostSeenLine({ ...h, state: 'ended' }, 1), '');
   assert.equal(R.hostLine({}), '');
-  assert.deepEqual(R.planActions({ state: 'planned', hostingFor: true }), { invite: true, cancel: false, edit: false });
-  assert.deepEqual(R.planActions({ state: 'live', hostingFor: true }), { invite: true, cancel: false, edit: false });
+  assert.equal(R.hostSeenLine({ ...h, state: 'live', hostSeenAt: 1e8 }, 1e8), 'Opened just now');
 });
 
 test('I12 the words for an invite that left from the inviter, or could not (needs_mail offers the Allow action)', () => {
@@ -658,7 +672,7 @@ test('I12 the words for an invite that left from the inviter, or could not (need
 });
 
 test('Phase A: the mode word, a Meeting\'s Chat tab, and where a chat line sits (in a recording, or "Not recorded")', () => {
-  assert.deepEqual(['meeting', 'stage', 'record', undefined].map((mode) => R.modeLabel({ mode })), ['Meeting', 'Stage', 'Recording', '']);
+  assert.deepEqual(['meeting', 'stage', 'record', undefined].map((mode) => R.modeLabel({ mode })), ['Meeting · Zoom', 'Stage', 'Recording', '']);
   const tabs = R.tabs({ ...DETAIL, chat: [{ at: 1 }, { at: 2 }] });
   assert.deepEqual(tabs.find((t) => t.id === 'chat'), { id: 'chat', label: 'Chat', count: 2 });
   assert.equal(tabs[0].count, R.tabs(DETAIL)[0].count + 2, 'All holds the chat too');

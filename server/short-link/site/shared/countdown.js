@@ -1,5 +1,5 @@
-// The countdown words of a plan, the browser's copy of countdown() in server/questions/appsail/plans-rules.js (docs/specs/crew-invites.md I31).
-// Both run the same cases in server/questions/test/plan-countdown-fixtures.json, so they cannot drift apart.
+// The countdown words of a scheduled session, the browser's copy of countdown() in server/questions/appsail/session-rules.js (docs/specs/crew-invites.md I31).
+// Both run the same cases in server/questions/test/session-countdown-fixtures.json, so they cannot drift apart.
 "use strict";
 (function (root) {
   const DAY = 86400000, MIN = 60000, HOUR = 3600000;
@@ -8,7 +8,9 @@
     if (state === "live") return "Live now";
     if (state === "notEnded") return "Not ended";
     if (state === "ended") return "Ended";
-    if (state === "canceled") return "Cancelled";
+    if (state === "canceled" || state === "cancelled") return "Cancelled";
+    if (state === "unexpected") return "Ended unexpectedly";
+    if (state === "missed") return "Missed";
     if (expired === true) return "Missed";
     const off = Number.isFinite(tzOffsetMin) ? tzOffsetMin : new Date(now).getTimezoneOffset();
     const at = Number(plannedAt) || 0, diff = at - now;

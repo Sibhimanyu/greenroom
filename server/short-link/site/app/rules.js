@@ -13,17 +13,39 @@
     { id: "shared", label: "Shared with me", href: "/app/shared/", icon: "people" },
   ];
   R.ACCOUNT = { id: "account", label: "Account", href: "/app/account/", icon: "gear" };
-  R.TITLES = { home: "Home", sessions: "Sessions", shared: "Shared with me", planned: "Scheduled sessions", session: "Session", deleted: "Recently deleted", account: "Account" };
+  R.TITLES = { home: "Home", sessions: "Sessions", shared: "Shared with me", session: "Session", deleted: "Recently deleted", account: "Account" };
   // Which nav item is lit for a page; a session you own sits under Sessions, one shared with you under Shared with me.
   R.activeNav = (page, mine) => (page === "session" ? (mine === false ? "shared" : "sessions") : page === "deleted" ? "sessions" : page);
 
-  // ---- planned sessions and crew invites (docs/specs/crew-invites.md I1 to I30)
-  // The tag on a plan: planned (waiting for its date or for the host to start), live, ended, cancelled; a planned one past its seven days says so.
-  R.planTag = (p) => (p.state === "live" ? { label: "Live", tone: "live" } : p.state === "ended" ? { label: "Ended", tone: "quiet" } : p.state === "canceled" ? { label: "Cancelled", tone: "quiet" } : p.expired ? { label: "Expired", tone: "warn" } : { label: "Scheduled", tone: "plain" });
+  // ---- scheduled sessions and crew invites (docs/specs/one-session.md S1 to S30)
+  // The one state word of a session, as the server says it: Scheduled, Live now, Ended, Cancelled, Missed, Not recorded (and Not ended, Ended unexpectedly).
+  // A session not started yet has an empty word from the server, so it reads Scheduled; a finished one with nothing recorded (`recorded: false`) reads Not recorded.
+  R.stateWord = (s) => (!s ? "" : s.recorded === false && !(s.open === true && !s.endedUnexpectedly) ? "Not recorded" : s.stateWord || (s.state === "scheduled" ? "Scheduled" : ""));
+  R.stateTone = (s) => (!s ? "plain" : s.state === "live" ? "live" : s.state === "scheduled" ? "plain" : s.state === "missed" || s.state === "unexpected" ? "warn" : "quiet");
+  // The tag on every row: Stage, Meeting · Zoom or Recording. An invite list item with no mode is a Stage (only Stage has crew).
+  R.modeTag = (mode) => R.MODE_LABELS[mode || "stage"] || "Stage";
+  R.hasCrew = (s) => !!s && (s.mode || "stage") === "stage";
+  // A session that has not started: it shows its plan (time, host, people), not a video page.
+  R.isPlanOnly = (s) => !!s && (s.state === "scheduled" || s.state === "cancelled" || s.state === "missed") && !(Number(s.started) > 0);
+  // Edit and Cancel are the planner's (the owner before start), and only while it has not started.
+  R.scheduledActions = (s, role) => ({ edit: !!s && s.state === "scheduled" && role === "owner", cancel: !!s && s.state === "scheduled" && role === "owner" });
+  // Live now and Upcoming from the library rows and GET /api/schedule/upcoming. A live item that the library already lists as a live card is shown once.
+  // An invited item's own `id` is the invite; its session id is `session`.
+  R.sessionIdOf = (i) => String((i && (i.session || i.id)) || "");
+  R.splitUpcoming = (items, liveRows) => {
+    const shown = new Set((liveRows || []).map((s) => String(s.id)));
+    const list = items || [];
+    return { live: list.filter((i) => i.kind !== "zoom" && i.state === "live" && !shown.has(R.sessionIdOf(i))), upcoming: list.filter((i) => i.kind === "zoom" || i.state !== "live") };
+  };
+  // Past: everything of this view that is not still to come and not live.
+  R.past = (list, opts) => R.view(list, opts).filter((s) => !R.isLive(s));
+  R.when = (s) => Number(s && (s.started || s.plannedAt)) || 0;
   R.roleName = (role) => (role === "operator" ? "Operator" : role === "presenter" ? "Presenter" : "Moderator");
   // One invite, in words: what happened to it, whether the owner needs to copy the link, and the tone for the badge.
   R.inviteLine = (i) => {
     if (i.state === "joined") return { label: "Joined", tone: "ok", copy: false };
+    if (i.state === "missed") return { label: "Didn\u2019t join", tone: "plain", copy: false };
+    if (i.state === "cancelled") return { label: "Cancelled", tone: "plain", copy: false };
     if (i.state === "expired") return { label: "Expired", tone: "warn", copy: false };
     if (i.mail === "sent") return { label: "Sent", tone: "plain", copy: false };
     if (i.mail === "failed") return { label: "Email did not send", tone: "warn", copy: true };
@@ -58,24 +80,17 @@
     if (!list.length) return "Nobody invited yet";
     return list.length + " invited" + (joined ? ", " + joined + " joined" : "");
   };
-  // The line for a plan with nothing to list: counts every invite the plan ever had (`invitedCount`), so "Nobody was invited." never shows for a plan that had some.
+  // The line for a session with nothing to list: `hadInvites` (the server's `invitedCount`) so "Nobody was invited." never shows for one that had some.
   R.nobodyWords = (p, canInvite) => (p && p.invitedCount > 0 ? "The invites for this session were withdrawn." : canInvite ? "Nobody invited yet. Invite the people who will run this with you." : "Nobody was invited.");
-  // What a plan's actions are: a planned one can be invited to, renamed and cancelled; a live one only invited to; an ended or cancelled one nothing.
-  R.planActions = (p) => p.hostingFor ? { invite: (p.state === "planned" && !p.expired) || p.state === "live", cancel: false, edit: false } : ({ invite: (p.state === "planned" && !p.expired) || p.state === "live", cancel: p.state === "planned", edit: p.state === "planned" });
   // "Host: Meera" on the planner's card (the name, else the start of the email); "" when the planner hosts.
   R.hostLine = (p) => (p && p.host && p.host.email ? "Host: " + (p.host.name || p.host.email.split("@")[0]) : "");
   // What the planner is told about the host opening it: "Not opened yet" until the named host first opens the scheduled session, then "Opened 5 min ago".
-  // "" when there is no other host (the planner hosts) or the plan is not planned or live.
+  // "" when there is no other host (the planner hosts), when the reader is the host (`hostingFor`), or the session is neither scheduled nor live.
   R.hostSeenLine = (p, now) => {
-    if (!p || !p.host || !p.host.email || p.hostingFor || !(p.state === "planned" || p.state === "live")) return "";
+    if (!p || !p.host || !p.host.email || p.hostingFor || !(p.state === "scheduled" || p.state === "live")) return "";
     if (!(p.hostSeenAt > 0)) return "Not opened yet";
     const age = Math.max(0, (now === undefined ? Date.now() : now) - p.hostSeenAt), min = Math.floor(age / 60000), h = Math.floor(min / 60), d = Math.floor(h / 24);
     return "Opened " + (min < 1 ? "just now" : min < 60 ? min + " min ago" : h < 24 ? h + (h === 1 ? " hour ago" : " hours ago") : d + (d === 1 ? " day ago" : " days ago"));
-  };
-  // Plans in the order the page shows them: live first, then the ones still to come soonest first, then the rest newest first.
-  R.planOrder = (plans) => {
-    const rank = (p) => (p.state === "live" ? 0 : p.state === "planned" && !p.expired ? 1 : 2);
-    return plans.slice().sort((a, b) => rank(a) - rank(b) || (rank(a) === 1 ? a.plannedAt - b.plannedAt : b.plannedAt - a.plannedAt));
   };
   // The value of a <input type="datetime-local"> for a time, and back (both in the browser's own zone).
   R.toLocalInput = (ms) => { const d = new Date(ms), p = (n) => String(n).padStart(2, "0"); return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()) + "T" + p(d.getHours()) + ":" + p(d.getMinutes()); };
@@ -227,8 +242,9 @@
   };
   // view: "mine" (owned), "shared" (not mine), "all". dir: "new" (default) or "old".
   R.view = (list, { view = "all", q = "", dir = "new", cloud = false } = {}) => {
-    const keep = (list || []).filter((s) => (view === "mine" ? s.mine : view === "shared" ? !s.mine : true) && (!cloud || R.isReady(s)) && R.matches(s, q));
-    return keep.sort((a, b) => (dir === "old" ? a.started - b.started : b.started - a.started));
+    // A scheduled session that has not started is in Upcoming, never in a list of sessions that happened.
+    const keep = (list || []).filter((s) => s.state !== "scheduled" && (view === "mine" ? s.mine : view === "shared" ? !s.mine : true) && (!cloud || R.isReady(s)) && R.matches(s, q));
+    return keep.sort((a, b) => (dir === "old" ? R.when(a) - R.when(b) : R.when(b) - R.when(a)));
   };
   R.counts = (list) => ({ mine: (list || []).filter((s) => s.mine).length, shared: (list || []).filter((s) => !s.mine).length, cloud: (list || []).filter((s) => R.isReady(s)).length });
   // ONE reading of the server's cloud state (package-state.js is the source of truth; the web only draws it).
@@ -281,7 +297,7 @@
   // A saved cloud session has no live room: nothing to show in the notes and questions tabs.
   R.cloudOnly = (s) => !!(s && s.cloud) && !(s.crewCount > 0) && !s.youtubeId && !(s.noteCount > 0) && !(s.questionCount > 0) && !(s.chatCount > 0);
   // The mode of a session (one-truth Phase A): the word on the list and the page. A row from a service that does not say reads by its shape (a room is Stage).
-  R.MODE_LABELS = { meeting: "Meeting", stage: "Stage", record: "Recording" };
+  R.MODE_LABELS = { meeting: "Meeting · Zoom", stage: "Stage", record: "Recording" };
   R.modeLabel = (s) => R.MODE_LABELS[s && s.mode] || "";
   // A chat line of a Meeting (public Zoom chat). In a recording: its place (`take` seconds into take `takeNo`); outside one: the time of day, said plainly.
   R.chatPlace = (c, firstTake) => {
@@ -334,7 +350,7 @@
   R.UNPLAYABLE = "This recording can’t play in the browser. Open it in the Greenroom app.";
   R.recent = (list, view, n) => R.view(list, { view }).slice(0, n);
   // A line of small facts under a title.
-  R.facts = (s, now) => [R.dayLabel(s.started, now), R.lengthLabel(s.started, s.ended), s.mine ? "" : "by " + ((s.owner && s.owner.name) || "someone")].filter(Boolean).join(" · ");
+  R.facts = (s, now) => [R.dayLabel(R.when(s), now), R.lengthLabel(s.started, s.ended), s.mine ? "" : "by " + ((s.owner && s.owner.name) || "someone")].filter(Boolean).join(" · ");
   R.YT = /^[A-Za-z0-9_-]{6,20}$/;
   R.thumb = (id) => (R.YT.test(String(id || "")) ? "https://i.ytimg.com/vi/" + id + "/mqdefault.jpg" : "");
   // The pictures a session can show, best first: its YouTube thumbnail, then the cloud copy's poster (a signed, short-lived address from
@@ -969,11 +985,11 @@
   R.POLL_FAST_MS = 10000; R.POLL_SLOW_MS = 30000; R.POLL_RECENT_MS = 120000;
   R.pollDelay = (list, changedAt, now) => ((list || []).some((s) => R.isLive(s)) || (Number(changedAt) > 0 && now - Number(changedAt) < R.POLL_RECENT_MS) ? R.POLL_FAST_MS : R.POLL_SLOW_MS);
   // One short string per list: ids, rev, open/ended, recorded and cloud state. Equal strings mean nothing on screen would change.
-  R.listSignature = (list) => (list || []).map((s) => [s.id, s.rev || 0, s.open ? 1 : 0, s.endedUnexpectedly ? 1 : 0, s.notEnded ? 1 : 0, s.ended || 0, s.recorded === false ? 0 : 1, s.cloud ? (s.cloud.state || (s.cloud.ready === false ? "pending" : "ready")) + ":" + (s.cloud.percent == null ? "" : Math.floor(Number(s.cloud.percent) / 10)) + ":" + (s.cloud.versions || 0) : "-", s.youtubeId || "", s.crewCount || 0, s.noteCount === undefined ? "" : s.noteCount, s.questionCount === undefined ? "" : s.questionCount].join(",")).join("|");
+  R.listSignature = (list) => (list || []).map((s) => [s.id, s.rev || 0, s.state || "", s.plannedAt || 0, s.open ? 1 : 0, s.endedUnexpectedly ? 1 : 0, s.notEnded ? 1 : 0, s.ended || 0, s.recorded === false ? 0 : 1, s.cloud ? (s.cloud.state || (s.cloud.ready === false ? "pending" : "ready")) + ":" + (s.cloud.percent == null ? "" : Math.floor(Number(s.cloud.percent) / 10)) + ":" + (s.cloud.versions || 0) : "-", s.youtubeId || "", s.crewCount || 0, s.noteCount === undefined ? "" : s.noteCount, s.questionCount === undefined ? "" : s.questionCount].join(",")).join("|");
   // The same for one session page: its state, takes and recording facts.
   R.sessionSignature = (d) => {
     const s = (d && d.session) || {};
-    return [s.id, s.rev || 0, s.open ? 1 : 0, s.endedUnexpectedly ? 1 : 0, s.ended || 0, s.recorded === false ? 0 : 1, s.youtubeId || "", s.cloud ? (s.cloud.state || "") + ":" + (s.cloud.versions || 0) : "-", R.takeNos(d).join("."), (d && d.people ? d.people.map((x) => (x.email || "") + ":" + (x.role || "")).join("|") : "")].join(",");
+    return [s.id, s.rev || 0, s.state || "", s.plannedAt || 0, (s.host && s.host.email) || "", s.open ? 1 : 0, s.endedUnexpectedly ? 1 : 0, s.ended || 0, s.recorded === false ? 0 : 1, s.youtubeId || "", s.cloud ? (s.cloud.state || "") + ":" + (s.cloud.versions || 0) : "-", R.takeNos(d).join("."), (d && d.people ? d.people.map((x) => (x.email || "") + ":" + (x.role || "")).join("|") : "")].join(",");
   };
   // A page that is live (or whose session is live) keeps asking; one that has ended stops.
   R.sessionPollDelay = (d) => (d && d.session && d.session.open ? R.POLL_FAST_MS : 0);

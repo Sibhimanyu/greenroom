@@ -627,21 +627,7 @@ details.own summary:focus-visible { outline: 3px solid var(--green-text); outlin
 @keyframes livepulse { from { transform: scale(1); opacity: .7; } to { transform: scale(2.6); opacity: 0; } }
 @media (max-width: 640px) { .livecard { flex-wrap: wrap; } .livecard .btn { width: 100%; } }
 
-/* ==== planned sessions (planned/planned.js; docs/specs/crew-invites.md). Tokens only. ==== */
-.pl-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 20px; }
-.pl-top .sub { max-width: 560px; }
-.pl-list { display: grid; gap: 16px; }
-.pl { padding: 0; overflow: hidden; }
-.pl.live { border: 1.5px solid var(--green); }
-.pl-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 16px 18px; }
-.pl-t { flex: 1 1 240px; min-width: 0; }
-.pl-t h2 { font-size: 17px; margin: 0; overflow-wrap: anywhere; }
-.pl-head-acts, .pl-acts { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.pl-none { padding: 14px 18px 18px; border-top: 1px solid var(--line); color: var(--faint); }
-.pl-people { border: 0; border-top: 1px solid var(--line); border-radius: 0; }
-.pl-person { flex-wrap: wrap; }
-.pl-person .grow b { font-weight: 700; }
-.pl-person .pl-acts { margin-left: auto; }
+/* ==== scheduled sessions (app/schedule.js, app/upcoming.js; docs/specs/one-session.md). Tokens only. ==== */
 .badge.pl-live { background: var(--lime-tint); color: var(--green-text); }
 .badge.pl-ok { background: var(--lime-tint); color: var(--green-text); }
 .badge.pl-warn { background: var(--warn-bg); color: var(--warn-text); }
@@ -651,13 +637,7 @@ details.own summary:focus-visible { outline: 3px solid var(--green-text); outlin
 .pl-form .row.end { justify-content: flex-end; }
 .pl-form .row .grow { flex: 1; min-width: 0; }
 .pl-help { color: var(--body); font-size: 14px; }
-.pl-check { display: flex; align-items: center; gap: 8px; font-weight: 600; }
-.pl-check input { width: 18px; height: 18px; accent-color: var(--green-text); }
-.pl-result { display: grid; gap: 8px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--soft2); }
-.pl-linkrow { display: flex; gap: 8px; align-items: center; }
-.pl-linkrow .field { font-size: 13px; }
 .dbody .row.end { justify-content: flex-end; }
-@media (max-width: 639px) { .pl-head { padding: 14px; } .pl-person .pl-acts { margin-left: 0; flex-basis: 100%; } .pl-top .btn { width: 100%; } }
 
 /* ==== Upcoming (upcoming.js): cards with a countdown. Tokens only. ==== */
 .upcoming { margin-bottom: 8px; }
@@ -1003,9 +983,20 @@ dialog, dialog.sharedlg { border-radius: 28px; }
 }
 
 /* Crew and presenters listed apart on a scheduled session (crew-invites.md I44). */
-.pl-group { margin: 0; padding: 12px 18px 4px; border-top: 1px solid var(--line); font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--faint); }
-.pl-group + .pl-people { border-top: 0; }
 
 /* The shared pending list sits inside a plan card (shared/invite-ui.css). */
-.pl-rows { padding: 12px 18px 16px; border-top: 1px solid var(--line); }
-.pl-group + .pl-rows { border-top: 0; padding-top: 4px; }
+
+/* Sessions: state and mode tags on every row, and the People card on the session page (one-session S8, S26). */
+.rowtags, .up-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.rowtags { margin-top: 4px; }
+.library-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+.library-heading .sub { flex-basis: 100%; margin: 0; }
+.upcoming .up-zoom { margin-top: 10px; }
+.up-none { margin: 0; }
+.peoplecard { padding: 16px 18px; margin-bottom: 16px; }
+.people-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+.people-head h2 { margin: 0 auto 0 0; }
+.peoplecard .skeleton { min-height: 56px; }
+.planline { margin: 0 0 18px; }
+.people-groups { display: grid; gap: 16px; }
+.people-groups h3 { margin: 0 0 8px; font-size: 15px; }

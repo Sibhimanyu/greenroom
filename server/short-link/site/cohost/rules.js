@@ -54,14 +54,14 @@
     if (kind === want) return "";
     return kind === "audience" ? "That code is for asking questions. Use the presenter code from Greenroom." : "That code is for presenters. Use the audience code to ask a question.";
   };
-  // The crew gate (crew-signin-only.md): GET /api/plans `invitedTo` split into what the crew page shows. Crew roles only (operator, moderator): `live` first
-  // (Join), then `soon` (planned, by time); `presenter` is true when the account has a live presenter invite (the page points at /present/).
+  // The crew gate (crew-signin-only.md): the invited items of GET /api/schedule/upcoming split into what the crew page shows. Crew roles only (operator, moderator): `live` first
+  // (Join), then `soon` (scheduled, by time); `presenter` is true when the account has a live presenter invite (the page points at /present/).
   Rules.crewInvites = (list) => {
     const rows = Array.isArray(list) ? list : [];
     const crew = rows.filter((x) => x && (x.role === "operator" || x.role === "moderator"));
     return {
       live: crew.filter((x) => x.state === "live"),
-      soon: crew.filter((x) => x.state === "planned").sort((a, b) => a.plannedAt - b.plannedAt),
+      soon: crew.filter((x) => x.state === "scheduled").sort((a, b) => a.plannedAt - b.plannedAt),
       presenter: rows.some((x) => x && x.role === "presenter" && x.state === "live"),
     };
   };

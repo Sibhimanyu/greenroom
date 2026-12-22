@@ -49,3 +49,16 @@ test('I49 a "Didn\'t join" row: own group, no Resend, Share recording only for t
   assert.equal(W.missedActions({ state: 'missed' }, null).share, false);
   assert.equal(W.missedActions({ state: 'missed', recordingShared: true }, { available: true, canShare: true }).share, false);
 });
+
+test('one-session: Didn\u2019t join, Missed, Cancelled, and Share recording for a joined presenter only', () => {
+  const rec = { available: true, canShare: true };
+  assert.equal(W.statusOf({ state: 'missed' }).label, 'Didn\u2019t join');
+  assert.equal(W.statusOf({ state: 'missed' }, 'missed').label, 'Missed');
+  assert.equal(W.statusOf({ state: 'cancelled' }, 'cancelled').label, 'Cancelled');
+  assert.equal(W.split([{ state: 'cancelled' }]).cancelled.length, 1, 'a cancelled invite is still listed');
+  assert.equal(W.joinedShare({ state: 'joined', role: 'presenter' }, rec), true);
+  assert.equal(W.joinedShare({ state: 'joined', role: 'operator' }, rec), false, 'crew already have access');
+  assert.equal(W.joinedShare({ state: 'joined', role: 'presenter', recordingShared: true }, rec), false);
+  assert.equal(W.joinedShare({ state: 'joined', role: 'presenter' }, undefined), false, 'not ended yet');
+  assert.equal(W.statusOf({ state: 'joined', recordingShared: true }).label, 'Joined \u00B7 recording shared');
+});

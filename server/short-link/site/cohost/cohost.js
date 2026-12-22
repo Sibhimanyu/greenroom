@@ -27,7 +27,7 @@
   const SAVED = "gr.cohost";
 
   // ---------- state
-  let code = null, token = null, myId = null, inviteId = null;   // inviteId: the invite this crew seat came from (a restarted server is rejoined through it)
+  let code = null, token = null, myId = null, inviteId = null, sessionId = null;   // inviteId: the invite this crew seat came from (a restarted server is rejoined through it)
   let state = null, rev = 0, offset = 0, cohosts = [];
   let levels = { microphone: 0, macSound: 0, phoneMic: 0 }, levelsAt = 0;
   let previewN = 0, previewAt = 0, previewBusy = false, previewAgain = false;
@@ -112,8 +112,8 @@
 
   // ---------- joining: by invite, signed in (the crew gate below); a seat is kept here in sessionStorage
   function saved() { try { return JSON.parse(store.get(SAVED) || "null"); } catch (_) { return null; } }
-  function persist() { store.set(SAVED, JSON.stringify(Object.assign({ code, token, id: myId, role: joinRole }, inviteId ? { inv: inviteId } : {}, ownerOpen ? { owner: true, lib: ownerLib } : {}))); }
-  function forget() { code = token = myId = inviteId = null; ownerOpen = false; store.del(SAVED); }
+  function persist() { store.set(SAVED, JSON.stringify(Object.assign({ code, token, id: myId, role: joinRole }, inviteId ? { inv: inviteId } : {}, sessionId ? { sid: sessionId } : {}, ownerOpen ? { owner: true, lib: ownerLib } : {}))); }
+  function forget() { code = token = myId = inviteId = sessionId = null; ownerOpen = false; store.del(SAVED); }
 
   // Demo mode (localhost /cohost/#demo only): a fake Mac in cohost/demo.js feeds the page and answers its actions. Never loaded elsewhere.
   function startDemo() {
@@ -137,7 +137,7 @@
     { const lib = R.consoleLink(location.hash); if (lib) return openOwnerConsole(lib); }
     const s = saved();
     // A saved place (an invite join made it) resumes. A code in the address means nothing any more (crew-signin-only.md): an old link or QR lands on the gate.
-    if (s && s.token && R.isCode(s.code)) { code = s.code; token = s.token; myId = s.id; joinRole = s.role || null; inviteId = s.inv || null; screen("connectScreen"); Api.originFor(s.code).then((o) => { useOrigin(o); watchKnock(true); }); }
+    if (s && s.token && R.isCode(s.code)) { code = s.code; token = s.token; myId = s.id; joinRole = s.role || null; inviteId = s.inv || null; sessionId = s.sid || null; screen("connectScreen"); Api.originFor(s.code).then((o) => { useOrigin(o); watchKnock(true); }); }
     else { forget(); showGate(); }
   }
   // L11: /cohost/#console=<library session id> from the web app's "Open console". The signed-in account is the session's owner (the server checks that against
@@ -198,9 +198,10 @@
   async function gateInvites() {
     const now = Date.now();
     if (GATE_DEMO === "live") return { status: 200, body: { invitedTo: [{ id: "1", title: "Optics, week 3", plannedAt: now - 600000, ownerName: "Ada Lovelace", role: "operator", state: "live", inviteState: "pending" }] } };
-    if (GATE_DEMO === "soon") return { status: 200, body: { invitedTo: [{ id: "2", title: "Optics, week 4", plannedAt: now + 26 * 3600000, ownerName: "Ada Lovelace", role: "moderator", state: "planned", inviteState: "pending" }, { id: "3", title: "Open house", plannedAt: now + 3 * 86400000, ownerName: "Raj Patel", role: "operator", state: "planned", inviteState: "pending" }] } };
+    if (GATE_DEMO === "soon") return { status: 200, body: { invitedTo: [{ id: "2", title: "Optics, week 4", plannedAt: now + 26 * 3600000, ownerName: "Ada Lovelace", role: "moderator", state: "scheduled", inviteState: "pending" }, { id: "3", title: "Open house", plannedAt: now + 3 * 86400000, ownerName: "Raj Patel", role: "operator", state: "scheduled", inviteState: "pending" }] } };
     if (GATE_DEMO === "none") return { status: 200, body: { invitedTo: [] } };
-    return (await loadSignin()).api("/api/plans");
+    const r = await (await loadSignin()).api("/api/schedule/upcoming");
+    return r.status === 200 && r.body && Array.isArray(r.body.items) ? { status: 200, body: { invitedTo: r.body.items.filter((i) => i.relation === "invited") } } : { status: r.status || 0, body: {} };
   }
   async function showGate(msg) {
     const gen = ++gateGen; clearTimeout(gateTimer); clearInterval(gateTick); dead = false; gateWatch = false;
@@ -229,7 +230,7 @@
     }
     gateShow({ head: mine.live.length ? "Join the crew" : "You are invited", lede: mine.live.length ? "Signed in as " + email + ". These sessions are live." : "Signed in as " + email + ". The Join button appears when the host starts the session.", items: mine.live.concat(mine.soon), present: mine.presenter });
     drawGateList(mine.live.concat(mine.soon));
-    gateTick = setInterval(() => { for (const n of document.querySelectorAll("#crewList .cd[data-at]")) n.textContent = window.PlanCountdown.countdown(Number(n.dataset.at), Date.now(), n.dataset.state, undefined, n.dataset.expired === "1"); }, 30000);
+    gateTick = setInterval(() => { for (const n of document.querySelectorAll("#crewList .cd[data-at]")) n.textContent = window.PlanCountdown.countdown(Number(n.dataset.at), Date.now(), n.dataset.state); }, 30000);
     gateWatch = true; watchPlans();
   }
   function drawGateList(items) {
@@ -240,7 +241,7 @@
       const t = document.createElement("div"); t.className = "ci-main";
       const b = document.createElement("b"); b.textContent = x.title; t.append(b);
       const w = document.createElement("span"); w.className = "ci-when";
-      const cd = document.createElement("i"); cd.className = "cd"; cd.dataset.at = String(x.plannedAt); cd.dataset.state = x.state; cd.dataset.expired = x.expired === true ? "1" : ""; cd.textContent = C ? C.countdown(x.plannedAt, Date.now(), x.state, undefined, x.expired === true) : "";
+      const cd = document.createElement("i"); cd.className = "cd"; cd.dataset.at = String(x.plannedAt); cd.dataset.state = x.state; cd.textContent = C ? C.countdown(x.plannedAt, Date.now(), x.state) : "";
       w.append(cd); if (C && x.state !== "live") w.append(document.createTextNode(" \u00B7 " + C.absolute(x.plannedAt))); t.append(w);
       const who = document.createElement("span"); who.className = "ci-who"; who.textContent = R.roleName(x.role) + (x.ownerName ? ", hosted by " + x.ownerName : ""); t.append(who);
       li.append(t);
@@ -250,10 +251,10 @@
   }
   async function joinInvite(x, btn) {
     busy(btn, true); gateSay("");
-    const r = GATE_DEMO ? { status: 0, body: {} } : await (await loadSignin()).api("/api/plans/invited/" + enc(x.id) + "/join", "POST", {});
+    const r = GATE_DEMO ? { status: 0, body: {} } : await (await loadSignin()).api("/api/invites/" + enc(x.id) + "/join", "POST", {});
     busy(btn, false);
     if (r.status === 200 && r.body && r.body.cohostToken) {
-      code = String(r.body.code); token = r.body.cohostToken; myId = r.body.id; joinRole = r.body.role || null; inviteId = String(x.id);
+      code = String(r.body.code); token = r.body.cohostToken; myId = r.body.id; joinRole = r.body.role || null; inviteId = String(x.id); sessionId = String(r.body.session || x.session || "") || null;
       knownSigned = typeof r.body.signedIn === "boolean" ? r.body.signedIn : true; persist();
       clearTimeout(gateTimer); clearInterval(gateTick); gateGen++; gateWatch = false;
       useOrigin(await Api.originFor(code));
@@ -352,13 +353,13 @@
     // A seat from before the sign-in-only change has no invite to use; its saved token is tried by code, which the server still honours while the room lives.
     while (my === knockGen) {
       let r;
-      if (inviteId) r = await (await loadSignin()).api("/api/plans/invited/" + enc(inviteId) + "/join", "POST", {});
+      if (inviteId) r = await (await loadSignin()).api("/api/invites/" + enc(inviteId) + "/join", "POST", {});
       else if (ownerOpen && ownerLib) r = await (await loadSignin()).api("/api/library/sessions/" + enc(ownerLib) + "/console", "POST", {});
       else { const x = await call("POST", "/join", { code, cohostToken: token }, { noToken: true }); r = { status: x.status, body: x.body || {} }; }
       if (my !== knockGen) return;
       if (r.status === 200 && r.body && r.body.cohostToken) {
         vanished = false;
-        token = r.body.cohostToken; myId = r.body.id; joinRole = r.body.role || joinRole; persist();
+        token = r.body.cohostToken; myId = r.body.id; joinRole = r.body.role || joinRole; if (r.body.session) sessionId = String(r.body.session); persist();
         return enter();
       }
       if (!R.vanishedStillWaiting(until, Date.now()) || (r.status !== 404 && r.status !== 409 && r.status !== 0 && r.status !== 429 && r.status < 500)) break;
@@ -1946,11 +1947,11 @@
     $("holdBody").innerHTML = hc.cfg.rebody();
   }
   // ---------- Invite (docs/specs/crew-invites.md I42, I43, I44): the Crew page's Invite offers Operator and Moderator (the owner) or Moderator (an operator); a
-  // moderator has no button. A presenter is not crew: "Invite a presenter" is on the Stage page (owner and operators), with the role fixed. The server decides again (an operator asking for operator is a 403). The plan is found or made through the
-  // console's own signed-in door (the owner: the library row; an operator: their invite), never with the Mac's key.
+  // moderator has no button. A presenter is not crew: "Invite a presenter" is on the Stage page (owner and operators), with the role fixed. The server decides again (an operator asking for operator is a 403). Invites go on the session's own row
+  // (the owner: the console's library row; an operator: the `session` their join answered), through the signed-in cookie, never with the Mac's key. No new scheduled card is made.
   const inviteRoles = () => (INV_DEMO ? (INV_DEMO === "operator" ? ["moderator"] : INV_DEMO === "crew" ? ["operator", "moderator"] : []) : GATE_DEMO ? [] : ownerOpen && ownerLib ? R.inviteRoles(null, true) : inviteId ? R.inviteRoles(myRole(), false) : []);
   const canInvitePresenter = () => INV_DEMO === "presenter" || !INV_DEMO && !GATE_DEMO && ((ownerOpen && !!ownerLib) || !!inviteId) && R.presenterInviteAllowed(ownerOpen ? null : myRole(), ownerOpen && !!ownerLib);
-  // The plan's invites, ONE list for every console (crew-invites.md I46): the server is the source. Read when the Crew or Stage page opens, whenever the crew stream
+  // The session's invites, ONE list for every console (crew-invites.md I46): the server is the source. Read when the Crew or Stage page opens, whenever the crew stream
   // says "invites" (anyone invited, resent, withdrew or joined), and every 20 s as a safety. An operator sees all of them, and may act on the ones they sent (`mine`).
   const canSeeInvites = () => canInvitePresenter() || inviteRoles().length > 0;
   let planInvites = [], planInvitesFor = null, planInvitesBusy = false, planInvitesAt = 0;
@@ -1961,22 +1962,23 @@
     { id: "d4", email: "sam.ortiz@zoho.com", role: "moderator", state: "joined", mail: "sent", sentAt: n - 26 * 3600000, by: "You", mine: true }]; };
   async function loadPlanInvites(force) {
     if (!canSeeInvites() || planInvitesBusy) return;
-    planInvitesFor = INV_DEMO ? "demo" : ownerOpen ? "o" + ownerLib : "i" + inviteId; planInvitesBusy = true;   // read every time the page asks; "plans" in the change feed asks again
+    planInvitesBusy = true;   // read every time the page asks; "plans" in the change feed asks again
+    planInvitesFor = inviteSid() || "demo";
     watchPlans();
     try {
       if (INV_DEMO) { planInvites = demoInvites(); await loadInviteUI(); update(true); return; }
-      const pid = await invitePlanId(); if (typeof pid !== "string") { planInvitesFor = null; return; }
-      const r = await (await loadSignin()).api("/api/plans/" + enc(pid), "GET");
-      if (r.status === 200 && r.body && r.body.plan) { planInvites = r.body.plan.invites || []; planInvitesAt = Date.now(); await loadInviteUI(); update(true); } else planInvitesFor = null;
+      if (!inviteSid()) { planInvitesFor = null; return; }
+      const r = await (await loadSignin()).api(invitesPath(), "GET");
+      if (r.status === 200 && r.body && r.body.invites) { planInvites = r.body.invites; planInvitesAt = Date.now(); await loadInviteUI(); update(true); } else planInvitesFor = null;
     } finally { planInvitesBusy = false; }
   }
-  // The change feed (shared/changes.js): a plan or invite moved (the Mac, another operator, the owner's web page) -> read the plan again, and forget the cached plan id (a new session may have a new plan).
+  // The change feed (shared/changes.js): a session or invite moved (the Mac, another operator, the owner's web page) -> read the invites again.
   let plansWatch = false;
   function watchPlans() {
     if (plansWatch || INV_DEMO || GATE_DEMO || demo) return;
     plansWatch = true;
     loadScript("/shared/changes.js").then(() => {
-      window.Changes.on("plans", () => { invitePlan = null; if (planInvitesFor && (page === "crew" || page === "stage")) loadPlanInvites(true); if (gateWatch) showGate(); });
+      window.Changes.on("plans", () => { if (planInvitesFor && (page === "crew" || page === "stage")) loadPlanInvites(true); if (gateWatch) showGate(); });
     }).catch(() => { plansWatch = false; });
   }
   let iuLoad = null;
@@ -2002,23 +2004,18 @@
         canAct: (i) => ownerOpen || i.mine !== false,
         resend: async (i) => {
           if (INV_DEMO) return { status: 200, body: { invite: { mail: "sent" } } };
-          const Si = await loadSignin(), pid = await invitePlanId();
-          const r = await Si.api("/api/plans/" + enc(pid) + "/invites/" + enc(i.id) + "/resend", "POST", {});
+          const Si = await loadSignin();
+          const r = await Si.api(invitesPath() + "/" + enc(i.id) + "/resend", "POST", {});
           if (r.status === 200 && r.body.invite.mail !== "sent" && r.body.invite.link) { try { await navigator.clipboard.writeText(r.body.invite.link); toast("Email not sent. The new link is copied."); } catch (_) { /* the dialog's Copy link is the way */ } }
           return r;
         },
-        revoke: async (i) => { if (INV_DEMO) { planInvites = planInvites.filter((x) => x.id !== i.id); return { status: 200, body: {} }; } const Si = await loadSignin(), pid = await invitePlanId(); return Si.api("/api/plans/" + enc(pid) + "/invites/" + enc(i.id) + "/revoke", "POST", {}); },
+        revoke: async (i) => { if (INV_DEMO) { planInvites = planInvites.filter((x) => x.id !== i.id); return { status: 200, body: {} }; } const Si = await loadSignin(); return Si.api(invitesPath() + "/" + enc(i.id) + "/revoke", "POST", {}); },
       }));
     });
   }
-  let invitePlan = null;   // {id}: the plan this console invites to
-  async function invitePlanId() {
-    if (invitePlan) return invitePlan;
-    const Si = await loadSignin();
-    const r = ownerOpen && ownerLib ? await Si.api("/api/plans/live/" + enc(ownerLib), "POST", {}) : await Si.api("/api/plans/invited/" + enc(inviteId) + "/plan", "POST", {});
-    if (r.status === 200 && r.body && r.body.plan) invitePlan = r.body.plan.id;
-    return invitePlan ? invitePlan : { error: (r.body && r.body.error) || "Couldn\u2019t reach the invite service. Try again." };
-  }
+  // The session row this console invites to: the owner's console has its library id, an invited operator has the `session` of the join answer. "" when neither.
+  const inviteSid = () => String((ownerOpen && ownerLib) || sessionId || "");
+  const invitesPath = () => "/api/library/sessions/" + enc(inviteSid()) + "/invites";
   // The email box is the shared people picker (shared/people-field.js: suggestions from the organisation's directory and recent people, through the signed-in
   // cookie, the same call every console call already makes). Loaded when the dialog first opens, so the console's start-up does not carry it.
   let pfLoad = null;
@@ -2046,9 +2043,8 @@
       copy: async (t) => { await navigator.clipboard.writeText(t); toast("Link copied"); },
       send: async (email, role, wanted) => {
         if (INV_DEMO) return { status: 200, body: { invite: { email, role, link: "https://greenroom.catalystappsail.in/join/#i=demo", mail: wanted ? "sent" : "none" } } };
-        const pid = await invitePlanId();
-        if (typeof pid !== "string") return { status: 0, body: { error: pid.error } };
-        return Si.api("/api/plans/" + enc(pid) + "/invites", "POST", { email, role, send: wanted });
+        if (!inviteSid()) return { status: 0, body: { error: "Couldn\u2019t find this session. Reload the page and try again." } };
+        return Si.api(invitesPath(), "POST", { email, role, send: wanted });
       },
       onSent: () => { loadPlanInvites(true); },
     });

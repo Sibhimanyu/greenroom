@@ -112,17 +112,17 @@ test('P14 initials: two words, one word, an email only', () => {
 test('P13 every web email box uses the component, and each page loads it', () => {
   const read = (f) => fs.readFileSync(path.join(SITE, f), 'utf8');
   assert.match(read('app/session/session.js'), /GreenroomPeopleField\.create\(\{ label: "Add people by name or email"[^)]*multi: true/, 'the share dialog (also the onward and the section share)');
-  const planned = read('app/planned/planned.js');
+  const planned = read('app/schedule.js');
   assert.match(planned, /GreenroomPeopleField\.create\(\{ id: "ph"/, 'the host');
   assert.match(planned, /GreenroomInviteUI|IU\.inviteForm/, 'the invite dialog is the shared one');
   assert.match(read('shared/invite-ui.js'), /GreenroomPeopleField\.create\(\{ id: id \+ "E"/, 'the shared invite dialog uses the picker');
   assert.match(read('app/session/sections.js'), /GreenroomPeopleField\.create\(\{ label: "Email"/, 'the section assignee');
-  for (const page of ['app/session', 'app/planned']) {
+  for (const page of ['app/session', 'app/sessions']) {
     const html = read(page + '/index.html');
     assert.ok(html.includes('/shared/people-field-rules.js') && html.includes('/shared/people-field.js') && html.includes('/shared/people-field.css'), page);
   }
   // No email box is left behind: no plain email input in the pages that now have the picker.
-  for (const f of ['app/session/session.js', 'app/planned/planned.js', 'app/session/sections.js']) assert.ok(!/inputmode: "email"|type: "email"/.test(read(f).replace(/GreenroomPeopleField[^\n]*/g, '')), f + ' has no plain email box');
+  for (const f of ['app/session/session.js', 'app/schedule.js', 'app/session/sections.js']) assert.ok(!/inputmode: "email"|type: "email"/.test(read(f).replace(/GreenroomPeopleField[^\n]*/g, '')), f + ' has no plain email box');
 });
 
 test('P19 the component names the combobox, listbox and option roles, and builds no HTML from text', () => {
@@ -181,7 +181,7 @@ test('P22 the box is a search field with no AutoFill hooks, and every field says
   assert.equal(P.plainText('Email address', 'Person'), 'Person');
   assert.equal(P.plainText('You, or type a name', 'x'), 'You, or type a name');
   assert.ok(!/e-?mail/i.test(P.PLACEHOLDER) && /email/.test(P.HINT_TEXT), 'the hint row says emails work too');
-  for (const f of ['app/session/session.js', 'app/session/sections.js', 'app/planned/planned.js']) {
+  for (const f of ['app/session/session.js', 'app/session/sections.js', 'app/schedule.js']) {
     const src = fs.readFileSync(path.join(SITE, f), 'utf8');
     const calls = src.match(/GreenroomPeopleField\.create\(\{[^}]*\}/g) || [];
     assert.ok(calls.length >= 1, f);

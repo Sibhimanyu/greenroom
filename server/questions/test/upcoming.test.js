@@ -123,7 +123,8 @@ test('U11 web: Scheduled is not in the nav, /app/scheduled/ redirects to Upcomin
   const site = path.join(__dirname, '../../short-link/site/app');
   assert.ok(!fs.readFileSync(path.join(site, 'rules.js'), 'utf8').includes('href: "/app/scheduled/"'));
   assert.ok(!fs.readFileSync(path.join(site, 'shell.js'), 'utf8').includes('"Scheduled"'));
-  assert.ok(fs.readFileSync(path.join(site, 'scheduled/index.html'), 'utf8').includes('/app/sessions/#upcoming'));
+  for (const old of ['scheduled', 'planned']) assert.ok(fs.readFileSync(path.join(site, old, 'index.html'), 'utf8').includes('location.replace("/app/sessions/#upcoming")'), old);
+  assert.equal(require('../../short-link/site/app/rules.js').modeTag('meeting'), 'Meeting · Zoom');
   const up = fs.readFileSync(path.join(site, 'upcoming.js'), 'utf8');
-  assert.ok(up.includes('Meeting · Zoom') && up.includes('Start on your Mac') && up.includes('Add your Zoom app on your Mac to see your Zoom meetings here.') && up.includes('Schedule a session'));
+  assert.ok(up.includes('R.modeTag') && up.includes('Set up') && up.includes('Start on your Mac') && up.includes('Add your Zoom app on your Mac to see your Zoom meetings here.') && up.includes('Schedule a session'));
 });

@@ -144,25 +144,42 @@
   }
   const versions = [{ id: "v3", name: "Trim intro, fix camera two", by: "Meera Iyer", at: now - 40 * 60000, size: 5200 }, { id: "v2", name: "Captions added", by: "Tomas Berg", at: now - 1 * H - 20 * 60000, size: 4800 }, { id: "v1", name: "First cut", by: "Ada Lovelace", at: now - 90 * 60000, size: 4100 }];
 
+  // Scheduled sessions on the one session row (one-session S13 to S30), with made-up people. #demo&empty shows a brand new account.
   const MIN = 60000;
-  const demoPlans = [
-    { id: "p1", title: "Studio session: launch Q&A", plannedAt: now - 42 * MIN, state: "live", sessionCode: "205236", invites: [{ id: "i1", email: "meera@example.org", role: "operator", state: "joined", mail: "sent" }, { id: "i2", email: "tomas@example.org", role: "moderator", state: "pending", mail: "sent" }] },
-    { id: "p2", title: "Optics, week 3", plannedAt: now + 25 * MIN, state: "planned", host: { email: "meera@example.org", name: "Meera" }, invites: [{ id: "i3", email: "maya@zoho.com", role: "operator", state: "pending", mail: "sent" }, { id: "i4", email: "raj@example.org", role: "moderator", state: "pending", mail: "not_set_up" }, { id: "i5", email: "ines@example.org", role: "moderator", state: "pending", mail: "failed" }] },
-    { id: "p6", title: "Staff briefing", plannedAt: now + 3 * H, state: "planned", invites: [{ id: "i8", email: "priya@example.org", role: "operator", state: "pending", mail: "sent" }] },
-    { id: "p3", title: "Design critique with the Lisbon team", plannedAt: now + 26 * H, state: "planned", invites: [] },
-    { id: "p7", title: "Workshop: week 5", plannedAt: now + 4 * D, state: "planned", invites: [{ id: "i9", email: "jon@example.org", role: "moderator", state: "pending", mail: "sent" }] },
-    { id: "p8", title: "Rehearsal that did not start", plannedAt: now - 20 * MIN, state: "planned", invites: [{ id: "i10", email: "meera@example.org", role: "operator", state: "pending", mail: "sent" }] },
-    { id: "p4", title: "Customer panel: retail", plannedAt: now - 30 * H, state: "planned", expired: true, invites: [{ id: "i6", email: "priya@example.org", role: "moderator", state: "expired", mail: "sent" }] },
-    { id: "p5", title: "All-hands, December", plannedAt: now - 6 * D, state: "ended", invites: [{ id: "i7", email: "meera@example.org", role: "operator", state: "joined", mail: "sent" }] },
+  const empty = /[#&]empty\b/.test(location.hash) || sessionStorage.getItem("gr.demo.empty") === "1";
+  if (empty) sessionStorage.setItem("gr.demo.empty", "1"); else sessionStorage.removeItem("gr.demo.empty");
+  const inv = (id, email, role, state, mail) => ({ id, email, role, state, mail: mail || "sent" });
+  const invites = {};
+  const sched = (id, title, plannedAt, list, extra) => {
+    invites[id] = list || [];
+    return Object.assign({ id, title, started: 0, ended: 0, plannedAt, state: "scheduled", stateWord: "", mode: "stage", rev: 0, planner: { name: ME.name }, owner: { name: ME.name }, mine: true, role: "owner", youtubeId: "", crew: [], crewCount: 0, hasPackage: false, canEdit: true }, extra || {});
+  };
+  sessions.push(
+    sched("701", "Optics, week 3", now + 25 * MIN, [inv("i3", "maya@example.org", "operator", "pending"), inv("i4", "raj@example.org", "moderator", "pending", "not_set_up"), inv("i5", "ines@example.org", "presenter", "pending", "failed")], { host: { email: "meera@example.org", name: "Meera" } }),
+    sched("702", "Staff briefing", now + 3 * H, [inv("i8", "priya@example.org", "operator", "pending")]),
+    sched("703", "Weekly review with the sales team", now + 26 * H, [], { mode: "meeting", zoomMeetingId: "8812345678" }),
+    sched("704", "Customer panel: banking", now - 30 * H, [inv("i6", "priya@example.org", "moderator", "pending")], { state: "cancelled", stateWord: "Cancelled" }),
+    sched("705", "Rehearsal that did not start", now - 9 * D, [inv("i10", "meera@example.org", "operator", "pending")], { state: "missed", stateWord: "Missed" }),
+  );
+  // What the server says about each row (the older demo rows had no state word).
+  for (const x of sessions) if (!x.state) { x.state = x.open ? "live" : "ended"; x.stateWord = x.open ? "Live now" : "Ended"; x.mode = x.mode || (x.id === "104" || x.id === "202" ? "meeting" : "stage"); }
+  sessions.find((x) => x.id === "103").recorded = false;
+  invites["101"] = [inv("p1", "meera@example.org", "operator", "joined"), inv("p2", "asha@example.org", "presenter", "joined"), inv("p3", "tomas@example.org", "moderator", "pending"), inv("p4", "ben@example.org", "presenter", "pending")];
+  invites["501"] = [inv("l1", "meera@example.org", "operator", "joined"), inv("l2", "tomas@example.org", "moderator", "pending")];
+  const hosting = [{ id: "801", title: "Product walkthrough", plannedAt: now + 50 * MIN, state: "scheduled", stateWord: "", mode: "stage", ownerName: "Tomas Berg", canStart: true, invites: [inv("k1", "asha@example.org", "operator", "pending"), inv("k2", "ben@example.org", "moderator", "pending")] }];
+  const invitedTo = [
+    { id: "j1", session: "802", title: "Panel: design systems", plannedAt: now - 75 * MIN, ownerName: "Meera Iyer", role: "operator", state: "live", stateWord: "Live now", inviteState: "pending" },
+    { id: "j2", session: "803", title: "Security briefing, Q1", plannedAt: now + 26 * H, ownerName: "Jon Ames", role: "moderator", state: "scheduled", stateWord: "", inviteState: "pending" },
   ];
-  const demoHosting = [
-    { id: "h1", title: "Product walkthrough", plannedAt: now + 50 * MIN, state: "planned", ownerName: "Tomas Berg", canStart: true, invites: [{ id: "k1", email: "asha@example.org", role: "operator", state: "pending", mail: "sent" }, { id: "k2", email: "ben@example.org", role: "moderator", state: "pending", mail: "sent" }] },
-    { id: "h2", title: "Town hall rehearsal", plannedAt: now + 2 * D + 3 * H, state: "planned", ownerName: "Priya Nair", canStart: true, invites: [] },
-  ];
-  const demoInvitedTo = [
-    { id: "j1", title: "Design critique: week 4", plannedAt: now - 75 * MIN, ownerName: "Meera Iyer", role: "operator", state: "live", inviteState: "pending" },
-    { id: "j2", title: "Security briefing, Q1", plannedAt: now + 26 * H, ownerName: "Jon Ames", role: "moderator", state: "planned", inviteState: "pending" },
-  ];
+  const zoomRows = [{ kind: "zoom", id: "zoom-99", title: "Monday check-in", start: now + 2 * D, zoomMeetingId: "9900112233", recurring: true, canSetUp: true }];
+  if (empty) { sessions.length = 0; hosting.length = 0; invitedTo.length = 0; zoomRows.length = 0; }
+  const isOver = (s) => s.state === "ended" || s.state === "unexpected" || s.state === "notEnded";
+  const shownInvites = (s) => (invites[s.id] || []).map((i) => dress({ ...i, state: i.state !== "pending" ? i.state : s.state === "cancelled" ? "cancelled" : isOver(s) || s.state === "missed" ? "missed" : "pending" }));
+  const view = (s) => ({ id: s.id, title: s.title, plannedAt: s.plannedAt || 0, state: s.state, stateWord: s.stateWord, mode: s.mode, host: s.host || null, planner: { name: ME.name }, invitedCount: (invites[s.id] || []).length, ...(s.host ? { hostSeenAt: now - 5 * MIN } : {}) });
+  const upcomingItems = () => sessions.filter((s) => !s.trashed && s.plannedAt && (s.state === "scheduled" || (s.open && s.plannedAt)))
+    .map((s) => ({ ...view(s), kind: "session", relation: "owner", start: s.plannedAt, invites: shownInvites(s) }))
+    .concat(hosting.map((x) => ({ ...x, kind: "session", relation: "hosting", start: x.plannedAt, invites: x.invites.map(dress) })), invitedTo.map((x) => ({ ...x, kind: "session", relation: "invited", start: x.plannedAt })), zoomRows)
+    .sort((a, b) => a.start - b.start);
   // People picker demo people (staged names, nobody real).
   const DEMO_RECENT = [{ name: "Meera Iyer", email: "meera@example.org" }, { name: "Tomas Berg", email: "tomas@example.org" }, { name: "Ines Duarte", email: "ines@example.org" }, { name: "Asha Rao", email: "asha@example.org" }, { name: "Ben Okafor", email: "ben@example.org" }];
   const DEMO_ORG = [{ name: "Maya Chen", email: "maya.chen@example.org", zuid: "60012345" }, { name: "Mateo Silva", email: "mateo@example.org" }, { name: "Priya Nair", email: "priya@example.org" }, { name: "Jon Ames", email: "jon@example.org" }, { name: "Lena Voss", email: "lena@example.org" }, { name: "Ravi Menon", email: "ravi@example.org" }, { name: "Ines Moreau", email: "ines.moreau@example.org" }];
@@ -189,6 +206,7 @@
       const s = sessions.find((x) => x.id === tm[1]);
       if (!s) return { status: 404, body: { error: "not found" } };
       if (method === "PATCH") {
+        if (data.plannedAt !== undefined) { Object.assign(s, { title: data.title || s.title, plannedAt: data.plannedAt, host: data.host ? { email: data.host, name: "" } : null }); return ok({ session: view(s) }); }
         if (s.trashed) return { status: 404, body: { error: "not found" } };
         if ((s.rev || 0) !== Number(data.baseRev)) return { status: 409, body: { error: "conflict", title: s.title, rev: s.rev || 0 } };
         s.title = String(data.title || "").trim().slice(0, 80) || s.title; s.rev = (s.rev || 0) + 1;
@@ -199,6 +217,33 @@
       if (tm[2] === "trash") { if (!s.trashed) { s.trashed = Date.now(); s.rev = (s.rev || 0) + 1; } return ok({ id: s.id, trashed: new Date(s.trashed).toISOString(), purgeAt: new Date(s.trashed + 30 * D).toISOString(), rev: s.rev || 0 }); }
       if (s.trashed) { delete s.trashed; s.rev = (s.rev || 0) + 1; }
       return ok({ id: s.id, rev: s.rev || 0 });
+    }
+    // Scheduled sessions, invites and Upcoming: the same answers as the server.
+    if (p === "/api/schedule/upcoming") return ok({ items: upcomingItems(), zoom: { status: "ok" } });
+    if (/^\/api\/invites\/\w+\/join$/.test(p)) return ok({ code: "205236", id: "x", cohostToken: "t", role: "operator", session: "802" });
+    if (p === "/api/library/sessions/schedule" && method === "POST") {
+      const id = String(900 + sessions.length), host = String(data.host || "").trim();
+      const row = sched(id, String(data.title || "").trim() || "Untitled session", data.plannedAt || now, [], { mode: data.mode || "stage", ...(data.zoomMeetingId ? { zoomMeetingId: data.zoomMeetingId } : {}), ...(host ? { host: { email: host, name: "" } } : {}) });
+      sessions.push(row);
+      const z = zoomRows.findIndex((r) => r.zoomMeetingId === data.zoomMeetingId); if (z >= 0) zoomRows.splice(z, 1);
+      return ok({ session: { ...view(row), invites: [] } });
+    }
+    const cm = /^\/api\/library\/sessions\/(\d+)\/(cancel|invites)(?:\/(\w+)\/(resend|revoke|share-recording))?$/.exec(p);
+    if (cm) {
+      const s = sessions.find((x) => x.id === cm[1]); if (!s) return { status: 404, body: { error: "not found" } };
+      const list = invites[s.id] || (invites[s.id] = []), at = list.findIndex((i) => i.id === cm[3]);
+      if (cm[2] === "cancel") { s.state = "cancelled"; s.stateWord = "Cancelled"; return ok({ ok: true }); }
+      if (cm[4] === "revoke") { list.splice(at, 1); return ok({ ok: true }); }
+      if (cm[4] === "share-recording") { list[at].recordingShared = true; return ok({ ok: true, shared: true }); }
+      if (cm[4] === "resend") { list[at].mail = "sent"; list[at].sentAt = Date.now(); return ok({ invite: { ...list[at], link: "http://localhost/join/#i=" + "e".repeat(64) } }); }
+      if ((method || "GET") === "GET") {
+        const open = s.state === "scheduled" || s.state === "live";
+        return ok({ session: view(s), invites: shownInvites(s), canInvite: open && s.mode !== "meeting" ? ["operator", "moderator", "presenter"] : [], ...(isOver(s) ? { recording: { available: true, canShare: true, sessionId: s.id } } : {}) });
+      }
+      const email = String(data.email || "").trim().toLowerCase();
+      if (!/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/.test(email)) return { status: 400, body: { error: "That does not look like an email address." } };
+      const added = inv("i" + Date.now(), email, data.role || "moderator", "pending", "not_set_up");
+      list.push(added); return ok({ invite: { ...added, link: "http://localhost/join/#i=" + "a".repeat(64) } });
     }
     let m = /^\/api\/library\/sessions\/(\d+)(?:\/(\w+))?$/.exec(p);
     const sm = /^\/api\/library\/sessions\/(\d+)\/sections$/.exec(p);
@@ -246,22 +291,6 @@
       }
       if (m[2] === "unshare") { people[s.id] = (people[s.id] || []).filter((x) => x.email !== data.email); return ok({ ok: true }); }
       if (m[2] === "video") { s.youtubeId = data.youtube ? VIDEO : ""; return ok({ ok: true, youtubeId: s.youtubeId }); }
-    }
-    // Planned sessions (crew-invites.md): a live plan with a joined person, a plan for tomorrow with a sent invite and one whose mail is not set up, an old one, an ended one.
-    if (p === "/api/plans" && (method || "GET") === "GET") { const up = /upcoming=1/.test(path); return ok({ plans: demoPlans.filter((x) => !up || x.state === "live" || (x.state === "planned" && !x.expired)).map((x) => ({ ...x, invites: x.invites.map(dress) })), invitedTo: demoInvitedTo.map((x) => ({ ...x })), hosting: demoHosting.map((x) => ({ ...x, invites: x.invites.map(dress) })) }); }
-    if (/^\/api\/plans\/invited\/\w+\/join$/.test(p)) return { status: 200, body: { code: "205236", id: "x", cohostToken: "t", role: "operator" } };
-    if (p === "/api/plans" && method === "POST") { const hostEmail = String(data.host || "").trim(); const x = { id: "p" + (demoPlans.length + 10), title: (data.title || "Untitled session").trim(), plannedAt: data.plannedAt || now, state: "planned", host: hostEmail ? { email: hostEmail, name: "" } : null, invites: [] }; demoPlans.push(x); return ok({ plan: x }); }
-    m = /^\/api\/plans\/(\w+)\/(cancel|rename|invites)(?:\/(\w+)\/(resend|revoke))?$/.exec(p);
-    if (m) {
-      const x = demoPlans.find((y) => y.id === m[1]); if (!x) return { status: 404, body: { error: "not found" } };
-      if (m[2] === "cancel") { x.state = "canceled"; return ok({ ok: true }); }
-      if (m[2] === "rename") { x.title = data.title || x.title; x.plannedAt = data.plannedAt || x.plannedAt; if (data.host !== undefined) x.host = data.host ? { email: data.host, name: "" } : null; return ok({ plan: x }); }
-      if (m[4] === "revoke") { x.invites = x.invites.filter((i) => i.id !== m[3]); return ok({ ok: true }); }
-      if (m[4] === "resend") { const i = x.invites.find((y) => y.id === m[3]); i.mail = "sent"; i.sentAt = Date.now(); return ok({ invite: { ...i, link: "http://localhost/join/#i=" + "e".repeat(64) } }); }
-      const email = String(data.email || "").trim().toLowerCase();
-      if (!/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/.test(email)) return { status: 400, body: { error: "That does not look like an email address." } };
-      const i = { id: "i" + Date.now(), email, role: data.role || "moderator", state: "pending", mail: "not_set_up" };
-      x.invites.push(i); return ok({ invite: { ...i, link: "http://localhost/join/#i=" + "a".repeat(64) } });
     }
     // People picker (people-picker.md): a few recent people, a pretend organisation, and its state. #demo&org=needs_connect shows the connect row.
     if (p === "/api/directory/people") return ok({ people: {} });   // photos: demo mode keeps the initials (shared/photos.js asks nothing here)

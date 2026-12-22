@@ -996,15 +996,15 @@ test('sections: only operators and the host start one; the key is S outside text
 
 test('crew gate (crew-signin-only.md): live crew invites first, then the ones to come by time; presenter invites are not crew', () => {
   const list = [
-    { id: '1', role: 'moderator', state: 'planned', plannedAt: 300 }, { id: '2', role: 'operator', state: 'live', plannedAt: 50 },
-    { id: '3', role: 'operator', state: 'planned', plannedAt: 100 }, { id: '4', role: 'presenter', state: 'live', plannedAt: 10 }, null,
+    { id: '1', role: 'moderator', state: 'scheduled', plannedAt: 300 }, { id: '2', role: 'operator', state: 'live', plannedAt: 50 },
+    { id: '3', role: 'operator', state: 'scheduled', plannedAt: 100 }, { id: '4', role: 'presenter', state: 'live', plannedAt: 10 }, null,
   ];
   const g = R.crewInvites(list);
   assert.deepStrictEqual(g.live.map((x) => x.id), ['2']);
   assert.deepStrictEqual(g.soon.map((x) => x.id), ['3', '1']);
   assert.strictEqual(g.presenter, true);
   assert.deepStrictEqual(R.crewInvites(undefined), { live: [], soon: [], presenter: false });
-  assert.strictEqual(R.crewInvites([{ role: 'presenter', state: 'planned' }]).presenter, false);
+  assert.strictEqual(R.crewInvites([{ role: 'presenter', state: 'scheduled' }]).presenter, false);
   assert.deepStrictEqual([R.roleName('operator'), R.roleName('moderator'), R.roleName('presenter')], ['Operator', 'Moderator', 'Presenter']);
 });
 
@@ -1014,7 +1014,7 @@ test('site standard: no page has the floating Heresay pill, and each has its own
   const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]);
   const files = walk(site);
   const pages = files.filter((f) => f.endsWith('.html') && /<script[^>]*heresay[^>]*sdk/.test(fs.readFileSync(f, 'utf8')));
-  assert.ok(pages.length >= 14, 'found ' + pages.length);
+  assert.ok(pages.length >= 13, 'found ' + pages.length);   // the Scheduled page is now a redirect (one-session)
   for (const f of pages) {
     const tag = fs.readFileSync(f, 'utf8').match(/<script[^>]*heresay[^>]*sdk[^>]*>/)[0];
     assert.ok(/data-position="none"/.test(tag), f + ': ' + tag);
@@ -1073,6 +1073,9 @@ test('the invite dialog is the shared one: picker, a segmented role, plain label
   assert.match(ui, /"Cancel"/);
   assert.match(ui, /"Send invite"/);
   assert.match(ui, /"Email them the link"|Email them the link/);
-  // the Scheduled page builds the very same form
-  assert.match(fs.readFileSync(path.join(site, 'app/planned/planned.js'), 'utf8'), /IU\.inviteForm/);
+  // a scheduled session builds the very same form, and both use the one session routes
+  assert.match(fs.readFileSync(path.join(site, 'app/schedule.js'), 'utf8'), /IU\.inviteForm/);
+  assert.match(src, /"\/api\/library\/sessions\/" \+ enc\(inviteSid\(\)\) \+ "\/invites"/);
+  assert.match(src, /ownerOpen && ownerLib\) \|\| sessionId/, 'the console session id: the library row, or the one the join answered');
+  assert.match(src, /r\.body\.session \|\| x\.session/);
 });

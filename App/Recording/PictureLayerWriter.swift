@@ -33,7 +33,6 @@ final class PictureLayerWriter {
     // Under `lock`.
     private let lock = NSLock()
     private var _stats = TakeLayers.LayerStats()
-    private var _size: CGSize?
     private var offered: CMTime?
     private var queuedAt: Double?
     private var first: CMTime?
@@ -45,31 +44,20 @@ final class PictureLayerWriter {
     private var closes: [Task<Bool, Never>] = []
     private var closed: [StageEncoder] = []
 
-    /// `size` nil: the file takes the shape of its first picture (the share).
-    init(label: String, folder: URL, profile: LayerEncoderProfile, size: CGSize?, frameRate: Int,
+    private let size: CGSize
+
+    init(label: String, folder: URL, profile: LayerEncoderProfile, size: CGSize, frameRate: Int,
          log: @escaping (String) -> Void) {
         self.label = label; self.folder = folder; self.profile = profile; self.frameRate = frameRate; self.log = log
         fileName = profile.fileName
-        _size = size
+        self.size = size
         // The other layers' priority: below it, a busy Mac starved these queues and dropped pictures while the MP4 lost none.
         // What makes people go first is `PeopleShedding` (R148.6), not the scheduler.
         queue = DispatchQueue(label: "greenroom.layers.\(profile.fileName)", qos: .userInitiated)
     }
 
     var stats: TakeLayers.LayerStats { lock.lock(); defer { lock.unlock() }; return _stats }
-    /// Nil until a share's first picture.
-    var size: CGSize? { lock.lock(); defer { lock.unlock() }; return _size }
-
     func noteDrop() { lock.lock(); _stats.dropped += 1; lock.unlock() }
-
-    /// Takes the shape of the first picture, when it has none yet.
-    func adoptSize(of frame: PeopleFrame) -> CGSize {
-        lock.lock(); defer { lock.unlock() }
-        if let _size { return _size }
-        let size = TakeLayerRules.screenFileSize(source: CGSize(width: frame.width, height: frame.height))
-        _size = size
-        return size
-    }
 
     /// One tick (any one queue; cheap). `frame` is the fresh picture there is, nil while there is none.
     func offer(_ frame: PeopleFrame?, mapped: CMTime, first takeFirst: CMTime) {
@@ -96,11 +84,11 @@ final class PictureLayerWriter {
 
     private func run(_ frame: PeopleFrame?, at time: CMTime, first: CMTime, enqueued: Double) {
         defer { lock.lock(); _stats.inFlight -= 1; lock.unlock() }
-        lock.lock(); let failed = _stats.failure != nil; let size = _size; lock.unlock()
-        guard !failed, let size else { return }
-        if encoder == nil, frame != nil, !setUp(size: size, first: first) { return }
+        lock.lock(); let failed = _stats.failure != nil; lock.unlock()
+        guard !failed else { return }
+        if encoder == nil, frame != nil, !setUp(first: first) { return }
         if let frame {
-            guard let made = picture(from: frame, size: size) else { noteDrop(); return }
+            guard let made = picture(from: frame) else { noteDrop(); return }
             last = made   // kept even when the encoder is not ready, so the next repeat writes it
         }
         guard let encoder, let last else { return }
@@ -125,7 +113,7 @@ final class PictureLayerWriter {
         if let why = encoder.failure { fail(why) }
     }
 
-    private func setUp(size: CGSize, first: CMTime) -> Bool {
+    private func setUp(first: CMTime) -> Bool {
         guard let made = StageBufferPool(size: size, minimumBuffers: 3) else { fail("its file could not be set up"); return false }
         do {
             let e = try StageEncoder(output: .file(folder.appendingPathComponent(fileName)), size: size,
@@ -137,7 +125,7 @@ final class PictureLayerWriter {
     }
 
     /// The frame in the file's size: fitted, centred, scaled up if small, on the dark backdrop.
-    private func picture(from frame: PeopleFrame, size: CGSize) -> CVPixelBuffer? {
+    private func picture(from frame: PeopleFrame) -> CVPixelBuffer? {
         guard let source = I420Conversion.bgra(from: frame.pixelBuffer) else { return nil }
         let w = CVPixelBufferGetWidth(source), h = CVPixelBufferGetHeight(source)
         if w == Int(size.width), h == Int(size.height) { return source }
@@ -223,7 +211,7 @@ final class PictureLayerWriter {
     /// The file's entry in `layers.json`; nil when it was never asked to write anything.
     func track() -> LayerTrackInfo {
         lock.lock(); defer { lock.unlock() }
-        return LayerTrackInfo(file: fileName, codec: profile.codec.rawValue, size: _size.map(LayerSize.init),
+        return LayerTrackInfo(file: fileName, codec: profile.codec.rawValue, size: LayerSize(size),
                               frames: _stats.frames, repeated: _stats.repeated, dropped: _stats.dropped,
                               status: _stats.status, reason: _stats.failure, startOffset: 0, seconds: _stats.seconds)
     }

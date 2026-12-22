@@ -43,6 +43,8 @@ final class MeetingTakeLayers {
     private let lock = NSLock()
     private var people: [Person] = []
     private var share: PictureLayerWriter?
+    /// The share file's shape, from its first picture, whether or not a file could be opened for it.
+    private var shareSize: CGSize?
     private var names: [UInt32: String] = [:]
     private var presence = MeetingPresence()
     private var shedding = PeopleShedding()
@@ -83,21 +85,24 @@ final class MeetingTakeLayers {
             writer.onFailure = { [weak self] in self?.onFailure() }
             people.append(Person(id: id, writer: writer))
         }
-        if share == nil, stopReason == nil, pictures.share != nil {
+        if shareSize == nil, let frame = pictures.share {
+            shareSize = TakeLayerRules.screenFileSize(source: CGSize(width: frame.width, height: frame.height))
+        }
+        if share == nil, stopReason == nil, pictures.share != nil, let shareSize {
             share = PictureLayerWriter(label: "shared screen", folder: folder, profile: LayerEncoderRules.share,
-                                       size: nil, frameRate: frameRate, log: log)
+                                       size: shareSize, frameRate: frameRate, log: log)
             share?.onFailure = { [weak self] in self?.onFailure() }
         }
         let sayFull = refused && !fullSaid
         if sayFull { fullSaid = true }
 
-        // R148.4: presence, by what the program had, whether or not a file could be written.
+        // R148.4: presence and names are what the program had, ALSO for a file that failed, was stopped or was never
+        // opened (low disk, too many): composing must see "on with no file" and use the recording, not a name card.
         let personFile = CGSize(width: MeetingLayerEvents.personSize.width, height: MeetingLayerEvents.personSize.height)
         let rects = frames.mapValues { PeopleLayerRules.pictureRect(source: CGSize(width: $0.width, height: $0.height), file: personFile) }
         var shareRect: CGRect?
-        if let frame = pictures.share, let writer = share {
-            shareRect = PeopleLayerRules.pictureRect(source: CGSize(width: frame.width, height: frame.height),
-                                                     file: writer.adoptSize(of: frame))
+        if let frame = pictures.share, let shareSize {
+            shareRect = PeopleLayerRules.pictureRect(source: CGSize(width: frame.width, height: frame.height), file: shareSize)
         }
         let events = presence.events(people: rects, share: shareRect, names: pictures.names, ownerName: pictures.ownerName)
 

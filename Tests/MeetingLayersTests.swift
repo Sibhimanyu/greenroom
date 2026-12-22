@@ -92,10 +92,13 @@ final class PeopleLayerRulesTests: XCTestCase {
         let doc = try XCTUnwrap(LayerRecovery.document(take: "T.mp4", lines: lines, files: [
             LayerFileFact(name: "person-5.mp4", seconds: nil), LayerFileFact(name: "person-9.mp4", seconds: 30),
             LayerFileFact(name: "share.mp4", seconds: 30, size: LayerSize(width: 1280, height: 800)),
+            LayerFileFact(name: "person-12.mp4", seconds: 4),   // stopped early
         ], fallbackCanvas: nil, fallbackFrameRate: nil, takeSeconds: 30))
         let people = try XCTUnwrap(doc.tracks.people)
-        XCTAssertEqual(people.map(\.id), [9, 5])
-        XCTAssertEqual(people.map(\.name), ["Bo", ""])
+        XCTAssertEqual(people.map(\.id), [9, 5, 12])
+        XCTAssertEqual(people.map(\.name), ["Bo", "", ""])
+        XCTAssertEqual(people[2].info.status, "short")
+        XCTAssertEqual(people[2].info.seconds, 4, "a short track without its length is never drawn")
         XCTAssertEqual(people[0].info.status, "ok")
         XCTAssertEqual(people[0].info.size, MeetingLayerEvents.personSize)
         XCTAssertEqual(people[1].info.status, "failed")
@@ -316,6 +319,8 @@ final class MeetingLayerWriterTests: XCTestCase {
         let people = try XCTUnwrap(LayerStore.readFinal(in: folder)?.tracks.people)
         XCTAssertEqual(people.map(\.info.status), ["ok", "failed"])
         XCTAssertNotNil(people[1].info.reason)
+        XCTAssertTrue(LayerStore.readFinal(in: folder)?.events.contains { $0.type == "person" && $0.fields["id"] == .number(2) && $0.fields["on"] == .bool(true) && $0.fields["width"] == .number(1280) } == true,
+                      "on the program with no file: composing has to know")
         XCTAssertGreaterThan(try samples("person-1.mp4").count, 20)
         XCTAssertFalse(lines.isEmpty)
         XCTAssertFalse(lines.joined().contains("Zed") || lines.joined().contains("Ana"), "no names in the log")
@@ -332,13 +337,55 @@ final class MeetingLayerWriterTests: XCTestCase {
         try await run(layers, ticks: 0..<30, meeting: meeting)
         layers.stopForLowDisk()
         try await run(layers, ticks: 30..<45) { i in
-            var m = meeting(i); m.people.append(self.picture(2, buffer, tick: i)); return m
+            var m = meeting(i); m.people.append(self.picture(2, buffer, tick: i))
+            m.share = self.picture(9, buffer, tick: i, share: true)
+            return m
         }
         _ = await layers.finish()
         let doc = try XCTUnwrap(LayerStore.readFinal(in: folder))
         XCTAssertEqual(doc.tracks.people?.map(\.id), [1], "no new file on a full disk")
         XCTAssertEqual(doc.tracks.people?.first?.info.status, "short")
+        XCTAssertEqual(try XCTUnwrap(doc.tracks.people?.first?.info.seconds), 1.0, accuracy: 0.15)
         XCTAssertEqual(try XCTUnwrap(samples("person-1.mp4").last), 1.0, accuracy: 0.15)
+        // Pictures the program had with no file for them are still said to be there.
+        XCTAssertNil(doc.tracks.share)
+        XCTAssertTrue(doc.events.contains { $0.type == "person" && $0.fields["id"] == .number(2) && $0.fields["on"] == .bool(true) })
+        XCTAssertTrue(doc.events.contains { $0.type == "zoomShare" && $0.fields["on"] == .bool(true) && $0.fields["width"] == .number(640) })
+    }
+
+    // R148.6: the MP4 keeps losing frames.
+    func testAPersonWhoIsShedIsShortAndStillSaidToBeThere() async throws {
+        var lost = 0
+        let layers = TakeLayers(folder: folder, takeName: "T.mp4", canvas: CGSize(width: 640, height: 360), frameRate: 30,
+                                freeBytes: { nil }, log: { _ in }, mp4Drops: { lost += 1; return lost })
+        layers.setFirstFrame(first)
+        let buffer = planar(640, 360, y: 100, cb: 128, cr: 128)
+        try await run(layers, ticks: 0..<180) { i in
+            var m = MeetingLayerPictures()
+            // Off for a moment after they were stopped, then there again.
+            if !(150..<160).contains(i) { m.people = [picture(1, buffer, tick: i)] }
+            return m
+        }
+        _ = await layers.finish()
+        let doc = try XCTUnwrap(LayerStore.readFinal(in: folder))
+        let info = try XCTUnwrap(doc.tracks.people?.first?.info)
+        XCTAssertEqual(info.status, "short")
+        XCTAssertEqual(try XCTUnwrap(info.seconds), 4.0, accuracy: 0.2, "two bad windows of 2 s")
+        XCTAssertEqual(doc.events.filter { $0.type == "person" }.map { $0.fields["on"] }, [.bool(true), .bool(false), .bool(true)])
+    }
+
+    // R148.4: a meeting where nobody else has a picture still says who is there.
+    func testNamesAreWrittenWithNoCameraAtAll() async throws {
+        let layers = layers()
+        layers.setFirstFrame(first)
+        try await run(layers, ticks: 0..<10) { _ in
+            var m = MeetingLayerPictures(); m.names = [3: "Cy"]; m.ownerName = "Sam"; return m
+        }
+        _ = await layers.finish()
+        let doc = try XCTUnwrap(LayerStore.readFinal(in: folder))
+        XCTAssertNil(doc.tracks.people)
+        XCTAssertEqual(doc.events.filter { $0.type == "personName" || $0.type == "ownerName" }.map(\.fields),
+                       [["name": .string("Sam")], ["id": .number(3), "name": .string("Cy")]])
     }
 
     // R148.7: no finish(), as a crash leaves it.

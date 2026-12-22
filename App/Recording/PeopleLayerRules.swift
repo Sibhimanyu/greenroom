@@ -43,8 +43,9 @@ enum PeopleLayerRules {
     }
 }
 
-/// R148.4: what changed in who has a picture, as the events of the take's timeline. Names are written for everyone a
-/// box can show, also people who never turn a camera on.
+/// R148.4: what changed in who has a picture, as the events of the take's timeline. The owner's name and a name for
+/// everyone a box can show (also people who never turn a camera on) are written in every meeting take: with no meeting
+/// event and no track, a take reads as one from before R148.
 struct MeetingPresence {
     struct Event: Equatable {
         var type: String
@@ -64,7 +65,7 @@ struct MeetingPresence {
             owner = ownerName
             out.append(Event(type: MeetingLayerEvents.ownerName, fields: ["name": .string(ownerName)]))
         }
-        for (id, name) in now.sorted(by: { $0.key < $1.key }) where !name.isEmpty && names[id] != name {
+        for (id, name) in now.sorted(by: { $0.key < $1.key }) where names[id] != name {
             names[id] = name
             out.append(Event(type: MeetingLayerEvents.personName,
                              fields: ["id": .number(Double(id)), "name": .string(name)]))

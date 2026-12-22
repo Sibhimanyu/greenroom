@@ -42,6 +42,13 @@ struct ExportRecipe {
     /// (whole-take boxes and look, with the timed edits) laid over its layout.
     var program: TakeComposeSource?
     var arrangement = TakeArrangement()
+    /// EX7: the comments and reactions taken out of this edit (a version's own). Nil: as the take's draft says today.
+    var removals: TimelineEdits?
+
+    /// Every file the render reads. None of them may be written over (EX3).
+    var inputURLs: [URL] {
+        segmentURLs + voiceURLs + (overlayAudio.map { [$0.url] } ?? []) + (program?.files.map(\.url) ?? [])
+    }
 
     /// A crop, or any clip after the first, needs a transform composition.
     var needsTransformComposition: Bool {
@@ -55,14 +62,31 @@ enum VideoExporter {
 
     /// `maxHeight` brings the picture's shorter side down to that many pixels in the file that is written (nil keeps
     /// the recorded size); `hevc` picks the codec (docs/specs/editor-redesign.md R53).
+    ///
+    /// The file is made beside the destination and swapped in only when complete (`SafeOutput`): a failure or a cancel
+    /// (`CancellationError`) leaves `outputURL` as it was. An `outputURL` the recipe reads from, or one of `protecting`, is
+    /// refused. `timeMap` is written beside the video once it is in place; without one, an older map there is removed.
     static func export(recipe: ExportRecipe, to outputURL: URL,
                        hevc: Bool, maxHeight: Int?, fileType: AVFileType,
+                       protecting: [URL] = [], timeMap: TimeMap? = nil,
                        onProgress: @escaping (Double) -> Void) async throws {
+        try await SafeOutput.write(to: outputURL, inputs: recipe.inputURLs + protecting,
+                                   sidecar: timeMap.flatMap(TimeMapRules.encode),
+                                   sidecarURL: TimeMapRules.sidecarURL(forVideo: outputURL)) { temporary in
+            try await render(recipe: recipe, to: temporary, hevc: hevc, maxHeight: maxHeight, fileType: fileType,
+                             onProgress: onProgress)
+        }
+        onProgress(1.0)
+    }
+
+    private static func render(recipe: ExportRecipe, to outputURL: URL,
+                               hevc: Bool, maxHeight: Int?, fileType: AVFileType,
+                               onProgress: @escaping (Double) -> Void) async throws {
         let effects = (recipe.effects?.isEmpty ?? true) ? nil : recipe.effects
         let (built, videoComposition) = try await buildComposition(recipe: recipe)
         let composition = built.composition
         let audioMix = try await audioMix(recipe: recipe, built: built)
-        try? FileManager.default.removeItem(at: outputURL)
+        try Task.checkCancellation()
 
         // Everything renders through the hardware reader→writer engine now —
         // AVAssetExportSession (software, ~1x realtime, 3x the size) is gone.
@@ -72,20 +96,21 @@ enum VideoExporter {
         let needsTransformComposition = recipe.needsTransformComposition
         // R63.6: the take's chat and reactions (each take's own, minus what was removed) are drawn in by `FinishedVideo`, the one
         // function the Edit preview uses too. A take from before R63.6 has none to draw. A composed take draws them in its composer.
-        let overlays = recipe.program == nil
-            ? FinishedVideo.overlays(forEditOf: recipe.segmentURLs, pieces: recipe.pieces, speed: recipe.speedRanges) : nil
+        // Its joined clips still draw their own (EX8).
+        let overlays = FinishedVideo.overlays(forEditOf: recipe.segmentURLs, pieces: recipe.pieces, speed: recipe.speedRanges,
+                                              removals: recipe.removals)
 
         // R64.3: the take drawn by the program's own drawing from its layers, the chat and reactions included; ONE pass.
         if built.programTracks != nil {
             guard let drawn = FinishedVideo.composedEdit(
                 for: built, composer: TakeComposer(source: built.programTracks!.source, arrangement: recipe.arrangement),
                 crop: recipe.cropRectNormalized,
-                post: effects.map { EffectsRenderer.postStep(effects: $0, size: videoComposition.renderSize) })
+                post: effects.map { EffectsRenderer.postStep(effects: $0, size: videoComposition.renderSize) },
+                overlays: overlays)
             else { throw ExportError.nothingToExport }
             try await FastExportEngine.render(asset: composition, videoComposition: drawn, audioMix: audioMix,
                                               audioPitch: audioPitch, to: outputURL, fileType: fileType, hevc: hevc,
                                               maxHeight: maxHeight, onProgress: onProgress)
-            onProgress(1.0)
             return
         }
 
@@ -99,7 +124,6 @@ enum VideoExporter {
             try await FastExportEngine.render(asset: composition, videoComposition: drawn, audioMix: audioMix,
                                               audioPitch: audioPitch, to: outputURL, fileType: fileType, hevc: hevc,
                                               maxHeight: maxHeight, onProgress: onProgress)
-            onProgress(1.0)
             return
         }
 
@@ -124,7 +148,6 @@ enum VideoExporter {
                                               hevc: hevc,
                                               maxHeight: maxHeight,
                                               onProgress: onProgress)
-            onProgress(1.0)
             return
         }
 
@@ -146,7 +169,6 @@ enum VideoExporter {
                                          fileType: fileType) { fraction in
             onProgress(0.6 + fraction * 0.4)
         }
-        onProgress(1.0)
     }
 
     /// The whole audio mix: the voices' balance (from `EditComposition`, the

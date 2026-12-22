@@ -374,6 +374,20 @@ targets:
       - path: App/Recording/OverlayBurnIn.swift
       - path: App/Stage/OverlayDrawing.swift
       - path: App/Editor/FastExportEngine.swift
+      - path: App/Editor/ExportRules.swift
+      - path: App/Editor/SafeOutput.swift
+      - path: App/Editor/ExportRecipeBuilder.swift
+      - path: App/Editor/ExportRunner.swift
+      - path: App/Editor/VideoExporter.swift
+      - path: App/Editor/VersionRender.swift
+      - path: App/Editor/EffectsRenderer.swift
+      - path: App/Editor/EditorVoices.swift
+      - path: App/Editor/TakeComposer.swift
+      - path: App/Editor/RecordingEvents.swift
+      - path: App/Stage/PeopleFrame.swift
+      - path: App/Stage/CameraShapeDrawing.swift
+      - path: App/Editor/FollowCropDrawing.swift
+      - path: App/Stage/ShotDrawing.swift
       - path: App/Layout/UnitRect.swift
       - path: App/Layout/LayoutTemplate.swift
       - path: App/Layout/LayoutBuiltIns.swift

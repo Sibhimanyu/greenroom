@@ -19,7 +19,7 @@ enum EditComposition {
         var errorDescription: String? {
             switch self {
             case .noVideoTrack(let name): return "\(name) has no video track."
-            case .nothingToExport: return "Everything is cut away — nothing to export."
+            case .nothingToExport: return "Everything is cut away. There is nothing to export."
             case .sessionFailed: return "Could not create the export session."
             }
         }
@@ -375,13 +375,14 @@ enum EditComposition {
     /// timeline); a stretch of a joined clip is its picture, fitted. `crop` is the editor's one crop. `post` draws the editor's effects over the result; it gets the
     /// composition time, so the preview can map it onto the effects' own timeline.
     static func programVideoComposition(for built: Built, composer: TakeFrameDrawing, crop: CGRect?,
-                                        post: (@Sendable (CIImage, Double) -> CIImage)? = nil) -> AVMutableVideoComposition? {
+                                        post: (@Sendable (CIImage, Double) -> CIImage)? = nil,
+                                        overlays: FinishedVideo.EditOverlays? = nil) -> AVMutableVideoComposition? {
         guard let ids = built.programTracks, let map = built.layerMap, let first = built.infos.first,
               !built.placements.isEmpty,
               let pictureTrack = built.composition.tracks(withMediaType: .video).first else { return nil }
         let geometry = geometry(canvas: first.size, crop: crop)
         guard geometry.isValid else { return nil }
-        let recipe = LayerRecipe(map: map, geometry: geometry, infos: built.infos, post: post)
+        let recipe = LayerRecipe(map: map, geometry: geometry, infos: built.infos, post: post, overlays: overlays)
 
         var instructions: [LayerInstruction] = []
         var cursor = CMTime.zero

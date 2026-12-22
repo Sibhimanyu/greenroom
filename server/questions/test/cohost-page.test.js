@@ -1087,3 +1087,10 @@ test('crew gate: an invite to a live unscheduled session is found, for crew and 
   assert.deepStrictEqual([crew.live.length, crew.soon.length, crew.presenter], [1, 0, false]);
   assert.strictEqual(R.crewInvites([{ ...x, role: 'presenter' }]).presenter, true);
 });
+
+test('Start recording asks first: both buttons open the hold-to-confirm, nothing sends "record" straight away', () => {
+  const src = require('node:fs').readFileSync(require('node:path').join(__dirname, '../../short-link/site/cohost/cohost.js'), 'utf8');
+  assert.ok(src.includes('data-local="confirm" data-val="record"') && src.includes('{ local: "confirm", val: "record"'));
+  assert.ok(!/act: "record"/.test(src));
+  assert.equal((src.match(/send\("record"/g) || []).length, 1);
+});

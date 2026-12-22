@@ -1075,7 +1075,7 @@
       else if (c.mode === "recording") { act = "setPaused"; actArgs = R.pauseAction(st).args; label = c.pauseLabel; icn = st.paused ? "play" : "pause"; dis = !c.pauseEnabled; }
       else { label = c.mode === "counting" ? "Starting…" : "Saving…"; icn = "rec"; dis = true; }
       const why = off ? R.MAC_WAIT : act === "record" ? c.recordHelp : act ? c.pauseHelp : "", busy = act && ctlState(R.actionKey(act, actArgs)) === "busy";
-      const main = '<button type="button" class="seg" ' + (act ? 'data-act="' + act + '" ' + (act === "setPaused" ? 'data-args="' + esc(JSON.stringify(actArgs)) + '" ' : "") : "") + (dis || off ? "disabled " : "") + (busy ? 'aria-busy="true" ' : "") + (why ? 'title="' + esc(why) + '"' : "") + ">" + ic(icn, "sm" + (icn === "rec" ? " fill" : "")) + '<span class="act-l">' + esc(label) + "</span></button>";
+      const main = '<button type="button" class="seg" ' + (act === "record" ? 'data-local="confirm" data-val="record" ' : act ? 'data-act="' + act + '" ' + (act === "setPaused" ? 'data-args="' + esc(JSON.stringify(actArgs)) + '" ' : "") : "") + (dis || off ? "disabled " : "") + (busy ? 'aria-busy="true" ' : "") + (why ? 'title="' + esc(why) + '"' : "") + ">" + ic(icn, "sm" + (icn === "rec" ? " fill" : "")) + '<span class="act-l">' + esc(label) + "</span></button>";
       const chev = '<button type="button" class="seg chev" data-local="recmenu" aria-label="More recording actions" aria-haspopup="menu" aria-expanded="' + recMenu + '"' + (off ? ' disabled title="' + R.MAC_WAIT + '"' : "") + ">" + ic("chevD", "sm") + "</button>";
       const cl = R.clipState(state);
       const menu = recMenu ? '<div class="recmenu" role="menu"><button type="button" role="menuitem" data-local="sectionopen"' + (off ? " disabled" : "") + ">" + ic("plus", "sm") + "<span>"+ R.SECTION_BUTTON +"</span></button>" +
@@ -1572,7 +1572,7 @@
       const c = R.controls(state, macUp()), rw = R.recordWords(state);
       const clock = rw.on ? '<p class="recbig' + (rw.paused ? " paused" : "") + '"><i></i><span data-clock>' + R.formatClock(recMsNow()) + "</span>" + (rw.paused ? "<small>Paused</small>" : "") + "</p>" : "";
       let h = clock;
-      if (c.mode === "idle") h += B("Start recording", { act: "record", cls: "pri big wide recbtn", disabled: !c.recordEnabled }) + (c.recordHelp ? '<p class="small">' + esc(c.recordHelp) + "</p>" : "");
+      if (c.mode === "idle") h += B("Start recording\u2026", { local: "confirm", val: "record", cls: "pri big wide recbtn", disabled: !c.recordEnabled }) + (c.recordHelp ? '<p class="small">' + esc(c.recordHelp) + "</p>" : "");
       else if (c.mode === "recording") h += B(c.pauseLabel, { act: "setPaused", args: R.pauseAction(st).args, cls: "big wide", disabled: !c.pauseEnabled }) + H("Stop recording\u2026", "stop", { disabled: !c.stopEnabled }) + '<p class="small">You will be asked to hold a button for one second.</p>';
       else h += '<p class="small">' + (c.mode === "counting" ? "Starting\u2026" : "Saving\u2026") + "</p>";
       return { title: "Recording", html: h };
@@ -1885,6 +1885,8 @@
   function confirmCfg(key) {
     const i = key.indexOf(":"), kind = i < 0 ? key : key.slice(0, i), id = i < 0 ? "" : key.slice(i + 1);
     const msg = (t) => '<p class="holdmsg">' + esc(t) + "</p>";
+    if (kind === "record") return { title: "Start recording?", body: msg("The Mac starts recording this session."), verb: "start", done: "Starting", ms: R.HOLD_MS.switch, tone: "",
+      run: () => { if (R.controls(state, macUp()).mode === "idle") send("record", {}); } };   // someone else may have started it while this was open
     if (kind === "stop") return { title: "Stop recording?", body: msg("The recording stops and is saved."), verb: "stop", done: "Stopped", ms: R.HOLD_MS.danger, tone: "danger", run: () => send("stopRecording", {}) };
     if (kind === "removePresenter") return { title: "Remove the presenter?", body: msg("They leave the audience screen and have to join again."), verb: "remove", done: "Removed", ms: R.HOLD_MS.danger, tone: "danger", run: () => send("removePresenter", {}) };
     if (kind === "startFresh") return { title: "Start fresh?", body: msg("This clears every question for everyone."), verb: "clear", done: "Cleared", ms: R.HOLD_MS.danger, tone: "danger", run: () => questionAct("startFresh", {}) };

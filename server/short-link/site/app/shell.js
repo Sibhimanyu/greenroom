@@ -114,6 +114,7 @@
     if (o.page === "home") { const next = S.takeNext(location.search); if (next && next !== S.HOME) { location.replace(next); return new Promise(() => {}); } }
 
     const name = me.name || "", email = me.email || "";
+    Shell.myEmail = email;   // the schedule dialog names you as the host
     const who = name || email || "You";
     const active = R.activeNav(o.page, o.mine);
     const navLink = (n) => el("a", { href: n.href, "aria-current": n.id === active ? "page" : null }, icon(n.icon), el("span", null, n.label));

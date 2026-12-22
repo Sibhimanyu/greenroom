@@ -19,11 +19,14 @@
     const title = el("input", { class: "field", id: "pt", type: "text", maxlength: "120", value: p ? p.title : "", placeholder: "Optics, week 3", autocomplete: "off" });
     const day = new Date(); day.setDate(day.getDate() + 1); day.setMinutes(0, 0, 0);
     const at = el("input", { class: "field", id: "pa", type: "datetime-local", value: R.toLocalInput(p && p.plannedAt ? p.plannedAt : day.getTime()) });
-    const hostF = window.GreenroomPeopleField.create({ id: "ph", label: "Host", placeholder: "You, or type a name", value: p && p.host ? p.host.email : "" }), host = hostF.input;   // people-picker.md P13
+    const hostF = window.GreenroomPeopleField.create({ id: "ph", label: "Host", placeholder: "Type a name", value: p && p.host ? p.host.email : Sh.myEmail || "" }), host = hostF.input;   // people-picker.md P13
+    // You host unless you change it: your own address is shown (the server reads it, or an empty box, as "you"). One click selects it to type over.
+    host.addEventListener("focus", () => host.select());
+    host.addEventListener("blur", () => { if (!host.value.trim()) hostF.setValue(Sh.myEmail || ""); });
     const msg = el("p", { class: "msg", role: "status" });
     const go = el("button", { class: "btn primary", type: "submit" }, p ? "Save" : "Schedule");
     const form = el("form", { class: "pl-form", novalidate: true },
-      el("div", null, el("label", { class: "label", for: "pt" }, "Name"), title), el("div", null, el("label", { class: "label", for: "pa" }, "Date and time"), at), el("div", null, el("label", { class: "label", for: "ph" }, "Host"), hostF.root, el("p", { class: "pl-help" }, "Leave it empty and you host. Or type the email of the person who will start it from Greenroom on their Mac. They get an email, and can invite people and see who is coming.")), msg,
+      el("div", null, el("label", { class: "label", for: "pt" }, "Name"), title), el("div", null, el("label", { class: "label", for: "pa" }, "Date and time"), at), el("div", null, el("label", { class: "label", for: "ph" }, "Host"), hostF.root, el("p", { class: "pl-help" }, "Someone else hosting? They get an email with the details.")), msg,
       el("div", { class: "row end" }, el("button", { class: "btn ghost", type: "button", id: "px" }, "Not now"), go));
     form.querySelector("#px").addEventListener("click", close);
     form.addEventListener("submit", async (e) => {

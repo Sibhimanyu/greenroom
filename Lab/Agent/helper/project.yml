@@ -57,9 +57,11 @@ targets:
         INFOPLIST_KEY_NSHumanReadableCopyright: ""
         INFOPLIST_KEY_NSCameraUsageDescription: Greenroom Lab sends this device's camera picture to the control room during a test session.
         INFOPLIST_KEY_NSMicrophoneUsageDescription: Greenroom Lab sends this device's microphone to the control room during a test session.
+        INFOPLIST_KEY_NSAppleEventsUsageDescription: Greenroom Lab logs this Mac out when the control room asks.
+        INFOPLIST_KEY_NSDownloadsFolderUsageDescription: Greenroom Lab moves downloaded files into a dated folder when the control room prepares this Mac for a test.
         CODE_SIGN_ENTITLEMENTS: Support/helper.entitlements
-        MARKETING_VERSION: "0.1.3"
-        CURRENT_PROJECT_VERSION: "4"
+        MARKETING_VERSION: "0.1.4"
+        CURRENT_PROJECT_VERSION: "5"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
 
@@ -74,6 +76,8 @@ targets:
       - path: Sources/Media
       - path: Sources/Platform/HelperPlatform.swift
       - path: Sources/Platform/SyntheticPlatform.swift
+      - path: Sources/Platform/HelperMachine.swift
+      - path: Sources/HelperController+Commands.swift
       # The card's content and its off-screen render (no window needed), tested and rendered by HelperCardTests.
       - path: Sources/Platform/HelperCardViews.swift
       - path: Sources/Platform/HelperCardRender.swift

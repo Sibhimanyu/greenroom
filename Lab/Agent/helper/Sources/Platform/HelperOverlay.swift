@@ -28,6 +28,14 @@ final class HelperOverlay: OverlayPresenting {
     private var sessionShown = false
     private var cardUp = false
     private var sceneUp = false
+    private var displayID: UInt32?
+
+    func setDisplay(_ id: UInt32?) {
+        onMain {
+            self.displayID = id
+            if self.panel?.isVisible == true { self.layout() }
+        }
+    }
 
     var windowID: UInt32 {
         var id: UInt32 = 0
@@ -122,7 +130,7 @@ final class HelperOverlay: OverlayPresenting {
     }
 
     private func layout() {
-        guard let panel, let screen = Self.capturedScreen() else { return }
+        guard let panel, let screen = Self.capturedScreen(displayID) else { return }
         panel.setFrame(screen.frame, display: true)
         redraw()
         cards?.relayout()
@@ -134,9 +142,9 @@ final class HelperOverlay: OverlayPresenting {
         canvas?.needsDisplay = true
     }
 
-    /// The NSScreen of the display the helper captures (the main display).
-    static func capturedScreen() -> NSScreen? {
-        let id = CGMainDisplayID()
+    /// The NSScreen of the display the helper captures (the main display unless the host chose another).
+    static func capturedScreen(_ selected: UInt32? = nil) -> NSScreen? {
+        let id = selected ?? CGMainDisplayID()
         return NSScreen.screens.first { ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID) == id } ?? NSScreen.main
     }
 }

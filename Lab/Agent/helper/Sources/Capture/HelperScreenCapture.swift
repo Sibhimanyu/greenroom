@@ -29,7 +29,9 @@ final class HelperScreenCapture: NSObject, PictureSource, SCStreamOutput, SCStre
     private var onFrame: ((CVPixelBuffer, Double) -> Void)?
     private var onState: ((HelperCaptureStatus, String?) -> Void)?
 
-    init(excludingWindow: @escaping () -> UInt32?) { self.excludingWindow = excludingWindow }
+    private let displayID: UInt32?
+
+    init(displayID: UInt32? = nil, excludingWindow: @escaping () -> UInt32?) { self.displayID = displayID; self.excludingWindow = excludingWindow }
 
     func start(maxDimension: Int?, fps: Int, onFrame: @escaping (CVPixelBuffer, Double) -> Void, onState: @escaping (HelperCaptureStatus, String?) -> Void) {
         lock.lock(); wanted = true; self.onFrame = onFrame; self.onState = onState; lock.unlock()
@@ -41,7 +43,7 @@ final class HelperScreenCapture: NSObject, PictureSource, SCStreamOutput, SCStre
         let content: SCShareableContent
         do { content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true) }
         catch { onState?(.denied, Self.permissionMessage); return }
-        guard let display = content.displays.first(where: { $0.displayID == CGMainDisplayID() }) ?? content.displays.first else {
+        guard let display = content.displays.first(where: { $0.displayID == (displayID ?? CGMainDisplayID()) }) ?? content.displays.first else {
             onState?(.unavailable, "No screen was found to capture."); return
         }
         // The overlay panel was shown just before this; ScreenCaptureKit can need a moment to list it.

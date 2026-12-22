@@ -12,9 +12,12 @@ import Foundation
 final class RealPlatform: HelperPlatform {
     let permissionSetup = HelperSetupCoordinator()
     var setup: PermissionSetup { permissionSetup }
-    var helperVersion: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.3" }
+    var helperVersion: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.4" }
 
-    var displayFrame: CGRect { CGDisplayBounds(CGMainDisplayID()) }
+    let machine: MachineControls = RealMachine()
+    var selectedDisplayID: UInt32?
+    var capturedDisplayID: UInt32 { selectedDisplayID ?? CGMainDisplayID() }
+    var displayFrame: CGRect { CGDisplayBounds(capturedDisplayID) }
     var displayPixels: CGSize { CGSize(width: CGDisplayPixelsWide(CGMainDisplayID()), height: CGDisplayPixelsHigh(CGMainDisplayID())) }
 
     /// What the helper can do at all; whether each permission is granted shows up later, as `capture.state`.
@@ -22,10 +25,14 @@ final class RealPlatform: HelperPlatform {
         HelperCapabilities(screen: true, camera: true, mic: true, speaker: true, overlay: true, inputLog: true, inputInject: true)
     }
 
-    func makeScreen(excludingWindow: @escaping () -> UInt32?) -> PictureSource { HelperScreenCapture(excludingWindow: excludingWindow) }
+    func makeScreen(excludingWindow: @escaping () -> UInt32?) -> PictureSource { HelperScreenCapture(displayID: selectedDisplayID, excludingWindow: excludingWindow) }
     func makeCamera() -> PictureSource { HelperCameraCapture() }
     func makeMic() -> MicSource { HelperMicCapture() }
-    func makeOverlay() -> OverlayPresenting { HelperOverlay() }
+    func makeOverlay() -> OverlayPresenting {
+        let overlay = HelperOverlay()
+        if selectedDisplayID != nil { overlay.setDisplay(selectedDisplayID) }
+        return overlay
+    }
     func makeInputLogger() -> InputLogging { HelperInputLogger() }
     func makeInjector() -> InputInjecting { HelperInputInjector() }
     func makeSpeaker() -> TalkPlaying { HelperSpeaker() }

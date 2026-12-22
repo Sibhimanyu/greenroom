@@ -37,6 +37,12 @@ protocol OverlayPresenting: AnyObject {
     func showCalibration(_ scene: CalibrationScene?)
     /// The overlay's CGWindowID (0 when it has none).
     var windowID: UInt32 { get }
+    /// Draw on this display (nil: the main one).
+    func setDisplay(_ id: UInt32?)
+}
+
+extension OverlayPresenting {
+    func setDisplay(_ id: UInt32?) {}
 }
 
 /// One thing the tester did.
@@ -109,6 +115,11 @@ protocol HelperPlatform: AnyObject {
     var setup: PermissionSetup { get }
     /// The captured display in global points, and in pixels.
     var displayFrame: CGRect { get }
+    /// The display the host chose with `display.select` (nil: the main one).
+    var selectedDisplayID: UInt32? { get set }
+    /// The one being captured.
+    var capturedDisplayID: UInt32 { get }
+    var machine: MachineControls { get }
     var displayPixels: CGSize { get }
     var capabilities: HelperCapabilities { get }
     var helperVersion: String { get }

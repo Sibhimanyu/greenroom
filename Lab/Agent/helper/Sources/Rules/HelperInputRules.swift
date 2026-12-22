@@ -112,6 +112,8 @@ enum InjectAction: Equatable {
     /// Wheel deltas in lines, already in CGEvent's sense (positive wheel1 scrolls up).
     case scroll(at: CGPoint, wheelY: Int32, wheelX: Int32)
     case key(code: CGKeyCode, down: Bool, flags: CGEventFlags)
+    /// Characters typed as themselves (`input.type_text`), whatever the keyboard layout.
+    case unicode(String)
 }
 
 enum InjectRules {

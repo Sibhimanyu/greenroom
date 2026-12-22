@@ -133,6 +133,13 @@ final class HelperInputInjector: InputInjecting {
                 let e = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: down)
                 e?.flags = flags
                 emit(e)
+            case .unicode(let text):
+                let units = Array(text.utf16)
+                for down in [true, false] {
+                    let e = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: down)
+                    e?.keyboardSetUnicodeString(stringLength: units.count, unicodeString: units)
+                    emit(e)
+                }
             }
         }
     }

@@ -12,6 +12,9 @@ final class HelperControllerTests: XCTestCase {
         let fakeSetup = SyntheticSetup()
         var setup: PermissionSetup { fakeSetup }
         var displayFrame: CGRect { inner.displayFrame }
+        var selectedDisplayID: UInt32? { get { inner.selectedDisplayID } set { inner.selectedDisplayID = newValue } }
+        var capturedDisplayID: UInt32 { inner.capturedDisplayID }
+        var machine: MachineControls { inner.machine }
         var displayPixels: CGSize { inner.displayPixels }
         var capabilities: HelperCapabilities { inner.capabilities }
         var helperVersion: String { "test" }

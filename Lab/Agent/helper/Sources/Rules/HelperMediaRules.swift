@@ -20,6 +20,9 @@ enum VideoSizeRules {
 
     static let defaultFPS = 30
     static func clampedFPS(_ fps: Int?) -> Int { min(60, max(1, fps ?? defaultFPS)) }
+    /// A preview is slow and small whatever was asked (the service clamps the same way).
+    static func previewFPS(_ fps: Int?) -> Int { min(5, max(1, fps ?? 3)) }
+    static func previewDimension(_ side: Int?) -> Int { min(960, side ?? 640) }
 }
 
 enum HelperAVCC {

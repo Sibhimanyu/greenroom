@@ -2,10 +2,10 @@ import XCTest
 
 /// The wire contract. `tests/fixtures/helper_ipc.json` is also parsed by the Rust side (tests/helper_fixture.rs).
 final class HelperMessagesTests: XCTestCase {
-    private func fixture() throws -> [String: Any] {
+    private func fixture(_ name: String = "helper_ipc") throws -> [String: Any] {
         let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent()   // Tests/
             .deletingLastPathComponent().deletingLastPathComponent()            // Lab/Agent
-            .appendingPathComponent("tests/fixtures/helper_ipc.json")
+            .appendingPathComponent("tests/fixtures/\(name).json")
         return try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
     }
 
@@ -24,8 +24,9 @@ final class HelperMessagesTests: XCTestCase {
     }
 
     func testEveryHelperToServiceMessageRoundTrips() throws {
-        let items = try XCTUnwrap(try fixture()["from_helper"] as? [Any])
-        XCTAssertGreaterThanOrEqual(items.count, 15)
+        var items = try XCTUnwrap(try fixture()["from_helper"] as? [Any])
+        items += try XCTUnwrap(try fixture("helper_ipc_controls")["from_helper"] as? [Any])
+        XCTAssertGreaterThanOrEqual(items.count, 25)
         for item in items { try roundTrip(FromHelper.self, item) }
     }
 

@@ -46,7 +46,11 @@ final class SyntheticSetup: PermissionSetup {
 
 final class SyntheticPlatform: HelperPlatform {
     let setup: PermissionSetup = SyntheticSetup()
-    var displayFrame = CGRect(x: 0, y: 0, width: 1440, height: 900)
+    let synthetic = SyntheticMachine()
+    var machine: MachineControls { synthetic }
+    var selectedDisplayID: UInt32?
+    var capturedDisplayID: UInt32 { selectedDisplayID ?? 1 }
+    var displayFrame: CGRect { selectedDisplayID == 2 ? CGRect(x: 1440, y: 0, width: 1920, height: 1080) : CGRect(x: 0, y: 0, width: 1440, height: 900) }
     var displayPixels = CGSize(width: 2880, height: 1800)
     var helperVersion: String { "0.1.0-selftest" }
     var capabilities: HelperCapabilities {

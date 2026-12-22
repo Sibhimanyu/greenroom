@@ -98,6 +98,11 @@ enum HostMessage: Equatable {
     case deviceSetBrightness(level: Double)
     /// Helper to host: the levels now. A value this Mac has no control for is absent.
     case deviceLevels(volume: Double?, muted: Bool?, brightness: Double?)
+    /// Host to helper (6.14), helper to host (6.14 to 6.17).
+    case command(CommandRequest)
+    case commandResult(CommandOutcome)
+    case testProgress(StepProgress)
+    case deviceInfo(SystemDetails)
     case other(type: String)
 }
 
@@ -162,6 +167,10 @@ extension HostMessage: Codable {
         case "device.levels":
             self = .deviceLevels(volume: try c.decodeIfPresent(Double.self, forKey: key("volume")), muted: try c.decodeIfPresent(Bool.self, forKey: key("muted")),
                                  brightness: try c.decodeIfPresent(Double.self, forKey: key("brightness")))
+        case "command": self = .command(try CommandRequest(from: decoder))
+        case "command.result": self = .commandResult(try CommandOutcome(from: decoder))
+        case "test.progress": self = .testProgress(try StepProgress(from: decoder))
+        case "device.info": self = .deviceInfo(try SystemDetails(from: decoder))
         default: self = .other(type: type)
         }
     }
@@ -205,6 +214,10 @@ extension HostMessage: Codable {
         case let .deviceSetBrightness(level): try put("type", "device.set_brightness"); try put("level", level)
         case let .deviceLevels(volume, muted, brightness):
             try put("type", "device.levels"); try putIf("volume", volume); try putIf("muted", muted); try putIf("brightness", brightness)
+        case let .command(r): try put("type", "command"); try r.encode(to: encoder)
+        case let .commandResult(r): try put("type", "command.result"); try r.encode(to: encoder)
+        case let .testProgress(p): try put("type", "test.progress"); try p.encode(to: encoder)
+        case let .deviceInfo(i): try put("type", "device.info"); try i.encode(to: encoder)
         case let .other(type): try put("type", type)
         }
     }
@@ -226,7 +239,7 @@ enum HelperPairingState: String, Codable, Equatable {
 /// Service to helper.
 enum ToHelper: Equatable {
     case serviceHello(v: Int)
-    case captureStart(sessionID: String, screen: Bool, camera: Bool, mic: Bool, fps: Int?, maxDimension: Int?, agentClockUS: UInt64)
+    case captureStart(sessionID: String, screen: Bool, camera: Bool, mic: Bool, fps: Int?, maxDimension: Int?, agentClockUS: UInt64, preview: Bool = false)
     case captureStop
     case keyframe(stream: String)
     case forward(HostMessage)
@@ -239,6 +252,8 @@ enum ToHelper: Equatable {
     case identify(deviceName: String, testerLabel: String)
     /// Open the "Allow Greenroom Lab on this Mac" window (ignored during a session, and when nothing is missing).
     case setupShow
+    /// The control host is gone and no session runs: let go of anything held for it (keep awake).
+    case hostGone
     /// This Mac's name on the lab network and whether a control room is paired with it (the set-up window's step 2).
     case deviceState(name: String, paired: Bool)
 }
@@ -253,7 +268,7 @@ extension ToHelper: Codable {
             self = .captureStart(sessionID: try c.decode(String.self, forKey: key("session_id")), screen: try c.decode(Bool.self, forKey: key("screen")),
                                  camera: try c.decode(Bool.self, forKey: key("camera")), mic: try c.decode(Bool.self, forKey: key("mic")),
                                  fps: try c.decodeIfPresent(Int.self, forKey: key("fps")), maxDimension: try c.decodeIfPresent(Int.self, forKey: key("max_dimension")),
-                                 agentClockUS: try c.decode(UInt64.self, forKey: key("agent_clock_us")))
+                                 agentClockUS: try c.decode(UInt64.self, forKey: key("agent_clock_us")), preview: try c.decodeIfPresent(Bool.self, forKey: key("preview")) ?? false)
         case "capture.stop": self = .captureStop
         case "keyframe": self = .keyframe(stream: try c.decode(String.self, forKey: key("stream")))
         case "forward": self = .forward(try c.decode(HostMessage.self, forKey: key("message")))
@@ -264,6 +279,7 @@ extension ToHelper: Codable {
         case "pairing.update":
             self = .pairingUpdate(state: try c.decode(HelperPairingState.self, forKey: key("state")), triesLeft: try c.decodeIfPresent(Int.self, forKey: key("tries_left")))
         case "setup.show": self = .setupShow
+        case "host.gone": self = .hostGone
         case "device.state": self = .deviceState(name: try c.decode(String.self, forKey: key("name")), paired: try c.decode(Bool.self, forKey: key("paired")))
         case "identify":
             self = .identify(deviceName: try c.decode(String.self, forKey: key("device_name")), testerLabel: try c.decodeIfPresent(String.self, forKey: key("tester_label")) ?? "")
@@ -277,9 +293,10 @@ extension ToHelper: Codable {
         func put<T: Encodable>(_ k: String, _ v: T) throws { try c.encode(v, forKey: DynamicKey(k)) }
         switch self {
         case let .serviceHello(v): try put("type", "service.hello"); try put("v", v)
-        case let .captureStart(sessionID, screen, camera, mic, fps, maxDimension, clock):
+        case let .captureStart(sessionID, screen, camera, mic, fps, maxDimension, clock, preview):
             try put("type", "capture.start"); try put("session_id", sessionID); try put("screen", screen); try put("camera", camera); try put("mic", mic)
             try put("fps", fps); try put("max_dimension", maxDimension); try put("agent_clock_us", clock)   // None is `null`, as serde writes it
+            if preview { try put("preview", true) }
         case .captureStop: try put("type", "capture.stop")
         case let .keyframe(stream): try put("type", "keyframe"); try put("stream", stream)
         case let .forward(message): try put("type", "forward"); try put("message", message)
@@ -290,6 +307,7 @@ extension ToHelper: Codable {
             try put("type", "pairing.update"); try put("state", state)
             if let triesLeft { try put("tries_left", triesLeft) }
         case .setupShow: try put("type", "setup.show")
+        case .hostGone: try put("type", "host.gone")
         case let .deviceState(name, paired): try put("type", "device.state"); try put("name", name); try put("paired", paired)
         case let .identify(deviceName, testerLabel):
             try put("type", "identify"); try put("device_name", deviceName); try put("tester_label", testerLabel)
@@ -344,6 +362,8 @@ enum FromHelper: Equatable {
     case permissions(HelperPermissions)
     /// The tester typed a new name for this Mac.
     case rename(name: String)
+    /// The command names this Mac can carry out.
+    case controls([String])
 }
 
 extension FromHelper: Codable {
@@ -361,6 +381,7 @@ extension FromHelper: Codable {
         case "stream.text": self = .streamText(stream: try c.decode(String.self, forKey: key("stream")), text: try c.decode(HelperMediaText.self, forKey: key("text")))
         case "helper.permissions": self = .permissions(try HelperPermissions(from: decoder))
         case "device.rename": self = .rename(name: try c.decode(String.self, forKey: key("name")))
+        case "helper.controls": self = .controls(try c.decode([String].self, forKey: key("controls")))
         case "relay": self = .relay(try c.decode(HostMessage.self, forKey: key("message")))
         case let other:
             throw DecodingError.dataCorruptedError(forKey: key("type"), in: c, debugDescription: "unknown helper message \(other)")
@@ -381,6 +402,7 @@ extension FromHelper: Codable {
         case let .relay(message): try put("type", "relay"); try put("message", message)
         case let .permissions(p): try put("type", "helper.permissions"); try p.encode(to: encoder)
         case let .rename(name): try put("type", "device.rename"); try put("name", name)
+        case let .controls(list): try put("type", "helper.controls"); try put("controls", list)
         }
     }
 }
@@ -393,5 +415,207 @@ enum HelperJSON {
         let e = JSONEncoder()
         e.outputFormatting = [.withoutEscapingSlashes]
         return String(decoding: (try? e.encode(value)) ?? Data("{}".utf8), as: UTF8.self)
+    }
+}
+
+// MARK: - Machine controls (PROTOCOL.md 6.14 to 6.17)
+//
+// Here, not in their own file: the host project (Lab/project.yml) compiles this file by name.
+
+
+/// The body of `command`.
+struct CommandRequest: Codable, Equatable {
+    var requestID: String
+    var name: String
+    var on: Bool? = nil
+    var mode: String? = nil
+    var device: String? = nil
+    var level: Double? = nil
+    var displayID: UInt32? = nil
+    var bundleID: String? = nil
+    var url: String? = nil
+    var text: String? = nil
+    var confirm: String? = nil
+    var preset: PreparePreset? = nil
+    var after: AfterTest? = nil
+
+    enum CodingKeys: String, CodingKey {
+        case requestID = "request_id"
+        case name, on, mode, device, level
+        case displayID = "display_id"
+        case bundleID = "bundle_id"
+        case url, text, confirm, preset, after
+    }
+}
+
+/// `test.prepare`.
+struct PreparePreset: Codable, Equatable {
+    var quitApps = false
+    var skipUnsaved = true
+    var keep: [String]? = nil
+    var dnd = false
+    var volume: Double? = nil
+    var brightness: Double? = nil
+    var hideDesktopIcons = false
+    var openApp: String? = nil
+    var openURL: String? = nil
+    var keepAwake = false
+    var emptyDownloads = false
+
+    enum CodingKeys: String, CodingKey {
+        case quitApps = "quit_apps", skipUnsaved = "skip_unsaved", keep, dnd, volume, brightness
+        case hideDesktopIcons = "hide_desktop_icons", openApp = "open_app", openURL = "open_url"
+        case keepAwake = "keep_awake", emptyDownloads = "empty_downloads"
+    }
+
+    init(quitApps: Bool = false, skipUnsaved: Bool = true, keep: [String]? = nil, dnd: Bool = false, volume: Double? = nil, brightness: Double? = nil,
+         hideDesktopIcons: Bool = false, openApp: String? = nil, openURL: String? = nil, keepAwake: Bool = false, emptyDownloads: Bool = false) {
+        self.quitApps = quitApps; self.skipUnsaved = skipUnsaved; self.keep = keep; self.dnd = dnd; self.volume = volume; self.brightness = brightness
+        self.hideDesktopIcons = hideDesktopIcons; self.openApp = openApp; self.openURL = openURL; self.keepAwake = keepAwake; self.emptyDownloads = emptyDownloads
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        func flag(_ k: CodingKeys, _ d: Bool = false) throws -> Bool { try c.decodeIfPresent(Bool.self, forKey: k) ?? d }
+        quitApps = try flag(.quitApps)
+        skipUnsaved = try flag(.skipUnsaved, true)
+        keep = try c.decodeIfPresent([String].self, forKey: .keep)
+        dnd = try flag(.dnd)
+        volume = try c.decodeIfPresent(Double.self, forKey: .volume)
+        brightness = try c.decodeIfPresent(Double.self, forKey: .brightness)
+        hideDesktopIcons = try flag(.hideDesktopIcons)
+        openApp = try c.decodeIfPresent(String.self, forKey: .openApp)
+        openURL = try c.decodeIfPresent(String.self, forKey: .openURL)
+        keepAwake = try flag(.keepAwake)
+        emptyDownloads = try flag(.emptyDownloads)
+    }
+}
+
+/// `test.finish`.
+struct AfterTest: Codable, Equatable {
+    var quitApps: [String]? = nil
+    var dndOff = false
+    var releaseKeepAwake = false
+    var showDesktopIcons = false
+
+    enum CodingKeys: String, CodingKey {
+        case quitApps = "quit_apps", dndOff = "dnd_off", releaseKeepAwake = "release_keep_awake", showDesktopIcons = "show_desktop_icons"
+    }
+
+    init(quitApps: [String]? = nil, dndOff: Bool = false, releaseKeepAwake: Bool = false, showDesktopIcons: Bool = false) {
+        self.quitApps = quitApps; self.dndOff = dndOff; self.releaseKeepAwake = releaseKeepAwake; self.showDesktopIcons = showDesktopIcons
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        quitApps = try c.decodeIfPresent([String].self, forKey: .quitApps)
+        dndOff = try c.decodeIfPresent(Bool.self, forKey: .dndOff) ?? false
+        releaseKeepAwake = try c.decodeIfPresent(Bool.self, forKey: .releaseKeepAwake) ?? false
+        showDesktopIcons = try c.decodeIfPresent(Bool.self, forKey: .showDesktopIcons) ?? false
+    }
+}
+
+struct RunningApp: Codable, Equatable {
+    var bundleID: String?
+    var name: String
+    var pid: Int32
+    var active: Bool
+    var hidden: Bool
+    /// Unsaved changes; nil: not known.
+    var unsaved: Bool?
+    enum CodingKeys: String, CodingKey {
+        case bundleID = "bundle_id", name, pid, active, hidden, unsaved
+    }
+}
+
+struct AudioOutput: Codable, Equatable {
+    var id: String
+    var name: String
+    var current: Bool
+}
+
+/// The body of `command.result`.
+struct CommandOutcome: Codable, Equatable {
+    var requestID: String
+    var name: String
+    var ok: Bool
+    var code: String? = nil
+    var reason: String? = nil
+    var apps: [RunningApp]? = nil
+    var outputs: [AudioOutput]? = nil
+    var text: String? = nil
+    enum CodingKeys: String, CodingKey {
+        case requestID = "request_id", name, ok, code, reason, apps, outputs, text
+    }
+}
+
+enum StepStatus: String, Codable { case ok, skipped, failed }
+
+/// `test.progress`.
+struct StepProgress: Codable, Equatable {
+    var requestID: String
+    var phase: String
+    var step: String
+    var status: StepStatus
+    var index: Int
+    var total: Int
+    var reason: String? = nil
+    var app: String? = nil
+    enum CodingKeys: String, CodingKey {
+        case requestID = "request_id", phase, step, status, index, total, reason, app
+    }
+}
+
+struct DisplayDetails: Codable, Equatable {
+    var id: UInt32
+    var width: Int
+    var height: Int
+    var pixelWidth: Int
+    var pixelHeight: Int
+    var scale: Double
+    var main: Bool
+    var builtin: Bool
+    enum CodingKeys: String, CodingKey {
+        case id, width, height, pixelWidth = "pixel_width", pixelHeight = "pixel_height", scale, main, builtin
+    }
+}
+
+struct WifiDetails: Codable, Equatable {
+    var ssid: String? = nil
+    var rssiDBm: Int? = nil
+    var noiseDBm: Int? = nil
+    var txRateMbps: Int? = nil
+    enum CodingKeys: String, CodingKey {
+        case ssid, rssiDBm = "rssi_dbm", noiseDBm = "noise_dbm", txRateMbps = "tx_rate_mbps"
+    }
+}
+
+/// The helper's half of `device.info` (the service adds the MAC address, the controller and the login window).
+struct SystemDetails: Codable, Equatable {
+    var modelName: String? = nil
+    var modelID: String? = nil
+    var chip: String? = nil
+    var memoryBytes: UInt64? = nil
+    var osVersion: String? = nil
+    var diskFreeBytes: UInt64? = nil
+    var diskTotalBytes: UInt64? = nil
+    var batteryPercent: Int? = nil
+    var charging: Bool? = nil
+    var onAC: Bool? = nil
+    var wifi: WifiDetails? = nil
+    var displays: [DisplayDetails]? = nil
+    var capturedDisplay: UInt32? = nil
+    var screenLocked: Bool? = nil
+    var onConsole: Bool? = nil
+    var secureInput: Bool? = nil
+    var appearance: String? = nil
+    var nightShift: Bool? = nil
+    var keepAwake: Bool? = nil
+    var inputVolume: Double? = nil
+    enum CodingKeys: String, CodingKey {
+        case modelName = "model_name", modelID = "model_id", chip, memoryBytes = "memory_bytes", osVersion = "os_version"
+        case diskFreeBytes = "disk_free_bytes", diskTotalBytes = "disk_total_bytes", batteryPercent = "battery_percent", charging, onAC = "on_ac"
+        case wifi, displays, capturedDisplay = "captured_display", screenLocked = "screen_locked", onConsole = "on_console"
+        case secureInput = "secure_input", appearance, nightShift = "night_shift", keepAwake = "keep_awake", inputVolume = "input_volume"
     }
 }

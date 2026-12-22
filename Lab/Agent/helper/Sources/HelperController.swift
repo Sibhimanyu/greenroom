@@ -25,10 +25,21 @@ final class HelperController {
     /// whether the message was queued.
     typealias Sender = (HelperFrame, _ droppable: Bool) -> Bool
 
-    private let platform: HelperPlatform
+    let platform: HelperPlatform
     private let send: Sender
     private let log: (String) -> Void
-    private let q = DispatchQueue(label: "greenroom.lab.helper.controller")
+    let q = DispatchQueue(label: "greenroom.lab.helper.controller")
+    // Machine controls (HelperController+Commands.swift).
+    let commandQueue = DispatchQueue(label: "greenroom.lab.helper.commands")
+    let prepareQueue = DispatchQueue(label: "greenroom.lab.helper.prepare")
+    var preparing = false
+    let cancelPrepare = SharedFlag()
+    var lastInfo: SystemDetails?
+    var infoTimer: DispatchSourceTimer?
+    /// A test session (a preview is not one).
+    var hasSession: Bool { session.map { !$0.preview } ?? false }
+    /// The injector, only while the host has control.
+    var activeInjector: InputInjecting? { gate.isActive ? injector : nil }
 
     private var overlay: OverlayPresenting?
     private var board = MarkBoard()
@@ -86,6 +97,8 @@ final class HelperController {
         let clock: AgentClockMap
         let fps: Int
         let maxDimension: Int?
+        /// Screen only: no camera, microphone, input log, overlay or anything else on the tester's screen.
+        let preview: Bool
         var pictures: [HelperStream: PicturePipe] = [:]
         var mic: MicSource?
         var micBlocker = OpusBlocker()
@@ -94,7 +107,9 @@ final class HelperController {
         var logger: InputLogging?
         /// The input tap is running, so Esc can be heard (and skips a calibration).
         var escapeWorks = false
-        init(id: String, clock: AgentClockMap, fps: Int, maxDimension: Int?) { self.id = id; self.clock = clock; self.fps = fps; self.maxDimension = maxDimension }
+        init(id: String, clock: AgentClockMap, fps: Int, maxDimension: Int?, preview: Bool) {
+            self.id = id; self.clock = clock; self.fps = fps; self.maxDimension = maxDimension; self.preview = preview
+        }
     }
 
     init(platform: HelperPlatform, log: @escaping (String) -> Void = { _ in }, send: @escaping Sender, talkLingerSeconds: Double = TalkRules.lingerSeconds,
@@ -128,7 +143,7 @@ final class HelperController {
     }
 
     /// The socket closed: nobody is listening, so nothing keeps running.
-    func linkClosed() { q.sync { self.stopLevels(); self.stopEverything(announce: false); self.hidePairing(); self.clearTransient() } }
+    func linkClosed() { q.sync { self.stopControls(); self.stopLevels(); self.stopEverything(announce: false); self.hidePairing(); self.clearTransient() } }
 
     // MARK: Messages (controller queue)
 
@@ -140,13 +155,25 @@ final class HelperController {
                 displayWidth: Int(platform.displayPixels.width), displayHeight: Int(platform.displayPixels.height)))), false)
             sendText(.permissions(platform.setup.permissions))
             startLevels()
-        case let .captureStart(sessionID, screen, camera, mic, fps, maxDimension, agentClock):
-            startCapture(id: sessionID, screen: screen, camera: camera, mic: mic, fps: fps, maxDimension: maxDimension, agentClockUS: agentClock)
+            startControls()
+        case let .captureStart(sessionID, screen, camera, mic, fps, maxDimension, agentClock, preview):
+            startCapture(id: sessionID, screen: screen, camera: camera, mic: mic, fps: fps, maxDimension: maxDimension, agentClockUS: agentClock, preview: preview)
         case .captureStop:
+            // The end of a preview is not the end of a session: what was set up for a test stays.
+            let wasSession = hasSession
             stopEverything(announce: true)
+            if wasSession {
+                releaseKeepAwake()
+                if platform.selectedDisplayID != nil { selectDisplay(nil) }
+            }
+            sendInfo()
+        case .hostGone:
+            releaseKeepAwake()
         case .keyframe(let name):
             guard let stream = HelperStream(jsonName: name) else { return }
             session?.pictures[stream]?.encoder?.requestKeyframe()
+        case .forward(.command(let request)):
+            handleCommand(request)
         case .forward(let host):
             forward(host)
         case let .pairingShow(code, hostName, expiresAt):
@@ -154,7 +181,7 @@ final class HelperController {
         case let .deviceState(name, paired):
             platform.setup.setDevice(name: name, paired: paired)
         case .setupShow:
-            if session == nil { platform.setup.show() }     // never during a session
+            if !hasSession { platform.setup.show() }     // never during a session
         case .pairingHide:
             hidePairing()
         case let .pairingUpdate(state, triesLeft):
@@ -246,15 +273,17 @@ final class HelperController {
 
     // MARK: Capture
 
-    private func startCapture(id: String, screen: Bool, camera: Bool, mic: Bool, fps: Int?, maxDimension: Int?, agentClockUS: UInt64) {
+    private func startCapture(id: String, screen: Bool, camera: Bool, mic: Bool, fps: Int?, maxDimension: Int?, agentClockUS: UInt64, preview: Bool) {
         stopEverything(announce: false)
         let now = CMClockGetTime(CMClockGetHostTimeClock()).seconds
-        let s = Session(id: id, clock: AgentClockMap(agentAtAnchorUS: agentClockUS, anchorHostSeconds: now), fps: VideoSizeRules.clampedFPS(fps), maxDimension: maxDimension)
+        let s = Session(id: id, clock: AgentClockMap(agentAtAnchorUS: agentClockUS, anchorHostSeconds: now),
+                        fps: preview ? VideoSizeRules.previewFPS(fps) : VideoSizeRules.clampedFPS(fps),
+                        maxDimension: preview ? VideoSizeRules.previewDimension(maxDimension) : maxDimension, preview: preview)
         session = s
-        platform.setup.setSessionActive(true)          // closes the setup window before anything is captured
+        if !preview { platform.setup.setSessionActive(true) }          // closes the setup window before anything is captured
         let caps = platform.capabilities
 
-        if caps.overlay {
+        if caps.overlay && !preview {
             let o = overlay ?? platform.makeOverlay()
             overlay = o
             o.show()
@@ -263,15 +292,15 @@ final class HelperController {
             if caps.screen { startPicture(.screen, in: s, device: "screen", source: platform.makeScreen(excludingWindow: { [weak self] in self?.overlay?.windowID })) }
             else { report("screen", .unavailable, "This device cannot capture its screen.") }
         }
-        if camera {
+        if camera && !preview {
             if caps.camera { startPicture(.camera, in: s, device: "camera", source: platform.makeCamera()) }
             else { report("camera", .unavailable, "This device has no camera helper.") }
         }
-        if mic {
+        if mic && !preview {
             if caps.mic { startMic(in: s) }
             else { report("mic", .unavailable, "This device cannot capture its microphone.") }
         }
-        if caps.inputLog { startInputLog(in: s) }
+        if caps.inputLog && !preview { startInputLog(in: s) }
         startIdleTimer()
     }
 
@@ -308,7 +337,7 @@ final class HelperController {
         pipe.encoder?.encode(pixels, hostSeconds: hostSeconds)
     }
 
-    private func sendText(_ m: FromHelper) { _ = send(.text(HelperJSON.encode(m)), false) }
+    func sendText(_ m: FromHelper) { _ = send(.text(HelperJSON.encode(m)), false) }
 
     private func startMic(in s: Session) {
         guard let opus = OpusEncoder() else { report("mic", .unavailable, "The Opus encoder is not available."); sendText(.streamText(stream: "mic", text: .audioOff(reason: "unsupported"))); return }
@@ -428,23 +457,56 @@ final class HelperController {
         sentLevels = nil
     }
 
-    private func publishLevels() {
+    func publishLevels() {
         let now = platform.readLevels()
         guard LevelRules.changed(from: sentLevels, to: now) else { return }
         sentLevels = now
         sendText(.relay(now.message))
     }
 
+    // MARK: Which display
+
+    /// Streams another display (nil: the main one). The stream restarts with a new `config`; marks, input and the
+    /// click log follow.
+    func selectDisplay(_ id: UInt32?) {
+        platform.selectedDisplayID = id
+        overlay?.setDisplay(id)
+        guard let s = session else { return }
+        if let old = s.pictures.removeValue(forKey: .screen) {
+            old.source.stop()
+            old.encoder?.flush()
+            old.encoder?.invalidate()
+            startPicture(.screen, in: s, device: "screen", source: platform.makeScreen(excludingWindow: { [weak self] in self?.overlay?.windowID }))
+        }
+        if let logger = s.logger {
+            logger.stop()
+            startInputLog(in: s)
+            if let run = gaze, run.canSkip {
+                s.logger?.listenForEscape { [weak self, weak run] in
+                    self?.q.async { if let self, let run, self.gaze === run { self.endGaze(.skipped) } }
+                }
+            }
+        }
+    }
+
     // MARK: Forwarded host messages
 
     private func forward(_ m: HostMessage) {
+        // In a preview the tester's Mac is only looked at (and may be talked to).
+        if session?.preview == true {
+            switch m {
+            case .talkOn, .talkOff, .controlEnd: break
+            default: return
+            }
+        }
         switch m {
         case .markBegin, .markPoints, .markEnd, .markErase, .markClear:
             if board.apply(m) { overlay?.update(board) }
         case .talkOn:
             guard platform.capabilities.speaker, !talkOn else { return }
             speakerClose?.cancel(); speakerClose = nil
-            let vp = platform.needsEchoCancellation()
+            // Echo cancellation opens the microphone, which a preview never does.
+            let vp = session?.preview != true && platform.needsEchoCancellation()
             if speakerOpen == nil || speakerWantedEchoCancellation != vp { openSpeaker(echoCancelled: vp) }
             talkOn = speakerOpen != nil
             guard let open = speakerOpen else { report("speaker", .unavailable, "The speaker could not start."); return }

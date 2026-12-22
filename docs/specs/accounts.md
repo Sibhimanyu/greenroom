@@ -105,3 +105,15 @@ Owner feedback: the first `/app/` (a centred column of cards, "Back to Greenroom
 - **Empty sessions.** A session that left nothing is still removed from the Mac, and its row is taken back (`POST .../discard`; a failed discard is retried at the next sign-in).
 - **The grid joins by id.** The Sessions grid draws the account's rows (cached in `Application Support/Greenroom/library-cache.json`, so it works offline and signed out) and joins them to folders by the stored `library.id`; a folder without one is matched the old way (share record, folder key, time span). Cards say Meeting, Stage or Recording; a row with no video says "No recording".
 - **Zoom chat and reactions.** Public Zoom chat and Zoom reactions go to the account as ledger events (session-ledger.md L12); private chats never. Not yet done in this phase: auto-upload, rename, trash (Phases C and D).
+
+## A12 Queued work belongs to an account (Mac, 2026-12-22)
+
+- **The id** is the server's `userId` from `GET /api/account/me` (`AccountStore.owner`, kept between launches in `greenroomAccountOwner`). While it is not known nothing queued is sent and nothing is dropped. A new link forgets the earlier one. A 503 from `/me` changes nothing.
+- **Cloud uploads** (share and Save to cloud records, saved versions, renders, shared-video saves, section clips, the auto-save wait) carry the account that queued them. They start, resume, retry and relaunch only for it. Signing out stops them and keeps them: the running upload is suspended, not canceled, so the service is not told to forget it. The WorkDrive token and folder ids of the old account are forgotten. A session page with another account's queued work says "Waiting for <email> to sign in" with **Remove**, and a new upload of that folder is refused until then.
+- **From before ids.** An upload record whose session the signed-in account owns (the library says so) becomes theirs. Other items that name a server session are sent and the server checks them; a refusal does not drop them. A record with no session goes only when a person presses for it.
+- **Library writes** (`library-outbox.jsonl`, each folder's event outbox) replay only for their account; items from before ids get the first account known. Sessions waiting to be added are offered to their account, or to anyone when made signed out.
+- **Own-app keys.** The key-sharing choice and edit times are per account; a new account is asked and nothing is uploaded before the answer. The earlier per-Mac values go to the account signed in at the first launch of this build, else are forgotten.
+- **Saving the sign-in.** When the Keychain refuses the token, the Mac is not signed in, the token is revoked and the line says it could not be saved. Zoom's sign-in fails the same way.
+- **A session the server closed as lost.** When this Mac's last take ends later (within 12 hours of the start), that end is sent (`/close`).
+
+Not kept across a relaunch: the auto-save wait itself (as before).

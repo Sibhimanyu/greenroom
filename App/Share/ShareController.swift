@@ -174,21 +174,79 @@ final class ShareController: ObservableObject {
         SharedVideoUpdater.shared.install()
         c.installReconcile()
         c.watchAccount()
-        Task { @MainActor in
-            await c.flushPendingVersions()
-            guard AccountStore.shared.isSignedIn else { return }
-            // The service's copy is the truth: read it first, correct this Mac's records, and only then carry on what is still wanted.
-            await LibraryClient.shared.refresh()
-            c.reconcile()
-            await c.resumeRenders()
-            SharedVideoUpdater.shared.carryOn()
-            let rows = LibraryClient.shared.loaded ? LibraryClient.shared.rows.map(AccountRules.info) : nil
-            let open = c.records.filter { ShareReconcileRules.needsResume($0, rows: rows) }
-            guard !open.isEmpty else { return }
-            await c.refreshConnection()
-            guard c.isConnected else { return }
-            for r in open where c.record(for: r.folderPath) != nil { c.start(r, updating: r.lastUpdated != nil) }
-        }
+        Task { @MainActor in await c.carryOnForAccount() }
+    }
+
+    /// Carries on what the signed-in account had waiting: at launch, and when it becomes known after a sign-in. Nothing goes while
+    /// it is not known (AM2).
+    private func carryOnForAccount() async {
+        guard AccountStore.shared.isSignedIn, owner != nil else { return }
+        await flushPendingVersions()
+        // The service's copy is the truth: read it first, correct this Mac's records, and only then carry on what is still wanted.
+        await LibraryClient.shared.refresh()
+        reconcile()
+        await resumeRenders()
+        SharedVideoUpdater.shared.carryOn()
+        let rows = LibraryClient.shared.loaded ? LibraryClient.shared.rows.map(AccountRules.info) : nil
+        let open = records.filter { ShareReconcileRules.needsResume($0, rows: rows) && mayRun($0) }
+        guard !open.isEmpty else { return }
+        await refreshConnection()
+        guard isConnected else { return }
+        for r in open where record(for: r.folderPath) != nil { start(r, updating: r.lastUpdated != nil) }
+    }
+
+    // MARK: whose upload it is (account-safety.md AM2)
+
+    private var owner: AccountRules.Owner? { AccountStore.shared.owner }
+
+    /// Whether this record may go out now without a person pressing for it.
+    private func mayRun(_ r: ShareRecord) -> Bool {
+        AccountRules.mayRun(owner: r.ownerID, current: owner?.id, serverChecks: r.sessionID != nil)
+    }
+
+    /// A queued upload of this folder that belongs to another account: it is not written over.
+    private func held(_ folderPath: String) -> ShareRecord? {
+        records.first { $0.folderPath == folderPath && $0.jobOpen && !$0.stopped && AccountRules.waits(owner: $0.ownerID, current: owner?.id) }
+    }
+
+    /// Says on the session why a press did nothing: another account's upload is waiting there. True when so.
+    private func refuseHeld(_ folderPath: String) -> Bool {
+        guard let r = held(folderPath) else { return false }
+        shareProblems[folderPath] = AccountRules.waitingLine(r.ownerEmail)
+        return true
+    }
+
+    /// Auto-save waits of this launch whose account is not the signed-in one, by folder, and those the person removed.
+    private var autoOwners: [String: AccountRules.Owner] = [:]
+    private var autoRemoved = Set<String>()
+
+    /// "Waiting for <email> to sign in": what this folder has queued for accounts that are not signed in. Nil when nothing.
+    func waitingLine(forFolder path: String) -> String? {
+        // Signed in but not yet known: nothing to say yet.
+        if AccountStore.shared.isSignedIn, owner == nil { return nil }
+        let current = owner?.id
+        func other(_ id: String?) -> Bool { AccountRules.waits(owner: id, current: current) }
+        let email: String?
+        if let r = records.first(where: { $0.folderPath == path && $0.jobOpen && !$0.stopped && other($0.ownerID) }) { email = r.ownerEmail }
+        else if let p = Self.loadPending(pendingURL).first(where: { $0.folder == path && other($0.ownerID) }) { email = p.ownerEmail }
+        else if let j = Self.loadRenders(rendersURL).first(where: { $0.folder == path && other($0.ownerID) }) { email = j.ownerEmail }
+        else if let o = SharedVideoUpdater.shared.waiting(folder: path, current: current) { email = o.ownerEmail }
+        else if let a = autoOwners[path], other(a.id) { email = a.email }
+        else { return nil }
+        return AccountRules.waitingLine(email)
+    }
+
+    /// The waiting line's Remove: forgets what other accounts have queued for this folder on this Mac. Files of the session stay.
+    func removeWaiting(folder path: String) {
+        let current = owner?.id
+        func other(_ id: String?) -> Bool { AccountRules.waits(owner: id, current: current) }
+        if records.contains(where: { $0.folderPath == path && other($0.ownerID) }) { store.remove(folderPath: path); records = store.load() }
+        for p in Self.loadPending(pendingURL) where p.folder == path && other(p.ownerID) { Self.removePending(p, at: pendingURL) }
+        for j in Self.loadRenders(rendersURL) where j.folder == path && other(j.ownerID) { Self.removeRender(j, at: rendersURL) }
+        SharedVideoUpdater.shared.removeWaiting(folder: path, current: current)
+        if let a = autoOwners[path], other(a.id) { autoOwners[path] = nil; autoRemoved.insert(path) }
+        shareProblems[path] = nil
+        objectWillChange.send()
     }
 
     /// This Mac's records are a cache of the service's rows: whenever the library list arrives, they are corrected (a copy deleted
@@ -205,13 +263,16 @@ final class ShareController: ObservableObject {
     }
 
     func reconcile() {
-        guard AccountStore.shared.isSignedIn, LibraryClient.shared.loaded else { return }
+        guard AccountStore.shared.isSignedIn, LibraryClient.shared.loaded, let owner else { return }
+        let rows = LibraryClient.shared.rows.map(AccountRules.info)
+        for (old, new) in zip(records, ShareReconcileRules.adopted(records, rows: rows, account: owner)) where old != new { upsert(new) }
         let busy = Set(records.filter { r in
             let meta = SessionMetadata.load(in: URL(fileURLWithPath: r.folderPath))
             return JobCenter.shared.isActive(Self.jobID(r.folderPath)) || r.folderPath == job?.folderPath
                 || LibrarySyncRules.ignoresDeletedShare(deletedLinkID: meta.deletedCloudLink?.id, recordID: r.sessionID)
+                || ShareReconcileRules.leaves(r, rows: rows, account: owner.id)
         }.map(\.folderPath))
-        let fixed = ShareReconcileRules.reconcile(records, rows: LibraryClient.shared.rows.map(AccountRules.info), skipping: busy)
+        let fixed = ShareReconcileRules.reconcile(records, rows: rows, skipping: busy)
         for (old, new) in zip(records, fixed) where old != new { upsert(new) }
     }
 
@@ -326,37 +387,54 @@ final class ShareController: ObservableObject {
         if p == .notConnected || p == .reconnect { connection = .notConnected }
     }
 
-    /// The Greenroom sign-out: nothing of the shared lists stays.
+    /// The Greenroom sign-out: nothing of the shared lists stays. Uploads stop and are kept for their owner (AM2).
     func accountSignedOut() {
-        cancelJob()
+        control.suspend()
+        jobTask?.cancel()
+        for (task, ctl) in renderTasks.values { ctl.suspend(); task.cancel() }
+        // The service lists a clip as wanted again, so a stopped one is made again for its owner.
+        for (task, ctl) in clipTasks.values { ctl.cancel(); task.cancel() }
+        for (task, ctl) in downloadTasks.values { ctl.cancel(); task.cancel() }
+        SharedVideoUpdater.shared.accountLeft()
+        // Waiting and failed rows go; a running one ends itself.
+        let uploads: Set<JobKind> = [.cloudUpload, .renderUpload, .versionUpload, .sectionClip]
+        for item in JobCenter.shared.items where uploads.contains(item.kind) && (item.state == .queued || item.state == .failed) {
+            JobCenter.shared.remove(item.id)
+        }
         connectTask?.cancel(); connectTask = nil
-        connection = .unknown
+        connection = .unknown; carrierStatus = nil; problem = nil
+        shareProblems = [:]; directNotes = [:]; renderLists = [:]
+        (client as? LiveWorkDriveClient)?.forgetAccount()
+        Task { await carrier.forgetToken() }
         rows = []; entries = []; packageInfos = [:]; ownPackages = [:]; ownPeople = [:]
     }
 
     // MARK: sharing (sharer)
 
     func record(for folderPath: String) -> ShareRecord? {
-        guard let record = records.first(where: { $0.folderPath == folderPath }) else { return nil }
+        guard let record = records.first(where: { $0.folderPath == folderPath }),
+              AccountRules.visible(owner: record.ownerID, current: owner?.id) else { return nil }
         let meta = SessionMetadata.load(in: URL(fileURLWithPath: folderPath))
         if LibrarySyncRules.ignoresDeletedShare(deletedLinkID: meta.deletedCloudLink?.id, recordID: record.sessionID) { return nil }
         return record
     }
 
     func share(_ request: ShareRequest, emails: [String], role: ShareRole, note: String, options: ShareOptions) {
+        guard !refuseHeld(request.folder.path) else { return }
         var r = record(for: request.folder.path)
             ?? ShareRecord(folderPath: request.folder.path, title: request.title, recipients: [], role: role, note: note, options: options)
         for e in emails where !r.recipients.contains(where: { $0.caseInsensitiveCompare(e) == .orderedSame }) { r.recipients.append(e) }
         r.title = request.title; r.role = role; r.note = note; r.options = options
         lengths[r.folderPath] = request.lengthSeconds
         upsert(r)
-        start(r, updating: r.lastUpdated != nil)
+        start(r, updating: r.lastUpdated != nil, asked: true)
     }
 
     /// The modal's Share: each person with their own Can view / Can edit (and, for Can view, a section limit; sections.md SC12).
     /// Uploads, then shares with the new people.
     func share(_ request: ShareRequest, people: [(email: String, role: ShareRole)], note: String, options: ShareOptions,
                scopes: [String: SharePersonScope] = [:]) {
+        guard !refuseHeld(request.folder.path) else { return }
         var r = record(for: request.folder.path)
             ?? ShareRecord(folderPath: request.folder.path, title: request.title, recipients: [], role: .viewer, note: note, options: options)
         var roles = r.personRoles ?? [:]
@@ -374,7 +452,7 @@ final class ShareController: ObservableObject {
         r.title = request.title; r.note = note; r.options = options
         lengths[r.folderPath] = request.lengthSeconds
         upsert(r)
-        start(r, updating: r.lastUpdated != nil)
+        start(r, updating: r.lastUpdated != nil, asked: true)
     }
 
     /// Changes what a Can view person who already has the session sees (whole, or sections; SC14: the owner's). The share call replaces it.
@@ -439,20 +517,28 @@ final class ShareController: ObservableObject {
     /// themselves when the person has signed in or connected again.
     private(set) var interrupted = Set<String>()
     /// Section clips that stopped for WorkDrive: made again when it is connected.
-    var clipsWaiting: [(want: SectionClipRules.Want, sessionID: String, folder: String)] = []
+    var clipsWaiting: [(want: SectionClipRules.Want, sessionID: String, folder: String, owner: String?)] = []
     private var lastConnectionLook: Date?
     private var accountWatch: AnyCancellable?
 
     private func resumeInterrupted() {
-        let paths = interrupted; interrupted = []
-        for path in paths { if let r = record(for: path) { start(r, updating: r.lastUpdated != nil) } }
-        let clips = clipsWaiting; clipsWaiting = []
+        for path in interrupted {
+            guard let r = record(for: path), mayRun(r) else { continue }
+            interrupted.remove(path)
+            start(r, updating: r.lastUpdated != nil)
+        }
+        let clips = clipsWaiting.filter { AccountRules.mayRun(owner: $0.owner, current: owner?.id) }
+        clipsWaiting.removeAll { AccountRules.mayRun(owner: $0.owner, current: owner?.id) }
         for c in clips { startClip(c.want, sessionID: c.sessionID, folder: c.folder) }
     }
+
+    private var ownerWatch: AnyCancellable?
 
     /// Looks at the sign-in again when it changes, so a sheet waiting for it carries on.
     func watchAccount() {
         guard accountWatch == nil else { return }
+        ownerWatch = AccountStore.shared.$owner.map { $0?.id }.removeDuplicates().dropFirst().compactMap { $0 }.receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in Task { await self?.carryOnForAccount() } }
         accountWatch = AccountStore.shared.$state.map { if case .signedIn = $0 { return true }; return false }
             .removeDuplicates().dropFirst().receive(on: DispatchQueue.main)
             .sink { [weak self] signedIn in if signedIn { Task { await self?.refreshConnection() } } }
@@ -469,7 +555,7 @@ final class ShareController: ObservableObject {
     /// The invitations that left from Greenroom's address (or did not leave) go again from the sender's own, now that Zoho Mail is
     /// allowed (CM14). Quiet: what comes back updates the lines under the people.
     func resendFallbacks() async {
-        for var r in records {
+        for var r in records where AccountRules.visible(owner: r.ownerID, current: owner?.id) {
             guard let id = r.sessionID, let all = r.deliveries else { continue }
             // Only to people the service still lists; when it cannot say, nothing is sent.
             guard let listed = await LibraryClient.shared.people(id) else { continue }
@@ -488,7 +574,7 @@ final class ShareController: ObservableObject {
         }
     }
 
-    func update(_ record: ShareRecord) { start(record, updating: true) }
+    func update(_ record: ShareRecord) { start(record, updating: true, asked: true) }
 
     private func upsert(_ r: ShareRecord) {
         if let i = records.firstIndex(where: { $0.folderPath == r.folderPath }) { records[i] = r } else { records.append(r) }
@@ -499,8 +585,15 @@ final class ShareController: ObservableObject {
 
     /// Asks for an upload: it joins the Activity centre, which starts it when no other upload runs (one big upload at a time).
     /// The record is marked open at once, so a queued upload survives a restart too (`resumeIfNeeded`).
-    private func start(_ record: ShareRecord, updating: Bool) {
+    /// `asked`: a person pressed for it (only that gives an account a record from before stamps with no session, AM2).
+    private func start(_ record: ShareRecord, updating: Bool, asked: Bool = false) {
         guard AccountStore.shared.isSignedIn else { problem = .signedOut; return }
+        guard let owner else {
+            if asked { shareProblems[record.folderPath] = "Still checking your account. Try again in a moment." }
+            Task { await AccountStore.shared.refresh() }
+            return
+        }
+        guard AccountRules.mayRun(owner: record.ownerID, current: owner.id, serverChecks: record.sessionID != nil, asked: asked) else { return }
         guard isConnected else { problem = connection == .notSetUp ? .notSetUp : .notConnected; return }
         let folder = URL(fileURLWithPath: record.folderPath)
         // A session removed from this Mac (kept in the cloud) must never be "updated": an empty folder would read as every file deleted.
@@ -518,6 +611,8 @@ final class ShareController: ObservableObject {
         shareProblems[record.folderPath] = nil
         var open = record
         open.jobOpen = true; open.stopped = false; open.lastProblem = nil
+        // One with a session is stamped once the service has accepted it (`finished`); one without belongs to whoever pressed.
+        if open.ownerID == nil, open.sessionID == nil { open.ownerID = owner.id; open.ownerEmail = owner.email }
         upsert(open)
         let path = record.folderPath
         var item = JobItem(id: id, kind: .cloudUpload, title: record.title, state: .queued)
@@ -528,7 +623,7 @@ final class ShareController: ObservableObject {
         controls.cancel = { [weak self] in self?.cancelUpload(folder: path) }
         controls.retry = { [weak self] in
             guard let self, let r = self.record(for: path) else { return }
-            self.start(r, updating: updating)
+            self.start(r, updating: updating, asked: true)
         }
         controls.start = { [weak self] in
             guard let self else { return }
@@ -555,6 +650,10 @@ final class ShareController: ObservableObject {
 
     /// The queue let this upload go: it is the only one running.
     private func begin(_ record: ShareRecord, updating: Bool) {
+        // The account may have changed while this waited in the queue.
+        guard AccountRules.mayRun(owner: record.ownerID, current: owner?.id, serverChecks: record.sessionID != nil) else {
+            JobCenter.shared.remove(Self.jobID(record.folderPath)); return
+        }
         guard job == nil else { return }
         let folder = URL(fileURLWithPath: record.folderPath)
         let ctl = TransferControl()
@@ -624,6 +723,7 @@ final class ShareController: ObservableObject {
         if let latest = store.load().first(where: { $0.folderPath == record.folderPath }) {
             var merged = record
             merged.takePeople(from: latest)
+            if merged.ownerID == nil, let owner { merged.ownerID = owner.id; merged.ownerEmail = owner.email }
             upsert(merged)
         }
         changedFolders.remove(record.folderPath)
@@ -701,7 +801,11 @@ final class ShareController: ObservableObject {
             let files = (try? FileManager.default.contentsOfDirectory(atPath: root.appendingPathComponent(dir).path)) ?? []
             for name in VersionRows.unsent(files: files, cloudNames: cloudNames) {
                 let path = dir + "/" + name
-                if !pending.contains(where: { $0.folder == folder && $0.path == path }) { pending.append(DirectVersionJob(sessionID: sessionID, folder: folder, path: path)) }
+                if !pending.contains(where: { $0.folder == folder && $0.path == path }) {
+                    var job = DirectVersionJob(sessionID: sessionID, folder: folder, path: path)
+                    job.ownerID = owner?.id; job.ownerEmail = owner?.email
+                    pending.append(job)
+                }
             }
         }
         guard pending.count > before else { return }
@@ -782,20 +886,21 @@ final class ShareController: ObservableObject {
 
     /// "Save to cloud": the same upload as sharing (the sharer's own WorkDrive, resumable, one file at a time, the pill shows
     /// progress), with nobody added. The library session is made at once, so the web shows it as soon as it is published.
-    func saveToCloud(_ request: ShareRequest) {
+    func saveToCloud(_ request: ShareRequest, asked: Bool = true) {
         guard AccountStore.shared.isSignedIn else { problem = .signedOut; return }
+        guard !refuseHeld(request.folder.path) else { return }
         var r = record(for: request.folder.path)
             ?? ShareRecord(folderPath: request.folder.path, title: request.title, recipients: [], role: .viewer, note: "", options: ShareOptions())
         r.title = request.title
         lengths[r.folderPath] = request.lengthSeconds
         upsert(r)
-        start(r, updating: r.lastUpdated != nil)
+        start(r, updating: r.lastUpdated != nil, asked: asked)
     }
 
     /// "Update the cloud copy" for a cloud-only or shared record.
     func updateCloud(folderPath: String) {
         guard let r = record(for: folderPath) else { return }
-        start(r, updating: true)
+        start(r, updating: true, asked: true)
     }
 
     /// 0...1 while this session's upload runs, else nil.
@@ -820,12 +925,29 @@ final class ShareController: ObservableObject {
     /// first, so the recorder has closed its files. Progress is the Activity centre's, like any upload.
     private func autoSave(_ folder: URL) {
         guard autoSaveEnabled, AccountStore.shared.isSignedIn, SessionMetadata.load(in: folder).deletedFromCloud != true else { return }
+        // Whose session this is, taken now: it goes up for this account only (AM2).
+        var wanted = owner
+        let signOuts = AccountStore.shared.signOuts
+        autoRemoved.remove(folder.path)
         Task { @MainActor in
             try? await Task.sleep(nanoseconds: 6_000_000_000)
             await refreshConnection()
             let path = folder.path
-            defer { if autoWaiting.remove(path) != nil { shareProblems[path] = nil } }
-            while FileManager.default.fileExists(atPath: path) {
+            defer { autoOwners[path] = nil; if autoWaiting.remove(path) != nil { shareProblems[path] = nil } }
+            while FileManager.default.fileExists(atPath: path), !autoRemoved.contains(path) {
+                // Not known when the session ended: the first one known is it, unless somebody signed out in between.
+                if wanted == nil {
+                    guard AccountStore.shared.signOuts == signOuts else { return }
+                    wanted = owner
+                }
+                guard let wanted, wanted.id == owner?.id else {
+                    if let wanted {
+                        autoOwners[path] = wanted; autoWaiting.insert(path); shareProblems[path] = AccountRules.waitingLine(wanted.email)
+                    }
+                    try? await Task.sleep(nanoseconds: 60_000_000_000)
+                    continue
+                }
+                autoOwners[path] = nil
                 let files = Self.videoSizes(in: folder)
                 let onWiFi = await AutoUploadConditions.onWiFi()
                 let free = await freeWorkDriveBytes()
@@ -847,7 +969,7 @@ final class ShareController: ObservableObject {
                     shareProblems[path] = nil; autoWaiting.remove(path)
                     let title = SessionMetadata.load(in: folder).title ?? folder.lastPathComponent
                     let length = await Self.length(of: folder)
-                    saveToCloud(ShareRequest(folder: folder, title: title, lengthSeconds: length))
+                    saveToCloud(ShareRequest(folder: folder, title: title, lengthSeconds: length), asked: true)
                     return
                 }
             }
@@ -974,7 +1096,8 @@ final class ShareController: ObservableObject {
         r.uploaded = manifest.files
         r.created = manifest.created
         r.lastUpdated = Date()
-        upsert(r)
+        if r.ownerID == nil, let owner { r.ownerID = owner.id; r.ownerEmail = owner.email }
+        if held(folder.path) == nil { upsert(r) }
         await installVersions(sessionID: id, into: folder)
         let open = openAfter.removeValue(forKey: id)
         JobCenter.shared.finish(Self.downloadJobID(id))
@@ -1187,7 +1310,11 @@ final class ShareController: ObservableObject {
               CarrierRules.shouldUploadSavedVersion(role: copy?.canEdit == true ? .editor : .viewer, ownsShare: own != nil) else { return }
         // Signed out it still joins the queue; `flushPendingVersions` sends it after the next sign-in.
         var pending = Self.loadPending(pendingURL)
-        let job = DirectVersionJob(sessionID: sessionID, folder: folder.path, path: path)
+        var job = DirectVersionJob(sessionID: sessionID, folder: folder.path, path: path)
+        // Signed out: it is the account's whose record this is, else the last one's.
+        let who = AccountStore.shared.owner
+            ?? own.flatMap { r in r.ownerID.map { AccountRules.Owner(id: $0, email: r.ownerEmail ?? "") } } ?? AccountStore.shared.lastOwner
+        job.ownerID = who?.id; job.ownerEmail = who?.email
         if !pending.contains(where: { $0.folder == job.folder && $0.path == job.path }) { pending.append(job) }
         Self.savePending(pending, to: pendingURL)
         Task { await flushPendingVersions() }
@@ -1206,6 +1333,7 @@ final class ShareController: ObservableObject {
         let url = pendingURL
         let byName = AccountStore.shared.profile?.name ?? AccountStore.shared.profile?.email ?? ""
         for p in Self.loadPending(url) {
+            guard AccountRules.mayRun(owner: p.ownerID, current: owner?.id, serverChecks: true) else { continue }
             guard CarrierRules.isVersionPath(p.path), FileManager.default.fileExists(atPath: URL(fileURLWithPath: p.folder).appendingPathComponent(p.path).path) else {
                 Self.removePending(p, at: url); continue
             }
@@ -1231,6 +1359,7 @@ final class ShareController: ObservableObject {
                 let problem = ShareProblemRules.map(error: error)
                 switch DirectEditRules.afterFailure(problem) {
                 case .keep(let note): directNotes[p.folder] = note
+                case .drop where !AccountRules.dropsOnRefusal(owner: p.ownerID, current: owner?.id): directNotes[p.folder] = problem.message
                 case .drop:
                     Self.removePending(p, at: url)
                     shareProblems[p.folder] = problem.message
@@ -1326,12 +1455,14 @@ final class ShareController: ObservableObject {
     func sendRender(file: URL, folder: String, lengthSeconds: Double?, versionId: String? = nil, auto: RenderAuto? = nil) -> Bool {
         guard let offer = renderOffer(forFolder: folder),
               let size = (try? FileManager.default.attributesOfItem(atPath: file.path))?[.size] as? NSNumber else { return false }
-        let job = RenderUploadJob(sessionID: offer.sessionID, folder: folder, file: file.path, title: offer.title,
+        var job = RenderUploadJob(sessionID: offer.sessionID, folder: folder, file: file.path, title: offer.title,
                                   remoteName: DirectEditRules.renderFileName(localName: file.lastPathComponent, at: Date()),
                                   size: size.int64Value, lengthSeconds: lengthSeconds, versionId: versionId, auto: auto)
+        job.ownerID = owner?.id; job.ownerEmail = owner?.email
         Self.updateRender(job, at: rendersURL, insert: true)
         // SV1: the newer video follows after one already going, and takes the place of one that has not started or stopped.
-        for old in Self.loadRenders(rendersURL) where SharedVideoRules.replaced(old, by: job, running: renderTasks[old.jobID] != nil) {
+        for old in Self.loadRenders(rendersURL) where !AccountRules.waits(owner: old.ownerID, current: job.ownerID)
+            && SharedVideoRules.replaced(old, by: job, running: renderTasks[old.jobID] != nil) {
             cancelRenderUpload(file: old.file)
             JobCenter.shared.remove(old.jobID)
         }
@@ -1349,8 +1480,9 @@ final class ShareController: ObservableObject {
 
     /// At launch and after WorkDrive connects: renders that were on their way carry on.
     func resumeRenders() async {
-        let waiting = Self.loadRenders(rendersURL)
-        guard !waiting.isEmpty, AccountStore.shared.isSignedIn else { return }
+        guard AccountStore.shared.isSignedIn else { return }
+        let waiting = Self.loadRenders(rendersURL).filter { AccountRules.mayRun(owner: $0.ownerID, current: owner?.id, serverChecks: true) }
+        guard !waiting.isEmpty else { return }
         if !isConnected { await refreshConnection() }
         guard isConnected else { return }
         for j in waiting where FileManager.default.fileExists(atPath: j.file) { startRender(j) }
@@ -1359,7 +1491,7 @@ final class ShareController: ObservableObject {
 
     private func startRender(_ job: RenderUploadJob) {
         let id = job.jobID
-        guard !JobCenter.shared.isActive(id) else { return }
+        guard AccountRules.mayRun(owner: job.ownerID, current: owner?.id, serverChecks: true), !JobCenter.shared.isActive(id) else { return }
         var item = JobItem(id: id, kind: .renderUpload, title: job.title, state: .queued)
         item.sessionPath = job.folder
         // An automatic video is Greenroom's own file: nothing to show in Finder, and success says nothing (SV7).
@@ -1379,7 +1511,8 @@ final class ShareController: ObservableObject {
 
     private func runRender(file: String) {
         let url = rendersURL
-        guard let job = Self.loadRenders(url).first(where: { $0.file == file }) else { JobCenter.shared.remove("render-up:" + file); return }
+        guard let job = Self.loadRenders(url).first(where: { $0.file == file }),
+              AccountRules.mayRun(owner: job.ownerID, current: owner?.id, serverChecks: true) else { JobCenter.shared.remove("render-up:" + file); return }
         let id = job.jobID
         let ctl = TransferControl()
         let task = Task { [weak self] in
@@ -1393,6 +1526,9 @@ final class ShareController: ObservableObject {
                 Self.removeRender(job, at: url)
                 JobCenter.shared.finish(id, note: "People with the session can play it and publish it.")
                 await LibraryClient.shared.refresh()
+            } catch _ where ctl.isSuspended {
+                // The account left: the job stays for its owner, as far as it got.
+                JobCenter.shared.remove(id)
             } catch is CancellationError {
                 let latest = Self.loadRenders(url).first { $0.file == file } ?? job
                 await direct.cancelRender(latest)
@@ -1404,7 +1540,7 @@ final class ShareController: ObservableObject {
                 JobCenter.shared.fail(id, reason: why)
             } catch {
                 let problem = ShareProblemRules.map(error: error)
-                if DirectEditRules.afterFailure(problem) == .drop { Self.removeRender(job, at: url) }
+                if DirectEditRules.afterFailure(problem) == .drop, AccountRules.dropsOnRefusal(owner: job.ownerID, current: owner?.id) { Self.removeRender(job, at: url) }
                 JobCenter.shared.fail(id, reason: problem.message, network: problem == .noNetwork)
             }
         }

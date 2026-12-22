@@ -56,7 +56,27 @@ final class SharedVideoUpdater {
 
     /// At launch (SV6), and whenever something that was unknown may have been answered.
     func carryOn() {
-        for o in queue.items where waits[o.take] == nil && o.stopped != true { wait(o.take) }
+        for o in queue.items where waits[o.take] == nil && o.stopped != true && mayRun(o) { wait(o.take) }
+    }
+
+    // MARK: whose it is (account-safety.md AM2)
+
+    private func mayRun(_ o: SharedVideoRules.Owed) -> Bool {
+        AccountRules.mayRun(owner: o.ownerID, current: AccountStore.shared.owner?.id, serverChecks: true)
+    }
+
+    /// Signed out: waits, rows and the render stop; what is owed stays.
+    func accountLeft() {
+        for o in queue.items { stop(o.take) }
+    }
+
+    /// An owed video of this folder that belongs to an account that is not signed in.
+    func waiting(folder: String, current: String?) -> SharedVideoRules.Owed? {
+        queue.items.first { $0.folder == folder && AccountRules.waits(owner: $0.ownerID, current: current) }
+    }
+
+    func removeWaiting(folder: String, current: String?) {
+        while let o = waiting(folder: folder, current: current) { cancel(o.take) }
     }
 
     /// SV1, SV2: a version was saved on this Mac.
@@ -68,7 +88,7 @@ final class SharedVideoUpdater {
               share.sharedVideoOffer(forFolder: folder) != .no,
               Self.takeNumber(of: take) != nil else { return }
         stop(path)
-        queue.saved(folder: folder, take: path, versionID: versionID, now: Date())
+        queue.saved(folder: folder, take: path, versionID: versionID, now: Date(), owner: AccountStore.shared.queueOwner)
         persist()
         wait(path)
     }
@@ -107,12 +127,13 @@ final class SharedVideoUpdater {
     /// Shows the row for what is owed, unless it has one already (running, waiting, or failed and waiting for Try again).
     private func consider(_ take: String) async {
         watchBusy()
-        guard let owed = queue.owed(take), queue.waitLeft(take, now: Date()) == 0, running?.take != take,
+        guard let owed = queue.owed(take), mayRun(owed), queue.waitLeft(take, now: Date()) == 0, running?.take != take,
               JobCenter.shared.item(id(take)) == nil else { return }
         if share.connectionKind == .unknown { await share.refreshConnection() }
         guard queue.owed(take) == owed, running?.take != take, JobCenter.shared.item(id(take)) == nil else { return }
         switch step(owed) {
-        case .drop: forget(take)
+        // One from before stamps may be another account's: a "no" from this one does not forget it.
+        case .drop: if owed.ownerID != nil || !SharedVideoRules.isOn(stored: UserDefaults.standard.object(forKey: SharedVideoRules.settingKey) as? Bool) { forget(take) }
         case .later: break
         case .hold(let line): show(owed, held: line)
         case .render: show(owed, held: nil)
@@ -222,8 +243,9 @@ final class SharedVideoUpdater {
             JobCenter.shared.remove(jobID)
         }
         guard current() else { return }
+        guard mayRun(owed) else { return end(drop: false) }
         switch step(owed) {
-        case .drop: return end(drop: true)
+        case .drop: return end(drop: owed.ownerID != nil)
         case .later: return end(drop: false)
         case .hold(let line):
             running = nil
@@ -256,9 +278,9 @@ final class SharedVideoUpdater {
             let length = try? await AVURLAsset(url: output).load(.duration).seconds
             // A canceled render may still finish: look again before anything leaves this Mac. Not canceled, not replaced by a newer
             // save, nothing recording, and still allowed.
-            guard current(), !Task.isCancelled, queue.owed(owed.take) == owed else { return }
+            guard current(), !Task.isCancelled, queue.owed(owed.take) == owed, mayRun(owed) else { return }
             switch step(owed) {
-            case .drop: return end(drop: true)
+            case .drop: return end(drop: owed.ownerID != nil)
             case .later: return end(drop: false)
             case .hold(let line):
                 running = nil

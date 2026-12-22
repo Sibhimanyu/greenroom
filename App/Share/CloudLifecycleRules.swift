@@ -174,6 +174,22 @@ enum ShareReconcileRules {
         }
     }
 
+    /// Records from before stamps whose session the signed-in account owns become its own (AM2).
+    static func adopted(_ records: [ShareRecord], rows: [LibraryRowInfo], account: AccountRules.Owner) -> [ShareRecord] {
+        records.map { r in
+            guard r.ownerID == nil, let id = r.sessionID, rows.contains(where: { $0.id == id && $0.mine }) else { return r }
+            var r = r
+            r.ownerID = account.id; r.ownerEmail = account.email
+            return r
+        }
+    }
+
+    /// Records this account's rows must not correct: another account's, and a queued one from before stamps that they do not list.
+    static func leaves(_ r: ShareRecord, rows: [LibraryRowInfo], account: String?) -> Bool {
+        if AccountRules.waits(owner: r.ownerID, current: account) { return true }
+        return r.ownerID == nil && r.jobOpen && !rows.contains { $0.id == r.sessionID }
+    }
+
     /// Records the Mac believes are still uploading that the service says are finished, canceled or gone need no resume.
     static func needsResume(_ r: ShareRecord, rows: [LibraryRowInfo]?) -> Bool {
         guard r.jobOpen, !r.stopped else { return false }

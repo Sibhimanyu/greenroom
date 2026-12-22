@@ -22,6 +22,11 @@ final class LiveWorkDriveClient: WorkDriveClient {
         self.session = session
     }
 
+    /// The Greenroom account changed: the person and folder ids read for the last one are not the next one's.
+    func forgetAccount() {
+        cachedUser = nil; cachedMyFolders = nil; cachedTeamMember = nil; preferredTeam = nil; meMyFolders = nil
+    }
+
     // MARK: plumbing
 
     private func request(_ method: String, _ path: String, query: [URLQueryItem] = [], body: Data? = nil,

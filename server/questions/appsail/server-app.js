@@ -26,6 +26,7 @@ const { makeStage } = require('./stage');
 const { serveStatic } = require('./static');
 const { readBody, readRaw } = require('./body');
 const { makeCohost, limitsFor: cohostLimits } = require('./cohost');
+const { makeLiveFilesFromEnv } = require('./live-files');
 const { makeLocalFanout, makeRelayFanout } = require('./fanout');
 const { makeDataStreamsChannel, enabledFromEnv } = require('./datastreams-channel');
 const { makeReactions } = require('./reactions');
@@ -55,7 +56,7 @@ function json(res, status, body) {
   res.end(JSON.stringify(body));
 }
 
-function makeApp({ storeFor, liveCache: liveCacheIn = null, libFor: libForIn = null, auth: authIn = null, clock = Date.now, env = process.env, fetch: fetchIn = undefined } = {}) {
+function makeApp({ storeFor, liveCache: liveCacheIn = null, files: filesIn = null, libFor: libForIn = null, auth: authIn = null, clock = Date.now, env = process.env, fetch: fetchIn = undefined } = {}) {
   const timers = [];   // every interval and delayed start of this app, so stop() can end them
   const setIv = (fn, ms) => { const t = setInterval(fn, ms); timers.push(t); return t; };
   const hostVersions = makeHostVersions();
@@ -65,6 +66,8 @@ function makeApp({ storeFor, liveCache: liveCacheIn = null, libFor: libForIn = n
   const liveCache = liveCacheIn || (env.LIVE_CACHE_SEGMENT
     ? makeLiveCache({ segment: env.LIVE_CACHE_SEGMENT, clock, sdkFor: () => (lastReq ? require('zcatalyst-sdk-node').initialize(lastReq, { scope: 'admin' }) : null) })
     : makeMemoryCache({ clock }));
+  // The live bytes (upload chunks, thumbnails, the preview): Stratus bucket LIVE_BUCKET (live-files.js), else this process (right for one instance).
+  const liveFiles = filesIn || makeLiveFilesFromEnv(env, () => { if (!lastReq) throw new Error('no request yet'); return require('zcatalyst-sdk-node').initialize(lastReq, { scope: 'admin' }); });
   const macVersion = makeMacVersionGate(env === process.env ? undefined : { minimum: env.MIN_MAC_VERSION || undefined, opsToken: env.OPS_TOKEN });
   const cache = makeViewCache();
   const reactions = makeReactions();
@@ -98,7 +101,7 @@ function makeApp({ storeFor, liveCache: liveCacheIn = null, libFor: libForIn = n
       onResync: () => cohost.refreshAll(),
     })
     : makeLocalFanout();
-  const cohost = makeCohost({ setInterval: setIv, clock, changes, requireSignIn: true, liveTruth: true, fanout, onRemoved: (o) => plans.onRemoved({ ...o, lib: libFor(lastReq) }), onLive: (code, key, value, at) => bus.push(code, 'live', { key, value, at }),
+  const cohost = makeCohost({ setInterval: setIv, clock, changes, liveCache, files: liveFiles, requireSignIn: true, liveTruth: true, fanout, onRemoved: (o) => plans.onRemoved({ ...o, lib: libFor(lastReq) }), onLive: (code, key, value, at) => bus.push(code, 'live', { key, value, at }),
     onRoomState: (code, st) => stage.pushRoom(code, st), onRoom: (code, st) => { bus.push(code, 'room', st); bus.notify(code); },
     // The host went silent for 10 minutes: the library row ends at its last call (flagged), both codes die, the audience page says so.
     onEnded: async ({ audienceCode, at, key, code }) => {
@@ -393,7 +396,7 @@ function makeApp({ storeFor, liveCache: liveCacheIn = null, libFor: libForIn = n
   const tickTimer = setIv(() => { tick().catch(() => {}); }, 60000);
   if (tickTimer.unref) tickTimer.unref();
   const stop = () => { changes.closeAll(); for (const t of timers) { clearInterval(t); clearTimeout(t); } timers.length = 0; };
-  return { handler, stop, tick, libFor, modules: { liveCache, changes, cohost, stage, bus, cache, reactions, limits, auth, plans, upcoming, library, packages, workdrive, directory, grants, connections, youtube, publisher, hostVersions, macVersion, fanout } };
+  return { handler, stop, tick, libFor, modules: { liveCache, liveFiles, changes, cohost, stage, bus, cache, reactions, limits, auth, plans, upcoming, library, packages, workdrive, directory, grants, connections, youtube, publisher, hostVersions, macVersion, fanout } };
 }
 
 module.exports = { makeApp };

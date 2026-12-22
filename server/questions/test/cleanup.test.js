@@ -151,3 +151,18 @@ test('cleanup: only a code can be looked up in the library', () => {
   assert.match(R.keptQuery('123456'), /FROM LibSession WHERE code = '123456'/);
   assert.throws(() => R.keptQuery("1' OR '1"));
 });
+
+test('cleanup live: objects under live/ older than 24 h go, newer stay, no bucket is skipped', async () => {
+  const { sweepLive } = require('../functions/cleanup/sweep');
+  const now = Date.parse('2026-12-22T12:00:00Z');
+  const objs = new Map([
+    ['live/a/preview.jpg', '2026-12-20T12:00:00Z'], ['live/a/up/1/0', '2026-12-22T11:00:00Z'], ['live/b/thumb/x.jpg', '2026-12-21T01:00:00Z'], ['live/c/', '2026-12-01T00:00:00Z'],
+  ]);
+  const bucket = {
+    async listPagedObjects() { return { contents: [...objs].map(([key, last_modified]) => ({ key, last_modified })), truncated: 'false' }; },
+    async deleteObjects(list) { for (const o of list) objs.delete(o.key); },
+  };
+  assert.deepEqual(await sweepLive({ bucket, now }), { deleted: 2 });
+  assert.deepEqual([...objs.keys()].sort(), ['live/a/up/1/0', 'live/c/']);
+  assert.deepEqual(await sweepLive({ bucket: null, now }), { skipped: true, deleted: 0 });
+});

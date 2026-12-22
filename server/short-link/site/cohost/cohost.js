@@ -307,7 +307,7 @@
     clearInterval(wdTimer);
     wdTimer = setInterval(() => { const n = Date.now(), woke = R.wakeJump(lastTick, n, 5000); lastTick = n; liveness("tick", { woke }); }, 5000);
   }
-  document.addEventListener("visibilitychange", () => { if (!document.hidden) liveness("visible"); });
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) { liveness("visible"); if (previewN) loadPreview(); } });
   window.addEventListener("online", () => liveness("online", { force: true }));
   window.addEventListener("pageshow", (ev) => { if (ev.persisted) liveness("pageshow", { force: true }); });
   // An action went through but nothing came back: check the stream (a shorter limit than the watchdog's)
@@ -1680,9 +1680,15 @@
   }
 
   // ---------- the program still
+  // At most 4 pulls a second, and none while the tab is hidden (it pulls once when it is shown again). The number n is the picture's ETag on the server.
+  let previewPullAt = 0, previewTimer = 0;
   function loadPreview() {
     if (isMod()) return;
+    if (!demo && document.hidden) { previewAgain = true; return; }
+    const wait = previewPullAt + 250 - Date.now();
+    if (!demo && wait > 0) { if (!previewTimer) previewTimer = setTimeout(() => { previewTimer = 0; loadPreview(); }, wait); return; }
     if (previewBusy) { previewAgain = true; return; }
+    previewPullAt = Date.now();
     // A new frame only swaps the pictures' address (already decoded by the probe): nothing else on the page is redrawn.
     const show = (src) => { const first = !previewSrc; previewSrc = src; previewAt = Date.now(); if (first) update(); paintLive(); };
     if (demo) { if (state && !dead) show(demo.program(state)); return; }

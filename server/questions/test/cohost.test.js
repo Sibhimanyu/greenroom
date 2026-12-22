@@ -415,7 +415,9 @@ test('upload: chunks in, finish queues addSlide for the Mac, the Mac fetches the
   assert.strictEqual(ev.data.from.name, 'Ravi');
   assert.strictEqual((await c.call('GET', `/${c.code}/upload/${u.id}`, { query: a.q })).status, 403);   // co-hosts cannot fetch
   const got = await c.call('GET', `/${c.code}/upload/${u.id}`, { headers: c.host });
-  assert.ok(got.raw.equals(buf));
+  const parts = []; for await (const p of got.pipe.chunks) parts.push(p);
+  assert.ok(Buffer.concat(parts).equals(buf));
+  assert.strictEqual(got.pipe.length, buf.length);
   assert.strictEqual(got.contentType, 'application/pdf');
   assert.strictEqual((await c.call('POST', `/${c.code}/upload/${u.id}/delete`, { headers: c.host })).status, 200);
   assert.strictEqual((await c.call('GET', `/${c.code}/upload/${u.id}`, { headers: c.host })).status, 404);
@@ -533,13 +535,10 @@ test('an open host stream keeps the room alive past 12 hours (the sweep does not
   assert.equal((await c.call('GET', `/${c.code}/cohosts`, { headers: c.host, now: 30 * H + 1 })).status, 200);
 });
 
-test('uploads: capped per room and across all rooms', () => {
+test('uploads: only the per-file cap is left (no room or all-rooms byte caps)', () => {
   const C = require('../appsail/cohost-rules.js');
-  const MB = 1024 * 1024;
-  assert.equal(C.uploadRoomFor(10 * MB, 0, 0), true);
-  assert.equal(C.uploadRoomFor(10 * MB, 75 * MB, 75 * MB), false, 'room full');
-  assert.equal(C.uploadRoomFor(10 * MB, 20 * MB, 155 * MB), false, 'all rooms full');
-  assert.equal(C.uploadRoomFor(5 * MB, 20 * MB, 155 * MB), true);
+  assert.equal(C.uploadRoomFor, undefined);
+  assert.equal(C.MAX_UPLOAD_BYTES, 25 * 1024 * 1024);
 });
 
 // ---- a server restart (docs/specs/stage-cohost.md): the Mac opens the room again; numbers never repeat an older one

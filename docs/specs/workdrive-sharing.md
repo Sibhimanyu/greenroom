@@ -255,3 +255,20 @@ Without these, the code answers with a clear 503 `not_ready` instead of keeping 
 - `LibVersion` + `media` (Long Text: JSON `[{path,id,size}]`).
 - `YouTubeJob` + `source` (Varchar 40) and `src_user` (Varchar 40). Without them a job still starts when the old way would pick the same video with the owner's token; any other (a render, an editor's own token) answers 503.
 - Still unverified in live Zoho (all in `packages.js`): that an editor's token can list a shared folder by id and read it for a Range download, and trash a partial file in `renders/` (Editor role delete); the commit and register checks read folder listings (`GET files/<folder>/files`), as the rest of the file does.
+
+## The shared video follows the saved edit (SV1 to SV12, owner decision 2026-12-22)
+
+After Save in the editor, for a session with a ready cloud copy, the Mac makes the video of the newest saved version in the background and sends it as a render (W169), so everyone with access sees the latest edit. Code: `App/Share/SharedVideoRules.swift` (pure, `Tests/SharedVideoRulesTests.swift`), `App/Share/SharedVideoUpdater.swift`; server `renders-rules.js`, `renders.js`, `packages-rules.js`, `packages.js` (`test/renders.test.js`).
+
+- SV1 One video per burst of saves: 20 s after the last save of a take, its latest version is rendered. A newer save while rendering cancels the render and starts the wait again. An upload already going finishes and the newer one follows; an automatic upload still waiting or stopped is replaced.
+- SV2 Only when this account may send a render (owner, or editor with an active grant, copy ready), checked again before rendering and again before uploading. Not in the cloud, view only or signed out: nothing. When a session's first upload finishes, takes that already have saved versions get theirs.
+- SV3 Never while a recording, a session or a meeting is on: the row says which and waits. One that starts during a render cancels it; it starts again from the beginning afterwards.
+- SV4 One render at a time, in the render lane shared with exports (a held row takes no place). The editor's export state and the player are not touched.
+- SV5 The file is `Application Support/Greenroom/SharedVideo/*.mp4` (H.264, up to 1080p) with its time map. It goes when its upload finishes, is canceled or dropped; leftovers go at launch.
+- SV6 What is owed is kept in `pending-shared-videos.json` and carried on at launch.
+- SV7 Activity: "Updating the shared video" (progress, Cancel), then the upload row. Cancel: this version is not sent. No notification for success; a failure speaks once, with Try again. A version whose joined take, music or voice file is gone is never sent: the row names the file, and only Try again or a new save tries again.
+- SV8 Automatic renders are marked (`auto_edit`, `take_file`, `take_no`). When one is ready, the same person's older automatic videos of the same take go to the WorkDrive trash. Never one sent by hand, another person's, the one pinned in `play`, or one a YouTube upload is reading.
+- SV9 An edit counts for its own take only. In a session with several recordings `preview?take=N` plays that take's automatic video when there is one (with the take list, so the picker stays), else its recording. Without `take`, an automatic video of a later take does not stand in for the session. A clip's edit makes no video.
+- SV10 A pinned `play` choice stays the choice; the web page says "A newer edit exists." beside "Back to automatic".
+- SV11 Section-only people get nothing new. The YouTube default keeps the W170 order (with the SV9 take rule).
+- SV12 Setting "Update the shared video when I save an edit" (on), beside "Save new sessions to the cloud automatically".

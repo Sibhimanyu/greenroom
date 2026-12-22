@@ -197,8 +197,20 @@ enum CarrierRules {
     }
 
     /// `sessionID` (the folder's library id) makes the package attach to that row instead of a new one; `started` dates the row.
-    static func createBody(key: String, title: String, lengthSeconds: Double?, sessionID: String? = nil, started: Date? = nil) -> Data {
+    /// The library mode of a session folder, from its `mode`, else its older `kind`; nil when it says neither (the service then decides).
+    static func folderMode(mode: String?, kind: String?) -> String? {
+        if let mode, ["meeting", "stage", "record"].contains(mode) { return mode }
+        switch kind {
+        case "stage", "screen": return "stage"
+        case "recording": return "record"
+        case "green": return "meeting"
+        default: return nil
+        }
+    }
+
+    static func createBody(key: String, title: String, lengthSeconds: Double?, sessionID: String? = nil, started: Date? = nil, mode: String? = nil) -> Data {
         var o: [String: Any] = ["key": key, "title": String(title.prefix(80))]
+        if let mode, !mode.isEmpty { o["mode"] = mode }   // left out, the service can only guess "record"
         if let sessionID, !sessionID.isEmpty { o["sessionId"] = sessionID }
         if let started { o["started"] = Int(started.timeIntervalSince1970 * 1000) }
         if let lengthSeconds, lengthSeconds > 0 { o["lengthSeconds"] = Int(lengthSeconds) }

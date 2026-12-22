@@ -42,6 +42,7 @@ const { makeRenders } = require('./renders');
 const SR = require('./section-rules');   // sections.md: scoped readers, section clips
 const { makeSectionClips } = require('./section-clips');
 const { Readable, Transform } = require('node:stream');
+const MODES = ['meeting', 'stage', 'record'];   // LibSession.mode, as library.js has it
 
 const out = (status, body) => ({ status, body });
 const err = (status, error, code) => out(status, code ? { error, code } : { error });
@@ -247,8 +248,13 @@ function makePackages({ libFor, workdrive, grants = null, auth = null, sectionsF
     const key = body && body.key;
     if (!R.isKey(key)) return err(400, 'Give the session a key.');
     const title = clean(body.title, 80) || 'Untitled session';
+    // The Mac says what kind of session the folder holds; without it a row with no room reads as "record", so a Stage or a meeting was labelled
+    // Recording. A row that said the wrong thing is put right by the owner's next call. Its own write: a missing column never stops the copy.
+    const mode = MODES.includes(body.mode) ? body.mode : '';
+    const setMode = async (row) => { if (mode && row && !row.code && row.mode !== mode) { try { await lib.update('LibSession', row.id, { mode }); } catch (e) { console.error('package mode not saved', e && e.message ? e.message : String(e)); } } };
     const have = (await lib.select('LibPackage', { owner_id: me.userId, pkg_key: key }))[0];
     if (have) {
+      if (mode) await setMode((await lib.select('LibSession', { id: String(have.session) }))[0]);
       const t = clean(body.title, 80);
       const srow = t ? (await lib.select('LibSession', { id: String(have.session) }))[0] : null;
       if (t) { await lib.update('LibPackage', have.id, { title: t }); if (!srow || LS.revOf(srow) === 0) await lib.update('LibSession', have.session, { title: t }); }   // a title renamed since stays (L15)
@@ -270,6 +276,7 @@ function makePackages({ libFor, workdrive, grants = null, auth = null, sectionsF
       target = (await lib.select('LibSession', { owner_id: me.userId })).find((r) => r.session_key === 'l:' + key && !LS.isTrashed(r)) || null;
     }
     if (target) {
+      await setMode(target);
       const there = await copiesOf(lib).of(target.id);
       if (there) return out(200, { id: String(target.id), existing: true });   // one cloud copy per session
       const ttl = LS.revOf(target) > 0 ? (target.title || title) : title;
@@ -277,6 +284,7 @@ function makePackages({ libFor, workdrive, grants = null, auth = null, sectionsF
       return out(200, { id: String(target.id), existing: false, attached: true });
     }
     const s = await lib.insert('LibSession', { code: '', owner_id: me.userId, owner_name: clean(me.name, 80), owner_email: normEmail(me.email), title, started, ended: started + len * 1000, youtube_id: '', crew: '[]' });
+    await setMode({ id: s.id, code: '', mode: '' });
     await makeSessionAccess({ lib }).seedCrew(s.id, normEmail(me.email), [], me.userId);   // the owner's own access row
     await lib.insert('LibPackage', { session: s.id, owner_id: me.userId, pkg_key: key, title, folder_id: '', dc: '', size: 0, length_s: len, updated: now, created: now, state: 'pending', committed: 0, up_done: 0, up_total: 0, up_at: now, poster_id: '' });
     return out(200, { id: s.id, existing: false, ...(s.stored === 'memory' ? { stored: 'memory' } : {}) });

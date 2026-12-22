@@ -78,6 +78,21 @@ test('create is idempotent per owner and key; needs sign-in, a key, and the page
   assert.equal(s.backend.tables.LibPackage[0].folder_id, '');
 });
 
+test('a cloud copy keeps the kind of session the Mac says; a wrong or missing label is put right by the owner', async () => {
+  const s = setup();
+  const make = (body) => s.call(ADA, 'POST', '/api/library/packages', { body });
+  const modeOf = async (id) => (await s.call(ADA, 'GET', '/api/library/sessions')).body.sessions.find((x) => String(x.id) === String(id)).mode;
+  const stage = (await make({ key: 'talk-1', title: 'Talk', mode: 'stage' })).body.id;
+  assert.equal(await modeOf(stage), 'stage');
+  const old = (await make({ key: 'talk-2', title: 'Old' })).body.id;
+  assert.equal(await modeOf(old), 'record', 'said nothing: the old guess');
+  await make({ key: 'talk-2', title: 'Old', mode: 'meeting' });
+  assert.equal(await modeOf(old), 'meeting');
+  await make({ key: 'talk-2', title: 'Old', mode: 'nonsense' });
+  await make({ key: 'talk-2', title: 'Old' });
+  assert.equal(await modeOf(old), 'meeting', 'an unknown or missing mode changes nothing');
+});
+
 test('begin and commit: owner only, the folder must exist in the owner’s WorkDrive, owner must be connected', async () => {
   const s = setup();
   const c = await s.call(ADA, 'POST', '/api/library/packages', { body: { key: 'k1', title: 'T' } });

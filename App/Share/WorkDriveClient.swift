@@ -60,7 +60,7 @@ protocol WorkDriveClient: AnyObject {
 }
 
 extension PackageService {
-    func createPackage(key: String, title: String, lengthSeconds: Double?, sessionID: String?, started: Date?) async throws -> String {
+    func createPackage(key: String, title: String, lengthSeconds: Double?, sessionID: String?, started: Date?, mode: String?) async throws -> String {
         try await createPackage(key: key, title: title, lengthSeconds: lengthSeconds)
     }
 }
@@ -84,8 +84,9 @@ protocol ZohoTokenProviding: AnyObject {
 protocol PackageService: AnyObject {
     /// Finds or makes the library session for a local session (`key`), and answers its id.
     func createPackage(key: String, title: String, lengthSeconds: Double?) async throws -> String
-    /// The same, attached to the folder's library row (`sessionID`) and dated by `started` (library-sync.md).
-    func createPackage(key: String, title: String, lengthSeconds: Double?, sessionID: String?, started: Date?) async throws -> String
+    /// The same, attached to the folder's library row (`sessionID`), dated by `started` (library-sync.md) and labelled with the folder's
+    /// `mode` ("meeting" | "stage" | "record").
+    func createPackage(key: String, title: String, lengthSeconds: Double?, sessionID: String?, started: Date?, mode: String?) async throws -> String
     /// The upload starts (or starts again): the service moves the copy to "uploading". Legal from every state.
     func beginUpload(sessionID: String, folderID: String, totalBytes: Int64) async throws
     /// How far the upload got (best effort; the service shows it and reads a silent upload as stale).

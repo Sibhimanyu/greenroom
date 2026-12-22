@@ -668,8 +668,41 @@ final class ShareController: ObservableObject {
     /// The service's view of one shared session: its versions and who has it. Quiet when it cannot be read.
     func refreshOwn(_ record: ShareRecord) async {
         guard let id = record.sessionID, AccountStore.shared.isSignedIn else { return }
-        if let info = try? await carrier.packageInfo(sessionID: id) { ownPackages[id] = info }
+        if let info = try? await carrier.packageInfo(sessionID: id) {
+            ownPackages[id] = info
+            if info.ready { queueUnsentVersions(folder: record.folderPath, sessionID: id, cloudNames: info.versions.map(\.name)) }
+        }
+        await correctMode(record, sessionID: id)
         if let people = await LibraryClient.shared.people(id) { ownPeople[id] = people }
+    }
+
+    /// Versions this folder has and the service does not list join the queue (`VersionRows.unsent`): the others only see what is registered.
+    private func queueUnsentVersions(folder: String, sessionID: String, cloudNames: [String]) {
+        let root = URL(fileURLWithPath: folder)
+        let dirs = ((try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? []).filter { $0.hasSuffix(".versions") }.sorted()
+        var pending = Self.loadPending(pendingURL)
+        let before = pending.count
+        for dir in dirs {
+            let files = (try? FileManager.default.contentsOfDirectory(atPath: root.appendingPathComponent(dir).path)) ?? []
+            for name in VersionRows.unsent(files: files, cloudNames: cloudNames) {
+                let path = dir + "/" + name
+                if !pending.contains(where: { $0.folder == folder && $0.path == path }) { pending.append(DirectVersionJob(sessionID: sessionID, folder: folder, path: path)) }
+            }
+        }
+        guard pending.count > before else { return }
+        Self.savePending(pending, to: pendingURL)
+        Task { await flushPendingVersions() }
+    }
+
+    /// A row the service labelled by guessing ("Recording" for a Stage saved to the cloud by an earlier version) is told what the folder is.
+    private func correctMode(_ record: ShareRecord, sessionID: String) async {
+        guard let mode = ShareEngine.folderMode(record.folderPath), !modesChecked.contains(sessionID),
+              let row = LibraryClient.shared.rows.first(where: { $0.id == sessionID }), row.mine, let said = row.mode else { return }
+        modesChecked.insert(sessionID)
+        guard said.rawValue != mode else { return }
+        let key = CarrierRules.packageKey(folderName: (record.folderPath as NSString).lastPathComponent)
+        _ = try? await carrier.createPackage(key: key, title: row.title, lengthSeconds: nil, sessionID: sessionID, started: nil, mode: mode)
+        await LibraryClient.shared.refresh()
     }
 
     /// Takes a person off a shared session (the host only; the service refuses anyone else).
@@ -1136,8 +1169,8 @@ final class ShareController: ObservableObject {
         let own = records.first { $0.folderPath == folder.path && $0.sessionID != nil }
         let copy = received.first { $0.localFolder == folder.path && !$0.hidden }
         guard let sessionID = own?.sessionID ?? copy?.sessionID,
-              CarrierRules.shouldUploadSavedVersion(role: copy?.canEdit == true ? .editor : .viewer, ownsShare: own != nil),
-              AccountStore.shared.isSignedIn else { return }
+              CarrierRules.shouldUploadSavedVersion(role: copy?.canEdit == true ? .editor : .viewer, ownsShare: own != nil) else { return }
+        // Signed out it still joins the queue; `flushPendingVersions` sends it after the next sign-in.
         var pending = Self.loadPending(pendingURL)
         let job = DirectVersionJob(sessionID: sessionID, folder: folder.path, path: path)
         if !pending.contains(where: { $0.folder == job.folder && $0.path == job.path }) { pending.append(job) }
@@ -1146,6 +1179,8 @@ final class ShareController: ObservableObject {
     }
 
     private var flushing = false
+    /// Sessions whose label was compared with their folder since launch (`correctMode`).
+    private var modesChecked = Set<String>()
 
     /// Sends every version that is waiting, from the stage each reached. One that cannot go for a reason that will pass (no network,
     /// WorkDrive not connected, access not active yet, access changed) stays with a line saying why; one that cannot be read is dropped.

@@ -71,9 +71,9 @@ enum ShareDeliveryRules {
     }
 
     static func meetingVideo(_ s: State) -> MeetingVideo {
-        // In my video sends the scene; with the camera off it still does while a screen is shared (R69.6): the screen is
-        // in the picture and the camera simply is not. With nothing shared either, video is off like any camera Off.
-        if effective(s) == .inMyVideo, !(s.cameraOff && s.sharesNothing) { return .yourScene }
+        // My scene is a way of SHARING (R138): with nothing shared the meeting gets the plain camera, whatever the choice says.
+        // While a screen is shared it sends the scene, also with the camera off (R69.6): the screen is in the picture.
+        if effective(s) == .inMyVideo, !s.sharesNothing { return .yourScene }
         return s.cameraOff ? .off : .plainCamera
     }
 
@@ -130,12 +130,9 @@ enum ShareDeliveryRules {
     static let onAirLabel = "On air to everyone"
     static let cameraCaption = "The meeting sees your scene, with your screen in it."
 
-    /// The row shows in Meeting mode while something is chosen to share, or while the meeting gets your scene anyway (so
-    /// it can be switched back: In my video with nothing shared still sends the scene). Share off with the plain camera:
-    /// hidden, the setting kept.
-    static func showsRow(_ s: State) -> Bool {
-        s.session == .meeting && (!s.sharesNothing || meetingVideo(s) == .yourScene)
-    }
+    /// The row shows in Meeting mode while something is chosen to share. Share off: hidden, the choice kept for the next
+    /// share; the meeting gets the plain camera meanwhile (R138).
+    static func showsRow(_ s: State) -> Bool { s.session == .meeting && !s.sharesNothing }
 
     /// R106.1: the meeting's video is the program picture (without chat and reactions), so Home's Meeting tab shows that.
     static func meetingSeesProgram(_ s: State) -> Bool { s.session == .meeting && meetingVideo(s) == .yourScene }

@@ -2458,3 +2458,10 @@ Owner: the Meeting preview "still shows the recording view" with In my video on.
 Owner (screenshot: a nearly square Everyone box): "say two people enter, then even though vertical space is given it would show side by side, right?" It did: the grid was fixed for a wide frame.
 
 - R137.1. The grid uses the columns and rows that make each 16:9 picture biggest in its box (`DirectorRules.gridColumns(for:in:)`). A tie goes to more columns, so the full-frame Everyone scene is unchanged (R13.1). Still nine pictures at most: you first, then whoever spoke most recently.
+
+### R138. My scene applies only while something is shared (owner, 2026-12-22)
+
+Owner (screenshots: Not sharing, the Meeting preview the same as the recording): "why is the meeting still showing the same as recording? When screen share is off then it should default to different meeting and recording".
+
+- R138.1. With nothing shared, the meeting gets the plain camera (or no video with the camera off), whatever "How everyone sees it" says. Amends R69.6 and R114.4, which kept sending the scene. One rule: `ShareDeliveryRules.meetingVideo`; the preview, the meeting's video, the labels and the scene line follow it.
+- R138.2. "How everyone sees it" shows only while something is shared. The choice is kept, so the next share uses it again. Starting or stopping a share in a meeting swaps the picture without dropping the video.

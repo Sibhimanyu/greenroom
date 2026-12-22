@@ -55,9 +55,15 @@ final class ShareDeliveryRulesTests: XCTestCase {
         XCTAssertEqual(Rules.channelPicture(s, programHasFrame: true), .program)
     }
 
-    // Spec: studio-recording R69.6
-    func testNothingSharedTheProgramShowsTheCameraSceneOnTheSameChannel() {
-        XCTAssertEqual(Rules.channelPicture(state(.inMyVideo, sharing: false), programHasFrame: true), .program)
+    // Spec: studio-recording R138 (owner, 2026-12-22): with sharing off, the meeting and the recording are different pictures.
+    func testNothingSharedTheMeetingGetsThePlainCameraWhateverTheChoice() {
+        let s = state(.inMyVideo, sharing: false)
+        XCTAssertEqual(Rules.meetingVideo(s), .plainCamera)
+        XCTAssertEqual(Rules.channelPicture(s, programHasFrame: true), .plainCamera)
+        XCTAssertFalse(Rules.wantsProgram(s))
+        XCTAssertTrue(Rules.zoomVideoShouldBeOn(s))
+        XCTAssertNil(Rules.onAirLabel(s), "the recording's cuts are not live for everyone")
+        XCTAssertEqual(PreviewModeRules.picture(.meeting, meetingSeesProgram: Rules.meetingSeesProgram(s)), .board)
     }
 
     // Spec: studio-recording R69.6
@@ -113,11 +119,10 @@ final class ShareDeliveryRulesTests: XCTestCase {
         XCTAssertFalse(Rules.showsRow(state(.asShare, record: true)))
     }
 
-    // Spec: studio-recording R114.4: with nothing shared but In my video on, the meeting still gets your scene, so the row
-    // stays and the owner can switch back.
-    func testTheRowStaysWhileTheMeetingGetsYourSceneEvenWithNothingShared() {
-        XCTAssertTrue(Rules.showsRow(state(.inMyVideo, sharing: false)))
-        XCTAssertFalse(Rules.showsRow(state(.inMyVideo, sharing: false, cameraOff: true)), "video is off: nothing to switch")
+    // Spec: studio-recording R138
+    func testTheRowGoesWithTheShare() {
+        XCTAssertTrue(Rules.showsRow(state(.inMyVideo)))
+        XCTAssertFalse(Rules.showsRow(state(.inMyVideo, sharing: false)))
         XCTAssertFalse(Rules.showsRow(state(.inMyVideo, sharing: false, record: true)))
     }
 
@@ -128,7 +133,7 @@ final class ShareDeliveryRulesTests: XCTestCase {
         for delivery in ShareDelivery.allCases { for sharing in [true, false] { for cameraOff in [true, false] {
             let s = state(delivery, sharing: sharing, cameraOff: cameraOff)
             let expected: Rules.MeetingVideo
-            if delivery == .inMyVideo, sharing || !cameraOff { expected = .yourScene }
+            if delivery == .inMyVideo, sharing { expected = .yourScene }
             else { expected = cameraOff ? .off : .plainCamera }
             XCTAssertEqual(Rules.meetingVideo(s), expected, "\(delivery) sharing=\(sharing) cameraOff=\(cameraOff)")
         } } }
@@ -177,7 +182,7 @@ final class ShareDeliveryRulesTests: XCTestCase {
     // Spec: studio-recording R106.1
     func testTheMeetingSeesTheProgramOnlyInMyVideo() {
         XCTAssertTrue(Rules.meetingSeesProgram(state(.inMyVideo)))
-        XCTAssertTrue(Rules.meetingSeesProgram(state(.inMyVideo, sharing: false)))
+        XCTAssertFalse(Rules.meetingSeesProgram(state(.inMyVideo, sharing: false)))
         XCTAssertFalse(Rules.meetingSeesProgram(state(.asShare)))
     }
 

@@ -239,7 +239,7 @@ final class RecordingPanelController {
         let panel = self.panel ?? makePanel()
         self.panel = panel
         // Opened again after being closed: it opens as the workspace says.
-        if !panel.isVisible { WindowShareController.existing(for: panel)?.set(LayoutShareChoice.recordingPanel) }
+        if !panel.isVisible { WindowShareController.existing(for: panel)?.follow(.recordingPanel) }
         OwnerClosed.ledger.opened(.recordingPanel)
         refresh()
         if panel.frame.origin == .zero { place(panel) }
@@ -343,7 +343,7 @@ final class RecordingPanelController {
         let host = MeetingSidePanelWindow.hosting(PoppedStudioView().tint(Brand.green))
         host.sizingOptions = []
         panel.contentView = host
-        MeetingSidePanelWindow.install(in: panel).set(LayoutShareChoice.recordingPanel)
+        MeetingSidePanelWindow.install(in: panel).follow(.recordingPanel)
         panel.setContentSize(size)
         // A new name: the old borderless frame was a different size.
         panel.setFrameAutosaveName("RecordingPanelWindow")

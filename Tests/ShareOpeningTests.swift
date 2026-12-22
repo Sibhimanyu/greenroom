@@ -101,6 +101,20 @@ final class ShareOpeningTests: XCTestCase {
         XCTAssertFalse(ShareOpening.pushesToOpenWindows(.snapBack))
     }
 
+    func testAWindowReopensWithTheEyeItWasLeftWith() {
+        var eyes = ShareOpening.EyeMemory()
+        let speaker = ShareOpening.Window.view("activeSpeaker")
+        XCTAssertFalse(eyes.opensShown(speaker, saved: false))
+        XCTAssertTrue(eyes.opensShown(speaker, saved: true))
+        eyes.click(speaker, shown: true)
+        XCTAssertTrue(eyes.opensShown(speaker, saved: false))
+        XCTAssertFalse(eyes.opensShown(.chat, saved: false), "another window is not affected")
+        eyes.click(speaker, shown: false)
+        XCTAssertFalse(eyes.opensShown(speaker, saved: true))
+        eyes.forget()
+        XCTAssertTrue(eyes.opensShown(speaker, saved: true))
+    }
+
     // MARK: Words
 
     func testTheWordsAreApartFromStartsHiddenOnMyScreen() {

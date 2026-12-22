@@ -307,7 +307,7 @@ enum ParticipantGridWindowController {
             // Only you see the Meeting window: its background is a dark frost,
             // the faces, text and controls on it stay opaque.
             WindowFrost.install(in: hosting, solid: MeetingTheme.windowNS)
-            WindowShareController.attach(to: hosting, dark: true).set(LayoutShareChoice.meeting)
+            WindowShareController.attach(to: hosting, dark: true).follow(.meeting)
             panel = hosting
             root = view
             userHidden = false

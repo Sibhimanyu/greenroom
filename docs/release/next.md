@@ -49,3 +49,4 @@ Greenroom's service has changed, so sessions with an audience, a presenter or a 
 - A short loss of internet during a recording no longer stops questions for the rest of it.
 - Ending a session while offline still ends it for everyone once you are back online.
 - Uploads waiting on your Mac stay with the account that started them.
+- A meeting window you close and open again stays shown to or hidden from everyone, as you left it, until the session ends.

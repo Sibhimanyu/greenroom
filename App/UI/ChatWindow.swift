@@ -452,7 +452,7 @@ enum ChatWindowController {
         if let window {
             targetWindow = window
             // Closed with its red button and opened again: it opens as the workspace says, not hidden by default.
-            if !window.isVisible { WindowShareController.existing(for: window)?.set(LayoutShareChoice.chat) }
+            if !window.isVisible { WindowShareController.existing(for: window)?.follow(.chat) }
         } else {
             let hosting = NSHostingController(rootView: ChatWindowView(chat: chat))
             // A non-activating panel from the start (the style cannot be added
@@ -471,7 +471,7 @@ enum ChatWindowController {
             // opens it with `.moveToActiveSpace` and settles it on `.managed`.
             newWindow.collectionBehavior = [.managed, .fullScreenAuxiliary]
             // The same window setup as every side panel host: dark, frosted while only you see it.
-            MeetingSidePanelWindow.install(in: newWindow).set(LayoutShareChoice.chat)
+            MeetingSidePanelWindow.install(in: newWindow).follow(.chat)
             window = newWindow
             targetWindow = newWindow
         }

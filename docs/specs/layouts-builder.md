@@ -735,8 +735,9 @@ with what the meeting sees or what is recorded.
   Projector (never in it). Defaults: Meeting window, Chat and views open shown; the Recording panel opens hidden, and is shown
   if the owner says so. A click on a window's live eye changes only that window, never the workspace, and survives the Meeting
   hiding and showing, a display change and Snap Back. The saved value is pushed to windows that are already open only at Start
-  and when the owner chooses a workspace (`ShareOpening.pushesToOpenWindows`); a window that opens later, a Chat or Recording
-  panel closed and opened again included, takes the workspace's value. Greenroom's own windows start shown in a whole-screen
+  and when the owner chooses a workspace (`ShareOpening.pushesToOpenWindows`); a window that opens later takes the workspace's value.
+  **Changed 2026-12-22 (owner):** closed and opened again in the same session (a shortcut pressed twice), a window keeps the eye
+  the owner clicked (`ShareOpening.EyeMemory`); ending the session, Start and choosing a workspace forget it. Greenroom's own windows start shown in a whole-screen
   share when the workspace says so (`LayoutShareRule.startsShown`). The eye (starts hidden on my screen / opens minimised)
   stays: `Visibility.flippedEye`. A piece is spoken as "Chat, 3 of 12 columns" (+ "Starts hidden on your screen").
 - R50.4 **Deep links.** Home's Look More and the Share pop-out's More link (`SettingsTabs.cameraLookID`, `shareID`) and the old

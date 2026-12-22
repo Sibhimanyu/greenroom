@@ -12,6 +12,8 @@ final class LibraryClient: ObservableObject {
     @Published private(set) var sharedRows: [AccountRules.Row] = []
     /// Every library row of this account: its own sessions (cloud copies included) and the ones shared with it.
     @Published private(set) var rows: [AccountRules.Row] = []
+    /// Scheduled, missed and cancelled sessions that never started: not recordings, so not in `rows`; the Sessions Upcoming group lists the missed and cancelled.
+    @Published private(set) var unstarted: [AccountRules.Row] = []
     @Published private(set) var loaded = false
     @Published private(set) var listProblem: String?
     /// Set when the last ended session could not be saved to the account.
@@ -84,7 +86,7 @@ final class LibraryClient: ObservableObject {
     func hideLocally(id: String) { rows.removeAll { $0.id == id }; cached.removeAll { $0.id == id }; sharedRows.removeAll { $0.id == id } }
 
     /// Signing out empties what is live; the cache stays, so this Mac's own sessions still show their account state.
-    func clear() { sharedRows = []; rows = []; loaded = false; listProblem = nil; saveProblem = nil }
+    func clear() { sharedRows = []; rows = []; unstarted = []; loaded = false; listProblem = nil; saveProblem = nil }
 
     func refresh() async {
         listProblem = nil
@@ -93,7 +95,9 @@ final class LibraryClient: ObservableObject {
         case .unreachable: listProblem = "Couldn\u{2019}t reach Greenroom."; loaded = true
         case .refused: listProblem = "Couldn\u{2019}t read the list. Try again."; loaded = true
         case .ok(let data):
-            guard let rows = AccountRules.decodeList(data) else { listProblem = "Couldn\u{2019}t read the list. Try again."; loaded = true; return }
+            guard let all = AccountRules.decodeList(data) else { listProblem = "Couldn\u{2019}t read the list. Try again."; loaded = true; return }
+            let rows = all.filter { !$0.neverStarted }
+            unstarted = all.filter(\.neverStarted)
             self.rows = rows
             sharedRows = AccountRules.sharedWithMe(rows)
             loaded = true
@@ -140,13 +144,21 @@ final class LibraryClient: ObservableObject {
     }
 
     /// End session on a signed-in Mac: the record goes to the account. One retry; a failure leaves a sentence for Settings.
-    func saveEnded(code: String, hostKey: String, title: String, started: Date, ended: Date, crew: [AccountRules.CrewName], recording: [String: Any]? = nil, retryDelay: UInt64 = 2_000_000_000) async {
+    /// `session` is the scheduled session this visit is: sent again here so a start that never got through still lands on its row.
+    func saveEnded(code: String, hostKey: String, title: String, started: Date, ended: Date, crew: [AccountRules.CrewName], recording: [String: Any]? = nil, session: String? = nil, retryDelay: UInt64 = 2_000_000_000) async {
         guard isSignedIn(),
-              let body = AccountRules.saveBody(code: code, title: title, started: started, ended: ended, youtubeID: nil, crew: crew, recording: recording) else { return }
-        for attempt in 0..<2 {
+              var body = AccountRules.saveBody(code: code, title: title, started: started, ended: ended, youtubeID: nil, crew: crew, recording: recording, session: session) else { return }
+        var named = session != nil
+        var attempt = 0
+        while attempt < 2 {
+            defer { attempt += 1 }
             if attempt > 0 { try? await Task.sleep(nanoseconds: retryDelay) }
             switch await service.call("/api/library/sessions", method: "POST", json: body, hostKey: hostKey) {
             case .ok: saveProblem = nil; return
+            case .refused(let status, _) where named && (status == 404 || status == 409):
+                // The scheduled row was cancelled, missed or used: the visit is saved as an unscheduled one.
+                guard let plain = AccountRules.saveBody(code: code, title: title, started: started, ended: ended, youtubeID: nil, crew: crew, recording: recording) else { break }
+                body = plain; named = false; attempt = -1; continue
             case .refused(let status, _) where (400..<500).contains(status): break
             case .signedOut: break
             case .refused, .unreachable: continue
@@ -166,20 +178,30 @@ final class LibraryClient: ObservableObject {
     }
 
     /// A session with no room (Meeting, Record) has begun: its row is made now, idempotent by key. `ended` finishes it.
-    func makeRow(key: String, title: String, started: Date, ended: Date? = nil, mode: SessionLibraryRules.Mode) async -> RowResult {
+    func makeRow(key: String, title: String, started: Date, ended: Date? = nil, mode: SessionLibraryRules.Mode, session: String? = nil, zoomMeetingId: String? = nil) async -> RowResult {
         guard isSignedIn() else { return .notNow }
-        let body = ended.flatMap { SessionLibraryRules.endBody(key: key, title: title, started: started, ended: $0, mode: mode) }
-            ?? SessionLibraryRules.startBody(key: key, title: title, started: started, mode: mode)
-        guard let body else { return .notNow }
-        guard case .ok(let data) = await service.call("/api/library/sessions", method: "POST", json: body), let saved = SessionLibraryRules.decodeSaved(data) else { return .notNow }
+        func body(_ session: String?) -> Data? {
+            ended.flatMap { SessionLibraryRules.endBody(key: key, title: title, started: started, ended: $0, mode: mode, session: session, zoomMeetingId: zoomMeetingId) }
+                ?? SessionLibraryRules.startBody(key: key, title: title, started: started, mode: mode, session: session, zoomMeetingId: zoomMeetingId)
+        }
+        return await post(named: session, body: body, hostKey: nil)
+    }
+
+    /// One row save. A refused scheduled session (cancelled, missed, used, gone) is saved again as an unscheduled one.
+    private func post(named session: String?, body: (String?) -> Data?, hostKey: String?) async -> RowResult {
+        guard let json = body(session) else { return .notNow }
+        var answer = await service.call("/api/library/sessions", method: "POST", json: json, hostKey: hostKey)
+        if session != nil, case .refused(let status, _) = answer, status == 404 || status == 409, let plain = body(nil) {
+            answer = await service.call("/api/library/sessions", method: "POST", json: plain, hostKey: hostKey)
+        }
+        guard case .ok(let data) = answer, let saved = SessionLibraryRules.decodeSaved(data) else { return .notNow }
         return .made(id: saved.id)
     }
 
     /// A Stage session's room row (made by `saveStarted`) answers with its id too.
-    func makeRoomRow(code: String, hostKey: String, title: String, started: Date) async -> RowResult {
-        guard isSignedIn(), let body = AccountRules.startBody(code: code, title: title, started: started) else { return .notNow }
-        guard case .ok(let data) = await service.call("/api/library/sessions", method: "POST", json: body, hostKey: hostKey), let saved = SessionLibraryRules.decodeSaved(data) else { return .notNow }
-        return .made(id: saved.id)
+    func makeRoomRow(code: String, hostKey: String, title: String, started: Date, session: String? = nil) async -> RowResult {
+        guard isSignedIn() else { return .notNow }
+        return await post(named: session, body: { AccountRules.startBody(code: code, title: title, started: started, session: $0) }, hostKey: hostKey)
     }
 
     /// This Mac ended nothing for this row (it was quit or crashed): the owner's Mac closes it now (live-truth.md LT25). A 404 or 409 means someone else
@@ -210,6 +232,18 @@ final class LibraryClient: ObservableObject {
         case .ok: return 200
         case .refused(let status, _): return status
         case .signedOut, .unreachable: return nil
+        }
+    }
+}
+
+extension CrewUpcomingRules {
+    /// The missed and cancelled sessions of the account's library rows, as rows for the Sessions group (`known` ids are left out).
+    static func pastDue(_ rows: [AccountRules.Row], known: [Plan]) -> [Plan] {
+        rows.compactMap { r in
+            guard r.mine, let at = r.plannedAt, let state = r.state, state == "missed" || state == "cancelled", !known.contains(where: { $0.id == r.id }) else { return nil }
+            var p = Plan(id: r.id, title: r.title, plannedAt: at, state: state, sessionCode: nil)
+            p.mode = r.mode == .meeting ? CrewInviteRules.modeMeeting : CrewInviteRules.modeStage
+            return p
         }
     }
 }

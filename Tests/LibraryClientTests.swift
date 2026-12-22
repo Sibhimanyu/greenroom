@@ -87,6 +87,25 @@ final class LibraryClientTests: XCTestCase {
         XCTAssertTrue(none.requests.isEmpty)
     }
 
+    func testARefusedScheduledSessionIsSavedAsAnUnscheduledOne() async {
+        let t = FakeServiceTransport(); t.script = [.reply(409, #"{"error":"used"}"#), .reply(200, #"{"id":"s9","open":true}"#)]
+        let r = await make(t).makeRoomRow(code: "123456", hostKey: "HK", title: "T", started: Date(timeIntervalSince1970: 1_700_000_000), session: "s1")
+        XCTAssertEqual(r, .made(id: "s9"))
+        func body(_ i: Int) -> [String: Any]? { (try? JSONSerialization.jsonObject(with: t.requests[i].httpBody ?? Data())) as? [String: Any] }
+        XCTAssertEqual(body(0)?["session"] as? String, "s1"); XCTAssertNil(body(1)?["session"])
+    }
+
+    func testNeverStartedRowsAreNotRecordings() async {
+        let rows = #"{"sessions":[{"id":"a","title":"Done","started":1700000000000,"ended":1700000100000,"mine":true},{"id":"b","title":"Next","started":0,"plannedAt":1800000000000,"state":"scheduled","mine":true},{"id":"c","title":"Gone","started":0,"plannedAt":1600000000000,"state":"missed","mine":true}]}"#
+        let t = FakeServiceTransport(); t.script = [.reply(200, rows)]
+        let c = make(t)
+        await c.refresh()
+        XCTAssertEqual(c.rows.map(\.id), ["a"])
+        XCTAssertEqual(c.unstarted.map(\.id), ["b", "c"])
+        let past = CrewUpcomingRules.pastDue(c.unstarted, known: [])
+        XCTAssertEqual(past.map(\.id), ["c"]); XCTAssertEqual(past.first?.state, "missed")
+    }
+
     func testAddLocalSendsTheKeyWithNoHostKeyAndSaysSoWhenItFails() async {
         let t = FakeServiceTransport(); t.script = [.reply(200, #"{"id":"s7"}"#), .reply(200, list), .reply(403, "x")]
         let c = make(t)

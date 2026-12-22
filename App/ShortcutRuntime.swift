@@ -107,7 +107,7 @@ final class ShortcutRuntime {
             case .startClass:
                 // The same answer that fades Home's Start says why nothing happens (ButtonReasons.start).
                 if let why = c.startUnavailableReason { ToastController.show(why, kind: .failure); return }
-                c.start()
+                CrewPlanningState.shared.startDirectly { c.start() }   // crew invites: an early scheduled meeting asks first
             case .endSession:
                 guard c.phase.isCameraBusy else { return }
                 c.requestEnd(.endSession, from: .shortcut) // destructive - always asks

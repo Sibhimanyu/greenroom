@@ -40,9 +40,9 @@ func sheet(_ subtitle: String?, signedIn: Bool = true, invites: [CrewInvite] = [
                     send: { _, _ in }, copy: { _ in }, resend: { _ in }, revoke: { _ in }, signIn: noop, done: noop)
 }
 let links = ["2": "https://greenroom.example/join/#i=abc", "3": "https://greenroom.example/join/#i=def"]
-let plan = CrewPlan(id: "p1", title: "Friday review", plannedAt: now.addingTimeInterval(86400 + 3600), state: "planned", sessionCode: nil, invites: sample)
-let today = CrewPlan(id: "p2", title: "Morning reading class", plannedAt: now.addingTimeInterval(1800), state: "planned", sessionCode: nil, invites: Array(sample.prefix(3)))
-let later = CrewPlan(id: "p3", title: "Staff briefing", plannedAt: now.addingTimeInterval(5 * 3600), state: "planned", sessionCode: nil, invites: [])
+let plan = CrewPlan(id: "p1", title: "Friday review", plannedAt: now.addingTimeInterval(86400 + 3600), state: "scheduled", sessionCode: nil, invites: sample)
+let today = CrewPlan(id: "p2", title: "Morning reading class", plannedAt: now.addingTimeInterval(1800), state: "scheduled", sessionCode: nil, invites: Array(sample.prefix(3)))
+let later = CrewPlan(id: "p3", title: "Staff briefing", plannedAt: now.addingTimeInterval(5 * 3600), state: "scheduled", sessionCode: nil, invites: [])
 
 func planSheet(saved: CrewPlan? = nil, signedIn: Bool = true, title: String = "", host: String = "", text: String = "", upcoming: [CrewPlan] = [], notice: String? = nil) -> PlanSessionSheet {
     PlanSessionSheet(saved: saved, signedIn: signedIn, links: links, notice: notice, upcoming: upcoming, now: now, title: title, host: host, composerText: text,
@@ -73,7 +73,7 @@ for dark in [false, true] {
 }
 
 // MARK: Upcoming (Home's card, the Sessions group, the menu bar line)
-func p(_ id: String, _ title: String, _ minutes: Double, _ state: String = "planned", invites: [CrewInvite] = [], invited: CrewInviteRules.InvitedTo? = nil,
+func p(_ id: String, _ title: String, _ minutes: Double, _ state: String = "scheduled", invites: [CrewInvite] = [], invited: CrewInviteRules.InvitedTo? = nil,
        host: CrewInviteRules.Host? = nil, hostingFor: String? = nil) -> CrewPlan {
     var x = CrewPlan(id: id, title: title, plannedAt: now.addingTimeInterval(minutes * 60), state: state, sessionCode: nil, invites: invites)
     x.invitedTo = invited; x.host = host; x.hostingFor = hostingFor

@@ -17,14 +17,14 @@ final class UpcomingRulesTests: XCTestCase {
         .init(id: id, title: "S\(id)", start: t0.addingTimeInterval(at), zoomMeetingId: zoom, relation: "owner")
     }
 
-    func testDecodeKeepsOwnedAndHostedPlansOnly() throws {
+    func testDecodeKeepsOwnedAndHostedSessionsOnly() throws {
         let json = """
         {"items":[
-         {"kind":"plan","relation":"owner","id":"1","title":"Mine","start":1800000100000,"state":"planned"},
-         {"kind":"plan","relation":"hosting","id":"2","title":"Host","start":1800000200000,"state":"live"},
-         {"kind":"plan","relation":"invited","id":"3","title":"Crew","start":1800000300000,"state":"planned"},
+         {"kind":"session","relation":"owner","id":"1","title":"Mine","start":1800000100000,"state":"scheduled"},
+         {"kind":"session","relation":"hosting","id":"2","title":"Host","start":1800000200000,"state":"live"},
+         {"kind":"session","relation":"invited","id":"3","title":"Crew","start":1800000300000,"state":"scheduled"},
          {"kind":"zoom","id":"zoom-9","title":"Z","start":1800000400000,"zoomMeetingId":"9"},
-         {"kind":"plan","relation":"owner","id":"4","title":"Ended","start":1800000500000,"state":"ended"}],
+         {"kind":"session","relation":"owner","id":"4","title":"Ended","start":1800000500000,"state":"ended"}],
          "zoom":{"status":"ok"}}
         """
         let rows = try XCTUnwrap(UpcomingRules.decode(Data(json.utf8)))
@@ -46,5 +46,13 @@ final class UpcomingRulesTests: XCTestCase {
 
     func testSignedOutListIsJustTheMeetings() {
         XCTAssertEqual(UpcomingRules.rows(entries: [meeting(1, 10), meeting(2, 5)], stage: []).map(\.id), ["meeting-2", "meeting-1"])
+    }
+
+    func testRowsAreTaggedStageOrMeetingZoomAndALinkedMeetingCarriesTheTag() {
+        var m = stage("a", 0, zoom: "7"); m.mode = "meeting"
+        XCTAssertTrue(UpcomingRules.label(stage("b", 0)).hasPrefix("Stage \u{2014} "))
+        XCTAssertTrue(UpcomingRules.label(m).hasPrefix("Meeting \u{00B7} Zoom \u{2014} "))
+        XCTAssertEqual(UpcomingRules.meetingTag("7", stage: [m]), "Meeting \u{00B7} Zoom")
+        XCTAssertEqual(UpcomingRules.meetingTag("8", stage: [m]), "")
     }
 }

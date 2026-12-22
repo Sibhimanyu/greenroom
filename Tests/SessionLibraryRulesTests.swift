@@ -21,6 +21,20 @@ final class SessionLibraryRulesTests: XCTestCase {
         XCTAssertNil(SessionLibraryRules.decodeSaved(Data(#"{"open":true}"#.utf8)))
     }
 
+    func testAScheduledOrZoomStartNamesItAndAnUnscheduledOneNamesNeither() throws {
+        func o(_ d: Data?) throws -> [String: Any] { try XCTUnwrap(JSONSerialization.jsonObject(with: try XCTUnwrap(d)) as? [String: Any]) }
+        let plain = try o(SessionLibraryRules.startBody(key: "k", title: "T", started: t0, mode: .meeting))
+        XCTAssertNil(plain["session"]); XCTAssertNil(plain["zoomMeetingId"])
+        let named = try o(SessionLibraryRules.startBody(key: "k", title: "T", started: t0, mode: .meeting, session: "s1", zoomMeetingId: "42"))
+        XCTAssertEqual(named["session"] as? String, "s1"); XCTAssertEqual(named["zoomMeetingId"] as? String, "42")
+        let end = try o(SessionLibraryRules.endBody(key: "k", title: "T", started: t0, ended: t0.addingTimeInterval(9), mode: .meeting, session: "s1"))
+        XCTAssertEqual(end["session"] as? String, "s1"); XCTAssertNil(end["zoomMeetingId"])
+        let room = try o(AccountRules.startBody(code: "123456", title: "T", started: t0, session: "s2"))
+        XCTAssertEqual(room["session"] as? String, "s2")
+        XCTAssertNil(try o(AccountRules.startBody(code: "123456", title: "T", started: t0))["session"])
+        XCTAssertEqual(try o(AccountRules.saveBody(code: "123456", title: "T", started: t0, ended: t0, youtubeID: nil, crew: [], session: "s2"))["session"] as? String, "s2")
+    }
+
     func testPrivateChatIsNeverAnItem() {
         XCTAssertNil(SessionLibraryRules.chatItem(cid: "a", from: "Sam", text: "psst", at: t0, take: nil, isPrivate: true))
         XCTAssertNil(SessionLibraryRules.chatItem(cid: "a", from: "Sam", text: "   ", at: t0, take: nil, isPrivate: false))

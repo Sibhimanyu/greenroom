@@ -145,6 +145,9 @@ struct CrewInviteList: View {
                             .opacity(wait > 0 ? 0.45 : 1)
                         }
                     }
+                    if CrewInviteRules.canShareRecording(i, recording), let shareRecording {   // a presenter who joined (S26)
+                        InviteTextButton(title: CrewInviteRules.shareRecordingTitle, help: "Gives \(i.email) access to the recording and emails them.") { shareRecording(i) }
+                    }
                     if CrewInviteRules.canRevoke(i) {
                         InviteTextButton(title: CrewInviteRules.revokeTitle, quiet: true,
                                          help: "Ends this invite. The link stops working.") { confirming = i.id }
@@ -480,9 +483,13 @@ struct PlanSessionSheet: View {
                     }
                 }
             }.frame(maxHeight: 200)
-            Divider()
-            CrewInviteComposer(existing: plan.invites.map(\.email), busy: busy, text: composerText, chips: composerChips, roles: CrewInviteRules.planRoles,
-                               directory: directory, peopleModel: composerModel, send: invite)
+            if CrewInviteRules.canInvite(plan) {
+                Divider()
+                CrewInviteComposer(existing: plan.invites.map(\.email), busy: busy, text: composerText, chips: composerChips, roles: CrewInviteRules.planRoles,
+                                   directory: directory, peopleModel: composerModel, send: invite)
+            } else if plan.mode == CrewInviteRules.modeMeeting {
+                Text(CrewInviteRules.meetingNoCrewLine).font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 }

@@ -97,21 +97,23 @@ enum AccountRules {
     struct CrewName: Equatable { var name: String; var role: String }
 
     /// The body of `POST /api/library/sessions`: times in milliseconds, the crew as the Mac saw it (the service adds emails).
-    static func saveBody(code: String, title: String, started: Date, ended: Date, youtubeID: String?, crew: [CrewName], recording: [String: Any]? = nil) -> Data? {
+    static func saveBody(code: String, title: String, started: Date, ended: Date, youtubeID: String?, crew: [CrewName], recording: [String: Any]? = nil, session: String? = nil) -> Data? {
         var o: [String: Any] = [
             "code": code, "title": String(title.prefix(80)),
             "started": Int(started.timeIntervalSince1970 * 1000), "ended": Int(max(ended, started).timeIntervalSince1970 * 1000),
             "crew": crew.prefix(30).map { ["name": $0.name, "role": $0.role] },
         ]
         if let youtubeID, !youtubeID.isEmpty { o["youtubeId"] = youtubeID }
+        if let session { o["session"] = session }   // the scheduled session this visit is (one-session S14)
         if let recording { o["recording"] = recording }   // clips and question spans on the recording's clock (RecordingFactsRules)
         return try? JSONSerialization.data(withJSONObject: o)
     }
 
     /// The record of a session that has just BEGUN (session-ledger.md L10): the same call as the ended one with no `ended`, so the account lists it from the
     /// start. The service finds the same row again when End session sends the same `code` and `started`.
-    static func startBody(code: String, title: String, started: Date) -> Data? {
-        let o: [String: Any] = ["mode": "stage", "code": code, "title": String(title.prefix(80)), "started": Int(started.timeIntervalSince1970 * 1000)]
+    static func startBody(code: String, title: String, started: Date, session: String? = nil) -> Data? {
+        var o: [String: Any] = ["mode": "stage", "code": code, "title": String(title.prefix(80)), "started": Int(started.timeIntervalSince1970 * 1000)]
+        if let session { o["session"] = session }
         return try? JSONSerialization.data(withJSONObject: o)
     }
 
@@ -182,6 +184,11 @@ enum AccountRules {
         var mode: SessionLibraryRules.Mode?
         /// The row's revision (0 from a service that says none), and, in the trashed list, when it was deleted and when it is purged.
         var rev = 0
+        /// The service's state word and planned time, when the row was scheduled (one-session S6). A scheduled, missed or cancelled
+        /// session that never started is not a recording: `neverStarted`.
+        var state: String? = nil
+        var plannedAt: Date? = nil
+        var neverStarted: Bool { plannedAt != nil && started.timeIntervalSince1970 <= 0 }
         var trashed: Date?
         var purgeAt: Date?
     }
@@ -218,6 +225,8 @@ enum AccountRules {
                        localKey: ((r["sessionKey"] as? String) ?? "").hasPrefix("l:") ? String(((r["sessionKey"] as? String) ?? "").dropFirst(2)) : "",
                        mode: SessionLibraryRules.Mode.ofRow(r["mode"] as? String))
             row.notEnded = r["notEnded"] as? Bool ?? false
+            row.state = r["state"] as? String
+            row.plannedAt = ((r["plannedAt"] as? Double) ?? Double(r["plannedAt"] as? Int ?? 0)) > 0 ? date(r["plannedAt"]) : nil
             row.rev = (r["rev"] as? Int) ?? Int((r["rev"] as? Double) ?? 0)
             row.trashed = LibrarySyncRules.isoDate(r["trashed"])
             row.purgeAt = LibrarySyncRules.isoDate(r["purgeAt"])

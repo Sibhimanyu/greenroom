@@ -303,7 +303,7 @@ final class MenuBarStatusItem: NSObject {
             // The same click as Home's button in New mode. Without credentials
             // Start refuses, so go where the fix is instead of doing nothing.
             coordinator.meetingMode = .create
-            if coordinator.startActionDisabled { home(.create) } else { coordinator.start() }
+            if coordinator.startActionDisabled { home(.create) } else { CrewPlanningState.shared.startDirectly { [coordinator] in coordinator.start() } }
         case .joinMeeting: home(.join)
         // Never starts silently: Home's Record mode, where its button gets ready.
         case .record: home(.record)

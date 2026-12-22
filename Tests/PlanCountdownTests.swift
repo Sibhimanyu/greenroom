@@ -5,15 +5,15 @@ import XCTest
 final class PlanCountdownTests: XCTestCase {
     private typealias U = CrewUpcomingRules
     private let now = Date(timeIntervalSince1970: 1_797_760_800)
-    private func plan(_ id: String, at minutes: Double, state: String = "planned", invited: CrewInviteRules.InvitedTo? = nil) -> CrewInviteRules.Plan {
+    private func plan(_ id: String, at minutes: Double, state: String = "scheduled", invited: CrewInviteRules.InvitedTo? = nil) -> CrewInviteRules.Plan {
         CrewInviteRules.Plan(id: id, title: id, plannedAt: now.addingTimeInterval(minutes * 60), state: state, sessionCode: nil, invitedTo: invited)
     }
 
-    /// server/questions/test/plan-countdown-fixtures.json: the server and the browser run the same cases.
+    /// server/questions/test/session-countdown-fixtures.json: the server and the browser run the same cases.
     func testEveryServerFixtureGivesTheSameWords() throws {
         let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("server/questions/test/plan-countdown-fixtures.json")
-        guard let data = try? Data(contentsOf: file) else { throw XCTSkip("fixtures not found at \(file.path)") }
+            .appendingPathComponent("server/questions/test/session-countdown-fixtures.json")
+        guard let data = try? Data(contentsOf: file) else { return XCTFail("fixtures not found at \(file.path)") }
         let cases = (try JSONSerialization.jsonObject(with: data) as! [String: Any])["cases"] as! [[String: Any]]
         XCTAssertGreaterThanOrEqual(cases.count, 20)
         for c in cases {
@@ -24,19 +24,19 @@ final class PlanCountdownTests: XCTestCase {
     }
 
     func testTheOwnersRulesInOrder() {
-        func w(_ minutes: Double, _ state: String = "planned") -> String { PlanCountdown.words(plannedAt: now.addingTimeInterval(minutes * 60), now: now, state: state, tzOffsetMin: 0) }
+        func w(_ minutes: Double, _ state: String = "scheduled") -> String { PlanCountdown.words(plannedAt: now.addingTimeInterval(minutes * 60), now: now, state: state, tzOffsetMin: 0) }
         XCTAssertEqual(w(0, "live"), "Live now"); XCTAssertEqual(w(0, "ended"), "Ended"); XCTAssertEqual(w(0, "canceled"), "Cancelled")
         XCTAssertEqual(w(10), "Starting soon"); XCTAssertEqual(w(25), "In 25 min"); XCTAssertEqual(w(180), "In 3 hours")
         XCTAssertEqual(w(-20), "Due 20 min ago"); XCTAssertEqual(w(-721), "Due 12 hours ago", "overdue is not missed: only the service's expired flag says Missed")
-        XCTAssertEqual(PlanCountdown.words(plannedAt: now.addingTimeInterval(-721 * 60), now: now, state: "planned", tzOffsetMin: 0, expired: true), "Missed")
+        XCTAssertEqual(PlanCountdown.words(plannedAt: now.addingTimeInterval(-721 * 60), now: now, state: "scheduled", tzOffsetMin: 0, expired: true), "Missed")
         XCTAssertEqual(w(0, "notEnded"), "Not ended")
     }
 
     func testLateAndSoonDrawn() {
-        XCTAssertTrue(PlanCountdown.isLate(plannedAt: now.addingTimeInterval(-60), now: now, state: "planned"))
+        XCTAssertTrue(PlanCountdown.isLate(plannedAt: now.addingTimeInterval(-60), now: now, state: "scheduled"))
         XCTAssertFalse(PlanCountdown.isLate(plannedAt: now.addingTimeInterval(-60), now: now, state: "live"))
-        XCTAssertTrue(PlanCountdown.isSoon(plannedAt: now.addingTimeInterval(300), now: now, state: "planned"))
-        XCTAssertFalse(PlanCountdown.isSoon(plannedAt: now.addingTimeInterval(3600), now: now, state: "planned"))
+        XCTAssertTrue(PlanCountdown.isSoon(plannedAt: now.addingTimeInterval(300), now: now, state: "scheduled"))
+        XCTAssertFalse(PlanCountdown.isSoon(plannedAt: now.addingTimeInterval(3600), now: now, state: "scheduled"))
     }
 
     func testUpcomingListsLiveFirstThenByTimeAndLeavesTheRestOut() {
@@ -44,6 +44,9 @@ final class PlanCountdownTests: XCTestCase {
                      plan("gone", at: 10, state: "canceled"), plan("on", at: -20, state: "live")]
         XCTAssertEqual(U.upcoming(plans, now: now).map(\.id), ["on", "sooner", "later"])
         XCTAssertEqual(U.upcoming(plans, now: now, includeMissed: true).map(\.id), ["on", "missed", "sooner", "later"])
+        let past = [plan("m", at: -200, state: "missed"), plan("x", at: -100, state: "cancelled")]
+        XCTAssertEqual(U.upcoming(past, now: now).map(\.id), [])
+        XCTAssertEqual(U.upcoming(past, now: now, includeMissed: true).map(\.id), ["m", "x"])
     }
 
     func testOnlyOwnPlannedPlansCanStart() {
@@ -63,8 +66,8 @@ final class PlanCountdownTests: XCTestCase {
     }
 
     func testInvitedToArrivesAsItsOwnList() {
-        let json = #"{"plans":[{"id":"p1","title":"Mine","plannedAt":1797764400000,"state":"planned"}],"invitedTo":[{"id":"i9","title":"Theirs","plannedAt":1797764400000,"ownerName":"Meera","role":"operator","state":"live","inviteState":"joined"}]}"#
-        let plans = CrewInviteRules.decodePlans(Data(json.utf8))!
+        let json = #"{"items":[{"kind":"session","relation":"owner","id":"p1","title":"Mine","plannedAt":1797764400000,"state":"scheduled"},{"kind":"session","relation":"invited","id":"i9","title":"Theirs","plannedAt":1797764400000,"ownerName":"Meera","role":"operator","state":"live","inviteState":"joined"}]}"#
+        let plans = CrewInviteRules.decodeUpcoming(Data(json.utf8))!.sessions
         XCTAssertEqual(plans.map(\.id), ["p1", "i9"])
         XCTAssertNil(plans[0].invitedTo)
         XCTAssertEqual(plans[1].invitedTo, .init(role: "operator", ownerName: "Meera", inviteState: "joined"))
@@ -145,8 +148,8 @@ final class PlanCountdownTests: XCTestCase {
     }
 
     func testHostingPlansAndHostsAreRead() {
-        let json = #"{"plans":[{"id":"p1","title":"Mine","plannedAt":1797764400000,"state":"planned","host":{"email":"Meera@x.com","name":"Meera"}},{"id":"p2","title":"Solo","plannedAt":1797764400000,"state":"planned","host":null}],"hosting":[{"id":"h1","title":"Theirs","plannedAt":1797764400000,"state":"planned","ownerName":"Asha","canStart":true,"invites":[{"id":"i","email":"a@x.com","role":"operator","state":"pending"}]}]}"#
-        let plans = CrewInviteRules.decodePlans(Data(json.utf8))!
+        let json = #"{"items":[{"kind":"session","relation":"hosting","id":"h1","title":"Theirs","plannedAt":1797764400000,"state":"scheduled","ownerName":"Asha","canStart":true,"invites":[{"id":"i","email":"a@x.com","role":"operator","state":"pending"}]},{"kind":"session","relation":"owner","id":"p1","title":"Mine","plannedAt":1797764400000,"state":"scheduled","host":{"email":"Meera@x.com","name":"Meera"}},{"kind":"session","relation":"owner","id":"p2","title":"Solo","plannedAt":1797764400000,"state":"scheduled","host":null}]}"#
+        let plans = CrewInviteRules.decodeUpcoming(Data(json.utf8))!.sessions
         XCTAssertEqual(plans.map(\.id), ["h1", "p1", "p2"])
         XCTAssertEqual(plans[0].hostingFor, "Asha"); XCTAssertEqual(plans[0].serviceCanStart, true); XCTAssertEqual(plans[0].invites.count, 1)
         XCTAssertEqual(plans[1].host, CrewInviteRules.Host(email: "meera@x.com", name: "Meera"))
@@ -157,9 +160,9 @@ final class PlanCountdownTests: XCTestCase {
 
     func testPlanBodyCarriesAValidHostOnly() {
         func o(_ d: Data?) -> [String: Any] { try! JSONSerialization.jsonObject(with: d!) as! [String: Any] }
-        XCTAssertNil(o(CrewInviteRules.createPlanBody(title: "T", at: now))["host"])
-        XCTAssertNil(o(CrewInviteRules.createPlanBody(title: "T", at: now, host: "nope"))["host"])
-        XCTAssertEqual((o(CrewInviteRules.createPlanBody(title: "T", at: now, host: "Meera@X.com"))["host"] as? [String: String])?["email"], "meera@x.com")
+        XCTAssertNil(o(CrewInviteRules.scheduleBody(title: "T", at: now))["host"])
+        XCTAssertNil(o(CrewInviteRules.scheduleBody(title: "T", at: now, host: "nope"))["host"])
+        XCTAssertEqual((o(CrewInviteRules.scheduleBody(title: "T", at: now, host: "Meera@X.com"))["host"] as? [String: String])?["email"], "meera@x.com")
     }
 }
 
@@ -171,7 +174,7 @@ final class UpcomingShownTests: XCTestCase {
     }
 
     func testTheLivePlanOfTheSessionThisMacHostsIsLeftOut() {
-        let list = [plan("a", "live", code: "ROOM1"), plan("b", "planned")]
+        let list = [plan("a", "live", code: "ROOM1"), plan("b", "scheduled")]
         XCTAssertEqual(CrewUpcomingRules.shown(list, hostingCode: "ROOM1").map(\.id), ["b"])
     }
 
@@ -181,7 +184,7 @@ final class UpcomingShownTests: XCTestCase {
     }
 
     func testPlannedPlansAreNeverTouched() {
-        let list = [plan("a", "planned", code: "ROOM1")]
+        let list = [plan("a", "scheduled", code: "ROOM1")]
         XCTAssertEqual(CrewUpcomingRules.shown(list, hostingCode: "ROOM1").count, 1)
     }
 }

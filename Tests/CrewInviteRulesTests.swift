@@ -5,7 +5,7 @@ import XCTest
 final class CrewInviteRulesTests: XCTestCase {
     private typealias R = CrewInviteRules
     private let now = Date(timeIntervalSince1970: 1_800_000_000)
-    private func plan(_ id: String, at hours: Double, state: String = "planned") -> R.Plan {
+    private func plan(_ id: String, at hours: Double, state: String = "scheduled") -> R.Plan {
         R.Plan(id: id, title: id, plannedAt: now.addingTimeInterval(hours * 3600), state: state, sessionCode: nil)
     }
 
@@ -27,11 +27,30 @@ final class CrewInviteRulesTests: XCTestCase {
         XCTAssertNil(R.preselected([]))
     }
 
-    func testLivePlanIsFoundByItsRoomCode() {
-        var p = plan("a", at: 0, state: "live"); p.sessionCode = "ABC"
-        XCTAssertEqual(R.livePlan([p], code: "ABC")?.id, "a")
-        XCTAssertNil(R.livePlan([p], code: "XYZ"))
-        XCTAssertNil(R.livePlan([p], code: nil))
+    func testAMeetingSessionIsFoundByItsZoomIdWithinTwelveHours() {
+        var p = plan("a", at: 2); p.mode = R.modeMeeting; p.zoomMeetingId = "123"
+        XCTAssertEqual(R.meetingSession([p], zoomID: "123", now: now, me: nil)?.id, "a")
+        XCTAssertNil(R.meetingSession([p], zoomID: "456", now: now, me: nil))
+        XCTAssertNil(R.meetingSession([p], zoomID: "", now: now, me: nil))
+        XCTAssertNil(R.meetingSession([p], zoomID: "123", now: now.addingTimeInterval(-11 * 3600), me: nil))
+        var stage = p; stage.mode = R.modeStage
+        XCTAssertNil(R.meetingSession([stage], zoomID: "123", now: now, me: nil))
+    }
+
+    func testEarlyStartAsksOnlyMoreThanFifteenMinutesBefore() {
+        var cal = Calendar(identifier: .gregorian); cal.timeZone = TimeZone(identifier: "UTC")!
+        let loc = Locale(identifier: "en_US")
+        let at = Date(timeIntervalSince1970: Double(1_800_000_000 - 1_800_000_000 % 86400 + 15 * 3600 + 30 * 60))   // 3:30 PM
+        func q(_ minutesBefore: Double) -> String? { R.earlyStartQuestion(plannedAt: at, now: at.addingTimeInterval(-minutesBefore * 60), calendar: cal, locale: loc) }
+        XCTAssertNil(q(15)); XCTAssertNil(q(1)); XCTAssertNil(q(-30))
+        XCTAssertEqual(q(16)?.replacingOccurrences(of: "\u{202F}", with: " "), "This is scheduled for 3:30 PM. Start now?")
+        XCTAssertTrue(q(26 * 60)!.contains("Tomorrow"), "another day says which")
+    }
+
+    func testRowTags() {
+        XCTAssertEqual(R.tag(mode: "stage", zoomMeetingId: ""), "Stage")
+        XCTAssertEqual(R.tag(mode: "meeting", zoomMeetingId: "1"), "Meeting \u{00B7} Zoom")
+        XCTAssertEqual(R.tag(mode: "meeting", zoomMeetingId: ""), "Meeting")
     }
 
     // MARK: Emails
@@ -122,12 +141,6 @@ final class CrewInviteRulesTests: XCTestCase {
         XCTAssertEqual(R.decodeInvite(data)?.mailFrom, "ada@x.org")
     }
 
-    func testLiveTitleFallsBack() {
-        XCTAssertEqual(R.livePlanTitle(sessionName: "  Friday  "), "Friday")
-        XCTAssertEqual(R.livePlanTitle(sessionName: ""), "Live session")
-        XCTAssertEqual(R.livePlanTitle(sessionName: nil), "Live session")
-    }
-
     func testDateLineSaysTodayAndTomorrow() {
         var cal = Calendar(identifier: .gregorian); cal.timeZone = TimeZone(identifier: "UTC")!
         let loc = Locale(identifier: "en_US")
@@ -141,14 +154,14 @@ final class CrewInviteRulesTests: XCTestCase {
 
     func testPlansAreReadForgivingly() {
         let json = #"""
-        {"plans":[{"id":"p1","title":"Review","plannedAt":1800000000000,"state":"planned","invites":[
+        {"items":[{"kind":"session","relation":"owner","id":"p1","title":"Review","plannedAt":1800000000000,"state":"scheduled","invites":[
           {"id":"i1","email":"a@x.com","role":"operator","state":"joined","mail":"sent","name":"Asha"},
           {"id":2,"email":"b@x.com","role":"weird","mail_state":"not_set_up","link":"https://g/join/#i=t"},
           {"email":"no-id@x.com"}]},
-         {"title":"no id"},
-         {"id":"p2","plannedAt":"2027-01-15T09:00:00Z","session_code":"ABC","state":"live"}]}
+         {"kind":"session","relation":"owner","title":"no id"},
+         {"kind":"session","relation":"owner","id":"p2","plannedAt":"2027-01-15T09:00:00Z","session_code":"ABC","state":"live"}]}
         """#
-        let plans = R.decodePlans(Data(json.utf8))!
+        let plans = R.decodeUpcoming(Data(json.utf8))!.sessions
         XCTAssertEqual(plans.map(\.id), ["p1", "p2"])
         XCTAssertEqual(plans[0].plannedAt, Date(timeIntervalSince1970: 1_800_000_000))
         XCTAssertEqual(plans[0].invites.count, 2)
@@ -161,18 +174,41 @@ final class CrewInviteRulesTests: XCTestCase {
         XCTAssertEqual(plans[1].plannedAt, ISO8601DateFormatter().date(from: "2027-01-15T09:00:00Z"))
     }
 
-    func testSecondsAndBareArraysAndNotJSON() {
+    func testSecondsAndNotAnUpcomingAnswer() {
         XCTAssertEqual(R.date(NSNumber(value: 1_800_000_000)), Date(timeIntervalSince1970: 1_800_000_000))
-        XCTAssertEqual(R.decodePlans(Data(#"[{"id":"x","plannedAt":1800000000}]"#.utf8))?.count, 1)
-        XCTAssertEqual(R.decodePlans(Data("{}".utf8))?.count, 0)
-        XCTAssertNil(R.decodePlans(Data("nope".utf8)))
+        XCTAssertEqual(R.decodeUpcoming(Data(#"{"items":[]}"#.utf8))?.sessions.count, 0)
+        XCTAssertNil(R.decodeUpcoming(Data("{}".utf8)))
+        XCTAssertNil(R.decodeUpcoming(Data("[]".utf8)))
+        XCTAssertNil(R.decodeUpcoming(Data("nope".utf8)))
     }
 
-    func testOnePlanAndOneInviteAreReadWrappedOrBare() {
-        XCTAssertEqual(R.decodePlan(Data(#"{"plan":{"id":"p"}}"#.utf8))?.id, "p")
+    func testOneSessionAndOneInviteAreReadWrappedOrBare() {
+        XCTAssertEqual(R.decodePlan(Data(#"{"session":{"id":"p"}}"#.utf8))?.id, "p")
         XCTAssertEqual(R.decodePlan(Data(#"{"id":"p"}"#.utf8))?.id, "p")
         XCTAssertEqual(R.decodeInvite(Data(#"{"invite":{"id":"i","email":"a@x.com","role":"operator","mail":"sent","link":"L"}}"#.utf8))?.link, "L")
         XCTAssertNil(R.decodeInvite(Data(#"{"invite":{"id":"i"}}"#.utf8)))
+    }
+
+    func testStatesModeAndSpellingsAreRead() {
+        XCTAssertEqual(R.plan(from: ["id": "1"])?.state, "scheduled")
+        XCTAssertEqual(R.plan(from: ["id": "1", "state": "canceled"])?.state, "cancelled")
+        XCTAssertEqual(R.plan(from: ["id": "1", "state": "missed"])?.state, "missed")
+        let m = R.plan(from: ["id": "1", "mode": "meeting", "zoomMeetingId": "42"])
+        XCTAssertEqual(m?.mode, "meeting"); XCTAssertEqual(m?.zoomMeetingId, "42")
+        XCTAssertFalse(R.canInvite(m!), "a Meeting has no crew")
+    }
+
+    func testDidNotJoinAndPresentersCanBeSentTheRecording() {
+        let r = R.Recording(available: true, canShare: true)
+        func i(_ role: String, _ state: String, shared: Bool = false) -> R.Invite { var x = R.Invite(id: "1", email: "a@x.com", role: role, state: state); x.recordingShared = shared; return x }
+        XCTAssertTrue(R.canShareRecording(i("moderator", "missed"), r))
+        XCTAssertTrue(R.canShareRecording(i("presenter", "joined"), r))
+        XCTAssertFalse(R.canShareRecording(i("operator", "joined"), r), "crew got access at join")
+        XCTAssertFalse(R.canShareRecording(i("presenter", "joined", shared: true), r))
+        XCTAssertFalse(R.canShareRecording(i("presenter", "joined"), nil))
+        XCTAssertEqual(R.stateWords(i("presenter", "joined", shared: true)), "Recording shared")
+        XCTAssertEqual(R.stateWords(i("moderator", "missed")), "Didn\u{2019}t join")
+        XCTAssertEqual(R.stateWords(i("moderator", "cancelled")), "Cancelled")
     }
 
     // MARK: What is sent
@@ -181,15 +217,15 @@ final class CrewInviteRulesTests: XCTestCase {
 
     func testBodies() {
         let at = Date(timeIntervalSince1970: 1_800_000_000)
-        XCTAssertEqual(object(R.createPlanBody(title: "  Review ", at: at))["plannedAt"] as? Int, 1_800_000_000_000)
-        XCTAssertEqual(object(R.createPlanBody(title: "  Review ", at: at))["title"] as? String, "Review")
-        let live = object(R.livePlanBody(title: "T", code: "ABC"))
-        XCTAssertEqual((live["live"] as? [String: String])?["code"], "ABC")
+        XCTAssertEqual(object(R.scheduleBody(title: "  Review ", at: at))["plannedAt"] as? Int, 1_800_000_000_000)
+        XCTAssertEqual(object(R.scheduleBody(title: "  Review ", at: at))["title"] as? String, "Review")
+        XCTAssertEqual(object(R.scheduleBody(title: "T", at: at))["mode"] as? String, "stage")
+        XCTAssertEqual(object(R.editBody(title: "T", at: at, baseRev: 3))["baseRev"] as? Int, 3)
+        XCTAssertNil(object(R.editBody(title: "T", at: at))["baseRev"])
         let inv = object(R.inviteBody(email: "a@x.com", role: "operator"))
         XCTAssertEqual(inv["role"] as? String, "operator"); XCTAssertEqual(inv["send"] as? Bool, true)
         XCTAssertEqual(object(R.inviteBody(email: "a@x.com", role: "anything"))["role"] as? String, "moderator")
-        XCTAssertEqual(object(R.startBody(code: "ABC"))["code"] as? String, "ABC")
-        XCTAssertEqual(R.invitePath("p 1", "i1", "resend"), "/api/plans/p%201/invites/i1/resend")
+        XCTAssertEqual(R.invitePath("p 1", "i1", "resend"), "/api/library/sessions/p%201/invites/i1/resend")
     }
 
     func testPresenterRoleIsKeptAndIsNotCrew() {
@@ -201,7 +237,7 @@ final class CrewInviteRulesTests: XCTestCase {
         XCTAssertEqual(R.invite(from: ["id": "1", "email": "a@x.com", "role": "presenter"])?.role, "presenter")
         XCTAssertEqual(R.roleTitle("presenter"), "Presenter")
         XCTAssertFalse(R.isCrew("presenter")); XCTAssertTrue(R.isCrew("operator")); XCTAssertTrue(R.isCrew("moderator"))
-        let plans = R.decodePlans(Data(#"{"plans":[],"invitedTo":[{"id":"i","title":"T","plannedAt":1800000000000,"ownerName":"Ada","role":"presenter","state":"planned"}]}"#.utf8))
+        let plans = R.decodeUpcoming(Data(#"{"items":[{"kind":"session","relation":"invited","id":"i","title":"T","plannedAt":1800000000000,"ownerName":"Ada","role":"presenter","state":"scheduled"}]}"#.utf8))?.sessions
         XCTAssertEqual(plans?.first?.invitedTo?.role, "presenter")
         let presenters = (1...3).map { R.Invite(id: "\($0)", email: "\($0)@x.com", role: "presenter", state: "pending") }
         XCTAssertNil(R.capWords(presenters), "presenters do not take operator seats")

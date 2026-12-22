@@ -132,3 +132,7 @@ New session > pick the paired devices > start. Then per tile: marks, talk, take 
 ## Experimental: gaze heatmap
 
 The gaze heatmap (docs/specs/lab.md R44) is made from the tester's laptop camera and is only as good as that picture. Tell testers before a calibrated take: keep the laptop camera unobstructed (no sticker or cover, lid at a normal angle), sit with the face lit from the front (a window or lamp behind the screen leaves a silhouette), keep the head fairly still, and look at each dot until it moves. The calibration shows nine dots for about 14 seconds when the observer presses Calibrate gaze on the tile, or as Record is pressed if "Calibrate gaze at start" is on. Glasses with glare and a second monitor off to the side both make it worse. Expect a few centimetres of error at best.
+
+## Live view, volume and brightness
+
+In Devices, click a laptop that is on the network to see it live; nothing is recorded until you press Record. A tile's More menu has **Volume and Brightness…** (needs agent 0.1.3; brightness works on a built-in display only). While controlling a laptop, ⌃⌘F fills your display with its screen and ⌃⌘F leaves.

@@ -4,7 +4,7 @@ Plan: the Phase 1 plan pasted 2026-12-21 (host app, agent, local pairing and rec
 
 ## Terms
 
-**Lab** is the host app on the observer's Mac. **Agent** (`grlab`) runs on each tester device. **Device** is a tester computer with an agent. **Session** is one lab study: devices, tasks, starting networks and the takes recorded in it. **Take** is one recording inside a session (the same word as in Greenroom). **Control room** is the live screen of a session.
+**Lab** is the host app on the observer's Mac. **Agent** (`grlab`) runs on each tester device. **Device** is a tester computer with an agent. **Session** is one lab study: its devices and the takes recorded in it. **Take** is one recording inside a session (the same word as in Greenroom). **Control room** is the live screen of a session.
 
 ## Hard rules
 
@@ -78,17 +78,17 @@ Plan: the Phase 1 plan pasted 2026-12-21 (host app, agent, local pairing and rec
 
 ### R12. Sessions screen
 
-- Lists the session folders found under `~/Documents/Greenroom Lab/`, newest first, each with date, device count and task count. A folder without `lab-session.json` is not listed. Empty state when there are none.
+- Lists the session folders found under `~/Documents/Greenroom Lab/`, newest first, each with date and device count. A folder without `lab-session.json` is not listed. Empty state when there are none.
 - Status: built (M1) (`LabSessionStore.list`, `LabSessionsView`).
 
 ### R13. Session setup
 
-- A sheet: name, devices, task list, starting network per device. Create is dimmed with a reason until the name is real (not only separators), at least one device is picked, and every picked device is still paired.
+- A sheet: name, devices, starting network per device. Create is dimmed with a reason until the name is real (not only separators), at least one device is picked, and every picked device is still paired.
 - Status: built (M1) (`LabSessionRules`, `LabSessionSetupSheet`).
 
 ### R14. The session folder
 
-- Create makes `~/Documents/Greenroom Lab/<Name> - <date>/` (a repeat gets "(2)"), holding `session.json` (shared `SessionMetadata`, title and `kind` "lab") and `lab-session.json` (devices with their starting network, tasks).
+- Create makes `~/Documents/Greenroom Lab/<Name> - <date>/` (a repeat gets "(2)"), holding `session.json` (shared `SessionMetadata`, title and `kind` "lab") and `lab-session.json` (devices).
 - Lab's own fields live in `lab-session.json` and not in `session.json` because shared code rewrites `session.json` as `SessionMetadata` and would drop unknown fields.
 - Later takes add `T layers/`, `T voices/`, `T.lab.jsonl`, `T.<Device>.events.json`, `notes.jsonl` and `take-in-progress.json`, every name through `TakeFiles` first.
 - Status: built (M1) for the folder and the two files.
@@ -98,10 +98,9 @@ Plan: the Phase 1 plan pasted 2026-12-21 (host app, agent, local pairing and rec
 - A session uses up to 4 devices (owner, 2026-12-21). This sets the decode and disk budget (HEVC layers run about 4 to 5 Mbps each, so about 8 layers plus voices at most). The fifth device cannot be ticked and says why.
 - Status: built (M1) (`LabDeviceRules.maxDevicesPerSession`).
 
-### R16. Tasks
+### R16. Tasks (removed 2026-12-22)
 
-- One typed line per task. Blank lines are dropped, exact repeats (ignoring case) are dropped, order is kept, ids are `t1`, `t2`, ... Start and end of each task are stamped on the take clock in M2.
-- Status: built (M1) for the list.
+- Lab has no tasks: none in New Session, the control room, the log or the player. A `lab-session.json` with a `tasks` list still opens (the list is ignored), and a take whose log holds `task.*` lines still opens (those lines are left out).
 
 ### R19. Control room placeholder
 
@@ -116,7 +115,7 @@ Plan: the Phase 1 plan pasted 2026-12-21 (host app, agent, local pairing and rec
 
 ### R24. Control room (M2)
 
-- A grid of device tiles, each the tester's screen with their camera in a corner; click to focus. Per tile: tester audio level and mute, talk button, pen tools, take control. Across the top: Record, Pause, Stop, the take clock, task start and end, and a notes field that stamps each note on the take clock.
+- A grid of device tiles, each the tester's screen with their camera in a corner; click to focus. Per tile: tester audio level and mute, talk button, pen tools, take control. Across the top: Record, Pause, Stop, the take clock, and a notes field that stamps each note on the take clock.
 - Pen tools draw over a tile, and marks go to the agent in device-normalised (0 to 1) coordinates. A talk button sends the observer's voice to one device or all.
 - The Lab target will not add a pixel-buffer entry point to `TakeLayers` (that file is shared and untouched). Lab builds a `StageLayerFrame` from each incoming pixel buffer (or wraps it) and calls the existing `TakeLayers.offer(_:mapped:)`.
 - Status: built (M2). Details in R29 to R33. Untested by eye: the UI was never launched.
@@ -129,7 +128,7 @@ Plan: the Phase 1 plan pasted 2026-12-21 (host app, agent, local pairing and rec
 
 ### R27. Event log (M2)
 
-- Every observer action and device signal is one stamped line in `T.lab.jsonl` (live), `T.lab.json` (final): `v`, `id`, `t` (ms into the take), `kind`, `device`, `actor`, payload. Kinds: `mark.*`, `talk.*`, `tester.speech`, `control.*`, `network.profile`, `task.*`, `note`, `device.connected`, `device.lost`.
+- Every observer action and device signal is one stamped line in `T.lab.jsonl` (live), `T.lab.json` (final): `v`, `id`, `t` (ms into the take), `kind`, `device`, `actor`, payload. Kinds: `mark.*`, `talk.*`, `tester.speech`, `control.*`, `network.profile`, `device.volume`, `device.brightness`, `note`, `device.connected`, `device.lost`.
 - Status: built (M2). `LabEventRules`, `LabEventStore`, tested. `control.*` kinds are reserved and logged by the UI now; injection is M7. `tester.speech` is found after the take (R31).
 
 ### R28. The agent (M3 and later)
@@ -156,7 +155,7 @@ Plan: the Phase 1 plan pasted 2026-12-21 (host app, agent, local pairing and rec
 
 ### R31. Control room console (M2)
 
-- Top bar: Record, Pause or Resume, Stop (dimmed with a reason via `.unavailable(because:)`), the take clock, a task menu (start a task, end it; starting one ends the one before), "Talk to all", then notes at the bottom. A note is stamped where its first keystroke fell and written to `notes.jsonl`; notes need a running take.
+- Top bar: Record, Pause or Resume, Stop (dimmed with a reason via `.unavailable(because:)`), the take clock, "Talk to all", then notes at the bottom. A note is stamped where its first keystroke fell and written to `notes.jsonl`; notes need a running take.
 - Tile: tester screen with camera in a corner, level meter and mute, hold-to-talk, pen tools (R32), take-control button (logs `control.start` and `control.end` and tells the device; injection is M7). A device that drops during a take logs `device.lost` and its tile says so.
 - Tester speech: after Stop, each tester voice is read with Greenroom's `SpeechActivity` and the spans become `tester.speech` events.
 - Status: built (M2).
@@ -169,7 +168,7 @@ Plan: the Phase 1 plan pasted 2026-12-21 (host app, agent, local pairing and rec
 
 ### R33. Sessions: the multi-track player (M2)
 
-- Opening a session shows its devices, tasks and takes. Play opens the player for a take: one `AVPlayer` over a composition of the device's screen and camera layers (camera in a corner) with its tester voice and the control-room voice, with a device picker, voice toggles, a seek bar with the tester's speech lane under it, the marks replayed over the picture (`LabMarkRules.replay`), and the event and note timeline beside it (click a line to seek). It reads files through `LabTakeLoader` (`TakeLayerManifest`, `LayerStore.readFinal`).
+- Opening a session shows its devices and takes. Play opens the player for a take: one `AVPlayer` over a composition of the device's screen and camera layers (camera in a corner) with its tester voice and the control-room voice, with a device picker, voice toggles, a seek bar with the tester's speech lane under it, the marks replayed over the picture (`LabMarkRules.replay`), and the event and note timeline beside it (click a line to seek). It reads files through `LabTakeLoader` (`TakeLayerManifest`, `LayerStore.readFinal`).
 - Greenroom's editor playback (`TakeComposer`) is not reused: it is tied to one `layers.json` and a layout timeline.
 - Status: built (M2). Not played back by eye or ear.
 
@@ -219,7 +218,7 @@ Plan: the Phase 1 plan pasted 2026-12-21 (host app, agent, local pairing and rec
 
 ### R43. Heatmaps in the player
 
-- Sessions → player: a **Heatmap** control under the transport, for the device picked at the top: Off, Clicks, Pointer, Gaze (R44), and a range menu: Whole take, then each task (from the log's `task.start` to `task.end`; a task with no end runs to the next task or the end of the take). While a heatmap is on, the picture is the first frame of the range from that device's `screen.mp4` (`AVAssetImageGenerator`) with the heat over it; Off brings the video back. **Export PNG...** saves the picture with a caption line ("Take 2 · Pixel · Clicks heatmap · Whole take") and the file name `Take 2 Pixel Clicks heatmap.png`.
+- Sessions → player: a **Heatmap** control under the transport, for the device picked at the top: Off, Clicks, Pointer, Gaze (R44), over the whole take. While a heatmap is on, the picture is the first frame from that device's `screen.mp4` (`AVAssetImageGenerator`) with the heat over it; Off brings the video back. **Export PNG...** saves the picture with a caption line ("Take 2 · Pixel · Clicks heatmap") and the file name `Take 2 Pixel Clicks heatmap.png`.
 - Maths (`LabHeatmapRules`): points binned into a 64-column grid (rows follow the screen's aspect, 36 for 16:9), a Gaussian blur (clicks sigma 1.6 cells, pointer 2.0, gaze 3.0), divided by the biggest cell. Clicks weigh 1 each; pointer and gaze positions weigh the time until the next sample, at most 2 s each so an idle pointer does not drown the map, clipped to the range. The click map also draws a small dot at every click (white with an ink outline). A take from before R42 still gets a click map from `events.json` (no button).
 - Colour: DESIGN.md defines no data or heatmap ramp, and green means "stays on this Mac" and amber "leaves it", so neither is used. The ramp runs transparent, violet `#5B2A86`, rose `#D6457A`, coral `#FF8C5A`, cream `#FFE2B2`, with alpha rising to 0.9, over a 28% dark veil on the still so a bright screen does not wash it out. **Open drift for DESIGN.md (not edited here):** add a sequential data ramp (this one, or another the owner picks) and say the heatmap is the one place a non-brand hue is a fill.
 - Status: built. Tested: ranges, binning, blur, normalising, dwell weights and range clipping, the ramp's shape, export names and captions. Not seen by eye: the player was not launched.
@@ -299,3 +298,26 @@ Taken out for now, kept in git history:
 - **Network shaping ("Wi-Fi choking")**: presets (Good Wi-Fi, Slow 3G, Patchy Wi-Fi, Offline), custom profiles, applying them to the Wi-Fi interface with `pf` + `dnctl`, the safety state machine that clears rules (session end, 10 s link loss, every start), the tile's profile menu, session setup's starting profile, `profile.set` / `profile.confirmed`, the `network.profile` event, `grlab profile clear`. Agent side: commit 788c6188 (`Lab/Agent/src/shaping.rs`). Host side: commit 4f10a3b7. (Old takes that contain `network.profile` events still open; the timeline shows "network changed (an older take)".)
 - **A separate wired lab network**: the wired-interface requirement (`hello.wired`, "no session while the wire is missing"), interface pinning (`IP_BOUND_IF`, `requiredInterface`), the "Lab network" picker, the 10.77.0.0/24 setup. Same commits.
 - **The demo device and DEBUG rows**: "This Mac (demo)" (`FakeAgent`), the demo state control and stepper, the demo code, the loopback placeholder. Same commits. The real agent running on the control-room Mac is found over Bonjour like any other.
+
+## Live view and tester controls (2026-12-22)
+
+### R47. Live view from Devices
+
+- A click on a paired device that is on the network opens it live: no New Session sheet. Screen, Listen, Talk, Draw, Control, full screen, volume and brightness all work. **Nothing is recorded and nothing is written to disk until Record.** An offline device's click shows its details, as before (and the tile menu has Details).
+- Another click adds that laptop to the same page, four at most (`LabLiveRules.openBlockReason`). Testers are "Tester 1", "Tester 2", ... in the order opened.
+- Record makes a normal session ("Session, 22 Dec, 10:30", today's defaults) with the laptops on the page and records a take; it shows in Sessions. A laptop added after that joins the session's list, and is recorded from the next take.
+- Each tile's × returns that laptop (dimmed while it is in a running take). "Close" (before Record) or "End Session" returns them all.
+- A connection that is not ready after 8 s is given up and tried again (`LabTLSChannel.connectTimeout`).
+- The same model and view as the control room (`LabControlRoomModel` with no session yet).
+
+### R48. Full screen while controlling
+
+- **Full screen** on a controlled tile, or ⌃⌘F, opens a borderless window over the observer's display with the tester's screen letterboxed at its own shape; the pointer maps through that rectangle and the black bars send nothing.
+- Every key goes to the tester, Esc and ⌘Q included; only ⌃⌘F stays, and leaves. Keys macOS itself takes first (⌘Tab, ⌘Space, Mission Control, media keys) do not reach the tester.
+- The pointer at the top edge shows a bar: **Exit full screen**, **End control**. Ending control by any route leaves full screen. Host only.
+- The picture is the session's stream (long edge 1920 px), scaled.
+
+### R49. Volume and brightness
+
+- A tile's More menu, **Volume and Brightness…**: a volume slider, Mute, and a brightness slider, showing what the device reports (`device.levels`; agent 0.1.3). A value the Mac cannot set (an output without volume, an external display) is off with the reason. With an older agent the whole item is off.
+- The host sends `device.set_volume` and `device.set_brightness` (PROTOCOL.md). During a take each committed change is logged (`device.volume`, `device.brightness`).

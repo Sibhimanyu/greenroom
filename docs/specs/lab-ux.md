@@ -4,15 +4,15 @@ Design plan, written 2026-12-22. Applies to the host app (`Lab/App`) and to ever
 
 ## Who and what
 
-**The observer** sits at the host Mac for a whole session, often with a second observer beside them. They need four things at a glance: every tester's screen, who is talking, where the session is in its task list, and whether recording is on. Everything else is one click away, never on screen by default.
+**The observer** sits at the host Mac for a whole session, often with a second observer beside them. They need four things at a glance: every tester's screen, who is talking, and whether recording is on. Everything else is one click away, never on screen by default.
 
-**The tester** is using their own laptop for a task and should forget Lab is there. Lab shows them nothing except, briefly, what needs them: a pairing code, a gaze calibration, the observer's marks, and a notice while the observer controls their Mac.
+**The tester** is using their own laptop and should forget Lab is there. Lab shows them nothing except, briefly, what needs them: a pairing code, a gaze calibration, the observer's marks, and a notice while the observer controls their Mac.
 
 ## Principles
 
 - **LX1. One place for each job.** Devices pairs. A session runs in the control room. Sessions reviews. No screen does two of these.
 - **LX2. The screens are the content.** In the control room the testers' screens get the space. Controls sit under each tile (DESIGN.md "Panel composition"), small and in a fixed order.
-- **LX3. Status is always visible, never loud.** Recording, the take clock, the current task and each device's connection are on screen at all times in the toolbar and tile headers. A problem shows on the tile it belongs to, in amber, and names what to do.
+- **LX3. Status is always visible, never loud.** Recording, the take clock and each device's connection are on screen at all times in the toolbar and tile headers. A problem shows on the tile it belongs to, in amber, and names what to do.
 - **LX4. The keyboard runs a session.** Every action in a running session has a shortcut, listed in the menu bar.
 - **LX5. The tester's screen is borrowed.** One card at a time, centred, glass, non-activating, never taking keyboard focus, always left out of the screen recording, and gone the moment it is not needed.
 
@@ -71,8 +71,7 @@ A sheet, not a wizard: one scrolling column, three groups, and the primary butto
 
 1. **Name.** Prefilled "Session, 22 Dec, 10:30".
 2. **Testers.** The paired devices as small tiles; click to include (up to 4; a fifth says why it can't be picked). Each included device gets a tester label field ("Tester 1" by default) shown on its tile and in the recording.
-3. **Tasks.** A reorderable list (drag handle, ⌘↑/⌘↓), each a title and an optional one-line instruction. "Add task" at the end. Empty is allowed (a free session).
-4. **Options.** Record camera (on). Calibrate gaze at the start of each take (off), tagged **Experimental**.
+3. **Options.** Record camera (on). Calibrate gaze at the start of each take (off), tagged **Experimental**.
 
 **Start Session** opens the control room in its ready state. A device that is not connected is shown on its tile as waiting; the session can start without it.
 
@@ -81,7 +80,6 @@ A sheet, not a wizard: one scrolling column, three groups, and the primary butto
 ```
 ┌ Toolbar ──────────────────────────────────────────────────────────────────┐
 │ Usability study · Session 3     ● REC 00:12:41   [ Pause ] [ Stop ]        │
-│                                 Task 2 of 5: Find the refund page  [Next ▸]│
 ├────────────────────────────────────────────────────────────────────────────┤
 │ ┌ Tester 1 · Ana's MacBook ● ┐  ┌ Tester 2 · Lab-04 ● ┐                    │
 │ │                            │  │                     │                    │
@@ -100,7 +98,6 @@ A sheet, not a wizard: one scrolling column, three groups, and the primary butto
 
 - Session and study name as the subtitle.
 - Recording state: before the first take a prominent **Record** (⌘R). While recording, a red dot, "REC" and the take clock in mono, with **Pause** (⌘P) and **Stop** (⌘.). Stop asks nothing; a take is saved, and the next Record starts Take 2.
-- The task strip: "Task 2 of 5: Find the refund page" and **Next** (⌘→), which ends the current task and starts the next. Before the first task it reads **Start Task 1**. A menu on the strip jumps to any task or marks the current one Failed or Skipped (logged as `task.end` with an outcome).
 - **Talk to all** (hold ⌥Space).
 
 **The grid.** 1 device fills the area; 2 sit side by side; 3 or 4 make a 2 × 2. Every tile keeps the device's screen aspect, centred, with surplus as margin (DESIGN.md panel rules).
@@ -112,7 +109,7 @@ A sheet, not a wizard: one scrolling column, three groups, and the primary butto
 - A problem covers the picture, dimmed, with one amber line and an action: "Lost connection. Reconnecting… (3 s)", "Screen Recording isn't allowed on this laptop. Allow it in System Settings there.", "Camera is in use by another app."
 - Controls under the picture, glyph on top and an 11pt caption, in this order: **Listen** (hear this tester; on by default; off shows a slashed speaker), **Talk** (hold; or hold Space while the tile is focused), **Draw** (opens the drawing tools on this tile), **Control** (take control), **More** (Calibrate gaze, Identify, Hide camera, Device info).
 
-**Focus.** Double-click a tile, or ⌘1 to ⌘4, to fill the area with it. An inspector on the right shows that tester's live feed: task timings, notes about them, and recent clicks. Esc or ⌘0 returns to the grid.
+**Focus.** Double-click a tile, or ⌘1 to ⌘4, to fill the area with it. An inspector on the right shows that tester's live feed: notes about them, and recent clicks. Esc or ⌘0 returns to the grid.
 
 **Drawing.** Draw opens Greenroom's own annotation toolbar (`AnnotationToolbarView`) floating above the tile, in Glass: pen, highlighter, arrow, circle, rectangle, text, colours, eraser, Clear. Marks appear on the tester's screen as they are drawn. A small "Marks are on Ana's screen" caption sits under the tile while any are showing, with Clear. Esc closes the tools; marks stay until cleared.
 
@@ -129,9 +126,9 @@ A sheet, not a wizard: one scrolling column, three groups, and the primary butto
 **The session page** is the watch page:
 
 - **Left, the player.** The chosen device's screen with its camera inset, as in the control room. Above it, a `GreenroomSegmented` switcher of the testers (Tester 1, Tester 2…). Below it, the transport (play, ±5 s, speed, the take menu) and the timeline.
-- **The timeline**, under the transport, one lane each: Tasks (named blocks), Speech (the tester and the control room, as bars), and Moments (glyphs for notes, take control, talk, marks, device lost). Hover shows the detail; click seeks.
+- **The timeline**, under the transport, one lane each: Speech (the tester and the control room, as bars), and Moments (glyphs for notes, take control, talk, marks, device lost). Hover shows the detail; click seeks.
 - **Right, the inspector**, with `GreenroomUnderlineTabs` (the watch page is the one place DESIGN.md allows them): **Moments** (the event and note list, clickable), **Transcript** (when made), **Heatmaps**.
-- **Heatmaps tab.** Type (Clicks, Pointer, Gaze **Experimental**) and range (Whole take, or a task). The heatmap draws over the player's picture, frozen at the start of the range, so the player becomes the heatmap view. Gaze shows its calibration accuracy in a line under the controls. **Export PNG**.
+- **Heatmaps tab.** Type (Clicks, Pointer, Gaze **Experimental**), over the whole take. The heatmap draws over the player's picture, frozen at the start of the take, so the player becomes the heatmap view. Gaze shows its calibration accuracy in a line under the controls. **Export PNG**.
 - Toolbar: Show in Finder, Export (the session folder as a zip), Delete (to the Trash, with Undo).
 
 ## On the tester's screen
@@ -192,7 +189,6 @@ The control room's half: the setup guide (install, click Allow all, press Pair, 
 |---|---|
 | New session | ⌘N |
 | Record / Pause / Stop | ⌘R / ⌘P / ⌘. |
-| Next task | ⌘→ |
 | Focus tile 1 to 4 / back to the grid | ⌘1 to ⌘4 / ⌘0 or Esc |
 | Talk to the focused tester / to all | hold Space / hold ⌥Space |
 | Listen on or off, focused tester | M |
@@ -213,7 +209,7 @@ These need the owner's approval before they become DESIGN.md rules. Until then t
 ## Build order
 
 1. **UX1: Structure and look (built 2026-12-22; renders in `.context/lab-ux-renders/`; untested on a live Mac: real window chrome, sidebar selection, drag, hold keys).** The sidebar, toolbar, Devices with Nearby, the setup guide, the pairing sheet with digit boxes and its states, New Session, and Sessions as a browse grid.
-2. **UX2: The control room (built 2026-12-22; renders in `.context/lab-ux-renders/`; untested on a live Mac: real window chrome, sidebar selection, drag, hold keys).** Toolbar status, the task strip, the grid and tiles, focus with the inspector, notes, the shortcuts and the Session menu.
+2. **UX2: The control room (built 2026-12-22; renders in `.context/lab-ux-renders/`; untested on a live Mac: real window chrome, sidebar selection, drag, hold keys).** Toolbar status, the grid and tiles, focus with the inspector, notes, the shortcuts and the Session menu.
 3. **UX3: The session page (built 2026-12-22; renders in `.context/lab-ux-renders/`; untested on a live Mac: real window chrome, sidebar selection, drag, hold keys); the Transcript tab lists when each side spoke, because words are not transcribed.** Player, segmented testers, timeline lanes, the inspector tabs and the Heatmaps tab.
 4. **UX4: The tester's screen (built 2026-12-22, helper + Net; renders in `.context/lab-ux-renders/tester-*.png`; untested on a live Mac: real Liquid Glass, animations, capture exclusion, Esc tap).** The shared card, pairing card states, calibration (intro, dim, dots, done, skip), the Identify card. This adds the messages it needs to `PROTOCOL.md` (pairing outcome to the helper, `identify`).
 5. **UX5: Polish (host half built 2026-12-22: snappy 0.25 with Reduce Motion, VoiceOver labels and hints, light and dark renders via `.context/rr-lab/go.sh`).** Motion, Reduce Motion, VoiceOver labels and hints on every control, dark and light appearance, and an off-screen render of each page and each tester card to PNG for review (the Screenroom and Webcam render scripts are the pattern).
@@ -225,3 +221,7 @@ UX4 notes: `pairing.update`, `identify` and `gaze.skipped` are in `PROTOCOL.md` 
 - No notice on the tester's screen while the observer controls it.
 - Only the observer ends take control; no Esc-twice on the tester side.
 - Identify stays.
+
+## Live view, full screen, volume (2026-12-22)
+
+See docs/specs/lab.md R47 to R49. Devices: a click on an online laptop opens it live (the Live page; toolbar "Record" and "Close"); the tile header gains ×. A controlled tile shows **Full screen** (⌃⌘F) beside its green banner. **Volume and Brightness…** in a tile's More menu opens a small popover of sliders. There are no tasks anywhere.

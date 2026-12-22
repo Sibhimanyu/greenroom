@@ -3,23 +3,24 @@
 // anything here can be dropped and is rebuilt from the Data Store on the next read. Built once per change (not once per reader)
 // and kept current in place for new questions, votes, statuses and replies; every change to the session row drops the entry.
 //
-// Assumes ONE AppSail instance. With two, each would hold its own copy and miss the other's changes (README, "One instance").
+// With several AppSail instances each holds its own copy; a change made on another one arrives as a hint (fanout.js, part `q`) and
+// `invalidate(code, v)` drops the copy, so the next read rebuilds it from the Data Store.
 //
 // Each session has a version `v` that rises on every change. SSE events carry it, so a page that already has that version
-// does not need to read again. Versions survive a drop so they never go backwards, and start at the process start time so a
-// restart never repeats a number a page already holds.
+// does not need to read again. Versions survive a drop so they never go backwards, and are timestamps (a bump is at least the clock),
+// so a restart never repeats a number a page already holds, and the hint's `v` is the same number on every instance.
 
 const MAX_SESSIONS = 200;
 const SOFT_SESSIONS = 50;     // memguard shrinks to this under memory pressure
 const MAX_QUESTIONS = 600;     // past this the list is dropped and rebuilt (the Data Store view is capped and ordered)
 
-function makeViewCache({ base = Date.now() } = {}) {
+function makeViewCache({ base = Date.now(), clock = null } = {}) {
   const entries = new Map();   // code -> { session, questions: Array|null, v, loading, byId }
   const versions = new Map();  // code -> last version
   let max = MAX_SESSIONS;
   const voteLog = new Map();   // deviceId -> [ms] votes in the last window (the per-device rate limit, kept here)
 
-  const bumpVersion = (code) => { const v = (versions.get(code) || base) + 1; versions.set(code, v); return v; };
+  const bumpVersion = (code) => { const v = Math.max((versions.get(code) || base) + 1, clock ? clock() : 0); versions.set(code, v); return v; };
   function trim() {
     while (entries.size > max) entries.delete(entries.keys().next().value);
     while (versions.size > max * 4) versions.delete(versions.keys().next().value);
@@ -78,6 +79,14 @@ function makeViewCache({ base = Date.now() } = {}) {
       if (voteLog.size > 5000) voteLog.delete(voteLog.keys().next().value);
       return list.length - (record ? 1 : 0);
     },
+    // Another instance changed this session (a hint with its version `v`): forget the copy, and never let the version go backwards.
+    invalidate(code, v) {
+      entries.delete(code);
+      const cur = versions.get(code) || base;
+      versions.set(code, Number.isFinite(v) && v > cur ? v : cur + 1);
+    },
+    // The codes held here: the poller watches them, so a copy never outlives a change made elsewhere.
+    codes: () => [...entries.keys()],
     size: () => entries.size,
     setMax(n) { max = n > 0 ? n : MAX_SESSIONS; trim(); },
   };

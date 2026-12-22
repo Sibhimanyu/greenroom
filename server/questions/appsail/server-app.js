@@ -27,8 +27,8 @@ const { serveStatic } = require('./static');
 const { readBody, readRaw } = require('./body');
 const { makeCohost, limitsFor: cohostLimits } = require('./cohost');
 const { makeLiveFilesFromEnv } = require('./live-files');
-const { makeLocalFanout, makeRelayFanout } = require('./fanout');
-const { makeDataStreamsChannel, enabledFromEnv } = require('./datastreams-channel');
+const { makeLocalFanout, makePollFanout } = require('./fanout');
+const LR = require('./ledger-rules');
 const { makeReactions } = require('./reactions');
 const { makeAuth } = require('./auth');
 const { makeLib, makeMemory, withOnWrite } = require('./libstore');
@@ -60,7 +60,8 @@ function json(res, status, body, headers = {}) {
   res.end(JSON.stringify(body));
 }
 
-function makeApp({ storeFor, liveCache: liveCacheIn = null, files: filesIn = null, libFor: libForIn = null, auth: authIn = null, clock = Date.now, env = process.env, fetch: fetchIn = undefined } = {}) {
+function makeApp({ storeFor, liveCache: liveCacheIn = null, files: filesIn = null, libFor: libForIn = null, auth: authIn = null, clock = Date.now, env = process.env, fetch: fetchIn = undefined, instanceId: instanceIdIn = null } = {}) {
+  const instanceId = instanceIdIn || require('./instance').instanceId;
   const timers = [];   // every interval and delayed start of this app, so stop() can end them
   const setIv = (fn, ms) => { const t = setInterval(fn, ms); timers.push(t); return t; };
   const hostVersions = makeHostVersions();
@@ -73,8 +74,8 @@ function makeApp({ storeFor, liveCache: liveCacheIn = null, files: filesIn = nul
   // The live bytes (upload chunks, thumbnails, the preview): Stratus bucket LIVE_BUCKET (live-files.js), else this process (right for one instance).
   const liveFiles = filesIn || makeLiveFilesFromEnv(env, () => { if (!lastReq) throw new Error('no request yet'); return require('zcatalyst-sdk-node').initialize(lastReq, { scope: 'admin' }); });
   const macVersion = makeMacVersionGate(env === process.env ? undefined : { minimum: env.MIN_MAC_VERSION || undefined, opsToken: env.OPS_TOKEN });
-  const cache = makeViewCache();
-  const reactions = makeReactions({ liveCache, instance: require('./instance').instanceId });
+  const cache = makeViewCache({ clock });
+  const reactions = makeReactions({ liveCache, instance: instanceId });
   // A change event carries the view version, and (once set) the session's reactions and name, so an ask page applies them at once.
   // It also carries the session's live values (the question on screen, the join card, the take clock), so a page that connects starts right.
   const bus = makeBus({ payload: (code) => ({ v: cache.version(code), ...reactions.live(code), live: cohost.liveFor(code), room: { ...cohost.roomPublicFor(code), ...(hostVersions.cached(code) ? { hostUpdateRequired: true } : {}) } }) });
@@ -88,25 +89,31 @@ function makeApp({ storeFor, liveCache: liveCacheIn = null, files: filesIn = nul
   const libBase = libForIn || ((req) => makeLib({ backend: storeFor(req).lib, memory: libMemory }));
   // The change feed (changes.js, one-truth B1): every write through libFor tells it, so every account's versions move; the in-memory room state calls it directly (cohost.js).
   let lastReq = null;   // the most recent request: the Catalyst SDK needs one to act as the app (publishing and the token pair)
-  const changes = makeChanges({ select: (t, w) => libBase(lastReq).select(t, w) });
+  const changes = makeChanges({ select: (t, w) => libBase(lastReq).select(t, w), liveCache, shared: liveCache.kind !== 'memory', instanceId: require('./instance').instanceId, deployId: env.DEPLOY_ID || '' });   // more than one instance: journal, versions and epoch through the shared cache (Phase 5)
   const libFor = (req) => withOnWrite(libBase(req), changes.onWrite);
   const auth = authIn || makeAuth({ libFor, clock, liveCache });
   // Operators must be signed in (accounts.md A1): the crew session is bound to the Catalyst user the request is signed in as.
-  // Between AppSail instances, what happened is relayed through ONE Catalyst Data Streams channel, server to server (browsers never subscribe to it): set
-  // DATASTREAMS_CHANNEL_ID and DATASTREAMS_USER_ID (session-ledger.md "Scale"). Unset: this process only, which is right while AppSail runs one instance.
-  const dsEnv = enabledFromEnv(env);
-  const { instanceId } = require('./instance');
-  const fanout = dsEnv
-    ? makeRelayFanout({
-      instanceId,
-      channel: makeDataStreamsChannel({ selfTest: true,
-        ...dsEnv,
-        sdk: () => ({ ...require('@zcatalyst/datastreams') }),
-        getApp: async () => { if (!lastReq) throw new Error('no request yet'); return require('@zcatalyst/auth').zcAuth.init(lastReq, { scope: 'admin' }); }   // publishData and getTokenPair are admin calls: the visitor's own sign-in gets 'invalid oauth scope',
-      }),
-      onResync: () => cohost.refreshAll(),
+  // Between AppSail instances (fanout.js makePollFanout): a hint per session in the shared cache, polled by the instances that have listeners.
+  // LIVE_CACHE_SEGMENT unset: this process only, which is right while AppSail runs one instance.
+  const fanout = env.LIVE_CACHE_SEGMENT
+    ? makePollFanout({
+      liveCache, instanceId, clock, setInterval: setIv,
+      // Who listens here: the audience codes with a view copy or a stream; the rooms the ledger holds (the crew tier; the Mac's stream declares 'host' with fanout.watch).
+      listeners: () => [
+        ...cache.codes().map((key) => ({ key, tier: 'audience' })), ...bus.codes().map((key) => ({ key, tier: 'audience' })),
+        ...cohost.ledger.keys().filter((key) => cohost.hasKey(key)).map((key) => ({ key, tier: 'crew' })),
+      ],
     })
     : makeLocalFanout();
+  // What another instance did (a poke from the poll fanout): the audience's view copy is dropped and its pages told; a host version is read again.
+  fanout.subscribe((key, msg, meta) => {
+    if (!meta || !meta.remote || !msg || msg.type !== 'poke') return;
+    if (msg.part === 'q' || msg.part === '*') { cache.invalidate(key, msg.v); if (msg.part === 'q') bus.notify(key); }
+    if (msg.part === 'meta') hostVersions.invalidate(key);
+  });
+  // A change the audience can see (core.js changed(), crew calls, the end of a session): tell the other instances.
+  const qHint = (code, part = 'q', v) => fanout.publish(code, { type: 'hint', part, ...(Number.isFinite(v) ? { v } : {}) });
+  const notifyAll = (code) => { bus.notify(code); qHint(code, 'q', cache.version(code)); };
   const cohost = makeCohost({ setInterval: setIv, clock, changes, liveCache, files: liveFiles, requireSignIn: true, liveTruth: true, fanout, onRemoved: (o) => plans.onRemoved({ ...o, lib: libFor(lastReq) }), onLive: (code, key, value, at) => bus.push(code, 'live', { key, value, at }),
     onRoomState: (code, st) => stage.pushRoom(code, st), onRoom: (code, st) => { bus.push(code, 'room', st); bus.notify(code); },
     // The host went silent for 10 minutes: the library row ends at its last call (flagged), both codes die, the audience page says so.
@@ -114,10 +121,10 @@ function makeApp({ storeFor, liveCache: liveCacheIn = null, files: filesIn = nul
       stage.closeRoom(code, Date.now(), 'closed');
       const store = storeFor(lastReq);
       try { await store.closeSession(audienceCode); await store.endSession(audienceCode, Date.now()); } catch (e) { console.error('session not closed', e && e.message ? e.message : String(e)); }
-      cache.drop(audienceCode); bus.notify(audienceCode);
+      cache.drop(audienceCode); notifyAll(audienceCode);
       await library.endedByServer({ key, at, lib: libFor(lastReq) });
     } });
-  if (fanout.start) timers.push(setTimeout(() => { Promise.resolve(fanout.start()).catch((e) => console.error('data streams not started: ' + (e && e.message ? e.message : String(e)))); }, 3000)); timers[timers.length - 1].unref();
+  if (fanout.start) fanout.start();   // a timer made through setIv, so stop() ends it
   // grants.js and workdrive.js refer to each other (a connect applies waiting grants; a grant needs the owner's token): lazy arrows tie the knot.
   const workdrive = makeWorkDrive({ auth, libFor, onConnected: (a) => grants.onUserConnected(a) });
   const directory = makeDirectory({ auth, libFor, workdrive: { tokenFor: (u, r) => workdrive.tokenFor(u, r) } });
@@ -204,7 +211,7 @@ function makeApp({ storeFor, liveCache: liveCacheIn = null, files: filesIn = nul
     const me = await auth.userFor(req);
     if (!me || !me.email) return json(res, 401, { error: 'Sign in first.' });
     changes.learn(me.userId, me.email);
-    if (!String(req.headers.accept || '').includes('text/event-stream')) return json(res, 200, changes.snapshot(me.email));
+    if (!String(req.headers.accept || '').includes('text/event-stream')) return json(res, 200, await changes.snapshotAsync(me.email));
     if (drain.draining()) return refuseStream(res);
     streamsOpen.add(res);
     if (!changes.serve({ req, res, email: me.email, ip: clientIp(req) })) return json(res, 429, { error: 'too_many_streams' });
@@ -221,7 +228,7 @@ function makeApp({ storeFor, liveCache: liveCacheIn = null, files: filesIn = nul
       const refusal = macVersion.check(req.headers);
       const hostPath = /^\/api\/(?:cohost|stage|questions\/session)\/([^/]+)\//.exec(url.pathname);
       if (hostPath && req.headers['x-host-key']) {
-        try { const r = await hostVersions.hostCall(storeFor(req), hostPath[1], req.headers['x-host-key'], !!refusal); if (r && r.changed) { bus.notify(r.session.code); cohost.hostUpdate(r.session.team_code || r.session.code, !!refusal); } } catch (_) { /* version response still applies */ }
+        try { const r = await hostVersions.hostCall(storeFor(req), hostPath[1], req.headers['x-host-key'], !!refusal); if (r && r.changed) { bus.notify(r.session.code); fanout.publish(LR.sessionKey(r.session), { type: 'hint', part: 'meta' }); cohost.hostUpdate(r.session.team_code || r.session.code, !!refusal); } } catch (_) { /* version response still applies */ }
       }
       if (refusal) return json(res, 426, refusal);
     }
@@ -311,7 +318,7 @@ function makeApp({ storeFor, liveCache: liveCacheIn = null, files: filesIn = nul
         if (session && await hostVersions.blocked(store, session)) return json(res, 409, { error: 'host_update_required', message: HOST_MESSAGE });
         const result = await cohost.handle({
           method: req.method, path: url.pathname, headers: req.headers, query: Object.fromEntries(url.searchParams),
-          body, raw: rawBody, store: storeFor(req), now: clock(), ip: clientIp(req), limits, cache, notify: bus.notify, reactions, user: () => auth.userFor(req),
+          body, raw: rawBody, store: storeFor(req), now: clock(), ip: clientIp(req), limits, cache, notify: notifyAll, reactions, user: () => auth.userFor(req),
         });
         if (result.stream) {
           if (drain.draining()) return refuseStream(res);
@@ -361,7 +368,7 @@ function makeApp({ storeFor, liveCache: liveCacheIn = null, files: filesIn = nul
       const hostBlocked = audienceSession && await hostVersions.blocked(store, audienceSession);
       const result = await handle({
         method: req.method, path: url.pathname, headers: req.headers,
-        query: Object.fromEntries(url.searchParams), body, store: storeFor(req), notify: bus.notify, ip: clientIp(req), limits, cache, reactions, onQuestion: cohost.recordQuestionEvent, onCounts: (c) => changes.forCode(c, 'sessions'), gate: cohost.questionGate, roomOf: (c) => ({ ...cohost.roomPublicFor(c), ...(hostBlocked ? { hostUpdateRequired: true } : {}) }),
+        query: Object.fromEntries(url.searchParams), body, store: storeFor(req), notify: bus.notify, hint: qHint, ip: clientIp(req), limits, cache, reactions, onQuestion: cohost.recordQuestionEvent, onCounts: (c) => changes.forCode(c, 'sessions'), gate: cohost.questionGate, roomOf: (c) => ({ ...cohost.roomPublicFor(c), ...(hostBlocked ? { hostUpdateRequired: true } : {}) }),
       });
       if (req.method === 'POST' && url.pathname === '/api/questions/session' && result.status === 201) {
         const created = await hostVersions.find(store, result.body.code);

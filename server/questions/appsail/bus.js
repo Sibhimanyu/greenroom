@@ -66,7 +66,7 @@ function makeBus({ coalesceMs = 150, heartbeatMs = 5000, setTimer = setTimeout, 
     if (!host) { const live = payload(code) || {}; if (live.room) res.write('event: room\ndata: ' + JSON.stringify(live.room) + '\n\n'); if (live.live) for (const k of Object.keys(live.live)) res.write('event: live\ndata: ' + JSON.stringify({ key: k, ...live.live[k] }) + '\n\n'); }
     return true;
   }
-  return { notify, push, subscribe, count: () => total };
+  return { notify, push, subscribe, count: () => total, codes: () => [...listeners.keys()] };
 }
 
 module.exports = { makeBus, MAX_PER_IP, MAX_PER_SESSION, MAX_TOTAL };

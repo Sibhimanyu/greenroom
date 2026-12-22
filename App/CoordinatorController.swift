@@ -1088,6 +1088,8 @@ final class CoordinatorController: ObservableObject {
         #endif
         let stopped = StopVideoRules.videoStopped(after: moment, was: videoStopped)
         if stopped != videoStopped { videoStopped = stopped }
+        if moment == .start { meetingShareDelivery = ShareDeliveryRules.forNewMeeting(sharesNothing: shareTarget.sharesNothing) }   // R147
+        if moment == .end { meetingShareDelivery = nil }
         if moment == .start || moment == .end {
             ownerStoppedVideoThisMeeting = false
             autoStartedVideoThisMeeting = false
@@ -1673,6 +1675,20 @@ final class CoordinatorController: ObservableObject {
             guard shareDelivery != oldValue else { return }
             if case .refused = shareChannelState { shareChannelState = .idle }
         }
+    }
+    /// R147: this meeting's own answer; nil: the saved one. Never saved, gone when the meeting ends.
+    @Published var meetingShareDelivery: ShareDelivery? {
+        didSet {
+            guard (meetingShareDelivery ?? shareDelivery) != (oldValue ?? shareDelivery) else { return }
+            if case .refused = shareChannelState { shareChannelState = .idle }
+        }
+    }
+    /// The answer in use: everything but Settings reads this one.
+    var shareDeliveryInUse: ShareDelivery { meetingShareDelivery ?? shareDelivery }
+
+    /// A pick on Home or in the Share menu: before a meeting it is saved; during one it is for this meeting.
+    func chooseShareDelivery(_ delivery: ShareDelivery) {
+        if setupMeetingLive { meetingShareDelivery = delivery } else { shareDelivery = delivery }
     }
     /// R41.2: Settings > Studio's switch. Off: no studio; the recording is My stage for the whole take and the Studio panel
     /// has nothing to switch. Read by the director (R65).

@@ -115,8 +115,8 @@ final class ShotDesignTests: XCTestCase {
     func testTheBuiltInsAreLockedAndTheThreePinnedOnesComeFirst() {
         XCTAssertTrue(ShotBuiltIns.all.allSatisfy(\.locked))
         XCTAssertEqual(Array(ShotLibrary().all.map(\.id).prefix(3)), ["activeSpeaker", "everyone", "myStage"])
-        XCTAssertEqual(ShotLibrary().all.count, 5)
-        XCTAssertTrue(ShotLibrary().panelDesigns.isEmpty, "an untouched library adds no tiles: the people tiles cover them")
+        XCTAssertEqual(ShotLibrary().all.count, 6)
+        XCTAssertEqual(ShotLibrary().panelDesigns.map(\.id), ["discussion"], "the people tiles cover the others (R146)")
     }
 
     // Spec: studio-recording R33.2
@@ -126,7 +126,7 @@ final class ShotDesignTests: XCTestCase {
         edited.boxes[0].rect = UnitRect(x: 0.1, y: 0.1, w: 0.5, h: 0.5)
         lib.save(edited)
         XCTAssertTrue(lib.isEdited("myStage"))
-        XCTAssertEqual(lib.all.count, 5, "replaced, not added")
+        XCTAssertEqual(lib.all.count, 6, "replaced, not added")
         XCTAssertEqual(lib.design("myStage")?.boxes[0].rect.w, 0.5)
         XCTAssertTrue(lib.design("myStage")!.locked)
         XCTAssertTrue(lib.reset("myStage"))
@@ -142,7 +142,7 @@ final class ShotDesignTests: XCTestCase {
         lib.save(design([.myCamera]))
         XCTAssertTrue(lib.canDelete("custom-t"))
         XCTAssertTrue(lib.delete("custom-t"))
-        XCTAssertEqual(lib.all.count, 5)
+        XCTAssertEqual(lib.all.count, 6)
     }
 
     // Spec: studio-recording R33.3
@@ -152,7 +152,7 @@ final class ShotDesignTests: XCTestCase {
         lib.save(e)
         lib.save(ShotDesign(id: "custom-b", name: "B", boxes: design([.myCamera]).boxes))
         lib.save(ShotDesign(id: "custom-a", name: "A", boxes: design([.myCamera]).boxes))
-        XCTAssertEqual(lib.panelDesigns.map(\.id), ["sideBySide", "custom-b", "custom-a"])
+        XCTAssertEqual(lib.panelDesigns.map(\.id), ["sideBySide", "discussion", "custom-b", "custom-a"])
     }
 
     // Spec: studio-recording R33.2
@@ -194,7 +194,7 @@ final class ShotDesignTests: XCTestCase {
         SavedSettings.shotDesigns.save(lib.saved, to: suite)
         XCTAssertEqual(ShotLibrary(saved: SavedSettings.shotDesigns.load(from: suite)), lib)
         suite.set(Data("not json".utf8), forKey: "shotDesigns")
-        XCTAssertEqual(ShotLibrary(saved: SavedSettings.shotDesigns.load(from: suite)).all.count, 5)
+        XCTAssertEqual(ShotLibrary(saved: SavedSettings.shotDesigns.load(from: suite)).all.count, 6)
         let data = try JSONEncoder().encode(design([.chat]))
         XCTAssertEqual(try JSONDecoder().decode(ShotDesign.self, from: data), design([.chat]))
     }
@@ -248,8 +248,8 @@ final class ShotDesignTests: XCTestCase {
         var lib = ShotLibrary()
         lib.save(design([.activeSpeaker, .myCamera]))
         let t = panel(lib)
-        XCTAssertEqual(t.prefix(5).map(\.label), ["Active speaker", "Everyone", "Me", "T", "Ana"])
-        XCTAssertEqual(t.prefix(5).map(\.key), [1, 2, 3, 6, 7], "R41.4: the custom scene is the sixth in the strip")
+        XCTAssertEqual(t.prefix(6).map(\.label), ["Active speaker", "Everyone", "Me", "Discussion", "T", "Ana"])
+        XCTAssertEqual(t.prefix(6).map(\.key), [1, 2, 3, 6, 7, 8], "R41.4: the custom scene is the seventh in the strip")
     }
 
     // Spec: studio-recording R33.3
@@ -338,7 +338,7 @@ final class ShotDesignTests: XCTestCase {
         let lib = ShotLibrary(saved: [two])
         XCTAssertNil(lib.design("meAndCamera2"))
         XCTAssertNil(lib.design("camera2"))
-        XCTAssertEqual(lib.all.map(\.name), ["Active speaker", "Everyone", "Me", "Share + camera", "Side by side"])
+        XCTAssertEqual(lib.all.map(\.name), ["Active speaker", "Everyone", "Me", "Share + camera", "Side by side", "Discussion"])
         var edited = ShotBuiltIns.design(ShotBuiltIns.myStageID)!; edited.name = "My stage"
         XCTAssertEqual(ShotLibrary(saved: [edited]).design(ShotBuiltIns.myStageID)?.name, "Me", "an unedited built-in shows the new name")
     }

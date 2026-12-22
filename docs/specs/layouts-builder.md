@@ -1036,3 +1036,7 @@ what everyone sees. Record the date and the R numbers against each line.
 - R55.3 Snap Windows Back in a Record session uses the same rule and the same engine call as Get ready. `layoutToolsAvailable` follows the session (`toolsAvailable(inSession:sessionArranges:)`): a Record session whose workspace moves nothing says so; outside any session it is unchanged.
 - R55.4 A Record session's end (and an abandoned start) closes the workspace's "close when I stop" apps, as a meeting's End does.
 - R55.5 The editor marks Zoom-only pieces "Meetings only" (canvas tile caption, Add panel hint). Home's Workspace tile help in Record reads "where your windows go when you record."
+
+
+**R56 (2026-12-22): the Producer workspace.** Owner (screenshot of their own workspace: Meeting window 8 of 12, Recording panel 4 of 12): "and this workspace. This is for people who act as the studio man." A fourth built-in, **Producer**, for whoever runs the recording and does not present: the Meeting window on the left two thirds, the Recording panel full height on the right third (hidden from a share, as always). One display; more can be added.
+- R56.1 It is added once to libraries that never had it (`addStarters(notIn:)`), after the other built-ins; deleted, it stays deleted. Nothing of the owner's changes.

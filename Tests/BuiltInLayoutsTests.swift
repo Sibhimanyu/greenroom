@@ -259,23 +259,34 @@ extension BuiltInLayoutsTests {
     }
 
     // R39.1: Leave my windows alone, Raj San Mode, Room + laptop, in that order.
-    func testTheThreeBuiltInsInOrder() {
-        XCTAssertEqual(LayoutLibrary.builtIns().map(\.name), ["Leave my windows alone", "Raj San Mode", "Room + laptop"])
-        XCTAssertEqual(LayoutLibrary.builtIns().compactMap(\.starter), ["leave-alone", "raj", "room-laptop"])
+    func testTheBuiltInsInOrder() {
+        XCTAssertEqual(LayoutLibrary.builtIns().map(\.name), ["Leave my windows alone", "Raj San Mode", "Room + laptop", "Producer"])
+        XCTAssertEqual(LayoutLibrary.builtIns().compactMap(\.starter), ["leave-alone", "raj", "room-laptop", "producer"])
+    }
+
+    // Spec: layouts-builder R56 (owner, 2026-12-22)
+    func testProducerIsTheMeetingBesideTheRecordingPanel() throws {
+        let t = try XCTUnwrap(LayoutLibrary.shipped(LayoutLibrary.producer))
+        XCTAssertEqual(t.displayCount, 1)
+        XCTAssertTrue(t.oneDisplay[0].kind.isMeeting)
+        XCTAssertEqual(t.oneDisplay[1].kind, .recordingPanel)
+        XCTAssertEqual(t.oneDisplay[0].rect.maxX, t.oneDisplay[1].rect.x, accuracy: 1e-9, "side by side, no overlap")
+        XCTAssertEqual(t.oneDisplay[1].rect.maxX, 1, accuracy: 1e-9)
+        XCTAssertNotNil(LayoutLibrary.description(forStarter: LayoutLibrary.producer))
     }
 
     // R39.2: Reset to defaults gives exactly the three, Leave my windows alone active.
     func testResetGivesTheThreeWithLeaveMyWindowsAloneActive() {
         var lib = LayoutLibrary(templates: [old("Mine", nil, chatAt: 0.1)])
         lib.resetToDefaults()
-        XCTAssertEqual(lib.templates.map(\.name), ["Leave my windows alone", "Raj San Mode", "Room + laptop"])
+        XCTAssertEqual(lib.templates.map(\.name), ["Leave my windows alone", "Raj San Mode", "Room + laptop", "Producer"])
         XCTAssertEqual(lib.active?.starter, LayoutLibrary.leaveAlone)
     }
 
     // R39.3: Restore original and isAsShipped work for each of the three; a former Teach has no original.
     func testRestoreAndIsAsShippedWorkForTheThree() throws {
         var lib = LayoutLibrary(templates: LayoutLibrary.builtIns() + [old("Teach from a browser", nil, chatAt: 0.3)])
-        for t in Array(lib.templates.prefix(3)) {
+        for t in Array(lib.templates.prefix(4)) {
             XCTAssertTrue(t.isAsShipped, t.name)
             var edited = t
             edited.oneDisplay.append(LayoutPiece(kind: .app(AppPiece(bundleID: "com.apple.Safari")), rect: UnitRect(x: 0, y: 0, w: 0.1, h: 0.1)))
@@ -286,14 +297,14 @@ extension BuiltInLayoutsTests {
             XCTAssertTrue(lib.restoreOriginal(t.id))
             XCTAssertTrue(try XCTUnwrap(lib.template(id: t.id)).isAsShipped, t.name)
         }
-        XCTAssertFalse(lib.canRestore(lib.templates[3].id))
+        XCTAssertFalse(lib.canRestore(lib.templates[4].id))
     }
 
     // R39.1: the New layout card stays at the end.
     func testTheNewLayoutCardIsLast() {
         let lib = LayoutLibrary(templates: LayoutLibrary.builtIns() + [old("Mine", nil, chatAt: 0.1)])
         let items = LayoutStripRules.items(for: lib)
-        XCTAssertEqual(items.count, 5)
+        XCTAssertEqual(items.count, 6)
         XCTAssertEqual(items.last, .newLayout)
         XCTAssertEqual(items.first, .layout(lib.templates[0].id))
     }
@@ -315,7 +326,7 @@ extension BuiltInLayoutsTests {
 
         let lib = LayoutLibrary.loadOrMigrate(from: d, defaultSiteURL: "https://example.test")
         XCTAssertEqual(lib.templates.map(\.name),
-                       ["Leave my windows alone", "Raj San Mode", "Room + laptop",
+                       ["Leave my windows alone", "Raj San Mode", "Room + laptop", "Producer",
                         "Teach from a browser", "Talk to the meeting", "Present", "Mine"])
         for original in [teach, talk, present] {
             var expected = original
@@ -336,8 +347,8 @@ extension BuiltInLayoutsTests {
         let meeting = old("Meeting and chat", "meeting-chat", chatAt: 0.7)
         LayoutLibrary(templates: [teach, meeting], activeID: teach.id).save(to: d)
         let lib = LayoutLibrary.loadOrMigrate(from: d, defaultSiteURL: "https://example.test")
-        XCTAssertEqual(lib.templates.compactMap(\.starter), ["leave-alone", "raj", "room-laptop"], "only the three are tagged")
-        XCTAssertEqual(lib.templates.map(\.name), ["Leave my windows alone", "Raj San Mode", "Room + laptop",
+        XCTAssertEqual(lib.templates.compactMap(\.starter), ["leave-alone", "raj", "room-laptop", "producer"], "only the three are tagged")
+        XCTAssertEqual(lib.templates.map(\.name), ["Leave my windows alone", "Raj San Mode", "Room + laptop", "Producer",
                                                     "Teach from a browser", "Meeting and chat"])
         var kept = teach
         kept.starter = nil
@@ -349,7 +360,7 @@ extension BuiltInLayoutsTests {
     func testAFreshInstallHasTheThreeAndTheKeySet() {
         let d = suite()
         let lib = LayoutLibrary.loadOrMigrate(from: d, defaultSiteURL: "https://example.test")
-        XCTAssertEqual(lib.templates.compactMap(\.starter), ["leave-alone", "raj", "room-laptop"])
+        XCTAssertEqual(lib.templates.compactMap(\.starter), ["leave-alone", "raj", "room-laptop", "producer"])
         XCTAssertEqual(lib.active?.starter, LayoutLibrary.leaveAlone)
         XCTAssertTrue(d.bool(forKey: LayoutLibrary.threeBuiltInsMigratedKey))
     }

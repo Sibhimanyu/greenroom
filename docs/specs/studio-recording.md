@@ -2509,3 +2509,18 @@ Owner, live (green border on, macOS saying "Greenroom ... Stop Sharing", Zoom no
   - A refusal is retried only while the person is wanted, one size lower.
   - The log says `People video: wants N (720:a 360:b 180:c 90:d), windows use U units, share yes/no`, on change and with each refusal, with no names.
 - Status for R139 to R142: built, unit-tested, the panel section rendered off screen. **Untested live**: a real meeting of more than eight, what Zoom actually grants, how the windows' units and the recording's requests add up (only the recording's own are held to the budget), how quickly a swapped-in picture arrives, and the eye buttons in the running app.
+
+### R146. A built-in Discussion scene (owner, 2026-12-22)
+
+Owner (screenshot of their own scene: shared screen top left, chat under it, Active speaker and Second speaker on the right): "Add something like this as a default layout. Arrange it in a neater way, but everything should be like that in proper ratios."
+
+- R146.1. **Discussion** is the sixth built-in scene. The screen and both speakers are 16:9, the chat is as wide as the screen, every gap is the standard one and all outer edges line up (`ShotStandard.discussion`).
+- R146.2. It is offered like your own scenes: in Settings, Home's Starting scene (drawn as its boxes), and the Recording panel in a meeting. Like every built-in it can be edited, reset and duplicated, not deleted. A Record take does not offer it (its people and chat need a meeting).
+- R146.3. In an untouched order it takes key 6; scenes you made follow it.
+
+### R147. A share started in a meeting is a separate share (owner, 2026-12-22)
+
+Owner: "Right now when I share it becomes recording and meeting while I am in a meeting. While I'm in a meeting the default should be a separate screen share, but if I chose it before then it is fine, and I should be able to change that during a meeting as well from that Share menu."
+
+- R147.1. A meeting that starts with nothing shared uses **As a share** for shares started in it, whatever was chosen for an earlier share. One that starts while you are sharing keeps what you chose (`ShareDeliveryRules.forNewMeeting`, `CoordinatorController.meetingShareDelivery`).
+- R147.2. "How everyone sees it" is in the Share menu all through a meeting, before you share as well, with a line saying what each does. A pick there is for this meeting and applies at once; the saved choice (Home) is untouched and back after the meeting.

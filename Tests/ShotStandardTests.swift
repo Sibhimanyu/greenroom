@@ -123,6 +123,35 @@ final class SixteenByNineBoxesTests: XCTestCase {
         }
     }
 
+    // Spec: studio-recording R146
+    func testDiscussionIsSixteenNineEvenlySpacedAndLinedUp() {
+        let d = ShotStandard.discussion, a = ShotStandard.safeArea, e = 1e-9
+        for r in [d.screen, d.first, d.second] { XCTAssertTrue(isSixteenNine(r)) }
+        XCTAssertEqual(d.screen.x, a.x, accuracy: e); XCTAssertEqual(d.screen.y, a.y, accuracy: e); XCTAssertEqual(d.first.y, a.y, accuracy: e)
+        XCTAssertEqual(d.first.maxX, a.maxX, accuracy: e); XCTAssertEqual(d.second.maxX, a.maxX, accuracy: e)
+        XCTAssertEqual(d.second.maxY, a.maxY, accuracy: e); XCTAssertEqual(d.under.maxY, a.maxY, accuracy: e)
+        XCTAssertEqual(d.under.w, d.screen.w, accuracy: e)
+        XCTAssertEqual(d.first.x - d.screen.maxX, ShotStandard.gap, accuracy: e)
+        XCTAssertEqual(d.under.y - d.screen.maxY, ShotStandard.gapY, accuracy: e)
+        XCTAssertEqual(d.second.y - d.first.maxY, ShotStandard.gapY, accuracy: e)
+        XCTAssertGreaterThan(d.screen.w, d.first.w, "the screen is the biggest")
+        XCTAssertEqual(ShotBuiltIns.design(ShotBuiltIns.discussionID)?.boxes.map(\.role), [.share, .activeSpeaker, .secondSpeaker, .chat])
+        XCTAssertFalse(ShotBuiltIns.design(ShotBuiltIns.discussionID)!.isForRecordMode)
+    }
+
+    // Spec: studio-recording R146
+    func testDiscussionIsOfferedInAMeetingWithItsOwnKeyAndNotAlone() {
+        func tiles(_ others: [PanelPerson]) -> [ShotTile] {
+            ShotTileRules.tiles(others: others, owner: PanelPerson(id: SpeakerDwell.owner, name: "Me"), share: nil, recentSpeakers: [],
+                                live: .myStage, corner: .bottomRight, widthFraction: 0.25)
+        }
+        XCTAssertEqual(tiles([PanelPerson(id: 10, name: "Ana")]).first { $0.label == "Discussion" }?.key, 6)
+        XCTAssertFalse(tiles([]).contains { $0.label == "Discussion" })
+        let rows = PanelListRules.rows(tiles: tiles([]), library: ShotLibrary(), mode: .meeting)
+        XCTAssertEqual(rows.first { $0.name == "Discussion" }?.state, .unavailable("Needs someone else"))
+        XCTAssertFalse(PanelListRules.rows(tiles: [], library: ShotLibrary(), mode: .record).contains { $0.name == "Discussion" })
+    }
+
     func testASavedCopyOfTheOldHalvesIsTheNewStartingPlaceButOtherSavesStayTheOwners() {
         let two = RecordCombo(twoCameras: true, screen: false)
         let old = RecordArrangementRules.legacyDefaults(two)

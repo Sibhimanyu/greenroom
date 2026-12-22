@@ -18,8 +18,8 @@ final class ShotTileRulesTests: XCTestCase {
     // Spec: studio-recording R20.2
     func testNoShareAndNoSpeakersGivesTheFixedThenThePeople() {
         let t = tiles()
-        XCTAssertEqual(t.map(\.label), ["Active speaker", "Everyone", "Me", "Ana", "Ben"], "R32.2: your own tile is My stage while you do not share")
-        XCTAssertEqual(t.map(\.shot), [.activeSpeaker, .everyone, .myStage, .onePerson(10), .onePerson(11)])
+        XCTAssertEqual(t.map(\.label), ["Active speaker", "Everyone", "Me", "Discussion", "Ana", "Ben"], "R32.2: your own tile is My stage while you do not share")
+        XCTAssertEqual(t.map(\.shot), [.activeSpeaker, .everyone, .myStage, .design(ShotBuiltIns.design(ShotBuiltIns.discussionID)!), .onePerson(10), .onePerson(11)])
     }
 
     // Spec: studio-recording R20.2
@@ -59,7 +59,7 @@ final class ShotTileRulesTests: XCTestCase {
     // Spec: studio-recording R20.2
     func testTheOrderIsFixedThenOneThenShareThenSide() {
         let t = tiles(others: [ana, ben, cy], sharer: .some(10), recent: [11, 12])
-        XCTAssertEqual(t.map(\.label), ["Share + Ana", "Active speaker", "Everyone", "Me", "Ana", "Ben", "Cy", "Me",
+        XCTAssertEqual(t.map(\.label), ["Share + Ana", "Active speaker", "Everyone", "Me", "Discussion", "Ana", "Ben", "Cy", "Me",
                                         "Share + Ben", "Share + Cy", "Share + Me", "Ben + Cy"])
     }
 
@@ -69,13 +69,14 @@ final class ShotTileRulesTests: XCTestCase {
         // The three standing shots hold keys 1 to 3 wherever the grid puts them (the sharer's tile leads it, R20.8).
         XCTAssertEqual(t.first?.label, "Share + Ana")
         XCTAssertEqual(t.first?.key, 4, "R41.4: Share + camera is the fourth scene")
-        // R41.4: five scenes hold keys 1 to 5 (R49 removed the two-camera scenes); 6 to 9 go to the first people tiles.
+        // R41.4, R146: six scenes hold keys 1 to 6; 7 to 9 go to the first people tiles.
         XCTAssertEqual(t.filter { $0.key != nil }.compactMap(\.key).sorted(), [1, 2, 3, 4, 5, 6, 7, 8, 9])
         XCTAssertEqual(R.tile(forKey: 1, in: t)?.label, "Active speaker")
         XCTAssertEqual(R.tile(forKey: 2, in: t)?.label, "Everyone")
         XCTAssertEqual(R.tile(forKey: 3, in: t)?.label, "Me")
         XCTAssertEqual(R.tile(forKey: 5, in: t)?.label, "Ben + Cy", "Side by side is the fifth scene")
-        XCTAssertEqual(R.tile(forKey: 6, in: t)?.label, "Ana")
+        XCTAssertEqual(R.tile(forKey: 6, in: t)?.label, "Discussion")
+        XCTAssertEqual(R.tile(forKey: 7, in: t)?.label, "Ana")
         XCTAssertNil(R.tile(forKey: 10, in: t))
         XCTAssertNil(R.tile(forKey: 0, in: t))
     }
@@ -157,7 +158,7 @@ final class ShotTileRulesTests: XCTestCase {
     // Spec: studio-recording R32.2
     func testNotSharingHidesYourOwnPersonTileBecauseMyStageIsThatPicture() {
         let t = tiles()
-        XCTAssertEqual(labels(t), ["Active speaker", "Everyone", "Me", "Ana", "Ben"])
+        XCTAssertEqual(labels(t), ["Active speaker", "Everyone", "Me", "Discussion", "Ana", "Ben"])
         XCTAssertFalse(t.contains { $0.shot == .onePerson(SpeakerDwell.owner) })
     }
 

@@ -47,6 +47,7 @@ const { makePlans } = require('./plans');
 const { makeLifecycle } = require('./lifecycle');
 const { makeUpcoming } = require('./upcoming');
 const { makeZohoMail } = require('./zoho-mail');
+const { makeLiveCache, makeMemoryCache } = require('./live-cache');
 
 
 function json(res, status, body) {
@@ -54,10 +55,16 @@ function json(res, status, body) {
   res.end(JSON.stringify(body));
 }
 
-function makeApp({ storeFor, libFor: libForIn = null, auth: authIn = null, clock = Date.now, env = process.env, fetch: fetchIn = undefined } = {}) {
+function makeApp({ storeFor, liveCache: liveCacheIn = null, libFor: libForIn = null, auth: authIn = null, clock = Date.now, env = process.env, fetch: fetchIn = undefined } = {}) {
   const timers = [];   // every interval and delayed start of this app, so stop() can end them
   const setIv = (fn, ms) => { const t = setInterval(fn, ms); timers.push(t); return t; };
   const hostVersions = makeHostVersions();
+  // The shared live state (live-cache.js). Real Catalyst Cache when LIVE_CACHE_SEGMENT is set, else in this process (right for one instance).
+  // Context: the SDK needs a request to act as the app, so the app object is built from the most recent request (`lastReq`, below, set on every
+  // request) with admin scope, and rebuilt per call so a background timer after the last request still gets one. No request yet: the cache serves from memory.
+  const liveCache = liveCacheIn || (env.LIVE_CACHE_SEGMENT
+    ? makeLiveCache({ segment: env.LIVE_CACHE_SEGMENT, clock, sdkFor: () => (lastReq ? require('zcatalyst-sdk-node').initialize(lastReq, { scope: 'admin' }) : null) })
+    : makeMemoryCache({ clock }));
   const macVersion = makeMacVersionGate(env === process.env ? undefined : { minimum: env.MIN_MAC_VERSION || undefined, opsToken: env.OPS_TOKEN });
   const cache = makeViewCache();
   const reactions = makeReactions();
@@ -378,7 +385,7 @@ function makeApp({ storeFor, libFor: libForIn = null, auth: authIn = null, clock
   const tickTimer = setIv(() => { tick().catch(() => {}); }, 60000);
   if (tickTimer.unref) tickTimer.unref();
   const stop = () => { changes.closeAll(); for (const t of timers) { clearInterval(t); clearTimeout(t); } timers.length = 0; };
-  return { handler, stop, tick, libFor, modules: { changes, cohost, stage, bus, cache, reactions, limits, auth, plans, upcoming, library, packages, workdrive, directory, grants, connections, youtube, publisher, hostVersions, macVersion, fanout } };
+  return { handler, stop, tick, libFor, modules: { liveCache, changes, cohost, stage, bus, cache, reactions, limits, auth, plans, upcoming, library, packages, workdrive, directory, grants, connections, youtube, publisher, hostVersions, macVersion, fanout } };
 }
 
 module.exports = { makeApp };

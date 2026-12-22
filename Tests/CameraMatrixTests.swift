@@ -175,9 +175,17 @@ final class CameraMatrixTests: XCTestCase {
         XCTAssertEqual(s.current, .everyoneAndMe, "the last on state survives the switch")
     }
 
-    // Start, Snap Back and the end drop the live change (R6.3).
-    func testStartSnapBackAndEndDropTheLiveChange() {
-        for moment: CameraStateSession.Moment in [.start, .snapBack, .end] {
+    // Spec: meeting-setup R5.1 (owner, 2026-12-22): Snap Back moves windows; a camera turned off stays off.
+    func testSnapBackLeavesTheCameraAsItIs() {
+        var s = CameraStateSession(saved: .everyoneAndMe)
+        s.setLive(.off)
+        XCTAssertFalse(s.reset(at: .snapBack))
+        XCTAssertEqual(s.current, .off)
+    }
+
+    // Start and the end drop the live change (R6.3).
+    func testStartAndEndDropTheLiveChange() {
+        for moment: CameraStateSession.Moment in [.start, .end] {
             var s = CameraStateSession(saved: .onlyEveryone)
             s.setLive(.off)
             XCTAssertTrue(s.reset(at: moment), "\(moment)")

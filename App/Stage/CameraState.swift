@@ -86,7 +86,7 @@ enum CameraState: Equatable, CaseIterable {
 }
 
 /// The saved camera state of the active layout and the running meeting's own change to it.
-/// A live change never reaches `saved`; Start and Snap Back drop it.
+/// A live change never reaches `saved`; Start and the end drop it.
 /// Not retired in P3 (docs/specs/meeting-setup.md): it stays the camera state's rule book (`lastOn`,
 /// click and turn-on targets, `Moment`) behind `MeetingSetup`, which is its only holder in the app.
 /// Retiring it means moving `Moment` out of `StopVideoRules` and rewriting `CameraStateTests`,
@@ -142,7 +142,7 @@ struct CameraStateSession: Equatable {
         if let live { saved = live }
         live = nil
     }
-    /// Start and Snap Back: the live change goes, and the memory returns to the default's on-state.
+    /// Start and the end: the live change goes, and the memory returns to the default's on-state.
     mutating func resetToDefault() {
         live = nil
         lastOn = Self.onState(of: saved)
@@ -150,14 +150,16 @@ struct CameraStateSession: Equatable {
 
     /// The moments that may put the camera back to the saved default.
     enum Moment: Equatable {
-        /// Start, Snap Back and the end of the picture: the live change goes (R6.3).
-        case start, snapBack, end
+        /// Start and the end of the picture: the live change goes (R6.3).
+        case start, end
+        /// Snap Back moves windows only: a live Off stays Off (meeting-setup R5.1).
+        case snapBack
         /// Another layout became active. A live Off stays Off (meeting-setup R5.4): switching must never
         /// put the camera back in front of everyone. `MeetingSetup.apply(.layoutSwitched)` holds the rule.
         case layoutSwitch
     }
 
-    static func dropsLiveChange(at moment: Moment) -> Bool { moment != .layoutSwitch }
+    static func dropsLiveChange(at moment: Moment) -> Bool { moment == .start || moment == .end }
 
     /// Whether the live change was dropped.
     @discardableResult

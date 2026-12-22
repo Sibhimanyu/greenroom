@@ -110,7 +110,7 @@ final class MeetingSetupTests: XCTestCase {
 
     // Spec: meeting-setup R5.1
     func testEveryEndEventDropsEveryChange() {
-        for event: MeetingSetup.Event in [.start, .snapBack, .meetingEnded] {
+        for event: MeetingSetup.Event in [.start, .meetingEnded] {
             var s = setup()
             s.change(.cameraState(.onlyMe), meetingLive: true)
             s.change(.share(share(.nothing)), meetingLive: true)
@@ -181,7 +181,7 @@ final class MeetingSetupTests: XCTestCase {
 
     // Spec: meeting-setup R5.3
     func testLastOnResetsToTheSavedOnStateAtEveryDropMoment() {
-        for event: MeetingSetup.Event in [.start, .snapBack, .meetingEnded, .reset(.cameraState)] {
+        for event: MeetingSetup.Event in [.start, .meetingEnded, .reset(.cameraState)] {
             var s = MeetingSetup(saved: values(.onlyEveryone))
             s.change(.cameraState(.onlyMe), meetingLive: true)
             s.change(.cameraState(.off), meetingLive: true)
@@ -216,8 +216,8 @@ final class MeetingSetupTests: XCTestCase {
     }
 
     // Spec: meeting-setup R5.4
-    func testStartSnapBackAndTheMeetingEndingStillDropAnOff() {
-        for event: MeetingSetup.Event in [.start, .snapBack, .meetingEnded] {
+    func testStartAndTheMeetingEndingStillDropAnOff() {
+        for event: MeetingSetup.Event in [.start, .meetingEnded] {
             var s = setup()
             s.change(.cameraState(.off), meetingLive: true)
             s.apply(event)

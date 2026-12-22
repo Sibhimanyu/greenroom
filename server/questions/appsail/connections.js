@@ -14,6 +14,7 @@
 const R = require('./connections-rules');
 const { fromOurPage } = require('./auth');
 const WD = require('./workdrive-rules');
+const { isProduction } = require('./environment');
 
 const out = (status, body) => ({ status, body });
 const err = (status, error, code) => out(status, code ? { error, code } : { error });
@@ -41,7 +42,7 @@ function makeConnections({ auth, libFor, env = process.env, clock = Date.now } =
       if (id === 'workdrive') {
         const link = (await lib.select('WorkDriveLink', { user_id: me.userId }))[0] || null;
         const dc = link && link.dc ? String(link.dc).toUpperCase() : '';
-        services.push({ id, name: R.NAMES[id], connected: !!link, mail: !!link && WD.hasMailScopes(link.scopes), mailState: link ? WD.mailStateOf(link.scopes) : '', configured: WD.readConfig(env).configured, label: link ? (dc ? 'Zoho WorkDrive · ' + dc : 'Zoho WorkDrive') : '', since: link ? Number(link.created) || 0 : 0, lastUsed: 0, comingSoon: false, ownApp: null });
+        services.push({ id, name: R.NAMES[id], connected: !!link, mail: !!link && WD.hasMailScopes(link.scopes), mailState: link ? WD.mailStateOf(link.scopes) : '', configured: WD.readConfig(env, { production: isProduction(req) }).configured, label: link ? (dc ? 'Zoho WorkDrive · ' + dc : 'Zoho WorkDrive') : '', since: link ? Number(link.created) || 0 : 0, lastUsed: 0, comingSoon: false, ownApp: null });
       } else {
         const ownApp = ownAppView(id, open(await rowOf(lib, me.userId, id), me.userId, id));
         const svc = { id, name: R.NAMES[id], connected: false, configured: true, label: '', since: 0, lastUsed: 0, comingSoon: true, ownApp };

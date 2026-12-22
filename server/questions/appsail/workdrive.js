@@ -16,6 +16,7 @@
 const R = require('./workdrive-rules');
 const { fromOurPage } = require('./auth');
 const CR = require('./connect-rules');
+const { isProduction } = require('./environment');
 
 const out = (status, body) => ({ status, body });
 const err = (status, error, code) => out(status, code ? { error, code } : { error });
@@ -83,7 +84,12 @@ function makeWorkDrive({ auth, libFor, onConnected = null, fetch = globalThis.fe
   const cache = new Map();     // userId -> {accessToken, dc, until}
   const inflight = new Map();  // userId -> Promise
 
-  const cfg = () => R.readConfig(env);
+  let warned = false;
+  const cfg = (req) => {
+    const c = R.readConfig(env, { production: isProduction(req) });
+    if (c.configured && !warned && !String(env.WORKDRIVE_TOKEN_KEY || '').trim()) { warned = true; console.error('workdrive: WORKDRIVE_TOKEN_KEY is not set, using a key derived from the client secret (Development only; Production refuses)'); }
+    return c;
+  };
   const mailFromOf = () => String((env && env.MAIL_FROM) || '').trim();   // the fixed sender, told to the page so it can say where invites come from
   const form = (o) => new URLSearchParams(o).toString();
   async function zoho(url, fields) {
@@ -96,19 +102,23 @@ function makeWorkDrive({ auth, libFor, onConnected = null, fetch = globalThis.fe
   const linkOf = async (lib, userId) => (await lib.select('WorkDriveLink', { user_id: String(userId) }))[0] || null;
 
   async function refresh(userId, req) {
-    const c = cfg();
+    const c = cfg(req);
     if (!c.configured) throw new WdError(503, 'not_configured', NOT_SET_UP);
     const lib = libFor(req);
     const link = await linkOf(lib, userId);
     if (!link) throw new WdError(409, 'not_connected', 'WorkDrive is not connected. Connect it in Settings, Account.');
     const refreshToken = R.decryptToken(link.refresh_token, env);
     const hosts = R.hostsFor(link.dc);
-    if (!refreshToken || !hosts) { await lib.remove('WorkDriveLink', link.id); throw new WdError(409, 'reconnect', 'WorkDrive needs to be connected again.'); }
+    // AS1: a saved connection is deleted only when Zoho says the grant itself is gone. A row that cannot be opened is our key or server
+    // problem: it stays, and works again the day that is fixed (or connecting again replaces it).
+    if (!refreshToken || !hosts) throw new WdError(503, 'unavailable', 'Greenroom could not use the saved WorkDrive connection just now. Try again later, or connect WorkDrive again.');
     const { json } = await zoho(hosts.accounts + '/oauth/v2/token', { grant_type: 'refresh_token', client_id: c.clientId, client_secret: c.clientSecret, refresh_token: refreshToken });
     if (json.error || !json.access_token) {
       const e = String(json.error || '');
-      if (e === 'invalid_grant' || e === 'invalid_code' || e === 'invalid_client' || R.looksLikeAdminBlock(json.error_description)) {
-        await lib.remove('WorkDriveLink', link.id);
+      const gone = e === 'invalid_grant' || e === 'invalid_code';
+      // A wrong client or an admin block is not the grant: ask to reconnect, keep the row.
+      if (gone || e === 'invalid_client' || R.looksLikeAdminBlock(`${e} ${json.error_description || ''}`)) {
+        if (gone) await lib.remove('WorkDriveLink', link.id);
         throw new WdError(409, 'reconnect', 'WorkDrive needs to be connected again.');
       }
       throw new WdError(502, 'upstream', 'Zoho did not answer. Try again.');
@@ -177,7 +187,7 @@ function makeWorkDrive({ auth, libFor, onConnected = null, fetch = globalThis.fe
   });
 
   async function callback({ query, headers, req }) {
-    const c = cfg();
+    const c = cfg(req);
     if (!c.configured) return page('WorkDrive is not set up', NOT_SET_UP, false);
     const q = query || {};
     const st = R.stateId(R.verifyTicket(q.state, env, clock()));
@@ -228,7 +238,7 @@ function makeWorkDrive({ auth, libFor, onConnected = null, fetch = globalThis.fe
     const m = /^\/api\/workdrive\/([a-z]+)\/?$/.exec(path || '');
     if (!m) return null;
     const route = m[1];
-    const c = cfg();
+    const c = cfg(req);
     try {
       if (route === 'callback') return method === 'GET' ? await callback({ query, headers, req }) : err(405, 'method not allowed');
       if (route === 'connect' && method === 'GET') {
@@ -273,6 +283,7 @@ function makeWorkDrive({ auth, libFor, onConnected = null, fetch = globalThis.fe
       }
       if (route === 'disconnect' && method === 'POST') {
         if (!me.deviceId && !fromOurPage(headers)) return err(403, 'forbidden');
+        if (isProduction(req) && !c.configured) return err(503, NOT_SET_UP, 'not_configured');
         const lib = libFor(req);
         const link = await linkOf(lib, me.userId);
         if (link) {

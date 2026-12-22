@@ -89,9 +89,12 @@ function verifyTicket(ticket, env, now) {
 }
 
 // ---- config and addresses
-function readConfig(env) {
+// Production needs its own WORKDRIVE_TOKEN_KEY (AS1): no key derived from the client secret there, so without it WorkDrive is not set up.
+// Development keeps that fallback (workdrive.js warns once).
+function readConfig(env, { production = false } = {}) {
   const clientId = String((env && env.ZOHO_CLIENT_ID) || '').trim(), clientSecret = String((env && env.ZOHO_CLIENT_SECRET) || '').trim();
-  return { configured: !!(clientId && clientSecret), clientId, clientSecret };
+  const keyed = !production || !!String((env && env.WORKDRIVE_TOKEN_KEY) || '').trim();
+  return { configured: !!(clientId && clientSecret) && keyed, clientId, clientSecret };
 }
 function originOf(headers, env) {
   const fixed = String((env && env.PUBLIC_ORIGIN) || '').trim().replace(/\/+$/, '');

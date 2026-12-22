@@ -83,14 +83,16 @@ function makeYouTube({ auth, libFor, fetch = globalThis.fetch, env = process.env
     if (!row) throw new YtError(409, 'not_connected', 'That YouTube channel is not connected.');
     if (!C.keyOf(env)) throw new YtError(503, 'youtube_not_configured', NOT_SET_UP);
     const token = R.openToken(row.token, userId, channelId, env);
-    if (!token) { await lib.remove('ConnectionToken', row.id); throw new YtError(409, 'reconnect', 'YouTube needs to be connected again.'); }
+    // AS1: only Google saying the grant is gone deletes a connection. A token that does not open is our key or server problem: the row stays.
+    if (!token) throw new YtError(503, 'unavailable', 'Greenroom could not use the saved YouTube connection just now. Try again later, or connect YouTube again.');
     const client = await clientOf(lib, userId);
     if (!client) throw new YtError(503, 'youtube_not_configured', NOT_SET_UP);
     // The token belongs to the client that issued it (YT1.6): when the client in use changed, the row stays and says "needs reconnect".
     if (R.needsReconnect(row.app, client)) throw new YtError(409, 'reconnect', 'YouTube needs to be connected again.');
     const { json } = await google(R.TOKEN_ENDPOINT, { grant_type: 'refresh_token', client_id: client.clientId, client_secret: client.clientSecret, refresh_token: token });
     if (json.error || !json.access_token) {
-      if (json.error === 'invalid_grant') { await lib.remove('ConnectionToken', row.id); throw new YtError(409, 'reconnect', 'YouTube needs to be connected again.'); }
+      if (json.error === 'invalid_grant' || json.error === 'invalid_code') { await lib.remove('ConnectionToken', row.id); throw new YtError(409, 'reconnect', 'YouTube needs to be connected again.'); }
+      if (/^(admin_policy_enforced|org_internal)$/.test(String(json.error || ''))) throw new YtError(409, 'reconnect', 'YouTube needs to be connected again.');   // an admin block: keep the row
       if (/^(invalid|deleted|unauthorized|disabled)_client$/.test(String(json.error || ''))) { probes.delete(probeKey(client)); throw new YtError(409, 'reconnect', 'YouTube needs to be connected again.'); }   // the client is the problem, not the channel: keep the row
       throw new YtError(502, 'upstream', 'Google did not answer. Try again.');
     }

@@ -491,3 +491,31 @@ final class HelperGazeRulesTests: XCTestCase {
         XCTAssertEqual(GazeRules.dimMs, 200)
     }
 }
+
+final class HelperLevelRulesTests: XCTestCase {
+    func testClampKeepsZeroToOneAndRefusesWhatIsNotANumber() {
+        XCTAssertEqual(LevelRules.clamp(-1), 0)
+        XCTAssertEqual(LevelRules.clamp(0.4), 0.4)
+        XCTAssertEqual(LevelRules.clamp(3), 1)
+        XCTAssertNil(LevelRules.clamp(.nan))
+        XCTAssertNil(LevelRules.clamp(.infinity))
+    }
+
+    func testVolumeAndMuteComeAndGoTogether() {
+        XCTAssertEqual(LevelRules.levels(volume: 0.3, muted: nil, brightness: nil), DeviceLevels(volume: 0.3, muted: false, brightness: nil))
+        XCTAssertEqual(LevelRules.levels(volume: nil, muted: true, brightness: 0.6), DeviceLevels(volume: nil, muted: nil, brightness: 0.6))
+    }
+
+    func testAChangeNeedsMoreThanRounding() {
+        let a = DeviceLevels(volume: 0.5, muted: false, brightness: 0.5)
+        XCTAssertTrue(LevelRules.changed(from: nil, to: a))
+        XCTAssertFalse(LevelRules.changed(from: a, to: DeviceLevels(volume: 0.503, muted: false, brightness: 0.497)))
+        XCTAssertTrue(LevelRules.changed(from: a, to: DeviceLevels(volume: 0.51, muted: false, brightness: 0.5)))
+        XCTAssertTrue(LevelRules.changed(from: a, to: DeviceLevels(volume: 0.5, muted: true, brightness: 0.5)))
+        XCTAssertTrue(LevelRules.changed(from: a, to: DeviceLevels(volume: 0.5, muted: false, brightness: nil)), "a control that went away")
+    }
+
+    func testAnAbsentValueIsLeftOutOfTheMessage() {
+        XCTAssertEqual(HelperJSON.encode(DeviceLevels().message), #"{"type":"device.levels"}"#)
+    }
+}

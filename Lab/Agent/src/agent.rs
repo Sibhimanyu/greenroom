@@ -124,6 +124,8 @@ struct Shared {
     /// Pairing started by the host's `pair.request` (the code is drawn by the helper), and the limits on asking.
     pair_request: Mutex<PairRequestState>,
     last_text: Mutex<HashMap<StreamKind, MediaText>>,
+    /// The helper's latest `device.levels`, repeated to a host that connects or starts a session later.
+    levels: Mutex<Option<Message>>,
     media: broadcast::Sender<MediaItem>,
     bus: broadcast::Sender<Bus>,
     next_conn: AtomicU64,
@@ -163,32 +165,37 @@ const LINK_LOSS_LIMIT_MS: u64 = 10_000;
 /// once, after `LINK_LOSS_LIMIT_MS`. A host that reconnects in time keeps the session.
 #[derive(Debug, Default)]
 struct LinkWatch {
-    session_active: bool,
+    /// The certificate of the host that started the running session.
+    owner: Option<String>,
     link_lost_at: Option<u64>,
 }
 
 impl LinkWatch {
-    fn session_started(&mut self) {
-        self.session_active = true;
+    fn session_started(&mut self, owner: &str) {
+        self.owner = Some(owner.to_string());
         self.link_lost_at = None;
     }
     fn session_ended(&mut self) {
-        self.session_active = false;
+        self.owner = None;
         self.link_lost_at = None;
     }
     fn link_lost(&mut self, now_ms: u64) {
-        if self.session_active && self.link_lost_at.is_none() {
+        if self.owner.is_some() && self.link_lost_at.is_none() {
             self.link_lost_at = Some(now_ms);
         }
     }
-    fn link_restored(&mut self) {
-        self.link_lost_at = None;
+    /// Only the session's own host counts: another paired host taking the free control slot must not keep a session
+    /// (and its capture) running that nobody who started it is watching.
+    fn link_restored(&mut self, host: &str) {
+        if self.owner.as_deref() == Some(host) {
+            self.link_lost_at = None;
+        }
     }
     /// True once, when the session must end.
     fn tick(&mut self, now_ms: u64) -> bool {
         match self.link_lost_at {
             Some(at) if now_ms.saturating_sub(at) >= LINK_LOSS_LIMIT_MS => {
-                self.session_active = false;
+                self.owner = None;
                 self.link_lost_at = None;
                 true
             }
@@ -336,6 +343,10 @@ impl Shared {
         }
     }
 
+    fn levels(&self) -> Option<Message> {
+        self.levels.lock().unwrap().clone()
+    }
+
     fn status_message(&self) -> Message {
         Message::Status { helper_connected: self.helper_connected(), session_id: self.session_id(), permissions: self.permissions() }
     }
@@ -453,6 +464,7 @@ pub async fn start(cfg: AgentConfig) -> Result<RunningAgent> {
         helper: Mutex::new(None),
         pair_request: Mutex::new(PairRequestState::default()),
         last_text: Mutex::new(HashMap::new()),
+        levels: Mutex::new(None),
         media,
         bus,
         next_conn: AtomicU64::new(1),
@@ -831,7 +843,7 @@ async fn handle_control(shared: Arc<Shared>, stream: Tls, fp: String) -> Result<
         send_msg(&mut wr, &Message::error("busy", "another host is controlling this device", true)).await.ok();
         return Ok(());
     }
-    shared.watch.lock().unwrap().link_restored();
+    shared.watch.lock().unwrap().link_restored(&fp);
 
     // The reader runs on its own so the select below only waits on cancel-safe channels.
     let (in_tx, mut in_rx) = mpsc::unbounded_channel::<io::Result<Option<(Frame, u64)>>>();
@@ -878,6 +890,11 @@ async fn handle_control(shared: Arc<Shared>, stream: Tls, fp: String) -> Result<
             result = send_msg(&mut wr, &Message::AgentUpdateProgress { step: step.wire().into() }).await.map_err(Into::into);
         } else if let Some(reason) = shared.cfg.updater.as_ref().and_then(|e| e.take_failure()) {
             result = send_msg(&mut wr, &Message::AgentUpdateFailed { reason }).await.map_err(Into::into);
+        }
+    }
+    if result.is_ok() {
+        if let Some(levels) = shared.levels() {
+            result = send_msg(&mut wr, &levels).await.map_err(Into::into);
         }
     }
     let mut last_rx_ms = shared.now_ms();
@@ -957,7 +974,17 @@ fn on_control_text(shared: &Arc<Shared>, text: &str, t2: u64) -> Vec<Message> {
     match msg {
         Message::ClockPing { id, t1 } => vec![Message::ClockPong { id, t1, t2, t3: shared.clock.now_us() }],
         Message::ClockPong { .. } => vec![],
-        Message::SessionStart { session_id, screen, camera, mic, fps, max_dimension } => start_session(shared, session_id, screen, camera, mic, fps, max_dimension),
+        Message::SessionStart { session_id, screen, camera, mic, fps, max_dimension } => {
+            let mut replies = start_session(shared, session_id, screen, camera, mic, fps, max_dimension);
+            if matches!(replies.first(), Some(Message::SessionStarted { .. })) {
+                replies.extend(shared.levels());
+            }
+            replies
+        }
+        // No session needed: the observer may set a laptop up before one starts.
+        m @ (Message::DeviceSetVolume { .. } | Message::DeviceSetBrightness { .. }) => {
+            if shared.send_to_helper(&ToHelper::Forward { message: m }) { vec![] } else { vec![Message::error("helper_unavailable", "the session helper is not running on this device", false)] }
+        }
         Message::SessionStop { session_id } => {
             if shared.session_id().as_deref() == Some(session_id.as_str()) {
                 // end_session already tells the host (session.stopped) through the control channel.
@@ -1080,7 +1107,7 @@ fn start_session(
     }
     streams.push(StreamKind::Talk);
 
-    shared.watch.lock().unwrap().session_started();
+    shared.watch.lock().unwrap().session_started(&host_fp);
     *session = Some(Session { id: id.clone(), host_fp, streams: streams.clone() });
     drop(session);
     shared.send_to_helper(&shared.start_capture_message(&id, screen, camera, mic, fps, max_dimension));
@@ -1241,6 +1268,7 @@ async fn handle_helper(shared: Arc<Shared>, sock: tokio::net::UnixStream) -> Res
     // A newer helper replaces the old one; remember which one this is so a late exit does not unregister its successor.
     let my_tx = tx.clone();
     *shared.helper.lock().unwrap() = Some(HelperLink { tx, capabilities: Capabilities::default(), permissions: None });
+    shared.levels.lock().unwrap().take(); // the new helper says its own
     my_tx.send(Frame::Text(ToHelper::ServiceHello { v: helper_ipc::IPC_VERSION }.to_json()))?;
     shared.send_to_host(Message::DeviceConnected { device: "helper".into(), detail: None });
     shared.send_to_host(shared.status_message());
@@ -1276,6 +1304,10 @@ async fn handle_helper(shared: Arc<Shared>, sock: tokio::net::UnixStream) -> Res
     if h.as_ref().map(|l| l.tx.same_channel(&my_tx)).unwrap_or(false) {
         *h = None;
         drop(h);
+        // Nothing can be set any more: a host that showed levels is told there are none.
+        if shared.levels.lock().unwrap().take().is_some() {
+            shared.send_to_host(Message::DeviceLevels { volume: None, muted: None, brightness: None });
+        }
         shared.send_to_host(Message::DeviceLost { device: "helper".into(), reason: "the session helper disconnected".into() });
         shared.send_to_host(shared.status_message());
     }
@@ -1311,6 +1343,13 @@ fn on_helper_message(shared: &Arc<Shared>, m: FromHelper) {
             }
         }
         FromHelper::Rename { name } => shared.rename(&name),
+        FromHelper::Relay { message: message @ Message::DeviceLevels { .. } } => match message.validate() {
+            Ok(()) => {
+                *shared.levels.lock().unwrap() = Some(message.clone());
+                shared.send_to_host(message);
+            }
+            Err(e) => log(format!("bad levels from the helper: {e}")),
+        },
         FromHelper::Relay { message } => {
             if matches!(message, Message::InputEvent { .. } | Message::GazeCalibrated { .. } | Message::GazeSkipped { .. } | Message::ControlStarted { .. } | Message::ControlDenied { .. } | Message::DeviceConnected { .. } | Message::DeviceLost { .. }) {
                 shared.send_to_host(message);
@@ -1418,7 +1457,7 @@ mod tests {
     #[test]
     fn ten_seconds_of_link_loss_ends_the_session_once() {
         let mut w = LinkWatch::default();
-        w.session_started();
+        w.session_started("a");
         w.link_lost(5_000);
         assert!(!w.tick(14_999));
         assert!(w.tick(15_000));
@@ -1428,9 +1467,9 @@ mod tests {
     #[test]
     fn a_host_that_comes_back_in_time_keeps_the_session() {
         let mut w = LinkWatch::default();
-        w.session_started();
+        w.session_started("a");
         w.link_lost(0);
-        w.link_restored();
+        w.link_restored("a");
         assert!(!w.tick(60_000));
     }
 
@@ -1439,9 +1478,18 @@ mod tests {
         let mut w = LinkWatch::default();
         w.link_lost(0);
         assert!(!w.tick(50_000));
-        w.session_started();
+        w.session_started("a");
         w.link_lost(0);
         w.link_lost(9_000);
+        assert!(w.tick(10_000));
+    }
+
+    #[test]
+    fn another_host_connecting_does_not_keep_a_lost_hosts_session_alive() {
+        let mut w = LinkWatch::default();
+        w.session_started("a");
+        w.link_lost(0);
+        w.link_restored("b");
         assert!(w.tick(10_000));
     }
 }

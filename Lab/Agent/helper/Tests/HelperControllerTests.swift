@@ -27,6 +27,9 @@ final class HelperControllerTests: XCTestCase {
         var silent = false
         func needsEchoCancellation() -> Bool { echoCancel }
         func outputIsSilent() -> Bool { silent }
+        func readLevels() -> DeviceLevels { inner.readLevels() }
+        func setVolume(_ level: Double, muted: Bool) { inner.setVolume(level, muted: muted) }
+        func setBrightness(_ level: Double) { inner.setBrightness(level) }
         var excluded: UInt32?
     }
     final class RecordingOverlay: OverlayPresenting {
@@ -109,6 +112,36 @@ final class HelperControllerTests: XCTestCase {
         let end = Date().addingTimeInterval(timeout)
         while !cond() && Date() < end { Thread.sleep(forTimeInterval: 0.02) }
         XCTAssertTrue(cond(), "timed out waiting for \(what)")
+    }
+
+    private func levels(_ out: Collector) -> [DeviceLevels] {
+        out.texts().compactMap { if case .relay(.deviceLevels(let v, let m, let b)) = $0 { return DeviceLevels(volume: v, muted: m, brightness: b) } else { return nil } }
+    }
+
+    func testLevelsAreSaidOnConnectAndOnlyOnChange() {
+        let p = TestPlatform(), out = Collector()
+        let c = HelperController(platform: p, send: { f, _ in out.add(f); return true }, levelPollSeconds: 0.05)
+        send(c, .serviceHello(v: 1))
+        wait("the first levels") { !self.levels(out).isEmpty }
+        XCTAssertEqual(levels(out), [DeviceLevels(volume: 0.5, muted: false, brightness: 0.8)])
+        Thread.sleep(forTimeInterval: 0.3)
+        XCTAssertEqual(levels(out).count, 1, "nothing changed, nothing is said")
+        p.inner.simulate(DeviceLevels(volume: 0.25, muted: true, brightness: nil))     // the tester's own keys; the lid closes
+        wait("the change") { self.levels(out).count == 2 }
+        XCTAssertEqual(levels(out).last, DeviceLevels(volume: 0.25, muted: true, brightness: nil))
+        c.linkClosed()
+        p.inner.simulate(DeviceLevels(volume: 1, muted: false, brightness: nil))
+        Thread.sleep(forTimeInterval: 0.3)
+        XCTAssertEqual(levels(out).count, 2, "polling stops with the link")
+    }
+
+    func testSettingVolumeAndBrightnessNeedsNoSessionAndReportsBack() {
+        let (c, p, out) = make()
+        send(c, .serviceHello(v: 1))
+        send(c, .forward(.deviceSetVolume(level: 0.9, muted: true)))
+        send(c, .forward(.deviceSetBrightness(level: 7)))     // clamped
+        wait("the levels after both sets") { self.levels(out).last == DeviceLevels(volume: 0.9, muted: true, brightness: 1) }
+        XCTAssertEqual(p.inner.readLevels(), DeviceLevels(volume: 0.9, muted: true, brightness: 1))
     }
 
     func testHelloAnswersTheServiceWithCapabilitiesAndTheDisplay() {

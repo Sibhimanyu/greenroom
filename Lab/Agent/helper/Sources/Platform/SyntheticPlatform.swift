@@ -62,6 +62,21 @@ final class SyntheticPlatform: HelperPlatform {
     func makeSpeaker() -> TalkPlaying { SyntheticSpeaker() }
     func outputIsSilent() -> Bool { false }
     func needsEchoCancellation() -> Bool { false }
+
+    /// Volume and brightness that exist only here: the machine's own are never read or touched.
+    private let levelsLock = NSLock()
+    private var levels = DeviceLevels(volume: 0.5, muted: false, brightness: 0.8)
+    func readLevels() -> DeviceLevels { levelsLock.lock(); defer { levelsLock.unlock() }; return levels }
+    func setVolume(_ level: Double, muted: Bool) {
+        levelsLock.lock(); if levels.volume != nil { levels.volume = level; levels.muted = muted }; levelsLock.unlock()
+        SelftestReport.emit(["event": "volume.set", "level": level, "muted": muted])
+    }
+    func setBrightness(_ level: Double) {
+        levelsLock.lock(); if levels.brightness != nil { levels.brightness = level }; levelsLock.unlock()
+        SelftestReport.emit(["event": "brightness.set", "level": level])
+    }
+    /// A test's stand for the tester pressing the keys, or for a Mac without a control (nil).
+    func simulate(_ new: DeviceLevels) { levelsLock.lock(); levels = new; levelsLock.unlock() }
 }
 
 private final class SyntheticPictures: PictureSource {

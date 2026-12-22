@@ -367,11 +367,25 @@ Nothing updates by itself: the host asks, after the person presses **Update**.
 
 The agent tells the helper (`setup.show`, section 9) to open its set-up window on the tester's screen. Refused with `error{code:"session_active"}` while a session runs (the window never opens over a test) and `helper_unavailable` without a helper. There is no success reply; progress shows as changes in `permissions`.
 
+### 6.13 Volume and brightness
+
+```json
+-> {"type":"device.set_volume","level":0.5,"muted":false}
+-> {"type":"device.set_brightness","level":0.8}
+<- {"type":"device.levels","volume":0.5,"muted":false,"brightness":0.8}
+```
+
+* `level`, `volume`, `brightness` are 0...1. A set outside that range is `error{code:"invalid"}`.
+* `volume` and `muted` are the default output device's; `brightness` is the built-in display's. A Mac without the control (external display only, lid closed, an output with no volume of its own) leaves the value out: `volume` and `muted` together, `brightness` alone.
+* Sets need the helper, not a session (`error{code:"helper_unavailable"}` without it). There is no reply of their own: the change comes back as `device.levels`.
+* The agent sends the latest `device.levels` right after `hello` and after `session.started`, and passes on every change (including ones made on the tester's Mac). If the helper disconnects, it sends an empty `device.levels` (no values) to a host that may have shown some.
+* An older agent never sends `device.levels`, so a host shows controls only after receiving one.
+
 ## 7. Safety: a host that goes quiet
 
 When the host link has been lost for **10 s** while a session runs, the agent stops capture and ends the session (`grlab` logs it):
 nobody is watching, so nothing keeps recording the tester's screen. A host that reconnects within the 10 s keeps its session. The 10 s
-counts from the last message received (silent link) or from the TCP close.
+counts from the last message received (silent link) or from the TCP close. Only the host that started the session keeps it: another paired host that connects in those 10 s does not stop the clock.
 
 ## 8. Media
 
@@ -443,12 +457,15 @@ Service to helper:
   real helper never prints or logs the code).
 * `device.state`: the name the control room sees and whether any host is paired; sent after the helper connects and when either changes. The set-up window uses it for its Pair and Ready steps. It is sent after a mid-session `capture.start`, so the window cannot open over a session.
 * `setup.show` (6.12, or `grlab setup`): open the set-up window.
+* Volume and brightness (6.13) need no session: `forward` carries `device.set_volume` and `device.set_brightness`, and the helper
+  sends `relay` `device.levels` after `service.hello` and on every change (polled once a second, moves under 0.005 ignored).
+  Brightness goes through the private DisplayServices framework. `--selftest` simulates both and never touches the Mac's own.
 * While the set-up window is on its Pair step it shows the pairing code itself, and the overlay card is not drawn.
 * `identify` (from the host's control `identify`, 6.10): a card with the device name and the tester label for 3 s. It shows over a
   pairing card, which comes back after it.
 * The card, the calibration dim and the dot all live in the one overlay panel, so the capture exclusion that covers marks covers them.
 * `forward.message` is a host message passed on **unchanged**: `mark.begin|points|end|erase|clear` (draw on the overlay),
-  `talk.on|off` (open/close the speaker path), `control.start|end` (take control), `control.click|move|scroll|key` (inject input) and `gaze.calibrate` (6.9: draw the calibration dots on the overlay).
+  `talk.on|off` (open/close the speaker path), `control.start|end` (take control), `control.click|move|scroll|key` (inject input) and `gaze.calibrate` (6.9: draw the calibration dots on the overlay), and `device.set_volume|set_brightness` (6.13).
 * `capture.start.agent_clock_us` is the agent clock at the moment the message is sent; the helper stamps frames with
   `agent_clock_us + (its monotonic time now - its monotonic time when it received this message)`, so all stamps are on one clock.
   On reconnect mid-session the service sends `capture.start` again.
@@ -472,7 +489,7 @@ Helper to service:
 * `capture.state.status`: `running|stopped|denied|unavailable`; the service turns these into `device.connected` / `device.lost`.
 * `stream.text.text` is any section-8 text message (`config`, `audio`, `audioOff`); the service keeps the latest per stream and
   sends it to hosts as they connect.
-* `relay.message` is passed to the host: only `input.event`, `gaze.calibrated`, `gaze.skipped`, `control.started`, `control.denied`, `device.connected`, `device.lost`.
+* `relay.message` is passed to the host: only `input.event`, `gaze.calibrated`, `gaze.skipped`, `control.started`, `control.denied`, `device.connected`, `device.lost`, `device.levels`.
 * The Swift helper (`helper/`) implements this section; `tests/fixtures/helper_ipc.json` holds one example of every message
   (and two media frames), and both `tests/helper_fixture.rs` and `helper/Tests/HelperMessagesTests.swift` parse each and write it
   back unchanged, so the two sides cannot drift. Add a message to the fixture when you add one to either side.

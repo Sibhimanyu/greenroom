@@ -49,6 +49,17 @@ async fn swift_helper_selftest_against_the_real_agent() {
         c.recv_until(|m| matches!(m, Message::DeviceConnected { device, .. } if device == "helper").then_some(())).await.unwrap();
     }
 
+    // Volume and brightness (synthetic ones): said on connect, settable with no session, reported back.
+    let levels = |volume, muted, brightness| Message::DeviceLevels { volume: Some(volume), muted: Some(muted), brightness: Some(brightness) };
+    let first = levels(0.5, false, 0.8);
+    c.recv_until(|m| (*m == first).then_some(())).await.unwrap();
+    c.send(&Message::DeviceSetVolume { level: 0.25, muted: true }).await.unwrap();
+    let quieter = levels(0.25, true, 0.8);
+    c.recv_until(|m| (*m == quieter).then_some(())).await.unwrap();
+    c.send(&Message::DeviceSetBrightness { level: 0.6 }).await.unwrap();
+    let dimmer = levels(0.25, true, 0.6);
+    c.recv_until(|m| (*m == dimmer).then_some(())).await.unwrap();
+
     c.send(&Message::SessionStart { session_id: "s1".into(), screen: true, camera: true, mic: true, fps: Some(30), max_dimension: Some(640) }).await.unwrap();
     let (started_at, streams) = c.recv_until(|m| if let Message::SessionStarted { t_agent_us, streams, .. } = m { Some((*t_agent_us, streams.clone())) } else { None }).await.unwrap();
     assert!(streams.contains(&StreamKind::Screen) && streams.contains(&StreamKind::Mic));

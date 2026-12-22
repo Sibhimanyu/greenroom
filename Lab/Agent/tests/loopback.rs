@@ -615,3 +615,76 @@ async fn the_set_up_window_hears_the_name_and_pairing_and_reports_permissions_to
     let reply = agent::admin_request(&l.admin, "setup.show", None).await.unwrap();
     assert!(!reply.ok);
 }
+
+#[tokio::test]
+async fn volume_and_brightness_need_no_session_and_a_later_host_still_learns_the_levels() {
+    let l = lab().await;
+    let h = host("Control room A");
+    let peer = pair_host(&l, &h).await;
+    let mut helper = FakeHelper::connect(&l).await;
+    let levels = Message::DeviceLevels { volume: Some(0.5), muted: Some(false), brightness: None };
+    helper.send(Frame::Text(FromHelper::Relay { message: levels.clone() }.to_json())).await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+
+    // Said before the host connected: it comes right after hello.
+    let mut c = control(&l, &h, &peer.fingerprint).await;
+    assert!(matches!(c.recv().await.unwrap(), Some(Message::Hello { .. })));
+    assert_eq!(c.recv().await.unwrap(), Some(levels.clone()));
+
+    // A change reaches the connected host.
+    let louder = Message::DeviceLevels { volume: Some(0.75), muted: Some(true), brightness: Some(0.25) };
+    helper.send(Frame::Text(FromHelper::Relay { message: louder.clone() }.to_json())).await;
+    assert_eq!(c.recv().await.unwrap(), Some(louder.clone()));
+
+    // Sets go to the helper with no session; out of range never does.
+    for bad in [Message::DeviceSetVolume { level: 1.5, muted: false }, Message::DeviceSetBrightness { level: -0.1 }] {
+        c.send(&bad).await.unwrap();
+        let code = c.recv_until(|m| if let Message::Error { code, .. } = m { Some(code.clone()) } else { None }).await.unwrap();
+        assert_eq!(code, "invalid");
+    }
+    for set in [Message::DeviceSetVolume { level: 0.2, muted: false }, Message::DeviceSetBrightness { level: 0.9 }] {
+        c.send(&set).await.unwrap();
+        let t = helper.next_text_matching("\"forward\"").await;
+        assert_eq!(serde_json::from_str::<serde_json::Value>(&t).unwrap()["message"], serde_json::to_value(&set).unwrap());
+    }
+    // A host cannot send the helper's message.
+    c.send(&louder).await.unwrap();
+    let code = c.recv_until(|m| if let Message::Error { code, .. } = m { Some(code.clone()) } else { None }).await.unwrap();
+    assert_eq!(code, "unknown_type");
+
+    // Repeated after session.started.
+    c.send(&Message::SessionStart { session_id: "s1".into(), screen: true, camera: false, mic: false, fps: None, max_dimension: None }).await.unwrap();
+    c.recv_until(|m| matches!(m, Message::SessionStarted { .. }).then_some(())).await.unwrap();
+    assert_eq!(c.recv().await.unwrap(), Some(louder.clone()));
+
+    // The helper goes: the host is told there are no levels, and a set is refused.
+    drop(helper);
+    let none = Message::DeviceLevels { volume: None, muted: None, brightness: None };
+    c.recv_until(|m| (*m == none).then_some(())).await.unwrap();
+    c.send(&Message::DeviceSetBrightness { level: 0.5 }).await.unwrap();
+    let code = c.recv_until(|m| if let Message::Error { code, .. } = m { Some(code.clone()) } else { None }).await.unwrap();
+    assert_eq!(code, "helper_unavailable");
+    l.agent.shutdown().await;
+}
+
+#[tokio::test]
+async fn after_a_session_stops_and_the_link_drops_the_same_host_connects_and_starts_again() {
+    let l = lab().await;
+    let h = host("Control room A");
+    let peer = pair_host(&l, &h).await;
+    let mut helper = FakeHelper::connect(&l).await;
+    for (round, id) in ["s1", "s2", "s3"].into_iter().enumerate() {
+        let mut c = control(&l, &h, &peer.fingerprint).await;
+        assert!(matches!(c.recv().await.unwrap(), Some(Message::Hello { session_id: None, .. })), "round {round}");
+        c.send(&Message::SessionStart { session_id: id.into(), screen: true, camera: false, mic: false, fps: None, max_dimension: None }).await.unwrap();
+        c.recv_until(|m| matches!(m, Message::SessionStarted { .. }).then_some(())).await.unwrap();
+        c.send(&Message::SessionStop { session_id: id.into() }).await.unwrap();
+        c.recv_until(|m| matches!(m, Message::SessionStopped { .. }).then_some(())).await.unwrap();
+        helper.next_text_matching("capture.stop").await;
+        // Round 0 closes cleanly; later ones leave the old connection open, as a half-open link would.
+        if round > 0 {
+            std::mem::forget(c);
+        }
+    }
+    l.agent.shutdown().await;
+}

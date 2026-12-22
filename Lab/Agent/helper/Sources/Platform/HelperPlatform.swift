@@ -124,4 +124,9 @@ protocol HelperPlatform: AnyObject {
     func needsEchoCancellation() -> Bool
     /// The default output is muted or at zero volume.
     func outputIsSilent() -> Bool
+    /// Output volume, mute and built-in display brightness as they are now.
+    func readLevels() -> DeviceLevels
+    /// Levels are already clamped to 0...1. A control this Mac does not have is ignored.
+    func setVolume(_ level: Double, muted: Bool)
+    func setBrightness(_ level: Double)
 }

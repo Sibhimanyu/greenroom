@@ -379,6 +379,24 @@ pub enum Message {
     },
     #[serde(rename = "device.lost")]
     DeviceLost { device: String, reason: String },
+
+    // ---- volume and brightness (PROTOCOL.md 6.13); they need the session helper, not a session ----
+    /// Host to agent to helper: the default output's volume (0..1) and mute.
+    #[serde(rename = "device.set_volume")]
+    DeviceSetVolume { level: f64, muted: bool },
+    /// Host to agent to helper: the built-in display's brightness (0..1).
+    #[serde(rename = "device.set_brightness")]
+    DeviceSetBrightness { level: f64 },
+    /// Helper to agent to host: the levels now. A value the Mac has no control for is absent.
+    #[serde(rename = "device.levels")]
+    DeviceLevels {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        volume: Option<f64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        muted: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        brightness: Option<f64>,
+    },
 }
 
 fn yes() -> bool {
@@ -431,7 +449,12 @@ impl Message {
         fn id(s: &str) -> Result<(), String> {
             if s.is_empty() || s.len() > 64 { Err("id must be 1 to 64 characters".into()) } else { Ok(()) }
         }
+        fn level(v: f64) -> Result<(), String> {
+            if (0.0..=1.0).contains(&v) { Ok(()) } else { Err("levels must be within 0..1".into()) }
+        }
         match self {
+            Message::DeviceSetVolume { level: l, .. } | Message::DeviceSetBrightness { level: l } => level(*l),
+            Message::DeviceLevels { volume, brightness, .. } => volume.iter().chain(brightness.iter()).try_for_each(|v| level(*v)),
             Message::MarkBegin { id: i, color, points, .. } => {
                 id(i)?;
                 if !is_hex_colour(color) {
@@ -602,6 +625,28 @@ mod tests {
         );
         assert!(!p.required_allowed());
         assert!(Permissions { screen: true, camera: true, mic: true, ..Default::default() }.required_allowed());
+    }
+
+    #[test]
+    fn volume_and_brightness_have_the_documented_shape_and_range() {
+        let v = Message::DeviceSetVolume { level: 0.5, muted: true };
+        assert_eq!(v.to_json(), r#"{"type":"device.set_volume","level":0.5,"muted":true}"#);
+        let b = Message::DeviceSetBrightness { level: 1.0 };
+        assert_eq!(b.to_json(), r#"{"type":"device.set_brightness","level":1.0}"#);
+        let all = Message::DeviceLevels { volume: Some(0.25), muted: Some(false), brightness: Some(0.75) };
+        assert_eq!(all.to_json(), r#"{"type":"device.levels","volume":0.25,"muted":false,"brightness":0.75}"#);
+        let none = Message::DeviceLevels { volume: None, muted: None, brightness: None };
+        assert_eq!(none.to_json(), r#"{"type":"device.levels"}"#);
+        for m in [v, b, all, none] {
+            assert_eq!(Message::from_json(&m.to_json()).unwrap(), m);
+            assert!(m.validate().is_ok());
+            assert!(!m.is_helper_bound(), "forwarded without a session, so not in the session-bound set");
+        }
+        for bad in [-0.1, 1.01, f64::NAN, f64::INFINITY] {
+            assert!(Message::DeviceSetVolume { level: bad, muted: false }.validate().is_err(), "{bad}");
+            assert!(Message::DeviceSetBrightness { level: bad }.validate().is_err(), "{bad}");
+            assert!(Message::DeviceLevels { volume: None, muted: None, brightness: Some(bad) }.validate().is_err(), "{bad}");
+        }
     }
 
     #[test]

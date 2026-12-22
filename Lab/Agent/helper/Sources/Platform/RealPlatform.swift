@@ -12,7 +12,7 @@ import Foundation
 final class RealPlatform: HelperPlatform {
     let permissionSetup = HelperSetupCoordinator()
     var setup: PermissionSetup { permissionSetup }
-    var helperVersion: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.2" }
+    var helperVersion: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.3" }
 
     var displayFrame: CGRect { CGDisplayBounds(CGMainDisplayID()) }
     var displayPixels: CGSize { CGSize(width: CGDisplayPixelsWide(CGMainDisplayID()), height: CGDisplayPixelsHigh(CGMainDisplayID())) }
@@ -57,12 +57,11 @@ final class RealPlatform: HelperPlatform {
         return TalkRules.outputIsSilent(muted: haveMute ? muted != 0 : nil, volume: haveVolume ? volume : nil)
     }
 
-    private func defaultOutput() -> AudioObjectID? {
-        var device = AudioObjectID(kAudioObjectUnknown)
-        var size = UInt32(MemoryLayout<AudioObjectID>.size)
-        var address = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDefaultOutputDevice, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
-        guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size, &device) == noErr, device != kAudioObjectUnknown else { return nil }
-        return device
-    }
+    private func defaultOutput() -> AudioObjectID? { HelperVolume.defaultOutput() }
 
+    func readLevels() -> DeviceLevels {
+        LevelRules.levels(volume: HelperVolume.volume().map(Double.init), muted: HelperVolume.muted(), brightness: HelperBrightness.read().map(Double.init))
+    }
+    func setVolume(_ level: Double, muted: Bool) { HelperVolume.set(volume: Float32(level), muted: muted) }
+    func setBrightness(_ level: Double) { HelperBrightness.set(Float(level)) }
 }

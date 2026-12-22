@@ -93,6 +93,11 @@ enum HostMessage: Equatable {
     case gazeCalibrated(calibrationID: String, dots: [HostGazeDot], completed: Bool)
     /// The tester pressed Esc during the calibration. Relayed to the host, followed by a `gazeCalibrated` with `completed: false`.
     case gazeSkipped(calibrationID: String)
+    /// Host to helper (PROTOCOL.md 6.13): output volume and mute, and built-in display brightness, each 0...1.
+    case deviceSetVolume(level: Double, muted: Bool)
+    case deviceSetBrightness(level: Double)
+    /// Helper to host: the levels now. A value this Mac has no control for is absent.
+    case deviceLevels(volume: Double?, muted: Bool?, brightness: Double?)
     case other(type: String)
 }
 
@@ -152,6 +157,11 @@ extension HostMessage: Codable {
             self = .gazeCalibrated(calibrationID: try c.decode(String.self, forKey: key("calibration_id")), dots: try c.decode([HostGazeDot].self, forKey: key("dots")),
                                    completed: try c.decode(Bool.self, forKey: key("completed")))
         case "gaze.skipped": self = .gazeSkipped(calibrationID: try c.decode(String.self, forKey: key("calibration_id")))
+        case "device.set_volume": self = .deviceSetVolume(level: try c.decode(Double.self, forKey: key("level")), muted: try c.decode(Bool.self, forKey: key("muted")))
+        case "device.set_brightness": self = .deviceSetBrightness(level: try c.decode(Double.self, forKey: key("level")))
+        case "device.levels":
+            self = .deviceLevels(volume: try c.decodeIfPresent(Double.self, forKey: key("volume")), muted: try c.decodeIfPresent(Bool.self, forKey: key("muted")),
+                                 brightness: try c.decodeIfPresent(Double.self, forKey: key("brightness")))
         default: self = .other(type: type)
         }
     }
@@ -191,6 +201,10 @@ extension HostMessage: Codable {
         case let .gazeCalibrated(id, dots, completed):
             try put("type", "gaze.calibrated"); try put("calibration_id", id); try put("dots", dots); try put("completed", completed)
         case let .gazeSkipped(id): try put("type", "gaze.skipped"); try put("calibration_id", id)
+        case let .deviceSetVolume(level, muted): try put("type", "device.set_volume"); try put("level", level); try put("muted", muted)
+        case let .deviceSetBrightness(level): try put("type", "device.set_brightness"); try put("level", level)
+        case let .deviceLevels(volume, muted, brightness):
+            try put("type", "device.levels"); try putIf("volume", volume); try putIf("muted", muted); try putIf("brightness", brightness)
         case let .other(type): try put("type", type)
         }
     }

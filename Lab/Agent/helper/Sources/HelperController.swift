@@ -11,6 +11,8 @@
 //     reports each device with `capture.state`; pictures are H.264 (`config` text, then key/delta frames), the
 //     microphone Opus 20 ms blocks (`audio` text first); every frame carries its capture time on the agent clock;
 //   * `keyframe` forces a key frame; `forward` carries marks, talk, take-control and gaze messages;
+//   * volume and brightness need no session: `device.levels` after `service.hello` and on every change (polled once a
+//     second), and `forward` carries `device.set_volume` / `device.set_brightness`;
 //   * `pairing.show|update|hide` and `identify` put the one card on the tester's screen (it needs no session);
 //   * `capture.stop`, or the link closing, stops everything and ends control.
 //
@@ -53,6 +55,9 @@ final class HelperController {
     private var presented: TesterCard?
     private var gaze: GazeRun?
     private var doneTimer: DispatchWorkItem?
+    private var levelTimer: DispatchSourceTimer?
+    private var sentLevels: DeviceLevels?
+    private let levelPollSeconds: Double
 
     /// A calibration run in progress: the tracker and its 30 Hz timer.
     private final class GazeRun {
@@ -92,8 +97,10 @@ final class HelperController {
         init(id: String, clock: AgentClockMap, fps: Int, maxDimension: Int?) { self.id = id; self.clock = clock; self.fps = fps; self.maxDimension = maxDimension }
     }
 
-    init(platform: HelperPlatform, log: @escaping (String) -> Void = { _ in }, send: @escaping Sender, talkLingerSeconds: Double = TalkRules.lingerSeconds) {
+    init(platform: HelperPlatform, log: @escaping (String) -> Void = { _ in }, send: @escaping Sender, talkLingerSeconds: Double = TalkRules.lingerSeconds,
+         levelPollSeconds: Double = LevelRules.pollSeconds) {
         self.talkLingerSeconds = talkLingerSeconds
+        self.levelPollSeconds = levelPollSeconds
         self.platform = platform
         self.send = send
         self.log = log
@@ -121,7 +128,7 @@ final class HelperController {
     }
 
     /// The socket closed: nobody is listening, so nothing keeps running.
-    func linkClosed() { q.sync { self.stopEverything(announce: false); self.hidePairing(); self.clearTransient() } }
+    func linkClosed() { q.sync { self.stopLevels(); self.stopEverything(announce: false); self.hidePairing(); self.clearTransient() } }
 
     // MARK: Messages (controller queue)
 
@@ -132,6 +139,7 @@ final class HelperController {
                 v: HelperIPC.version, helperVersion: platform.helperVersion, uid: UInt32(getuid()), capabilities: platform.capabilities,
                 displayWidth: Int(platform.displayPixels.width), displayHeight: Int(platform.displayPixels.height)))), false)
             sendText(.permissions(platform.setup.permissions))
+            startLevels()
         case let .captureStart(sessionID, screen, camera, mic, fps, maxDimension, agentClock):
             startCapture(id: sessionID, screen: screen, camera: camera, mic: mic, fps: fps, maxDimension: maxDimension, agentClockUS: agentClock)
         case .captureStop:
@@ -402,6 +410,31 @@ final class HelperController {
         overlay?.hide()
     }
 
+    // MARK: Volume and brightness
+
+    /// The levels as soon as the link is up, then whenever they change (keys on this Mac, another app, a new output).
+    private func startLevels() {
+        stopLevels()
+        publishLevels()
+        let t = DispatchSource.makeTimerSource(queue: q)
+        t.schedule(deadline: .now() + levelPollSeconds, repeating: levelPollSeconds)
+        t.setEventHandler { [weak self] in self?.publishLevels() }
+        t.resume()
+        levelTimer = t
+    }
+
+    private func stopLevels() {
+        levelTimer?.cancel(); levelTimer = nil
+        sentLevels = nil
+    }
+
+    private func publishLevels() {
+        let now = platform.readLevels()
+        guard LevelRules.changed(from: sentLevels, to: now) else { return }
+        sentLevels = now
+        sendText(.relay(now.message))
+    }
+
     // MARK: Forwarded host messages
 
     private func forward(_ m: HostMessage) {
@@ -434,6 +467,14 @@ final class HelperController {
         case .controlClick, .controlMove, .controlScroll, .controlKey:
             guard gate.isActive, let injector else { return }     // input outside a start...end pair is ignored
             injector.post(InjectRules.actions(for: m, display: platform.displayFrame))
+        case let .deviceSetVolume(level, muted):
+            guard let level = LevelRules.clamp(level) else { return }
+            platform.setVolume(level, muted: muted)
+            publishLevels()
+        case let .deviceSetBrightness(level):
+            guard let level = LevelRules.clamp(level) else { return }
+            platform.setBrightness(level)
+            publishLevels()
         case let .gazeCalibrate(id, points, dwellMs):
             startGaze(id: id, points: points, dwellMs: dwellMs)
         default:

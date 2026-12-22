@@ -4,7 +4,8 @@
 //  One machine in a window of its own (docs/specs/lab-machines.md, "The machine window"): the toolbar (View / Control,
 //  Hold to talk, Listen, Draw, Record, Send keys, Volume, Brightness, Power, Full screen, Inspector), the screen filling
 //  the window, and the inspector (⌥⌘I). View mode only watches; in Control mode a click on the screen captures the keyboard
-//  and pointer and ⌃⌥ gives them back (`LabCaptureRules`, `LabControlViews.swift`).
+//  and pointer and ⌃⌥ gives them back (`LabCaptureRules`, `LabControlViews.swift`). Notices and the Picture menu are
+//  `LabMachineNotices.swift`.
 //
 import AppKit
 import SwiftUI
@@ -12,11 +13,14 @@ import SwiftUI
 struct LabMachineWindow: View {
     @ObservedObject var model: LabModel
     let deviceID: String?
+    /// The tester's screens; empty until the device reports them.
+    var displays: [LabDisplayInfo] = []
+    var signals = LabMachineSignals()
 
     var body: some View {
         Group {
             if let deviceID, let tile = model.fleet.tile(deviceID) {
-                LabMachineContent(model: model, fleet: model.fleet, tile: tile)
+                LabMachineContent(model: model, fleet: model.fleet, tile: tile, displays: displays, signals: signals)
             } else {
                 Text("This machine is no longer paired.").font(.callout).foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -32,6 +36,10 @@ private struct LabMachineContent: View {
     @ObservedObject var model: LabModel
     @ObservedObject var fleet: LabControlRoomModel
     @ObservedObject var tile: LabTile
+    let displays: [LabDisplayInfo]
+    let signals: LabMachineSignals
+    @State private var quality = LabStreamQuality.auto
+    @State private var display: UInt32?
     @State private var window: NSWindow?
     @State private var showInspector = false
     @State private var showVolume = false
@@ -44,7 +52,8 @@ private struct LabMachineContent: View {
 
     var body: some View {
         let state = model.state(of: tile)
-        LabMachineScreen(model: model, fleet: fleet, tile: tile, actualPixels: $actualPixels)
+        LabMachineScreen(model: model, fleet: fleet, tile: tile, actualPixels: $actualPixels,
+                         quality: $quality, displays: displays, display: $display, signals: signals)
             .focusable().focused($focused).focusEffectDisabled()
             .onKeyPress(phases: [.down, .up]) { press in handle(press) }
             .inspector(isPresented: $showInspector) {
@@ -56,6 +65,7 @@ private struct LabMachineContent: View {
             .background(LabWindowReader(window: $window, willClose: { fleet.windowClosed(tile.id) }))
             .sheet(isPresented: $typing) { LabTypeTextSheet(fleet: fleet, tile: tile) { typing = false } }
             .onAppear {
+                quality = LabStreamQuality.stored(machine: tile.id)
                 fleet.windowOpened(tile.id)
                 focused = true
                 takeRequest()
@@ -63,6 +73,8 @@ private struct LabMachineContent: View {
             .onDisappear { fleet.windowClosed(tile.id) }
             .onChange(of: fleet.controlRequests[tile.id]) { _, _ in takeRequest() }
             .onChange(of: tile.isConnected) { _, _ in takeRequest() }
+            .onChange(of: quality) { _, new in qualityChanged(new) }
+            // TODO(protocol): a chosen `display` must switch the stream; nothing carries it yet.
             .onChange(of: tile.inControl) { _, on in
                 guard on, tile.wantsFullScreen else { return }
                 tile.wantsFullScreen = false
@@ -70,9 +82,20 @@ private struct LabMachineContent: View {
             }
     }
 
+    private var controlWhy: String? {
+        away ?? LabMachineNoticeRules.controlBlockReason(controlledByOtherHost: tile.facts.controlledBy)
+    }
+
+    private func qualityChanged(_ new: LabStreamQuality) {
+        new.store(machine: tile.id)
+        // TODO(protocol): restart or retune the running session with `new.settings`. The session command carries only
+        // name and preview, so the model should read `LabStreamQuality.stored(machine:)` when it starts a full session.
+    }
+
     private func takeRequest() {
         guard let fullScreen = fleet.controlRequests[tile.id], tile.isConnected else { return }
         fleet.controlRequests[tile.id] = nil
+        guard controlWhy == nil else { return }
         fleet.takeControl(of: tile, fullScreen: fullScreen)
     }
 
@@ -110,8 +133,8 @@ private struct LabMachineContent: View {
             GreenroomSegmented("Mode", selection: mode, options: LabMachineMode.allCases, toolbar: true) { m in
                 Text(m == .view ? "View" : "Control")
             }
-            .segmentsEnabled { $0 == .view || away == nil }
-            .segmentHelp { $0 == .view ? "Watch only" : (away ?? "Use its keyboard and mouse. Hold \u{2325} for the other of full screen and this window.") }
+            .segmentsEnabled { $0 == .view || controlWhy == nil }
+            .segmentHelp { $0 == .view ? "Watch only" : (controlWhy ?? "Use its keyboard and mouse. Hold \u{2325} for the other of full screen and this window.") }
         }
         ToolbarItemGroup(placement: .primaryAction) {
             LabHoldToTalk(fleet: fleet, ids: [tile.id], reason: away) {
@@ -125,6 +148,9 @@ private struct LabMachineContent: View {
                 .unavailable(because: drawWhy).help(drawWhy ?? "Draw on its screen (D)")
             record
             Spacer()
+            Menu { LabPictureMenuItems(actualPixels: $actualPixels, quality: $quality, displays: displays, display: $display) }
+                label: { Label("Picture", systemImage: "photo") }
+                .help("Size, quality and screen of the picture")
             if tile.inControl {
                 Menu {
                     ForEach(LabSendKey.allCases) { key in
@@ -173,6 +199,10 @@ struct LabMachineScreen: View {
     @ObservedObject var fleet: LabControlRoomModel
     @ObservedObject var tile: LabTile
     @Binding var actualPixels: Bool
+    @Binding var quality: LabStreamQuality
+    let displays: [LabDisplayInfo]
+    @Binding var display: UInt32?
+    let signals: LabMachineSignals
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.displayScale) private var displayScale
     @State private var dragOffset: CGSize = .zero
@@ -195,7 +225,24 @@ struct LabMachineScreen: View {
         .overlay(alignment: .bottom) { hint }
         .overlay(alignment: .bottomLeading) { pill }
         .overlay(alignment: .topLeading) { if tile.recorded { LabRecPill(ms: fleet.clockMs, paused: fleet.state == .paused).padding(12) } }
-        .overlay(alignment: .top) { if let notice = fleet.notice { floatingText(notice).padding(.top, 10) } }
+        .overlay(alignment: .top) { topNotices }
+    }
+
+    private var noticed: LabMachineNoticeRules.Result {
+        LabMachineNoticeRules.resolve(.init(machine: tile.label, secureInputActive: signals.secureInputActive,
+                                            localInputDuringControl: signals.localInputDuringControl,
+                                            screenLocked: tile.facts.locked, controlledByOtherHost: tile.facts.controlledBy,
+                                            linkLost: tile.wasConnected && !tile.isConnected))
+    }
+
+    private var topNotices: some View {
+        VStack(spacing: 6) {
+            LabNoticeStrip(notices: noticed.notices,
+                           stopControlWhy: tile.inControl || tile.controlPending ? nil : "You are not in control.",
+                           stopControl: { fleet.setControl(false, on: tile) })
+            if let notice = fleet.notice { floatingText(notice) }
+        }
+        .padding(.top, 10).padding(.horizontal, 10)
     }
 
     private func stage(_ size: CGSize) -> some View {
@@ -257,22 +304,13 @@ struct LabMachineScreen: View {
 
     // MARK: Edge states
 
-    /// Link lost, locked, someone else in control, a permission gone or a calibration running.
+    /// Link lost, a permission gone or a calibration running. Locked and someone else in control are notices.
     @ViewBuilder private var overlays: some View {
-        if tile.facts.locked {
-            cover("lock", "\(tile.label) locked its screen", "Control is paused. It resumes when the screen is unlocked.") {
-                HStack(spacing: 8) {
-                    Button("Wake") {}.unavailable(because: LabAgentNeeds.reason)
-                    Button("Stop control") { fleet.setControl(false, on: tile) }
-                }
-            }
-        } else if let who = tile.facts.controlledBy {
-            floatingText("Controlled by \(who). You can watch.").frame(maxHeight: .infinity, alignment: .top).padding(.top, 10)
-        } else if tile.wasConnected && !tile.isConnected {
+        if noticed.reconnecting {
             cover("wifi.exclamationmark", "Reconnecting\u{2026}",
                   "Control and talk come back by themselves." + (tile.recorded ? " The recording marks the gap." : "")) { EmptyView() }
-        } else if let o = LabTileStateRules.overlay(link: tile.link, hasScreen: tile.hasScreen, problem: tile.problem,
-                                                   takeRunning: tile.recorded, wasConnected: tile.wasConnected) {
+        } else if !tile.facts.locked, let o = LabTileStateRules.overlay(link: tile.link, hasScreen: tile.hasScreen, problem: tile.problem,
+                                                                        takeRunning: tile.recorded, wasConnected: tile.wasConnected) {
             cover(o.symbol, o.text, nil) {
                 if let notice = model.hub.permissionNotice(for: tile.id) {
                     LabSetupNotice(notice: notice, deviceName: tile.label, reason: fleet.showSetupBlockReason(for: tile)) { fleet.showSetup(on: tile) }
@@ -321,11 +359,7 @@ struct LabMachineScreen: View {
 
     private var pill: some View {
         Menu {
-            Picker("Picture", selection: $actualPixels) {
-                Text("Fit").tag(false)
-                Text("Actual pixels").tag(true)
-            }
-            .pickerStyle(.inline)
+            LabPictureMenuItems(actualPixels: $actualPixels, quality: $quality, displays: displays, display: $display)
         } label: {
             Text((tile.inControl ? "In control" : "Watching only") + " \u{00B7} " + (actualPixels ? "Actual pixels" : "Fit")).font(.system(size: 11.5))
         }

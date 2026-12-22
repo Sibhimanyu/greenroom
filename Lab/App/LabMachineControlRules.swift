@@ -8,6 +8,14 @@
 import CoreGraphics
 import Foundation
 
+// MARK: Toast
+
+struct LabToast: Identifiable, Equatable {
+    let id = UUID()
+    var text: String
+    var failed = false
+}
+
 // MARK: Ask first
 
 /// A question asked before a command goes out. `recordingWarning` is the second confirm: its box must be ticked.
@@ -51,6 +59,32 @@ enum LabConfirmRules {
             result.recordingBox = "Stop the recording and \(verb)"
         }
         return result
+    }
+
+    /// The same question for one or several machines (the grid). `recorded` are the recorded ones among `machines`,
+    /// `recordedCount` how many the take has.
+    static func confirm(_ command: LabCommand, machines: [String], recorded: [String], clock: String?, recordedCount: Int,
+                        appName: String? = nil) -> LabConfirm? {
+        if machines.count == 1 {
+            return confirm(command, machine: machines[0], appName: appName,
+                           recording: recorded.isEmpty ? nil : clock, recordedCount: recordedCount)
+        }
+        let who = "\(machines.count) machines"
+        guard var result = confirm(command, machine: who, appName: appName) else { return nil }
+        result.message = "\(list(machines)). " + result.message.replacingOccurrences(of: "on it", with: "on them")
+            .replacingOccurrences(of: "it cannot be started", with: "they cannot be started")
+        if !recorded.isEmpty, let clock, let one = confirm(command, machine: who, recording: clock) {
+            result.recordingWarning = "\(list(recorded)) \(recorded.count == 1 ? "is" : "are") being recorded (\(clock)). "
+                + "This stops and saves the recording for all \(recordedCount) \(recordedCount == 1 ? "machine" : "machines") in it."
+            result.recordingBox = one.recordingBox
+        }
+        return result
+    }
+
+    /// "Lab-01", "Lab-01 and Lab-02", "Lab-01, Lab-02 and Lab-03".
+    static func list(_ names: [String]) -> String {
+        guard names.count > 1 else { return names.first ?? "" }
+        return names.dropLast().joined(separator: ", ") + " and " + names[names.count - 1]
     }
 }
 
@@ -115,6 +149,7 @@ enum LabMachineInfoRules {
         var facts = base
         facts.model = base.model ?? info?.modelName
         facts.batteryPercent = base.batteryPercent ?? info?.batteryPercent
+        facts.charging = base.charging || info?.charging == true
         facts.wifi = base.wifi ?? wifiWords(rssi: info?.wifi?.rssiDBm)
         facts.locked = base.locked || info?.screenLocked == true || info?.atLoginWindow == true
         facts.controlledBy = base.controlledBy ?? holder

@@ -7,12 +7,6 @@
 import AppKit
 import SwiftUI
 
-struct LabToast: Identifiable, Equatable {
-    let id = UUID()
-    var text: String
-    var failed = false
-}
-
 @MainActor
 final class LabMachineControls: ObservableObject {
     let hub: LabDeviceHub

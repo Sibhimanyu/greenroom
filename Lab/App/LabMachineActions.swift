@@ -22,6 +22,8 @@ extension LabModel {
         i.permissionNotice = hub.permissionNotice(for: tile.id)
         i.problem = tile.problem
         if case .available = hub.updateDisplay(for: tile.id) { i.updateAvailable = true }
+        i.waking = actions.isWaking(tile.id)
+        i.ready = actions.ready.contains(tile.id)
         return LabMachineState.resolve(i)
     }
 

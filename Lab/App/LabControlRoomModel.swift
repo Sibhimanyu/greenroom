@@ -61,7 +61,7 @@ final class LabMediaRouter: LabMediaSink, @unchecked Sendable {
         if sizes[device]?[track] != size { sizes[device, default: [:]][track] = size }
         let recorder = _recorder
         // A grid preview's small picture never goes into a take: the take's writers take their size from the first frame.
-        let preview = track == .screen && max(size.width, size.height) <= CGFloat(LabStreamRules.previewMaxDimension)
+        let preview = track == .screen && max(size.width, size.height) <= CGFloat(LabStreamRules.previewCeiling)
         let keep = track == .screen ? !preview : _recordCamera
         lock.unlock()
         port?.show(picture.buffer)
@@ -207,6 +207,10 @@ final class LabControlRoomModel: ObservableObject {
 
     /// The Machines grid is on screen.
     private var gridVisible = false
+    /// Machines this Mac shut down: away, and not to be woken, until seen again.
+    var turnedOff = Set<String>()
+    /// The preview quality the running previews were asked with.
+    private var previewQuality = LabPreviewQuality.stored()
     /// Machines whose preview is stopped for a moment (update, set-up window), until this time.
     private var suspended: [String: Date] = [:]
     /// What each linked machine was last asked to send.
@@ -338,7 +342,7 @@ final class LabControlRoomModel: ObservableObject {
 
     private func streamLevel(for tile: LabTile) -> LabStreamLevel? {
         var i = LabStreamRules.Input()
-        i.windowOpen = openWindows.contains(tile.id)
+        i.windowOpen = openWindows.contains(tile.id) || tile.controlPending || tile.inControl
         i.recording = tile.recorded
         i.listening = !tile.muted
         i.talking = tile.talking
@@ -474,12 +478,52 @@ final class LabControlRoomModel: ObservableObject {
                                              at: nowMs(), device: tile.id))
                 }
             }
+            refreshFacts(tile)
             // The word is the link's: a real agent is `.connected` once its control link answered, so `wants` above does not set it.
             if tile.link != word { tile.link = word }
             if word == .connected { tile.wasConnected = true }
         }
         applyStreams()
         objectWillChange.send()
+    }
+
+    /// The card's and the window's facts, from the last status.
+    private func refreshFacts(_ tile: LabTile) {
+        let status = hub.statuses[tile.id]
+        let reachable = status?.reachable ?? false
+        if status?.linked == true { turnedOff.remove(tile.id) }
+        let asleep = LabAwayRules.isAsleep(reachable: reachable, canWake: hub.canWake(tile.id), lastSeen: hub.paired.first { $0.id == tile.id }?.lastSeen,
+                                           now: Date().timeIntervalSince1970, turnedOff: turnedOff.contains(tile.id))
+        let facts = LabMachineInfoRules.facts(LabMachineFacts(model: tile.facts.model, asleep: asleep), info: status?.info, holder: status?.holder)
+        if tile.facts != facts { tile.facts = facts }
+    }
+
+    /// Settings changed the preview quality: the protocol cannot change a running session, so each preview starts again.
+    private func applyPreviewQuality() {
+        let now = LabPreviewQuality.stored()
+        guard now != previewQuality else { return }
+        previewQuality = now
+        for tile in tiles where requested[tile.id] == .preview {
+            connection(of: tile)?.send(.sessionStop)
+            requested[tile.id] = nil
+        }
+        applyStreams()
+    }
+
+    /// Types on a machine. The device types only for a host in control, so control is taken for the moment and given back.
+    func typeText(_ text: String, on tile: LabTile) async -> LabCommandResult {
+        let had = tile.inControl
+        if !had {
+            setControl(true, on: tile)
+            applyStreams()
+            let end = Date().addingTimeInterval(10)
+            while tile.controlPending, !tile.inControl, Date() < end { try? await Task.sleep(nanoseconds: 100_000_000) }
+        }
+        defer { if !had { setControl(false, on: tile); applyStreams() } }
+        guard tile.inControl else {
+            return .failure(LabCommand.typeText(text).name, code: "no_control", reason: "Could not take control of \(tile.label).")
+        }
+        return await hub.run(.typeText(text), on: tile.id)
     }
 
     private func handle(_ signal: LabDeviceSignal, device: String) {
@@ -567,7 +611,9 @@ final class LabControlRoomModel: ObservableObject {
     private func refreshRoundTrips() {
         guard Date().timeIntervalSince(lastRoundTrip) > 2 else { return }
         lastRoundTrip = Date()
+        applyPreviewQuality()
         for tile in tiles {
+            refreshFacts(tile)
             let ms = tile.isConnected ? hub.roundTripMs(for: tile.id) : nil
             if tile.roundTripMs != ms { tile.roundTripMs = ms }
         }

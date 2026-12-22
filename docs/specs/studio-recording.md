@@ -2524,3 +2524,32 @@ Owner: "Right now when I share it becomes recording and meeting while I am in a 
 
 - R147.1. A meeting that starts with nothing shared uses **As a share** for shares started in it, whatever was chosen for an earlier share. One that starts while you are sharing keeps what you chose (`ShareDeliveryRules.forNewMeeting`, `CoordinatorController.meetingShareDelivery`).
 - R147.2. "How everyone sees it" is in the Share menu all through a meeting, before you share as well, with a line saying what each does. A pick there is for this meeting and applies at once; the saved choice (Home) is untouched and back after the meeting.
+
+### R148. A meeting take is saved as layers too (owner, 2026-12-23)
+
+"why are we not storing separate layers and everything like the recording and stage ones? Can we not edit the positions of the video afterward?" Supersedes the R64.1 decision that a meeting take saves no layers. The bar is the one Record and Stage takes meet: crash-safe, in sync, and never at the recording's cost.
+
+**What is saved**
+- R148.1. A meeting take saves the owner's screen and cameras as R64.1 does, and besides: **each other person** whose picture the people feed holds (R142, at most 10), as `person-<id>.mp4` (`<id>` is Zoom's id; someone who rejoins is a new id and a new file), and **the screen someone else shares** as `share.mp4`. Everyone the feed holds is saved, not only who is on air, so the editor can put someone else in a box. Never more is asked of Zoom for this: the feed's plan (R142) and the meeting windows' video do not change.
+- R148.2. A person's file is 1280 x 720, whatever size Zoom sends (it changes during a meeting): the picture is fitted, centred and scaled up if small. Where it sits in the file is an event each time it changes, so composing cuts the bars off. The share's file has the shape of its first picture (`TakeLayerRules.screenFileSize`), later shapes fitted.
+- R148.3. A picture is written when a new one came, and the last one again at least once a second, not on every tick: a camera at 15 fps costs 15. The file starts at the take's first frame like every layer (time before the person came is their first picture held; the events say they were not there).
+- R148.4. Presence is an event: a person is `on` while the program had a fresh picture of them. Off, a box draws their name card, as it did live.
+
+**The format** (additive; older takes read as before)
+- `layers.json` `tracks.people`: a list of `{ id, name, info }` (`info` is a `LayerTrackInfo`), and `tracks.share` (a `LayerTrackInfo`). Absent: none.
+- Events in `layers.jsonl` and `events`: `person` `{ id, on, x, y, width, height }` (the rectangle in file pixels, top-left origin; only with `on: true`), `zoomShare` `{ on, x, y, width, height }`, `personName` `{ id, name }` for everyone a box can show, also people with no camera, and `ownerName` `{ name }`.
+- The layout snapshot gains `cameraArrangement` (how two cameras sit in the camera picture; absent: one camera), so "My camera" of a take with two cameras composes too.
+
+**Never at the recording's cost**
+- R148.5. Each file has its own queue and at most 2 pictures waiting; a full one drops and counts. A file that fails stops alone. The MP4, sound, voices and chat go on in every case.
+- R148.6. **People go first when the Mac is behind.** If the MP4 drops frames, or people files keep dropping, saving stops for people one at a time, first those never on air, then the longest off air; the owner's own layers are stopped only by the rules they have. A stopped file ends properly and says `short`. Said once in the log and as the one calm notice.
+- R148.7. Low disk (R10.2), pause, crash recovery, Remove editing files (R64.7), the storage estimate (R125), cloud upload and sharing treat these files as they do the other layers.
+
+**Composing**
+- R148.8. A meeting take composes when every picture its boxes draw has its layer. A box draws the sources RECORDED for it (never worked out again from who speaks), an Everyone box the recorded people in their recorded order. A person with no file and no `on` event is their name card, and does not stop composing. A person ON AIR whose file failed, stopped short or is missing sends the take to the recording with one line naming them; one never on air does not.
+- R148.9. With no edits, the composed picture is the recording's, but for encoding, fades between scenes, and where one stale picture was held.
+
+**Editing**
+- R148.10. What a person moves in a meeting take is a **box of the scene** (Active speaker, Second speaker, Everyone, a person, the share, your camera), not whoever is in it: moved, resized, reshaped, stacked or hidden with the same tools, scopes and undo as Camera 1 has. A move applies wherever that box appears.
+- R148.11. **Show someone else**: a box of one person can be given another recorded person, or you, from the playhead on or for the whole take, and put back to as recorded. Only people with a picture at that time are offered; past their picture it shows their name card. An Everyone box can leave people out.
+- R148.12. Takes from before say why they cannot (`otherPeopleLine`).

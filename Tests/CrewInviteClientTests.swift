@@ -6,47 +6,71 @@ final class CrewInviteClientTests: XCTestCase {
         CrewInviteClient(service: ServiceClient(origin: "https://svc.example", transport: t, token: { "T" }, onSignedOut: {}), isSignedIn: { signedIn },
                          now: { Date(timeIntervalSince1970: 1_800_000_000) })
     }
-    private let list = #"{"plans":[{"id":"p1","title":"Review","plannedAt":1800003600000,"state":"planned","invites":[]}]}"#
+    private let list = #"{"items":[{"kind":"session","relation":"owner","id":"p1","title":"Review","plannedAt":1800003600000,"start":1800003600000,"state":"scheduled","mode":"stage","invites":[]},{"kind":"zoom","id":"zoom-9","title":"Z","start":1800007200000,"zoomMeetingId":"9","canSetUp":true}],"zoom":{"status":"ok"}}"#
 
-    func testRefreshFillsThePlansAndOffersToday() async {
+    private func body(_ r: URLRequest) -> [String: Any] { (try! JSONSerialization.jsonObject(with: r.httpBody!)) as! [String: Any] }
+
+    func testRefreshFillsTheOneStoreFromUpcomingAndOffersToday() async {
         let t = FakeServiceTransport(); t.script = [.reply(200, list)]
         let c = make(t)
         await c.refresh()
         XCTAssertEqual(c.plans.map(\.id), ["p1"]); XCTAssertEqual(c.offered.map(\.id), ["p1"])
-        XCTAssertEqual(t.requests[0].url?.path, "/api/plans")
-    }
-
-    func testRefreshReadsThePlansAndTheMergedUpcomingTogether() async {
-        let t = FakeServiceTransport()
-        let c = make(t)
-        await c.refresh()
-        XCTAssertEqual(Set(t.requests.compactMap { $0.url?.path }), ["/api/plans", UpcomingRules.path])
+        XCTAssertEqual(t.requests.map { $0.url!.path }, [UpcomingRules.path])
+        XCTAssertEqual(c.zoomStarts["9"], Date(timeIntervalSince1970: 1_800_007_200))
+        XCTAssertTrue(c.canSetUp(zoomID: "9")); XCTAssertFalse(c.canSetUp(zoomID: ""))
     }
 
     func testSignedOutSendsNothing() async {
         let t = FakeServiceTransport()
         let c = make(t, signedIn: false)
         await c.refresh()
+        await c.watch("p1")
         XCTAssertTrue(t.requests.isEmpty)
+        XCTAssertFalse(c.canSetUp(zoomID: "9"))
     }
 
     func testRefreshWordsEachFailure() async {
-        let t = FakeServiceTransport(); t.script = [.fail(URLError(.timedOut)), .reply(200, "{}"), .reply(500, "x")]   // plans, upcoming, plans
+        let t = FakeServiceTransport(); t.script = [.fail(URLError(.timedOut)), .reply(500, "x")]
         let c = make(t)
         await c.refresh(); XCTAssertEqual(c.problem, CrewInviteRules.couldNotReach)
         await c.refresh(); XCTAssertEqual(c.problem, CrewInviteRules.didNotGoThrough)
     }
 
-    func testLivePlanIsMadeAndBoundWithTheHostKey() async {
-        let t = FakeServiceTransport(); t.script = [.reply(200, #"{"plan":{"id":"p9","title":"T","state":"live","sessionCode":"ABC"}}"#), .reply(200, list)]
+    func testSchedulingAndSetUpUseTheSessionScheduleRoute() async {
+        let t = FakeServiceTransport()
+        t.script = [.reply(200, #"{"session":{"id":"s9","title":"T","state":"scheduled","mode":"stage"}}"#), .reply(200, list),
+                    .reply(200, #"{"session":{"id":"s10","title":"Z","state":"scheduled","mode":"meeting","zoomMeetingId":"9"}}"#), .reply(200, list)]
         let c = make(t)
-        let plan = await c.createLivePlan(title: "T", code: "ABC", hostKey: "HK")
-        XCTAssertEqual(plan?.id, "p9")
-        XCTAssertEqual(t.requests[0].httpMethod, "POST"); XCTAssertEqual(t.requests[0].url?.path, "/api/plans")
-        XCTAssertEqual(t.requests[0].value(forHTTPHeaderField: "X-Host-Key"), "HK")
-        XCTAssertEqual(t.requests[0].value(forHTTPHeaderField: "X-Greenroom"), "1")
-        let body = try! JSONSerialization.jsonObject(with: t.requests[0].httpBody!) as! [String: Any]
-        XCTAssertEqual((body["live"] as? [String: String])?["code"], "ABC")
+        let a = await c.schedule(title: "T", at: Date(timeIntervalSince1970: 1_800_000_100))
+        XCTAssertEqual(a?.id, "s9")
+        XCTAssertEqual(t.requests[0].httpMethod, "POST"); XCTAssertEqual(t.requests[0].url?.path, "/api/library/sessions/schedule")
+        XCTAssertEqual(body(t.requests[0])["mode"] as? String, "stage"); XCTAssertNil(body(t.requests[0])["zoomMeetingId"])
+        let b = await c.setUp(zoomID: "9", title: "Z", at: Date(timeIntervalSince1970: 1_800_000_100))
+        XCTAssertEqual(b?.mode, "meeting")
+        XCTAssertEqual(t.requests[2].url?.path, "/api/library/sessions/schedule")
+        XCTAssertEqual(body(t.requests[2])["mode"] as? String, "meeting"); XCTAssertEqual(body(t.requests[2])["zoomMeetingId"] as? String, "9")
+    }
+
+    func testRenameIsAPatchOnTheSession() async {
+        let t = FakeServiceTransport(); t.script = [.reply(200, #"{"session":{"id":"p1","title":"New"}}"#), .reply(200, list)]
+        let c = make(t)
+        let ok = await c.rename("p1", title: "New", at: Date(timeIntervalSince1970: 1_800_000_100), baseRev: 2)
+        XCTAssertTrue(ok)
+        XCTAssertEqual(t.requests[0].httpMethod, "PATCH"); XCTAssertEqual(t.requests[0].url?.path, "/api/library/sessions/p1")
+        XCTAssertEqual(body(t.requests[0])["baseRev"] as? Int, 2)
+    }
+
+    func testAWatchedSessionReadsItsInvitesAndRecordingAndStaysFresh() async {
+        let answer = #"{"session":{"id":"77","title":"Live","state":"live","mode":"stage"},"invites":[{"id":"i1","email":"a@x.com","role":"presenter","state":"joined","link":"L1"}],"canInvite":["operator"],"recording":{"available":true,"canShare":true}}"#
+        let t = FakeServiceTransport(); t.script = [.reply(200, answer), .reply(200, list), .reply(200, answer)]
+        let c = make(t)
+        await c.watch("77")
+        XCTAssertEqual(t.requests[0].url?.path, "/api/library/sessions/77/invites")
+        XCTAssertEqual(c.plan("77")?.invites.map(\.id), ["i1"]); XCTAssertEqual(c.links["i1"], "L1")
+        XCTAssertEqual(c.plan("77")?.recording, .init(available: true, canShare: true))
+        XCTAssertEqual(c.plans.map(\.id), [], "a live unscheduled session is not on Upcoming")
+        await c.refresh()
+        XCTAssertEqual(t.requests.map { $0.url!.path }, ["/api/library/sessions/77/invites", UpcomingRules.path, "/api/library/sessions/77/invites"])
     }
 
     func testInviteGoesOutOnePerAddressAndNamesTheFailures() async {
@@ -55,28 +79,23 @@ final class CrewInviteClientTests: XCTestCase {
         let c = make(t)
         let r = await c.invite(["a@x.com", "b@x.com"], role: "operator", to: "p1")
         XCTAssertEqual(r.invites.map(\.id), ["i1"]); XCTAssertEqual(r.failed, ["b@x.com"])
-        XCTAssertEqual(t.requests[0].url?.path, "/api/plans/p1/invites")
+        XCTAssertEqual(t.requests[0].url?.path, "/api/library/sessions/p1/invites")
         XCTAssertEqual(c.links["i1"], "L1")
     }
 
-    func testStartingBindsThePlanWithTheHostKeyAndCodeOnce() async {
-        let t = FakeServiceTransport(); t.script = [.reply(200, "{}"), .reply(200, list)]
-        let c = make(t)
-        c.chosenPlanID = "p1"
-        await c.bindChosen(code: "ABC", hostKey: "HK")
-        XCTAssertNil(c.chosenPlanID)
-        XCTAssertEqual(t.requests[0].url?.path, "/api/plans/p1/start")
-        XCTAssertEqual(t.requests[0].value(forHTTPHeaderField: "X-Host-Key"), "HK")
-        XCTAssertEqual(t.requests[0].value(forHTTPHeaderField: "X-Greenroom"), "1")
-        await c.bindChosen(code: "ABC", hostKey: "HK")
-        XCTAssertEqual(t.requests.count, 3)   // nothing chosen: nothing sent (the others are the refresh: plans, then upcoming)
+    func testTheChosenSessionIsTakenOnce() {
+        let c = make(FakeServiceTransport())
+        c.chosenSessionID = "p1"
+        XCTAssertEqual(c.takeChosen(), "p1")
+        XCTAssertNil(c.takeChosen())
     }
 
-    func testCancelAndRevokeUseTheContractsRoutes() async {
-        let t = FakeServiceTransport(); t.script = [.reply(200, "{}"), .reply(200, "{}"), .reply(200, list)]
+    func testCancelRevokeAndShareUseTheSessionRoutes() async {
+        let t = FakeServiceTransport(); t.script = [.reply(200, "{}"), .reply(200, "{}"), .reply(200, list), .reply(200, "{}"), .reply(200, list)]
         let c = make(t)
-        let a = await c.cancel("p1"); let b = await c.revoke(planID: "p1", inviteID: "i1")
-        XCTAssertTrue(a && b)
-        XCTAssertEqual(t.requests.map { $0.url!.path }, ["/api/plans/p1/cancel", "/api/plans/p1/invites/i1/revoke", "/api/plans", UpcomingRules.path])
+        let a = await c.cancel("p1"); let b = await c.revoke(sessionID: "p1", inviteID: "i1"); let s = await c.shareRecording(sessionID: "p1", inviteID: "i2")
+        XCTAssertTrue(a && b && s)
+        XCTAssertEqual(t.requests.map { $0.url!.path }, ["/api/library/sessions/p1/cancel", "/api/library/sessions/p1/invites/i1/revoke", UpcomingRules.path,
+                                                         "/api/library/sessions/p1/invites/i2/share-recording", UpcomingRules.path])
     }
 }

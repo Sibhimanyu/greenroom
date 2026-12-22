@@ -32,6 +32,9 @@ final class SessionLibrary: ObservableObject {
     private var mode: SessionLibraryRules.Mode = .meeting
     private var title = ""
     private var startedAt = Date()
+    /// The scheduled session this one is (S14), and the Zoom meeting it runs in (S17); both nil for an unscheduled start.
+    private var scheduledID: String?
+    private var zoomID: String?
     private var takes = 0
     /// Recording time of the running take, nil when none rolls (set by the coordinator).
     var takeClock: (() -> Int?)?
@@ -50,6 +53,11 @@ final class SessionLibrary: ObservableObject {
     func sessionBegan(folder: URL, mode: SessionLibraryRules.Mode, typedTitle: String?, startedAt: Date, makesRow: Bool = true) {
         self.folder = folder; self.mode = mode; self.startedAt = startedAt; takes = 0
         reactions = SessionLibraryRules.ReactionCounter()
+        scheduledID = nil; zoomID = nil
+        if mode == .meeting {   // a Stage's chosen session goes with its room save (QuestionsService)
+            scheduledID = CrewInviteClient.shared.takeChosen()
+            if let c = CoordinatorController.shared, !c.guestJoinPresent, c.startMeetingMode == .join, !c.meetingNumberDigits.isEmpty { zoomID = c.meetingNumberDigits }
+        }
         title = Self.defaultTitle(typed: typedTitle, mode: mode, at: startedAt)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         var meta = SessionMetadata.load(in: folder)
@@ -71,7 +79,7 @@ final class SessionLibrary: ObservableObject {
         let meta = SessionMetadata.load(in: folder)
         if meta.library != nil || meta.localOnly == true { return }
         let key = CarrierRules.packageKey(folderName: folder.lastPathComponent)
-        let result = await LibraryClient.shared.makeRow(key: key, title: meta.title ?? title, started: startedAt, mode: mode)
+        let result = await LibraryClient.shared.makeRow(key: key, title: meta.title ?? title, started: startedAt, mode: mode, session: scheduledID, zoomMeetingId: zoomID)
         switch result {
         case .made(let id): link(folder: folder, id: id, key: key); flush(folder)
         case .notNow: enqueue(folder: folder, key: key, title: meta.title ?? title)
@@ -94,7 +102,7 @@ final class SessionLibrary: ObservableObject {
 
     private func enqueue(folder: URL, key: String, title: String) {
         guard FileManager.default.fileExists(atPath: folder.path) else { return }
-        pending = SessionLibraryRules.queueAdding(pending, .init(path: folder.path, key: key, title: title, started: startedAt, ended: nil, mode: mode.rawValue))
+        pending = SessionLibraryRules.queueAdding(pending, .init(path: folder.path, key: key, title: title, started: startedAt, ended: nil, mode: mode.rawValue, session: scheduledID, zoomMeetingId: zoomID))
         saveQueue()
     }
 
@@ -105,15 +113,16 @@ final class SessionLibrary: ObservableObject {
         let m = SessionLibraryRules.Mode.of(mode: meta.mode, kind: meta.kind)
         let started = self.folder == folder ? startedAt : ((try? folder.resourceValues(forKeys: [.creationDateKey]))?.creationDate ?? ended)
         let heading = meta.title ?? title
+        let session = self.folder == folder ? scheduledID : nil, zoom = self.folder == folder ? zoomID : nil
         if self.folder == folder { self.folder = nil }
         flush(folder)
         // A room's End session is saved with the room (`QuestionsService.closeSession`); one that never got its row is queued like the rest.
         if m == .stage, meta.library != nil { return }
         Task {
             if meta.library != nil {
-                _ = await LibraryClient.shared.makeRow(key: CarrierRules.packageKey(folderName: folder.lastPathComponent), title: heading, started: started, ended: ended, mode: m)
+                _ = await LibraryClient.shared.makeRow(key: CarrierRules.packageKey(folderName: folder.lastPathComponent), title: heading, started: started, ended: ended, mode: m, session: session, zoomMeetingId: zoom)
             } else if meta.localOnly != true {
-                pending = SessionLibraryRules.queueAdding(pending, .init(path: folder.path, key: CarrierRules.packageKey(folderName: folder.lastPathComponent), title: heading, started: started, ended: ended, mode: m.rawValue))
+                pending = SessionLibraryRules.queueAdding(pending, .init(path: folder.path, key: CarrierRules.packageKey(folderName: folder.lastPathComponent), title: heading, started: started, ended: ended, mode: m.rawValue, session: session, zoomMeetingId: zoom))
                 saveQueue()
             }
         }
@@ -253,7 +262,7 @@ final class SessionLibrary: ObservableObject {
             for p in parts.add {
                 let f = URL(fileURLWithPath: p.path)
                 let m = SessionLibraryRules.Mode(rawValue: p.mode) ?? .meeting
-                if case .made(let id) = await LibraryClient.shared.makeRow(key: p.key, title: p.title, started: p.started, ended: p.ended, mode: m) {
+                if case .made(let id) = await LibraryClient.shared.makeRow(key: p.key, title: p.title, started: p.started, ended: p.ended, mode: m, session: p.session, zoomMeetingId: p.zoomMeetingId) {
                     link(folder: f, id: id, key: p.key); flush(f)
                 }
             }

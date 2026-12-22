@@ -1,6 +1,6 @@
 'use strict';
 // Keep in sync with MARKETING_VERSION in project.yml when preparing a release.
-const DEFAULT_MIN_MAC_VERSION = '1.16.0';
+const DEFAULT_MIN_MAC_VERSION = '1.17.0';
 const MESSAGE = 'Update Greenroom to keep using it.';
 
 function parts(version) {

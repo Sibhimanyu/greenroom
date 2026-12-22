@@ -52,6 +52,10 @@ final class QuestionsService: ObservableObject {
     private var running = false
     /// When Start Session opened the room (the visit's start), for the account's library record.
     private var openedAt: Date?
+    /// The account's row of the running session (its id), once made: the live console invites on it.
+    @Published private(set) var libraryRowID: String?
+    /// The scheduled session this room's session is (one-session S14); nil for an unscheduled one.
+    private var scheduledID: String?
     /// The clips and question spans of the take, read from the session folder just before End session and sent with the library save (RecordingFactsRules).
     var recordingFacts: [String: Any]?
     /// Start Session was pressed: the room is (to be) open. Survives a "New code", which opens the new room.
@@ -192,10 +196,11 @@ final class QuestionsService: ObservableObject {
         // A normal quit counts as End session (live-truth.md LT25): the account's row gets its end too, or it would stay Live until the service gives up.
         if let code = closing.0, let key = closing.1, let started = openedAt, AccountStore.shared.isSignedIn {
             let crew = CoHostService.shared.panel.people.map { AccountRules.CrewName(name: $0.name, role: $0.role) }
-            await LibraryClient.shared.saveEnded(code: code, hostKey: key, title: title, started: started, ended: Date(), crew: crew, recording: recordingFacts, retryDelay: 200_000_000)
+            await LibraryClient.shared.saveEnded(code: code, hostKey: key, title: title, started: started, ended: Date(), crew: crew, recording: recordingFacts, session: scheduledID, retryDelay: 200_000_000)
         }
         recordingFacts = nil
         openedAt = nil
+        scheduledID = nil
         reset()
         guard let code = closing.0, let key = closing.1 else { return }
         await Self.close(code: code, key: key, base: base, session: session, timeout: timeout)
@@ -220,10 +225,11 @@ final class QuestionsService: ObservableObject {
         // A signed-in Mac keeps the ended session in its account (accounts.md A4), before the room closes: the service still knows the crew.
         if let code = closing.0, let key = closing.1, let started = openedAt, AccountStore.shared.isSignedIn {
             let crew = CoHostService.shared.panel.people.map { AccountRules.CrewName(name: $0.name, role: $0.role) }
-            await LibraryClient.shared.saveEnded(code: code, hostKey: key, title: title, started: started, ended: Date(), crew: crew, recording: recordingFacts)
+            await LibraryClient.shared.saveEnded(code: code, hostKey: key, title: title, started: started, ended: Date(), crew: crew, recording: recordingFacts, session: scheduledID)
         }
         recordingFacts = nil
         openedAt = nil
+        scheduledID = nil
         let wasLive = sessionStarted
         reset()
         if let code = closing.0, let key = closing.1 {
@@ -274,14 +280,23 @@ final class QuestionsService: ObservableObject {
     /// The session is in the account from its start (session-ledger.md L10): a signed-in Mac makes the library row now. End session finishes the same row.
     private func listFromStart(code: String, key: String) {
         guard AccountStore.shared.isSignedIn, let started = openedAt else { return }
-        let name = title
-        Task {
-            // The row's id goes into the session folder's session.json (one-truth Phase A), so the grid joins by it.
-            switch await LibraryClient.shared.makeRoomRow(code: code, hostKey: key, title: name, started: started) {
-            case .made(let id): SessionLibrary.shared.roomRowMade(id: id); await LibraryClient.shared.refresh()
-            case .notNow: break
-            }
-        }
+        Task { _ = await makeRow(code: code, key: key, started: started) }
+    }
+
+    /// The row's id goes into the session folder's session.json (one-truth Phase A), so the grid joins by it.
+    private func makeRow(code: String, key: String, started: Date) async -> String? {
+        guard case .made(let id) = await LibraryClient.shared.makeRoomRow(code: code, hostKey: key, title: title, started: started, session: scheduledID) else { return nil }
+        libraryRowID = id
+        SessionLibrary.shared.roomRowMade(id: id)
+        await LibraryClient.shared.refresh()
+        return id
+    }
+
+    /// The running session's row, made now if it never got through (the console's Invite needs it).
+    func ensureLibraryRow() async -> String? {
+        if let libraryRowID { return libraryRowID }
+        guard AccountStore.shared.isSignedIn, let code, let key = hostKey, let started = openedAt else { return nil }
+        return await makeRow(code: code, key: key, started: started)
     }
 
     private func reset() {
@@ -289,7 +304,7 @@ final class QuestionsService: ObservableObject {
         loop?.cancel(); loop = nil
         ledger.drop()
         emit(QuestionLogRules.sessionEnded(questions), lookup: questions)
-        code = nil; hostKey = nil; teamCode = nil; questions = []; problem = nil; isOpen = true; everyoneSees = false; pendingSettings = 0; sessionStarted = false; preparing = false; pendingChanges = 0; openedAt = nil
+        code = nil; hostKey = nil; teamCode = nil; questions = []; problem = nil; isOpen = true; everyoneSees = false; pendingSettings = 0; sessionStarted = false; preparing = false; pendingChanges = 0; openedAt = nil; libraryRowID = nil
         pressedShownID = nil; changeChain = nil; authors = [:]; crewAuthors = [:]; editedIDs = []
         publishCards()
     }
@@ -336,12 +351,9 @@ final class QuestionsService: ObservableObject {
                 guard mine == generation else { return }
                 sessionStarted = true; problem = nil; openedAt = Date()
                 publishCards()
+                if let chosen = CrewInviteClient.shared.takeChosen() { scheduledID = chosen }   // the session chosen at Start goes in the room save
                 listFromStart(code: code, key: key)
-                Task {   // crew invites: the plan chosen at Start (binding refreshes the list); with none chosen, the list is read anyway
-                    let chosen = CrewInviteClient.shared.chosenPlanID != nil
-                    await CrewInviteClient.shared.bindChosen(code: code, hostKey: key)
-                    if !chosen { await CrewInviteClient.shared.refresh() }
-                }
+                Task { await CrewInviteClient.shared.refresh() }
             case .newRoom:
                 roomLost(generation: mine)
                 return

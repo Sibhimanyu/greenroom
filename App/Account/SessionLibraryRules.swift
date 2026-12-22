@@ -51,14 +51,22 @@ enum SessionLibraryRules {
     // MARK: Making and ending the row (roomless: Meeting and Record)
 
     /// `POST /api/library/sessions` with no code: the row of a session that has no room, made at its start. Idempotent by `key` on the service.
-    static func startBody(key: String, title: String, started: Date, mode: Mode) -> Data? {
-        let o: [String: Any] = ["key": key, "title": String(title.prefix(80)), "started": ms(started), "mode": mode.rawValue]
-        return try? JSONSerialization.data(withJSONObject: o)
+    /// `session` names the scheduled session that started (S14); `zoomMeetingId` is the Zoom meeting it runs in (S17). An
+    /// unscheduled start sends neither.
+    static func startBody(key: String, title: String, started: Date, mode: Mode, session: String? = nil, zoomMeetingId: String? = nil) -> Data? {
+        body(["key": key, "title": String(title.prefix(80)), "started": ms(started), "mode": mode.rawValue], session: session, zoomMeetingId: zoomMeetingId)
     }
 
     /// The same call with the end, when the session ends.
-    static func endBody(key: String, title: String, started: Date, ended: Date, mode: Mode) -> Data? {
-        let o: [String: Any] = ["key": key, "title": String(title.prefix(80)), "started": ms(started), "ended": ms(max(ended, started.addingTimeInterval(0.001))), "mode": mode.rawValue]
+    static func endBody(key: String, title: String, started: Date, ended: Date, mode: Mode, session: String? = nil, zoomMeetingId: String? = nil) -> Data? {
+        body(["key": key, "title": String(title.prefix(80)), "started": ms(started), "ended": ms(max(ended, started.addingTimeInterval(0.001))), "mode": mode.rawValue],
+             session: session, zoomMeetingId: zoomMeetingId)
+    }
+
+    private static func body(_ base: [String: Any], session: String?, zoomMeetingId: String?) -> Data? {
+        var o = base
+        if let session, !session.isEmpty { o["session"] = session }
+        if let zoomMeetingId, !zoomMeetingId.isEmpty { o["zoomMeetingId"] = zoomMeetingId }
         return try? JSONSerialization.data(withJSONObject: o)
     }
 
@@ -184,6 +192,9 @@ enum SessionLibraryRules {
         var ended: Date?
         var mode: String
         var id: String { path }
+        /// Kept so a session added later still lands on its scheduled row (nil for an unscheduled one).
+        var session: String? = nil
+        var zoomMeetingId: String? = nil
     }
 
     static func queueAdding(_ queue: [Pending], _ p: Pending) -> [Pending] {

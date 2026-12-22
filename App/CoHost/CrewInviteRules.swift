@@ -2,9 +2,10 @@
 //  CrewInviteRules.swift
 //  Greenroom
 //
-//  Crew invites and planned sessions on the Mac (contract: .context/plans/crew-invites.md). Pure, Foundation only, so the
-//  test target compiles this file as it is: what the service's plan list looks like (read forgivingly: a missing field is
-//  a blank, never a crash), which plans to offer at Start (planned, from 12 hours ago to 24 hours ahead), how a pasted
+//  Crew invites and scheduled sessions on the Mac (contract: docs/specs/one-session.md; `Plan` here is one scheduled session, or
+//  the live room's session row). Pure, Foundation only, so the
+//  test target compiles this file as it is: what the service's Upcoming list looks like (read forgivingly: a missing field is
+//  a blank, never a crash), which sessions to offer at Start (scheduled, from 12 hours ago to 24 hours ahead), how a pasted
 //  list of emails is split (and the bad ones named), the words for an invite's state and for the operator cap, and the
 //  bodies the Mac sends.
 //
@@ -46,10 +47,8 @@ enum CrewInviteRules {
         var id: String
         var title: String
         var plannedAt: Date
-        /// `planned`, `live`, `notEnded` (its session did not end cleanly), `ended` or `canceled`: the service's word, from the bound session.
+        /// `scheduled`, `live`, `notEnded`, `unexpected`, `ended`, `missed` or `cancelled`: the service's word (one-session S6).
         var state: String
-        /// The service's own flag: a planned plan past its seven days. Only this makes the countdown say "Missed".
-        var expired: Bool = false
         var sessionCode: String?
         var invites: [Invite] = []
         /// Set when this plan is someone else's and the account is invited to it (role and the owner's name).
@@ -63,6 +62,10 @@ enum CrewInviteRules {
         /// The service's own answer to "may this account start it" (hosting plans say `canStart`).
         var serviceCanStart: Bool?
         var recording: Recording?
+        /// `stage` or `meeting`; a session scheduled with no mode reads as a Stage.
+        var mode: String = modeStage
+        /// The Zoom meeting this session runs in, "" when none.
+        var zoomMeetingId: String = ""
     }
 
     struct Host: Equatable {
@@ -79,11 +82,10 @@ enum CrewInviteRules {
         var inviteState: String = "pending"
     }
 
-    /// Starting a plan and making one for the live room carry the web's marker header beside the host key (the owner's rule, 2026-12-20).
-    static let liveHeaders = ["X-Greenroom": "1"]
-
-    static let statePlanned = "planned"
+    static let stateScheduled = "scheduled"
     static let stateLive = "live"
+    static let modeStage = "stage"
+    static let modeMeeting = "meeting"
     static let roleOperator = "operator"
     static let roleModerator = "moderator"
     static let rolePresenter = "presenter"
@@ -102,25 +104,40 @@ enum CrewInviteRules {
 
     // MARK: Reading the service
 
-    /// The plans, from `{plans:[...]}` or a bare array. Nil only when the body is not JSON at all.
-    static func decodePlans(_ data: Data) -> [Plan]? {
-        guard let any = try? JSONSerialization.jsonObject(with: data) else { return nil }
-        let list: [Any]
-        if let o = any as? [String: Any] {
-            // Plans other people made that this account is invited to: `{id (the invite's), title, plannedAt, ownerName, role, state, inviteState}`.
-            let invited = ((o["invitedTo"] as? [Any]) ?? []).compactMap { ($0 as? [String: Any]).flatMap(invitedPlan(from:)) }
-            let hosting = ((o["hosting"] as? [Any]) ?? []).compactMap { ($0 as? [String: Any]).flatMap(hostingPlan(from:)) }
-            return hosting + (((o["plans"] as? [Any]) ?? []).compactMap { ($0 as? [String: Any]).flatMap(plan(from:)) }) + invited
+    /// `GET /api/schedule/upcoming` (S28): every `kind:'session'` item as this account sees it (mine, hosting or invited to), and the
+    /// next start of each Zoom meeting the service lists. Nil when the body is not what the route answers.
+    static func decodeUpcoming(_ data: Data) -> (sessions: [Plan], zoomStarts: [String: Date])? {
+        guard let o = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any], let items = o["items"] as? [Any] else { return nil }
+        var sessions: [Plan] = [], zoomStarts: [String: Date] = [:]
+        for case let d as [String: Any] in items {
+            switch d["kind"] as? String {
+            case "session":
+                switch d["relation"] as? String {
+                case "owner": if let p = plan(from: d) { sessions.append(p) }
+                case "hosting": if let p = hostingPlan(from: d) { sessions.append(p) }
+                case "invited": if let p = invitedPlan(from: d) { sessions.append(p) }
+                default: break
+                }
+            case "zoom":
+                if let id = string(d["zoomMeetingId"]), let start = date(d["start"]), zoomStarts[id] == nil { zoomStarts[id] = start }
+            default: break
+            }
         }
-        else if let a = any as? [Any] { list = a }
-        else { return nil }
-        return list.compactMap { ($0 as? [String: Any]).flatMap(plan(from:)) }
+        return (sessions, zoomStarts)
     }
 
-    /// One plan from `{plan:{...}}` or the plan itself.
+    /// `GET /api/library/sessions/<id>/invites`: `{session, invites, canInvite, recording?}`.
+    static func decodeSessionInvites(_ data: Data) -> Plan? {
+        guard let o = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any], var s = o["session"] as? [String: Any], let list = o["invites"] as? [Any] else { return nil }
+        s["invites"] = list
+        s["recording"] = o["recording"]
+        return plan(from: s)
+    }
+
+    /// One session from `{session:{...}}` or the session itself.
     static func decodePlan(_ data: Data) -> Plan? {
         guard let o = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return nil }
-        return plan(from: (o["plan"] as? [String: Any]) ?? o)
+        return plan(from: (o["session"] as? [String: Any]) ?? o)
     }
 
     /// One invite from `{invite:{...}}` or the invite itself.
@@ -132,9 +149,10 @@ enum CrewInviteRules {
     static func plan(from o: [String: Any]) -> Plan? {
         guard let id = string(o["id"]) else { return nil }
         let invites = ((o["invites"] as? [Any]) ?? []).compactMap { ($0 as? [String: Any]).flatMap(invite(from:)) }
-        var plan = Plan(id: id, title: string(o["title"]) ?? "", plannedAt: date(o["plannedAt"] ?? o["planned_at"]) ?? Date(timeIntervalSince1970: 0),
+        var plan = Plan(id: id, title: string(o["title"]) ?? "", plannedAt: date(o["plannedAt"] ?? o["planned_at"] ?? o["start"]) ?? Date(timeIntervalSince1970: 0),
                         state: normalizedState(string(o["state"])), sessionCode: string(o["sessionCode"] ?? o["session_code"]), invites: invites)
-        plan.expired = (o["expired"] as? Bool) == true
+        plan.mode = string(o["mode"]) == modeMeeting ? modeMeeting : modeStage
+        plan.zoomMeetingId = string(o["zoomMeetingId"]) ?? ""
         if let r = o["recording"] as? [String: Any] { plan.recording = Recording(available: (r["available"] as? Bool) == true, canShare: (r["canShare"] as? Bool) == true) }
         if let h = o["host"] as? [String: Any], let email = string(h["email"]) { plan.host = Host(email: email.lowercased(), name: string(h["name"]) ?? "") }
         plan.hostSeenAt = date(o["hostSeenAt"])
@@ -171,8 +189,8 @@ enum CrewInviteRules {
         return p
     }
 
-    /// The service says `canceled`; `cancelled` is read the same.
-    private static func normalizedState(_ s: String?) -> String { s == "cancelled" ? "canceled" : (s ?? statePlanned) }
+    /// The service says `cancelled`; `canceled` is read the same.
+    private static func normalizedState(_ s: String?) -> String { s == "canceled" ? "cancelled" : (s ?? stateScheduled) }
 
     private static func string(_ v: Any?) -> String? {
         if let s = v as? String { return s.isEmpty ? nil : s }
@@ -205,15 +223,15 @@ enum CrewInviteRules {
     /// May this account start the plan? Its own, when the planner is the host (no host picked, or this account); or one it hosts. Never a plan
     /// it is only invited to, and never one that has begun.
     static func canStart(_ p: Plan, me: String?) -> Bool {
-        guard p.state == statePlanned, p.invitedTo == nil else { return false }
+        guard p.state == stateScheduled, p.invitedTo == nil else { return false }
         if p.hostingFor != nil { return p.serviceCanStart ?? true }
         guard let host = p.host else { return true }
         return me != nil && host.email.lowercased() == me!.lowercased()
     }
     /// Title, date, host and Cancel belong to the planner, and only before it starts.
-    static func canEdit(_ p: Plan) -> Bool { p.state == statePlanned && p.invitedTo == nil && p.hostingFor == nil }
-    /// The planner and the host both invite, resend and revoke.
-    static func canInvite(_ p: Plan) -> Bool { (p.state == statePlanned || p.state == stateLive) && p.invitedTo == nil }
+    static func canEdit(_ p: Plan) -> Bool { p.state == stateScheduled && p.invitedTo == nil && p.hostingFor == nil }
+    /// The planner and the host both invite, resend and revoke. A Meeting has no crew (S27).
+    static func canInvite(_ p: Plan) -> Bool { (p.state == stateScheduled || p.state == stateLive) && p.mode != modeMeeting && p.invitedTo == nil }
     /// Plans this account may start from the Mac.
     static func startable(_ plans: [Plan], me: String?) -> [Plan] { plans.filter { canStart($0, me: me) } }
 
@@ -228,7 +246,7 @@ enum CrewInviteRules {
     }
     /// "Not opened yet" until the named host first opens the scheduled session, then "Opened 5 min ago". Only on the planner's own card, while it is planned or live.
     static func hostSeenLine(_ p: Plan, now: Date) -> String? {
-        guard p.hostingFor == nil, p.invitedTo == nil, p.host != nil, p.state == statePlanned || p.state == "live" else { return nil }
+        guard p.hostingFor == nil, p.invitedTo == nil, p.host != nil, p.state == stateScheduled || p.state == stateLive else { return nil }
         guard let at = p.hostSeenAt else { return "Not opened yet" }
         let minutes = Int(max(0, now.timeIntervalSince(at)) / 60), hours = minutes / 60, days = hours / 24
         if minutes < 1 { return "Opened just now" }
@@ -238,25 +256,51 @@ enum CrewInviteRules {
     }
     /// What stands where Start would be, when the host is someone else.
     static func startsElsewhere(_ p: Plan, me: String?) -> String? {
-        guard p.state == statePlanned, p.hostingFor == nil, p.invitedTo == nil, let h = p.host, !canStart(p, me: me) else { return nil }
+        guard p.state == stateScheduled, p.hostingFor == nil, p.invitedTo == nil, let h = p.host, !canStart(p, me: me) else { return nil }
         return "\(h.shown) starts this on their own Mac"
     }
 
     /// Plans that are still to be run and fall from 12 hours ago to 24 hours ahead, soonest first.
     static func todayPlans(_ plans: [Plan], now: Date, me: String? = nil) -> [Plan] {
         let from = now.addingTimeInterval(-12 * 3600), to = now.addingTimeInterval(24 * 3600)
-        return startable(plans, me: me).filter { $0.state == statePlanned && $0.plannedAt >= from && $0.plannedAt <= to }
+        return startable(plans, me: me).filter { $0.state == stateScheduled && $0.plannedAt >= from && $0.plannedAt <= to }
             .sorted { $0.plannedAt < $1.plannedAt }
     }
 
     /// The plan the offer starts on: the only one, else none (the person chooses).
     static func preselected(_ offered: [Plan]) -> String? { offered.count == 1 ? offered[0].id : nil }
 
-    /// The plan bound to this live room, if the service says so.
-    static func livePlan(_ plans: [Plan], code: String?) -> Plan? {
-        guard let code, !code.isEmpty else { return nil }
-        return plans.first { $0.state == stateLive && $0.sessionCode == code }
+    /// The scheduled Meeting session a Zoom meeting started now belongs to (the service's S17 rule: same meeting id, planned within 12 hours).
+    static func meetingSession(_ plans: [Plan], zoomID: String, now: Date, me: String?) -> Plan? {
+        guard !zoomID.isEmpty else { return nil }
+        return startable(plans, me: me)
+            .filter { $0.mode == modeMeeting && $0.zoomMeetingId == zoomID && abs($0.plannedAt.timeIntervalSince(now)) <= 12 * 3600 }
+            .min { abs($0.plannedAt.timeIntervalSince(now)) < abs($1.plannedAt.timeIntervalSince(now)) }
     }
+
+    // MARK: Starting early
+
+    /// More than this before its time, a Start asks first (the service mails the invitees "started early" past the same line).
+    static let earlyStartSeconds: TimeInterval = 15 * 60
+    static let earlyStartTitle = "Start now"
+    /// The question at the moment of the press, from the planned time itself; nil when there is nothing to ask.
+    static func earlyStartQuestion(plannedAt: Date, now: Date, calendar: Calendar = .current, locale: Locale = .current) -> String? {
+        guard plannedAt.timeIntervalSince(now) > earlyStartSeconds else { return nil }
+        let time = DateFormatter(); time.locale = locale; time.calendar = calendar; time.timeZone = calendar.timeZone
+        time.dateStyle = .none; time.timeStyle = .short
+        let when = calendar.isDate(plannedAt, inSameDayAs: now) ? time.string(from: plannedAt) : dateLine(plannedAt, now: now, calendar: calendar, locale: locale)
+        return "This is scheduled for \(when). Start now?"
+    }
+
+    /// "Stage", "Meeting \u{00B7} Zoom", or "Meeting" for one with no Zoom meeting yet.
+    static func tag(mode: String, zoomMeetingId: String) -> String {
+        mode == modeMeeting ? (zoomMeetingId.isEmpty ? "Meeting" : "Meeting \u{00B7} Zoom") : "Stage"
+    }
+    static func tag(_ p: Plan) -> String { tag(mode: p.mode, zoomMeetingId: p.zoomMeetingId) }
+
+    static let setUpTitle = "Set up"
+    static let setUpHelp = "Schedules this Zoom meeting in Greenroom, so its recording lands on one session."
+    static let meetingNoCrewLine = "A Meeting has no crew. Share the recording with people after it."
 
     // MARK: Emails
 
@@ -362,9 +406,10 @@ enum CrewInviteRules {
     /// The word under a person: what happened to their invite.
     static func stateWords(_ i: Invite) -> String {
         switch i.state {
-        case "joined": return "Joined"
+        case "joined": return i.recordingShared ? "Recording shared" : "Joined"
         case "revoked": return "Revoked"
         case "expired": return "Expired"
+        case "cancelled": return "Cancelled"
         case "missed": return i.recordingShared ? "Recording shared" : "Didn\u{2019}t join"
         default:
             switch i.mail {
@@ -417,8 +462,11 @@ enum CrewInviteRules {
     static func isMissed(_ i: Invite) -> Bool { i.state == "missed" }
     static func pendingInvites(_ invites: [Invite]) -> [Invite] { invites.filter { !isMissed($0) } }
     static func missedInvites(_ invites: [Invite]) -> [Invite] { invites.filter(isMissed) }
-    /// Share recording: only for the owner (canShare), only with a recording, only until it is shared. Never automatic.
-    static func canShareRecording(_ i: Invite, _ r: Recording?) -> Bool { isMissed(i) && !i.recordingShared && r?.available == true && r?.canShare == true }
+    /// Share recording: for who did not join, and for a presenter who joined (they get no access by themselves, S25/S26). Only for someone who
+    /// may share, only with a recording (the service says both only once the session is over), only until it is shared. Never automatic.
+    static func canShareRecording(_ i: Invite, _ r: Recording?) -> Bool {
+        (isMissed(i) || (i.state == "joined" && i.role == rolePresenter)) && !i.recordingShared && r?.available == true && r?.canShare == true
+    }
 
     /// "Ravi · joined" in the console: a name or the address's first part, then the state.
     static func consoleLine(_ i: Invite) -> String {
@@ -473,12 +521,6 @@ enum CrewInviteRules {
     static let cancelPlanTitle = "Cancel session"
     static let noPlans = "No scheduled sessions."
 
-    /// A plan's title for the live room, when the host invites with no plan: the session's own name, else a plain one.
-    static func livePlanTitle(sessionName: String?) -> String {
-        let n = (sessionName ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        return n.isEmpty ? "Live session" : String(n.prefix(120))
-    }
-
     /// "Today, 3:00 PM", "Tomorrow, 9:30 AM", "Mon 21 Dec, 3:00 PM"; a time from yesterday says so.
     static func dateLine(_ d: Date, now: Date, calendar: Calendar = .current, locale: Locale = .current) -> String {
         let time = DateFormatter(); time.locale = locale; time.calendar = calendar; time.timeZone = calendar.timeZone
@@ -505,20 +547,23 @@ enum CrewInviteRules {
 
     private static func json(_ o: [String: Any]) -> Data? { try? JSONSerialization.data(withJSONObject: o, options: [.sortedKeys]) }
 
-    static func createPlanBody(title: String, at: Date, host: String? = nil) -> Data? {
-        var o: [String: Any] = ["title": String(title.trimmingCharacters(in: .whitespacesAndNewlines).prefix(120)), "plannedAt": Int((at.timeIntervalSince1970 * 1000).rounded())]
-        // UNVERIFIED until the service's rules I34+ are on the branch: the body mirrors the answer's `host:{email}`.
+    static func scheduleBody(title: String, at: Date, host: String? = nil, mode: String = modeStage, zoomMeetingId: String? = nil) -> Data? {
+        var o: [String: Any] = ["title": String(title.trimmingCharacters(in: .whitespacesAndNewlines).prefix(120)),
+                                "plannedAt": Int((at.timeIntervalSince1970 * 1000).rounded()), "mode": mode]
         if let host, isEmail(host) { o["host"] = ["email": host.lowercased()] }
+        if let zoomMeetingId, !zoomMeetingId.isEmpty { o["zoomMeetingId"] = zoomMeetingId }
         return json(o)
     }
-    static func renameBody(title: String, at: Date) -> Data? { createPlanBody(title: title, at: at) }
-    /// The live-console invite: create the plan and bind it to this room in one call (the host key goes in the header).
-    static func livePlanBody(title: String, code: String) -> Data? { json(["title": title, "live": ["code": code]]) }
+    /// `PATCH /api/library/sessions/<id>`: a new title and time (scheduled only). `baseRev` is the row's revision when this Mac knows it.
+    static func editBody(title: String, at: Date, baseRev: Int? = nil) -> Data? {
+        var o: [String: Any] = ["title": String(title.trimmingCharacters(in: .whitespacesAndNewlines).prefix(120)), "plannedAt": Int((at.timeIntervalSince1970 * 1000).rounded())]
+        if let baseRev { o["baseRev"] = baseRev }
+        return json(o)
+    }
     static func inviteBody(email: String, role: String) -> Data? { json(["email": email, "role": normalizedRole(role), "send": true]) }
-    static func startBody(code: String) -> Data? { json(["code": code]) }
 
-    static let plansPath = "/api/plans"
-    static func planPath(_ id: String, _ tail: String = "") -> String { "/api/plans/\(escaped(id))" + (tail.isEmpty ? "" : "/" + tail) }
-    static func invitePath(_ plan: String, _ invite: String, _ tail: String) -> String { planPath(plan, "invites/\(escaped(invite))/\(tail)") }
+    static let schedulePath = "/api/library/sessions/schedule"
+    static func sessionPath(_ id: String, _ tail: String = "") -> String { "/api/library/sessions/\(escaped(id))" + (tail.isEmpty ? "" : "/" + tail) }
+    static func invitePath(_ session: String, _ invite: String, _ tail: String) -> String { sessionPath(session, "invites/\(escaped(invite))/\(tail)") }
     private static func escaped(_ s: String) -> String { s.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? s }
 }

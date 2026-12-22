@@ -69,7 +69,8 @@ extension HomeView {
         let isNew = mode == .create
         let chosen = isNew ? nil : chosenScheduledEntry
         let entries = coordinator.scheduledEntries
-        let rows = UpcomingRules.rows(entries: entries, stage: crewClient.upcomingStage)
+        let stageRows = UpcomingRules.stageRows(crewClient.plans)
+        let rows = UpcomingRules.rows(entries: entries, stage: stageRows)
         return Menu {
             // R107: a new meeting is the first choice, not a tab of its own.
             Button {
@@ -92,16 +93,16 @@ extension HomeView {
                     switch row {
                     case .meeting(let entry):
                         if entry.canEdit {
-                            scheduledMenuItem(entry, chosen: chosen)
+                            scheduledMenuItem(entry, chosen: chosen, tag: Self.zoomID(entry).map { UpcomingRules.meetingTag($0, stage: stageRows) } ?? "")
                         } else {
                             scheduledMenuItem(entry, chosen: chosen).help(ZoomPersonalRoom.help)
                             Text(ZoomPersonalRoom.note)
                             if rows.count > 1 { Divider() }
                         }
                     case .stage(let stage):
-                        // A Stage session of this account (it has crew): listed here, started from its own offer.
+                        // A scheduled session with no meeting of this Mac's list: listed here, started from its card or its offer.
                         Text(UpcomingRules.label(stage))
-                            .help("A Stage session you scheduled. Start Stage mode to run it.")
+                            .help(stage.mode == CrewInviteRules.modeMeeting ? "A meeting session you scheduled. Start it from the Upcoming list." : "A Stage session you scheduled. Start Stage mode to run it.")
                     }
                 }
             }
@@ -123,16 +124,30 @@ extension HomeView {
         .accessibilityLabel("Meeting")
     }
 
-    func scheduledMenuItem(_ entry: ScheduledEntry, chosen: ScheduledEntry?) -> some View {
-        Button {
+    func scheduledMenuItem(_ entry: ScheduledEntry, chosen: ScheduledEntry?, tag: String = "") -> some View {
+        let words = tag.isEmpty ? ScheduledListRules.label(entry) : "\(ScheduledListRules.label(entry)) \u{2014} \(tag)"
+        return Button {
             coordinator.selectScheduledEntry(entry)
         } label: {
             if chosen?.id == entry.id {
-                Label(ScheduledListRules.label(entry), systemImage: "checkmark")
+                Label(words, systemImage: "checkmark")
             } else {
-                Text(ScheduledListRules.label(entry))
+                Text(words)
             }
         }
+    }
+
+    static func zoomID(_ entry: ScheduledEntry) -> String? {
+        if case .meeting(let m) = entry { return String(m.id) }
+        return nil
+    }
+
+    /// "Set up" (one-session S30): the chosen Zoom meeting gets a scheduled session. Its time is the service's next start for it,
+    /// else the meeting's own if it is still to come, else now.
+    func setUp(_ m: ZoomServerToServerClient.ScheduledMeeting) {
+        let now = Date(), id = String(m.id)
+        let at = crewClient.zoomStarts[id] ?? m.startTime.flatMap { $0 > now ? $0 : nil } ?? now
+        Task { _ = await crewClient.setUp(zoomID: id, title: m.topic, at: at) }
     }
 
     /// Nothing scheduled yet (loaded, credentials present): say so, and the +
@@ -170,6 +185,10 @@ extension HomeView {
                         case nil: break
                         }
                     }
+                }
+                if mode == .join, case .meeting(let m)? = chosenScheduledEntry, crewClient.canSetUp(zoomID: String(m.id)) {
+                    Button(CrewInviteRules.setUpTitle) { setUp(m) }
+                        .controlSize(.large).disabled(isLive).help(CrewInviteRules.setUpHelp)
                 }
                 scheduledSquare("calendar.badge.plus", help: "New scheduled meeting", highlight: noScheduledYet,
                                 disabled: isLive) { openScheduled(.new) }

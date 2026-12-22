@@ -16,7 +16,7 @@ struct CountdownText: View {
     let plan: CrewPlan
     let now: Date
     var body: some View {
-        let words = PlanCountdown.words(plannedAt: plan.plannedAt, now: now, state: plan.state, expired: plan.expired)
+        let words = PlanCountdown.words(plannedAt: plan.plannedAt, now: now, state: plan.state)
         let late = PlanCountdown.isLate(plannedAt: plan.plannedAt, now: now, state: plan.state)
         let hot = PlanCountdown.isSoon(plannedAt: plan.plannedAt, now: now, state: plan.state) || plan.state == "live"
         Text(words).font(.system(size: 11, weight: hot || late ? .semibold : .regular))
@@ -75,10 +75,13 @@ struct UpcomingRow: View {
     var body: some View {
         HStack(alignment: .center, spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(plan.title.isEmpty ? "Untitled session" : plan.title).font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                HStack(spacing: 6) {
+                    Text(plan.title.isEmpty ? "Untitled session" : plan.title).font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                    Text(CrewInviteRules.tag(plan)).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1).layoutPriority(1)
+                }
                 HStack(spacing: 6) {
                     // "Tomorrow, 9:56 AM" already is the date and time: said once.
-                    if !PlanCountdown.words(plannedAt: plan.plannedAt, now: now, state: plan.state, expired: plan.expired).hasPrefix("Tomorrow,") {
+                    if !PlanCountdown.words(plannedAt: plan.plannedAt, now: now, state: plan.state).hasPrefix("Tomorrow,") {
                         Text(CrewInviteRules.dateLine(plan.plannedAt, now: now)).font(.system(size: 11)).foregroundStyle(.secondary)
                         Text("\u{00B7}").font(.system(size: 11)).foregroundStyle(.secondary)
                     }

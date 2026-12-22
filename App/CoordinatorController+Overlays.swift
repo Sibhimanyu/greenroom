@@ -68,6 +68,7 @@ extension CoordinatorController {
     /// reactions all go, so nothing of the old meeting can be drawn on the next recording.
     func resetOverlaysForMeeting() {
         overlayChat = []
+        overlaySettings.liveCommentsWithChatBox = false   // R143: this meeting's answer only
         chatForwarded = 0
         loggedChatShown = []
         program?.clearOverlays()

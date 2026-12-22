@@ -339,7 +339,7 @@ struct ShotThumbnail: View {
                 ForEach(design.boxes) { box in
                     let r = box.clamped.rect
                     // R71: the real look of the box at the thumbnail's size.
-                    let look = PictureLookRules.boxLook(rect: r, canvas: geo.size, overlay: box.role.isOverlay)
+                    let look = PictureLookRules.boxLook(rect: r, canvas: geo.size, overlay: box.role == .reactions)
                     RoundedRectangle(cornerRadius: look.radius, style: .continuous)
                         .fill(.white.opacity(box.role.isOverlay ? 0.22 : 0.4))
                         .overlay {

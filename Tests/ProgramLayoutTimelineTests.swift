@@ -171,15 +171,15 @@ final class ProgramLayoutTimelineTests: XCTestCase {
     // Spec: studio-recording R133
     func testASceneWithAChatBoxIsRecordedShowingChatThatStays() {
         let box = program([.myCamera, .chat])
-        XCTAssertTrue(box.chatOn)
-        XCTAssertEqual(box.chatStays, true)
+        XCTAssertFalse(box.chatOn, "no live comments: the panel shows the chat (R143)")
+        XCTAssertEqual(box.chatPanel, true)
         XCTAssertNotNil(box.chatRegion)
         let plain = program([.myCamera])
         XCTAssertFalse(plain.chatOn, "no box, switch off")
-        XCTAssertNil(plain.chatStays)
+        XCTAssertNil(plain.chatPanel)
         var record = OverlaySettings(chatOn: true)
         record = RecordModeRules.overlays(record, mode: .record)
-        XCTAssertFalse(program([.myCamera, .chat], settings: record).chatOn)
+        XCTAssertTrue(program([.myCamera, .chat], settings: record).settings.isOff)
     }
 
     // Spec: studio-recording R133
@@ -197,13 +197,18 @@ final class ProgramLayoutTimelineTests: XCTestCase {
     func testAnOldFileWithoutChatStaysReplaysWithTheFade() throws {
         let old = #"{"shot":"R","cameraShape":"rounded","chatOn":true,"reactionsOn":false,"boxes":[]}"#
         let snapshot = try JSONDecoder().decode(ProgramLayoutSnapshot.self, from: Data(old.utf8))
-        XCTAssertNil(snapshot.chatStays)
+        XCTAssertFalse(snapshot.settings.chatPanel)
         let line = timeline([ProgramLayoutEntry(t: 0, layout: snapshot), said(5, "a")])
         XCTAssertNotNil(OverlayPlaybackRules.frame(at: 6, timeline: line, edits: TimelineEdits()))
         XCTAssertNil(OverlayPlaybackRules.frame(at: 60, timeline: line, edits: TimelineEdits()))
         XCTAssertNil(OverlayPlaybackRules.Prepared(line).frame(at: 60, edits: TimelineEdits()))
         let encoded = try XCTUnwrap(String(data: JSONEncoder().encode(snapshot), encoding: .utf8))
         XCTAssertFalse(encoded.contains("chatStays"))
+        XCTAssertFalse(encoded.contains("chatPanel"))
+        // A take made on 2026-12-22, before the panel: its Chat box gets the panel, and no live comments.
+        var early = snapshot; early.chatStays = true
+        XCTAssertTrue(early.settings.chatPanel)
+        XCTAssertFalse(early.settings.chatOn)
     }
 
     // Spec: studio-recording R133
@@ -212,8 +217,8 @@ final class ProgramLayoutTimelineTests: XCTestCase {
         let all = (0..<8).map { m("m\($0)", at: Double($0)) }
         var shown: Set<String> = ["from an earlier take"]
         let events = OverlayPlaybackRules.takeStartChatEvents(messages: all, now: 100, shown: &shown)
-        XCTAssertEqual(events.map(\.message.id), ["m3", "m4", "m5", "m6", "m7"])
-        XCTAssertEqual(events.map(\.age), [97, 96, 95, 94, 93])
+        XCTAssertEqual(events.map(\.message.id), all.map(\.id), "all that is held: a Chat box shows as many as fit")
+        XCTAssertEqual(events.map(\.age), all.map { 100 - $0.arrival })
         XCTAssertEqual(OverlayPlaybackRules.chatEvents(messages: all + [m("new", at: 101)], shown: &shown).map(\.id), ["new"],
                        "none of the older ones is logged again as new")
     }

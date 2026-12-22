@@ -234,7 +234,7 @@ struct SceneSchematic: View {
                     let frame = CGRect(x: r.x * geo.size.width, y: r.y * geo.size.height,
                                        width: r.w * geo.size.width, height: r.h * geo.size.height)
                     // R71: radius from the box's own size, border from the card's height; flush boxes square.
-                    let look = PictureLookRules.boxLook(rect: r, canvas: geo.size, overlay: box.role.isOverlay)
+                    let look = PictureLookRules.boxLook(rect: r, canvas: geo.size, overlay: box.role == .reactions)
                     piece(box.role, size: frame.size, shape: shape(of: box), look: look)
                         .frame(width: max(frame.width, 0), height: max(frame.height, 0))
                         .position(x: frame.midX, y: frame.midY)

@@ -27,24 +27,35 @@ struct OverlaySettings: Equatable {
     var reactionsChosen: Bool?
     /// R133, never saved: this session has a meeting chat (false in Record and Stage). False: nothing shows, box or not.
     var available = true
-    /// R133, never saved: messages stay until newer ones push them out (a Chat box); false: the 7 s fade.
-    var chatStays = false
+    /// R143, never saved: the scene has a Chat box, so the chat panel shows in it.
+    var chatPanel = false
+    /// R143, never saved: live comments in the scenes that have a Chat box. Off until the owner turns them on there, whatever
+    /// `chatOn` says for the other scenes: the chat is already in the picture.
+    var liveCommentsWithChatBox = false
 
     /// R44.6: on or off by itself; reactions show as rows even with the chat Off. Never chosen is off, so a host
     /// who never opens the panel gets today's recording (R12.2).
     var reactionsOn: Bool { reactionsChosen ?? false }
 
     /// Nothing to draw, whatever arrives.
-    var isOff: Bool { !chatOn && !reactionsOn }
+    var isOff: Bool { !chatOn && !reactionsOn && !chatPanel }
 
-    /// R133: THE rule for what a scene shows, given where its Chat and Reactions boxes are. A box shows its element whatever
-    /// the switch says, and its messages stay; the switches decide the scenes without that box. Without a meeting chat,
-    /// nothing. Everything that draws the program, checks it has content or snapshots it goes through here.
+    /// R133, R143: THE rule for what a scene shows, given where its Chat and Reactions boxes are. A Chat box holds the chat
+    /// panel, always; live comments are the switch's (its own answer in a scene with a Chat box, off to begin with). A
+    /// Reactions box shows reactions whatever the switch says. Without a meeting chat, nothing. Everything that draws the
+    /// program, checks it has content or snapshots it goes through here.
     func effective(regions: OverlayRegions) -> OverlaySettings {
         var s = self
-        s.chatOn = available && (chatOn || regions.chat != nil)
+        s.chatPanel = available && regions.chat != nil
+        s.chatOn = available && (regions.chat != nil ? liveCommentsWithChatBox : chatOn)
         s.reactionsChosen = available && (reactionsOn || regions.reactions != nil)
-        s.chatStays = available && regions.chat != nil
+        return s
+    }
+
+    /// The Live comments switch pressed while a scene with (or without) a Chat box is on air: each remembers its own answer.
+    func settingLiveComments(_ on: Bool, sceneHasChatBox: Bool) -> OverlaySettings {
+        var s = self
+        if sceneHasChatBox { s.liveCommentsWithChatBox = on } else { s.chatOn = on }
         return s
     }
 
@@ -112,7 +123,7 @@ enum OverlayIndicator {
 
     /// nil when nothing is on the recording.
     static func line(settings: OverlaySettings) -> Line? {
-        let chat = settings.chatOn
+        let chat = settings.chatOn || settings.chatPanel
         let reactions = settings.reactionsOn
         guard chat || reactions else { return nil }
         return Line(text: chat && reactions ? "Chat and reactions on the recording"
@@ -175,9 +186,8 @@ enum OverlayRules {
         let slot: Double
     }
 
-    /// The rows on screen at `now`, oldest first (the top of the column first, the newest last). With `stays` (R133, a Chat
-    /// box) a row never leaves for its age: only newer rows push it out past the last one.
-    static func feed(messages: [OverlayMessage], now: TimeInterval, maxRows: Int = maxRowsLimit, stays: Bool = false) -> [Row] {
+    /// The rows on screen at `now`, oldest first (the top of the column first, the newest last).
+    static func feed(messages: [OverlayMessage], now: TimeInterval, maxRows: Int = maxRowsLimit) -> [Row] {
         let items = Array(messages.filter { $0.arrival <= now }.sorted { ($0.arrival, $0.id) < ($1.arrival, $1.id) }.suffix(feedHistory))
 
         let limit = Double(max(maxRows, 1))
@@ -185,7 +195,7 @@ enum OverlayRules {
         var rows: [Row] = []
         for item in items.reversed() {
             let leave = item.arrival + commentHold
-            let present = stays || now < leave ? 1.0 : max(0, 1 - (now - leave) / rowFade)
+            let present = now < leave ? 1.0 : max(0, 1 - (now - leave) / rowFade)
             guard present > 0 else { continue }
             let entered = easeOut((now - item.arrival) / rowSlide)
             let slot = entered - 1 + carried
@@ -299,7 +309,8 @@ enum OverlayRules {
     /// untouched (R12.2) while the overlays are on but quiet.
     static func hasContent(_ frame: OverlayFrame) -> Bool {
         let s = frame.settings
-        if s.chatOn, !feed(messages: frame.messages, now: frame.now, stays: s.chatStays).isEmpty { return true }
+        if s.chatPanel { return true }   // the panel itself, also before the first message
+        if s.chatOn, !feed(messages: frame.messages, now: frame.now).isEmpty { return true }
         if s.reactionsOn, !floaters(frame.reactions, now: frame.now).isEmpty { return true }
         return false
     }
@@ -329,6 +340,52 @@ enum OverlayRules {
         static let rowHeightEstimate: CGFloat = 96
         /// Every font size the overlays use.
         static var fontSizes: [CGFloat] { [textSize, nameSize] }
+    }
+}
+
+/// R143: the chat panel a Chat box holds: a chat window made for a recording. A title, then the messages from the top down;
+/// once they fill it, the newest stays at the bottom and the older ones move up and out. Nothing fades with age. Pure.
+enum ChatPanelRules {
+    static let title = "Chat"
+    static let emptyText = "No messages yet"
+
+    enum Metrics {
+        static let pad: CGFloat = 28
+        static let headerHeight: CGFloat = 76
+        /// A box shorter than this has no room for a title.
+        static let minHeightForHeader: CGFloat = 260
+        static let avatarSize: CGFloat = 56
+        static let avatarGap: CGFloat = 16
+        static let messageGap: CGFloat = 24
+        /// Between two messages of the same person (the second has no name or avatar).
+        static let sameSenderGap: CGFloat = 8
+        /// The panel: `--ink` lifted with this much white, so it reads as a surface on the Ink backdrop.
+        static let lift: CGFloat = 0.08
+    }
+
+    static func showsHeader(boxHeight: CGFloat) -> Bool { boxHeight >= Metrics.minHeightForHeader }
+
+    /// A message under another by the same person continues it.
+    static func continues(_ i: Int, in messages: [OverlayMessage]) -> Bool { i > 0 && messages[i - 1].sender == messages[i].sender }
+
+    /// How far in a message is, 0 to 1, over `OverlayRules.rowSlide`.
+    static func entered(_ m: OverlayMessage, now: TimeInterval) -> Double {
+        let x = min(max((now - m.arrival) / OverlayRules.rowSlide, 0), 1)
+        return 1 - (1 - x) * (1 - x)
+    }
+
+    /// The top of each message below the top of the list, given their heights (oldest first), the gap before each, how far
+    /// in each is, and the list's height. Fits: from the top down. Does not: the newest sits at the bottom, the rest above it.
+    static func tops(heights: [CGFloat], gaps: [CGFloat], entered: [Double], list: CGFloat) -> [CGFloat] {
+        var tops: [CGFloat] = [], y: CGFloat = 0
+        for i in heights.indices {
+            let e = CGFloat(entered[i])
+            if i > 0 { y += gaps[i] * e }
+            tops.append(y)
+            y += heights[i] * e
+        }
+        let over = max(0, y - list)
+        return tops.map { $0 - over }
     }
 }
 

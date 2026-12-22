@@ -125,9 +125,9 @@ final class StudioPageRulesTests: XCTestCase {
 
     // Spec: studio-recording R44.6
     func testTheChatAndReactionsWords() {
-        XCTAssertEqual(StudioPageWords.chatTitle, "Chat on the recording")
+        XCTAssertEqual(StudioPageWords.chatTitle, "Live comments on the recording")
         XCTAssertEqual(StudioPageWords.reactionsTitle, "Reactions on the recording")
-        XCTAssertEqual(StudioPageWords.overlayBoxNote(.chat), "The chat sits at the bottom left of this box. It shows even with the chat switch off.")
+        XCTAssertEqual(StudioPageWords.overlayBoxNote(.chat), "A chat window for the recording: messages to everyone, newest at the bottom.")
         XCTAssertTrue(StudioPageWords.overlayBoxNote(.reactions).contains("even with the reactions switch off"))
     }
 

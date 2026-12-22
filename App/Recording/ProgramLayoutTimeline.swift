@@ -52,7 +52,11 @@ struct ProgramLayoutSnapshot: Codable, Equatable {
     var lookImage: String? = nil
     var backgroundKind: String? = nil
     var backgroundColour: String? = nil
-    /// R133 (additive, absent in earlier files: nil): the chat's messages stay until pushed out (the scene had a Chat box).
+    /// R143 (additive, absent in earlier files: nil): the scene's Chat box held the chat panel; `chatOn` is then the live
+    /// comments over the picture.
+    var chatPanel: Bool? = nil
+    /// Read only: takes made on 2026-12-22, before the panel, marked a Chat box this way (`chatOn` was its chat, not live
+    /// comments). They get the panel too.
     var chatStays: Bool? = nil
 
     var regions: OverlayRegions {
@@ -60,9 +64,10 @@ struct ProgramLayoutSnapshot: Codable, Equatable {
     }
     var settings: OverlaySettings {
         var s = OverlaySettings()
-        s.chatOn = chatOn
+        let before = chatPanel == nil && chatStays == true
+        s.chatPanel = chatPanel ?? before
+        s.chatOn = chatOn && !before
         s.reactionsChosen = reactionsOn
-        s.chatStays = chatStays ?? false
         return s
     }
     private static func rect(_ r: LayerRect) -> CGRect { CGRect(x: r.x, y: r.y, width: r.width, height: r.height) }
@@ -131,7 +136,7 @@ enum OverlayPlaybackRules {
         let settings = layout.settings
         guard !settings.isOff else { return nil }
         var messages: [OverlayMessage] = []
-        if settings.chatOn {
+        if settings.chatOn || settings.chatPanel {
             for w in timeline.chatWindows() where w.shown <= t && !edits.hidesChat(w.id) && !(w.hidden.map { $0 <= t } ?? false) {
                 messages.append(OverlayMessage(id: w.id, sender: w.sender, text: w.text, arrival: w.shown))
             }
@@ -203,7 +208,7 @@ enum OverlayPlaybackRules {
             let settings = layout.settings
             guard !settings.isOff else { return nil }
             var messages: [OverlayMessage] = []
-            if settings.chatOn {
+            if settings.chatOn || settings.chatPanel {
                 var i = Self.count(windowTimes, through: t) - 1
                 while i >= 0, messages.count < 40 {
                     let w = windows[i]
@@ -240,13 +245,13 @@ enum OverlayPlaybackRules {
         messages.filter { shown.insert($0.id).inserted }
     }
 
-    /// R133: what a take that starts now logs: the messages that may still be on screen (the newest, as many as the column
-    /// ever holds), each with how long it has been up. `shown` starts over with everything held, so nothing older is
+    /// R133: what a take that starts now logs: the messages that may still be on screen (a Chat box shows as many as
+    /// fit), each with how long it has been up. `shown` starts over with everything held, so nothing older is
     /// logged later as if it were new.
     static func takeStartChatEvents(messages: [OverlayMessage], now: TimeInterval, shown: inout Set<String>)
         -> [(message: OverlayMessage, age: Double)] {
         shown = Set(messages.map(\.id))
-        return messages.suffix(OverlayRules.maxRowsLimit).map { ($0, max(0, now - $0.arrival)) }
+        return messages.suffix(OverlayRules.feedHistory).map { ($0, max(0, now - $0.arrival)) }
     }
 }
 

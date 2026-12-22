@@ -2465,3 +2465,25 @@ Owner (screenshots: Not sharing, the Meeting preview the same as the recording):
 
 - R138.1. With nothing shared, the meeting gets the plain camera (or no video with the camera off), whatever "How everyone sees it" says. Amends R69.6 and R114.4, which kept sending the scene. One rule: `ShareDeliveryRules.meetingVideo`; the preview, the meeting's video, the labels and the scene line follow it.
 - R138.2. "How everyone sees it" shows only while something is shared. The choice is kept, so the next share uses it again. Starting or stopping a share in a meeting swaps the picture without dropping the video.
+
+### R143. A Chat box holds a chat panel; the switch is live comments (owner, 2026-12-22; amends R133, R44.4, R44.6)
+
+Owner (screenshot: a message popping up from the bottom of a Chat box): "This is the wrong logic. If I have a chat box then the chat window type thing should show (without the type interface, a recording optimized chat box) and not the coming from underneath like live chat. The toggle should only be if I want the livestream. And if I have the chat on the screen it can default to off."
+
+- R143.1. **The panel.** A Chat box draws a chat window made for a recording: a plate with every box's look (rounding, border, square at the canvas edge), the title "Chat", then the messages from the top down with avatar and name (a person's next message continues without them), whole, 28 px text. When they fill it the newest stays at the bottom and the older ones move up and out. No typing area, no fading. Before the first message it says "No messages yet". Pure: `ChatPanelRules`; drawn by `OverlayDrawing`.
+- R143.2. **The switch is "Live comments"**: messages that pop up bottom left over the picture and fade (R44). It has its own answer in scenes with a Chat box: off at the start of each meeting, and can be turned on there, over the whole picture. The saved switch is for the scenes without one.
+- R143.3. A take keeps `chatPanel` in its layout entries, and at its start the messages already held (up to 40), so edits and exports show the same panel. Older takes replay as they were; takes made earlier on 2026-12-22 (`chatStays`) get the panel.
+
+### R144. The recording and the tiles come back after Zoom reconnects (2026-12-22)
+
+Owner, live: both videos went blank, and the recording had a name card for the other person. Zoom had reconnected; Greenroom still believed the raw recording was running, so every request was refused (NoLicense) and nobody's sound or picture reached the recording again; the tile of your own picture still belonged to the user id from before.
+
+- R144.1. On Reconnecting everything tied to the old connection is let go, as at the end of a meeting: raw recording, people video, the meeting's sound, the share channel, every video element and the container. The take keeps going with your own picture and sound.
+- R144.2. When the meeting is back they start again by themselves, in the same take; what was shared is shared again. One notification while recording, and a log line each way.
+- Untested live: a real reconnect cannot be made in the unit tests. To try: in a test meeting, turn Wi-Fi off for 10 seconds and on again.
+
+### R145. A screen Zoom refused can be turned off (owner, 2026-12-22)
+
+Owner, live (green border on, macOS saying "Greenroom ... Stop Sharing", Zoom not sharing): "I am not sharing the screen right now but I see a green box and it says the screen is being shared. Why?" Snap Back had turned the share on again (meeting-setup R5.0); Zoom refused it; the recording still captured the screen (R29.7), and the Share menu offered only "Share again".
+
+- R145.1. When a screen is chosen but the meeting does not get it, the Share menu has **Stop recording my screen** under Share again. It turns the screen off everywhere.

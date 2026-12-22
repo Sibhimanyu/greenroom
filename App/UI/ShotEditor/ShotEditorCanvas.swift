@@ -95,7 +95,7 @@ struct ShotEditorCanvas: View {
     /// R71: the box's look by the one rule: radius from its own size, border from the canvas height, flush and overlay
     /// boxes square without border.
     private func boxLook(_ box: ShotBox, canvas: CGSize) -> PictureLookRules.BoxLook {
-        PictureLookRules.boxLook(rect: liveRect(box), canvas: canvas, overlay: box.role.isOverlay)
+        PictureLookRules.boxLook(rect: liveRect(box), canvas: canvas, overlay: box.role == .reactions)
     }
 
     @ViewBuilder private var background: some View {

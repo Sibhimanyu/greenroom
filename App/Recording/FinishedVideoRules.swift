@@ -34,7 +34,7 @@ enum FinishedVideoRules {
     /// inside it (the end of the range at the latest).
     static func overlaysShow(timeline: ProgramLayoutTimeline?, edits: TimelineEdits, range: ClosedRange<Double>?) -> Bool {
         guard let timeline, !timeline.overlaysBurnedIn,
-              timeline.entries.contains(where: { $0.chatShown != nil || $0.reaction != nil }) else { return false }
+              timeline.entries.contains(where: { $0.chatShown != nil || $0.reaction != nil || $0.layout?.settings.chatPanel == true }) else { return false }
         // A message from before the take has a time before 0 (R133); the video has no such moment.
         func shows(at t: Double) -> Bool { OverlayPlaybackRules.frame(at: max(0, t), timeline: timeline, edits: edits) != nil }
         let beat = OverlayRules.rowSlide

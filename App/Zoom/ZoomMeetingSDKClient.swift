@@ -75,6 +75,9 @@ final class ZoomMeetingSDKClient: NSObject, ObservableObject {
     var shareChannelActive = false
     /// R90: every ask to Zoom to stop the owner's share is written here (`askZoomToStopOwnShare`), so "stopped" is read against who asked.
     var ownShareStops = OwnShareStopLedger()
+    /// Zoom lost the meeting's connection and is getting back in (studio-recording R144). Called before this client lets its
+    /// own hold on the old connection go; `onJoined` follows when the meeting is back.
+    var onReconnecting: (() -> Void)?
     /// The meeting is up (Zoom said InMeeting, every time, a reconnect included). The coordinator re-attaches the chat listener and starts the share channel from here.
     var onJoined: (() -> Void)?
     /// Render elements for the view windows, keyed by window and slot.
@@ -2014,6 +2017,18 @@ extension ZoomMeetingSDKClient: ZoomSDKMeetingServiceDelegate {
             onParticipantCountChanged?()
             scheduleJoinVideoRead()
             onJoined?()
+        case ZoomSDKMeetingStatus_Reconnecting:
+            // R144: everything of the old connection is gone with it, though Zoom says nothing about it: the raw recording
+            // (so no sound or picture of anyone reached the recording again), the video container's elements (black
+            // tiles) and your own user id. All of it is let go here, as at the end of a meeting, and made again when
+            // Connecting / InMeeting come (the container above; the feeds from `onJoined`).
+            onReconnecting?()
+            isJoined = false
+            peopleFeed.stop()
+            rawRecording.meetingEnded()
+            stopShareChannel()
+            releaseCustomUIVideo()
+            Self.videoLog("reconnecting: video elements, raw recording and share let go; made again when the meeting is back")
         case ZoomSDKMeetingStatus_Disconnecting:
             // Transitional, not terminal - it sits between InMeeting and Ended,
             // and the SDK also passes through it while tearing the PREVIOUS

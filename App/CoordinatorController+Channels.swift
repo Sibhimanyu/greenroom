@@ -77,7 +77,35 @@ extension CoordinatorController {
                 // bridge holds it weakly, so listen again (the same controller twice is a no-op).
                 if let self, let controller = self.zoomChatClient.chatController() { self.zoomChatBridge.attach(to: controller) }
                 self?.applyMeetingFeed()
+                self?.meetingCameBack()
             }
+        }
+        zoomChatClient.onReconnecting = { [weak self] in MainActor.assumeIsolated { self?.meetingConnectionLost() } }
+    }
+
+    // MARK: Zoom reconnects (studio-recording R144)
+
+    /// The connection dropped mid-meeting. The meeting's sound is let go and waits, as it does for the host's yes, so it starts
+    /// again by itself; the take goes on meanwhile with your own picture and sound.
+    func meetingConnectionLost() {
+        log("Zoom lost the connection and is reconnecting.")
+        reconnectingMeeting = true
+        if zoomChatClient.audioFeed.isRunning {
+            haltMeetingAudio()
+            meetingAudioWaiting = isRecording && recorder?.recordsMeetingAudio == true
+        }
+        shareChannelState = .idle   // what was shared starts again when the meeting is back
+    }
+
+    /// InMeeting again after a reconnect: the feeds the recording needs start again (the video and the share did in `applyMeetingFeed`).
+    private func meetingCameBack() {
+        guard reconnectingMeeting else { return }
+        reconnectingMeeting = false
+        log("Zoom is back in the meeting. Starting everyone\u{2019}s sound and video again.")
+        refreshRecordPermission()
+        syncDirectorFeed()
+        if isRecording {
+            Notifier.post(title: "Zoom reconnected", body: "Your recording kept going. Other people\u{2019}s sound and video may be missing for a few seconds.")
         }
     }
 

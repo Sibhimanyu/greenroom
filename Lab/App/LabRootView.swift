@@ -15,7 +15,7 @@ struct LabRootView: View {
     var body: some View {
         Group {
             switch model.tab {
-            case .machines: LabMachinesView(model: model, fleet: fleet, hub: model.hub)
+            case .machines: LabMachinesView(model: model, fleet: fleet, hub: model.hub, actions: model.actions)
             case .sessions:
                 if let session = model.openSession { LabSessionPage(model: model, session: session) }
                 else { LabSessionsView(model: model) }
@@ -25,10 +25,8 @@ struct LabRootView: View {
         .frame(minWidth: 960, minHeight: 620)
         .toolbar { toolbar }
         .navigationTitle("Greenroom Lab")
-        .hidingToolbarTitle()
         .searchableUnlessWatching(model)
         .background(LabWindowReader(window: $window, visibility: { model.setMainWindowVisible($0) }))
-        .onChange(of: window) { _, w in w?.titleVisibility = .hidden }
         .sheet(isPresented: $model.showingAddMachine) { LabAddMachineSheet(hub: model.hub) { model.showingAddMachine = false } }
         .sheet(isPresented: $model.showingGuide) {
             VStack(spacing: 0) {
@@ -40,12 +38,9 @@ struct LabRootView: View {
     }
 
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
+        // The mark only: the window's own title already says the name.
         ToolbarItem(placement: .navigation) {
-            HStack(spacing: 6) {
-                Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 22, height: 22).accessibilityHidden(true)
-                Text("Greenroom Lab").font(.system(size: 13, weight: .semibold))
-            }
-            .padding(.horizontal, 8)
+            Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 22, height: 22).padding(.horizontal, 4).accessibilityHidden(true)
         }
         ToolbarItem(placement: .principal) {
             GreenroomSegmented("Page", selection: $model.tab, options: LabTab.allCases, toolbar: true) { Text($0.title) }
@@ -83,12 +78,6 @@ struct LabRootView: View {
 }
 
 private extension View {
-    /// The bar already draws the mark and the name, so the window's own title would say it twice. The window keeps the title
-    /// (Window menu, Mission Control). Before macOS 15 `titleVisibility` alone does this.
-    @ViewBuilder func hidingToolbarTitle() -> some View {
-        if #available(macOS 15, *) { self.toolbar(removing: .title) } else { self }
-    }
-
     /// The search field belongs to the two grids, not to a session being watched.
     @ViewBuilder func searchableUnlessWatching(_ model: LabModel) -> some View {
         if model.tab == .machines || model.openSession == nil {

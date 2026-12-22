@@ -50,6 +50,8 @@ final class LabModel: ObservableObject {
     let fleet: LabControlRoomModel
     private let sessionStore: LabSessionStore
     private var mainWindowVisible = false
+    /// The card menus' and action bar's commands, their sheets and the result toast.
+    private(set) lazy var actions = LabActions(hub: hub, fleet: fleet)
 
     private var bag = Set<AnyCancellable>()
     private static let arrangementKey = "labMachinesArrangement"

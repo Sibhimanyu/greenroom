@@ -49,6 +49,49 @@ final class LabMachineRulesTests: XCTestCase {
         XCTAssertEqual(LabMachineText.modelLine(model: nil, system: "", room: nil), "")
     }
 
+    func testFactsComeFromDeviceInfo() {
+        var info = LabDeviceInfo()
+        info.system.modelName = "MacBook Air"; info.system.batteryPercent = 80; info.system.charging = true
+        info.system.wifi = WifiDetails(rssiDBm: -65); info.atLoginWindow = true
+        let f = LabMachineInfoRules.facts(.init(), info: info, holder: nil)
+        XCTAssertEqual(f, LabMachineFacts(model: "MacBook Air", batteryPercent: 80, charging: true, wifi: "good", locked: true))
+        XCTAssertEqual(LabMachineText.statusLine(facts: f, roundTripMs: nil, offlineWords: nil), "80% \u{26A1}\u{FE0E} \u{00B7} Wi-Fi good")
+        let gone = LabMachineInfoRules.facts(.init(model: "MacBook Air"), info: nil, holder: "Sam\u{2019}s Mac")
+        XCTAssertEqual(gone, LabMachineFacts(model: "MacBook Air", controlledBy: "Sam\u{2019}s Mac"))
+    }
+
+    func testAsleepOrOffline() {
+        func asleep(_ reachable: Bool = false, wake: Bool = true, seen: Double? = 1000, off: Bool = false) -> Bool {
+            LabAwayRules.isAsleep(reachable: reachable, canWake: wake, lastSeen: seen, now: 1600, turnedOff: off)
+        }
+        XCTAssertTrue(asleep())
+        XCTAssertFalse(asleep(true))
+        XCTAssertFalse(asleep(wake: false))
+        XCTAssertFalse(asleep(seen: nil))
+        XCTAssertFalse(asleep(seen: 1600 - LabAwayRules.asleepWithin - 1))
+        XCTAssertFalse(asleep(off: true), "shut down by this Mac: a packet cannot wake it")
+    }
+
+    func testTheNewStates() {
+        XCTAssertEqual(state { $0.waking = true; $0.reachable = false; $0.facts.asleep = true }.word, "Waking")
+        XCTAssertEqual(state { $0.waking = true }.word, "Running", "seen again")
+        XCTAssertEqual(state { $0.linked = false; $0.facts.controlledBy = "Sam" }.word, "Controlled by Sam")
+        XCTAssertEqual(state { $0.ready = true }.word, "Ready for test")
+        XCTAssertEqual(state { $0.ready = true; $0.facts.locked = true }.word, "Locked")
+    }
+
+    func testPreviewQuality() {
+        for q in LabPreviewQuality.allCases {
+            XCTAssertLessThanOrEqual(q.preview.fps, 5)
+            XCTAssertLessThanOrEqual(q.preview.maxDimension, LabStreamRules.previewCeiling)
+        }
+        let defaults = UserDefaults(suiteName: "lab-preview-test")!
+        defer { defaults.removePersistentDomain(forName: "lab-preview-test") }
+        XCTAssertEqual(LabPreviewQuality.stored(in: defaults), .auto)
+        defaults.set("smooth", forKey: LabPreviewQuality.key)
+        XCTAssertEqual(LabPreviewQuality.stored(in: defaults), .smooth)
+    }
+
     func testHowMuchAMachineStreams() {
         func level(_ change: (inout LabStreamRules.Input) -> Void) -> LabStreamLevel? {
             var i = LabStreamRules.Input()

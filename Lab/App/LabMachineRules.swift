@@ -13,16 +13,30 @@ enum LabAgentNeeds {
     static let reason = "Needs agent \(version)"
 }
 
-/// What a machine could tell about itself. The shipped agents report none of these; the hooks are here so the cards and the
-/// machine window show them the day one does.
+/// What a machine has told about itself (`device.info` and the link), for its card and window.
 struct LabMachineFacts: Equatable {
     var model: String?
     var batteryPercent: Int?
+    var charging = false
     var wifi: String?
     var locked = false
     var asleep = false
     /// The name of another host that controls this machine now.
     var controlledBy: String?
+
+}
+
+/// A paired machine that is not on the network: asleep (it was here a moment ago and can be woken) or offline.
+enum LabAwayRules {
+    static let asleepWithin: TimeInterval = 3600
+    /// How long a card says "Waking" after a magic packet.
+    static let wakeWait: TimeInterval = 60
+
+    /// `turnedOff`: this Mac shut it down, so a packet cannot wake it.
+    static func isAsleep(reachable: Bool, canWake: Bool, lastSeen: Double?, now: Double, turnedOff: Bool) -> Bool {
+        guard !reachable, canWake, !turnedOff, let lastSeen else { return false }
+        return now - lastSeen < asleepWithin
+    }
 }
 
 // MARK: State
@@ -32,6 +46,12 @@ enum LabMachineState: Equatable {
     case inUse
     case locked
     case asleep
+    /// A wake packet was sent and the machine has not been seen yet.
+    case waking
+    /// Another host holds it.
+    case heldByOther(String)
+    /// Prepare for test finished without a failure.
+    case ready
     case settingUp(String)
     case problem(String)
     case connecting
@@ -47,6 +67,9 @@ enum LabMachineState: Equatable {
         case .inUse: return "In use by you"
         case .locked: return "Locked"
         case .asleep: return "Asleep"
+        case .waking: return "Waking"
+        case .heldByOther(let who): return "Controlled by \(who)"
+        case .ready: return "Ready for test"
         case .settingUp: return "Setting up"
         case .problem: return "Problem"
         case .connecting: return "Connecting"
@@ -62,10 +85,12 @@ enum LabMachineState: Equatable {
         case .inUse: return .ring
         case .locked: return .lock
         case .asleep: return .sleep
+        case .waking: return .waiting
+        case .heldByOther: return .lock
         case .settingUp, .problem: return .warning
         case .offline: return .offline
         case .connecting: return .waiting
-        case .running, .updateAvailable: return .running
+        case .running, .updateAvailable, .ready: return .running
         }
     }
 
@@ -74,14 +99,17 @@ enum LabMachineState: Equatable {
         switch self {
         case .recording: return 0
         case .inUse: return 1
-        case .running: return 2
-        case .updateAvailable: return 3
-        case .connecting: return 4
-        case .problem: return 5
-        case .settingUp: return 6
-        case .locked: return 7
-        case .asleep: return 8
-        case .offline: return 9
+        case .ready: return 2
+        case .running: return 3
+        case .updateAvailable: return 4
+        case .connecting: return 5
+        case .problem: return 6
+        case .settingUp: return 7
+        case .locked: return 8
+        case .heldByOther: return 9
+        case .waking: return 10
+        case .asleep: return 11
+        case .offline: return 12
         }
     }
 
@@ -95,18 +123,23 @@ enum LabMachineState: Equatable {
         var permissionNotice: String?
         var problem: String?
         var updateAvailable = false
+        var waking = false
+        var ready = false
     }
 
     /// One state per card, first match wins. A recording stays "Recording" through a lost link: the take is still running.
     static func resolve(_ i: Input) -> LabMachineState {
         if let ms = i.recordingMs { return .recording(ms: ms) }
+        if i.waking, !i.reachable { return .waking }
         if i.facts.asleep { return .asleep }
         if !i.reachable { return .offline }
+        if let who = i.facts.controlledBy, !i.linked { return .heldByOther(who) }
         if let notice = i.permissionNotice { return .settingUp(notice) }
         if let problem = i.problem, !problem.isEmpty { return .problem(problem) }
         if i.facts.locked { return .locked }
         if !i.linked { return .connecting }
         if i.controlling { return .inUse }
+        if i.ready { return .ready }
         if i.updateAvailable { return .updateAvailable }
         return .running
     }
@@ -117,7 +150,7 @@ enum LabMachineText {
     static func statusLine(facts: LabMachineFacts, roundTripMs: Int?, offlineWords: String?) -> String {
         if let offlineWords { return offlineWords }
         var parts: [String] = []
-        if let b = facts.batteryPercent { parts.append("\(b)%") }
+        if let b = facts.batteryPercent { parts.append("\(b)%" + (facts.charging ? " \u{26A1}\u{FE0E}" : "")) }
         if let w = facts.wifi { parts.append("Wi-Fi \(w)") }
         if let ms = roundTripMs { parts.append("\(ms) ms") }
         return parts.joined(separator: " \u{00B7} ")
@@ -135,8 +168,11 @@ enum LabMachineText {
 enum LabStreamLevel: Equatable { case preview, full }
 
 enum LabStreamRules {
-    static let previewFps = 3
-    static let previewMaxDimension = 640
+    /// What a grid preview asks for, from Settings → Preview quality. The protocol takes at most 5 fps and 960 px.
+    static var previewFps: Int { LabPreviewQuality.stored().preview.fps }
+    static var previewMaxDimension: Int { LabPreviewQuality.stored().preview.maxDimension }
+    /// No preview is ever larger than this: a picture this small never goes into a take.
+    static let previewCeiling = 960
 
     struct Input {
         var windowOpen = false
@@ -154,6 +190,31 @@ enum LabStreamRules {
         if i.suspended { return nil }
         if i.windowOpen || i.listening { return .full }
         return i.gridVisible || i.talking ? .preview : nil
+    }
+}
+
+/// Settings' preview quality, kept in UserDefaults.
+enum LabPreviewQuality: String, CaseIterable {
+    case auto, sharp, smooth
+    static let key = "labDefaultQuality"
+    var title: String { rawValue.capitalized }
+
+    struct Preview: Equatable {
+        var fps: Int
+        var maxDimension: Int
+    }
+
+    /// Sharp: a larger picture, fewer frames. Smooth: more frames, a smaller picture.
+    var preview: Preview {
+        switch self {
+        case .auto: return Preview(fps: 3, maxDimension: 640)
+        case .sharp: return Preview(fps: 2, maxDimension: 960)
+        case .smooth: return Preview(fps: 5, maxDimension: 480)
+        }
+    }
+
+    static func stored(in defaults: UserDefaults = .standard) -> LabPreviewQuality {
+        defaults.string(forKey: key).flatMap(LabPreviewQuality.init(rawValue:)) ?? .auto
     }
 }
 

@@ -9,7 +9,8 @@ use clap::{Parser, Subcommand};
 
 use labagent::agent::{self, AgentConfig};
 use labagent::control::PowerRunner;
-use labagent::config::{self, StateDir, DEFAULT_PORT};
+use labagent::config::{self, Policy, StateDir, DEFAULT_PORT};
+use labagent::network::NetworkKeeper;
 use labagent::service::{self, InstallOptions};
 use labagent::commands::{CommandRunner, SystemRunner};
 use labagent::protocol::Permissions;
@@ -65,6 +66,8 @@ enum Cmd {
     Status,
     /// Open the "Allow Greenroom Lab on this Mac" window on this screen (when permissions are missing).
     Setup,
+    /// Show the lab's policy settings (the `config` file). The service's file needs sudo to read.
+    Config,
     /// Forget a paired host (by name, id or fingerprint); its key stops working at once.
     Unpair { host: String },
     /// Print the end of the agent's log.
@@ -250,6 +253,19 @@ async fn real_main() -> Result<()> {
                 }
             }
         }
+        Cmd::Config => {
+            let path = t.state.config_file();
+            let text = match std::fs::read_to_string(&path) {
+                Ok(text) => text,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+                Err(e) => bail!("cannot read {}: {e} (try sudo)", path.display()),
+            };
+            let p = Policy::parse(&text);
+            println!("File                    {}{}", path.display(), if text.is_empty() { " (not there: defaults)" } else { "" });
+            println!("keep_network_on         {}", p.keep_network_on);
+            println!("resume_after_user_stop  {}", p.resume_after_user_stop);
+            Ok(())
+        }
         Cmd::Unpair { host } => {
             let d = ok_data(agent::admin_request(&t.admin_socket, "unpair", Some(host)).await?)?;
             println!("Unpaired: {}", d["removed"]);
@@ -278,6 +294,7 @@ async fn real_main() -> Result<()> {
                     updater: Some(std::sync::Arc::new(UpdateEnv::system(console_uid.unwrap_or_else(service::console_uid)))),
                     // Only the root service may sleep or restart this Mac.
                     power: (labagent::helper_ipc::current_uid() == 0).then(|| PowerRunner::new(SystemRunner)),
+                    network: (labagent::helper_ipc::current_uid() == 0).then(NetworkKeeper::system),
                 }
             } else if *loopback {
                 let mut c = AgentConfig::loopback(t.state);

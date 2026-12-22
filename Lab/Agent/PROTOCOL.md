@@ -89,7 +89,8 @@ The host opens one TLS connection per stream. **The first message on every conne
 * Up to **four devices** per host session: the host simply opens these connections to each device; the agent
   knows nothing about other devices.
 
-Timeouts: TLS handshake 10 s; first message 5 s; each pairing step 10 s.
+Timeouts: TLS handshake 10 s; first message 5 s; each pairing step 10 s; any write 10 s (a peer that stopped reading).
+Accepted sockets use TCP keepalive (idle 5 s, then every 2 s, 3 probes; 0.1.6+).
 
 ### Keep-alive and link loss
 
@@ -200,7 +201,7 @@ Agent's first message after `open` is `hello`. Everything is JSON text. `->` hos
     "permissions":{"screen":true,"camera":true,"mic":true,"accessibility":false,"input":false}}
 ```
 
-* `capabilities` (0.1.4+, also on `status`): what this device can do now: the command names of 6.14 (`permissions.ask` from 0.1.5), `preview`, `system_audio` and `pointer`. Left out while empty
+* `capabilities` (0.1.4+, also on `status`): what this device can do now: the command names of 6.14 (`permissions.ask` from 0.1.5), `preview`, `system_audio`, `pointer`, `capture.autoresume` (0.1.6+, 6.20) and `network.keepalive` (0.1.6+, 6.21). Left out while empty
   (no helper yet); a `status` follows when the helper has said. A host fades what is not listed.
 * A second host's `error{code:"busy"}` also carries `holder`, the name of the host that holds the device.
 * `session_id` non-null: a session is already running (the host reconnected); resume by opening media streams for it.
@@ -343,6 +344,7 @@ logs `talk.start`/`talk.end` itself; the agent does not echo them.
   Keys carry the key name only, never typed text. `kind`: `click|key|scroll|move`. Feeds `T.<Device>.events.json`.
 * `device.connected` / `device.lost`: `device` is one of `screen`, `camera`, `mic`, `sound`, `speaker`, `input`, `helper`.
   `reason` for a lost capture source: `denied` (OS permission missing), `unavailable`, `stopped`, or the helper's detail text.
+  It is a sentence to show a person; `code` (6.20) is what to test.
 
 ### 6.10 Identify
 
@@ -558,7 +560,68 @@ A missing permission is asked for on the tester's Mac, not only reported to the 
   `device.lost` `helper`, then `device.connected` `helper`, and the service sends `capture.start` again.
 * A refused stream is reported as before: `device.lost` with the reason, and `permissions` in `status` says which are missing.
 
+### 6.20 A stream that stopped by itself (0.1.6+, capability `capture.autoresume`)
+
+macOS shows a "Currently Sharing" item in the menu bar with a "Stop Sharing" button. The agent does not hide or alter it. When a
+screen or system-sound stream is stopped there, or a capture source fails, the helper says so and, for as long as the session or
+preview is wanted, starts it again with a new source (a fresh `SCShareableContent` and filter).
+
+```json
+<- {"type":"device.lost","device":"screen","reason":"The screen capture stopped: The user stopped the stream","code":"user_stopped","resuming":true}
+<- {"type":"device.connected","device":"screen","detail":"Display 1, 1920\u00d71080","code":"resumed"}
+```
+
+* `device.lost.code`: `user_stopped` (Stop Sharing, `SCStreamError.userStopped`), `failed` (any other stream or capture session
+  error, or the camera or microphone went away) or `interrupted` (the system paused the camera; it is started again when the
+  interruption ends). Left out for every other loss (`denied`, `unavailable`, `helper`). `reason` stays a sentence, so an older host reads as before.
+* `device.lost.resuming`: `true` when the device is starting it again; left out (false) when it is not.
+* `device.connected.code:"resumed"`: it is back. It can also follow a `denied` loss once the permission is allowed again.
+* `device` is `screen`, `sound`, `camera` or `mic`. A `screen` that comes back sends a new `config` and a key frame first.
+* Attempts wait 1 s, 2 s, 5 s, then 10 s each, with at most 6 per device in any minute; the waits start over after a stream has run
+  30 s. Failed attempts are not reported. They end with the session or preview.
+* **Permission taken away:** the attempt is refused, the host gets `device.lost` with the permission sentence and no `code`,
+  attempts stop, and the helper asks on the Mac as in 6.19.
+
+**The lab's policy.** `/Library/Application Support/Greenroom Lab Agent/config` (development: `config` in the state folder) holds
+`key = value` lines; `#` starts a comment. It does not exist by default, and the agent reads it at every `capture.start`.
+
+```
+resume_after_user_stop = false   # a tester's Stop Sharing is left as it is; default true
+```
+
+With `false`, `user_stopped` comes without `resuming` and the stream stays off until the next session or preview. Errors and
+interruptions are still resumed. Any value other than `true`, `yes`, `on` or `1` counts as false.
+
+```
+sudo sh -c 'echo "resume_after_user_stop = false" >> "/Library/Application Support/Greenroom Lab Agent/config"'
+```
+
+### 6.21 Keeping Wi-Fi on (0.1.6+, capability `network.keepalive`)
+
+The root service (not the helper) looks at Wi-Fi every 3 s with `networksetup`. It enables a disabled Wi-Fi network service,
+turns the radio back on, and, if the Mac has not rejoined by itself after 8 s, asks for the last network it saw this Mac on
+(`-setairportnetwork`, with the password the keychain has; it never prompts), again after 10, 20, 30 and then every 60 s. Newer
+macOS often hides the network's name; then up to three saved networks are tried in the Mac's order. A Mac the agent never saw on
+Wi-Fi is not joined to anything.
+
+```json
+<- {"type":"device.notice","kind":"network_restored","detail":"Wi-Fi was turned off; turned back on","off_seconds":12}
+```
+
+* Sent on the control stream right after the `clock.pong` of the first `clock.ping` that arrives once the network is back, so
+  it cannot vanish into a connection that died. Up to 10 wait; they are not kept across an agent restart.
+* `kind`: `network_restored`. Ignore kinds you do not know. `detail` is a sentence: that one, `Wi-Fi was disabled in Network
+  settings; enabled again`, or `Wi-Fi lost its network; connected again` (only after 10 s or more).
+* `off_seconds`: from when the agent saw the problem to when it saw it fixed. Stamp it on the take clock when it arrives.
+* Policy: `keep_network_on = false` in the `config` file of 6.20 turns it off (read every 3 s; no capability then). Default true.
+  `grlab config` shows both settings.
+
 ## 7. Safety: a host that goes quiet
+
+**Coming back (0.1.6+).** When the same host opens a new control connection, or its control connection goes silent, the agent
+closes that host's media and talk connections; open them again. A `session.start` on the new connection is never refused with
+`session_active` because of what that host's older connection left running: a different `session_id` replaces it
+(`session.stopped` `replaced`, then `session.started`), the same one resumes it.
 
 When the host link has been lost for **10 s** while a session runs, the agent stops capture and ends the session (`grlab` logs it):
 nobody is watching, so nothing keeps recording the tester's screen. A host that reconnects within the 10 s keeps its session. The 10 s
@@ -639,6 +702,7 @@ Service to helper:
 * `permissions.ask` (6.19) comes as a `forward`ed `command`; on `capture.start` without `preview` and on `control.start` the helper asks by itself.
 * `capture.start.sound:true` (left out otherwise): capture what this Mac plays with ScreenCaptureKit (48 kHz stereo,
   `excludesCurrentProcessAudio`), send it as `audio` text + Opus blocks on stream `5`, report it as `capture.state` device `sound`.
+* `capture.start.resume_after_user_stop:false` (left out when true): the policy of 6.20.
 * `capture.start.preview:true` (left out otherwise): screen only, no overlay, input log, camera or microphone, and the set-up window is not closed.
 * `host.gone`: the control host left and no session runs; the helper lets go of keep-awake.
 * Commands (6.14) come as `forward` with the `command` message; the helper answers `relay` `command.result`, `test.progress` and `device.info`.
@@ -662,6 +726,7 @@ Helper to service:
  "capabilities":{"screen":true,"camera":true,"mic":true,"speaker":true,"overlay":true,"input_log":true,"input_inject":true}}
 {"type":"capture.state","device":"screen","status":"running","detail":"Built-in Retina Display"}
 {"type":"capture.state","device":"camera","status":"denied"}
+{"type":"capture.state","device":"screen","status":"unavailable","detail":"The screen capture stopped: ...","code":"user_stopped","resuming":true}
 {"type":"helper.permissions","screen":false,"camera":true,"mic":true,"accessibility":false,"input":false}
 {"type":"device.rename","name":"Lab-04"}
 {"type":"helper.controls","controls":["power.lock","apps.list","preview"]}
@@ -672,7 +737,7 @@ Helper to service:
 
 * `helper.permissions`: sent after `helper.hello` and on every change.
 * `device.rename`: the name typed in the set-up window; the agent saves it in its config, re-announces itself and answers with `device.state`.
-* `capture.state.status`: `running|stopped|denied|unavailable`; the service turns these into `device.connected` / `device.lost`.
+* `capture.state.status`: `running|stopped|denied|unavailable`; the service turns these into `device.connected` / `device.lost`, passing `code` and `resuming` (6.20) through.
 * `stream.text.text` is any section-8 text message (`config`, `audio`, `audioOff`); the service keeps the latest per stream and
   sends it to hosts as they connect.
 * `relay.message` is passed to the host: only `input.event`, `gaze.calibrated`, `gaze.skipped`, `control.started`, `control.denied`, `device.connected`, `device.lost`, `device.levels`, `device.info`, `command.result`, `test.progress`.

@@ -19,7 +19,7 @@ use tokio::sync::{broadcast, mpsc, watch, Notify};
 use tokio::task::JoinHandle;
 
 use crate::clock::MonotonicClock;
-use crate::config::{DeviceInfo, StateDir};
+use crate::config::{DeviceInfo, Policy, StateDir};
 use crate::control::{self, CommandLimiter, PowerRunner};
 use crate::discovery::{self, Advert, Advertisement};
 use crate::framing::{read_frame, write_frame, Frame};
@@ -27,6 +27,7 @@ use crate::protocol::{CommandOutcome, CommandRequest, Permissions, SystemInfo};
 use crate::helper_ipc::{self, Capabilities, CaptureStatus, FromHelper, MediaStream, PairingState, ToHelper};
 use crate::identity::Identity;
 use crate::media::{self, MediaText};
+use crate::network::{self, NetworkKeeper};
 use crate::pairing::{self, PairingWindow, RequestLimiter, Role, Spake, Transcript};
 use crate::protocol::{EndReason, Message, StreamKind, PROTOCOL_VERSION};
 use crate::transport::{self, BindSpec};
@@ -56,6 +57,8 @@ pub struct AgentConfig {
     pub updater: Option<Arc<UpdateEnv>>,
     /// Runs sleep, restart and shut down. None (the default) means the device does not offer them.
     pub power: Option<PowerRunner>,
+    /// Keeps Wi-Fi on (`keep_network_on`). None (the default) means the device never touches its network.
+    pub network: Option<NetworkKeeper>,
 }
 
 impl AgentConfig {
@@ -72,14 +75,31 @@ impl AgentConfig {
             link_silence_limit: DEFAULT_LINK_SILENCE,
             updater: None,
             power: None,
+            network: None,
         }
     }
+}
+
+const MAX_NOTICES: usize = 10;
+/// A write that takes this long is a dead connection: without a limit it would hold the loop (and the silence check) until
+/// TCP gave up, minutes later.
+const WRITE_LIMIT: Duration = Duration::from_secs(10);
+
+/// Whether a control connection last heard from at `last_rx_ms` is to be dropped.
+fn link_silent(now_ms: u64, last_rx_ms: u64, limit: Duration) -> bool {
+    now_ms.saturating_sub(last_rx_ms) > limit.as_millis() as u64
+}
+
+async fn write_within<W: AsyncWrite + Unpin>(w: &mut W, frame: &Frame) -> io::Result<()> {
+    tokio::time::timeout(WRITE_LIMIT, write_frame(w, frame)).await.unwrap_or_else(|_| Err(io::Error::new(io::ErrorKind::TimedOut, "the peer stopped reading")))
 }
 
 #[derive(Debug, Clone)]
 enum Bus {
     SessionEnded,
     Revoked(String),
+    /// This host's control link was replaced or dropped: its media and talk connections are left over.
+    LinkReset(String),
     Shutdown,
 }
 
@@ -106,6 +126,8 @@ struct Session {
     streams: Vec<StreamKind>,
     /// Screen only, nothing logged, nothing shown to the tester.
     preview: bool,
+    /// The control connection that started or last resumed it.
+    conn: u64,
 }
 
 struct HelperLink {
@@ -137,6 +159,8 @@ struct Shared {
     last_text: Mutex<HashMap<StreamKind, MediaText>>,
     /// The helper's latest `device.levels`, repeated to a host that connects or starts a session later.
     levels: Mutex<Option<Message>>,
+    /// `device.notice`s waiting for a host to be heard from.
+    notices: Mutex<Vec<Message>>,
     /// The helper's latest `device.info`.
     info: Mutex<Option<SystemInfo>>,
     limiter: Mutex<CommandLimiter>,
@@ -388,6 +412,9 @@ impl Shared {
         if self.cfg.power.is_some() {
             all.extend(control::SERVICE_COMMANDS.iter().map(|s| s.to_string()));
         }
+        if self.cfg.network.is_some() && Policy::load(&self.cfg.state).keep_network_on {
+            all.push(control::NETWORK_KEEPALIVE.to_string());
+        }
         all.sort();
         all.dedup();
         all
@@ -407,6 +434,18 @@ impl Shared {
         // The console belongs to root while nobody is logged in (only then is there no helper to ask).
         info.at_login_window = Some(!self.helper_connected() && console_is_root());
         Message::DeviceInfo(Box::new(info))
+    }
+
+    /// Kept until a host is heard from again: sent into a connection that died with the network it would be lost.
+    fn take_notices(&self) -> Vec<Message> {
+        std::mem::take(&mut *self.notices.lock().unwrap())
+    }
+
+    fn keep_notice(&self, restored: network::Restored) {
+        let mut notices = self.notices.lock().unwrap();
+        notices.push(Message::DeviceNotice { kind: "network_restored".into(), detail: restored.detail, off_seconds: restored.off_seconds });
+        let extra = notices.len().saturating_sub(MAX_NOTICES);
+        notices.drain(..extra);
     }
 
     fn set_taken_control(&self, on: bool) {
@@ -435,7 +474,7 @@ impl Shared {
 
     #[allow(clippy::too_many_arguments)]
     fn start_capture_message(&self, id: &str, screen: bool, camera: bool, mic: bool, fps: Option<u32>, max_dimension: Option<u32>, preview: bool, sound: bool) -> ToHelper {
-        ToHelper::CaptureStart { session_id: id.to_string(), screen, camera, mic, fps, max_dimension, agent_clock_us: self.clock.now_us(), preview, sound }
+        ToHelper::CaptureStart { session_id: id.to_string(), screen, camera, mic, fps, max_dimension, agent_clock_us: self.clock.now_us(), preview, resume_after_user_stop: Policy::load(&self.cfg.state).resume_after_user_stop, sound }
     }
 }
 
@@ -537,6 +576,7 @@ pub async fn start(cfg: AgentConfig) -> Result<RunningAgent> {
         pair_request: Mutex::new(PairRequestState::default()),
         last_text: Mutex::new(HashMap::new()),
         levels: Mutex::new(None),
+        notices: Mutex::new(Vec::new()),
         info: Mutex::new(None),
         limiter: Mutex::new(CommandLimiter::default()),
         taken_control: AtomicBool::new(false),
@@ -572,6 +612,9 @@ pub async fn start(cfg: AgentConfig) -> Result<RunningAgent> {
                         let Ok((tcp, peer)) = r else { continue };
                         let shared = shared.clone();
                         let tls = tls.clone();
+                        if let Err(e) = transport::keep_alive(&tcp) {
+                            log(format!("no keepalive for {peer}: {e}"));
+                        }
                         tokio::spawn(async move {
                             if let Err(e) = handle_connection(shared, tls, tcp, peer).await {
                                 log(format!("connection from {peer}: {e}"));
@@ -600,6 +643,11 @@ pub async fn start(cfg: AgentConfig) -> Result<RunningAgent> {
         let l = helper_ipc::listen(&cfg.admin_socket)?;
         let shared = shared.clone();
         tasks.push(tokio::spawn(admin_loop(shared, l)));
+    }
+
+    // Comms watchdog: Wi-Fi switched off, disabled or dropped is put back (6.21).
+    if let Some(keeper) = cfg.network.clone() {
+        tasks.push(tokio::spawn(network_loop(shared.clone(), keeper, shutdown_rx.clone())));
     }
 
     // Link watchdog: a host that stays silent for 10 s ends the session (nobody is watching the screen any more).
@@ -642,6 +690,44 @@ pub async fn start(cfg: AgentConfig) -> Result<RunningAgent> {
     })
 }
 
+// ---- keeping the network on (6.21) ----
+
+async fn network_loop(shared: Arc<Shared>, keeper: NetworkKeeper, mut stop: watch::Receiver<bool>) {
+    let mut watchdog = network::Watchdog::default();
+    let mut ticks = tokio::time::interval(keeper.interval);
+    ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    loop {
+        tokio::select! {
+            _ = stop.changed() => break,
+            _ = ticks.tick() => {}
+        }
+        let keep_on = Policy::load(&shared.cfg.state).keep_network_on;
+        if !keep_on {
+            watchdog.step(0, &Default::default(), false);
+            continue;
+        }
+        let tool = keeper.tool.clone();
+        let Ok(Some(state)) = tokio::task::spawn_blocking(move || network::observe(tool.as_ref())).await else { continue };
+        let step = watchdog.step(shared.started.elapsed().as_secs(), &state, keep_on);
+        for action in step.actions {
+            let tool = keeper.tool.clone();
+            let (program, args) = action.command();
+            log(format!("network: {action:?}"));
+            match tokio::task::spawn_blocking(move || tool.run(program, &args)).await {
+                // `networksetup` reports some failures (a join, above all) in words with a success status.
+                Ok(Ok(said)) if !said.trim().is_empty() => log(format!("network: {}", said.trim())),
+                Ok(Err(why)) => log(format!("network: {why}")),
+                _ => {}
+            }
+        }
+        if let Some(restored) = step.restored {
+            log(format!("network: {} after {} s", restored.detail, restored.off_seconds));
+            shared.keep_notice(restored);
+            shared.advertise();
+        }
+    }
+}
+
 // ---- a TLS connection from a host ----
 
 type Tls = tokio_rustls::server::TlsStream<TcpStream>;
@@ -654,7 +740,7 @@ async fn recv_timeout<R: AsyncRead + Unpin>(r: &mut R, secs: Duration) -> io::Re
 }
 
 async fn send_msg<W: AsyncWrite + Unpin>(w: &mut W, m: &Message) -> io::Result<()> {
-    write_frame(w, &Frame::Text(m.to_json())).await
+    write_within(w, &Frame::Text(m.to_json())).await
 }
 
 async fn handle_connection(shared: Arc<Shared>, tls: tokio_rustls::TlsAcceptor, tcp: TcpStream, peer: std::net::SocketAddr) -> Result<()> {
@@ -910,6 +996,8 @@ async fn handle_control(shared: Arc<Shared>, stream: Tls, fp: String, host_name:
                 if let Some(old) = other {
                     old.kick.notify_one();
                 }
+                // Before the new link's media can open, so only the old ones hear it.
+                let _ = shared.bus.send(Bus::LinkReset(fp.clone()));
                 *c = Some(ActiveControl { conn_id, fp: fp.clone(), tx: out_tx.clone(), kick: kick.clone(), host_name, interface });
                 None
             }
@@ -985,7 +1073,7 @@ async fn handle_control(shared: Arc<Shared>, stream: Tls, fp: String, host_name:
     while result.is_ok() {
         tokio::select! {
             _ = watchdog.tick() => {
-                if shared.now_ms().saturating_sub(last_rx_ms) > shared.cfg.link_silence_limit.as_millis() as u64 {
+                if link_silent(shared.now_ms(), last_rx_ms, shared.cfg.link_silence_limit) {
                     send_msg(&mut wr, &Message::error("silent", "no message from the host; treating the link as lost", true)).await.ok();
                     silent = true;
                     break;
@@ -1033,6 +1121,9 @@ async fn handle_control(shared: Arc<Shared>, stream: Tls, fp: String, host_name:
         // A silent link was lost when it went quiet, not when we noticed.
         let lost_at = if silent { last_rx_ms } else { shared.now_ms() };
         shared.watch.lock().unwrap().link_lost(lost_at);
+        if silent {
+            let _ = shared.bus.send(Bus::LinkReset(fp.clone()));
+        }
         // A preview has nobody to show it to: it ends now. With a session running, the 10 s rule decides; without one
         // nothing should stay held for a host that left.
         if shared.preview_session() {
@@ -1066,7 +1157,11 @@ fn on_control_text(shared: &Arc<Shared>, text: &str, t2: u64) -> Vec<Message> {
         return vec![Message::error("invalid", &why, false)];
     }
     match msg {
-        Message::ClockPing { id, t1 } => vec![Message::ClockPong { id, t1, t2, t3: shared.clock.now_us() }],
+        Message::ClockPing { id, t1 } => {
+            let mut replies = vec![Message::ClockPong { id, t1, t2, t3: shared.clock.now_us() }];
+            replies.extend(shared.take_notices()); // a ping proves the link works
+            replies
+        }
         Message::ClockPong { .. } => vec![],
         Message::SessionStart { session_id, screen, camera, mic, fps, max_dimension, preview, sound } => {
             let mut replies = start_session(shared, session_id, screen, camera, mic, fps, max_dimension, preview, sound);
@@ -1243,18 +1338,25 @@ fn start_session(
     preview: bool,
     sound: bool,
 ) -> Vec<Message> {
-    let host_fp = match shared.control.lock().unwrap().as_ref() {
-        Some(c) => c.fp.clone(),
+    let (host_fp, conn) = match shared.control.lock().unwrap().as_ref() {
+        Some(c) => (c.fp.clone(), c.conn_id),
         None => return vec![],
     };
-    let running = shared.session.lock().unwrap().as_ref().map(|c| (c.id.clone(), c.preview, c.streams.clone()));
+    let running = shared.session.lock().unwrap().as_mut().map(|c| {
+        // Its own host on a newer link: what an older link left running is not in the way.
+        let left_over = c.host_fp == host_fp && c.conn != conn;
+        if left_over && c.id == id && c.preview == preview {
+            c.conn = conn;
+        }
+        (c.id.clone(), c.preview, c.streams.clone(), left_over)
+    });
     let mut replaces = false;
-    if let Some((cur, cur_preview, streams)) = running {
+    if let Some((cur, cur_preview, streams, left_over)) = running {
         if cur == id && cur_preview == preview {
             return vec![Message::SessionStarted { session_id: id, streams, t_agent_us: shared.clock.now_us() }];
         }
         // Only a preview gives way, and only to a real session or to another preview.
-        if !cur_preview {
+        if !cur_preview && !left_over {
             return vec![Message::error("session_active", "another session is running on this device", false)];
         }
         replaces = true;
@@ -1303,7 +1405,7 @@ fn start_session(
     streams.push(StreamKind::Talk);
 
     shared.watch.lock().unwrap().session_started(&host_fp);
-    *session = Some(Session { id: id.clone(), host_fp, streams: streams.clone(), preview });
+    *session = Some(Session { id: id.clone(), host_fp, streams: streams.clone(), preview, conn });
     drop(session);
     shared.send_to_helper(&shared.start_capture_message(&id, screen, camera, mic, fps, max_dimension, preview, sound));
 
@@ -1326,7 +1428,7 @@ async fn handle_media_out(shared: Arc<Shared>, stream: Tls, fp: String, kind: St
     // What the host needs before the first frame: the latest config, then a key frame.
     let latest = shared.last_text.lock().unwrap().get(&kind).cloned();
     if let Some(t) = latest {
-        write_frame(&mut wr, &Frame::Text(t.to_json())).await?;
+        write_within(&mut wr, &Frame::Text(t.to_json())).await?;
     }
     if !kind.is_audio() {
         shared.send_to_helper(&ToHelper::Keyframe { stream: kind });
@@ -1359,8 +1461,8 @@ async fn media_out_loop(
     loop {
         tokio::select! {
             item = media_rx.recv() => match item {
-                Ok(MediaItem::Frame(s, bytes)) if s == which => write_frame(wr, &Frame::Binary((*bytes).clone())).await?,
-                Ok(MediaItem::Text(k, t)) if k == kind => write_frame(wr, &Frame::Text(t.to_json())).await?,
+                Ok(MediaItem::Frame(s, bytes)) if s == which => write_within(wr, &Frame::Binary((*bytes).clone())).await?,
+                Ok(MediaItem::Text(k, t)) if k == kind => write_within(wr, &Frame::Text(t.to_json())).await?,
                 Ok(_) => {}
                 // The host is not keeping up: frames were dropped, so the picture needs a fresh start.
                 Err(broadcast::error::RecvError::Lagged(_)) => {
@@ -1370,14 +1472,14 @@ async fn media_out_loop(
             },
             b = bus.recv() => match b {
                 Ok(Bus::SessionEnded) | Ok(Bus::Shutdown) => return Ok(()),
-                Ok(Bus::Revoked(f)) if f == fp => return Ok(()),
+                Ok(Bus::Revoked(f) | Bus::LinkReset(f)) if f == fp => return Ok(()),
                 _ => {}
             },
             inb = in_rx.recv() => match inb {
                 None | Some(None) => return Ok(()),
                 Some(Some(Frame::Text(t))) => match MediaText::from_json(&t) {
                     Some(MediaText::Keyframe {}) | Some(MediaText::Restart {}) => { shared.send_to_helper(&ToHelper::Keyframe { stream: kind }); }
-                    Some(MediaText::Ping {}) => write_frame(wr, &Frame::Text(MediaText::Pong {}.to_json())).await?,
+                    Some(MediaText::Ping {}) => write_within(wr, &Frame::Text(MediaText::Pong {}.to_json())).await?,
                     Some(MediaText::Bye { .. }) => return Ok(()),
                     _ => {}
                 },
@@ -1408,7 +1510,7 @@ async fn handle_talk(shared: Arc<Shared>, stream: Tls, fp: String, session_id: O
         tokio::select! {
             b = bus.recv() => match b {
                 Ok(Bus::SessionEnded) | Ok(Bus::Shutdown) => break,
-                Ok(Bus::Revoked(f)) if f == fp => break,
+                Ok(Bus::Revoked(f) | Bus::LinkReset(f)) if f == fp => break,
                 _ => {}
             },
             inb = in_rx.recv() => match inb {
@@ -1423,7 +1525,7 @@ async fn handle_talk(shared: Arc<Shared>, stream: Tls, fp: String, session_id: O
                 }
                 Some(Some(Frame::Text(t))) => {
                     if let Some(MediaText::Ping {}) = MediaText::from_json(&t) {
-                        write_frame(&mut wr, &Frame::Text(MediaText::Pong {}.to_json())).await?;
+                        write_within(&mut wr, &Frame::Text(MediaText::Pong {}.to_json())).await?;
                     }
                 }
             },
@@ -1456,7 +1558,7 @@ async fn handle_helper(shared: Arc<Shared>, sock: tokio::net::UnixStream) -> Res
     let (tx, mut rx) = mpsc::unbounded_channel::<Frame>();
     let writer = tokio::spawn(async move {
         while let Some(f) = rx.recv().await {
-            if write_frame(&mut wr, &f).await.is_err() {
+            if write_within(&mut wr, &f).await.is_err() {
                 break;
             }
         }
@@ -1468,7 +1570,7 @@ async fn handle_helper(shared: Arc<Shared>, sock: tokio::net::UnixStream) -> Res
     shared.taken_control.store(false, Ordering::SeqCst);
     shared.levels.lock().unwrap().take(); // the new helper says its own
     my_tx.send(Frame::Text(ToHelper::ServiceHello { v: helper_ipc::IPC_VERSION }.to_json()))?;
-    shared.send_to_host(Message::DeviceConnected { device: "helper".into(), detail: None });
+    shared.send_to_host(Message::DeviceConnected { device: "helper".into(), detail: None, code: None });
     shared.send_to_host(shared.status_message());
 
     // A helper that comes back mid-session picks the capture up again. It is told about this Mac after the capture
@@ -1511,7 +1613,7 @@ async fn handle_helper(shared: Arc<Shared>, sock: tokio::net::UnixStream) -> Res
         if shared.levels.lock().unwrap().take().is_some() {
             shared.send_to_host(Message::DeviceLevels { volume: None, muted: None, brightness: None });
         }
-        shared.send_to_host(Message::DeviceLost { device: "helper".into(), reason: "the session helper disconnected".into() });
+        shared.send_to_host(Message::DeviceLost { device: "helper".into(), reason: "the session helper disconnected".into(), code: None, resuming: false });
         shared.send_to_host(shared.status_message());
         shared.info.lock().unwrap().take();
         shared.taken_control.store(false, Ordering::SeqCst);
@@ -1527,11 +1629,14 @@ fn on_helper_message(shared: &Arc<Shared>, m: FromHelper) {
                 h.capabilities = capabilities;
             }
         }
-        FromHelper::CaptureState { device, status, detail } => match status {
-            CaptureStatus::Running => shared.send_to_host(Message::DeviceConnected { device, detail }),
+        FromHelper::CaptureState { device, status, detail, code, resuming } => match status {
+            CaptureStatus::Running => shared.send_to_host(Message::DeviceConnected { device, detail, code }),
             other => {
                 let reason = detail.unwrap_or_else(|| format!("{other:?}").to_lowercase());
-                shared.send_to_host(Message::DeviceLost { device, reason });
+                if let Some(c) = &code {
+                    log(format!("{device} stopped by itself ({c}){}", if resuming { ", starting it again" } else { "" }));
+                }
+                shared.send_to_host(Message::DeviceLost { device, reason, code, resuming });
             }
         },
         FromHelper::StreamText { stream, text } => {
@@ -1683,6 +1788,16 @@ pub async fn admin_request(socket: &std::path::Path, cmd: &str, host: Option<&st
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_link_is_dropped_only_after_the_whole_silence_limit() {
+        let limit = DEFAULT_LINK_SILENCE;
+        assert!(!link_silent(1_000, 1_000, limit));
+        assert!(!link_silent(6_000, 1_000, limit), "exactly the limit");
+        assert!(link_silent(6_001, 1_000, limit));
+        assert!(!link_silent(500, 1_000, limit), "a clock read before the last message");
+        assert!(DEFAULT_LINK_SILENCE + WRITE_LIMIT <= Duration::from_secs(15), "even a stuck write is noticed in about 15 s");
+    }
 
     #[test]
     fn ten_seconds_of_link_loss_ends_the_session_once() {

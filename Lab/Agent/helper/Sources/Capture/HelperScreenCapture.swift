@@ -18,10 +18,11 @@ import CoreMedia
 import Foundation
 import ScreenCaptureKit
 
-final class HelperScreenCapture: NSObject, PictureSource, SCStreamOutput, SCStreamDelegate {
+final class HelperScreenCapture: NSObject, PictureSource, SCStreamOutput, SCStreamDelegate, InterruptibleSource {
     static let permissionMessage = "Screen Recording is off for Greenroom Lab Helper. Allow it in System Settings \u{2192} Privacy & Security \u{2192} Screen & System Audio Recording."
 
     private let excludingWindow: () -> UInt32?
+    var onInterrupt: ((CaptureInterruption, String) -> Void)?
     private var stream: SCStream?
     private let queue = DispatchQueue(label: "greenroom.lab.helper.screen", qos: .userInteractive)
     private let lock = NSLock()
@@ -42,7 +43,7 @@ final class HelperScreenCapture: NSObject, PictureSource, SCStreamOutput, SCStre
     private func run(maxDimension: Int?, fps: Int) async {
         let content: SCShareableContent
         do { content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true) }
-        catch { onState?(.denied, Self.permissionMessage); return }
+        catch { Self.reportStartError(error, what: "screen", to: onState); return }
         guard let display = content.displays.first(where: { $0.displayID == (displayID ?? CGMainDisplayID()) }) ?? content.displays.first else {
             onState?(.unavailable, "No screen was found to capture."); return
         }
@@ -72,7 +73,7 @@ final class HelperScreenCapture: NSObject, PictureSource, SCStreamOutput, SCStre
             try stream.addStreamOutput(self, type: .screen, sampleHandlerQueue: queue)
             try await stream.startCapture()
         } catch {
-            onState?(CGPreflightScreenCaptureAccess() ? .unavailable : .denied, CGPreflightScreenCaptureAccess() ? "The screen could not be captured: \(error.localizedDescription)" : Self.permissionMessage)
+            Self.reportStartError(error, what: "screen", to: onState)
             return
         }
         lock.lock()
@@ -99,6 +100,22 @@ final class HelperScreenCapture: NSObject, PictureSource, SCStreamOutput, SCStre
 
     func stream(_ stream: SCStream, didStopWithError error: Error) {
         lock.lock(); let was = wanted; lock.unlock()
-        if was { onState?(.unavailable, "The screen capture stopped: \(error.localizedDescription)") }
+        guard was else { return }
+        let why = "The screen capture stopped: \(error.localizedDescription)"
+        if let onInterrupt { onInterrupt(Self.kind(of: error), why) } else { onState?(.unavailable, why) }
+    }
+
+    /// Only a refused permission is `.denied`; anything else is worth another try.
+    static func reportStartError(_ error: Error, what: String, to onState: ((HelperCaptureStatus, String?) -> Void)?) {
+        let e = error as NSError
+        let refused = e.domain == SCStreamErrorDomain && e.code == SCStreamError.Code.userDeclined.rawValue
+        if refused || !CGPreflightScreenCaptureAccess() { onState?(.denied, permissionMessage) }
+        else { onState?(.unavailable, "The \(what) could not be captured: \(error.localizedDescription)") }
+    }
+
+    /// The menu bar's "Stop Sharing" arrives as `userStopped`.
+    static func kind(of error: Error) -> CaptureInterruption {
+        let e = error as NSError
+        return e.domain == SCStreamErrorDomain && e.code == SCStreamError.Code.userStopped.rawValue ? .userStopped : .failed
     }
 }

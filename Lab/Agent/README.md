@@ -43,6 +43,7 @@ Lab/Agent/helper/build.sh          # pairing-ffi (universal .a + test oracle), h
 | `clock` | monotonic stamps; ping/pong offset estimation (min-RTT sample) |
 | `discovery` | Bonjour `_greenroomlab._tcp` advert (opaque id + name only) on the normal network |
 | `helper_ipc` | Unix-socket protocol to the session helper (the Swift side is `helper/`; `tests/fixtures/helper_ipc.json` keeps them in step) |
+| `network` | the comms watchdog that keeps Wi-Fi on (pure decisions, and the `networksetup` words) |
 | `control` | machine controls: command names and checks, rate limits, confirm tokens, the service's power commands, the MAC address |
 | `service` | LaunchDaemon / LaunchAgent plists, install and uninstall plans |
 | `commands` | `Command` / `CommandRunner` for `launchctl` and `ditto` (recording runner for tests, system runner for install) |
@@ -69,6 +70,7 @@ grlab install   [--name "Lab Mac 1"] [--dry-run]                       # sudo; L
 grlab pair                                                             # fallback: prints a 6-digit code (normally the host's Pair button shows it on screen)
 grlab status
 grlab unpair "Control room A"                                          # by name, id or fingerprint
+grlab config
 grlab logs [-n 100]
 grlab update    [--version X.Y.Z] [--dry-run]                          # sudo; newest release by default, rolls back if it does not start
 grlab uninstall [--dry-run] [--purge]                                  # sudo; stops both jobs, removes the files
@@ -86,6 +88,13 @@ grlab --user status
 
 `install --dry-run` and `uninstall --dry-run` print both plists and every command and change nothing.
 `--name` is advertised in Bonjour: set it to something you are happy to broadcast on the lab LAN (the default is the Mac's name).
+
+**Stop Sharing.** By default the screen and sound are started again after someone presses "Stop Sharing" in the menu bar
+(PROTOCOL.md 6.20). To leave them stopped, put `resume_after_user_stop = false` in
+`/Library/Application Support/Greenroom Lab Agent/config` (needs sudo; read at the next session).
+
+**Wi-Fi is kept on.** The service turns Wi-Fi back on when it is switched off or disabled and rejoins the last network
+(PROTOCOL.md 6.21). Tell whoever uses the Mac. `keep_network_on = false` in the same file turns it off; `grlab config` shows both.
 
 ## The other pieces in this folder
 

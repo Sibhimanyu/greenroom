@@ -18,6 +18,7 @@ use labagent::identity::Identity;
 use labagent::media::{self, encode_frame, FrameKind, MediaText};
 use labagent::protocol::*;
 use labagent::trust::TrustStore;
+use labagent::network::{NetworkKeeper, NetworkTool};
 use tokio::net::UnixStream;
 
 struct Lab {
@@ -35,10 +36,15 @@ async fn lab() -> Lab {
 
 /// `power`: what runs sleep, restart and shut down (only ever a recorder here).
 async fn lab_with(power: Option<PowerRunner>) -> Lab {
+    lab_full(power, None).await
+}
+
+async fn lab_full(power: Option<PowerRunner>, network: Option<NetworkKeeper>) -> Lab {
     let dir = tempfile::tempdir().unwrap();
     let state = StateDir::new(dir.path());
     let mut cfg = AgentConfig::loopback(state.clone());
     cfg.power = power;
+    cfg.network = network;
     let (admin, helper_sock) = (cfg.admin_socket.clone(), cfg.helper_socket.clone());
     let agent = agent::start(cfg).await.unwrap();
     let addr = agent.local_addr;
@@ -864,7 +870,7 @@ async fn a_preview_is_screen_only_logs_nothing_and_gives_way_to_a_real_session()
     // Input from the helper never reaches the host, and nothing is drawn or controlled.
     let click = Message::InputEvent { t: 1, kind: InputKind::Click, x: Some(0.5), y: Some(0.5), button: Some(MouseButton::Left), key: None, down: None, modifiers: vec![] };
     helper.send(Frame::Text(FromHelper::Relay { message: click.clone() }.to_json())).await;
-    helper.send(Frame::Text(FromHelper::Relay { message: Message::DeviceConnected { device: "screen".into(), detail: None } }.to_json())).await;
+    helper.send(Frame::Text(FromHelper::Relay { message: Message::DeviceConnected { device: "screen".into(), detail: None, code: None } }.to_json())).await;
     let mut seen_input = false;
     c.recv_until(|m| {
         seen_input |= matches!(m, Message::InputEvent { .. });
@@ -991,5 +997,112 @@ async fn permissions_ask_is_listed_checked_and_forwarded_to_the_helper() {
     let done = CommandOutcome { request_id: "r3".into(), name: "permissions.ask".into(), ok: true, text: Some("prompted".into()), ..Default::default() };
     helper.send(Frame::Text(FromHelper::Relay { message: Message::CommandResult(Box::new(done)) }.to_json())).await;
     assert_eq!(outcome(&mut c, "r3").await.text.as_deref(), Some("prompted"));
+    l.agent.shutdown().await;
+}
+
+// ---- a stream that stopped by itself (PROTOCOL.md 6.20) ----
+
+#[tokio::test]
+async fn a_stopped_share_is_named_resumed_and_follows_the_policy_file() {
+    let l = lab().await;
+    let mut helper = FakeHelper::connect(&l).await;
+    let h = host("Control room A");
+    let peer = pair_host(&l, &h).await;
+    let mut c = control(&l, &h, &peer.fingerprint).await;
+    assert!(matches!(c.recv().await.unwrap(), Some(Message::Hello { .. })));
+    helper.send(Frame::Text(FromHelper::Controls { controls: vec!["capture.autoresume".into()] }.to_json())).await;
+    c.recv_until(|m| matches!(m, Message::Status { capabilities, .. } if capabilities.iter().any(|x| x == "capture.autoresume")).then_some(())).await.unwrap();
+
+    c.send(&start("s1", false)).await.unwrap();
+    let capture = helper.next_text_matching("capture.start").await;
+    assert!(!capture.contains("resume_after_user_stop"), "on is left out: {capture}");
+
+    let why = "The screen capture stopped: The user stopped the stream";
+    helper.send(Frame::Text(r#"{"type":"capture.state","device":"screen","status":"unavailable","detail":"The screen capture stopped: The user stopped the stream","code":"user_stopped","resuming":true}"#.into())).await;
+    let lost = c.recv_until(|m| matches!(m, Message::DeviceLost { .. }).then(|| m.clone())).await.unwrap();
+    assert_eq!(lost, Message::DeviceLost { device: "screen".into(), reason: why.into(), code: Some("user_stopped".into()), resuming: true });
+    helper.send(Frame::Text(r#"{"type":"capture.state","device":"screen","status":"running","detail":"Display 1","code":"resumed"}"#.into())).await;
+    let back = c.recv_until(|m| matches!(m, Message::DeviceConnected { device, .. } if device == "screen").then(|| m.clone())).await.unwrap();
+    assert_eq!(back.to_json(), r#"{"type":"device.connected","device":"screen","detail":"Display 1","code":"resumed"}"#);
+
+    // The policy is read again at the next start.
+    std::fs::write(l._dir.path().join("config"), "resume_after_user_stop = false\n").unwrap();
+    c.send(&Message::SessionStop { session_id: "s1".into() }).await.unwrap();
+    helper.next_text_matching("capture.stop").await;
+    c.send(&start("s2", false)).await.unwrap();
+    let capture: serde_json::Value = serde_json::from_str(&helper.next_text_matching("capture.start").await).unwrap();
+    assert_eq!(capture["resume_after_user_stop"], false);
+    l.agent.shutdown().await;
+}
+
+// ---- keeping Wi-Fi on (PROTOCOL.md 6.21) ----
+
+/// A Mac whose Wi-Fi is off until told otherwise; records what would have been run.
+#[derive(Default)]
+struct FakeWifi {
+    on: std::sync::atomic::AtomicBool,
+    ran: std::sync::Mutex<Vec<String>>,
+}
+
+impl NetworkTool for FakeWifi {
+    fn run(&self, _program: &str, args: &[String]) -> Result<String, String> {
+        use std::sync::atomic::Ordering::SeqCst;
+        let on = self.on.load(SeqCst);
+        Ok(match args[0].as_str() {
+            "-listallhardwareports" => "Hardware Port: Wi-Fi\nDevice: en0\n".into(),
+            "-listnetworkserviceorder" => "(1) Wi-Fi\n(Hardware Port: Wi-Fi, Device: en0)\n".into(),
+            "-getairportpower" => format!("Wi-Fi Power (en0): {}\n", if on { "On" } else { "Off" }),
+            "-setairportpower" => {
+                self.ran.lock().unwrap().push(args.join(" "));
+                self.on.store(true, SeqCst);
+                String::new()
+            }
+            "en0" => "\tstatus: active\n".into(),
+            _ => String::new(),
+        })
+    }
+}
+
+#[tokio::test]
+async fn wifi_is_turned_back_on_and_the_host_hears_of_it_at_its_next_ping() {
+    let wifi = std::sync::Arc::new(FakeWifi::default());
+    let l = lab_full(None, Some(NetworkKeeper { tool: wifi.clone(), interval: std::time::Duration::from_millis(30) })).await;
+    let h = host("Control room A");
+    let peer = pair_host(&l, &h).await;
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await; // the outage is over before the host is back
+    assert_eq!(*wifi.ran.lock().unwrap(), ["-setairportpower en0 on"]);
+    let mut c = control(&l, &h, &peer.fingerprint).await;
+    match c.recv().await.unwrap() {
+        Some(Message::Hello { capabilities, .. }) => assert!(capabilities.iter().any(|x| x == "network.keepalive"), "{capabilities:?}"),
+        m => panic!("{m:?}"),
+    }
+    c.send(&Message::ClockPing { id: 1, t1: 1 }).await.unwrap();
+    let notice = c.recv_until(|m| matches!(m, Message::DeviceNotice { .. }).then(|| m.clone())).await.unwrap();
+    assert!(matches!(&notice, Message::DeviceNotice { kind, detail, .. } if kind == "network_restored" && detail == "Wi-Fi was turned off; turned back on"), "{notice:?}");
+    l.agent.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_host_that_comes_back_on_a_new_link_starts_fresh_and_its_old_media_is_closed() {
+    let l = lab().await;
+    let mut helper = FakeHelper::connect(&l).await;
+    let h = host("Control room A");
+    let peer = pair_host(&l, &h).await;
+    let mut old = control(&l, &h, &peer.fingerprint).await;
+    assert!(matches!(old.recv().await.unwrap(), Some(Message::Hello { .. })));
+    old.send(&start("s1", false)).await.unwrap();
+    old.recv_until(|m| matches!(m, Message::SessionStarted { .. }).then_some(())).await.unwrap();
+    helper.next_text_matching("capture.start").await;
+    let mut media = Connection::connect(l.addr, &h, Some(&peer.fingerprint), StreamKind::Talk, Some("s1")).await.unwrap();
+    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+
+    // The old link is still half-open (never closed) when the same host connects again.
+    let mut new = control(&l, &h, &peer.fingerprint).await;
+    assert!(matches!(new.recv().await.unwrap(), Some(Message::Hello { .. })));
+    assert!(tokio::time::timeout(std::time::Duration::from_secs(2), media.recv_frame()).await.expect("old media is closed").map_or(true, |f| f.is_none()));
+    new.send(&start("s2", false)).await.unwrap();
+    let first = new.recv_until(|m| matches!(m, Message::SessionStopped { .. } | Message::SessionStarted { .. } | Message::Error { .. }).then(|| m.clone())).await.unwrap();
+    assert_eq!(first, Message::SessionStopped { session_id: "s1".into(), reason: EndReason::Replaced });
+    new.recv_until(|m| matches!(m, Message::SessionStarted { session_id, .. } if session_id == "s2").then_some(())).await.unwrap();
     l.agent.shutdown().await;
 }

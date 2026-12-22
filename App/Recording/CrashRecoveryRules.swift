@@ -143,6 +143,8 @@ struct LayerFileFact: Equatable {
     var name: String
     /// Nil when the file could not be read.
     var seconds: Double?
+    /// The picture's size, asked only for the meeting's files (R148), whose sizes differ from the canvas.
+    var size: LayerSize? = nil
 }
 
 enum LayerRecovery {
@@ -175,6 +177,28 @@ enum LayerRecovery {
         return parts
     }
 
+    /// R148: `person-<id>.mp4` -> id.
+    static func personID(file: String) -> UInt32? {
+        guard file.hasPrefix("person-"), file.hasSuffix(".mp4") else { return nil }
+        return UInt32(file.dropFirst("person-".count).dropLast(".mp4".count))
+    }
+
+    /// R148: the people whose files are there, in the order their first `on` event came (then by id), named by the
+    /// last `personName` event for them. A file with no readable picture is listed as failed and kept.
+    private static func people(files: [LayerFileFact], events: [LayerEvent],
+                               info: (LayerFileFact) -> LayerTrackInfo) -> [PersonLayerTrack] {
+        var names: [UInt32: String] = [:], order: [UInt32: Int] = [:]
+        for event in events {
+            guard case .number(let n)? = event.fields["id"] else { continue }
+            let id = UInt32(n)
+            if event.type == MeetingLayerEvents.personName, case .string(let name)? = event.fields["name"] { names[id] = name }
+            if event.type == MeetingLayerEvents.person, order[id] == nil { order[id] = order.count }
+        }
+        return files.compactMap { file in personID(file: file.name).map { (id: $0, file: file) } }
+            .sorted { (order[$0.id] ?? .max, $0.id) < (order[$1.id] ?? .max, $1.id) }
+            .map { PersonLayerTrack(id: $0.id, name: names[$0.id] ?? "", info: info($0.file)) }
+    }
+
     /// The same document a normal end writes, from the live lines and what the files show.
     /// Nil when there is no canvas size to be had: the live file is then left as it is.
     static func document(take: String, lines: [LayerEvent], files: [LayerFileFact],
@@ -198,7 +222,7 @@ enum LayerRecovery {
             let ok = (f.seconds ?? 0) > 0
             // A layer the app had stopped part way (low disk) reads fine but ends well before the take.
             let short = ok && takeSeconds.map { (f.seconds ?? 0) < $0 - shortBySeconds } ?? false
-            return LayerTrackInfo(file: f.name, codec: codec, alpha: alpha, size: canvas,
+            return LayerTrackInfo(file: f.name, codec: codec, alpha: alpha, size: f.size ?? canvas,
                                   status: short ? "short" : (ok ? "ok" : "failed"),
                                   reason: ok ? nil : "the app stopped before this file could be read",
                                   maskFile: mask, seconds: f.seconds)
@@ -217,6 +241,15 @@ enum LayerRecovery {
         } else if let plain = fact(LayerStore.camera2Name) {
             doc.tracks.camera2 = info(plain, codec: LayerEncoderRules.cameraPlain.codec.rawValue, alpha: false,
                                       mask: LayerStore.mask2Name)
+        }
+        let people = people(files: files, events: ordered) {
+            var f = $0
+            f.size = f.size ?? MeetingLayerEvents.personSize
+            return info(f, codec: LayerEncoderRules.person(0).codec.rawValue, alpha: nil, mask: nil)
+        }
+        if !people.isEmpty { doc.tracks.people = people }
+        if let share = fact(MeetingLayerEvents.shareFile) {
+            doc.tracks.share = info(share, codec: LayerEncoderRules.share.codec.rawValue, alpha: nil, mask: nil)
         }
         return doc
     }

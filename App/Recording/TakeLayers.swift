@@ -5,6 +5,9 @@
 //  A take's layers (docs/specs/recording-layers.md): the screen as a plate, the camera with the person
 //  in its alpha, and the layout timeline, all lined up with the MP4.
 //
+//  A meeting take also saves each other person and the screen someone else shares (studio-recording R148):
+//  `MeetingTakeLayers`, made here at the first tick of a meeting.
+//
 //  Two serial queues, one per layer, and never the render queue or the recorder's writer queue. The
 //  recorder calls `offer` from its own queue for every composed tick; `offer` only decides (drop, repeat
 //  or encode, `LayerFrameGate`) and hands the work to a layer queue, with at most two pictures waiting on
@@ -39,12 +42,12 @@ final class TakeLayers {
         /// How many of the oldest latencies were let go (the list is trimmed so a long take stays small).
         var latencyBase = 0
         var latencyCount: Int { latencyBase + latencies.count }
-        fileprivate mutating func add(latency: Double) {
+        mutating func add(latency: Double) {
             latencies.append(latency)
             if latencies.count > TakeLayers.maxLatencies { latencies.removeFirst(TakeLayers.maxLatencies / 2); latencyBase += TakeLayers.maxLatencies / 2 }
         }
-        fileprivate var inFlight = 0
-        fileprivate var haveLast = false
+        var inFlight = 0
+        var haveLast = false
     }
 
     struct Summary {
@@ -52,6 +55,9 @@ final class TakeLayers {
         var camera: LayerStats
         /// Nil when the take never had a second camera picture.
         var camera2: LayerStats?
+        /// R148: a meeting take's other people and the screen someone else shared.
+        var people: [PersonLayerTrack] = []
+        var share: LayerTrackInfo?
         var format: LayerCameraFormat?
         /// False when nothing was written and the folder was removed.
         var kept: Bool
@@ -70,6 +76,9 @@ final class TakeLayers {
     private let screenQueue = DispatchQueue(label: "greenroom.layers.screen", qos: .userInitiated)
     private let camera1: CameraLayerWriter
     private let camera2: CameraLayerWriter
+    /// R148: made at the first tick of a meeting; under `lock`.
+    private var meeting: MeetingTakeLayers?
+    private let mp4Drops: () -> Int
 
     // Under `lock`.
     private let lock = NSLock()
@@ -100,8 +109,10 @@ final class TakeLayers {
     /// `notify` is called once, when a layer stops before the take does.
     init(folder: URL, takeName: String, canvas: CGSize, frameRate: Int,
          freeBytes: @escaping () -> Int64?, log: @escaping (String) -> Void,
-         notify: @escaping (String) -> Void = { _ in }) {
+         notify: @escaping (String) -> Void = { _ in },
+         mp4Drops: @escaping () -> Int = { 0 }) {
         self.notify = notify
+        self.mp4Drops = mp4Drops
         self.folder = folder
         self.takeName = takeName
         self.canvas = canvas
@@ -156,6 +167,28 @@ final class TakeLayers {
     func noteHandOffDrop() {
         lock.lock(); screenStats.dropped += 1; lock.unlock()
         camera1.noteDrop(); camera2.noteDrop()
+        meetingLayers?.noteHandOffDrop()
+    }
+
+    private var meetingLayers: MeetingTakeLayers? { lock.lock(); defer { lock.unlock() }; return meeting }
+
+    /// R148: the other people and the share. Nothing outside a meeting.
+    private func offerMeeting(_ pictures: MeetingLayerPictures?, mapped: CMTime?, first: CMTime?) {
+        var writers = meetingLayers
+        if writers == nil, pictures != nil {
+            let made = MeetingTakeLayers(folder: folder, frameRate: frameRate, mp4Drops: mp4Drops,
+                                         note: { [weak self] type, fields, t in self?.note(type, fields: fields, at: t) },
+                                         log: log)
+            made.onFailure = { [weak self] in self?.tell(LayerRules.failedNotice) }
+            made.onShed = { [weak self] in self?.notify(LayerRules.peopleShedNotice) }
+            lock.lock()
+            meeting = made
+            let lowDisk = lowDiskLogged
+            lock.unlock()
+            if lowDisk { made.stopShort(reason: "under 2 GB of disk is left") }
+            writers = made
+        }
+        writers?.offer(pictures, mapped: mapped, first: first)
     }
 
     /// One composed tick. Any queue; cheap. `mapped` is the tick's time moved back by the pauses, nil inside a pause.
@@ -178,6 +211,7 @@ final class TakeLayers {
         camera2.offer(.init(camera: f.camera2, stamp: nil, identity: f.camera2.map { ObjectIdentifier($0) }, mask: f.camera2Mask,
                             showsCamera: f.camera2 != nil, alphaMode: f.camera2Mask != nil ? "cutout" : "none"),
                       mapped: mapped, first: first)
+        offerMeeting(f.meeting, mapped: mapped, first: first)
 
         lock.lock()
         let screenOn = screenStats.failure == nil
@@ -323,6 +357,7 @@ final class TakeLayers {
         tell(LayerRules.lowDiskNotice)
         screenQueue.async { [self] in closeScreen() }
         camera1.stopShort(reason: "under 2 GB of disk is left"); camera2.stopShort(reason: "under 2 GB of disk is left")
+        meetingLayers?.stopShort(reason: "under 2 GB of disk is left")
     }
 
     // MARK: Numbers for the cost line and the harness
@@ -333,6 +368,9 @@ final class TakeLayers {
     }
 
     func camera2Stats() -> LayerStats { camera2.stats }
+
+    /// R148: the people files and the share's, one set of numbers each. Empty outside a meeting.
+    func meetingStats() -> [LayerStats] { meetingLayers?.stats ?? [] }
 
     /// Bytes on disk so far in the layers folder.
     var bytesOnDisk: Int64 {
@@ -349,6 +387,8 @@ final class TakeLayers {
         let early = await withCheckedContinuation { c in screenQueue.async { [self] in c.resume(returning: screenCloses) } }
         for close in early { _ = await close.value }
         await camera1.drain(); await camera2.drain()
+        // R148: the people and the share end at the take's own end, beside the others.
+        async let meetingResult = meetingLayers?.finish()
         let screenEncoders = [screenEncoder].compactMap { $0 }
         let encoders = screenEncoders + camera1.encoders + camera2.encoders
         await withTaskGroup(of: Void.self) { group in
@@ -356,6 +396,7 @@ final class TakeLayers {
         }
         for e in screenEncoders { if let why = e.failure { failScreen(why) } }
         camera1.noteFinished(); camera2.noteFinished()
+        let others = await meetingResult
 
         lock.lock()
         let screen = screenStats
@@ -365,9 +406,10 @@ final class TakeLayers {
         let camera = camera1.stats
         let two: LayerStats? = camera2.stats.frames > 0 || camera2.stats.failure != nil ? camera2.stats : nil
 
-        let wrote = screen.frames + camera.frames + (two?.frames ?? 0)
+        let wrote = screen.frames + camera.frames + (two?.frames ?? 0) + (others?.frames ?? 0)
         // A take whose layers all failed still says so in `layers.json` (R64.4); only an empty, unfailed one goes.
-        let anyFailure = screen.failure != nil || camera.failure != nil || two?.failure != nil   // short ones have a reason too
+        let anyFailure = screen.failure != nil || camera.failure != nil || two?.failure != nil
+            || others?.failed == true   // short ones have a reason too
         guard wrote > 0 || anyFailure else {
             try? FileManager.default.removeItem(at: folder)
             return Summary(screen: screen, camera: camera, camera2: two, format: camera1.chosenFormat, kept: false)
@@ -382,11 +424,14 @@ final class TakeLayers {
             startOffset: 0, seconds: screen.seconds)
         doc.tracks.camera = camera1.track(fallbackSize: size)
         if two != nil { doc.tracks.camera2 = camera2.track(fallbackSize: size) }
+        if let others, !others.people.isEmpty { doc.tracks.people = others.people }
+        doc.tracks.share = others?.share
         doc.events = events
         if !LayerStore.writeFinal(doc, in: folder) { log("The layers' layout file could not be saved; the picture files are kept.") }
         if screen.frames == 0 { try? FileManager.default.removeItem(at: folder.appendingPathComponent(LayerStore.screenName)) }
         camera1.removeFilesIfEmpty(); camera2.removeFilesIfEmpty()
-        return Summary(screen: screen, camera: camera, camera2: two, format: camera1.chosenFormat, kept: true, bytes: bytesOnDisk)
+        return Summary(screen: screen, camera: camera, camera2: two, people: others?.people ?? [], share: others?.share,
+                       format: camera1.chosenFormat, kept: true, bytes: bytesOnDisk)
     }
 
     /// Stops everything and deletes the folder (a take that saved nothing).
@@ -394,6 +439,7 @@ final class TakeLayers {
         lock.lock(); stopped = true; lock.unlock()
         screenQueue.async { [self] in screenEncoder?.cancel(label: "screen layer", log: log); screenEncoder = nil }
         camera1.discard(); camera2.discard()
+        meetingLayers?.discard()
         try? FileManager.default.removeItem(at: folder)
     }
 

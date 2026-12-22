@@ -121,9 +121,27 @@ enum TakeLayerRules {
     }
 }
 
+/// R148: one other person's file, or (no id) the file of the screen someone else shared. Apart from `TakeLayerEntry`
+/// on purpose: a `TakeLayerKind` is one of the owner's own layers, and whether one of these being short or gone matters
+/// depends on whether the person was on air (R148.8).
+struct MeetingLayerEntry: Equatable {
+    /// Zoom's id; nil for the share.
+    var userID: UInt32?
+    /// Empty for the share.
+    var name: String
+    var file: String
+    var size: LayerSize?
+    var startOffset: Double
+    var status: TakeLayerStatus
+    var reason: String?
+}
+
 struct TakeLayerManifest: Equatable {
     var version = TakeLayerRules.manifestVersion
     var entries: [TakeLayerEntry] = []
+    /// R148: a meeting take's other people, in the order their files were made, and the shared screen.
+    var people: [MeetingLayerEntry] = []
+    var share: MeetingLayerEntry?
 
     func entry(_ kind: TakeLayerKind) -> TakeLayerEntry? { entries.first { $0.kind == kind } }
 
@@ -131,6 +149,14 @@ struct TakeLayerManifest: Equatable {
     /// says whether a file named in it is on disk. A document from before Camera 2 simply has no camera2 entry.
     init(document: LayerDocument?, fileExists: (String) -> Bool) {
         guard let document else { return }
+        func meeting(_ track: LayerTrackInfo, userID: UInt32?, name: String) -> MeetingLayerEntry {
+            var status = TakeLayerStatus(rawValue: track.status) ?? .failed
+            if status == .ok || status == .short, !fileExists(track.file) { status = .missing }
+            return MeetingLayerEntry(userID: userID, name: name, file: track.file, size: track.size,
+                                     startOffset: track.startOffset ?? 0, status: status, reason: track.reason)
+        }
+        people = (document.tracks.people ?? []).map { meeting($0.info, userID: $0.id, name: $0.name) }
+        share = document.tracks.share.map { meeting($0, userID: nil, name: "") }
         func entry(_ kind: TakeLayerKind, _ track: LayerTrackInfo?, hasMask: Bool) -> TakeLayerEntry? {
             guard let track else { return nil }
             var status = TakeLayerStatus(rawValue: track.status) ?? .failed

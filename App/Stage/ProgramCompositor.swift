@@ -444,6 +444,8 @@ final class ProgramCompositor: StageFrameSource, StageFrameSink, StageLayerSourc
             frame.camera2 = two
             frame.camera2Mask = camera2Mask
         }
+        // R148: only for someone who reads the layers, and only in a meeting.
+        if room.rosterKnown, !layerSinks.isEmpty { frame.meeting = meetingPictures(now: ProcessInfo.processInfo.systemUptime) }
         lock.unlock()
         switch DirectorRules.layerRelay(tickWasDrawn: drawn) {
         case .now:
@@ -454,6 +456,22 @@ final class ProgramCompositor: StageFrameSource, StageFrameSink, StageLayerSourc
             // follows the picture, or follows its drop.
             queue.async { [self] in layerSinks.deliver(frame) }
         }
+    }
+
+    /// R148 (under `lock`): the pictures the drawing would use now, by the same freshness rules, and who is on air.
+    /// Reads only what the feed already holds: nothing more is asked of Zoom.
+    private func meetingPictures(now: TimeInterval) -> MeetingLayerPictures {
+        var out = MeetingLayerPictures()
+        out.people = people.filter { $0.key != SpeakerDwell.owner && now - (peopleSeen[$0.key] ?? 0) < Self.staleAfter }
+            .map(\.value)
+        out.share = ProgramFreshnessRules.drawsShareFrame(room: room, hasFrame: share != nil, frameSource: share?.userID) ? share : nil
+        var known = names
+        for person in room.others { known[person.id] = person.name }
+        known[SpeakerDwell.owner] = nil
+        out.names = known
+        out.ownerName = ownerName
+        out.onAir = Set(PeopleFeedRules.drawn(shot, currentSources(now: now)).map(\.id))
+        return out
     }
 
     // MARK: Render (own queue)
@@ -520,10 +538,18 @@ final class ProgramCompositor: StageFrameSource, StageFrameSink, StageLayerSourc
             }
         }
         if snap.wantsLayout {
+            // R148: how two cameras sit in the camera picture, so a take composes "My camera" with both.
+            var twoCameras: String?
+            if case .both(let arrangement) = CameraPictureRules.pane(arrangement: snap.inputs.arrangement,
+                                                                     firstHasPicture: snap.inputs.layers?.camera != nil,
+                                                                     secondHasPicture: snap.inputs.camera2 != nil) {
+                twoCameras = arrangement.rawValue
+            }
             let layout = ProgramLayoutSnapshot.make(shot: snap.shot, sources: snap.inputs.sources, settings: snap.settings,
                                                     cameraShape: snap.inputs.cameraShape,
                                                     look: snap.inputs.layers?.scene.background,
-                                                    lookImage: snap.inputs.layers?.scene.backgroundImage)
+                                                    lookImage: snap.inputs.layers?.scene.backgroundImage,
+                                                    cameraArrangement: twoCameras)
             lock.lock()
             let changed = layout != lastLayout
             if changed { lastLayout = layout }

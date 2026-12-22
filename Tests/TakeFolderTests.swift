@@ -183,19 +183,17 @@ final class TakeFolderTests: XCTestCase {
 
 // Spec: studio-recording R64.1, R64.6, R64.7
 final class TakeStoragePolicyTests: XCTestCase {
-    func testRecordTakesKeepLayersMeetingTakesDoNot() {
-        XCTAssertEqual(TakeLayerPolicy.layers(mode: .record, layerSource: true), .own)
-        XCTAssertEqual(TakeLayerPolicy.layers(mode: .meeting, layerSource: true), .none)
-        XCTAssertFalse(TakeLayerPolicy.wantsLayers(mode: .meeting, layerSource: true))
+    // Spec: studio-recording R148.1 (supersedes R64.1's "a meeting takes none")
+    func testEveryModeKeepsLayers() {
+        for mode in [SessionMode.record, .stage, .meeting] {
+            XCTAssertEqual(TakeLayerPolicy.layers(mode: mode, layerSource: true), .own)
+            XCTAssertTrue(TakeLayerPolicy.wantsLayers(mode: mode, layerSource: true))
+        }
     }
 
     func testNoLayerSourceMeansNoLayersInAnyMode() {
         XCTAssertEqual(TakeLayerPolicy.layers(mode: .record, layerSource: false), .none)
-        XCTAssertEqual(TakeLayerPolicy.layers(mode: .meeting, layerSource: false, othersSavedAsLayers: true), .none)
-    }
-
-    func testMeetingTakesKeepLayersOnceOthersAreSavedAsLayers() {
-        XCTAssertEqual(TakeLayerPolicy.layers(mode: .meeting, layerSource: true, othersSavedAsLayers: true), .own)
+        XCTAssertEqual(TakeLayerPolicy.layers(mode: .meeting, layerSource: false), .none)
     }
 
     func testTheClipBufferSleepsWhileATakeRecordsAndNeverWhenDisarmed() {

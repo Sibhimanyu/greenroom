@@ -10,7 +10,7 @@ import Foundation
 
 extension ProgramLayoutSnapshot {
     static func make(shot: Shot, sources: DirectorSources, settings: OverlaySettings, cameraShape: RecordingCameraShape,
-                     look: String? = nil, lookImage: String? = nil) -> ProgramLayoutSnapshot {
+                     look: String? = nil, lookImage: String? = nil, cameraArrangement: String? = nil) -> ProgramLayoutSnapshot {
         let backgroundKind: String? = shot.design.background.kind.rawValue
         let backgroundColour: String? = shot.design.background.colour.rawValue
         // Every shot, built-in or designed, records the boxes the program draws (`ShotBoxRules`, R64.1).
@@ -21,6 +21,6 @@ extension ProgramLayoutSnapshot {
                                      reactionsOn: shown.reactionsOn, chatRegion: chat.map(LayerRect.init),
                                      reactionsRegion: reactions.map(LayerRect.init), boxes: boxes, look: look, lookImage: lookImage,
                                      backgroundKind: backgroundKind, backgroundColour: backgroundColour,
-                                     chatPanel: shown.chatPanel ? true : nil)
+                                     chatPanel: shown.chatPanel ? true : nil, cameraArrangement: cameraArrangement)
     }
 }

@@ -1646,7 +1646,7 @@ final class CoordinatorController: ObservableObject {
     /// docs/specs/recording-voices-and-chat.md). Read when a recording starts.
     @Published var saveEachVoice: Bool = SavedSettings.saveEachVoice.load(from: .standard)
     /// Layers (screen and camera files beside the recording) are saved without a setting, about 3 GB an hour
-    /// (studio-recording R64.1 supersedes R37.1's "always off"), but only in Record takes (`TakeLayerPolicy`). The old
+    /// (studio-recording R64.1 supersedes R37.1's "always off"), in every mode (`TakeLayerPolicy`, R148). The old
     /// `saveLayersForEditing` key is ignored, not deleted. The recorder's `recordsLayers` takes this value and the policy.
     var saveLayersForEditing: Bool { true }
     /// R21: chat and reactions drawn on the recording. Changes at any time, mid-take (CoordinatorController+Overlays.swift).

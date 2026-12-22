@@ -2073,8 +2073,11 @@ struct RecordingsView: View {
             for c in candidates {
                 let meta = SessionMetadata.load(in: c.folder)
                 guard meta.editedFrom == nil else { continue }
-                samples.append(.init(kind: .of(mode: meta.mode, kind: meta.kind),
-                                     bytes: Self.folderBytes(c.folder), seconds: c.seconds))
+                let kind = StorageEstimateRules.Kind.of(mode: meta.mode, kind: meta.kind)
+                // R148: a meeting from before it saved layers says nothing about what one costs now.
+                if kind == .meeting,
+                   !((try? FileManager.default.contentsOfDirectory(atPath: c.folder.path)) ?? []).contains(where: TakeFiles.isLayersFolder(name:)) { continue }
+                samples.append(.init(kind: kind, bytes: Self.folderBytes(c.folder), seconds: c.seconds))
                 if samples.count >= StorageEstimateRules.measuredSessions * 6 { break }
             }
             let root = SessionFolders.recordingsDirectory

@@ -6,36 +6,34 @@
 //  buffer encodes while it rolls, and the words the session page uses for "Editing files". Foundation only; the tests
 //  compile this file as it is.
 //
-//  Spec: studio-recording R64.1 (layers only where they can be used), R64.6 (clip buffer sleeps during a take),
+//  Spec: studio-recording R64.1, R148 (which takes save layers), R64.6 (clip buffer sleeps during a take),
 //  R64.7 (editing files size and Remove)
 //
 
 import Foundation
 
-/// R64.1: which layers a take saves.
+/// R64.1, R148: which layers a take saves.
 enum TakeLayerPolicy {
     enum Layers: Equatable {
         /// No layers: the take is its flat MP4 and the small data files.
         case none
-        /// The owner's own screen and cameras, each as its own file.
+        /// The owner's own screen and cameras, each as its own file; in a meeting also each other person and the
+        /// screen someone else shares (R148).
         case own
     }
 
     /// `mode` is what the session is for (the take's kind). `layerSource` is whether the picture can hand out layers.
-    /// `othersSavedAsLayers` is whether other people's video and Zoom's share are saved as layers of their own: they are
-    /// not yet, so a meeting take could never be composed from its layers (another person or Zoom's share in the picture
-    /// exists only in the flat copy) and its 2 to 4 GB an hour would be wasted. When people tracks exist, flip the one
-    /// fact the caller passes; nothing else changes.
-    static func layers(mode: SessionMode, layerSource: Bool, othersSavedAsLayers: Bool = false) -> Layers {
+    /// Every mode saves them now: a meeting's other people and Zoom's share have files of their own, so its take can
+    /// be composed like the others.
+    static func layers(mode: SessionMode, layerSource: Bool) -> Layers {
         guard layerSource else { return .none }
         switch mode {
-        case .record, .stage: return .own
-        case .meeting: return othersSavedAsLayers ? .own : .none
+        case .record, .stage, .meeting: return .own
         }
     }
 
-    static func wantsLayers(mode: SessionMode, layerSource: Bool, othersSavedAsLayers: Bool = false) -> Bool {
-        layers(mode: mode, layerSource: layerSource, othersSavedAsLayers: othersSavedAsLayers) == .own
+    static func wantsLayers(mode: SessionMode, layerSource: Bool) -> Bool {
+        layers(mode: mode, layerSource: layerSource) == .own
     }
 }
 

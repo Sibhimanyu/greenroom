@@ -106,6 +106,20 @@ struct StageLayerFrame {
     /// camera is out of the picture).
     var camera2: CVPixelBuffer? = nil
     var camera2Mask: CVPixelBuffer? = nil
+    /// R148: the other people and the screen someone else shares, added by the program in a meeting. Nil otherwise.
+    var meeting: MeetingLayerPictures? = nil
+}
+
+/// R148: what a meeting take saves besides the owner's own layers, references only. The pictures are the people
+/// feed's planar 420 ones the drawing calls fresh: whoever keeps one longer than a moment converts it first.
+struct MeetingLayerPictures {
+    var people: [PeopleFrame] = []
+    var share: PeopleFrame? = nil
+    /// Everyone else a box can show, by Zoom id, people with no camera too.
+    var names: [UInt32: String] = [:]
+    var ownerName = "You"
+    /// Who the scene on air draws right now.
+    var onAir: Set<UInt32> = []
 }
 
 /// A source that can lose frames before they reach a sink (the program merges frames while it draws).

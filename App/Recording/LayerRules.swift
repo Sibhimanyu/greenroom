@@ -38,6 +38,9 @@ enum LayerRules {
     static let lowDiskSentence = "The layers stopped because under 2 GB of disk is left; the recording carries on."
     static let lowDiskNotice = "Under 2 GB of disk is left, so the editing layers stopped. The recording carries on."
     static let failedNotice = "An editing layer stopped. The recording carries on."
+    /// R148.6: said once a take, without names.
+    static let peopleShedSentence = "This Mac is behind, so saving other people's pictures for editing is stopping, one at a time; the recording carries on."
+    static let peopleShedNotice = "This Mac is busy, so it stopped saving some people's video for editing. The recording carries on."
 }
 
 /// Where a take's layers live (R3).
@@ -154,6 +157,17 @@ enum LayerEncoderRules {
                                                  averageBitrate: 5_000_000, peakBitrate: 8_000_000)
     static let mask = LayerEncoderProfile(codec: .h264, fileName: LayerStore.maskName,
                                           averageBitrate: 1_500_000, peakBitrate: 3_000_000)
+
+    /// R148.2: one other person, 1280x720. Zoom sends at most 720p, usually less, as a stream of about 1.5 Mbps or
+    /// below, so this keeps what there is; ten people are then about 7 GB an hour at the very most.
+    static func person(_ id: UInt32) -> LayerEncoderProfile {
+        LayerEncoderProfile(codec: .hevc, fileName: MeetingLayerEvents.personFile(id),
+                            averageBitrate: personBitrate, peakBitrate: 3_000_000)
+    }
+    static let personBitrate = 1_500_000
+    /// The screen someone else shares: the screen layer's numbers.
+    static let share = LayerEncoderProfile(codec: .hevc, fileName: MeetingLayerEvents.shareFile,
+                                           averageBitrate: 4_000_000, peakBitrate: 8_000_000)
 
     /// R5.2: the alpha movie needs a hardware session and straight alpha; otherwise two plain movies.
     static func cameraFormat(hardwareAlpha: Bool, straightAlphaKept: Bool) -> LayerCameraFormat {

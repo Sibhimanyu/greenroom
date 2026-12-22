@@ -4,9 +4,12 @@ final class StorageEstimateRulesTests: XCTestCase {
     private typealias R = StorageEstimateRules
     private let gb: Int64 = 1_000_000_000
 
-    func testConfiguredMeetingIsTheFlatCopyPlusAudio() {
+    // Spec: studio-recording R148.7
+    func testConfiguredMeetingCountsTheLayersAndTheOtherPeople() {
         let bps = R.configuredBytesPerSecond(.init(kind: .meeting))
-        XCTAssertEqual(bps, (3_500_000 + 128_000) / 8, accuracy: 1)
+        XCTAssertEqual(bps, (3_628_000 + 4_000_000 + 5_000_000 + 4 * 1_500_000) / 8, accuracy: 1)
+        var nobody = R.Settings(kind: .meeting); nobody.people = 0
+        XCTAssertEqual(bps - R.configuredBytesPerSecond(nobody), 4 * 1_500_000 / 8, accuracy: 1)
     }
 
     func testRecordAddsScreenAndEachCamera() {

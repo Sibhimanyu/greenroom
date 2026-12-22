@@ -120,10 +120,21 @@ enum CrashRecovery {
         where FileManager.default.fileExists(atPath: folder.appendingPathComponent(name).path) {
             files.append(LayerFileFact(name: name, seconds: await readableSeconds(folder.appendingPathComponent(name))))
         }
+        // R148.7: a meeting take's people and share, whatever the live file says about them.
+        let others = ((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []).sorted()
+            .filter { LayerRecovery.personID(file: $0) != nil || $0 == MeetingLayerEvents.shareFile }
+        for name in others {
+            let url = folder.appendingPathComponent(name)
+            var size: LayerSize?
+            if let track = try? await AVURLAsset(url: url).loadTracks(withMediaType: .video).first,
+               let natural = try? await track.load(.naturalSize) { size = LayerSize(natural) }
+            files.append(LayerFileFact(name: name, seconds: await readableSeconds(url), size: size))
+        }
         // A take from before the live file had a header: the screen file knows the canvas.
         var canvas: LayerSize?, rate: Int?
         if LayerRecovery.split(lines).canvas == nil {
-            let probe = files.first { $0.name != LayerStore.maskName && $0.name != LayerStore.mask2Name && $0.seconds != nil }
+            let probe = files.first { $0.name != LayerStore.maskName && $0.name != LayerStore.mask2Name && $0.seconds != nil
+                && LayerRecovery.personID(file: $0.name) == nil && $0.name != MeetingLayerEvents.shareFile }
             if let probe, let track = try? await AVURLAsset(url: folder.appendingPathComponent(probe.name)).loadTracks(withMediaType: .video).first,
                let size = try? await track.load(.naturalSize), let fps = try? await track.load(.nominalFrameRate) {
                 canvas = LayerSize(size)

@@ -382,7 +382,9 @@ final class SessionRecorder: StageFrameSink, StageLayerSink, StageOverlayFreeSin
                 let made = TakeLayers(folder: LayerStore.folder(for: url), takeName: url.lastPathComponent,
                                       canvas: source.outputSize, frameRate: source.frameRate,
                                       freeBytes: { [weak self] in self?.freeBytes() }, log: log,
-                                      notify: { [weak self] message in self?.onLayersStopped?(message) })
+                                      notify: { [weak self] message in self?.onLayersStopped?(message) },
+                                      // R148.6: asked on this queue, where the layers are offered and `recording` lives.
+                                      mp4Drops: { [weak self] in (self?.droppedFrames ?? 0) + (self?.recording?.videoNotReady ?? 0) })
                 layers = made
                 #if DEBUG
                 LayerCostLog.start(layers: made, mainDropped: { [weak self] in self?.droppedFrames ?? 0 })
@@ -522,6 +524,9 @@ final class SessionRecorder: StageFrameSink, StageLayerSink, StageOverlayFreeSin
         if let layerSummary, layerSummary.kept {
             line += " Saved layers: \(layerSummary.screen.frames) screen, \(layerSummary.camera.frames) camera"
                 + (layerSummary.camera2.map { " and \($0.frames) camera 2" } ?? "") + " frames."
+            // R148: counts only, no names in the log.
+            if !layerSummary.people.isEmpty { line += " \(PeopleRules.countText(layerSummary.people.count)) saved for editing." }
+            if layerSummary.share != nil { line += " The shared screen is saved for editing too." }
             // R64.4: the measured size, once.
             if let cost = TakeLayerRules.costLine(bytes: layerSummary.bytes, seconds: seconds) { line += " " + cost }
         }

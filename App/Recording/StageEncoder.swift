@@ -57,6 +57,9 @@ final class StageEncoder {
     private(set) var audioNotReady = 0
     private(set) var audioWritten = 0
     private var finished = false
+    /// Where the file ends, when it is known: the last picture then lasts to here and not as long as the one before it
+    /// (studio-recording R148.3, a picture written once a second). Set before `finish`.
+    var endTime: CMTime?
 
     var failure: String? {
         writer.status == .failed
@@ -276,6 +279,7 @@ final class StageEncoder {
         }
         video.markAsFinished()
         audio?.markAsFinished()
+        if let endTime, let lastVideoTime, endTime > lastVideoTime { writer.endSession(atSourceTime: endTime) }
         let writer = self.writer
         return await withCheckedContinuation { (cont: CheckedContinuation<Bool, Never>) in
             let once = Latch()

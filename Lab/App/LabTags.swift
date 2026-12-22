@@ -68,16 +68,19 @@ final class LabMarkKeys {
 
     private struct Entry {
         weak var window: NSWindow?
+        let captured: () -> Bool
         let scope: () -> LabMarkScope?
         let fleet: () -> LabControlRoomModel?
     }
     private var entries: [ObjectIdentifier: Entry] = [:]
     private var monitor: Any?
 
-    /// `scope` nil: the keys are not for marking right now.
-    func register(_ window: NSWindow, fleet: LabControlRoomModel, scope: @escaping () -> LabMarkScope?) {
+    /// `captured`: the tester has this window's keyboard, so the bare digit keys are theirs. The menu bar still means this
+    /// window's machines. `scope` nil: there is nothing to mark here.
+    func register(_ window: NSWindow, fleet: LabControlRoomModel, captured: @escaping () -> Bool = { false },
+                  scope: @escaping () -> LabMarkScope?) {
         entries = entries.filter { $0.value.window != nil }
-        entries[ObjectIdentifier(window)] = Entry(window: window, scope: scope, fleet: { [weak fleet] in fleet })
+        entries[ObjectIdentifier(window)] = Entry(window: window, captured: captured, scope: scope, fleet: { [weak fleet] in fleet })
         guard monitor == nil else { return }
         monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             MainActor.assumeIsolated { self?.take(event) == true ? nil : event }
@@ -85,15 +88,17 @@ final class LabMarkKeys {
     }
 
     /// The scope of the window being typed into, for the menu bar's items.
-    func keyScope() -> LabMarkScope? {
-        guard let window = NSApp.keyWindow, let entry = entries[ObjectIdentifier(window)], entry.window === window else { return nil }
+    func keyScope() -> LabMarkScope? { NSApp.keyWindow.flatMap(scope(for:)) }
+
+    func scope(for window: NSWindow) -> LabMarkScope? {
+        guard let entry = entries[ObjectIdentifier(window)], entry.window === window else { return nil }
         return entry.scope()
     }
 
     private func take(_ event: NSEvent) -> Bool {
         guard let window = event.window, let entry = entries[ObjectIdentifier(window)], entry.window === window,
               window.attachedSheet == nil, let fleet = entry.fleet() else { return false }
-        if (window.firstResponder as? LabControlCaptureView)?.isCaptured == true { return false }
+        if entry.captured() || (window.firstResponder as? LabControlCaptureView)?.isCaptured == true { return false }
         let flags = event.modifierFlags.intersection([.command, .control, .option, .shift])
         guard let tag = LabTagRules.key(characters: event.charactersIgnoringModifiers ?? "", command: flags.contains(.command),
                                         otherModifiers: !flags.subtracting(.command).isEmpty,

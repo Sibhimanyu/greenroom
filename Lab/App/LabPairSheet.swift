@@ -211,6 +211,7 @@ struct LabPairSheetBody: View {
 /// A laptop with a card on its screen, or a check where the card was.
 struct LabPairIllustration: View {
     let success: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         ZStack {
@@ -221,7 +222,7 @@ struct LabPairIllustration: View {
                     .overlay {
                         if success {
                             Image(systemName: "checkmark.circle.fill").font(.system(size: 34)).foregroundStyle(Brand.green)
-                                .transition(.scale.combined(with: .opacity))
+                                .transition(reduceMotion ? .opacity : .scale.combined(with: .opacity))
                         } else {
                             RoundedRectangle(cornerRadius: 6, style: .continuous).fill(.quaternary)
                                 .overlay(VStack(spacing: 4) {

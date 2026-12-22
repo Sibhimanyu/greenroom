@@ -34,7 +34,7 @@ struct LabSessionPage: View {
         .toolbar {
             ToolbarItem(placement: .navigation) {
                 Button(action: close) { Label("Sessions", systemImage: "chevron.left") }
-                    .keyboardShortcut("[", modifiers: .command)
+                    .keyboardShortcut(LabShortcuts.backToSessions.keyboard)
                     .help("Back to all sessions (Esc)").accessibilityLabel("Back to Sessions")
             }
             if takes.count > 1 {

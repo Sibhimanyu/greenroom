@@ -297,6 +297,8 @@ targets:
       - path: App/LabNoteTagRules.swift
       - path: App/LabTagRules.swift
       - path: App/LabTags.swift
+      - path: App/LabShortcuts.swift
+      - path: App/LabAnnounce.swift
       - path: App/LabDeviceViewRules.swift
       - path: App/LabLaneRules.swift
       - path: App/LabSessionBrowseRules.swift

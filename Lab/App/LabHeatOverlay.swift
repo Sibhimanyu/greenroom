@@ -95,6 +95,7 @@ struct LabHeatControl<Extra: View>: View {
                 }
             }
             .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+            .accessibilityLabel("Heatmap: " + mode.title)
             .help("Heatmap over the picture: " + mode.title + (range.map { mode == .off ? "" : ", \($0.wrappedValue.title)" } ?? ""))
         }
         .accessibilityElement(children: .contain)

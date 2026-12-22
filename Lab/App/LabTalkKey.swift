@@ -3,7 +3,7 @@
 //
 //  Talking by press: the pure rules (a quick click latches, a longer hold is push to talk, the right ⌥ key holds to
 //  talk) and the app's monitor for that key. Right ⌥ also types special characters, so it talks only after it has been
-//  held ALONE for `LabTalkKeyRules.holdDelay`; any other key or a mouse button makes it an ordinary chord. Nothing is
+//  held ALONE for `LabTalkKeyRules.holdDelay`, and not at all while a text field or a tester has the keyboard; any other key or a mouse button makes it an ordinary chord. Nothing is
 //  swallowed: every keystroke reaches the app (and, under take control, the tester) as typed.
 //
 import AppKit
@@ -59,11 +59,17 @@ enum LabTalkKeyRules {
     /// The device-dependent bits of `NSEvent.modifierFlags.rawValue` (IOKit's NX_DEVICE…KEYMASK).
     static let leftOptionBit: UInt = 0x20, rightOptionBit: UInt = 0x40
     /// How long right ⌥ is held alone before it means Talk.
-    static let holdDelay: TimeInterval = 0.25
+    static let holdDelay: TimeInterval = 0.4
 
     /// True: the right ⌥ went down. False: it came up. Nil: another key.
     static func rightOption(keyCode: UInt16, flags: UInt) -> Bool? {
         keyCode == rightOptionKeyCode ? flags & rightOptionBit != 0 : nil
+    }
+
+    /// True: what is typed belongs to a text field or to a tester whose keyboard is captured. Right ⌥ is then only a key
+    /// (it types characters like ©), never Talk.
+    @MainActor static func typingElsewhere(_ responder: NSResponder?) -> Bool {
+        responder is NSText || (responder as? LabControlCaptureView)?.isCaptured == true
     }
 
     /// Right ⌥ and nothing else is held (Caps Lock does not count).
@@ -164,7 +170,8 @@ final class LabTalkKey {
         case .flagsChanged:
             // A window with nobody to talk to never arms; the release is acted on wherever it lands.
             let targets = window.flatMap { windows.object(forKey: $0) }
-            if targets == nil, LabTalkKeyRules.rightOption(keyCode: code, flags: flags) == true { return }
+            if LabTalkKeyRules.rightOption(keyCode: code, flags: flags) == true,
+               targets == nil || LabTalkKeyRules.typingElsewhere(window?.firstResponder) { return }
             let act = hold.flags(keyCode: code, flags: flags)
             if act == .arm { armedIDs = targets?.ids() ?? [] }
             perform(act)

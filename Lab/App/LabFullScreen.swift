@@ -61,9 +61,9 @@ final class LabFullScreenController {
         let window = LabFullScreenWindow(contentRect: screen.frame, styleMask: .borderless, backing: .buffered, defer: false)
         let talkID = tile.id
         LabTalkKey.shared.register(window) { [talkID] }
-        LabMarkKeys.shared.register(window, fleet: model) { [weak tile] in
-            MainActor.assumeIsolated { tile?.captured == true ? nil : .machine(talkID) }
-        }
+        LabMarkKeys.shared.register(window, fleet: model, captured: { [weak tile] in
+            MainActor.assumeIsolated { tile?.captured == true }
+        }) { .machine(talkID) }
         window.isReleasedWhenClosed = false
         window.backgroundColor = .black
         window.collectionBehavior = [.fullScreenAuxiliary]

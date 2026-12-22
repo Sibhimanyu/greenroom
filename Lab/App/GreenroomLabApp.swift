@@ -32,6 +32,10 @@ struct GreenroomLabApp: App {
 
         Settings { LabSettingsView() }
 
+        Window("Keyboard Shortcuts", id: LabShortcutsView.windowID) { LabShortcutsView() }
+            .windowResizability(.contentSize)
+            .commandsRemoved()
+
         MenuBarExtra {
             LabMenuBarView(model: model, fleet: model.fleet).tint(Brand.green)
         } label: {

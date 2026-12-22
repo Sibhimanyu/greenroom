@@ -143,11 +143,13 @@ struct LabToolbarSearch: View {
             }
             .padding(.horizontal, 8)
             .frame(width: 180)
+            // ⌘F again, with the field open but not typed into.
+            .background { Button("") { focused = true }.keyboardShortcut(LabShortcuts.search.keyboard).opacity(0).accessibilityHidden(true) }
             .onAppear { focused = true }
             .onChange(of: focused) { _, now in if !now, text.isEmpty { open = false } }
         } else {
             Button { open = true } label: { Label(label, systemImage: "magnifyingglass") }
-                .keyboardShortcut("f").help("\(label) (\u{2318}F)")
+                .keyboardShortcut(LabShortcuts.search.keyboard).help("\(label) (\(LabShortcuts.search.keys))")
         }
     }
 

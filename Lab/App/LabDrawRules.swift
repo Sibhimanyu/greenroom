@@ -10,4 +10,8 @@ enum LabDrawRules {
     static let tools: [ScreenAnnotationModel.Tool] = [.pen, .highlighter, .arrow, .eraser]
 
     enum Action: String, CaseIterable { case undo, clear, done }
+
+    /// The names of `ScreenAnnotationModel.colors`, in order, for the tooltip and VoiceOver.
+    static let colorNames = ["Red", "Yellow", "Green", "Blue", "White", "Black"]
+    static func colorName(_ index: Int) -> String { (colorNames.indices.contains(index) ? colorNames[index] + " ink" : "Ink colour") }
 }

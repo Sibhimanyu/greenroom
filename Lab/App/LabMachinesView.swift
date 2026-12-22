@@ -536,6 +536,7 @@ struct LabMachineCard: View {
                 .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
                 .greenroomGlass(in: Capsule(), interactive: true)
                 .padding(6)
+                .help("More for \(tile.label)")
                 .accessibilityLabel("More for \(tile.label)")
             }
         }

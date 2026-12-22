@@ -84,7 +84,7 @@ final class SharedVideoUpdater {
         watchBusy()
         let path = take.path
         let folder = take.deletingLastPathComponent().path
-        guard SharedVideoRules.isOn(stored: UserDefaults.standard.object(forKey: SharedVideoRules.settingKey) as? Bool),
+        guard Self.settingOn(for: versionID),
               share.sharedVideoOffer(forFolder: folder) != .no,
               Self.takeNumber(of: take) != nil else { return }
         stop(path)
@@ -102,10 +102,46 @@ final class SharedVideoUpdater {
         }
     }
 
+    /// SV13: after any upload of the session, and when a message was taken out: each take without a saved edit that shows chat or
+    /// reactions gets a finished video, because its own file has neither.
+    func recordingsMayNeedVideo(folder: String) {
+        let root = URL(fileURLWithPath: folder)
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: folder)) ?? []
+        for name in names.sorted() where EditorTakesLoader.playable.contains((name as NSString).pathExtension.lowercased()) {
+            let take = root.appendingPathComponent(name)
+            guard queue.owed(take.path) == nil else { continue }
+            oweRecording(take)
+        }
+    }
+
+    /// Restarts the wait when several messages are taken out one after another.
+    func removalsChanged(take: URL) {
+        if let owed = queue.owed(take.path), owed.versionID != SharedVideoRules.recordingID { return }
+        oweRecording(take)
+    }
+
+    private func oweRecording(_ take: URL) {
+        let removed = TakeFolder.removals(of: take)
+        let shows = FinishedVideoRules.overlaysShow(timeline: TakeFolder.layout(of: take), edits: removed, range: nil)
+        guard SharedVideoRules.recordingNeedsVideo(overlaysShow: shows, hasSavedEdit: VersionRules.latest(TakeVersionStore.scan(take: take)) != nil,
+                                                   stamp: SharedVideoRules.stamp(removed), sent: queue.recorded?[take.path]) else { return }
+        saved(take: take, versionID: SharedVideoRules.recordingID)
+    }
+
+    private static func settingOn(for versionID: String) -> Bool {
+        !SharedVideoRules.settingApplies(versionID: versionID)
+            || SharedVideoRules.isOn(stored: UserDefaults.standard.object(forKey: SharedVideoRules.settingKey) as? Bool)
+    }
+
     /// Owes the take's newest version once more (also "Try again" on an upload whose file is gone).
     func again(folder: String, takeFile: String, in root: URL? = nil) {
         let take = (root ?? URL(fileURLWithPath: folder)).appendingPathComponent(takeFile)
-        guard !takeFile.isEmpty, let latest = VersionRules.latest(TakeVersionStore.scan(take: take)) else { return }
+        guard !takeFile.isEmpty else { return }
+        guard let latest = VersionRules.latest(TakeVersionStore.scan(take: take)) else {
+            // The finished recording whose file is gone (SV13): made again.
+            if queue.recorded?[take.path] != nil { queue.recorded?[take.path] = nil; oweRecording(take) }
+            return
+        }
         saved(take: take, versionID: latest.id)
     }
 
@@ -133,7 +169,7 @@ final class SharedVideoUpdater {
         guard queue.owed(take) == owed, running?.take != take, JobCenter.shared.item(id(take)) == nil else { return }
         switch step(owed) {
         // One from before stamps may be another account's: a "no" from this one does not forget it.
-        case .drop: if owed.ownerID != nil || !SharedVideoRules.isOn(stored: UserDefaults.standard.object(forKey: SharedVideoRules.settingKey) as? Bool) { forget(take) }
+        case .drop: if owed.ownerID != nil || !Self.settingOn(for: owed.versionID) { forget(take) }
         case .later: break
         case .hold(let line): show(owed, held: line)
         case .render: show(owed, held: nil)
@@ -141,7 +177,7 @@ final class SharedVideoUpdater {
     }
 
     private func step(_ owed: SharedVideoRules.Owed) -> SharedVideoRules.Step {
-        SharedVideoRules.step(settingOn: SharedVideoRules.isOn(stored: UserDefaults.standard.object(forKey: SharedVideoRules.settingKey) as? Bool),
+        SharedVideoRules.step(settingOn: Self.settingOn(for: owed.versionID),
                               offer: share.sharedVideoOffer(forFolder: owed.folder), busy: busy)
     }
 
@@ -232,6 +268,21 @@ final class SharedVideoUpdater {
                                        protecting: ExportRules.inputs(take: take, edit: edit), timeMap: map, onProgress: progress)
     }
 
+    /// SV13: the recording as it was, with its chat and reactions drawn in, and the map that says its times are the take's own.
+    private func makeRecording(take: URL, to output: URL, progress: @escaping @Sendable (Double) -> Void) async throws {
+        let finished = try await FinishedVideo.of(take).finishedFile(onProgress: progress)
+        defer { finished.discard() }
+        try Task.checkCancellation()
+        let length = try await AVURLAsset(url: finished.url).load(.duration).seconds
+        let sources = await TimeMapExport.sources(files: [take], takes: TimeMapExport.sessionTakes(around: take),
+                                                  mapping: TimeMapExport.takeMapping(around: take))
+        let map = TimeMapRules.make(pieces: [EditSequence.Piece(segmentIndex: 0, timelineStart: 0, timelineEnd: length, srcStart: 0, srcEnd: length)], speed: [], sources: sources)
+        try Task.checkCancellation()
+        if finished.isCopy { try FileManager.default.moveItem(at: finished.url, to: output) }
+        else { try FileManager.default.copyItem(at: finished.url, to: output) }
+        if let data = TimeMapRules.encode(map) { try data.write(to: TimeMapRules.sidecarURL(forVideo: output), options: .atomic) }
+    }
+
     private func render(_ owed: SharedVideoRules.Owed, run: UUID) async {
         let jobID = id(owed.take)
         /// Still the render that speaks for this take: not canceled, replaced or interrupted.
@@ -255,9 +306,9 @@ final class SharedVideoUpdater {
         let take = URL(fileURLWithPath: owed.take)
         // The newest version of the take, whatever was saved when the wait began.
         guard FileManager.default.fileExists(atPath: take.path), let number = Self.takeNumber(of: take),
-              let latest = VersionRules.latest(TakeVersionStore.scan(take: take)),
-              let edit = TakeVersionStore.resolvedEdit(of: latest, take: take) else { return end(drop: true) }
-        let output = Self.folder.appendingPathComponent(SharedVideoRules.fileName(take: owed.take, versionID: latest.id,
+              let source = source(owed, take: take) else { return end(drop: true) }
+        let stamp = SharedVideoRules.stamp(TakeFolder.removals(of: take))
+        let output = Self.folder.appendingPathComponent(SharedVideoRules.fileName(take: owed.take, versionID: source.id,
                                                                                token: String(run.uuidString.prefix(4)).lowercased()))
         var sent = false
         defer {
@@ -268,12 +319,14 @@ final class SharedVideoUpdater {
         }
         do {
             try FileManager.default.createDirectory(at: Self.folder, withIntermediateDirectories: true)
-            try await makeVideo(take: take, edit: edit, to: output) { fraction in
+            let progress: @Sendable (Double) -> Void = { fraction in
                 Task { @MainActor [weak self] in
                     guard self?.running?.run == run else { return }
                     JobCenter.shared.update(jobID, progress: fraction)
                 }
             }
+            if let edit = source.edit { try await makeVideo(take: take, edit: edit, to: output, progress: progress) }
+            else { try await makeRecording(take: take, to: output, progress: progress) }
             try Task.checkCancellation()
             let length = try? await AVURLAsset(url: output).load(.duration).seconds
             // A canceled render may still finish: look again before anything leaves this Mac. Not canceled, not replaced by a newer
@@ -287,8 +340,9 @@ final class SharedVideoUpdater {
                 return show(owed, held: line)
             case .render: break
             }
-            sent = share.sendRender(file: output, folder: owed.folder, lengthSeconds: length, versionId: latest.id,
+            sent = share.sendRender(file: output, folder: owed.folder, lengthSeconds: length, versionId: source.edit == nil ? nil : source.id,
                                     auto: RenderAuto(takeFile: take.lastPathComponent, takeNo: number))
+            if sent, source.edit == nil { queue.recorded = (queue.recorded ?? [:]).merging([owed.take: stamp]) { $1 } }
             end(drop: sent)
         } catch {
             guard current() else { return }
@@ -300,6 +354,14 @@ final class SharedVideoUpdater {
             }
             JobCenter.shared.fail(jobID, reason: (error as? ShareProblem)?.message ?? error.localizedDescription)
         }
+    }
+
+    /// What the video is made from: the take's newest version, or the recording itself (`edit` nil, SV13).
+    private func source(_ owed: SharedVideoRules.Owed, take: URL) -> (id: String, edit: TakeEditDocument?)? {
+        if owed.versionID == SharedVideoRules.recordingID { return (owed.versionID, nil) }
+        guard let latest = VersionRules.latest(TakeVersionStore.scan(take: take)),
+              let edit = TakeVersionStore.resolvedEdit(of: latest, take: take) else { return nil }
+        return (latest.id, edit)
     }
 
     // MARK: stopping
@@ -328,7 +390,7 @@ final class SharedVideoUpdater {
 
     private func persist() {
         try? FileManager.default.createDirectory(at: queueURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-        if queue.items.isEmpty { try? FileManager.default.removeItem(at: queueURL) }
+        if queue.items.isEmpty, queue.recorded?.isEmpty != false { try? FileManager.default.removeItem(at: queueURL) }
         else if let d = try? JSONEncoder().encode(queue) { try? d.write(to: queueURL, options: .atomic) }
     }
 

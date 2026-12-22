@@ -19,11 +19,12 @@ test('gates identified Mac calls, leaves browser calls alone and counts versions
   assert.deepEqual(gate.admin('GET', { authorization: 'Bearer secret' }).body.versions, { '1.16.0': 1, '(missing or invalid)': 1, '1.15.0': 1 });
   assert.equal(makeMacVersionGate({ minimum: '1', opsToken: '' }).admin('GET', {}).status, 404);
 });
-test('default minimum matches the Mac marketing version', () => {
+test('the default minimum is never newer than the Mac version', () => {
   const fs = require('node:fs');
   const path = require('node:path');
   const project = fs.readFileSync(path.join(__dirname, '../../../project.yml'), 'utf8');
   const match = /MARKETING_VERSION:\s*"([^"]+)"/.exec(project);
   assert.ok(match);
-  assert.equal(require('../appsail/mac-version').DEFAULT_MIN_MAC_VERSION, match[1]);
+  const { DEFAULT_MIN_MAC_VERSION, atLeast } = require('../appsail/mac-version');
+  assert.ok(atLeast(match[1], DEFAULT_MIN_MAC_VERSION), 'the server never asks for a version newer than the app');
 });

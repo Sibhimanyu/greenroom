@@ -41,7 +41,8 @@ fi
 # Version bump (build number = monotonically increasing count of releases)
 BUILD=$(( $(grep -o 'CURRENT_PROJECT_VERSION: "[0-9]*"' project.yml | grep -o '[0-9]*') + 1 ))
 sed -i '' "s/MARKETING_VERSION: \"[^\"]*\"/MARKETING_VERSION: \"$VERSION\"/" project.yml
-sed -i '' "s/const DEFAULT_MIN_MAC_VERSION = '[^']*';/const DEFAULT_MIN_MAC_VERSION = '$VERSION';/" server/questions/appsail/mac-version.js
+# The oldest version the server accepts (DEFAULT_MIN_MAC_VERSION in server/questions/appsail/mac-version.js) is raised by hand, only
+# when the service stops working with older apps: raising it here would lock out the release before this one.
 sed -i '' "s/CURRENT_PROJECT_VERSION: \"[0-9]*\"/CURRENT_PROJECT_VERSION: \"$BUILD\"/" project.yml
 
 xcodegen generate

@@ -108,6 +108,26 @@ final class FinishedVideoExportTests: XCTestCase {
 
     // MARK: Tests
 
+    // Spec: workdrive-sharing SV13
+    func testAChatBoxIsDrawnIntoTheFinishedRecording() async throws {
+        let take = try await makeTake("Box.mp4")
+        var layout = ProgramLayoutSnapshot(shot: "Discussion", cameraShape: "rounded", chatOn: false, reactionsOn: false,
+                                           chatRegion: LayerRect(x: 1200, y: 100, width: 640, height: 880), reactionsRegion: nil)
+        layout.chatPanel = true
+        ProgramLayoutStore.finish(ProgramLayoutTimeline(overlaysBurnedIn: false, entries: [
+            ProgramLayoutEntry(t: 0, layout: layout),
+            ProgramLayoutEntry(t: 1, chatShown: "m1", sender: "Priya", text: "Can you go back one slide?"),
+        ]), for: take)
+
+        let finished = try await FinishedVideo.of(take).finishedFile()
+        defer { finished.discard() }
+        XCTAssertTrue(finished.isCopy)
+        let early = try await frame(of: finished.url, at: 0.5)
+        let late = try await frame(of: finished.url, at: 3)
+        let changed = zip(early.pixels, late.pixels).filter { abs(Int($0) - Int($1)) > 40 }.count
+        XCTAssertGreaterThan(changed, 100, "the message appears in the Chat box")
+    }
+
     // Spec: studio-recording R63.6
     func testAnUploadCopyHasTheChatDrawnInAndIsTakenAwayAfterwards() async throws {
         let take = try await makeTake("Take.mp4", chatAt: 0.5)

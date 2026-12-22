@@ -740,6 +740,8 @@ final class ShareController: ObservableObject {
             await refreshOwn(record); await LibraryClient.shared.refresh(); await pollSectionClips()
             // SV2: versions saved before the session was in the cloud get their video now.
             if !updating { SharedVideoUpdater.shared.cloudCopyBecameReady(folder: record.folderPath) }
+            // SV13: a recording that shows chat or reactions gets them in the video people see.
+            SharedVideoUpdater.shared.recordingsMayNeedVideo(folder: record.folderPath)
         }
         ended(folder: record.folderPath, message: nil)
         var note: String?

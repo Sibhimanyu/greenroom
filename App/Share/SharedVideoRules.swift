@@ -35,6 +35,9 @@ enum SharedVideoRules {
 
     struct Queue: Codable, Equatable {
         var items: [Owed] = []
+        /// SV13: takes whose recording was sent with its chat drawn in, and what had been taken out of it then. Optional: a queue
+        /// saved by an older build has none.
+        var recorded: [String: String]?
 
         func owed(_ take: String) -> Owed? { items.first { $0.take == take } }
 
@@ -55,6 +58,26 @@ enum SharedVideoRules {
 
         /// Seconds still to wait before the take's video may be made (0 when due, nil when nothing is owed).
         func waitLeft(_ take: String, now: Date) -> TimeInterval? { owed(take).map { max(0, $0.readyAt.timeIntervalSince(now)) } }
+    }
+
+    // MARK: a recording that shows chat or reactions (SV13)
+
+    /// What `Owed.versionID` says when it is the recording itself, with no saved edit.
+    static let recordingID = "recording"
+
+    /// SV12 is about saved edits: chat that was in the picture is part of the recording, so its video is made whatever it says.
+    static func settingApplies(versionID: String) -> Bool { versionID != recordingID }
+
+    /// What was taken out of a take's chat and reactions, as one comparable line.
+    static func stamp(_ removed: TimelineEdits) -> String {
+        (removed.hiddenChatIDs.sorted().map { "c:" + $0 } + removed.hiddenReactionIDs.sorted().map { "r:" + $0 }).joined(separator: "|")
+    }
+
+    /// The take's file is clean (R63.6), so one that shows chat or reactions needs a finished video for the web. `sent`: the stamp
+    /// of the one sent before; the same stamp is not sent twice, and a take whose last message was taken out is sent once more.
+    static func recordingNeedsVideo(overlaysShow: Bool, hasSavedEdit: Bool, stamp: String, sent: String?) -> Bool {
+        guard !hasSavedEdit else { return false }
+        return overlaysShow ? sent != stamp : (sent != nil && sent != stamp)
     }
 
     // MARK: whether it may be sent (SV2, SV11)

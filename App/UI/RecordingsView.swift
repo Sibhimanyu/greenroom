@@ -1419,6 +1419,7 @@ struct RecordingsView: View {
             return
         }
         timelineEdits = edits
+        SharedVideoUpdater.shared.removalsChanged(take: selection.url)
         if unreadable != nil { ToastController.show("The saved edit could not be read. A copy is kept beside the take.") }
     }
 

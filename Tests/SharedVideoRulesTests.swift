@@ -29,6 +29,25 @@ final class SharedVideoRulesTests: XCTestCase {
         XCTAssertEqual(q.waitLeft("/s/Take 1.mp4", now: now.addingTimeInterval(36)), 0)
     }
 
+    // SV13
+    func testARecordingThatShowsChatGetsOneVideoAndAnotherOnlyWhenAMessageIsTakenOut() {
+        var removed = TimelineEdits()
+        let first = R.stamp(removed)
+        XCTAssertTrue(R.recordingNeedsVideo(overlaysShow: true, hasSavedEdit: false, stamp: first, sent: nil))
+        XCTAssertFalse(R.recordingNeedsVideo(overlaysShow: true, hasSavedEdit: false, stamp: first, sent: first))
+        XCTAssertFalse(R.recordingNeedsVideo(overlaysShow: true, hasSavedEdit: true, stamp: first, sent: nil), "its edit has a video of its own")
+        XCTAssertFalse(R.recordingNeedsVideo(overlaysShow: false, hasSavedEdit: false, stamp: first, sent: nil), "nothing to draw")
+        removed.hide(entryID: "chat-1")
+        XCTAssertTrue(R.recordingNeedsVideo(overlaysShow: true, hasSavedEdit: false, stamp: R.stamp(removed), sent: first))
+        XCTAssertTrue(R.recordingNeedsVideo(overlaysShow: false, hasSavedEdit: false, stamp: R.stamp(removed), sent: first), "the last message went")
+    }
+
+    func testTheSettingIsAboutSavedEditsOnlyAndAnOlderQueueStillReads() throws {
+        XCTAssertFalse(R.settingApplies(versionID: R.recordingID))
+        XCTAssertTrue(R.settingApplies(versionID: "a"))
+        XCTAssertNil(try JSONDecoder().decode(R.Queue.self, from: Data(#"{"items":[]}"#.utf8)).recorded)
+    }
+
     func testEachTakeIsOwedOnItsOwnAndCancelDropsOne() {
         var q = R.Queue()
         q.saved(folder: "/s", take: "/s/Take 1.mp4", versionID: "a", now: now)

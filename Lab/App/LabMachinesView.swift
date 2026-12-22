@@ -246,7 +246,7 @@ struct LabMachinesView: View {
     private var floating: some View {
         VStack(spacing: 10) {
             if let toast = actions.toast {
-                LabToastView(toast: toast).frame(maxWidth: 620).onTapGesture { actions.dismissToast() }.help("Click to dismiss")
+                LabToastView(toast: toast, ask: { actions.send(.askPermission($0.permission), on: [$0.machineID]) }).frame(maxWidth: 620).onTapGesture { actions.dismissToast() }.help("Click to dismiss")
             }
             if let device = offered {
                 HStack(spacing: 10) {
@@ -385,6 +385,8 @@ struct LabMachineCard: View {
                     let why = fleet.showSetupBlockReason(for: tile)
                     Button(LabDeviceRules.showSetupTitle(name: tile.label)) { fleet.showSetup(on: tile) }
                         .controlSize(.small).unavailable(because: why)
+                    LabAskMenu(machine: tile.label, missing: model.hub.statuses[tile.id]?.permissions.map(SetupRules.missing) ?? [],
+                               why: actions.blockReason(.askPermission(.screen), on: [tile.id])) { actions.send(.askPermission($0), on: [tile.id]) }
                 }
             default:
                 picture.allowsHitTesting(false)

@@ -647,7 +647,8 @@ final class LabRealAgent: LabAgentConnection, LabCommanding, @unchecked Sendable
         case .controlDenied(let id, let reason):
             guard id == controlID else { return }
             controlID = nil; controlActive = false
-            sink?.labSignal(.controlDenied(LabAgentWords.controlDenied(reason: reason, name: name)), device: deviceID)
+            sink?.labSignal(.controlDenied(LabAgentWords.controlDenied(reason: reason, name: name),
+                                           missing: reason == "accessibility_not_granted" ? .accessibility : nil), device: deviceID)
         case let .inputEvent(t, kind, x, y, button, key, down, modifiers):
             let hostTime = clock.hostSeconds(forAgentUs: t) ?? LabTakeClock.hostNow()
             switch kind {

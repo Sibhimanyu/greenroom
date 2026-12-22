@@ -60,6 +60,7 @@ enum LabToastRules {
         case .getClipboard: return "Copied to this Mac from"
         case .finish: return "Turned back after the test on"
         case .prepare: return "Prepared"
+        case .askPermission(let p): return "Asked for the \(p.name) permission on"
         case .listApps, .listAudioOutputs, .selectDisplay: return "Done on"
         }
     }

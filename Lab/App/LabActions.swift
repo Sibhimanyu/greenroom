@@ -107,7 +107,7 @@ final class LabActions: ObservableObject {
     /// The confirm sheet's red button. A recorded machine's take is stopped (and saved) first.
     func confirmed(_ ask: LabConfirm) {
         confirm = nil
-        if ask.recordingWarning != nil { fleet.stop() }
+        if ask.recordingWarning != nil { fleet.logBeforeStopping(ask.command, on: confirmIDs); fleet.stop() }
         perform(ask.command, on: confirmIDs, done: LabToastRules.done(ask.command, app: appName(forceQuitID(ask.command), confirmIDs)))
     }
 
@@ -116,15 +116,22 @@ final class LabActions: ObservableObject {
     /// Runs one command on each machine and says how it went in one toast.
     func perform(_ command: LabCommand, on ids: [String], done: String) {
         Task {
+            var offers: [LabToast.Ask] = []
             let outcomes = await each(ids) { id in
                 if let why = self.hub.blockReason(command, on: id) { return LabToastRules.Outcome(name: self.name(id), ok: false, reason: why) }
                 let result: LabCommandResult
                 if case .typeText(let text) = command, let tile = self.fleet.tile(id) { result = await self.fleet.typeText(text, on: tile) }
                 else { result = await self.hub.run(command, on: id) }
                 if result.ok { self.succeeded(command, on: id, result) }
+                let missing = self.hub.statuses[id]?.permissions.map(SetupRules.missing) ?? []
+                if !result.ok, let p = LabAskRules.permission(refusing: command, code: result.code, missing: missing) {
+                    offers.append(LabToast.Ask(machineID: id, machine: self.name(id), permission: p))
+                }
                 return LabToastRules.Outcome(name: self.name(id), ok: result.ok, reason: result.reason ?? result.code)
             }
-            show(LabToastRules.summary(done: done, outcomes))
+            var toast = LabToastRules.summary(done: done, outcomes)
+            toast.ask = offers.first
+            show(toast)
         }
     }
 
@@ -158,6 +165,7 @@ final class LabActions: ObservableObject {
     }
 
     func wake(_ id: String) {
+        fleet.logMachine(.machineWake, on: id)
         let sent = hub.wake(id)
         show(LabToastRules.wake(name: name(id), sent: sent))
         guard sent else { return }

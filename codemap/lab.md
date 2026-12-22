@@ -43,6 +43,9 @@ A second macOS app in the same repo, separate from Greenroom: the host (control 
 | `LabAnnotationCanvas.swift`, `LabDrawBar.swift`, `LabDrawRules.swift` | hosts Greenroom's pen canvas over a tile with Lab's own draw bar (no whiteboard); turning Draw off, taking control, closing the window or losing the link clears the marks on both screens |
 | `LabSessionPage.swift` (watch page + toolbar), `LabPlayerView.swift` (`LabWatchView`, lanes, inspector tabs incl. Heatmaps), `LabPlayerModel.swift`, `LabPlayerComposition.swift` (the AVPlayer composition; holds a late first picture from time zero; leaves hidden layers out), `LabTakeLoader.swift`, `LabSpeechAnalyzer.swift` | session page, multi-track player, take reader, post-take speech |
 | `LabEventRules.swift`, `LabEventStore.swift`, `LabTakeFiles.swift`, `LabMarkRules.swift`, `LabConsoleRules.swift`, `LabSpeechRules.swift`, `LabTimelineRules.swift` | M2 pure rules, tested
+| `LabActionLog.swift` | every action in the take's log: `LabCommand` to event (never typed or clipboard text, only an address's host), categories for the Moments filter, command words |
+| `LabLogExport.swift` | "Export log…" on the session page: every take's events as CSV or JSON with take and wall time |
+| `LabAskRules.swift`, `LabAskButtons.swift` | "Ask on <machine>" (`permissions.ask`): words, which permission a refused command lacked, the button |
 | `LabPointerRules.swift` | pointer sidecar (R42): 10 Hz sampling rule, `LabPointerSampler`, `.pointer.jsonl` lines and the final arrays, `LabPointerStore` (append, finish, load) |
 | `LabObserverPointerRules.swift`, `LabObserverPointer.swift` | the Pointer tool (PROTOCOL.md 6.18): picture to 0..1 mapping, 30 Hz coalescing, the take's `.observer.pointer` log (10 Hz and clicks); the mouse-taking view, the toolbar button (P), the control room's actions, the player's redraw. The fade rule is the helper's `Rules/HelperPointerRules.swift`, compiled into both |
 | `LabHeatmapRules.swift`, `LabHeatmapRender.swift`, `LabPlayerView.swift` (heatmap bar) | heatmaps (R43): modes, binning, blur, dwell weights, colour ramp, export names; the still (`AVAssetImageGenerator`), composing, PNG, `LabHeatmapData` per device |
@@ -126,6 +129,14 @@ Set-up (R46): helper `HelperSetupCoordinator` (window `HelperSetupView`, rules a
 Tester's screen (helper): `HelperController` → `CardPresenter` (one glass card in `HelperOverlay`'s single panel, so capture exclusion covers it) with `TesterCardView` (`HelperCardViews`), rules in `HelperCardRules` / `HelperPairingCardRules`; agent sends `pairing.show|update|hide` and `identify` (host `LabRealAgent.identify(testerLabel:)`, `LabTesterScreen.swift`). `grlab-helper --render-cards DIR` renders each card to PNG (`HelperCardRender`).
 
 Gaze (experimental): Settings toggle at Record start → `LabHostCommand.gazeCalibrate` → `gaze.calibrate` → agent → helper (`HelperController.startGaze`, `GazeRunTracker`, `OverlayCanvas.drawGazeDot`) → `gaze.calibrated` (agent-clock times) → `LabDeviceSignal.gazeCalibrated` → `gaze.calibration` events (take clock). After Stop: `LabGazeAnalyzer` (camera layer, Vision) → `LabGazeRules.estimate` → `Take N.<Device>.gaze.json`.
+
+## Data flow (the take's log of actions)
+
+Every `hub.run` passes `hub.commandLog` / `stepLog`, which the fleet sets: the command is stamped when sent and logged with its answer (`LabActionLog`). Everything else is logged where it happens in `LabControlRoomModel` (`log` drops events of machines not in the take and stamps `wall`); what is already on at Record is logged at t = 0. A new `LabCommand` needs a case in `LabActionLog.entry` and `words`; a new `LabEventKind` needs `category`, `symbol` and `describe`.
+
+## Ask on a machine
+
+Inspector permission rows, the card's Setting up state and refused-permission toasts → `LabCommand.askPermission` (capability `permissions.ask`). `control.denied` for Accessibility sets `tile.deniedPermission` / `awaitingAccessibility`; `notePermissions` takes control again once `status.permissions.accessibility` is true.
 
 ## Data flow (M2)
 

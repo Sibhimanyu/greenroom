@@ -46,6 +46,8 @@ enum LabCapability: String, CaseIterable {
     case clipboardGet = "clipboard.get"
     case testPrepare = "test.prepare"
     case testFinish = "test.finish"
+    /// Asking for a missing permission on the tester's Mac (PROTOCOL.md 6.19, agent 0.1.5).
+    case permissionsAsk = "permissions.ask"
 }
 
 /// What a device can do now (`hello.capabilities`, `status.capabilities`). Empty for an agent older than 0.1.4 and while
@@ -89,6 +91,8 @@ enum LabCommand: Equatable {
     case getClipboard
     case prepare(LabPreset)
     case finish(LabAfterTest)
+    /// The tester's Mac shows its prompt or card; the result's `text` is `allowed`, `prompted` or `card`.
+    case askPermission(SetupPermission)
 
     var capability: LabCapability {
         switch self {
@@ -117,6 +121,7 @@ enum LabCommand: Equatable {
         case .getClipboard: return .clipboardGet
         case .prepare: return .testPrepare
         case .finish: return .testFinish
+        case .askPermission: return .permissionsAsk
         }
     }
 
@@ -154,6 +159,7 @@ enum LabCommand: Equatable {
         case .typeText(let t), .setClipboard(let t): r.text = t
         case .prepare(let preset): r.preset = preset
         case .finish(let after): r.after = after
+        case .askPermission(let p): r.permission = p.wireName
         }
         return r
     }

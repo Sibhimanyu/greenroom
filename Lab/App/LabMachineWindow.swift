@@ -201,7 +201,7 @@ private struct LabMachineContent: View {
             if tile.inControl {
                 Menu {
                     ForEach(LabSendKey.allCases) { key in
-                        Button("\(key.title)  \(key.symbols)") { fleet.send([key.stroke], to: tile) }
+                        Button("\(key.title)  \(key.symbols)") { fleet.sendKey(key, to: tile) }
                     }
                     Divider()
                     LabInputMenuItems(target: controls.target, typeText: { sheet = .typeText }, sendClipboard: controls.sendClipboard)
@@ -345,13 +345,19 @@ struct LabMachineScreen: View {
                            wakeWhy: controls.hub.canWake(tile.id) ? nil : "\(tile.label) has not told this Mac its network address.",
                            wake: wake)
             if fleet.isTalking(toAnyOf: [tile.id]) { LabTalkPill(fleet: fleet) }
-            if let toast = controls.toast { LabToastView(toast: toast) }
-            if let notice = fleet.notice { floatingText(notice) }
+            if let toast = controls.toast { LabToastView(toast: toast, ask: { controls.send(.askPermission($0.permission)) }) }
+            if let denied = tile.deniedPermission {
+                LabToastView(toast: LabToast(text: fleet.notice ?? "\(denied.name) is off on \(tile.label).", failed: true,
+                                             ask: controls.blocked(.askPermission(denied)) == nil
+                                                ? .init(machineID: tile.id, machine: tile.label, permission: denied) : nil),
+                             ask: { controls.send(.askPermission($0.permission)) })
+            } else if let notice = fleet.notice { floatingText(notice) }
         }
         .padding(.top, 10).padding(.horizontal, 10)
     }
 
     private func wake() {
+        fleet.logMachine(.machineWake, on: tile.id)
         if controls.hub.wake(tile.id) { controls.say("Wake signal sent. Wake may not work on this network.") }
         else { controls.say("The wake signal could not be sent.", failed: true) }
     }
@@ -532,7 +538,7 @@ struct LabTypeTextSheet: View {
 
     private func type() {
         if typesCharacters { controls.send(.typeText(text)) }
-        else { fleet.send(LabTypeRules.strokes(for: text).strokes, to: tile) }
+        else { fleet.sendTyped(LabTypeRules.strokes(for: text).strokes, to: tile) }
         done()
     }
 }
@@ -575,6 +581,12 @@ struct LabInspector: View {
                     if let p = status?.permissions {
                         ForEach(SetupPermission.allCases, id: \.self) { permission in
                             row(permission.name, permission.allowed(p) ? "Allowed" : "Not allowed")
+                            if !permission.allowed(p) {
+                                LabAskButton(machine: tile.label, permission: permission, why: controls.blocked(.askPermission(permission))) {
+                                    controls.send(.askPermission(permission))
+                                }
+                                .frame(maxWidth: .infinity, alignment: .trailing)
+                            }
                         }
                         if !SetupRules.missing(p).isEmpty {
                             let why = fleet.showSetupBlockReason(for: tile)

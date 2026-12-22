@@ -131,6 +131,23 @@ final class LabModel: ObservableObject {
 
     /// Zips the session folder to `destination` (`ditto`, which keeps the folder as the zip's top level). With layers hidden
     /// in the player it is `zip`, which can leave their video files out; the folder itself is not touched.
+    /// Writes every take's events as CSV, or as JSON when the name ends in ".json". nil when it was saved.
+    func exportLog(_ session: LabSessionSummary, to destination: URL) -> String? {
+        let folder = sessionStore.folder(session.folderName)
+        let file = sessionStore.file(in: session.folderName)
+        let notes = ScreenroomNotesFile.load(in: folder)
+        let takes = takeNames(session).map { name in
+            (take: name, events: LabEventStore.load(for: LabTakeFiles.takeURL(name: name, in: folder)), notes: LabNoteRules.notes(notes, take: name))
+        }
+        let names = Dictionary(uniqueKeysWithValues: (file?.devices ?? []).map { ($0.id, $0.name) })
+        let rows = LabLogExport.rows(takes: takes, deviceNames: names)
+        let json = destination.pathExtension.lowercased() == "json"
+        do {
+            try (json ? LabLogExport.json(rows) : Data(LabLogExport.csv(rows).utf8)).write(to: destination, options: .atomic)
+            return nil
+        } catch { return "The log could not be saved: \(error.localizedDescription)" }
+    }
+
     func export(_ session: LabSessionSummary, to destination: URL) async -> String? {
         let source = sessionStore.folder(session.folderName)
         let hidden = sessionStore.file(in: session.folderName)?.hiddenFilePatterns ?? []

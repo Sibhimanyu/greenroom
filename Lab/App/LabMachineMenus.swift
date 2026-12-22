@@ -309,8 +309,20 @@ struct LabOpenURLSheet: View {
 
 struct LabToastView: View {
     let toast: LabToast
+    var ask: ((LabToast.Ask) -> Void)? = nil
 
     var body: some View {
+        HStack(spacing: 10) {
+            message
+            if let offer = toast.ask, let ask {
+                LabAskButton(machine: offer.machine, permission: offer.permission, why: nil) { ask(offer) }
+            }
+        }
+        .padding(.horizontal, 14).padding(.vertical, 8)
+        .greenroomGlass(in: Capsule(), interactive: toast.ask != nil)
+    }
+
+    private var message: some View {
         Label {
             Text(toast.text).lineLimit(3).fixedSize(horizontal: false, vertical: true)
         } icon: {
@@ -318,7 +330,5 @@ struct LabToastView: View {
                 .foregroundStyle(toast.failed ? Color.labAmber : Brand.text)
         }
         .font(.system(size: 12.5))
-        .padding(.horizontal, 14).padding(.vertical, 8)
-        .greenroomGlass(in: Capsule())
     }
 }

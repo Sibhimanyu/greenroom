@@ -14,6 +14,14 @@ struct LabToast: Identifiable, Equatable {
     let id = UUID()
     var text: String
     var failed = false
+    /// A refused permission the toast offers to ask for, on which machine.
+    var ask: Ask? = nil
+
+    struct Ask: Equatable {
+        var machineID: String
+        var machine: String
+        var permission: SetupPermission
+    }
 }
 
 // MARK: Ask first

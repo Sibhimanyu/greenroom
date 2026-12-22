@@ -168,6 +168,30 @@ final class LabPointerViewTests: XCTestCase {
         view.tearDown()
     }
 
+    func testSpaceTalksWhileHeldAndMListensWhileViewingOnly() async throws {
+        let tile = fleet.tiles[0]
+        tile.stream = .full
+        let (view, window) = fullScreen(tile)
+        try await settle(window)
+        XCTAssertTrue(view.viewKey(key(49, " ", in: window)))
+        XCTAssertTrue(fleet.isTalking(toAnyOf: [tile.id]))
+        XCTAssertTrue(view.viewKey(key(49, " ", down: false, in: window)))
+        XCTAssertFalse(fleet.isTalking(toAnyOf: [tile.id]), "held, never latched")
+        XCTAssertTrue(tile.muted)
+        XCTAssertTrue(view.viewKey(key(46, "m", in: window)))
+        XCTAssertFalse(tile.muted)
+
+        // Control arrives while Space is held: the talk ends, and from then the keys are theirs.
+        XCTAssertTrue(view.viewKey(key(49, " ", in: window)))
+        fleet.setControl(true, on: tile)
+        tile.inControl = true; tile.controlPending = false
+        try await settle(window)
+        XCTAssertFalse(fleet.isTalking(toAnyOf: [tile.id]))
+        XCTAssertFalse(view.viewKey(key(49, " ", in: window)))
+        XCTAssertFalse(view.viewKey(key(46, "m", in: window)))
+        view.tearDown()
+    }
+
     func testTakingAndEndingControlStaysInFullScreen() async throws {
         let tile = fleet.tiles[0]
         tile.stream = .full

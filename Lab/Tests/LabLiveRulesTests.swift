@@ -52,6 +52,11 @@ final class LabLiveRulesTests: XCTestCase {
         XCTAssertEqual(key("a"), .drop)
         XCTAssertEqual(key("p", drawing: true), .pass)
         XCTAssertEqual(key("z", command: true), .pass)
+        XCTAssertEqual(key(" "), .talk)
+        XCTAssertEqual(key("M"), .listen)
+        XCTAssertEqual(key(" ", drawing: true), .talk, "no pen has these keys")
+        XCTAssertEqual(key("m", drawing: true), .listen)
+        XCTAssertEqual(key("m", command: true), .pass, "Minimize")
         XCTAssertEqual(key(escape: true, drawing: true), .escape)
         XCTAssertEqual(key("f", chord: true, command: true), .exit)
     }

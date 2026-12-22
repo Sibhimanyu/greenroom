@@ -78,7 +78,8 @@ enum LabShortcutGroup: String, CaseIterable {
         case .recording: return "Tags work while a take runs and you are not typing."
         case .everywhere: return "Right \u{2325} does not talk while you type or a machine has your keyboard."
         case .machine: return "While you control a machine, your keys go to it."
-        case .grid, .drawing, .fullScreen, .player: return nil
+        case .fullScreen: return "While you control a machine, use Talk and Listen in the bar at the top."
+        case .grid, .drawing, .player: return nil
         }
     }
 }
@@ -95,8 +96,20 @@ struct LabShortcut: Identifiable {
 
     var keyboard: KeyboardShortcut { chords[0].keyboardShortcut }
     /// "Space or K", for tooltips and the docs.
-    var keys: String { (hold ? "Hold " : "") + chords.map(\.cap).joined(separator: chords.count > 2 ? " " : " or ") }
-    var spokenKeys: String { (hold ? "Hold " : "") + chords.map(\.spoken).joined(separator: " or ") }
+    var keys: String {
+        // "⌘1 to ⌘9": a numbered run is not spelled out.
+        if let run = numberRun { return "\(run.first.cap) to \(run.last.cap)" }
+        return (hold ? "Hold " : "") + chords.map(\.cap).joined(separator: chords.count > 2 ? " " : " or ")
+    }
+    var spokenKeys: String {
+        if let run = numberRun { return "\(run.first.spoken) to \(run.last.spoken)" }
+        return (hold ? "Hold " : "") + chords.map(\.spoken).joined(separator: " or ")
+    }
+
+    private var numberRun: (first: LabChord, last: LabChord)? {
+        guard chords.count > 4, !chords[0].modifiers.isEmpty, let first = chords.first, let last = chords.last else { return nil }
+        return (first, last)
+    }
 }
 
 private func key(_ k: String, _ modifiers: LabChord.Modifier...) -> LabChord { LabChord(key: k, modifiers: Set(modifiers)) }
@@ -149,6 +162,8 @@ enum LabShortcuts {
     // MARK: Full screen
     static let leaveFullScreen = LabShortcut(id: "leaveFullScreen", group: .fullScreen, title: "Leave full screen", chords: [key("escape")], hold: true,
                                              places: [.fullScreen, .fullScreenControl])
+    static let fullScreenTalk = LabShortcut(id: "fullScreenTalk", group: .fullScreen, title: "Talk to this machine, while viewing", chords: [key("space")], hold: true, places: [.fullScreen])
+    static let fullScreenListen = LabShortcut(id: "fullScreenListen", group: .fullScreen, title: "Listen, or stop listening, while viewing", chords: [key("m")], places: [.fullScreen])
     static let fullScreenPointer = LabShortcut(id: "fullScreenPointer", group: .fullScreen, title: "Point at its screen, while viewing", chords: [key("p")], places: [.fullScreen])
     static let fullScreenDraw = LabShortcut(id: "fullScreenDraw", group: .fullScreen, title: "Draw on its screen, while viewing", chords: [key("d")], places: [.fullScreen])
 
@@ -159,6 +174,9 @@ enum LabShortcuts {
     static let previousMoment = LabShortcut(id: "previousMoment", group: .player, title: "Previous moment", chords: [key("left")], places: [.player])
     static let nextMoment = LabShortcut(id: "nextMoment", group: .player, title: "Next moment", chords: [key("right")], places: [.player])
     static let stepSecond = LabShortcut(id: "stepSecond", group: .player, title: "Step 1 second", chords: [key("left", .shift), key("right", .shift)], places: [.player])
+    /// ⌘1 to ⌘9, in the switcher's order. The arrows are the moments'.
+    static let tester = LabShortcut(id: "tester", group: .player, title: "Show that tester, in the switcher's order",
+                                    chords: (1...9).map { key("\($0)", .command) }, places: [.player])
     static let backToSessions = LabShortcut(id: "backToSessions", group: .player, title: "Back to Sessions", chords: [key("[", .command), key("escape")], places: [.player])
 
     static let all: [LabShortcut] = [
@@ -167,8 +185,8 @@ enum LabShortcuts {
         gridMove, gridExtend, selectAll, openMachine, quickLook, clearSelection,
         talkMachine, listen, draw, pointer, fullScreen, inspector, releaseKeyboard,
         drawTools, drawRest, drawUndo, drawDone,
-        leaveFullScreen, fullScreenPointer, fullScreenDraw,
-        playPause, skipBack, skipForward, previousMoment, nextMoment, stepSecond, backToSessions,
+        leaveFullScreen, fullScreenTalk, fullScreenListen, fullScreenPointer, fullScreenDraw,
+        playPause, skipBack, skipForward, previousMoment, nextMoment, stepSecond, tester, backToSessions,
     ]
 
     static func rows(_ group: LabShortcutGroup) -> [LabShortcut] { all.filter { $0.group == group } }

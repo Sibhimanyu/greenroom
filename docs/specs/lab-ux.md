@@ -26,7 +26,7 @@ One main window (the **Machines** grid and the **Sessions** tab, a switcher in t
 
 **Machine window toolbar:** **View / Control** in the middle; then Talk, Listen, Draw, Pointer, Calibrate gaze, Record (Stop while recording); then Send keys (only in control), Apps, Volume, Brightness, Power; then Full screen and Inspector.
 
-**Full screen** works while only viewing too. The bar at the top edge has Pointer, and, while viewing, Draw and Take control; in control, End control. Taking or ending control stays in full screen.
+**Full screen** works while only viewing too. The bar at the top edge has Pointer, Talk and Listen, and, while viewing, Draw and Take control; in control, End control. While viewing, holding Space talks and M listens, as in the machine window; in control the keyboard is the tester's, so only the bar's buttons do (right ⌥ stays off). While a talk runs and the bar is away, the "Talking to …" pill shows at the top. Taking or ending control stays in full screen.
 
 **Talk.** Hold the Talk button, or hold the **right ⌥** key; a quick click on the button keeps talk on until the next click. Right ⌥ talks only once it has been held alone for 0.4 seconds, and never while a text field has the cursor or a tester has the keyboard (in control, give the keyboard back first with ⌃⌥): any other key or a click makes it an ordinary chord, so special characters can still be typed, and nothing is swallowed.
 
@@ -49,7 +49,7 @@ One main window (the **Machines** grid and the **Sessions** tab, a switcher in t
 
 **The session page** is the watch page, on one backdrop with a hairline between the player and the side panel:
 
-- **Left, the player.** A `GreenroomSegmented` switcher of the testers over the chosen device's screen with its camera inset. Below it, the transport: ±5 s, play, previous and next moment, the time, and menus for speed, Sound (which voices you hear) and Show (screen, camera, your pointer), then Save clip.
+- **Left, the player.** A `GreenroomSegmented` switcher of the testers (⌘1 to ⌘9, named in each segment's tooltip; the arrows are the moments') over the chosen device's screen with its camera inset. Below it, the transport: ±5 s, play, previous and next moment, the time, and menus for speed, Sound (which voices you hear) and Show (screen, camera, your pointer), then Save clip.
 - **The timeline**, under the transport: a time ruler and lanes sharing one playhead. Moments are ticks coloured by group (note, control, talk, problem, other), Clicks are the tester's own clicks (a burst of them is where they struggled), Speech, Mac sound and your pointer are bars. Press or drag to move, hover for detail.
 - **Keys** (not while a text field has the cursor): see [Keys](#keys), Session player.
 - **Right, the panel**, with `GreenroomUnderlineTabs` (the watch page is the one place DESIGN.md allows them): **Moments** (chips for Notes, Control, Talk and Problems, a types menu, rows that jump; a row can copy its line or save a clip), **Transcript** (when each side spoke), **Heatmaps**. The toolbar search narrows Moments and the timeline by their words.
@@ -123,9 +123,13 @@ While you control a machine, your keys go to it.
 
 ### Full screen
 
+While you control a machine, use Talk and Listen in the bar at the top.
+
 | Keys | What it does |
 |---|---|
 | Hold Esc | Leave full screen |
+| Hold Space | Talk to this machine, while viewing |
+| M | Listen, or stop listening, while viewing |
 | P | Point at its screen, while viewing |
 | D | Draw on its screen, while viewing |
 
@@ -139,6 +143,7 @@ While you control a machine, your keys go to it.
 | ← | Previous moment |
 | → | Next moment |
 | ⇧← or ⇧→ | Step 1 second |
+| ⌘1 to ⌘9 | Show that tester, in the switcher's order |
 | ⌘[ or Esc | Back to Sessions |
 
 ## On the tester's screen

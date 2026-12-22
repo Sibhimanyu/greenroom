@@ -14,16 +14,32 @@ struct LabBarLabel: View {
     var on = false
     /// Opens a menu: a small chevron says so.
     var menu = false
+    /// While on: the microphone's level, 0 to 1 (Talk).
+    var level: Double?
+    /// While on: three bars that move while the tester speaks (Listen). nil: none.
+    var speaking: Bool?
     @State private var hovering = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    init(_ title: String, symbol: String, keys: String? = nil, on: Bool = false, menu: Bool = false) {
+    init(_ title: String, symbol: String, keys: String? = nil, on: Bool = false, menu: Bool = false,
+         level: Double? = nil, speaking: Bool? = nil) {
         self.title = title; self.symbol = symbol; self.keys = keys; self.on = on; self.menu = menu
+        self.level = level; self.speaking = speaking
     }
 
     var body: some View {
         HStack(spacing: 6) {
             Image(systemName: symbol).font(.system(size: 11, weight: .semibold)).accessibilityHidden(true)
-            Text(title).font(.system(size: 12, weight: .medium))
+            Text(title).font(.system(size: 12, weight: .medium)).fixedSize()
+            if on, let level {
+                Capsule().fill(.white.opacity(0.35)).frame(width: 28, height: 4)
+                    .overlay(alignment: .leading) { Capsule().fill(.white).frame(width: max(4, 28 * level), height: 4) }
+                    .accessibilityHidden(true)
+            }
+            // Its room is kept while nobody speaks, so the bar does not change width with every word.
+            if on, let speaking {
+                LabSpeakingBars(speaking: speaking, reduceMotion: reduceMotion, color: .white).frame(width: 12, height: 14)
+            }
             if let keys { Text(keys).font(.system(size: 11)).opacity(0.6) }
             if menu { Image(systemName: "chevron.up.chevron.down").font(.system(size: 8, weight: .semibold)).opacity(0.6).accessibilityHidden(true) }
         }

@@ -8,6 +8,8 @@ import SwiftUI
 struct LabSpeakingBars: View {
     let speaking: Bool
     let reduceMotion: Bool
+    /// White on a filled control.
+    var color = Brand.green
 
     var body: some View {
         if speaking {
@@ -16,7 +18,7 @@ struct LabSpeakingBars: View {
             let heights = LabTileSpeechRules.barHeights(speaking: speaking, phase: phase)
             HStack(alignment: .center, spacing: 2) {
                 ForEach(0..<3, id: \.self) { i in
-                    Capsule().fill(Brand.green).frame(width: 2.5, height: heights[i])
+                    Capsule().fill(color).frame(width: 2.5, height: heights[i])
                 }
             }
             .frame(width: 12, height: 14)

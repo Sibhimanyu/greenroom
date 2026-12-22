@@ -4,7 +4,7 @@
 //  Full screen over a tester (docs/specs/lab.md R48): a borderless window of its own on the observer's display, their screen
 //  letterboxed at its own shape. It opens while viewing or in control and stays through a change between the two
 //  (`LabFullScreenMode`). Viewing: the mouse drives only the Pointer and Draw, no key or click reaches the tester, and the
-//  top bar offers Pointer, Draw, Take control and Exit. In control: every key and the mouse go to them, and the bar offers
+//  top bar offers Pointer, Draw, Take control, Talk, Listen and Exit; Space held talks and M listens. In control: every key and the mouse go to them, and the bar offers
 //  Pointer (which pauses the mouse), Exit and End control; ending control, by any route, goes back to viewing. ⌃⌘F or
 //  holding Esc (1.5 s) leaves, and in control so does ⌃⌥ (a shorter Esc goes to the tester). Everything is drawn below the
 //  notch. While the window is key the menu bar and Dock are hidden and it sits above the menu bar's level
@@ -133,6 +133,11 @@ final class LabFullScreenView: NSView {
     private var noticeBefore: String?
     /// Over the capture view while the bar's Pointer is on: the mouse points and nothing is clicked. Keys still go.
     private let pointer = LabPointerTrackingView()
+    /// "Talking to …" while the bar is away, so a talk is never unseen.
+    private let talking: NSHostingView<LabTalkPill>
+    /// Space went down here and its talk is still on.
+    private var spaceTalking = false
+    private var resign: NSObjectProtocol?
     private weak var model: LabControlRoomModel?
     private let picture: NSHostingView<LabPictureView>
     private let bar: NSHostingView<LabFullScreenBar>
@@ -160,6 +165,7 @@ final class LabFullScreenView: NSView {
         }))
         bar = NSHostingView(rootView: LabFullScreenBar(model: model, tile: tile, exit: exit))
         marked = NSHostingView(rootView: LabMarkPill(fleet: model))
+        talking = NSHostingView(rootView: LabTalkPill(fleet: model))
         super.init(frame: frame)
         // Placed below the notch by `layout`, so SwiftUI must not inset them a second time.
         picture.safeAreaRegions = []
@@ -168,12 +174,18 @@ final class LabFullScreenView: NSView {
         silence.safeAreaRegions = []
         marked.safeAreaRegions = []
         drawBar.safeAreaRegions = []
+        talking.safeAreaRegions = []
         addSubview(picture)
         addSubview(capture)
         addSubview(pen)          // over the capture view, so a stroke is the pen's; hidden unless drawing
         addSubview(pointer)
         addSubview(drawBar)
         addSubview(bar)
+        addSubview(talking)
+        // The bar and the pill change width with what is on; measured after the value is set.
+        let remeasure: () -> Void = { [weak self] in DispatchQueue.main.async { MainActor.assumeIsolated { self?.needsLayout = true } } }
+        model.$talkIDs.removeDuplicates().sink { _ in remeasure() }.store(in: &watches)
+        tile.$muted.removeDuplicates().sink { _ in remeasure() }.store(in: &watches)
         pen.isHidden = true
         drawBar.isHidden = true
         pen.canvas.onDone = { [weak model, weak tile] in
@@ -239,6 +251,7 @@ final class LabFullScreenView: NSView {
         capture.onPointer = { [weak self] fromTop in
             guard let self else { return }
             self.bar.isHidden = !LabFullScreenRules.showsBar(pointerFromTop: fromTop, barShown: !self.bar.isHidden, safeTop: self.safeTop)
+            self.talking.isHidden = !self.bar.isHidden
         }
         aspectWatch = tile.$screenAspect.removeDuplicates().receive(on: RunLoop.main).sink { [weak self] _ in self?.needsLayout = true }
     }
@@ -248,6 +261,10 @@ final class LabFullScreenView: NSView {
     /// In the window now: takes the keyboard and follows the machine between viewing and control.
     func attach() {
         window?.makeFirstResponder(capture)
+        // Space's release goes elsewhere once the window loses the keyboard.
+        resign = NotificationCenter.default.addObserver(forName: NSWindow.didResignKeyNotification, object: window, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.releaseSpaceTalk() }
+        }
         guard let tile else { return }
         apply(LabFullScreenRules.mode(inControl: tile.inControl, pending: tile.controlPending))
         // After the change is made (`@Published` speaks before it).
@@ -264,6 +281,7 @@ final class LabFullScreenView: NSView {
         let old = mode
         guard old != next || capture.viewOnly != (next != .control) else { return }
         mode = next   // first: releasing the keyboard below must not count as leaving
+        if next == .control { releaseSpaceTalk() }   // Space is theirs now; its release would not be heard
         capture.viewOnly = next != .control
         switch LabFullScreenRules.captureChange(from: old, to: next) {
         case true?:
@@ -308,6 +326,8 @@ final class LabFullScreenView: NSView {
 
     /// The keys while only viewing (`LabFullScreenRules.viewKey`). False: not taken.
     func viewKey(_ event: NSEvent) -> Bool {
+        // Whatever changed while it was held, Space coming up ends its talk.
+        if event.type == .keyUp, spaceTalking, event.charactersIgnoringModifiers == " " { releaseSpaceTalk(); return true }
         guard mode != .control, let model, let tile else { return false }
         let down = event.type == .keyDown
         let mods = LabControlInputRules.modifiers(rawFlags: event.modifierFlags.rawValue)
@@ -320,14 +340,30 @@ final class LabFullScreenView: NSView {
         case .exit: if down, !event.isARepeat { capture.onFullScreen?() }
         case .pointer: if down, !event.isARepeat, tile.pointing || model.canPoint(tile) { model.setPointing(!tile.pointing, on: tile) }
         case .draw: if down, !event.isARepeat { model.setDrawing(true, on: tile) }
+        case .talk:
+            if down, !event.isARepeat, tile.isConnected {
+                spaceTalking = true
+                model.talkDown([tile.id], source: .key)
+                if !model.isTalking(toAnyOf: [tile.id]) { spaceTalking = false; if let why = model.notice { sayBriefly(why) } }
+            }
+        case .listen: if down, !event.isARepeat, tile.isConnected { model.setMuted(!tile.muted, on: tile) }
         case .drop: break
         case .pass: return false
         }
         return true
     }
 
+    private func releaseSpaceTalk() {
+        guard spaceTalking else { return }
+        spaceTalking = false
+        model?.talkUp(.key)
+    }
+
     /// The pointer stays on for the machine window, except in control, where the window cannot point.
     func tearDown() {
+        releaseSpaceTalk()
+        if let resign { NotificationCenter.default.removeObserver(resign) }
+        resign = nil
         watches.removeAll()
         mode = .view
         capture.tearDown()
@@ -360,6 +396,8 @@ final class LabFullScreenView: NSView {
         let pens = drawBar.fittingSize
         drawBar.frame = CGRect(x: (bounds.width - pens.width) / 2, y: safeTop + LabFullScreenRules.barHeight + 6, width: pens.width, height: pens.height)
         bar.frame = LabFullScreenRules.barFrame(width: bar.fittingSize.width, in: bounds.size, safeTop: safeTop)
+        let heard = talking.fittingSize
+        talking.frame = CGRect(x: (bounds.width - heard.width) / 2, y: safeTop + 6, width: heard.width, height: heard.height)
         let words = silence.fittingSize
         silence.frame = CGRect(x: (bounds.width - words.width) / 2, y: (bounds.height - words.height) / 2, width: words.width, height: words.height)
         let size = notice.fittingSize
@@ -386,7 +424,7 @@ private struct LabFullScreenDrawBar: View {
 
 /// Which machine and what you are doing, the two tools, control, and the way out. Not private: the off-screen renders draw it.
 struct LabFullScreenBar: View {
-    let model: LabControlRoomModel
+    @ObservedObject var model: LabControlRoomModel
     @ObservedObject var tile: LabTile
     let exit: () -> Void
 
@@ -429,6 +467,9 @@ struct LabFullScreenBar: View {
                     .unavailable(because: why).help(why ?? "Use its keyboard and mouse")
             }
             LabBarDivider()
+            talk
+            listen
+            LabBarDivider()
             Button(action: exit) { LabBarLabel("Exit", symbol: "arrow.down.right.and.arrow.up.left", keys: "\u{2303}\u{2318}F") }
                 .help(tile.inControl ? "Leave full screen (\u{2303}\u{2318}F, or hold Esc). Control stays on." : "Leave full screen (\u{2303}\u{2318}F, or hold Esc)")
         }
@@ -437,5 +478,30 @@ struct LabFullScreenBar: View {
         .labArrowCursor()
         .padding(.top, 6)
         .fixedSize()
+    }
+
+    /// In control the keyboard is the tester's: the buttons are the only way, and their words say so.
+    private var away: String? { tile.isConnected ? nil : "\(tile.label) is not connected." }
+
+    private var talk: some View {
+        LabTalkButton(fleet: model, ids: [tile.id], reason: away,
+                      help: tile.inControl ? "Hold to talk, or click to keep it on. Space and right \u{2325} go to \(tile.label), so use this button."
+                                           : "Hold to talk, or click to keep it on. You can also hold Space.",
+                      fills: false) { talking in
+            LabBarLabel(talking ? "Talking" : "Talk", symbol: talking ? "mic.fill" : "mic",
+                        keys: tile.inControl || talking ? nil : "Space", on: talking, level: model.talkLevel)
+        }
+    }
+
+    private var listen: some View {
+        Button { model.setMuted(!tile.muted, on: tile) } label: {
+            LabBarLabel(tile.muted ? "Listen" : "Listening", symbol: "headphones", keys: tile.inControl || !tile.muted ? nil : "M",
+                        on: !tile.muted, speaking: tile.speaking)
+        }
+        .unavailable(because: away)
+        .help(away ?? (tile.inControl
+                       ? (tile.muted ? "Listen to \(tile.label). M goes to it, so use this button." : "Stop listening. It is still recorded.")
+                       : (tile.muted ? "Listen to \(tile.label) (M)" : "Stop listening. It is still recorded. (M)")))
+        .accessibilityAddTraits(tile.muted ? [] : .isSelected)
     }
 }

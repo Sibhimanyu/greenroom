@@ -61,12 +61,23 @@ final class LabShortcutsTests: XCTestCase {
         XCTAssertTrue(handled.isSubset(of: chords(.player)), "\(handled.subtracting(chords(.player)))")
     }
 
+    /// The arrows step through moments, so testers have their own keys.
+    func testCommandNumbersSwitchTester() {
+        for n in 1...9 {
+            XCTAssertEqual(LabSeekRules.key(code: 0, characters: "\(n)", shift: false, commandOrControlOrOption: true, commandOnly: true), .tester(n - 1))
+            XCTAssertTrue(LabShortcuts.tester.chords.contains(LabChord(key: "\(n)", modifiers: [.command])))
+        }
+        XCTAssertNil(LabSeekRules.key(code: 0, characters: "1", shift: false, commandOrControlOrOption: false), "a bare digit tags")
+        XCTAssertNil(LabSeekRules.key(code: 0, characters: "0", shift: false, commandOrControlOrOption: true, commandOnly: true))
+        XCTAssertEqual(LabShortcuts.tester.keys, "\u{2318}1 to \u{2318}9")
+    }
+
     func testMachineAndFullScreenKeysAreListed() {
         for c in "abcdefghijklmnopqrstuvwxyz " {
             let typed = c == " " ? "space" : String(c)
             if LabShortcuts.machineKey(String(c)) != nil { XCTAssertTrue(chords(.machine).contains(typed), typed) }
             switch LabFullScreenRules.viewKey(escape: false, fullScreenChord: false, commandOrControl: false, letter: String(c), drawing: false) {
-            case .pointer, .draw: XCTAssertTrue(chords(.fullScreen).contains(typed), typed)
+            case .pointer, .draw, .talk, .listen: XCTAssertTrue(chords(.fullScreen).contains(typed), typed)
             default: break
             }
         }

@@ -17,10 +17,17 @@ enum LayerEditRules {
 
     // MARK: Who is who
 
-    /// The layer a picture box draws: the screen, or a camera piece. Nil for other boxes (the overlays, other people).
-    static func layer(of box: ProgramLayoutSnapshot.Box) -> ComposePiece? {
-        if TakeEditRules.isScreen(box) { return .screen }
-        return TakeComposeRules.piece(of: box)
+    /// The box of the scene a picture box is (`SceneBox.of`). Nil for the overlays and "Me".
+    static func layer(of box: ProgramLayoutSnapshot.Box) -> SceneBox? { SceneBox.of(box) }
+
+    /// Your screen or one of your cameras, the boxes whose shape the recording decided.
+    private static func isOwnLayer(_ box: ProgramLayoutSnapshot.Box) -> Bool {
+        TakeEditRules.isScreen(box) || TakeComposeRules.piece(of: box) != nil
+    }
+
+    /// The standard look of a box where it was recorded: Rectangle at the canvas edge, else Rounded.
+    static func standardShape(_ box: ProgramLayoutSnapshot.Box) -> LayerShape {
+        ShotStandard.isFlush(unit(box.rect)) ? .rectangle : .rounded
     }
 
     private static func unit(_ r: LayerRect) -> UnitRect {
@@ -50,9 +57,8 @@ enum LayerEditRules {
     /// sits never changes how it is cut. A box that already has a shape keeps it.
     static func withRecordedShapes(_ layout: ProgramLayoutSnapshot) -> ProgramLayoutSnapshot {
         var out = layout
-        for index in out.boxes.indices where out.boxes[index].shape == nil && layer(of: out.boxes[index]) != nil {
-            let flush = ShotStandard.isFlush(unit(out.boxes[index].rect))
-            out.boxes[index].shape = (recordedShape(at: index, in: layout) ?? (flush ? .rectangle : .rounded)).rawValue
+        for index in out.boxes.indices where out.boxes[index].shape == nil && isOwnLayer(out.boxes[index]) {
+            out.boxes[index].shape = (recordedShape(at: index, in: layout) ?? standardShape(out.boxes[index])).rawValue
         }
         return out
     }
@@ -64,9 +70,9 @@ enum LayerEditRules {
     }
 
     /// The shapes a layer offers. Cutout only for a camera whose file carries the person (`TakeComposePlan.maskAvailable`).
-    static func allowedShapes(_ piece: ComposePiece, plan: TakeComposePlan?) -> [LayerShape] {
+    static func allowedShapes(_ box: SceneBox, plan: TakeComposePlan?) -> [LayerShape] {
         var all: [LayerShape] = [.rectangle, .rounded, .circle]
-        if piece.isCamera, plan?.maskAvailable.contains(piece) == true { all.append(.cutout) }
+        if let piece = box.piece, piece.isCamera, plan?.maskAvailable.contains(piece) == true { all.append(.cutout) }
         return all
     }
 
@@ -75,8 +81,8 @@ enum LayerEditRules {
     // MARK: Stacking order
 
     /// The stacking number of each layer: its own choice, else its place in the recorded order (0 is the back).
-    static func stacks(in layout: ProgramLayoutSnapshot, explicit: [ComposePiece: Int]) -> [ComposePiece: Int] {
-        var out: [ComposePiece: Int] = [:]
+    static func stacks(in layout: ProgramLayoutSnapshot, explicit: [SceneBox: Int]) -> [SceneBox: Int] {
+        var out: [SceneBox: Int] = [:]
         for (index, box) in layout.boxes.enumerated() {
             guard let piece = layer(of: box), out[piece] == nil else { continue }
             out[piece] = explicit[piece] ?? index
@@ -86,7 +92,7 @@ enum LayerEditRules {
 
     /// The boxes back to front with the chosen stacking numbers applied: layers sort by number, every other box keeps its
     /// recorded place (a stable sort by position, number for a layer).
-    static func ordered(_ boxes: [ProgramLayoutSnapshot.Box], explicit: [ComposePiece: Int]) -> [ProgramLayoutSnapshot.Box] {
+    static func ordered(_ boxes: [ProgramLayoutSnapshot.Box], explicit: [SceneBox: Int]) -> [ProgramLayoutSnapshot.Box] {
         guard !explicit.isEmpty else { return boxes }
         let keyed = boxes.enumerated().map { index, box -> (key: Int, index: Int, box: ProgramLayoutSnapshot.Box) in
             (layer(of: box).flatMap { explicit[$0] } ?? index, index, box)
@@ -95,7 +101,7 @@ enum LayerEditRules {
     }
 
     /// The number that puts `piece` in front of every layer (or behind every one).
-    static func stack(of piece: ComposePiece, toFront front: Bool, among stacks: [ComposePiece: Int]) -> Int {
+    static func stack(of piece: SceneBox, toFront front: Bool, among stacks: [SceneBox: Int]) -> Int {
         let others = stacks.filter { $0.key != piece }.map(\.value)
         guard let extreme = front ? others.max() : others.min() else { return stacks[piece] ?? 0 }
         return front ? extreme + 1 : extreme - 1
@@ -104,7 +110,7 @@ enum LayerEditRules {
     // MARK: What the editor shows of a layer
 
     struct LayerState: Equatable {
-        var piece: ComposePiece
+        var piece: SceneBox
         /// Fractions of the canvas, top-left origin.
         var rect: NormRect
         var shape: LayerShape
@@ -115,7 +121,7 @@ enum LayerEditRules {
     /// The layers of a RESOLVED layout, back to front.
     static func states(in layout: ProgramLayoutSnapshot) -> [LayerState] {
         let size = TakeComposeRules.programSize
-        var seen: Set<ComposePiece> = []
+        var seen: Set<SceneBox> = []
         var out: [LayerState] = []
         for (index, box) in layout.boxes.enumerated() {
             guard let piece = layer(of: box), seen.insert(piece).inserted else { continue }
@@ -260,7 +266,7 @@ enum LayerEditRules {
     }
 
     struct Placement: Equatable {
-        var piece: ComposePiece
+        var piece: SceneBox
         var rect: NormRect
         /// Its place in the stacking order, 0 at the back.
         var stack: Int
@@ -280,13 +286,13 @@ enum LayerEditRules {
                 piece = cameras[n]
             }
             let r = TakeComposeRules.clampedNorm(NormRect(x: box.rect.x, y: box.rect.y, width: box.rect.w, height: box.rect.h))
-            return Placement(piece: piece, rect: r, stack: index)
+            return Placement(piece: .piece(piece), rect: r, stack: index)
         }
     }
 
     /// The set with a card's layout put on every layer at `time`, by scope: the one entry of a move for each layer.
     /// `current` is where each layer is now (a Glide would start there).
-    static func applying(_ placements: [Placement], at time: Double, scope: CameraMoveScope, current: [ComposePiece: NormRect],
+    static func applying(_ placements: [Placement], at time: Double, scope: CameraMoveScope, current: [SceneBox: NormRect],
                          in set: LayerEditSet, takeEnd: Double) -> LayerEditSet {
         var out = set
         for p in placements {

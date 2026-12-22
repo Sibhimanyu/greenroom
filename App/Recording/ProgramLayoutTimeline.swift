@@ -33,6 +33,10 @@ struct ProgramLayoutSnapshot: Codable, Equatable {
         /// Never written by a recording. The editor puts the shape a person chose here (a `LayerShape` word), or the camera
         /// shape the recording had for this box, fixed, so moving a picture never changes how it is cut (docs/specs/editor-layers.md).
         var shape: String? = nil
+        /// R148.10 (additive): the Zoom id of the person the scene fixed this box on; nil for a box that follows its role.
+        var cast: UInt32? = nil
+        /// Never written by a recording. The editor puts the box's `SceneBox` word here before it changes who is in it.
+        var target: String? = nil
     }
     /// The shot's name, for people reading the file.
     var shot: String

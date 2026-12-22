@@ -31,7 +31,7 @@ SWIFT
   App/Stage/PictureFitRules.swift \
   App/Editor/LayerCompositor.swift \
   App/Editor/LayerRecomposeRules.swift \
-  App/Editor/LayerEdits.swift \
+  App/Editor/LayerEdits.swift App/Editor/SceneBox.swift App/Editor/SceneBoxEdits.swift App/Editor/SceneBoxWords.swift \
   App/Editor/LayerEditUIRules.swift \
   App/Editor/ViewerDirectRules.swift \
   App/Editor/TimelineLaneRules.swift \

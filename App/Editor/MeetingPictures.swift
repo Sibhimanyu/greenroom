@@ -123,6 +123,8 @@ struct MeetingPictures: Equatable {
     var people: [TakeMeetingTrack] = []
     var share: TakeMeetingTrack?
     var presence = MeetingPresence()
+    /// How long the take ran: the longest file that was saved whole. Nil when none says.
+    var seconds: Double?
 
     init() {}
 
@@ -140,6 +142,9 @@ struct MeetingPictures: Equatable {
         }
         people = (document.tracks.people ?? []).map { track(id: $0.id, name: $0.name, $0.info) }
         share = document.tracks.share.map { track(id: nil, name: "", $0) }
+        let whole = [document.tracks.screen, document.tracks.camera, document.tracks.camera2, document.tracks.share]
+            + (document.tracks.people ?? []).map { Optional($0.info) }
+        seconds = whole.compactMap { $0.flatMap { $0.status == TakeLayerStatus.ok.rawValue ? $0.seconds : nil } }.max()
     }
 
     var hasFiles: Bool { !people.isEmpty || share != nil }

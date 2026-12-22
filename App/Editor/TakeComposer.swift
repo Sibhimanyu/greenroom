@@ -48,9 +48,8 @@ final class TakeComposer: @unchecked Sendable, TakeFrameDrawing {
         self.source = source
         self.arrangement = arrangement
         var wanted = source.plan.maskedCameras
-        for edit in arrangement.edits.edits where edit.kind == .cameraPlacement && edit.shape == LayerShape.cutout.rawValue
-            && source.plan.maskAvailable.contains(edit.target) {
-            wanted.insert(edit.target)
+        for edit in arrangement.edits.edits where edit.kind == .cameraPlacement && edit.shape == LayerShape.cutout.rawValue {
+            if let piece = edit.target.piece, source.plan.maskAvailable.contains(piece) { wanted.insert(piece) }
         }
         self.wantsMask = wanted
         self.scenes = LayerSceneIndex(events: source.document.events)
@@ -82,6 +81,9 @@ final class TakeComposer: @unchecked Sendable, TakeFrameDrawing {
                     if sharing(at: t) != nil { pictures.insert(TakeMeetingTrack.shareWord) }
                 } else if let id = TakeMeetingTrack.personID(word), person(id, at: t) != nil {
                     pictures.insert(TakeMeetingTrack.key(person: id))
+                } else if word == "ownerCamera" {
+                    // R148.11: you, put in a box of a take that never drew you: the spare camera file is read here.
+                    pictures.formUnion([TakeLayerKind.camera1.rawValue, TakeLayerKind.camera1.rawValue + ".mask"])
                 }
             }
         }
@@ -226,14 +228,14 @@ final class TakeComposer: @unchecked Sendable, TakeFrameDrawing {
                                         cameraShape: .rounded,
                                         camera2Mask: f.mask2, now: t, names: names,
                                         ownerName: presence.ownerName(at: t + LayerSceneIndex.frameSlack) ?? "You")
-        let shot = Self.boxes(from: layout, camera: f.camera1 != nil, screen: screen != nil)
+        let shot = Self.boxes(from: layout, camera: f.camera1 != nil, screen: screen != nil, fallback: !edited.hidBoxes)
         let drawn = ExportProbe.time("shot drawing") { drawing.picture(of: shot, inputs) }
         return ExportProbe.time("overlays") { overlays?.draw(over: drawn, at: t) ?? drawn }
     }
 
     /// The layout's boxes with the sources recorded for them (R148.8). One of your own pictures with no frame at this moment
     /// leaves its box, as the program's resolving did; another person or the share keeps theirs and shows the name card.
-    static func boxes(from layout: ProgramLayoutSnapshot, camera: Bool, screen: Bool) -> ResolvedShot {
+    static func boxes(from layout: ProgramLayoutSnapshot, camera: Bool, screen: Bool, fallback: Bool = true) -> ResolvedShot {
         let design = design(from: layout)
         let boxes: [ResolvedBox] = design.boxes.compactMap { box in
             guard let index = Int(box.id.dropFirst()) else { return nil }
@@ -246,6 +248,8 @@ final class TakeComposer: @unchecked Sendable, TakeFrameDrawing {
             }
             return sources.isEmpty ? nil : ShotDesignRules.resolved(box.clamped, showing: sources)
         }
+        // R148.10: boxes a person hid are gone, not replaced by the program's "Me" for an empty shot.
+        if !fallback { return ResolvedShot(background: design.background, boxes: boxes, fellBackToStage: false) }
         return ShotDesignRules.resolvedShot(background: design.background, boxes: boxes)
     }
 

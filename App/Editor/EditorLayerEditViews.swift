@@ -84,6 +84,9 @@ struct LayerEditSections: View {
         case .blurRegion: "Delete blur"
         case .hideCamera: "Delete, show the camera"
         case .followPerson: "Delete, show the whole camera"
+        case .hideBox: "Delete, show the box"
+        case .showInBox: "Delete, as recorded"
+        case .leaveOut: "Delete, show everyone"
         default: "Delete this change"
         }
     }
@@ -124,8 +127,11 @@ struct LayerEditSections: View {
                 footnote(LayerWords.zoomNote)
             }
         case .followPerson:
-            FollowSection(follow: vm.follow, piece: edit.target)
-        case .cameraPlacement:
+            FollowSection(follow: vm.follow, piece: edit.target.piece ?? .camera1)
+        case .hideBox, .showInBox, .leaveOut:
+            // The box's own controls, so who it shows can be changed from its block too.
+            SceneBoxSection(compose: compose, box: edit.target)
+        case .cameraPlacement, .boxPlacement:
             EmptyView()
         }
     }
@@ -158,9 +164,15 @@ struct CameraChangeSections: View {
     private enum Way: String, CaseIterable { case jump = "Jump", glide = "Glide" }
 
     var body: some View {
-        let info = (change.piece.isCamera ? vm.cameraInfo(atRecording: change.time, piece: change.piece) : nil).map { i -> CameraViewerInfo in var o = i; o.rect = change.rect; return o }
-        InspectorSection(title: change.piece.title) {
-            footnote(CameraChanges.spanLine(change, takeEnd: vm.takeEndRecording, videoStart: compose.videoStart, clock: LaneWords.clock))
+        let info = (change.piece != .screen ? vm.cameraInfo(atRecording: change.time, piece: change.piece) : nil).map { i -> CameraViewerInfo in var o = i; o.rect = change.rect; return o }
+        // The word for it in the tips: a camera is a camera, anything else is a box.
+        let what = change.piece.isCamera ? "camera" : "box"
+        let span = CameraChanges.spanLine(change, takeEnd: vm.takeEndRecording, videoStart: compose.videoStart, clock: LaneWords.clock)
+        // A box in the picture has its controls under its name, the stretch first; otherwise the name and the stretch alone.
+        if vm.sceneBoxesAtPlayhead.contains(change.piece) {
+            SceneBoxSection(compose: compose, box: change.piece, note: span)
+        } else {
+            InspectorSection(title: vm.boxTitle(change.piece)) { footnote(span) }
         }
         if let info {
             InspectorSection(title: "Place") {
@@ -176,7 +188,7 @@ struct CameraChangeSections: View {
                         .buttonStyle(.plain)
                         .disabled(!on)
                         .opacity(on ? 1 : 0.4)
-                        .help(on ? "Put the camera in the \(name.lowercased()) spot" : "A cutout stands on the bottom edge")
+                        .help(on ? "Put the \(what) in the \(name.lowercased()) spot" : "A cutout stands on the bottom edge")
                         .accessibilityLabel(name)
                     }
                 }
@@ -184,15 +196,15 @@ struct CameraChangeSections: View {
                     Text("Size").font(.system(size: 12))
                     Slider(value: Binding(get: { CameraPlace.sizeValue(info) },
                                           set: { vm.sizeCameraChange(id: change.id, widthFraction: $0) }),
-                           in: CameraPlace.sizeRange(cutout: info.cutout))
+                           in: CameraPlace.sizeRange(info))
                         .controlSize(.small)
-                        .accessibilityLabel("Camera size")
+                        .accessibilityLabel("Size")
                     Text("\(CameraWords.pixels(CameraPlace.sizeValue(info), canvas: info.canvas)) px")
                         .font(.system(size: 11, design: .monospaced)).foregroundStyle(.secondary)
                 }
             }
         }
-        if change.piece.isCamera, compose.showsLayerControls { FollowSection(follow: vm.follow, piece: change.piece) }
+        if let camera = change.piece.piece, camera.isCamera, compose.showsLayerControls { FollowSection(follow: vm.follow, piece: camera) }
         InspectorSection(title: "How it moves") {
             GreenroomSegmented("How it moves", selection: Binding(get: { change.glide ? Way.glide : Way.jump },
                                                                    set: { vm.setCameraChangeStyle(id: change.id, glide: $0 == .glide, duration: change.duration) }),

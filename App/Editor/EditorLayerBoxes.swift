@@ -25,17 +25,27 @@ struct ViewerLayerBoxes: View {
             ForEach(states, id: \.piece) { state in
                 ViewerLayerBox(space: space, state: state,
                                others: states.filter { $0.piece != state.piece }.map { space.viewerRect($0.rect) },
+                               title: vm.boxTitle(state.piece),
                                selected: state.piece == selected,
                                // With marks on the picture the unselected screen lets clicks through to them; its chip selects it.
                                hittable: state.piece != .screen || state.piece == selected || vm.annotations.isEmpty,
                                dragging: $dragging)
-                    .zIndex(state.piece == selected ? 1 : 0)
+                    // The selected box is raised to be dragged, unless it would then cover the ones drawn over it.
+                    .zIndex(state.piece == selected && !covers(state, states) ? 1 : 0)
             }
             if let selected, !dragging, !vm.isCropping, let state = states.first(where: { $0.piece == selected }) {
-                LayerBar(space: space, state: state, plan: vm.takeCompose.plan)
+                // A meeting's boxes look alike (one person or another), so the bar says which this is.
+                LayerBar(space: space, state: state, plan: vm.takeCompose.plan,
+                         name: vm.isMeetingTake || state.piece.piece == nil ? vm.boxTitle(state.piece) : nil)
                     .zIndex(2)
             }
         }
+    }
+
+    /// Another box lies wholly inside this one.
+    private func covers(_ box: LayerEditRules.LayerState, _ all: [LayerEditRules.LayerState]) -> Bool {
+        let outer = space.viewerRect(box.rect).insetBy(dx: -1, dy: -1)
+        return all.contains { $0.piece != box.piece && outer.contains(space.viewerRect($0.rect)) }
     }
 }
 
@@ -46,6 +56,7 @@ private struct ViewerLayerBox: View {
     let space: ViewerSpace
     let state: LayerEditRules.LayerState
     let others: [CGRect]
+    let title: String
     let selected: Bool
     let hittable: Bool
     @Binding var dragging: Bool
@@ -87,9 +98,9 @@ private struct ViewerLayerBox: View {
                 .gesture(move(canvas: canvas))
                 .simultaneousGesture(TapGesture().onEnded { vm.selectLayer(state.piece) })
                 .offset(x: rect.minX, y: rect.minY)
-                .help("Drag to move \(state.piece.title.lowercased()). Hold Option to skip snapping.")
+                .help("\(title). Drag to move it; hold Option to skip snapping.")
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel(state.piece.title)
+                .accessibilityLabel(title)
                 .accessibilityValue(Self.value(state.rect))
                 .accessibilityHint("Adjust to change its size. The actions move it.")
                 .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
@@ -209,9 +220,12 @@ private struct LayerBar: View {
     let space: ViewerSpace
     let state: LayerEditRules.LayerState
     let plan: TakeComposePlan?
+    /// The box's name, first on the bar; nil: the bar as it was (a camera or screen of a take with no meeting).
+    let name: String?
 
     private static let height: CGFloat = 36
     private static let cell: CGFloat = 28
+    private static let nameFont = NSFont.systemFont(ofSize: 12, weight: .semibold)
 
     private func symbol(_ shape: LayerShape) -> String {
         switch shape {
@@ -225,11 +239,16 @@ private struct LayerBar: View {
     var body: some View {
         let shapes = LayerEditRules.allowedShapes(state.piece, plan: plan)
         let box = space.viewerRect(state.rect)
-        let width = Self.cell * CGFloat(shapes.count + 3) + 28
+        let nameWidth = name.map { ($0 as NSString).size(withAttributes: [.font: Self.nameFont]).width.rounded(.up) + 22 } ?? 0
+        let width = Self.cell * CGFloat(shapes.count + 3) + 28 + nameWidth
         let above = box.minY - Self.height - 8
         let y = above >= space.picture.minY + 4 ? above + Self.height / 2 : min(box.minY + 8 + Self.height / 2, space.picture.maxY - Self.height / 2 - 4)
         let x = min(max(box.midX, space.picture.minX + width / 2 + 4), space.picture.maxX - width / 2 - 4)
         HStack(spacing: 2) {
+            if let name {
+                Text(name).font(Font(Self.nameFont)).lineLimit(1).padding(.horizontal, 8)
+                Divider().frame(height: 16).padding(.trailing, 3)
+            }
             ForEach(shapes, id: \.self) { shape in
                 barButton(symbol(shape), help: shape.title, on: state.shape == shape) { vm.setLayerShape(state.piece, shape) }
             }
@@ -266,13 +285,13 @@ private struct LayerBar: View {
 
 extension EditorViewModel {
     /// A step of 10 pixels of the saved picture in a direction, whether or not the viewer has the keyboard.
-    func moveLayer(_ piece: ComposePiece, dx: Int, dy: Int) {
+    func moveLayer(_ piece: SceneBox, dx: Int, dy: Int) {
         guard let state = layerStatesAtPlayhead.first(where: { $0.piece == piece }) else { return }
         commitCameraMove(LayerEditRules.Nudge.moved(state.rect, dx: dx, dy: dy, big: true), piece: piece, coalesce: true)
     }
 
     /// VoiceOver's adjustable action: a little bigger or smaller about its centre, keeping its shape.
-    func resizeLayer(_ piece: ComposePiece, by step: Double) {
+    func resizeLayer(_ piece: SceneBox, by step: Double) {
         guard let state = layerStatesAtPlayhead.first(where: { $0.piece == piece }) else { return }
         let r = state.rect
         let aspect = (r.width * Double(TakeComposeRules.programSize.width)) / max(r.height * Double(TakeComposeRules.programSize.height), 1)

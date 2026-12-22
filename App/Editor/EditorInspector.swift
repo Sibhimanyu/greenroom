@@ -90,6 +90,10 @@ struct InspectorPage: View {
             return vm.selectedMarked?.placed.label ?? InspectorRules.title(subject)
         case .section:
             return vm.selectedSection?.name ?? InspectorRules.title(subject)
+        case .layer(let kind) where kind == .boxPlacement || kind == .hideBox || (kind == .cameraPlacement && vm.isMeetingTake):
+            // A box's change is named by its box: "Active speaker: moved".
+            guard let edit = vm.selectedLayerEdit else { return InspectorRules.title(subject) }
+            return SceneBoxWords.label(edit, meeting: vm.isMeetingTake, names: vm.takeCompose.names)
         default:
             return InspectorRules.title(subject)
         }
@@ -362,13 +366,23 @@ private struct ThisVideoSections: View {
     private var showsPicture: Bool { vm.takeCompose.showsLayerControls || InspectorRules.showsRecordedInput(hasEvents: vm.hasRecordedEvents) }
 
     var body: some View {
-        if let piece = vm.selectedLayer, piece.isCamera, vm.takeCompose.showsLayerControls { FollowSection(follow: vm.follow, piece: piece) }
+        if let box = vm.selectedSceneBox, vm.takeCompose.showsLayerControls {
+            SceneBoxSection(compose: vm.takeCompose, box: box)
+            if let camera = box.piece, camera.isCamera { FollowSection(follow: vm.follow, piece: camera) }
+        }
         let rows = InspectorRules.editRows(facts)
         AddSectionRow()
         InspectorSection(title: "Edits") {
-            if rows.isEmpty {
+            let boxes = vm.boxEditRows
+            if rows.isEmpty && boxes.isEmpty {
                 Text("Nothing edited yet.").font(.callout).foregroundStyle(.secondary)
             } else {
+                ForEach(boxes, id: \.id) { row in
+                    InspectorRow(icon: row.icon, title: row.title, detail: row.detail,
+                                 trailing: (icon: "xmark", help: "Delete this change", action: { vm.removeBoxEdit(id: row.id) })) {
+                        vm.selectLayerEdit(id: row.id)
+                    }
+                }
                 ForEach(rows, id: \.title) { row in
                     InspectorRow(icon: icon(row.target), title: row.title, detail: row.detail,
                                  trailing: trailing(row.target)) { open(row.target) }

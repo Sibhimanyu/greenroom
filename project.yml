@@ -463,6 +463,9 @@ targets:
       - path: App/Editor/LayerRecomposeRules.swift
       - path: App/Editor/TakeComposeRules.swift
       - path: App/Editor/LayerEdits.swift
+      - path: App/Editor/SceneBox.swift
+      - path: App/Editor/SceneBoxEdits.swift
+      - path: App/Editor/SceneBoxWords.swift
       - path: App/Editor/LayerEditUIRules.swift
       - path: App/Editor/LayerEditRules.swift
       - path: App/Editor/ViewerDirectRules.swift

@@ -51,6 +51,14 @@ struct TakeComposeSource {
                 list.append(File(key: entry.kind.rawValue + ".mask", url: folder.appendingPathComponent(mask), offset: entry.startOffset))
             }
         }
+        for entry in plan.spare {
+            list.append(File(key: entry.kind.rawValue, url: folder.appendingPathComponent(entry.file), offset: entry.startOffset,
+                             optional: true))
+            if let mask = entry.maskFile {
+                list.append(File(key: entry.kind.rawValue + ".mask", url: folder.appendingPathComponent(mask),
+                                 offset: entry.startOffset, optional: true))
+            }
+        }
         for picture in (plan.share.map { [$0] } ?? []) + plan.people {
             list.append(File(key: picture.key, url: folder.appendingPathComponent(picture.file), offset: picture.startOffset,
                              holdsLastPicture: true, optional: !picture.onAir))
@@ -69,7 +77,9 @@ struct TakeTrackIDs {
     /// The tracks a frame has to decode: all of them but the mask movies the picture does not use, and but the meeting's
     /// pictures that are not among `pictures` (`TakeComposeRules.requiredKeys`).
     func required(wantedMasks: Set<ComposePiece>, pictures: Set<String> = []) -> [CMPersistentTrackID] {
-        TakeComposeRules.requiredKeys(Array(ids.keys), wantedMasks: wantedMasks, pictures: pictures).compactMap { ids[$0] }
+        let spare = Set(source.plan.spare.flatMap { [$0.kind.rawValue, $0.kind.rawValue + ".mask"] })
+        return TakeComposeRules.requiredKeys(Array(ids.keys), wantedMasks: wantedMasks, pictures: pictures, onRequest: spare)
+            .compactMap { ids[$0] }
     }
 }
 

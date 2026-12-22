@@ -201,7 +201,7 @@ enum LayerBlocks {
     static func lane(for kind: LayerEditKind) -> LayerLane {
         switch kind {
         case .blurRegion, .screenZoom: .screen
-        case .hideCamera, .cameraPlacement, .followPerson: .camera
+        case .hideCamera, .cameraPlacement, .followPerson, .boxPlacement, .hideBox, .showInBox, .leaveOut: .camera
         }
     }
 
@@ -213,6 +213,10 @@ enum LayerBlocks {
         case .followPerson: return "Following"
         case .blurRegion: return "Blur"
         case .screenZoom: return "Zoom"
+        case .boxPlacement: return "Moved"
+        case .hideBox: return "Hidden"
+        case .showInBox: return "Shows someone else"
+        case .leaveOut: return "Left out"
         }
     }
 
@@ -224,6 +228,10 @@ enum LayerBlocks {
         case .followPerson: "Following a person"
         case .blurRegion: "Blur on the screen"
         case .screenZoom: "Screen zoom"
+        case .boxPlacement: "Box moved"
+        case .hideBox: "Box hidden"
+        case .showInBox: "Showing someone else"
+        case .leaveOut: "Left out of Everyone"
         }
     }
 
@@ -235,13 +243,14 @@ enum LayerBlocks {
 
     /// R60: every edit as a block, in the editor's clock.
     static func blocks(from set: LayerEditSet, videoStart: Double,
-                       cuts: [(start: Double, end: Double)], trimStart: Double, trimEnd: Double) -> [LayerBlock] {
+                       cuts: [(start: Double, end: Double)], trimStart: Double, trimEnd: Double,
+                       meeting: Bool = false, names: [UInt32: String] = [:]) -> [LayerBlock] {
         // A camera move is a diamond on the Camera lane (`CameraChanges`), not a block.
         set.edits.filter { !CameraChanges.isChange($0) }.map { edit in
             let start = LayerEditTimes.timeline(edit.start, videoStart: videoStart)
             let end = LayerEditTimes.timeline(edit.end, videoStart: videoStart)
             return LayerBlock(id: edit.id, lane: lane(for: edit.kind), kind: edit.kind, start: start, end: end,
-                              label: label(for: edit), enabled: edit.enabled,
+                              label: SceneBoxWords.label(edit, meeting: meeting, names: names), enabled: edit.enabled,
                               cutAway: isCutAway(start: start, end: end, cuts: cuts, trimStart: trimStart, trimEnd: trimEnd))
         }
     }
@@ -292,7 +301,8 @@ enum LayerBlocks {
         let edit = set.edits[index]
         guard edit.kind != .blurRegion, edit.enabled else { return nil }
         let overlaps = { (other: LayerEdit) in
-            other.enabled && other.kind == edit.kind && other.id != edit.id && other.start < edit.end && other.end > edit.start
+            other.enabled && other.kind == edit.kind && other.target == edit.target && other.id != edit.id
+                && other.start < edit.end && other.end > edit.start
         }
         if set.edits[(index + 1)...].contains(where: overlaps) {
             return "A later edit of the same kind covers part of this one. The later one shows."

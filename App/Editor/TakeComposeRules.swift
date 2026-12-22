@@ -73,7 +73,7 @@ struct TakeArrangement: Codable, Equatable {
         if let boxes = try c.decodeIfPresent([String: LayerRect].self, forKey: .boxes), !boxes.isEmpty {
             let old = ComposePiece.cameras.compactMap { piece in boxes[piece.rawValue].map { (piece, $0) } }
             decoded.edits.insert(contentsOf: old.map { piece, box in
-                LayerEdit.placement(Self.norm(TakeComposeRules.clamped(box)), start: 0, end: LayerEdit.untilTheEnd, piece: piece)
+                LayerEdit.placement(Self.norm(TakeComposeRules.clamped(box)), start: 0, end: LayerEdit.untilTheEnd, piece: .piece(piece))
             }, at: 0)
         }
         edits = decoded
@@ -94,7 +94,7 @@ struct TakeArrangement: Codable, Equatable {
 
     /// Where the camera sits for the WHOLE take (a key at 0 that lasts to the end), program space; nil: no such move.
     func rect(for piece: ComposePiece) -> LayerRect? {
-        guard let edit = edits.edits.last(where: { CameraChanges.isChange($0) && $0.target == piece && $0.start <= 0 }),
+        guard let edit = edits.edits.last(where: { CameraChanges.isChange($0) && $0.target == .piece(piece) && $0.start <= 0 }),
               let r = edit.keyframes.sorted(by: { $0.t < $1.t }).last?.rect else { return nil }
         return TakeComposeRules.programRect(x: r.x, y: r.y, w: r.width, h: r.height)
     }
@@ -103,10 +103,10 @@ struct TakeArrangement: Codable, Equatable {
     /// again (all of its moves go).
     mutating func set(_ rect: LayerRect?, for piece: ComposePiece) {
         if let rect {
-            edits = CameraChanges.placingWholeTake(Self.norm(TakeComposeRules.clamped(rect)), piece: piece, in: edits,
+            edits = CameraChanges.placingWholeTake(Self.norm(TakeComposeRules.clamped(rect)), piece: .piece(piece), in: edits,
                                                    takeEnd: LayerEdit.untilTheEnd).set
         } else {
-            edits.edits.removeAll { CameraChanges.isChange($0) && $0.target == piece }
+            edits.edits.removeAll { CameraChanges.isChange($0) && $0.target == .piece(piece) }
         }
     }
 }
@@ -158,6 +158,11 @@ struct TakeComposePlan: Equatable {
     var meeting = false
     var people: [TakeMeetingTrack] = []
     var share: TakeMeetingTrack?
+    /// R148.11: a meeting take whose scenes never had your camera still has its file, so a box can be given you. It is
+    /// decoded only where a box asks for it.
+    var spare: [TakeLayerEntry] = []
+    /// "You" can be shown in a box.
+    var hasYou: Bool { needs.contains(.camera1) || !spare.isEmpty }
 
     /// The pieces a person can pick in the editor: the screen and the cameras decoded, less a second camera that is only
     /// inside the one camera picture ("My camera" with two cameras) and so has no box of its own.
@@ -285,10 +290,17 @@ enum TakeComposeRules {
            snapshots.contains(where: { drawsMyCamera($0) && (lookIsOn($0) || $0.cameraShape == "cutout") }) {
             masked.insert(.camera1)
         }
+        var spare: [TakeLayerEntry] = []
+        if meeting.recorded, !needs.contains(.camera1), let e = manifest.entry(.camera1), e.status == .ok {
+            spare = [e]
+            // Your camera blurred or replaced live stays so when you are put in a box.
+            if e.hasMask, snapshots.contains(where: lookIsOn) { masked.insert(.camera1) }
+        }
         var available: Set<ComposePiece> = []
         for p in movable where manifest.entry(p.kind)?.hasMask == true { available.insert(p) }
         return .composable(TakeComposePlan(needs: ordered, entries: entries, movable: movable, maskedCameras: masked, maskAvailable: available,
-                                            meeting: meeting.recorded, people: pictures.people, share: pictures.share))
+                                            meeting: meeting.recorded, people: pictures.people, share: pictures.share,
+                                            spare: spare))
     }
 
     // MARK: The other people and the shared screen (R148.8)
@@ -302,17 +314,21 @@ enum TakeComposeRules {
         // Each layout with the stretch it was on; the first one also covers the time before it.
         let changes = timeline.entries.filter { $0.layout != nil }
         var onAir: [String] = []   // source words, in the order they first went on air
+        var lastOnAir: [String: Double] = [:]   // where each one's last stretch on air ends
         for (i, entry) in changes.enumerated() {
             let start = i == 0 ? 0 : entry.t
             let end = i + 1 < changes.count ? changes[i + 1].t : .infinity
             for box in entry.layout?.boxes ?? [] where !overlayRoles.contains(box.role) {
-                for word in box.sources where !onAir.contains(word) {
+                for word in box.sources {
                     let spans: [MeetingPresence.Span]
                     if word == "share" { spans = meeting.presence.share }
                     else if let id = TakeMeetingTrack.personID(word) { spans = meeting.presence.people[id] ?? [] }
                     else { continue }
                     // A change stamped on the same tick on both sides is not a stretch on air.
-                    if spans.contains(where: { min($0.end, end) - max($0.start, start) > 0.001 }) { onAir.append(word) }
+                    for span in spans where min(span.end, end) - max(span.start, start) > 0.001 {
+                        if !onAir.contains(word) { onAir.append(word) }
+                        lastOnAir[word] = max(lastOnAir[word] ?? 0, min(span.end, end))
+                    }
                 }
             }
         }
@@ -327,7 +343,17 @@ enum TakeComposeRules {
             switch track?.status {
             case .ok:
                 if var found = track { found.onAir = true; usable[found.key] = found }
-            case .short: short.append(name)
+            // The recorder stops people's files on purpose when the Mac is busy, the longest off air first. A file that
+            // reaches the end of the last time it was on air has all the take needs (R148.8).
+            case .short:
+                let end = min(lastOnAir[word] ?? .infinity, meeting.seconds ?? .infinity)
+                if var found = track, let until = found.until, until >= end - 0.5 {
+                    found.onAir = true
+                    found.until = max(until, end)   // its last picture is held over the fraction it lacks
+                    usable[found.key] = found
+                } else {
+                    short.append(name)
+                }
             default: failed.append(name)
             }
         }
@@ -356,8 +382,10 @@ enum TakeComposeRules {
     /// The layer files (`TakeComposeSource.File.key`) a frame needs decoded. A fallback mask movie (`camera1.mask`) is read only
     /// where the picture uses the camera's mask (`wantedMasks`); the composition used to ask for every file every frame, so a
     /// take with masks it never drew still paid for decoding them. The picture files are always needed.
-    static func requiredKeys(_ keys: [String], wantedMasks: Set<ComposePiece>, pictures: Set<String> = []) -> [String] {
+    static func requiredKeys(_ keys: [String], wantedMasks: Set<ComposePiece>, pictures: Set<String> = [],
+                             onRequest: Set<String> = []) -> [String] {
         keys.filter { key in
+            if onRequest.contains(key), !pictures.contains(key) { return false }
             // R148: a meeting has many picture files; only those the frame draws are asked for.
             if key == TakeMeetingTrack.shareWord || key.hasPrefix("person.") { return pictures.contains(key) }
             guard key.hasSuffix(".mask") else { return true }

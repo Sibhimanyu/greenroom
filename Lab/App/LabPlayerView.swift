@@ -158,12 +158,38 @@ struct LabWatchView: View {
         }
     }
 
+    private var momentFilter: some View {
+        HStack {
+            Menu {
+                ForEach(player.categories, id: \.self) { c in
+                    Toggle(c.title, isOn: Binding(get: { !player.hiddenCategories.contains(c) },
+                                                 set: { if $0 { player.hiddenCategories.remove(c) } else { player.hiddenCategories.insert(c) } }))
+                }
+                Divider()
+                Button("Show all") { player.hiddenCategories = [] }
+            } label: {
+                Label(player.hiddenCategories.isEmpty ? "All types" : "Filtered", systemImage: "line.3.horizontal.decrease.circle")
+                    .font(.system(size: 12))
+            }
+            .menuStyle(.borderlessButton).fixedSize().accessibilityLabel("Filter moments by type")
+            Spacer()
+        }
+        .padding(.horizontal, 14).padding(.top, 6)
+    }
+
     private var momentsList: some View {
+        VStack(spacing: 0) {
+            momentFilter
+            momentRows
+        }
+    }
+
+    private var momentRows: some View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 2) {
                     let items = player.visibleItems
-                    if items.isEmpty { Text("Nothing was logged in this take.").font(.callout).foregroundStyle(.secondary).padding(12) }
+                    if items.isEmpty { Text(player.hiddenCategories.isEmpty ? "Nothing was logged in this take." : "Nothing of the types shown.").font(.callout).foregroundStyle(.secondary).padding(12) }
                     ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
                         Button { player.seek(toMs: max(0, item.ms - 1000)) } label: {
                             HStack(alignment: .top, spacing: 8) {

@@ -31,6 +31,8 @@ final class LabPlayerModel: ObservableObject {
     @Published var selected: String
     @Published private(set) var items: [LabTimelineItem] = []
     @Published private(set) var currentMs = 0
+    /// Types the Moments list and lane leave out.
+    @Published var hiddenCategories = Set<LabEventCategory>()
     @Published private(set) var totalMs = 0
     @Published private(set) var isPlaying = false
     @Published private(set) var screenAspect: CGFloat = 16.0 / 9
@@ -128,7 +130,7 @@ final class LabPlayerModel: ObservableObject {
     // MARK: Lanes (the watch page's timeline)
 
     var speechBars: [LabLaneBar] { LabLaneRules.speech(events: events, device: selectedDeviceID, totalMs: totalMs) }
-    var moments: [LabMoment] { LabLaneRules.moments(items: items, events: events, device: selectedDeviceID) }
+    var moments: [LabMoment] { LabLaneRules.moments(items: items.filter { !hiddenCategories.contains($0.category) }, events: events, device: selectedDeviceID) }
 
     deinit { if let observer { player.removeTimeObserver(observer) } }
 
@@ -137,7 +139,15 @@ final class LabPlayerModel: ObservableObject {
     var selectedDeviceID: String? { deviceIDs[selected] }
 
     /// The timeline beside the video: this device's lines plus the ones for everybody.
-    var visibleItems: [LabTimelineItem] { LabTimelineRules.filtered(items, device: selectedDeviceID) }
+    var visibleItems: [LabTimelineItem] {
+        LabTimelineRules.filtered(items, device: selectedDeviceID).filter { !hiddenCategories.contains($0.category) }
+    }
+
+    /// The types this take has for this tester, in the menu's order.
+    var categories: [LabEventCategory] {
+        let present = Set(LabTimelineRules.filtered(items, device: selectedDeviceID).map(\.category))
+        return LabEventCategory.allCases.filter(present.contains)
+    }
 
     var currentIndex: Int? { LabTimelineRules.currentIndex(in: visibleItems, atMs: currentMs) }
 

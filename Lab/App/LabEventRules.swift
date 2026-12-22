@@ -30,6 +30,22 @@ enum LabEventKind: String, Codable, CaseIterable, Equatable {
     case deviceVolume = "device.volume", deviceBrightness = "device.brightness"
     /// One dot of a gaze calibration (experimental, R44): where it was (`x`, `y`) and when it was on screen (`t` to `endMs`).
     case gazeCalibration = "gaze.calibration"
+    case listenOn = "listen.on", listenOff = "listen.off"
+    case controlRequested = "control.requested", controlDenied = "control.denied"
+    case keyboardCaptured = "keyboard.captured", keyboardReleased = "keyboard.released"
+    /// A Send keys chord (`detail` is its name), and text typed as key presses (never the text).
+    case keysSent = "keys.sent", keysTyped = "keys.typed"
+    case drawOn = "draw.on", drawOff = "draw.off"
+    case qualityChanged = "quality.changed"
+    /// A machine command and how it went (`command`, `ok`, `detail`), and one step of Prepare or After test.
+    case command, testStep = "test.step"
+    case permissionAsked = "permission.asked", permissionGranted = "permission.granted", permissionDenied = "permission.denied"
+    case helperRestarted = "helper.restarted", deviceReconnected = "device.reconnected"
+    case linkLost = "link.lost", linkRegained = "link.regained"
+    /// The take itself. `wall` on these anchors take time to the clock on the wall (`LabLogExport`).
+    case recordingStart = "recording.start", recordingPause = "recording.pause", recordingResume = "recording.resume", recordingStop = "recording.stop"
+    /// Wake, Identify, Show setup and an agent update.
+    case machineWake = "machine.wake", machineIdentify = "machine.identify", machineSetup = "machine.setup", agentUpdate = "agent.update"
 }
 
 enum LabActor: String, Codable, Equatable { case observer, tester }
@@ -65,6 +81,15 @@ struct LabEventPayload: Codable, Equatable {
     var muted: Bool?
     // tester.speech: the span's end (`t` is its start), ms into the take.
     var endMs: Int?
+    // command, test.step, permission.*: see `LabActionLog`.
+    var command: String?
+    var ok: Bool?
+    var code: String?
+    var detail: String?
+    var step: String?
+    var status: String?
+    /// Milliseconds since 1970, when the event was logged as it happened.
+    var wall: Int?
 
     init() {}
 }
@@ -86,7 +111,8 @@ enum LabEventRules {
     /// Who does it: the observer in the control room, or the tester's device.
     static func actor(for kind: LabEventKind) -> LabActor {
         switch kind {
-        case .testerSpeech, .deviceConnected, .deviceLost, .gazeCalibration: return .tester
+        case .testerSpeech, .deviceConnected, .deviceLost, .gazeCalibration, .deviceReconnected, .helperRestarted,
+             .linkLost, .linkRegained, .permissionGranted, .permissionDenied: return .tester
         default: return .observer
         }
     }
@@ -152,6 +178,34 @@ enum LabEventRules {
         return make(kind, at: ms, device: device, payload: p)
     }
 
+    /// An event that is just its kind and, at most, a word or two.
+    static func simple(_ kind: LabEventKind, at ms: Int, device: String? = nil, detail: String? = nil, reason: String? = nil) -> LabEvent {
+        var p = LabEventPayload(); p.detail = detail; p.reason = reason
+        return make(kind, at: ms, device: device, payload: p)
+    }
+
+    static func category(_ e: LabEvent) -> LabEventCategory {
+        switch e.kind {
+        case .note: return .note
+        case .talkStart, .talkEnd: return .talk
+        case .listenOn, .listenOff: return .listen
+        case .controlRequested, .controlDenied, .controlStart, .controlClick, .controlEnd: return .control
+        case .keyboardCaptured, .keyboardReleased, .keysSent, .keysTyped: return .keyboard
+        case .pointerOn, .pointerOff, .pointerClick: return .pointer
+        case .markBegin, .markEnd, .markErase, .markClear, .drawOn, .drawOff: return .draw
+        case .deviceVolume, .deviceBrightness, .qualityChanged: return .display
+        case .command: return LabCapability(rawValue: e.payload.command ?? "").map { LabActionLog.category($0) } ?? .device
+        case .testStep: return .test
+        case .permissionAsked, .permissionGranted, .permissionDenied: return .permission
+        case .deviceConnected, .deviceLost, .deviceReconnected, .helperRestarted, .linkLost, .linkRegained, .networkProfile,
+             .machineWake, .machineIdentify, .machineSetup, .agentUpdate: return .device
+        case .recordingStart, .recordingPause, .recordingResume, .recordingStop: return .recording
+        case .testerSpeech: return .speech
+        case .gazeCalibration: return .gaze
+        }
+    }
+
+    // `gazeCalibration` is the hook for the calibration's own events; new gaze actions add a kind and a category above.
     static func gazeCalibration(device: String, x: Double, y: Double, startMs: Int, endMs: Int) -> LabEvent {
         var p = LabEventPayload(); p.x = x; p.y = y; p.endMs = endMs
         return make(.gazeCalibration, at: startMs, device: device, payload: p)

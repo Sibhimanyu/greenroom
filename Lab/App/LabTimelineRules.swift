@@ -14,6 +14,7 @@ struct LabTimelineItem: Equatable, Identifiable {
     var text: String
     var device: String?
     var isNote: Bool
+    var category: LabEventCategory = .note
 }
 
 enum LabTimelineRules {
@@ -35,8 +36,9 @@ enum LabTimelineRules {
                 lastGazeEnd[key] = e.payload.endMs ?? e.t
                 if let previous, e.t - previous < 3000 { continue }
             }
-            out.append(LabTimelineItem(id: e.id, ms: e.t, symbol: symbol(for: e.kind),
-                                       text: describe(e, deviceNames: deviceNames), device: e.device, isNote: false))
+            out.append(LabTimelineItem(id: e.id, ms: e.t, symbol: symbol(for: e),
+                                       text: describe(e, deviceNames: deviceNames), device: e.device, isNote: false,
+                                       category: LabEventRules.category(e)))
         }
         for n in notes {
             // The `note` event is skipped above; the note itself is the one line (and shows even if its event was lost).
@@ -44,6 +46,19 @@ enum LabTimelineRules {
         }
         return out.enumerated().sorted { $0.element.ms != $1.element.ms ? $0.element.ms < $1.element.ms : $0.offset < $1.offset }
             .map(\.element)
+    }
+
+    /// A command's glyph is its category's.
+    static func symbol(for event: LabEvent) -> String {
+        guard event.kind == .command else { return symbol(for: event.kind) }
+        switch LabEventRules.category(event) {
+        case .power: return "power"
+        case .apps: return "square.grid.2x2"
+        case .display: return "slider.horizontal.3"
+        case .keyboard: return "doc.on.clipboard"
+        case .test: return "checklist"
+        default: return symbol(for: event.kind)
+        }
     }
 
     static func symbol(for kind: LabEventKind) -> String {
@@ -60,6 +75,30 @@ enum LabTimelineRules {
         case .gazeCalibration: return "scope"
         case .deviceVolume: return "speaker.wave.2"
         case .deviceBrightness: return "sun.max"
+        case .listenOn: return "headphones"
+        case .listenOff: return "headphones.circle"
+        case .controlRequested: return "cursorarrow"
+        case .controlDenied: return "cursorarrow.slash"
+        case .keyboardCaptured, .keyboardReleased, .keysSent, .keysTyped: return "keyboard"
+        case .drawOn, .drawOff: return "pencil.tip.crop.circle"
+        case .qualityChanged: return "dial.medium"
+        case .command: return "terminal"
+        case .testStep: return "checklist"
+        case .permissionAsked: return "hand.raised"
+        case .permissionGranted: return "checkmark.shield"
+        case .permissionDenied: return "exclamationmark.shield"
+        case .helperRestarted: return "arrow.clockwise"
+        case .deviceReconnected: return "display"
+        case .linkLost: return "wifi.slash"
+        case .linkRegained: return "wifi"
+        case .recordingStart: return "record.circle"
+        case .recordingPause: return "pause.circle"
+        case .recordingResume: return "play.circle"
+        case .recordingStop: return "stop.circle"
+        case .machineWake: return "sunrise"
+        case .machineIdentify: return "tag"
+        case .machineSetup: return "gearshape"
+        case .agentUpdate: return "arrow.down.circle"
         }
     }
 
@@ -94,6 +133,41 @@ enum LabTimelineRules {
         case .deviceVolume:
             return e.payload.muted == true ? "Muted the sound of \(who)" : "Set the volume of \(who) to \(LabLevelRules.percent(e.payload.level ?? 0))"
         case .deviceBrightness: return "Set the brightness of \(who) to \(LabLevelRules.percent(e.payload.level ?? 0))"
+        case .listenOn: return "Started listening to \(who)"
+        case .listenOff: return "Stopped listening to \(who)"
+        case .controlRequested: return "Asked for control of \(who)"
+        case .controlDenied:
+            return e.payload.reason == "cancelled" ? "Cancelled asking for control of \(who)"
+                : "Control of \(who) was refused" + (e.payload.reason.map { ": \($0)" } ?? "")
+        case .keyboardCaptured: return "Keyboard and pointer went to \(who)"
+        case .keyboardReleased: return "Keyboard and pointer came back from \(who)"
+        case .keysSent: return "Sent \(e.payload.detail ?? "keys") to \(who)"
+        case .keysTyped: return "Typed text on \(who)"
+        case .drawOn: return "Started drawing on \(who)"
+        case .drawOff: return "Stopped drawing on \(who)"
+        case .qualityChanged: return "Set the picture quality of \(who) to \(e.payload.detail ?? "another")"
+        case .command: return LabActionLog.words(e, who: who)
+        case .testStep:
+            let what = (e.payload.step ?? "step").replacingOccurrences(of: "_", with: " ")
+            return "\(who): \(what)\(e.payload.detail.map { " (\($0))" } ?? "") \(e.payload.status ?? "")" + (e.payload.reason.map { ": \($0)" } ?? "")
+        case .permissionAsked:
+            let asked = "Asked on \(who) for \(LabActionLog.permissionName(e.payload.detail))"
+            if e.payload.ok == false { return asked + " (failed: \(e.payload.reason ?? e.payload.code ?? "no reason given"))" }
+            return asked + (e.payload.status.map { " (\($0))" } ?? "")
+        case .permissionGranted: return "\(who) allowed \(LabActionLog.permissionName(e.payload.detail))"
+        case .permissionDenied: return "\(who) does not allow \(LabActionLog.permissionName(e.payload.detail))"
+        case .helperRestarted: return "The helper on \(who) restarted"
+        case .deviceReconnected: return "\(who): \(e.payload.detail ?? "device") reconnected"
+        case .linkLost: return "Lost the link to \(who)" + (e.payload.reason.map { " (\($0))" } ?? "")
+        case .linkRegained: return "The link to \(who) is back"
+        case .recordingStart: return "Recording started"
+        case .recordingPause: return "Recording paused"
+        case .recordingResume: return "Recording resumed"
+        case .recordingStop: return "Recording stopped" + (e.payload.reason.map { " (\($0))" } ?? "")
+        case .machineWake: return "Sent wake to \(who)"
+        case .machineIdentify: return "Showed the name on \(who)"
+        case .machineSetup: return "Opened the set-up window on \(who)"
+        case .agentUpdate: return "Updated the agent on \(who)"
         }
     }
 

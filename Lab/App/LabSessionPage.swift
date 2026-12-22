@@ -42,6 +42,8 @@ struct LabSessionPage: View {
             }
             ToolbarItemGroup(placement: .automatic) {
                 Button { model.showInFinder(session) } label: { Label("Show in Finder", systemImage: "folder") }.help("Show in Finder")
+                Button { exportLog() } label: { Label("Export log\u{2026}", systemImage: "list.bullet.rectangle") }
+                    .help("Save every event of this session as CSV or JSON")
                 Button { export() } label: { Label("Export", systemImage: "square.and.arrow.up") }.help("Save the session as a zip")
                 Button { player?.player.pause(); model.trash(session) } label: { Label("Delete", systemImage: "trash") }
                     .help("Move this session to the Trash. You can undo it.")
@@ -77,6 +79,15 @@ struct LabSessionPage: View {
         guard let take, let file else { player = nil; return }
         player?.player.pause()
         player = model.playerModel(session: session, file: file, take: take)
+    }
+
+    private func exportLog() {
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.commaSeparatedText, .json]
+        panel.nameFieldStringValue = session.title + " log.csv"
+        panel.canCreateDirectories = true
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        exportMessage = model.exportLog(session, to: url)
     }
 
     private func export() {

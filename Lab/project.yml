@@ -179,6 +179,7 @@ targets:
       - path: Agent/helper/Sources/IPC/HelperMessages.swift
       - path: Agent/helper/Sources/Rules/HelperGazeRules.swift   # GazeRules: the helper's calibration timeline (LabGazePlan reads it)
       - path: Agent/helper/Sources/Rules/HelperSetupRules.swift  # the set-up window's words and rules: both Macs say the same
+      - path: Agent/helper/Sources/Rules/HelperPermissionAskRules.swift  # the wire names of the permissions
       - path: Agent/helper/Sources/IPC/HelperFraming.swift
       - path: Agent/helper/Sources/Rules/HelperInputRules.swift
       - path: Agent/helper/Sources/Rules/HelperMediaRules.swift
@@ -233,6 +234,9 @@ targets:
       - path: App/LabClock.swift
       - path: App/LabSpeechRules.swift
       - path: App/LabTimelineRules.swift
+      - path: App/LabActionLog.swift
+      - path: App/LabLogExport.swift
+      - path: App/LabAskRules.swift
       - path: App/LabTakeLoader.swift
       - path: App/LabPlayerComposition.swift
       - path: App/LabPointerRules.swift
@@ -287,6 +291,7 @@ targets:
       - path: Agent/helper/Sources/IPC/HelperMessages.swift
       - path: Agent/helper/Sources/Rules/HelperGazeRules.swift   # GazeRules: the helper's calibration timeline (LabGazePlan reads it)
       - path: Agent/helper/Sources/Rules/HelperSetupRules.swift  # the set-up window's words and rules: both Macs say the same
+      - path: Agent/helper/Sources/Rules/HelperPermissionAskRules.swift  # the wire names of the permissions
       - path: Agent/helper/Sources/IPC/HelperFraming.swift
       - path: Agent/helper/Sources/Rules/HelperInputRules.swift
       - path: Agent/helper/Sources/Rules/HelperMediaRules.swift

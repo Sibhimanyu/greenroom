@@ -4,7 +4,7 @@ final class LabEventRulesTests: XCTestCase {
     private let stroke = LabMarkRecord(tool: "arrow", color: "#FF0000", points: [[0.1, 0.2], [0.5, 0.6]])
 
     func testEveryKindRoundTripsThroughTheJSONList() {
-        let events: [LabEvent] = [
+        var events: [LabEvent] = [
             LabEventRules.mark(.markBegin, at: 10, device: "d1", stroke: stroke),
             LabEventRules.mark(.markEnd, at: 20, device: "d1", stroke: stroke),
             LabEventRules.markErase(at: 30, device: "d1", remaining: [stroke]),
@@ -23,6 +23,9 @@ final class LabEventRulesTests: XCTestCase {
             LabEventRules.pointer(.pointerOn, at: 170, device: "d1"), LabEventRules.pointer(.pointerClick, at: 180, device: "d1", x: 0.5, y: 0.5),
             LabEventRules.pointer(.pointerOff, at: 190, device: "d1"),
         ]
+        // The kinds that are only a word or two.
+        let made = Set(events.map(\.kind))
+        events += LabEventKind.allCases.filter { !made.contains($0) }.map { LabEventRules.simple($0, at: 200, device: "d1", detail: "x") }
         XCTAssertEqual(Set(events.map(\.kind)), Set(LabEventKind.allCases), "every kind is exercised")
         let data = try! XCTUnwrap(LabEventRules.encodeList(events))
         XCTAssertEqual(LabEventRules.decodeList(data), events)

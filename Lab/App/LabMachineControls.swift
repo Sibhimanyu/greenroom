@@ -56,7 +56,7 @@ final class LabMachineControls: ObservableObject {
     /// The confirm sheet's red button. A recording machine's take is stopped (and saved) first.
     func confirmed(_ ask: LabConfirm) {
         confirm = nil
-        if ask.recordingWarning != nil { fleet.stop() }
+        if ask.recordingWarning != nil { fleet.logBeforeStopping(ask.command, on: [id]); fleet.stop() }
         Task { await perform(ask.command) }
     }
 
@@ -89,6 +89,7 @@ final class LabMachineControls: ObservableObject {
                 say("\(name)\u{2019}s clipboard has no text.")
             }
         case .setClipboard: say("Your clipboard is now on \(name).")
+        case .askPermission(let p): say(LabAskRules.words(result, permission: p, name: name))
         case .setAudioOutput: await perform(.listAudioOutputs)
         case .openApp, .quitApp, .forceQuitApp, .hideOtherApps: await refreshApps()
         default: break
@@ -106,6 +107,10 @@ final class LabMachineControls: ObservableObject {
         default: break
         }
         say(result.reason ?? "\(name) could not do that.", failed: true)
+        let missing = hub.statuses[id]?.permissions.map(SetupRules.missing) ?? []
+        if let p = LabAskRules.permission(refusing: command, code: result.code, missing: missing) {
+            toast?.ask = LabToast.Ask(machineID: id, machine: name, permission: p)
+        }
     }
 
     func say(_ text: String, failed: Bool = false) { toast = LabToast(text: text, failed: failed) }

@@ -17,7 +17,7 @@ struct LabLaneBar: Equatable, Identifiable {
 }
 
 struct LabMoment: Equatable, Identifiable {
-    enum Kind: Equatable { case note, control, talk, mark, lost, gaze }
+    enum Kind: Equatable { case note, control, talk, mark, lost, gaze, action }
     var id: String
     var ms: Int
     var kind: Kind
@@ -72,8 +72,10 @@ enum LabLaneRules {
         case .controlStart, .controlEnd: return .control
         case .talkStart: return .talk
         case .markEnd, .markErase, .markClear: return .mark
-        case .deviceLost: return .lost
+        case .deviceLost, .linkLost, .permissionDenied: return .lost
         case .gazeCalibration: return .gaze
+        case .controlDenied, .listenOn, .command, .permissionAsked, .permissionGranted, .helperRestarted, .deviceReconnected,
+             .linkRegained, .recordingPause, .recordingResume, .keysSent, .keysTyped: return .action
         default: return nil
         }
     }

@@ -76,9 +76,18 @@ final class LabDeviceHub: ObservableObject {
 
     var rows: [LabDeviceRow] { LabDeviceRules.rows(devices: paired, statuses: statuses) }
 
+    /// The take's log hears of every command here: called when it is sent, the closure it returns when it is answered.
+    var commandLog: (@MainActor (LabCommand, String) -> (LabCommandResult) -> Void)?
+    /// Each step of Prepare and After test.
+    var stepLog: (@MainActor (LabTestProgress, String) -> Void)?
+    /// Tests stand in for the agents.
+    var statusOverride: [String: LabAgentStatus] = [:]
+    var commandingOverride: ((String) -> LabCommanding?)?
+
     func refreshStatuses() {
         var next: [String: LabAgentStatus] = [:]
         for agent in agents { next[agent.deviceID] = agent.status() }
+        next.merge(statusOverride) { _, test in test }
         if next != statuses { statuses = next }
         noteSeen()
         noteAddresses()
@@ -243,15 +252,21 @@ final class LabDeviceHub: ObservableObject {
     }
 
     func run(_ command: LabCommand, on id: String, progress: (@MainActor (LabTestProgress) -> Void)? = nil) async -> LabCommandResult {
-        guard let device = connection(for: id) as? LabCommanding else {
-            return .failure(command.name, code: "not_connected", reason: "That device is no longer paired.")
+        let answered = commandLog?(command, id)
+        guard let device = commandingOverride?(id) ?? (connection(for: id) as? LabCommanding) else {
+            let result = LabCommandResult.failure(command.name, code: "not_connected", reason: "That device is no longer paired.")
+            answered?(result)
+            return result
         }
         var relay: (@Sendable (LabTestProgress) -> Void)?
-        if let progress {
+        let steps = stepLog
+        if progress != nil || steps != nil {
             // `main.async` keeps the steps in order.
-            relay = { step in DispatchQueue.main.async { MainActor.assumeIsolated { progress(step) } } }
+            relay = { step in DispatchQueue.main.async { MainActor.assumeIsolated { steps?(step, id); progress?(step) } } }
         }
-        return await device.run(command, progress: relay)
+        let result = await device.run(command, progress: relay)
+        answered?(result)
+        return result
     }
 
     func prepare(_ id: String, preset: LabPreset, progress: @escaping @MainActor (LabTestProgress) -> Void) async -> LabCommandResult {

@@ -18,6 +18,7 @@
 const R = require('./youtube-rules');
 const { youtubeId } = require('./library');
 const { parseSource } = require('./packages-rules');
+const { YtError } = require('./youtube');
 
 const out = (status, body) => ({ status, body });
 const err = (status, error, code) => out(status, code ? { error, code } : { error });
@@ -28,6 +29,8 @@ const SWEEP_EVERY_MS = 30 * 1000;
 
 class JobFail extends Error { constructor(message, code) { super(message); this.code = code; } }
 class Transient extends Error {}
+// The Data Store would not answer. Not the upload's fault: the job stays as it is (address, offset, lease) and is adopted once the lease runs out.
+class StoreDown extends Error {}
 
 function makePublisher({
   libFor, packages, youtube, fetch = globalThis.fetch, env = process.env, clock = Date.now,
@@ -40,6 +43,18 @@ function makePublisher({
   const jobRow = async (lib, id) => (await lib.select('YouTubeJob', { id: String(id) }))[0] || null;
   const latestFor = async (lib, session) => (await lib.select('YouTubeJob', { session: String(session) })).sort((a, b) => (Number(b.created) - Number(a.created)) || (Number(b.id.replace(/\D/g, '')) - Number(a.id.replace(/\D/g, ''))))[0] || null;
   const activeOf = async (lib, where) => [...await lib.select('YouTubeJob', { ...where, state: 'pending' }), ...await lib.select('YouTubeJob', { ...where, state: 'uploading' })];
+
+  // Data Store trouble is waited out like network trouble, then given up as StoreDown: a job never fails for it. Only reads and updates,
+  // which are safe to repeat.
+  async function again(fn) {
+    for (let i = 1; ; i++) {
+      try { return await fn(); } catch (e) {
+        if (i >= MAX_TRIES) { console.error('youtube job store', e && e.message ? e.message : String(e)); throw new StoreDown('data store'); }
+        await sleep(R.backoffMs(i));
+      }
+    }
+  }
+  const durable = (lib) => ({ ...lib, select: (...a) => again(() => lib.select(...a)), update: (...a) => again(() => lib.update(...a)) });
 
   // ---- the lease
   async function claim(lib, id) {
@@ -67,6 +82,7 @@ function makePublisher({
   async function ytToken(userId, channelId, req, fresh) {
     try { return await youtube.tokenFor(userId, channelId, req, { fresh }); } catch (e) {
       if (e && e.code === 'upstream') throw new Transient(e.message);
+      if (!(e instanceof YtError) || e.code === 'unavailable') throw new StoreDown(e && e.message ? e.message : String(e));   // the store or the key, not the channel
       throw new JobFail(e && e.message ? e.message : 'YouTube needs to be connected again.', e && e.code === 'not_connected' ? 'reconnect' : (e && e.code) || 'reconnect');
     }
   }
@@ -108,8 +124,10 @@ function makePublisher({
 
   // ---- WorkDrive: one Range read of the owner's video (owner's token is looked up again per chunk; it is cached and refreshed there)
   async function readSource(lib, sessionRow, req, c, expectTotal, jobRow0) {
-    const src = await packages.videoFor({ lib, row: sessionRow, req, source: jobRow0.source || undefined, asUser: jobRow0.src_user || '' });
+    let src;
+    try { src = await packages.videoFor({ lib, row: sessionRow, req, source: jobRow0.source || undefined, asUser: jobRow0.src_user || '' }); } catch (e) { throw new StoreDown(e && e.message ? e.message : String(e)); }
     if (src.error) {
+      if (src.error.store) throw new StoreDown('workdrive connection');
       const s = src.error.status;
       if (s === 502) throw new Transient('workdrive');
       throw new JobFail(src.error.body.error, src.error.body.code || 'workdrive');
@@ -138,7 +156,7 @@ function makePublisher({
     jobId = String(jobId);
     if (running.has(jobId)) return;
     running.add(jobId);
-    const lib = libFor(req);
+    const lib = durable(libFor(req));
     let timer = null, lost = false;
     try {
       let row = await claim(lib, jobId);
@@ -188,10 +206,12 @@ function makePublisher({
       const vid = result && typeof result.id === 'string' ? result.id : '';
       if (!vid) return await fail('YouTube finished but did not say which video it is.', 'youtube');
       const now = clock();
-      await lib.update('YouTubeJob', jobId, { state: 'done', video_id: vid, bytes_done: total, upload_url: '', lease_until: 0, error: '', error_code: '', updated: now });
+      // `error_code: 'link'` with no error: the session has not been given the link yet. sweep() gives it if this instance cannot.
       const yt = youtubeId(vid);
-      if (yt) await lib.update('LibSession', row.session, { youtube_id: yt });     // everyone with the session now sees the link
+      await lib.update('YouTubeJob', jobId, { state: 'done', video_id: vid, bytes_done: total, upload_url: '', lease_until: 0, error: '', error_code: yt ? 'link' : '', updated: now });
+      if (yt) { await lib.update('LibSession', row.session, { youtube_id: yt }); await lib.update('YouTubeJob', jobId, { error_code: '' }); }   // everyone with the session now sees the link
     } catch (e) {
+      if (e instanceof StoreDown) return;
       try {
         const msg = e instanceof JobFail ? e.message : 'The upload did not work. Try again.', code = e instanceof JobFail ? e.code : 'internal';
         if (!(e instanceof JobFail)) console.error('youtube job error', e && e.message ? e.message : String(e));
@@ -213,7 +233,16 @@ function makePublisher({
     const lib = libFor(req);
     let n = 0;
     for (const j of await activeOf(lib, {})) if (Number(j.lease_until) <= now && !running.has(j.id)) { kick(j.id, req); n++; }
+    for (const j of await lib.select('YouTubeJob', { state: 'done', error_code: 'link' })) if (!running.has(j.id)) await giveLink(lib, j);
     return n;
+  }
+
+  // A finished upload whose session never got the link. A link somebody has set since is left alone.
+  async function giveLink(lib, job) {
+    const yt = youtubeId(job.video_id);
+    const session = (await lib.select('LibSession', { id: String(job.session) }))[0];
+    if (yt && session && !session.youtube_id) await lib.update('LibSession', session.id, { youtube_id: yt });
+    await lib.update('YouTubeJob', job.id, { error_code: '' });
   }
 
   // ---- routes
@@ -251,12 +280,12 @@ function makePublisher({
       made = await lib.insert('YouTubeJob', base);
       if (made.stored === 'memory') { await lib.remove('YouTubeJob', made.id); return NOT_READY; }
     }
-    const id = made.id;
+    const id = made.id, sure = durable(lib);
     try {
       const ch = await youtube.channelRow(lib, me.userId, d.channelId);
       const s = await startSession(token, d, total, src.type);
       if (s.error) { await lib.update('YouTubeJob', id, { state: 'failed', error: s.error.body.error, error_code: s.error.body.code || '', lease_until: 0, updated: clock() }); return s.error; }
-      await lib.update('YouTubeJob', id, { channel_name: (ch && ch.label) || '', upload_url: R.sealUploadUrl(s.url, me.userId, row.id, env), state: 'uploading', lease_owner: '', lease_until: 0, updated: clock() });
+      await sure.update('YouTubeJob', id, { channel_name: (ch && ch.label) || '', upload_url: R.sealUploadUrl(s.url, me.userId, row.id, env), state: 'uploading', lease_owner: '', lease_until: 0, updated: clock() });
     } catch (e) { await lib.update('YouTubeJob', id, { state: 'failed', error: 'Could not start the upload.', error_code: 'internal', lease_until: 0, updated: clock() }).catch(() => {}); throw e; }
     kick(id, req);
     return out(202, { job: R.jobView(await jobRow(lib, id), me.userId) });

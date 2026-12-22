@@ -720,6 +720,8 @@ function makeLibrary({ hostUpdateRequired = async () => false, deliver = null, m
         const raw = (body || {}).youtube;
         const yt = raw === '' ? '' : youtubeId(String(raw || ''));
         if (raw !== '' && !yt) return err(400, 'That is not a YouTube link.');
+        // An upload still owing this session its link (youtube-publish.js) must not undo what the owner sets now, so that goes first.
+        for (const j of await lib.select('YouTubeJob', { session: String(row.id), state: 'done' })) if (j.error_code === 'link') await lib.update('YouTubeJob', j.id, { error_code: '' });
         await lib.update('LibSession', row.id, { youtube_id: yt });
         return out(200, { ok: true, youtubeId: yt });
       }

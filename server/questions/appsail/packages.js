@@ -72,6 +72,8 @@ function makePackages({ libFor, workdrive, grants = null, auth = null, sectionsF
   const live = new Map();        // userId -> streams open now
   let liveTotal = 0;
 
+  // `store`: the saved connection could not be read (not WorkDrive saying no). An upload waits for it instead of failing (youtube-publish.js).
+  const wdTrouble = (e) => new PkgError({ ...err(502, WD_TROUBLE), ...(!(e instanceof WdError) || e.code === 'unavailable' ? { store: true } : {}) });
   // ---- WorkDrive, with the owner's token (the token stays in this scope)
   // callerId: who is asking. Not the owner -> the problem is the owner's (who 'owner'); the owner, or no caller named (owner-only routes) -> yours.
   async function owner(row, req, callerId) {
@@ -83,7 +85,7 @@ function makePackages({ libFor, workdrive, grants = null, auth = null, sectionsF
         throw new PkgError(theirs ? whoErr(409, theirName, 'owner_not_connected', 'owner') : whoErr(409, callerId === undefined ? theirName : 'Reconnect your WorkDrive in Greenroom to continue.', 'owner_not_connected', 'you'));
       }
       if (e instanceof WdError && e.code === 'not_configured') throw new PkgError(err(503, "WorkDrive isn't set up on the server yet.", 'not_configured'));
-      throw new PkgError(err(502, WD_TROUBLE));
+      throw wdTrouble(e);
     }
   }
   // A person's OWN WorkDrive token (an editor writing or reading with their own connection). Same errors as owner().
@@ -91,7 +93,7 @@ function makePackages({ libFor, workdrive, grants = null, auth = null, sectionsF
     try { return await workdrive.tokenFor(String(userId), req); } catch (e) {
       if (e instanceof WdError && (e.code === 'not_connected' || e.code === 'reconnect')) throw new PkgError(whoErr(409, 'Connect your WorkDrive in Greenroom to continue.', 'not_connected', 'you'));
       if (e instanceof WdError && e.code === 'not_configured') throw new PkgError(err(503, "WorkDrive isn't set up on the server yet.", 'not_configured'));
-      throw new PkgError(err(502, WD_TROUBLE));
+      throw wdTrouble(e);
     }
   }
   // CW5: tell the owner their WorkDrive needs reconnecting: one email per session in 24 hours, remembered in OwnerNudge (session, at) and in memory

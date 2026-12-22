@@ -396,3 +396,69 @@ test('source: a missing source column still takes an old-style job, but never on
   s.wd.as = ''; s.wd.legacySame = false;
   assert.equal((await s.call(ADA, 'POST', s.path, { ...BODY, source: 'render:1' })).body.code, 'not_ready');
 });
+
+// AS5: a Data Store write that fails never loses the upload, and never the id YouTube gave.
+const failing = (lib, table, nth, times = 1) => {
+  const real = lib.update;
+  let seen = 0;
+  lib.update = async (t, id, patch) => { if (t === table) { seen++; if (seen >= nth && seen < nth + times) throw new Error('INTERNAL_SERVER_ERROR'); } return real(t, id, patch); };
+  return { restore: () => { lib.update = real; }, seen: () => seen };
+};
+const sessionLink = async (s) => (await s.lib.select('LibSession', { id: s.sess.id }))[0].youtube_id;
+const linked = async (s) => { for (let i = 0; i < 400; i++) { if (await sessionLink(s)) return sessionLink(s); await new Promise((r) => setImmediate(r)); } return sessionLink(s); };
+
+test('AS5: each job write, and the session write, failing once still gives one video with its link', async () => {
+  const clean = await setup();
+  const count = failing(clean.lib, 'YouTubeJob', Infinity);
+  await clean.settle((await clean.call(ADA, 'POST', clean.path, BODY)).body.job.id);
+  await linked(clean);
+  assert.ok(count.seen() > 4);
+  for (const [table, writes] of [['YouTubeJob', count.seen()], ['LibSession', 1]]) {
+    for (let nth = 1; nth <= writes; nth++) {
+      const s = await setup();
+      failing(s.lib, table, nth);
+      const r = await s.call(ADA, 'POST', s.path, BODY);
+      assert.equal(r.status, 202, table + ' write ' + nth);
+      const job = await s.settle(r.body.job.id);
+      assert.equal(job.state, 'done', table + ' write ' + nth + ' ' + job.error);
+      assert.equal(await linked(s), 'vidYT12345', table + ' write ' + nth);
+      assert.equal(s.ytf.starts.length, 1); assert.deepEqual(s.ytf.bytes, SOURCE);
+    }
+  }
+});
+
+test('AS5: a Data Store that stays down leaves the job to be adopted, never failed, and the finished video is found', async () => {
+  const s = await setup();
+  const real = s.lib.update;
+  s.lib.update = async (t, id, patch) => { if (t === 'YouTubeJob' && patch.state === 'done') throw new Error('INTERNAL_SERVER_ERROR'); return real(t, id, patch); };
+  const id = (await s.call(ADA, 'POST', s.path, BODY)).body.job.id;
+  for (let i = 0; i < 200; i++) await new Promise((r) => setImmediate(r));
+  const job = (await s.lib.select('YouTubeJob', { id }))[0];
+  assert.equal(job.state, 'uploading'); assert.ok(job.upload_url); assert.equal(await sessionLink(s), '');
+  s.lib.update = real;
+  s.state.now += 10 * 60 * 1000;
+  assert.equal(await s.mkPublisher('B').sweep({}), 1);
+  assert.equal((await s.settle(id)).state, 'done');
+  assert.equal(await linked(s), 'vidYT12345'); assert.equal(s.ytf.starts.length, 1);
+});
+
+test('AS5: a done job owing its link gets it from the sweep, unless the owner has since removed the link', async () => {
+  const broken = async () => {
+    const s = await setup();
+    const real = s.lib.update;
+    s.lib.update = async (t, id, patch) => { if (t === 'LibSession') throw new Error('INTERNAL_SERVER_ERROR'); return real(t, id, patch); };
+    const id = (await s.call(ADA, 'POST', s.path, BODY)).body.job.id;
+    await s.settle(id);
+    for (let i = 0; i < 200; i++) await new Promise((r) => setImmediate(r));
+    s.lib.update = real;
+    return s;
+  };
+  const owed = await broken();
+  assert.equal(await sessionLink(owed), '');
+  await owed.mkPublisher('B').sweep({});
+  assert.equal(await sessionLink(owed), 'vidYT12345');
+  const removed = await broken();
+  assert.equal((await removed.call(ADA, 'POST', `/api/library/sessions/${removed.sess.id}/video`, { youtube: '' })).status, 200);
+  await removed.mkPublisher('B').sweep({});
+  assert.equal(await sessionLink(removed), '');
+});

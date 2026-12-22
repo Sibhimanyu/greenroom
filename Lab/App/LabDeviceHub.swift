@@ -262,7 +262,7 @@ final class LabDeviceHub: ObservableObject {
         case .failure(let failure):
             return LabPairWords.verdict(failure)
         case .success(let result):
-            guard trust.save(result.agent) else { return .failed("The Keychain would not keep the device's key, so it was not paired.") }
+            guard trust.save(result.agent) else { return .failed("Lab could not save the device's key, so it was not paired.") }
             let entry = LabPairedDevice(id: result.agent.deviceID, name: result.agent.name, pairedAt: result.agent.pairedAt)
             if let old = agents.first(where: { $0.deviceID == entry.id }) { old.endUpdate(now: true); old.disconnect(); agents.removeAll { $0.deviceID == entry.id } }
             updatePhases[entry.id] = nil; updateTimers[entry.id]?.cancel()

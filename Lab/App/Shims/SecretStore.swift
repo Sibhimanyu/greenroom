@@ -8,6 +8,10 @@
 //  shape but keeps its one JSON item under Lab's own Keychain service, so
 //  Lab never reads or writes Greenroom's secrets.
 //
+//  Lab itself now keeps the host certificate's password in a file
+//  (`LabHostIdentity`); this item is only read, for Macs that saved it here
+//  first, and the read never shows a Keychain dialog.
+//
 import Foundation
 import Security
 
@@ -46,7 +50,7 @@ enum SecretStore {
         q[kSecReturnData as String] = true
         q[kSecMatchLimit as String] = kSecMatchLimitOne
         var out: CFTypeRef?
-        guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let data = out as? Data,
+        guard LabKeychainQuiet.run({ SecItemCopyMatching(q as CFDictionary, &out) }) == errSecSuccess, let data = out as? Data,
               let dict = try? JSONDecoder().decode([String: String].self, from: data) else { return [:] }
         return dict
     }

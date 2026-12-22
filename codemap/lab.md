@@ -51,7 +51,7 @@ A second macOS app in the same repo, separate from Greenroom: the host (control 
 | `LabTLSChannel.swift` | one mutual-TLS 1.3 `NWConnection` with PROTOCOL.md framing; pins a fingerprint (or accepts any while pairing) |
 | `LabPairRequestClient.swift` | `pair.request` (the code appears on the tester's screen) and `pair.cancel` |
 | `LabPairingClient.swift` | host side of the code exchange (PROTOCOL.md section 5) over `LabPairingSession` |
-| `LabHostIdentity.swift`, `LabTrustStore.swift` | the host's certificate (openssl, `.p12`) and the Keychain trust store (Lab service names) |
+| `LabHostIdentity.swift`, `LabTrustStore.swift` | the host's certificate (openssl, `lab-host.p12` + `lab-host.pass`) and the trust store (`lab-trust.json`, `LabFileKeychain`), 0600 files in Lab's support folder; the old Keychain items are only read, quietly, and migrated |
 | `LabDiscovery.swift` | `NWBrowser` for `_greenroomlab._tcp` on the normal network |
 | `LabWireMessages.swift` | agent messages parsed (`LabAgentMessage`), outbound builders (`LabWire`) |
 | `LabReleaseCheck.swift` | newest `lab-agent-v*` release from GitHub, hourly at most, cached in Lab's defaults |

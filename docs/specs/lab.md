@@ -29,9 +29,10 @@ Plan: the Phase 1 plan pasted 2026-12-21 (host app, agent, local pairing and rec
 
 ### R4. Separate identity on disk
 
-- Bundle id `com.sibhimanyu.greenroom.lab` (so its own UserDefaults domain), Keychain services starting `com.sibhimanyu.greenroom.lab`, settings and trust in `~/Library/Application Support/Greenroom Lab/`, sessions in `~/Documents/Greenroom Lab/`. Its network ports never overlap the phone camera's 8742 and 8743.
+- Bundle id `com.sibhimanyu.greenroom.lab` (so its own UserDefaults domain), Keychain services starting `com.sibhimanyu.greenroom.lab`, settings, trust and the host identity in `~/Library/Application Support/Greenroom Lab/`, sessions in `~/Documents/Greenroom Lab/`. Its network ports never overlap the phone camera's 8742 and 8743.
 - `LabIdentity` holds these names.
 - Shared code that hardcodes Greenroom's identity is not edited and not called in M1; see "M2 concerns".
+- Trust (`lab-trust.json`) and the host certificate's password (`lab-host.pass`) are 0600 files in that folder, not Keychain items: a legacy Keychain item's access is tied to the exact app build. Items saved in the Keychain earlier are read without a prompt and copied over.
 - Status: built (M1) for the names, folders and the Keychain shim.
 
 ### R5. Releases stay separate
@@ -72,7 +73,7 @@ Plan: the Phase 1 plan pasted 2026-12-21 (host app, agent, local pairing and rec
 
 ### R11. Real pairing (M3)
 
-- Both sides run SPAKE2 keyed by the code, then swap and confirm long-term certificate fingerprints; a wrong code reveals nothing. The host stores the agent's fingerprint in its Keychain-backed trust store (service prefix per R4), the agent in a root-only file. Transport is mutual TLS 1.3 with pinned self-signed certificates; that pinning, not a private network, is what protects traffic on a shared Wi-Fi.
+- Both sides run SPAKE2 keyed by the code, then swap and confirm long-term certificate fingerprints; a wrong code reveals nothing. The host stores the agent's fingerprint in its trust store (a file in Lab's support folder, R4), the agent in a root-only file. Transport is mutual TLS 1.3 with pinned self-signed certificates; that pinning, not a private network, is what protects traffic on a shared Wi-Fi.
 - Status: built. Agent side M3a/M3b; host side M4 (R35): `LabPairingClient` through the Rust library linked as `liblabpairing.a`.
 
 ### R12. Sessions screen
@@ -179,7 +180,7 @@ Plan: the Phase 1 plan pasted 2026-12-21 (host app, agent, local pairing and rec
 
 ### R35. Host identity, trust store, pairing (M4)
 
-- The host's own P-256 self-signed identity (`LabHostIdentity`; the pattern of `WifiCamIdentity`, with Lab's folder and `LabIdentity`'s Keychain names) and a Keychain trust store (`LabTrustStore`, service `com.sibhimanyu.greenroom.lab.trust`). Fingerprints are SHA-256 of the DER certificate, lowercase hex. Both sides pin: the host's TLS verify block accepts only the stored fingerprint; the agent serves only paired hosts on everything but the `pair` stream (its TLS handshake admits any certificate so a host can ask for a code).
+- The host's own P-256 self-signed identity (`LabHostIdentity`; the pattern of `WifiCamIdentity`, with Lab's folder) and a trust store (`LabTrustStore`), both files in Lab's support folder: `lab-host.p12` with its password in `lab-host.pass`, and `lab-trust.json`. A new identity is made only when there is no `.p12`; one that no password opens is renamed to `lab-host.p12.broken-<seconds>` first. Fingerprints are SHA-256 of the DER certificate, lowercase hex. Both sides pin: the host's TLS verify block accepts only the stored fingerprint; the agent serves only paired hosts on everything but the `pair` stream (its TLS handshake admits any certificate so a host can ask for a code).
 - Pairing is PROTOCOL.md section 5 through the Rust library (`LabPairingSession`): the agent's claimed fingerprint must equal the one seen in TLS; both MACs cover both fingerprints. The Pair button is on the device's own row (so a try is never spent on the wrong device); the person types the code shown on that device's screen and sees the agent's own `tries_left`; three wrong codes close the window and the sheet says so. Failures have words: not reachable, window closed, wrong code (N left), not trusted (a different key), timed out.
 - Status: built (M4). Tested: fingerprint and trust rules, a wrong code then the right code against a real `grlab` (loopback test).
 
@@ -256,7 +257,7 @@ How M2 routed around each (the list below was the M1 warning):
 
 - Recordings folder, free space and used space: Lab reads its own folder (`LabIdentity`) and free bytes through the volume resource key. `SessionFolders.recordingsDirectory` and `recordingsFreeBytes` are never called.
 - Crash recovery: `LabCrashRecovery` (R30). `CrashRecovery.run` and `TakeFolder` scanning are not called.
-- `WifiCamIdentity`'s certificate path is untouched: M4 copied its make-and-import pattern into `LabHostIdentity` (Lab's folder, Lab's Keychain names) instead of calling it.
+- `WifiCamIdentity`'s certificate path is untouched: M4 copied its make-and-import pattern into `LabHostIdentity` (Lab's folder and names) instead of calling it.
 
 The M1 notes, for reference:
 

@@ -20,7 +20,7 @@ There is no separate lab network. The control room and the tester devices are on
 1. Build: `Lab/scripts/check.sh` builds everything Lab needs (it also builds the pairing library, the debug `grlab` and the helper if they are missing) and runs the tests. The app is `GreenroomLab` in `.build/LabDerivedData/Build/Products/Debug/`.
 2. Open Greenroom Lab > Devices. Devices found on the network that are not paired yet are listed with a **Pair** button.
 3. macOS asks once to allow Greenroom Lab to find devices on the local network. Allow it, or discovery is silent.
-4. The host's own identity (a self-signed certificate) is made on first use and kept in the Lab folder; its password is in the login Keychain (`com.sibhimanyu.greenroom.lab.*`). Trusted agents are kept in the Keychain (`com.sibhimanyu.greenroom.lab.trust`).
+4. The host's own identity (a self-signed certificate) is made on first use and kept in the Lab folder; its password is beside it in `lab-host.pass`. Trusted agents are kept there too, in `lab-trust.json`.
 
 ## 3. A tester device (the agent and the helper)
 

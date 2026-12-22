@@ -183,7 +183,7 @@ handshake ("swap and confirm"); a mismatch aborts.
 
 * The agent stores `{fingerprint, id: host_id, name: host_name, paired_at}` in its trust store
   (`trust.json`, owner-only; a host with the same id or fingerprint is replaced).
-* The host stores the agent's `{fingerprint, device_id, name}` in its Keychain-backed trust store and pins it from now on.
+* The host stores the agent's `{fingerprint, device_id, name}` in its trust store and pins it from now on.
 * **Unpair** from either side: `grlab unpair <host>` removes the host and **cuts its live connections at once**
   (`error{code:"unpaired",fatal:true}` on control, media closed); the host's own removal just forgets the agent's fingerprint.
 

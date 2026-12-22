@@ -2,8 +2,11 @@
 //  LabHostIdentity.swift
 //
 //  Who the control room is on the lab network: a self-signed P-256 certificate and its key, made once, kept in Lab's own
-//  Application Support folder as a .p12 whose random password sits in Lab's Keychain item (`SecretStore` shim, service
-//  com.sibhimanyu.greenroom.lab.secrets). Agents pin its SHA-256 fingerprint; the host pins theirs (`LabTrustStore`).
+//  Application Support folder as `lab-host.p12`, its random password beside it in `lab-host.pass` (0600). The password
+//  used to sit in Lab's Keychain item (`SecretStore` shim, service com.sibhimanyu.greenroom.lab.secrets), which a rebuilt
+//  app may not be able to read; it is still read from there when the file is missing or wrong, then copied to the file.
+//  A new identity is made only when there is no .p12; one that no password opens is renamed to
+//  `lab-host.p12.broken-<seconds>` first. Agents pin the SHA-256 fingerprint; the host pins theirs (`LabTrustStore`).
 //
 //  Source: the make-and-import pattern is App/WifiCam/WifiCamIdentity.swift (the Mac's own /usr/bin/openssl, a .p12, imported
 //  to memory only so nothing lands in the person's keychain list). That file hardcodes Greenroom's folder
@@ -13,6 +16,7 @@
 import CryptoKit
 import Foundation
 import Network
+import os
 import Security
 
 final class LabHostIdentity {
@@ -34,7 +38,7 @@ final class LabHostIdentity {
         }
     }
 
-    /// Where the password of the .p12 lives. The app uses Lab's Keychain item; tests pass memory.
+    /// Where the password of the .p12 was kept before `lab-host.pass`. The app reads Lab's Keychain item; tests pass memory.
     struct Secrets {
         var get: (String) -> String?
         var set: (String, String) -> Void
@@ -47,7 +51,8 @@ final class LabHostIdentity {
         }
     }
 
-    private static let passwordKey = "labHostIdentityPassword"
+    static let passwordKey = "labHostIdentityPassword"
+    private static let log = Logger(subsystem: LabIdentity.bundleID, category: "identity")
     private static let lock = NSLock()
     private static var shared: LabHostIdentity?
 
@@ -67,24 +72,42 @@ final class LabHostIdentity {
     /// Loads the kept identity from `directory`, making it the first time.
     static func load(directory: URL, secrets: Secrets, defaults: UserDefaults) throws -> LabHostIdentity {
         let p12URL = directory.appendingPathComponent("lab-host.p12")
+        let passURL = directory.appendingPathComponent("lab-host.pass")
         let identity: SecIdentity
-        if let password = secrets.get(passwordKey), let data = try? Data(contentsOf: p12URL),
-           let kept = try? importIdentity(data, password: password, directory: directory) {
+        if let kept = open(p12URL, passURL: passURL, secrets: secrets, directory: directory) {
             identity = kept
         } else {
+            if FileManager.default.fileExists(atPath: p12URL.path) {
+                // Throws if it cannot be renamed: better no identity than writing over the old one.
+                let aside = try LabPrivateFile.setAside(p12URL)
+                log.error("No password opens the host certificate; kept as \(aside.lastPathComponent, privacy: .public) and making a new one. Devices must be paired again.")
+            }
             let password = WifiCamWire.makeToken()
             let data = try makeP12(password: password)
             identity = try importIdentity(data, password: password, directory: directory)
-            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            try data.write(to: p12URL, options: .atomic)
-            try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: p12URL.path)
-            secrets.set(passwordKey, password)
+            // Password first: a stop between the two writes leaves no .p12, so the next run simply makes both again.
+            try LabPrivateFile.write(Data(password.utf8), to: passURL)
+            try LabPrivateFile.write(data, to: p12URL)
         }
         var cert: SecCertificate?
         guard SecIdentityCopyCertificate(identity, &cert) == errSecSuccess, let cert else { throw Failure.noCertificate }
         let fingerprint = LabFingerprint.sha256Hex(der: SecCertificateCopyData(cert) as Data)
         guard let secIdentity = sec_identity_create(identity) else { throw Failure.noIdentity }
         return LabHostIdentity(identity: secIdentity, fingerprint: fingerprint, hostID: hostID(defaults))
+    }
+
+    /// The kept identity, opened with the password from the file, else the old Keychain's (which is then filed).
+    private static func open(_ p12URL: URL, passURL: URL, secrets: Secrets, directory: URL) -> SecIdentity? {
+        guard let data = try? Data(contentsOf: p12URL) else { return nil }
+        if let filed = try? String(contentsOf: passURL, encoding: .utf8),
+           let identity = try? importIdentity(data, password: filed.trimmingCharacters(in: .whitespacesAndNewlines), directory: directory) {
+            return identity
+        }
+        guard let old = secrets.get(passwordKey),
+              let identity = try? importIdentity(data, password: old, directory: directory) else { return nil }
+        do { try LabPrivateFile.write(Data(old.utf8), to: passURL) }
+        catch { log.error("Writing the certificate password file failed: \(error.localizedDescription, privacy: .public)") }
+        return identity
     }
 
     private static func hostID(_ defaults: UserDefaults) -> String {
@@ -123,7 +146,14 @@ final class LabHostIdentity {
             st = SecKeychainCreate(path, UInt32(password.utf8.count), password, false, nil, &kc)
         }
         guard st == errSecSuccess, let kc else { throw Failure.importFailed(st) }
-        SecKeychainUnlock(kc, UInt32(password.utf8.count), password, true)
+        if SecKeychainUnlock(kc, UInt32(password.utf8.count), password, true) != errSecSuccess {
+            // Made for another password. It only holds what is imported from the .p12, so it is made again.
+            var fresh: SecKeychain?
+            SecKeychainDelete(kc)
+            st = SecKeychainCreate(path, UInt32(password.utf8.count), password, false, nil, &fresh)
+            guard st == errSecSuccess, let fresh else { throw Failure.importFailed(st) }
+            return fresh
+        }
         return kc
     }
 

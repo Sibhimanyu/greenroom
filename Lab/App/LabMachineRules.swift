@@ -363,3 +363,28 @@ enum LabRecordRules {
         return nil
     }
 }
+
+// MARK: Keyboard
+
+/// Where the arrow keys go. Left and right walk the order on screen; up and down go to the nearest card in the next row.
+enum LabGridKeyRules {
+    enum Direction { case left, right, up, down }
+
+    /// nil: there is nothing to select. Nothing selected yet: the first card. At an edge it stays.
+    static func next(from current: String?, _ direction: Direction, shown: [String], frames: [String: CGRect]) -> String? {
+        guard let current, let index = shown.firstIndex(of: current) else { return shown.first }
+        switch direction {
+        case .left: return shown[max(index - 1, 0)]
+        case .right: return shown[min(index + 1, shown.count - 1)]
+        case .up, .down:
+            guard let here = frames[current] else { return current }
+            let beyond = shown.compactMap { id -> (id: String, frame: CGRect)? in
+                guard let f = frames[id], direction == .down ? f.minY >= here.maxY : f.maxY <= here.minY else { return nil }
+                return (id, f)
+            }
+            guard let row = direction == .down ? beyond.map(\.frame.minY).min() : beyond.map(\.frame.minY).max() else { return current }
+            return beyond.filter { abs($0.frame.minY - row) < 1 }
+                .min { abs($0.frame.midX - here.midX) < abs($1.frame.midX - here.midX) }?.id ?? current
+        }
+    }
+}

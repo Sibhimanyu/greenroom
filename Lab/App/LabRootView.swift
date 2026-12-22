@@ -27,7 +27,6 @@ struct LabRootView: View {
         .frame(minWidth: 960, minHeight: 620)
         .toolbar { toolbar }
         .navigationTitle("Greenroom Lab")
-        .searchableUnlessWatching(model)
         .background(LabWindowReader(window: $window, visibility: { model.setMainWindowVisible($0) }))
         .sheet(isPresented: $model.showingAddMachine) { LabAddMachineSheet(hub: model.hub) { model.showingAddMachine = false } }
         .sheet(isPresented: $model.showingGuide) {
@@ -58,13 +57,10 @@ struct LabRootView: View {
         } else {
             ToolbarItem(placement: .principal) { pageSwitcher }
         }
+        // While something records, its clock, Pause and Stop are one group; otherwise Record all.
         if fleet.state != .idle {
-            if #available(macOS 26, *) {
-                ToolbarItem(placement: .primaryAction) { recPill }.sharedBackgroundVisibility(.hidden)
-            } else {
-                ToolbarItem(placement: .primaryAction) { recPill }
-            }
             ToolbarItemGroup(placement: .primaryAction) {
+                recPill
                 Button { fleet.pauseOrResume() } label: { Label(fleet.state == .paused ? "Resume" : "Pause", systemImage: fleet.state == .paused ? "play.fill" : "pause.fill") }
                     .unavailable(because: fleet.state.isRunning ? nil : fleet.state == .starting ? "The recording is starting." : "The recording is being saved.")
                     .help("Pause or resume the recording (\u{2318}P)")
@@ -72,7 +68,7 @@ struct LabRootView: View {
                     .unavailable(because: fleet.state.canStop ? nil : "The recording is being saved.")
                     .help("Stop the recording (\u{2318}.)")
             }
-        } else {
+        } else if !fleet.tiles.isEmpty {
             ToolbarItem(placement: .primaryAction) {
                 let why = fleet.recordAllBlockReason
                 Button { model.record(fleet.tiles.map(\.id)) } label: {
@@ -88,13 +84,18 @@ struct LabRootView: View {
             Button { model.showingAddMachine = true } label: { Label("Add machine", systemImage: "plus").labelStyle(.titleAndIcon) }
                 .buttonStyle(.borderedProminent).tint(Brand.buttonFill).help("Add a machine (\u{2318}N)")
         }
+        // The search field belongs to the two grids, not to a session being watched.
+        if model.tab == .machines || model.openSession == nil {
+            if #available(macOS 26, *) { ToolbarSpacer(.fixed, placement: .primaryAction) }
+            ToolbarItem(placement: .primaryAction) { LabToolbarSearch(model: model) }
+        }
     }
 
     private var pageSwitcher: some View {
         GreenroomSegmented("Page", selection: $model.tab, options: LabTab.allCases, toolbar: true) { Text($0.title) }
     }
 
-    private var recPill: some View { LabRecPill(ms: fleet.clockMs, paused: fleet.state == .paused, starting: fleet.state == .starting) }
+    private var recPill: some View { LabRecPill(ms: fleet.clockMs, paused: fleet.state == .paused, starting: fleet.state == .starting, plain: true) }
 
     @ViewBuilder private var undoBar: some View {
         if let t = model.trashed {
@@ -106,11 +107,37 @@ struct LabRootView: View {
     }
 }
 
-private extension View {
-    /// The search field belongs to the two grids, not to a session being watched.
-    @ViewBuilder func searchableUnlessWatching(_ model: LabModel) -> some View {
-        if model.tab == .machines || model.openSession == nil {
-            self.searchable(text: Binding(get: { model.search }, set: { model.search = $0 }), prompt: "Search")
-        } else { self }
+/// Search as a magnifier until it is wanted (a click or ⌘F), so it does not crowd the buttons. It stays open while it
+/// holds words; Esc clears and closes it.
+private struct LabToolbarSearch: View {
+    @ObservedObject var model: LabModel
+    @State private var open = false
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        if open || !model.search.isEmpty {
+            HStack(spacing: 6) {
+                Image(systemName: "magnifyingglass").foregroundStyle(.secondary).accessibilityHidden(true)
+                TextField("Search", text: $model.search)
+                    .textFieldStyle(.plain)
+                    .focused($focused)
+                    .onExitCommand(perform: close)
+                    .accessibilityLabel(model.tab == .machines ? "Search machines" : "Search sessions")
+                Button(action: close) { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
+                    .buttonStyle(.plain).accessibilityLabel("Clear and close search")
+            }
+            .padding(.horizontal, 8)
+            .frame(width: 180)
+            .onAppear { focused = true }
+            .onChange(of: focused) { _, now in if !now, model.search.isEmpty { open = false } }
+        } else {
+            Button { open = true } label: { Label("Search", systemImage: "magnifyingglass") }
+                .keyboardShortcut("f").help("Search (\u{2318}F)")
+        }
+    }
+
+    private func close() {
+        model.search = ""
+        open = false
     }
 }

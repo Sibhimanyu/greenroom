@@ -28,6 +28,8 @@ No sidebar. One main window, the **Machines** grid, with a slim top bar; every o
 - **States**, one word each, with a dot: **Running** (green), **In use by you** (green ring: open in a machine window), **Recording** (red, with the clock), **Locked** (screen locked or at the login window: preview shows the lock, controls that need a session are faded with the reason), **Asleep** (offers **Wake**), **Setting up** (permissions missing: names them, **Show setup on Lab-01**), **Update available**, **Offline** (last seen).
 - **Hover** shows quick actions on the preview: Open, Control, Hold to talk, Mute. **⋯** has the rest (below).
 - **Select several** (⌘-click, drag box, ⌘A): a bar appears with actions for all of them: Record, Talk to all, Volume, Brightness, Prepare for test, Lock, Restart.
+- **Keyboard**: arrows move the selection (⇧ adds), Return opens, Space shows the screen large over the grid (Space or Esc closes).
+- **Nothing to show** (offline, asleep, locked, setting up): a calm, dim card with an icon, one line and at most one primary button. Black is only behind a picture.
 - **Add machine** (+): one sheet with the install command (copy button), the machines found on the network to **Pair**, and a link to the instructions page. The Nearby list from today's Devices page moves here; a new machine appearing on the network also shows a small "Lab-05 is ready to pair" banner on the grid.
 - **Arrange**: sort by name / status / last used; group by room tag (optional, e.g. "Room A"); card size slider (S / M / L); drag to reorder (kept).
 - **Empty state**: three steps (install, allow, pair) with the command, as today's Devices empty state.

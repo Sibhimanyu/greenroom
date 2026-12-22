@@ -6,6 +6,29 @@
 //
 import SwiftUI
 
+// MARK: The status word
+
+/// The one way a machine's state is written, beside its `LabStateDot`: red while recording, amber for a problem, green
+/// while you have it, quiet otherwise.
+struct LabStatusWord: View {
+    let dot: LabMachineState.Dot
+    let word: String
+
+    var body: some View {
+        Text(word).font(.system(size: 11, weight: .medium)).lineLimit(1).help(word)
+            .foregroundStyle(style)
+    }
+
+    private var style: AnyShapeStyle {
+        switch dot {
+        case .warning: return AnyShapeStyle(Color.labAmberText)
+        case .recording: return AnyShapeStyle(Color.red)
+        case .ring: return AnyShapeStyle(Brand.text)
+        case .running, .lock, .sleep, .offline, .waiting: return AnyShapeStyle(.secondary)
+        }
+    }
+}
+
 // MARK: Permissions on the device
 
 /// What is off on the device, in amber, and the button that opens its set-up window there.
@@ -84,14 +107,19 @@ struct LabSetupGuide: View {
     static let installCommand = "curl -fsSL https://sibhimanyu.github.io/greenroom/lab/install.sh | sudo sh"
     static let instructions = URL(string: "https://sibhimanyu.github.io/greenroom/lab/")!
 
+    /// Off where the page already has a title of its own (the empty grid).
+    var showsTitle = true
+
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
             VStack(alignment: .leading, spacing: 4) {
-                Text("Set up your lab laptops").font(.system(size: 20, weight: .heavy)).tracking(-0.3)
-                    .accessibilityAddTraits(.isHeader)
+                if showsTitle {
+                    Text("Set up your lab laptops").font(.system(size: 20, weight: .heavy)).tracking(-0.3)
+                        .accessibilityAddTraits(.isHeader)
+                }
                 HStack(spacing: 6) {
                     Text("Three steps, once per laptop.").font(.callout).foregroundStyle(.secondary)
-                    Link("Full instructions", destination: Self.instructions).font(.callout)
+                    Link("Full instructions", destination: Self.instructions).font(.callout).foregroundStyle(Brand.link)
                 }
             }
             step(1, "Install on each lab laptop") {

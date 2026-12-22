@@ -21,22 +21,25 @@ struct LabAskButton: View {
     }
 }
 
-/// The card's Setting up state: one button for the one thing missing, or a menu naming each.
+/// The card's Setting up state, when the agent can ask: one button for the one thing missing, or a menu naming each.
 struct LabAskMenu: View {
     let machine: String
     let missing: [SetupPermission]
-    let why: String?
     let ask: (SetupPermission) -> Void
 
     var body: some View {
         if missing.count == 1 {
-            LabAskButton(machine: machine, permission: missing[0], why: why) { ask(missing[0]) }
+            Button { ask(missing[0]) } label: { LabCardButtonLabel(title: LabAskRules.title(machine: machine), prominent: true) }
+                .buttonStyle(.plain).help("Shows a prompt for \(missing[0].name) on \(machine)")
+                .accessibilityLabel("Ask on \(machine) for \(missing[0].name)")
         } else if missing.count > 1 {
-            Menu(LabAskRules.title(machine: machine)) {
+            Menu {
                 ForEach(missing, id: \.self) { p in Button(p.name) { ask(p) } }
+            } label: {
+                LabCardButtonLabel(title: "\(LabAskRules.title(machine: machine)) \u{25BE}", prominent: true)
             }
-            .menuStyle(.button).controlSize(.small).fixedSize()
-            .disabled(why != nil).help(why ?? "Shows a prompt on \(machine)")
+            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+            .help("Shows a prompt on \(machine)")
         }
     }
 }

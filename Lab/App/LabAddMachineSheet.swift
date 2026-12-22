@@ -19,22 +19,11 @@ struct LabAddMachineSheet: View {
             eyebrow("01 \u{00B7} Run this on the other Mac")
             LabMonoField(text: LabSetupGuide.installCommand, copyHelp: "Copy the install command")
             eyebrow("02 \u{00B7} Nearby machines")
-            ForEach(hub.pairable) { device in
-                HStack(spacing: 12) {
-                    Image(systemName: "laptopcomputer").font(.system(size: 17)).foregroundStyle(.secondary).frame(width: 26)
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(device.name).font(.system(size: 13, weight: .semibold))
-                        Text(LabDeviceRules.nearbyDetail(settingUp: device.settingUp)).font(.system(size: 11))
-                            .foregroundStyle(device.settingUp ? AnyShapeStyle(Color.labAmberText) : AnyShapeStyle(.secondary))
-                    }
-                    Spacer(minLength: 8)
-                    Button("Pair") { pairing = device }.buttonStyle(.borderedProminent).tint(Brand.buttonFill)
-                        .accessibilityLabel("Pair \(device.name)")
-                        .accessibilityHint("Shows a code on that laptop's screen to type here")
-                }
-                .padding(.leading, 14).padding(.trailing, 10).padding(.vertical, 9)
-                .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                .accessibilityElement(children: .contain)
+            // Four rows fit; a room full of new laptops scrolls.
+            if hub.pairable.count > 4 {
+                ScrollView { VStack(spacing: 8) { nearby } }.frame(height: 232)
+            } else {
+                nearby
             }
             HStack(spacing: 8) {
                 ProgressView().controlSize(.small)
@@ -51,6 +40,26 @@ struct LabAddMachineSheet: View {
         .padding(22).frame(width: 560)
         .onAppear { hub.devicesOpened() }
         .sheet(item: $pairing) { device in LabPairSheet(hub: hub, device: device) { pairing = nil } }
+    }
+
+    private var nearby: some View {
+        ForEach(hub.pairable) { device in
+            HStack(spacing: 12) {
+                Image(systemName: "laptopcomputer").font(.system(size: 17)).foregroundStyle(.secondary).frame(width: 26)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(device.name).font(.system(size: 13, weight: .semibold))
+                    Text(LabDeviceRules.nearbyDetail(settingUp: device.settingUp)).font(.system(size: 11))
+                        .foregroundStyle(device.settingUp ? AnyShapeStyle(Color.labAmberText) : AnyShapeStyle(.secondary))
+                }
+                Spacer(minLength: 8)
+                Button("Pair") { pairing = device }.buttonStyle(.borderedProminent).tint(Brand.buttonFill)
+                    .accessibilityLabel("Pair \(device.name)")
+                    .accessibilityHint("Shows a code on that laptop's screen to type here")
+            }
+            .padding(.leading, 14).padding(.trailing, 10).padding(.vertical, 9)
+            .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .accessibilityElement(children: .contain)
+        }
     }
 
     private func eyebrow(_ text: String) -> some View {

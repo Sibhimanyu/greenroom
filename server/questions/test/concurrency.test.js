@@ -130,7 +130,6 @@ test('set, never toggle: two people pressing the same thing send the same target
   assert.strictEqual((await act(c, a, 'p6', 'setProjector', { on: 'yes' })).status, 400);
   assert.strictEqual((await act(c, a, 'p7', 'setCamera', { cameraId: 'cam' })).status, 400);
   assert.strictEqual((await act(c, a, 'p8', 'setCamera', { cameraId: 'cam', on: false })).status, 200);
-  assert.strictEqual((await act(c, a, 'p9', 'setSlideCamera', { on: true })).status, 200);
   assert.strictEqual((await act(c, a, 'p10', 'togglePause')).status, 200);
   assert.strictEqual((await act(c, a, 'p11', 'toggleProjector')).status, 200);
   assert.strictEqual((await act(c, a, 'p12', 'toggleCamera', { cameraId: 'cam' })).status, 200);

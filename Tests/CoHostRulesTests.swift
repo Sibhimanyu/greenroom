@@ -109,8 +109,8 @@ final class CoHostRulesTests: XCTestCase {
         XCTAssertEqual(R.decode(type: "goToSlide", args: ["to": 4]), .command(.goToSlide(4)))
         XCTAssertEqual(R.decode(type: "allowKnock", args: ["knockId": "k"]), .command(.allowKnock("k")))
         XCTAssertEqual(R.decode(type: "removeSlide", args: ["slideId": "s"]), .command(.removeSlide("s")))
-        XCTAssertEqual(R.decode(type: "removePresenter", args: [:]), .command(.removePresenter))
-        XCTAssertEqual(CoHostRules.Command.removePresenter.logName, "remove the presenter")
+        XCTAssertEqual(R.decode(type: "removePresenter", args: [:]), .command(.removePresenter(nil)))
+        XCTAssertEqual(CoHostRules.Command.removePresenter(nil).logName, "remove the presenter")
         XCTAssertEqual(R.decode(type: "note", args: ["text": "  hi "]), .command(.note("hi")))
         XCTAssertEqual(R.decode(type: "record", args: [:]), .command(.record))
     }

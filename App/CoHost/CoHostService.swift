@@ -1022,7 +1022,8 @@ final class CoHostService: ObservableObject {
         case .setProjector: a.toggleProjector()
         case .usePresentation: a.usePresentation()
         case .stopPresenting: a.stopPresenting()
-        case .removePresenter: a.removePresenter()
+        case .removePresenter(let slot):
+            if let slot { a.removePresenterSlot(slot) } else { a.removePresenter() }
         case .goToSlide(let to): a.goToSlide(to)
         case .setJoinCard(let on): a.setJoinCard(on)
         case .clearQuestion: a.clearQuestion()

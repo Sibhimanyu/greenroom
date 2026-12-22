@@ -42,13 +42,12 @@ const idv = (v) => (typeof v === 'string' && ID_RE.test(v) ? v : null);
 const bool = (v) => (typeof v === 'boolean' ? v : null);
 const none = () => ({});
 const ACTIONS = {
-  record: none, togglePause: none, stopRecording: none, keepRecording: none, end: none,
+  record: none, togglePause: none, stopRecording: none, keepRecording: none,
   pickLayout: (a) => { const preset = idv(a.preset); return preset ? { preset } : null; },
   toggleCamera: (a) => { const cameraId = str(a.cameraId, 200); return cameraId ? { cameraId } : null; },   // old pages; new ones send setCamera
   setCamera: (a) => { const cameraId = str(a.cameraId, 200), on = bool(a.on); return cameraId && on !== null ? { cameraId, on } : null; },
   setPaused: (a) => { const on = bool(a.on); return on === null ? null : { on }; },          // on = paused: two people pressing Pause both mean "paused"
   setProjector: (a) => { const on = bool(a.on); return on === null ? null : { on }; },
-  setSlideCamera: (a) => { const on = bool(a.on); return on === null ? null : { on }; },
   usePresentation: none, stopPresenting: none,
   removePresenter: (a) => (a.slot === undefined ? {} : Number.isInteger(a.slot) && a.slot >= 1 && a.slot <= 4 ? { slot: a.slot } : null),   // which presenter slot (1..4); none = slot 1
   goToSlide: (a) => (Number.isInteger(a.to) && a.to >= 0 && a.to <= 100000 ? { to: a.to } : null),
@@ -81,7 +80,6 @@ const ACTIONS = {
   toggleProjector: none,
   clip: (a) => (a.minutes === 1 || a.minutes === 2 || a.minutes === 5 ? { minutes: a.minutes } : null),   // clipping: the last 1, 2 or 5 minutes, nothing else
   pickSlide: (a) => { const slideId = idv(a.slideId); return slideId ? { slideId } : null; },
-  toggleSlideCamera: none,
   removeSlide: (a) => { const slideId = idv(a.slideId); return slideId ? { slideId } : null; },
   note: (a) => {
     if (typeof a.text !== 'string') return null;
@@ -90,6 +88,9 @@ const ACTIONS = {
   },
 };
 const ACTION_TYPES = Object.keys(ACTIONS);
+// `end` is deliberately not here (owner, 2026-12-16: only the host ends the session). The retired slide camera actions are not either:
+// the Mac refuses all of them, so accepting one would tell the page it worked.
+const HOST_ONLY_END = 'Only the host can end the session.';
 // Made by the server when an upload finishes; a co-host may not send it.
 const SERVER_ACTIONS = ['addSlide'];
 
@@ -98,6 +99,7 @@ function validateAction(body) {
   if (!body || typeof body !== 'object' || Array.isArray(body)) return { ok: false, error: 'bad request' };
   const id = idv(body.id);
   if (!id) return { ok: false, error: 'bad id' };
+  if (body.type === 'end') return { ok: false, error: HOST_ONLY_END };
   if (typeof body.type !== 'string' || !Object.prototype.hasOwnProperty.call(ACTIONS, body.type)) return { ok: false, error: 'unknown action' };
   const rev = Number.isInteger(body.rev) && body.rev >= 0 ? body.rev : 0;
   const args = {};
@@ -216,10 +218,10 @@ const CAPS = { host: OP_CAPS, operator: OP_CAPS, moderator: MOD_CAPS };
 const can = (role, cap) => (CAPS[role] || []).includes(cap);
 // The capability each /action type needs (every type in ACTIONS has one: tested). `addSlide` is the server's own upload action.
 const ACTION_CAP = {
-  record: 'record', togglePause: 'record', setPaused: 'record', stopRecording: 'record', keepRecording: 'record', end: 'record',
+  record: 'record', togglePause: 'record', setPaused: 'record', stopRecording: 'record', keepRecording: 'record',
   pickLayout: 'layout',
   toggleCamera: 'cameras', setCamera: 'cameras', pickMic: 'sound', setMacSound: 'sound',
-  usePresentation: 'screen', goToSlide: 'screen', pickSlide: 'slides', removeSlide: 'slides', toggleSlideCamera: 'slides', setSlideCamera: 'slides', addSlide: 'slides',
+  usePresentation: 'screen', goToSlide: 'screen', pickSlide: 'slides', removeSlide: 'slides', addSlide: 'slides',
   stopPresenting: 'presenter', removePresenter: 'presenter', allowKnock: 'presenter', declineKnock: 'presenter',
   setJoinCard: 'joinCard', toggleProjector: 'projector', setProjector: 'projector', clip: 'clip', startFresh: 'startFresh',
   clearQuestion: 'questions', question: 'questions', setEveryoneSees: 'questions', replyQuestion: 'questions', editQuestion: 'questions', addQuestion: 'questions',

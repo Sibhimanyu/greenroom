@@ -47,7 +47,7 @@ enum Cmd {
         #[arg(long)]
         source_binary: Option<PathBuf>,
     },
-    /// Remove every network rule, both launch jobs and the installed files. Needs sudo.
+    /// Stop the agent and remove both launch jobs and the installed files. Needs sudo.
     Uninstall {
         #[arg(long)]
         dry_run: bool,

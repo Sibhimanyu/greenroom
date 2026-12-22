@@ -1,6 +1,6 @@
 # Greenroom Lab: machines, not devices
 
-Design plan, written 2026-12-22, not built yet. Replaces the host app's structure in [lab-ux.md](lab-ux.md) (the sidebar, Devices, the control room as a separate page). Tester-side cards (pairing, calibration, marks) stay as they are. Follows [DESIGN.md](../../DESIGN.md).
+Design plan, written 2026-12-22. Build steps 1, 2 and 6 are built in the host app (see "Built so far"); 3, 4 and 5 need the agent. Replaces the host app's structure in [lab-ux.md](lab-ux.md) (the sidebar, Devices, the control room as a separate page). Tester-side cards (pairing, calibration, marks) stay as they are. Follows [DESIGN.md](../../DESIGN.md).
 
 The idea: treat every lab laptop like a VM in a VM manager (the reference the user gave is Cua Spaces: a grid of desktops with live previews, each opening in its own window). A machine is "up" whenever it is on and the agent is running; you open it, watch it, take it over, tune it, power it, and reset it between testers. Recording is something you do *to* machines, not a separate mode.
 
@@ -117,3 +117,15 @@ Greenroom Lab mark; menu lists machines with state dots; per machine: Open, Cont
 - Greenroom's own style, Cua Spaces' model (the mockup in `.context/artifacts/lab-machines-mockup`).
 - All power actions are available; each confirms with the machine's name; Log out, Restart and Shut down need a second confirm on a machine that is recording.
 - Prepare for test may quit apps on any paired machine, but never force-quits: apps with unsaved work are skipped and named.
+
+## Built so far (2026-12-22, host only)
+
+Steps 1, 2 and 6. Not yet tried on a real machine. Where the app differs from the plan above:
+
+- **Previews** are a small session of their own (screen only, 3 fps, 640 px), restarted as a full one when a machine is opened or recorded, because the protocol cannot change a running session.
+- **Recording** takes at most 4 machines, as before; Record all is faded when more are connected.
+- **Type text** presses the keys of a US keyboard (the protocol carries key names, not characters); a character it has no key for blocks Send and is named.
+- **The New Session sheet is gone.** A tester's label is the machine's name; "Record the camera" and "Calibrate gaze" are in Settings.
+- **Faded, "Needs agent 0.1.4"**: Wake, every Power action, Prepare for test, Do Not Disturb, Night Shift, True Tone, appearance, output device, input volume, app actions, clipboard send and get, Restart agent, and the inspector's system, battery, Wi-Fi and apps rows. Cards leave out model, battery and Wi-Fi.
+- **Hooks only** (no agent report yet): locked, asleep, controlled by another Mac.
+- **Not built**: drag-box selection, Quality Auto / Sharp / Smooth, the display picker, "Tester is also using the mouse", the secure-input notice.

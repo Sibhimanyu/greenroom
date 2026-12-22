@@ -6,7 +6,7 @@
 //  closed). These are the pure parts: the words, how the code is grouped, the countdown and its ring, and how each update
 //  changes the card. `HelperCardViews` draws it on the shared card (HelperCardRules).
 //
-//  The code is the hero: mono, 56 pt semibold, 3 + 3 digits with a wide gap, primary colour. Never coloured, never dots.
+//  The code is the hero, read aloud from a chair: mono, 72 pt semibold, 3 + 3 digits with a wide gap, primary colour. Never coloured, never dots.
 //
 import CoreGraphics
 import Foundation
@@ -29,19 +29,22 @@ struct PairingCard: Equatable {
 enum PairingCardRules {
     static let maxHostNameLength = 60
     static let windowSeconds = 300
-    /// How long "Paired with ..." and "Pairing closed" stay before the card leaves.
-    static let pairedLinger: TimeInterval = 1.5
-    static let closedLinger: TimeInterval = 2
-    static let codeFontSize: CGFloat = 56
+    /// How long "Paired with ..." and "Pairing closed" stay before the card leaves (long enough to read both lines).
+    static let pairedLinger: TimeInterval = 2
+    static let closedLinger: TimeInterval = 3
+    static let codeFontSize: CGFloat = 72
     /// The gap between the two groups of three.
     static let groupGap: CGFloat = 28
 
     /// The host's name as shown: control characters out, trimmed, at most 60 characters.
     static func cleanHostName(_ raw: String) -> String { CardRules.clean(raw, limit: maxHostNameLength) }
 
-    static func title(hostName: String) -> String {
+    static let title = "Your observer wants to pair"
+
+    /// Under the title: what to do, and which Mac asked (so an unexpected request can be told apart).
+    static func instruction(hostName: String) -> String {
         let name = cleanHostName(hostName)
-        return name.isEmpty ? "Pairing with the control room" : "Pairing with \(name)"
+        return name.isEmpty ? "Tell them this code." : "Tell them this code to pair with \(name)."
     }
 
     static func pairedLine(hostName: String) -> String {
@@ -49,12 +52,14 @@ enum PairingCardRules {
         return name.isEmpty ? "Paired" : "Paired with \(name)"
     }
 
+    static let pairedNote = "You\u{2019}re all set."
     static let closedLine = "Pairing closed"
-    static let hint = "The observer types this code in Greenroom Lab."
+    static let closedNote = "Your observer can start again."
+    static let hint = "Not expecting this? Do nothing."
 
-    /// "That didn't match. 2 tries left."
+    /// "That didn't match. Read it again. 2 tries left."
     static func wrongCodeLine(triesLeft: Int) -> String {
-        "That didn't match. \(triesLeft) \(triesLeft == 1 ? "try" : "tries") left."
+        "That didn't match. Read it again. \(triesLeft) \(triesLeft == 1 ? "try" : "tries") left."
     }
 
     /// Six digits are shown as two groups of three; anything else is shown as it is (one group, nil second).

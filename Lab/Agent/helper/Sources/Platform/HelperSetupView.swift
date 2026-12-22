@@ -134,7 +134,7 @@ struct HelperSetupView: View {
                 case .waiting:
                     HStack(spacing: 6) {
                         SetupSpinner()
-                        Text(permission.needsSwitch ? "Waiting for System Settings\u{2026}" : "Waiting\u{2026}")
+                        Text(permission.needsSwitch ? "Waiting for Settings\u{2026}" : "Waiting\u{2026}")
                             .font(.system(size: 11.5)).foregroundStyle(.secondary)
                     }
                 }
@@ -145,8 +145,8 @@ struct HelperSetupView: View {
                     Spacer(minLength: 4)
                     Button("Open Settings") { actions.allow(permission) }.buttonStyle(SetupLink())
                     if permission == .screen || permission == .inputMonitoring {
-                        Button("Restart helper") { actions.restart() }.buttonStyle(SetupLink())
-                            .help("If the switch is on and this row has not changed")
+                        Button(SetupRules.checkAgain) { actions.restart() }.buttonStyle(SetupLink())
+                            .help("Restarts Greenroom Lab. Use it if the switch is on and this row has not changed.")
                     }
                 }
                 .padding(.leading, 36)
@@ -191,7 +191,7 @@ struct HelperSetupView: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 nameField
-                HStack(spacing: 6) { SetupSpinner(); Text("Waiting for the control room\u{2026}").font(.system(size: 12)).foregroundStyle(.secondary) }
+                HStack(spacing: 6) { SetupSpinner(); Text(SetupRules.waitingForObserver).font(.system(size: 12)).foregroundStyle(.secondary) }
             }
         }
     }
@@ -219,7 +219,7 @@ struct HelperSetupView: View {
         let groups = PairingCardRules.codeGroups(card.code)
         return VStack(spacing: 14) {
             header(card.phase == .paired ? PairingCardRules.pairedLine(hostName: card.hostName) : SetupRules.codeTitle,
-                   card.phase == .paired ? "One moment\u{2026}" : "\(card.hostName.isEmpty ? "The control room" : card.hostName) asked to pair with this Mac.")
+                   card.phase == .paired ? "One moment\u{2026}" : "\(card.hostName.isEmpty ? "Your observer" : card.hostName) asked to pair with this Mac.")
             if card.phase == .paired {
                 Image(systemName: "checkmark.circle.fill").font(.system(size: 56)).foregroundStyle(Brand.text).accessibilityLabel("Paired")
                     .frame(height: 96)
@@ -237,6 +237,7 @@ struct HelperSetupView: View {
                     Text(PairingCardRules.wrongCodeLine(triesLeft: tries)).font(.system(size: 12.5)).foregroundStyle(SetupColors.amberText)
                 }
                 countdown(card)
+                Text(PairingCardRules.hint).font(.system(size: 12)).foregroundStyle(.secondary)
             }
         }
     }
@@ -323,25 +324,32 @@ struct PermissionCardView: View {
     var later: () -> Void = {}
 
     var body: some View {
-        VStack(spacing: 12) {
-            Image(systemName: permission.symbol).font(.system(size: 30)).foregroundStyle(.secondary).accessibilityHidden(true)
-            Text(PermissionAskRules.cardTitle(permission)).font(.system(size: 15, weight: .bold)).multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
-            if restarting {
-                HStack(spacing: 6) { SetupSpinner(); Text(SetupRules.restarting).font(.system(size: 12)).foregroundStyle(.secondary) }
-            } else {
-                Text(SetupRules.switchHint).font(.system(size: 12)).foregroundStyle(.secondary).multilineTextAlignment(.center)
+        VStack(spacing: 16) {
+            VStack(spacing: 8) {
+                Image("SetupIcon").resizable().interpolation(.high).frame(width: 56, height: 56).accessibilityHidden(true)
+                Text(PermissionAskRules.cardTitle(permission)).font(.system(size: 15, weight: .bold)).multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
+                Text(PermissionAskRules.cardWhy(permission)).font(.system(size: 13)).foregroundStyle(.secondary).multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
-                HStack(spacing: 10) {
+            }
+            if restarting {
+                HStack(spacing: 8) { SetupSpinner(); Text(SetupRules.restarting).font(.system(size: 12)).foregroundStyle(.secondary) }
+            } else {
+                Text(SetupRules.switchHint).font(.system(size: 12)).multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(12).frame(maxWidth: .infinity)
+                    .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                HStack(spacing: 12) {
                     Button(PermissionAskRules.notNow, action: later).buttonStyle(SetupButton(large: true))
                     Button(PermissionAskRules.openSettings, action: open).buttonStyle(SetupButton(prominent: true, large: true))
                 }
                 if permission == .screen || permission == .inputMonitoring {
-                    Button("Restart helper", action: restart).buttonStyle(SetupLink()).help("If the switch is on and this is still here")
+                    Button(SetupRules.checkAgain, action: restart).buttonStyle(SetupLink())
+                        .help("Restarts Greenroom Lab. Use it if the switch is on and this is still here.")
                 }
             }
         }
-        .padding(22)
+        .padding(24)
         .frame(width: Self.width)
         .background(Color(nsColor: .windowBackgroundColor))
     }
@@ -353,7 +361,7 @@ private struct PairIllustration: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("On the control-room Mac").font(.system(size: 10.5, weight: .semibold)).foregroundStyle(.secondary)
+            Text(SetupRules.observerMac).font(.system(size: 10.5, weight: .semibold)).foregroundStyle(.secondary)
             Text("Add a machine").font(.system(size: 13, weight: .bold))
             HStack(spacing: 10) {
                 Image(systemName: "laptopcomputer").foregroundStyle(.secondary)

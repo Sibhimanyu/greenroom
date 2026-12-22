@@ -85,11 +85,21 @@ enum PermissionAskRules {
 
     static func cardTitle(_ permission: SetupPermission) -> String {
         switch permission {
-        case .camera: "Greenroom Lab needs the Camera so the observer can see you"
-        case .microphone: "Greenroom Lab needs the Microphone so the observer can hear you"
-        case .screen: "Greenroom Lab needs Screen Recording so the observer can see this screen"
-        case .accessibility: "Greenroom Lab needs Accessibility so the observer can take control and help you"
-        case .inputMonitoring: "Greenroom Lab needs Input Monitoring so your clicks and keys are marked in the test"
+        case .camera: "Greenroom Lab needs your camera"
+        case .microphone: "Greenroom Lab needs your microphone"
+        case .screen: "Greenroom Lab needs Screen Recording"
+        case .accessibility: "Greenroom Lab needs Accessibility"
+        case .inputMonitoring: "Greenroom Lab needs Input Monitoring"
+        }
+    }
+
+    static func cardWhy(_ permission: SetupPermission) -> String {
+        switch permission {
+        case .camera: "So your observer can see you."
+        case .microphone: "So your observer can hear you."
+        case .screen: "So your observer can see this screen."
+        case .accessibility: "So your observer can take control and help you."
+        case .inputMonitoring: "So your clicks and keys are noted during the test."
         }
     }
 

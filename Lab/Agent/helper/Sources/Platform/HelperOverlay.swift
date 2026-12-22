@@ -199,37 +199,12 @@ private final class CalibrationDotView: NSView {
     }
 }
 
-/// The observer's laser pointer: a soft lime dot (`--accent-lime`, a fill) with a white edge so it shows on any picture,
-/// a short fading trail, and a ring that opens where they click.
+/// The observer's laser pointer, drawn by `PointerPainter`.
 private final class PointerDotView: NSView {
     var frameToDraw = PointerTrail.Frame() { didSet { if frameToDraw != oldValue { needsDisplay = true } } }
     override var isFlipped: Bool { true }
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
-
-    override func draw(_ dirtyRect: NSRect) {
-        let size = bounds.size
-        let lime = NSColor(srgbRed: 0x78 / 255.0, green: 0xC0 / 255.0, blue: 0, alpha: 1)
-        func at(_ x: Double, _ y: Double) -> CGPoint { MarkMapping.point(UnitPoint(x: x, y: y), size: size) }
-        func circle(_ c: CGPoint, _ r: CGFloat) -> NSBezierPath { NSBezierPath(ovalIn: NSRect(x: c.x - r, y: c.y - r, width: 2 * r, height: 2 * r)) }
-        let trail = frameToDraw.trail
-        for (a, b) in zip(trail, trail.dropFirst()) {
-            let line = NSBezierPath()
-            line.move(to: at(a.x, a.y)); line.line(to: at(b.x, b.y))
-            line.lineWidth = 3 + 7 * CGFloat(b.alpha); line.lineCapStyle = .round
-            lime.withAlphaComponent(0.55 * CGFloat(a.alpha)).setStroke(); line.stroke()
-        }
-        for r in frameToDraw.ripples {
-            let ring = circle(at(r.x, r.y), 10 + 34 * CGFloat(r.progress))
-            ring.lineWidth = 3
-            lime.withAlphaComponent(CGFloat(1 - r.progress)).setStroke(); ring.stroke()
-        }
-        guard let head = frameToDraw.head else { return }
-        let c = at(head.x, head.y), alpha = CGFloat(head.alpha)
-        lime.withAlphaComponent(0.25 * alpha).setFill(); circle(c, 18).fill()
-        lime.withAlphaComponent(0.9 * alpha).setFill(); circle(c, 8).fill()
-        let edge = circle(c, 8); edge.lineWidth = 1.5
-        NSColor.white.withAlphaComponent(0.85 * alpha).setStroke(); edge.stroke()
-    }
+    override func draw(_ dirtyRect: NSRect) { PointerPainter.draw(frameToDraw, in: bounds.size) }
 }
 
 /// Top-left origin, so the points the painter gets are the display-relative points `MarkMapping` produced. The marks are

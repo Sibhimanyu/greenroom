@@ -108,6 +108,8 @@ final class LabModel: ObservableObject {
 
     func sessionFile(_ session: LabSessionSummary) -> LabSessionFile? { sessionStore.file(in: session.folderName) }
 
+    func sessionFolder(_ session: LabSessionSummary) -> URL { sessionStore.folder(session.folderName) }
+
     func takeNames(_ session: LabSessionSummary) -> [String] {
         LabTakeRules.takeNames(inFolderNames: (try? FileManager.default.contentsOfDirectory(atPath: sessionStore.folder(session.folderName).path)) ?? [])
     }

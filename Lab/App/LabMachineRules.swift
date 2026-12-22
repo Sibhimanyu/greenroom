@@ -89,7 +89,8 @@ enum LabMachineState: Equatable {
         var reachable = false
         var linked = false
         var recordingMs: Int?
-        var windowOpen = false
+        /// This Mac has (or is asking for) control. A window that only watches does not count.
+        var controlling = false
         var facts = LabMachineFacts()
         var permissionNotice: String?
         var problem: String?
@@ -105,7 +106,7 @@ enum LabMachineState: Equatable {
         if let problem = i.problem, !problem.isEmpty { return .problem(problem) }
         if i.facts.locked { return .locked }
         if !i.linked { return .connecting }
-        if i.windowOpen { return .inUse }
+        if i.controlling { return .inUse }
         if i.updateAvailable { return .updateAvailable }
         return .running
     }

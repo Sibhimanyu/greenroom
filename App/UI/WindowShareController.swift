@@ -213,6 +213,8 @@ enum LayoutShareChoice {
     static var meeting = false
     static var chat = false
     static var recordingPanel = false
+    /// The workspace gives the Recording panel a place of its own (studio-recording R135).
+    static var placesRecordingPanel = false
     static var views: [MeetingView: Bool] = [:]
 
     static func view(_ view: MeetingView) -> Bool { views[view] ?? false }
@@ -224,6 +226,7 @@ enum LayoutShareChoice {
         meeting = false
         chat = false
         recordingPanel = false
+        placesRecordingPanel = false
         views = [:]
         ShareVisibleWindows.setHiddenApps([])
     }
@@ -233,6 +236,7 @@ enum LayoutShareChoice {
         meeting = LayoutShareRule.startsShown(placedBy: r.meeting?.piece)
         chat = LayoutShareRule.startsShown(placedBy: r.chat?.piece)
         recordingPanel = LayoutShareRule.startsShown(placedBy: r.recordingPanel?.piece)
+        placesRecordingPanel = r.recordingPanel != nil
         views = [:]
         for placed in r.views { if let v = placed.piece.kind.view { views[v] = LayoutShareRule.startsShown(placedBy: placed.piece) } }
         if pushing {

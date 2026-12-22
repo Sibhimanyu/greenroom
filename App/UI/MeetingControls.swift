@@ -667,6 +667,7 @@ struct MeetingToolbarView: View {
         s.drawing = coordinator.isDrawing
         s.canDraw = coordinator.canDraw
         s.shotsOpen = model.sidePanel == .shots || model.poppedOut.contains(.shots)
+            || (LayoutShareChoice.placesRecordingPanel && RecordingPanelController.shared.isOpen)
         let overlay = coordinator.overlayIndicator
         s.overlayLine = overlay?.text
         let host = coordinator.liveExitState.kind == .host

@@ -22,6 +22,7 @@ Greenroom's service has changed, so sessions with an audience, a presenter or a 
 - Deleting a session moves it to Recently deleted for 30 days.
 
 ## Fixed
+- The Recording panel opens where your workspace puts it, not inside the Meeting window.
 - A session that lost its Mac no longer stays "Live".
 - A session with no recording says so, and is not uploaded.
 - The Mac and the crew reconnect by themselves when the service restarts.

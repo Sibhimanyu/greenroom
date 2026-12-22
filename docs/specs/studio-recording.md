@@ -2426,3 +2426,11 @@ Owner (screenshot of Home's Recording pop-out, four tiles, "New scene" chosen bu
 - R134.1. The pop-out's "Starting scene" row lists the whole library (`StartingScene.choices`), in the same order as Settings and the Recording panel. It replaces R24.7's four tiles. The row scrolls (`CardStrip`), opens on the selected scene, and cuts the last visible tile so more is expected. Arrow keys keep the focused tile in view.
 - R134.2. An untouched built-in keeps its symbol. A scene you made, or a built-in you changed, is drawn as its boxes (`SceneSchematic`).
 - R134.3. A tile picks through `startRecordingsHere`, as before.
+
+### R135. A Recording panel the workspace places stays where it was placed (owner, 2026-12-22)
+
+Owner (screenshots: Workspace 4 with the Meeting window at 8 of 12 and the Recording panel at 4 of 12; in the meeting the panel was inside the Meeting window and its third of the screen was empty): "this is what it opened but this is what I had as the layout". Start placed the panel, then the Meeting window became the live surface and R14.6 moved the panel into its side column.
+
+- R135.1. While the workspace in use places the Recording panel, its host is always its own window (`RecordingPanelRules.host(workspacePlaces:)`, `LayoutShareChoice.placesRecordingPanel`). Amends R14.6, which holds for every other workspace.
+- R135.2. The Meeting toolbar's Recording button, the shortcut and the menus open and close that window. Closed by the owner, it stays closed until Start, a workspace choice or Snap Back.
+- R135.3. Those three also move a panel out of the side column to its place (amends layouts-builder R51.4). A popped-out panel is left alone.

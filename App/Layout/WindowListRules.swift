@@ -18,8 +18,11 @@ enum WindowListRules {
     static let browserSymbol = "globe"
 
     /// The panel opens as a window of its own only when it is not already up in the Meeting window's
-    /// side column or popped out: never a second copy (side-panels R5).
-    static func opensAsOwnWindow(sideOpen: Bool, poppedOpen: Bool) -> Bool { !sideOpen && !poppedOpen }
+    /// side column or popped out: never a second copy (side-panels R5). A pass the owner asked for (Start, choosing a
+    /// workspace, Snap Back) takes it out of the side column first (studio-recording R135).
+    static func opensAsOwnWindow(sideOpen: Bool, poppedOpen: Bool, explicitPass: Bool = false) -> Bool {
+        (!sideOpen || explicitPass) && !poppedOpen
+    }
 }
 
 extension LayoutTemplate {

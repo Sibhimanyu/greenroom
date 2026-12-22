@@ -23,13 +23,13 @@ struct LabSettingsView: View {
                         .fixedSize()
                 } label: {
                     Text("Taking control opens")
-                    Text("Hold \u{2325} to do the other one this time.")
+                    help("Hold \u{2325} to do the other one this time.")
                 }
                 LabeledContent {
-                    Text("\u{2303}\u{2325}").font(.system(size: 13, design: .monospaced))
+                    Text("\u{2303}\u{2325}").font(.system(size: 13, design: .monospaced)).accessibilityLabel("Control and Option")
                 } label: {
                     Text("Give the keyboard back")
-                    Text("Press and release, or click outside the screen.")
+                    help("Press and release, or click outside the screen.")
                 }
             }
             Section("Picture") {
@@ -40,50 +40,52 @@ struct LabSettingsView: View {
                         .fixedSize()
                 } label: {
                     Text("Preview quality")
-                    Text("Grid previews stop when the window is hidden.")
+                    help("Grid previews stop when the window is hidden.")
                 }
             }
             Section("Presets") {
                 ForEach(presets.presets) { p in
                     LabeledContent {
                         HStack(spacing: 8) {
-                            Button("Edit") { editing = p }.controlSize(.small).accessibilityLabel("Edit \(p.name)")
+                            secondary(Button("Edit") { editing = p }).accessibilityLabel("Edit \(p.name)")
                             Button { presets.delete(p.id) } label: { Image(systemName: "trash") }
-                                .buttonStyle(.borderless).unavailable(because: presets.deleteBlockReason)
+                                .buttonStyle(.borderless).foregroundStyle(.primary).unavailable(because: presets.deleteBlockReason)
                                 .help(presets.deleteBlockReason ?? "Delete \(p.name)").accessibilityLabel("Delete \(p.name)")
                         }
                     } label: {
                         Text(p.name)
-                        Text(LabPresetRules.summary(p.preset))
+                        help(LabPresetRules.summary(p.preset))
                     }
                 }
-                Button { editing = LabNamedPreset(name: "", preset: LabNamedPreset.standard.preset) } label: { Label("New preset", systemImage: "plus") }
+                secondary(Button("New preset\u{2026}") { editing = LabNamedPreset(name: "", preset: LabNamedPreset.standard.preset) })
             }
-            Section {
+            Section("Moment tags") {
                 ForEach(LabTag.named, id: \.self) { tag in
                     LabeledContent {
                         TextField(tag.defaultName, text: Binding(get: { tags.stored[tag.rawValue] ?? tag.defaultName }, set: { tags.set($0, for: tag) }))
-                            .labelsHidden().textFieldStyle(.greenroom).frame(width: 200)
+                            .labelsHidden().textFieldStyle(.greenroom).multilineTextAlignment(.leading).frame(width: 240)
                             .accessibilityLabel("Name of tag \(tag.keyLabel)")
                     } label: {
+                        // The symbols differ in width: a fixed slot keeps every "Key" on one edge.
                         Label {
                             Text("Key \(tag.keyLabel)")
                         } icon: {
-                            Image(systemName: tag.symbol).foregroundStyle(tag.color)
+                            Image(systemName: tag.symbol).foregroundStyle(tag.color).frame(width: 16)
                         }
                     }
                 }
                 LabeledContent {
-                    Button("Use the default names") { tags.reset() }.controlSize(.small)
-                        .unavailable(because: tags.stored.isEmpty ? "The names are the default ones." : nil)
+                    // Never faded: with the default names already in place a press simply changes nothing.
+                    secondary(Button("Use the default names") { tags.reset() })
                 } label: {
-                    Text("0 marks a moment with no tag.").foregroundStyle(.secondary)
+                    help("0 marks a moment with no tag.")
                 }
-            } header: {
-                Text("Moment tags")
             }
             Section("Recording") {
-                Toggle("Record the camera", isOn: $recordCamera)
+                Toggle(isOn: $recordCamera) {
+                    Text("Record the camera")
+                    help("Keeps each tester's camera with the recording.")
+                }
             }
         }
         .formStyle(.grouped)
@@ -91,5 +93,15 @@ struct LabSettingsView: View {
         .frame(width: 680)
         .fixedSize(horizontal: false, vertical: true)
         .sheet(item: $editing) { p in LabPresetEditor(store: presets, preset: p) { editing = nil } }
+    }
+
+    /// The line under a row's name. The system's secondary grey is under 4:1 on a light form box.
+    private func help(_ text: String) -> some View {
+        Text(text).foregroundStyle(Color.primary.opacity(0.65))
+    }
+
+    /// Every plain button here: bordered, untinted, so its words are in the text colour (green words fail on light).
+    private func secondary(_ button: some View) -> some View {
+        button.buttonStyle(.bordered).tint(nil).foregroundStyle(.primary)
     }
 }

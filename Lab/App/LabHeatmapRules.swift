@@ -5,7 +5,7 @@
 //  (R44). Points in 0..1 screen coordinates are binned into a grid (64 columns, rows from the screen's aspect), blurred with
 //  a Gaussian and divided by the biggest cell, so 1 is "the most" and 0 "nothing". Clicks weigh 1 each; pointer and gaze
 //  positions weigh the time spent there (until the next sample, at most 2 s so a pointer left alone does not drown the
-//  map). A range keeps the part of the take between two moments: the whole take, or one task (`task.start` to `task.end`).
+//  map).
 //  Foundation only; tested in Lab/Tests/LabHeatmapRulesTests.swift.
 //
 import Foundation
@@ -22,18 +22,6 @@ enum LabHeatmapMode: String, CaseIterable, Identifiable {
         }
     }
     var isExperimental: Bool { self == .gaze }
-}
-
-/// A moment-to-moment range of the take, in ms. `end` nil means to the end.
-struct LabHeatRange: Equatable, Identifiable {
-    var id: String
-    var title: String
-    var startMs: Int
-    var endMs: Int?
-
-    static let whole = LabHeatRange(id: "whole", title: "Whole take", startMs: 0, endMs: nil)
-
-    func contains(_ ms: Int) -> Bool { ms >= startMs && ms < (endMs ?? Int.max) }
 }
 
 struct LabHeatPoint: Equatable {
@@ -65,48 +53,30 @@ enum LabHeatmapRules {
         }
     }
 
-    // MARK: Ranges
-
-    /// "Whole take", then one range per task, in the order they started. A task with no end runs to the next task's start
-    /// or the end of the take (`totalMs`).
-    static func ranges(events: [LabEvent], totalMs: Int) -> [LabHeatRange] {
-        let starts = events.filter { $0.kind == .taskStart }.sorted { $0.t < $1.t }
-        var out = [LabHeatRange.whole]
-        for (i, s) in starts.enumerated() {
-            let key = s.payload.taskID ?? s.id
-            let ended = events.filter { $0.kind == .taskEnd && ($0.payload.taskID ?? "") == key && $0.t >= s.t }.map(\.t).min()
-            let next = i + 1 < starts.count ? starts[i + 1].t : nil
-            let end = ended ?? next ?? totalMs
-            out.append(LabHeatRange(id: "task-\(i)-\(key)", title: s.payload.title ?? "Task \(i + 1)", startMs: s.t, endMs: max(end, s.t)))
-        }
-        return out
-    }
-
     // MARK: Points
 
     /// A position sample: time in ms, 0..1 coordinates.
     struct Sample: Equatable { var t: Int; var x: Double; var y: Double }
 
-    /// Each sample weighs the seconds until the next one, capped at `dwellCapMs`, and only the part inside `range` counts.
-    static func dwellPoints(_ samples: [Sample], range: LabHeatRange = .whole, lastSampleMs: Int = 100) -> [LabHeatPoint] {
+    /// Each sample weighs the seconds until the next one, capped at `dwellCapMs`.
+    static func dwellPoints(_ samples: [Sample], lastSampleMs: Int = 100) -> [LabHeatPoint] {
         guard !samples.isEmpty else { return [] }
         var out: [LabHeatPoint] = []
         for (i, s) in samples.enumerated() {
             let next = i + 1 < samples.count ? samples[i + 1].t : s.t + lastSampleMs
-            let from = max(s.t, range.startMs)
-            let to = min(min(next, s.t + dwellCapMs), range.endMs ?? Int.max)
-            guard to > from, s.x.isFinite, s.y.isFinite else { continue }
-            out.append(LabHeatPoint(x: s.x, y: s.y, weight: Double(to - from) / 1000))
+            let to = min(next, s.t + dwellCapMs)
+            guard to > s.t, s.x.isFinite, s.y.isFinite else { continue }
+            out.append(LabHeatPoint(x: s.x, y: s.y, weight: Double(to - s.t) / 1000))
         }
         return out
     }
 
-    static func pointerPoints(_ track: LabPointerTrack, range: LabHeatRange = .whole) -> [LabHeatPoint] {
-        dwellPoints(track.t.indices.map { Sample(t: track.t[$0], x: track.x[$0], y: track.y[$0]) }, range: range)
+    static func pointerPoints(_ track: LabPointerTrack) -> [LabHeatPoint] {
+        dwellPoints(track.t.indices.map { Sample(t: track.t[$0], x: track.x[$0], y: track.y[$0]) })
     }
 
-    static func clickPoints(_ clicks: [LabPointerClick], range: LabHeatRange = .whole) -> [LabHeatPoint] {
-        clicks.filter { range.contains($0.t) && $0.x.isFinite && $0.y.isFinite }.map { LabHeatPoint(x: $0.x, y: $0.y, weight: 1) }
+    static func clickPoints(_ clicks: [LabPointerClick]) -> [LabHeatPoint] {
+        clicks.filter { $0.x.isFinite && $0.y.isFinite }.map { LabHeatPoint(x: $0.x, y: $0.y, weight: 1) }
     }
 
     // MARK: Grid
@@ -203,19 +173,16 @@ enum LabHeatmapRules {
 
     // MARK: Words
 
-    /// "Take 2 Pixel Clicks heatmap.png", "Take 2 Pixel Gaze (Experimental) task 1 heatmap.png".
-    static func exportName(take: String, device: String, mode: LabHeatmapMode, range: LabHeatRange) -> String {
-        var parts = [take, device, mode.title + (mode.isExperimental ? " (Experimental)" : "")]
-        if range.id != LabHeatRange.whole.id { parts.append(range.title) }
-        parts.append("heatmap")
-        let raw = parts.joined(separator: " ")
+    /// "Take 2 Pixel Clicks heatmap.png", "Take 2 Pixel Gaze (Experimental) heatmap.png".
+    static func exportName(take: String, device: String, mode: LabHeatmapMode) -> String {
+        let raw = [take, device, mode.title + (mode.isExperimental ? " (Experimental)" : ""), "heatmap"].joined(separator: " ")
         let safe = raw.unicodeScalars.map { "/:\\".unicodeScalars.contains($0) || CharacterSet.controlCharacters.contains($0) ? "-" : Character($0) }
         return String(safe) + ".png"
     }
 
     /// The line printed on an exported picture.
-    static func caption(take: String, device: String, mode: LabHeatmapMode, range: LabHeatRange) -> String {
-        var line = "\(take) \u{00B7} \(device) \u{00B7} \(mode.title) heatmap \u{00B7} \(range.title)"
+    static func caption(take: String, device: String, mode: LabHeatmapMode) -> String {
+        var line = "\(take) \u{00B7} \(device) \u{00B7} \(mode.title) heatmap"
         if mode.isExperimental { line += " \u{00B7} Experimental" }
         return line
     }
@@ -239,9 +206,9 @@ enum LabHeatmapRules {
 
     static func emptyWords(_ mode: LabHeatmapMode) -> String {
         switch mode {
-        case .clicks: return "No clicks in this range."
-        case .pointer: return "The pointer was not seen in this range."
-        case .gaze: return "No gaze estimate in this range."
+        case .clicks: return "No clicks in this take."
+        case .pointer: return "The pointer was not seen in this take."
+        case .gaze: return "No gaze estimate in this take."
         case .off: return ""
         }
     }

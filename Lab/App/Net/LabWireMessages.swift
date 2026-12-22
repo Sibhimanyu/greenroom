@@ -40,7 +40,7 @@ enum LabAgentMessage: Equatable {
     /// `agent.update.progress` and `agent.update.failed` (PROTOCOL.md 6.11).
     case updateProgress(step: String)
     case updateFailed(reason: String)
-    /// `control.started`, `control.denied`, `input.event`, `gaze.calibrated`, `gaze.skipped`, `device.connected`, `device.lost` (the helper's `HostMessage`).
+    /// `control.started`, `control.denied`, `input.event`, `gaze.calibrated`, `gaze.skipped`, `device.connected`, `device.lost`, `device.levels` (the helper's `HostMessage`).
     case relayed(HostMessage)
     case unknown(type: String)
 
@@ -83,7 +83,7 @@ enum LabAgentMessage: Equatable {
         case "pair.failed": return .pairFailed(reason: str("reason") ?? "", triesLeft: Int(num(obj, "tries_left") ?? 0))
         case "agent.update.progress": return .updateProgress(step: str("step") ?? "")
         case "agent.update.failed": return .updateFailed(reason: str("reason") ?? "The update failed.")
-        case "control.started", "control.denied", "input.event", "gaze.calibrated", "gaze.skipped", "device.connected", "device.lost":
+        case "control.started", "control.denied", "input.event", "gaze.calibrated", "gaze.skipped", "device.connected", "device.lost", "device.levels":
             guard let host = try? JSONDecoder().decode(HostMessage.self, from: Data(text.utf8)) else { return nil }
             return .relayed(host)
         default: return .unknown(type: type)

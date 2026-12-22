@@ -2,7 +2,7 @@
 //  LabConsoleRules.swift
 //
 //  The recording console's decisions (docs/specs/lab.md R24, R26): which of Record / Pause / Stop can be
-//  pressed and why not, the take clock, the task list, notes, the space left and the tile's meter.
+//  pressed and why not, the take clock, notes, the space left and the tile's meter.
 //  Pure: Foundation and CoreMedia only (`PauseClock` is Greenroom's own); tested in Lab/Tests.
 //
 import Foundation
@@ -56,30 +56,6 @@ enum LabConsoleRules {
 
     /// The take's own marker, in the session folder while it runs (`TakeMarkerStore`, `take-in-progress.json`).
     static func markerFileName(takeName: String) -> String { "\(takeName).mp4" }
-}
-
-/// Which task is running. A new one ends the one before it, so the log never has two open.
-struct LabTaskTracker: Equatable {
-    private(set) var running: LabTask?
-
-    enum Step: Equatable { case end(LabTask), start(LabTask) }
-
-    mutating func start(_ task: LabTask) -> [Step] {
-        var steps: [Step] = []
-        if let running { if running.id == task.id { return [] }; steps.append(.end(running)) }
-        running = task
-        steps.append(.start(task))
-        return steps
-    }
-
-    mutating func end() -> [Step] {
-        guard let running else { return [] }
-        self.running = nil
-        return [.end(running)]
-    }
-
-    /// The take stops: a task still running ends with it.
-    mutating func stopTake() -> [Step] { end() }
 }
 
 enum LabNoteRules {

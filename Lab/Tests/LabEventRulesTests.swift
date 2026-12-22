@@ -4,7 +4,6 @@ final class LabEventRulesTests: XCTestCase {
     private let stroke = LabMarkRecord(tool: "arrow", color: "#FF0000", points: [[0.1, 0.2], [0.5, 0.6]])
 
     func testEveryKindRoundTripsThroughTheJSONList() {
-        let task = LabTask(id: "t1", title: "Find the cart")
         let events: [LabEvent] = [
             LabEventRules.mark(.markBegin, at: 10, device: "d1", stroke: stroke),
             LabEventRules.mark(.markEnd, at: 20, device: "d1", stroke: stroke),
@@ -16,7 +15,7 @@ final class LabEventRulesTests: XCTestCase {
             LabEventRules.control(.controlClick, at: 90, device: "d1", x: 0.2, y: 0.3, button: "left"),
             LabEventRules.control(.controlEnd, at: 95, device: "d1"),
             LabEventRules.make(.networkProfile, at: 100, device: "d1"),
-            LabEventRules.task(true, task: task, at: 110), LabEventRules.task(false, task: task, at: 120),
+            LabEventRules.volume(level: 0.5, muted: true, at: 110, device: "d1"), LabEventRules.brightness(level: 0.7, at: 120, device: "d1"),
             LabEventRules.note(id: "n1", at: 130),
             LabEventRules.device(connected: true, reason: nil, at: 140, device: "d1"),
             LabEventRules.device(connected: false, reason: "cable", at: 150, device: "d1"),
@@ -34,6 +33,15 @@ final class LabEventRulesTests: XCTestCase {
         XCTAssertEqual(events?.first?.device, "d1")
         let item = LabTimelineRules.describe(try! XCTUnwrap(events?.first), deviceNames: ["d1": "Lab Mac"])
         XCTAssertEqual(item, "Lab Mac: network changed (an older take)")
+    }
+
+    /// Takes from before tasks were removed still open: their `task.*` lines are left out, everything else stays.
+    func testATakeWithTaskEventsStillOpens() {
+        let list = #"[{"v":1,"id":"a","t":10,"kind":"task.start","actor":"observer","payload":{"taskID":"t1","title":"Pay"}},{"v":1,"id":"b","t":20,"kind":"mark.clear","device":"d1","actor":"observer","payload":{}},{"v":1,"id":"c","t":30,"kind":"task.end","actor":"observer","payload":{"taskID":"t1","outcome":"failed"}}]"#
+        XCTAssertEqual(LabEventRules.decodeList(Data(list.utf8))?.map(\.id), ["b"])
+        let lines = #"{"v":1,"id":"a","t":10,"kind":"task.start","actor":"observer","payload":{}}"# + "\n"
+            + #"{"v":1,"id":"b","t":20,"kind":"mark.clear","device":"d1","actor":"observer","payload":{}}"# + "\n"
+        XCTAssertEqual(LabEventRules.parseLines(Data(lines.utf8)).map(\.id), ["b"])
     }
 
     func testActorsFollowWhoDidIt() {

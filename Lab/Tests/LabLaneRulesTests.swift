@@ -1,25 +1,6 @@
 import XCTest
 
 final class LabLaneRulesTests: XCTestCase {
-    private func task(_ start: Bool, _ id: String, _ title: String, _ t: Int, outcome: LabTaskOutcome? = nil) -> LabEvent {
-        LabEventRules.task(start, task: LabTask(id: id, title: title), at: t, outcome: outcome)
-    }
-
-    func testTaskBlocks() {
-        let events = [task(true, "t1", "Sign in", 1000), task(false, "t1", "Sign in", 5000),
-                      task(true, "t2", "Find refund", 6000), task(false, "t2", "Find refund", 9000, outcome: .failed),
-                      task(true, "t3", "Request", 9500)]
-        let blocks = LabLaneRules.tasks(events: events, totalMs: 20_000)
-        XCTAssertEqual(blocks.map(\.title), ["Sign in", "Find refund", "Request"])
-        XCTAssertEqual(blocks.map(\.startMs), [1000, 6000, 9500])
-        XCTAssertEqual(blocks.map(\.endMs), [5000, 9000, 20_000], "a task with no end runs to the end of the take")
-        XCTAssertEqual(blocks.map(\.outcome), [nil, .failed, nil])
-        XCTAssertEqual(LabLaneRules.block(blocks, atMs: 7000)?.title, "Find refund")
-        XCTAssertNil(LabLaneRules.block(blocks, atMs: 5500))
-        XCTAssertTrue(LabLaneRules.blockDetail(blocks[1]).contains("Failed"))
-        XCTAssertFalse(LabLaneRules.blockDetail(blocks[0]).contains("Failed"))
-    }
-
     func testSpeechBarsSplitTesterAndControlRoom() {
         let events = [LabEventRules.speech(device: "a", startMs: 1000, endMs: 2000), LabEventRules.speech(device: "b", startMs: 1500, endMs: 1800),
                       LabEventRules.talk(true, target: "a", at: 3000), LabEventRules.talk(false, target: "a", at: 4000),

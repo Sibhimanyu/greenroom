@@ -3,9 +3,9 @@ import XCTest
 final class LabShortcutRulesTests: XCTestCase {
     func testTheTableMatchesThePlan() {
         let want: [LabCommand: String] = [
-            .newSession: "\u{2318}N", .record: "\u{2318}R", .pause: "\u{2318}P", .stop: "\u{2318}.", .nextTask: "\u{2318}\u{2192}",
+            .newSession: "\u{2318}N", .record: "\u{2318}R", .pause: "\u{2318}P", .stop: "\u{2318}.",
             .focus1: "\u{2318}1", .focus4: "\u{2318}4", .backToGrid: "\u{2318}0", .talkFocused: "Space", .talkAll: "\u{2325}Space",
-            .listen: "M", .draw: "D", .note: "\u{2318}L", .control: "\u{21E7}\u{2318}C",
+            .listen: "M", .draw: "D", .note: "\u{2318}L", .control: "\u{21E7}\u{2318}C", .fullScreen: "\u{2303}\u{2318}F",
         ]
         for (command, display) in want { XCTAssertEqual(command.chord?.display, display, command.rawValue) }
         XCTAssertEqual(LabCommand.backAlso.display, "Esc")
@@ -94,10 +94,10 @@ final class LabShortcutRulesTests: XCTestCase {
         XCTAssertNil(LabShortcutRules.reason(.newSession, none))
     }
 
-    func testNextTaskTakesTheStripsReason() {
-        let tasks = [LabTask(id: "t1", title: "A"), LabTask(id: "t2", title: "B")]
-        let strip = LabTaskStripRules.strip(tasks: tasks, progress: LabTaskProgress(), takeRunning: false)
-        XCTAssertEqual(LabShortcutRules.reason(.nextTask, room { $0.strip = strip }), strip.actionReason)
-        XCTAssertEqual(LabShortcutRules.title(.nextTask, room { $0.strip = strip }), "Start Task 1")
+    func testFullScreenNeedsATileInControl() {
+        XCTAssertNotNil(LabShortcutRules.reason(.fullScreen, room()))
+        XCTAssertNil(LabShortcutRules.reason(.fullScreen, room { $0.controlling = true }))
+        XCTAssertEqual(LabCommand.fullScreen.chord?.display, "\u{2303}\u{2318}F")
+        XCTAssertTrue(LabCommand.fullScreen.isMenuKey)
     }
 }

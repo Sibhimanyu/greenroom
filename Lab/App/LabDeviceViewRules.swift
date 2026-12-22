@@ -83,30 +83,3 @@ enum LabDeviceViewRules {
     static func pickReason(id: String, selected: [String]) -> String? { LabDeviceRules.selectBlockReason(id: id, selected: selected) }
 }
 
-/// The task list in the New Session sheet: reordering by ⌘↑ / ⌘↓ and by dragging.
-enum LabTaskListRules {
-    /// `items` with the one at `index` moved by `delta` places (clamped); nil when it cannot move that way.
-    static func moved<T>(_ items: [T], index: Int, by delta: Int) -> [T]? {
-        guard items.indices.contains(index) else { return nil }
-        let target = index + delta
-        guard items.indices.contains(target), target != index else { return nil }
-        var out = items
-        out.swapAt(index, target)
-        return out
-    }
-
-    /// `items` with the one at `from` dropped at `to` (the drag): the others keep their order.
-    static func moved<T>(_ items: [T], from: Int, to: Int) -> [T] {
-        guard items.indices.contains(from), items.indices.contains(to), from != to else { return items }
-        var out = items
-        out.insert(out.remove(at: from), at: to)
-        return out
-    }
-
-    static func moveBlockReason(count: Int, index: Int, delta: Int) -> String? {
-        if !(0..<count).contains(index) { return "Click a task first." }
-        if delta < 0, index == 0 { return "This is already the first task." }
-        if delta > 0, index == count - 1 { return "This is already the last task." }
-        return nil
-    }
-}

@@ -94,6 +94,8 @@ final class LabRealAgent: LabAgentConnection, @unchecked Sendable {
     private var controlActive = false
     private var controlCounter = 0
     private var sessionCounter = 0
+    /// What the device last said about its volume and brightness on this link.
+    private var levels: LabDeviceLevels?
 
     init(deviceID: String, name: String, env: LabAgentEnvironment) {
         self.deviceID = deviceID
@@ -142,7 +144,10 @@ final class LabRealAgent: LabAgentConnection, @unchecked Sendable {
             dropPeek()
             wantsLink = true
             if control == nil { attempt = 0; openControl() }
-            else if linkedNow { sink.labSignal(.connected, device: deviceID) }
+            else if linkedNow {
+                sink.labSignal(.connected, device: deviceID)
+                if let levels { sink.labSignal(.levels(levels), device: deviceID) }
+            }
         }
     }
 
@@ -280,6 +285,12 @@ final class LabRealAgent: LabAgentConnection, @unchecked Sendable {
         case .controlInput(let input):
             guard controlActive else { return }
             sendHost(input.message)
+        case let .setVolume(level, muted):
+            guard linkedNow, levels?.volume != nil else { return }
+            sendHost(.deviceSetVolume(level: LabLevelRules.clamp(level), muted: muted))
+        case let .setBrightness(level):
+            guard linkedNow, levels?.brightness != nil else { return }
+            sendHost(.deviceSetBrightness(level: LabLevelRules.clamp(level)))
         case let .gazeCalibrate(id, points, dwellMs):
             guard sessionRunning else { sink?.labSignal(.gazeCalibrated(id: id, dots: [], completed: false), device: deviceID); return }
             sendHost(.gazeCalibrate(calibrationID: id, points: points, dwellMs: dwellMs))
@@ -392,6 +403,7 @@ final class LabRealAgent: LabAgentConnection, @unchecked Sendable {
     private func teardownLink() {
         pingTimer?.cancel(); pingTimer = nil
         pingsSent = 0
+        levels = nil
         for (_, ch) in media { ch.close() }
         media = [:]; mediaReady = []; mediaRetries = [:]
         feed?.reset()
@@ -559,6 +571,10 @@ final class LabRealAgent: LabAgentConnection, @unchecked Sendable {
             sink?.labSignal(.gazeCalibrated(id: id, dots: shown, completed: completed && shown.count == dots.count), device: deviceID)
         case .gazeSkipped(let id):
             onGazeSkipped?(id)
+        case let .deviceLevels(volume, muted, brightness):
+            let new = LabDeviceLevels(volume: volume, muted: muted, brightness: brightness)
+            levels = new
+            sink?.labSignal(.levels(new), device: deviceID)
         case .deviceConnected(let device, let detail):
             if device == "helper" { hello?.helperConnected = true }
             sink?.labSignal(.source(name: device, connected: true, detail: detail), device: deviceID)

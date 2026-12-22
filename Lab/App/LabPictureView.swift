@@ -11,14 +11,23 @@ import SwiftUI
 
 final class LabPicturePort {
     private let lock = NSLock()
-    private weak var layer: AVSampleBufferDisplayLayer?
+    /// The tile's picture and, while full screen, that window's too.
+    private let layers = NSHashTable<AVSampleBufferDisplayLayer>.weakObjects()
+    /// Given to a layer that joins, so a screen that is not changing is not black until it does.
+    private var last: CVPixelBuffer?
 
-    func attach(_ layer: AVSampleBufferDisplayLayer?) { lock.lock(); self.layer = layer; lock.unlock() }
+    func attach(_ layer: AVSampleBufferDisplayLayer) {
+        lock.lock(); layers.add(layer); let last = last; lock.unlock()
+        if let last { Self.enqueue(last, on: layer) }
+    }
 
     /// Any queue.
     func show(_ pixels: CVPixelBuffer) {
-        lock.lock(); let layer = self.layer; lock.unlock()
-        guard let layer else { return }
+        lock.lock(); last = pixels; let all = layers.allObjects; lock.unlock()
+        for layer in all { Self.enqueue(pixels, on: layer) }
+    }
+
+    private static func enqueue(_ pixels: CVPixelBuffer, on layer: AVSampleBufferDisplayLayer) {
         if layer.status == .failed { layer.flush() }
         guard layer.isReadyForMoreMediaData else { return }
         var format: CMVideoFormatDescription?
@@ -36,8 +45,8 @@ final class LabPicturePort {
     }
 
     func clear() {
-        lock.lock(); let layer = self.layer; lock.unlock()
-        layer?.flushAndRemoveImage()
+        lock.lock(); last = nil; let all = layers.allObjects; lock.unlock()
+        for layer in all { layer.flushAndRemoveImage() }
     }
 }
 

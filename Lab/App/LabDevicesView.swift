@@ -45,6 +45,8 @@ struct LabDevicesPage: View {
     var identifyReason: String?
     var update: (LabPairedTile) -> Void = { _ in }
     var showSetup: (LabPairedTile) -> Void = { _ in }
+    /// A click on a device that is on the network: its screen, live.
+    var openLive: (LabPairedTile) -> Void = { _ in }
 
     @State private var info: String?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -71,7 +73,7 @@ struct LabDevicesPage: View {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 230, maximum: 320), spacing: 16, alignment: .top)], alignment: .leading, spacing: 16) {
                 ForEach(paired) { tile in
                     LabDeviceTileView(tile: tile, info: $info, rename: rename, identify: identify, remove: remove, identifyReason: identifyReason,
-                                      update: update, showSetup: showSetup)
+                                      update: update, showSetup: showSetup, openLive: openLive)
                         .transition(reduceMotion ? .opacity : .asymmetric(insertion: .opacity.combined(with: .offset(y: 12)), removal: .opacity))
                 }
             }
@@ -137,13 +139,16 @@ struct LabDeviceTileView: View {
     var identifyReason: String?
     var update: (LabPairedTile) -> Void = { _ in }
     var showSetup: (LabPairedTile) -> Void = { _ in }
+    var openLive: (LabPairedTile) -> Void = { _ in }
+
+    private var online: Bool { tile.chip.dot != .hollow }
 
     private var hasFooter: Bool { tile.update != .none || tile.setupNotice != nil || tile.justPaired }
 
     private var connected: Bool { tile.chip.dot == .connected }
 
     var body: some View {
-        Button { info = tile.id } label: {
+        Button { if online { openLive(tile) } else { info = tile.id } } label: {
             VStack(alignment: .leading, spacing: 8) {
                 thumbnail
                 VStack(alignment: .leading, spacing: 3) {
@@ -167,7 +172,8 @@ struct LabDeviceTileView: View {
         .contextMenu { menuItems }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(LabDeviceViewRules.spoken(name: tile.name, chip: tile.chip))
-        .accessibilityHint("Opens the device's details")
+        .accessibilityHint(online ? "Shows its screen live" : "Opens the device's details")
+        .help(online ? "Watch \(tile.name) live" : "Details of \(tile.name)")
     }
 
     private var footer: some View {
@@ -220,6 +226,8 @@ struct LabDeviceTileView: View {
     }
 
     @ViewBuilder private var menuItems: some View {
+        Button("Watch Live") { openLive(tile) }.disabled(!online).help(online ? "" : "It is not on the network.")
+        Button("Details") { info = tile.id }
         Button("Rename\u{2026}") { rename(tile) }
         Button("Identify") { identify(tile) }
             .disabled(identifyReason != nil).help(identifyReason ?? "Shows this device's name on its own screen for 3 seconds")
@@ -422,6 +430,7 @@ struct LabDevicesView: View {
     @State private var removing: LabPairedTile?
     @State private var renaming: LabPairedTile?
     @State private var thumbnails: [String: CGImage] = [:]
+    @State private var cannotOpen: String?
 
     private var tiles: [LabPairedTile] {
         let now = Date().timeIntervalSince1970
@@ -445,7 +454,11 @@ struct LabDevicesView: View {
             showGuide: { model.showingGuide = true },
             identifyReason: hub.identifyReason,
             update: { hub.update(id: $0.id) },
-            showSetup: { hub.showSetup(id: $0.id) })
+            showSetup: { hub.showSetup(id: $0.id) },
+            openLive: { cannotOpen = model.openLive(deviceID: $0.id) })
+        .alert("Cannot show it live", isPresented: Binding(get: { cannotOpen != nil }, set: { if !$0 { cannotOpen = nil } })) {
+            Button("OK", role: .cancel) { cannotOpen = nil }
+        } message: { Text(cannotOpen ?? "") }
         .onAppear { hub.devicesOpened() }
         .task {
             while !Task.isCancelled {

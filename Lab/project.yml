@@ -236,10 +236,25 @@ targets:
       - path: App/LabPointerRules.swift
       - path: App/LabHeatmapRules.swift
       - path: App/LabGazeRules.swift
-      # UX: pure rules of the redesigned host (digit boxes, grid arithmetic, shortcuts, task strip, lanes, ...)
+      # UX: pure rules of the redesigned host (digit boxes, grid arithmetic, shortcuts, lanes, ...)
       - path: App/LabDigitBoxRules.swift
       - path: App/LabLayoutRules.swift
-      - path: App/LabTaskStripRules.swift
+      - path: App/LabLiveRules.swift
+      - path: App/LabLevelRules.swift
+      # The control room's model and what it drives (LabLiveModelTests).
+      - path: App/LabControlRoomModel.swift
+      - path: App/LabDeviceHub.swift
+      - path: App/LabRecorder.swift
+      - path: App/LabThumbnailStore.swift
+      - path: App/LabAudioIO.swift
+      - path: App/LabMicCapture.swift
+      - path: App/LabPictureView.swift
+      - path: App/LabAnnotationCanvas.swift
+      - path: App/LabControlViews.swift
+      - path: App/LabFullScreen.swift
+      - path: App/LabGazeAnalyzer.swift
+      - path: App/LabSpeechAnalyzer.swift
+      - path: App/LabKeyMapping.swift
       - path: App/LabNoteTagRules.swift
       - path: App/LabShortcutRules.swift
       - path: App/LabDeviceViewRules.swift

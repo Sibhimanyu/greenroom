@@ -301,8 +301,18 @@ enum LabControlInputRules {
     /// Modifier names from AppKit's flag bits (the shift, control, option and command masks are the same bits as CGEventFlags).
     static func modifiers(rawFlags: UInt) -> [String] { HelperKeys.modifiers(from: CGEventFlags(rawValue: UInt64(rawFlags))) }
 
-    /// Esc gives control back. Shift-Esc sends an Escape to the device instead.
-    static func releases(keyCode: UInt16, modifiers: [String]) -> Bool { keyCode == 53 && modifiers.isEmpty }
+    /// ⌃⌘F is the one key the host keeps while controlling: full screen on and off.
+    static func isFullScreenChord(keyCode: UInt16, modifiers: [String]) -> Bool { keyCode == 3 && modifiers == ["control", "command"] }
+
+    /// In full screen only ⌃⌘F stays here. In the tile, Esc gives control back and Shift-Esc sends an Escape instead.
+    static func releases(keyCode: UInt16, modifiers: [String], fullScreen: Bool = false) -> Bool {
+        !fullScreen && keyCode == 53 && modifiers.isEmpty
+    }
+
+    /// The ⌘ keys a tile leaves to the host app so the observer is never locked in (full screen keeps none).
+    static func staysOnHost(character: String, modifiers: [String], fullScreen: Bool) -> Bool {
+        !fullScreen && modifiers == ["command"] && ["q", "w", "m", "h"].contains(character)
+    }
 
     /// A move is sent at most 60 times a second and not for a hair's breadth.
     static func throttle() -> HelperInputRules.MoveThrottle {

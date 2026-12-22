@@ -4,12 +4,6 @@ final class LabSessionRulesTests: XCTestCase {
     private let devices = [LabPairedDevice(id: "a", name: "A", pairedAt: 0),
                            LabPairedDevice(id: "b", name: "B", pairedAt: 0)]
 
-    func testTasksAreTrimmedAndDeduplicated() {
-        let tasks = LabSessionRules.tasks(from: ["  Sign in ", "", "sign in", "Pay"])
-        XCTAssertEqual(tasks.map(\.title), ["Sign in", "Pay"])
-        XCTAssertEqual(tasks.map(\.id), ["t1", "t2"])
-    }
-
     func testCreateBlockReasons() {
         let known: Set<String> = ["a", "b"]
         var draft = LabSessionDraft()
@@ -34,16 +28,10 @@ final class LabSessionRulesTests: XCTestCase {
 
     func testFileKeepsPickOrder() {
         var draft = LabSessionDraft(); draft.name = "T"; draft.deviceIDs = ["b", "a"]
-        draft.taskLines = ["One", ""]
         let file = LabSessionRules.file(for: draft, devices: devices, created: Date(timeIntervalSince1970: 5))
         XCTAssertEqual(file.devices.map(\.id), ["b", "a"])
-        XCTAssertEqual(file.tasks.map(\.title), ["One"])
     }
 
-    func testDetailLine() {
-        let s = LabSessionSummary(folderName: "f", title: "t", createdAt: Date(), deviceCount: 1, taskCount: 3)
-        XCTAssertEqual(LabSessionRules.detail(s), "1 device \u{00B7} 3 tasks")
-    }
 }
 
 final class LabStoresTests: XCTestCase {
@@ -74,7 +62,7 @@ final class LabStoresTests: XCTestCase {
         let devices = [LabPairedDevice(id: "a", name: "A", pairedAt: 0)]
         let store = LabSessionStore(root: tmp)
         XCTAssertEqual(store.list(), [])
-        var draft = LabSessionDraft(); draft.name = "Checkout"; draft.deviceIDs = ["a"]; draft.taskLines = ["Pay"]
+        var draft = LabSessionDraft(); draft.name = "Checkout"; draft.deviceIDs = ["a"]
         guard case .success(let made) = store.create(draft, devices: devices, now: Date(timeIntervalSince1970: 1_000)) else {
             return XCTFail("create failed")
         }
@@ -84,7 +72,20 @@ final class LabStoresTests: XCTestCase {
         let listed = store.list()
         XCTAssertEqual(listed.map(\.title), ["Checkout"])
         XCTAssertEqual(listed.first?.deviceCount, 1)
-        XCTAssertEqual(listed.first?.taskCount, 1)
+    }
+
+    /// A session made before tasks were removed still opens; saving it again drops them.
+    func testASessionFileWithTasksStillLoadsAndSaves() throws {
+        let folder = tmp.appendingPathComponent("Old")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let old = #"{"version":1,"name":"Old","createdAt":"2026-12-01T10:00:00Z","devices":[{"id":"a","name":"A"}],"tasks":[{"id":"t1","title":"Pay"}]}"#
+        try Data(old.utf8).write(to: folder.appendingPathComponent(LabSessionRules.sessionFileName))
+        let store = LabSessionStore(root: tmp)
+        var file = try XCTUnwrap(store.file(in: "Old"))
+        XCTAssertEqual(file.devices.map(\.id), ["a"])
+        file.devices.append(LabSessionDevice(id: "b", name: "B", label: "Tester 2"))
+        XCTAssertTrue(store.save(file, in: "Old"))
+        XCTAssertEqual(store.file(in: "Old")?.devices.map(\.id), ["a", "b"])
     }
 
     func testSameNameTwiceMakesTwoFolders() {

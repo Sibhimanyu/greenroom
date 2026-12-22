@@ -1,21 +1,14 @@
 //
 //  LabSessionSetupSheet.swift
 //
-//  New Session (docs/specs/lab-ux.md, "New Session"): a sheet, not a wizard. One scrolling column, four groups, and the
+//  New Session (docs/specs/lab-ux.md, "New Session"): a sheet, not a wizard. One scrolling column, three groups, and the
 //  primary button pinned at the bottom. Name (prefilled "Session, 22 Dec, 10:30"); Testers (the paired devices as small
 //  tiles, up to four, a fifth says why it cannot be picked, each picked one gets a label field, "Tester 1" by default);
-//  Tasks (a reorderable list of a title and an optional one-line instruction; drag, or ⌘↑ and ⌘↓ on the focused row;
-//  empty is allowed); Options (Record camera, on; Calibrate gaze at the start, off, Experimental).
+//  Options (Record camera, on; Calibrate gaze at the start, off, Experimental).
 //  Start Session makes the folder (`LabSessionStore`) and opens the control room. A device that is not connected shows as
 //  waiting on its tile; the session can start without it. `LabSessionSetupBody` draws values; `LabSessionSetupSheet` feeds it.
 //
 import SwiftUI
-
-struct LabTaskRow: Identifiable, Equatable {
-    var id = UUID()
-    var title = ""
-    var instruction = ""
-}
 
 struct LabSessionSetupSheet: View {
     @ObservedObject var model: LabModel
@@ -39,7 +32,6 @@ struct LabSessionForm: Equatable {
     var name = LabDeviceViewRules.defaultSessionName(now: Date())
     var picked: [String] = []
     var labels: [String: String] = [:]
-    var tasks: [LabTaskRow] = []
     var recordCamera = true
     var calibrateGaze = false
 
@@ -48,8 +40,6 @@ struct LabSessionForm: Equatable {
         d.name = name
         d.deviceIDs = picked
         d.testerLabels = labels
-        d.taskLines = tasks.map(\.title)
-        d.taskInstructions = tasks.map(\.instruction)
         d.recordCamera = recordCamera
         d.calibrateGaze = calibrateGaze
         return d
@@ -64,7 +54,6 @@ struct LabSessionSetupBody: View {
     var cancel: () -> Void = {}
     var start: () -> Void = {}
 
-    @FocusState private var focusedTask: UUID?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var blockReason: String? { LabSessionRules.createBlockReason(form.draft, knownDeviceIDs: knownIDs) }
@@ -78,7 +67,6 @@ struct LabSessionSetupBody: View {
                 VStack(alignment: .leading, spacing: 22) {
                     nameGroup
                     testersGroup
-                    tasksGroup
                     optionsGroup
                 }
                 .padding(.horizontal, 24).padding(.bottom, 20)
@@ -87,7 +75,7 @@ struct LabSessionSetupBody: View {
             Divider()
             footer
         }
-        .frame(width: 580, height: 640)
+        .frame(width: 580, height: 560)
         .animation(reduceMotion ? nil : .snappy(duration: 0.25), value: form.picked)
     }
 
@@ -150,71 +138,6 @@ struct LabSessionSetupBody: View {
         .accessibilityLabel(row.name)
         .accessibilityValue(picked ? "Picked" : "Not picked")
         .accessibilityHint(why ?? "Adds this laptop to the session")
-    }
-
-    // MARK: Tasks
-
-    private var tasksGroup: some View {
-        group("Tasks", trailing: form.tasks.isEmpty ? "optional" : nil) {
-            if form.tasks.isEmpty {
-                Text("Leave it empty for a free session, or add what each tester is asked to do.").font(.callout).foregroundStyle(.secondary)
-            }
-            ForEach(Array(form.tasks.enumerated()), id: \.element.id) { index, row in
-                taskRow(index: index, row: row)
-            }
-            Button { addTask() } label: { Label("Add task", systemImage: "plus") }
-                .buttonStyle(.plain).font(.system(size: 12, weight: .medium)).foregroundStyle(Brand.link)
-                .padding(.top, 2)
-            // ⌘↑ / ⌘↓ move the focused row; the keys live on these two zero-size buttons.
-            HStack {
-                Button("Move task up") { moveFocused(-1) }.keyboardShortcut(.upArrow, modifiers: .command)
-                Button("Move task down") { moveFocused(1) }.keyboardShortcut(.downArrow, modifiers: .command)
-            }
-            .frame(width: 0, height: 0).opacity(0).accessibilityHidden(true)
-        }
-    }
-
-    private func taskRow(index: Int, row: LabTaskRow) -> some View {
-        HStack(alignment: .top, spacing: 8) {
-            Image(systemName: "line.3.horizontal").foregroundStyle(.tertiary).frame(width: 18, height: 30)
-                .draggable(row.id.uuidString)
-                .help("Drag to reorder, or press \u{2318}\u{2191} / \u{2318}\u{2193} with the row selected")
-                .accessibilityLabel("Reorder task \(index + 1)")
-            VStack(spacing: 5) {
-                TextField("Task \(index + 1)", text: binding(row.id, \.title)).textFieldStyle(.greenroom)
-                    .focused($focusedTask, equals: row.id)
-                    .accessibilityLabel("Task \(index + 1) title")
-                TextField("What the tester is asked to do (optional)", text: binding(row.id, \.instruction)).textFieldStyle(.greenroom)
-                    .font(.system(size: 12)).focused($focusedTask, equals: row.id)
-                    .accessibilityLabel("Task \(index + 1) instruction")
-            }
-            Button { form.tasks.removeAll { $0.id == row.id } } label: { Image(systemName: "minus.circle") }
-                .buttonStyle(.plain).foregroundStyle(.secondary).frame(height: 30).help("Remove this task")
-                .accessibilityLabel("Remove task \(index + 1)")
-        }
-        .dropDestination(for: String.self) { items, _ in
-            guard let raw = items.first, let id = UUID(uuidString: raw),
-                  let from = form.tasks.firstIndex(where: { $0.id == id }) else { return false }
-            form.tasks = LabTaskListRules.moved(form.tasks, from: from, to: index)
-            return true
-        }
-    }
-
-    private func binding(_ id: UUID, _ key: WritableKeyPath<LabTaskRow, String>) -> Binding<String> {
-        Binding(get: { form.tasks.first { $0.id == id }?[keyPath: key] ?? "" },
-                set: { v in if let i = form.tasks.firstIndex(where: { $0.id == id }) { form.tasks[i][keyPath: key] = v } })
-    }
-
-    private func addTask() {
-        let row = LabTaskRow()
-        form.tasks.append(row)
-        DispatchQueue.main.async { focusedTask = row.id }
-    }
-
-    private func moveFocused(_ delta: Int) {
-        guard let id = focusedTask, let i = form.tasks.firstIndex(where: { $0.id == id }),
-              let moved = LabTaskListRules.moved(form.tasks, index: i, by: delta) else { return }
-        form.tasks = moved
     }
 
     // MARK: Options

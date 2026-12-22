@@ -1,8 +1,8 @@
 //
 //  LabPlayerView.swift
 //
-//  The watch page (docs/specs/lab-ux.md, "The session page"): a tester switcher over the picture, transport, and three timeline
-//  lanes (Tasks, Speech, Moments; hover for detail, click to seek); beside it an inspector with Moments, Transcript and
+//  The watch page (docs/specs/lab-ux.md, "The session page"): a tester switcher over the picture, transport, and two timeline
+//  lanes (Speech, Moments; hover for detail, click to seek); beside it an inspector with Moments, Transcript and
 //  Heatmaps. The heatmap draws over the player. `LabWatchView` takes a `LabPlayerModel`, which a render can fill by hand.
 //  This file also keeps the two AppKit layers the picture is made of: the player layer and the replayed marks.
 //
@@ -182,13 +182,7 @@ struct LabWatchView: View {
                     Text("Pick Clicks, Pointer or Gaze to see where this tester\u{2019}s attention went. The map draws over the video.")
                         .font(.system(size: 12)).foregroundStyle(.secondary)
                 } else {
-                    HStack {
-                        Text("Range").font(.system(size: 12)).foregroundStyle(.secondary)
-                        Picker("Range", selection: $player.heatRangeID) { ForEach(player.heatRanges) { Text($0.title).tag($0.id) } }
-                            .labelsHidden().pickerStyle(.menu).fixedSize()
-                        Spacer()
-                        if player.heatmapBusy { ProgressView().controlSize(.small) }
-                    }
+                    if player.heatmapBusy { ProgressView().controlSize(.small) }
                     if let note = player.heatmap?.note, player.heatMode == .gaze {
                         Label(note.text, systemImage: note.isWarning ? "exclamationmark.triangle" : "info.circle")
                             .font(.system(size: 12)).foregroundStyle(note.isWarning ? Color.labAmberText : Color.secondary)
@@ -205,22 +199,13 @@ struct LabWatchView: View {
     }
 }
 
-/// Three lanes under the transport: Tasks (named blocks), Speech (bars: tester above, control room below), Moments (glyphs).
+/// Two lanes under the transport: Speech (bars: tester above, control room below), Moments (glyphs).
 /// Hover names what is under the pointer; a click seeks there.
 struct LabLanesView: View {
     @ObservedObject var player: LabPlayerModel
     var body: some View {
         let total = player.totalMs
         VStack(spacing: 6) {
-            lane("Tasks") { w in
-                ForEach(player.taskBlocks) { b in
-                    let x = w * LabLaneRules.fraction(ms: b.startMs, totalMs: total)
-                    let bw = max(3, w * (LabLaneRules.fraction(ms: b.endMs, totalMs: total) - LabLaneRules.fraction(ms: b.startMs, totalMs: total)))
-                    RoundedRectangle(cornerRadius: 4, style: .continuous).fill(b.outcome == .failed ? Color.labAmber.opacity(0.35) : Brand.green.opacity(0.28))
-                        .overlay(Text(b.title).font(.system(size: 10.5)).lineLimit(1).padding(.horizontal, 4).frame(maxWidth: .infinity, alignment: .leading))
-                        .frame(width: bw, height: 20).offset(x: x)
-                }
-            } detail: { ms in LabLaneRules.block(player.taskBlocks, atMs: ms).map(LabLaneRules.blockDetail) }
             lane("Speech") { w in
                 ForEach(player.speechBars) { b in
                     let x = w * LabLaneRules.fraction(ms: b.startMs, totalMs: total)
@@ -239,7 +224,7 @@ struct LabLanesView: View {
                 LabLaneRules.nearestMoment(player.moments, atFraction: LabLaneRules.fraction(ms: ms, totalMs: total), totalMs: total).map { ChatLogRules.clock(ms: $0.ms) + "  " + $0.text }
             }
         }
-        .frame(height: 3 * 26 + 12)
+        .frame(height: 2 * 26 + 6)
     }
 
     private func lane<C: View>(_ title: String, @ViewBuilder content: @escaping (CGFloat) -> C, detail: @escaping (Int) -> String?) -> some View {

@@ -26,6 +26,7 @@ extension LabModifiers {
         if contains(.command) { m.insert(.command) }
         if contains(.shift) { m.insert(.shift) }
         if contains(.option) { m.insert(.option) }
+        if contains(.control) { m.insert(.control) }
         return m
     }
 }

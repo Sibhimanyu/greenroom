@@ -57,7 +57,7 @@ struct LabSessionsPage: View {
             VStack(spacing: 10) {
                 Image(systemName: "rectangle.stack").font(.system(size: 30)).foregroundStyle(.tertiary)
                 Text("No sessions yet").font(.system(size: 15, weight: .bold))
-                Text("A session is the laptops you test on and the tasks you ask of them. Start one and its takes show up here.")
+                Text("A session is what you record from your test laptops. Start one, or record from a laptop you are watching live.")
                     .font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: 360)
                 Button("New Session\u{2026}", action: newSession).buttonStyle(.borderedProminent).tint(Brand.buttonFill)
             }

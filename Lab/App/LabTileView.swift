@@ -16,6 +16,9 @@ struct LabTileView: View {
     /// The column's size: the picture's width, and header + picture + controls tall.
     let placement: LabGridRules.Placement
     let focused: Bool
+    /// Gives this laptop back; nil in off-screen renders.
+    var close: (() -> Void)?
+    @State private var showingLevels = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var dragOffset: CGSize = .zero
 
@@ -53,6 +56,14 @@ struct LabTileView: View {
             .buttonStyle(.plain).foregroundStyle(.secondary)
             .help(focused ? "Back to all testers (Esc)" : "Show \(tile.label) full size")
             .accessibilityLabel(focused ? "Back to all testers" : "Show \(tile.label) full size")
+            if let close {
+                let why = model.removeBlockReason(for: tile)
+                Button(action: close) { Image(systemName: "xmark").font(.system(size: 11)) }
+                    .buttonStyle(.plain).foregroundStyle(.secondary)
+                    .unavailable(because: why)
+                    .help(why ?? "Close \(tile.device.name)")
+                    .accessibilityLabel("Close \(tile.device.name)")
+            }
         }
         .accessibilityElement(children: .contain)
         .accessibilityValue(LabTileStateRules.dotWords(dot) + (tile.speaking ? ", speaking" : ""))
@@ -158,12 +169,20 @@ struct LabTileView: View {
     }
 
     private var banner: some View {
-        Label("You are controlling \(tile.label)\u{2019}s screen. Esc gives it back.", systemImage: "cursorarrow.click")
-            .font(.system(size: 11.5, weight: .semibold)).foregroundStyle(.white)
-            .padding(.horizontal, 10).padding(.vertical, 5)
-            .background(Capsule().fill(Brand.buttonFill))
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom).padding(.bottom, 8)
-            .allowsHitTesting(false)
+        HStack(spacing: 6) {
+            Label("You are controlling \(tile.label)\u{2019}s screen. Esc gives it back.", systemImage: "cursorarrow.click")
+                .font(.system(size: 11.5, weight: .semibold)).foregroundStyle(.white)
+                .padding(.horizontal, 10).padding(.vertical, 5)
+                .background(Capsule().fill(Brand.buttonFill))
+                .allowsHitTesting(false)
+            Button { model.requestFullScreen() } label: { Label("Full screen", systemImage: "arrow.up.left.and.arrow.down.right") }
+                .buttonStyle(.plain).font(.system(size: 11.5, weight: .semibold)).foregroundStyle(.white)
+                .padding(.horizontal, 10).padding(.vertical, 5)
+                .background(Capsule().fill(Color.black.opacity(0.65)))
+                .help("Fill your display with \(tile.label)\u{2019}s screen (\u{2303}\u{2318}F)")
+        }
+        .lineLimit(1)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom).padding(.bottom, 8)
     }
 
     private var drawBar: some View {
@@ -217,6 +236,9 @@ struct LabTileView: View {
         return Menu {
             Button { model.calibrateGaze(on: tile) } label: { Text("Calibrate Gaze (Experimental)") }
                 .disabled(gaze != nil).help(gaze ?? "Nine dots on this screen; the camera becomes a gaze heatmap later")
+            let levelsWhy = LabLevelRules.blockReason(name: tile.device.name, connected: tile.isConnected, levels: tile.levels)
+            Button("Volume and Brightness\u{2026}") { showingLevels = true }
+                .disabled(levelsWhy != nil).help(levelsWhy ?? "Set the sound and screen of this laptop")
             Button("Identify") { model.identify(tile) }
             Button(tile.cameraHidden ? "Show Camera" : "Hide Camera") { model.toggleCameraHidden(on: tile) }
                 .disabled(!(tile.hasCamera || tile.stillCamera != nil))
@@ -226,8 +248,9 @@ struct LabTileView: View {
             LabControlGlyph(symbol: "ellipsis.circle", caption: "More", on: false)
         }
         .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
-        .help("More: calibrate gaze, identify, hide camera")
+        .help("More: volume and brightness, calibrate gaze, identify, hide camera")
         .accessibilityLabel("More for \(tile.label)")
+        .popover(isPresented: $showingLevels, arrowEdge: .bottom) { LabLevelsView(tile: tile, model: model) }
     }
 
     // MARK: Caption under the controls

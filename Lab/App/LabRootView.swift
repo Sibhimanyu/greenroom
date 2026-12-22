@@ -50,7 +50,7 @@ struct LabRootView: View {
         Label(screen.title, systemImage: screen.symbol)
             .badge(badge(screen))
             .disabled(unavailable)
-            .help(unavailable ? "No session is running. Start one with New Session." : "")
+            .help(unavailable ? "Nothing is live. Click a laptop in Devices, or start a New Session." : "")
             .accessibilityValue(screen == .live && model.isRecording ? "Recording" : "")
     }
 
@@ -66,11 +66,11 @@ struct LabRootView: View {
         switch model.screen {
         case .devices: LabDevicesView(model: model, hub: model.hub)
         case .sessions:
-            if let session = model.openSession, model.controlRoom == nil || model.controlRoom?.session.folderName != session.folderName {
+            if let session = model.openSession, model.controlRoom == nil || model.controlRoom?.session?.folderName != session.folderName {
                 LabSessionPage(model: model, session: session)
             } else { LabSessionsView(model: model) }
         case .live:
-            if let room = model.controlRoom { ControlRoomView(model: room, session: model) }
+            if let room = model.controlRoom { ControlRoomView(model: room, session: model).id(ObjectIdentifier(room)) }
             else { liveEmpty }
         }
     }
@@ -79,7 +79,7 @@ struct LabRootView: View {
         VStack(spacing: 10) {
             Image(systemName: "dot.radiowaves.left.and.right").font(.system(size: 30)).foregroundStyle(.tertiary)
             Text("No session is running").font(.system(size: 15, weight: .bold))
-            Text("Start one and the testers\u{2019} screens show here.").font(.callout).foregroundStyle(.secondary)
+            Text("Click a laptop in Devices to see it live, or start a session.").font(.callout).foregroundStyle(.secondary)
             Button("New Session\u{2026}") { model.beginNewSession() }.buttonStyle(.borderedProminent).tint(Brand.buttonFill)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)

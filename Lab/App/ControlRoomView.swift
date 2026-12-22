@@ -2,7 +2,8 @@
 //  ControlRoomView.swift
 //
 //  The live control room (docs/specs/lab-ux.md, "Control room"; docs/specs/lab.md R24). The window toolbar carries the take
-//  (Record, then REC with a mono clock, Pause, Stop), the task strip (Start Task 1 / Next, with a menu) and Talk to all.
+//  (Record, then REC with a mono clock, Pause, Stop) and Talk to all. The same page is the live view opened from Devices
+//  (R47): nothing is saved until Record.
 //  The content is the grid (1, 2 or 2 x 2, each tile keeps its screen's aspect: `LabGridRules.place`) or, after ⌘1 to ⌘4 or a
 //  click, one tester full size with the live feed in an inspector. Under it the notes bar. Keys come from
 //  `LabShortcutRules`; M, D, Space and ⌥Space are handled here because they must not steal typing from the notes field.
@@ -45,7 +46,7 @@ struct ControlRoomView: View {
         } message: {
             Text("Your mouse and keyboard drive its screen until you press Esc. This question is asked once in a session.")
         }
-        .navigationSubtitle(model.session.title)
+        .navigationSubtitle(model.title)
         .onAppear { model.open(); roomFocused = true }
         .onChange(of: model.noteFocusRequest) { _, _ in noteFocused = true }
         .onChange(of: model.hint) { _, new in
@@ -95,7 +96,8 @@ struct ControlRoomView: View {
                 ForEach(Array(tiles.enumerated()), id: \.element.id) { i, tile in
                     if placements.indices.contains(i) {
                         let p = placements[i]
-                        LabTileView(tile: tile, model: model, placement: p, focused: model.focused != nil)
+                        LabTileView(tile: tile, model: model, placement: p, focused: model.focused != nil,
+                                    close: { session.closeLive(tile) })
                             .offset(x: p.column.minX, y: p.column.minY)
                             .transition(.opacity)
                     }
@@ -116,12 +118,12 @@ struct ControlRoomView: View {
 
     @ToolbarContentBuilder private var toolbarContent: some ToolbarContent {
         ToolbarItem(placement: .principal) { takeStatus }
-        ToolbarItem(placement: .automatic) { taskStrip }
         ToolbarItem(placement: .automatic) { talkAll }
         ToolbarItem(placement: .automatic) {
-            Button("End Session") { session.endSession() }
+            Button(model.session == nil ? "Close" : "End Session") { session.endSession() }
                 .unavailable(because: LabShortcutRules.reason(.endSession, context))
-                .help(LabShortcutRules.reason(.endSession, context) ?? "Close this session's control room and open it to watch")
+                .help(LabShortcutRules.reason(.endSession, context)
+                      ?? (model.session == nil ? "Give the laptops back. Nothing was recorded." : "Close this session's control room and open it to watch"))
         }
     }
 
@@ -131,7 +133,7 @@ struct ControlRoomView: View {
                 let why = LabShortcutRules.reason(.record, context)
                 Button { model.perform(.record) } label: { Label("Record", systemImage: "circle.fill").foregroundStyle(Color.red) }
                     .unavailable(because: why, shortcut: LabCommand.record.keyboardShortcut)
-                    .help(why ?? "Start a take on every connected laptop (\u{2318}R)")
+                    .help(why ?? (model.session == nil ? "Start recording and save it as a session (\u{2318}R)" : "Start a take on every connected laptop (\u{2318}R)"))
                 if let n = model.takeName { Text("After \(n)").font(.system(size: 11)).foregroundStyle(.secondary) }
             } else {
                 HStack(spacing: 6) {
@@ -150,33 +152,6 @@ struct ControlRoomView: View {
                     .help("Stop the take (\u{2318}.)")
             }
         }
-    }
-
-    private var taskStrip: some View {
-        let strip = model.strip
-        let hasTasks = strip.menuHasTasks
-        let menuWhy = LabTaskStripRules.menuReason(takeRunning: model.state.isRunning, hasTasks: hasTasks)
-        return HStack(spacing: 8) {
-            Text(strip.label).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.tail).frame(maxWidth: 250, alignment: .trailing)
-            Button(strip.actionTitle) { model.perform(.nextTask) }
-                .unavailable(because: strip.actionReason, shortcut: LabCommand.nextTask.keyboardShortcut)
-                .help(strip.actionReason ?? "\(strip.actionTitle) (\u{2318}\u{2192})")
-            Menu {
-                ForEach(Array(model.file.tasks.enumerated()), id: \.element.id) { i, task in
-                    Button(LabTaskStripRules.jumpTitle(index: i, task: task, running: model.taskProgress.runningIndex)) { model.startTask(at: i) }
-                        .disabled(menuWhy != nil).help(menuWhy ?? "")
-                }
-                Divider()
-                let noneRunning = model.taskProgress.runningIndex == nil ? "No task is running." : nil
-                Button("Mark Task Failed") { model.endTask(outcome: .failed) }.disabled((menuWhy ?? noneRunning) != nil).help(menuWhy ?? noneRunning ?? "")
-                Button("Mark Task Skipped") { model.endTask(outcome: .skipped) }.disabled((menuWhy ?? noneRunning) != nil).help(menuWhy ?? noneRunning ?? "")
-            } label: { Image(systemName: "list.bullet") }
-                .menuIndicator(.hidden)
-                .unavailable(because: hasTasks ? nil : LabTaskStripRules.noTasksWords)
-                .help("Jump to a task, or mark the current one Failed or Skipped")
-                .accessibilityLabel("Tasks")
-        }
-        .accessibilityElement(children: .contain)
     }
 
     private var talkAll: some View {
@@ -233,7 +208,7 @@ struct ControlRoomView: View {
     }
 }
 
-/// The focused tile's live feed, in the inspector: its tasks and times, what the observer noted about it, and where it just clicked.
+/// The focused tile's live feed, in the inspector: what the observer noted about it, and where it just clicked.
 struct LabLiveFeed: View {
     @ObservedObject var tile: LabTile
     @ObservedObject var model: LabControlRoomModel
@@ -241,19 +216,6 @@ struct LabLiveFeed: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                section("Tasks") {
-                    if model.taskLog.isEmpty { quiet("Nothing yet. Tasks appear here as you start them.") }
-                    ForEach(model.taskLog) { t in
-                        HStack(spacing: 8) {
-                            Image(systemName: icon(t)).foregroundStyle(t.outcome == .failed ? Color.labAmber : Color.secondary).frame(width: 16)
-                            VStack(alignment: .leading, spacing: 1) {
-                                Text(t.title).font(.system(size: 12.5)).lineLimit(2)
-                                Text(LabConsoleRules.clock(ms: t.startMs) + (t.endMs.map { " \u{2013} " + LabConsoleRules.clock(ms: $0) } ?? " \u{2013} now"))
-                                    .font(.system(size: 11, design: .monospaced)).foregroundStyle(.secondary)
-                            }
-                        }
-                    }
-                }
                 section("Notes about \(tile.label)") {
                     let notes = model.notes(about: tile)
                     if notes.isEmpty { quiet("Start a note with @\((model.focusedIndex ?? 0) + 1) or press \u{2318}L while this tester is focused.") }
@@ -272,15 +234,6 @@ struct LabLiveFeed: View {
             .padding(16).frame(maxWidth: .infinity, alignment: .leading)
         }
         .accessibilityLabel("Live feed for \(tile.label)")
-    }
-
-    private func icon(_ t: LabTaskRecord) -> String {
-        switch t.outcome {
-        case .some(.failed): return "xmark.circle"
-        case .some(.skipped): return "forward.circle"
-        case .some(.done): return "checkmark.circle"
-        case .none: return "circle.dotted"
-        }
     }
 
     private func quiet(_ text: String) -> some View { Text(text).font(.system(size: 12)).foregroundStyle(.tertiary) }

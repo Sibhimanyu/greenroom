@@ -1,20 +1,12 @@
 //
 //  LabLaneRules.swift
 //
-//  The watch page's timeline (docs/specs/lab-ux.md, "The session page"): under the transport, one lane each for Tasks
-//  (named blocks), Speech (the tester and the control room, as bars) and Moments (glyphs for notes, take control, talk,
+//  The watch page's timeline (docs/specs/lab-ux.md, "The session page"): under the transport, one lane each for
+//  Speech (the tester and the control room, as bars) and Moments (glyphs for notes, take control, talk,
 //  marks, device lost). Hover shows detail, a click seeks. This file turns a take's events into those lanes, and finds the
 //  thing under a position. Pure: Foundation only; tested in Lab/Tests/LabLaneRulesTests.swift.
 //
 import Foundation
-
-struct LabLaneBlock: Equatable, Identifiable {
-    var id: String
-    var title: String
-    var startMs: Int
-    var endMs: Int
-    var outcome: LabTaskOutcome?
-}
 
 struct LabLaneBar: Equatable, Identifiable {
     enum Source: Equatable { case tester, controlRoom }
@@ -36,21 +28,6 @@ struct LabMoment: Equatable, Identifiable {
 }
 
 enum LabLaneRules {
-    /// Task blocks: each `task.start` to its `task.end` (or the next start, or the end of the take). The outcome is the end's.
-    static func tasks(events: [LabEvent], totalMs: Int) -> [LabLaneBlock] {
-        let starts = events.filter { $0.kind == .taskStart }.sorted { $0.t < $1.t }
-        var out: [LabLaneBlock] = []
-        for (i, s) in starts.enumerated() {
-            let key = s.payload.taskID ?? s.id
-            let end = events.first { $0.kind == .taskEnd && ($0.payload.taskID ?? "") == key && $0.t >= s.t }
-            let next = i + 1 < starts.count ? starts[i + 1].t : nil
-            let stop = max(s.t, end?.t ?? next ?? totalMs)
-            out.append(LabLaneBlock(id: s.id, title: s.payload.title ?? "Task \(i + 1)", startMs: s.t, endMs: stop,
-                                    outcome: end?.payload.outcome.flatMap(LabTaskOutcome.init(rawValue:))))
-        }
-        return out
-    }
-
     /// Speech bars: the chosen tester's `tester.speech` spans, and the control room's `talk.start` to `talk.end` (to this
     /// device or to all).
     static func speech(events: [LabEvent], device: String?, totalMs: Int) -> [LabLaneBar] {
@@ -121,16 +98,8 @@ enum LabLaneRules {
             .flatMap { abs(fraction(ms: $0.ms, totalMs: totalMs) - f) <= tolerance ? $0 : nil }
     }
 
-    static func block(_ blocks: [LabLaneBlock], atMs ms: Int) -> LabLaneBlock? { blocks.first { ms >= $0.startMs && ms < max($0.endMs, $0.startMs + 1) } }
-
     static func bar(_ bars: [LabLaneBar], atMs ms: Int, slackMs: Int = 400) -> LabLaneBar? {
         bars.first { ms >= $0.startMs - slackMs && ms <= $0.endMs + slackMs }
-    }
-
-    /// The hover line: "Task 2: Find the refund page, 3:10, Failed".
-    static func blockDetail(_ b: LabLaneBlock) -> String {
-        let len = ChatLogRules.clock(ms: max(0, b.endMs - b.startMs))
-        return "\(b.title), \(len)" + (b.outcome.map { $0 == .done ? "" : ", \($0.title)" } ?? "")
     }
 
     static func barDetail(_ b: LabLaneBar) -> String {

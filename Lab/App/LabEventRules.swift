@@ -21,9 +21,10 @@ enum LabEventKind: String, Codable, CaseIterable, Equatable {
     case controlStart = "control.start", controlClick = "control.click", controlEnd = "control.end"
     /// Never written now (network shaping is gone); kept so a take made by an earlier build still decodes.
     case networkProfile = "network.profile"
-    case taskStart = "task.start", taskEnd = "task.end"
     case note
     case deviceConnected = "device.connected", deviceLost = "device.lost"
+    /// The observer changed the tester Mac's volume, mute or brightness.
+    case deviceVolume = "device.volume", deviceBrightness = "device.brightness"
     /// One dot of a gaze calibration (experimental, R44): where it was (`x`, `y`) and when it was on screen (`t` to `endMs`).
     case gazeCalibration = "gaze.calibration"
 }
@@ -52,15 +53,13 @@ struct LabEventPayload: Codable, Equatable {
     var x: Double?
     var y: Double?
     var button: String?
-    // task.*
-    var taskID: String?
-    var title: String?
-    /// task.end: "done", "failed" or "skipped" (absent in a take from before outcomes: done).
-    var outcome: String?
     // note: the text lives in notes.jsonl.
     var noteID: String?
     // device.lost, device.connected
     var reason: String?
+    // device.volume, device.brightness: 0 to 1, and (volume) muted.
+    var level: Double?
+    var muted: Bool?
     // tester.speech: the span's end (`t` is its start), ms into the take.
     var endMs: Int?
 
@@ -118,12 +117,6 @@ enum LabEventRules {
     /// Talk-back to every device at once.
     static let allTarget = "all"
 
-    static func task(_ start: Bool, task: LabTask, at ms: Int, outcome: LabTaskOutcome? = nil) -> LabEvent {
-        var p = LabEventPayload(); p.taskID = task.id; p.title = task.title
-        if !start, let outcome { p.outcome = outcome.rawValue }
-        return make(start ? .taskStart : .taskEnd, at: ms, payload: p)
-    }
-
     /// `device` is the tester the note was tagged to (`LabNoteTagRules`), nil for a note about the whole session.
     static func note(id: String, at ms: Int, device: String? = nil) -> LabEvent {
         var p = LabEventPayload(); p.noteID = id
@@ -133,6 +126,16 @@ enum LabEventRules {
     static func device(connected: Bool, reason: String?, at ms: Int, device: String) -> LabEvent {
         var p = LabEventPayload(); p.reason = reason
         return make(connected ? .deviceConnected : .deviceLost, at: ms, device: device, payload: p)
+    }
+
+    static func volume(level: Double, muted: Bool, at ms: Int, device: String) -> LabEvent {
+        var p = LabEventPayload(); p.level = level; p.muted = muted
+        return make(.deviceVolume, at: ms, device: device, payload: p)
+    }
+
+    static func brightness(level: Double, at ms: Int, device: String) -> LabEvent {
+        var p = LabEventPayload(); p.level = level
+        return make(.deviceBrightness, at: ms, device: device, payload: p)
     }
 
     static func control(_ kind: LabEventKind, at ms: Int, device: String, x: Double? = nil, y: Double? = nil,
@@ -170,7 +173,15 @@ enum LabEventRules {
 
     static func encodeList(_ events: [LabEvent]) -> Data? { try? encoder(pretty: true).encode(sorted(events)) }
 
-    static func decodeList(_ data: Data) -> [LabEvent]? { try? JSONDecoder().decode([LabEvent].self, from: data) }
+    /// An event of a kind this build does not know (an older take's `task.*`) is left out, not a reason to lose the list.
+    static func decodeList(_ data: Data) -> [LabEvent]? {
+        (try? JSONDecoder().decode([Lossy].self, from: data))?.compactMap(\.event)
+    }
+
+    private struct Lossy: Decodable {
+        var event: LabEvent?
+        init(from decoder: Decoder) throws { event = try? LabEvent(from: decoder) }
+    }
 
     /// Time order; events at the same millisecond keep the order they were written.
     static func sorted(_ events: [LabEvent]) -> [LabEvent] {
@@ -178,7 +189,7 @@ enum LabEventRules {
             .map(\.element)
     }
 
-    /// The events of one device and the ones that belong to nobody in particular (tasks, notes, talk to all).
+    /// The events of one device and the ones that belong to nobody in particular (notes, talk to all).
     static func forDevice(_ events: [LabEvent], device: String) -> [LabEvent] {
         events.filter { $0.device == nil || $0.device == device }
     }

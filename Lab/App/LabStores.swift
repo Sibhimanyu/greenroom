@@ -55,7 +55,7 @@ struct LabSessionStore {
             let title = SessionMetadata.load(in: folder).title ?? file.name
             let notes = ScreenroomNotesFile.load(in: folder).map(\.text).joined(separator: "\n")
             return LabSessionSummary(folderName: name, title: title, createdAt: file.createdAt,
-                                     deviceCount: file.devices.count, taskCount: file.tasks.count,
+                                     deviceCount: file.devices.count,
                                      testerLabels: file.testerLabels, notesText: notes)
         }
         return LabSessionRules.sorted(found)
@@ -68,6 +68,16 @@ struct LabSessionStore {
         decoder.dateDecodingStrategy = .iso8601
         guard let data = try? Data(contentsOf: url) else { return nil }
         return try? decoder.decode(LabSessionFile.self, from: data)
+    }
+
+    /// Rewrites `lab-session.json`: a device added to a live session after Record joins its list.
+    @discardableResult
+    func save(_ file: LabSessionFile, in folderName: String) -> Bool {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        encoder.dateEncodingStrategy = .iso8601
+        let url = folder(folderName).appendingPathComponent(LabSessionRules.sessionFileName)
+        return (try? encoder.encode(file).write(to: url, options: .atomic)) != nil
     }
 
     func folder(_ folderName: String) -> URL { root.appendingPathComponent(folderName, isDirectory: true) }
@@ -96,7 +106,7 @@ struct LabSessionStore {
             return .failure(.disk)
         }
         return .success(LabSessionSummary(folderName: folder.lastPathComponent, title: file.name, createdAt: now,
-                                          deviceCount: file.devices.count, taskCount: file.tasks.count,
+                                          deviceCount: file.devices.count,
                                           testerLabels: file.testerLabels))
     }
 }

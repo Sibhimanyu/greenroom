@@ -132,6 +132,9 @@ final class LabDeviceHub: ObservableObject {
                                phase: updatePhases[id], blockReason: updateBlockReason(for: id))
     }
 
+    /// An agent update is being applied: the device restarts under us.
+    func isUpdating(_ id: String) -> Bool { if case .updating = updatePhases[id] { return true }; return false }
+
     /// The Update (and Try again) button.
     func update(id: String) {
         guard let release = latestRelease, updateBlockReason(for: id) == nil, let agent = agents.first(where: { $0.deviceID == id }) else { return }

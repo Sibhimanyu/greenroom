@@ -28,18 +28,6 @@ final class LabConsoleRulesTests: XCTestCase {
         XCTAssertEqual(LabConsoleRules.clock(ms: 3_725_000), "1:02:05")
     }
 
-    func testTaskTrackerNeverHoldsTwoOpen() {
-        var t = LabTaskTracker()
-        let a = LabTask(id: "a", title: "A"), b = LabTask(id: "b", title: "B")
-        XCTAssertEqual(t.start(a), [.start(a)])
-        XCTAssertEqual(t.start(a), [])
-        XCTAssertEqual(t.start(b), [.end(a), .start(b)])
-        XCTAssertEqual(t.end(), [.end(b)])
-        XCTAssertEqual(t.end(), [])
-        _ = t.start(a)
-        XCTAssertEqual(t.stopTake(), [.end(a)])
-    }
-
     func testNotesAreStampedAtTheFirstKeystrokeAndBelongToATake() {
         XCTAssertNotNil(LabNoteRules.blockReason(state: .idle))
         XCTAssertNil(LabNoteRules.blockReason(state: .paused))

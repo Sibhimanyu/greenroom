@@ -54,10 +54,11 @@ enum LabTimelineRules {
         case .testerSpeech: return "waveform"
         case .controlStart, .controlClick, .controlEnd: return "cursorarrow.click"
         case .networkProfile: return "network"
-        case .taskStart, .taskEnd: return "checklist"
         case .note: return "note.text"
         case .deviceConnected, .deviceLost: return "display"
         case .gazeCalibration: return "scope"
+        case .deviceVolume: return "speaker.wave.2"
+        case .deviceBrightness: return "sun.max"
         }
     }
 
@@ -82,14 +83,13 @@ enum LabTimelineRules {
         case .controlClick: return "Clicked on \(who)"
         case .controlEnd: return "Gave control of \(who) back"
         case .networkProfile: return "\(who): network changed (an older take)"
-        case .taskStart: return "Task started: \(e.payload.title ?? e.payload.taskID ?? "")"
-        case .taskEnd:
-            let outcome = e.payload.outcome.flatMap(LabTaskOutcome.init(rawValue:)).flatMap { $0 == .done ? nil : " (\($0.title))" } ?? ""
-            return "Task ended: \(e.payload.title ?? e.payload.taskID ?? "")" + outcome
         case .note: return "Note"
         case .deviceConnected: return "\(who) connected"
         case .deviceLost: return "\(who) lost" + (e.payload.reason.map { " (\($0))" } ?? "")
         case .gazeCalibration: return "Gaze calibration on \(who) (experimental)"
+        case .deviceVolume:
+            return e.payload.muted == true ? "Muted the sound of \(who)" : "Set the volume of \(who) to \(LabLevelRules.percent(e.payload.level ?? 0))"
+        case .deviceBrightness: return "Set the brightness of \(who) to \(LabLevelRules.percent(e.payload.level ?? 0))"
         }
     }
 
@@ -107,7 +107,7 @@ enum LabTimelineRules {
         items.lastIndex { $0.ms <= ms }
     }
 
-    /// Items for one device plus the ones for nobody in particular (notes, tasks, talk to all).
+    /// Items for one device plus the ones for nobody in particular (notes, talk to all).
     static func filtered(_ items: [LabTimelineItem], device: String?) -> [LabTimelineItem] {
         guard let device else { return items }
         return items.filter { $0.device == nil || $0.device == device }

@@ -32,9 +32,10 @@ struct LabModifiers: OptionSet, Equatable, Hashable {
     static let command = LabModifiers(rawValue: 1)
     static let shift = LabModifiers(rawValue: 2)
     static let option = LabModifiers(rawValue: 4)
+    static let control = LabModifiers(rawValue: 8)
 
     var symbols: String {
-        (contains(.option) ? "\u{2325}" : "") + (contains(.shift) ? "\u{21E7}" : "") + (contains(.command) ? "\u{2318}" : "")
+        (contains(.control) ? "\u{2303}" : "") + (contains(.option) ? "\u{2325}" : "") + (contains(.shift) ? "\u{21E7}" : "") + (contains(.command) ? "\u{2318}" : "")
     }
 }
 
@@ -66,9 +67,9 @@ struct LabChord: Equatable, Hashable {
 }
 
 enum LabCommand: String, CaseIterable, Identifiable {
-    case newSession, record, pause, stop, nextTask
+    case newSession, record, pause, stop
     case focus1, focus2, focus3, focus4, backToGrid
-    case talkFocused, talkAll, listen, draw, note, control, endSession
+    case talkFocused, talkAll, listen, draw, note, control, fullScreen, endSession
 
     var id: String { rawValue }
 
@@ -79,7 +80,6 @@ enum LabCommand: String, CaseIterable, Identifiable {
         case .record: return LabChord(.character("r"), .command)
         case .pause: return LabChord(.character("p"), .command)
         case .stop: return LabChord(.character("."), .command)
-        case .nextTask: return LabChord(.rightArrow, .command)
         case .focus1: return LabChord(.character("1"), .command)
         case .focus2: return LabChord(.character("2"), .command)
         case .focus3: return LabChord(.character("3"), .command)
@@ -91,6 +91,7 @@ enum LabCommand: String, CaseIterable, Identifiable {
         case .draw: return LabChord(.character("d"))
         case .note: return LabChord(.character("l"), .command)
         case .control: return LabChord(.character("c"), [.command, .shift])
+        case .fullScreen: return LabChord(.character("f"), [.control, .command])
         case .endSession: return nil
         }
     }
@@ -121,8 +122,9 @@ struct LabCommandContext: Equatable {
     var focusedHasScreen = false
     var focusedListening = true
     var focusedInControl = false
+    /// Some tile is in control right now (full screen is about that one, focused or not).
+    var controlling = false
     var focusedDrawing = false
-    var strip = LabTaskStripRules.strip(tasks: [], progress: LabTaskProgress(), takeRunning: false)
     /// A control room is open (Live).
     var roomOpen = true
 
@@ -136,7 +138,6 @@ enum LabShortcutRules {
         case .record: return "Record"
         case .pause: return c.state == .paused ? "Resume" : "Pause"
         case .stop: return "Stop"
-        case .nextTask: return c.strip.actionTitle == "Next" || c.strip.actionTitle == "Finish" ? c.strip.actionTitle + " Task" : c.strip.actionTitle
         case .focus1, .focus2, .focus3, .focus4:
             let i = (command.focusDigit ?? 1) - 1
             return "Focus " + (c.testerLabels.indices.contains(i) ? c.testerLabels[i] : "Tester \(i + 1)")
@@ -147,6 +148,7 @@ enum LabShortcutRules {
         case .draw: return c.focusedDrawing ? "Close Drawing Tools" : "Draw on " + (c.focusedLabel ?? "the Focused Tester")
         case .note: return "Write a Note"
         case .control: return c.focusedInControl ? "Give Control Back" : "Take Control" + suffix(c)
+        case .fullScreen: return "Full Screen" + suffix(c)
         case .endSession: return "End Session"
         }
     }
@@ -167,9 +169,6 @@ enum LabShortcutRules {
         case .stop:
             guard c.roomOpen else { return noRoom }
             return c.state.isRunning ? nil : "There is no take to stop."
-        case .nextTask:
-            guard c.roomOpen else { return noRoom }
-            return c.strip.actionReason
         case .focus1, .focus2, .focus3, .focus4:
             guard c.roomOpen else { return noRoom }
             let i = (command.focusDigit ?? 1) - 1
@@ -189,6 +188,9 @@ enum LabShortcutRules {
         case .control:
             return needsFocus(c) ?? (!c.focusedConnected ? "\(c.focusedLabel ?? "That tester")\u{2019}s device is not connected."
                                      : c.focusedHasScreen || c.focusedInControl ? nil : "There is no picture to control yet.")
+        case .fullScreen:
+            guard c.roomOpen else { return noRoom }
+            return c.controlling ? nil : "Take control of a tester\u{2019}s screen first."
         case .note:
             guard c.roomOpen else { return noRoom }
             return LabNoteRules.blockReason(state: c.state)
@@ -210,9 +212,8 @@ enum LabShortcutRules {
     static let menuGroups: [[LabCommand]] = [
         [.newSession, .endSession],
         [.record, .pause, .stop],
-        [.nextTask],
         [.focus1, .focus2, .focus3, .focus4, .backToGrid],
-        [.talkFocused, .talkAll, .listen, .draw, .control],
+        [.talkFocused, .talkAll, .listen, .draw, .control, .fullScreen],
         [.note],
     ]
 }

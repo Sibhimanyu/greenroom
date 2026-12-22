@@ -20,8 +20,12 @@ final class LabTimelineRulesTests: XCTestCase {
     }
 
     func testDescriptions() {
-        let task = LabTask(id: "t", title: "Checkout")
-        XCTAssertEqual(LabTimelineRules.describe(LabEventRules.task(true, task: task, at: 0), deviceNames: names), "Task started: Checkout")
+        XCTAssertEqual(LabTimelineRules.describe(LabEventRules.volume(level: 0.4, muted: false, at: 0, device: "d1"), deviceNames: names),
+                       "Set the volume of Pixel to 40%")
+        XCTAssertEqual(LabTimelineRules.describe(LabEventRules.volume(level: 0.4, muted: true, at: 0, device: "d1"), deviceNames: names),
+                       "Muted the sound of Pixel")
+        XCTAssertEqual(LabTimelineRules.describe(LabEventRules.brightness(level: 1, at: 0, device: "d1"), deviceNames: names),
+                       "Set the brightness of Pixel to 100%")
         XCTAssertEqual(LabTimelineRules.describe(LabEventRules.talk(true, target: "all", at: 0), deviceNames: names), "Started talking to everyone")
         XCTAssertEqual(LabTimelineRules.describe(LabEventRules.device(connected: false, reason: "wifi", at: 0, device: "d1"), deviceNames: names),
                        "Pixel lost (wifi)")

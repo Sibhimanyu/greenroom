@@ -13,7 +13,6 @@ import Foundation
 /// What the player shows for one device, mode and range.
 struct LabHeatmapPicture {
     var mode: LabHeatmapMode
-    var range: LabHeatRange
     var image: CGImage?
     var grid: LabHeatGrid
     var clicks: [CGPoint]
@@ -95,7 +94,7 @@ enum LabHeatmapRender {
 struct LabHeatmapData {
     var pointer: LabPointerTrack?
     var gaze: LabGazeRules.File?
-    /// The first still of each range is read when asked for.
+    /// The still under the map is read when asked for.
     var screenFile: URL?
     var aspect: Double
     var totalMs: Int
@@ -116,33 +115,33 @@ struct LabHeatmapData {
         return LabHeatmapData(pointer: pointer, gaze: gaze, screenFile: screenFile, aspect: aspect, totalMs: totalMs)
     }
 
-    /// The points a mode draws, inside `range`.
-    func points(_ mode: LabHeatmapMode, range: LabHeatRange) -> [LabHeatPoint] {
+    /// The points a mode draws.
+    func points(_ mode: LabHeatmapMode) -> [LabHeatPoint] {
         switch mode {
         case .off: return []
-        case .clicks: return LabHeatmapRules.clickPoints(pointer?.clicks ?? [], range: range)
-        case .pointer: return pointer.map { LabHeatmapRules.pointerPoints($0, range: range) } ?? []
-        case .gaze: return gaze.map { LabHeatmapRules.dwellPoints(LabGazeRules.samples($0), range: range) } ?? []
+        case .clicks: return LabHeatmapRules.clickPoints(pointer?.clicks ?? [])
+        case .pointer: return pointer.map { LabHeatmapRules.pointerPoints($0) } ?? []
+        case .gaze: return gaze.map { LabHeatmapRules.dwellPoints(LabGazeRules.samples($0)) } ?? []
         }
     }
 
-    func picture(mode: LabHeatmapMode, range: LabHeatRange) async -> LabHeatmapPicture {
-        let pts = points(mode, range: range)
+    func picture(mode: LabHeatmapMode) async -> LabHeatmapPicture {
+        let pts = points(mode)
         let grid = LabHeatmapRules.grid(points: pts, aspect: aspect, sigma: LabHeatmapRules.sigma(mode))
         let clicks = mode == .clicks ? pts.map { CGPoint(x: $0.x, y: $0.y) } : []
         let still: CGImage?
-        if let screenFile { still = await LabHeatmapRender.still(of: screenFile, atMs: min(range.startMs, max(0, totalMs - 100))) } else { still = nil }
+        if let screenFile { still = await LabHeatmapRender.still(of: screenFile, atMs: 0) } else { still = nil }
         let image = LabHeatmapRender.compose(still: still, grid: grid, clicks: clicks, aspect: aspect, caption: nil)
         let note = mode == .gaze ? LabHeatmapRules.gazeNote(calibrationErrorPercent: gaze?.calibration?.errorPercent, hasGaze: gaze != nil) : nil
-        return LabHeatmapPicture(mode: mode, range: range, image: image, grid: grid, clicks: clicks, note: note,
+        return LabHeatmapPicture(mode: mode, image: image, grid: grid, clicks: clicks, note: note,
                                  emptyWords: grid.isEmpty ? LabHeatmapRules.emptyWords(mode) : nil, aspect: aspect)
     }
 
     /// The same picture with its caption, for a file.
     func exportImage(_ picture: LabHeatmapPicture, take: String, device: String) async -> CGImage? {
         let still: CGImage?
-        if let screenFile { still = await LabHeatmapRender.still(of: screenFile, atMs: min(picture.range.startMs, max(0, totalMs - 100))) } else { still = nil }
+        if let screenFile { still = await LabHeatmapRender.still(of: screenFile, atMs: 0) } else { still = nil }
         return LabHeatmapRender.compose(still: still, grid: picture.grid, clicks: picture.clicks, aspect: aspect,
-                                        caption: LabHeatmapRules.caption(take: take, device: device, mode: picture.mode, range: picture.range))
+                                        caption: LabHeatmapRules.caption(take: take, device: device, mode: picture.mode))
     }
 }

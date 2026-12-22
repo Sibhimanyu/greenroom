@@ -53,24 +53,6 @@ final class LabDeviceViewRulesTests: XCTestCase {
         XCTAssertNil(LabDeviceViewRules.pickReason(id: "a", selected: ["a", "b", "c", "d"]), "an already picked one can be un-picked")
     }
 
-    func testMovingTasks() {
-        XCTAssertEqual(LabTaskListRules.moved(["a", "b", "c"], index: 1, by: -1), ["b", "a", "c"])
-        XCTAssertEqual(LabTaskListRules.moved(["a", "b", "c"], index: 1, by: 1), ["a", "c", "b"])
-        XCTAssertNil(LabTaskListRules.moved(["a", "b"], index: 0, by: -1))
-        XCTAssertNil(LabTaskListRules.moved(["a", "b"], index: 1, by: 1))
-        XCTAssertNil(LabTaskListRules.moved(["a", "b"], index: 5, by: 1))
-        XCTAssertNotNil(LabTaskListRules.moveBlockReason(count: 2, index: 0, delta: -1))
-        XCTAssertNil(LabTaskListRules.moveBlockReason(count: 2, index: 1, delta: -1))
-        XCTAssertNotNil(LabTaskListRules.moveBlockReason(count: 2, index: -1, delta: 1))
-    }
-
-    func testDraggingATask() {
-        XCTAssertEqual(LabTaskListRules.moved(["a", "b", "c", "d"], from: 0, to: 2), ["b", "c", "a", "d"])
-        XCTAssertEqual(LabTaskListRules.moved(["a", "b", "c", "d"], from: 3, to: 0), ["d", "a", "b", "c"])
-        XCTAssertEqual(LabTaskListRules.moved(["a", "b"], from: 1, to: 1), ["a", "b"])
-        XCTAssertEqual(LabTaskListRules.moved(["a", "b"], from: 5, to: 0), ["a", "b"])
-    }
-
     func testGazeNeedsTheCamera() {
         XCTAssertNotNil(LabSessionRules.gazeBlockReason(recordCamera: false))
         XCTAssertNil(LabSessionRules.gazeBlockReason(recordCamera: true))
@@ -80,18 +62,14 @@ final class LabDeviceViewRulesTests: XCTestCase {
         XCTAssertFalse(f.calibrateGaze, "gaze is read from the recorded camera: with it off, the option is off")
     }
 
-    func testSessionFileCarriesLabelsInstructionsAndOptions() {
+    func testSessionFileCarriesLabelsAndOptions() {
         let devices = [LabPairedDevice(id: "a", name: "Ana's MacBook", pairedAt: 0), LabPairedDevice(id: "b", name: "Lab-04", pairedAt: 0)]
         var draft = LabSessionDraft()
         draft.name = "Refunds"; draft.deviceIDs = ["b", "a"]
         draft.testerLabels = ["a": " Ana "]
-        draft.taskLines = ["Sign in", "", "Find refund"]
-        draft.taskInstructions = ["Use the test account", "x", ""]
         draft.recordCamera = false; draft.calibrateGaze = true
         let file = LabSessionRules.file(for: draft, devices: devices, created: Date(timeIntervalSince1970: 0))
         XCTAssertEqual(file.testerLabels, ["Tester 1", "Ana"], "in the order picked; blank falls back to the position")
-        XCTAssertEqual(file.tasks.map(\.title), ["Sign in", "Find refund"])
-        XCTAssertEqual(file.tasks.map(\.instruction), ["Use the test account", nil])
         XCTAssertFalse(file.recordCamera)
         XCTAssertFalse(file.calibrateGaze, "gaze needs the camera")
     }
@@ -103,6 +81,5 @@ final class LabDeviceViewRulesTests: XCTestCase {
         XCTAssertEqual(file.testerLabels, ["Tester 1"])
         XCTAssertTrue(file.recordCamera)
         XCTAssertFalse(file.calibrateGaze)
-        XCTAssertNil(file.tasks[0].instruction)
     }
 }

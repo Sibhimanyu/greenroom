@@ -39,10 +39,8 @@ final class LabPlayerModel: ObservableObject {
     @Published var hearTester = true { didSet { applyMix() } }
     @Published var hearControlRoom = true { didSet { applyMix() } }
     @Published private(set) var message: String?
-    /// The heatmap control (R43, R44): Off, Clicks, Pointer or Gaze (experimental), and the part of the take it covers.
+    /// The heatmap control (R43, R44): Off, Clicks, Pointer or Gaze (experimental), over the whole take.
     @Published var heatMode: LabHeatmapMode = .off { didSet { if heatMode != oldValue { refreshHeatmap() } } }
-    @Published var heatRangeID = LabHeatRange.whole.id { didSet { if heatRangeID != oldValue { refreshHeatmap() } } }
-    @Published private(set) var heatRanges: [LabHeatRange] = [.whole]
     @Published private(set) var heatmap: LabHeatmapPicture?
     @Published private(set) var heatmapBusy = false
     @Published private(set) var heatmapError: String?
@@ -102,7 +100,6 @@ final class LabPlayerModel: ObservableObject {
         self.totalMs = totalMs
         self.currentMs = currentMs
         self.screenAspect = aspect
-        self.heatRanges = LabHeatmapRules.ranges(events: events, totalMs: totalMs)
         self.speech = []
     }
 
@@ -116,7 +113,6 @@ final class LabPlayerModel: ObservableObject {
 
     // MARK: Lanes (the watch page's timeline)
 
-    var taskBlocks: [LabLaneBlock] { LabLaneRules.tasks(events: events, totalMs: totalMs) }
     var speechBars: [LabLaneBar] { LabLaneRules.speech(events: events, device: selectedDeviceID, totalMs: totalMs) }
     var moments: [LabMoment] { LabLaneRules.moments(items: items, events: events, device: selectedDeviceID) }
 
@@ -154,8 +150,6 @@ final class LabPlayerModel: ObservableObject {
         applyMix()
         currentMs = 0; marks = []
         await loadSpeech(device: device)
-        heatRanges = LabHeatmapRules.ranges(events: events, totalMs: totalMs)
-        if !heatRanges.contains(where: { $0.id == heatRangeID }) { heatRangeID = LabHeatRange.whole.id }
         heatData = LabHeatmapData.load(take: LabTakeFiles.takeURL(name: takeName, in: folder), device: folderName, screenFile: device.screenFile,
                                        aspect: Double(screenAspect), totalMs: totalMs)
         refreshHeatmap()
@@ -163,16 +157,14 @@ final class LabPlayerModel: ObservableObject {
 
     // MARK: Heatmaps
 
-    var heatRange: LabHeatRange { heatRanges.first { $0.id == heatRangeID } ?? .whole }
-
-    /// Builds the picture for the focused device, mode and range (a still read from the screen file, so off the main thread's way).
+    /// Builds the picture for the focused device and mode (a still read from the screen file, so off the main thread's way).
     func refreshHeatmap() {
         heatTask?.cancel()
         guard heatMode != .off, let data = heatData else { heatmap = nil; heatmapBusy = false; return }
-        let mode = heatMode, range = heatRange
+        let mode = heatMode
         heatmapBusy = true
         heatTask = Task { [weak self] in
-            let picture = await data.picture(mode: mode, range: range)
+            let picture = await data.picture(mode: mode)
             guard !Task.isCancelled, let self else { return }
             self.heatmap = picture
             self.heatmapBusy = false
@@ -182,7 +174,7 @@ final class LabPlayerModel: ObservableObject {
     /// Asks where to save, then writes the picture with its caption (for gaze, "Experimental" is in the file name and on it).
     func exportHeatmap() {
         guard let picture = heatmap, let data = heatData else { return }
-        let name = LabHeatmapRules.exportName(take: takeName, device: selected, mode: picture.mode, range: picture.range)
+        let name = LabHeatmapRules.exportName(take: takeName, device: selected, mode: picture.mode)
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.png]
         panel.nameFieldStringValue = name

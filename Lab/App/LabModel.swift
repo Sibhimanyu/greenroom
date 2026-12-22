@@ -70,16 +70,50 @@ final class LabModel: ObservableObject {
     }
 
     func openControlRoom(_ session: LabSessionSummary) {
+        if controlRoom?.session?.folderName == session.folderName { openSession = session; screen = .live; return }
+        if let why = openControlRoomBlockReason(session) { notice = why; return }
         guard let file = sessionFile(session) else { notice = "That session's setup file could not be read."; return }
+        // The old room lets go of its devices BEFORE the new one takes them: both use the same agents.
+        closeControlRoom()
         openSession = session
-        let room = LabControlRoomModel(session: session, file: file, folder: sessionStore.folder(session.folderName), hub: hub)
+        adopt(LabControlRoomModel(session: session, file: file, folder: sessionStore.folder(session.folderName), hub: hub, store: sessionStore))
+    }
+
+    /// A click on a paired, online device in Devices: it goes live at once, nothing recorded. Returns why it cannot.
+    @discardableResult
+    func openLive(deviceID: String) -> String? {
+        guard let device = hub.paired.first(where: { $0.id == deviceID }) else { return "That device is no longer paired." }
+        if let why = LabLiveRules.openBlockReason(name: device.name, link: LabDeviceRules.link(for: hub.statuses[deviceID]),
+                                                  alreadyLive: controlRoom?.tiles.contains { $0.id == deviceID } == true,
+                                                  liveCount: controlRoom?.tiles.count ?? 0, updating: hub.isUpdating(deviceID)) {
+            return why
+        }
+        if let room = controlRoom {
+            room.add(device)
+            screen = .live
+        } else {
+            let room = LabControlRoomModel(live: hub, store: sessionStore)
+            room.add(device)
+            openSession = nil
+            adopt(room)
+        }
+        return nil
+    }
+
+    private func adopt(_ room: LabControlRoomModel) {
         controlRoom = room
-        hub.sessionDevices = Set(file.devices.map(\.id))
         screen = .live
-        // The Session menu and the sidebar's red dot follow the room, republished only when they change.
         roomBag.removeAll()
+        // The devices in the room are not offered an update.
+        room.$tiles.sink { [weak self] tiles in self?.hub.sessionDevices = Set(tiles.map(\.id)) }.store(in: &roomBag)
+        // The Session menu and the sidebar's red dot follow the room, republished only when they change.
         room.$commandContext.removeDuplicates().sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &roomBag)
         room.$state.removeDuplicates().sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &roomBag)
+        // Record in a live room makes the session.
+        room.$session.dropFirst().compactMap { $0 }.sink { [weak self] summary in
+            DispatchQueue.main.async { self?.reloadSessions(); self?.openSession = summary }
+        }.store(in: &roomBag)
+        room.open()
     }
 
     private var roomBag = Set<AnyCancellable>()
@@ -90,7 +124,7 @@ final class LabModel: ObservableObject {
     @Published var previewPlayer: LabPlayerModel?
 
     func adoptPreviewRoom(_ room: LabControlRoomModel) {
-        openSession = room.session; controlRoom = room; screen = .live
+        openSession = room.session; controlRoom = room; screen = .live   // never opened: a preview room has no links
         room.$commandContext.removeDuplicates().sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &roomBag)
     }
 
@@ -101,11 +135,20 @@ final class LabModel: ObservableObject {
         roomBag.removeAll()
     }
 
-    /// End Session (only while no take runs): closes the room and shows the session's page.
+    /// The tile's close button: the device is returned. The last one closes the room.
+    func closeLive(_ tile: LabTile) {
+        guard let room = controlRoom else { return }
+        room.remove(tile)
+        if room.tiles.isEmpty { endSession() }
+    }
+
+    /// End Session (only while no take runs): closes the room and shows the session's page, or Devices when
+    /// nothing was recorded.
     func endSession() {
         guard let room = controlRoom, room.state == .idle else { return }
         let session = room.session
         closeControlRoom()
+        guard let session else { screen = .devices; return }
         reloadSessions()
         openSession = sessions.first { $0.folderName == session.folderName } ?? session
         screen = .sessions
@@ -121,7 +164,7 @@ final class LabModel: ObservableObject {
 
     /// Why a session's control room cannot be opened now (another one has a take running), nil when it can.
     func openControlRoomBlockReason(_ session: LabSessionSummary) -> String? {
-        guard let room = controlRoom, room.session.folderName != session.folderName, room.state.isRunning else { return nil }
+        guard let room = controlRoom, room.session?.folderName != session.folderName, room.state.isRunning else { return nil }
         return "Stop the take in the other session first."
     }
 
@@ -212,9 +255,8 @@ final class LabModel: ObservableObject {
         switch sessionStore.create(draft, devices: hub.paired) {
         case .success(let summary):
             reloadSessions()
-            openSession = summary
             // A room that is open and idle gives way to the new one.
-            if controlRoom != nil { closeControlRoom() }
+            closeControlRoom()
             openControlRoom(summary)
             return nil
         case .failure(.blocked(let why)): return why

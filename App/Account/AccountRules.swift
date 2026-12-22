@@ -74,6 +74,13 @@ enum AccountRules {
             return String(letters).uppercased()
         }
     }
+    /// What `AccountStore` calls the person until the service has said who they are.
+    static let unknownName = "Signed in"
+    /// The name the crew sees for the host; nil while it is not known.
+    static func hostName(_ p: Profile?) -> String? {
+        guard let n = p?.name.trimmingCharacters(in: .whitespacesAndNewlines), !n.isEmpty, n != unknownName else { return nil }
+        return String(n.prefix(80))
+    }
 
     enum Me: Equatable { case signedIn(Profile), signedOut, unknown }
 

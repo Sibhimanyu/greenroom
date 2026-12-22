@@ -48,7 +48,7 @@ final class AccountStore: ObservableObject {
     init(origin: String = QuestionsRules.serviceOrigin) {
         self.origin = origin
         // A token from an earlier launch: signed in at once (so the Sessions page can show), then checked against the service.
-        if token != nil { state = .signedIn(AccountRules.Profile(name: "Signed in", email: "")) }
+        if token != nil { state = .signedIn(AccountRules.Profile(name: AccountRules.unknownName, email: "")) }
     }
 
     var token: String? { SecretStore.get(AccountRules.tokenKey).flatMap { AccountRules.isToken($0) ? $0 : nil } }
@@ -124,7 +124,7 @@ final class AccountStore: ObservableObject {
                 return
             case .approved(let token):
                 SecretStore.set(token, forKey: AccountRules.tokenKey)
-                state = .signedIn(AccountRules.Profile(name: "Signed in", email: ""))
+                state = .signedIn(AccountRules.Profile(name: AccountRules.unknownName, email: ""))
                 await refresh()
                 return
             }

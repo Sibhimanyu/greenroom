@@ -798,6 +798,8 @@ enum CoHostRules {
     struct Snapshot: Codable, Equatable {
         var macNow: Int64
         var sessionName: String
+        /// The signed-in host's name, so the crew sees it instead of "Host"; left out when unknown.
+        var hostName: String? = nil
         var recording: Bool, paused: Bool, countingDown: Bool, saving: Bool, takeBusy: Bool
         var takeStartedAt: Int64?
         var pausedAt: Int64?
@@ -837,6 +839,7 @@ enum CoHostRules {
         func encode(to e: Encoder) throws {
             var c = e.container(keyedBy: CodingKeys.self)
             try c.encode(macNow, forKey: .macNow); try c.encode(sessionName, forKey: .sessionName)
+            try c.encodeIfPresent(hostName, forKey: .hostName)
             try c.encode(recording, forKey: .recording); try c.encode(paused, forKey: .paused)
             try c.encode(countingDown, forKey: .countingDown); try c.encode(saving, forKey: .saving); try c.encode(takeBusy, forKey: .takeBusy)
             try c.encode(takeStartedAt, forKey: .takeStartedAt); try c.encode(pausedAt, forKey: .pausedAt)
@@ -863,6 +866,7 @@ enum CoHostRules {
     /// the console are made from the same things.
     struct Input {
         var sessionName = ""
+        var hostName: String?
         var recording = false, paused = false, countingDown = false, saving = false, takeBusy = false
         var recordHelp = "", pauseHelp = "", endHelp = ""
         var endAsk: EndAskInput?
@@ -954,7 +958,7 @@ enum CoHostRules {
                    detail: $0.detail, startedAt: $0.startedAt.map(ms), timeoutSec: endAskTimeoutSec)
         }
         return Snapshot(
-            macNow: nowMs, sessionName: i.sessionName,
+            macNow: nowMs, sessionName: i.sessionName, hostName: i.hostName,
             recording: i.recording, paused: i.paused, countingDown: i.countingDown, saving: i.saving, takeBusy: i.takeBusy,
             takeStartedAt: clock?.startedAt, pausedAt: clock?.pausedAt, pausedTotalMs: Int(max(0, pausedTotalMs)),
             recordHelp: i.recordHelp, pauseHelp: i.pauseHelp, endHelp: i.endHelp, endAsk: ask,

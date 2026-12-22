@@ -21,6 +21,12 @@ final class CoHostRulesTests: XCTestCase {
 
     // MARK: Snapshot
 
+    func testTheHostsNameGoesToTheCrewOnlyWhenKnown() throws {
+        XCTAssertEqual(AccountRules.hostName(.init(name: " Meera S ", email: "")), "Meera S")
+        XCTAssertNil(AccountRules.hostName(.init(name: AccountRules.unknownName, email: "")))
+        XCTAssertNil(AccountRules.hostName(nil))
+    }
+
     func testSnapshotKnockCarriesTheBrowserLineOrNothing() {
         var i = input()
         i.knock = Knock(id: "k1", label: "Sibhi", browser: "Chrome 131 on macOS")

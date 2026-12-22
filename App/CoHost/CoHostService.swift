@@ -741,7 +741,9 @@ final class CoHostService: ObservableObject {
         let model = feed.model()
         let now = Date()
         let elapsed = model.elapsed(now).map { Int64(($0 * 1000).rounded()) }
-        return (model.coHostInput(questionsLink: feed.questionsLink, macSound: feed.macSoundSetting), elapsed)
+        var input = model.coHostInput(questionsLink: feed.questionsLink, macSound: feed.macSoundSetting)
+        input.hostName = AccountRules.hostName(AccountStore.shared.profile)
+        return (input, elapsed)
     }
 
     private var thumbRevs: [String: Int] { thumbs.mapValues(\.rev) }

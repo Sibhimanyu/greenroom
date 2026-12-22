@@ -170,8 +170,8 @@ final class ShareDeliveryRulesTests: XCTestCase {
         XCTAssertEqual(Rules.rowTitle, "How everyone sees it")
         XCTAssertEqual(ShareDelivery.asShare.title, "As a share")
         XCTAssertEqual(ShareDelivery.asShare.detail, "Sharp, full size. Zoom shows it as a share.")
-        XCTAssertEqual(ShareDelivery.inMyVideo.title, "In my video")
-        XCTAssertEqual(ShareDelivery.inMyVideo.detail, "Your screen and you in one picture, as you lay it out. Softer text.")
+        XCTAssertEqual(ShareDelivery.inMyVideo.title, "My scene")
+        XCTAssertEqual(ShareDelivery.inMyVideo.detail, "Everyone gets the same picture as the recording. Softer text.")
     }
 
     // Spec: studio-recording R106.1
@@ -183,7 +183,7 @@ final class ShareDeliveryRulesTests: XCTestCase {
 
     // Spec: studio-recording R69.3
     func testTheShareChipSaysInMyVideoOnlyWhileSharingThatWay() {
-        XCTAssertEqual(Rules.shareChipValue(state(.inMyVideo), usual: "Whole screen"), "In my video")
+        XCTAssertEqual(Rules.shareChipValue(state(.inMyVideo), usual: "Whole screen"), "My scene")
         XCTAssertEqual(Rules.shareChipValue(state(.inMyVideo, sharing: false), usual: "Off"), "Off")
         XCTAssertEqual(Rules.shareChipValue(state(.asShare), usual: "Whole screen"), "Whole screen")
         XCTAssertEqual(Rules.shareChipValue(state(.inMyVideo, record: true), usual: "Whole screen"), "Whole screen")
@@ -207,7 +207,7 @@ final class ShareDeliveryRulesTests: XCTestCase {
 
     // Spec: studio-recording R69.4
     func testTheSizeLineSaysWhichSizeZoomTakes() {
-        XCTAssertEqual(Rules.sizeLine(width: 1920, height: 1080), "In my video: the meeting gets 1920x1080 (1080p).")
+        XCTAssertEqual(Rules.sizeLine(width: 1920, height: 1080), "My scene: the meeting gets 1920x1080 (1080p).")
         XCTAssertTrue(Rules.sizeLine(width: 1280, height: 720).contains("720p"))
         XCTAssertTrue(Rules.sizeLine(width: 1280, height: 720).contains("did not offer 1080p"))
         XCTAssertTrue(Rules.sizeLine(width: 640, height: 360).contains("soft"))

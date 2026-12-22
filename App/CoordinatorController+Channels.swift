@@ -139,7 +139,7 @@ extension CoordinatorController {
         } else if attempt < 5 {
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) { MainActor.assumeIsolated { self.logInMyVideoSize(attempt: attempt + 1) } }
         } else {
-            log("In my video: Zoom has not asked for the video yet, so the size is not known.")
+            log("My scene: Zoom has not asked for the video yet, so the size is not known.")
         }
     }
 
@@ -158,7 +158,7 @@ extension CoordinatorController {
                     MainActor.assumeIsolated {
                         guard let self else { return }
                         if ok { self.refreshSoundRoutes() }
-                        else { self.log("In my video: your shared sound could not be put into your microphone, so it stays out of the meeting.") }
+                        else { self.log("My scene: your shared sound could not be put into your microphone, so it stays out of the meeting.") }
                     }
                 }
             }

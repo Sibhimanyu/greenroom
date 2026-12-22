@@ -2444,3 +2444,11 @@ A meeting scene with a Chat box showed no chat because "Chat on the recording" w
   - The marks that say what is on the recording (R30.6) and the panel's Chat and Reactions chips count the scene's boxes; a chip kept on by a box says so and cannot be turned off there.
   - The scene editor says "Chat: no messages yet" and "Reactions: none yet" for empty boxes.
 - Status: built, unit-tested. Untested in the running app with a real meeting.
+
+### R136. "In my video" is now called "My scene" (owner, 2026-12-22)
+
+Owner: the Meeting preview "still shows the recording view" with In my video on. Asked whether the meeting should get its own picture: "this should be same as recording, as it is right now. You can rename it maybe?"
+
+- R136.1. What it sends is unchanged (R69, R106): the meeting gets the same scene as the recording, without chat and reactions.
+- R136.2. The name everywhere people see it is **My scene**, with "Everyone gets the same picture as the recording. Softer text." The saved value stays `inMyVideo`; older rules in this file say "In my video" for the same thing.
+- R136.3. Under Home's Meeting preview, while the meeting gets the scene: "Everyone sees your scene: <name>". VoiceOver says the same. A display or share note takes that line's place when there is one.

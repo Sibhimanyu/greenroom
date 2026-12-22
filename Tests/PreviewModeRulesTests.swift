@@ -92,6 +92,11 @@ final class PreviewModeRulesTests: XCTestCase {
         XCTAssertEqual(PreviewModeRules.summary(.meeting, inputs(camera: .videoOff, sharing: true)),
                        "Everyone sees your screen as a share and, separately, no video from you.")
         XCTAssertEqual(PreviewModeRules.summary(.recording, inputs(), startingSceneName: "Everyone"), "The recording starts on Everyone.")
+        // studio-recording R136: the meeting gets the scene, and both the line and VoiceOver say which.
+        XCTAssertEqual(PreviewModeRules.summary(.meeting, inputs(sharing: true), startingSceneName: "Talk", meetingSeesProgram: true),
+                       "Everyone sees your scene: Talk.")
+        XCTAssertNil(PreviewModeRules.sceneLine(.recording, meetingSeesProgram: true, sceneName: "Talk"))
+        XCTAssertNil(PreviewModeRules.sceneLine(.meeting, meetingSeesProgram: false, sceneName: "Talk"))
     }
 
     // Spec: studio-recording R79.2 (owner, 2026-12-14: "why this padding"): nothing shared, your video is the whole

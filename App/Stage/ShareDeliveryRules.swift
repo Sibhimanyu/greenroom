@@ -19,7 +19,7 @@ enum ShareDelivery: String, CaseIterable, Identifiable, Codable {
     var title: String {
         switch self {
         case .asShare: return "As a share"
-        case .inMyVideo: return "In my video"
+        case .inMyVideo: return "My scene"   // R136: was "In my video"
         }
     }
 
@@ -27,7 +27,7 @@ enum ShareDelivery: String, CaseIterable, Identifiable, Codable {
     var detail: String {
         switch self {
         case .asShare: return "Sharp, full size. Zoom shows it as a share."
-        case .inMyVideo: return "Your screen and you in one picture, as you lay it out. Softer text."
+        case .inMyVideo: return "Everyone gets the same picture as the recording. Softer text."
         }
     }
 
@@ -126,7 +126,7 @@ enum ShareDeliveryRules {
     // MARK: Words (R69.2, R69.3, R69.4)
 
     static let rowTitle = "How everyone sees it"
-    static let chipValue = "In my video"
+    static let chipValue = ShareDelivery.inMyVideo.title
     static let onAirLabel = "On air to everyone"
     static let cameraCaption = "The meeting sees your scene, with your screen in it."
 
@@ -165,7 +165,7 @@ enum ShareDeliveryRules {
     static func sizeLine(width: Int, height: Int) -> String {
         let name = height >= 1080 ? "1080p" : height >= 720 ? "720p" : "\(height)p"
         let note = height >= 1080 ? "" : height >= 720 ? " Zoom did not offer 1080p for this account or meeting." : " Zoom offered less than 720p, so shared text will be soft."
-        return "In my video: the meeting gets \(width)x\(height) (\(name)).\(note)"
+        return "My scene: the meeting gets \(width)x\(height) (\(name)).\(note)"
     }
 
     // MARK: Mixing sound into the microphone (R69.5)

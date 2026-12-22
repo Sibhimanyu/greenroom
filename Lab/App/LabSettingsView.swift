@@ -1,12 +1,20 @@
 //
 //  LabSettingsView.swift
 //
-//  Settings (⌘,): what taking control opens, and what a recording keeps.
+//  Settings (⌘,): what taking control opens, the preview quality, the presets, and what a recording keeps.
 //
 import SwiftUI
 
+/// The preview quality choice, kept in UserDefaults.
+enum LabPreviewQuality: String, CaseIterable {
+    case auto, sharp, smooth
+    static let key = "labDefaultQuality"
+    var title: String { rawValue.capitalized }
+}
+
 struct LabSettingsView: View {
     @AppStorage(LabControlOpens.key) private var opens = LabControlOpens.fullScreen.rawValue
+    @AppStorage(LabPreviewQuality.key) private var quality = LabPreviewQuality.auto.rawValue
     @AppStorage(LabRecordingPrefs.recordCamera) private var recordCamera = true
     @AppStorage(LabRecordingPrefs.calibrateGaze) private var calibrateGaze = false
 
@@ -29,6 +37,24 @@ struct LabSettingsView: View {
                     Text("Press and release, or click outside the screen.")
                 }
             }
+            Section("Picture") {
+                LabeledContent {
+                    GreenroomSegmented("Preview quality",
+                                       selection: Binding(get: { LabPreviewQuality(rawValue: quality) ?? .auto }, set: { quality = $0.rawValue }),
+                                       options: LabPreviewQuality.allCases) { Text($0.title) }
+                        .fixedSize()
+                } label: {
+                    Text("Preview quality")
+                    Text("Grid previews stop when the window is hidden.")
+                }
+            }
+            Section("Presets") {
+                LabeledContent {
+                    Button("Add preset\u{2026}") {}.buttonStyle(.plain).foregroundStyle(.primary).unavailable(because: "Comes with Prepare for test")
+                } label: {
+                    Text("No presets yet")
+                }
+            }
             Section("Recording") {
                 Toggle("Record the camera", isOn: $recordCamera)
                 let gazeWhy = LabSessionRules.gazeBlockReason(recordCamera: recordCamera)
@@ -40,7 +66,7 @@ struct LabSettingsView: View {
         }
         .formStyle(.grouped)
         .tint(Brand.green)
-        .frame(width: 480)
+        .frame(width: 680)
         .fixedSize(horizontal: false, vertical: true)
     }
 }

@@ -28,6 +28,9 @@ const { sameHash } = require('./sealing');
 const { sessionKey } = require('./ledger-rules');
 const { findTeamSession } = require('./team');
 const { makeLifecycle } = require('./lifecycle');
+const { makeSessionAccess, normEmail: accessEmail } = require('./session-access');
+const SM = require('./share-mail');
+const PS = require('./package-state');
 
 const out = (status, body) => ({ status, body });
 const err = (status, error, extra = {}) => out(status, { error, ...extra });
@@ -53,7 +56,7 @@ function originOf(req) {
 
 // The inviter's own time zone, from the X-Time-Zone header the web pages and the Mac send (an IANA name; anything else reads as UTC in the mail).
 const zoneOf = (req) => ML.cleanZone(String(((req && req.headers) || {})['x-time-zone'] || ''));
-function makePlans({ hostUpdateRequired = async () => false, auth, libFor, joinInvited = null, crewFor = () => [], crewForShared = null, codeOfKey = () => '', joinPresenter = null, presenterCodeOfKey = () => '', mail = catalystMail, inviterMail = null, onInvitesChanged = null, mailFrom = () => process.env.MAIL_FROM || '', origin = originOf, clock = Date.now, randomBytes = crypto.randomBytes, lifecycle = makeLifecycle({ clock }) }) {
+function makePlans({ hostUpdateRequired = async () => false, auth, libFor, joinInvited = null, crewFor = () => [], crewForShared = null, codeOfKey = () => '', joinPresenter = null, presenterCodeOfKey = () => '', mail = catalystMail, inviterMail = null, onInvitesChanged = null, mailFrom = () => process.env.MAIL_FROM || '', origin = originOf, clock = Date.now, randomBytes = crypto.randomBytes, lifecycle = makeLifecycle({ clock }), accessFor = (lib) => makeSessionAccess({ lib }) }) {
   const live = (p) => p.state === 'live';
   // One-truth rule 1 (D2): a plan bound to a session reports the bound row's status, so a plan stored `live` whose row is not live reads `ended` or `notEnded`
   // here, at once, without waiting for any sweep. `settle` gives the plan the state a client draws; `effective` is the same for code that only needs the state.
@@ -65,7 +68,50 @@ function makePlans({ hostUpdateRequired = async () => false, auth, libFor, joinI
   async function settle(lib, plan, v, now) {
     const e = await effective(lib, plan, now);
     if (e.state !== plan.state) { v.state = e.state; v.stateWord = e.stateWord; }
+    if (R.isDeadPlan(e.state, false)) v.invites = R.markMissed(v.invites);   // I49
     return v;
+  }
+
+  // I49: what the session's recording lets the owner do for people who did not join. `recording`: {available, canShare} on the plan, and `recordingShared` on a
+  // missed invite whose email already has access to the saved session. The bound row is the newest library row of the plan's room; no row, not ended, or a cloud
+  // copy that is committed with no length (Not recorded) means nothing to share.
+  async function boundSession(lib, plan) {
+    if (!plan.session_key) return null;
+    return lifecycle.boundRow(await lib.select('LibSession', { session_key: plan.session_key }));
+  }
+  async function recordingAvailable(lib, row) {
+    if (!row || !(num(row.ended) > 0)) return false;
+    const pkg = (await lib.select('LibPackage', { session: String(row.id) }))[0];
+    return !(pkg && PS.isLive(pkg) && !(num(pkg.length_s) > 0));
+  }
+  async function enrich(lib, me, plan, v, now) {
+    if (!v.invites.some((i) => i.state === 'missed')) return v;
+    const row = await boundSession(lib, plan);
+    if (!row) return v;
+    const grant = me ? await accessFor(lib).grantFor(row, me) : null;
+    v.recording = { available: await recordingAvailable(lib, row), canShare: !!(grant && grant.canShare), sessionId: String(row.id) };
+    const have = new Set((await lib.select('LibAccess', { session: String(row.id) })).map((a) => a.email));
+    v.invites = v.invites.map((i) => (i.state === 'missed' && have.has(R.normEmail(i.email)) ? { ...i, recordingShared: true } : i));
+    return v;
+  }
+  // The recording lives with the saved session: the owner picks who gets it, one click, never automatically. Operator invites get Can edit, everyone else Can view.
+  async function shareRecording({ lib, me, plan, row, req, now }) {
+    const state = (await effective(lib, plan, now)).state;
+    const expired = plan.state === 'planned' && now > R.expiresAt(plan);
+    if (!R.isDeadPlan(state, expired) || row.state === 'joined' || row.state === 'revoked') return err(409, 'Only people who did not join can be sent the recording.');
+    const session = await boundSession(lib, plan);
+    if (!session || !(await recordingAvailable(lib, session))) return err(409, 'This session was not recorded.');
+    const access = accessFor(lib, req), grant = session ? await access.grantFor(session, me) : null;
+    if (!grant || !grant.canShare) return err(403, 'Only the host and people who can edit can share.');
+    const email = R.normEmail(row.email), mode = row.role === 'operator' ? 'edit' : 'view';
+    const had = (await lib.select('LibAccess', { session: String(session.id) })).some((a) => a.email === email);
+    if (had) return out(200, { ok: true, shared: true });
+    const r = await access.share(session, grant, email, mode);
+    if (r.status !== 200) return out(r.status, r.body);
+    let sent = { mail: 'failed' };
+    try { sent = await deliver({ req, me, to: email, what: 'share', content: SM.mailFor({ ownerName: me.name || me.email, title: session.title || plan.title || 'Untitled session', mode, link: SM.sessionLink(origin(req), session.id) }) }); } catch (e) { console.error('share mail not sent', e && e.message ? e.message : String(e)); }
+    changed(plan);
+    return out(200, { ok: true, shared: true, role: mode === 'edit' ? 'editor' : 'invited', delivery: SM.deliveryOf(email, sent, { from: mailFrom() }) });
   }
 
   // I36: the plan for its planner or its host (the host sees it and may start it, invite, resend and revoke; only the planner edits and cancels).
@@ -117,7 +163,9 @@ function makePlans({ hostUpdateRequired = async () => false, auth, libFor, joinI
     const p = R.publicPlan(plan, invites.filter((i) => i.state !== 'revoked'), links, namesOf(plan));
     const expired = plan.state === 'planned' && now > R.expiresAt(plan);
     p.stateWord = lifecycle.planOf(plan, null, now, expired).stateWord;
-    if (expired) { p.expired = true; p.invites = p.invites.map((i) => (i.state === 'pending' ? { ...i, state: 'expired' } : i)); }
+    p.invitedCount = invites.length;   // every invite the plan has had, withdrawn ones too (the page never says "Nobody was invited" over them)
+    if (expired) p.expired = true;
+    if (R.isDeadPlan(plan.state, expired)) p.invites = R.markMissed(p.invites);   // I49
     return p;
   }
 
@@ -169,7 +217,7 @@ function makePlans({ hostUpdateRequired = async () => false, auth, libFor, joinI
     if (query.upcoming === '1') rows = rows.filter((p) => eff.get(String(p.id)).state === 'live' || (p.state === 'planned' && now <= R.expiresAt(p)));   // I6
     rows.sort((a, b) => num(b.planned_at) - num(a.planned_at));
     const plans = [];
-    for (const p of rows.slice(0, 100)) plans.push(await settle(lib, p, view(p, await invitesOf(lib, p), now), now));
+    for (const p of rows.slice(0, 100)) plans.push(await enrich(lib, me, p, await settle(lib, p, view(p, await invitesOf(lib, p), now), now), now));
     return out(200, { plans, invitedTo: await invitedTo({ lib, me, now }), hosting: await hosting({ lib, me, now }) });
   }
   // The same three lists, for One Upcoming (upcoming.js): mine still to come or live, ones that name me Host, ones I am invited to.
@@ -209,12 +257,21 @@ function makePlans({ hostUpdateRequired = async () => false, auth, libFor, joinI
   }
 
   // The one way in (I17 to I23), for the link's token and for the signed-in person's own invite id.
-  async function admit({ lib, row, plan, me, headers, now, store }) {
+  async function admit({ lib, row, plan, me, headers, now, store, req }) {
     if (!(me.deviceId || fromOurPage(headers))) return err(403, 'forbidden');
     const state = R.stateFor(plan, row, now);
     // The knock offer in a wrong-email answer is for presenter invites only, and only while the presenter room is open (crew-signin-only.md).
     const d = R.joinDecision({ plan, invite: row, user: me, now, knockCode: state === 'live' && row.role === 'presenter' ? await presenterCodeOfKey(plan.session_key) : '' });
-    if (!d.ok) return out(d.status, d.body);
+    if (!d.ok) {
+      if (d.body.state !== 'ended') return out(d.status, d.body);
+      // I49: the session is over. Say who to ask, and link the recording when the owner shared it with this signed-in email.
+      let link = '';
+      try {
+        const session = await boundSession(lib, plan), email = R.normEmail(me.email);
+        if (session && email && (await lib.select('LibAccess', { session: String(session.id), email }))[0]) link = SM.sessionLink(origin(req), session.id);
+      } catch (_) { /* no link: the page says who to ask */ }
+      return out(d.status, { ...d.body, ownerName: plan.owner_name || '', ...(link ? { recordingLink: link } : {}) });
+    }
     if (await hostUpdateRequired(store, plan.session_key)) return out(409, { error: 'host_update_required', message: "The host's Greenroom app needs updating before this session can run." });
     if (row.role === 'presenter') {   // not crew: into the stage's presenter room like an allowed knock, no seat in the crew room
       if (!joinPresenter) return err(404, 'not found');
@@ -261,7 +318,7 @@ function makePlans({ hostUpdateRequired = async () => false, auth, libFor, joinI
   }
 
   async function invite({ lib, me, plan, body, req, now, asOp = false }) {
-    if (!(plan.state === 'planned' || live(plan))) return err(409, plan.state === 'canceled' ? 'This scheduled session was cancelled.' : 'This session has ended.');
+    if (!(plan.state === 'planned' || live(plan))) return err(409, plan.state === 'canceled' ? 'This scheduled session was cancelled.' : 'This session has ended.', { code: 'missed' });
     if (plan.state === 'planned' && now > R.expiresAt(plan)) return err(409, 'This scheduled session has expired.');
     const email = R.normEmail(body.email);
     if (!email) return err(400, 'That does not look like an email address.');
@@ -287,8 +344,9 @@ function makePlans({ hostUpdateRequired = async () => false, auth, libFor, joinI
 
   async function resend({ lib, me, plan, row, req, now }) {
     if (row.state === 'revoked') return err(409, 'That invite was withdrawn.');
-    if (plan.state === 'canceled' || plan.state === 'ended') return err(409, plan.state === 'canceled' ? 'This scheduled session was cancelled.' : 'This session has ended.');
-    if (plan.state === 'planned' && now > R.expiresAt(plan)) return err(409, 'This scheduled session has expired.');
+    if (['ended', 'notEnded'].includes((await effective(lib, plan, now)).state) && plan.state === 'live') return err(409, 'This session is over, so that invite can no longer be used.', { code: 'missed' });   // I49
+    if (plan.state === 'canceled' || plan.state === 'ended') return err(409, plan.state === 'canceled' ? 'This scheduled session was cancelled.' : 'This session has ended.', { code: 'missed' });
+    if (plan.state === 'planned' && now > R.expiresAt(plan)) return err(409, 'This scheduled session has expired.', { code: 'missed' });
     const wait = R.resendWait(row, now);   // I45
     if (wait > 0) return err(429, 'Sent a moment ago. You can send it again in ' + (wait === 1 ? '1 second.' : wait + ' seconds.'), { retryAfter: wait });
     const token = R.newToken(randomBytes);
@@ -327,7 +385,7 @@ function makePlans({ hostUpdateRequired = async () => false, auth, libFor, joinI
       const row = R.ID_RE.test(parts[1]) ? (await lib.select('CrewInvite', { id: parts[1] }))[0] : null;
       const plan = row ? (await lib.select('CrewPlan', { id: row.plan }))[0] : null;
       if (!row || !plan || R.normEmail(row.email) !== R.normEmail(me.email)) return err(404, 'not found');   // only the invited account sees it is there
-      return await admit({ lib, row, plan, me, headers, now, store });
+      return await admit({ lib, row, plan, me, headers, now, store, req });
     }
     if (parts[0] === 'invited' && parts.length === 3 && parts[2] === 'plan' && method === 'POST') {   // I42: the operator's console finds its plan from its own invite
       const row = R.ID_RE.test(parts[1]) ? (await lib.select('CrewInvite', { id: parts[1] }))[0] : null;
@@ -345,7 +403,7 @@ function makePlans({ hostUpdateRequired = async () => false, auth, libFor, joinI
     if (parts.length === 1) {
       if (method !== 'GET') return err(405, 'method not allowed');
       plan = await markHostSeen(lib, plan, me, now);
-      const rows = await invitesOf(lib, plan), v = view(plan, rows, now);
+      const rows = await invitesOf(lib, plan), v = await enrich(lib, asOp ? null : me, plan, await settle(lib, plan, view(plan, rows, now), now), now);
       // I46: one list for everyone who may see it: an operator sees every invite too (never a link), and `mine` says which ones they may resend or revoke (I42).
       if (asOp) v.invites = v.invites.map((i) => ({ ...i, mine: sentBy(rows.find((r) => String(r.id) === i.id) || {}, me) }));
       return out(200, { plan: v });
@@ -390,6 +448,7 @@ function makePlans({ hostUpdateRequired = async () => false, auth, libFor, joinI
       if (!row) return err(404, 'not found');
       if (asOp && !sentBy(row, me)) return err(403, 'You can only change invites you sent.');   // I42
       if (parts[3] === 'resend' && parts.length === 4) return await resend({ lib, me, plan, row, req, now });
+      if (parts[3] === 'share-recording' && parts.length === 4) return await shareRecording({ lib, me, plan, row, req, now });   // I49
       if (parts[3] === 'revoke' && parts.length === 4) { await lib.update('CrewInvite', row.id, { state: 'revoked' }); changed(plan); return out(200, { ok: true }); }   // I11
     }
     return err(404, 'not found');
@@ -410,7 +469,7 @@ function makePlans({ hostUpdateRequired = async () => false, auth, libFor, joinI
     if (!isJoin) return out(200, { state, title: plan.title, plannedAt: num(plan.planned_at), ownerName: plan.owner_name || '', role: row.role, emailHint: R.emailHint(row.email) });
     const me = await auth.userFor(req);
     if (!me) return err(401, 'Sign in first.');
-    return await admit({ lib, row, plan, me, headers, now, store });
+    return await admit({ lib, row, plan, me, headers, now, store, req });
   }
 
   async function handle({ method, path, req, headers = (req && req.headers) || {}, query = {}, body = {}, store = null, ip = 'unknown', limits = null, now = clock() }) {

@@ -247,4 +247,22 @@ final class CrewInviteRulesTests: XCTestCase {
         XCTAssertNil(R.sendResult([inv("sent"), inv("sent")], failed: 0))
         XCTAssertEqual(R.errorText(Data(#"{"error":"Sent a moment ago."}"#.utf8)), "Sent a moment ago.")
     }
+
+    func testMissedInvitesAreTheServersWordWithNoResend() {
+        let data = Data(#"{"id":"p","title":"T","plannedAt":1700000000000,"state":"ended","invites":[{"id":"1","email":"a@x.org","role":"operator","state":"missed"},{"id":"2","email":"b@x.org","role":"moderator","state":"missed","recordingShared":true},{"id":"3","email":"c@x.org","role":"moderator","state":"joined"}],"recording":{"available":true,"canShare":true}}"#.utf8)
+        let p = R.plan(from: (try! JSONSerialization.jsonObject(with: data)) as! [String: Any])!
+        let a = p.invites[0], b = p.invites[1], c = p.invites[2]
+        XCTAssertEqual(R.stateWords(a), "Didn\u{2019}t join")
+        XCTAssertEqual(R.stateWords(b), "Recording shared")
+        XCTAssertFalse(R.canResend(a))
+        XCTAssertEqual(R.missedInvites(p.invites).count, 2)
+        XCTAssertEqual(R.pendingInvites(p.invites).map(\.id), ["3"])
+        XCTAssertTrue(R.active(p.invites).map(\.id) == ["3"])
+        XCTAssertTrue(R.canShareRecording(a, p.recording))
+        XCTAssertFalse(R.canShareRecording(b, p.recording))   // already shared
+        XCTAssertFalse(R.canShareRecording(c, p.recording))   // joined
+        XCTAssertFalse(R.canShareRecording(a, R.Recording(available: false, canShare: true)))   // not recorded
+        XCTAssertFalse(R.canShareRecording(a, R.Recording(available: true, canShare: false)))   // not the owner
+        XCTAssertFalse(R.canShareRecording(a, nil))
+    }
 }

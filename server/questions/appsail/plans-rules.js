@@ -137,6 +137,10 @@ const resendWait = (row, now) => {
   return at > 0 && now - at < RESEND_COOLDOWN_MS ? Math.max(1, Math.ceil((at + RESEND_COOLDOWN_MS - now) / 1000)) : 0;
 };
 
+// I49: an invite nobody used on a plan that is over (ended, cancelled, or past its seven days) is `missed` ("Didn't join"). The server says it; clients draw it.
+const isDeadPlan = (planState, expired) => planState === 'ended' || planState === 'notEnded' || planState === 'canceled' || !!expired;
+const markMissed = (invites) => invites.map((i) => (i.state === 'pending' || i.state === 'expired' ? { ...i, state: 'missed' } : i));
+
 const mailState = (v) => (v === 'sent' || v === 'failed' || v === 'needs_mail' ? v : 'not_set_up');
 // What a route says about one invite. `live` (a plan that is running) adds the state words the Mac shows ("joined").
 function publicInvite(row, { link = null, mailFrom = '', by = '' } = {}) {
@@ -217,5 +221,5 @@ module.exports = {
   hostFirstOpen, DOWNLOAD_URL, ROLES_IN_WORDS,
   DAY, EXPIRY_MS, MAX_AHEAD_MS, TITLE_MAX, MAX_OPEN_PLANS, MAX_INVITES, ROLES, PLAN_STATES, ID_RE, EMAIL_RE,
   cleanTitle, cleanPlannedAt, normEmail, isRole, emailHint, newToken, hashToken, isToken, linkFor, expiresAt, stateFor, canStart, canCancel,
-  joinDecision, cleanHost, isHost, isPlanner, isOperatorInvite, hostMailFor, wasRemoved, REMOVED, countdown, publicInvite, publicPlan, mailFor, whenText, RESEND_COOLDOWN_MS, resendWait,
+  isDeadPlan, markMissed, joinDecision, cleanHost, isHost, isPlanner, isOperatorInvite, hostMailFor, wasRemoved, REMOVED, countdown, publicInvite, publicPlan, mailFor, whenText, RESEND_COOLDOWN_MS, resendWait,
 };

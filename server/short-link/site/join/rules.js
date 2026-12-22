@@ -20,14 +20,17 @@
   R.plain = (state) => ({
     planned: { title: "Not started yet", lede: "This page opens by itself when the host starts the session. You can leave it open.", tone: "wait", wait: true },
     live: { title: "You are invited", lede: "", tone: "ok" },
-    ended: { title: "This session has ended", lede: "The host ended it, so this invite is used up. Ask the host to schedule another one.", tone: "closed" },
-    canceled: { title: "This scheduled session was cancelled", lede: "The host cancelled it, so this invite no longer works.", tone: "closed" },
-    expired: { title: "This invite has expired", lede: "Invites last for 7 days after the day it was scheduled. Ask the host for a new one.", tone: "closed" },
+    ended: { title: "This session ended before you joined.", lede: "The host ended it, so this invite is used up.", tone: "closed" },
+    canceled: { title: "This session was cancelled", lede: "The host cancelled it, so it never took place and this invite no longer works.", tone: "closed" },
+    expired: { title: "This session never took place", lede: "It was not started within 7 days of its date, so this invite no longer works. Ask the host for a new one.", tone: "closed" },
     revoked: { title: "This invite was withdrawn", lede: "The host took it back. Ask the host if you should have one.", tone: "closed" },
     missing: { title: "This link does not work", lede: "It may be mistyped or an older link. Ask the host to send it again.", tone: "closed" },
   }[state] || { title: "This link does not work", lede: "Ask the host to send it again.", tone: "closed" });
   R.CLOSED = ["ended", "canceled", "expired", "revoked", "missing"];
+  // After the end: the way to the recording when the owner shared it with this signed-in email, else who to ask (I49).
+  R.afterEnd = (info) => (info && info.state === "ended" ? (info.recordingLink ? { href: info.recordingLink, text: "Open the recording" } : { text: info.ownerName ? "Ask " + info.ownerName + " for the recording." : "Ask the host for the recording." }) : null);
   R.next = (info, me) => {
+    if (info && info.state === "ended" && !info.recordingLink && !info.checked && me && me.signedIn) return "join";   // signed in: the join answer says whether the recording was shared
     if (!info || R.CLOSED.includes(info.state)) return "show";
     if (info.state === "planned") return "wait";
     return me && me.signedIn ? "join" : "signin";

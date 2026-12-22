@@ -24,8 +24,8 @@ test('every state has words, none with an em dash', () => {
   }
   assert.equal(J.plain('planned').title, 'Not started yet');
   assert.equal(J.plain('planned').wait, true);
-  assert.equal(J.plain('ended').title, 'This session has ended');
-  assert.equal(J.plain('canceled').title, 'This scheduled session was cancelled');
+  assert.equal(J.plain('ended').title, 'This session ended before you joined.');
+  assert.equal(J.plain('canceled').title, 'This session was cancelled');
 });
 
 test('what the page does next', () => {
@@ -33,7 +33,10 @@ test('what the page does next', () => {
   assert.equal(J.next({ state: 'live' }, { signedIn: false }), 'signin');
   assert.equal(J.next({ state: 'live' }, null), 'signin');
   assert.equal(J.next({ state: 'live' }, { signedIn: true }), 'join');
-  for (const s of J.CLOSED) assert.equal(J.next({ state: s }, { signedIn: true }), 'show');
+  for (const s of J.CLOSED.filter((x) => x !== 'ended')) assert.equal(J.next({ state: s }, { signedIn: true }), 'show');
+  assert.equal(J.next({ state: 'ended' }, { signedIn: true }), 'join');   // signed in: the join answer says whether the recording was shared
+  assert.equal(J.next({ state: 'ended', checked: true }, { signedIn: true }), 'show');
+  assert.equal(J.next({ state: 'ended' }, { signedIn: false }), 'show');
   assert.equal(J.next(null, null), 'show');
   assert.equal(J.POLL_MS, 15000);
 });
@@ -59,4 +62,13 @@ test('demo states exist on localhost only', () => {
   assert.equal(J.demoState('127.0.0.1', '#demo=wrong'), 'wrong');
   assert.equal(J.demoState('localhost', '#demo=bogus'), '');
   assert.equal(J.demoState('greenroom.catalystappsail.in', '#demo=planned'), '');
+});
+
+test('I49 after the end: the recording link when shared, else who to ask; cancelled and never-started have their own sentences', () => {
+  assert.deepEqual(J.afterEnd({ state: 'ended', recordingLink: '/app/session/?id=5' }), { href: '/app/session/?id=5', text: 'Open the recording' });
+  assert.deepEqual(J.afterEnd({ state: 'ended', ownerName: 'Ada Lovelace' }), { text: 'Ask Ada Lovelace for the recording.' });
+  assert.equal(J.afterEnd({ state: 'ended' }).text, 'Ask the host for the recording.');
+  assert.equal(J.afterEnd({ state: 'canceled', ownerName: 'Ada' }), null);
+  assert.equal(J.plain('canceled').title, 'This session was cancelled');
+  assert.equal(J.plain('expired').title, 'This session never took place');
 });

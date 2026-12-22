@@ -58,6 +58,8 @@
     if (!list.length) return "Nobody invited yet";
     return list.length + " invited" + (joined ? ", " + joined + " joined" : "");
   };
+  // The line for a plan with nothing to list: counts every invite the plan ever had (`invitedCount`), so "Nobody was invited." never shows for a plan that had some.
+  R.nobodyWords = (p, canInvite) => (p && p.invitedCount > 0 ? "The invites for this session were withdrawn." : canInvite ? "Nobody invited yet. Invite the people who will run this with you." : "Nobody was invited.");
   // What a plan's actions are: a planned one can be invited to, renamed and cancelled; a live one only invited to; an ended or cancelled one nothing.
   R.planActions = (p) => p.hostingFor ? { invite: (p.state === "planned" && !p.expired) || p.state === "live", cancel: false, edit: false } : ({ invite: (p.state === "planned" && !p.expired) || p.state === "live", cancel: p.state === "planned", edit: p.state === "planned" });
   // "Host: Meera" on the planner's card (the name, else the start of the email); "" when the planner hosts.

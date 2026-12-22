@@ -190,6 +190,7 @@ struct PlanSessionLiveSheet: View {
                          rename: { title, date in Task { if let p = savedID { _ = await client.rename(p, title: title, at: date) } } },
                          cancelPlan: { p in Task { _ = await client.cancel(p.id) } },
                          signIn: { account.signIn() }, done: done)
+            .sharingRecording { i in Task { if let p = savedID { _ = await client.shareRecording(planID: p, inviteID: i.id) } } }
             .task { await client.refresh() }
     }
 

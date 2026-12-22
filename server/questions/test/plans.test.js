@@ -86,7 +86,7 @@ test('I1 I2 I6 a plan: made, listed for its owner only, upcoming leaves out the 
   const c = await setup();
   const made = await c.pcall(ADA, 'POST', '/api/plans', { title: '  Optics  ', plannedAt: c.T + 3600000 });
   assert.equal(made.status, 200);
-  assert.deepEqual({ ...made.body.plan, id: 'x' }, { id: 'x', title: 'Optics', plannedAt: c.T + 3600000, state: 'planned', stateWord: '', host: null, invites: [] });
+  assert.deepEqual({ ...made.body.plan, id: 'x' }, { id: 'x', title: 'Optics', plannedAt: c.T + 3600000, state: 'planned', stateWord: '', host: null, invites: [], invitedCount: 0 });
   const mine = await c.pcall(ADA, 'GET', '/api/plans');
   assert.equal(mine.body.plans.length, 1);
   assert.equal((await c.pcall(MAYA, 'GET', '/api/plans')).body.plans.length, 0);
@@ -325,7 +325,7 @@ test('I16 expiry: seven days after the plan\'s date the link says expired and th
   assert.equal(start.status, 409);
   assert.equal((await c.pcall(ADA, 'POST', `/api/plans/${p.id}/invites`, { email: 'x@y.org' }, { now: late })).status, 409);
   const listed = (await c.pcall(ADA, 'GET', '/api/plans', {}, { now: late })).body.plans[0];
-  assert.equal(listed.expired, true); assert.equal(listed.invites[0].state, 'expired');
+  assert.equal(listed.expired, true); assert.equal(listed.invites[0].state, 'missed');   // I49
 });
 
 test('I29 End session ends the plan; the link then says the session has ended', async () => {
@@ -894,6 +894,126 @@ test('I46 every change to an invite pushes "invites changed" for the live room, 
   assert.equal(c.pushed.length, 6);   // withdrawn
   await c.plans.onRemoved({ lib: c.lib, key, user: { email: 'maya@zoho.com' } });
   assert.equal(c.pushed.length, 7);   // the host removed a joined person
+});
+
+// ---- I49 missed invites: "Didn't join", Share recording, the join page after the end
+async function endedWith(c, ...emails) {
+  const room = await c.startRoom();
+  const invs = [];
+  for (const [email, role] of emails) invs.push(await c.invite(room.id, email, role));
+  const started = c.T - 600000;
+  await c.lcall(ADA, 'POST', '/api/library/sessions', { code: c.aud, title: 'Optics', started }, { ...PAGE, ...c.mac });
+  await c.lcall(ADA, 'POST', '/api/library/sessions', { code: c.aud, title: 'Optics', started, ended: c.T }, { ...PAGE, ...c.mac });
+  return { room, invs, row: (await c.lib.select('LibSession', {}))[0] };
+}
+const planOf = async (c, id) => (await c.pcall(ADA, 'GET', `/api/plans/${id}`)).body.plan;
+
+test('I49 missed state per plan state: ended, cancelled and past seven days say missed; joined stays joined; revoked is gone; a live plan stays pending', async () => {
+  const c = await setup();
+  // live: pending
+  const room = await c.startRoom();
+  const a = await c.invite(room.id, 'maya@zoho.com', 'moderator'), b = await c.invite(room.id, 'raj@zoho.com', 'moderator'), g = await c.invite(room.id, 'gone@zoho.com', 'moderator');
+  await join(c, MAYA, c.tokenOf(a.link));
+  await c.pcall(ADA, 'POST', `/api/plans/${room.id}/invites/${g.id}/revoke`);
+  let p = await planOf(c, room.id);
+  assert.deepEqual(p.invites.map((i) => i.state).sort(), ['joined', 'pending']);
+  // ended
+  const started = c.T - 600000;
+  await c.lcall(ADA, 'POST', '/api/library/sessions', { code: c.aud, title: 'Optics', started }, { ...PAGE, ...c.mac });
+  await c.lcall(ADA, 'POST', '/api/library/sessions', { code: c.aud, title: 'Optics', started, ended: c.T }, { ...PAGE, ...c.mac });
+  p = await planOf(c, room.id);
+  assert.equal(p.state, 'ended');
+  assert.deepEqual(p.invites.map((i) => [i.email, i.state]).sort(), [['maya@zoho.com', 'joined'], ['raj@zoho.com', 'missed']]);
+  assert.equal(p.invitedCount, 3);
+  // cancelled
+  const pl = (await c.pcall(ADA, 'POST', '/api/plans', { title: 'Later', plannedAt: c.T + 3600000 })).body.plan;
+  await c.invite(pl.id, 'x@zoho.com', 'moderator');
+  assert.equal((await planOf(c, pl.id)).invites[0].state, 'pending');
+  await c.pcall(ADA, 'POST', `/api/plans/${pl.id}/cancel`);
+  assert.equal((await planOf(c, pl.id)).invites[0].state, 'missed');
+  // never started, past seven days
+  const old = (await c.pcall(ADA, 'POST', '/api/plans', { title: 'Old', plannedAt: c.T })).body.plan;
+  await c.invite(old.id, 'y@zoho.com', 'moderator');
+  const late = (await c.pcall(ADA, 'GET', `/api/plans/${old.id}`, {}, { now: c.T + 7 * R.DAY + 1 })).body.plan;
+  assert.equal(late.invites[0].state, 'missed');
+  void b;
+});
+
+test('I49 resend is refused for a missed invite (409, plain words); remove is a plain revoke with no mail', async () => {
+  const c = await setup();
+  const { room, invs } = await endedWith(c, ['raj@zoho.com', 'moderator']);
+  const before = c.mails.length;
+  const r = await c.pcall(ADA, 'POST', `/api/plans/${room.id}/invites/${invs[0].id}/resend`);
+  assert.equal(r.status, 409); assert.equal(r.body.code, 'missed'); assert.ok(!/[\u2014\u2013]/.test(r.body.error));
+  assert.equal(c.mails.length, before);
+  const rm = await c.pcall(ADA, 'POST', `/api/plans/${room.id}/invites/${invs[0].id}/revoke`);
+  assert.equal(rm.status, 200); assert.equal(c.mails.length, before);
+  const p = await planOf(c, room.id);
+  assert.deepEqual(p.invites, []); assert.equal(p.invitedCount, 1);   // gone from the list, but the plan had invites: never "Nobody was invited"
+});
+
+test('I49 Share recording: operator invite gets Can edit, moderator and presenter Can view, the share email goes, the row says shared', async () => {
+  const c = await setup();
+  const { room, invs, row } = await endedWith(c, ['op@zoho.com', 'operator'], ['mod@zoho.com', 'moderator'], ['pre@zoho.com', 'presenter']);
+  let p = await planOf(c, room.id);
+  assert.deepEqual(p.recording, { available: true, canShare: true, sessionId: String(row.id) });
+  assert.ok(p.invites.every((i) => i.state === 'missed' && !i.recordingShared));
+  const mailsBefore = c.mails.length;
+  for (const i of invs) { const r = await c.pcall(ADA, 'POST', `/api/plans/${room.id}/invites/${i.id}/share-recording`); assert.equal(r.status, 200, JSON.stringify(r.body)); assert.match(r.body.delivery.mail, /^sent/); }
+  const acc = await c.lib.select('LibAccess', { session: row.id });
+  const role = (e) => acc.find((a) => a.email === e).role;
+  assert.equal(role('op@zoho.com'), 'editor'); assert.equal(role('mod@zoho.com'), 'invited'); assert.equal(role('pre@zoho.com'), 'invited');
+  assert.equal(c.mails.length, mailsBefore + 3);
+  assert.ok(c.mails[c.mails.length - 1].html.includes('/app/session/?id=' + row.id));
+  p = await planOf(c, room.id);
+  assert.ok(p.invites.every((i) => i.recordingShared));
+  assert.ok(c.pushed !== undefined);
+  // again: no second mail
+  const again = await c.pcall(ADA, 'POST', `/api/plans/${room.id}/invites/${invs[0].id}/share-recording`);
+  assert.equal(again.status, 200); assert.equal(c.mails.length, mailsBefore + 3);
+});
+
+test('I49 Share recording is hidden and refused when not recorded, not over, joined, or not the owner', async () => {
+  const c = await setup();
+  const { room, invs, row } = await endedWith(c, ['raj@zoho.com', 'moderator'], ['maya@zoho.com', 'moderator']);
+  await c.lib.insert('LibPackage', { session: String(row.id), state: 'ready', committed: 5, length_s: 0, folder_id: 'f' });   // a committed copy with no video: Not recorded
+  const p = await planOf(c, room.id);
+  assert.equal(p.recording.available, false);
+  const r = await c.pcall(ADA, 'POST', `/api/plans/${room.id}/invites/${invs[0].id}/share-recording`);
+  assert.equal(r.status, 409); assert.equal(r.body.error, 'This session was not recorded.');
+  assert.equal((await c.lib.select('LibAccess', { session: row.id })).length, 1);   // only the owner row
+  // a live plan: nothing to share yet
+  const c2 = await setup();
+  const room2 = await c2.startRoom(); const i2 = await c2.invite(room2.id, 'raj@zoho.com', 'moderator');
+  assert.equal((await c2.pcall(ADA, 'POST', `/api/plans/${room2.id}/invites/${i2.id}/share-recording`)).status, 409);
+  assert.equal((await planOf(c2, room2.id)).recording, undefined);
+  // someone who is not the plan's owner never reaches it
+  const c3 = await setup();
+  const e3 = await endedWith(c3, ['raj@zoho.com', 'moderator']);
+  assert.equal((await c3.pcall(MAYA, 'POST', `/api/plans/${e3.room.id}/invites/${e3.invs[0].id}/share-recording`)).status, 404);
+});
+
+test('I49 a joined invite cannot be sent the recording through this route', async () => {
+  const c = await setup();
+  const room = await c.startRoom();
+  const a = await c.invite(room.id, 'maya@zoho.com', 'moderator');
+  await join(c, MAYA, c.tokenOf(a.link));
+  const started = c.T - 600000;
+  await c.lcall(ADA, 'POST', '/api/library/sessions', { code: c.aud, title: 'Optics', started, ended: c.T }, { ...PAGE, ...c.mac });
+  assert.equal((await c.pcall(ADA, 'POST', `/api/plans/${room.id}/invites/${a.id}/share-recording`)).status, 409);
+});
+
+test('I49 the link after the end names the owner, or links the recording when shared with the signed-in email', async () => {
+  const c = await setup();
+  const { room, invs, row } = await endedWith(c, ['raj@zoho.com', 'moderator']);
+  const tok = c.tokenOf(invs[0].link);
+  let j = await join(c, RAJ, tok);
+  assert.equal(j.status, 409); assert.equal(j.body.state, 'ended'); assert.equal(j.body.ownerName, 'Ada Lovelace'); assert.equal(j.body.recordingLink, undefined);
+  await c.pcall(ADA, 'POST', `/api/plans/${room.id}/invites/${invs[0].id}/share-recording`);
+  j = await join(c, RAJ, tok);
+  assert.equal(j.status, 409); assert.ok(j.body.recordingLink.endsWith('/app/session/?id=' + row.id));
+  assert.equal((await join(c, MAYA, tok)).body.recordingLink, undefined);   // another account: no link
+  assert.equal((await look(c, tok)).body.ownerName, 'Ada Lovelace');
 });
 
 // ---- the zone the mail speaks in, and "Not opened yet" for the host

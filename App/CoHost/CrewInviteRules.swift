@@ -32,6 +32,14 @@ enum CrewInviteRules {
         /// When the email last left (the service's `sentAt`), and who sent the invite ("by Ravi"). Both only when the service said.
         var sentAt: Date? = nil
         var by: String? = nil
+        /// `missed` ("Didn't join"): the session is over and nobody used the invite. Only the service decides it. True once the owner shared the recording with this person.
+        var recordingShared = false
+    }
+
+    /// What the service says the plan's recording lets this account do for people who did not join.
+    struct Recording: Equatable {
+        var available: Bool
+        var canShare: Bool
     }
 
     struct Plan: Equatable, Identifiable {
@@ -54,6 +62,7 @@ enum CrewInviteRules {
         var hostingFor: String?
         /// The service's own answer to "may this account start it" (hosting plans say `canStart`).
         var serviceCanStart: Bool?
+        var recording: Recording?
     }
 
     struct Host: Equatable {
@@ -126,6 +135,7 @@ enum CrewInviteRules {
         var plan = Plan(id: id, title: string(o["title"]) ?? "", plannedAt: date(o["plannedAt"] ?? o["planned_at"]) ?? Date(timeIntervalSince1970: 0),
                         state: normalizedState(string(o["state"])), sessionCode: string(o["sessionCode"] ?? o["session_code"]), invites: invites)
         plan.expired = (o["expired"] as? Bool) == true
+        if let r = o["recording"] as? [String: Any] { plan.recording = Recording(available: (r["available"] as? Bool) == true, canShare: (r["canShare"] as? Bool) == true) }
         if let h = o["host"] as? [String: Any], let email = string(h["email"]) { plan.host = Host(email: email.lowercased(), name: string(h["name"]) ?? "") }
         plan.hostSeenAt = date(o["hostSeenAt"])
         // `invitedTo` as an object ({role, ownerName}) or a flag beside `role` and `ownerName`/`owner`.
@@ -143,7 +153,7 @@ enum CrewInviteRules {
         let role = normalizedRole(string(o["role"]))
         return Invite(id: id, email: email, role: role, state: string(o["state"]) ?? "pending",
                       mail: string(o["mail"] ?? o["mailState"] ?? o["mail_state"]), link: string(o["link"]), name: string(o["name"]), mailFrom: string(o["mailFrom"]),
-                      sentAt: date(o["sentAt"]), by: string(o["by"]))
+                      sentAt: date(o["sentAt"]), by: string(o["by"]), recordingShared: (o["recordingShared"] as? Bool) == true)
     }
 
     /// A plan the account hosts but did not plan: `{id, title, plannedAt, state, ownerName, invites, canStart}`.
@@ -355,6 +365,7 @@ enum CrewInviteRules {
         case "joined": return "Joined"
         case "revoked": return "Revoked"
         case "expired": return "Expired"
+        case "missed": return i.recordingShared ? "Recording shared" : "Didn\u{2019}t join"
         default:
             switch i.mail {
             case "not_set_up", "needs_mail", "failed": return "Email not sent"
@@ -399,6 +410,15 @@ enum CrewInviteRules {
     static func canCopyLink(_ i: Invite) -> Bool { i.state == "pending" && !(i.link ?? "").isEmpty }
     static func canResend(_ i: Invite) -> Bool { i.state == "pending" || i.state == "expired" }
     static func canRevoke(_ i: Invite) -> Bool { i.state == "pending" || i.state == "joined" }
+    /// The "Didn't join" rows: the session is over and nobody used the invite (the service says `missed`; no Resend).
+    static let missedHeader = "Didn\u{2019}t join"
+    static let shareRecordingTitle = "Share recording"
+    static let removeTitle = "Remove"
+    static func isMissed(_ i: Invite) -> Bool { i.state == "missed" }
+    static func pendingInvites(_ invites: [Invite]) -> [Invite] { invites.filter { !isMissed($0) } }
+    static func missedInvites(_ invites: [Invite]) -> [Invite] { invites.filter(isMissed) }
+    /// Share recording: only for the owner (canShare), only with a recording, only until it is shared. Never automatic.
+    static func canShareRecording(_ i: Invite, _ r: Recording?) -> Bool { isMissed(i) && !i.recordingShared && r?.available == true && r?.canShare == true }
 
     /// "Ravi · joined" in the console: a name or the address's first part, then the state.
     static func consoleLine(_ i: Invite) -> String {

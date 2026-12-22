@@ -37,3 +37,15 @@ test('I48 pending and joined are apart; revoked never shows', () => {
   assert.equal(W.initialsOf('ada.lovelace@x.org'), 'AL');
   assert.equal(W.initialsOf('maya@zoho.com'), 'MA');
 });
+
+test('I49 a "Didn\'t join" row: own group, no Resend, Share recording only for the owner with a recording that is not shared yet', () => {
+  assert.deepEqual(W.statusOf({ state: 'missed' }), { label: 'Didn\u2019t join', tone: 'plain' });
+  assert.deepEqual(W.statusOf({ state: 'missed', recordingShared: true }), { label: 'Recording shared', tone: 'ok' });
+  const g = W.split([{ state: 'pending' }, { state: 'expired' }, { state: 'joined' }, { state: 'missed' }]);
+  assert.equal(g.pending.length, 2); assert.equal(g.joined.length, 1); assert.equal(g.missed.length, 1);
+  assert.deepEqual(W.missedActions({ state: 'missed' }, { available: true, canShare: true }), { share: true, remove: true });
+  assert.equal(W.missedActions({ state: 'missed' }, { available: false, canShare: true }).share, false);   // not recorded
+  assert.equal(W.missedActions({ state: 'missed' }, { available: true, canShare: false }).share, false);
+  assert.equal(W.missedActions({ state: 'missed' }, null).share, false);
+  assert.equal(W.missedActions({ state: 'missed', recordingShared: true }, { available: true, canShare: true }).share, false);
+});

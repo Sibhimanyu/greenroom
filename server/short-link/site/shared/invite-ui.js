@@ -27,17 +27,20 @@
   // The status of one invite: { label, tone: ok | plain | warn }.
   const statusOf = (i) => {
     if (i.state === "joined") return { label: "Joined", tone: "ok" };
+    if (i.state === "missed") return i.recordingShared ? { label: "Recording shared", tone: "ok" } : { label: "Didn\u2019t join", tone: "plain" };   // I49: the server says missed
     if (i.state === "expired") return { label: "Expired", tone: "warn" };
     if (i.mail === "sent") return { label: "Invited \u00B7 not joined yet", tone: "plain" };
     return { label: "Email not sent", tone: "warn" };
   };
   // "sent 5 min ago · by Ravi"
   const metaLine = (i, now) => [i.sentAt > 0 ? "sent " + sentAgo(i.sentAt, now) : "", i.by ? "by " + i.by : ""].filter(Boolean).join(" \u00B7 ");
-  // Pending (not joined yet, or expired) apart from joined; revoked never come.
-  const split = (list) => ({ pending: (list || []).filter((i) => i && (i.state === "pending" || i.state === "expired")), joined: (list || []).filter((i) => i && i.state === "joined") });
+  // Pending (not joined yet, still usable) apart from joined and from "Didn't join" (the session is over, nobody used the invite); revoked never come.
+  const split = (list) => ({ pending: (list || []).filter((i) => i && (i.state === "pending" || i.state === "expired")), joined: (list || []).filter((i) => i && i.state === "joined"), missed: (list || []).filter((i) => i && i.state === "missed") });
+  // The actions a "Didn't join" row may offer: Share recording (the owner, a recording exists, not shared yet) and Remove. Never Resend.
+  const missedActions = (i, rec) => ({ share: !!(rec && rec.available && rec.canShare) && !i.recordingShared, remove: true });
   const initialsOf = (email) => { const t = String(email || "").split("@")[0].split(/[._\-+]+/).filter(Boolean); return (t[1] ? t[0][0] + t[1][0] : (t[0] || "?").slice(0, 2)).toUpperCase(); };
   const RESENT_MS = 3000;   // "Sent again" stays this long
-  const words = { ROLE_NAME, ROLE_HELP, roleName, roleHelp, defaultRole, resultLine, sentAgo, statusOf, metaLine, split, initialsOf, RESENT_MS };
+  const words = { missedActions, ROLE_NAME, ROLE_HELP, roleName, roleHelp, defaultRole, resultLine, sentAgo, statusOf, metaLine, split, initialsOf, RESENT_MS };
 
   const api = { words };
   if (typeof document !== "undefined") {
@@ -104,7 +107,7 @@
       return { form, focus: () => input.focus() };
     };
 
-    // ---- The pending list: one row per invite. opts: { invites, now(), canAct(i), resend(i) -> {status, body}, revoke(i) -> {status, body}, onChange(), buttons?, empty? }.
+    // ---- The pending list: one row per invite. opts: { invites, recording ({available, canShare}), shareRecording(i), now(), canAct(i), resend(i) -> {status, body}, revoke(i) -> {status, body}, onChange(), buttons?, empty? }.
     // Pending first (Resend, Revoke with a confirm), then Joined (no actions). Joined people leave Pending by themselves: the same list, read again.
     api.inviteRows = (opts) => {
       const c = Object.assign({}, DEF, opts.buttons || {}), now = opts.now ? opts.now() : Date.now(), g = split(opts.invites), only = opts.only || "";
@@ -115,6 +118,28 @@
           h("span", { class: "iu-av", "aria-hidden": "true" }, initialsOf(i.email)),
           h("div", { class: "iu-who" }, h("b", null, i.email), h("span", { class: "iu-meta" }, h("span", { class: "iu-chip" }, roleName(i.role)), h("span", { class: "iu-st " + st.tone }, st.label), meta ? h("span", { class: "iu-ago" }, meta) : null)),
           acts, say);
+        if (i.state === "missed") {
+          if (opts.canAct && !opts.canAct(i)) return li;
+          const a = missedActions(i, opts.recording);
+          if (a.share && opts.shareRecording) {
+            const sh = h("button", { type: "button", class: cls(c, c.small, c.primary) }, "Share recording");
+            sh.addEventListener("click", async () => {
+              sh.disabled = true; sh.textContent = "Sharing\u2026"; say.textContent = "";
+              const r = await opts.shareRecording(i);
+              if (r && r.status === 200) { if (opts.onChange) opts.onChange(); return; }
+              sh.disabled = false; sh.textContent = "Share recording"; say.textContent = (r && r.body && r.body.error) || "Couldn\u2019t share it."; say.className = "iu-say err";
+            });
+            acts.append(sh);
+          }
+          const rm = h("button", { type: "button", class: cls(c, c.small, c.ghost, "iu-revoke"), "aria-label": "Remove " + i.email + " from the list" }, "Remove");
+          rm.addEventListener("click", async () => {
+            rm.disabled = true; const r = await opts.revoke(i);
+            if (r && r.status === 200) { if (opts.onChange) opts.onChange(); return; }
+            rm.disabled = false; say.textContent = (r && r.body && r.body.error) || "Couldn\u2019t remove it."; say.className = "iu-say err";
+          });
+          acts.append(rm);
+          return li;
+        }
         if (i.state !== "joined" && (!opts.canAct || opts.canAct(i))) {
           const again = h("button", { type: "button", class: cls(c, c.small, c.ghost) }, "Resend");
           const out = h("button", { type: "button", class: cls(c, c.small, c.ghost, "iu-revoke"), "aria-label": "Withdraw the invite for " + i.email }, "Revoke");
@@ -142,8 +167,8 @@
         return li;
       };
       const group = (title, list) => list.length ? [h("h4", { class: "iu-grp" }, title + " (" + list.length + ")"), h("ul", { class: "iu-list" }, list.map(row))] : [];
-      const box = h("div", { class: "iu-rows" }, group("Pending", g.pending), only === "pending" ? [] : group("Joined", g.joined));
-      if (!g.pending.length && (only === "pending" || !g.joined.length) && opts.empty) box.append(h("p", { class: "iu-none" }, opts.empty));
+      const box = h("div", { class: "iu-rows" }, group("Pending", g.pending), only === "pending" ? [] : group("Joined", g.joined), group("Didn\u2019t join", g.missed));
+      if (!g.pending.length && !g.missed.length && (only === "pending" || !g.joined.length) && opts.empty) box.append(h("p", { class: "iu-none" }, opts.empty));
       return box;
     };
   }

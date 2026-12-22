@@ -41,6 +41,9 @@ struct CrewInviteList: View {
     var emptyLine = CrewInviteRules.nobodyInvited
     /// A small label above the list ("Crew", "Presenters"); nil for none.
     var header: String?
+    /// What the recording allows (the service's word) and the one click that shares it with a person who did not join; nil on screens with no such people.
+    var recording: CrewInviteRules.Recording?
+    var shareRecording: ((CrewInvite) -> Void)?
     @State private var confirming: String?
     @State private var sentAgain: String?
 
@@ -52,11 +55,47 @@ struct CrewInviteList: View {
             if invites.isEmpty {
                 Text(emptyLine).font(.system(size: 12)).foregroundStyle(.secondary).padding(.vertical, 6)
             }
-            ForEach(Array(invites.enumerated()), id: \.element.id) { n, invite in
+            let pending = CrewInviteRules.pendingInvites(invites), missed = CrewInviteRules.missedInvites(invites)
+            ForEach(Array(pending.enumerated()), id: \.element.id) { n, invite in
                 if n > 0 { Divider().opacity(0.5) }
                 row(invite).padding(.vertical, 8)
             }
+            if !missed.isEmpty {
+                Text(CrewInviteRules.missedHeader).font(.system(size: 12, weight: .semibold)).foregroundStyle(.secondary).padding(.top, 8).padding(.bottom, 2)
+                ForEach(Array(missed.enumerated()), id: \.element.id) { n, invite in
+                    if n > 0 { Divider().opacity(0.5) }
+                    missedRow(invite).padding(.vertical, 8)
+                }
+            }
         }
+    }
+
+    /// A "Didn't join" row: muted, no Resend. Share recording (when allowed) and Remove.
+    private func missedRow(_ i: CrewInvite) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            PersonAvatar(name: i.name, email: i.email, size: 28).opacity(0.5)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(i.email).font(.system(size: 13, weight: .medium)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                HStack(spacing: 4) {
+                    Text(CrewInviteRules.roleTitle(i.role))
+                    Text("\u{00B7}")
+                    Text(CrewInviteRules.stateWords(i)).foregroundStyle(i.recordingShared ? AnyShapeStyle(Brand.link) : AnyShapeStyle(.secondary))
+                }
+                .font(.system(size: 11)).foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 6)
+            HStack(spacing: 12) {
+                if CrewInviteRules.canShareRecording(i, recording), let shareRecording {
+                    InviteTextButton(title: CrewInviteRules.shareRecordingTitle, help: "Gives \(i.email) access to the recording and emails them.") { shareRecording(i) }
+                }
+                InviteTextButton(title: CrewInviteRules.removeTitle, quiet: true, help: "Takes this person off the list.") { revoke(i) }
+            }
+        }
+    }
+
+    /// The same list with the recording's share wired in.
+    func sharing(_ recording: CrewInviteRules.Recording?, _ share: @escaping (CrewInvite) -> Void) -> CrewInviteList {
+        var c = self; c.recording = recording; c.shareRecording = share; return c
     }
 
     private func row(_ i: CrewInvite) -> some View {
@@ -305,6 +344,9 @@ struct PlanSessionSheet: View {
     let cancelPlan: (CrewPlan) -> Void
     let signIn: () -> Void
     let done: () -> Void
+    /// Share the recording with a person who did not join (set with `.sharingRecording`); nothing happens until it is set.
+    private(set) var shareRecording: (CrewInvite) -> Void = { _ in }
+    func sharingRecording(_ f: @escaping (CrewInvite) -> Void) -> PlanSessionSheet { var c = self; c.shareRecording = f; return c }
 
     init(saved: CrewPlan? = nil, signedIn: Bool, links: [String: String] = [:], problem: String? = nil, notice: String? = nil, busy: Bool = false,
          copiedID: String? = nil, upcoming: [CrewPlan] = [], now: Date = Date(), title: String = "", date: Date? = nil, host: String = "", composerText: String = "",
@@ -430,9 +472,11 @@ struct PlanSessionSheet: View {
                 VStack(alignment: .leading, spacing: 10) {
                     CrewInviteList(invites: CrewInviteRules.crewInvites(plan.invites), links: links, copiedID: copiedID, copy: copy, resend: resend, revoke: revoke,
                                    header: presenters.isEmpty ? nil : CrewInviteRules.crewHeader)
+                        .sharing(plan.recording, shareRecording)
                     if !presenters.isEmpty {
                         CrewInviteList(invites: presenters, links: links, copiedID: copiedID, copy: copy, resend: resend, revoke: revoke,
                                        header: CrewInviteRules.presentersHeader)
+                            .sharing(plan.recording, shareRecording)
                     }
                 }
             }.frame(maxHeight: 200)

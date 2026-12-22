@@ -9,11 +9,11 @@ const crypto = require('node:crypto');
 const L = require('./ledger-rules');
 const SR = require('./section-rules');
 const TL = require('./timeline-rules');
+const { makeVisits, eventsOfVisit } = require('./visit-rules');   // a room's events are cut to this visit
 
 const out = (status, body) => ({ status, body });
 const err = (status, error, code) => out(status, code ? { error, code } : { error });
 const num = (v) => Number(v) || 0;
-const GRACE_MS = 10 * 60 * 1000;
 const NOT_READY = err(503, "Greenroom can't store sections right now. Try again in a moment.", 'not_ready');
 
 // The ledger key of a saved session (SC22): the row's own session_key, else the key of the room it was saved from, else x + the row id in base 36.
@@ -24,14 +24,16 @@ async function ledgerKeyOf({ store, row }) {
   if (/^[0-9]{1,20}$/.test(id)) return 'x' + BigInt(id).toString(36);
   return '';
 }
-// {key, events (every version of every event), recEvents, sections (resolved), recordingLength}. Throws when the store cannot be read.
-async function loadSectionData({ store, row }) {
+// {key, events (every version of every event of this visit), recEvents, sections (resolved), recordingLength, window}. Throws when the store cannot be read.
+// `lib` finds the room's other visits; without it nothing is cut.
+async function loadSectionData({ store, row, lib = null, now = Date.now() }) {
   const key = await ledgerKeyOf({ store, row });
-  const events = key && store && typeof store.listSessionEvents === 'function' ? await store.listSessionEvents(key) : [];
+  const window = await makeVisits(lib, now)(row);
+  const events = eventsOfVisit(key && store && typeof store.listSessionEvents === 'function' ? await store.listSessionEvents(key) : [], window, { capped: false });
   const recEvents = events.filter((e) => e.kind.startsWith('rec.'));
   const rec = TL.parseRecording(row.timeline);
   const recordingLength = rec && typeof rec.length === 'number' ? Math.round(rec.length * 1000) : null;
-  return { key, events, recEvents, recordingLength, sections: SR.resolveSections(events, recEvents, recordingLength) };
+  return { key, events, recEvents, recordingLength, window, sections: SR.resolveSections(events, recEvents, recordingLength) };
 }
 const clipRows = async (lib, row) => { try { return await lib.select('LibSectionClip', { session: String(row.id) }); } catch (_) { return []; } };
 
@@ -43,7 +45,7 @@ function makeLibrarySections({ appendSection = null, packages = null, clock = Da
   });
 
   async function get({ lib, row, grant, store, now }) {
-    const data = await loadSectionData({ store, row });
+    const data = await loadSectionData({ store, row, lib, now });
     const rows = await clipRows(lib, row);
     const only = grant.scoped ? grant.scope.sections : null;
     return out(200, { sections: views(data.sections, { grant, rows, now, only }), scope: grant.scoped ? grant.scope : { mode: 'whole' }, canEdit: grant.canEdit });
@@ -55,7 +57,7 @@ function makeLibrarySections({ appendSection = null, packages = null, clock = Da
     const v = SR.validateSectionBody(body);
     if (!v.ok) return err(400, v.error);
     const p = v.p;
-    const data = await loadSectionData({ store, row });
+    const data = await loadSectionData({ store, row, lib, now });
     const by = { id: String(me.userId), name: me.name || '', role: grant.isOwner ? 'owner' : 'editor' };
     const rows = await clipRows(lib, row);
     const reply = (status, ev, extra = {}) => {
@@ -71,6 +73,8 @@ function makeLibrarySections({ appendSection = null, packages = null, clock = Da
     const prev = SR.foldSections(data.events).find((e) => e.eid === eid) || null;
     const r = SR.applyAction({ p, prev, sections: data.sections, recEvents: data.recEvents, recordingLength: data.recordingLength, by, now, eid });
     if (!r.ok) return err(r.status, r.error);
+    // Added from the session page, after the visit: say which visit it is for (a later one of the same room may have started by now).
+    if (p.action === 'add') r.event.data = { ...r.event.data, sid: String(row.id) };
     let done;
     try { done = await appendSection({ key: data.key, store, ev: r.event, legacyCode: row.code || null }); } catch (_) { return NOT_READY; }
     if (done.memory) return NOT_READY;
@@ -86,18 +90,18 @@ function makeLibrarySections({ appendSection = null, packages = null, clock = Da
     }
     if (parts[0] === 'clips') {
       if (!packages || !packages.sectionClips) return err(404, 'not found');
-      return await packages.sectionClips(method, parts.slice(1), { ...ctx, resolve: async () => (await loadSectionData({ store: ctx.store, row: ctx.row })).sections });
+      return await packages.sectionClips(method, parts.slice(1), { ...ctx, resolve: async () => (await loadSectionData({ store: ctx.store, row: ctx.row, lib: ctx.lib, now: ctx.now })).sections });
     }
     return err(404, 'not found');
   }
 
   // The scope in a share body, checked against the sections that exist: {scope} (undefined = nothing to change) or {error: {status, body}}.
-  async function prepareScope({ row, body, store }) {
+  async function prepareScope({ lib, row, body, store, now }) {
     const first = SR.parseScope(body && body.scope);
     if (!first.ok) return { error: err(400, first.error) };
     if (!SR.isScoped(first.scope)) return { scope: first.scope };
     let known;
-    try { known = (await loadSectionData({ store, row })).sections.map((s) => s.id); } catch (_) { return { error: NOT_READY }; }
+    try { known = (await loadSectionData({ store, row, lib, now })).sections.map((s) => s.id); } catch (_) { return { error: NOT_READY }; }
     const sc = SR.parseScope(body.scope, known);
     return sc.ok ? { scope: sc.scope } : { error: err(400, sc.error) };
   }
@@ -106,11 +110,11 @@ function makeLibrarySections({ appendSection = null, packages = null, clock = Da
   // scoped reader when the sections cannot be read (library.js answers 503); for anyone else a failure only leaves the lane out.
   async function decorateDetail({ lib, body, row, grant, store, now }) {
     let data = null;
-    try { data = await loadSectionData({ store, row }); } catch (e) { if (grant.scoped) throw e; }
+    try { data = await loadSectionData({ store, row, lib, now }); } catch (e) { if (grant.scoped) throw e; }
     if (!data) return { ...body, sections: [], scope: { mode: 'whole' } };
     const rows = await clipRows(lib, row);
     if (!grant.scoped) return { ...body, sections: views(data.sections, { grant, rows, now }), scope: { mode: 'whole' } };
-    const from = num(row.started), to = (num(row.ended) || now) + GRACE_MS;
+    const { from, to } = data.window;
     let buckets = [];
     if (row.code && store && typeof store.listReactionBuckets === 'function') buckets = (await store.listReactionBuckets(row.code, from - 1)).filter((b) => b.t <= to);
     const cut = SR.scopeDetail(body, grant.scope, data.sections, { recEvents: data.recEvents, buckets, questionEvents: data.events.filter((e) => L.QUESTION_KINDS.includes(e.kind)) });
@@ -119,7 +123,7 @@ function makeLibrarySections({ appendSection = null, packages = null, clock = Da
   }
 
   // The list rows of sessions shared in part (scoped: Map of session id -> scope). Counts are within scope; part mode blanks the YouTube id and the picture.
-  async function decorateList({ rows, raw, scoped, store, now }) {
+  async function decorateList({ lib, rows, raw, scoped, store, now }) {
     for (const r of rows) {
       const scope = scoped.get(String(r.id));
       if (!scope) continue;
@@ -130,8 +134,8 @@ function makeLibrarySections({ appendSection = null, packages = null, clock = Da
       const row = raw.get(String(r.id));
       if (!row || !row.code || !store) continue;
       try {
-        const data = await loadSectionData({ store, row });
-        const from = num(row.started), to = (num(row.ended) || now) + GRACE_MS;
+        const data = await loadSectionData({ store, row, lib, now });
+        const { from, to } = data.window;
         const qs = typeof store.listQuestions === 'function' ? (await store.listQuestions(row.code, null, from)).filter((q) => q.created <= to && q.status !== 'hidden').map((q) => ({ id: q.id, at: q.created })) : [];
         const byId = new Map();
         if (typeof store.listCrewRecords === 'function') for (const it of await store.listCrewRecords(row.code)) { const x = it && it.record; if (x && (!byId.has(x.id) || L.seqCmp(byId.get(x.id).seq, x.seq) < 0)) byId.set(x.id, x); }

@@ -257,3 +257,49 @@ test('S3 the host is lost on an unscheduled session: it leaves the invitee\'s li
   h.advance(8 * DAY);
   assert.deepEqual(await upcoming(h, BOB), []);
 }));
+
+// ---- audit A3: a room stopped and started again within 10 minutes
+const question = (h, code, text) => h.fake.ds.table('Question').insertRow({ session_code: code, qbody: text, qname: 'Sam', votes: 0, status: 'shown', device_id: 'd1', created_ms: h.now() });
+const textsOf = async (h, id) => (await h.web(ADA).get(SAVE + '/' + id)).body.questions.map((q) => q.text);
+
+test('A3 the same room stopped and started again within 10 minutes: each visit shows only its own questions and timeline', () => withH(async (h) => {
+  const first = await h.macStart(ADA);
+  h.advance(MIN);
+  await question(h, first.code, 'during one');
+  h.advance(MIN);
+  await h.mac(ADA).post(SAVE + '/' + first.id + '/close', { ended: h.now() });
+  h.advance(2 * MIN);
+  await question(h, first.code, 'late for one');
+  h.advance(MIN);
+  const second = await h.mac(ADA).post(SAVE, { code: first.code, title: 'Again', started: h.now() }, first.hk);
+  assert.equal(second.status, 200, second.text);
+  assert.notEqual(second.body.id, first.id);
+  h.advance(MIN);
+  await question(h, first.code, 'during two');
+  for (const [id, cid, text] of [[first.id, 'c1', 'chat one'], [second.body.id, 'c2', 'chat two']]) {
+    const at = id === first.id ? first.started + 1000 : h.now();
+    const r = await h.mac(ADA).post(SAVE + '/' + id + '/event', { cid, kind: 'chat', at, data: { from: 'Sam', text } });
+    assert.equal(r.status, 201, r.text);
+  }
+  assert.deepEqual(await textsOf(h, first.id), ['during one', 'late for one']);
+  assert.deepEqual(await textsOf(h, second.body.id), ['during two']);
+  const chat = async (id) => (await h.web(ADA).get(SAVE + '/' + id)).body.chat.map((c) => c.text);
+  assert.deepEqual(await chat(first.id), ['chat one']);
+  assert.deepEqual(await chat(second.body.id), ['chat two']);
+  const added = await h.web(ADA).post(SAVE + '/' + first.id + '/sections', { action: 'add', cid: 'sec1', takeNo: 1, startMs: 0, name: 'Intro' });
+  assert.equal(added.status, 201, added.text);
+  const sections = async (id) => (await h.web(ADA).get(SAVE + '/' + id)).body.sections.map((x) => x.name);
+  assert.deepEqual(await sections(first.id), ['Intro'], 'added after the second visit began, still the first visit\'s');
+  assert.deepEqual(await sections(second.body.id), []);
+  const counts = Object.fromEntries((await listOf(h, ADA)).map((r) => [r.id, r.questionCount]));
+  assert.deepEqual([counts[first.id], counts[second.body.id]], [2, 1]);
+}));
+
+test('A3 with no next visit a late question still counts', () => withH(async (h) => {
+  const run = await h.macStart(ADA);
+  h.advance(MIN);
+  await h.macEnd(ADA, run);
+  h.advance(5 * MIN);
+  await question(h, run.code, 'after the end');
+  assert.deepEqual(await textsOf(h, run.id), ['after the end']);
+}));

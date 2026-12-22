@@ -31,7 +31,8 @@
 //   LibAccess also: scope ('' | 'sections'), section_ids (comma list), video_mode ('part' | 'whole') (sections.md SC12; missing columns fail closed, SC23)
 //   LibSectionClip (session, section, take_no, start_ms, end_ms, clip_start_ms, folder_id, file_id, name, size, length_ms, state, by_user, by_name, made, updated, done_bytes) and LibPackage.sections_folder: section clips (section-clips.js)
 //   LibGrant   (session, email, user_id, zoho_email, perm_id, state, code, tries, next_at, checked, updated)  WorkDrive edit grants (grants.js); rows say edit:{state,message}
-// Notes, questions and reactions are read from the questions tables by the session's code and its time window when the page asks;
+// Notes, questions and reactions are read from the questions tables by the session's code and its time window when the page asks (visit-rules.js: a
+// visit ends where the room's next visit starts);
 // private messages are cut down to the chats the reader was in (A6).
 const crypto = require('node:crypto');
 const { fromOurPage } = require('./auth');
@@ -46,13 +47,13 @@ const SR = require('./section-rules');
 const { seqCmp, sessionKey, isKey: isLedgerKey, QUESTION_KINDS: LEDGER_QUESTION_KINDS } = LR;
 const { makeLibrarySections, ledgerKeyOf } = require('./library-sections');   // sections.md: scope cuts, the sections routes
 const LS = require('./library-sync-rules');   // L13 to L24: rev, trash, purge, merge plan, cid cache
+const { GRACE_MS, makeVisits, eventsOfVisit } = require('./visit-rules');   // which items are this visit's, and not the next one's
 const { isKey } = require('./packages-rules');   // a seq is a decimal string (a ROWID is past 2^53)
 
 const MAX_CREW = 30;
 const MODES = ['meeting', 'stage', 'record'];   // LibSession.mode (one-truth.md Phase A)
 // A row's mode: the column, else what its shape says (a room is Stage; a Mac-only or package-only session is a plain recording).
 const modeOf = (row) => (MODES.includes(row.mode) ? row.mode : row.code ? 'stage' : 'record');
-const GRACE_MS = 10 * 60 * 1000;
 const COUNT_ROWS = 12;
 const NOT_RECORDED_ROWS = 40;
 const ID_RE = /^m?[0-9]{1,24}$/;
@@ -247,7 +248,7 @@ function makeLibrary({ hostUpdateRequired = async () => false, deliver = null, m
   // lengthSeconds of its video; none means none); the row then drops its `cloud` so it is not shown as a cloud copy. (2) No cloud copy at all: the
   // ledger is read (one lookup, the newest NOT_RECORDED_ROWS rows only) and a row whose ledger has events but no rec.start never had a take.
   // A row with neither answer (no ledger, copy still uploading) is left without the flag: unknown is not "not recorded".
-  async function markUnrecorded({ rows, raw, store, now }) {
+  async function markUnrecorded({ rows, raw, store, visitOf }) {
     let looked = 0;
     for (const r of rows) {
       if (!r.mine || !(r.ended > 0) || r.open || r.notEnded) continue;
@@ -258,7 +259,7 @@ function makeLibrary({ hostUpdateRequired = async () => false, deliver = null, m
       const row = raw.get(String(r.id));
       if (!row || looked >= NOT_RECORDED_ROWS) continue;
       looked++;
-      const events = await ledgerEvents({ store, row, from: num(row.started), to: (num(row.ended) || now) + GRACE_MS });
+      const events = await ledgerEvents({ store, window: await visitOf(row) });
       if (events.length && !events.some((e) => e.kind === 'rec.start')) r.recorded = false;
     }
   }
@@ -289,18 +290,19 @@ function makeLibrary({ hostUpdateRequired = async () => false, deliver = null, m
       const inv = (await lib.select('CrewInvite', { session: String(r.id) })).filter((i) => i.state !== 'revoked');
       if (inv.length || r.plannedAt) r.invites = SRL.applyInviteStates(inv.map((i) => ({ id: String(i.id), email: i.email, role: i.role, state: i.state === 'joined' ? 'joined' : 'pending' })), r.state);
     }
-    await markUnrecorded({ rows, raw, store, now });
+    const visitOf = makeVisits(lib, now);
+    await markUnrecorded({ rows, raw, store, visitOf });
     // The web app's cards show how many notes and questions a session has: counted for the newest few only (each count is a lookup).
     for (const r of rows.slice(0, COUNT_ROWS)) {
       const row = raw.get(String(r.id));
       if (!row || !row.code || !store) continue;
-      const from = num(row.started), to = (num(row.ended) || now) + GRACE_MS;
+      const { from, to } = await visitOf(row);
       try {
         if (typeof store.listQuestions === 'function') r.questionCount = (await store.listQuestions(row.code, null, from)).filter((q) => q.created <= to && q.status !== 'hidden').length;
         if (typeof store.listCrewRecords === 'function') r.noteCount = latest(await store.listCrewRecords(row.code)).filter((x) => x.kind === 'note' && !x.deleted && x.at >= from && x.at <= to).length;
       } catch (_) { /* a count that cannot be had is left out */ }
     }
-    if (scoped.size) await sec.decorateList({ rows, raw, scoped, store, now });
+    if (scoped.size) await sec.decorateList({ lib, rows, raw, scoped, store, now });
     return out(200, { sessions: rows });
   }
 
@@ -314,13 +316,14 @@ function makeLibrary({ hostUpdateRequired = async () => false, deliver = null, m
   // The question events of this session on the ledger (phase 2), or [] when there is no ledger for it (no room, no table, an older session).
   // The ledger is keyed by the session, not the room code: the row's own `session_key` when it has one, else the key of the room it was saved from
   // (a code is reused over time, so only events inside the session's own window count).
-  async function ledgerEvents({ store, row, from, to }) {
+  async function ledgerEvents({ store, window }) {
+    const row = window.row;
     if (!store || typeof store.listSessionEvents !== 'function') return [];
     try {
       const key = await ledgerKeyOf({ store, row });   // the room's key, or x + the row id for a session with none (SC22: a Meeting or Record session)
       if (!key || !isLedgerKey(key)) return [];
       const kinds = [...LEDGER_QUESTION_KINDS, ...LR.MAC_KINDS, 'rec.start', 'rec.pause', 'rec.resume', 'rec.stop'];
-      return TL.latestVersions((await store.listSessionEvents(key)).filter((e) => kinds.includes(e.kind) && e.at >= from - GRACE_MS && e.at <= to));
+      return TL.latestVersions(eventsOfVisit((await store.listSessionEvents(key)).filter((e) => kinds.includes(e.kind)), window));
     } catch (_) { return []; }
   }
 
@@ -334,7 +337,7 @@ function makeLibrary({ hostUpdateRequired = async () => false, deliver = null, m
 
   async function detail({ lib, access, copies, me, row, grant, store, now }) {
     const role = grant.role;
-    const from = num(row.started), to = (num(row.ended) || now) + GRACE_MS, code = row.code;
+    const window = await makeVisits(lib, now)(row), { from, to } = window, code = row.code;
     const crew = parseCrew(row.crew);
     const email = normEmail(me.email);
     // The chat ids the reader had: the host's is 'host'; a crew member's is the id the service gave them.
@@ -343,7 +346,7 @@ function makeLibrary({ hostUpdateRequired = async () => false, deliver = null, m
     const nameOf = (id) => (id === 'host' ? (row.owner_name || 'Host') : (crew.find((c) => c.id === id) || {}).name || 'Someone');
     const safe = async (fn, fallback) => { try { return await fn(); } catch (_) { return fallback; } };
     const noRoom = !code;   // a package-only session has no live room, so no questions, notes or reactions to look up
-    const events = await ledgerEvents({ store, row, from, to });   // a roomless session (Meeting, Record) keeps its chat, Zoom reactions and clips here too
+    const events = await ledgerEvents({ store, window });   // a roomless session (Meeting, Record) keeps its chat, Zoom reactions and clips here too
     const qEvent = new Map(events.filter((e) => e.kind === 'question' && e.data && e.data.qid != null).map((e) => [String(e.data.qid), e]));   // LT11: where in which take a question was asked
     const questions = noRoom ? [] : (await safe(() => store.listQuestions(code, null, from), [])).filter((q) => q.created <= to && q.status !== 'hidden')
       .sort((a, b) => a.created - b.created).map((q) => { const e = qEvent.get(String(q.id)); return { id: q.id, text: q.text, name: q.name, votes: q.votes, status: q.status, at: q.created, takeNo: e && e.take_no != null ? e.take_no : null, take: e && e.take_ms != null ? e.take_ms / 1000 : null }; });
@@ -647,7 +650,7 @@ function makeLibrary({ hostUpdateRequired = async () => false, deliver = null, m
         if (!del && method !== 'POST') return err(405, 'method not allowed');
         const g = await writeGate(me, headers); if (g) return g;
         if (parts[1] === 'unshare' || del) return await access.unshare(row, grant, () => (del ? decodeURIComponent(parts[2] || '') : (body || {}).email));
-        const sc = await sec.prepareScope({ row, body: body || {}, store });
+        const sc = await sec.prepareScope({ lib, row, body: body || {}, store, now });
         if (sc.error) return sc.error;
         const email = normEmail((body || {}).email);
         const had = !!email && (await lib.select('LibAccess', { session: row.id })).some((a) => a.email === email);

@@ -138,8 +138,8 @@ function makeApp({ storeFor, liveCache: liveCacheIn = null, files: filesIn = nul
   const connections = makeConnections({ auth, libFor });
   // (notifyOwner: sessions is made below; the arrow runs later)
   const packages = makePackages({
-    libFor, workdrive, grants, auth, notifyOwner: (o) => sessions.sendPlain(o), sectionsFor: async (req, row) => (await loadSectionData({ store: storeFor(req), row })).sections,
-    takesFor: async (req, row) => SR.takeTable((await loadSectionData({ store: storeFor(req), row })).recEvents).map((t) => ({ no: t.no, lengthMs: t.lengthMs })),
+    libFor, workdrive, grants, auth, notifyOwner: (o) => sessions.sendPlain(o), sectionsFor: async (req, row) => (await loadSectionData({ store: storeFor(req), row, lib: libFor(req), now: clock() })).sections,
+    takesFor: async (req, row) => SR.takeTable((await loadSectionData({ store: storeFor(req), row, lib: libFor(req), now: clock() })).recEvents).map((t) => ({ no: t.no, lengthMs: t.lengthMs })),
   });
   const youtube = makeYouTube({ auth, libFor, env, clock, ...(fetchIn ? { fetch: fetchIn } : {}) });
   const publisher = makePublisher({ libFor, packages, youtube });

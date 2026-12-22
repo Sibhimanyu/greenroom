@@ -23,6 +23,8 @@ struct Room: Equatable {
     /// My own screen is on: `ownShareStatus.screenIsChosen` (R114.3), even while someone else's share is the one shown in `share`.
     var ownScreenChosen = false
     var recentSpeakers: [UInt32] = []
+    /// R141: left out of Everyone boxes, for this meeting only.
+    var hidden: Set<UInt32> = []
     var corner: Corner = DirectorRules.defaultCorner
     var widthFraction: Double = DirectorRules.defaultWidthFraction
     /// R133: NOT the switches. The meeting has a chat (and reactions), so a scene's Chat or Reactions box resolves; what
@@ -70,6 +72,8 @@ struct RoomFacts: Equatable {
     var widthFraction: Double = DirectorRules.defaultWidthFraction
     /// The program holds a picture of someone else's share (P1).
     var sharePictureArrived = false
+    /// R141: the people the owner hid from Everyone boxes.
+    var hidden: Set<UInt32> = []
 }
 
 /// What Zoom said at the last tick, kept as plain values: a source that answers from memory, so a setting change can rebuild
@@ -95,6 +99,7 @@ enum RoomRules {
         let record = facts.mode.takesTheRecordPath
         var room = Room()
         room.recentSpeakers = facts.recentSpeakers
+        room.hidden = facts.hidden
         room.ownScreenChosen = facts.ownScreenChosen
         room.corner = facts.corner
         room.widthFraction = facts.widthFraction

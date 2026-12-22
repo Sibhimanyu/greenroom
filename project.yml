@@ -263,6 +263,8 @@ targets:
       - path: App/Recording/StorageEstimateRules.swift
       - path: App/Recording/PeopleRules.swift
       - path: App/Stage/DirectorRules.swift
+      - path: App/Stage/EveryoneSeats.swift
+      - path: App/Stage/PeopleFeedRules.swift
       - path: App/Stage/MeSceneRules.swift
       - path: App/Stage/CameraShapeRules.swift
       - path: App/Stage/ShareDeliveryRules.swift

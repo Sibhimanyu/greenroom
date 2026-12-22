@@ -94,6 +94,10 @@ final class ProgramCompositor: StageFrameSource, StageFrameSink, StageLayerSourc
     private var lastPreviewDraw: TimeInterval = 0
     private var fadeFrom: (shot: Shot, sources: DirectorSources, cutAt: TimeInterval, duration: TimeInterval)?
     private var dwell = SpeakerDwell()
+    /// R140: the one holder of the Everyone order (under `lock`); the previews and the take's layout read its pictures.
+    private var seats = EveryoneSeats()
+    /// R142: the scenes each preview renderer draws, so their people are asked for (under `lock`).
+    private var previewShots: [ObjectIdentifier: [Shot]] = [:]
     private var latestSpeaker: UInt32?
     private var recentSpeakers: [UInt32] = []
     private var latestStage: (frame: CVPixelBuffer, time: CMTime)?
@@ -281,6 +285,21 @@ final class ProgramCompositor: StageFrameSource, StageFrameSink, StageLayerSourc
     /// Who Active speaker is showing right now (after the dwell); nil before anyone spoke. Any thread.
     var shownSpeaker: UInt32? { lock.lock(); defer { lock.unlock() }; return dwell.shown }
 
+    /// R142: the scenes a preview renderer draws now (none: it stopped).
+    func setPreviewShots(_ shots: [Shot], for key: ObjectIdentifier) {
+        lock.lock(); previewShots[key] = shots.isEmpty ? nil : shots; lock.unlock()
+    }
+
+    /// R142: who the pictures draw right now, for the people feed's plan: the scene on air, `next` (lined up), the
+    /// speakers and the previews, resolved against the same sources the drawing uses. Any thread.
+    func peopleDemand(next: Shot?) -> PeopleFeedRules.Demand {
+        let now = ProcessInfo.processInfo.systemUptime
+        lock.lock(); defer { lock.unlock() }
+        return PeopleFeedRules.demand(onAir: shot, next: next, previews: previewShots.values.flatMap { $0 },
+                                      sources: currentSources(now: now), pending: latestSpeaker,
+                                      onCamera: room.others.filter(\.cameraOn).map(\.id), present: Set(room.others.map(\.id)))
+    }
+
     /// A person's or the share's newest frame (the P2 feed's `onFrame`, SDK threads).
     func offer(_ frame: PeopleFrame) {
         let now = ProcessInfo.processInfo.systemUptime
@@ -358,6 +377,7 @@ final class ProgramCompositor: StageFrameSource, StageFrameSink, StageLayerSourc
         latestStage = nil; layerFrame = nil
         people = [:]; peopleSeen = [:]; share = nil
         camera2 = nil; camera2Seen = 0
+        seats = EveryoneSeats()
         lock.unlock()
         detachFromStage()
     }
@@ -566,7 +586,7 @@ final class ProgramCompositor: StageFrameSource, StageFrameSink, StageLayerSourc
         ProgramFreshnessRules.sources(room: room, live: .init(
             sharePictureHeld: share != nil, ownerScreenOn: layerFrame?.screen != nil, camera2On: freshCamera2(now: now) != nil,
             speaker: dwell.shown, recent: recentSpeakers,
-            chatOn: overlaySettings.available, reactionsOn: overlaySettings.available))
+            chatOn: overlaySettings.available, reactionsOn: overlaySettings.available), seats: &seats)
     }
 
     /// R123 (P1): a picture of someone else's share has arrived (and the share has not ended since).

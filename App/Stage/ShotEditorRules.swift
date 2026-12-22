@@ -31,7 +31,7 @@ enum ShotEditorRules {
             switch box.role {
             case .chat: return !hasMessages
             case .reactions: return !hasReactions
-            default: return ShotDesignRules.sources(for: box.role, sources).isEmpty
+            default: return ShotDesignRules.sources(for: box.role, sources, youShown: design.showsYou).isEmpty
             }
         }.map(\.id))
     }

@@ -70,7 +70,7 @@ enum ShotTileRules {
     static func tiles(others: [PanelPerson], owner: PanelPerson, share: Share?, recentSpeakers: [UInt32],
                       live: Shot, queued: Shot? = nil, corner: Corner, widthFraction: Double,
                       library: ShotLibrary = ShotLibrary(), chatOn: Bool = false, reactionsOn: Bool = false,
-                      mode: SessionMode = .meeting) -> [ShotTile] {
+                      mode: SessionMode = .meeting, hidden: Set<UInt32> = []) -> [ShotTile] {
         // R73: every tile is the scene as the library has it (an edited copy replaces the built-in), cast for a person tile.
         func scene(_ id: String) -> ShotDesign { library.design(id) ?? ShotBuiltIns.design(id) ?? ShotBuiltIns.all[2] }
         func shot(_ id: String, _ cast: ShotCast = ShotCast()) -> Shot { Shot(scene(id), cast: cast) }
@@ -152,7 +152,8 @@ enum ShotTileRules {
             people: DirectorRules.peopleOrder(onCamera: others.filter(\.cameraOn).map(\.id), recentSpeakers: recentSpeakers),
             ownerCameraOn: owner.cameraOn, ownerScreenOn: share?.sharerID == owner.id,
             shareOn: share != nil && share?.sharerID != owner.id && share?.waiting != true, speaker: recentSpeakers.first, recent: recentSpeakers,
-            sharer: share?.sharerID, chatOn: chatOn, reactionsOn: reactionsOn)
+            sharer: share?.sharerID, chatOn: chatOn, reactionsOn: reactionsOn,
+            everyone: EveryoneSeats.eligible(others: others, hidden: hidden))
 
         // R32.2: only shots that would look different right now.
         func signature(_ shot: Shot) -> String {

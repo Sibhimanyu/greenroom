@@ -80,6 +80,9 @@ enum ShotRole: String, Codable, CaseIterable, Equatable {
     /// The roles the scene editor offers.
     static var editable: [ShotRole] { allCases.filter { !$0.isRecordPiece } }
 
+    /// R139: a box of this role already shows you, so the scene's Everyone box leaves you out.
+    var showsYou: Bool { self == .myCamera || self == .mainCamera || self == .secondCamera || self == .myScreen }
+
     /// Chat and reactions are drawn on top; they are not pictures and never keep a shot from falling back to My stage.
     var isOverlay: Bool { self == .chat || self == .reactions }
 
@@ -217,6 +220,9 @@ struct ShotDesign: Codable, Equatable, Identifiable {
         let pictures = boxes.filter { !$0.role.isOverlay }
         return !pictures.isEmpty && pictures.allSatisfy { $0.role.existsWithoutMeeting }
     }
+
+    /// R139: some box of this scene already shows you.
+    var showsYou: Bool { boxes.contains { $0.role.showsYou } }
 
     /// R33 (trivial states): a design with no box cannot be saved; its hint says why.
     var canSave: Bool { !boxes.isEmpty && !name.trimmingCharacters(in: .whitespaces).isEmpty }
@@ -467,9 +473,10 @@ enum ShotDesignRules {
         let design = shot.design
         let program = DirectorRules.programSize
         var out: [ResolvedBox] = []
+        let youShown = design.showsYou
         for raw in design.boxes {
             let box = raw.clamped
-            let sources = self.sources(for: box.role, s, cast: shot.cast)
+            let sources = self.sources(for: box.role, s, cast: shot.cast, youShown: youShown)
             guard !sources.isEmpty else { continue }
             let rect = CGRect(x: box.rect.x * program.width, y: box.rect.y * program.height,
                               width: box.rect.w * program.width, height: box.rect.h * program.height)
@@ -488,7 +495,7 @@ enum ShotDesignRules {
 
     /// The pictures a role has right now; empty when the role is empty. A role named in `cast` shows that person (a name card
     /// when their camera is off), except that the sharer's camera, cast or not, shows only while a screen is shared.
-    static func sources(for role: ShotRole, _ s: DirectorSources, cast: ShotCast = ShotCast()) -> [ProgramSource] {
+    static func sources(for role: ShotRole, _ s: DirectorSources, cast: ShotCast = ShotCast(), youShown: Bool = false) -> [ProgramSource] {
         if let who = cast.person(for: role) {
             if role == .sharer, !(s.shareOn || s.ownerScreenOn) { return [] }
             return [DirectorRules.personSource(who)]
@@ -523,8 +530,8 @@ enum ShotDesignRules {
             return [.stage]
         case .everyoneGrid:
             var list: [ProgramSource] = []
-            if s.ownerCameraOn { list.append(.ownerCamera) }
-            list += s.people.map { .person($0) }
+            if s.ownerCameraOn, !youShown { list.append(.ownerCamera) }   // R139: you once
+            list += (s.everyone ?? s.people).map { .person($0) }   // R140: the grid's own steady order
             return Array(list.prefix(DirectorRules.maxGridCells))
         case .chat:
             return s.chatOn ? [.stage] : []

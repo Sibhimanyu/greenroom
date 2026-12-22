@@ -48,6 +48,7 @@ final class ShotPreviewRenderer {
     /// The tiles to draw: the visible ones only. Replaces the last list.
     func setRequests(_ next: [Request]) {
         lock.lock(); requests = next; lock.unlock()
+        program?.setPreviewShots(next.map(\.shot), for: ObjectIdentifier(self))
     }
 
     func start() {
@@ -62,9 +63,13 @@ final class ShotPreviewRenderer {
     func stop() {
         timer?.cancel()
         timer = nil
+        program?.setPreviewShots([], for: ObjectIdentifier(self))
     }
 
-    deinit { timer?.cancel() }
+    deinit {
+        timer?.cancel()
+        program?.setPreviewShots([], for: ObjectIdentifier(self))
+    }
 
     private func tick() {
         lock.lock(); let wanted = requests; lock.unlock()

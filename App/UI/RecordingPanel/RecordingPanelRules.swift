@@ -30,6 +30,43 @@ enum RecordingPanelRules {
         shown && !switchOn ? "This scene has a \(title) box, so it always shows." : nil
     }
 
+    // MARK: In Everyone (R141)
+
+    struct EveryoneRow: Equatable, Identifiable {
+        let id: UInt32
+        let name: String
+        let hidden: Bool
+    }
+
+    /// The section shows in a meeting with someone else in it, while the scene on air or lined up has an Everyone box.
+    static func showsEveryone(mode: SessionMode, people: [PanelPerson], onAir: ShotDesign, next: ShotDesign?) -> Bool {
+        mode == .meeting && !people.isEmpty
+            && [onAir, next].contains { $0?.boxes.contains { $0.role == .everyoneGrid } == true }
+    }
+
+    /// One row for each other person with a camera on, and for anyone hidden, in the roster's order.
+    static func everyoneRows(people: [PanelPerson], hidden: Set<UInt32>) -> [EveryoneRow] {
+        people.filter { $0.cameraOn || hidden.contains($0.id) }.map { EveryoneRow(id: $0.id, name: $0.name, hidden: hidden.contains($0.id)) }
+    }
+
+    /// What the folded section says; nil with nobody hidden.
+    static func hiddenNote(_ rows: [EveryoneRow]) -> String? {
+        let n = rows.filter(\.hidden).count
+        return n == 0 ? nil : "\(n) hidden"
+    }
+
+    /// The line in place of the box's people when there is nothing to show; nil otherwise.
+    static func everyoneNote(_ rows: [EveryoneRow]) -> String? {
+        if rows.isEmpty { return "Nobody else has a camera on." }
+        return rows.allSatisfy(\.hidden) ? "Everyone is hidden from the Everyone box." : nil
+    }
+
+    static let hideHelp = "Hide from the Everyone box", showHelp = "Show in the Everyone box"
+
+    static func everyoneSpoken(_ row: EveryoneRow) -> String {
+        row.hidden ? "Show \(row.name) in the Everyone box" : "Hide \(row.name) from the Everyone box"
+    }
+
     // MARK: Size (R30.17)
 
     /// The floating panel is never taller than the screen's visible height less a margin each side; taller content

@@ -2457,4 +2457,4 @@ Owner: the Meeting preview "still shows the recording view" with In my video on.
 
 Owner (screenshot: a nearly square Everyone box): "say two people enter, then even though vertical space is given it would show side by side, right?" It did: the grid was fixed for a wide frame.
 
-- R137.1. The grid uses the columns and rows that make each 16:9 picture biggest in its box (`DirectorRules.gridColumns(for:in:)`). A tie goes to more columns, so the full-frame Everyone scene is unchanged (R13.1). Still nine pictures at most: you first, then people in meeting order.
+- R137.1. The grid uses the columns and rows that make each 16:9 picture biggest in its box (`DirectorRules.gridColumns(for:in:)`). A tie goes to more columns, so the full-frame Everyone scene is unchanged (R13.1). Still nine pictures at most: you first, then whoever spoke most recently.

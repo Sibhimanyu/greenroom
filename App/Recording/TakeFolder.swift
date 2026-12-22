@@ -18,7 +18,7 @@ enum TakeFolder {
 
     /// Everything a take keeps, read once. Old takes read exactly as before: a missing file is an empty value, a take with
     /// no layout timeline has its overlays burned in, a take with no layers document has no layers.
-    static func read(_ take: URL, fileManager fm: FileManager = .default) -> TakeContents {
+    static func read(_ take: URL, edit opening: TakeEditDocument? = nil, fileManager fm: FileManager = .default) -> TakeContents {
         let folder = LayerStore.folder(for: take)
         let document = LayerStore.readFinal(in: folder)
         let manifest = TakeLayerManifest(document: document,
@@ -26,7 +26,7 @@ enum TakeFolder {
         let layout = ProgramLayoutStore.load(for: take)
         // A take from before the layout timeline (one camera, chat burned in) is read through the adapter into the same model.
         let (capabilities, adapted) = LegacyLayerAdapter.capabilities(manifest: manifest, document: document, layout: layout)
-        let edit = readEdit(of: take, fileManager: fm)
+        let edit = opening ?? readEdit(of: take, fileManager: fm)
         let removals = edit.removals
         var contents = TakeContents(capabilities: capabilities)
         contents.edit = edit
@@ -58,11 +58,21 @@ enum TakeFolder {
 
     // MARK: The edit document (the only thing a person's edits are read from and written to)
 
+    /// The take's edit and, when a file that holds it cannot be used, why (R155).
+    struct EditReading: Equatable {
+        var document: TakeEditDocument
+        var problem: DraftProblem?
+    }
+
     /// The take's edit: `<take>.edit.json` when it has one; otherwise the older files (the arrangement `.arrange.json`, the
-    /// Timeline removals `.timeline-edits.json`, the voice mix `editor-mix.json`) read into the same value. Reading never writes
-    /// and never removes: the older files stay as they are until the next `saveEdit`.
-    static func readEdit(of take: URL, fileManager fm: FileManager = .default) -> TakeEditDocument {
-        if let document = TakeEditStore.load(for: take) { return document }
+    /// Timeline removals `.timeline-edits.json`, the voice mix `editor-mix.json`) read into the same value. Reading never writes,
+    /// moves or removes anything. A `.edit.json` that cannot be used reads as no edit, with the reason.
+    static func readState(of take: URL, fileManager fm: FileManager = .default) -> EditReading {
+        switch TakeEditStore.read(for: take, fileManager: fm) {
+        case .readable(let document): return EditReading(document: document, problem: nil)
+        case .unreadable(let problem): return EditReading(document: TakeEditDocument(), problem: problem)
+        case .missing: break
+        }
         var document = TakeEditDocument()
         document.arrangement = TakeArrangementStore.load(for: take)
         document.removals = TimelineEditsStore.load(for: take)
@@ -71,16 +81,38 @@ enum TakeFolder {
             let mix = VoiceMixStore.load(in: voices)
             document.voices = mix == VoiceMixSettings() ? nil : mix
         }
-        return document
+        let problem = olderEditFiles(of: take).lazy.compactMap { olderProblem($0, fileManager: fm) }.first
+        return EditReading(document: document, problem: problem)
     }
 
-    /// Writes the document (an empty one is no file), then removes the older files it replaces. False when the write failed
-    /// (the older files are then kept).
+    static func readEdit(of take: URL, fileManager fm: FileManager = .default) -> TakeEditDocument {
+        readState(of: take, fileManager: fm).document
+    }
+
+    /// Why an older edit file that is there cannot be used; nil when it can, or is not there.
+    private static func olderProblem(_ url: URL, fileManager fm: FileManager) -> DraftProblem? {
+        guard fm.fileExists(atPath: url.path) else { return nil }
+        guard let data = try? Data(contentsOf: url) else { return .damaged }
+        let name = url.lastPathComponent
+        let usable: Bool
+        if name.hasSuffix("." + TakeFiles.Sidecar.arrangement.fileExtension) { usable = TakeArrangementStore.decode(data) != nil }
+        else if name.hasSuffix("." + TakeFiles.Sidecar.removals.fileExtension) { usable = TimelineEditsStore.decode(data) != nil }
+        else { usable = VoiceMixStore.decode(data) != nil }
+        return usable ? nil : (TakeEditStore.isNewer(data) ? .newerFormat : .damaged)
+    }
+
+    /// Writes the document (an empty one is no file), then removes the older files it replaces; one that could not be read is
+    /// moved aside instead (R155). False when the disk does not say what the document says: the write failed (the older files are
+    /// then kept), or the document is empty and an older file that would bring an edit back could not be removed (R156).
     @discardableResult
     static func saveEdit(_ document: TakeEditDocument, for take: URL, fileManager fm: FileManager = .default) -> Bool {
-        guard TakeEditStore.save(document, for: take) else { return false }
-        for url in olderEditFiles(of: take) { try? fm.removeItem(at: url) }
-        return true
+        guard TakeEditStore.save(document, for: take, fileManager: fm) else { return false }
+        var gone = true
+        for url in olderEditFiles(of: take) where fm.fileExists(atPath: url.path) {
+            if olderProblem(url, fileManager: fm) != nil { if DraftAside.move(url, fileManager: fm) == nil { gone = false } }
+            else if (try? fm.removeItem(at: url)) == nil { gone = false }
+        }
+        return gone || !document.isEmpty
     }
 
     /// Reads the take's edit, changes it, saves it: for the callers that change one part (the Timeline panel's removals).
@@ -102,7 +134,8 @@ enum TakeFolder {
         updateEdit(for: take) { $0.arrangement = arrangement }
     }
 
-    static func saveRemovals(_ removals: TimelineEdits, for take: URL) {
+    @discardableResult
+    static func saveRemovals(_ removals: TimelineEdits, for take: URL) -> Bool {
         updateEdit(for: take) { $0.removals = removals }
     }
 
@@ -110,7 +143,7 @@ enum TakeFolder {
 
     /// What the take owns on disk right now, apart from its MP4 (for Trash).
     static func existingOwnedFiles(of take: URL, fileManager fm: FileManager = .default) -> [URL] {
-        TakeFiles.owned(by: take).filter { fm.fileExists(atPath: $0.path) }
+        TakeFiles.owned(by: take).filter { fm.fileExists(atPath: $0.path) } + DraftAside.copies(of: take, fileManager: fm)
     }
 
     /// Bytes the take's editing files (its layers folder) use on disk; 0 when it has none.

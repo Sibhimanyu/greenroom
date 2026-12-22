@@ -149,6 +149,7 @@ enum ShareIncludeRules {
         if name == "presentation-with-notes.mp4" { return .skip("render") }
         if name == TakeFilesNames.marker || name == TakeFilesNames.pendingClips { return .skip("unfinished") }
         if name.hasSuffix(".jsonl"), name != "notes.jsonl" { return .skip("live log") }
+        if name.contains(TakeFilesNames.unreadable), name.hasSuffix(".json") { return .skip("damaged edit, kept aside") }
         if name.hasSuffix(".partial") || name.hasSuffix(".tmp") || name.hasSuffix(".part") { return .skip("unfinished") }
         let lower = name.lowercased()
         if lower.contains(".chat.") && !options.includeChat { return .skip("chat") }
@@ -160,6 +161,8 @@ enum ShareIncludeRules {
     enum TakeFilesNames {
         static let marker = "take-in-progress.json"
         static let pendingClips = "pending-clips.json"
+        /// `DraftAside.mark`.
+        static let unreadable = ".unreadable-"
     }
 }
 

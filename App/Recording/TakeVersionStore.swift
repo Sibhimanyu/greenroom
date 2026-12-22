@@ -54,7 +54,8 @@ enum TakeVersionStore {
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         guard let data = try? encoder.encode(version) else { throw SaveError.couldNotWrite }
         let dir = folder(for: take)
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        // Never a session folder again (R161): with the take gone there is nothing to keep a version of.
+        guard makeFolder(for: take) else { throw SaveError.couldNotWrite }
         let url = dir.appendingPathComponent(VersionID.versionFile(id))
         guard !FileManager.default.fileExists(atPath: url.path), coordinatedWrite(data, to: url) else { throw SaveError.couldNotWrite }
         return version
@@ -67,8 +68,16 @@ enum TakeVersionStore {
         meta.updated = VersionTime.string(from: now)
         guard let data = try? JSONEncoder().encode(meta) else { return }
         let dir = folder(for: take)
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        guard makeFolder(for: take) else { return }
         _ = coordinatedWrite(data, to: dir.appendingPathComponent(VersionID.metaFile(id)))
+    }
+
+    /// `<take>.versions/` inside the session folder, only while the take is there.
+    private static func makeFolder(for take: URL) -> Bool {
+        let fm = FileManager.default
+        let dir = folder(for: take)
+        if fm.fileExists(atPath: dir.path) { return true }
+        return (try? fm.createDirectory(at: dir, withIntermediateDirectories: false)) != nil
     }
 
     /// Hides a version. Nothing is unlinked.

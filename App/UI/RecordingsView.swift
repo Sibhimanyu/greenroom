@@ -328,7 +328,15 @@ struct RecordingsView: View {
             if case .editor = old, !isEditor {
                 let at = editor.playhead
                 let wasEdited = editor.hasVideo
-                editor.closeVideo(); editor.savedExportURL = nil
+                // The draft could not be written: stay in the editor, with its message (R156).
+                editor.closeIfTakeGone()
+                guard editor.closeVideo() else {
+                    coordinator.mainPage = old
+                    return
+                }
+                editor.savedExportURL = nil
+                // A version restored while editing may have changed the hidden comments (R159).
+                if let selection { timelineEdits = TakeFolder.removals(of: selection.url) }
                 if wasEdited, case .detail = page, duration > 0 { scrub(to: min(at, max(duration - 0.2, 0))) }
                 // A version saved while editing is what Watch shows now.
                 applyWatchVersion()
@@ -1019,27 +1027,20 @@ struct RecordingsView: View {
             guard let take else { return }
             let at = playhead
             // The take switcher (editor-redesign R78): Watch follows to the take now being edited.
-            editor.onSwitchTake = { url in
-                if let next = session.takes.first(where: { $0.url == url }) { selection = next }
-                Task { await editor.load(url: url) }
-            }
+            followTakeSwitches(in: session)
             coordinator.mainPage = .editor(session.id)
             Task {
-                await editor.load(url: take.url)
                 // Edit opens where Watch was.
-                if at > 0.05 { editor.seek(to: at) }
+                if await editor.load(url: take.url), editor.blocked == nil, at > 0.05 { editor.seek(to: at) }
             }
         }
         // Versions > Open: the editor with that saved version as the working draft. Changes not yet saved are never replaced.
         actions.editVersion = { id in
             guard let take else { return }
-            editor.onSwitchTake = { url in
-                if let next = session.takes.first(where: { $0.url == url }) { selection = next }
-                Task { await editor.load(url: url) }
-            }
+            followTakeSwitches(in: session)
             coordinator.mainPage = .editor(session.id)
             Task {
-                await editor.load(url: take.url)
+                guard await editor.load(url: take.url), editor.blocked == nil else { return }
                 guard let entry = TakeVersionStore.scan(take: take.url).first(where: { $0.id == id && $0.isReadable }) else { return }
                 if editor.hasUnsavedEdits {
                     editor.exportMessage = "You have changes that are not saved. Open History in the editor to restore this version."
@@ -1049,6 +1050,16 @@ struct RecordingsView: View {
             }
         }
         return actions
+    }
+
+    /// The editor's take switcher: Watch follows to the take only once it has opened (R151).
+    private func followTakeSwitches(in session: Session) {
+        editor.onSwitchTake = { url, leaving in
+            Task {
+                guard await editor.load(url: url, leaving: leaving), editor.blocked == nil else { return }
+                if let next = session.takes.first(where: { $0.url == url }) { selection = next }
+            }
+        }
     }
 
     /// The picture, or what is left when the tape is gone. No AVKit controls:
@@ -1380,10 +1391,16 @@ struct RecordingsView: View {
     /// R63.4: marks a chat message or reaction hidden (or puts it back) and saves it beside the take.
     private func setHidden(_ entry: TimelineEntry, _ hidden: Bool) {
         guard let selection else { return }
-        var edits = timelineEdits
+        // Read from disk, not from what was loaded with the page: a restore may have changed them since (R159).
+        var edits = TakeFolder.removals(of: selection.url)
         guard hidden ? edits.hide(entryID: entry.id) : edits.restore(entryID: entry.id) else { return }
+        let unreadable = TakeFolder.readState(of: selection.url).problem
+        guard TakeFolder.saveRemovals(edits, for: selection.url) else {
+            ToastController.show(EditorViewModel.cannotWriteLine)
+            return
+        }
         timelineEdits = edits
-        TakeFolder.saveRemovals(edits, for: selection.url)
+        if unreadable != nil { ToastController.show("The saved edit could not be read. A copy is kept beside the take.") }
     }
 
     /// The class's links: what it was, where it goes, whether it went to the
@@ -1734,6 +1751,8 @@ struct RecordingsView: View {
     /// behind is just litter.
     private func trash(_ recording: Recording) {
         if selection == recording { teardownPlayer(); selection = nil }
+        editor.saveEditDocument()   // the copy in the Trash has the latest edit
+        defer { editor.closeIfTakeGone() }
         // reload() below moves the inspector to what is left of the session,
         // or to the next session when this was its only take.
         do {
@@ -1797,6 +1816,8 @@ struct RecordingsView: View {
         // Checked again: a class may have started while the question was open.
         let go = SessionTrashPlan.split(ids, live: liveSessionIDs).trash
         let targets = sessions.filter { go.contains($0.id) }
+        editor.saveEditDocument()
+        defer { editor.closeIfTakeGone() }
         if let current = selection, targets.contains(where: { $0.takes.contains(current) }) {
             teardownPlayer(); selection = nil
         }

@@ -431,7 +431,40 @@ enum VersionRules {
     /// "Unsaved changes": the working draft is not what the latest version holds. With no version yet, any edit is unsaved.
     static func hasUnsavedChanges(draft: TakeEditDocument, latest: TakeEditDocument?) -> Bool {
         guard let latest else { return !draft.isEmpty }
-        return draft != latest
+        return comparable(draft) != comparable(latest)
+    }
+
+    /// The edit alone: without what only says where a draft came from or how long a joined file is.
+    static func comparable(_ document: TakeEditDocument) -> TakeEditDocument {
+        var d = document
+        d.baseVersion = nil
+        d.joins = d.joins.map { var j = $0; j.duration = nil; return j }
+        return d
+    }
+
+    // Saving over someone else (R157)
+
+    static let newerAskTitle = "A newer version is there"
+    static let saveAnyway = "Save Anyway"
+    static let keepEditing = "Keep Editing"
+
+    /// What to ask before saving, or nil. Asked when the latest version is someone else's and the draft was not started from it.
+    /// A draft from before this was kept (`base` nil) is not asked about.
+    static func askBeforeSave(base: String?, latest: VersionEntry?, me: String) -> String? {
+        guard let base, let latest, latest.id != base, latest.author != me else { return nil }
+        let who = latest.author.isEmpty ? "Someone" : latest.author
+        return "\(who) saved \(title(latest)) after you started this edit. Your new version will not include those changes."
+    }
+
+    /// The version the new one is made from: the draft's own base; the latest when that is not known.
+    static func parent(base: String?, latest: VersionEntry?) -> String? {
+        guard let base else { return latest?.id }
+        return base.isEmpty ? nil : base
+    }
+
+    /// What a draft says it started from when it is opened.
+    static func baseOnOpen(_ draft: TakeEditDocument, latest: VersionEntry?) -> String? {
+        draft.baseVersion ?? (draft.editingIsEmpty ? latest?.id ?? "" : nil)
     }
 
     // Deleting
@@ -533,6 +566,7 @@ enum VersionPaths {
     /// What is written in a version: relative paths added where the file is in or beside the session folder.
     static func snapshot(_ document: TakeEditDocument, sessionFolder: URL) -> TakeEditDocument {
         var d = document
+        d.baseVersion = nil   // a version's own `parent` says this
         d.joins = d.joins.map { var j = $0; j.relativePath = relative(j.path, from: sessionFolder); return j }
         if var m = d.music { m.relativePath = relative(m.path, from: sessionFolder); d.music = m }
         return d

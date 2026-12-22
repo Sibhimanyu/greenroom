@@ -322,7 +322,7 @@ test('connect a channel: signed ticket, Google consent address, callback stores 
   };
   const auth = makeAuth({ lookup: async (req) => req.user || null, libFor: () => s.lib });
   const yt2 = makeYouTube({ auth, libFor: () => s.lib, fetch, env: ENV, clock: () => T0 });
-  const cb = await yt2.handle({ method: 'GET', path: '/api/connections/youtube/callback', req: {}, headers: {}, query: { state, code: 'abc' } });
+  const cb = await yt2.handle({ method: 'GET', path: '/api/connections/youtube/callback', req: { user: ADA }, headers: {}, query: { state, code: 'abc' } });
   assert.equal(cb.status, 200); assert.match(cb.html, /YouTube is connected/); assert.ok(!cb.html.includes('My <Channel>'), 'escaped');
   const row = (await s.lib.select('ConnectionToken', { account_id: 'UCnew' }))[0];
   assert.ok(row && row.token.startsWith('v1.') && !row.token.includes('RT-NEW'));
@@ -338,10 +338,10 @@ test('connect a channel: signed ticket, Google consent address, callback stores 
   assert.equal(del.status, 200); assert.ok(calls.includes(R.REVOKE_ENDPOINT));
   assert.equal((await s.lib.select('ConnectionToken', { account_id: 'UCnew' })).length, 0);
   // a callback with an old or foreign state, and the token table missing
-  assert.match((await yt2.handle({ method: 'GET', path: '/api/connections/youtube/callback', req: {}, headers: {}, query: { state: 'junk', code: 'abc' } })).html, /ran out/);
+  assert.match((await yt2.handle({ method: 'GET', path: '/api/connections/youtube/callback', req: { user: ADA }, headers: {}, query: { state: 'junk', code: 'abc' } })).html, /ran out/);
   const gone = await setup({ missing: ['ConnectionToken'] });
   const yt3 = makeYouTube({ auth, libFor: () => gone.lib, fetch, env: ENV, clock: () => T0 });
-  const cb3 = await yt3.handle({ method: 'GET', path: '/api/connections/youtube/callback', req: {}, headers: {}, query: { state, code: 'abc' } });
+  const cb3 = await yt3.handle({ method: 'GET', path: '/api/connections/youtube/callback', req: { user: ADA }, headers: {}, query: { state, code: 'abc' } });
   assert.equal(cb3.status, 400); assert.match(cb3.html, /table is missing/);
   assert.equal((await gone.lib.select('ConnectionToken', {})).filter((x) => x.account_id === 'UCnew').length, 0);
 });

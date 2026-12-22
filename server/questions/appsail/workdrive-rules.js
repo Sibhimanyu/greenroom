@@ -37,7 +37,7 @@ const MAIL_MARK = '~m', NOMAIL_MARK = '~x';
 const CR = require('./connect-rules');
 // The state may also carry where to go back to ('^<ctx>' after the mark, connect-rules.js): {next, tab} come back with the user id.
 const stateId = (v) => {
-  const sp = CR.splitState(v), s = sp.id, ctx = sp.next || sp.tab ? { next: sp.next, tab: sp.tab } : {};
+  const sp = CR.splitState(v), s = sp.id, ctx = { ...(sp.next || sp.tab ? { next: sp.next, tab: sp.tab } : {}), ...(sp.who ? { who: sp.who } : {}) };
   if (s.endsWith(MAIL_MARK)) return { userId: s.slice(0, -MAIL_MARK.length), mail: true, blocked: false, ...ctx };
   if (s.endsWith(NOMAIL_MARK)) return { userId: s.slice(0, -NOMAIL_MARK.length), mail: false, blocked: true, ...ctx };
   return { userId: s, mail: false, blocked: false, ...ctx };

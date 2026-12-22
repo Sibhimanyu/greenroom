@@ -134,7 +134,7 @@ function makeApp({ storeFor, liveCache: liveCacheIn = null, files: filesIn = nul
     } });
   if (fanout.start) fanout.start();   // a timer made through setIv, so stop() ends it
   // grants.js and workdrive.js refer to each other (a connect applies waiting grants; a grant needs the owner's token): lazy arrows tie the knot.
-  const workdrive = makeWorkDrive({ auth, libFor, onConnected: (a) => grants.onUserConnected(a) });
+  const workdrive = makeWorkDrive({ auth, libFor, onConnected: (a) => grants.onUserConnected(a), env, cache: liveCache });
   const directory = makeDirectory({ auth, libFor, workdrive: { tokenFor: (u, r) => workdrive.tokenFor(u, r) } });
   const grants = makeGrants({ libFor, tokenFor: (userId, req) => workdrive.tokenFor(userId, req) });
   const connections = makeConnections({ auth, libFor });
@@ -143,7 +143,7 @@ function makeApp({ storeFor, liveCache: liveCacheIn = null, files: filesIn = nul
     libFor, workdrive, grants, auth, notifyOwner: (o) => sessions.sendPlain(o), sectionsFor: async (req, row) => (await loadSectionData({ store: storeFor(req), row, lib: libFor(req), now: clock() })).sections,
     takesFor: async (req, row) => SR.takeTable((await loadSectionData({ store: storeFor(req), row, lib: libFor(req), now: clock() })).recEvents).map((t) => ({ no: t.no, lengthMs: t.lengthMs })),
   });
-  const youtube = makeYouTube({ auth, libFor, env, clock, ...(fetchIn ? { fetch: fetchIn } : {}) });
+  const youtube = makeYouTube({ auth, libFor, env, clock, cache: liveCache, ...(fetchIn ? { fetch: fetchIn } : {}) });
   const publisher = makePublisher({ libFor, packages, youtube });
   const zohoMail = makeZohoMail({ tokenFor: (u, r) => workdrive.tokenFor(u, r) });
   const lifecycle = makeLifecycle({ clock, roomLive: (k) => cohost.liveOf(k), primeLive: (ks) => cohost.primeLive(ks) });   // one answer to "is it live?" for the library, the sessions and Upcoming (one-truth rule 1)
@@ -305,7 +305,7 @@ function makeApp({ storeFor, liveCache: liveCacheIn = null, files: filesIn = nul
           res.writeHead(200, head); return res.end(JSON.stringify(r.body));
         }
         if (r && r.html) {
-          res.writeHead(r.status, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'", 'Referrer-Policy': 'no-referrer' });
+          res.writeHead(r.status, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'", 'Referrer-Policy': 'no-referrer' });
           return res.end(r.html);
         }
         return r ? json(res, r.status, r.body) : json(res, 404, { error: 'not found' });

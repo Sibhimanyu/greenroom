@@ -364,7 +364,7 @@ test('connect: the callback keeps the Greenroom email, zuid and Zoho email from 
   const env = { ZOHO_CLIENT_ID: 'id', ZOHO_CLIENT_SECRET: 'secret' };
   await w.access.share(w.row, w.ownerGrant, 'meera@x.org', 'edit');
   await w.lib.insert('DeviceLink', { user_id: '2', email: 'meera@x.org', user_name: 'Meera', token_hash: 'h', name: 'Mac', created: 1, last_seen: 1 });
-  const auth = makeAuth({ lookup: async () => null, libFor: () => w.lib });
+  const auth = makeAuth({ lookup: async () => ({ user_id: 2, email_id: 'meera@x.org', first_name: 'Meera' }), libFor: () => w.lib });   // the browser that approved is Meera's (AS2)
   const fetch = async (url, o = {}) => {
     if (url.endsWith('/oauth/v2/token')) return jres({ access_token: 'AT', refresh_token: 'RT', api_domain: 'https://www.zohoapis.com', expires_in_sec: 3600 });
     if (url.endsWith('/workdrive/api/v1/users/me')) { assert.equal(o.headers.Authorization, 'Zoho-oauthtoken AT'); return jres({ data: { id: 'Z777', attributes: { email_id: 'Meera@Zoho.com' } } }); }

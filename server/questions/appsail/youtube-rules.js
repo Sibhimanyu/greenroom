@@ -68,6 +68,9 @@ function verifyTicket(kind, ticket, env, now) {
   return typeof v === 'string' && v.startsWith(kind + ':') ? v.slice(kind.length + 1) : null;
 }
 
+// the key of the question page's sealed value (connect-confirm.js): its own label, never the vault key
+const confirmKey = (env) => { const raw = C.rawKeyOf(env); return raw ? S.keyFrom(raw, 'greenroom-connections', 'youtube-confirm-aes') : null; };
+
 // ---- the channel's refresh token at rest: AES-256-GCM, bound to user, service and channel so a row cannot move
 const tokenAad = (userId, channelId) => `${userId}|youtube|${channelId}`;
 const sealToken = (token, userId, channelId, env, rand) => S.box(C.keyOf(env)).seal(token, tokenAad(userId, channelId), rand);
@@ -163,6 +166,6 @@ function jobView(row, meId) {
 module.exports = {
   PROBE_TTL_MS, idTail, issuerOf, needsReconnect, probeVerdict, problemFor, PROBLEM_REFUSALS,
   SCOPE, AUTH_ENDPOINT, TOKEN_ENDPOINT, REVOKE_ENDPOINT, CHANNELS_URL, UPLOAD_START_URL, TICKET_TTL_MS, PRIVACY, DEFAULT_PRIVACY, KIB256, CHUNK_BYTES, MAX_BYTES, LEASE_MS, STATES, ACTIVE,
-  greenroomClient, clientFor, redirectUri, authUrl, signTicket, verifyTicket, sealToken, openToken, sealUploadUrl, openUploadUrl, cleanTitle, cleanDescription, parseUpload, metadata,
+  greenroomClient, clientFor, redirectUri, authUrl, signTicket, verifyTicket, confirmKey, sealToken, openToken, sealUploadUrl, openUploadUrl, cleanTitle, cleanDescription, parseUpload, metadata,
   channelFromList, apiError, upstreamFailure, committedFromRange, nextChunk, contentRange, statusRange, backoffMs, leaseFree, percentOf, jobView,
 };

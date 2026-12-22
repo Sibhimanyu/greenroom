@@ -1,8 +1,9 @@
 'use strict';
 // Connect when needed (docs/specs/connect-when-needed.md). Pure rules, no network, no tables.
 //   cleanNext(v)            -> a same-origin relative path or '' (CW1: nothing else is ever redirected to)
-//   packCtx({next, tab})    -> '' | a short url-safe string carried inside the signed OAuth state / connect ticket
-//   splitState(s)           -> {id, next, tab}: s is '<id>^<ctx>' (the ctx part is optional; an id never holds '^')
+//   packCtx({next, tab, who}) -> '' | a short url-safe string carried inside the signed OAuth state / connect ticket. who = {name, email} of the
+//                              account that asked, set only by the server (ctxFromRequest never does), for the question page (AS2)
+//   splitState(s)           -> {id, next, tab, who?}: s is '<id>^<ctx>' (the ctx part is optional; an id never holds '^')
 //   withCtx(id, ctx)        -> '<id>^<ctx>' or '<id>'
 //   backLabel(next)         -> 'Back to the session' ... the button words for a path
 //   ctxFromRequest(query, body) -> {next, tab} from a connect call's query string and JSON body
@@ -29,16 +30,21 @@ function cleanNext(v) {
 }
 
 const b64 = (s) => Buffer.from(s, 'utf8').toString('base64url');
-function packCtx({ next = '', tab = false } = {}) {
-  const n = cleanNext(next);
-  if (!n && !tab) return '';
-  return b64(JSON.stringify({ n, t: tab ? 1 : 0 }));
+const whoOf = (w) => {
+  const name = String((w && w.name) || '').slice(0, 60), email = String((w && w.email) || '').slice(0, 254);
+  return name || email ? { name, email } : null;
+};
+function packCtx({ next = '', tab = false, who = null } = {}) {
+  const n = cleanNext(next), w = whoOf(who);
+  if (!n && !tab && !w) return '';
+  return b64(JSON.stringify({ n, t: tab ? 1 : 0, ...(w ? { w: [w.name, w.email] } : {}) }));
 }
 function unpackCtx(s) {
-  if (typeof s !== 'string' || !s || s.length > 600 || !/^[A-Za-z0-9_\-]+$/.test(s)) return { next: '', tab: false };
+  if (typeof s !== 'string' || !s || s.length > 1200 || !/^[A-Za-z0-9_\-]+$/.test(s)) return { next: '', tab: false };
   try {
     const o = JSON.parse(Buffer.from(s, 'base64url').toString('utf8'));
-    return { next: cleanNext(o && o.n), tab: !!(o && o.t === 1) };   // checked again on the way out: a state is only as good as what signed it
+    const who = o && Array.isArray(o.w) ? whoOf({ name: o.w[0], email: o.w[1] }) : null;
+    return { next: cleanNext(o && o.n), tab: !!(o && o.t === 1), ...(who ? { who } : {}) };   // checked again on the way out: a state is only as good as what signed it
   } catch (_) { return { next: '', tab: false }; }
 }
 const withCtx = (id, ctx) => { const c = packCtx(ctx); return c ? String(id) + '^' + c : String(id); };

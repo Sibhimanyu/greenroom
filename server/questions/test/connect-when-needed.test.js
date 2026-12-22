@@ -60,19 +60,19 @@ test('CW2 WorkDrive connect: the signed ticket and the OAuth state both carry ne
 });
 test('CW3 WorkDrive result page: same tab goes back by itself; a tab Greenroom opened tells its opener and closes; no next keeps the old page', async () => {
   const s = wdSetup((url) => (url.endsWith('/oauth/v2/token') ? jres({ access_token: 'AT1', refresh_token: 'RT1', api_domain: 'https://www.zohoapis.in', expires_in_sec: 3600 }) : jres({})));
-  const cb = (ctx) => s.call(null, 'GET', '/api/workdrive/callback', { query: { code: 'C', state: R.signTicket(CR.withCtx('1', ctx), ENV, NOW), 'accounts-server': 'https://accounts.zoho.in', location: 'in' } });
+  const cb = (ctx) => s.call(ADA, 'GET', '/api/workdrive/callback', { query: { code: 'C', state: R.signTicket(CR.withCtx('1', ctx), ENV, NOW), 'accounts-server': 'https://accounts.zoho.in', location: 'in' } });
   const same = await cb({ next: '/app/session/?id=7' });
   assert.equal(same.status, 200); assert.match(same.html, /http-equiv="refresh" content="1;url=\/app\/session\/\?id=7"/); assert.match(same.html, /Back to the session/);
   const tab = await cb({ next: '/app/session/?id=7', tab: true });
   assert.match(tab.html, /data-done="workdrive"/); assert.match(tab.html, /\/shared\/connect-done\.js/); assert.ok(!/http-equiv="refresh"/.test(tab.html));
   const none = await cb({});
   assert.match(none.html, /Go to your sessions/); assert.ok(!/refresh/.test(none.html));
-  const evil = await s.call(null, 'GET', '/api/workdrive/callback', { query: { code: 'C', state: R.signTicket('1^' + Buffer.from(JSON.stringify({ n: 'https://evil.example', t: 0 })).toString('base64url'), ENV, NOW), 'accounts-server': 'https://accounts.zoho.in' } });
+  const evil = await s.call(ADA, 'GET', '/api/workdrive/callback', { query: { code: 'C', state: R.signTicket('1^' + Buffer.from(JSON.stringify({ n: 'https://evil.example', t: 0 })).toString('base64url'), ENV, NOW), 'accounts-server': 'https://accounts.zoho.in' } });
   assert.ok(!/evil/.test(evil.html), 'a forged next is never written to the page');
 });
 test('CW8 admin-blocked: says what still works, goes back, and has a note to copy that names the app and scopes', async () => {
   const s = wdSetup();
-  const r = await s.call(null, 'GET', '/api/workdrive/callback', { query: { state: R.signTicket(CR.withCtx('1', { next: '/app/session/?id=7' }), ENV, NOW), error: 'access_denied', error_description: 'Access restricted by your administrator' } });
+  const r = await s.call(ADA, 'GET', '/api/workdrive/callback', { query: { state: R.signTicket(CR.withCtx('1', { next: '/app/session/?id=7' }), ENV, NOW), error: 'access_denied', error_description: 'Access restricted by your administrator' } });
   assert.match(r.html, /What still works/); assert.match(r.html, /invites sent from Greenroom&#39;s address/); assert.match(r.html, /Back to the session/);
   assert.match(r.html, /Copy a note for your IT admin/); assert.match(r.html, /data-copy="[^"]*1000\.ID/); assert.match(r.html, /WorkDrive\.files\.ALL/);
 });
@@ -98,9 +98,9 @@ test('CW2/CW3 YouTube: next rides ticket and state; the result page goes back', 
   const go = await call(null, 'GET', '/api/connections/youtube/connect', { query: { t: new URL(r.body.url).searchParams.get('t') } });
   const st = CR.splitState(YR.verifyTicket('s', new URL(go.redirect).searchParams.get('state'), YENV, NOW));
   assert.deepEqual([st.id, st.next, st.tab], ['1', '/app/session/?id=7', true]);
-  const done = await call(null, 'GET', '/api/connections/youtube/callback', { query: { code: 'abc', state: new URL(go.redirect).searchParams.get('state') } });
+  const done = await call(ADA, 'GET', '/api/connections/youtube/callback', { query: { code: 'abc', state: new URL(go.redirect).searchParams.get('state') } });
   assert.match(done.html, /data-done="youtube"/);
-  const back = await call(null, 'GET', '/api/connections/youtube/callback', { query: { code: 'abc', state: YR.signTicket('s', CR.withCtx('1', { next: '/app/session/?id=7' }), YENV, NOW) } });
+  const back = await call(ADA, 'GET', '/api/connections/youtube/callback', { query: { code: 'abc', state: YR.signTicket('s', CR.withCtx('1', { next: '/app/session/?id=7' }), YENV, NOW) } });
   assert.match(back.html, /http-equiv="refresh" content="1;url=\/app\/session\/\?id=7"/);
 });
 test('CW5 the owner mail: once per 24 h by rule; plain words, the subject asked for, a link to the connections', () => {

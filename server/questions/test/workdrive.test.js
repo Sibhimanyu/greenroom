@@ -58,7 +58,7 @@ test('connect: not configured says so; configured gives a ticket link; a change 
   const z = new URL(go.redirect);
   assert.equal(z.origin, 'https://accounts.zoho.com'); assert.equal(z.searchParams.get('client_id'), '1000.ID');
   assert.equal(z.searchParams.get('redirect_uri'), 'https://app.example.in/api/workdrive/callback');
-  assert.equal(R.verifyTicket(z.searchParams.get('state'), ENV, s.state.now), '1');
+  assert.equal(R.stateId(R.verifyTicket(z.searchParams.get('state'), ENV, s.state.now)).userId, '1');
   assert.ok(!go.redirect.includes('top-secret-value'));
   assert.match((await s.call(null, 'GET', '/api/workdrive/connect', { query: { t: 'bad.ticket.x.y' } })).html, /ran out/);
   const web = await s.call(ADA, 'GET', '/api/workdrive/connect');
@@ -69,7 +69,7 @@ test('connect: not configured says so; configured gives a ticket link; a change 
 
 async function connected(s) {
   const t = R.signTicket('1', ENV, s.state.now);
-  return s.call(null, 'GET', '/api/workdrive/callback', { query: { code: 'CODE1', state: t, 'accounts-server': 'https://accounts.zoho.in', location: 'in' } });
+  return s.call(ADA, 'GET', '/api/workdrive/callback', { query: { code: 'CODE1', state: t, 'accounts-server': 'https://accounts.zoho.in', location: 'in' } });
 }
 
 test('callback: exchanges the code with the secret, stores the refresh token ENCRYPTED, and shows the connected page', async () => {
@@ -94,14 +94,14 @@ test('callback: exchanges the code with the secret, stores the refresh token ENC
 test('callback failures are plain: bad or old state, a host we do not know, admin block, cancel, refused code, not configured', async () => {
   const s = setup({ fetchImpl: () => jres({ error: 'invalid_code' }) });
   assert.equal(s.calls.length, 0);
-  assert.match((await s.call(null, 'GET', '/api/workdrive/callback', { query: { code: 'c', state: 'nope' } })).html, /ran out/);
+  assert.match((await s.call(ADA, 'GET', '/api/workdrive/callback', { query: { code: 'c', state: 'nope' } })).html, /ran out/);
   const t = R.signTicket('1', ENV, s.state.now);
-  assert.match((await s.call(null, 'GET', '/api/workdrive/callback', { query: { code: 'c', state: t, 'accounts-server': 'https://evil.example.com' } })).html, /does not know/);
+  assert.match((await s.call(ADA, 'GET', '/api/workdrive/callback', { query: { code: 'c', state: t, 'accounts-server': 'https://evil.example.com' } })).html, /does not know/);
   assert.equal(s.calls.length, 0, 'the code is never sent to an unknown host');
-  const admin = await s.call(null, 'GET', '/api/workdrive/callback', { query: { state: t, error: 'access_denied', error_description: 'Access restricted by your administrator' } });
+  const admin = await s.call(ADA, 'GET', '/api/workdrive/callback', { query: { state: t, error: 'access_denied', error_description: 'Access restricted by your administrator' } });
   assert.match(admin.html, /Your Zoho admin hasn&#39;t allowed Greenroom yet\.|Your Zoho admin hasn't allowed Greenroom yet\./);
-  assert.match((await s.call(null, 'GET', '/api/workdrive/callback', { query: { state: t, error: 'access_denied' } })).html, /chose not to connect/);
-  assert.match((await s.call(null, 'GET', '/api/workdrive/callback', { query: { code: 'c', state: t } })).html, /refused/);
+  assert.match((await s.call(ADA, 'GET', '/api/workdrive/callback', { query: { state: t, error: 'access_denied' } })).html, /chose not to connect/);
+  assert.match((await s.call(ADA, 'GET', '/api/workdrive/callback', { query: { code: 'c', state: t } })).html, /refused/);
   assert.equal(s.backend.tables.WorkDriveLink, undefined);
   assert.match((await setup({ env: {} }).call(null, 'GET', '/api/workdrive/callback', { query: { code: 'c', state: t } })).html, /set up/);
 });
@@ -162,7 +162,7 @@ test('tokenFor gives the server-side hosts and refuses with a WdError when not c
 
 // crew-invites.md I12 (owner decision 2026-12-20): Mail always rides with WorkDrive; Zoho refusing it retries WorkDrive only and remembers.
 const scopeOf = (redirect) => new URL(redirect).searchParams.get('scope');
-const stateOf = (redirect) => R.stateId(R.verifyTicket(new URL(redirect).searchParams.get('state'), ENV, 1_700_000_000_000));
+const stateOf = (redirect) => { const s = R.stateId(R.verifyTicket(new URL(redirect).searchParams.get('state'), ENV, 1_700_000_000_000)); return { userId: s.userId, mail: s.mail, blocked: s.blocked }; };
 const WITH_MAIL = R.SCOPES + ',' + R.MAIL_SCOPES;
 test('a plain connect asks WorkDrive only; connect?mail=1 (Allow Zoho Mail) adds the Mail scopes; a held Mail is kept; a refusal is remembered', async () => {
   const s = setup({ fetchImpl: tokenAnswer() });
@@ -182,7 +182,7 @@ test('a plain connect asks WorkDrive only; connect?mail=1 (Allow Zoho Mail) adds
 test('the callback saves the Mail scopes; status says on', async () => {
   const s = setup({ fetchImpl: tokenAnswer() });
   const t = R.signTicket('1' + R.MAIL_MARK, ENV, s.state.now);
-  const r = await s.call(null, 'GET', '/api/workdrive/callback', { query: { code: 'C2', state: t, 'accounts-server': 'https://accounts.zoho.in' } });
+  const r = await s.call(ADA, 'GET', '/api/workdrive/callback', { query: { code: 'C2', state: t, 'accounts-server': 'https://accounts.zoho.in' } });
   assert.match(r.html, /your own Zoho Mail/);
   assert.equal(s.backend.tables.WorkDriveLink[0].scopes, R.scopesFor(true));
   const st = (await s.call(ADA, 'GET', '/api/workdrive/status')).body;
@@ -191,12 +191,12 @@ test('the callback saves the Mail scopes; status says on', async () => {
 test('Zoho refusing the Mail scopes (callback error) retries WorkDrive only, then saves "mail not allowed" and does not ask Mail again', async () => {
   const s = setup({ fetchImpl: tokenAnswer() });
   const t = R.signTicket('1' + R.MAIL_MARK, ENV, s.state.now);
-  const refused = await s.call(null, 'GET', '/api/workdrive/callback', { query: { error: 'access_denied_by_admin', error_description: 'Your administrator has restricted ZohoMail.messages.CREATE', state: t } });
+  const refused = await s.call(ADA, 'GET', '/api/workdrive/callback', { query: { error: 'access_denied_by_admin', error_description: 'Your administrator has restricted ZohoMail.messages.CREATE', state: t } });
   assert.equal(refused.status, 302); assert.match(refused.redirect, /^\/api\/workdrive\/connect\?t=.*&nomail=1$/);
   const q = new URL('https://x' + refused.redirect).searchParams;
   const go = await s.call(null, 'GET', '/api/workdrive/connect', { query: { t: q.get('t'), nomail: '1' } });
   assert.equal(scopeOf(go.redirect), R.SCOPES); assert.deepEqual(stateOf(go.redirect), { userId: '1', mail: false, blocked: true });
-  const done = await s.call(null, 'GET', '/api/workdrive/callback', { query: { code: 'C3', state: new URL(go.redirect).searchParams.get('state'), 'accounts-server': 'https://accounts.zoho.in' } });
+  const done = await s.call(ADA, 'GET', '/api/workdrive/callback', { query: { code: 'C3', state: new URL(go.redirect).searchParams.get('state'), 'accounts-server': 'https://accounts.zoho.in' } });
   assert.match(done.html, /WorkDrive is connected/);
   assert.equal(s.backend.tables.WorkDriveLink[0].scopes, R.scopesFor(false, true));
   const st = (await s.call(ADA, 'GET', '/api/workdrive/status')).body;
@@ -207,12 +207,12 @@ test('Zoho refusing the Mail scopes (callback error) retries WorkDrive only, the
 test('Zoho refusing the Mail scopes at the token call also retries; a refusal of the retry, or a plain "no", does not loop', async () => {
   const s = setup({ fetchImpl: (url) => (url.endsWith('/oauth/v2/token') ? jres({ error: 'invalid_scope' }) : jres({})) });
   const t = R.signTicket('1' + R.MAIL_MARK, ENV, s.state.now);
-  const r = await s.call(null, 'GET', '/api/workdrive/callback', { query: { code: 'C', state: t } });
+  const r = await s.call(ADA, 'GET', '/api/workdrive/callback', { query: { code: 'C', state: t } });
   assert.equal(r.status, 302); assert.match(r.redirect, /nomail=1/);
   const t2 = R.signTicket('1' + R.NOMAIL_MARK, ENV, s.state.now);
-  const r2 = await s.call(null, 'GET', '/api/workdrive/callback', { query: { code: 'C', state: t2 } });
+  const r2 = await s.call(ADA, 'GET', '/api/workdrive/callback', { query: { code: 'C', state: t2 } });
   assert.equal(r2.status, 400); assert.match(r2.html, /Not connected/);
-  const no = await s.call(null, 'GET', '/api/workdrive/callback', { query: { error: 'access_denied', state: t } });
+  const no = await s.call(ADA, 'GET', '/api/workdrive/callback', { query: { error: 'access_denied', state: t } });
   assert.equal(no.status, 400); assert.match(no.html, /chose not to connect/);
   assert.equal((s.backend.tables.WorkDriveLink || []).length, 0, 'WorkDrive is never saved by a refused attempt');
 });

@@ -1792,14 +1792,14 @@
     const sayInv = (t, bad) => { $("inviteMsg").textContent = t || ""; $("inviteMsg").className = "msg" + (bad ? " err" : ""); };
     fetch("/api/account/me", { cache: "no-store", credentials: "include" }).then((r) => (r.ok ? r.json() : null)).then((me) => {
       if (!me || !me.signedIn) return null;
-      return fetch("/api/plans", { cache: "no-store", credentials: "include" }).then((r) => (r.ok ? r.json() : null)).then((d) => {
-        const x = d && (d.invitedTo || []).find((i) => i.role === "presenter" && i.state === "live");
+      return fetch("/api/schedule/upcoming", { cache: "no-store", credentials: "include" }).then((r) => (r.ok ? r.json() : null)).then((d) => {
+        const x = d && (d.items || []).find((i) => i.relation === "invited" && i.role === "presenter" && i.state === "live");
         if (!x) return;
         $("inviteLine").textContent = "You are invited to present in \u201C" + x.title + "\u201D" + (x.ownerName ? ", hosted by " + x.ownerName : "") + ".";
         box.hidden = false;
         $("inviteBtn").addEventListener("click", () => {
           busy($("inviteBtn"), true); sayInv("");
-          fetch("/api/plans/invited/" + encodeURIComponent(x.id) + "/join", { method: "POST", cache: "no-store", credentials: "include", headers: { "X-Greenroom": "1", "Content-Type": "text/plain;charset=UTF-8" }, body: "{}" })
+          fetch("/api/invites/" + encodeURIComponent(x.id) + "/join", { method: "POST", cache: "no-store", credentials: "include", headers: { "X-Greenroom": "1", "Content-Type": "text/plain;charset=UTF-8" }, body: "{}" })
             .then((r) => r.json().catch(() => ({})).then((j) => ({ status: r.status, body: j })))
             .then((r) => {
               if (r.status === 200 && r.body.presenterToken) {

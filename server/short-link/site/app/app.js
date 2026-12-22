@@ -63,23 +63,26 @@
     c.focus({ preventScroll: true });
 
     const U = window.GreenroomUpcoming;
-    const [r, plansData] = await Promise.all([S.api("/api/library/sessions"), U.load()]);
+    const [r, first_] = await Promise.all([S.api("/api/library/sessions"), U.load()]);
+    let upData = first_, liveRows = [];
     const upSlot = el("div", { class: "upslot" });   // Upcoming's place; kept true while the page is open
-    const drawUp = (d) => { const s = U.section(d); upSlot.replaceChildren(...(s ? [s] : [])); return s; };
-    drawUp(plansData);
-    const upcoming = upSlot;   // always in the page, so a plan that turns up later has a place
-    Changes.on("plans", async () => { if (!upSlot.isConnected) return; drawUp(await U.load()); });   // a plan or invite moved
+    const drawUp = () => { const s = U.section(upData, liveRows, reUp); upSlot.replaceChildren(...(s ? [s] : [])); };
+    const reUp = async () => { upData = await U.load(); drawUp(); };
+    drawUp();
+    const upcoming = upSlot;   // always in the page, so a session that turns up later has a place
+    Changes.on("plans", () => { if (upSlot.isConnected) reUp(); });   // a scheduled session or an invite moved
     if (r.status !== 200) { body.replaceChildren(Sh.empty("clock", "Couldn’t load your sessions", "Check your connection, then try again.", el("button", { class: "btn", type: "button", id: "again" }, "Reload"))); document.getElementById("again").addEventListener("click", () => location.reload()); return; }
     const paint = (list) => {
     const now = Date.now();
     const live = R.liveNow(list);
+    liveRows = live; drawUp();
     lives.replaceChildren(...live.map((s) => {
       const action = R.liveAction(s);
       return el("div", { class: "home-live" }, el("span", { class: "livetag" }, el("i", { class: "pulse", "aria-hidden": "true" }), "Live"), el("div", { class: "home-live-copy" }, el("a", { href: "/app/session/?id=" + encodeURIComponent(s.id) }, s.title), el("div", { class: "facts" }, [R.liveFor(s, now), R.liveWhere(s)].filter(Boolean).join(" · "))), action ? el("a", { class: "btn primary small", href: action.href }, action.label) : null);
     }));
     const mine = R.recent(list, "mine", 6), shared = R.recent(list, "shared", 3), n = R.counts(list);
     body.replaceChildren();
-    if (!list.length) {
+    if (!list.filter((s) => s.state !== "scheduled").length) {
       if (upcoming) body.append(upcoming);
       body.append(section("Getting started"), el("div", { class: "card dashed" }, Sh.empty("film", "Your sessions will appear here",
         "Run a session in the Greenroom Mac app while you are signed in, and when it ends it shows up here with its video link, notes, questions and reactions.",

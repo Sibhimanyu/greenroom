@@ -56,13 +56,15 @@ test('the safety refresh fires every topic as a whole list', () => {
 test('every web app page loads changes.js before shell.js', () => {
   const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]);
   const pages = walk(path.join(SITE, 'app')).filter((f) => f.endsWith('index.html') && fs.readFileSync(f, 'utf8').includes('/app/shell.js'));
-  assert.ok(pages.length >= 7);
+  assert.ok(pages.length >= 6);   // the Scheduled page is now a redirect (one-session)
   for (const f of pages) { const h = fs.readFileSync(f, 'utf8'); assert.ok(h.indexOf('/shared/changes.js') > -1 && h.indexOf('/shared/changes.js') < h.indexOf('/app/shell.js'), f); }
 });
 
 test('no web page polls a list on a timer any more', () => {
   const src = (f) => fs.readFileSync(path.join(SITE, f), 'utf8');
   assert.ok(!/keepFresh/.test(src('app/upcoming.js') + src('app/app.js') + src('app/list.js')));
-  assert.ok(!/setInterval\(again, 15000\)/.test(src('app/planned/planned.js')));
+  assert.ok(!/setInterval/.test(src('app/schedule.js') + src('app/list.js')));
+  assert.equal(src('app/session/session.js').split('+ "/invites"').length - 1, 1, 'the session page reads its invites in one place, on load and on the change feed');
+  assert.match(src('app/session/session.js'), /Changes\.on\("plans"/);
   assert.ok(!/planInvitesFor === key/.test(src('cohost/cohost.js')));
 });

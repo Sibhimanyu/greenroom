@@ -19,36 +19,55 @@
     const seg = el("div", { class: "seg", role: "group", "aria-label": "Show" }, segAll, segCloud);
     const tools = el("div", { class: "tools" }, seg, count, el("div", { class: "right" }, sort));
     const out = el("div", null, el("div", { class: "skeleton", role: "status", "aria-label": "Loading sessions" }));
+    let upData = null;
     const liveBox = el("section", { class: "livenow", "aria-labelledby": "livenow-h" });
     liveBox.hidden = true;
     const upBox = el("div", { class: "upbox" });
     const binBox = el("p", { class: "binlink" });
     let binCount = 0;
-    c.append(el("header", { class: "library-heading" }, el("h2", null, view === "shared" ? "Shared with me" : "Sessions"), view === "shared" ? el("p", { class: "sub" }, "Sessions shared with you, all in one place.") : null), liveBox, upBox, el("h2", { class: "past-heading" }, view === "mine" ? "Past" : ""), tools, out, binBox); c.focus({ preventScroll: true });
+    const add = view === "mine" ? el("button", { class: "btn primary", type: "button" }, Sh.icon("plus"), "Schedule a session") : null;
+    c.append(el("header", { class: "library-heading" }, el("h2", null, view === "shared" ? "Shared with me" : "Sessions"), add, view === "shared" ? el("p", { class: "sub" }, "Sessions shared with you, all in one place.") : null), liveBox, upBox, el("h2", { class: "past-heading" }, view === "mine" ? "Past" : ""), tools, out, binBox); c.focus({ preventScroll: true });
+    // Upcoming sits under Live now, above the past sessions.
+    const GU = window.GreenroomUpcoming, G = window.GreenroomSchedule;
+    const upSection = (...kids) => upBox.replaceChildren(el("section", { class: "upcoming", id: "upcoming", "aria-labelledby": "up-h" }, el("div", { class: "sec" }, el("h2", { id: "up-h" }, "Upcoming")), ...kids));
+    function drawUp() {
+      if (view !== "mine") return;
+      if (!upData) return upSection(el("div", { class: "skeleton", role: "status", "aria-label": "Loading upcoming sessions" }));
+      upSection(...GU.list(upData, R.splitUpcoming(upData.items, R.liveNow(all)).upcoming, loadUp));
+    }
+    async function loadUp() { upData = await GU.load(); drawUp(); drawLive(); }
+    // A new session: open the invite dialog for it straight away.
+    const scheduled = async (s) => { await loadUp(); Sh.toast("Session scheduled. Now invite your crew."); G.inviteDialog(s, ["operator", "moderator", "presenter"], null, loadUp); };
     if (view === "mine") {
-      const GU = window.GreenroomUpcoming, drawUp = async () => upBox.replaceChildren(GU.mergedSection(await GU.loadMerged()));
-      drawUp().then(() => { if (location.hash === "#upcoming") upBox.scrollIntoView(); });
-      Changes.on("plans", () => { if (upBox.isConnected) drawUp(); });   // a plan or invite moved
-    }   // Upcoming sits under Live now, above the past sessions
+      add.addEventListener("click", () => G.scheduleDialog(null, add, scheduled));
+      drawUp();
+      loadUp().then(() => { if (location.hash === "#upcoming") upBox.scrollIntoView(); });
+      Changes.on("plans", () => { loadUp(); });   // a scheduled session or an invite moved
+      if (/^#schedule\b/.test(location.hash)) G.scheduleDialog(null, add, scheduled);   // Home's "Schedule a session"
+    }
     tools.hidden = true;
 
     // L11 "Live now": the sessions in progress at the top, a pulsing Live tag, and one button (Open console for the owner, Join as crew for crew).
     const liveTag = () => el("span", { class: "livetag" }, el("i", { class: "pulse", "aria-hidden": "true" }), "Live");
     function drawLive() {
       const live = R.liveNow(view === "shared" ? all.filter((s) => !s.mine) : all);
-      liveBox.hidden = !live.length;
-      if (!live.length) { liveBox.replaceChildren(); return; }
+      // Scheduled sessions that are live and are not already a card above: the ones I am invited to, or planned or host.
+      const more = view === "mine" && upData ? R.splitUpcoming(upData.items, live).live : [];
+      liveBox.hidden = !live.length && !more.length;
+      if (liveBox.hidden) { liveBox.replaceChildren(); return; }
+      const tag = (mode) => el("span", { class: "badge pl-plain" }, R.modeTag(mode));
+      const liveCard = (mode, since, title, facts, people, action) => el("li", { class: "livecard" },
+        el("div", { class: "lc-main" }, el("div", { class: "lc-top" }, liveTag(), tag(mode), since ? el("span", { class: "lc-for num" }, since) : null), title, el("div", { class: "facts" }, facts)),
+        people, action);
+      const link = (s, id) => el("a", { class: "name lc-name", href: "/app/session/?id=" + encodeURIComponent(id) }, s.title);
       const cards = live.map((s) => {
         const a = R.liveAction(s), where = R.liveWhere(s);
         const crew = [{ name: s.owner && s.owner.name }].concat(s.crew || []);
-        return el("li", { class: "livecard" },
-          el("div", { class: "lc-main" },
-            el("div", { class: "lc-top" }, liveTag(), el("span", { class: "lc-for num" }, R.liveFor(s, Date.now()))),
-            el("a", { class: "name lc-name", href: "/app/session/?id=" + encodeURIComponent(s.id) }, s.title),
-            el("div", { class: "facts" }, where || (s.crewCount ? R.plural(s.crewCount, "person", "people") + " on the crew" : "Started " + R.timeOf(s.started)))),
-          Sh.avatars(crew, 4, "People: " + crew.map((p) => p.name).filter(Boolean).join(", ")),
-          a ? el("a", { class: "btn primary", href: a.href, "data-live-action": a.kind }, a.label) : null);
-      });
+        return liveCard(s.mode, R.liveFor(s, Date.now()), link(s, s.id), where || (s.crewCount ? R.plural(s.crewCount, "person", "people") + " on the crew" : "Started " + R.timeOf(s.started)),
+          Sh.avatars(crew, 4, "People: " + crew.map((p) => p.name).filter(Boolean).join(", ")), a ? el("a", { class: "btn primary", href: a.href, "data-live-action": a.kind }, a.label) : null);
+      }).concat(more.map((i) => (i.relation === "invited"
+        ? liveCard(i.mode, "", el("span", { class: "name lc-name" }, i.title), "You’re invited as " + R.roleName(i.role) + (i.ownerName ? ", hosted by " + i.ownerName : ""), null, GU.joinButton(i))
+        : liveCard(i.mode, "", link(i, i.id), i.relation === "hosting" ? "Planned by " + (i.ownerName || "someone") : R.inviteSummary(i.invites || []), null, null))));
       liveBox.replaceChildren(el("h2", { id: "livenow-h", class: "lc-h" }, "Live now"), el("ul", { class: "livelist" }, ...cards));
     }
 
@@ -76,8 +95,8 @@
 
     function draw() {
       drawLive();
-      const rows = R.view(all, { view, q, dir, cloud });
-      const inView = all.filter((s) => (view === "mine" ? s.mine : !s.mine));
+      const rows = R.past(all, { view, q, dir, cloud });
+      const inView = R.past(all, { view });
       const total = inView.length, nCloud = R.counts(inView).cloud;
       tools.hidden = !total;
       seg.hidden = !nCloud;
@@ -89,7 +108,7 @@
       sort.setAttribute("aria-label", "Sort by date, " + (dir === "new" ? "newest first" : "oldest first") + ". Press to reverse.");
       if (!total) {
         out.replaceChildren(view === "mine"
-          ? Sh.empty("film", "No sessions yet", "Run a session in the Greenroom Mac app while you are signed in. When it ends, it is saved here with its video, feedback, questions and reactions.", el("a", { class: "btn primary", href: RELEASES, target: "_blank", rel: "noopener" }, "Download Greenroom for Mac"))
+          ? Sh.empty("film", "No past sessions yet", "Run a session in the Greenroom Mac app while you are signed in. When it ends, it is saved here with its video, feedback, questions and reactions.", el("a", { class: "btn primary", href: RELEASES, target: "_blank", rel: "noopener" }, "Download Greenroom for Mac"))
           : Sh.empty("people", "Nothing shared with you yet", "When someone shares a session with " + (ctx.me.email || "your email address") + ", it appears here. They can share with Can view or Can edit."));
         return;
       }
@@ -108,7 +127,9 @@
         const only = R.cloudOnly(s);
         const live = [s.noteCount !== undefined ? R.plural(s.noteCount, "piece of feedback", "pieces of feedback") : "", s.questionCount !== undefined ? R.plural(s.questionCount, "question") : ""].filter(Boolean).join(", ");
         const act = el("div", { class: "cloudline" });
-        if (R.notRecorded(s)) act.append(el("span", { class: "num" }, R.NOT_RECORDED + (live ? " · " + live : "")));
+        const never = R.isPlanOnly(s);
+        if (never) act.append(el("span", { class: "num muted" }, "–"));
+        else if (R.notRecorded(s)) act.append(el("span", { class: "num" }, live || "–"));
         else if (view === "shared") act.append(el("span", { class: "badge" }, s.hasPackage ? (s.canEdit ? "Can edit" : "Can view") : R.roleLabel(s.role)));
         else if (live) act.append(el("span", { class: "num" }, live));
         else if (only && info && info.ready) act.append(el("span", { class: "num" }, "Saved from the Mac app"));
@@ -122,8 +143,8 @@
         const len = R.lengthLabel(s.started, s.ended);
         if (len && s.ended) th2.append(el("span", { class: "len" }, len.replace(" min", "m").replace(" h ", "h ").replace(/ h$/, "h")));
         body.append(el("tr", null,
-          el("td", null, el("div", { class: "ttl" }, th2, el("div", null, el("a", { class: "name", href: "/app/session/?id=" + encodeURIComponent(s.id) }, s.title), R.isLive(s) ? liveTag() : R.endWord(s) ? el("span", { class: "facts" }, " " + R.endWord(s)) : null, el("div", { class: "facts" }, [R.modeLabel(s), view === "shared" ? "by " + ((s.owner && s.owner.name) || "someone") : ""].filter(Boolean).join(" · "))))),
-          el("td", { class: "num" }, R.dayLabel(s.started, now), el("span", { class: "muted" }, " · " + R.timeOf(s.started))),
+          el("td", null, el("div", { class: "ttl" }, th2, el("div", null, el("a", { class: "name", href: "/app/session/?id=" + encodeURIComponent(s.id) }, s.title), el("div", { class: "rowtags" }, el("span", { class: "badge pl-plain" }, R.modeTag(s.mode)), R.stateWord(s) ? el("span", { class: "badge pl-" + R.stateTone(s) }, R.stateWord(s)) : null, view === "shared" ? el("span", { class: "facts" }, "by " + ((s.owner && s.owner.name) || "someone")) : null)))),
+          el("td", { class: "num" }, R.dayLabel(R.when(s), now), el("span", { class: "muted" }, " · " + R.timeOf(R.when(s)))),
           el("td", { class: "num hide-sm" }, R.lengthLabel(s.started, s.ended) || "–"),
           el("td", { class: "hide-sm" }, Sh.avatars(people, 4, "People: " + people.map((p) => p.name).filter(Boolean).join(", "))),
           el("td", { class: "hide-sm" }, act),
@@ -134,9 +155,9 @@
 
     const r = await S.api("/api/library/sessions");
     if (r.status !== 200) { out.replaceChildren(Sh.empty("clock", "Couldn’t load your sessions", "Check your connection, then try again.", el("button", { class: "btn", type: "button", id: "again" }, "Reload"))); document.getElementById("again").addEventListener("click", () => location.reload()); return; }
-    all = r.body.sessions || []; draw(); drawBin();
+    all = r.body.sessions || []; draw(); drawUp(); drawBin();
     // Live: the list reads again when the change feed says "sessions" moved and re-draws only when something differs.
-    Sh.pollLive({ topic: "sessions", path: "/api/library/sessions", read: (b) => (b && Array.isArray(b.sessions) ? b.sessions : null), first: all, signature: R.listSignature, onChange: (list) => { all = list; draw(); } });
+    Sh.pollLive({ topic: "sessions", path: "/api/library/sessions", read: (b) => (b && Array.isArray(b.sessions) ? b.sessions : null), first: all, signature: R.listSignature, onChange: (list) => { all = list; draw(); drawUp(); } });
     Changes.on("trash", () => { loadBin(); });   // trashed or restored on the Mac: the bin count
     await loadBin();
     // A delete made on the session page: its Undo comes here (the page it went back to).

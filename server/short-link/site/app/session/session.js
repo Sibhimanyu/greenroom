@@ -336,7 +336,8 @@
     if (group.children.length) acts.append(group);
     if (ytSlot) acts.append(ytSlot);
     if (plan.askEdit) acts.append(el("p", { class: "askedit" }, plan.askEdit));
-    const h1 = el("h1", { id: "sessionTitle", tabindex: "-1" }, s.title, R.modeLabel(s) ? el("span", { class: "badge mode", style: "margin-left:10px;vertical-align:middle" }, R.modeLabel(s)) : null);
+    const h1 = el("h1", { id: "sessionTitle", tabindex: "-1" }, s.title);
+    const tags = el("div", { class: "rowtags" }, el("span", { class: "badge pl-plain" }, R.modeTag(s.mode)), R.stateWord(s) ? el("span", { class: "badge pl-" + R.stateTone(s) }, R.stateWord(s)) : null);
     // Rename (the owner and people who can edit) and Delete (the owner), L13 to L24.
     const ownerSees = R.canRename({ mine: s.you.role === "owner", canEdit: s.canEdit }) && !R.viewerScope(d);
     if (ownerSees) {
@@ -344,17 +345,10 @@
       rn.addEventListener("click", () => renameInline(h1, rn));
       h1.append(rn);
     }
-    if (R.canDelete({ mine: s.you.role === "owner" })) {
-      const del = el("button", { class: "btn danger", type: "button" }, "Delete");
-      del.addEventListener("click", () => Sh.deleteDialog({ id: s.id, title: s.title }, del, () => {
-        try { sessionStorage.setItem("gr.deleted", JSON.stringify({ id: s.id, title: s.title })); } catch (_) { /* the list just shows no toast */ }
-        location.href = "/app/sessions/";
-      }));
-      acts.append(del);
-    }
+    if (R.canDelete({ mine: s.you.role === "owner" })) acts.append(deleteButton());
     return el("div", null,
       el("nav", { class: "crumbs", "aria-label": "Breadcrumb" }, el("a", { href: s.mine ? "/app/sessions/" : "/app/shared/" }, s.mine ? "Sessions" : "Shared with me"), ctx.icon("chev"), el("span", null, "Session")),
-      el("div", { class: "shead" }, el("div", { class: "t" }, h1, meta), acts));
+      el("div", { class: "shead" }, el("div", { class: "t" }, h1, tags, meta), acts));
   }
 
   // The Share dialog (owner, 2026-12-20: it must say whether the invitation went). One line under the title, the people field across the full width, the access
@@ -815,12 +809,92 @@
     return el("section", { class: "panel", "aria-label": "Session content" }, bar, panel);
   }
 
+  // ---- people: invites on the session itself, at every stage (one-session S21, S26, S27). `inv` is GET /api/library/sessions/<id>/invites:
+  // {session, invites, canInvite, recording?}; null while loading or when this person may not see them (404); {error} when it could not be read.
+  let inv = null, invSig = "";
+  const G = () => window.GreenroomSchedule;
+  async function loadInvites() {
+    if (!d || d.session.you.role === "invited") return;
+    const r = await S.api("/api/library/sessions/" + encodeURIComponent(id) + "/invites");
+    inv = r.status === 200 ? r.body : r.status === 404 ? null : { error: true };
+    const node = document.getElementById("peopleCard");
+    if (!node || node.querySelector(".iu-ask, .iu-say:not(:empty)")) return;   // never over an open "Withdraw?" or a message
+    const sig = JSON.stringify([inv, Math.floor(Date.now() / 60000)]);
+    if (sig === invSig && node.childElementCount) return;
+    fillPeople(node);
+  }
+  function fillPeople(node) {
+    const s = d.session, planOnly = R.isPlanOnly(s), meeting = !R.hasCrew(s);
+    invSig = JSON.stringify([inv, Math.floor(Date.now() / 60000)]);
+    // A meeting has no crew and no roles: the only thing to give is the recording (S27).
+    const share = meeting && planOnly && d.canShare ? el("button", { class: "btn small primary", type: "button" }, ctx.icon("share"), "Share recording with") : null;
+    if (share) share.addEventListener("click", () => shareDialog(share));
+    const view = inv && !inv.error ? inv : null;
+    let add = null;
+    if (view && view.canInvite.length) {
+      add = el("button", { class: "btn small primary", type: "button" }, ctx.icon("plus"), "Invite");
+      add.addEventListener("click", () => G().inviteDialog(s, view.canInvite, add, loadInvites));
+    }
+    const has = !!view && view.invites.length > 0;
+    let body = null;
+    if (meeting && planOnly) body = el("p", { class: "muted" }, "A Zoom meeting has no crew. People you add get the recording after the meeting.");
+    else if (inv && inv.error) body = el("p", { class: "muted", role: "alert" }, "Couldn’t load the invites. Reload to try again.");
+    else if (has) body = G().inviteList(id, view, loadInvites);
+    else if (view) body = el("p", { class: "muted" }, R.nobodyWords(view.session, view.canInvite.length > 0));
+    else if (planOnly && inv === null && d.session.you.role !== "invited") body = el("div", { class: "skeleton", role: "status", "aria-label": "Loading invites" });
+    node.hidden = !(body && (planOnly || has || add || (inv && inv.error) || (view && view.session.invitedCount > 0)));
+    node.replaceChildren(el("div", { class: "people-head" }, el("h2", null, meeting ? "Recording" : "People"), add, share), body || "");
+  }
+  function peopleCard() {
+    const node = el("section", { class: "panel peoplecard", id: "peopleCard", "aria-label": "People" });
+    fillPeople(node);
+    return node;
+  }
+
+  // A session that has not started (scheduled, cancelled, missed): its plan and its people, no video.
+  function planView() {
+    const s = d.session, now = Date.now(), can = R.scheduledActions(s, s.you.role), view = inv && !inv.error ? inv.session : null;
+    const host = s.host || (view && view.host) || null, amHost = !!host && host.email === (ctx.me.email || "").toLowerCase();
+    const plan = { state: s.state, host, hostSeenAt: view && view.hostSeenAt, hostingFor: amHost };
+    const acts = el("div", { class: "acts" });
+    if (can.edit) {
+      const b = el("button", { class: "btn", type: "button" }, ctx.icon("note"), "Edit");
+      b.addEventListener("click", () => G().scheduleDialog(s, b, async () => { await reload(); render(); }));
+      acts.append(b);
+    }
+    if (can.cancel) {
+      const b = el("button", { class: "btn danger", type: "button" }, "Cancel session");
+      b.addEventListener("click", () => G().cancelDialog(s, view ? view.invitedCount : 0, b, async () => { await reload(); render(); }));
+      acts.append(b);
+    }
+    if (s.state !== "scheduled" && R.canDelete({ mine: s.you.role === "owner" })) acts.append(deleteButton());
+    const words = s.state === "scheduled" ? "Start it from Greenroom on your Mac." : s.state === "cancelled" ? "This scheduled session was cancelled. Its invite links no longer work." : "It did not start within 7 days of its time.";
+    const facts = [amHost ? "Planned by " + ((s.planner && s.planner.name) || (s.owner && s.owner.name) || "someone") : R.hostLine(plan), R.hostSeenLine(plan, now)].filter(Boolean).join(" · ");
+    return el("div", null,
+      el("nav", { class: "crumbs", "aria-label": "Breadcrumb" }, el("a", { href: "/app/sessions/" }, "Sessions"), ctx.icon("chev"), el("span", null, "Session")),
+      el("div", { class: "shead" }, el("div", { class: "t" },
+        el("h1", { id: "sessionTitle", tabindex: "-1" }, s.title),
+        el("div", { class: "rowtags" }, el("span", { class: "badge pl-" + R.stateTone(s) }, R.stateWord(s)), el("span", { class: "badge pl-plain" }, R.modeTag(s.mode))),
+        el("div", { class: "meta" }, s.state === "scheduled" ? window.GreenroomUpcoming.when(s.plannedAt, "scheduled") : el("span", null, R.dateTime(s.plannedAt, now)), facts ? el("span", null, facts) : null)), acts),
+      el("p", { class: "muted planline" }, words),
+      peopleCard());
+  }
+  function deleteButton() {
+    const s = d.session, del = el("button", { class: "btn danger", type: "button" }, "Delete");
+    del.addEventListener("click", () => Sh.deleteDialog({ id: s.id, title: s.title }, del, () => {
+      try { sessionStorage.setItem("gr.deleted", JSON.stringify({ id: s.id, title: s.title })); } catch (_) { /* the list just shows no toast */ }
+      location.href = "/app/sessions/";
+    }));
+    return del;
+  }
+
   function render() {
     const c = ctx.content;
     document.title = d.session.title + " - Greenroom";
     tl = null; model = null; tabSelect = null; stopAt = null; clearInterval(durTimer); clearTimeout(rendersTimer); clearTimeout(partTimer); partHost = null;
     if (sec) sec.stop();
     sec = null;
+    if (R.isPlanOnly(d.session)) { c.replaceChildren(planView()); return; }
     // The web page is a viewer, not an editor (2026-12-20): sections are made and changed on the Mac, so no section editing here.
     if (false && window.GreenroomSections && !R.viewerScope(d) && R.sectionEditPlan(d.session.you.role, d.canShare).canEdit) {
       sec = window.GreenroomSections.create({ id, role: d.session.you.role, canShare: d.canShare, getList: () => d.sections || [], getTime: () => (ready() ? nowTime() : 0),
@@ -828,6 +902,7 @@
       sec.start();
     }
     const left = el("div", { class: "left" }, videoPanel());
+    left.append(peopleCard());
     // Sections are authored on the Mac. Show their recording-relative times here
     // without implying that the web viewer can edit or remap them.
     const sectionRows = R.sectionList(d);
@@ -859,8 +934,10 @@
     if (d.session.you.role === "editor") { const w = await S.api("/api/workdrive/status"); if (w.status === 200) wdConnected = !!(w.body && w.body.connected); }
     render();
     const h = document.getElementById("sessionTitle"); if (h) h.focus({ preventScroll: true });
+    loadInvites().then(() => { if (R.isPlanOnly(d.session) && inv && !inv.error && !document.querySelector("dialog[open]")) render(); });   // host and "Opened" come with the invites
+    Changes.on("plans", () => { loadInvites(); });   // an invite or the schedule moved
     // Live: the change feed names this session whenever it changes (start, end, the upload after the end, rename, share, delete), so the page keeps listening after it ends. It re-draws only when its signature moves.
-    Sh.pollLive({ topic: "sessions", match: (ids) => !ids || ids.includes(String(id)), path: "/api/library/sessions/" + encodeURIComponent(id), read: (b) => (b && b.session ? b : null), first: full, signature: R.sessionSignature, onChange: (v) => { full = v; take = R.pickTake(full, take); preview = null; applyTake(); render(); } });
+    Sh.pollLive({ topic: "sessions", match: (ids) => !ids || ids.includes(String(id)), path: "/api/library/sessions/" + encodeURIComponent(id), read: (b) => (b && b.session ? b : null), first: full, signature: R.sessionSignature, onChange: (v) => { full = v; take = R.pickTake(full, take); preview = null; applyTake(); render(); loadInvites(); } });
     // CW4: a Can edit person's "Connect WorkDrive to edit" is answered when they come back (focus, the tab showing, or the connect tab reporting).
     if (d.session.you.role === "editor") {
       const recheck = async () => {

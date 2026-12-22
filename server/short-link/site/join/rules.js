@@ -4,7 +4,7 @@
 //   roleWords(role)                     -> 'an operator' | 'a moderator' | 'a presenter'
 //   whenWords(ms, now?)                 -> '21 Dec 2026, 14:00' in the browser's own locale (empty for nothing)
 //   next(info, me)                      -> what the page does now: 'show' (a closed state), 'wait' (not started), 'signin', 'join'
-//   savedCohost({code, id, cohostToken, role, invite?}) -> the JSON the crew page keeps in sessionStorage under 'gr.cohost' (cohost.js persist)
+//   savedCohost({code, id, cohostToken, role, invite?, session?}) -> the JSON the crew page keeps in sessionStorage under 'gr.cohost' (cohost.js persist)
 //   knockHref(code, path)               -> '/present/#123456' or '' (a six digit code, and only when the server said the presenter page)
 //   demoState(hostname, hash)           -> a state to draw on localhost (#demo=planned ...), else ''
 "use strict";
@@ -35,7 +35,7 @@
     if (info.state === "planned") return "wait";
     return me && me.signedIn ? "join" : "signin";
   };
-  R.savedCohost = (a) => JSON.stringify({ code: String(a.code), token: String(a.cohostToken), id: String(a.id), role: a.role || null, ...(a.invite ? { inv: String(a.invite) } : {}) });
+  R.savedCohost = (a) => JSON.stringify({ code: String(a.code), token: String(a.cohostToken), id: String(a.id), role: a.role || null, ...(a.invite ? { inv: String(a.invite) } : {}), ...(a.session ? { sid: String(a.session) } : {}) });
   // Only a presenter invite is ever offered a knock (the server sends knockPath '/present/' then); the crew joins by invite alone.
   R.knockHref = (code, path) => (path === "/present/" && /^[0-9]{6}$/.test(String(code || "")) ? "/present/#" + code : "");
   R.demoState = (hostname, hash) => {

@@ -114,6 +114,9 @@ private final class LabFullScreenView: NSView {
     private static let hintShownKey = "labFullScreenHintShown"
     private weak var tile: LabTile?
     private var aspectWatch: AnyCancellable?
+    /// "Not responding · 12 s" over the dimmed picture.
+    private let silence = NSHostingView(rootView: LabFullScreenNotice(text: ""))
+    private var silenceWatch: AnyCancellable?
 
     init(frame: CGRect, safeTop: CGFloat, tile: LabTile, model: LabControlRoomModel, exit: @escaping () -> Void) {
         self.safeTop = safeTop
@@ -130,6 +133,7 @@ private final class LabFullScreenView: NSView {
         picture.safeAreaRegions = []
         bar.safeAreaRegions = []
         notice.safeAreaRegions = []
+        silence.safeAreaRegions = []
         addSubview(picture)
         addSubview(capture)
         addSubview(pointer)
@@ -142,6 +146,17 @@ private final class LabFullScreenView: NSView {
             self?.capture.mouseIsPointer = on
         }
         addSubview(notice)
+        addSubview(silence)
+        silence.isHidden = true
+        silenceWatch = tile.$silentSeconds.removeDuplicates().sink { [weak self, weak tile] seconds in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.picture.alphaValue = seconds == nil ? 1 : 0.35
+                self.silence.isHidden = seconds == nil
+                if let seconds { self.silence.rootView = LabFullScreenNotice(text: LabLivenessRules.label(seconds: seconds, linked: tile?.isConnected ?? false)) }
+                self.needsLayout = true
+            }
+        }
         bar.isHidden = true
         notice.isHidden = true
         capture.onEscapeExit = exit
@@ -195,6 +210,8 @@ private final class LabFullScreenView: NSView {
         capture.frame = bounds
         pointer.frame = bounds
         bar.frame = LabFullScreenRules.barFrame(width: bar.fittingSize.width, in: bounds.size, safeTop: safeTop)
+        let words = silence.fittingSize
+        silence.frame = CGRect(x: (bounds.width - words.width) / 2, y: (bounds.height - words.height) / 2, width: words.width, height: words.height)
         let size = notice.fittingSize
         notice.frame = CGRect(x: (bounds.width - size.width) / 2, y: bounds.height - size.height - 40, width: size.width, height: size.height)
     }

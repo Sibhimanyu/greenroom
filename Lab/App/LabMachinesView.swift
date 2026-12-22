@@ -389,7 +389,12 @@ struct LabMachineCard: View {
                                why: actions.blockReason(.askPermission(.screen), on: [tile.id])) { actions.send(.askPermission($0), on: [tile.id]) }
                 }
             default:
-                picture.allowsHitTesting(false)
+                picture.allowsHitTesting(false).opacity(tile.silentSeconds == nil ? 1 : 0.35)
+                if let s = tile.silentSeconds {
+                    veil("wifi.exclamationmark", tint: .labAmber) {
+                        words(LabLivenessRules.label(seconds: s, linked: tile.isConnected), 12, 1)
+                    }
+                }
             }
         }
         .overlay(alignment: .topLeading) {
@@ -424,8 +429,8 @@ struct LabMachineCard: View {
 
     private func showsPicture(_ state: LabMachineState) -> Bool {
         switch state {
-        case .offline, .asleep, .waking, .heldByOther, .locked, .settingUp: return false
-        default: return true
+        case .offline, .asleep, .waking, .heldByOther, .locked, .settingUp, .notResponding, .reconnecting: return false
+        default: return tile.silentSeconds == nil
         }
     }
 
@@ -506,15 +511,20 @@ struct LabMachineCard: View {
         var model = LabMachineText.modelLine(model: tile.facts.model, system: status?.system ?? "", room: self.model.arrangement.rooms[tile.id])
         if state != .updateAvailable, case .available = hub.updateDisplay(for: tile.id) { model += model.isEmpty ? "Update available" : " \u{00B7} Update available" }
         let line = LabMachineText.statusLine(facts: tile.facts, roundTripMs: tile.roundTripMs,
-                                             offlineWords: state == .offline ? self.model.lastSeenWords(tile) : nil)
+                                             offlineWords: state == .offline ? self.model.lastSeenWords(tile) : nil,
+                                             silent: tile.silentSeconds != nil)
+        // A recording card keeps the state "Recording"; a silent machine still says so here.
+        let silentWord = tile.silentSeconds != nil && state != .offline ? (tile.isConnected ? "Not responding" : "Reconnecting") : nil
+        let dot = silentWord == nil ? state.dot : .warning
+        let word = silentWord ?? state.word
         return VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 6) {
-                LabStateDot(dot: state.dot)
+                LabStateDot(dot: dot)
                 Text(tile.label).font(.system(size: 13, weight: .semibold)).lineLimit(1).layoutPriority(1)
                 LabSpeakingBars(speaking: tile.speaking, reduceMotion: reduceMotion)
                 Spacer(minLength: 4)
-                Text(state.word).font(.system(size: 11, weight: .medium)).lineLimit(1).help(state.word)
-                    .foregroundStyle(state.dot == .warning ? AnyShapeStyle(Color.labAmberText) : state.dot == .recording ? AnyShapeStyle(Color.red) : AnyShapeStyle(.secondary))
+                Text(word).font(.system(size: 11, weight: .medium)).lineLimit(1).help(word)
+                    .foregroundStyle(dot == .warning ? AnyShapeStyle(Color.labAmberText) : dot == .recording ? AnyShapeStyle(Color.red) : AnyShapeStyle(.secondary))
             }
             Text(model.isEmpty ? " " : model).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
             Text(line.isEmpty ? " " : line).font(.system(size: 11, design: .monospaced)).foregroundStyle(.secondary).lineLimit(1)

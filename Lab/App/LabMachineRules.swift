@@ -56,6 +56,10 @@ enum LabMachineState: Equatable {
     case ready
     case settingUp(String)
     case problem(String)
+    /// Linked, but nothing has arrived for `LabLivenessRules.quietAfter`.
+    case notResponding(seconds: Int)
+    /// The silent link was closed and is being opened again.
+    case reconnecting(seconds: Int)
     case connecting
     case updateAvailable
     case offline
@@ -75,6 +79,8 @@ enum LabMachineState: Equatable {
         case .ready: return "Ready for test"
         case .settingUp: return "Setting up"
         case .problem: return "Problem"
+        case .notResponding: return "Not responding"
+        case .reconnecting: return "Reconnecting"
         case .connecting: return "Connecting"
         case .updateAvailable: return "Update available"
         case .offline: return "Offline"
@@ -91,7 +97,7 @@ enum LabMachineState: Equatable {
         case .asleep: return .sleep
         case .waking: return .waiting
         case .heldByOther: return .lock
-        case .settingUp, .problem: return .warning
+        case .settingUp, .problem, .notResponding, .reconnecting: return .warning
         case .offline: return .offline
         case .connecting: return .waiting
         case .running, .updateAvailable, .ready: return .running
@@ -107,7 +113,7 @@ enum LabMachineState: Equatable {
         case .running: return 3
         case .updateAvailable: return 4
         case .connecting: return 5
-        case .problem: return 6
+        case .problem, .notResponding, .reconnecting: return 6
         case .settingUp: return 7
         case .locked: return 8
         case .heldByOther: return 9
@@ -129,6 +135,7 @@ enum LabMachineState: Equatable {
         var problem: String?
         var updateAvailable = false
         var waking = false
+        var silentSeconds: Int?
         var ready = false
     }
 
@@ -139,6 +146,7 @@ enum LabMachineState: Equatable {
         if i.waking, !i.reachable { return .waking }
         if i.facts.asleep { return .asleep }
         if !i.reachable { return .offline }
+        if let s = i.silentSeconds { return i.linked ? .notResponding(seconds: s) : .reconnecting(seconds: s) }
         if let who = i.facts.controlledBy, !i.linked { return .heldByOther(who) }
         if let notice = i.permissionNotice { return .settingUp(notice) }
         if let problem = i.problem, !problem.isEmpty { return .problem(problem) }
@@ -153,8 +161,10 @@ enum LabMachineState: Equatable {
 
 enum LabMachineText {
     /// The mono line: only what is reported (battery, Wi-Fi, round trip); "last seen" for an offline machine.
-    static func statusLine(facts: LabMachineFacts, roundTripMs: Int?, offlineWords: String?) -> String {
+    static func statusLine(facts: LabMachineFacts, roundTripMs: Int?, offlineWords: String?, silent: Bool = false) -> String {
         if let offlineWords { return offlineWords }
+        // What the device last said is out of date.
+        if silent { return "\u{2014}" }
         var parts: [String] = []
         if let b = facts.batteryPercent { parts.append("\(b)%" + (facts.charging ? " \u{26A1}\u{FE0E}" : "")) }
         if let w = facts.wifi { parts.append("Wi-Fi \(w)") }

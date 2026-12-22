@@ -161,6 +161,8 @@ final class LabTile: ObservableObject, Identifiable {
     /// In the running take.
     @Published var recorded = false
     @Published var roundTripMs: Int?
+    /// Seconds since the machine was last heard, nil while it answers (`LabLivenessRules`).
+    @Published var silentSeconds: Int?
     @Published var facts = LabMachineFacts()
     /// The keyboard and pointer are going to the tester (control mode, clicked into the picture).
     @Published var captured = false
@@ -555,7 +557,7 @@ final class LabControlRoomModel: ObservableObject {
                 }
                 if state.isRunning, !tile.linkIsDown { log(LabEventRules.device(connected: true, reason: "link opened", at: nowMs(), device: tile.id)) }
             } else if !wants, connected[tile.id] != nil {
-                wipeMarks(on: tile, why: "disconnected")
+                linkGone(tile)
                 connected[tile.id] = nil
                 requested[tile.id] = nil
                 connection(of: tile)?.disconnect()
@@ -568,6 +570,7 @@ final class LabControlRoomModel: ObservableObject {
             // Nobody to hear: the microphone does not stay open.
             if tile.talking, connected[tile.id] == nil { endTalk() }
             refreshFacts(tile)
+            refreshSilence(tile)
             // The word is the link's: a real agent is `.connected` once its control link answered, so `wants` above does not set it.
             if tile.link != word { tile.link = word }
             if word == .connected { tile.wasConnected = true }
@@ -618,10 +621,36 @@ final class LabControlRoomModel: ObservableObject {
 
     // MARK: What happened to a machine
 
-    private func linkDown(_ tile: LabTile, reason: String) {
+    /// What a lost link ends. The session, Listen, Pointer, Draw and a running take stay as they were and pick up on the
+    /// next link; marks are cleared, and control is not taken again by itself (the keyboard would go to them unasked).
+    private func linkGone(_ tile: LabTile) {
+        let tool = tile.annotation.tool
+        wipeMarks(on: tile, why: "link lost")
+        if tile.drawing { tile.annotation.tool = tool }
+        tile.awaitingAccessibility = nil
+        if tile.inControl || tile.controlPending { notice = "Control of \(tile.label) ended: the link was lost." }
+        endControl(on: tile, sendToDevice: false)
+    }
+
+    /// A machine that stops answering is logged at the moment it was last heard; the take goes on.
+    private func refreshSilence(_ tile: LabTile) {
+        let status = hub.statuses[tile.id]
+        let since = status?.silentSince
+        let seconds = since.map { LabLivenessRules.seconds(since: $0, now: LabTakeClock.hostNow()) }
+        let was = tile.silentSeconds
+        if was != seconds { tile.silentSeconds = seconds }
+        if let since {
+            if tile.roundTripMs != nil { tile.roundTripMs = nil }
+            if was == nil { linkDown(tile, reason: "lost contact", at: clock?.ms(at: since)) }
+        } else if was != nil, status?.linked == true {
+            linkUp(tile)
+        }
+    }
+
+    private func linkDown(_ tile: LabTile, reason: String, at ms: Int? = nil) {
         guard !tile.linkIsDown else { return }
         tile.linkIsDown = true
-        log(LabEventRules.simple(.linkLost, at: nowMs(), device: tile.id, reason: reason))
+        log(LabEventRules.simple(.linkLost, at: ms ?? nowMs(), device: tile.id, reason: reason))
     }
 
     private func linkUp(_ tile: LabTile) {
@@ -690,10 +719,9 @@ final class LabControlRoomModel: ObservableObject {
             if !preview, tile.controlPending { connection(of: tile)?.send(.control(on: true)) }
             if !preview, let display = chosenDisplays[tile.id] { Task { await showChosen(display, on: tile) } }
         case .lost(let reason):
-            wipeMarks(on: tile, why: "link lost")
             tile.problem = reason
-            tile.awaitingAccessibility = nil
-            endControl(on: tile, sendToDevice: false)
+            tile.stream = nil
+            linkGone(tile)
             linkDown(tile, reason: reason)
         case .problem(let text): tile.problem = text
         case .source(let name, let connected, let detail):
@@ -748,6 +776,7 @@ final class LabControlRoomModel: ObservableObject {
         pointerLog?.flush()
         for (id, until) in suspended where until <= Date() { suspended[id] = nil; applyStreams() }
         for tile in tiles {
+            if tile.silentSeconds != nil || hub.statuses[tile.id]?.silentSince != nil { refreshSilence(tile) }
             if gazeWanted.contains(tile.id), tile.stream == .full, tile.hasCamera, state.isRunning {
                 gazeWanted.remove(tile.id); calibrateGaze(on: tile)
             }
@@ -783,7 +812,7 @@ final class LabControlRoomModel: ObservableObject {
         applyPreviewQuality()
         for tile in tiles {
             refreshFacts(tile)
-            let ms = tile.isConnected ? hub.roundTripMs(for: tile.id) : nil
+            let ms = tile.isConnected && tile.silentSeconds == nil ? hub.roundTripMs(for: tile.id) : nil
             if tile.roundTripMs != ms { tile.roundTripMs = ms }
         }
     }

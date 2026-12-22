@@ -252,7 +252,8 @@ private struct LabMachineContent: View {
         let state = state
         let word: String
         if case .recording(let ms) = state { word = "\(state.word) \(LabConsoleRules.clock(ms: ms))" } else { word = state.word }
-        return [word, tile.roundTripMs.map { "\($0) ms" }].compactMap { $0 }.joined(separator: " \u{00B7} ")
+        let silent = tile.silentSeconds != nil && word != state.word ? (tile.isConnected ? "Not responding" : "Reconnecting") : nil
+        return [word, silent, tile.roundTripMs.map { "\($0) ms" }].compactMap { $0 }.joined(separator: " \u{00B7} ")
     }
 
     /// A menu, or a faded button with the reason when this machine can do none of it.
@@ -422,7 +423,10 @@ struct LabMachineScreen: View {
 
     /// Link lost, a permission gone or a calibration running. Locked and someone else in control are notices.
     @ViewBuilder private var overlays: some View {
-        if noticed.reconnecting {
+        if let s = tile.silentSeconds {
+            cover("wifi.exclamationmark", LabLivenessRules.label(seconds: s, linked: tile.isConnected),
+                  "The picture is the last one received." + (tile.recorded ? " The recording marks the gap." : "")) { EmptyView() }
+        } else if noticed.reconnecting {
             cover("wifi.exclamationmark", "Reconnecting\u{2026}",
                   "Control and talk come back by themselves." + (tile.recorded ? " The recording marks the gap." : "")) { EmptyView() }
         } else if !facts.locked, let o = LabTileStateRules.overlay(link: tile.link, hasScreen: tile.hasScreen, problem: tile.problem,
@@ -567,7 +571,7 @@ struct LabInspector: View {
                 }
                 section("Power and network") {
                     row("Battery", LabMachineInfoRules.batteryLine(percent: facts.batteryPercent, charging: info?.charging, onAC: info?.onAC) ?? missing)
-                    row("Wi-Fi", LabMachineInfoRules.wifiLine(info?.wifi) ?? facts.wifi ?? missing)
+                    row("Wi-Fi", tile.silentSeconds != nil ? "\u{2014}" : LabMachineInfoRules.wifiLine(info?.wifi) ?? facts.wifi ?? missing)
                     row("Round trip", tile.roundTripMs.map { "\($0) ms" } ?? "Not measured", mono: true)
                 }
                 if !displays.isEmpty {

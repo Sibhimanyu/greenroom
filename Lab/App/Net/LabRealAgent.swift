@@ -52,6 +52,8 @@ final class LabRealAgent: LabAgentConnection, LabCommanding, @unchecked Sendable
         var capabilities = LabCapabilities()
         var info: LabDeviceInfo?
         var holder: String?
+        /// When the device was last heard, while it is not answering (and until it is linked again).
+        var silentSince: Double?
     }
 
     private let env: LabAgentEnvironment
@@ -82,6 +84,10 @@ final class LabRealAgent: LabAgentConnection, LabCommanding, @unchecked Sendable
     private var pingsSent = 0
     private var pings = LabPingTracker()
     private var clock = LabOffsetEstimator()
+    private var livenessTimer: DispatchSourceTimer?
+    private var lastHeard = 0.0, lastCheck = 0.0
+    /// The linked device has been silent for `LabLivenessRules.quietAfter`.
+    private var quiet = false
 
     private var wantsSession = false
     /// The wanted (and running) session is a grid preview: screen only, small and slow.
@@ -91,6 +97,8 @@ final class LabRealAgent: LabAgentConnection, LabCommanding, @unchecked Sendable
     private var sentPreview = false
     private lazy var commands = LabCommandChannel(queue: queue)
     private var sessionID: String?
+    /// The kind of session last asked for (`sessionMode`): after a gap, only the same kind is taken up again.
+    private var askedMode = ""
     private var startPending = false
     private var sessionRunning = false
     private var activeStreams: [String] = []
@@ -124,7 +132,8 @@ final class LabRealAgent: LabAgentConnection, LabCommanding, @unchecked Sendable
         snapshotLock.lock(); defer { snapshotLock.unlock() }
         return LabAgentStatus(reachable: snapshot.reachable || snapshot.linked, linked: snapshot.linked, system: snapshot.system,
                               agentVersion: snapshot.agentVersion, permissions: snapshot.permissions,
-                              capabilities: snapshot.capabilities, info: snapshot.info, holder: snapshot.holder)
+                              capabilities: snapshot.capabilities, info: snapshot.info, holder: snapshot.holder,
+                              silentSince: snapshot.silentSince)
     }
 
     /// The hub tells the agent where Bonjour found it; nil when it is gone.
@@ -133,8 +142,14 @@ final class LabRealAgent: LabAgentConnection, LabCommanding, @unchecked Sendable
             // Also called when discovery changes and the address has not: that is a moment to try again.
             let moved = e != endpoint
             endpoint = e
-            updateSnapshot { $0.reachable = e != nil; if e == nil { $0.holder = nil } }
+            let linked = linkedNow
+            updateSnapshot { $0.reachable = e != nil; if e == nil { $0.holder = nil; if !linked { $0.silentSince = nil } } }
             guard e != nil, wantsControl else { return }
+            // A silent link still looks open. Bonjour naming the device again is the moment to give it up and start over.
+            if quiet, linkedNow, let dead = control {
+                log("found again while silent: reconnecting")
+                controlClosed(dead, .network("silent"))
+            }
             if let pending = control, !pending.isReady,
                moved || LabReconnectRules.isStale(age: pending.startedAt.map { Double(DispatchTime.now().uptimeNanoseconds - $0.uptimeNanoseconds) / 1e9 } ?? 0) {
                 pending.close()
@@ -180,7 +195,7 @@ final class LabRealAgent: LabAgentConnection, LabCommanding, @unchecked Sendable
                 teardownLink()
                 control?.close(); control = nil
                 hello = nil
-                updateSnapshot { $0.linked = false }
+                updateSnapshot { $0.linked = false; $0.silentSince = nil }
             }
             sessionID = nil; sessionRunning = false; startPending = false; talking = false; controlID = nil; controlActive = false
             markWire.reset()
@@ -382,6 +397,7 @@ final class LabRealAgent: LabAgentConnection, LabCommanding, @unchecked Sendable
         let changed = snapshot.reachable != before.reachable || snapshot.linked != before.linked || snapshot.system != before.system
             || snapshot.name != before.name || snapshot.agentVersion != before.agentVersion || snapshot.permissions != before.permissions
             || snapshot.capabilities != before.capabilities || snapshot.info != before.info || snapshot.holder != before.holder
+            || snapshot.silentSince != before.silentSince
         snapshotLock.unlock()
         if changed { onChange?() }
     }
@@ -419,7 +435,9 @@ final class LabRealAgent: LabAgentConnection, LabCommanding, @unchecked Sendable
             self.queue.asyncAfter(deadline: .now() + 5, execute: t)
         }
         ch.onFrame = { [weak self, weak ch] frame in
-            guard let self, let ch, self.control === ch, case .text(let text) = frame, let message = LabAgentMessage.parse(text) else { return }
+            guard let self, let ch, self.control === ch else { return }
+            self.heard()
+            guard case .text(let text) = frame, let message = LabAgentMessage.parse(text) else { return }
             self.handle(message)
         }
         ch.onClose = { [weak self, weak ch] why in
@@ -444,6 +462,10 @@ final class LabRealAgent: LabAgentConnection, LabCommanding, @unchecked Sendable
             return
         }
         let wasLinked = hello != nil
+        let wentQuiet = quiet
+        // A silent link (or a retry after one) keeps counting; a reason a person must act on replaces it.
+        if why == .pinMismatch || lastFatal.map({ $0.code != "silent" }) == true { updateSnapshot { $0.silentSince = nil } }
+        let stillSilent = status().silentSince != nil
         helloTimeout?.cancel(); helloTimeout = nil
         hello = nil
         teardownLink()
@@ -452,10 +474,13 @@ final class LabRealAgent: LabAgentConnection, LabCommanding, @unchecked Sendable
         let reason: String
         if let fatal = lastFatal { reason = LabAgentWords.error(code: fatal.code, message: fatal.message, name: deviceName) }
         else if why == .pinMismatch { reason = "\(deviceName) showed a different key than the one it paired with. Remove it here and pair it again." }
+        else if wentQuiet { reason = "\(deviceName) stopped responding." }
         else if wasLinked { reason = "The link to \(deviceName) was lost." }
         else { reason = LabAgentWords.refused(name: deviceName) }
         if wantsLink {
-            if wasLinked { sink?.labSignal(.lost(reason: reason), device: deviceID) } else { sink?.labSignal(.problem(reason), device: deviceID) }
+            // While it is silent, a retry that fails is expected: no new words for it.
+            if wasLinked { sink?.labSignal(.lost(reason: reason), device: deviceID) }
+            else if !stillSilent { sink?.labSignal(.problem(reason), device: deviceID) }
         }
         guard wantsLink else { return }
         if let fatal = lastFatal, !LabReconnectRules.shouldRetry(afterErrorCode: fatal.code) { return }
@@ -475,6 +500,8 @@ final class LabRealAgent: LabAgentConnection, LabCommanding, @unchecked Sendable
     /// Stops what belongs to one link: the ping timer, the media connections.
     private func teardownLink() {
         pingTimer?.cancel(); pingTimer = nil
+        livenessTimer?.cancel(); livenessTimer = nil
+        quiet = false
         pingsSent = 0
         levels = nil
         commands.failAll("The link to \(deviceName) was lost.")
@@ -554,16 +581,17 @@ final class LabRealAgent: LabAgentConnection, LabCommanding, @unchecked Sendable
         attempt = 0
         clock.reset(); pings = LabPingTracker(); pingsSent = 0
         startPinging()
+        startLivenessChecks()
         updateSnapshot {
             $0.agentVersion = h.agentVersion
             $0.permissions = h.permissions
             $0.linked = true; $0.reachable = true; $0.system = LabInputWords.system(os: h.os)
-            $0.capabilities = h.capabilities; $0.holder = nil
+            $0.capabilities = h.capabilities; $0.holder = nil; $0.silentSince = nil
             if !h.name.isEmpty { $0.name = h.name }
         }
         sink?.labSignal(.connected, device: deviceID)
         if let running = h.sessionID {
-            if running == sessionID, wantsSession {
+            if running == sessionID, wantsSession, askedMode == sessionMode {
                 // The agent kept our session through the gap: take it up again.
                 sessionStarted(streams: activeStreams.isEmpty ? ["screen", "camera", "mic", "talk"] : activeStreams)
             } else {
@@ -578,6 +606,8 @@ final class LabRealAgent: LabAgentConnection, LabCommanding, @unchecked Sendable
         reconcileSession()
     }
 
+    private var sessionMode: String { previewSession ? "preview" : "full \(fullFps) \(fullMaxDimension)" }
+
     private func reconcileSession() {
         // No session while the device is replacing its agent.
         guard !updating, let control, let h = hello else { return }
@@ -587,6 +617,7 @@ final class LabRealAgent: LabAgentConnection, LabCommanding, @unchecked Sendable
             let sid = sessionID ?? "s\(Int(Date().timeIntervalSince1970))-\(sessionCounter)"
             sessionID = sid
             startPending = true
+            askedMode = sessionMode
             sentPreview = previewSession && h.capabilities.has(.preview)
             log("session.start \(sid) preview=\(previewSession) sentPreviewFlag=\(sentPreview) sound=\(!previewSession && h.capabilities.has(.systemAudio))")
             control.send(text: previewSession
@@ -635,6 +666,47 @@ final class LabRealAgent: LabAgentConnection, LabCommanding, @unchecked Sendable
         timer.resume()
     }
 
+    // MARK: Liveness (`LabLivenessRules`)
+
+    /// Anything inbound is proof of life. The pings above make sure there is something to hear every second.
+    private func heard() {
+        lastHeard = LabTakeClock.hostNow()
+        guard quiet else { return }
+        quiet = false
+        log("answering again")
+        updateSnapshot { $0.silentSince = nil }
+    }
+
+    private func startLivenessChecks() {
+        livenessTimer?.cancel()
+        quiet = false
+        lastHeard = LabTakeClock.hostNow(); lastCheck = lastHeard
+        let timer = DispatchSource.makeTimerSource(queue: queue)
+        timer.schedule(deadline: .now() + LabLivenessRules.checkInterval, repeating: LabLivenessRules.checkInterval)
+        timer.setEventHandler { [weak self] in self?.checkLiveness() }
+        livenessTimer = timer
+        timer.resume()
+    }
+
+    private func checkLiveness() {
+        guard wantsLink, linkedNow, let control else { return }
+        let now = LabTakeClock.hostNow()
+        if LabLivenessRules.stalled(sinceLastCheck: now - lastCheck) { lastHeard = now }
+        lastCheck = now
+        switch LabLivenessRules.state(silence: now - lastHeard) {
+        case .alive: break
+        case .notResponding:
+            guard !quiet else { return }
+            quiet = true
+            log("not responding")
+            let since = lastHeard
+            updateSnapshot { $0.silentSince = since }
+        case .dead:
+            log("silent for \(Int(now - lastHeard)) s: closing the link")
+            controlClosed(control, .network("silent"))
+        }
+    }
+
     private func handleRelayed(_ host: HostMessage) {
         let name = deviceName
         switch host {
@@ -679,11 +751,7 @@ final class LabRealAgent: LabAgentConnection, LabCommanding, @unchecked Sendable
             sink?.labSignal(.source(name: device, connected: true, detail: detail), device: deviceID)
         case .deviceLost(let device, let reason):
             log("device.lost \(device): \(reason)")
-            // The device's speaker closing after a talk is not a loss.
-            if device == "speaker", reason == "stopped" { break }
-            // Nor is a source closing because the stream changed (a preview starting, a session ending): only a refusal or
-            // a failure is worth a line on the tile.
-            if ["input", "camera", "mic", "sound"].contains(device), reason == "stopped" || reason.isEmpty { break }
+            if LabSourceRules.isBenign(source: device, reason: reason) { break }
             if device == "helper" { hello?.helperConnected = false }
             sink?.labSignal(.source(name: device, connected: false, detail: LabAgentWords.sourceLost(device: device, reason: reason, name: name)), device: deviceID)
         default: break
@@ -733,6 +801,7 @@ final class LabRealAgent: LabAgentConnection, LabCommanding, @unchecked Sendable
     }
 
     private func handleMedia(_ stream: String, _ frame: HelperFrame) {
+        heard()
         guard let feed else { return }
         switch frame {
         case .text(let text):
@@ -742,7 +811,7 @@ final class LabRealAgent: LabAgentConnection, LabCommanding, @unchecked Sendable
             case .audio(let cfg): log("stream \(stream) audio config"); if stream == "mic" { feed.mic.configure(cfg) } else if stream == "sound" { feed.sound.configure(cfg) }
             case .audioOff(let why):
                 log("stream \(stream) audio off: \(why)")
-                if stream == "mic" || stream == "sound" { sink?.labSignal(.source(name: stream, connected: false, detail: LabAgentWords.sourceLost(device: stream, reason: why, name: deviceName)), device: deviceID) }
+                if stream == "mic" || stream == "sound", !LabSourceRules.isBenign(source: stream, reason: why) { sink?.labSignal(.source(name: stream, connected: false, detail: LabAgentWords.sourceLost(device: stream, reason: why, name: deviceName)), device: deviceID) }
             default: if stream == "talk" { log("talk stream said: \(text.prefix(200))") }
             }
         case .binary(let data):

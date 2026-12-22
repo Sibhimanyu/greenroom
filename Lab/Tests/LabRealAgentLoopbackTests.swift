@@ -75,6 +75,7 @@ private final class HummingMic: LabTalkMicSource, @unchecked Sendable {
 final class LabRealAgentLoopbackTests: XCTestCase {
     private var processes: [Process] = []
     private var dir: URL!
+    private var endpoint: NWEndpoint?
 
     override func tearDown() {
         for p in processes where p.isRunning { p.terminate() }
@@ -229,6 +230,7 @@ final class LabRealAgentLoopbackTests: XCTestCase {
         let agent = LabRealAgent(deviceID: ok.agent.deviceID, name: ok.agent.name,
                                  env: LabAgentEnvironment(identity: { host }, trust: trust, hostName: { "Control room" }))
         agent.setEndpoint(endpoint)
+        self.endpoint = endpoint
         let sink = RecordingSink()
         agent.connect(sink: sink)
         await waitUntil(10, "the link") { sink.read { $0.signals.contains(.connected) } }
@@ -286,6 +288,59 @@ final class LabRealAgentLoopbackTests: XCTestCase {
         agent.send(.sessionStop)
         try await Task.sleep(nanoseconds: 300_000_000)
         agent.disconnect()
+    }
+
+    /// The agent process is frozen, as a Mac whose Wi-Fi went off looks from here: nothing arrives and nothing closes.
+    /// Left alone, the link is dropped at 15 s (the agent has ended the session by then) and the same preview is asked again.
+    func testASilentDeviceIsNoticedDroppedAndItsPreviewStartedAgain() async throws {
+        let (_, _, agent, sink, _) = try await linkedAgent()
+        await waitUntil(15, "the preview capability") { agent.status().capabilities.has(.preview) }
+        agent.send(.sessionStart(name: "grid", preview: true))
+        await waitUntil(20, "the preview") { self.streaming(sink, preview: true) == 1 }
+        XCTAssertNil(agent.status().silentSince)
+
+        let pid = try XCTUnwrap(processes.first).processIdentifier
+        kill(pid, SIGSTOP)
+        defer { kill(pid, SIGCONT) }
+        await waitUntil(9, "not responding") { agent.status().silentSince != nil }
+        XCTAssertTrue(agent.status().linked, "not torn down yet")
+        await waitUntil(15, "the link to be dropped") { !agent.status().linked }
+        XCTAssertNotNil(agent.status().silentSince, "still counting while it retries")
+        XCTAssertTrue(sink.read { $0.signals.contains { if case .lost = $0 { return true }; return false } })
+        XCTAssertTrue(agent.readyStreams().isEmpty, "the media connections are closed too")
+
+        kill(pid, SIGCONT)
+        let pictures = sink.read { $0.pictures[.screen]?.count ?? 0 }
+        await waitUntil(30, "the link again") { agent.status().linked && agent.status().silentSince == nil }
+        await waitUntil(20, "the preview again") { self.streaming(sink, preview: true) >= 2 }
+        await waitUntil(20, "a live picture") { sink.read { ($0.pictures[.screen]?.count ?? 0) > pictures } }
+        XCTAssertEqual(streaming(sink, preview: false), 0, "a preview comes back as a preview")
+        agent.disconnect()
+    }
+
+    /// Bonjour naming the device again while it is silent ends the dead link at once, and the full session comes back.
+    func testBonjourFindingASilentDeviceAgainReconnectsAtOnce() async throws {
+        let (_, _, agent, sink, _) = try await linkedAgent()
+        agent.send(.sessionStart(name: "take", preview: false))
+        await waitUntil(20, "the session") { self.streaming(sink, preview: false) == 1 }
+
+        let pid = try XCTUnwrap(processes.first).processIdentifier
+        kill(pid, SIGSTOP)
+        defer { kill(pid, SIGCONT) }
+        await waitUntil(9, "not responding") { agent.status().silentSince != nil }
+        agent.setEndpoint(endpoint)
+        await waitUntil(2, "the dead link to be dropped") { !agent.status().linked }
+
+        kill(pid, SIGCONT)
+        agent.setEndpoint(endpoint)
+        await waitUntil(30, "the link again") { agent.status().linked && agent.status().silentSince == nil }
+        await waitUntil(20, "the session again") { self.streaming(sink, preview: false) >= 2 }
+        await waitUntil(20, "the streams again") { agent.readyStreams().isSuperset(of: ["screen", "mic"]) }
+        agent.disconnect()
+    }
+
+    private func streaming(_ sink: RecordingSink, preview: Bool) -> Int {
+        sink.read { $0.signals.filter { $0 == .streaming(preview: preview) }.count }
     }
 
     // MARK: The test

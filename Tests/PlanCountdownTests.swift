@@ -131,6 +131,19 @@ final class PlanCountdownTests: XCTestCase {
         XCTAssertNil(R.startsElsewhere(hosted("a", at: 5, host: nil), me: "me@x.com"))
     }
 
+    func testHostSeenWords() {
+        let R = CrewInviteRules.self
+        let now = Date(timeIntervalSince1970: 1_000_000)
+        var p = hosted("a", at: 5, host: "meera@x.com")
+        XCTAssertEqual(R.hostSeenLine(p, now: now), "Not opened yet")
+        p.hostSeenAt = now.addingTimeInterval(-5 * 60)
+        XCTAssertEqual(R.hostSeenLine(p, now: now), "Opened 5 min ago")
+        p.hostSeenAt = now.addingTimeInterval(-3 * 3600)
+        XCTAssertEqual(R.hostSeenLine(p, now: now), "Opened 3 hours ago")
+        XCTAssertNil(R.hostSeenLine(hosted("a", at: 5, host: nil), now: now))                      // the planner hosts: nothing to say
+        XCTAssertNil(R.hostSeenLine(hosted("a", at: 5, host: nil, by: "Asha"), now: now))          // the host's own card
+    }
+
     func testHostingPlansAndHostsAreRead() {
         let json = #"{"plans":[{"id":"p1","title":"Mine","plannedAt":1797764400000,"state":"planned","host":{"email":"Meera@x.com","name":"Meera"}},{"id":"p2","title":"Solo","plannedAt":1797764400000,"state":"planned","host":null}],"hosting":[{"id":"h1","title":"Theirs","plannedAt":1797764400000,"state":"planned","ownerName":"Asha","canStart":true,"invites":[{"id":"i","email":"a@x.com","role":"operator","state":"pending"}]}]}"#
         let plans = CrewInviteRules.decodePlans(Data(json.utf8))!

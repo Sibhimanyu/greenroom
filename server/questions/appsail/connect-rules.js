@@ -9,6 +9,7 @@
 //   OWNER_NUDGE_MS, nudgeDue(lastAt, now)   -> the once-per-24-hours rule for telling an owner to reconnect WorkDrive
 //   nudgeMail({ownerName, requesterName, title, link})  -> {subject, text, html}
 //   adminNote({app, clientId, scopes, what})            -> the short request an IT admin can act on
+const ML = require('./mail-layout');
 const MAX_NEXT = 300;
 const OWNER_NUDGE_MS = 24 * 60 * 60 * 1000;
 
@@ -68,21 +69,19 @@ function backLabel(next) {
 // ---- telling an owner (CW5): at most once per session and owner in 24 hours
 const nudgeDue = (lastAt, now) => !(Number(lastAt) > 0) || Number(now) - Number(lastAt) >= OWNER_NUDGE_MS;
 const oneLine = (s, n) => String(s || '').replace(/[\r\n]+/g, ' ').trim().slice(0, n);
-const escHtml = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 function nudgeMail({ ownerName, requesterName, title, link }) {
   const o = oneLine(ownerName, 80) || 'there', r = oneLine(requesterName, 80) || 'Someone', t = oneLine(title, 120) || 'a session';
-  const lines = [
-    'Hi ' + o + ',',
-    '',
-    r + ' tried to use "' + t + '" on Greenroom, but your WorkDrive connection needs to be set up again, so it could not open.',
-    '',
-    'Reconnect it here (it takes a few seconds):',
-    link,
-    '',
-    'Until then, people you shared the session with cannot play or upload it. You will not get another reminder about this session for a day.',
-  ];
-  const html = lines.map((l) => (l === link ? '<p><a href="' + escHtml(link) + '">' + escHtml(link) + '</a></p>' : l ? '<p>' + escHtml(l) + '</p>' : '')).join('');
-  return { subject: 'Reconnect WorkDrive for Greenroom', text: lines.join('\n'), html };
+  const m = ML.layout({
+    origin: ML.originOf(link),
+    preheader: r + ' tried to open "' + t + '". Reconnect WorkDrive to fix it.',
+    heading: 'Your WorkDrive connection needs setting up again',
+    intro: 'Hi ' + o + ', ' + r + ' tried to use "' + t + '" on Greenroom, but it could not open. Reconnecting takes a few seconds.',
+    details: [['What stops working until then', 'Playing and uploading', 'People you shared the session with cannot play or upload it.']],
+    note: 'You will not get another reminder about this session for a day.',
+    button: { text: 'Reconnect WorkDrive', link },
+    footer: 'Sent by Greenroom. If you were not expecting this, you can ignore it.',
+  });
+  return { subject: 'Reconnect WorkDrive for Greenroom', text: m.text, html: m.html };
 }
 
 // The note a person pastes to their Zoho admin. `what` = 'workdrive' | 'mail'.

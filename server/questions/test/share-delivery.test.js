@@ -75,7 +75,7 @@ test('share-mail rules: the words, the link, the delivery mapping', () => {
   const m = SM.mailFor({ ownerName: 'Ada\nL', title: 'A <b> "t"', mode: 'view', link: 'https://gr.test/x' });
   assert.equal(m.subject, 'Ada L shared "A <b> "t"" with you');
   assert.ok(m.html.includes('A &lt;b&gt; &quot;t&quot;') && !m.html.includes('<b> "t"'));
-  assert.ok(m.text.includes('You can view it.'));
+  assert.ok(m.text.includes('Can view'));
   assert.deepEqual(SM.deliveryOf('a@x.org', { mail: 'sent', mailFrom: 'me@x.org' }), { email: 'a@x.org', mail: 'sent', via: 'me@x.org' });
   assert.deepEqual(SM.deliveryOf('a@x.org', { mail: 'sent' }, { from: 'g@x.org' }), { email: 'a@x.org', mail: 'sent_fallback', via: 'g@x.org' });
   assert.deepEqual(SM.deliveryOf('a@x.org', { mail: 'needs_mail' }), { email: 'a@x.org', mail: 'not_set_up' });

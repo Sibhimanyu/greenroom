@@ -48,6 +48,8 @@ enum CrewInviteRules {
         var invitedTo: InvitedTo?
         /// The person who starts this plan, when the planner picked someone else (own plans: `host:{email,name}`); nil is the planner.
         var host: Host?
+        /// When the named host first opened this scheduled session (the service's `hostSeenAt`); nil until they do.
+        var hostSeenAt: Date?
         /// Set when the account hosts this plan but did not plan it: who planned it. The service lists these under `hosting`.
         var hostingFor: String?
         /// The service's own answer to "may this account start it" (hosting plans say `canStart`).
@@ -125,6 +127,7 @@ enum CrewInviteRules {
                         state: normalizedState(string(o["state"])), sessionCode: string(o["sessionCode"] ?? o["session_code"]), invites: invites)
         plan.expired = (o["expired"] as? Bool) == true
         if let h = o["host"] as? [String: Any], let email = string(h["email"]) { plan.host = Host(email: email.lowercased(), name: string(h["name"]) ?? "") }
+        plan.hostSeenAt = date(o["hostSeenAt"])
         // `invitedTo` as an object ({role, ownerName}) or a flag beside `role` and `ownerName`/`owner`.
         let ownerName: (([String: Any]) -> String) = { string($0["ownerName"] ?? $0["owner_name"] ?? $0["owner"]) ?? "" }
         if let i = o["invitedTo"] as? [String: Any] {
@@ -212,6 +215,16 @@ enum CrewInviteRules {
     static func hostLine(_ p: Plan, me: String?) -> String? {
         guard p.hostingFor == nil, p.invitedTo == nil, let h = p.host else { return nil }
         return h.email.lowercased() == (me ?? "").lowercased() ? nil : "Host: \(h.shown)"
+    }
+    /// "Not opened yet" until the named host first opens the scheduled session, then "Opened 5 min ago". Only on the planner's own card, while it is planned or live.
+    static func hostSeenLine(_ p: Plan, now: Date) -> String? {
+        guard p.hostingFor == nil, p.invitedTo == nil, p.host != nil, p.state == statePlanned || p.state == "live" else { return nil }
+        guard let at = p.hostSeenAt else { return "Not opened yet" }
+        let minutes = Int(max(0, now.timeIntervalSince(at)) / 60), hours = minutes / 60, days = hours / 24
+        if minutes < 1 { return "Opened just now" }
+        if minutes < 60 { return "Opened \(minutes) min ago" }
+        if hours < 24 { return "Opened \(hours) \(hours == 1 ? "hour" : "hours") ago" }
+        return "Opened \(days) \(days == 1 ? "day" : "days") ago"
     }
     /// What stands where Start would be, when the host is someone else.
     static func startsElsewhere(_ p: Plan, me: String?) -> String? {

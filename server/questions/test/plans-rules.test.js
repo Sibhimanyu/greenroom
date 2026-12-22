@@ -97,12 +97,12 @@ test('answers: the link only when given, mail state is one of three', () => {
 
 test('I12 the mail: subject, role, date, link, and no em dashes', () => {
   const m = R.mailFor({ ownerName: 'Ada', title: 'Optics, week 3', plannedAt: Date.UTC(2026, 11, 21, 14, 5), role: 'moderator', link: 'https://x.test/join/#i=abc' });
-  assert.equal(m.subject, 'Ada invited you to run Optics, week 3 on Greenroom');
+  assert.equal(m.subject, 'Ada invited you to run Optics, week 3');
   for (const part of [m.text, m.html, m.subject]) assert.ok(!/\u2014|\u2013/.test(part));
   assert.match(m.text, /Moderator/);
-  assert.match(m.text, /Mon 21 Dec 2026, 14:05 UTC/);
+  assert.match(m.text, /Mon 21 Dec 2026, 2:05 pm UTC/);
   assert.match(m.text, /https:\/\/x\.test\/join\/#i=abc/);
-  assert.match(m.html, /<a href="https:\/\/x\.test\/join\/#i=abc">/);
+  assert.match(m.html, /<a href="https:\/\/x\.test\/join\/#i=abc"/);
   const evil = R.mailFor({ ownerName: 'A<b>', title: '<script>', plannedAt: 0, role: 'operator', link: 'https://x.test/' });
   assert.ok(!evil.html.includes('<script>'));
 });

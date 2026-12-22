@@ -120,6 +120,8 @@ final class ServiceClient: Sendable {
         GreenroomServerVersion.add(to: &r)
         r.httpMethod = method
         r.setValue("application/json", forHTTPHeaderField: "Accept")
+        // The Mac's own time zone, so the emails this call triggers (crew invites, host request) say the time in it.
+        r.setValue(TimeZone.current.identifier, forHTTPHeaderField: "X-Time-Zone")
         switch auth {
         case .account:
             guard let t = token() else { return .signedOut }

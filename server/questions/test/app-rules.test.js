@@ -633,6 +633,14 @@ test('crew invites: the host line and what a hosting plan can do', () => {
   assert.equal(R.hostLine({ host: { email: 'meera@zoho.com', name: 'Meera' } }), 'Host: Meera');
   assert.equal(R.hostLine({ host: { email: 'meera@zoho.com', name: '' } }), 'Host: meera');
   assert.equal(R.hostLine({ host: null }), '');
+  const h = { host: { email: 'm@z.com' }, state: 'planned' };
+  assert.equal(R.hostSeenLine(h, 1e8), 'Not opened yet');
+  assert.equal(R.hostSeenLine({ ...h, hostSeenAt: 1e8 - 5 * 60000 }, 1e8), 'Opened 5 min ago');
+  assert.equal(R.hostSeenLine({ ...h, hostSeenAt: 1e8 - 30 * 1000 }, 1e8), 'Opened just now');
+  assert.equal(R.hostSeenLine({ ...h, hostSeenAt: 1e8 - 2 * 3600000 }, 1e8), 'Opened 2 hours ago');
+  assert.equal(R.hostSeenLine({ host: null, state: 'planned' }, 1), '');
+  assert.equal(R.hostSeenLine({ ...h, hostingFor: true }, 1), '', 'the host does not see it about themselves');
+  assert.equal(R.hostSeenLine({ ...h, state: 'ended' }, 1), '');
   assert.equal(R.hostLine({}), '');
   assert.deepEqual(R.planActions({ state: 'planned', hostingFor: true }), { invite: true, cancel: false, edit: false });
   assert.deepEqual(R.planActions({ state: 'live', hostingFor: true }), { invite: true, cancel: false, edit: false });

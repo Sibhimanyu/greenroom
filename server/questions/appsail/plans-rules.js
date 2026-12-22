@@ -1,4 +1,5 @@
 'use strict';
+const ML = require('./mail-layout');
 // Crew invites, the pure part (docs/specs/crew-invites.md I1 to I30): no http, no Data Store, no clock of its own.
 //   cleanTitle(v) / cleanPlannedAt(v, now) -> text / ms | null        what a person typed, checked (I2)
 //   normEmail(v) / emailHint(email)                                  'Maya@Zoho.com' -> 'maya@zoho.com' / 'm***@zoho.com' (I14)
@@ -154,52 +155,66 @@ function publicPlan(plan, invites = [], links = {}, names = {}) {
     id: String(plan.id), title: plan.title, plannedAt: num(plan.planned_at), state: plan.state,
     ...(plan.session_code ? { sessionCode: plan.session_code } : {}),
     host: plan.host_email ? { email: plan.host_email, name: plan.host_name || '' } : null,   // I34
+    ...(plan.host_email && num(plan.host_seen_at) > 0 ? { hostSeenAt: num(plan.host_seen_at) } : {}),   // when the host first opened it (absent = not opened yet)
     invites: invites.map((r) => publicInvite(r, { link: links[String(r.id)] || null, by: names[String(r.invited_by)] || '' })),
   };
 }
 
-// I12: plain words, no em dashes.
-const ROLE_WORDS = { presenter: 'Presenter. You show your screen on the audience screen. No code to type.', operator: 'Operator. You run the show with the host: layouts, questions and what is on screen.', moderator: 'Moderator. You look after the questions and notes while the host presents.' };
-const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-function whenText(ms) {
-  const d = new Date(num(ms));
-  const p2 = (n) => String(n).padStart(2, '0');
-  return DAYS[d.getUTCDay()] + ' ' + d.getUTCDate() + ' ' + MONTHS[d.getUTCMonth()] + ' ' + d.getUTCFullYear() + ', ' + p2(d.getUTCHours()) + ':' + p2(d.getUTCMinutes()) + ' UTC';
-}
-function mailFor({ ownerName, title, plannedAt, role, link }) {
-  const owner = (ownerName || 'Someone').replace(/[\r\n]+/g, ' ').slice(0, 80);
-  const subject = owner + (role === 'presenter' ? ' invited you to present in ' : ' invited you to run ') + title.replace(/[\r\n]+/g, ' ') + ' on Greenroom';
-  const lines = [
-    owner + (role === 'presenter' ? ' invited you to present in a session on Greenroom.' : ' invited you to help run a session on Greenroom.'),
-    '',
-    'Session: ' + title,
-    'Scheduled for: ' + whenText(plannedAt),
-    'Your role: ' + ROLE_WORDS[role],
-    '',
-    'Open this link when the session is live and sign in with this email address. You will go straight in, with no code to type.',
-    link,
-    '',
-    'The link works for you only, once the host has started the session. If you were not expecting this, you can ignore it.',
-  ];
-  const html = '<p>' + esc(lines[0]) + '</p><p><b>Session:</b> ' + esc(title) + '<br><b>Scheduled for:</b> ' + esc(whenText(plannedAt)) + '<br><b>Your role:</b> ' + esc(ROLE_WORDS[role]) + '</p>' +
-    '<p>Open this link when the session is live and sign in with this email address. You will go straight in, with no code to type.</p><p><a href="' + esc(link) + '">' + esc(link) + '</a></p>' +
-    '<p>The link works for you only, once the host has started the session. If you were not expecting this, you can ignore it.</p>';
-  return { subject, text: lines.join('\n'), html };
+// I12: plain words, no em dashes. Each role is a name and a plain sentence (the mail shows them as one details row).
+const ROLES_IN_WORDS = {
+  presenter: { name: 'Presenter', says: 'You show your screen on the audience screen. No code to type.' },
+  operator: { name: 'Operator', says: 'You run the show with the host: layouts, questions and what is on screen.' },
+  moderator: { name: 'Moderator', says: 'You look after the questions and notes while the host presents.' },
+  host: { name: 'Host', says: 'You start the session from Greenroom on your Mac.' },
+};
+const whenText = ML.whenText;
+const DOWNLOAD_URL = 'https://sibhimanyu.github.io/greenroom/index.html';   // the site's Download buttons (docs/index.html; docs/download-link.js keeps them on the newest DMG)
+
+function mailFor({ ownerName, title, plannedAt, role, link, tz }) {
+  const owner = ML.oneLine(ownerName, 80) || 'Someone';
+  const name = ML.oneLine(title, 120) || 'a session';
+  const w = ROLES_IN_WORDS[role] || ROLES_IN_WORDS.moderator;
+  const presenter = role === 'presenter';
+  const heading = owner + (presenter ? ' invited you to present in a session' : ' invited you to run a session');
+  const m = ML.layout({
+    origin: ML.originOf(link),
+    preheader: name + '. ' + w.name + '. Sign in with this email address and you go straight in.',
+    heading,
+    intro: 'Open the link when the session is live and sign in with this email address. You will go straight in, with no code to type.',
+    title: name,
+    details: [['When', whenText(plannedAt, tz)], ['Your role', w.name, w.says]],
+    note: 'The link works for you only, once the host has started the session.',
+    button: { text: 'Open your invite', link },
+    footer: 'Sent by Greenroom on behalf of ' + owner + '. If you were not expecting this, you can ignore it.',
+  });
+  return { subject: owner + (presenter ? ' invited you to present in ' : ' invited you to run ') + name, text: m.text, html: m.html };
 }
 
-// I35: what the host is told. Plain words, an Open link to the Planned page.
-function hostMailFor({ plannerName, title, plannedAt, link }) {
-  const who = (plannerName || 'Someone').replace(/[\r\n]+/g, ' ').slice(0, 80);
-  const subject = who + ' asked you to host ' + title.replace(/[\r\n]+/g, ' ') + ' on Greenroom';
-  const lines = [who + ' asked you to host a scheduled session on Greenroom.', '', 'Session: ' + title, 'Scheduled for: ' + whenText(plannedAt), '',
-    'Start it from Greenroom on your Mac, signed in with this email address. You can invite the crew and see who is coming here:', link, '', 'If you were not expecting this, you can ignore it.'];
-  const html = '<p>' + esc(lines[0]) + '</p><p><b>Session:</b> ' + esc(title) + '<br><b>Scheduled for:</b> ' + esc(whenText(plannedAt)) + '</p><p>Start it from Greenroom on your Mac, signed in with this email address. You can invite the crew and see who is coming here:</p><p><a href="' + esc(link) + '">Open the scheduled session</a></p><p>If you were not expecting this, you can ignore it.</p>';
-  return { subject, text: lines.join('\n'), html };
+// I35: what the host is told. Plain words, an Open link to the Planned page, and a way in for someone with no Mac app yet.
+function hostMailFor({ plannerName, title, plannedAt, link, tz, downloadUrl = DOWNLOAD_URL }) {
+  const who = ML.oneLine(plannerName, 80) || 'Someone';
+  const name = ML.oneLine(title, 120) || 'a session';
+  const w = ROLES_IN_WORDS.host;
+  const m = ML.layout({
+    origin: ML.originOf(link),
+    preheader: name + '. Start it from Greenroom on your Mac.',
+    heading: who + ' asked you to host a session',
+    intro: 'Start it from Greenroom on your Mac, signed in with this email address. You can invite the crew and see who is coming from the link below.',
+    title: name,
+    details: [['When', whenText(plannedAt, tz)], ['Your role', w.name, w.says]],
+    button: { text: 'Open the scheduled session', link },
+    after: { text: "Don't have Greenroom yet?", linkText: 'Download it for Mac', link: downloadUrl },
+    footer: 'Sent by Greenroom on behalf of ' + who + '. If you were not expecting this, you can ignore it.',
+  });
+  return { subject: who + ' asked you to host ' + name, text: m.text, html: m.html };
 }
+
+// "Not opened yet": the first time the named host opens the scheduled session (signed in as the host, never the planner). The stamp is
+// CrewPlan.host_seen_at (bigint, 0 = not yet). True when this open should be recorded.
+const hostFirstOpen = (plan, user) => !!plan && isHost(plan, user) && !isPlanner(plan, user) && num(plan.host_seen_at) === 0 && (plan.state === 'planned' || plan.state === 'live');
 
 module.exports = {
+  hostFirstOpen, DOWNLOAD_URL, ROLES_IN_WORDS,
   DAY, EXPIRY_MS, MAX_AHEAD_MS, TITLE_MAX, MAX_OPEN_PLANS, MAX_INVITES, ROLES, PLAN_STATES, ID_RE, EMAIL_RE,
   cleanTitle, cleanPlannedAt, normEmail, isRole, emailHint, newToken, hashToken, isToken, linkFor, expiresAt, stateFor, canStart, canCancel,
   joinDecision, cleanHost, isHost, isPlanner, isOperatorInvite, hostMailFor, wasRemoved, REMOVED, countdown, publicInvite, publicPlan, mailFor, whenText, RESEND_COOLDOWN_MS, resendWait,

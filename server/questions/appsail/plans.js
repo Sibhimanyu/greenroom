@@ -22,6 +22,7 @@
 //   mail({req, from, to, subject, text, html}) throws when it could not send (Catalyst Mail by default);   mailFrom() -> the sender address or ''
 const crypto = require('node:crypto');
 const R = require('./plans-rules');
+const ML = require('./mail-layout');
 const { fromOurPage } = require('./auth');
 const { sameHash } = require('./sealing');
 const { sessionKey } = require('./ledger-rules');
@@ -50,6 +51,8 @@ function originOf(req) {
   return proto + '://' + host;
 }
 
+// The inviter's own time zone, from the X-Time-Zone header the web pages and the Mac send (an IANA name; anything else reads as UTC in the mail).
+const zoneOf = (req) => ML.cleanZone(String(((req && req.headers) || {})['x-time-zone'] || ''));
 function makePlans({ hostUpdateRequired = async () => false, auth, libFor, joinInvited = null, crewFor = () => [], crewForShared = null, codeOfKey = () => '', joinPresenter = null, presenterCodeOfKey = () => '', mail = catalystMail, inviterMail = null, onInvitesChanged = null, mailFrom = () => process.env.MAIL_FROM || '', origin = originOf, clock = Date.now, randomBytes = crypto.randomBytes, lifecycle = makeLifecycle({ clock }) }) {
   const live = (p) => p.state === 'live';
   // One-truth rule 1 (D2): a plan bound to a session reports the bound row's status, so a plan stored `live` whose row is not live reads `ended` or `notEnded`
@@ -72,6 +75,13 @@ function makePlans({ hostUpdateRequired = async () => false, auth, libFor, joinI
     return p && (R.isPlanner(p, me) || R.isHost(p, me)) ? p : null;
   }
   const invitesOf = (lib, plan) => lib.select('CrewInvite', { plan: String(plan.id) });
+  // "Not opened yet" (planner's view of the host): the first time the named host reads the plan, signed in as the host, it is stamped (CrewPlan.host_seen_at). The write goes
+  // through the library store, so the `plans` change feed moves by itself and the planner's screens update. Soft: a missing column must never break reading a plan.
+  async function markHostSeen(lib, plan, me, now) {
+    if (!R.hostFirstOpen(plan, me)) return plan;
+    try { await lib.update('CrewPlan', plan.id, { host_seen_at: now }); return { ...plan, host_seen_at: now }; }
+    catch (e) { console.error('host_seen_at not stored', e && e.message ? e.message : String(e)); return plan; }
+  }
 
   // I42: an OPERATOR of a planned or live plan (a not-withdrawn operator invite for their email; on a live plan it must have joined) may invite moderators and
   // presenters, and resend or revoke the invites they sent. Everything else on the plan stays the planner's and the host's (404 for them).
@@ -191,7 +201,8 @@ function makePlans({ hostUpdateRequired = async () => false, auth, libFor, joinI
     for (const p of await lib.select('CrewPlan', { host_email: email })) {
       const e = await effective(lib, p, now);
       if (R.isPlanner(p, me) || !(e.state === 'live' || (p.state === 'planned' && now <= R.expiresAt(p)))) continue;
-      const v = await settle(lib, p, view(p, await invitesOf(lib, p), now), now);
+      const seen = await markHostSeen(lib, p, me, now);
+      const v = await settle(lib, seen, view(seen, await invitesOf(lib, seen), now), now);
       found.push({ id: v.id, title: v.title, plannedAt: v.plannedAt, state: v.state, stateWord: v.stateWord, ownerName: p.owner_name || '', invites: v.invites, canStart: R.canStart(p, now) });
     }
     return found.sort((a, b) => a.plannedAt - b.plannedAt).slice(0, 50);
@@ -239,14 +250,14 @@ function makePlans({ hostUpdateRequired = async () => false, auth, libFor, joinI
     const o = origin(req);
     const link = R.linkFor(o, token);
     if (!sendMail) return { link, mail: 'not_set_up' };
-    const r = await deliver({ req, me, to: row.email, what: 'invite', content: R.mailFor({ ownerName: me.name || me.email, title: plan.title, plannedAt: num(plan.planned_at), role: row.role, link }) });
+    const r = await deliver({ req, me, to: row.email, what: 'invite', content: R.mailFor({ ownerName: me.name || me.email, title: plan.title, plannedAt: num(plan.planned_at), role: row.role, link, tz: zoneOf(req) }) });
     return { link, ...r };
   }
 
   const hostMailOf = (hm) => (hm ? { hostMail: hm.mail, ...(hm.mailFrom ? { hostMailFrom: hm.mailFrom } : {}) } : {});
   // I35: the host is told. Soft like the invite mail: 'sent' | 'needs_mail' | 'failed' (+ hostMailFrom when it left from the planner's own Zoho Mail).
   async function sendHostMail({ req, plan, me, host }) {
-    return deliver({ req, me, to: host.email, what: 'host', content: R.hostMailFor({ plannerName: me.name || me.email, title: plan.title, plannedAt: num(plan.planned_at), link: origin(req).replace(/\/+$/, '') + '/app/scheduled/' }) });
+    return deliver({ req, me, to: host.email, what: 'host', content: R.hostMailFor({ plannerName: me.name || me.email, title: plan.title, plannedAt: num(plan.planned_at), tz: zoneOf(req), link: origin(req).replace(/\/+$/, '') + '/app/scheduled/' }) });
   }
 
   async function invite({ lib, me, plan, body, req, now, asOp = false }) {
@@ -333,6 +344,7 @@ function makePlans({ hostUpdateRequired = async () => false, auth, libFor, joinI
     if (asOp && !(parts.length === 1 ? method === 'GET' : sub === 'invites')) return err(404, 'not found');   // I42: an operator sees the plan and its own invites, nothing else
     if (parts.length === 1) {
       if (method !== 'GET') return err(405, 'method not allowed');
+      plan = await markHostSeen(lib, plan, me, now);
       const rows = await invitesOf(lib, plan), v = view(plan, rows, now);
       // I46: one list for everyone who may see it: an operator sees every invite too (never a link), and `mine` says which ones they may resend or revoke (I42).
       if (asOp) v.invites = v.invites.map((i) => ({ ...i, mine: sentBy(rows.find((r) => String(r.id) === i.id) || {}, me) }));
@@ -356,7 +368,7 @@ function makePlans({ hostUpdateRequired = async () => false, auth, libFor, joinI
       if (body.host !== undefined) {
         host = R.cleanHost(body.host, me.email);
         if (!host) return err(400, 'That does not look like an email address for the host.');
-        patch.host_email = host.email; patch.host_name = host.name;
+        patch.host_email = host.email; patch.host_name = host.name; if (host.email !== R.normEmail(plan.host_email) && Number(plan.host_seen_at) > 0) patch.host_seen_at = 0;   // a new host has not opened it (only written when there was a stamp to clear)
       }
       await lib.update('CrewPlan', plan.id, patch);
       const next = { ...plan, ...patch };

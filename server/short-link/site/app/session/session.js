@@ -287,7 +287,7 @@
     // The action area (W151): Share, Edit in Greenroom, Open in WorkDrive (owner, and Can edit people with WorkDrive connected), in that order. A future "Upload to YouTube" goes at the end of this group.
     const plan = R.sessionActions(s, d.canShare, wdConnected);
     const group = el("div", { class: "actions", role: "group", "aria-label": "Session actions" });
-    const lead = plan.actions.some((a) => a.id === "edit") ? "edit" : "share";
+    const lead = R.liveAction(s) ? "" : plan.actions.some((a) => a.id === "edit") ? "edit" : "share";
     for (const a of plan.actions) {
       const cls = "btn" + (a.id === lead ? " primary" : "") + (a.id === "workdrive" ? " ghost" : "");
       let b;
@@ -345,7 +345,10 @@
       rn.addEventListener("click", () => renameInline(h1, rn));
       h1.append(rn);
     }
-    if (R.canDelete({ mine: s.you.role === "owner" })) acts.append(deleteButton());
+    // Live: the way into the console comes first (the same button as the Live card), and nobody deletes a session that is running.
+    const go = R.liveAction(s);
+    if (go) acts.prepend(el("a", { class: "btn primary", href: go.href }, go.label));
+    if (!R.isLive(s) && R.canDelete({ mine: s.you.role === "owner" })) acts.append(deleteButton());
     return el("div", null,
       el("nav", { class: "crumbs", "aria-label": "Breadcrumb" }, el("a", { href: s.mine ? "/app/sessions/" : "/app/shared/" }, s.mine ? "Sessions" : "Shared with me"), ctx.icon("chev"), el("span", null, "Session")),
       el("div", { class: "shead" }, el("div", { class: "t" }, h1, tags, meta), acts));
@@ -567,6 +570,10 @@
         const holder = el("div"); change.addEventListener("click", () => { change.remove(); holder.append(...editRow("Paste a YouTube link", "Save")); holder.querySelector("input").focus(); });
         box.append(el("div", { class: "tools" }, change), holder);
       }
+    } else if (R.isLive(s)) {
+      const go = R.liveAction(s);
+      box.append(el("div", { class: "novideo" }, el("b", null, "This session is live"), el("p", { class: "muted" }, "If it is recorded, the video shows up here after it ends."),
+        go ? el("a", { class: "btn primary", href: go.href }, go.label) : null));
     } else {
       box.append(el("div", { class: "novideo" }, el("b", null, "Video not uploaded yet"),
         owner ? el("p", { class: "muted" }, "Upload the recording to YouTube (Unlisted works), then paste the link here. Feedback with a take time will jump to that moment.") : el("p", { class: "muted" }, "The host has not added the video yet."),
@@ -752,7 +759,7 @@
     if (tab === "timeline" || tab === "questions" || tab === "notes" || tab === "clips") {
       const kind = { questions: "question", notes: "note", clips: "clip" }[tab];
       const all = R.timeline(d, partOn() ? {} : listOpts(videoDuration())).filter((x) => (tab === "timeline" || x.kind === kind) && (!partOn() || !span || R.inPart(x.seek, span)));
-      if (!all.length && !(tab === "timeline" && ((d.messages || []).length || (d.chat || []).length))) none(tab === "questions" ? "No questions were asked in this session." : tab === "notes" ? "No feedback was saved for this session." : tab === "clips" ? "No clips were marked in this session." : "No feedback, questions or clips were saved for this session.");
+      if (!all.length && !(tab === "timeline" && ((d.messages || []).length || (d.chat || []).length))) none(R.isLive(d.session) ? "Questions, feedback and clips show up here as the session goes on." : tab === "questions" ? "No questions were asked in this session." : tab === "notes" ? "No feedback was saved for this session." : tab === "clips" ? "No clips were marked in this session." : "No feedback, questions or clips were saved for this session.");
       // "All" also holds the chats, in time order with everything else.
       const rows = all.map((it) => ({ at: it.at, node: () => itemNode(it, canSeek) }));
       if (tab === "timeline") for (const m of d.messages || []) rows.push({ at: m.at, node: () => msgNode(m, canSeek) });

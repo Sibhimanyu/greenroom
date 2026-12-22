@@ -121,4 +121,10 @@ enum LabAudioRules {
 
     /// The monitor mix plays a device only when it is not muted.
     static func monitorGain(muted: Bool) -> Float { muted ? 0 : 1 }
+
+    /// A player whose queue is full is stalled, not just behind, when the engine or the player has stopped, or when it
+    /// has finished nothing for `limit` seconds (a playing player finishes a 20 ms block every 20 ms).
+    static func isStalled(engineRunning: Bool, playerPlaying: Bool, sinceDrain: Double, limit: Double) -> Bool {
+        !engineRunning || !playerPlaying || sinceDrain > limit
+    }
 }

@@ -22,12 +22,29 @@ final class LabMonitorMix {
     private var players: [String: AVAudioPlayerNode] = [:]
     private var muted: [String: Bool] = [:]
     private var pending: [String: Int] = [:]
+    /// When each player last finished a buffer: a full queue that has not moved for a while is a stalled player, not lag.
+    private var lastDrained: [String: TimeInterval] = [:]
+    private var configObserver: NSObjectProtocol?
     private let lock = NSLock()
     private let tally = LabTally("playback")
     /// The engine stops itself when the Mac's output changes; the next block starts it again.
     private var startFailed = false
     /// Blocks waiting in a player: past this the monitor is behind and drops, so it never lags the room.
     private static let maxPending = 12
+    /// A full queue with no buffer finished for this long means the player stopped (the engine restarted when the output
+    /// or the talk microphone changed): start it over instead of dropping everything for ever.
+    static let stallSeconds: TimeInterval = 0.6
+
+    init() {
+        // The engine stops itself and its players when the Mac's audio set-up changes; what they held never finishes.
+        configObserver = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: nil) { [weak self] _ in
+            guard let self else { return }
+            self.lock.lock(); self.pending = [:]; self.lastDrained = [:]; self.lock.unlock()
+            LabLog.log("playback: audio set-up changed, output=\(LabLog.outputDeviceName()); starting over")
+        }
+    }
+
+    deinit { if let configObserver { NotificationCenter.default.removeObserver(configObserver) } }
 
     /// Buffers handed to a player, and the mix's own volume (tests play silently).
     private(set) var scheduled = 0
@@ -51,9 +68,22 @@ final class LabMonitorMix {
         lock.lock()
         if muted[device] ?? true { lock.unlock(); return }
         let player = playerLocked(for: device)
-        let behind = (pending[device] ?? 0) >= Self.maxPending
-        if !behind { pending[device, default: 0] += 1 }
+        let now = ProcessInfo.processInfo.systemUptime
+        var behind = (pending[device] ?? 0) >= Self.maxPending
+        var stalled = false
+        if behind, LabAudioRules.isStalled(engineRunning: engine.isRunning, playerPlaying: player?.isPlaying ?? false,
+                                           sinceDrain: now - (lastDrained[device] ?? 0), limit: Self.stallSeconds) {
+            pending[device] = 0; lastDrained[device] = now; behind = false; stalled = true
+        }
+        if !behind {
+            if (pending[device] ?? 0) == 0 { lastDrained[device] = now }    // an idle player starts its clock now
+            pending[device, default: 0] += 1
+        }
         lock.unlock()
+        if stalled {
+            tally.add("restartedStalled")
+            player?.stop()          // forgets the buffers that will never finish
+        }
         if behind { tally.add("droppedBehind") }
         guard let player, !behind, !samples.isEmpty,
               let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(samples.count)),
@@ -62,7 +92,11 @@ final class LabMonitorMix {
         buffer.frameLength = AVAudioFrameCount(samples.count)
         guard startEngine() else { tally.add("droppedNoEngine"); lock.lock(); pending[device, default: 1] -= 1; lock.unlock(); return }
         player.scheduleBuffer(buffer) { [weak self] in
-            self?.lock.lock(); self?.pending[device, default: 1] -= 1; self?.lock.unlock()
+            guard let self else { return }
+            self.lock.lock()
+            self.pending[device] = max(0, (self.pending[device] ?? 1) - 1)
+            self.lastDrained[device] = ProcessInfo.processInfo.systemUptime
+            self.lock.unlock()
         }
         lock.lock(); scheduled += 1; lock.unlock()
         tally.add("buffers")
@@ -86,6 +120,7 @@ final class LabMonitorMix {
             try engine.start()
             // A stopped engine's players stop with it, and what they held is gone.
             pending = [:]
+            lastDrained = [:]
             startFailed = false
             LabLog.log("playback engine started, output=\(LabLog.outputDeviceName()) volume=\(engine.mainMixerNode.outputVolume)")
         } catch {

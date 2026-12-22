@@ -55,4 +55,11 @@ final class LabConsoleRulesTests: XCTestCase {
         XCTAssertEqual(LabAudioRules.monitorGain(muted: true), 0)
         XCTAssertEqual(LabAudioRules.monitorGain(muted: false), 1)
     }
+
+    func testAFullQueueThatStoppedMovingIsStalledNotBehind() {
+        XCTAssertFalse(LabAudioRules.isStalled(engineRunning: true, playerPlaying: true, sinceDrain: 0.1, limit: 0.6), "just behind: drop")
+        XCTAssertTrue(LabAudioRules.isStalled(engineRunning: false, playerPlaying: true, sinceDrain: 0.1, limit: 0.6))
+        XCTAssertTrue(LabAudioRules.isStalled(engineRunning: true, playerPlaying: false, sinceDrain: 0.1, limit: 0.6))
+        XCTAssertTrue(LabAudioRules.isStalled(engineRunning: true, playerPlaying: true, sinceDrain: 2, limit: 0.6))
+    }
 }

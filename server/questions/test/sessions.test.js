@@ -1164,3 +1164,45 @@ test('S34 moved again while the mails are going out: the people still waiting he
   release(); await c.sessions.idle();
   assert.deepEqual(got.map((o) => o.to).sort(), ['maya@zoho.com', 'maya@zoho.com', 'pre@zoho.com', 'raj@zoho.com'], 'one mail had already left; the rest go once');
 });
+
+// AS7: the row is written before the mail, so no mail carries a link the row does not know.
+const failWrites = (c, when) => {
+  const { insert, update } = c.lib;
+  let n = 0;
+  c.lib.insert = async (t, row) => { if (t === 'CrewInvite' && when(++n)) throw new Error('INTERNAL_SERVER_ERROR'); return insert(t, row); };
+  c.lib.update = async (t, id, patch) => { if (t === 'CrewInvite' && when(++n)) throw new Error('INTERNAL_SERVER_ERROR'); return update(t, id, patch); };
+  return () => { c.lib.insert = insert; c.lib.update = update; };
+};
+const hashOf = (link) => require('node:crypto').createHash('sha256').update(/#i=([0-9a-f]{64})$/.exec(link)[1]).digest('hex');
+const inviteRows = async (c, id) => c.lib.select('CrewInvite', { session: String(id) });
+
+test('AS7: an invite or resend whose first write fails sends no mail', async () => {
+  const c = await setup();
+  const room = await c.startRoom();
+  let restore = failWrites(c, () => true);
+  const r = await c.pcall(ADA, 'POST', c.url(room.id), { email: 'maya@x.org', role: 'operator', send: true }).catch((e) => ({ status: 503, e }));
+  assert.ok(r.status >= 500);
+  assert.equal(c.mails.length, 0); assert.equal((await inviteRows(c, room.id)).length, 0);
+  restore();
+  const inv = await c.invite(room.id, 'maya@x.org');
+  const before = (await inviteRows(c, room.id))[0];
+  restore = failWrites(c, () => true);
+  const again = await c.pcall(ADA, 'POST', c.url(room.id, `/${inv.id}/resend`), {}, { now: c.T + 61000 }).catch((e) => ({ status: 503, e }));
+  assert.ok(again.status >= 500);
+  assert.equal(c.mails.length, 1); assert.equal((await inviteRows(c, room.id))[0].token_hash, before.token_hash);
+  restore();
+});
+
+test('AS7: the write after the mail failing once is retried; failing for good, the mailed link still matches the row', async () => {
+  for (const fails of [(n) => n === 2, (n) => n > 1]) {
+    const c = await setup();
+    const room = await c.startRoom();
+    const restore = failWrites(c, fails);
+    const r = await c.pcall(ADA, 'POST', c.url(room.id), { email: 'maya@x.org', role: 'operator', send: true });
+    assert.equal(r.status, 200); assert.equal(r.body.invite.mail, 'sent');
+    const row = (await inviteRows(c, room.id))[0];
+    assert.equal(row.token_hash, hashOf(r.body.invite.link), 'the link in the mail works');
+    assert.equal(row.mail_state, fails(3) ? 'sending' : 'sent');
+    restore();
+  }
+});

@@ -286,10 +286,21 @@ function makeSessions({ hostUpdateRequired = async () => false, auth, libFor, jo
         const token = R.newToken(randomBytes), link = R.linkFor(origin(req), token);
         const r = await deliver({ req, me, to: inv.email, what: 'early', content: R.earlyMailFor({ starterName: me.name || me.email, title: row.title, plannedAt: num(row.planned_at), role: inv.role, link, tz: zoneOf(req) }) });
         // The old link only stops once its replacement has really left; a mail that failed leaves the invite as it was.
-        if (r.mail === 'sent') await lib.update('CrewInvite', inv.id, { token_hash: R.hashToken(token), mail_state: r.mail, sent_at: now });
+        // The one column holds one link, so a write that fails here is tried again: until it lands the new link does not work and the old one does.
+        if (r.mail === 'sent') await noteMail(lib, inv.id, { token_hash: R.hashToken(token), mail_state: r.mail, sent_at: now });
       } catch (e) { console.error('early mail not sent', e && e.message ? e.message : String(e)); }
     }
     changed(row);
+  }
+
+  // The write after a mail has gone: a few tries, then given up and logged. The row keeps what was written before the mail.
+  async function noteMail(lib, id, patch) {
+    for (let i = 1; ; i++) {
+      try { await lib.update('CrewInvite', id, patch); return; } catch (e) {
+        if (i >= 4) { console.error('invite mail result not saved', e && e.message ? e.message : String(e)); return; }
+        await new Promise((r) => setTimeout(r, 100 * i));
+      }
+    }
   }
 
   // ---- invites
@@ -309,14 +320,20 @@ function makeSessions({ hostUpdateRequired = async () => false, auth, libFor, jo
     const have = rows.find((r) => r.email === email && r.state !== 'revoked');
     if (asOp && have && !sentBy(have, me)) return err(409, 'That person is already invited.');   // I42: an operator never rewrites someone else's invite
     if (!have && rows.filter((r) => r.state !== 'revoked').length >= R.MAX_INVITES) return err(409, 'That is a lot of people for one session.');
-    const token = R.newToken(randomBytes);
-    const sent = await send({ req, row, inv: { email, role }, token, sendMail: body.send !== false, me });
-    const patch = { role, token_hash: R.hashToken(token), mail_state: sent.mail, ...(sent.mail === 'sent' ? { sent_at: now } : {}) };
+    const token = R.newToken(randomBytes), sendMail = body.send !== false;
+    // The row, with the new link's hash, is written BEFORE the mail: a write that fails sends nothing, so no mail carries a dead link.
+    const patch = { role, token_hash: R.hashToken(token), mail_state: sendMail ? 'sending' : 'not_set_up' };
     let inv;
     if (have) { await lib.update('CrewInvite', have.id, patch); inv = { ...have, ...patch }; }   // I8: a new link, the old one stops
     else {
-      inv = { session: String(row.id), email, ...patch, state: 'pending', invited_by: String(me.userId), sent_at: sent.mail === 'sent' ? now : 0, joined_at: 0, created: now };
+      inv = { session: String(row.id), email, ...patch, state: 'pending', invited_by: String(me.userId), sent_at: 0, joined_at: 0, created: now };
       inv.id = (await lib.insert('CrewInvite', inv)).id;
+    }
+    const sent = await send({ req, row, inv: { email, role }, token, sendMail, me });
+    if (sendMail) {
+      const result = { mail_state: sent.mail, ...(sent.mail === 'sent' ? { sent_at: now } : {}) };
+      await noteMail(lib, inv.id, result);
+      inv = { ...inv, ...result };
     }
     changed(row);
     return out(200, { invite: R.publicInvite(inv, { link: sent.link, mailFrom: sent.mailFrom, by: namesOf(row)[String(inv.invited_by)] || '' }) });
@@ -327,11 +344,13 @@ function makeSessions({ hostUpdateRequired = async () => false, auth, libFor, jo
     const wait = R.resendWait(inv, now);   // I45
     if (wait > 0) return err(429, 'Sent a moment ago. You can send it again in ' + (wait === 1 ? '1 second.' : wait + ' seconds.'), { retryAfter: wait });
     const token = R.newToken(randomBytes);
+    const patch = { token_hash: R.hashToken(token), mail_state: 'sending', ...(inv.state === 'expired' ? { state: 'pending' } : {}) };
+    await lib.update('CrewInvite', inv.id, patch);   // before the mail, as in invite()
     const sent = await send({ req, row, inv, token, sendMail: true, me });
-    const patch = { token_hash: R.hashToken(token), mail_state: sent.mail, ...(sent.mail === 'sent' ? { sent_at: now } : {}), ...(inv.state === 'expired' ? { state: 'pending' } : {}) };
-    await lib.update('CrewInvite', inv.id, patch);
+    const result = { mail_state: sent.mail, ...(sent.mail === 'sent' ? { sent_at: now } : {}) };
+    await noteMail(lib, inv.id, result);
     changed(row);
-    return out(200, { invite: R.publicInvite({ ...inv, ...patch }, { link: sent.link, mailFrom: sent.mailFrom, by: namesOf(row)[String(inv.invited_by)] || '' }) });
+    return out(200, { invite: R.publicInvite({ ...inv, ...patch, ...result }, { link: sent.link, mailFrom: sent.mailFrom, by: namesOf(row)[String(inv.invited_by)] || '' }) });
   }
   async function invitesView({ lib, me, found, now }) {
     let { row } = found; const { state, asOp } = found;

@@ -176,7 +176,9 @@ function makeDirectory({ auth, workdrive, libFor, clock = Date.now, fetchFn = (.
     return out(200, { ...(host ? { photoHost: host } : {}), people: found });
   }
 
-  return { search, recent, lookup, SCOPE };
+  // memguard's soft limit: the caches shrink to nothing (they refill on use).
+  const shrink = () => { cache.clear(); pools.clear(); people.clear(); emailDc.clear(); };
+  return { search, recent, lookup, shrink, SCOPE };
 }
 
 module.exports = { makeDirectory, CLIQ, SCOPE };

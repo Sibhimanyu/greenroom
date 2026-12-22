@@ -7,6 +7,7 @@
 // The registry holds every SSE response of the app (cohost crew and host streams, stage, audience, the account's change feed); server-app.js adds each where it writes the head,
 // so the modules need no change. The same registry guards each stream's write buffer (sse-guard.js).
 const { guardResponse } = require('./sse-guard');
+const instance = require('./instance');   // the draining flag lives there (shared with the cache's instance entries)
 
 const MOVED_FRAME = 'retry: 500\n\nevent: moved\ndata: {}\n\n';
 const FLUSH_MS = 2000, END_FROM_MS = 500, JITTER_MS = 2000, CLOSE_AT_MS = 3000, EXIT_AT_MS = 8000, BATCHES = 10;
@@ -22,10 +23,9 @@ function makeRegistry() {
   };
 }
 
-// Phase 1's instance.js will own the draining flag (and the instance id). Until it is merged this flag is local: replace `flag`/`draining` below with instance.js's.
-function makeDrain({ registry, flushers = [], stopApp = () => {}, setTimer = setTimeout, random = Math.random, exit = (c) => process.exit(c), log = (m) => console.error(m) } = {}) {
-  let flag = false, started = false;
-  const draining = () => flag;
+function makeDrain({ instance: inst = instance, registry, flushers = [], stopApp = () => {}, setTimer = setTimeout, random = Math.random, exit = (c) => process.exit(c), log = (m) => console.error(m) } = {}) {
+  let started = false;
+  const draining = () => inst.isDraining();
   const timers = [];
   const at = (ms, fn, unref) => { const t = setTimer(fn, ms); if (unref && t && t.unref) t.unref(); timers.push(t); return t; };
 
@@ -36,13 +36,13 @@ function makeDrain({ registry, flushers = [], stopApp = () => {}, setTimer = set
       const finish = () => { if (!done) { done = true; resolve(); } };
       if (!left) return finish();
       at(FLUSH_MS, finish);
-      for (const f of flushers) Promise.resolve().then(f).catch((e) => log('drain: flush failed ' + (e && e.message ? e.message : String(e)))).then(() => { if (--left === 0) finish(); });
+      for (const f of flushers) (async () => f())().catch((e) => log('drain: flush failed ' + (e && e.message ? e.message : String(e)))).then(() => { if (--left === 0) finish(); });
     });
   }
 
   function start({ server } = {}) {
     if (started) return started;
-    flag = true;
+    inst.setDraining(true);
     const flushed = flush();
     // The streams: batches at END_FROM_MS plus random jitter, so a thousand pages do not come back in one instant.
     const open = registry.all();
@@ -51,12 +51,12 @@ function makeDrain({ registry, flushers = [], stopApp = () => {}, setTimer = set
       const batch = open.slice(i, i + per);
       at(END_FROM_MS + Math.floor(random() * JITTER_MS), () => { for (const res of batch) registry.moved(res); });
     }
-    const closed = new Promise((resolve) => at(CLOSE_AT_MS, () => {
+    const closed = new Promise((resolve) => at(CLOSE_AT_MS, () => flushed.then(() => {   // never stop the app under an unfinished flush (it ends by 2 s)
       for (const res of registry.all()) registry.moved(res);   // anything that slipped in
       try { stopApp(); } catch (_) { /* stopping */ }
       if (server) { try { server.closeIdleConnections && server.closeIdleConnections(); } catch (_) { /* old node */ } try { server.close(() => { exit(0); }); } catch (_) { exit(0); } }
       resolve();
-    }));
+    })));
     at(EXIT_AT_MS, () => exit(0), true);
     started = Promise.all([flushed, closed]);
     return started;

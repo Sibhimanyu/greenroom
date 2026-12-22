@@ -1343,7 +1343,7 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
   // A call with the host key that reached the stage side (stage.js): the Mac is there.
   function hostCall(code, now) { const r = rooms.get(R.normalizeCode(code)); if (r) touchHost(r, now); }
   function hostUpdate(code, blocked) { const room = rooms.get(R.normalizeCode(code)); if (room) send(room, 'room', { ...roomStateOf(room), hostUpdateRequired: blocked }); }
-  return { handle, subscribe, sweep, tick, closeRoom, hostCall, hostUpdate, roomPublicFor, roomStateFor, questionGate, gateFor, rotate, crewOf, ownerJoin, joinInvited, codeOfKey, invitesChanged, liveOf, liveFor, refreshAll, recordQuestionEvent, appendSectionEvent, ledger, takeFor, reactionsEvent, reactionsNudge, stats: () => ({ rooms: rooms.size, streams: streamTotal }) };
+  return { handle, subscribe, sweep, tick, closeRoom, hostCall, hostUpdate, roomPublicFor, roomStateFor, questionGate, gateFor, rotate, crewOf, ownerJoin, joinInvited, codeOfKey, invitesChanged, liveOf, liveFor, refreshAll, recordQuestionEvent, appendSectionEvent, ledger, takeFor, reactionsEvent, reactionsNudge, hasKey: (key) => roomByKey.has(key), stats: () => ({ rooms: rooms.size, streams: streamTotal }) };
 }
 
 module.exports = { makeCohost, limitsFor };

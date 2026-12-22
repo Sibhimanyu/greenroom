@@ -295,6 +295,32 @@ struct LayerTracks: Codable, Equatable {
     var camera: LayerTrackInfo?
     /// The second camera, raw, when the take used two (studio-recording R64.1). Absent in older files.
     var camera2: LayerTrackInfo?
+    /// R148: the other people in a meeting, one file each, and the screen someone else shared. Absent in older files.
+    var people: [PersonLayerTrack]?
+    var share: LayerTrackInfo?
+}
+
+/// R148: one other person's file. `id` is Zoom's id, the number in a layout box's `person(<id>)`.
+struct PersonLayerTrack: Codable, Equatable {
+    var id: UInt32
+    var name: String
+    var info: LayerTrackInfo
+}
+
+/// R148: the event words of a meeting take's layers and their fields; the writer and the composer both read them here.
+enum MeetingLayerEvents {
+    /// `id`, `on`, and with `on` the picture's rectangle in the file: `x`, `y`, `width`, `height` (pixels, top-left origin).
+    static let person = "person"
+    /// `on` and the rectangle, as `person`.
+    static let share = "zoomShare"
+    /// `id`, `name`.
+    static let personName = "personName"
+    /// `name`.
+    static let ownerName = "ownerName"
+
+    static let personSize = LayerSize(width: 1280, height: 720)
+    static let shareFile = "share.mp4"
+    static func personFile(_ id: UInt32) -> String { "person-\(id).mp4" }
 }
 
 struct LayerDocument: Codable, Equatable {

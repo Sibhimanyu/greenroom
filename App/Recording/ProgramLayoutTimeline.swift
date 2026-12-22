@@ -58,6 +58,9 @@ struct ProgramLayoutSnapshot: Codable, Equatable {
     /// Read only: takes made on 2026-12-22, before the panel, marked a Chat box this way (`chatOn` was its chat, not live
     /// comments). They get the panel too.
     var chatStays: Bool? = nil
+    /// R148 (additive, absent in earlier files and with one camera: nil): how the two cameras sit in the camera picture
+    /// (`CameraArrangement` raw word).
+    var cameraArrangement: String? = nil
 
     var regions: OverlayRegions {
         OverlayRegions(chat: chatRegion.map(Self.rect), reactions: reactionsRegion.map(Self.rect))

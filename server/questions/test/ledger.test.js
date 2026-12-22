@@ -1,14 +1,13 @@
 'use strict';
 // The session ledger (docs/specs/session-ledger.md): seq order, idempotent cid, versions, private visibility, catch-up with overlap, live state
-// pushed with its value, heartbeat, the relay between instances (fake channel) and the Data Streams adapter (fake sdk). Never the real services.
+// pushed with its value, heartbeat. Never the real services (the poll between instances is in fanout.test.js).
 const test = require('node:test');
 const assert = require('node:assert');
 const { EventEmitter } = require('node:events');
 const crypto = require('node:crypto');
 const L = require('../appsail/ledger-rules');
 const { makeLedger } = require('../appsail/ledger');
-const { makeLocalFanout, makeRelayFanout } = require('../appsail/fanout');
-const { makeDataStreamsChannel, enabledFromEnv } = require('../appsail/datastreams-channel');
+const { makeLocalFanout } = require('../appsail/fanout');
 const { makeBus } = require('../appsail/bus');
 const { makeCohost } = require('../appsail/cohost');
 const { handle } = require('../appsail/core');
@@ -278,128 +277,6 @@ test('heartbeat: the crew stream and the audience stream both send a named ping 
   assert.deepStrictEqual(frames(aud, 'live').pop(), { key: 'question', value: { id: '1' }, at: 10 });
   assert.ok(!/event: live/.test(mac.text()), 'the Mac stream is not sent live frames');
   aud.end(); mac.end();
-});
-
-// ---- between instances
-function fakeChannel() {
-  const net = fakeChannel.net || (fakeChannel.net = { subs: [] });
-  let handler = () => {}, reconnect = () => {};
-  const ch = { published: [], publish: async (t) => { ch.published.push(t); for (const s of net.subs) s(t); }, onMessage: (fn) => { handler = fn; net.subs.push((t) => handler(t)); }, onReconnect: (fn) => { reconnect = fn; }, start() {}, stop() {}, fireReconnect: () => reconnect() };
-  return ch;
-}
-test('relay: every instance publishes once, every other instance delivers it to its own streams; an instance skips its own messages', async () => {
-  fakeChannel.net = { subs: [] };
-  const chA = fakeChannel(), chB = fakeChannel();
-  const gotA = [], gotB = [];
-  const A = makeRelayFanout({ channel: chA, instanceId: 'A' });
-  const B = makeRelayFanout({ channel: chB, instanceId: 'B' });
-  A.subscribe((k, m, meta) => gotA.push([k, m.type, meta.remote]));
-  B.subscribe((k, m, meta) => gotB.push([k, m.type, meta.remote]));
-  A.publish('s1', { type: 'live', key: 'question', value: { id: '1' }, at: 5 });
-  await new Promise((r) => setImmediate(r));
-  assert.deepStrictEqual(gotA, [['s1', 'live', false]], 'A told its own streams once, did not hear itself again');
-  assert.deepStrictEqual(gotB, [['s1', 'live', true]]);
-  assert.strictEqual(chA.published.length, 1);
-  const env = JSON.parse(chA.published[0]);
-  assert.deepStrictEqual([env.s, env.i, env.m.type], ['s1', 'A', 'live']);
-});
-
-test('relay: a message too big for one hop becomes a poke; a reconnect asks the instance to reload from the store', async () => {
-  fakeChannel.net = { subs: [] };
-  const ch = fakeChannel();
-  let resynced = 0;
-  const A = makeRelayFanout({ channel: ch, instanceId: 'A', maxBytes: 200, onResync: () => { resynced++; } });
-  A.publish('s1', { type: 'record', event: { seq: 77, eid: 'n1', data: { text: 'z'.repeat(500) } } });
-  await new Promise((r) => setImmediate(r));
-  assert.deepStrictEqual(JSON.parse(ch.published[0]).m, { type: 'poke', seq: 77 });
-  ch.fireReconnect();
-  assert.strictEqual(resynced, 1);
-});
-
-test('relay into a room: an event made on another instance reaches this instance\'s crew stream and its ledger memory', async () => {
-  fakeChannel.net = { subs: [] };
-  const chA = fakeChannel(), chB = fakeChannel();
-  const fanA = makeRelayFanout({ channel: chA, instanceId: 'A' });
-  const fanB = makeRelayFanout({ channel: chB, instanceId: 'B' });
-  const store = sharedStore();
-  Object.assign(store, { sessions: {}, async getSession(c) { return store.sessions[c] || null; }, async getSessionByTeamCode(c) { return Object.values(store.sessions).find((x) => x.team_code === c) || null; }, async createSession(x) { store.sessions[x.code] = { ...x, id: '8200' }; }, async endSession() {}, async closeSession() {} });
-  let n = 0;
-  const created = await handle({ method: 'POST', path: '/api/questions/session', body: { title: 't', teamCode: true }, store, now: 1000, randomBytes: (len) => Buffer.alloc(len, 0).map((_, i) => (++n * 31 + i * 7) % 251) });
-  const { teamCode: code, hostKey } = created.body;
-  const mk = (fanout) => makeCohost({ legacyKnock: true, randomBytes: crypto.randomBytes, setInterval: () => ({ unref() {} }), startSeq: 0, clock: () => T, fanout, refreshMs: 0 });
-  const A = mk(fanA), B = mk(fanB);
-  let clock = 2000;
-  const at = (ch) => (m, p, o = {}) => ch.handle({ method: m, path: '/api/cohost' + p, headers: o.headers || {}, query: o.query || {}, body: o.body, store, now: o.now || (clock += 10), ip: '1.1.1.1', limits: null });
-  const a = at(A), b = at(B);
-  const host = { 'x-host-key': hostKey };
-  await a('POST', `/${code}/open`, { headers: host, body: {} });
-  await b('POST', `/${code}/open`, { headers: host, body: {} });
-  // Ana joins through B (her stream is on B); the Mac talks to A
-  const j = await b('POST', '/join', { body: { code, name: 'Ana' } });
-  await b('POST', `/${code}/admit`, { headers: host, body: { id: j.body.knockId, allow: true, role: 'operator' } });
-  const anaB = { t: j.body.cohostToken };
-  const res = fakeRes();
-  const st = await b('GET', `/${code}/stream`, { query: anaB });
-  B.subscribe(res, st.stream, { ip: '1.1.1.1', now: T });
-  const ev = await a('POST', `/${code}/event`, { headers: host, body: { cid: 'r1', kind: 'rec.start', take_no: 1 } });
-  assert.strictEqual(ev.status, 201);
-  await a('POST', `/${code}/state`, { headers: host, body: { rev: 1, state: { sessionName: 'Over there', showJoinCard: true } } });
-  await new Promise((r) => setImmediate(r));
-  assert.ok(frames(res, 'live').some((f) => f.key === 'joinCard' && f.value.on === true), 'a live value made on instance A arrives on B\'s stream');
-  assert.ok(B.ledger.all(L.sessionKey(store.sessions[created.body.code])).some((e) => e.kind === 'rec.start'), 'and in B\'s ledger memory');
-});
-
-// ---- the Data Streams adapter, with a fake sdk
-test('Data Streams adapter: subscribes after open, acks every message, reconnects with a fresh token and tells the caller to reload', async () => {
-  const log = [];
-  const sockets = [];
-  let tokens = 0;
-  class FakeSocket extends EventEmitter {
-    constructor(opts) { super(); this.opts = opts; this.acks = 0; this.subs = []; sockets.push(this); }
-    on(e, f) { return super.on(e, f); }
-    subscribe(t) { this.subs.push(t); }
-    unsubscribe() { log.push('unsubscribe'); }
-    close() { log.push('close'); }
-    sendAck() { this.acks++; }
-    isConnected() { return false; }
-  }
-  class FakeStreams {
-    async publishData(ch, text) { log.push(['publish', ch, text]); return true; }
-    async getTokenPair(ch, who) { tokens++; return { 'wss-id': 'sub_' + who.userId + '_' + tokens, key: 'k' + tokens, url: 'host.example', 'channel-id': ch }; }
-  }
-  const timers = [];
-  const got = [];
-  let resynced = 0;
-  const ch = makeDataStreamsChannel({ channelId: 'C1', userId: 'U1', getApp: async () => ({}), sdk: () => ({ DataStreams: FakeStreams, DataStreamsWebSocket: FakeSocket }), setTimer: (fn, ms) => { timers.push({ fn, ms }); return timers.length; }, clearTimer: () => {}, log: () => {} });
-  ch.onMessage((t) => got.push(t));
-  ch.onReconnect(() => { resynced++; });
-  await ch.start();
-  assert.strictEqual(sockets[0].opts.zuid, 'sub_U1_1', 'the token key is hyphenated: wss-id');
-  assert.deepStrictEqual(sockets[0].subs, [], 'never subscribed before open');
-  sockets[0].emit('open');
-  assert.deepStrictEqual(sockets[0].subs, ['0'], 'live only: never -2');
-  sockets[0].emit('message', { data: '{"a":1}', streamingId: '9' });
-  assert.deepStrictEqual(got, ['{"a":1}']);
-  assert.strictEqual(sockets[0].acks, 1);
-  await ch.publish('hello');
-  assert.deepStrictEqual(log.find((x) => Array.isArray(x)), ['publish', 'C1', 'hello']);
-  // a real error: old session released, a fresh token, reload from the store once it is open again
-  sockets[0].emit('error', { code: 3000, message: 'auth' });
-  assert.strictEqual(sockets.length, 1, 'an error alone never tears the socket down: the client may come back by itself');
-  timers.pop().fn();                    // the watchdog: still down after WATCH_MS, so reconnect (after the backoff)
-  await timers.pop().fn();
-  assert.strictEqual(sockets.length, 2);
-  assert.ok(log.includes('unsubscribe'));
-  assert.strictEqual(sockets[1].opts.zuid, 'sub_U1_2');
-  sockets[1].emit('open');
-  assert.deepStrictEqual(sockets[1].subs, ['0']);
-  assert.strictEqual(resynced, 1);
-  // the expected error after our own unsubscribe changes nothing
-  const n = sockets.length;
-  sockets[1].emit('error', { code: 1000 });
-  assert.strictEqual(sockets.length, n);
-  assert.deepStrictEqual(enabledFromEnv({ DATASTREAMS_CHANNEL_ID: ' 123 ', DATASTREAMS_USER_ID: '9' }), { channelId: '123', userId: '9' });
-  assert.strictEqual(enabledFromEnv({ DATASTREAMS_CHANNEL_ID: '123' }), null, 'unset: this process only');
 });
 
 test('store: a 429 from the Data Store is retried with a pause, other errors are thrown at once', async () => {

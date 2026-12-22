@@ -377,14 +377,26 @@ enum LabGridKeyRules {
         case .left: return shown[max(index - 1, 0)]
         case .right: return shown[min(index + 1, shown.count - 1)]
         case .up, .down:
-            guard let here = frames[current] else { return current }
+            // A lazy grid has frames only for the rows it has laid out: past them, step by one row of the order.
+            guard let here = frames[current] else { return row(from: index, direction, shown: shown, frames: frames) }
             let beyond = shown.compactMap { id -> (id: String, frame: CGRect)? in
                 guard let f = frames[id], direction == .down ? f.minY >= here.maxY : f.maxY <= here.minY else { return nil }
                 return (id, f)
             }
-            guard let row = direction == .down ? beyond.map(\.frame.minY).min() : beyond.map(\.frame.minY).max() else { return current }
-            return beyond.filter { abs($0.frame.minY - row) < 1 }
+            guard let top = direction == .down ? beyond.map(\.frame.minY).min() : beyond.map(\.frame.minY).max() else {
+                return row(from: index, direction, shown: shown, frames: frames)
+            }
+            return beyond.filter { abs($0.frame.minY - top) < 1 }
                 .min { abs($0.frame.midX - here.midX) < abs($1.frame.midX - here.midX) }?.id ?? current
         }
+    }
+
+    /// One row up or down by position in the order; the columns are the most cards seen side by side.
+    private static func row(from index: Int, _ direction: Direction, shown: [String], frames: [String: CGRect]) -> String {
+        let columns = Dictionary(grouping: shown.compactMap { frames[$0] }, by: { $0.minY.rounded() }).values.map(\.count).max() ?? 1
+        if direction == .up { return shown[index >= columns ? index - columns : index] }
+        if index + columns < shown.count { return shown[index + columns] }
+        // A short last row: go to its end, unless already in it.
+        return index / columns < (shown.count - 1) / columns ? shown[shown.count - 1] : shown[index]
     }
 }

@@ -269,7 +269,11 @@ struct LabMachinesView: View {
             .gesture(boxSelect(shown: shown))
             .overlay(alignment: .topLeading) { selectionBox }
             .coordinateSpace(name: Self.gridSpace)
-            .onPreferenceChange(LabCardFrames.self) { cardFrames.merge($0) { _, new in new } }
+            // Only the cards laid out now: a frame kept from before a resize or scroll sends the arrows astray. A box being
+            // dragged keeps the ones it has passed.
+            .onPreferenceChange(LabCardFrames.self) { frames in
+                if drag == nil { cardFrames = frames } else { cardFrames.merge(frames) { _, new in new } }
+            }
         }
         .onChange(of: cursor) { _, id in if let id { scroller.scrollTo(id) } }
         } }

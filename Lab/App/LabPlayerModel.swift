@@ -31,6 +31,8 @@ final class LabPlayerModel: ObservableObject {
     @Published var selected: String
     @Published private(set) var items: [LabTimelineItem] = []
     @Published private(set) var currentMs = 0
+    /// The moment last jumped to, until the playhead is moved some other way.
+    @Published private var anchor: LabMomentAnchor?
     /// Types the Moments list and lane leave out.
     @Published var hiddenCategories = Set<LabEventCategory>()
     /// The one group the list and timeline are narrowed to (nil: all), and the search text.
@@ -185,19 +187,32 @@ final class LabPlayerModel: ObservableObject {
     }
 
     /// The line being watched (a jump lands a little before its moment, which still counts as that line).
-    var currentIndex: Int? { LabTimelineRules.currentIndex(in: visibleItems, atMs: currentMs + LabSeekRules.leadMs) }
+    var currentIndex: Int? {
+        let items = visibleItems
+        guard let anchor, anchor.holds(currentMs: currentMs) else {
+            return LabTimelineRules.currentIndex(in: items, atMs: currentMs + LabSeekRules.leadMs)
+        }
+        return items.firstIndex { $0.id == anchor.itemID } ?? LabTimelineRules.currentIndex(in: items, atMs: anchor.ms)
+    }
 
     var isFiltered: Bool { focus != nil || !hiddenCategories.isEmpty || !search.isEmpty }
 
     func clearFilters() { focus = nil; tagFocus = nil; hiddenCategories = []; search = "" }
 
-    func jump(to item: LabTimelineItem) { seek(toMs: LabSeekRules.target(forMomentAt: item.ms)) }
+    func jump(to item: LabTimelineItem) { jump(to: LabMomentAnchor(ms: item.ms, itemID: item.id)) }
 
-    func neighbourTarget(forward: Bool) -> Int? {
-        LabSeekRules.neighbour(momentsMs: timelineItems.map(\.ms), currentMs: currentMs, forward: forward, playing: isPlaying)
+    private func jump(to moment: LabMomentAnchor) {
+        seek(toMs: LabSeekRules.target(forMomentAt: moment.ms))
+        anchor = moment
     }
 
-    func jumpMoment(forward: Bool) { if let ms = neighbourTarget(forward: forward) { seek(toMs: ms) } }
+    private func neighbourMoment(forward: Bool) -> Int? {
+        LabSeekRules.neighbour(momentsMs: timelineItems.map(\.ms), currentMs: currentMs, anchor: anchor, forward: forward, playing: isPlaying)
+    }
+
+    func neighbourTarget(forward: Bool) -> Int? { neighbourMoment(forward: forward).map(LabSeekRules.target(forMomentAt:)) }
+
+    func jumpMoment(forward: Bool) { if let ms = neighbourMoment(forward: forward) { jump(to: LabMomentAnchor(ms: ms)) } }
 
     func skip(seconds: Int) { seek(toMs: LabLaneRules.skipped(currentMs: currentMs, bySeconds: seconds, totalMs: totalMs)) }
 
@@ -213,7 +228,7 @@ final class LabPlayerModel: ObservableObject {
     /// Asks where, then writes the picture and the sound being played around `ms`. Drawings and the pointer are not part of it.
     func saveClip(aroundMs ms: Int) {
         guard clipBlockReason == nil, let item = player.currentItem, let range = LabSeekRules.clipRange(aroundMs: ms, totalMs: totalMs) else { return }
-        let video = item.videoComposition != nil
+        let video = LabClipExport.hasPicture(item.asset)
         let panel = NSSavePanel()
         panel.allowedContentTypes = [video ? .mpeg4Movie : .mpeg4Audio]
         let who = testerLabels[selected] ?? selected
@@ -396,6 +411,7 @@ final class LabPlayerModel: ObservableObject {
         let clamped = min(max(0, ms), max(totalMs, 0))
         player.seek(to: CMTime(value: Int64(clamped), timescale: 1000), toleranceBefore: .zero, toleranceAfter: .zero)
         currentMs = clamped
+        anchor = nil
         updateMarks()
     }
 

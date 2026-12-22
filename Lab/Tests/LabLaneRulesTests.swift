@@ -36,12 +36,12 @@ final class LabLaneRulesTests: XCTestCase {
         func go(_ now: Int, _ forward: Bool, playing: Bool = false) -> Int? {
             LabSeekRules.neighbour(momentsMs: at, currentMs: now, forward: forward, playing: playing)
         }
-        XCTAssertEqual(go(0, true), 1000)
-        XCTAssertEqual(go(1000, true), 9000, "the moment already jumped to is not found again")
+        XCTAssertEqual(go(0, true), 2000)
+        XCTAssertEqual(go(1000, true), 10_000, "the moment already jumped to is not found again")
         XCTAssertNil(go(29_000, true))
-        XCTAssertEqual(go(9000, false), 1000)
-        XCTAssertEqual(go(9800, false, playing: true), 1000, "while playing, back goes past the moment just started")
-        XCTAssertEqual(go(9800, false), 9000)
+        XCTAssertEqual(go(9000, false), 2000)
+        XCTAssertEqual(go(9800, false, playing: true), 2000, "while playing, back goes past the moment just started")
+        XCTAssertEqual(go(9800, false), 10_000)
         XCTAssertNil(go(1000, false))
     }
 
@@ -84,5 +84,31 @@ final class LabLaneRulesTests: XCTestCase {
         XCTAssertEqual(LabLaneRules.skipped(currentMs: 58_000, bySeconds: 5, totalMs: 60_000), 60_000)
         XCTAssertEqual(LabLaneRules.skipped(currentMs: 10_000, bySeconds: 5, totalMs: 60_000), 15_000)
         XCTAssertEqual(LabLaneRules.speeds.map(LabLaneRules.speedTitle), ["0.5\u{00D7}", "1\u{00D7}", "1.5\u{00D7}", "2\u{00D7}"])
+    }
+
+    func testEveryMomentCloseTogetherOrInTheFirstSecondIsReached() {
+        let at = [0, 300, 800, 5000, 5020]
+        var now = 0, anchor: LabMomentAnchor?
+        func step(_ forward: Bool) -> Int? {
+            guard let ms = LabSeekRules.neighbour(momentsMs: at, currentMs: now, anchor: anchor, forward: forward, playing: false) else { return nil }
+            anchor = LabMomentAnchor(ms: ms); now = LabSeekRules.target(forMomentAt: ms)
+            return ms
+        }
+        XCTAssertEqual((0..<6).map { _ in step(true) }, [0, 300, 800, 5000, 5020, nil])
+        XCTAssertEqual((0..<5).map { _ in step(false) }, [5000, 800, 300, 0, nil])
+    }
+
+    func testAPlayheadMovedOnForgetsTheMomentJumpedTo() {
+        let anchor = LabMomentAnchor(ms: 5000)
+        XCTAssertTrue(anchor.holds(currentMs: 4000))
+        XCTAssertTrue(anchor.holds(currentMs: 5400))
+        XCTAssertFalse(anchor.holds(currentMs: 9000))
+        XCTAssertFalse(anchor.holds(currentMs: 1000))
+    }
+
+    func testARenameEndsOnce() {
+        var edit = LabRenameEdit()
+        XCTAssertTrue(edit.finish())
+        XCTAssertFalse(edit.finish(), "the focus lost after Return or Esc saves nothing")
     }
 }

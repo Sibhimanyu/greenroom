@@ -151,6 +151,15 @@ enum LabEventRules {
         return make(on ? .talkStart : .talkEnd, at: ms, device: target == allTarget ? nil : target, payload: p)
     }
 
+    /// One machine left a talk that goes on for the others (it stopped answering).
+    static func talkDropped(_ device: String, at ms: Int) -> LabEvent {
+        var e = talk(false, target: device, at: ms)
+        e.payload.reason = droppedReason
+        return e
+    }
+
+    static let droppedReason = "dropped"
+
     /// Talk-back to every device at once.
     static let allTarget = "all"
 

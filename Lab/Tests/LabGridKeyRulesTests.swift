@@ -29,4 +29,14 @@ final class LabGridKeyRulesTests: XCTestCase {
         XCTAssertEqual(next("a", .up), "a")
         XCTAssertEqual(next("e", .down), "e")
     }
+
+    func testPastTheLaidOutRowsUpAndDownStepByARow() {
+        let top = frames.filter { ["a", "b", "c"].contains($0.key) }
+        func go(_ from: String, _ d: LabGridKeyRules.Direction) -> String? { LabGridKeyRules.next(from: from, d, shown: shown, frames: top) }
+        XCTAssertEqual(go("b", .down), "e")
+        XCTAssertEqual(go("c", .down), "e", "a short last row")
+        XCTAssertEqual(go("e", .up), "b", "no frame of its own")
+        XCTAssertEqual(go("e", .down), "e")
+        XCTAssertEqual(go("b", .up), "b")
+    }
 }

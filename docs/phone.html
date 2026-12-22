@@ -1,0 +1,10 @@
+<!doctype html><html><head><meta charset="utf-8">
+<meta name="robots" content="noindex"><meta name="robots" content="noindex"><title>Phone check</title>
+<style>body{margin:0;background:#ddd;display:flex;gap:10px;padding:10px;font:14px system-ui}iframe{width:390px;height:844px;border:0;background:#fff;flex:none}nav{display:flex;flex-direction:column;gap:6px}button{padding:8px}</style></head>
+<body><iframe id="f"></iframe><nav><button id="d">Down</button><button id="u">Up</button><button id="t">Top</button><span id="y"></span></nav><script>
+const f=document.getElementById('f');const qw=new URLSearchParams(location.search).get('w');if(qw)f.style.width=qw+'px';f.src=(location.hash.slice(1)||'index.html');
+const w=()=>f.contentWindow, show=()=>document.getElementById('y').textContent=Math.round(w().scrollY);
+document.getElementById('d').onclick=()=>{w().scrollBy(0,640);setTimeout(show,300)};
+document.getElementById('u').onclick=()=>{w().scrollBy(0,-640);setTimeout(show,300)};
+document.getElementById('t').onclick=()=>{w().scrollTo(0,0);setTimeout(show,300)};
+</script></body></html>

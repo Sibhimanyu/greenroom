@@ -6,7 +6,7 @@
 // for recent releases and, if a newer one carries a .dmg, point at that.
 // No JS, no API, or no DMG anywhere: the committed link stands.
 (function () {
-  var buttons = document.querySelectorAll('a.btn[href*="/releases/download/"]');
+  var buttons = document.querySelectorAll('a[href*="/releases/download/"]');
   if (!buttons.length || !window.fetch) return;
   fetch("https://api.github.com/repos/Sibhimanyu/greenroom/releases?per_page=15", {
     headers: { Accept: "application/vnd.github+json" }

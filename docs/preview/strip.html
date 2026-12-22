@@ -1,21 +1,5 @@
-<!doctype html><html><head><meta charset="utf-8"><title>Phone strip</title><meta name="robots" content="noindex">
-<style>body{margin:0;background:#ddd;font:12px system-ui}#g{display:grid;grid-template-columns:repeat(var(--c,4),auto);gap:14px;padding:14px;justify-content:start}
-.c{position:relative}.c b{position:absolute;top:-1px;left:4px;z-index:2;background:#000;color:#fff;padding:1px 5px;border-radius:4px}
-iframe{border:0;background:#fff;display:block;box-shadow:0 0 0 1px #999}#lab{position:fixed;right:8px;top:4px;background:#0a3;color:#fff;padding:2px 8px;border-radius:5px;z-index:9}</style></head><body><div id="lab" aria-hidden="true"></div><div id="g" inert aria-hidden="true"></div>
-<script>
-let W,H,N,ST,O;const q=new URLSearchParams(location.search),w=+(q.get('w')||375),h=+(q.get('h')||760),
-n=+(q.get('n')||8),step=+(q.get('s')||h-60),start=+(q.get('o')||0),c=+(q.get('c')||4),
-seq=(q.get('seq')||q.get('p')||'index.html').split(','),t=+(q.get('t')||0)*1000;
-const g=document.getElementById('g'),lab=document.getElementById('lab');g.style.setProperty('--c',c);
-let k=0;window.w0=w;W=w;H=h;N=n;ST=step;O=start;
-function build(p){const w=W||window.w0,h=H,n=N,step=ST,start=O;g.innerHTML='';lab.textContent=p+' @'+w+' v'+(cfg&&cfg.v);
-for(let i=0;i<n;i++){const d=document.createElement('div');d.className='c';const y=start+i*step;
-d.innerHTML='<b>'+y+'</b>';const f=document.createElement('iframe');f.width=w;f.height=h;f.src=p+(p.includes('?')?'&':'?')+'strip='+i;f.tabIndex=-1;
-f.onload=()=>{const go=()=>{try{f.contentWindow.scrollTo(0,y)}catch(e){}};go();setTimeout(go,600);setTimeout(go,1800)};
-d.appendChild(f);g.appendChild(d)}}
-let cfg=null,timer=null;
-function apply(c){cfg=c;clearInterval(timer);const sq=c.seq||seq;let j=0;W=c.w||w;H=c.h||h;N=c.n||n;ST=c.s||(H-60);O=c.o||0;g.style.setProperty('--c',c.c||4);
- build(sq[0]);if(c.t&&sq.length>1)timer=setInterval(()=>{j=(j+1)%sq.length;build(sq[j])},c.t*1000)}
-async function poll(){try{const r=await fetch('strip.json?'+Date.now(),{cache:'no-store'});const c=await r.json();if(!cfg||c.v!==cfg.v)apply(c)}catch(e){}}
-if(q.get('poll')){poll();setInterval(poll,10000)}else{build(seq[0]);if(t&&seq.length>1)setInterval(()=>{k=(k+1)%seq.length;build(seq[k])},t)}
-</script></body></html>
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Greenroom</title>
+<meta name="robots" content="noindex"><link rel="canonical" href="https://sibhimanyu.github.io/greenroom/strip.html">
+<meta http-equiv="refresh" content="0; url=../strip.html"><script>location.replace('../strip.html'+location.hash)</script>
+</head><body><p>This page moved. <a href="../strip.html">Continue to Greenroom</a>.</p></body></html>

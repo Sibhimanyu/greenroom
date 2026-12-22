@@ -682,7 +682,7 @@ private struct MusicSections: View {
                 }
             }
             InspectorSection(title: "Where") {
-                Text("Starts in the video at \(TimeFormatting.clock(vm.overlayAudioStart)). Drag the green clip on the Music lane to move it.")
+                Text("Starts in the video at \(TimeFormatting.clock(vm.timeline.finalTime(fromEdited: vm.overlayAudioStart))). Drag the green clip on the Music lane to move it.")
                     .font(.caption).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }

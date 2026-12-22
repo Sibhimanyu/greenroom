@@ -74,12 +74,13 @@ struct AnnotationPlacementOverlay: View {
                     // rect.size, NOT rect.width/height: CGRect.width returns
                     // the ABSOLUTE value, which silently flipped upward or
                     // leftward arrows to point down-right at placement.
-                    let normalized = CGRect(
+                    let shown = CGRect(
                         x: (rect.origin.x - display.origin.x) / display.width,
                         y: (rect.origin.y - display.origin.y) / display.height,
                         width: rect.size.width / display.width,
                         height: rect.size.height / display.height)
-                    vm.placeAnnotation(rect: normalized)
+                    // Drawn on a zoomed picture, kept where it is on the picture itself (PV1).
+                    vm.placeAnnotation(rect: vm.viewerZoom.unzoomed(shown))
                 }
         )
         .overlay(alignment: .topTrailing) {
@@ -147,11 +148,11 @@ struct AnnotationPreviewOverlay: View {
                     guard display.width > 0, display.height > 0,
                           let index = vm.annotations.firstIndex(where: { $0.id == id })
                     else { return }
-                    vm.annotations[index].rect = CGRect(
+                    vm.annotations[index].rect = vm.viewerZoom.unzoomed(CGRect(
                         x: (tail.x - display.origin.x) / display.width,
                         y: (tail.y - display.origin.y) / display.height,
                         width: (tip.x - tail.x) / display.width,
-                        height: (tip.y - tail.y) / display.height)
+                        height: (tip.y - tail.y) / display.height))
                 })
         }
         .onChange(of: vm.selectedAnnotationID) { _, selected in
@@ -173,13 +174,18 @@ struct AnnotationPreviewOverlay: View {
                                 display: CGRect) -> some View {
         let annotation = binding.wrappedValue
         let selected = vm.selectedAnnotationID == annotation.id
-        let originX = display.origin.x + annotation.rect.origin.x * display.width
-        let originY = display.origin.y + annotation.rect.origin.y * display.height
+        // Through the auto zoom, as the export draws it (PV1).
+        let zoom = vm.viewerZoom
+        let shown = zoom.zoomed(annotation.rect)
+        let originX = display.origin.x + shown.origin.x * display.width
+        let originY = display.origin.y + shown.origin.y * display.height
         // Raw signed size: CGRect.width/.height return ABSOLUTE values,
         // which redrew every up/left-pointing arrow as down-right — the
         // root cause of the long "arrow moves opposite" saga.
-        let width = annotation.rect.size.width * display.width
-        let height = annotation.rect.size.height * display.height
+        let width = shown.size.width * display.width
+        let height = shown.size.height * display.height
+        // What a zoom pushes off the picture is cut off in the saved video too.
+        let clip = zoom.isIdentity ? display.insetBy(dx: -10_000, dy: -10_000) : display
 
         let tint = annotation.color.color
         switch annotation.kind {
@@ -189,15 +195,16 @@ struct AnnotationPreviewOverlay: View {
             // Purely visual — ALL arrow mouse handling lives in the
             // ArrowDragLayer (AppKit) stacked above the annotations.
             ZStack {
-                ArrowShape(from: tail, to: tip)
-                    .stroke(tint, style: StrokeStyle(lineWidth: 4, lineCap: .round))
+                ArrowShape(from: tail, to: tip, head: 14 * zoom.scale)
+                    .stroke(tint, style: StrokeStyle(lineWidth: 4 * zoom.scale, lineCap: .round))
                     .shadow(color: .black.opacity(selected ? 0.6 : 0), radius: 3)
+                    .mask(Path(clip))
                 if selected {
                     endpointHandle(at: tail)
                     endpointHandle(at: tip)
                     selectionToolbar(binding, showColors: true,
-                                     anchor: CGPoint(x: (tail.x + tip.x) / 2,
-                                                     y: min(tail.y, tip.y)))
+                                     anchor: onPicture(CGPoint(x: (tail.x + tip.x) / 2,
+                                                               y: min(tail.y, tip.y)), display, zoom))
                 }
             }
             .allowsHitTesting(selected)   // toolbar buttons only; the layer
@@ -205,21 +212,24 @@ struct AnnotationPreviewOverlay: View {
 
         case .blur:
             let rect = CGRect(x: originX, y: originY, width: width, height: height).standardized
+            let drawn = zoom.isIdentity ? rect : rect.intersection(display)
             ZStack {
-                RoundedRectangle(cornerRadius: 4)
-                    .fill(.ultraThinMaterial)
-                    .overlay(RoundedRectangle(cornerRadius: 4)
-                        .stroke(selected ? EditorTheme.accent : Color.white.opacity(0.6),
-                                style: StrokeStyle(lineWidth: selected ? 2 : 1, dash: selected ? [] : [4])))
-                    .frame(width: max(8, rect.width), height: max(8, rect.height))
-                    .position(x: rect.midX, y: rect.midY)
-                    .onTapGesture { select(annotation.id) }
-                    .gesture(moveGesture(binding, display: display))
+                if !drawn.isNull {
+                    RoundedRectangle(cornerRadius: 4)
+                        .fill(.ultraThinMaterial)
+                        .overlay(RoundedRectangle(cornerRadius: 4)
+                            .stroke(selected ? EditorTheme.accent : Color.white.opacity(0.6),
+                                    style: StrokeStyle(lineWidth: selected ? 2 : 1, dash: selected ? [] : [4])))
+                        .frame(width: max(8, drawn.width), height: max(8, drawn.height))
+                        .position(x: drawn.midX, y: drawn.midY)
+                        .onTapGesture { select(annotation.id) }
+                        .gesture(moveGesture(binding, display: display))
+                }
                 if selected {
-                    resizeHandle(at: CGPoint(x: rect.maxX, y: rect.maxY))
+                    resizeHandle(at: onPicture(CGPoint(x: rect.maxX, y: rect.maxY), display, zoom))
                         .gesture(resizeGesture(binding, display: display))
                     selectionToolbar(binding, showColors: false,
-                                     anchor: CGPoint(x: rect.midX, y: rect.minY))
+                                     anchor: onPicture(CGPoint(x: rect.midX, y: rect.minY), display, zoom))
                 }
             }
 
@@ -262,7 +272,9 @@ struct AnnotationPreviewOverlay: View {
                         .background(tint.opacity(0.95), in: RoundedRectangle(cornerRadius: 6))
                         .overlay(RoundedRectangle(cornerRadius: 6)
                             .stroke(selected ? EditorTheme.accent : .clear, lineWidth: 2))
+                        .scaleEffect(zoom.scale)
                         .position(x: rect.midX, y: rect.midY)
+                        .mask(Path(clip))
                         .gesture(moveGesture(binding, display: display))
                         .onTapGesture {
                             select(annotation.id)
@@ -272,7 +284,7 @@ struct AnnotationPreviewOverlay: View {
                 }
                 if selected || editingTextID == annotation.id {
                     selectionToolbar(binding, showColors: true,
-                                     anchor: CGPoint(x: rect.midX, y: rect.minY))
+                                     anchor: onPicture(CGPoint(x: rect.midX, y: rect.minY), display, zoom))
                 }
             }
         }
@@ -286,14 +298,17 @@ struct AnnotationPreviewOverlay: View {
             guard annotation.kind == .arrow,
                   vm.playhead >= annotation.start, vm.playhead <= annotation.end
             else { return nil }
-            let tail = CGPoint(x: display.origin.x + annotation.rect.origin.x * display.width,
-                               y: display.origin.y + annotation.rect.origin.y * display.height)
-            let tip = CGPoint(x: tail.x + annotation.rect.size.width * display.width,
-                              y: tail.y + annotation.rect.size.height * display.height)
+            let zoom = vm.viewerZoom
+            let shown = zoom.zoomed(annotation.rect)
+            let tail = CGPoint(x: display.origin.x + shown.origin.x * display.width,
+                               y: display.origin.y + shown.origin.y * display.height)
+            let tip = CGPoint(x: tail.x + shown.size.width * display.width,
+                              y: tail.y + shown.size.height * display.height)
             var exclusion = CGRect.zero
             if vm.selectedAnnotationID == annotation.id {
-                let anchorY = max(min(tail.y, tip.y) - 30, 18)
-                exclusion = CGRect(x: (tail.x + tip.x) / 2 - 150, y: anchorY - 18,
+                let anchor = onPicture(CGPoint(x: (tail.x + tip.x) / 2, y: min(tail.y, tip.y)), display, zoom)
+                let anchorY = max(anchor.y - 30, 18)
+                exclusion = CGRect(x: anchor.x - 150, y: anchorY - 18,
                                    width: 300, height: 36)
             }
             return ArrowDragNSView.Item(id: annotation.id, tail: tail, tip: tip,
@@ -305,6 +320,12 @@ struct AnnotationPreviewOverlay: View {
 
     private func select(_ id: UUID) {
         vm.selectedAnnotationID = id
+    }
+
+    /// Controls of a box the zoom has pushed off the picture stay at the picture's edge.
+    private func onPicture(_ p: CGPoint, _ display: CGRect, _ zoom: ZoomWindow) -> CGPoint {
+        guard !zoom.isIdentity else { return p }
+        return CGPoint(x: min(max(p.x, display.minX), display.maxX), y: min(max(p.y, display.minY), display.maxY))
     }
 
     private func moveGesture(_ binding: Binding<EditorViewModel.EditorAnnotation>,
@@ -319,9 +340,10 @@ struct AnnotationPreviewOverlay: View {
                     dragBaseRect = binding.wrappedValue.rect
                 }
                 guard let base = dragBaseRect, display.width > 0 else { return }
+                let across = display.width * vm.viewerZoom.scale, down = display.height * vm.viewerZoom.scale
                 binding.wrappedValue.rect.origin = CGPoint(
-                    x: base.origin.x + value.translation.width / display.width,
-                    y: base.origin.y + value.translation.height / display.height)
+                    x: base.origin.x + value.translation.width / across,
+                    y: base.origin.y + value.translation.height / down)
             }
             .onEnded { _ in
                 dragBaseRect = nil
@@ -338,9 +360,10 @@ struct AnnotationPreviewOverlay: View {
                     dragBaseRect = binding.wrappedValue.rect
                 }
                 guard let base = dragBaseRect, display.width > 0 else { return }
+                let across = display.width * vm.viewerZoom.scale, down = display.height * vm.viewerZoom.scale
                 binding.wrappedValue.rect.size = CGSize(
-                    width: max(0.02, base.width + value.translation.width / display.width),
-                    height: max(0.02, base.height + value.translation.height / display.height))
+                    width: max(0.02, base.width + value.translation.width / across),
+                    height: max(0.02, base.height + value.translation.height / down))
             }
             .onEnded { _ in
                 dragBaseRect = nil
@@ -418,13 +441,13 @@ struct AnnotationPreviewOverlay: View {
 struct ArrowShape: Shape {
     let from: CGPoint
     let to: CGPoint
+    var head: CGFloat = 14
 
     func path(in _: CGRect) -> Path {
         var path = Path()
         path.move(to: from)
         path.addLine(to: to)
         let angle = atan2(to.y - from.y, to.x - from.x)
-        let head: CGFloat = 14
         path.move(to: to)
         path.addLine(to: CGPoint(x: to.x - head * cos(angle - 0.45),
                                  y: to.y - head * sin(angle - 0.45)))

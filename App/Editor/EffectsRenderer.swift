@@ -207,7 +207,7 @@ enum EffectsRenderer {
         private let captionImages: [CIImage?]
         private let annotationImages: [CIImage?]
         private let commentImages: [CIImage?]
-        private let zoomSampler: (Double) -> (CGPoint, Double)?
+        private let zoomSampler: (Double) -> (center: CGPoint, scale: Double)?
 
         /// Room-comment pop-ups: at most this many at once, newest lowest.
         private static let maxPopups = 3
@@ -307,17 +307,11 @@ enum EffectsRenderer {
             }
 
             // 3. Auto-zoom camera (everything above zooms together).
-            if let (center, scale) = zoomSampler(t), scale > 1.001 {
-                let visibleW = size.width / scale
-                let visibleH = size.height / scale
-                var cx = center.x * size.width
-                var cy = (1 - center.y) * size.height
-                cx = min(max(cx, visibleW / 2), size.width - visibleW / 2)
-                cy = min(max(cy, visibleH / 2), size.height - visibleH / 2)
-                let originX = cx - visibleW / 2
-                let originY = cy - visibleH / 2
+            if let (center, scale) = zoomSampler(t),
+               let visible = ZoomWindow.visibleRect(
+                   center: CGPoint(x: center.x * size.width, y: (1 - center.y) * size.height), scale: scale, size: size) {
                 image = image
-                    .transformed(by: CGAffineTransform(translationX: -originX, y: -originY))
+                    .transformed(by: CGAffineTransform(translationX: -visible.minX, y: -visible.minY))
                     .transformed(by: CGAffineTransform(scaleX: scale, y: scale))
                     .cropped(to: CGRect(origin: .zero, size: size))
             }
@@ -516,29 +510,11 @@ enum EffectsRenderer {
             return CIImage(cgImage: cg)
         }
 
-        /// Smoothstep interpolation across zoom keyframes → (center, scale).
+        /// The keyframes in time order, read by `ZoomWindow` (shared with the editor's viewer).
         private static func makeZoomSampler(
-            keyframes: [EditedEffects.ZoomKeyframe]) -> (Double) -> (CGPoint, Double)? {
+            keyframes: [EditedEffects.ZoomKeyframe]) -> (Double) -> (center: CGPoint, scale: Double)? {
             let sorted = keyframes.sorted { $0.t < $1.t }
-            guard !sorted.isEmpty else { return { _ in nil } }
-            return { t in
-                guard let first = sorted.first, let last = sorted.last else { return nil }
-                if t <= first.t { return (first.center, first.scale) }
-                if t >= last.t { return (last.center, last.scale) }
-                for index in 1..<sorted.count where t <= sorted[index].t {
-                    let a = sorted[index - 1]
-                    let b = sorted[index]
-                    let span = b.t - a.t
-                    let raw = span > 0.0001 ? (t - a.t) / span : 1
-                    let eased = raw * raw * (3 - 2 * raw)   // smoothstep
-                    let center = CGPoint(
-                        x: a.center.x + (b.center.x - a.center.x) * eased,
-                        y: a.center.y + (b.center.y - a.center.y) * eased)
-                    let scale = a.scale + (b.scale - a.scale) * eased
-                    return (center, scale)
-                }
-                return (last.center, last.scale)
-            }
+            return { t in ZoomWindow.sample(sorted, at: t) }
         }
     }
 }

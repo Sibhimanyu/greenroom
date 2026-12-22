@@ -13,7 +13,7 @@ A second macOS app in the same repo, separate from Greenroom: the host (control 
 
 | File | Role |
 |---|---|
-| `GreenroomLabApp.swift`, `LabCommands.swift`, `LabSettingsView.swift` | `@main`: the main window, one window per machine (`WindowGroup(for: String)`, the machine's id), Settings (Taking control opens, record the camera, gaze), menu bar extra; ⌘N Add Machine, Recording menu (⌘R ⌘P ⌘.), Lab Setup Guide |
+| `GreenroomLabApp.swift`, `LabCommands.swift`, `LabSettingsView.swift` | `@main`: the main window, one window per machine (`WindowGroup(for: String)`, the machine's id), Settings (Taking control opens, preview quality, presets placeholder, record the camera, gaze), menu bar extra; ⌘N Add Machine, Recording menu (⌘R ⌘P ⌘.), Lab Setup Guide |
 | `LabRootView.swift` | main window shell (no sidebar): mark, Machines/Sessions switcher, search, Record all / take clock, Add machine; sheets; Trash undo bar |
 | `LabMachinesView.swift` | the Machines grid: cards with live preview, state and hover actions, ⋯ menu, group/sort/size/drag order, ⌘-click and ⌘A with the bottom action bar, ready-to-pair banner, fleet note while recording |
 | `LabMachineWindow.swift` | one machine: toolbar (View/Control, talk, listen, draw, record, Send keys, volume, brightness, power, full screen, inspector), screen with Fit / Actual pixels and edge states, Type text sheet, inspector |
@@ -21,7 +21,7 @@ A second macOS app in the same repo, separate from Greenroom: the host (control 
 | `LabMachineActions.swift`, `LabMachineParts.swift`, `LabWindowReader.swift`, `LabSpeakingBars.swift` | shared by grid, window and menu (state of a machine, open a window, faded item, hold to talk); setup and update notices, setup guide, rename sheet; the hosting `NSWindow`; meter bars |
 | `LabUXComponents.swift`, `LabThumbnailStore.swift`, `LabSessionDetails.swift` | status dot/chip, mono field with Copy, floating bar, amber colours; cached last screens for machine cards; first frames and length for Sessions cards |
 | `LabAddMachineSheet.swift`, `LabPairSheet.swift` | Add machine (install command, found machines with Pair), the Pair sheet (asks for a code, then "Type the code shown on <machine>'s screen") |
-| `LabSessionsView.swift` | Sessions card grid (mosaic, search) |
+| `LabSessionsView.swift` | Sessions page: heading with count, card grid (mosaic of whole screens, search) |
 | `LabMachineRules.swift`, `LabControlModeRules.swift` | pure rules: card state, preview/full stream level, sort, group, order, selection, record limit; keyboard capture and release, full-screen choice, Send keys chords, Type text key presses |
 | `LabDigitBoxRules`, `LabLayoutRules`, `LabNoteTagRules`, `LabDeviceViewRules`, `LabLaneRules`, `LabSessionBrowseRules`, `LabTileStateRules` | UX pure rules, each tested in `Lab/Tests/` |
 | `LabControlRoomModel.swift` | the fleet (`LabModel.fleet`): one `LabTile` per paired machine, links open while reachable, stream level per machine, recording lifecycle (a session exists only while recording), notes, talk, mute, marks, volume and brightness, storage; `LabMediaRouter` is the sink agents write into |

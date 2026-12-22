@@ -25,6 +25,7 @@ struct LabRootView: View {
         .frame(minWidth: 960, minHeight: 620)
         .toolbar { toolbar }
         .navigationTitle("Greenroom Lab")
+        .hidingToolbarTitle()
         .searchableUnlessWatching(model)
         .background(LabWindowReader(window: $window, visibility: { model.setMainWindowVisible($0) }))
         .onChange(of: window) { _, w in w?.titleVisibility = .hidden }
@@ -44,6 +45,7 @@ struct LabRootView: View {
                 Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 22, height: 22).accessibilityHidden(true)
                 Text("Greenroom Lab").font(.system(size: 13, weight: .semibold))
             }
+            .padding(.horizontal, 8)
         }
         ToolbarItem(placement: .principal) {
             GreenroomSegmented("Page", selection: $model.tab, options: LabTab.allCases, toolbar: true) { Text($0.title) }
@@ -81,6 +83,12 @@ struct LabRootView: View {
 }
 
 private extension View {
+    /// The bar already draws the mark and the name, so the window's own title would say it twice. The window keeps the title
+    /// (Window menu, Mission Control). Before macOS 15 `titleVisibility` alone does this.
+    @ViewBuilder func hidingToolbarTitle() -> some View {
+        if #available(macOS 15, *) { self.toolbar(removing: .title) } else { self }
+    }
+
     /// The search field belongs to the two grids, not to a session being watched.
     @ViewBuilder func searchableUnlessWatching(_ model: LabModel) -> some View {
         if model.tab == .machines || model.openSession == nil {

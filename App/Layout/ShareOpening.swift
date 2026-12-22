@@ -14,7 +14,8 @@
 //
 //  A live click on a window's eye changes only that window, never the workspace. The saved value reaches
 //  windows that are already open only at Start and when the owner chooses a workspace; Snap Back, the
-//  Meeting hiding and showing, and a display change leave every eye alone (`pushesToOpenWindows`).
+//  Meeting hiding and showing, and a display change leave every eye alone (`pushesToOpenWindows`). A window
+//  closed and opened again in the same session keeps the eye the owner clicked (`EyeMemory`).
 //
 //  Pure: Foundation only.
 //
@@ -85,5 +86,23 @@ enum ShareOpening {
     /// a late window and the one-second loop. A window that opens later takes the saved value as it opens.
     static func pushesToOpenWindows(_ trigger: PlacementTrigger) -> Bool {
         trigger == .start || trigger == .switchedLayout
+    }
+
+    // MARK: The eye the owner clicked
+
+    enum Window: Hashable {
+        case meeting, chat, recordingPanel
+        case view(String)
+    }
+
+    /// The eyes the owner clicked in this session, so a window closed and opened again (a shortcut pressed
+    /// twice) comes back as it was left. A window whose eye was never clicked follows `saved`. Forgotten when
+    /// the saved values are pushed (`pushesToOpenWindows`) and when the session ends.
+    struct EyeMemory: Equatable {
+        private var clicked: [Window: Bool] = [:]
+
+        mutating func click(_ window: Window, shown: Bool) { clicked[window] = shown }
+        mutating func forget() { clicked = [:] }
+        func opensShown(_ window: Window, saved: Bool) -> Bool { clicked[window] ?? saved }
     }
 }

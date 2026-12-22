@@ -138,7 +138,7 @@ final class MeetingViewWindowController: NSObject, NSWindowDelegate {
         panel.minSize = NSSize(width: view.minimumPoints.width, height: view.minimumPoints.height + title)
         panel.delegate = self
         share = WindowShareController.attach(to: panel, dark: true, accessory: false)
-        share.set(LayoutShareChoice.view(view))
+        share.follow(.view(view.rawValue))
         content.autoresizingMask = [.width, .height]
         panel.contentView = content
         addTitleControls()
@@ -420,7 +420,7 @@ enum MeetingViewWindows {
 
     /// A layout was applied: windows already open follow its "Show to everyone".
     static func applyLayoutShare() {
-        for (view, controller) in controllers { controller.share.set(LayoutShareChoice.view(view)) }
+        for (view, controller) in controllers { controller.share.follow(.view(view.rawValue)) }
     }
 
     static func hide(_ view: MeetingView) {

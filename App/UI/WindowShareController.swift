@@ -38,6 +38,8 @@ final class WindowShareController: NSObject {
 
     private weak var window: NSWindow?
     private(set) var isOn = false
+    /// Which window this is, for the session's memory of clicked eyes; nil is not remembered.
+    private var slot: ShareOpening.Window?
     private var registeredNumber: Int?
     private var entries: [Entry] = []
     private let idleTint: NSColor
@@ -122,7 +124,17 @@ final class WindowShareController: NSObject {
 
     // MARK: State
 
-    func toggle() { set(!isOn) }
+    /// A click on the eye: kept for this session, so the window reopens as it was left.
+    func toggle() {
+        set(!isOn)
+        if let slot { LayoutShareChoice.eyes.click(slot, shown: isOn) }
+    }
+
+    /// The window is `slot`: open it as the owner left its eye this session, else as the workspace says.
+    func follow(_ slot: ShareOpening.Window) {
+        self.slot = slot
+        set(LayoutShareChoice.opensShown(slot))
+    }
 
     func set(_ on: Bool) {
         guard on != isOn else { return }
@@ -156,7 +168,7 @@ final class WindowShareController: NSObject {
         }
     }
 
-    /// Closing puts it back to hidden: the choice is for this showing only.
+    /// A closed window is never in the picture. Opening it again asks `follow` for the eye it was left with.
     private func windowClosed() {
         isOn = false
         if let old = registeredNumber { ShareVisibleWindows.remove(old) }
@@ -217,7 +229,20 @@ enum LayoutShareChoice {
     static var placesRecordingPanel = false
     static var views: [MeetingView: Bool] = [:]
 
-    static func view(_ view: MeetingView) -> Bool { views[view] ?? false }
+    /// The eyes clicked in this session (`ShareOpening.EyeMemory`).
+    static var eyes = ShareOpening.EyeMemory()
+
+    /// How the window opens now: the eye the owner left, else the workspace's value.
+    static func opensShown(_ window: ShareOpening.Window) -> Bool {
+        let saved: Bool
+        switch window {
+        case .meeting: saved = meeting
+        case .chat: saved = chat
+        case .recordingPanel: saved = recordingPanel
+        case .view(let raw): saved = MeetingView(rawValue: raw).flatMap { views[$0] } ?? false
+        }
+        return eyes.opensShown(window, saved: saved)
+    }
 
     /// No layout runs: every window of Greenroom's goes back to "Only you". Called
     /// at Start with Start layout None and when a session ends, so a layout's
@@ -228,6 +253,7 @@ enum LayoutShareChoice {
         recordingPanel = false
         placesRecordingPanel = false
         views = [:]
+        eyes.forget()
         ShareVisibleWindows.setHiddenApps([])
     }
 
@@ -240,9 +266,10 @@ enum LayoutShareChoice {
         views = [:]
         for placed in r.views { if let v = placed.piece.kind.view { views[v] = LayoutShareRule.startsShown(placedBy: placed.piece) } }
         if pushing {
-            WindowShareController.existing(for: ChatWindowController.currentWindow)?.set(chat)
-            WindowShareController.existing(for: ParticipantGridWindowController.meetingWindow)?.set(meeting)
-            WindowShareController.existing(for: RecordingPanelController.shared.floatingWindow)?.set(recordingPanel)
+            eyes.forget()
+            WindowShareController.existing(for: ChatWindowController.currentWindow)?.follow(.chat)
+            WindowShareController.existing(for: ParticipantGridWindowController.meetingWindow)?.follow(.meeting)
+            WindowShareController.existing(for: RecordingPanelController.shared.floatingWindow)?.follow(.recordingPanel)
             MeetingViewWindows.applyLayoutShare()
         }
         // Other apps whose 📡 is off leave the display capture; every layout pass re-says it.

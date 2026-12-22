@@ -97,12 +97,6 @@ final class SharedVideoRulesTests: XCTestCase {
         XCTAssertEqual(JobKind.sharedVideo.activeVerb, "Updating the shared video")
     }
 
-    func testAClipNeverStandsInForTheRecording() {
-        let takes = ["Take 1.mp4", "Take 2.mp4"]
-        XCTAssertEqual(R.takeNumber(of: "Take 2.mp4", in: takes), 2)
-        XCTAssertNil(R.takeNumber(of: "clip 10-15.mp4", in: takes))
-    }
-
     func testLeftoversGoAndAWantedVideoKeepsItsTimeMap() {
         let names = ["a.mp4", "a.timemap.json", "b.mp4", "b.timemap.json"]
         XCTAssertEqual(R.leftovers(names: names, wanted: ["a.mp4"]), ["b.mp4", "b.timemap.json"])
@@ -135,15 +129,7 @@ final class SharedVideoRulesTests: XCTestCase {
         XCTAssertNil(RenderExtras().fields["auto"])
     }
 
-    func testAVideoWithAMissingFileIsNeverSentAndALaunchDoesNotTryAgain() {
-        var edit = TakeEditDocument()
-        edit.joins = [.init(id: UUID(), path: "/s/Take 2.mp4", trimStart: 0, trimEnd: 1)]
-        edit.music = .init(path: "/m/song.mp3", volume: 1, start: 0, duration: 1, clipStart: 0, clipEnd: 1, loops: false, fades: false)
-        let missing = R.missingFiles(edit: edit, voiceFiles: ["/s/v/me.m4a"], exists: { $0 == "/s/Take 2.mp4" })
-        XCTAssertEqual(missing, ["song.mp3", "me.m4a"])
-        XCTAssertEqual(R.missingLine(["song.mp3"]), "\u{201C}song.mp3\u{201D} is missing, so the video was not sent.")
-        XCTAssertEqual(R.missingFiles(edit: edit, voiceFiles: [], exists: { _ in true }), [])
-
+    func testAnEditThatCannotBeDrawnWholeIsNotTriedAgainAtLaunch() {
         var q = R.Queue()
         q.saved(folder: "/s", take: "/s/Take 1.mp4", versionID: "a", now: now)
         q.setStopped("/s/Take 1.mp4", true)

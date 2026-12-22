@@ -712,3 +712,28 @@ The export is right; the editor follows it. From the 2026-12-22 audit.
 Tests: `ZoomRulesTests` (there and back, edges, no zoom, the export's pixels against the old lines), `MusicRulesTests`
 (30 s of music over a 60 s stretch at 2x plays whole, overlapping speeds, loops and fades, and against the export's
 own audio mix with cuts and speed). Not checked in the running app.
+
+## Export safety
+
+From the 2026-12-22 audit. Code: `App/Editor/ExportRules.swift`, `SafeOutput.swift`, `ExportRunner.swift`,
+`ExportRecipeBuilder.swift`, `FastExportEngine.swift`. Tests: `Tests/ExportSafetyTests.swift`.
+
+- EX1 An immutable `ExportRequest` is taken at the press of Export: the draft's recipe (or the version's edit), take, output,
+  format, size, length, versionId, whether to send to the session, title. Queued, retried and restarted exports use only it.
+  Whether a draft equals the latest version is decided then.
+- EX2 A video is made in a temporary folder on the destination's volume and swapped into place only when complete; the time map
+  is written after the swap. A failure, a cancel or a quit removes only the temporary file. A file already there survives.
+- EX3 An output that is any file of the edit (take, joined takes, music, voices, layer files) is refused before anything
+  starts: "Choose another name. That file is part of this video." Symlinks and letter case count.
+- EX4 Cancel stops the reader and writer and throws `CancellationError`, also while the recipe is being built and for a queued
+  job. Nothing says Exported and nothing is sent. A failed write stops at once.
+- EX5 A version or draft whose joined take, music, voice or needed editing file is missing is not rendered without it; the
+  reason names the file and is shown by Watch and Export. A voice is needed when separate voices are on and it is not muted. A
+  blur or zoom needs the screen's layer, a camera move that camera's. "Remove the editing files" says which saved versions and
+  blurs will stop working first.
+- EX6 One builder (`ExportRecipeBuilder.build`: edit document and resolved files to recipe) for the editor and saved versions.
+  "Edit from layers" off stays a draft-only switch (R149).
+- EX7 A version uses its own comment removals, not today's.
+- EX8 Joined clips keep their own chat and reactions when the main take has layers, in the preview, exports and versions.
+- EX9 Time maps number takes as the session does (`LiveTruthRules.openTakeNo` over session.json; dates only as the fallback).
+- Not checked in the running app: all of the above (build and unit tests only).

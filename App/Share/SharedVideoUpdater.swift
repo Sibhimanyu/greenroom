@@ -201,23 +201,14 @@ final class SharedVideoUpdater {
         running = (take, run, task)
     }
 
-    /// The one place the renderer is called, so a change to how it fails or stops is a change here. Answers the recipe it drew.
-    private func makeVideo(take: URL, edit: TakeEditDocument, to output: URL,
-                           progress: @escaping @Sendable (Double) -> Void) async throws -> ExportRecipe {
-        guard let recipe = await VersionRender.recipe(take: take, edit: edit) else {
-            throw ShareProblem.other("Could not read this version\u{2019}s video.")
-        }
+    /// The one place the renderer is called. Throws `ExportProblem` when the edit cannot be drawn whole (a file of it is gone), and
+    /// `CancellationError` when stopped; either way nothing is left at `output`.
+    private func makeVideo(take: URL, edit: TakeEditDocument, to output: URL, progress: @escaping @Sendable (Double) -> Void) async throws {
+        let recipe = try await VersionRender.recipe(take: take, edit: edit)
         try Task.checkCancellation()
-        try await VideoExporter.export(recipe: recipe, to: output, hevc: false, maxHeight: 1080, fileType: .mp4, onProgress: progress)
-        return recipe
-    }
-
-    /// The names of the edit's files that are gone.
-    private func missingFiles(take: URL, edit: TakeEditDocument) -> [String] {
-        let dir = VoiceStore.folder(for: take)
-        let voices = (try? Data(contentsOf: VoiceStore.listURL(in: dir))).flatMap(VoiceStore.decode) ?? []
-        return SharedVideoRules.missingFiles(edit: edit, voiceFiles: voices.map { dir.appendingPathComponent($0.file).path },
-                                             exists: { FileManager.default.fileExists(atPath: $0) })
+        let map = await TimeMapExport.map(for: recipe, take: take)
+        try await VideoExporter.export(recipe: recipe, to: output, hevc: false, maxHeight: 1080, fileType: .mp4,
+                                       protecting: ExportRules.inputs(take: take, edit: edit), timeMap: map, onProgress: progress)
     }
 
     private func render(_ owed: SharedVideoRules.Owed, run: UUID) async {
@@ -253,25 +244,15 @@ final class SharedVideoUpdater {
                 try? FileManager.default.removeItem(at: TimeMapRules.sidecarURL(forVideo: output))
             }
         }
-        let missing = missingFiles(take: take, edit: edit)
-        if !missing.isEmpty {
-            running = nil
-            queue.setStopped(owed.take, true)
-            persist()
-            JobCenter.shared.fail(jobID, reason: SharedVideoRules.missingLine(missing))
-            return
-        }
         do {
             try FileManager.default.createDirectory(at: Self.folder, withIntermediateDirectories: true)
-            let recipe = try await makeVideo(take: take, edit: edit, to: output) { fraction in
+            try await makeVideo(take: take, edit: edit, to: output) { fraction in
                 Task { @MainActor [weak self] in
                     guard self?.running?.run == run else { return }
                     JobCenter.shared.update(jobID, progress: fraction)
                 }
             }
             try Task.checkCancellation()
-            let map = await TimeMapExport.map(for: recipe, take: take)
-            TimeMapExport.writeSidecar(map, forVideo: output)
             let length = try? await AVURLAsset(url: output).load(.duration).seconds
             // A canceled render may still finish: look again before anything leaves this Mac. Not canceled, not replaced by a newer
             // save, nothing recording, and still allowed.
@@ -290,7 +271,11 @@ final class SharedVideoUpdater {
         } catch {
             guard current() else { return }
             running = nil
-            // Still owed: Try again, the next save or the next launch makes it.
+            // Still owed: Try again or the next save makes it, and so does the next launch unless a file of the edit is gone.
+            if error is ExportProblem {
+                queue.setStopped(owed.take, true)
+                persist()
+            }
             JobCenter.shared.fail(jobID, reason: (error as? ShareProblem)?.message ?? error.localizedDescription)
         }
     }
@@ -327,6 +312,6 @@ final class SharedVideoUpdater {
 
     /// The take's number among the session's takes; nil for a clip, whose edit never stands in for the recording.
     private static func takeNumber(of take: URL) -> Int? {
-        SharedVideoRules.takeNumber(of: take.lastPathComponent, in: TimeMapExport.sessionTakes(around: take).map(\.lastPathComponent))
+TimeMapRules.takeNumber(of: take, takes: TimeMapExport.sessionTakes(around: take), mapping: TimeMapExport.takeMapping(around: take))
     }
 }

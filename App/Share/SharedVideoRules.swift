@@ -121,31 +121,6 @@ enum SharedVideoRules {
         }
     }
 
-    // MARK: which take a video is (SV9)
-
-    /// The take's number among the session's takes in time order, as the time maps count them; nil for a clip or any other file,
-    /// whose edit never stands in for the recording.
-    static func takeNumber(of take: String, in takes: [String]) -> Int? {
-        takes.firstIndex(of: take).map { $0 + 1 }
-    }
-
-    // MARK: the edit's own files
-
-    /// The names of files the edit uses that are not there: joined takes, music and (when it plays separate voices) the voices.
-    /// A video made without one of them is never sent.
-    static func missingFiles(edit: TakeEditDocument, voiceFiles: [String], exists: (String) -> Bool) -> [String] {
-        var paths = edit.joins.map(\.path)
-        if let music = edit.music { paths.append(music.path) }
-        if edit.voices?.useSeparate ?? VoiceMixSettings().useSeparate { paths += voiceFiles }
-        return paths.filter { !exists($0) }.map { ($0 as NSString).lastPathComponent }
-    }
-
-    static func missingLine(_ names: [String]) -> String {
-        let first = "\u{201C}\(names.first ?? "")\u{201D}"
-        return names.count > 1 ? "\(first) and \(names.count - 1) more files of this edit are missing, so the video was not sent."
-            : "\(first) is missing, so the video was not sent."
-    }
-
     // MARK: files (SV5)
 
     static let folderName = "SharedVideo"

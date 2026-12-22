@@ -121,12 +121,3 @@ final class MusicRulesTests: XCTestCase {
         }
     }
 }
-
-/// Stands in for the app's drawer, which `VideoExporter` names for a take edited from its layers. These tests compile
-/// `VideoExporter` for its audio mix; the drawer itself needs the whole Stage and is not part of this target.
-final class TakeComposer: TakeFrameDrawing {
-    init(source: TakeComposeSource, arrangement: TakeArrangement) {}
-    func drawFrame(from request: AVAsynchronousVideoCompositionRequest, ids: TakeTrackIDs, at t: Double) -> CIImage {
-        .empty()
-    }
-}

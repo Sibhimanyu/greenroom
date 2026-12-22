@@ -13,7 +13,8 @@
 //      so what is seen is what is saved, with crops, cuts, speed changes and joined takes (each take draws its own chat).
 //
 //  A take from before R63.6 has them burned in: it passes through unchanged. The decisions are `FinishedVideoRules`.
-//  Edit mode's composed path (a take drawn from its layers) draws them in `TakeComposer` through the same `OverlayBurnIn`;
+//  Edit mode's composed path (a take drawn from its layers) draws them in `TakeComposer` through the same `OverlayBurnIn`
+//  (its joined clips through `EditOverlays`, as in the flat path);
 //  `composedEdit` is its door, so compose plugs into this module and is not a second way out.
 //
 //  Spec: studio-recording R63.6
@@ -189,10 +190,19 @@ struct FinishedVideo {
     }
 
     /// Nil when no segment has anything to draw (every older take, or no chat): Edit mode then keeps its plain paths.
-    static func overlays(forEditOf segmentURLs: [URL], pieces: [EditSequence.Piece], speed: [EditSpeedRange]) -> EditOverlays? {
+    /// `removals` is what a saved version took out of the first take (EX7); nil, and for every joined take, what the take's
+    /// own draft says now.
+    static func overlays(forEditOf segmentURLs: [URL], pieces: [EditSequence.Piece], speed: [EditSpeedRange],
+                         removals: TimelineEdits? = nil) -> EditOverlays? {
         var painters: [Int: OverlayBurnIn.Painter] = [:]
         for (index, url) in segmentURLs.enumerated() {
-            if let painter = of(url).overlays?.painter() { painters[index] = painter }
+            let burnIn: OverlayBurnIn?
+            if let removals, url == segmentURLs.first {
+                burnIn = OverlayBurnIn.make(timeline: TakeFolder.layout(of: url), edits: removals)
+            } else {
+                burnIn = of(url).overlays
+            }
+            if let painter = burnIn?.painter() { painters[index] = painter }
         }
         guard !painters.isEmpty else { return nil }
         return EditOverlays(painters: painters, maps: FinishedVideoRules.segmentTimeMaps(pieces: pieces, speed: speed))
@@ -230,8 +240,9 @@ struct FinishedVideo {
     /// edits over the take's layout, the chat and reactions drawn in): the one composition the preview, the save and the Watch
     /// page call, so what is seen is what is saved. The flat path above is `editComposition`; there is no third way to a picture.
     static func composedEdit(for built: EditComposition.Built, composer: TakeFrameDrawing, crop: CGRect?,
-                             post: (@Sendable (CIImage, Double) -> CIImage)?) -> AVMutableVideoComposition? {
-        EditComposition.programVideoComposition(for: built, composer: composer, crop: crop, post: post)
+                             post: (@Sendable (CIImage, Double) -> CIImage)?,
+                             overlays: EditOverlays? = nil) -> AVMutableVideoComposition? {
+        EditComposition.programVideoComposition(for: built, composer: composer, crop: crop, post: post, overlays: overlays)
     }
 
     // MARK: Clip buffer

@@ -750,8 +750,6 @@ final class EditorViewModel: ObservableObject {
 
     // MARK: timeline → edited → final time mapping
 
-    /// Speed ranges on the EDITED domain, for the exporter.
-    private func editedSpeedRanges() -> [ExportRecipe.SpeedRange] { timeline.speedRanges }
 
     /// Timeline time -> final exported time, from a snapshot of the cuts and
     /// speed (nil when the instant is cut or trimmed away). Safe to call from
@@ -761,11 +759,6 @@ final class EditorViewModel: ObservableObject {
         if identity { return { $0 } }
         let timeline = self.timeline
         return { timeline.finalTime(forTimeline: $0) }
-    }
-
-    /// Everything the effects pass draws, mapped to the final timeline.
-    private func builtEffects() -> EditedEffects? {
-        builtEffects(map: timelineToFinalMap(), crop: cropRect, includeAnnotations: true)
     }
 
     /// The recorded-input effects of EVERY segment (annotations stay with the
@@ -813,7 +806,7 @@ final class EditorViewModel: ObservableObject {
             effects.keyChips = keyChips.sorted { $0.t < $1.t }
         }
         if autoZoom {
-            effects.zoomKeyframes = Self.zoomKeyframes(fromFinalClicks: ripplePoints)
+            effects.zoomKeyframes = ExportRecipeBuilder.zoomKeyframes(fromFinalClicks: ripplePoints)
         }
         if includeAnnotations {
             effects.annotations = annotations.compactMap { annotation in
@@ -829,44 +822,6 @@ final class EditorViewModel: ObservableObject {
         return effects.isEmpty ? nil : effects
     }
 
-    /// Clusters clicks (gaps > 3s split), zooms to 1.8× around their running
-    /// center, follows, then eases back out.
-    static func zoomKeyframes(
-        fromFinalClicks clicks: [(t: Double, x: Double, y: Double)]) -> [EditedEffects.ZoomKeyframe] {
-        guard !clicks.isEmpty else { return [] }
-        let zoom = 1.8
-        var frames: [EditedEffects.ZoomKeyframe] = []
-
-        var cluster: [(t: Double, x: Double, y: Double)] = []
-        func flush() {
-            guard let first = cluster.first, let last = cluster.last else { return }
-            var center = CGPoint(x: first.x, y: first.y)
-            frames.append(.init(t: first.t - 0.8, center: center, scale: 1))
-            frames.append(.init(t: first.t - 0.05, center: center, scale: zoom))
-            for click in cluster.dropFirst() {
-                center = CGPoint(x: center.x * 0.55 + click.x * 0.45,
-                                 y: center.y * 0.55 + click.y * 0.45)
-                frames.append(.init(t: click.t, center: center, scale: zoom))
-            }
-            frames.append(.init(t: last.t + 0.9, center: center, scale: zoom))
-            frames.append(.init(t: last.t + 1.8, center: center, scale: 1))
-            cluster = []
-        }
-        for click in clicks {
-            if let lastT = cluster.last?.t, click.t - lastT > 3.0 { flush() }
-            cluster.append(click)
-        }
-        flush()
-
-        // Overlapping ease-out/ease-in between close clusters: keep times
-        // strictly increasing, dropping the frames that run backwards.
-        var cleaned: [EditedEffects.ZoomKeyframe] = []
-        for frame in frames.sorted(by: { $0.t < $1.t }) {
-            if let previous = cleaned.last, frame.t <= previous.t + 0.01 { continue }
-            cleaned.append(frame)
-        }
-        return cleaned
-    }
 
     func setOverlayAudio(url: URL?) {
         // The first change below pushes the one undo step.
@@ -1094,7 +1049,8 @@ final class EditorViewModel: ObservableObject {
                 program: takeCompose.activeSource)
             guard !Task.isCancelled, signature == currentPreviewSignature() else { return }
             previewBuilt = built
-            previewOverlays = built.programTracks == nil
+            // Joined clips draw their own in a composed take too (EX8).
+            previewOverlays = built.programTracks == nil || !mergeClips.isEmpty
                 ? FinishedVideo.overlays(forEditOf: segments.map(\.url),
                                          pieces: EditComposition.wholeFilePieces(fileDurations: segments.map(\.fileDuration)), speed: [])
                 : nil
@@ -1462,7 +1418,7 @@ final class EditorViewModel: ObservableObject {
                 post = { image, t in map(t).map { step(image, $0) } ?? image }
             }
             item.videoComposition = FinishedVideo.composedEdit(for: built, composer: TakeComposer(source: tracks.source, arrangement: takeCompose.shown),
-                                                               crop: validCrop ? crop : nil, post: post)
+                                                               crop: validCrop ? crop : nil, post: post, overlays: previewOverlays)
             return
         }
 
@@ -1559,41 +1515,51 @@ final class EditorViewModel: ObservableObject {
     }
     // MARK: export
 
-    private func currentRecipe() -> ExportRecipe? {
-        guard sourceURL != nil else { return nil }
-        return ExportRecipe(
-            segmentURLs: sequence.segments.map(\.url),
-            pieces: timeline.pieces,
-            cropRectNormalized: cropRect,
-            overlayAudio: overlayAudioURL.map {
-                // Placed where its picture is in the exported (sped-up) video.
-                ExportRecipe.OverlayAudio(url: $0, volume: Float(overlayAudioVolume),
-                                          start: timeline.finalTime(fromEdited: overlayAudioStart),
-                                          clipStart: overlayAudioClipStart,
-                                          clipEnd: overlayAudioClipEnd,
-                                          loops: overlayAudioLoops,
-                                          fades: overlayAudioFades)
-            },
-            speedRanges: editedSpeedRanges(),
-            voiceURLs: voices.activeURLs,
-            voicesBesideRecordingSound: voices.besideRecordingSound,
-            voiceVolumes: voices.activeVolumes, recordingVolume: voices.activeRecordingVolume,
-            effects: builtEffects(),
-            program: takeCompose.activeSource,
-            arrangement: takeCompose.arrangement)
+    /// The draft as it is now, through the builder a saved version goes through (`ExportRecipeBuilder`). Throws the reason it
+    /// cannot be rendered.
+    private func currentRecipe(take: URL, edit: TakeEditDocument) throws -> ExportRecipe {
+        var files = RecipeFiles(take: RecipeClip(url: take, duration: duration, size: videoSize, events: recordingEvents))
+        for clip in mergeClips where FileManager.default.fileExists(atPath: clip.url.path) {
+            files.joins[clip.id] = RecipeClip(url: clip.url, duration: clip.duration, size: clip.size, events: clip.events)
+        }
+        files.musicExists = edit.music.map { FileManager.default.fileExists(atPath: $0.path) } ?? true
+        files.voices = voices.recipeVoices(take: take, saved: edit.voices)
+        files.program = takeCompose.source
+        files.layersOn = takeCompose.isOn || takeCompose.source == nil
+        files.missingLayers = VersionRender.missingLayers(take: take, program: takeCompose.source)
+        return try ExportRecipeBuilder.build(edit: edit, files: files)
     }
 
     /// "Export video": the working draft, as the editor shows it now, rendered to a file. A video file is for sharing; saving
     /// the edit is `saveVersion()`, which renders nothing. One render runs at a time: a second waits in the Activity centre.
     func exportDraft(to outputURL: URL) {
-        guard let take = sourceURL, let recipe = currentRecipe() else { return }
+        guard let take = sourceURL else { return }
         // The draft is written first, so what is exported is what opens again.
         saveEditDocument()
-        submitExport(take: take, output: outputURL) { [weak self] in
-            // The saved version this video is the picture of: only when nothing in the draft is newer than it (time-maps.md TM9).
-            let version = self.flatMap { vm in VersionRules.hasUnsavedChanges(draft: vm.versionDraft(), latest: vm.versions.latestEdit) ? nil : vm.versions.latest?.id }
-            self?.runExport(recipe: recipe, take: take, to: outputURL, lengthSeconds: self?.editedDuration, versionId: version)
+        var edit = currentEditDocument()
+        edit.removals = TakeFolder.removals(of: take)
+        let recipe: ExportRecipe
+        do {
+            recipe = try currentRecipe(take: take, edit: edit)
+        } catch {
+            errorMessage = error.localizedDescription
+            return
         }
+        // The saved version this video is the picture of, decided now: only when nothing in the draft is newer (time-maps.md TM9).
+        let versionId = VersionRules.hasUnsavedChanges(draft: versionDraft(), latest: versions.latestEdit) ? nil : versions.latest?.id
+        submitExport(exportRequest(.draft(recipe), take: take, to: outputURL, lengthSeconds: editedDuration,
+                                   versionId: versionId, edit: edit))
+    }
+
+    /// Everything else the press decides. The "send" switch is read once, here, and put back off; it only counts where the
+    /// session may take a render.
+    private func exportRequest(_ content: ExportRequest.Content, take: URL, to outputURL: URL, lengthSeconds: Double?,
+                               versionId: String?, edit: TakeEditDocument) -> ExportRequest {
+        let send = sendRenderToSession && ShareController.shared.renderOffer(forFolder: take.deletingLastPathComponent().path) != nil
+        sendRenderToSession = false
+        return ExportRequest(content: content, take: take, output: outputURL, format: exportFormat, quality: exportQuality,
+                             lengthSeconds: lengthSeconds, versionId: versionId, sendToSession: send,
+                             title: Self.takeName(for: take), edit: edit)
     }
 
     /// The session the Export sheet may send the render to (nil: the switch is not offered): the person owns it or may edit it with
@@ -1609,72 +1575,55 @@ final class EditorViewModel: ObservableObject {
             errorMessage = VersionRules.cannotOpenLine + "."
             return
         }
-        submitExport(take: take, output: outputURL) { [weak self] in
-            guard let self else { return }
-            // Shown at once (the pill), while the recipe is built.
-            exportingSource = take
-            isExporting = true
-            exportProgress = 0
-            Task {
-                guard let recipe = await VersionRender.recipe(take: take, edit: edit) else {
-                    self.isExporting = false
-                    self.errorMessage = "Could not read this version's video to export it."
-                    JobCenter.shared.fail(Self.renderJobID(outputURL), reason: "Could not read this version's video to export it.")
-                    return
-                }
-                self.runExport(recipe: recipe, take: take, to: outputURL, lengthSeconds: entry.summary.lengthSeconds, versionId: entry.id)
-            }
-        }
+        submitExport(exportRequest(.version(edit), take: take, to: outputURL, lengthSeconds: entry.summary.lengthSeconds,
+                                   versionId: entry.id, edit: edit))
     }
 
     static func renderJobID(_ output: URL) -> String { "render:\(output.path)" }
 
-    /// Puts a render in the Activity centre; it starts when no other render runs (renders go one at a time).
-    private func submitExport(take: URL, output: URL, start: @escaping () -> Void) {
+    /// Puts a render in the Activity centre; it starts when no other render runs (renders go one at a time). An output that is
+    /// one of the edit's own files is refused before anything starts.
+    private func submitExport(_ request: ExportRequest) {
+        let output = request.output
         let id = Self.renderJobID(output)
         guard !JobCenter.shared.isActive(id) else { errorMessage = EditorSaveRules.alreadyRunning; return }
-        var item = JobItem(id: id, kind: .render, title: Self.takeName(for: take), state: .queued)
-        item.sessionPath = take.deletingLastPathComponent().path
+        guard !ExportRules.isInput(output, of: request.inputs) else {
+            errorMessage = ExportProblem.outputIsInput.errorDescription
+            return
+        }
+        var item = JobItem(id: id, kind: .render, title: request.title, state: .queued)
+        item.sessionPath = request.take.deletingLastPathComponent().path
         item.outputPath = output.path
         var controls = JobCenter.Controls()
         controls.cancel = { [weak self] in
             guard let self, isExporting, exportOutput == output else { return }
             cancelExport()
         }
-        controls.retry = { [weak self] in self?.submitExport(take: take, output: output, start: start) }
-        controls.start = start
+        controls.retry = { [weak self] in self?.submitExport(request) }
+        controls.start = { [weak self] in self?.runExport(request) }
         JobCenter.shared.add(item, controls: controls)
     }
 
-    private func runExport(recipe: ExportRecipe, take originalURL: URL, to outputURL: URL, lengthSeconds: Double?, versionId: String? = nil) {
-        // The switch is read once, here, and put back off; it only counts where the session may take a render.
-        let sendToSession = sendRenderToSession && renderOfferTitle != nil
-        sendRenderToSession = false
-        let format = exportFormat
-        let maxHeight = exportQuality.maxHeight
-        let takeName = Self.takeName(for: originalURL)
+    private func runExport(_ request: ExportRequest) {
+        let outputURL = request.output
         let jobID = Self.renderJobID(outputURL)
-        exportingSource = originalURL
+        exportingSource = request.take
         exportOutput = outputURL
         isExporting = true
         exportProgress = 0
         exportMessage = nil
         errorMessage = nil
 
+        // One task for the whole job, so Cancel also reaches a version whose recipe is still being built.
         exportTask = Task {
             do {
-                try FileManager.default.createDirectory(at: outputURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-                try await VideoExporter.export(recipe: recipe, to: outputURL,
-                                               hevc: format.isHEVC, maxHeight: maxHeight,
-                                               fileType: format.fileType) { [weak self] fraction in
+                // The time map of what is made goes beside it (time-maps.md TM5): the web places every item through it.
+                try await ExportRunner.run(request, timeMap: { await TimeMapExport.map(for: $0, take: $1) }) { [weak self] fraction in
                     Task { @MainActor in
                         self?.exportProgress = fraction
                         JobCenter.shared.update(jobID, progress: fraction)
                     }
                 }
-                // The time map of what was just made, beside it (time-maps.md TM5): the web places every item through it.
-                let timeMap = await TimeMapExport.map(for: recipe, take: originalURL)
-                TimeMapExport.writeSidecar(timeMap, forVideo: outputURL)
                 isExporting = false
                 exportOutput = nil
                 lastExportURL = outputURL
@@ -1682,20 +1631,18 @@ final class EditorViewModel: ObservableObject {
                 JobCenter.shared.finish(jobID, outputPath: outputURL.path)
                 // Told to everyone who cares; `ShareController` sends it to the session when asked (W169).
                 NotificationCenter.default.post(name: .renderFinished, object: outputURL, userInfo: [
-                    "folder": originalURL.deletingLastPathComponent().path, "seconds": lengthSeconds as Any, "send": sendToSession,
-                    "versionId": versionId as Any])
-            } catch is CancellationError {
-                isExporting = false
-                exportOutput = nil
-                exportMessage = nil
-                try? FileManager.default.removeItem(at: outputURL)
-                JobCenter.shared.remove(jobID)
+                    "folder": request.take.deletingLastPathComponent().path, "seconds": request.lengthSeconds as Any,
+                    "send": request.sendToSession, "versionId": request.versionId as Any])
             } catch {
                 isExporting = false
                 exportOutput = nil
-                try? FileManager.default.removeItem(at: outputURL)
-                errorMessage = "Export failed: \(error.localizedDescription)"
-                JobCenter.shared.fail(jobID, reason: error.localizedDescription)
+                if error is CancellationError || Task.isCancelled {
+                    exportMessage = nil
+                    JobCenter.shared.remove(jobID)
+                } else {
+                    errorMessage = "Export failed: \(error.localizedDescription)"
+                    JobCenter.shared.fail(jobID, reason: error.localizedDescription)
+                }
             }
         }
     }
@@ -1703,7 +1650,7 @@ final class EditorViewModel: ObservableObject {
     /// Quit asked to stop the export: cancel it and take its half-made file away now, as the process is ending.
     func abandonSaveForQuit() {
         exportTask?.cancel()
-        if let exportOutput { try? FileManager.default.removeItem(at: exportOutput) }
+        SafeOutput.abandonAll()
     }
 
     func cancelExport() {

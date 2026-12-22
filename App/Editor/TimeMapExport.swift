@@ -38,34 +38,31 @@ enum TimeMapExport {
         EditorTakesLoader.session(around: take).filter { $0.kind == .take }.map(\.url)
     }
 
+    /// The session's own numbers for its takes (session.json); empty for a session that never got any.
+    static func takeMapping(around take: URL) -> [LiveTruthRules.TakeRef] {
+        SessionMetadata.load(in: take.deletingLastPathComponent()).takes ?? []
+    }
+
     // MARK: the maps
 
     /// The sources of an edit's files with the first pictures read from the files (nothing cached is trusted for an export).
-    static func sources(files: [URL], takes: [URL]) async -> [TimeMapSource] {
+    static func sources(files: [URL], takes: [URL], mapping: [LiveTruthRules.TakeRef] = []) async -> [TimeMapSource] {
         var starts: [Double] = []
         for url in files { starts.append(await videoStart(of: url)) }
-        return TimeMapRules.sources(files: files, takes: takes, videoStarts: starts)
+        return TimeMapRules.sources(files: files, takes: takes, videoStarts: starts, mapping: mapping)
     }
 
     /// The map of what an export will make. `take` is the take being edited (it says which session's takes number the files).
     static func map(for recipe: ExportRecipe, take: URL) async -> TimeMap {
-        let sources = await sources(files: recipe.segmentURLs, takes: sessionTakes(around: take))
+        let sources = await sources(files: recipe.segmentURLs, takes: sessionTakes(around: take), mapping: takeMapping(around: take))
         return TimeMapRules.make(pieces: recipe.pieces, speed: recipe.speedRanges, sources: sources)
     }
 
     /// The same, from what the editor holds now, for a version being saved (no waiting: first pictures come from the cache).
     static func cachedMap(timeline: EditTimeline, take: URL) -> TimeMap {
         let files = timeline.sequence.segments.map(\.url)
-        let sources = TimeMapRules.sources(files: files, takes: sessionTakes(around: take), videoStarts: files.map(cachedVideoStart(of:)))
+        let sources = TimeMapRules.sources(files: files, takes: sessionTakes(around: take), videoStarts: files.map(cachedVideoStart(of:)),
+                                           mapping: takeMapping(around: take))
         return TimeMapRules.make(timeline: timeline, sources: sources)
-    }
-
-    // MARK: the sidecar
-
-    /// Writes `<video>.timemap.json` beside a finished video. Best effort: a video without a map still plays and still uploads.
-    @discardableResult
-    static func writeSidecar(_ map: TimeMap, forVideo video: URL) -> Bool {
-        guard let data = TimeMapRules.encode(map) else { return false }
-        return (try? data.write(to: TimeMapRules.sidecarURL(forVideo: video), options: .atomic)) != nil
     }
 }

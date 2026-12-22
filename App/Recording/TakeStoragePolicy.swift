@@ -72,7 +72,26 @@ enum EditingFilesRules {
     /// Camera moves made in Edit mode depend on the layers and go with them.
     static let confirmMessageWithArrangement = confirmMessage + " Camera moves you made are dropped too."
 
-    static func message(hasArrangement: Bool) -> String { hasArrangement ? confirmMessageWithArrangement : confirmMessage }
+    /// What removing the files breaks is said first (EX5): the saved versions that need them, and the draft's blurs.
+    static func message(hasArrangement: Bool, stoppingVersions: [Int] = [], blurredVersions: [Int] = [],
+                        draftHasBlur: Bool = false) -> String {
+        var text = hasArrangement ? confirmMessageWithArrangement : confirmMessage
+        if draftHasBlur { text += " The blur in your draft is dropped too." }
+        if !stoppingVersions.isEmpty {
+            text += " \(named(stoppingVersions)) will stop working."
+        }
+        if !blurredVersions.isEmpty {
+            text += " \(named(blurredVersions)) \(blurredVersions.count == 1 ? "has a blur that needs" : "have blurs that need") these files."
+        }
+        return text
+    }
+
+    /// "Version 2", "Versions 2 and 3", "Versions 1, 2 and 3".
+    static func named(_ numbers: [Int]) -> String {
+        let words = numbers.sorted().map(String.init)
+        guard words.count > 1 else { return "Version " + words.joined() }
+        return "Versions " + words.dropLast().joined(separator: ", ") + " and " + words[words.count - 1]
+    }
 
     /// Shown only on a take that has editing files and is not the one recording right now.
     static func shows(bytes: Int64, isRecordingNow: Bool) -> Bool { bytes > 0 && !isRecordingNow }

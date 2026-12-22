@@ -25,7 +25,7 @@ extension EditorViewModel {
 
     /// R67: the viewer's picture and its map to the canvas, for a viewer frame of `container` points.
     func viewerSpace(container: CGSize) -> ViewerSpace {
-        ViewerSpace(container: container, shown: displayVideoSize, crop: shownCrop)
+        ViewerSpace(container: container, shown: displayVideoSize, crop: shownCrop, zoom: viewerZoom)
     }
 
     /// The camera as the viewer needs it at a recording time: the recorded layout with the arrangement and the edits laid over

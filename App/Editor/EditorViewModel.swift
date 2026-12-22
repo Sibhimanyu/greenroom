@@ -379,12 +379,22 @@ final class EditorViewModel: ObservableObject {
     }
 
     var overlayClipLength: Double { max(0, overlayAudioClipEnd - overlayAudioClipStart) }
-    /// How long the audio occupies on the edited timeline.
-    var overlayEffectiveLength: Double {
-        guard overlayClipLength > 0 else { return 0 }
-        return overlayAudioLoops
-            ? max(0, totalEditedDuration - overlayAudioStart)
-            : min(overlayClipLength, max(0, totalEditedDuration - overlayAudioStart))
+    /// Where the music is in the saved video, in final time, as the export places it (PV2). `sped` false: the player is
+    /// showing the take with "preview edits" off, at 1x.
+    func musicPlacement(sped: Bool = true) -> MusicPlacement? {
+        guard overlayAudioURL != nil else { return nil }
+        return MusicPlacement(videoDuration: sped ? editedDuration : totalEditedDuration,
+                              start: sped ? timeline.finalTime(fromEdited: overlayAudioStart) : overlayAudioStart,
+                              clipStart: overlayAudioClipStart, clipEnd: overlayAudioClipEnd,
+                              fileDuration: overlayAudioDuration, loops: overlayAudioLoops, fades: overlayAudioFades)
+    }
+
+    /// The music's first and last moment on the timeline (nil with no music file or clip).
+    var overlayTimelineSpan: (start: Double, end: Double)? {
+        guard overlayAudioURL != nil, overlayClipLength > 0 else { return nil }
+        let start = timelineTime(forEdited: overlayAudioStart)
+        guard let placed = musicPlacement() else { return (start, start) }
+        return (start, max(start, timeline.timelineTime(forFinal: placed.end)))
     }
     /// Live preview player for the background audio, kept in sync with the
     /// main player so edits are heard while editing, not just after export.
@@ -894,22 +904,11 @@ final class EditorViewModel: ObservableObject {
     /// cut regions, exactly like the export).
     func syncOverlayPreview() {
         guard overlayAudioURL != nil, overlayClipLength > 0.05 else { return }
-        var target = editedTime(forTimeline: playhead) - overlayAudioStart
-        // Live fade envelope, mirroring the exported ramps.
-        var volume = Float(overlayAudioVolume)
-        if overlayAudioFades {
-            let length = overlayEffectiveLength
-            let fade = min(1.5, max(0.2, length / 3))
-            let envelope = min(1, max(0, target / fade)) * min(1, max(0, (length - target) / fade))
-            volume *= Float(min(1, max(0, envelope)))
-        }
-        overlayPlayer.volume = volume
-        let inWindow = target >= 0 && target < overlayEffectiveLength
-        // Loop + clip-window mapping into the audio FILE's own timeline.
-        if inWindow {
-            target = overlayAudioClipStart + target.truncatingRemainder(dividingBy: overlayClipLength)
-        }
-        if isPlaying && inWindow {
+        let now = previewEdits ? timeline.finalTimeClamped(forTimeline: playhead) : editedTime(forTimeline: playhead)
+        let placed = musicPlacement(sped: previewEdits)
+        overlayPlayer.volume = Float(overlayAudioVolume * (placed?.gain(at: now) ?? 0))
+        let target = placed?.fileTime(at: now)
+        if isPlaying, let target {
             let current = overlayPlayer.currentTime().seconds
             if abs(current - target) > 0.25 {
                 overlayPlayer.seek(to: CMTime(seconds: target, preferredTimescale: 600),
@@ -1159,9 +1158,7 @@ final class EditorViewModel: ObservableObject {
                 // Live speed preview: the player runs faster inside a speed
                 // span (pitch preserved via the item's algorithm).
                 let playhead = self.playhead
-                let baseFactor = self.speedSegments.first(where: {
-                    playhead >= $0.start && playhead < $0.end
-                })?.factor ?? 1
+                let baseFactor = self.timeline.speedFactor(atTimeline: playhead)
                 // A speed change and a held L multiply.
                 let factor = baseFactor * shuttle
                 self.activePreviewRate = factor
@@ -1416,6 +1413,16 @@ final class EditorViewModel: ObservableObject {
 
     private var previewCompositionTask: Task<Void, Never>?
 
+    /// The auto zoom in the picture the player is drawing: its keyframes (in time order) and the player's time -> the
+    /// effects' time. Set by `applyCropPreview`, so the overlays go through what is really on screen (PV1).
+    @Published private var previewZoomKeyframes: [EditedEffects.ZoomKeyframe] = []
+    private var previewZoomTime: (Double) -> Double? = { $0 }
+
+    /// The part of the picture the viewer shows at the playhead.
+    var viewerZoom: ZoomWindow {
+        previewZoomKeyframes.isEmpty ? .identity : ZoomWindow.at(previewZoomTime(playhead), sorted: previewZoomKeyframes)
+    }
+
     /// Rebuilds the preview composition ~150 ms after the last change to
     /// anything it depends on (toggles, events, cuts, trim, speed, merge).
     private func schedulePreviewComposition() {
@@ -1439,17 +1446,20 @@ final class EditorViewModel: ObservableObject {
         let crop = cropPreviewActive ? cropRect : nil
         let geometry = EditComposition.geometry(canvas: videoSize, crop: crop)
         let validCrop = crop != nil && geometry.isValid
+        // The recorded-input effects (never while cropping), built once for whichever picture is drawn below. Their auto zoom
+        // is kept for the overlays.
+        let map = timelineToFinalMap(identity: !previewEdits)
+        let effects = hasRecordedEvents && !isCropping ? builtEffects(map: map, crop: crop, includeAnnotations: false) : nil
+        previewZoomTime = map
+        previewZoomKeyframes = (videoSize != .zero && geometry.isValid ? effects?.zoomKeyframes : nil)?.sorted { $0.t < $1.t } ?? []
 
         // Edit from layers: the one composed picture, the export's own function (`FinishedVideo.composedEdit`), with the effects
         // as its last step (Spec: editor-layers R3.3, R6.6). Annotations stay with the overlay, as below.
         if let tracks = built.programTracks {
             var post: (@Sendable (CIImage, Double) -> CIImage)?
-            if hasRecordedEvents, !isCropping, geometry.isValid {
-                let map = timelineToFinalMap(identity: !previewEdits)
-                if let effects = builtEffects(map: map, crop: crop, includeAnnotations: false) {
-                    let step = EffectsRenderer.postStep(effects: effects, size: geometry.renderSize)
-                    post = { image, t in map(t).map { step(image, $0) } ?? image }
-                }
+            if let effects, geometry.isValid {
+                let step = EffectsRenderer.postStep(effects: effects, size: geometry.renderSize)
+                post = { image, t in map(t).map { step(image, $0) } ?? image }
             }
             item.videoComposition = FinishedVideo.composedEdit(for: built, composer: TakeComposer(source: tracks.source, arrangement: takeCompose.shown),
                                                                crop: validCrop ? crop : nil, post: post)
@@ -1462,27 +1472,21 @@ final class EditorViewModel: ObservableObject {
             let shown = EditComposition.geometry(canvas: first.size, crop: validCrop ? crop : nil)
             guard shown.isValid else { return }
             var post: (@Sendable (CIImage, Double) -> CIImage)?
-            if hasRecordedEvents, !isCropping {
-                let map = timelineToFinalMap(identity: !previewEdits)
-                if let effects = builtEffects(map: map, crop: crop, includeAnnotations: false) {
-                    let step = EffectsRenderer.postStep(effects: effects, size: shown.renderSize)
-                    post = { image, t in map(t).map { step(image, $0) } ?? image }
-                }
+            if let effects {
+                let step = EffectsRenderer.postStep(effects: effects, size: shown.renderSize)
+                post = { image, t in map(t).map { step(image, $0) } ?? image }
             }
             item.videoComposition = FinishedVideo.editComposition(for: item.asset, geometry: shown, infos: built.infos,
                                                                   placements: built.placements, overlays: overlays, post: post)
             return
         }
 
-        // Recorded-input effects (never while cropping).
-        if hasRecordedEvents, !isCropping, videoSize != .zero, geometry.isValid {
-            let map = timelineToFinalMap(identity: !previewEdits)
-            if let effects = builtEffects(map: map, crop: crop, includeAnnotations: false) {
-                item.videoComposition = EffectsRenderer.previewComposition(
-                    for: item.asset, effects: effects, geometry: geometry,
-                    infos: built.infos, placements: built.placements, timeMap: map)
-                return
-            }
+        // Recorded-input effects.
+        if let effects, videoSize != .zero, geometry.isValid {
+            item.videoComposition = EffectsRenderer.previewComposition(
+                for: item.asset, effects: effects, geometry: geometry,
+                infos: built.infos, placements: built.placements, timeMap: map)
+            return
         }
 
         guard validCrop || built.infos.count > 1 else {

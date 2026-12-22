@@ -694,3 +694,21 @@ tests: `Tests/TakeVersionRulesTests.swift`.
   (Follow person is stored as camera edits), the Timeline removals. Not in it, and so not in a version: the export format and
   size (chosen at Export), the "Edit from layers" switch (a version always draws from the layers when the take has them).
 - R150 Not checked in the running app: all of the above (build and unit tests only).
+
+## Preview matches export
+
+The export is right; the editor follows it. From the 2026-12-22 audit.
+
+- PV1 Blur, text and arrows are drawn and placed through the same auto zoom as the export. `ZoomWindow`
+  (`App/Editor/ZoomRules.swift`) is the one function for the zoom window, used by `EffectsRenderer` and the viewer; the
+  overlay takes its keyframes from the effects the player's picture was built with. Placing, dragging and resizing during
+  a zoom store the position on the un-zoomed picture. A blur on a layer and the camera boxes are zoomed by the export too,
+  so `ViewerSpace` includes the zoom. Cropping never shows the zoom, so the crop box is unchanged.
+- PV2 Music position, length, loops and fades in the editor are in final time, after cuts and speed (`MusicPlacement`,
+  `App/Editor/MusicRules.swift`): the preview player, the Music lane, its trim handles and "Starts in the video at".
+  With "preview edits" off the take plays at 1x, and the music is placed for that.
+- PV3 Playback speed comes from `EditTimeline.speedRanges`, so overlapping speed blocks play as they export.
+
+Tests: `ZoomRulesTests` (there and back, edges, no zoom, the export's pixels against the old lines), `MusicRulesTests`
+(30 s of music over a 60 s stretch at 2x plays whole, overlapping speeds, loops and fades, and against the export's
+own audio mix with cuts and speed). Not checked in the running app.

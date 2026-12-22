@@ -214,6 +214,17 @@ final class HelperControllerTests: XCTestCase {
         XCTAssertEqual(p.inner.readLevels(), DeviceLevels(volume: 0.9, muted: true, brightness: 1))
     }
 
+    /// The grid only previews machines, and its selection bar sets volume and brightness: a preview must not stop them.
+    func testVolumeAndBrightnessStillWorkDuringAPreview() {
+        let (c, p, out) = make()
+        send(c, .serviceHello(v: 1))
+        start(c, preview: true)
+        send(c, .forward(.deviceSetVolume(level: 0.3, muted: false)))
+        send(c, .forward(.deviceSetBrightness(level: 0.4)))
+        wait("the levels after both sets") { self.levels(out).last == DeviceLevels(volume: 0.3, muted: false, brightness: 0.4) }
+        XCTAssertEqual(p.inner.readLevels(), DeviceLevels(volume: 0.3, muted: false, brightness: 0.4))
+    }
+
     // MARK: The Mac's own sound
 
     private func soundTexts(_ out: Collector) -> [HelperMediaText] {

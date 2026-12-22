@@ -706,7 +706,8 @@ final class HelperController {
         // In a preview the tester's Mac is only looked at (and may be talked to).
         if session?.preview == true {
             switch m {
-            case .talkOn, .talkOff, .controlEnd: break
+            // Volume and brightness need no session at all, so a preview does not stop them either.
+            case .talkOn, .talkOff, .controlEnd, .deviceSetVolume, .deviceSetBrightness: break
             default: return
             }
         }

@@ -387,12 +387,12 @@ function rateOk(arr, now, limit, windowMs = 60 * 1000) {
 function frame(event, data, id) {
   return (id != null ? 'id: ' + id + '\n' : '') + 'event: ' + event + '\ndata: ' + JSON.stringify(data) + '\n\n';
 }
-function parseAfter(query, headers) {
+function parseAfter(query, headers, cap = 1e12) {
   const raw = (query && query.after) != null ? query.after : headers && headers['last-event-id'];
   const n = parseInt(raw, 10);
   // Action and ack numbers are small counters; a ledger cursor (a ROWID, 1e15 and up) is never one of them: a Last-Event-ID that came from a
-  // record frame must not skip actions.
-  return Number.isSafeInteger(n) && n > 0 && n < 1e12 ? n : 0;
+  // record frame must not skip actions. `cap` is raised when the mailbox is shared (mail-store seqs are time-based, about 1.8e15).
+  return Number.isSafeInteger(n) && n > 0 && n < cap ? n : 0;
 }
 
 module.exports = {

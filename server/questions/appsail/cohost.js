@@ -59,6 +59,7 @@ const { makeMemoryFiles, keys: LK } = require('./live-files');
 const { makeMemoryCache } = require('./live-cache');
 const { makeRoomStore } = require('./room-store');
 const { makeCrewStore, toRecord, fromRecord } = require('./crew-store');
+const { makeMailStore } = require('./mail-store');
 const { instanceId } = require('./instance');
 
 const PREVIEW_LOCAL_MS = 1000;    // a preview this instance received in the last second is served from memory
@@ -88,7 +89,7 @@ function limitsFor(method, path) {
 // the person as a moderator for every gate and answers an operator-only call with NEEDS_SIGNIN. app.js turns it on; tests opt in.
 // `fanout` carries what happened to every stream that cares (fanout.js: in this process, or relayed between AppSail instances); `onLive(audienceCode, key, publicValue, at, states)` is
 // the audience's side of a live value (app.js pushes it to the ask pages at once); `ledger` is injectable for tests.
-function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = setInterval, sseHeartbeatMs = LV.BEAT_MS, startSeq = Date.now(), clock = Date.now, requireSignIn = false, fanout = makeLocalFanout(), onLive = null, onRemoved = null, onRoomState = null, onRoom = null, onEnded = null, changes = null, liveTruth = false, ledger: injected = null, refreshMs, legacyKnock = false, liveCache = null, files = null, claimSettleMs = 300, crewSettleMs = 0, instanceId: INSTANCE = instanceId } = {}) {
+function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = setInterval, sseHeartbeatMs = LV.BEAT_MS, startSeq = Date.now(), clock = Date.now, requireSignIn = false, fanout = makeLocalFanout(), onLive = null, onRemoved = null, onRoomState = null, onRoom = null, onEnded = null, changes = null, liveTruth = false, ledger: injected = null, refreshMs, legacyKnock = false, liveCache = null, files = null, claimSettleMs = 300, crewSettleMs = 0, mailSettleMs = 300, instanceId: INSTANCE = instanceId } = {}) {
   // Phase 3 (resilient-cloud-design.md): the live bytes (upload chunks, thumbnails, the preview) go to `files` (Stratus: live-files.js), their small facts to `liveCache`
   // (get/put/del, never throw; phase 1's live-cache.js). Both default to this process, which is right while AppSail runs one instance.
   const lcache = liveCache || makeMemoryCache({ clock });
@@ -96,6 +97,11 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
   const rs = makeRoomStore({ cache: lcache, clock, instanceId: INSTANCE, settleMs: claimSettleMs });
   // Phase 4b: the crew roster (cm, cr, ct) is shared the same way (crew-store.js). room.cohosts stays this instance's working copy (streams, rate limits).
   const cs = makeCrewStore({ cache: lcache, clock, settleMs: crewSettleMs });
+  // Phase 4c: the Mac's mailbox, the acks and the shared small facts (mail-store.js). Only when the fan-out reaches other instances (fanout.kind 'poll'); with one
+  // instance everything below stays in this process exactly as before (room.box, room.acks, room.owners).
+  const shared = fanout.kind === 'poll';
+  const ACK_CAP = shared ? Infinity : 1e12;
+  const ms = makeMailStore({ cache: lcache, clock, instanceId: INSTANCE, settleMs: mailSettleMs });
   const CREW_FRESH_MS = 10000;   // a member's record is read again after this long (a removal on another instance is also pushed by the `crew` hint)
   const bytes = files || makeMemoryFiles();
   // legacyKnock (crew-signin-only.md): off in production. The crew joins by invite only; a code takes no new knock (410 invite_only), and only a token
@@ -123,16 +129,94 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
   const hex = (n) => randomBytes(n).toString('hex');
 
   function hostPush(room, type, data, now) {
+    if (shared && room.key) {
+      // The message is stored for every instance (it.stored resolves when a 200 may be said), then the Mac's stream (here or on another instance) delivers it in order.
+      const it = ms.make(sk(room), { to: 'host', type, data });   // stamped with this instance's clock, not the caller's `now`: settle compares them
+      it.stored = ms.put(sk(room), it).then(() => { fanout.publish(room.key, { type: 'hint', part: 'mail', at: clock() }); return drainMail(room); }).catch(() => false);
+      return it;
+    }
     const it = S.pushSignal(room.box, { to: 'host', type, data }, now);
     for (const e of room.hostStreams) { try { e.res.write(hostFrame(it)); } catch (_) { /* gone */ } }
     return it;
   }
+  // ---- Delivery of the shared mailbox to the streams held HERE. The Mac's stream has a cursor (messages come in seq order, only once settled); a crew stream
+  // has the set of ack seqs it has sent (an ack written a moment late with a lower seq is still delivered).
+  function drainMail(room) {
+    if (!shared || !room.key) return Promise.resolve();
+    if (room.draining) { room.drainAgain = true; return room.draining; }
+    room.draining = (async () => {
+      await null;   // never finish before `room.draining` is set
+      try {
+        do {
+          room.drainAgain = false;
+          if (room.hostStreams.size) {
+            const streams = [...room.hostStreams];
+            const min = Math.min(...streams.map((e) => e.cursor || 0));
+            const r = await ms.read(sk(room), { to: 'host', after: min, settle: true });
+            for (const it of r.items) for (const e of streams) if (it.seq > (e.cursor || 0) && room.hostStreams.has(e)) { try { e.res.write(hostFrame(it)); } catch (_) { /* gone */ } e.cursor = it.seq; }
+            if (r.later) later(room, r.later);
+          }
+          if (room.streams.size) {
+            const ids = new Set([...room.streams].map((e) => e.cohost.id));
+            for (const id of ids) {
+              const mineStreams = [...room.streams].filter((e) => e.cohost.id === id);
+              const r = await ms.read(sk(room), { to: id, after: Math.min(...mineStreams.map((e) => e.after || 0)), settle: false, skip: (seq) => mineStreams.every((e) => e.sent.has(seq) || seq <= (e.after || 0)) });
+              for (const it of r.items) for (const e of mineStreams) {
+                if (e.sent.has(it.seq) || it.seq <= (e.after || 0)) continue;
+                if (it.type === 'ack-received' && clock() - it.at > 10000) continue;
+                e.sent.add(it.seq); if (e.sent.size > 300) e.sent.delete(e.sent.values().next().value);
+                try { e.res.write(ackFrame(it)); } catch (_) { /* gone */ }
+              }
+            }
+          }
+        } while (room.drainAgain);
+      } catch (_) { /* the next poke tries again */ }
+    })();
+    const p = room.draining;
+    p.then(() => { if (room.draining === p) room.draining = null; });
+    return p;
+  }
+  // A hint is one key per room, so a hint from another instance can overwrite ours before it is read: while a stream is open here the mailbox is also read on a timer.
+  function mailTimer(room) {
+    if (!shared || room.mailTimer) return;
+    room.mailTimer = setIv(() => {
+      if (!room.hostStreams.size && !room.streams.size) { clearInterval(room.mailTimer); room.mailTimer = null; return; }
+      drainMail(room).catch(() => {});
+      if (room.streams.size) syncState(room, true).catch(() => {});
+    }, 1000);
+    if (room.mailTimer && room.mailTimer.unref) room.mailTimer.unref();
+  }
+  // A message young enough to be unsettled: look again when it is old enough (a real timer; tests also drain from the room's clock step).
+  function later(room, msLeft) {
+    if (room.drainTimer) return;
+    room.drainTimer = setTimeout(() => { room.drainTimer = null; drainMail(room).catch(() => {}); }, Math.min(msLeft, 1000) + 5);
+    if (room.drainTimer.unref) room.drainTimer.unref();
+  }
+  const ackFrame = (it) => (it.type === 'ack-received' ? C.frame('ack', { id: it.data.id, received: true }) : C.frame('ack', { seq: it.seq, id: it.data.id, ok: it.data.ok, error: it.data.error, message: it.data.message }, it.seq));
   const hostFrame = (it) => C.frame('host', { seq: it.seq, type: it.type, data: it.data, at: it.at }, it.seq);
 
   const allowed = (room) => [...room.cohosts.values()].filter((c) => c.state === 'allowed');
   const connectedIds = (room) => new Set([...room.streams].map((e) => e.cohost.id));
   // The Mac sends previews and levels only while an OPERATOR watches: moderators never get the live feed.
-  const watching = (room) => new Set([...room.streams].filter((e) => roleNow(e.cohost) !== 'moderator').map((e) => e.cohost.id)).size;
+  const localWatchers = (room) => [...room.streams].filter((e) => roleNow(e.cohost) !== 'moderator').map((e) => e.cohost.id);
+  // Operators connected anywhere: this instance's streams, plus what the others wrote in rk:<sk> within 15 s (room.remoteWatch, kept fresh by the poller).
+  const WATCH_FRESH_MS = 15000;
+  const watching = (room) => {
+    const ids = new Set(localWatchers(room));
+    if (shared && room.remoteWatch) { const t = clock(); for (const [inst, v] of Object.entries(room.remoteWatch)) if (inst !== INSTANCE && v && v.at >= t - WATCH_FRESH_MS) for (const id of v.ids || []) ids.add(id); }
+    return ids.size;
+  };
+  // This instance's entry in rk:<sk> (on change, and every 10 s while it has streams); the others read it on the `watch` hint.
+  async function shareWatching(room, now = clock()) {
+    if (!shared || !room.key) return;
+    room.watchAt = now;
+    const m = await lcache.mergeMap('rk:' + sk(room), INSTANCE, { ids: localWatchers(room), at: now }, { ttlHours: 1, maxAgeMs: 60000 });
+    if (m) room.remoteWatch = m;   // no hint: the others read rk on the 5 s refresh (one hint key per room: another hint would overwrite a crew or mail one)
+  }
+  async function readWatching(room) {
+    const m = await lcache.get('rk:' + sk(room));
+    if (m && typeof m === 'object') { room.remoteWatch = m; const n = watching(room); if (n !== room.lastWatching) { room.lastWatching = n; hostPush(room, 'watching', { count: n }, clock()); } }
+  }
   // The role a person may act as right now: an operator without a signed-in user acts as a moderator (accounts.md A1).
   const needsSignIn = (c) => requireSignIn && (c.role || C.DEFAULT_ROLE) === 'operator' && !c.user;
   const roleNow = (c) => (needsSignIn(c) ? 'moderator' : (c.role || C.DEFAULT_ROLE));
@@ -172,6 +256,7 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
     const n = watching(room);
     send(room, 'cohosts', { cohosts: publicList(room) });
     if (n !== room.lastWatching) { room.lastWatching = n; hostPush(room, 'watching', { count: n }, now); }
+    if (shared) shareWatching(room, now).catch(() => {});
   }
 
   // ---- The shared crew roster (crew-store.js). room.cohosts is this instance's working copy; the store is the truth.
@@ -387,6 +472,9 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
     const remote = !!(meta && meta.remote);
     if (msg.type === 'poke') {
       if (remote) {
+        if (msg.part === 'mail') { drainMail(room).catch(() => {}); return; }
+        if (msg.part === 'snap') { syncState(room, true).catch(() => {}); return; }
+        if (msg.part === '*') { drainMail(room).catch(() => {}); readWatching(room).catch(() => {}); syncState(room, true).catch(() => {}); }
         ledger.refresh(key, room.store, { force: true }).catch(() => {});
         if (msg.part === 'crew') { cs.invalidate(key); syncCrew(room).catch(() => {}); }
         else if (msg.part === '*' && (room.streams.size || room.hostStreams.size)) syncCrew(room).catch(() => {});
@@ -439,6 +527,14 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
       if (j !== room.joinCard) { room.joinCard = j; noteActivity(room, st.showJoinCard ? 'joinCard.on' : 'joinCard.off', host, now); changed = true; liveSlot(room, 'joinCard', st.showJoinCard, host, now); }
     }
     if (changed) publishSlot(room, now);
+  }
+  // The Mac's snapshot is in rs:<sk> for every instance. Folds a newer one into this room; `tell` also sends it to this instance's crew streams.
+  async function syncState(room, tell) {
+    const v = await lcache.get('rs:' + sk(room));
+    if (!v || typeof v !== 'object' || !Number.isFinite(v.rev) || (room.state && room.state.rev >= v.rev)) return false;
+    room.state = { rev: v.rev, state: v.state };
+    if (tell) send(room, 'state', room.state);
+    return true;
   }
   const presenceFrame = (room, questionId, now) => ({ questionId, editors: C.presenceActive(room.presence, questionId, now) });
   // One call at a time per room for question moderation, so a show/hide pair is decided against the screen as the one before it left it.
@@ -629,6 +725,7 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
       sharedTail = sharedTail.then(() => rs.putEnded(codes, { at: now, crew, state: room.endedState || null })).then(() => rs.delRoom(sk(room), codes)).then(() => cs.purge(sk(room))).catch(() => {});
     }
     bytes.delPrefix(LK.room(sk(room))).catch(() => {});   // every live byte of the room goes with it
+    if (shared) { if (room.drainTimer) { clearTimeout(room.drainTimer); room.drainTimer = null; } if (room.mailTimer) { clearInterval(room.mailTimer); room.mailTimer = null; } if (room.noShare) ms.forget(sk(room)); else sharedTail = sharedTail.then(() => Promise.all([ms.purge(sk(room)), lcache.del('rs:' + sk(room)), lcache.del('rk:' + sk(room)), lcache.del('rd:' + sk(room))])).catch(() => {}); }
     endCohostStreams(room, null, reason);
     for (const e of [...room.hostStreams]) { e.drop(); try { e.res.end(); } catch (_) { /* gone */ } }
     for (const c of room.codes) rooms.delete(c);
@@ -682,6 +779,7 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
   async function roomClock(r, now) {
     await refreshHost(r);
     macCheck(r, now);
+    if (shared) { drainMail(r).catch(() => {}); if (r.streams.size && now - (r.watchAt || 0) >= 10000) shareWatching(r, now).catch(() => {}); }
     await liveCheck(r, now);
   }
   const metaOf = (room, now) => ({ key: room.key, code: room.code, codes: [...room.codes], audienceCode: room.audienceCode, hostHash: room.hostHash, expiresAt: room.expiresAt, ownerControl: room.ownerControl !== false, epoch: room.epoch || now });
@@ -859,9 +957,11 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
     if (call.action === 'add') {
       const key = me.id + ':' + call.cid;
       if (room.qcids.has(key)) return out(200, { ok: true, id: room.qcids.get(key), duplicate: true });
+      if (shared) { const seen = await lcache.get('qc:' + sk(room) + ':' + key); if (seen) return out(200, { ok: true, id: seen, duplicate: true }); }
       const r = await run('POST', `/session/${aud}/question`, { text: call.text, name: '', deviceId: 'crew-' + me.id, author: { id: me.id, name: me.name, role: me.role || C.DEFAULT_ROLE } });
       if (r.status !== 201) return fail(r);
       room.qcids.set(key, r.body.id);
+      if (shared) await lcache.put('qc:' + sk(room) + ':' + key, r.body.id, { ttlHours: 1 });
       while (room.qcids.size > 500) room.qcids.delete(room.qcids.keys().next().value);
       tell({ id: r.body.id, text: C.cleanQuestionText(call.text), status: 'new', author: { id: me.id, name: me.name, role: me.role || C.DEFAULT_ROLE } });
       return out(201, { ok: true, id: r.body.id, status: 'new' });
@@ -1201,7 +1301,9 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
         if (b === 'records' && c === 'done' && method === 'POST') {
           const seq = C.parseDoneSeq(body);
           if (seq === null) return err(400, 'bad seq');
+          if (shared) { const cur = await lcache.get('rd:' + sk(room)); room.recs.doneSeq = L.seqMax(room.recs.doneSeq, cur && typeof cur.doneSeq === 'string' ? cur.doneSeq : '0'); }
           room.recs.doneSeq = L.seqMax(room.recs.doneSeq, seq);
+          if (shared) await lcache.put('rd:' + sk(room), { doneSeq: room.recs.doneSeq }, { ttlHours: 12 });
           return out(200, { ok: true, done: room.recs.doneSeq });
         }
         if (b === 'owner-control' && method === 'POST') {
@@ -1233,9 +1335,11 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
           const v = C.validateState(body);
           if (!v.ok) return err(400, v.error);
           if (Buffer.byteLength(JSON.stringify(v.state)) > C.MAX_STATE_JSON) return err(413, 'state too large');
+          if (shared) await syncState(room, false);
           if (room.state && v.rev <= room.state.rev) return out(409, { error: 'stale', rev: room.state.rev });
           if (room.stateAt && now - room.stateAt < C.RATE.stateMinGapMs) return out(429, { error: 'slow down', retryMs: C.RATE.stateMinGapMs });
           room.state = { rev: v.rev, state: v.state }; room.stateAt = now;
+          if (shared) { await lcache.putIfNewer('rs:' + sk(room), { rev: v.rev, state: v.state, at: now }, { ttlHours: 12 }); fanout.publish(room.key, { type: 'hint', part: 'snap', at: clock() }); }
           send(room, 'state', room.state);
           // The take clock and the session's name go out as live values (with their value, at once); nothing is sent when they said the same.
           const rv = L.recordingFromSnapshot(v.state, now);
@@ -1287,8 +1391,22 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
         }
         if (b === 'ack' && method === 'POST') {
           const id = body && body.id;
-          const owner = typeof id === 'string' ? room.owners.get(id) : null;
+          let owner = typeof id === 'string' ? room.owners.get(id) : null;
+          if (!owner && shared && typeof id === 'string' && id) { const o = await lcache.get('ao:' + sk(room) + ':' + id); owner = typeof o === 'string' && o ? o : null; }
           if (!owner) return err(404, 'unknown action');
+          if (shared) {
+            // The sender's stream may be on another instance: the ack is a message to the sender, delivered by whichever instance holds the stream.
+            if (body.received === true) await ms.send(sk(room), { to: owner, type: 'ack-received', data: { id } });
+            else {
+              const data = { id, ok: body.ok === true };
+              if (!data.ok) data.error = typeof body.error === 'string' ? body.error.slice(0, 200) : 'failed';
+              else if (typeof body.message === 'string' && body.message) data.message = body.message.slice(0, 200);
+              await ms.send(sk(room), { to: owner, type: 'ack', data, ref: id });
+            }
+            fanout.publish(room.key, { type: 'hint', part: 'mail', at: clock() });
+            drainMail(room).catch(() => {});
+            return out(200, { ok: true });
+          }
           // K6.1: "received" is not the answer: it goes to the sender at once and is not kept for replay (a reconnect only needs the final one).
           if (body.received === true) { send(room, 'ack', { id, received: true }, { only: owner }); return out(200, { ok: true }); }
           const item ={ seq: ++room.ackSeq, to: owner, id, ok: body.ok === true };
@@ -1301,11 +1419,17 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
         }
         if (b === 'host' && c === 'stream' && method === 'GET') {
           try { await loadRecords(room, store); } catch (_) { return err(503, 'Try again in a moment.'); }
-          return { status: 200, body: null, stream: { kind: 'host', room, after: C.parseAfter(query, headers), recordsAfter: recordsAfterOf(query) } };
+          const after = C.parseAfter(query, headers, ACK_CAP);
+          const backlog = shared ? (await ms.read(sk(room), { to: 'host', after, settle: true })).items : null;
+          return { status: 200, body: null, stream: { kind: 'host', room, after, backlog, recordsAfter: recordsAfterOf(query) } };
         }
         if (b === 'host' && c === 'actions' && method === 'GET') {
+          if (shared) {
+            const r = await ms.read(sk(room), { to: 'host', after: C.parseAfter(query, {}, ACK_CAP), settle: true });
+            return out(200, { events: r.items.map((i) => ({ seq: i.seq, type: i.type, data: i.data, at: i.at })), last: r.items.length ? r.items[r.items.length - 1].seq : C.parseAfter(query, {}, ACK_CAP) });
+          }
           S.pruneMailbox(room.box, now);
-          const items = S.signalsAfter(room.box, 'host', C.parseAfter(query, {}), now).map((i) => ({ seq: i.seq, type: i.type, data: i.data, at: i.at }));
+          const items = S.signalsAfter(room.box, 'host', C.parseAfter(query, {}, ACK_CAP), now).map((i) => ({ seq: i.seq, type: i.type, data: i.data, at: i.at }));
           return out(200, { events: items, last: room.box.seq });
         }
         if (b === 'upload' && c && method === 'GET' && rest.length === 1) {
@@ -1351,7 +1475,10 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
 
       if (b === 'stream' && method === 'GET') {
         try { await loadRecords(room, store); await ledger.refresh(room.key, store); } catch (_) { return err(503, 'Try again in a moment.'); }
-        return { status: 200, body: null, stream: { kind: 'cohost', room, cohost: me, reactionSet: reactions ? reactions.config(room.audienceCode, reactions.known(room.audienceCode) || !store ? undefined : await store.getSession(room.audienceCode)) : null, after: C.parseAfter(query, headers), recordsAfter: recordsAfterOf(query) } };
+        if (shared) await syncState(room, false);
+        const ackAfter = C.parseAfter(query, headers, ACK_CAP);
+        const acksBack = shared ? (await ms.read(sk(room), { to: me.id, after: ackAfter, settle: false, types: ['ack'] })).items : null;
+        return { status: 200, body: null, stream: { kind: 'cohost', acksBack, room, cohost: me, reactionSet: reactions ? reactions.config(room.audienceCode, reactions.known(room.audienceCode) || !store ? undefined : await store.getSession(room.audienceCode)) : null, after: C.parseAfter(query, headers, ACK_CAP), recordsAfter: recordsAfterOf(query) } };
       }
 
       if (b === 'poll' && method === 'GET') {
@@ -1359,11 +1486,13 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
         if (!C.rateOk(me.rate.polls, now, C.RATE.pollsPerMinute)) return err(429, 'Slow down a little, then try again.');
         const rev = parseInt(query.rev, 10) || 0;
         const ack = parseInt(query.ack, 10) || 0;
+        let sharedAcks = null;
+        if (shared) { await syncState(room, false); sharedAcks = (await ms.read(sk(room), { to: me.id, after: ack, settle: false, types: ['ack'] })).items; }
         const res = {
           rev: room.state ? room.state.rev : 0, previewN: room.preview && roleNow(me) !== 'moderator' ? room.preview.n : 0,
-          acks: room.acks.filter((x) => x.to === me.id && x.seq > ack).map((x) => ({ seq: x.seq, id: x.id, ok: x.ok, error: x.error, message: x.message })),
+          acks: shared ? sharedAcks.map((x) => ({ seq: x.seq, id: x.data.id, ok: x.data.ok, error: x.data.error, message: x.data.message })) : room.acks.filter((x) => x.to === me.id && x.seq > ack).map((x) => ({ seq: x.seq, id: x.id, ok: x.ok, error: x.error, message: x.message })),
           room: roomStateOf(room, now), slot: slotPayload(room), live: ledger.states(room.key), presence: C.presenceAll(room.presence, now),
-          lastAck: room.ackSeq, cohosts: publicList(room), you: userPart(me, false), mac: { online: macOnline(room, now), seenAt: room.hostSeenAt || null },
+          lastAck: shared ? (sharedAcks.length ? sharedAcks[sharedAcks.length - 1].seq : ack) : room.ackSeq, cohosts: publicList(room), you: userPart(me, false), mac: { online: macOnline(room, now), seenAt: room.hostSeenAt || null },
         };
         if (room.state && room.state.rev > rev) res.state = room.state.state;
         return out(200, res);
@@ -1403,10 +1532,12 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
         const v = C.validateAction(body);
         if (!v.ok) return err(400, v.error);
         if (!C.actionAllowed(roleNow(me), v.action.type)) return noOperator(me);
-        if (room.owners.has(v.action.id)) return out(200, { ok: true, duplicate: true });
+        if (room.owners.has(v.action.id) || (shared && await lcache.get('ao:' + sk(room) + ':' + v.action.id))) return out(200, { ok: true, duplicate: true });
         room.owners.set(v.action.id, me.id);
         while (room.owners.size > 400) room.owners.delete(room.owners.keys().next().value);
+        if (shared) await lcache.put('ao:' + sk(room) + ':' + v.action.id, me.id, { ttlHours: 1 });
         const it = hostPush(room, 'action', { ...v.action, from: { id: me.id, name: me.name }, at: now }, now);
+        if (it.stored) await it.stored;
         // The join card is on or off by whoever pressed last; say who (the Mac's next snapshot confirms it).
         if (v.action.type === 'setJoinCard' && room.joinCard.value !== v.action.on) setSlot(room, 'joinCard', v.action.on, me, now, v.action.on ? 'joinCard.on' : 'joinCard.off');
         return out(200, { ok: true, seq: it.seq });
@@ -1459,7 +1590,9 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
           room.uploads.set(c, { id: c, cohostId: me.id, ready: true, at: u.at, readyAt: now });
           const actionId = 'up-' + c;
           room.owners.set(actionId, me.id);
-          hostPush(room, 'action', { id: actionId, rev: 0, type: 'addSlide', uploadId: c, name: u.name, size: u.size, mime: real, from: { id: me.id, name: me.name }, at: now }, now);
+          if (shared) await lcache.put('ao:' + sk(room) + ':' + actionId, me.id, { ttlHours: 1 });
+          const upIt = hostPush(room, 'action', { id: actionId, rev: 0, type: 'addSlide', uploadId: c, name: u.name, size: u.size, mime: real, from: { id: me.id, name: me.name }, at: now }, now);
+          if (upIt.stored) await upIt.stored;
           return out(200, { ok: true, actionId });
         }
       }
@@ -1487,14 +1620,18 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
       if (release) { const was = entry.drop; entry.drop = () => { release(); was(); }; }
       res.on('close', entry.drop);
       macCheck(room, now);
-      for (const it of S.signalsAfter(room.box, 'host', stream.after, now)) res.write(hostFrame(it));
+      if (shared) {
+        entry.cursor = stream.after || 0;
+        for (const it of stream.backlog || []) { if (it.seq > entry.cursor) { res.write(hostFrame(it)); entry.cursor = it.seq; } }
+        drainMail(room).catch(() => {}); mailTimer(room);
+      } else for (const it of S.signalsAfter(room.box, 'host', stream.after, now)) res.write(hostFrame(it));
       if (stream.recordsAfter !== null && stream.recordsAfter !== undefined) for (const rec of recordsFor(room, 'host', true, stream.recordsAfter, false)) res.write(C.frame('record', { record: rec }, rec.seq));
       return true;
     }
     if (streamTotal >= C.MAX_STREAMS_TOTAL || (perIp.get(ip) || 0) >= C.MAX_STREAMS_PER_IP) { clearInterval(beat); return false; }
     const mine = [...room.streams].filter((e) => e.cohost.id === stream.cohost.id);
     while (mine.length >= C.MAX_STREAMS_PER_COHOST) { const o = mine.shift(); o.drop(); try { o.res.end(); } catch (_) { /* gone */ } }
-    const entry = { res, cohost: stream.cohost, ip, drop: null };
+    const entry = { res, cohost: stream.cohost, ip, drop: null, after: stream.after || 0, sent: new Set() };
     entry.drop = () => {
       clearInterval(beat);
       if (!room.streams.delete(entry)) return;
@@ -1510,7 +1647,8 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
     res.write(C.frame('room', roomStateOf(room, now)));
     if (room.state) res.write(C.frame('state', room.state));
     if (room.preview && roleNow(stream.cohost) !== 'moderator') res.write(C.frame('preview', { n: room.preview.n }));
-    for (const x of room.acks) if (x.to === stream.cohost.id && x.seq > stream.after) res.write(C.frame('ack', { seq: x.seq, id: x.id, ok: x.ok, error: x.error, message: x.message }, x.seq));
+    if (shared) { mailTimer(room); for (const it of stream.acksBack || []) { entry.sent.add(it.seq); res.write(ackFrame(it)); } }
+    else for (const x of room.acks) if (x.to === stream.cohost.id && x.seq > stream.after) res.write(C.frame('ack', { seq: x.seq, id: x.id, ok: x.ok, error: x.error, message: x.message }, x.seq));
     macCheck(room, now);
     res.write(macFrame(room, now));
     if (stream.reactionSet) res.write(C.frame('reactionSet', stream.reactionSet));

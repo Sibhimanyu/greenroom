@@ -215,3 +215,17 @@ document.querySelectorAll('.rx-main .mseg[role="tablist"]').forEach((list) => {
   addEventListener('resize', () => { size(); ask(); });
   size(); render();
 })();
+
+/* Footer copy buttons (Greenroom Lab agent install command) */
+(function () {
+  var btns = document.querySelectorAll('[data-copy]');
+  for (var i = 0; i < btns.length; i++) (function (b) {
+    var src = document.getElementById(b.getAttribute('data-copy'));
+    if (!src || !navigator.clipboard) { b.hidden = true; return; }
+    b.addEventListener('click', function () {
+      navigator.clipboard.writeText(src.textContent).then(function () {
+        b.textContent = 'Copied'; setTimeout(function () { b.textContent = 'Copy'; }, 1600);
+      });
+    });
+  })(btns[i]);
+})();

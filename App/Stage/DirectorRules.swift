@@ -275,15 +275,15 @@ enum DirectorRules {
 
     private static var frame: CGRect { CGRect(origin: .zero, size: programSize) }
 
-    /// R13.1: the grid size for `count` cameras: 1, 2, 4, 6 or 9.
-    static func gridCells(for count: Int) -> Int {
-        switch count {
-        case ..<2: return 1
-        case 2: return 2
-        case 3, 4: return 4
-        case 5, 6: return 6
-        default: return 9
+    /// R137: the columns that make `count` 16:9 pictures biggest in a box of this size: two people in a tall box stack, in a
+    /// wide one they sit side by side. A tie goes to more columns, so a full 16:9 frame keeps R13.1's grids.
+    static func gridColumns(for count: Int, in size: CGSize) -> Int {
+        let n = max(count, 1)
+        func width(_ cols: Int) -> CGFloat {
+            let rows = (n + cols - 1) / cols
+            return min(size.width / CGFloat(cols), size.height / CGFloat(rows) * 16 / 9)
         }
+        return (1...n).reduce(1) { best, cols in width(cols) >= width(best) - 0.5 ? cols : best }
     }
 
     /// Share + camera: the camera's rectangle in program space (top-left origin), a margin in from its corner
@@ -302,12 +302,11 @@ enum DirectorRules {
         ShotDesignRules.cells(of: ShotDesignRules.resolve(shot, sources))
     }
 
-    /// R13.1: `list` (at most nine pictures) as the 1, 2, 4, 6 or 9 cell grid inside `area`, each 16:9 and centred
+    /// R13.1, R137: `list` (at most nine pictures) as a grid that suits `area`'s shape, each 16:9 and centred
     /// in its slot. Used by Everyone and by a shot design's Everyone box (R33).
     static func gridCells(of list: [ProgramSource], in area: CGRect) -> [ProgramCell] {
-        let n = gridCells(for: list.count)
-        let cols = n == 1 ? 1 : (n == 2 ? 2 : (n == 4 ? 2 : 3))
-        let rows = n / cols
+        let cols = gridColumns(for: list.count, in: area.size)
+        let rows = (max(list.count, 1) + cols - 1) / cols
         let slotW = area.width / CGFloat(cols)
         let slotH = area.height / CGFloat(rows)
         var w = slotW

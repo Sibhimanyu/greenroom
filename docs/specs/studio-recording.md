@@ -2452,3 +2452,9 @@ Owner: the Meeting preview "still shows the recording view" with In my video on.
 - R136.1. What it sends is unchanged (R69, R106): the meeting gets the same scene as the recording, without chat and reactions.
 - R136.2. The name everywhere people see it is **My scene**, with "Everyone gets the same picture as the recording. Softer text." The saved value stays `inMyVideo`; older rules in this file say "In my video" for the same thing.
 - R136.3. Under Home's Meeting preview, while the meeting gets the scene: "Everyone sees your scene: <name>". VoiceOver says the same. A display or share note takes that line's place when there is one.
+
+### R137. The Everyone grid suits the shape of its box (owner, 2026-12-22)
+
+Owner (screenshot: a nearly square Everyone box): "say two people enter, then even though vertical space is given it would show side by side, right?" It did: the grid was fixed for a wide frame.
+
+- R137.1. The grid uses the columns and rows that make each 16:9 picture biggest in its box (`DirectorRules.gridColumns(for:in:)`). A tie goes to more columns, so the full-frame Everyone scene is unchanged (R13.1). Still nine pictures at most: you first, then people in meeting order.

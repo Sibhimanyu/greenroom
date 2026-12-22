@@ -275,11 +275,19 @@ final class ShareEngine {
         let libraryID = (try? Data(contentsOf: URL(fileURLWithPath: record.folderPath).appendingPathComponent("session.json")))
             .flatMap { (try? JSONSerialization.jsonObject(with: $0)) as? [String: Any] }.flatMap { ($0["library"] as? [String: Any])?["id"] as? String }
         let started = (try? URL(fileURLWithPath: record.folderPath).resourceValues(forKeys: [.creationDateKey]))?.creationDate
-        do { id = try await service.createPackage(key: key, title: record.title, lengthSeconds: length, sessionID: libraryID, started: started) }
+        let mode = Self.folderMode(record.folderPath)
+        do { id = try await service.createPackage(key: key, title: record.title, lengthSeconds: length, sessionID: libraryID, started: started, mode: mode) }
         catch { throw ShareProblemRules.map(error: error) }
         record.sessionID = id
         store.save(record)
         return id
+    }
+
+    /// What the folder says it is ("stage", "meeting", "record"), read straight from session.json like the library id; nil when it says nothing.
+    static func folderMode(_ path: String) -> String? {
+        guard let d = try? Data(contentsOf: URL(fileURLWithPath: path).appendingPathComponent("session.json")),
+              let o = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any] else { return nil }
+        return CarrierRules.folderMode(mode: o["mode"] as? String, kind: o["kind"] as? String)
     }
 
     private func ensureFolder(_ record: inout ShareRecord) async throws -> String {

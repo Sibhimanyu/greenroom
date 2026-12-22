@@ -362,6 +362,18 @@ enum VersionRows {
         return nil
     }
 
+    /// The version files of a session folder the service does not list, oldest first, so they can be sent: saved before the session was in
+    /// the cloud (the upload carries the file but nobody is told), or while signed out. `files` are the names in one `<take>.versions`
+    /// folder; one with a tombstone was deleted here and is not sent.
+    static func unsent(files: [String], cloudNames: [String]) -> [String] {
+        let known = Set(cloudNames.compactMap(localID(inCloudName:)))
+        let gone = Set(files.filter { $0.hasSuffix(".deleted") }.map { String($0.dropLast(".deleted".count)) })
+        return files.filter { $0.hasSuffix(".version.json") }
+            .map { String($0.dropLast(".version.json".count)) }
+            .filter { VersionID.isValid($0) && !known.contains($0) && !gone.contains($0) }
+            .sorted().map { $0 + ".version.json" }
+    }
+
     /// This Mac's versions and the cloud's, once each, newest first. The newest is "latest". `openID` is the one the editor
     /// has open (nil: none).
     static func merge(local: [LocalVersionInfo], cloud: [CloudVersionInfo], openID: String?) -> [VersionRow] {

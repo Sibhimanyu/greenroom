@@ -141,6 +141,13 @@ final class CloudRulesTests: XCTestCase {
     private let id2 = "20261218T113000Z-0000beef"
     private func at(_ h: Int, _ m: Int) -> Date { Date(timeIntervalSince1970: 1_797_000_000 + Double(h * 3600 + m * 60)) }
 
+    func testVersionsTheServiceDoesNotListAreSentOldestFirst() {
+        let a = "20261218T090000Z-aaaaaaaa", b = "20261218T100000Z-bbbbbbbb", c = "20261218T110000Z-cccccccc", d = "20261218T120000Z-dddddddd"
+        let files = ["\(d).version.json", "\(b).version.json", "\(a).version.json", "\(c).version.json", "\(c).deleted", "notes.txt", "bad.version.json"]
+        XCTAssertEqual(VersionRows.unsent(files: files, cloudNames: ["20261218T100500Z-Meera-\(b).version.json"]), ["\(a).version.json", "\(d).version.json"])
+        XCTAssertEqual(VersionRows.unsent(files: files, cloudNames: [a, b, d]), [])
+    }
+
     func testFindsTheLocalIDInsideTheServicesName() {
         XCTAssertEqual(VersionRows.localID(inCloudName: "20261218T101530Z-Meera-\(id1).version.json"), id1)
         XCTAssertNil(VersionRows.localID(inCloudName: "notes.txt"))

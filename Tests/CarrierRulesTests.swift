@@ -77,6 +77,17 @@ final class CarrierRulesTests: XCTestCase {
         XCTAssertEqual(p["folderId"] as? String, "F1"); XCTAssertEqual(p["size"] as? Int, 7)
     }
 
+    func testACloudCopySaysWhatKindOfSessionItIs() throws {
+        func obj(_ x: Data) throws -> [String: Any] { try XCTUnwrap(JSONSerialization.jsonObject(with: x) as? [String: Any]) }
+        XCTAssertEqual(try obj(CarrierRules.createBody(key: "k", title: "t", lengthSeconds: nil, mode: "stage"))["mode"] as? String, "stage")
+        XCTAssertNil(try obj(CarrierRules.createBody(key: "k", title: "t", lengthSeconds: nil))["mode"])
+        XCTAssertEqual(CarrierRules.folderMode(mode: "stage", kind: "recording"), "stage")
+        XCTAssertEqual(CarrierRules.folderMode(mode: nil, kind: "stage"), "stage")
+        XCTAssertEqual(CarrierRules.folderMode(mode: nil, kind: "recording"), "record")
+        XCTAssertEqual(CarrierRules.folderMode(mode: nil, kind: "green"), "meeting")
+        XCTAssertNil(CarrierRules.folderMode(mode: nil, kind: nil))
+    }
+
     func testKeyUsesOnlyTheSafeAlphabet() {
         XCTAssertEqual(CarrierRules.packageKey(folderName: "Maths - 2026-12-01 10:00"), "Maths---2026-12-01-10-00")
         XCTAssertEqual(CarrierRules.packageKey(folderName: String(repeating: "a", count: 200)).count, 80)

@@ -72,9 +72,13 @@ enum CrashRecoveryRules {
     /// R10: the only files recovery ever removes, each after what it held is safe in its final file.
     static let removableAfterRecovery = [TakeMarkerStore.fileName, LayerStore.liveName, "chat.jsonl", "pending-clips.json"]
 
-    /// R2: a marker whose process is running belongs to a take being recorded right now.
-    static func isOwnedByLiveProcess(markerPID: Int32, selfPID: Int32, isRunning: (Int32) -> Bool) -> Bool {
-        markerPID != selfPID && isRunning(markerPID)
+    /// R2: a marker whose process is running belongs to a take being recorded right now. A process that started after
+    /// the take did only has the recorder's old number (`startedAt` is kept to the second, hence the second of room).
+    static func isOwnedByLiveProcess(markerPID: Int32, selfPID: Int32, startedAt: Date, isRunning: (Int32) -> Bool,
+                                     processStart: (Int32) -> Date?) -> Bool {
+        guard markerPID != selfPID, isRunning(markerPID) else { return false }
+        guard let began = processStart(markerPID) else { return true }
+        return began <= startedAt.addingTimeInterval(1)
     }
 
     static func needsRecovery(_ f: RecoveryFacts) -> Bool {
@@ -142,6 +146,9 @@ struct LayerFileFact: Equatable {
 }
 
 enum LayerRecovery {
+    /// A crash loses at most a fragment or two; a layer shorter than the take by more than this stopped earlier.
+    static let shortBySeconds = 5.0
+
     struct Parts: Equatable {
         var canvas: LayerSize?
         var frameRate: Int?
@@ -171,7 +178,7 @@ enum LayerRecovery {
     /// The same document a normal end writes, from the live lines and what the files show.
     /// Nil when there is no canvas size to be had: the live file is then left as it is.
     static func document(take: String, lines: [LayerEvent], files: [LayerFileFact],
-                         fallbackCanvas: LayerSize?, fallbackFrameRate: Int?) -> LayerDocument? {
+                         fallbackCanvas: LayerSize?, fallbackFrameRate: Int?, takeSeconds: Double? = nil) -> LayerDocument? {
         let parts = split(lines)
         guard let canvas = parts.canvas ?? fallbackCanvas else { return nil }
         var doc = LayerDocument(take: take, canvas: canvas, frameRate: parts.frameRate ?? fallbackFrameRate ?? 30,
@@ -189,10 +196,12 @@ enum LayerRecovery {
         func fact(_ name: String) -> LayerFileFact? { files.first { $0.name == name } }
         func info(_ f: LayerFileFact, codec: String, alpha: Bool?, mask: String?) -> LayerTrackInfo {
             let ok = (f.seconds ?? 0) > 0
+            // A layer the app had stopped part way (low disk) reads fine but ends well before the take.
+            let short = ok && takeSeconds.map { (f.seconds ?? 0) < $0 - shortBySeconds } ?? false
             return LayerTrackInfo(file: f.name, codec: codec, alpha: alpha, size: canvas,
-                                  status: ok ? "ok" : "failed",
+                                  status: short ? "short" : (ok ? "ok" : "failed"),
                                   reason: ok ? nil : "the app stopped before this file could be read",
-                                  maskFile: mask)
+                                  maskFile: mask, seconds: f.seconds)
         }
         if let screen = fact(LayerStore.screenName) {
             doc.tracks.screen = info(screen, codec: LayerEncoderRules.screen.codec.rawValue, alpha: nil, mask: nil)
@@ -222,13 +231,15 @@ struct VoiceFileFact: Equatable {
 }
 
 enum VoiceRecovery {
-    /// A listed voice per readable file. An entry already in `voices.json` wins; entries whose file
-    /// is gone or unreadable are dropped. The owner first, then by name.
-    static func entries(files: [VoiceFileFact], existing: [VoiceEntry]) -> [VoiceEntry] {
+    /// A listed voice per readable file. An entry already in `voices.json` wins, then what the take's live list
+    /// said about the file (its name and `beside`); entries whose file is gone or unreadable are dropped. The owner
+    /// first, then by name. A take from before the live list is named from its files.
+    static func entries(files: [VoiceFileFact], existing: [VoiceEntry], live: [VoiceEntry] = []) -> [VoiceEntry] {
         var out: [VoiceEntry] = []
         for f in files {
             guard let seconds = f.seconds, seconds > 0 else { continue }
             if let known = existing.first(where: { $0.file == f.file }) { out.append(known); continue }
+            if var opened = live.first(where: { $0.file == f.file }) { opened.secondsHeard = seconds; out.append(opened); continue }
             let stem = (f.file as NSString).deletingPathExtension
             out.append(VoiceEntry(name: name(fromStem: stem), userID: 0, file: f.file, firstHeardMs: 0, secondsHeard: seconds))
         }

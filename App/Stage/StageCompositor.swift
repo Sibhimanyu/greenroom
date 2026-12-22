@@ -111,6 +111,13 @@ final class StageInputBoard {
         return (!slotUIDs.isEmpty, ages.min())
     }
 
+    /// Seconds since each chosen camera's last picture (nil: none yet), and whether there is a screen picture at all.
+    func pictureFacts() -> (cameraAges: [TimeInterval?], hasScreen: Bool) {
+        lock.lock(); defer { lock.unlock() }
+        let now = ProcessInfo.processInfo.systemUptime
+        return (slotUIDs.map { cameraTime[$0].map { now - $0 } }, screen != nil)
+    }
+
     func setSlots(_ uids: [String]) {
         lock.lock(); defer { lock.unlock() }
         slotUIDs = uids
@@ -218,6 +225,17 @@ final class StageCompositor: StageFrameSource, StageLayerSource, StageScreenFeed
     var lastCameraCoverage: CIImage? { renderer.lastCameraCoverage }
     /// Shape-preview R10: are cameras chosen, and how fresh is the newest camera frame. Any thread.
     var cameraFreshness: (hasSlots: Bool, freshestAge: TimeInterval?) { board.cameraFreshness() }
+
+    /// R130: each camera's picture age, and whether a wanted screen capture is down. A still screen sends no new frames, so
+    /// the screen is judged by the capture being lost, never by age.
+    func pictureHealth() -> (cameraAges: [TimeInterval?], screenDown: Bool) {
+        let facts = board.pictureFacts()
+        lock.lock(); defer { lock.unlock() }
+        let wantsScreen = running && lastConfiguration.map {
+            $0.normalizedLayout.showsContent && ShareSurfaceRules.plan(kind: $0.share.kind).capturesScreen
+        } == true
+        return (facts.cameraAges, wantsScreen && (recovery.inOutage || !facts.hasScreen))
+    }
     func removeSink(_ sink: StageFrameSink) { sinks.remove(sink) }
 
     /// Where the capture's sound goes: one handler, the sound router (docs/specs/meeting-audio.md). Called on the capture queue.

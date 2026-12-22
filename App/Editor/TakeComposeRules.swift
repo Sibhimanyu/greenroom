@@ -238,6 +238,10 @@ enum TakeComposeRules {
         guard !ordered.isEmpty else { return .flatOnly(noBoxesLine) }
         var entries: [TakeLayerEntry] = []
         for kind in ordered {
+            // The composer has no picture past a layer's end, so a short layer sends the whole take to the recording.
+            if manifest.entry(kind)?.status == .short {
+                return .flatOnly("\(kind.title.prefix(1).uppercased() + kind.title.dropFirst()) stops part way through this take, so it is edited from the recording.")
+            }
             guard let entry = manifest.entry(kind), entry.status == .ok else {
                 return .flatOnly("\(kind.title.prefix(1).uppercased() + kind.title.dropFirst()) could not be saved for editing, so this take is edited from the recording.")
             }

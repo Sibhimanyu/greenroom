@@ -269,18 +269,21 @@ struct LayerTrackInfo: Codable, Equatable {
     var frames: Int?
     var repeated: Int?
     var dropped: Int?
-    /// `ok`, `failed` or `off`.
+    /// `ok`, `short` (stopped part way; good up to `seconds`), `failed` or `off`.
     var status: String
     var reason: String?
     /// The fallback's second file.
     var maskFile: String?
     /// Seconds from the take's first frame to this file's first frame (studio-recording R64.1). Absent in older files: 0.
     var startOffset: Double?
+    /// How far into the take this file goes. Absent in older files.
+    var seconds: Double?
 
     init(file: String, codec: String, alpha: Bool? = nil, size: LayerSize? = nil, frames: Int? = nil,
          repeated: Int? = nil, dropped: Int? = nil, status: String, reason: String? = nil, maskFile: String? = nil,
-         startOffset: Double? = nil) {
+         startOffset: Double? = nil, seconds: Double? = nil) {
         self.startOffset = startOffset
+        self.seconds = seconds
         self.file = file; self.codec = codec; self.alpha = alpha; self.size = size; self.frames = frames
         self.repeated = repeated; self.dropped = dropped; self.status = status; self.reason = reason
         self.maskFile = maskFile

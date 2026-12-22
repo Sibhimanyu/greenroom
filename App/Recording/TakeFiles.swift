@@ -90,3 +90,10 @@ enum TakeFiles {
     }
 }
 
+extension TakeFiles {
+    /// A take's live `.jsonl` goes only once `write` has put its final file in place; otherwise it stays, readers fall
+    /// back to it and the next launch's recovery tries again (crash-safe-recording R15).
+    static func finishLog(lines: URL, write: () -> Bool) {
+        if write() { try? FileManager.default.removeItem(at: lines) }
+    }
+}

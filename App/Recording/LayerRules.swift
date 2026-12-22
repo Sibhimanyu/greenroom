@@ -36,6 +36,8 @@ enum LayerRules {
     }
 
     static let lowDiskSentence = "The layers stopped because under 2 GB of disk is left; the recording carries on."
+    static let lowDiskNotice = "Under 2 GB of disk is left, so the editing layers stopped. The recording carries on."
+    static let failedNotice = "An editing layer stopped. The recording carries on."
 }
 
 /// Where a take's layers live (R3).

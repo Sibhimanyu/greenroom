@@ -11,6 +11,9 @@ import Foundation
 //     stopTake(style)  finishAtMeetingEnd()  every ending, with its own words
 //     recorderEndedItself(message)           the writer gave up (disk full)
 //
+// A take that ends itself is closing until the recorder's `stop()` returns: the phase says saving, so Record, quit
+// and `stillSaving` wait as for a normal save.
+//
 // What it cannot own comes through two seams: `TakeRecorder` (the film-maker, adapted by `SessionRecorder`) and
 // `SessionRunHost` (the coordinator's published state, sound routes, layer events, Zoom's audio, notifications).
 // Foundation only, so the tests drive it with fakes.
@@ -97,6 +100,10 @@ final class SessionRun {
     private(set) var recorder: TakeRecorder?
     /// When the tape began; nil between takes. The timers read `elapsed(at:)`, not this.
     private(set) var takeStartedAt: Date?
+    /// The close of a take the recorder is ending itself; its value is the saved path.
+    private var closing: Task<String?, Never>?
+    /// End Session took that close over: its caller hands the file off, so the close does not.
+    private var closingHandedOver = false
 
     init(host: SessionRunHost) { self.host = host }
 
@@ -200,6 +207,10 @@ final class SessionRun {
     /// End Session with a take rolling: the tape stops now and the file closes in the background. The task's value
     /// is the saved path (nil when nothing was saved); the take reads as saved only once the file is closed.
     func finishAtMeetingEnd() -> Task<String?, Never>? {
+        if let closing {
+            closingHandedOver = true
+            return closing
+        }
         guard host.phase.isRecording, let rec = recorder else { return nil }
         host.stopMeetingAudio()
         host.stopLayerEvents()
@@ -224,18 +235,33 @@ final class SessionRun {
         }
     }
 
-    /// The recorder stopped on its own (disk nearly full, the writer failed). What was written is kept; this tidies
-    /// up the way a normal stop would, and says so.
+    /// The recorder is stopping on its own (disk nearly full, the writer failed) and its file is still closing. What
+    /// was written is kept; this says so once, waits for the close, and tidies up the way a normal stop would.
     func recorderEndedItself(_ message: String) {
-        guard SessionRunRules.recorderEndedItselfMatters(rolling: host.phase.isRecording) else { return }
+        guard SessionRunRules.recorderEndedItselfMatters(rolling: host.phase.isRecording), let recorder else {
+            // A Stop got there in the same instant and is closing the file: the reason is still said.
+            if closing == nil, host.phase.isSavingRecording { host.notify(title: "Recording stopped", body: message) }
+            return
+        }
         host.stopMeetingAudio()
-        host.apply(.recorderStoppedItself)
+        host.stopLayerEvents()
+        host.apply(.takeFinishing)
         takeStartedAt = nil
         host.notify(title: "Recording stopped", body: message)
-        if let url = recorder?.recordingURL, FileManager.default.fileExists(atPath: url.path) {
-            let marks = host.adoptPendingClips(recordedAt: url.path)
-            host.log(SessionRunRules.keptLine(path: url.path, marks: marks))
-            host.recordingFinished(path: url.path)
+        closingHandedOver = false
+        closing = Task { [weak self] in
+            let url = await recorder.stop()
+            guard let self else { return url?.path }
+            var saved: String?
+            if let url, FileManager.default.fileExists(atPath: url.path) {
+                let marks = self.host.adoptPendingClips(recordedAt: url.path)
+                self.host.log(SessionRunRules.keptLine(path: url.path, marks: marks))
+                saved = url.path
+            }
+            self.host.apply(.takeSaved)
+            self.closing = nil
+            if let saved, !self.closingHandedOver { self.host.recordingFinished(path: saved) }
+            return saved
         }
     }
 }

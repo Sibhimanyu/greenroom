@@ -60,7 +60,7 @@ struct LabSessionsPage: View {
                         if renaming == tile.id {
                             LabSessionTileView(tile: tile, rename: { name in
                                 if let name { rename(tile.id, name) }
-                                renaming = nil
+                                if renaming == tile.id { renaming = nil }
                             })
                         } else {
                             Button { open(tile.id) } label: { LabSessionTileView(tile: tile) }
@@ -106,6 +106,7 @@ struct LabSessionTileView: View {
     /// Set while the name is being edited; called with nil when the edit is dropped.
     var rename: ((String?) -> Void)? = nil
     @State private var typed = ""
+    @State private var edit = LabRenameEdit()
     @FocusState private var focused: Bool
 
     var body: some View {
@@ -119,9 +120,9 @@ struct LabSessionTileView: View {
                     TextField("Name", text: $typed).textFieldStyle(GreenroomFieldStyle())
                         .focused($focused)
                         .onAppear { typed = tile.title; focused = true }
-                        .onSubmit { rename(typed) }
-                        .onExitCommand { rename(nil) }
-                        .onChange(of: focused) { _, on in if !on { rename(typed) } }
+                        .onSubmit { finish(typed, rename) }
+                        .onExitCommand { finish(nil, rename) }
+                        .onChange(of: focused) { _, on in if !on { finish(typed, rename) } }
                         .accessibilityLabel("Session name")
                 } else {
                     Text(tile.title).font(.system(size: 14, weight: .bold)).foregroundStyle(.primary).lineLimit(2).truncationMode(.tail)
@@ -136,6 +137,10 @@ struct LabSessionTileView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .contentShape(Rectangle())
+    }
+
+    private func finish(_ name: String?, _ rename: (String?) -> Void) {
+        if edit.finish() { rename(name) }
     }
 }
 

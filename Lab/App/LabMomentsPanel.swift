@@ -34,6 +34,7 @@ struct LabWatchPanel: View {
             if !player.deviceItems.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
                     chips
+                    if player.deviceItems.contains(where: { $0.mark != nil }) { tagChips }
                     HStack {
                         Text(countWords).font(.system(size: 11)).foregroundStyle(.secondary)
                         Spacer()
@@ -58,21 +59,22 @@ struct LabWatchPanel: View {
     }
 
     private var chips: some View {
-        HStack(spacing: 4) {
+        LabFlowRow(spacing: 4) {
             chip("All", group: nil)
             ForEach([LabMomentGroup.note, .control, .talk, .problem], id: \.self) { g in
-                if player.deviceItems.contains(where: { $0.group == g }) { chip(g.title, group: g) }
+                if player.deviceItems.contains(where: { $0.matches(g) }) { chip(g.title, group: g) }
             }
-            Spacer(minLength: 0)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func chip(_ title: String, group: LabMomentGroup?) -> some View {
         let on = player.focus == group
-        let count = group.map { g in player.deviceItems.filter { $0.group == g }.count }
+        let count = group.map { g in player.deviceItems.filter { $0.matches(g) }.count }
         return Button { player.focus = on ? nil : group } label: {
             HStack(spacing: 4) {
-                if let group { Circle().fill(group.color).frame(width: 6, height: 6) }
+                if group == .tag { Image(systemName: "tag.fill").font(.system(size: 8)).foregroundStyle(.secondary) }
+                else if let group { Circle().fill(group.color).frame(width: 6, height: 6) }
                 Text(title).font(.system(size: 11, weight: on ? .semibold : .medium)).lineLimit(1).fixedSize()
             }
             .padding(.horizontal, 8).frame(height: 22)
@@ -82,6 +84,33 @@ struct LabWatchPanel: View {
         .buttonStyle(.plain)
         .help(count.map { "Show only \(title.lowercased()) (\($0))" } ?? "Show every moment")
         .accessibilityAddTraits(on ? .isSelected : [])
+    }
+
+    /// The Tags chip on a line of its own; while it is on, one chip beside it for each tag this tester has.
+    private var tagChips: some View {
+        let marks = player.deviceItems.compactMap(\.mark)
+        let present = LabTag.allCases.compactMap { tag in marks.last { $0.tag == tag } }
+        return LabFlowRow(spacing: 4) {
+            chip(LabMomentGroup.tag.title, group: .tag)
+            ForEach(player.focus == .tag ? present : [], id: \.tag) { mark in
+                let on = player.tagFocus == mark.tag
+                let count = marks.filter { $0.tag == mark.tag }.count
+                Button { player.tagFocus = on ? nil : mark.tag } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: mark.tag.symbol).font(.system(size: 10)).foregroundStyle(mark.tag.color)
+                        Text(mark.name).font(.system(size: 11, weight: on ? .semibold : .medium)).lineLimit(1)
+                        Text("\(count)").font(.system(size: 11)).monospacedDigit().foregroundStyle(.secondary)
+                    }
+                    .padding(.horizontal, 8).frame(height: 22)
+                    .background(Capsule().fill(Color.primary.opacity(on ? 0.20 : 0)))
+                    .overlay(Capsule().strokeBorder(Color.primary.opacity(on ? 0 : 0.14), lineWidth: 1))
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(on ? .isSelected : [])
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var typesMenu: some View {
@@ -137,7 +166,7 @@ struct LabWatchPanel: View {
 
     private var momentsEmpty: some View {
         let nothing = player.deviceItems.isEmpty
-        let words = nothing ? "Clicks, talk, notes and lost contact show up here."
+        let words = nothing ? "Clicks, talk, notes, tags and lost contact show up here."
             : player.search.isEmpty ? "No moment of this kind for this tester." : "No moment matches \u{201C}\(player.search)\u{201D}."
         return VStack(spacing: 8) {
             LabPanelEmpty(symbol: nothing ? "clock" : "magnifyingglass", title: nothing ? "Nothing was logged" : "Nothing to show", words: words)
@@ -175,6 +204,32 @@ struct LabWatchPanel: View {
     }
 }
 
+/// Items left to right, on a new line when they do not fit.
+struct LabFlowRow: Layout {
+    var spacing: CGFloat = 4
+
+    private func place(_ width: CGFloat, _ subviews: Subviews) -> (points: [CGPoint], size: CGSize) {
+        var points: [CGPoint] = [], x: CGFloat = 0, y: CGFloat = 0, line: CGFloat = 0, widest: CGFloat = 0
+        for view in subviews {
+            let s = view.sizeThatFits(.unspecified)
+            if x > 0 && x + s.width > width { x = 0; y += line + spacing; line = 0 }
+            points.append(CGPoint(x: x, y: y))
+            x += s.width + spacing; line = max(line, s.height); widest = max(widest, x - spacing)
+        }
+        return (points, CGSize(width: widest, height: y + line))
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        place(proposal.width ?? .infinity, subviews).size
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for (view, point) in zip(subviews, place(bounds.width, subviews).points) {
+            view.place(at: CGPoint(x: bounds.minX + point.x, y: bounds.minY + point.y), proposal: .unspecified)
+        }
+    }
+}
+
 struct LabPanelEmpty: View {
     let symbol: String
     let title: String
@@ -202,7 +257,7 @@ private struct LabMomentRow: View {
         Button(action: jump) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(ChatLogRules.clock(ms: item.ms)).font(.system(size: 11, design: .monospaced)).foregroundStyle(.secondary).frame(width: 40, alignment: .leading)
-                Image(systemName: item.symbol).font(.system(size: 11, weight: .semibold)).foregroundStyle(item.group.color).frame(width: 16)
+                Image(systemName: item.symbol).font(.system(size: 11, weight: .semibold)).foregroundStyle(item.color).frame(width: 16)
                 Text(item.text).font(.system(size: 12, weight: item.isNote ? .semibold : .regular)).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
             }

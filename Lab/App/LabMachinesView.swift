@@ -41,7 +41,7 @@ struct LabMachinesView: View {
                 header
                 notices
                 grid
-                if fleet.state.isRunning || fleet.state == .saving { LabFleetNoteBar(fleet: fleet) }
+                if fleet.state.isRunning || fleet.state == .saving { LabFleetNoteBar(fleet: fleet, selection: model.selection) }
             }
         }
         .overlay(alignment: .bottom) { floating }
@@ -269,7 +269,11 @@ struct LabMachinesView: View {
             .gesture(boxSelect(shown: shown))
             .overlay(alignment: .topLeading) { selectionBox }
             .coordinateSpace(name: Self.gridSpace)
-            .onPreferenceChange(LabCardFrames.self) { cardFrames.merge($0) { _, new in new } }
+            // Only the cards laid out now: a frame kept from before a resize or scroll sends the arrows astray. A box being
+            // dragged keeps the ones it has passed.
+            .onPreferenceChange(LabCardFrames.self) { frames in
+                if drag == nil { cardFrames = frames } else { cardFrames.merge(frames) { _, new in new } }
+            }
         }
         .onChange(of: cursor) { _, id in if let id { scroller.scrollTo(id) } }
         } }
@@ -376,6 +380,7 @@ struct LabMachinesView: View {
             if let toast = actions.toast {
                 LabToastView(toast: toast, ask: { actions.send(.askPermission($0.permission), on: [$0.machineID]) }).frame(maxWidth: 620).onTapGesture { actions.dismissToast() }.help("Click to dismiss")
             }
+            LabMarkPill(fleet: fleet)
             if !model.selection.isEmpty { LabSelectionBar(model: model, fleet: fleet, actions: actions) }
         }
         .padding(.horizontal, 20)
@@ -535,6 +540,7 @@ struct LabMachineCard: View {
                 .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
                 .greenroomGlass(in: Capsule(), interactive: true)
                 .padding(6)
+                .help("More for \(tile.label)")
                 .accessibilityLabel("More for \(tile.label)")
             }
         }
@@ -1061,6 +1067,7 @@ struct LabRoomSheet: View {
 
 struct LabFleetNoteBar: View {
     @ObservedObject var fleet: LabControlRoomModel
+    var selection: Set<String> = []
 
     var body: some View {
         VStack(spacing: 0) {
@@ -1068,7 +1075,8 @@ struct LabFleetNoteBar: View {
         HStack(spacing: 8) {
             Circle().fill(fleet.state == .paused ? Color.secondary : Color.red).frame(width: 8, height: 8).accessibilityHidden(true)
             LabNoteField(fleet: fleet, device: nil,
-                         prompt: "Add a note to the recording (\(fleet.recordedTiles.map(\.label).joined(separator: ", ")))\u{2026}")
+                         prompt: "Add a note to the recording (\(fleet.recordedTiles.map(\.label).joined(separator: ", ")))\u{2026}",
+                         selection: selection)
             if let line = fleet.storageLine {
                 Text(line.text).font(.system(size: 11)).foregroundStyle(line.warning ? Color.primary : Color.secondary).help(line.help).lineLimit(1)
             }
@@ -1079,26 +1087,79 @@ struct LabFleetNoteBar: View {
 }
 
 /// A note stamped at the first key pressed (R26). `device` nil: about the recording ("@2" names a recorded machine).
+/// Beside it, the tag menu (`LabTags.swift`): a tag takes the typed words with it, or marks now and takes words after.
 struct LabNoteField: View {
     @ObservedObject var fleet: LabControlRoomModel
     let device: String?
     let prompt: String
+    /// The grid's selection, which a tag chosen here is about.
+    var selection: Set<String> = []
     @State private var draft = ""
     @State private var startedAt: Int?
+    @State private var choosing = false
+    /// The mark waiting for words.
+    @State private var wordsFor: LabMarkReceipt?
+    @FocusState private var focused: Bool
+
+    private var scope: LabMarkScope { device.map(LabMarkScope.machine) ?? .grid(selection) }
 
     var body: some View {
-        TextField(prompt, text: $draft)
-            .textFieldStyle(.greenroom)
-            .onChange(of: draft) { old, new in
-                if old.isEmpty, !new.isEmpty { startedAt = fleet.noteStart() }
-                if new.isEmpty { startedAt = nil }
+        HStack(spacing: 8) {
+            TextField(wordsFor.map { "Add words to \($0.mark.tag == .moment ? "this moment" : $0.mark.name) (optional), then press Return" } ?? prompt, text: $draft)
+                .textFieldStyle(.greenroom)
+                .focused($focused)
+                .onChange(of: draft) { old, new in
+                    if old.isEmpty, !new.isEmpty { startedAt = fleet.noteStart() }
+                    if new.isEmpty { startedAt = nil }
+                }
+                .onSubmit(submit)
+                .onChange(of: focused) { _, on in if !on && draft.isEmpty { wordsFor = nil } }
+                .onExitCommand { wordsFor = nil; focused = false }
+                .unavailable(because: fleet.noteBlockReason)
+                .accessibilityLabel("Note")
+            tagButton
+        }
+    }
+
+    private var tagButton: some View {
+        let who = fleet.markWho(scope)
+        let why = fleet.noteBlockReason ?? (who == nil ? "None of the selected machines is being recorded." : nil)
+        return Button { choosing = true } label: {
+            HStack(spacing: 4) {
+                Image(systemName: "tag").font(.system(size: 11, weight: .semibold))
+                Text("Tag").font(.system(size: 12, weight: .medium))
+                Image(systemName: "chevron.up.chevron.down").font(.system(size: 8, weight: .semibold)).opacity(0.6)
             }
-            .onSubmit {
-                fleet.submitNote(draft, startedAt: startedAt, device: device)
-                if fleet.noteBlockReason == nil { draft = "" }
-            }
-            .unavailable(because: fleet.noteBlockReason)
-            .accessibilityLabel("Note")
+            .padding(.horizontal, 10).frame(height: 28).fixedSize()
+            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.primary.opacity(0.07)))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .unavailable(because: why)
+        .help(why ?? "Mark this moment (1 to 4, or 0)")
+        .accessibilityLabel("Tag this moment")
+        .popover(isPresented: $choosing, arrowEdge: .top) { LabTagList(who: who ?? "", choose: choose) }
+    }
+
+    private func choose(_ tag: LabTag) {
+        choosing = false
+        let words = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        let receipt = fleet.mark(tag, scope: scope, text: words, startedAt: words.isEmpty ? nil : startedAt)
+        guard receipt != nil else { return }
+        if words.isEmpty {
+            wordsFor = receipt
+            // After the popover has closed, or the field cannot take the cursor.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { focused = true }
+        } else { draft = "" }
+    }
+
+    private func submit() {
+        if let mark = wordsFor {
+            wordsFor = nil
+            if draft.trimmingCharacters(in: .whitespaces).isEmpty || fleet.addWords(draft, to: mark) { draft = ""; focused = false; return }
+        }
+        fleet.submitNote(draft, startedAt: startedAt, device: device)
+        if fleet.noteBlockReason == nil { draft = "" }
     }
 }
 

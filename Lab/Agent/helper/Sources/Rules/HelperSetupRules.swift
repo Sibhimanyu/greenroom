@@ -24,11 +24,11 @@ enum SetupPermission: String, CaseIterable, Equatable {
 
     var why: String {
         switch self {
-        case .camera: "So the control room can see you."
-        case .microphone: "So they can hear you."
-        case .screen: "So they can see this screen."
-        case .accessibility: "Lets them take control if you get stuck."
-        case .inputMonitoring: "Logs clicks and keys during a test."
+        case .camera: "So your observer can see you."
+        case .microphone: "So your observer can hear you."
+        case .screen: "So your observer can see this screen."
+        case .accessibility: "Lets your observer help if you get stuck."
+        case .inputMonitoring: "Notes your clicks and keys during a test."
         }
     }
 
@@ -86,23 +86,26 @@ enum SetupStep: Int, Equatable, CaseIterable {
 enum SetupRules {
     static let windowTitle = "Greenroom Lab"
     static let allowTitle = "Allow Greenroom Lab on this Mac"
-    static let allowWhy = "So the control room can see this screen, hear you and draw on it during a test."
+    static let allowWhy = "So your observer can see this screen, hear you and draw on it during a test."
     static let localNetworkHint = "If macOS asks about the local network, click Allow."
     static let switchHint = "Switch on Greenroom Lab Helper in System Settings, then come back."
     static let allowAll = "Allow all"
     static let skip = "Skip for now"
     static let requiredDone = "Everything needed is allowed. The last two are optional."
-    static let restarting = "Finishing: the helper restarts itself\u{2026}"
+    static let restarting = "Restarting to finish\u{2026}"
     static let pairTitle = "Now pair this Mac"
-    static let codeTitle = "Type this code on the control-room Mac"
-    static let expired = "That code expired. Press Pair again on the control-room Mac."
+    static let codeTitle = "Tell your observer this code"
+    static let expired = "That code expired. Ask your observer to press Pair again."
     static let readyTitle = "This Mac is ready"
     static let readyBody = "You can close this window. Greenroom Lab runs quietly in the background and shows nothing until a test starts."
+    static let observerMac = "On your observer\u{2019}s Mac"
+    static let waitingForObserver = "Waiting for your observer\u{2026}"
+    static let checkAgain = "Check again"
     static let readySeconds: TimeInterval = 5
 
-    /// "On the control-room Mac, open Greenroom Lab, press + Add machine, then Pair next to “Ana's MacBook”."
+    /// "Ask your observer to open Greenroom Lab, press + Add machine, then Pair next to “Ana's MacBook”."
     static func pairInstruction(deviceName: String) -> String {
-        "On the control-room Mac, open Greenroom Lab, press + Add machine, then Pair next to \u{201C}\(deviceName)\u{201D}."
+        "Ask your observer to open Greenroom Lab, press + Add machine, then Pair next to \u{201C}\(deviceName)\u{201D}."
     }
 
     static func missing(_ p: HelperPermissions) -> [SetupPermission] { SetupPermission.allCases.filter { !$0.allowed(p) } }

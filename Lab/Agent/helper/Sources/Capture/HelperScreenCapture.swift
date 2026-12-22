@@ -1,8 +1,8 @@
 //
 //  HelperScreenCapture.swift
 //
-//  The whole display through ScreenCaptureKit, BGRA, complete frames only, with the overlay's window left out of
-//  the picture (`SCContentFilter(display:excludingWindows:)`) so marks never feed back into the stream.
+//  The whole display through ScreenCaptureKit, BGRA, complete frames only, with every window of the helper left out of
+//  the picture (the overlay, and a permission card that comes up during a test) so marks never feed back into the stream.
 //
 //  Origin: a trimmed copy of `StageScreenSource` (App/Stage/StageScreenSource.swift), the `.display` target, which
 //  cannot be compiled in: it logs through `CoordinatorController` and leans on Stage's share-window rules. What is
@@ -58,7 +58,13 @@ final class HelperScreenCapture: NSObject, PictureSource, SCStreamOutput, SCStre
             try? await Task.sleep(nanoseconds: 120_000_000)
             if attempt < 7, let again = try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true) { shareable = again }
         }
-        let filter = SCContentFilter(display: display, excludingWindows: excluded)
+        // Leave out the whole helper, not only the overlay: a permission card that comes up during a test is a window of
+        // its own and must not be in the recording either. Falls back to the overlay's window if macOS does not list us.
+        let all = try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
+        let ourselves = all?.applications.filter { $0.processID == getpid() } ?? []
+        let filter = ourselves.isEmpty
+            ? SCContentFilter(display: display, excludingWindows: excluded)
+            : SCContentFilter(display: display, excludingApplications: ourselves, exceptingWindows: [])
         let configuration = SCStreamConfiguration()
         let scale = max(1, CGFloat(filter.pointPixelScale))
         let size = VideoSizeRules.fit(width: Int(filter.contentRect.width * scale), height: Int(filter.contentRect.height * scale), maxDimension: maxDimension)

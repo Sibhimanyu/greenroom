@@ -34,7 +34,8 @@ enum LabLaneRules {
     }
 
     private static func talkApplies(_ e: LabEvent, device: String?) -> Bool {
-        guard let device else { return true }
+        // With no tester chosen the lane is the whole talk, which goes on after one machine drops out of it.
+        guard let device else { return e.payload.reason != LabEventRules.droppedReason }
         return e.device == nil || e.device == device
     }
 
@@ -71,11 +72,12 @@ enum LabLaneRules {
 
 /// What a moment is about: the colour of its tick on the timeline and the chips above the Moments list.
 enum LabMomentGroup: String, CaseIterable, Hashable {
-    case note, control, talk, problem, other
+    case note, tag, control, talk, problem, other
 
     var title: String {
         switch self {
         case .note: return "Notes"
+        case .tag: return "Tags"
         case .control: return "Control"
         case .talk: return "Talk"
         case .problem: return "Problems"
@@ -101,18 +103,34 @@ enum LabMomentGroup: String, CaseIterable, Hashable {
     }
 }
 
+/// The moment last jumped to. The playhead alone cannot tell it apart from its close neighbours.
+struct LabMomentAnchor: Equatable {
+    var ms: Int
+    /// The row that was clicked, when one was.
+    var itemID: String? = nil
+
+    /// Still watching it: between where the jump landed and just after the moment.
+    func holds(currentMs: Int) -> Bool { currentMs >= LabSeekRules.target(forMomentAt: ms) - 50 && currentMs <= ms + 500 }
+}
+
 enum LabSeekRules {
     /// A moment is watched from a little before it.
     static let leadMs = 1000
 
     static func target(forMomentAt ms: Int) -> Int { max(0, ms - leadMs) }
 
-    /// The moment before or after the playhead, as the time to seek to. While playing, "previous" steps back past the
-    /// moment that has only just started.
-    static func neighbour(momentsMs: [Int], currentMs: Int, forward: Bool, playing: Bool) -> Int? {
-        let targets = momentsMs.map(target(forMomentAt:)).sorted()
-        if forward { return targets.first { $0 > currentMs + 50 } }
-        return targets.last { $0 < currentMs - (playing ? 1500 : 50) }
+    /// The moment before or after the one being watched, as its own time (`target(forMomentAt:)` is where to seek).
+    /// Stepping is by the moments' times, not by seek targets: moments close together, or in the first second, share a
+    /// target. While playing, "previous" steps back past the moment that has only just started.
+    static func neighbour(momentsMs: [Int], currentMs: Int, anchor: LabMomentAnchor? = nil, forward: Bool, playing: Bool) -> Int? {
+        let at = momentsMs.sorted()
+        if let anchor, anchor.holds(currentMs: currentMs) {
+            return forward ? at.first { $0 > anchor.ms } : at.last { $0 < anchor.ms }
+        }
+        // Not jumped here: the playhead looks `leadMs` ahead, as the list's highlight does. At the very start nothing is past.
+        let here = currentMs > 0 ? currentMs + leadMs : -leadMs
+        if forward { return at.first { $0 > here + 50 } }
+        return at.last { $0 < here - (playing ? 1500 : 50) }
     }
 
     enum Key: Equatable { case playPause, skip(seconds: Int), moment(forward: Bool), back }
@@ -145,6 +163,17 @@ enum LabSeekRules {
     static func clipRange(aroundMs ms: Int, totalMs: Int) -> ClosedRange<Int>? {
         let from = max(0, min(ms, totalMs) - 10_000), to = min(totalMs, max(0, ms) + 20_000)
         return to > from ? from...to : nil
+    }
+}
+
+/// One edit of a name ends once: Return saves it, Esc drops it, and the focus the field loses as it goes adds nothing.
+struct LabRenameEdit {
+    private var finished = false
+
+    /// True the first time only.
+    mutating func finish() -> Bool {
+        defer { finished = true }
+        return !finished
     }
 }
 

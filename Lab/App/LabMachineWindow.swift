@@ -135,6 +135,9 @@ private struct LabMachineContent: View {
         guard let window else { return }
         let id = tile.id
         LabTalkKey.shared.register(window) { [id] }
+        LabMarkKeys.shared.register(window, fleet: fleet, captured: { [weak tile] in
+            MainActor.assumeIsolated { tile?.captured == true }
+        }) { .machine(id) }
     }
 
     private var controlWhy: String? {
@@ -159,17 +162,19 @@ private struct LabMachineContent: View {
     private func handle(_ press: KeyPress) -> KeyPress.Result {
         guard press.modifiers.subtracting([.capsLock, .numericPad, .function]).isEmpty else { return .ignored }
         let down = press.phase == .down
-        if press.key == .space {
+        let key = LabShortcuts.machineKey(press.key == .space ? " " : press.characters)
+        if key == .talk {
             if down { if away == nil { fleet.talkDown([tile.id], source: .key) } } else { fleet.talkUp(.key) }
             return .handled
         }
-        guard down else { return .ignored }
-        switch press.characters.lowercased() {
-        case "m": fleet.setMuted(!tile.muted, on: tile); return .handled
-        case "d": fleet.setDrawing(!tile.drawing, on: tile); return .handled
-        case "p": if tile.pointing || fleet.pointerBlockReason(for: tile) == nil { fleet.setPointing(!tile.pointing, on: tile) }; return .handled
-        default: return .ignored
+        guard down, let key else { return .ignored }
+        switch key {
+        case .listen: fleet.setMuted(!tile.muted, on: tile)
+        case .draw: fleet.setDrawing(!tile.drawing, on: tile)
+        case .pointer: if tile.pointing || fleet.pointerBlockReason(for: tile) == nil { fleet.setPointing(!tile.pointing, on: tile) }
+        case .talk: break
         }
+        return .handled
     }
 
     // MARK: Toolbar
@@ -243,9 +248,9 @@ private struct LabMachineContent: View {
             let fullWhy = named("Full screen", LabFullScreenRules.openBlockReason(name: tile.label, connected: tile.isConnected, hasScreen: tile.hasScreen, inControl: tile.inControl))
             Button { fleet.toggleFullScreen(tile, on: window?.screen) } label: { LabToolLabel("Full screen", "arrow.up.left.and.arrow.down.right") }
                 .unavailable(because: fullWhy).help(fullWhy ?? "Full screen (\u{2303}\u{2318}F)")
-                .keyboardShortcut("f", modifiers: [.control, .command])
+                .keyboardShortcut(LabShortcuts.fullScreen.keyboard)
             Button { showInspector.toggle() } label: { LabToolLabel("Inspector", "sidebar.right") }
-                .keyboardShortcut("i", modifiers: [.option, .command])
+                .keyboardShortcut(LabShortcuts.inspector.keyboard)
                 .help(showInspector ? "Hide the inspector (\u{2325}\u{2318}I)" : "Show the inspector: details, permissions, notes (\u{2325}\u{2318}I)")
         }
     }
@@ -445,6 +450,7 @@ struct LabMachineScreen: View {
                            wakeWhy: controls.hub.canWake(tile.id) ? nil : "\(tile.label) has not told this Mac its network address.",
                            wake: wake)
             if fleet.isTalking(toAnyOf: [tile.id]) { LabTalkPill(fleet: fleet) }
+            LabMarkPill(fleet: fleet)
             gazeNotice
             if let toast = controls.toast { LabToastView(toast: toast, ask: { controls.send(.askPermission($0.permission)) }) }
             if let denied = tile.deniedPermission {

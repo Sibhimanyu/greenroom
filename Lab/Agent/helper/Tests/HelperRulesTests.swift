@@ -280,16 +280,17 @@ final class HelperPairingCardRulesTests: XCTestCase {
     }
 
     func testWordsAreTheSpecsAndNeverShowControlCharacters() {
-        XCTAssertEqual(PairingCardRules.title(hostName: "Control room A"), "Pairing with Control room A")
-        XCTAssertEqual(PairingCardRules.title(hostName: "  \n "), "Pairing with the control room")
+        XCTAssertEqual(PairingCardRules.title, "Your observer wants to pair")
+        XCTAssertEqual(PairingCardRules.instruction(hostName: "Studio Mac"), "Tell them this code to pair with Studio Mac.")
+        XCTAssertEqual(PairingCardRules.instruction(hostName: "  \n "), "Tell them this code.")
         XCTAssertEqual(PairingCardRules.cleanHostName("A\u{7}B\nC"), "ABC")
         XCTAssertEqual(PairingCardRules.cleanHostName(String(repeating: "x", count: 200)).count, 60)
         XCTAssertEqual(PairingCardRules.pairedLine(hostName: "Sibhi's Mac"), "Paired with Sibhi's Mac")
         XCTAssertEqual(PairingCardRules.pairedLine(hostName: ""), "Paired")
         XCTAssertEqual(PairingCardRules.closedLine, "Pairing closed")
-        XCTAssertEqual(PairingCardRules.hint, "The observer types this code in Greenroom Lab.")
-        XCTAssertEqual(PairingCardRules.wrongCodeLine(triesLeft: 2), "That didn't match. 2 tries left.")
-        XCTAssertEqual(PairingCardRules.wrongCodeLine(triesLeft: 1), "That didn't match. 1 try left.")
+        XCTAssertEqual(PairingCardRules.hint, "Not expecting this? Do nothing.")
+        XCTAssertEqual(PairingCardRules.wrongCodeLine(triesLeft: 2), "That didn't match. Read it again. 2 tries left.")
+        XCTAssertEqual(PairingCardRules.wrongCodeLine(triesLeft: 1), "That didn't match. Read it again. 1 try left.")
     }
 
     func testTheCodeIsThreePlusThree() {
@@ -297,7 +298,7 @@ final class HelperPairingCardRulesTests: XCTestCase {
         XCTAssertEqual(PairingCardRules.codeGroups("004217").1, "217")
         XCTAssertNil(PairingCardRules.codeGroups("12345").1)
         XCTAssertEqual(PairingCardRules.groupedCode("004217"), "004 217")
-        XCTAssertEqual(PairingCardRules.codeFontSize, 56)
+        XCTAssertEqual(PairingCardRules.codeFontSize, 72)
     }
 
     func testCountdownTextAndRing() {
@@ -331,8 +332,8 @@ final class HelperPairingCardRulesTests: XCTestCase {
         XCTAssertEqual(PairingCardRules.apply(.closed, triesLeft: nil, to: paired).phase, .paired)
         XCTAssertEqual(PairingCardRules.apply(.closed, triesLeft: nil, to: card()).phase, .closed)
         XCTAssertEqual(PairingCardRules.apply(.wrongCode, triesLeft: 0, to: card()).phase, .closed, "no tries left is the window closing")
-        XCTAssertEqual(PairingCardRules.linger(.paired), 1.5)
-        XCTAssertEqual(PairingCardRules.linger(.closed), 2)
+        XCTAssertEqual(PairingCardRules.linger(.paired), 2)
+        XCTAssertEqual(PairingCardRules.linger(.closed), 3)
         XCTAssertNil(PairingCardRules.linger(.waiting))
     }
 }
@@ -370,7 +371,7 @@ final class HelperCardRulesTests: XCTestCase {
 
     func testIdentifyShowsTheCleanedNameForThreeSeconds() {
         XCTAssertEqual(IdentifyRules.seconds, 3)
-        XCTAssertEqual(IdentifyRules.nameFontSize, 34)
+        XCTAssertEqual(IdentifyRules.nameFontSize, 44)
         XCTAssertEqual(IdentifyRules.card(deviceName: "Lab\n-04", testerLabel: " Tester 2 "), IdentifyCard(deviceName: "Lab-04", testerLabel: "Tester 2"))
         XCTAssertEqual(IdentifyRules.card(deviceName: "  ", testerLabel: "").deviceName, "This device")
         XCTAssertEqual(IdentifyRules.card(deviceName: String(repeating: "n", count: 200), testerLabel: "").deviceName.count, 60)
@@ -486,6 +487,7 @@ final class HelperGazeRulesTests: XCTestCase {
         XCTAssertLessThan(GazeRules.centreDiameter(progress: 0.6), GazeRules.centreDiameter(progress: 0.3), "the centre shrinks as the dwell goes")
         XCTAssertEqual(GazeRules.counterLine(index: 3, total: 9, canSkip: false), "4 of 9")
         XCTAssertEqual(GazeRules.counterLine(index: 3, total: 9, canSkip: true), "4 of 9 \u{00B7} Esc to skip")
+        XCTAssertEqual(GazeRules.counterLine(index: 0, total: 9, canSkip: false, leadIn: true), "Look at the dot")
         XCTAssertEqual(GazeRules.doneLine, "Thanks, all done.")
         XCTAssertEqual(GazeRules.doneCardMs, 1200)
         XCTAssertEqual(GazeRules.dimMs, 200)

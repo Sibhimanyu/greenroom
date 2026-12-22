@@ -130,4 +130,38 @@ final class LabStartRulesTests: XCTestCase {
         let length = try await AVURLAsset(url: clip).load(.duration)
         XCTAssertEqual(length.seconds, 1.5, accuracy: 0.1)
     }
+
+    /// A device with a camera file and no screen file has a picture and no video composition: the clip is a movie.
+    func testACameraOnlyClipIsAMovie() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("lab-camera-clip-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let camera = dir.appendingPathComponent("camera.mp4")
+        let writer = try AVAssetWriter(outputURL: camera, fileType: .mp4)
+        let input = AVAssetWriterInput(mediaType: .video, outputSettings: [AVVideoCodecKey: AVVideoCodecType.h264,
+                                                                           AVVideoWidthKey: 160, AVVideoHeightKey: 90])
+        let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: nil)
+        writer.add(input)
+        XCTAssertTrue(writer.startWriting())
+        writer.startSession(atSourceTime: .zero)
+        var buffer: CVPixelBuffer?
+        CVPixelBufferCreate(nil, 160, 90, kCVPixelFormatType_32BGRA, nil, &buffer)
+        for i in 0..<60 {
+            while !input.isReadyForMoreMediaData { try await Task.sleep(nanoseconds: 5_000_000) }
+            XCTAssertTrue(adaptor.append(buffer!, withPresentationTime: CMTime(value: Int64(i), timescale: 30)))
+        }
+        input.markAsFinished()
+        await writer.finishWriting()
+
+        let device = LabTakeContents.DeviceTracks(folderName: "Mac 1", screenFile: nil, cameraFile: camera, micFile: nil, soundFile: nil)
+        let made = await LabPlayerComposition.build(device: device, control: nil)
+        let built = try XCTUnwrap(made)
+        XCTAssertNil(built.video)
+        XCTAssertTrue(LabClipExport.hasPicture(built.composition))
+        let clip = dir.appendingPathComponent("clip.mp4")
+        let saved = await LabClipExport.export(asset: built.composition, video: built.video, audio: nil, rangeMs: 500...1500, to: clip)
+        XCTAssertTrue(saved)
+        let tracks = try await AVURLAsset(url: clip).loadTracks(withMediaType: .video)
+        XCTAssertEqual(tracks.count, 1)
+    }
 }

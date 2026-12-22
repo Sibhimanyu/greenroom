@@ -32,25 +32,27 @@ enum SetupRender {
         code.pairing = PairingCard(code: "482913", hostName: "Control Room Mac", expiresAt: CardRender.now.addingTimeInterval(292))
         var done = waiting
         done.paired = true
-        return [
+        let light = [
             Shot(name: "tester-setup-none", snapshot: none),
             Shot(name: "tester-setup-partial", snapshot: partly),
             Shot(name: "tester-setup-optional", snapshot: optional),
             Shot(name: "tester-setup-pair", snapshot: waiting),
             Shot(name: "tester-setup-code", snapshot: code),
             Shot(name: "tester-setup-done", snapshot: done),
-            Shot(name: "tester-setup-partial-dark", snapshot: partly, dark: true),
         ]
+        return light + light.map { Shot(name: $0.name + "-dark", snapshot: $0.snapshot, dark: true) }
     }
 
     /// The one-permission cards, as `tester-ask-<permission>.png`.
     static func renderCards(to directory: URL) throws -> [URL] {
-        try SetupPermission.allCases.map { permission in
-            let host = NSHostingView(rootView: PermissionCardView(permission: permission).environment(\.colorScheme, .light))
-            guard let png = png(of: host, dark: false) else { throw NSError(domain: "SetupRender", code: 1, userInfo: [NSLocalizedDescriptionKey: "could not draw the card"]) }
-            let url = directory.appendingPathComponent("tester-ask-\(permission.wireName).png")
-            try png.write(to: url)
-            return url
+        try [false, true].flatMap { dark in
+            try SetupPermission.allCases.map { permission in
+                let host = NSHostingView(rootView: PermissionCardView(permission: permission).environment(\.colorScheme, dark ? .dark : .light))
+                guard let png = png(of: host, dark: dark) else { throw NSError(domain: "SetupRender", code: 1, userInfo: [NSLocalizedDescriptionKey: "could not draw the card"]) }
+                let url = directory.appendingPathComponent("tester-ask-\(permission.wireName)\(dark ? "-dark" : "").png")
+                try png.write(to: url)
+                return url
+            }
         }
     }
 

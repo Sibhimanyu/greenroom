@@ -28,23 +28,11 @@ One main window (the **Machines** grid and the **Sessions** tab, a switcher in t
 
 **Full screen** works while only viewing too. The bar at the top edge has Pointer, and, while viewing, Draw and Take control; in control, End control. Taking or ending control stays in full screen.
 
-**Talk.** Hold the Talk button, or hold the **right ⌥** key; a quick click on the button keeps talk on until the next click. Right ⌥ talks only once it has been held alone for a quarter of a second: any other key or a click makes it an ordinary chord, so special characters can still be typed, and nothing is swallowed.
+**Talk.** Hold the Talk button, or hold the **right ⌥** key; a quick click on the button keeps talk on until the next click. Right ⌥ talks only once it has been held alone for 0.4 seconds, and never while a text field has the cursor or a tester has the keyboard (in control, give the keyboard back first with ⌃⌥): any other key or a click makes it an ordinary chord, so special characters can still be typed, and nothing is swallowed.
 
 **Gaze calibration (Experimental).** Started per machine from the eye button or the card's menu, never by Record. One calibration covers every recording until it is turned off (inspector ▸ Turn off, or the card's menu) or Lab quits.
 
-**Keyboard:**
-
-| Action | Keys |
-|---|---|
-| Add machine | ⌘N |
-| Record all / Pause / Stop | ⌘R / ⌘P / ⌘. |
-| Talk | hold right ⌥ (main window: the selected machines, or all), or hold Space in a machine window |
-| Listen / Draw / Pointer in a machine window | M / D / P |
-| Full screen / Inspector | ⌃⌘F / ⌥⌘I |
-| Select several cards | ⌘-click, ⌘A |
-| Give the keyboard back while in control | press and release ⌃⌥, or click outside the screen |
-
-While a machine's keyboard is captured, keys go to the tester instead.
+**Keyboard:** every key is in [Keys](#keys), below.
 
 ## When something goes missing
 
@@ -63,47 +51,135 @@ While a machine's keyboard is captured, keys go to the tester instead.
 
 - **Left, the player.** A `GreenroomSegmented` switcher of the testers over the chosen device's screen with its camera inset. Below it, the transport: ±5 s, play, previous and next moment, the time, and menus for speed, Sound (which voices you hear) and Show (screen, camera, your pointer), then Save clip.
 - **The timeline**, under the transport: a time ruler and lanes sharing one playhead. Moments are ticks coloured by group (note, control, talk, problem, other), Clicks are the tester's own clicks (a burst of them is where they struggled), Speech, Mac sound and your pointer are bars. Press or drag to move, hover for detail.
-- **Keys** (not while a text field has the cursor): Space or K plays and pauses, J and L skip 5 s, ← and → jump to the previous and next moment, ⇧← and ⇧→ step 1 s, Esc or ⌘[ goes back.
+- **Keys** (not while a text field has the cursor): see [Keys](#keys), Session player.
 - **Right, the panel**, with `GreenroomUnderlineTabs` (the watch page is the one place DESIGN.md allows them): **Moments** (chips for Notes, Control, Talk and Problems, a types menu, rows that jump; a row can copy its line or save a clip), **Transcript** (when each side spoke), **Heatmaps**. The toolbar search narrows Moments and the timeline by their words.
 - **A clip** is 10 s before to 20 s after the moment, with the sounds that are on. Drawings and your pointer are not burned in.
 - **Heatmaps tab.** Type (Clicks, Pointer, Gaze **Experimental**), over the whole take. The heatmap draws over the player's picture, frozen at the start of the take, so the player becomes the heatmap view. Gaze shows its calibration accuracy in a line under the controls. **Export PNG**.
 - Toolbar: take menu, Rename (session or take; names only, no folder or file is renamed), Show in Finder, Export (clip, event log, or the session folder as a zip), Delete (to the Trash, with Undo).
 
+## Keys
+
+The single list of Lab's keys. It is generated from `Lab/App/LabShortcuts.swift`, which also feeds the menu bar and **Help ▸ Keyboard Shortcuts**; `LabShortcutsTests` fails when this differs. Change the code, then paste `LabShortcuts.markdown()` here.
+
+Rules: one key has one meaning in any one place. Lab never takes ⌘Q, ⌘W, ⌘M, ⌘H or ⌥⌘H. M is Listen, so a moment with no tag is 0. No key marks, listens or draws while a text field has the cursor. While the tester has the keyboard, menu keys go to the tester too. ⌘. typed into a dialog does not stop the recording (close the dialog with Esc).
+
+### Everywhere
+
+Right ⌥ does not talk while you type or a machine has your keyboard.
+
+| Keys | What it does |
+|---|---|
+| ⌘/ | Keyboard shortcuts |
+| ⌘N | Add a machine |
+| ⌘F | Search, in the main window |
+| Hold right ⌥ | Talk to the selected machines, or all |
+| ⌘, | Settings |
+
+### Recording
+
+Tags work while a take runs and you are not typing.
+
+| Keys | What it does |
+|---|---|
+| ⌘R | Record all machines |
+| ⌘P | Pause or resume |
+| ⌘. | Stop |
+| 1 2 3 4 | Tag this moment: Confused, Bug, Quote, Delight |
+| 0 | Mark a moment with no tag |
+
+### Machines grid
+
+| Keys | What it does |
+|---|---|
+| ← → ↑ ↓ | Move between machines |
+| ⇧← ⇧→ ⇧↑ ⇧↓ | Add to the selection |
+| ⌘A | Select all |
+| ↩ | Open its window |
+| Space | Quick Look |
+| Esc | Close Quick Look, then clear the selection |
+
+### Machine window
+
+While you control a machine, your keys go to it.
+
+| Keys | What it does |
+|---|---|
+| Hold Space | Talk to this machine |
+| M | Listen, or stop listening |
+| D | Draw on its screen |
+| P | Point at its screen |
+| ⌃⌘F | Full screen, in and out |
+| ⌥⌘I | Show or hide the inspector |
+| ⌃⌥ | In control: take your keyboard back |
+
+### While drawing
+
+| Keys | What it does |
+|---|---|
+| P H A E | Pen, highlighter, arrow, eraser |
+| V | Put the pen down |
+| ⌘Z | Undo |
+| Esc | Finish and clear the marks |
+
+### Full screen
+
+| Keys | What it does |
+|---|---|
+| Hold Esc | Leave full screen |
+| P | Point at its screen, while viewing |
+| D | Draw on its screen, while viewing |
+
+### Session player
+
+| Keys | What it does |
+|---|---|
+| Space or K | Play or pause |
+| J | Back 5 seconds |
+| L | Forward 5 seconds |
+| ← | Previous moment |
+| → | Next moment |
+| ⇧← or ⇧→ | Step 1 second |
+| ⌘[ or Esc | Back to Sessions |
+
 ## On the tester's screen
 
 Everything here is drawn by the helper on its overlay panel. It is non-activating and never takes focus. It is left out of the screen capture (`excludingWindows`), so none of it appears in the recording. Only one card at a time; a newer card replaces an older one with a crossfade.
 
-**The card** (shared by pairing, calibration and Identify): Glass, 14 pt radius (DESIGN.md `lg`), 32 pt padding, a maximum width of 420 pt, centred on the main display. At the top sits a small row: the Greenroom Lab icon at 20 pt and "Greenroom Lab" in secondary. It enters with a 200 ms fade and a rise from 98% scale, and leaves with a 150 ms fade. Reduce Motion: fades only.
+**The card** (shared by pairing, calibration and Identify): Glass, 14 pt radius (DESIGN.md `lg`), 32 pt padding, a maximum width of 420 pt, centred on the main display, everything on one centred column, with a dark wash (black at 42%) inside the glass so white text reads over a white window. At the top sits a small row: the Greenroom Lab icon at 20 pt and "Greenroom Lab" in secondary. It enters with a 200 ms fade and a rise from 98% scale, and leaves with a 150 ms fade. Reduce Motion: fades only.
 
 **Pairing card.**
 
 ```
      [icon] Greenroom Lab
 
-     Pairing with Lab Host (Sibhi's Mac)
+       Your observer wants to pair
+  Tell them this code to pair with Sibhi's Mac.
 
-          482  913
+                482  913
 
-     The observer types this code in
-     Greenroom Lab.                   ◔ 4:52
+     Not expecting this? Do nothing.   ◔ 4:52
 ```
 
-- The code is the hero: mono, 56 pt semibold, 3 + 3 digits with a wide gap, primary colour. It is never coloured or shown as dots.
+- The code is the hero: mono, 72 pt semibold (read aloud from a chair), 3 + 3 digits with a wide gap, primary colour. It is never coloured or shown as dots.
 - A thin countdown ring with the minutes left sits bottom-right.
-- **Wrong code:** the card shakes once (Reduce Motion: no shake), and "That didn't match. 2 tries left." appears in amber.
-- **Success:** the digits become a check and "Paired with Sibhi's Mac" for 1.5 s, then the card leaves.
-- **Closed** (tries used up, timed out or cancelled): "Pairing closed" for 2 s, then the card leaves.
+- **Wrong code:** the card shakes once (Reduce Motion: no shake), and "That didn't match. Read it again. 2 tries left." appears in amber.
+- **Success:** the digits become a check and "Paired with Sibhi's Mac", "You're all set." for 2 s, then the card leaves.
+- **Closed** (tries used up, timed out or cancelled): "Pairing closed", "Your observer can start again." for 3 s, then the card leaves.
 
 **Gaze calibration (Experimental).**
 
-1. **Intro card**, 3 s: "Gaze calibration", then "Look at each dot until it moves. Keep your head still. Takes about 15 seconds." with a 3-2-1 count, and "Esc to skip" in secondary.
-2. **Dots.** The whole screen dims (black at 70%, also left out of the capture) so the dot is the only thing to look at. A dot is a 28 pt lime fill with a 3 pt deep green ring, and a white centre point that shrinks over the dot's time on screen, to hold the eye. It moves to the next point with a 300 ms ease-in-out glide, never a jump. The order is centre, the four corners, then the four edge middles, each inset 8% from the screen edge. Small "4 of 9" text sits at the bottom centre.
+1. **Intro card**, 3 s: "Follow the dot", then "So your observer can see where you look. Look at each dot until it moves. Keep your head still. It takes about 15 seconds." with a 3-2-1 count, and "Esc to skip" in secondary.
+2. **Dots.** The whole screen dims (black at 70%, also left out of the capture) so the dot is the only thing to look at. A dot is a 28 pt lime fill with a 3 pt deep green ring, and a white centre point that shrinks over the dot's time on screen, to hold the eye. It moves to the next point with a 300 ms ease-in-out glide, never a jump. The order is centre, the four corners, then the four edge middles, each inset 8% from the screen edge. Small "4 of 9" text sits at the bottom centre ("Look at the dot" before the first one counts).
 3. **Done card**, 1.2 s: "Thanks, all done." The dim lifts in 200 ms.
 4. **Esc skips:** the dim lifts, and the observer's tile says "Ana skipped calibration".
 
-**Identify.** The card with the device's name in 34 pt semibold and its tester label under it, for 3 s, when the observer presses Identify. Used to find which laptop is which in the room.
+**Identify.** The card with the device's name in 44 pt bold, its tester label and "Your observer is finding this Mac." under it, for 3 s, when the observer presses Identify. Used to find which laptop is which in the room.
 
 **Being controlled.** Nothing is shown (owner decision, 2026-12-22). The tester cannot end control themselves; the observer does.
+
+**Permission card.** When a test needs a permission that is missing: the Lab icon, "Greenroom Lab needs your camera", one line of why, what to switch on, **Not now** / **Open Settings**. It never takes focus, and like every helper window it is left out of the capture.
+
+**Pointer.** A lime dot with a white edge and a thin dark one, a short trail, a ring where the observer clicks.
 
 **Marks.** As Greenroom draws them today, from the same painter, so a circle on the tester's screen looks exactly like the circle the observer drew. They are never in the recording's screen track; the event log has them.
 
@@ -113,7 +189,7 @@ Everything here is drawn by the helper on its overlay panel. It is non-activatin
 
 The one exception to "nothing on the tester's screen": a normal, focused window, only while there is something to set up, never during a session. A small header shows the three steps.
 
-1. **Allow.** "Allow Greenroom Lab on this Mac", one sentence why, and a row per permission with its symbol, one line of why and its state: Allow, "Waiting for System Settings…", or a green "✓ Allowed". **Allow all** walks camera, microphone, screen, accessibility, input monitoring, opening the System Settings pane only where a switch is needed, with the hint "Switch on Greenroom Lab Helper in System Settings, then come back." Camera, microphone and screen are required; the other two are marked Optional and have **Skip for now**. The helper restarts itself when macOS needs it to.
+1. **Allow.** "Allow Greenroom Lab on this Mac", one sentence why, and a row per permission with its symbol, one line of why and its state: Allow, "Waiting for Settings…", or a green "✓ Allowed". **Allow all** walks camera, microphone, screen, accessibility, input monitoring, opening the System Settings pane only where a switch is needed, with the hint "Switch on Greenroom Lab Helper in System Settings, then come back." Camera, microphone and screen are required; the other two are marked Optional and have **Skip for now**. The helper restarts itself when macOS needs it to.
 2. **Pair.** "Now pair this Mac", naming the button to press in Greenroom Lab, a small picture of it, and "This Mac appears as: <name>" with Edit. The code is shown large in this window.
 3. **Ready.** "This Mac is ready." It closes by itself after 5 s.
 

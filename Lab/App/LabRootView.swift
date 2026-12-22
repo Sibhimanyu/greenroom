@@ -22,8 +22,8 @@ struct LabRootView: View {
             }
         }
         .overlay(alignment: .bottom) { undoBar }
-        .overlay(alignment: .top) { LabTalkPill(fleet: fleet).padding(.top, 8) }
-        .onChange(of: window) { _, new in registerTalkKey(new) }
+        .overlay(alignment: .top) { VStack(spacing: 6) { LabTalkPill(fleet: fleet); if model.tab != .machines { LabMarkPill(fleet: fleet) } }.padding(.top, 8) }
+        .onChange(of: window) { _, new in registerTalkKey(new); registerMarkKeys(new) }
         .frame(minWidth: 960, minHeight: 620)
         .toolbar { toolbar }
         .navigationTitle("Greenroom Lab")
@@ -35,6 +35,14 @@ struct LabRootView: View {
                 HStack { Spacer(); Button("Done") { model.showingGuide = false }.keyboardShortcut(.defaultAction) }.padding(16)
             }
             .frame(width: 520)
+        }
+    }
+
+    /// 1 to 4 and 0 in the main window mean the selected machines, or every recorded one.
+    private func registerMarkKeys(_ window: NSWindow?) {
+        guard let window else { return }
+        LabMarkKeys.shared.register(window, fleet: fleet) { [weak model] in
+            MainActor.assumeIsolated { .grid(model?.tab == .machines ? model?.selection ?? [] : []) }
         }
     }
 
@@ -135,11 +143,13 @@ struct LabToolbarSearch: View {
             }
             .padding(.horizontal, 8)
             .frame(width: 180)
+            // ⌘F again, with the field open but not typed into.
+            .background { Button("") { focused = true }.keyboardShortcut(LabShortcuts.search.keyboard).opacity(0).accessibilityHidden(true) }
             .onAppear { focused = true }
             .onChange(of: focused) { _, now in if !now, text.isEmpty { open = false } }
         } else {
             Button { open = true } label: { Label(label, systemImage: "magnifyingglass") }
-                .keyboardShortcut("f").help("\(label) (\u{2318}F)")
+                .keyboardShortcut(LabShortcuts.search.keyboard).help("\(label) (\(LabShortcuts.search.keys))")
         }
     }
 

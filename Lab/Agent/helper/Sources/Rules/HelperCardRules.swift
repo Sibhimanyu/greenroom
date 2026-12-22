@@ -36,7 +36,9 @@ enum CardRules {
     /// Colours as 0xRRGGBB (alpha separate). Card text is white on dark glass.
     enum Palette {
         static let lime = 0x78C000, deep = 0x00401C, amber = 0xF0B24A, white = 0xFFFFFF
-        static let secondaryAlpha = 0.67, ringTrackAlpha = 0.16
+        static let secondaryAlpha = 0.8, ringTrackAlpha = 0.18
+        /// A dark wash inside the glass, so white words stay readable over a white window behind.
+        static let scrimAlpha = 0.42
     }
 
     enum Motion {
@@ -86,8 +88,9 @@ struct IdentifyCard: Equatable {
 
 enum IdentifyRules {
     static let seconds: TimeInterval = 3
-    static let nameFontSize: CGFloat = 34
-    static let labelFontSize: CGFloat = 15
+    static let nameFontSize: CGFloat = 44
+    static let labelFontSize: CGFloat = 17
+    static let note = "Your observer is finding this Mac."
 
     static func card(deviceName: String, testerLabel: String) -> IdentifyCard {
         let name = CardRules.clean(deviceName)

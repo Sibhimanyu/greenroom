@@ -160,6 +160,42 @@ final class LabLiveModelTests: XCTestCase {
         try await finishStopping(fleet)
     }
 
+    func testMarkingWritesNotesAndUndoTakesThemBack() async throws {
+        let fleet = room()
+        fleet.tiles[0].link = .connected
+        fleet.tiles[1].link = .connected
+        XCTAssertNil(fleet.mark(.bug, scope: .grid([])), "nothing records")
+        fleet.record(["d1", "d2"])
+        let folder = store.folder(try XCTUnwrap(fleet.session).folderName)
+        let take = LabTakeFiles.takeURL(name: try XCTUnwrap(fleet.takeName), in: folder)
+
+        let everyone = try XCTUnwrap(fleet.mark(.confused, scope: .grid([])))
+        XCTAssertEqual(everyone.noteIDs.count, 1)
+        XCTAssertTrue(everyone.text.contains("all machines"))
+        XCTAssertNil(fleet.mark(.bug, scope: .machine("d3")))
+        let one = try XCTUnwrap(fleet.mark(.bug, scope: .machine("d2")))
+        XCTAssertEqual(fleet.notes(about: fleet.tiles[1]).count, 2)
+        XCTAssertTrue(fleet.addWords("button does nothing", to: one))
+        XCTAssertEqual(ScreenroomNotesFile.load(in: folder).map(\.text), ["", "button does nothing"])
+
+        fleet.undoMark()
+        XCTAssertNil(fleet.lastMark)
+        XCTAssertEqual(ScreenroomNotesFile.load(in: folder).count, 1)
+        XCTAssertEqual(fleet.takeNotes.count, 1)
+        XCTAssertFalse(LabEventStore.load(for: take).contains { one.eventIDs.contains($0.id) })
+        XCTAssertFalse(fleet.addWords("late", to: one))
+
+        let late = try XCTUnwrap(fleet.mark(.quote, scope: .grid(["d1"])))
+        fleet.undoMark(now: late.markedAt.addingTimeInterval(6))
+        XCTAssertEqual(fleet.takeNotes.count, 2, "past the window it stays")
+        fleet.stop()
+        XCTAssertNil(fleet.lastMark)
+        try await finishStopping(fleet)
+        let events = LabEventStore.load(for: take)
+        XCTAssertEqual(events.filter { $0.kind == .note }.count, 2)
+        XCTAssertEqual(LabNotesFile.marks(in: folder).values.map(\.tag).sorted { $0.rawValue < $1.rawValue }, [.confused, .quote])
+    }
+
     func testFiveMachinesCannotBeRecordedTogether() {
         let fleet = room()
         fleet.tiles.forEach { $0.link = .connected }

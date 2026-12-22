@@ -76,7 +76,7 @@ enum LabReportHTML {
         var out = """
         <section class="take">
         <div class="take-head"><h2>\(escape(take.title))</h2><p>\(escape(facts.joined(separator: " \u{00B7} ")))</p></div>
-        \(strip(take.counts))
+        \(strip(take.counts, tags: take.noteGroups.filter { $0.tag != nil }))
 
         """
         if take.machines.count > 1 { out += machineTable(take.machines) }
@@ -89,7 +89,13 @@ enum LabReportHTML {
 
         out += "<div class=\"block\">\n" + eyebrow("Notes")
         if take.notes.isEmpty { out += "<p class=\"empty\">No notes were written in this take.</p>\n" }
-        else { out += "<ol class=\"notes\">\n" + take.notes.map(note).joined() + "</ol>\n" }
+        else if take.notes.allSatisfy({ $0.mark == nil }) { out += "<ol class=\"notes\">\n" + take.notes.map(note).joined() + "</ol>\n" }
+        else {
+            for g in take.noteGroups {
+                out += "<div class=\"tagged\"><h4>\(g.tag.map(dot) ?? "")\(escape(g.name)) <span>\(g.notes.count)</span></h4>\n"
+                out += "<ol class=\"notes\">\n" + g.notes.map(note).joined() + "</ol></div>\n"
+            }
+        }
         out += "</div>\n"
 
         let mapped = take.machines.filter { $0.clickMap != nil || $0.pointerMap != nil }
@@ -130,7 +136,9 @@ enum LabReportHTML {
         return out + "</section>\n"
     }
 
-    private static func strip(_ c: LabReportCounts) -> String {
+    private static func dot(_ tag: LabTag) -> String { "<i class=\"dot \(tag.rawValue)\"></i>" }
+
+    private static func strip(_ c: LabReportCounts, tags: [LabReportNoteGroup]) -> String {
         let tiles: [(Int, String, String, Bool)] = [
             (c.notes, "Note", "Notes", false), (c.takeovers, "Control takeover", "Control takeovers", false),
             (c.talkBacks, "Talk-back", "Talk-backs", false), (c.problems, "Problem", "Problems", c.problems > 0),
@@ -138,7 +146,9 @@ enum LabReportHTML {
         ]
         return "<ul class=\"strip\">" + tiles.map { n, one, many, warn in
             "<li\(warn ? " class=\"warn\"" : "")><strong>\(n)</strong><span>\(n == 1 ? one : many)</span></li>"
-        }.joined() + "</ul>"
+        }.joined() + (tags.isEmpty ? "" : "<li class=\"tags\">" + tags.map {
+            "<span>\($0.tag.map(dot) ?? "")\(escape($0.name)) <b>\($0.notes.count)</b></span>"
+        }.joined() + "</li>") + "</ul>"
     }
 
     private static func machineTable(_ machines: [LabReportMachine]) -> String {
@@ -154,7 +164,7 @@ enum LabReportHTML {
     private static func note(_ n: LabReportNote) -> String {
         var out = "<li><div class=\"when\"><time>\(clock(n.ms))</time>"
         if let t = n.tester { out += "<span class=\"chip\">\(escape(t))</span>" }
-        out += "</div><div class=\"what\"><p>\(escape(n.text))</p>"
+        out += "</div><div class=\"what\">" + (n.text.isEmpty ? "<p class=\"bare\">No words added.</p>" : "<p>\(escape(n.text))</p>")
         if !n.stills.isEmpty {
             out += "<div class=\"stills\(n.stills.count > 1 ? " many" : "")\">"
             out += n.stills.map { s in
@@ -217,6 +227,15 @@ enum LabReportHTML {
     th{font-size:12.5px;font-weight:600}
     td{color:var(--ink);font-variant-numeric:tabular-nums}
     td.warn{color:var(--net-text);font-weight:700}
+    .strip li.tags{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:8px 24px;border-left:0;border-top:1px solid var(--line);padding:12px 16px}
+    .strip li.tags span{display:inline;margin:0;font-size:14.5px;color:var(--ink)}
+    .strip li.tags b{font-weight:800;margin-left:2px;font-variant-numeric:tabular-nums}
+    .dot{display:inline-block;width:8px;height:8px;border-radius:999px;margin-right:8px;background:#98A2B3}
+    .dot.confused{background:#B9770E}.dot.bug{background:#B42318}.dot.quote{background:var(--ink)}.dot.delight{background:var(--brand-green)}
+    .tagged h4{margin:0 0 12px}
+    .tagged+.tagged h4{margin-top:24px}
+    .tagged h4 span{font-weight:500;color:var(--body);margin-left:4px}
+    .what p.bare{color:var(--body)}
     .block{margin-top:40px}
     .block>.eyebrow{border-bottom:1px solid var(--line);padding-bottom:8px;margin-bottom:16px}
     .hint,.empty{font-size:14.5px;margin-bottom:12px}
@@ -269,6 +288,7 @@ enum LabReportHTML {
       .block{margin-top:24px}
       .strip,.notes>li,figure,.maps,tr,.group li,.transcript li{break-inside:avoid}
       h2,h3,h4,h5,.take-head,.hint,summary{break-after:avoid}
+      .strip li.tags{break-inside:avoid}
       .stills{max-width:105mm}.stills.many{max-width:none}
       details{border:0;padding:0}
       summary{display:none}

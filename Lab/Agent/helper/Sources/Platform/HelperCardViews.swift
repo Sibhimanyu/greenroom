@@ -5,8 +5,10 @@
 //  `HelperCardPresenter`'s; this is only the content, so it can also be drawn off-screen (`HelperCardRender`) for review.
 //  Layout from docs/specs/lab-ux.md "On the tester's screen" and the approved mockup (.context/artifacts/lab-ux-mockup).
 //
-//  Always the dark colour scheme: the card is dark glass with white text whatever the system appearance. Lime only as a
+//  Always the dark colour scheme: the card is dark glass with white text whatever the system appearance, and a dark wash
+//  inside it so the words stay readable over a white window. Everything is centred on one column, 8 pt grid. Lime only as a
 //  fill (the ring, the check glyph), amber for the one line that is about something going wrong.
+//  Reduce Motion: no rolling digits.
 //
 import SwiftUI
 
@@ -26,12 +28,13 @@ struct TesterCardView: View {
     var card: TesterCard
     var width: CGFloat = CardRules.maxWidth
     var clock: CardClock = .live
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private typealias P = CardRules.Palette
     private var secondary: Color { Color(rgb: P.white, alpha: P.secondaryAlpha) }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        VStack(spacing: 0) {
             brandRow
             switch card {
             case .pairing(let p): pairing(p)
@@ -40,12 +43,14 @@ struct TesterCardView: View {
             case .calibrationDone: done
             }
         }
+        .multilineTextAlignment(.center)
         .padding(CardRules.padding)
-        .frame(width: width, alignment: .leading)
+        .frame(width: width)
+        .background(RoundedRectangle(cornerRadius: CardRules.cornerRadius).fill(Color.black.opacity(P.scrimAlpha)))
         .environment(\.colorScheme, .dark)
     }
 
-    // MARK: Brand row
+    // MARK: Parts
 
     private var brandRow: some View {
         HStack(spacing: 8) {
@@ -53,51 +58,68 @@ struct TesterCardView: View {
                 .resizable().interpolation(.high)
                 .frame(width: CardRules.iconSize, height: CardRules.iconSize)
                 .accessibilityHidden(true)
-            Text(CardRules.brandName).font(.system(size: 12)).foregroundStyle(secondary)
+            Text(CardRules.brandName).font(.system(size: 13, weight: .medium)).foregroundStyle(secondary)
         }
+    }
+
+    private func title(_ text: String) -> some View {
+        Text(text).font(.system(size: 20, weight: .semibold)).foregroundStyle(.primary)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    private func line(_ text: String, size: CGFloat = 15) -> some View {
+        Text(text).font(.system(size: size)).foregroundStyle(secondary)
+            .fixedSize(horizontal: false, vertical: true)
     }
 
     // MARK: Pairing
 
+    /// The waiting layout sets the card's height; "Paired" and "Pairing closed" sit in the middle of the same space,
+    /// so the card does not jump when the window ends.
     private func pairing(_ p: PairingCard) -> some View {
         let waiting = p.phase == .waiting
-        return VStack(alignment: .leading, spacing: 0) {
-            Text(titleLine(p))
-                .font(.system(size: 15, weight: .semibold)).foregroundStyle(.primary)
-                .lineLimit(2)
-                .padding(.top, 14)
-                .animation(.easeInOut(duration: 0.2), value: p.phase)
-            ZStack {
-                codeRow(p).opacity(waiting ? 1 : 0)
-                if p.phase == .paired {
-                    Image(systemName: "checkmark.circle.fill").font(.system(size: 52)).foregroundStyle(Color(rgb: P.lime))
-                        .accessibilityLabel("Paired")
-                } else if p.phase == .closed {
-                    Image(systemName: "xmark.circle").font(.system(size: 52, weight: .light)).foregroundStyle(secondary)
-                        .accessibilityHidden(true)
-                }
-            }
-            .frame(maxWidth: .infinity)
-            .frame(height: PairingCardRules.codeFontSize * 1.25)
-            .padding(.top, 10)
-            .animation(.easeInOut(duration: 0.2), value: p.phase)
+        return ZStack {
+            waitingBody(p).opacity(waiting ? 1 : 0).accessibilityHidden(!waiting)
+            if !waiting { endedBody(p) }
+        }
+        .padding(.top, 16)
+        .animation(.easeInOut(duration: 0.2), value: p.phase)
+    }
+
+    private func waitingBody(_ p: PairingCard) -> some View {
+        VStack(spacing: 0) {
+            title(PairingCardRules.title)
+            line(PairingCardRules.instruction(hostName: p.hostName)).padding(.top, 8)
+            codeRow(p).padding(.top, 16)
             // The amber line has its place whether or not it is showing, so the card does not change height when it appears.
             Text(p.triesLeft.map(PairingCardRules.wrongCodeLine) ?? " ")
-                .font(.system(size: 13)).foregroundStyle(Color(rgb: P.amber))
-                .opacity(p.triesLeft != nil && waiting ? 1 : 0)
-                .frame(maxWidth: .infinity)
-                .padding(.top, 6)
+                .font(.system(size: 13, weight: .medium)).foregroundStyle(Color(rgb: P.amber))
+                .fixedSize(horizontal: false, vertical: true)
+                .opacity(p.triesLeft != nil ? 1 : 0)
+                .padding(.top, 4)
                 .animation(.easeInOut(duration: 0.15), value: p.triesLeft)
-            footer(p).opacity(waiting ? 1 : 0).padding(.top, 10)
+            HStack(spacing: 12) {
+                line(PairingCardRules.hint, size: 13)
+                Spacer(minLength: 0)
+                countdown(p)
+            }
+            .padding(.top, 16)
         }
     }
 
-    private func titleLine(_ p: PairingCard) -> String {
-        switch p.phase {
-        case .waiting: PairingCardRules.title(hostName: p.hostName)
-        case .paired: PairingCardRules.pairedLine(hostName: p.hostName)
-        case .closed: PairingCardRules.closedLine
+    private func endedBody(_ p: PairingCard) -> some View {
+        let paired = p.phase == .paired
+        return VStack(spacing: 8) {
+            Image(systemName: paired ? "checkmark.circle.fill" : "xmark.circle")
+                .font(.system(size: 56, weight: paired ? .regular : .light))
+                .foregroundStyle(paired ? Color(rgb: P.lime) : secondary)
+                .accessibilityHidden(true)
+                .padding(.bottom, 8)
+            title(paired ? PairingCardRules.pairedLine(hostName: p.hostName) : PairingCardRules.closedLine)
+            line(paired ? PairingCardRules.pairedNote : PairingCardRules.closedNote)
         }
+        .accessibilityElement(children: .combine)
     }
 
     private func codeRow(_ p: PairingCard) -> some View {
@@ -107,19 +129,10 @@ struct TesterCardView: View {
             Text(a)
             if let b { Text(b) }
         }
-        .font(font).tracking(3).foregroundStyle(.primary)     // primary: the code is never coloured
+        .font(font).tracking(2).foregroundStyle(.primary)     // primary: the code is never coloured
         .lineLimit(1).minimumScaleFactor(0.5)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Pairing code \(p.code.map(String.init).joined(separator: " "))")
-    }
-
-    private func footer(_ p: PairingCard) -> some View {
-        HStack(alignment: .center, spacing: 12) {
-            Text(PairingCardRules.hint).font(.system(size: 12.5)).foregroundStyle(secondary)
-                .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 0)
-            countdown(p)
-        }
     }
 
     @ViewBuilder private func countdown(_ p: PairingCard) -> some View {
@@ -134,13 +147,13 @@ struct TesterCardView: View {
     private func ring(_ p: PairingCard, now: Date) -> some View {
         let left = PairingCardRules.secondsLeft(expiresAt: p.expiresAt, now: now)
         let fraction = PairingCardRules.ringFraction(secondsLeft: left, windowSeconds: p.windowSeconds)
-        return HStack(spacing: 7) {
+        return HStack(spacing: 8) {
             ZStack {
-                Circle().stroke(Color(rgb: P.white, alpha: P.ringTrackAlpha), lineWidth: 2)
-                Circle().trim(from: 0, to: fraction).stroke(Color(rgb: P.lime), style: StrokeStyle(lineWidth: 2, lineCap: .round)).rotationEffect(.degrees(-90))
+                Circle().stroke(Color(rgb: P.white, alpha: P.ringTrackAlpha), lineWidth: 2.5)
+                Circle().trim(from: 0, to: fraction).stroke(Color(rgb: P.lime), style: StrokeStyle(lineWidth: 2.5, lineCap: .round)).rotationEffect(.degrees(-90))
             }
-            .frame(width: 18, height: 18)
-            Text(PairingCardRules.countdown(secondsLeft: left)).font(.system(size: 12.5, weight: .medium).monospacedDigit()).foregroundStyle(secondary)
+            .frame(width: 16, height: 16)
+            Text(PairingCardRules.countdown(secondsLeft: left)).font(.system(size: 13, weight: .medium).monospacedDigit()).foregroundStyle(secondary)
         }
         .fixedSize()
         .accessibilityElement(children: .ignore)
@@ -150,44 +163,42 @@ struct TesterCardView: View {
     // MARK: Identify
 
     private func identify(_ i: IdentifyCard) -> some View {
-        VStack(spacing: 2) {
+        VStack(spacing: 4) {
             Text(i.deviceName)
-                .font(.system(size: IdentifyRules.nameFontSize, weight: .semibold)).foregroundStyle(.primary)
-                .lineLimit(2).minimumScaleFactor(0.6).multilineTextAlignment(.center)
+                .font(.system(size: IdentifyRules.nameFontSize, weight: .bold)).foregroundStyle(.primary)
+                .lineLimit(2).minimumScaleFactor(0.6)
             if !i.testerLabel.isEmpty {
-                Text(i.testerLabel).font(.system(size: IdentifyRules.labelFontSize)).foregroundStyle(secondary)
+                Text(i.testerLabel).font(.system(size: IdentifyRules.labelFontSize, weight: .medium)).foregroundStyle(.primary)
             }
+            line(IdentifyRules.note, size: 13).padding(.top, 12)
         }
-        .frame(maxWidth: .infinity)
-        .padding(.top, 18)
-        .padding(.bottom, 6)
+        .padding(.top, 16)
         .accessibilityElement(children: .combine)
     }
 
     // MARK: Gaze calibration
 
     private func intro(_ c: CalibrationIntroCard) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text(GazeRules.introTitle).font(.system(size: 15, weight: .semibold)).foregroundStyle(.primary).padding(.top, 14)
-            Text(GazeRules.introBody).font(.system(size: 13)).foregroundStyle(secondary).fixedSize(horizontal: false, vertical: true).padding(.top, 4)
+        VStack(spacing: 0) {
+            title(GazeRules.introTitle).padding(.top, 16)
+            line(GazeRules.introBody).padding(.top, 8)
             Text("\(c.secondsLeft)")
-                .font(.system(size: 56, weight: .semibold, design: .monospaced)).foregroundStyle(.primary)
-                .contentTransition(.numericText(countsDown: true))
-                .animation(.easeInOut(duration: 0.2), value: c.secondsLeft)
-                .frame(maxWidth: .infinity).padding(.top, 12)
+                .font(.system(size: 64, weight: .semibold, design: .monospaced)).foregroundStyle(.primary)
+                .contentTransition(reduceMotion ? .identity : .numericText(countsDown: true))
+                .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: c.secondsLeft)
+                .padding(.top, 16)
                 .accessibilityLabel("Starting in \(c.secondsLeft)")
-            Text(c.canSkip ? GazeRules.skipHint : " ").font(.system(size: 12)).foregroundStyle(secondary)
-                .frame(maxWidth: .infinity).padding(.top, 8)
-                .opacity(c.canSkip ? 1 : 0)
+            // Kept in the layout when Esc cannot be heard, so the card is one height.
+            line(c.canSkip ? GazeRules.skipHint : " ", size: 13).padding(.top, 8).opacity(c.canSkip ? 1 : 0)
         }
     }
 
     private var done: some View {
-        VStack(spacing: 10) {
-            Image(systemName: "checkmark.circle.fill").font(.system(size: 40)).foregroundStyle(Color(rgb: P.lime)).accessibilityHidden(true)
-            Text(GazeRules.doneLine).font(.system(size: 20, weight: .semibold)).foregroundStyle(.primary)
+        VStack(spacing: 12) {
+            Image(systemName: "checkmark.circle.fill").font(.system(size: 48)).foregroundStyle(Color(rgb: P.lime)).accessibilityHidden(true)
+            title(GazeRules.doneLine)
         }
-        .frame(maxWidth: .infinity).padding(.top, 20).padding(.bottom, 4)
+        .padding(.top, 24)
         .accessibilityElement(children: .combine)
     }
 }

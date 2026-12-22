@@ -9,14 +9,15 @@ final class HelperCardTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: dir) }
         _ = NSApplication.shared
         let files = try CardRender.renderAll(to: dir)
-        XCTAssertEqual(files.count, CardRender.shots.count)
-        XCTAssertGreaterThanOrEqual(files.count, 8)
+        XCTAssertEqual(files.count, CardRender.shots.count * CardRender.screens.count)
+        XCTAssertEqual(CardRender.screens.count, 4, "1440x900 and 3024x1964, light and dark")
         for url in files {
             let data = try Data(contentsOf: url)
-            XCTAssertGreaterThan(data.count, 50_000, url.lastPathComponent)
+            XCTAssertGreaterThan(data.count, 20_000, url.lastPathComponent)
             let rep = try XCTUnwrap(NSBitmapImageRep(data: data))
-            XCTAssertEqual(rep.pixelsWide, 2880)
-            XCTAssertEqual(rep.pixelsHigh, 1800)
+            let big = url.lastPathComponent.contains("3024x1964")
+            XCTAssertEqual(rep.pixelsWide, big ? 3024 : 1440)
+            XCTAssertEqual(rep.pixelsHigh, big ? 1964 : 900)
         }
     }
 

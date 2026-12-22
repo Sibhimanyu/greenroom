@@ -172,7 +172,7 @@ private final class SyntheticOverlay: OverlayPresenting {
                 SelftestReport.emit(["event": "pairing.update", "phase": String(describing: p.phase), "tries_left": p.triesLeft ?? -1, "shakes": p.shakes])
             } else {
                 SelftestReport.emit(["event": "pairing.show", "code": p.code, "host_name": p.hostName, "expires_at": Int(p.expiresAt.timeIntervalSince1970),
-                                     "title": PairingCardRules.title(hostName: p.hostName), "grouped": PairingCardRules.groupedCode(p.code),
+                                     "title": PairingCardRules.title, "grouped": PairingCardRules.groupedCode(p.code),
                                      "frame": [Double(frame.origin.x), Double(frame.origin.y), Double(frame.width), Double(frame.height)]])
             }
         case .identify(let i): SelftestReport.emit(["event": "identify.show", "device": i.deviceName, "label": i.testerLabel])

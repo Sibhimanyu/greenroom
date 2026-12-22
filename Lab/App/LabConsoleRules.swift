@@ -63,6 +63,17 @@ enum LabConsoleRules {
     static func markerFileName(takeName: String) -> String { "\(takeName).mp4" }
 }
 
+/// A mark just made: what the pill says, and what Undo and the words typed after need.
+struct LabMarkReceipt: Equatable, Identifiable {
+    let id = UUID()
+    var mark: LabNoteMark
+    var text: String
+    var ms: Int
+    var markedAt: Date
+    var noteIDs = Set<UUID>()
+    var eventIDs = Set<String>()
+}
+
 enum LabNoteRules {
     static let startRecordingReason = "Notes are stamped on the take clock. Start recording first."
 

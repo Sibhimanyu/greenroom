@@ -90,14 +90,16 @@ enum GazeRules {
 
     // MARK: Words
 
-    static let introTitle = "Gaze calibration"
-    static let introBody = "Look at each dot until it moves. Keep your head still. Takes about 15 seconds."
+    static let introTitle = "Follow the dot"
+    static let introBody = "So your observer can see where you look.\nLook at each dot until it moves. Keep your head still.\nIt takes about 15 seconds."
+    /// Under the first dot, before it counts.
+    static let leadInLine = "Look at the dot"
     static let skipHint = "Esc to skip"
     static let doneLine = "Thanks, all done."
 
     /// "4 of 9", with the Esc hint when Esc works.
-    static func counterLine(index: Int, total: Int, canSkip: Bool) -> String {
-        "\(index + 1) of \(total)" + (canSkip ? " \u{00B7} \(skipHint)" : "")
+    static func counterLine(index: Int, total: Int, canSkip: Bool, leadIn: Bool = false) -> String {
+        (leadIn ? leadInLine : "\(index + 1) of \(total)") + (canSkip ? " \u{00B7} \(skipHint)" : "")
     }
 }
 

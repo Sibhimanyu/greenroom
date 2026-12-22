@@ -62,6 +62,6 @@ final class HelperSetupRulesTests: XCTestCase {
         XCTAssertNil(SetupRules.cleanName("   ", current: "x"))
         XCTAssertNil(SetupRules.cleanName("x", current: "x"))
         XCTAssertEqual(SetupRules.cleanName(String(repeating: "a", count: 90), current: "")?.count, 60)
-        XCTAssertEqual(SetupRules.pairInstruction(deviceName: "Lab-04"), "On the control-room Mac, open Greenroom Lab, press + Add machine, then Pair next to \u{201C}Lab-04\u{201D}.")
+        XCTAssertEqual(SetupRules.pairInstruction(deviceName: "Lab-04"), "Ask your observer to open Greenroom Lab, press + Add machine, then Pair next to \u{201C}Lab-04\u{201D}.")
     }
 }

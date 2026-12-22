@@ -92,8 +92,14 @@ enum LabPlayerComposition {
 
 /// Part of the player's composition as a file: an .mp4, or an .m4a when there is only sound.
 enum LabClipExport {
+    /// A camera on its own has a picture and no video composition.
+    static func hasPicture(_ asset: AVAsset) -> Bool {
+        (asset as? AVComposition)?.tracks.contains { $0.mediaType == .video } ?? false
+    }
+
     static func export(asset: AVAsset, video: AVVideoComposition?, audio: AVAudioMix?, rangeMs: ClosedRange<Int>, to url: URL) async -> Bool {
-        let preset = video != nil ? AVAssetExportPresetHighestQuality : AVAssetExportPresetAppleM4A
+        let picture = video != nil || hasPicture(asset)
+        let preset = picture ? AVAssetExportPresetHighestQuality : AVAssetExportPresetAppleM4A
         guard let session = AVAssetExportSession(asset: asset, presetName: preset) else { return false }
         session.videoComposition = video
         session.audioMix = audio
@@ -102,7 +108,7 @@ enum LabClipExport {
         // The person already agreed to replace a file of this name.
         try? FileManager.default.removeItem(at: url)
         session.outputURL = url
-        session.outputFileType = video != nil ? .mp4 : .m4a
+        session.outputFileType = picture ? .mp4 : .m4a
         await session.export()
         return session.status == .completed
     }

@@ -277,7 +277,11 @@ final class LabControlRoomModel: ObservableObject {
 
     /// One per paired machine, in pairing order.
     @Published private(set) var tiles: [LabTile] = []
-    @Published private(set) var state: LabTakeState = .idle
+    @Published private(set) var state: LabTakeState = .idle {
+        didSet { if let words = LabAnnounce.recording(from: oldValue, to: state) { announce(words) } }
+    }
+    /// What VoiceOver is told. Tests listen here.
+    var announce: (String) -> Void = { LabAnnounce.post($0) }
     @Published private(set) var clockMs = 0
     @Published private(set) var takeName: String?
     @Published private(set) var takes: [String] = []
@@ -291,6 +295,10 @@ final class LabControlRoomModel: ObservableObject {
     /// A take has been saved: its name, its session folder and the recorded device folder names (the app writes it down).
     var onTakeSaved: ((String, URL, [String]) -> Void)?
     @Published private(set) var takeNotes: [ScreenroomNote] = []
+    /// The tags of this take's notes (`LabTagRules`).
+    @Published private(set) var takeMarks: [UUID: LabNoteMark] = [:]
+    /// The mark just made, while it can still be undone.
+    @Published private(set) var lastMark: LabMarkReceipt?
     @Published private(set) var talkTarget: String?
     /// The machines being talked to, and the microphone's level (0 to 1) while they are.
     @Published private(set) var talkIDs = Set<String>()
@@ -299,6 +307,8 @@ final class LabControlRoomModel: ObservableObject {
     /// How long a talk (held or latched) waits for a machine that stopped answering, after the link rules have said so.
     static let talkLinkGrace = 3.0
     private var talkLostAt: [String: Double] = [:]
+    /// Dropped from the talk that is still running, so a take that begins now says so too.
+    private var talkDropped = Set<String>()
     /// True in an off-screen render: nothing is connected, no timer runs, and the state is set by hand (`applyPreview`).
     let isPreview: Bool
 
@@ -723,6 +733,7 @@ final class LabControlRoomModel: ObservableObject {
             if was == nil {
                 linkDown(tile, reason: "lost contact", at: clock?.ms(at: since))
                 if tile.inControl || tile.pointing { _ = inputPaused(on: tile) }
+                announce(LabAnnounce.notResponding(tile.label, inputPaused: tile.inputPauseTold))
             }
         } else if was != nil, status?.linked == true {
             linkUp(tile)
@@ -1086,7 +1097,10 @@ final class LabControlRoomModel: ObservableObject {
             }
             if case .ready(let e) = tile.gaze { log(LabEventRules.gaze(.gazeDone, at: 0, device: tile.id, reason: LabGazeQuality.of(errorPercent: e).rawValue)) }
         }
-        if let talkTarget { log(LabEventRules.talk(true, target: talkTarget, at: 0)) }
+        if let talkTarget {
+            log(LabEventRules.talk(true, target: talkTarget, at: 0))
+            for id in talkDropped.sorted() { log(LabEventRules.talkDropped(id, at: 0)) }
+        }
         var lines: [String] = []
         if !late.isEmpty { lines.append("Recording started after waiting \(Int(startTimeout)) seconds: \(late.joined(separator: "; ")).") }
         if !away.isEmpty {
@@ -1249,6 +1263,7 @@ final class LabControlRoomModel: ObservableObject {
         if talkTarget != nil { endTalk() }
         for tile in tiles where tile.recorded && (tile.inControl || tile.controlPending) { setControl(false, on: tile) }
         log(LabEventRules.simple(.recordingStop, at: nowMs(), reason: reason))
+        lastMark = nil
         pointerLog?.finish()
         pointerLog = nil
         state = .saving
@@ -1296,7 +1311,7 @@ final class LabControlRoomModel: ObservableObject {
     private func finishSession() {
         lastSaved = session
         session = nil; folder = nil; file = Self.emptyFile
-        takes = []; takeName = nil; clockMs = 0; takeNotes = []; noteTags = [:]
+        takes = []; takeName = nil; clockMs = 0; takeNotes = []; noteTags = [:]; takeMarks = [:]; lastMark = nil
         for tile in tiles { tile.recorded = false }
         applyStreams()
     }
@@ -1333,8 +1348,73 @@ final class LabControlRoomModel: ObservableObject {
         if let about { noteTags[note.id] = about }
     }
 
-    /// The notes about one machine, newest last, for its window's inspector.
-    func notes(about tile: LabTile) -> [ScreenroomNote] { takeNotes.filter { noteTags[$0.id] == tile.id } }
+    /// The notes about one machine, newest last, for its window's inspector. A mark on every machine is one of them.
+    func notes(about tile: LabTile) -> [ScreenroomNote] {
+        takeNotes.filter { noteTags[$0.id] == tile.id || (tile.recorded && noteTags[$0.id] == nil && takeMarks[$0.id] != nil) }
+    }
+
+    // MARK: Moment tags
+
+    /// Whom a mark from `scope` would be about, nil when none of them is being recorded.
+    func markWho(_ scope: LabMarkScope) -> String? {
+        let recorded = recordedTiles
+        let ids = recorded.map(\.id), targets = LabTagRules.targets(scope, recorded: ids)
+        guard !targets.isEmpty else { return nil }
+        return LabTagRules.who(targets: targets, recorded: ids, labels: Dictionary(uniqueKeysWithValues: recorded.map { ($0.id, $0.label) }))
+    }
+
+    /// Marks this moment (or `startedAt`, where the first key of `text` fell). nil when nothing records there.
+    @discardableResult
+    func mark(_ tag: LabTag, scope: LabMarkScope, text: String = "", startedAt: Int? = nil, now: Date = Date()) -> LabMarkReceipt? {
+        guard state.isRunning, let takeName, let folder else { return nil }
+        guard let who = markWho(scope) else { notice = "That machine is not being recorded."; return nil }
+        let recorded = recordedTiles.map(\.id)
+        let targets = LabTagRules.targets(scope, recorded: recorded)
+        let ms = startedAt ?? nowMs()
+        let mark = LabTagNames.shared.mark(tag)
+        var receipt = LabMarkReceipt(mark: mark, text: LabTagRules.pill(mark, who: who, ms: ms), ms: ms, markedAt: now)
+        for device in LabTagRules.noteDevices(targets: targets, recorded: recorded) {
+            var note = ScreenroomNote(atMs: max(0, ms), text: text.trimmingCharacters(in: .whitespacesAndNewlines), markedAt: now)
+            note.timedFrom = takeName
+            LabNotesFile.append(note, mark: mark, in: folder)
+            let event = LabEventRules.note(id: note.id.uuidString, at: ms, device: device)
+            log(event)
+            takeNotes.append(note)
+            takeMarks[note.id] = mark
+            if let device { noteTags[note.id] = device }
+            receipt.noteIDs.insert(note.id)
+            receipt.eventIDs.insert(event.id)
+        }
+        lastMark = receipt
+        announce(receipt.text)
+        let id = receipt.id
+        Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(LabTagRules.undoSeconds * 1_000_000_000))
+            if self?.lastMark?.id == id { self?.lastMark = nil }
+        }
+        return receipt
+    }
+
+    /// Words typed after a mark. False when the mark is gone (undone, or the take ended).
+    @discardableResult
+    func addWords(_ text: String, to receipt: LabMarkReceipt) -> Bool {
+        let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard state.isRunning, let folder, !words.isEmpty, takeNotes.contains(where: { receipt.noteIDs.contains($0.id) }) else { return false }
+        LabNotesFile.setText(words, of: receipt.noteIDs, in: folder)
+        for i in takeNotes.indices where receipt.noteIDs.contains(takeNotes[i].id) { takeNotes[i].text = words }
+        return true
+    }
+
+    func undoMark(now: Date = Date()) {
+        guard let receipt = lastMark else { return }
+        lastMark = nil
+        guard state.isRunning, let folder, LabTagRules.canUndo(markedAt: receipt.markedAt, now: now) else { return }
+        LabNotesFile.remove(receipt.noteIDs, in: folder)
+        recorder?.remove(events: receipt.eventIDs)
+        takeNotes.removeAll { receipt.noteIDs.contains($0.id) }
+        for id in receipt.noteIDs { takeMarks[id] = nil; noteTags[id] = nil }
+        announce(LabAnnounce.markRemoved)
+    }
 
     // MARK: Talk-back
 
@@ -1367,6 +1447,7 @@ final class LabControlRoomModel: ObservableObject {
         talkIDs = []
         talkLevel = 0
         talkLostAt = [:]
+        talkDropped = []
         LabLog.log("talk end")
         for tile in tiles where tile.talking { tile.talking = false }
         log(LabEventRules.talk(false, target: target, at: nowMs()))
@@ -1396,6 +1477,8 @@ final class LabControlRoomModel: ObservableObject {
         talkLostAt[tile.id] = nil
         tile.talking = false
         talk.drop(tile.id)
+        talkDropped.insert(tile.id)
+        log(LabEventRules.talkDropped(tile.id, at: nowMs()))
         applyStreams()
     }
 

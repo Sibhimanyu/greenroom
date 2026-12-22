@@ -36,7 +36,17 @@ final class LabTranscriptQueue: ObservableObject {
         case failed(Problem)
     }
 
+    /// What a run came to.
+    enum Outcome {
+        case written(LabTranscript)
+        case failed(Problem)
+    }
+
+    /// Does the writing down of one take; nil when it was cancelled. Tests put their own here.
+    typealias Work = @MainActor (_ tracks: [LabTranscriptTrack], _ progress: @escaping @MainActor (Double) -> Void) async -> Outcome?
+
     private struct Job {
+        let id = UUID()
         var take: URL
         var tracks: [LabTranscriptTrack]
     }
@@ -45,6 +55,13 @@ final class LabTranscriptQueue: ObservableObject {
     @Published private var states: [String: State] = [:]
     private var waiting: [Job] = []
     private var running: (key: String, task: Task<Void, Never>)?
+    /// The job each take is waiting for. A cancelled or replaced run may still be finishing; it may change nothing.
+    private var current: [String: UUID] = [:]
+    private var work: Work!
+
+    init(work: Work? = nil) {
+        self.work = work ?? { [unowned self] in await self.writeDown($0, progress: $1) }
+    }
 
     func state(for take: URL) -> State { states[take.path] ?? .idle }
     func transcript(for take: URL) -> LabTranscript? { transcripts[take.path] }
@@ -67,7 +84,9 @@ final class LabTranscriptQueue: ObservableObject {
         guard running?.key != key || running?.task.isCancelled == true, !waiting.contains(where: { $0.take.path == key }) else { return }
         guard !tracks.isEmpty else { states[key] = .failed(.noAudio); return }
         states[key] = .waiting
-        waiting.append(Job(take: take, tracks: tracks))
+        let job = Job(take: take, tracks: tracks)
+        current[key] = job.id
+        waiting.append(job)
         startNext()
     }
 
@@ -75,6 +94,7 @@ final class LabTranscriptQueue: ObservableObject {
         let key = take.path
         waiting.removeAll { $0.take.path == key }
         if running?.key == key { running?.task.cancel() }   // the next one starts when this one has stopped
+        current[key] = nil
         states[key] = nil
     }
 
@@ -92,9 +112,8 @@ final class LabTranscriptQueue: ObservableObject {
     private func startNext() {
         guard running == nil, !waiting.isEmpty else { return }
         let job = waiting.removeFirst()
-        let key = job.take.path
-        states[key] = .running(0)
-        running = (key, Task(priority: .utility) { [weak self] in
+        states[job.take.path] = .running(0)
+        running = (job.take.path, Task(priority: .utility) { [weak self] in
             await self?.run(job)
             self?.running = nil
             self?.startNext()
@@ -103,43 +122,52 @@ final class LabTranscriptQueue: ObservableObject {
 
     private func run(_ job: Job) async {
         let key = job.take.path
-        guard #available(macOS 26.0, *) else { return finish(key, .failed(.needsNewerMac)) }
-        guard SpeechTranscriber.isAvailable else { return finish(key, .failed(.unsupportedMac)) }
+        let outcome = await work(job.tracks) { [weak self] fraction in
+            // A late report must not bring back a job that has ended.
+            guard let self, self.current[key] == job.id, case .running(let before) = self.states[key] else { return }
+            self.states[key] = .running(max(before, fraction))
+        }
+        guard let outcome, !Task.isCancelled, current[key] == job.id else { return }
+        current[key] = nil
+        switch outcome {
+        case .failed(let problem): states[key] = .failed(problem)
+        case .written(let transcript):
+            do { try transcript.save(to: LabTakeFiles.transcriptURL(for: job.take)) } catch {
+                states[key] = .failed(.failed("The transcript could not be saved. \(error.localizedDescription)"))
+                return
+            }
+            transcripts[key] = transcript
+            states[key] = .idle
+        }
+    }
+
+    private func writeDown(_ tracks: [LabTranscriptTrack], progress: @escaping @MainActor (Double) -> Void) async -> Outcome? {
+        guard #available(macOS 26.0, *) else { return .failed(.needsNewerMac) }
+        guard SpeechTranscriber.isAvailable else { return .failed(.unsupportedMac) }
         let models = ModelAssets.shared
         await models.refresh(preferredLocale: UserDefaults.standard.string(forKey: Self.languageKey) ?? "")
-        if Task.isCancelled { return }
+        if Task.isCancelled { return nil }
         let locale = models.resolvedLocale
         // The status can say "not downloaded" for a language the system already has for every app; that one runs.
         let onThisMac = await SpeechTranscriber.installedLocales.contains { $0.identifier(.bcp47) == locale.identifier(.bcp47) }
-        if case .unsupported = models.status { return finish(key, .failed(.unsupportedLanguage)) }
-        guard models.status.isInstalled || onThisMac else { return finish(key, .failed(.needsModel)) }
+        if case .unsupported = models.status { return .failed(.unsupportedLanguage) }
+        guard models.status.isInstalled || onThisMac else { return .failed(.needsModel) }
         var lines: [[LabTranscriptSegment]] = [], missed: [String] = [], lastError = ""
-        for (index, track) in job.tracks.enumerated() {
-            let count = Double(job.tracks.count)
+        for (index, track) in tracks.enumerated() {
+            let count = Double(tracks.count)
             do {
                 let words = try await LabTranscriber.words(in: track.file, locale: locale) { fraction in
-                    Task { @MainActor [weak self] in
-                        // A late report must not bring back a job that has ended.
-                        guard let self, case .running(let before) = self.states[key] else { return }
-                        self.states[key] = .running(max(before, (Double(index) + fraction) / count))
-                    }
+                    Task { @MainActor in progress((Double(index) + fraction) / count) }
                 }
                 lines.append(LabTranscriptRules.segments(words: words, speaker: track.speaker))
             } catch {
-                if Task.isCancelled { return }
+                if Task.isCancelled { return nil }
                 missed.append(track.speaker)
                 lastError = error.localizedDescription
             }
-            if Task.isCancelled { return }
+            if Task.isCancelled { return nil }
         }
-        guard missed.count < job.tracks.count else { return finish(key, .failed(.failed("The recording could not be read. \(lastError)"))) }
-        let transcript = LabTranscript(language: locale.identifier, segments: LabTranscriptRules.merged(lines), missed: missed)
-        do { try transcript.save(to: LabTakeFiles.transcriptURL(for: job.take)) } catch {
-            return finish(key, .failed(.failed("The transcript could not be saved. \(error.localizedDescription)")))
-        }
-        transcripts[key] = transcript
-        finish(key, .idle)
+        guard missed.count < tracks.count else { return .failed(.failed("The recording could not be read. \(lastError)")) }
+        return .written(LabTranscript(language: locale.identifier, segments: LabTranscriptRules.merged(lines), missed: missed))
     }
-
-    private func finish(_ key: String, _ state: State) { states[key] = state }
 }

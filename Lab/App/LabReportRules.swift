@@ -47,6 +47,14 @@ struct LabReportNote: Equatable {
     /// Whom the note was tagged to; nil for a note about the whole session.
     var tester: String?
     var stills: [LabReportStill] = []
+    var mark: LabNoteMark? = nil
+}
+
+/// The notes under one tag; `tag` nil for the untagged ones.
+struct LabReportNoteGroup: Equatable {
+    var tag: LabTag?
+    var name: String
+    var notes: [LabReportNote]
 }
 
 struct LabReportMoment: Equatable {
@@ -84,6 +92,17 @@ struct LabReportTake: Equatable {
     var notes: [LabReportNote] = []
     var machines: [LabReportMachine] = []
     var transcript: [LabReportSegment] = []
+
+    /// By tag, in the tags' order, untagged notes last. A tag is called what its latest mark called it.
+    var noteGroups: [LabReportNoteGroup] {
+        var out: [LabReportNoteGroup] = LabTag.allCases.compactMap { tag in
+            let found = notes.filter { $0.mark?.tag == tag }
+            return found.last?.mark.map { LabReportNoteGroup(tag: tag, name: $0.name, notes: found) }
+        }
+        let rest = notes.filter { $0.mark == nil }
+        if !rest.isEmpty { out.append(LabReportNoteGroup(tag: nil, name: "Untagged", notes: rest)) }
+        return out
+    }
 }
 
 struct LabReport: Equatable {

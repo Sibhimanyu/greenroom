@@ -220,6 +220,12 @@ targets:
       # Pure Lab rules (the tests' subjects), compiled directly.
       - path: App/LabIdentity.swift
       - path: App/LabTranscriptRules.swift
+      # The transcript queue (LabTranscriptQueueTests) and what it names.
+      - path: App/LabTranscriptQueue.swift
+      - path: App/LabTranscriber.swift
+      - path: ../App/Cues/Transcriber.swift
+      - path: ../App/Cues/ModelAssets.swift
+      - path: ../App/Cues/MicStream.swift
       - path: App/LabPairingRules.swift
       - path: App/LabDeviceRules.swift
       - path: App/LabSessionRules.swift
@@ -295,6 +301,10 @@ targets:
       - path: App/LabGazeAnalyzer.swift
       - path: App/LabSpeechAnalyzer.swift
       - path: App/LabNoteTagRules.swift
+      - path: App/LabTagRules.swift
+      - path: App/LabTags.swift
+      - path: App/LabShortcuts.swift
+      - path: App/LabAnnounce.swift
       - path: App/LabDeviceViewRules.swift
       - path: App/LabLaneRules.swift
       - path: App/LabSessionBrowseRules.swift

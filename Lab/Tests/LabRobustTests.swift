@@ -233,4 +233,43 @@ final class LabRobustModelTests: XCTestCase {
         XCTAssertEqual(two.talk, [.talk(on: true), .talk(on: false)])
         XCTAssertEqual(one.talk, [.talk(on: true)])
     }
+
+    func testADroppedMachinesTalkEndsInItsLane() async throws {
+        fleet.startTimeout = 0
+        fleet.record(["d1", "d2"])
+        XCTAssertEqual(fleet.state, .recording)
+        latch(["d1", "d2"])
+        try await Task.sleep(nanoseconds: 100_000_000)
+        fleet.tiles[1].linkIsDown = true
+        let now = LabTakeClock.hostNow()
+        fleet.checkTalkLinks(now: now)
+        fleet.checkTalkLinks(now: now + 10)
+        try await Task.sleep(nanoseconds: 300_000_000)
+        fleet.endTalk()
+        let take = LabTakeFiles.takeURL(name: "Take 1", in: try XCTUnwrap(fleet.folder))
+        try await stopAndWait()
+
+        let events = LabEventStore.load(for: take)
+        func talk(_ device: String?) -> LabLaneBar? {
+            LabLaneRules.speech(events: events, device: device, totalMs: 60_000).first { $0.source == .controlRoom }
+        }
+        let dropped = try XCTUnwrap(talk("d2")), stayed = try XCTUnwrap(talk("d1")), whole = try XCTUnwrap(talk(nil))
+        XCTAssertLessThan(dropped.endMs, stayed.endMs - 200, "the dropped machine stops being talked to")
+        XCTAssertEqual(whole.endMs, stayed.endMs, "the talk itself goes on")
+    }
+
+    func testATakeBegunAfterADropDoesNotSayThatMachineIsTalkedTo() async throws {
+        latch(["d1", "d2"])
+        fleet.tiles[1].linkIsDown = true
+        let now = LabTakeClock.hostNow()
+        fleet.checkTalkLinks(now: now)
+        fleet.checkTalkLinks(now: now + 10)
+        fleet.tiles[1].linkIsDown = false
+        fleet.startTimeout = 0
+        fleet.record(["d1", "d2"])
+        let take = LabTakeFiles.takeURL(name: "Take 1", in: try XCTUnwrap(fleet.folder))
+        try await stopAndWait()
+        let bars = LabLaneRules.speech(events: LabEventStore.load(for: take), device: "d2", totalMs: 60_000)
+        XCTAssertEqual(bars.filter { $0.source == .controlRoom }.map(\.endMs), [0])
+    }
 }

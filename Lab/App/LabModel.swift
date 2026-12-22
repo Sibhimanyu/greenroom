@@ -161,7 +161,7 @@ final class LabModel: ObservableObject {
             (take: name, events: LabEventStore.load(for: LabTakeFiles.takeURL(name: name, in: folder)), notes: LabNoteRules.notes(notes, take: name))
         }
         let names = Dictionary(uniqueKeysWithValues: (file?.devices ?? []).map { ($0.id, $0.name) })
-        let rows = LabLogExport.rows(takes: takes, deviceNames: names)
+        let rows = LabLogExport.rows(takes: takes, deviceNames: names, marks: LabNotesFile.marks(in: folder))
         let json = destination.pathExtension.lowercased() == "json"
         do {
             try (json ? LabLogExport.json(rows) : Data(LabLogExport.csv(rows).utf8)).write(to: destination, options: .atomic)

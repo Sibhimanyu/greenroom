@@ -10,7 +10,7 @@ options:
 # the way GreenroomTests does, so there is one copy of the recorder and
 # Greenroom itself is never touched. No ZoomSDK, WebRTC, Sparkle or Heresay
 # packages, and nothing from App/Zoom, App/Presentation, App/Questions,
-# App/Cues or CoordinatorController. Generated: Lab/GreenroomLab.xcodeproj
+# App/Cues (but for the three speech files below) or CoordinatorController. Generated: Lab/GreenroomLab.xcodeproj
 # (gitignored, like Greenroom.xcodeproj). Run Lab/scripts/check.sh.
 
 settings:
@@ -33,7 +33,7 @@ targets:
       # ---- Shared with Greenroom, compiled in place from ../App ----
       # Grouped by area (codemap/lab.md). Never edit these for Lab: if one needs a Greenroom type Lab must
       # not link, add a shim under App/Shims/ instead (Brand, SecretStore, MeetingAudioClock).
-      # NOT here, on purpose: App/Zoom, App/Presentation, App/Questions, App/Cues, CoordinatorController,
+      # NOT here, on purpose: App/Zoom, App/Presentation, App/Questions, App/Cues (but for the speech files), CoordinatorController,
       # GreenroomApp, SessionRecorder (a StageFrameSink fed by Zoom audio; M2's LabRecorder replaces it).
       # Take writers (layers, voices, pause clock, first frame)
       - path: ../App/Recording/TakeLayers.swift
@@ -94,6 +94,11 @@ targets:
       # Where the tester was talking (tester.speech); SpeechActivity names ScreenroomSpokenWord, StayAwakeRules SessionPhase (shim)
       - path: ../App/Audio/SpeechActivity.swift
       - path: ../App/Screenroom/ScreenroomSpeechMetrics.swift
+      # Words for the Transcript tab: Apple's on-device speech module and its model status (macOS 26). MicStream only
+      # because Transcriber names it; Lab never opens a microphone through it.
+      - path: ../App/Cues/Transcriber.swift
+      - path: ../App/Cues/ModelAssets.swift
+      - path: ../App/Cues/MicStream.swift
       # LAN streaming (decoders, wire format, device words)
       - path: ../App/WifiCam/WebSocketFraming.swift
       - path: ../App/WifiCam/WifiCamWire.swift
@@ -214,6 +219,7 @@ targets:
       - path: Tests
       # Pure Lab rules (the tests' subjects), compiled directly.
       - path: App/LabIdentity.swift
+      - path: App/LabTranscriptRules.swift
       - path: App/LabPairingRules.swift
       - path: App/LabDeviceRules.swift
       - path: App/LabSessionRules.swift

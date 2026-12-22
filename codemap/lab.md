@@ -7,13 +7,14 @@ A second macOS app in the same repo, separate from Greenroom: the host (control 
 - `Lab/project.yml` → generates `Lab/GreenroomLab.xcodeproj` (gitignored). Own targets `GreenroomLab` and `GreenroomLabTests`, bundle id `com.sibhimanyu.greenroom.lab`, no Swift packages.
 - `Lab/scripts/check.sh`: generate, build, test; derived data in `.build/LabDerivedData`. Greenroom's own check is `scripts/check.sh`.
 - The shared files are listed in `Lab/project.yml`, grouped by area, as `../App/...` paths (compiled in place, never copied). To add one: add its path under the right group, build with `Lab/scripts/check.sh`, and if it drags in Zoom, WebRTC, Sparkle or the coordinator, write a shim instead.
-- Not compiled into Lab: `App/Zoom`, `App/Presentation`, `App/Questions`, `App/Cues`, `CoordinatorController`, `GreenroomApp`, `SessionRecorder`.
+- Not compiled into Lab: `App/Zoom`, `App/Presentation`, `App/Questions`, `App/Cues` (except `Transcriber.swift`, `ModelAssets.swift` and `MicStream.swift`, for the transcript), `CoordinatorController`, `GreenroomApp`, `SessionRecorder`.
 
 ## Files (`Lab/App/`)
 
 | File | Role |
 |---|---|
 | `GreenroomLabApp.swift`, `LabCommands.swift`, `LabSettingsView.swift` | `@main`: the main window, one window per machine (`WindowGroup(for: String)`, the machine's id), Settings (Taking control opens, preview quality, presets, record the camera), menu bar extra; ⌘N Add Machine, Recording menu (⌘R ⌘P ⌘.), Lab Setup Guide |
+| `LabTranscriptRules.swift`, `LabTranscriber.swift`, `LabTranscriptQueue.swift`, `LabTranscriptPanel.swift` | the take's words, on this Mac only (Apple SpeechAnalyzer, macOS 26): testers' mics and the control room (never "<Device> sound"), queued after a take is saved (`onTakeSaved`) or from the Transcript tab, one take at a time at low priority, saved as `Take N.transcript.json`; the tab follows the playhead, the session search filters it and adds its lines under Moments; copy, .txt, .srt. The speech model is downloaded only when the person presses the button |
 | `LabRootView.swift` | main window shell (no sidebar): mark, Machines/Sessions switcher, take clock with Pause and Stop (or Record all), Add machine, search (a magnifier that opens into a field, ⌘F); sheets; Trash undo bar |
 | `LabMachinesView.swift` | the Machines grid: cards with live preview, state and hover actions, ⋯ menu, group/sort/size/drag order, ⌘-click, drag box and ⌘A with the bottom action bar, arrows / Return / Space quick look, strips under the header (ready to pair, nobody reachable), empty grid, fleet note while recording |
 | `LabActions.swift`, `LabActionRules.swift` | what the ⋯ menu and action bar run (`hub.run`): confirm questions, result toast, Wake, Ready for test, Prepare runs, app and output lists; `LabModel.actions`; rules tested |

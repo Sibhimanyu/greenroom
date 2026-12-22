@@ -60,6 +60,7 @@ final class LabModel: ObservableObject {
         self.hub = hub
         self.sessionStore = sessionStore
         self.fleet = LabControlRoomModel(hub: hub, store: sessionStore, options: { LabRecordingPrefs.options() })
+        fleet.onTakeSaved = { LabTranscriptQueue.shared.enqueue(takeName: $0, session: $1, deviceFolders: $2) }
         self.arrangement = (UserDefaults.standard.data(forKey: Self.arrangementKey))
             .flatMap { try? JSONDecoder().decode(LabArrangement.self, from: $0) } ?? LabArrangement()
         reloadSessions()

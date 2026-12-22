@@ -63,10 +63,10 @@ struct LabSessionPage: View {
                     .help("Move this session to the Trash. You can undo it.")
             }
         }
-        .searchable(text: $query, prompt: "Search moments")
+        .searchable(text: $query, prompt: "Search moments and words")
         .onChange(of: query) { _, new in
             player?.search = new
-            if !new.isEmpty { tab = .moments }
+            if !new.isEmpty, tab != .transcript { tab = .moments }
         }
         .navigationSubtitle(session.title + (take.map { " \u{00B7} \(takeTitle($0))" } ?? ""))
         .onAppear(perform: reload)

@@ -288,6 +288,8 @@ final class LabControlRoomModel: ObservableObject {
     @Published private(set) var storageLine: StorageEstimateRules.Line?
     /// One calm line (a problem, the disk, a recording saved).
     @Published var notice: String?
+    /// A take has been saved: its name, its session folder and the recorded device folder names (the app writes it down).
+    var onTakeSaved: ((String, URL, [String]) -> Void)?
     @Published private(set) var takeNotes: [ScreenroomNote] = []
     @Published private(set) var talkTarget: String?
     /// The machines being talked to, and the microphone's level (0 to 1) while they are.
@@ -1278,6 +1280,7 @@ final class LabControlRoomModel: ObservableObject {
                 var line = "\(taken) saved: \(LabConsoleRules.clock(ms: Int(result.seconds * 1000)))"
                 if let first = result.notes.first { line += ". \(first)" }
                 self.notice = line
+                self.onTakeSaved?(taken, sessionFolder, Array(folderNames.values))
                 self.finishSession()
             }
         }

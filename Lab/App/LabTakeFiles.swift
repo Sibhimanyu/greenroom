@@ -11,6 +11,7 @@
 //    Take 1 layers/<Device>/screen.mp4, camera.mov, layers.json   one TakeLayers per device (see below)
 //    Take 1 voices/<Device> mic.m4a, <Device> sound.m4a, Control room.m4a, voices.json
 //    Take 1.lab.jsonl -> Take 1.lab.json                           the event log
+//    Take 1.transcript.json                                        what was said, with times (LabTranscriptQueue)
 //    Take 1.<Device>.events.json                                   clicks and keys (RecordingEvents)
 //    Take 1.<Device>.pointer.jsonl -> .pointer.json                pointer positions at 10 Hz and clicks with their button (R42)
 //    Take 1.<Device>.gaze.json                                     estimated gaze, found after the take (R44, experimental)
@@ -51,6 +52,11 @@ enum LabTakeFiles {
     /// `Take 1.<Device>.gaze.json`: the estimated gaze (experimental) and how well the calibration fit.
     static func gazeURL(device folderName: String, for take: URL) -> URL {
         take.deletingPathExtension().appendingPathExtension(folderName).appendingPathExtension("gaze.json")
+    }
+
+    /// `Take 1.transcript.json`: what was said, written down on this Mac after the take.
+    static func transcriptURL(for take: URL) -> URL {
+        take.deletingPathExtension().appendingPathExtension("transcript.json")
     }
 
     static func layersFolder(for take: URL) -> URL { TakeFiles.layersFolder(for: take) }

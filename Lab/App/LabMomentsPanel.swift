@@ -2,7 +2,7 @@
 //  LabMomentsPanel.swift
 //
 //  The watch page's side panel: Moments (chips by group, a types menu, rows that jump and can save a clip), Transcript
-//  (when each side spoke) and Heatmaps (one map of the whole take). It sits on the window's own backdrop.
+//  (`LabTranscriptPanel.swift`) and Heatmaps (one map of the whole take). It sits on the window's own backdrop.
 //
 import AppKit
 import SwiftUI
@@ -10,6 +10,7 @@ import SwiftUI
 struct LabWatchPanel: View {
     @ObservedObject var player: LabPlayerModel
     @Binding var tab: LabWatchTab
+    @ObservedObject private var transcripts = LabTranscriptQueue.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -18,11 +19,12 @@ struct LabWatchPanel: View {
                 .padding(.horizontal, 16).padding(.top, 12)
             switch tab {
             case .moments: moments
-            case .transcript: transcript
+            case .transcript: LabTranscriptPanel(player: player)
             case .heatmaps: heatmaps
             }
         }
         .frame(maxHeight: .infinity, alignment: .top)
+        .task(id: player.takeURL) { transcripts.load(take: player.takeURL) }
     }
 
     // MARK: Moments
@@ -106,12 +108,21 @@ struct LabWatchPanel: View {
                 LazyVStack(alignment: .leading, spacing: 2) {
                     let items = player.visibleItems
                     let current = player.currentIndex
-                    if items.isEmpty { momentsEmpty }
+                    // The search also looks in what was said.
+                    let said = player.search.isEmpty ? [] : player.transcriptLines(transcripts.transcript(for: player.takeURL))
+                    if items.isEmpty, said.isEmpty { momentsEmpty }
                     ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
                         LabMomentRow(item: item, current: current == index,
                                      jump: { player.jump(to: item) }, clip: { player.saveClip(aroundMs: item.ms) },
                                      clipWhy: player.clipBlockReason)
                             .id(item.id)
+                    }
+                    if !said.isEmpty {
+                        Text("In the transcript").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
+                            .padding(.horizontal, 8).padding(.top, 12).padding(.bottom, 4)
+                        ForEach(Array(said.enumerated()), id: \.offset) { _, line in
+                            LabTranscriptRow(player: player, line: line, current: false)
+                        }
                     }
                 }
                 .padding(.horizontal, 8).padding(.bottom, 8)
@@ -131,39 +142,6 @@ struct LabWatchPanel: View {
         return VStack(spacing: 8) {
             LabPanelEmpty(symbol: nothing ? "clock" : "magnifyingglass", title: nothing ? "Nothing was logged" : "Nothing to show", words: words)
             if !nothing { Button("Show all moments") { player.clearFilters() }.controlSize(.small) }
-        }
-    }
-
-    // MARK: Transcript
-
-    private var transcript: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 2) {
-                let bars = player.speechBars
-                if bars.isEmpty {
-                    LabPanelEmpty(symbol: "waveform", title: "Nobody spoke", words: "No speech was found in this take.")
-                } else {
-                    Text("Words are not written down yet. These are the times each side spoke.")
-                        .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                        .padding(.horizontal, 8).padding(.bottom, 4)
-                }
-                ForEach(bars) { bar in
-                    let tester = bar.source == .tester
-                    Button { player.seek(toMs: max(0, bar.startMs - 500)) } label: {
-                        HStack(spacing: 8) {
-                            Text(ChatLogRules.clock(ms: bar.startMs)).font(.system(size: 11, design: .monospaced)).foregroundStyle(.secondary).frame(width: 40, alignment: .leading)
-                            Circle().fill(tester ? Brand.green : Color.secondary).frame(width: 6, height: 6)
-                            Text(tester ? (player.testerLabels[player.selected] ?? "Tester") : "Control room").font(.system(size: 12, weight: .medium))
-                            Spacer(minLength: 0)
-                            Text("\(max(0, (bar.endMs - bar.startMs) / 1000)) s").font(.system(size: 11)).monospacedDigit().foregroundStyle(.secondary)
-                        }
-                        .padding(.horizontal, 8).padding(.vertical, 6).contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityHint("Plays from here")
-                }
-            }
-            .padding(8)
         }
     }
 
@@ -197,7 +175,7 @@ struct LabWatchPanel: View {
     }
 }
 
-private struct LabPanelEmpty: View {
+struct LabPanelEmpty: View {
     let symbol: String
     let title: String
     let words: String

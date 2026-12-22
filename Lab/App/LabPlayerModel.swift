@@ -87,6 +87,9 @@ final class LabPlayerModel: ObservableObject {
     private var soundTrackID: CMPersistentTrackID?
     private var cameraRect = CGRect.zero
 
+    /// The take's stem in its session folder (`LabTakeFiles.takeURL`).
+    var takeURL: URL { LabTakeFiles.takeURL(name: takeName, in: folder) }
+
     init(session: LabSessionSummary, file: LabSessionFile, folder: URL, takeName: String) {
         self.session = session
         self.takeName = takeName

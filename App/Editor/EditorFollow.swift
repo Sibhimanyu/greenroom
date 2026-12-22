@@ -90,9 +90,12 @@ final class EditorFollow: ObservableObject {
         let screen = source.files.first { $0.key == TakeLayerKind.screen.rawValue }.map { FollowAnalyzer.Layer(url: $0.url, offset: $0.offset) }
         let layer = FollowAnalyzer.Layer(url: camera.url, offset: camera.offset)
         finding = true
+        let take = vm.gate.openSerial
         findTask = Task { [weak self] in
             do {
                 let scene = try await FollowAnalyzer.findPeople(camera: layer, screen: screen, at: seedT)
+                // Dropped if another take was opened while looking (R150).
+                guard self?.vm?.gate.isSameTake(take) == true else { return }
                 self?.found(scene, piece: piece, seedT: seedT, end: end)
             } catch is CancellationError {
                 self?.finding = false

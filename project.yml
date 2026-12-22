@@ -436,6 +436,7 @@ targets:
       - path: App/Editor/EditorKeyRules.swift
       - path: App/Editor/SaveSheetRules.swift
       - path: App/Editor/EditorSaveRules.swift
+      - path: App/Editor/TakeOpenRules.swift
       - path: App/Editor/ExportScaler.swift
       - path: App/Editor/LayerRecomposeRules.swift
       - path: App/Editor/TakeComposeRules.swift

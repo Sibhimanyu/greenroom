@@ -236,10 +236,12 @@ struct LayerEditSet: Codable, Equatable {
 
     var version = LayerEditSet.currentVersion
     var edits: [LayerEdit] = []
+    /// Edits this version cannot draw (R151): kept as they were written and written back.
+    var unknown: [KeptJSON] = []
 
     init(edits: [LayerEdit] = []) { self.edits = edits }
 
-    var isEmpty: Bool { edits.isEmpty }
+    var isEmpty: Bool { edits.isEmpty && unknown.isEmpty }
 
     func edit(id: UUID) -> LayerEdit? { edits.first { $0.id == id } }
 
@@ -266,16 +268,69 @@ struct LayerEditSet: Codable, Equatable {
 
     func edits(of kind: LayerEditKind) -> [LayerEdit] { edits.filter { $0.kind == kind } }
 
-    // Lossy: an edit of a kind this version does not know is left out, the others stay.
-    private struct Lossy: Decodable {
-        let edit: LayerEdit?
-        init(from decoder: Decoder) throws { edit = try? LayerEdit(from: decoder) }
+    // An edit of a kind this version does not know is not drawn, but it is kept; the others are read as usual.
+    private struct Either: Decodable {
+        var edit: LayerEdit?
+        var raw: KeptJSON?
+        init(from decoder: Decoder) throws {
+            let found = try? LayerEdit(from: decoder)
+            // A follow edit whose crops cannot be read would be written back without them.
+            let lostCrops = found?.kind == .followPerson && found?.follow == nil
+                && (try? decoder.container(keyedBy: FollowKey.self))?.contains(.follow) == true
+            if let found, !lostCrops { edit = found } else { raw = try KeptJSON(from: decoder) }
+        }
+        private enum FollowKey: String, CodingKey { case follow }
     }
     private enum Key: String, CodingKey { case version, edits }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Key.self)
         version = try c.decode(Int.self, forKey: .version)
-        edits = try c.decodeIfPresent([Lossy].self, forKey: .edits)?.compactMap(\.edit) ?? []
+        let all = try c.decodeIfPresent([Either].self, forKey: .edits) ?? []
+        edits = all.compactMap(\.edit)
+        unknown = all.compactMap(\.raw)
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: Key.self)
+        try c.encode(version, forKey: .version)
+        var list = c.nestedUnkeyedContainer(forKey: .edits)
+        for edit in edits { try list.encode(edit) }
+        for raw in unknown { try list.encode(raw) }
+    }
+}
+
+/// Any JSON value, held only so that it can be written back unchanged.
+enum KeptJSON: Codable, Equatable {
+    case null
+    case bool(Bool)
+    case int(Int)
+    case double(Double)
+    case string(String)
+    case array([KeptJSON])
+    case object([String: KeptJSON])
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.singleValueContainer()
+        if c.decodeNil() { self = .null }
+        else if let v = try? c.decode(Bool.self) { self = .bool(v) }
+        else if let v = try? c.decode(Int.self) { self = .int(v) }
+        else if let v = try? c.decode(Double.self) { self = .double(v) }
+        else if let v = try? c.decode(String.self) { self = .string(v) }
+        else if let v = try? c.decode([KeptJSON].self) { self = .array(v) }
+        else { self = .object(try c.decode([String: KeptJSON].self)) }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.singleValueContainer()
+        switch self {
+        case .null: try c.encodeNil()
+        case .bool(let v): try c.encode(v)
+        case .int(let v): try c.encode(v)
+        case .double(let v): try c.encode(v)
+        case .string(let v): try c.encode(v)
+        case .array(let v): try c.encode(v)
+        case .object(let v): try c.encode(v)
+        }
     }
 }
 

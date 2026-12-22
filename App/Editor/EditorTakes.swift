@@ -157,12 +157,12 @@ extension EditorViewModel {
     }
 
     /// Opens another take for editing (after the question, when there was one).
-    func switchTake(to url: URL) {
+    func switchTake(to url: URL, leaving: TakeLeaving = .keepDraft) {
         pendingTakeSwitch = nil
         if let onSwitchTake {
-            onSwitchTake(url)
+            onSwitchTake(url, leaving)
         } else {
-            Task { await load(url: url) }
+            Task { await load(url: url, leaving: leaving) }
         }
     }
 

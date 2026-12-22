@@ -26,7 +26,7 @@ extension EditorViewModel {
         d.splits = splits
         d.speed = speedSegments.map { .init(id: $0.id, start: $0.start, end: $0.end, factor: $0.factor) }
         d.crop = cropRect.map { NormRect(x: Double($0.minX), y: Double($0.minY), width: Double($0.width), height: Double($0.height)) }
-        d.joins = mergeClips.map { .init(id: $0.id, path: $0.url.path, trimStart: $0.trimStart, trimEnd: $0.trimEnd) }
+        d.joins = mergeClips.map { .init(id: $0.id, path: $0.url.path, trimStart: $0.trimStart, trimEnd: $0.trimEnd, duration: $0.duration) }
         d.annotations = annotations.map {
             .init(id: $0.id, kind: $0.kind.rawValue,
                   rect: NormRect(x: Double($0.rect.minX), y: Double($0.rect.minY), width: Double($0.rect.width), height: Double($0.rect.height)),
@@ -39,23 +39,29 @@ extension EditorViewModel {
         d.effects = .init(clickRipples: showClickRipples, keystrokes: showKeystrokes, autoZoom: autoZoom)
         d.voices = voices.settings == VoiceMixSettings() ? nil : voices.settings
         d.arrangement = takeCompose.arrangement
-        return d
+        d.baseVersion = draftBase
+        return unshown.merged(into: d)
+    }
+
+    /// R151: the one line about what is not there, or nil.
+    var unshownLine: String? {
+        let layersGone = takeCompose.source == nil && !takeCompose.arrangement.isEmpty
+        return UnshownEdits.line(music: unshown.music.map { URL(fileURLWithPath: $0.path).lastPathComponent },
+                                 missingVoices: missingVoiceNames,
+                                 missingLayers: layersGone ? sourceURL.map { TakeFiles.layersFolder(for: $0).lastPathComponent } : nil,
+                                 unknown: unshown.marks.count + takeCompose.arrangement.edits.unknown.count)
     }
 
     // MARK: Opening: the saved edit comes back
 
-    /// Puts a take's saved edit into the editor, exactly. Joined takes that are gone, and music whose file is gone, are left out.
-    /// Nothing here is an undo step. The voice mix and the arrangement are restored by their own objects (`voices.open`,
-    /// `takeCompose.open`), from the same document.
-    func restoreEditDocument(_ d: TakeEditDocument) async {
-        var joined: [MergeClip] = []
-        for join in d.joins {
-            let url = URL(fileURLWithPath: join.path)
-            guard FileManager.default.fileExists(atPath: url.path), var clip = await makeMergeClip(url: url, id: join.id) else { continue }
-            clip.trimStart = min(max(0, join.trimStart), clip.duration)
-            clip.trimEnd = min(max(join.trimEnd, clip.trimStart), clip.duration)
-            joined.append(clip)
-        }
+    /// Puts a take's saved edit into the editor, exactly. `joined` are the draft's joins, already read (all of them: a missing
+    /// one keeps the edit from being applied at all). What cannot be shown is held in `unshown` and written back.
+    /// Nothing here is an undo step. The voice mix and the arrangement are restored by their own objects (`voices.apply`,
+    /// `takeCompose.apply`), from the same document.
+    func restoreEditDocument(_ d: TakeEditDocument, joined: [MergeClip]) {
+        unshown = UnshownEdits.of(d, knownMarks: Set(d.annotations.map(\.kind).filter { EditedEffects.Annotation.Kind(rawValue: $0) != nil }),
+                                  musicExists: d.music.map { FileManager.default.fileExists(atPath: $0.path) } ?? true,
+                                  presentVoices: voices.entries.map(\.file))
         withoutUndo {
             trimStart = min(max(0, d.trimStart), duration)
             trimEnd = min(max(d.trimEnd ?? duration, trimStart), duration)
@@ -87,13 +93,23 @@ extension EditorViewModel {
 
     // MARK: Saving the edit
 
+    static let cannotWriteLine = "Your latest changes could not be saved. Check that the drive is connected and has room."
+
     /// Writes the edit if it changed since it was last written (older files it replaces go with it). The Timeline panel's
-    /// removals on disk are kept as they are. Does nothing while a take is loading or closed.
-    func saveEditDocument() {
-        guard documentReady, let take = sourceURL else { return }
+    /// removals on disk are kept as they are. Does nothing while a take is loading or closed. False when the write failed:
+    /// the message stays until a write works, and nothing that would lose the edit goes on (R154).
+    @discardableResult
+    func saveEditDocument() -> Bool {
+        guard documentReady, let take = sourceURL else { return true }
         let document = currentEditDocument()
-        guard document != savedDocument else { return }
-        if TakeFolder.updateEdit(for: take, { $0.setEditing(from: document) }) { savedDocument = document }
+        // A take that was trashed has nothing to write to (R159).
+        let written = document == savedDocument || TakeGone.isGone(take)
+            || TakeFolder.updateEdit(for: take, { $0.setEditing(from: document) })
+        if written { savedDocument = document }
+        // Set only on a change: every publish asks for another autosave.
+        let failure = written ? nil : Self.cannotWriteLine
+        if draftFailure != failure { draftFailure = failure }
+        return written
     }
 
     /// A change in the editor is written about a second later (and at most once a second while something keeps changing, such as
@@ -105,22 +121,25 @@ extension EditorViewModel {
             .sink { [weak self] _ in MainActor.assumeIsolated { self?.saveEditDocument() } }
     }
 
-    /// "Discard": the take goes back to how it was recorded. Its saved edit is deleted (the Timeline panel's removals stay).
-    func discardEditsAndClose() {
-        if let take = sourceURL {
-            documentReady = false
-            TakeFolder.updateEdit(for: take) { $0.setEditing(from: TakeEditDocument()) }
+    /// The open take's saved edit is removed (the Timeline panel's removals stay). False when it could not be.
+    func discardDraft() -> Bool {
+        guard documentReady, let take = sourceURL else { return true }
+        guard TakeFolder.updateEdit(for: take, { $0.setEditing(from: TakeEditDocument()) }) else {
+            draftFailure = Self.cannotWriteLine
+            return false
         }
-        closeVideo()
+        documentReady = false
+        return true
     }
 
-    /// "Discard Edits and Switch": this take's saved edit goes, then the other take opens.
+    /// "Discard": the take goes back to how it was recorded.
+    func discardEditsAndClose() {
+        if discardDraft() { closeVideo(saving: false) }
+    }
+
+    /// "Discard Edits and Switch": the other take opens, and only then does this take's saved edit go.
     func discardEdits(thenSwitchTo url: URL) {
-        if let take = sourceURL {
-            documentReady = false
-            TakeFolder.updateEdit(for: take) { $0.setEditing(from: TakeEditDocument()) }
-        }
-        switchTake(to: url)
+        switchTake(to: url, leaving: .discardDraft)
     }
 
     /// Which take a saved video was made from (its session's `editedFrom` link): the original to open instead.

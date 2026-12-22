@@ -76,20 +76,37 @@ final class EditorTakeCompose: ObservableObject {
         return TakeComposeRules.arrangeItems(in: frame.layout)
     }
 
-    func open(take: URL) async {
+    /// A take's layers as read from disk, before anything of the editor is changed.
+    struct Loaded {
+        var take: URL
+        var capabilities: TakeCapabilities
+        var source: TakeComposeSource?
+        var arrangement: TakeArrangement
+        var videoStart = 0.0
+    }
+
+    /// `edit` is the draft being opened. Its arrangement is kept whether or not the layers can be drawn (R151).
+    static func read(take: URL, edit: TakeEditDocument) async -> Loaded {
+        let contents = await Task.detached(priority: .userInitiated) { TakeFolder.read(take, edit: edit) }.value
+        var loaded = Loaded(take: take, capabilities: contents.capabilities, source: contents.composeSource,
+                            arrangement: edit.arrangement)
+        if contents.composeSource != nil { loaded.videoStart = await firstPictureTime(of: take) }
+        return loaded
+    }
+
+    func apply(_ loaded: Loaded) {
         close()
-        self.take = take
-        let found = await Task.detached(priority: .userInitiated) { Self.inspect(take) }.value
-        capabilities = found.capabilities
-        source = found.source
-        arrangement = found.arrangement
-        if let source = found.source {
+        take = loaded.take
+        capabilities = loaded.capabilities
+        source = loaded.source
+        arrangement = loaded.arrangement
+        if let source = loaded.source {
             sceneIndex = LayerSceneIndex(events: source.document.events)
-            videoStart = await Self.firstPictureTime(of: take)
+            videoStart = loaded.videoStart
             // On whenever the take can be composed; `load` builds the preview item right after.
             let previous = onChange
             onChange = nil
-            isOn = TakeEditRules.defaultsOn(found.capabilities)
+            isOn = TakeEditRules.defaultsOn(loaded.capabilities)
             onChange = previous
         }
     }

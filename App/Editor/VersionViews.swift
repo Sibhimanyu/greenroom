@@ -41,6 +41,7 @@ struct VersionHistorySheet: View {
                               saveNow: { vm.saveVersion() },
                               watch: { id in vm.showVersionHistory = false; onWatch(id) },
                               restore: { entry in Task { await vm.restoreVersionAsDraft(entry); vm.showVersionHistory = false } })
+            .newerVersionAsk(vm, when: true)
     }
 }
 

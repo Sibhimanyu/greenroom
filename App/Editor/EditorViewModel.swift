@@ -88,7 +88,7 @@ final class EditorViewModel: ObservableObject {
     /// P6: Save as its own video, per marked clip.
     @Published var clipSaves: [UUID: ClipSaveState] = [:]
     /// P6: what opens another take for editing (the session page sets it: it also moves Watch to that take).
-    var onSwitchTake: ((URL) -> Void)?
+    var onSwitchTake: ((URL, TakeLeaving) -> Void)?
     /// The picked-stretch page of the inspector has its speed dial open (the transport's Speed button asks for it).
     @Published var speedPanelOpen = false
     /// 1 = the whole bar fits the window; more zooms the bar in.
@@ -306,6 +306,19 @@ final class EditorViewModel: ObservableObject {
     // MARK: the take's edit document (EditorEditDocument.swift)
     /// False while a take loads and after it closes: nothing is written then, so a half-loaded editor can never replace a take's edit.
     var documentReady = false
+    /// One owner for the open take (R149, R150): load ordering and "is this still the same take".
+    let gate = LoadGate()
+    /// R154: the draft could not be written. Stays until a write works.
+    @Published var draftFailure: String?
+    /// R151: what the draft holds that cannot be shown; written back with every save.
+    @Published var unshown = UnshownEdits()
+    var missingVoiceNames: [String] = []
+    /// R152: a take that needs a joined video located or taken out before its edit can be applied.
+    @Published var blocked: BlockedTake?
+    /// R155: the version this draft was started from (`TakeEditDocument.baseVersion`).
+    var draftBase: String?
+    /// R155: asked before saving over someone else's version.
+    @Published var newerAsk: NewerAsk?
     /// What the disk holds for this take's Edit mode (the document without the Timeline removals).
     var savedDocument = TakeEditDocument()
     var autosave: AnyCancellable?
@@ -356,6 +369,12 @@ final class EditorViewModel: ObservableObject {
         history.pushCoalesced(snapshot(), at: Date())
     }
 
+    /// R158: click ripples, keystrokes and auto zoom are undo steps like any other switch.
+    private func effectWillChange(from old: Bool, to new: Bool) {
+        guard old != new, !undoSuspended, hasVideo else { return }
+        history.push(snapshot())
+    }
+
     private func voicesWillChange(from old: VoiceMixSettings) {
         guard !undoSuspended, hasVideo else { return }
         var before = snapshot()
@@ -398,12 +417,15 @@ final class EditorViewModel: ObservableObject {
         didSet { schedulePreviewComposition() }
     }
     @Published var showClickRipples = false {
+        willSet { effectWillChange(from: showClickRipples, to: newValue) }
         didSet { schedulePreviewComposition() }
     }
     @Published var showKeystrokes = false {
+        willSet { effectWillChange(from: showKeystrokes, to: newValue) }
         didSet { schedulePreviewComposition() }
     }
     @Published var autoZoom = false {
+        willSet { effectWillChange(from: autoZoom, to: newValue) }
         didSet { schedulePreviewComposition() }
     }
 
@@ -861,11 +883,14 @@ final class EditorViewModel: ObservableObject {
     func setOverlayAudio(url: URL?) {
         // The first change below pushes the one undo step.
         music = EditorMusic(url: url)
+        // A new piece replaces a kept one that was not found (the step before still has it).
+        if url != nil { unshown.music = nil }
         if let url {
+            let take = gate.openSerial
             Task { @MainActor in
                 let seconds = (try? await AVURLAsset(url: url).load(.duration))?.seconds ?? 0
                 // Only if it is still this file (an undo may have moved on).
-                guard overlayAudioURL == url else { return }
+                guard gate.isSameTake(take), overlayAudioURL == url else { return }
                 let wasSuspended = undoSuspended
                 undoSuspended = true
                 overlayAudioDuration = seconds
@@ -966,87 +991,190 @@ final class EditorViewModel: ObservableObject {
         var splits: [Double]
         /// R64.3: the take's arrangement with its timed edits (P4: a value type, in the same undo step).
         var arrangement: TakeArrangement
+        var effects: TakeEditDocument.Effects
+        var unshown: UnshownEdits
     }
 
     private func snapshot() -> Snapshot {
         Snapshot(cuts: cuts, trimStart: trimStart, trimEnd: trimEnd, cropRect: cropRect,
                  mergeClips: mergeClips, annotations: annotations, speedSegments: speedSegments,
                  music: music, voices: voices.settings, splits: splits,
-                 arrangement: takeCompose.arrangement)
+                 arrangement: takeCompose.arrangement,
+                 effects: .init(clickRipples: showClickRipples, keystrokes: showKeystrokes, autoZoom: autoZoom),
+                 unshown: unshown)
     }
 
     // MARK: loading
 
-    func load(url: URL) async {
-        // The take being left keeps its edit; the new one is only written once its saved edit is back.
-        saveEditDocument()
-        documentReady = false
+    /// Everything about a take, read before anything of the open one is changed (R149).
+    private struct OpenTake {
+        var url: URL
+        var mediaURL: URL
+        var duration: Double
+        var videoSize: CGSize
+        var document: TakeEditDocument
+        var problem: DraftProblem?
+        var joined: [MergeClip] = []
+        var missing: [Int] = []
+        var durations: [Double] = []
+        var voices: EditorVoices.Loaded?
+        var compose: EditorTakeCompose.Loaded?
+    }
+
+    private struct NoVideoTrack: LocalizedError {
+        let name: String
+        var errorDescription: String? { "\(name) has no video track." }
+    }
+
+    private func read(url: URL, leaving: TakeLeaving) async throws -> OpenTake {
         // A saved edit is a video made from its original, so what is opened is the original (no edit of an edit).
         let mediaURL = EditOrigin.original(of: url, source: Self.savedFrom)
-        do {
-            let asset = AVURLAsset(url: mediaURL)
-            let durationTime = try await asset.load(.duration)
-            let videoTracks = try await asset.loadTracks(withMediaType: .video)
-            guard let track = videoTracks.first else {
-                errorMessage = "\(url.lastPathComponent) has no video track."
-                return
+        let asset = AVURLAsset(url: mediaURL)
+        let durationTime = try await asset.load(.duration)
+        let videoTracks = try await asset.loadTracks(withMediaType: .video)
+        guard let track = videoTracks.first else { throw NoVideoTrack(name: url.lastPathComponent) }
+        let (naturalSize, transform) = try await track.load(.naturalSize, .preferredTransform)
+        let oriented = naturalSize.applying(transform)
+
+        let disk = TakeFolder.readState(of: mediaURL)
+        var document = disk.document
+        var problem = disk.problem
+        if case .replaceDraft(let replacement) = leaving { document = replacement; problem = nil }
+        var open = OpenTake(url: url, mediaURL: mediaURL, duration: durationTime.seconds,
+                            videoSize: CGSize(width: abs(oriented.width), height: abs(oriented.height)),
+                            document: document, problem: problem)
+
+        for (index, join) in document.joins.enumerated() {
+            let joinURL = URL(fileURLWithPath: join.path)
+            if FileManager.default.fileExists(atPath: join.path), var clip = await makeMergeClip(url: joinURL, id: join.id) {
+                clip.trimStart = min(max(0, join.trimStart), clip.duration)
+                clip.trimEnd = min(max(join.trimEnd, clip.trimStart), clip.duration)
+                open.joined.append(clip)
+                open.durations.append(clip.duration)
+            } else {
+                open.missing.append(index)
+                open.durations.append(JoinRemoval.length(join))
             }
-            let (naturalSize, transform) = try await track.load(.naturalSize, .preferredTransform)
-            let oriented = naturalSize.applying(transform)
+        }
+        guard open.missing.isEmpty else { return open }
+        open.voices = await EditorVoices.read(take: mediaURL, saved: document.voices)
+        open.compose = await EditorTakeCompose.read(take: mediaURL, edit: document)
+        return open
+    }
 
-            sourceURL = mediaURL
-            duration = durationTime.seconds
-            videoSize = CGSize(width: abs(oriented.width), height: abs(oriented.height))
-            fileSizeText = Self.fileSizeText(for: url)
-
-            cuts = []
-            trimStart = 0
-            trimEnd = duration
-            cropRect = nil
-            mergeClips = []
-            clearObjectSelections()
-            selection = nil
-            timelineZoom = 1
-            history.clear()
-            playhead = 0
-            errorMessage = nil
-            exportMessage = nil
-            lastExportURL = nil
-            exportName = defaultExportName()
-            pendingTakeSwitch = nil
-            refreshTakes()
-            recordingEvents = RecordingEvents.load(for: url)
-            showClickRipples = false
-            showKeystrokes = false
-            autoZoom = false
-            annotations = []
-            pendingAnnotationKind = nil
-            pendingLayerBlur = false
-            redrawLayerBlurID = nil
-            selectedAnnotationID = nil
-            selectedLayerEditID = nil
-            speedSegments = []
-            splits = []
-            shuttleSpeed = 0
-
-            voices.onChange = { [weak self] in self?.voicesChanged() }
-            voices.onSettingsChanging = { [weak self] old in self?.voicesWillChange(from: old) }
-            let document = TakeFolder.readEdit(of: mediaURL)
-            await voices.open(take: mediaURL, saved: document.voices)
-            takeCompose.onChange = { [weak self] in self?.layersChanged() }
-            takeCompose.onArrangementChange = { [weak self] in self?.objectWillChange.send(); self?.applyCropPreview() }
-            await takeCompose.open(take: mediaURL)
-            draftRemovals = document.removals
-            versions.watch(take: mediaURL)
-            await restoreEditDocument(document)
-
+    /// Opens a take. Nothing of the open one changes until the new one has been read, and then in one step (R149); false when
+    /// it could not be opened, the open take could not be saved, or a newer load came after.
+    @discardableResult
+    func load(url: URL, leaving: TakeLeaving = .keepDraft) async -> Bool {
+        blocked = nil
+        // Already open: what the editor holds is newer than what a read would find, so it stays.
+        if leaving == .keepDraft, documentReady, sourceURL == EditOrigin.original(of: url, source: Self.savedFrom) {
+            gate.cancel()
+            return true
+        }
+        let outcome = await gate.run(read: { try await self.read(url: url, leaving: leaving) },
+                                     apply: { self.apply($0, leaving: leaving) })
+        switch outcome {
+        case .applied:
+            guard blocked == nil else { return true }
+            let serial = gate.openSerial
             previewSignature = []
             previewBuildTask?.cancel()
             await buildPreviewItem()
             attachTimeObserverIfNeeded()
-        } catch {
-            errorMessage = "Could not load video: \(error.localizedDescription)"
+            return gate.isSameTake(serial)
+        case .failed(let why):
+            errorMessage = "Could not load video: \(why)"
+            return false
+        case .refused, .stale:
+            return false
         }
+    }
+
+    /// The one step: no `await` in here. False when the open take's draft could not be written (R154).
+    private func apply(_ open: OpenTake, leaving: TakeLeaving) -> Bool {
+        let document = open.document
+        if !open.missing.isEmpty {
+            // The open take, if any, stays as it is; the card asks what to do about the other one.
+            errorMessage = nil
+            blocked = BlockedTake(url: open.mediaURL, document: document, missing: open.missing[0],
+                                  originalDuration: open.duration, durations: open.durations)
+            return true
+        }
+        let sameTake = sourceURL == open.mediaURL
+        switch leaving {
+        case .keepDraft:
+            guard saveEditDocument() else { return false }
+        case .discardDraft:
+            guard discardDraft() else { return false }
+        case .replaceDraft(let replacement):
+            if !sameTake, !saveEditDocument() { return false }
+            guard TakeFolder.saveEdit(replacement, for: open.mediaURL) else {
+                errorMessage = Self.cannotWriteLine
+                return false
+            }
+        }
+        documentReady = false
+        gate.takeChanged()
+        follow.reset()
+        player.pause()
+        previewBuildTask?.cancel()
+        previewBuilt = nil
+        previewOverlays = nil
+        player.replaceCurrentItem(with: nil)
+
+        let mediaURL = open.mediaURL
+        sourceURL = mediaURL
+        duration = open.duration
+        videoSize = open.videoSize
+        fileSizeText = Self.fileSizeText(for: open.url)
+
+        cuts = []
+        trimStart = 0
+        trimEnd = duration
+        cropRect = nil
+        mergeClips = []
+        clearObjectSelections()
+        selection = nil
+        timelineZoom = 1
+        history.clear()
+        playhead = 0
+        errorMessage = nil
+        exportMessage = nil
+        draftFailure = nil
+        newerAsk = nil
+        lastExportURL = nil
+        exportName = defaultExportName()
+        pendingTakeSwitch = nil
+        sections = []
+        refreshTakes()
+        recordingEvents = RecordingEvents.load(for: open.url)
+        showClickRipples = false
+        showKeystrokes = false
+        autoZoom = false
+        annotations = []
+        pendingAnnotationKind = nil
+        pendingLayerBlur = false
+        redrawLayerBlurID = nil
+        selectedAnnotationID = nil
+        selectedLayerEditID = nil
+        speedSegments = []
+        splits = []
+        shuttleSpeed = 0
+
+        voices.onChange = { [weak self] in self?.voicesChanged() }
+        voices.onSettingsChanging = { [weak self] old in self?.voicesWillChange(from: old) }
+        if let loaded = open.voices { voices.apply(loaded) }
+        missingVoiceNames = open.voices?.missingNames ?? []
+        takeCompose.onChange = { [weak self] in self?.layersChanged() }
+        takeCompose.onArrangementChange = { [weak self] in self?.objectWillChange.send(); self?.applyCropPreview() }
+        if let loaded = open.compose { takeCompose.apply(loaded) }
+        draftRemovals = document.removals
+        versions.watch(take: mediaURL)
+        draftBase = VersionRules.baseOnOpen(document, latest: versions.latest)
+        restoreEditDocument(document, joined: open.joined)
+        if let problem = open.problem { errorMessage = problem.notice }
+        return true
     }
 
     private static func fileSizeText(for url: URL) -> String {
@@ -1364,6 +1492,10 @@ final class EditorViewModel: ObservableObject {
         speedSegments = snapshot.speedSegments
         splits = snapshot.splits
         takeCompose.setArrangement(snapshot.arrangement)
+        showClickRipples = snapshot.effects.clickRipples
+        showKeystrokes = snapshot.effects.keystrokes
+        autoZoom = snapshot.effects.autoZoom
+        unshown = snapshot.unshown
         selection = nil
         if let selected = selectedCutID, !cuts.contains(where: { $0.id == selected }) {
             selectedCutID = nil
@@ -1516,12 +1648,13 @@ final class EditorViewModel: ObservableObject {
 
     /// Appends clips directly (used by the Library picker in the merge menu).
     func addMergeClips(urls: [URL]) {
+        let take = gate.openSerial
         Task {
             var clips: [MergeClip] = []
             for url in urls {
                 if let clip = await makeMergeClip(url: url) { clips.append(clip) }
             }
-            guard !clips.isEmpty else { return }
+            guard gate.isSameTake(take), !clips.isEmpty else { return }
             pushUndo()
             mergeClips.append(contentsOf: clips)
         }
@@ -1734,22 +1867,42 @@ final class EditorViewModel: ObservableObject {
         return panel.runModal() == .OK ? panel.url : nil
     }
 
-    /// Keeps the working draft as the next version: instant, nothing is rendered (docs/specs/editor-redesign.md R140).
+    /// What Save did.
+    enum VersionSaveOutcome: Equatable {
+        case saved, nothingNew
+        /// Someone else's newer version: the question is up (R155).
+        case asking
+        case failed
+    }
+
+    /// Keeps the working draft as the next version: instant, nothing is rendered (docs/specs/editor-redesign.md R140). `then`
+    /// runs once the draft is safely kept (leave, switch): not when a write failed or a question is up.
     @discardableResult
-    func saveVersion() -> TakeVersion? {
-        guard hasVideo, documentReady, let take = sourceURL else { return nil }
+    func saveVersion(anyway: Bool = false, then: (() -> Void)? = nil) -> VersionSaveOutcome {
+        closeIfTakeGone()
+        guard hasVideo, documentReady, let take = sourceURL else { return .failed }
         // The draft is on disk first, so a version and the draft never disagree after a crash.
-        saveEditDocument()
+        guard saveEditDocument() else { return .failed }
         draftRemovals = TakeFolder.readEdit(of: take).removals
         let draft = versionDraft()
+        versions.refresh()
         guard VersionRules.hasUnsavedChanges(draft: draft, latest: versions.latestEdit) else {
             exportMessage = VersionRules.alreadySaved
-            return nil
+            then?()
+            return .nothingNew
+        }
+        if !anyway, let message = VersionRules.askBeforeSave(base: draftBase, latest: versions.latest, me: TakeVersionStore.authorName()) {
+            // After the dialog that asked for the save has gone, or SwiftUI drops this one.
+            DispatchQueue.main.async { [weak self] in self?.newerAsk = NewerAsk(message: message, then: then) }
+            return .asking
         }
         do {
-            let version = try TakeVersionStore.save(edit: draft, lengthSeconds: editedDuration, take: take, parent: versions.latest?.id,
+            let version = try TakeVersionStore.save(edit: draft, lengthSeconds: editedDuration, take: take,
+                                                    parent: VersionRules.parent(base: draftBase, latest: versions.latest),
                                                     timeMap: timeline.isEmpty ? nil : TimeMapExport.cachedMap(timeline: timeline, take: take))
             versions.refresh()
+            draftBase = version.id
+            saveEditDocument()
             objectWillChange.send()
             // People sharing this session are told (small file only; docs/specs/workdrive-sharing.md W90).
             NotificationCenter.default.post(name: .takeVersionSaved, object: take, userInfo: ["id": version.id])
@@ -1763,22 +1916,53 @@ final class EditorViewModel: ObservableObject {
                 UserDefaults.standard.set(true, forKey: noteKey)
             }
             exportMessage = versions.entries.first { $0.id == version.id }.map(VersionRules.savedMessage) ?? "Saved"
-            return version
+            then?()
+            return .saved
         } catch {
             errorMessage = "Could not save the version. Check that the folder is writable."
-            return nil
+            return .failed
         }
     }
 
     /// "Restore as draft": the version becomes the working draft and the take opens again on it. The caller has asked about
-    /// unsaved changes first (`VersionRules.restoreNeedsAsk`).
+    /// unsaved changes first (`VersionRules.restoreNeedsAsk`). Said to be done only when it was.
     func restoreVersionAsDraft(_ entry: VersionEntry) async {
-        guard let take = sourceURL, let edit = TakeVersionStore.resolvedEdit(of: entry, take: take) else { return }
-        // Nothing the editor holds may be written over the draft while it is replaced.
-        documentReady = false
-        TakeFolder.saveEdit(edit, for: take)
-        await load(url: take)
-        exportMessage = "Restored \(VersionRules.title(entry)) as the working draft"
+        guard let take = sourceURL, var edit = TakeVersionStore.resolvedEdit(of: entry, take: take) else { return }
+        edit.baseVersion = entry.id
+        if await load(url: take, leaving: .replaceDraft(edit)), blocked == nil {
+            exportMessage = "Restored \(VersionRules.title(entry)) as the working draft"
+        }
+    }
+
+    // MARK: a joined video that is gone (R152)
+
+    /// "Locate\u{2026}": the file picked takes the missing one's place in the draft.
+    func locateMissingJoin() {
+        guard let blocked, blocked.document.joins.indices.contains(blocked.missing) else { return }
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.movie, .mpeg4Movie, .quickTimeMovie]
+        panel.message = "Choose \(blocked.name)"
+        guard panel.runModal() == .OK, let file = panel.url else { return }
+        Task {
+            let join = blocked.document.joins[blocked.missing]
+            guard let clip = await makeMergeClip(url: file, id: join.id), JoinRemoval.fits(join, duration: clip.duration) else {
+                errorMessage = JoinRemoval.tooShort
+                return
+            }
+            var document = blocked.document
+            document.joins[blocked.missing].path = file.path
+            document.joins[blocked.missing].relativePath = nil
+            document.joins[blocked.missing].duration = clip.duration
+            await load(url: blocked.url, leaving: .replaceDraft(document))
+        }
+    }
+
+    /// "Remove It": the join goes and what is after it moves back.
+    func removeMissingJoin() {
+        guard let blocked else { return }
+        let document = JoinRemoval.removing(blocked.missing, from: blocked.document,
+                                            originalDuration: blocked.originalDuration, durations: blocked.durations)
+        Task { await load(url: blocked.url, leaving: .replaceDraft(document)) }
     }
 
     /// The name someone gave the take, when it has one (editor-redesign R13), else its file name.
@@ -1788,10 +1972,20 @@ final class EditorViewModel: ObservableObject {
     }
 
     /// Closes the editing session entirely — back to the empty "Load a video"
-    /// state. Callers confirm first when hasUnsavedEdits.
-    func closeVideo() {
+    /// state. Callers confirm first when hasUnsavedEdits. False, and nothing closes, when the draft could not be written
+    /// (R154). `saving: false` writes nothing: the draft was discarded, or the take is gone.
+    @discardableResult
+    func closeVideo(saving: Bool = true) -> Bool {
+        if saving, !saveEditDocument() { return false }
+        gate.cancel()
+        gate.takeChanged()
+        blocked = nil
+        newerAsk = nil
+        draftFailure = nil
+        draftBase = nil
+        unshown = UnshownEdits()
+        missingVoiceNames = []
         follow.reset()
-        saveEditDocument()
         documentReady = false
         versions.stop()
         draftRemovals = TimelineEdits()
@@ -1837,5 +2031,31 @@ final class EditorViewModel: ObservableObject {
         }
         lastExportURL = nil
         savedDocument = TakeEditDocument()
+        return true
     }
+
+    /// R159: the take was trashed or moved while open. The editor closes and writes nothing, so nothing is made again.
+    func closeIfTakeGone() {
+        guard let take = sourceURL, TakeGone.isGone(take) else { return }
+        closeVideo(saving: false)
+    }
+}
+
+/// A take whose edit cannot be applied until the person says what to do about a joined video (R152).
+struct BlockedTake: Equatable {
+    var url: URL
+    var document: TakeEditDocument
+    /// The first join that could not be opened.
+    var missing: Int
+    var originalDuration: Double
+    var durations: [Double]
+
+    var name: String { URL(fileURLWithPath: document.joins[missing].path).lastPathComponent }
+}
+
+/// The question before saving over someone else's newer version, and what was to happen after the save.
+struct NewerAsk: Identifiable {
+    let id = UUID()
+    var message: String
+    var then: (() -> Void)?
 }

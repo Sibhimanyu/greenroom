@@ -105,3 +105,11 @@ Owner feedback: the first `/app/` (a centred column of cards, "Back to Greenroom
 - **Empty sessions.** A session that left nothing is still removed from the Mac, and its row is taken back (`POST .../discard`; a failed discard is retried at the next sign-in).
 - **The grid joins by id.** The Sessions grid draws the account's rows (cached in `Application Support/Greenroom/library-cache.json`, so it works offline and signed out) and joins them to folders by the stored `library.id`; a folder without one is matched the old way (share record, folder key, time span). Cards say Meeting, Stage or Recording; a row with no video says "No recording".
 - **Zoom chat and reactions.** Public Zoom chat and Zoom reactions go to the account as ledger events (session-ledger.md L12); private chats never. Not yet done in this phase: auto-upload, rename, trash (Phases C and D).
+
+## A12 A failing store is not an answer (2026-12-22, AS3 and AS4; not deployed)
+
+- AS3. A device or session lookup that FAILS is not "signed out": every signed-in route, `/api/account/me` included, answers 503 `{error, code:'unavailable'}`, never 401 or `signedIn:false`, and nothing is remembered. Only "no such row" (or a 401 from Catalyst) is signed out.
+- AS4. No memory fallback in Production (`x-zc-environment: production`, the header the SDK picks the Data Store by). A missing table or column in the account and library tables answers 503 `{error, code:'not_ready'}` and nothing is reported saved. Reads of these tables still read as empty there: `CrewPlan`, `LibRender`, `LibSectionClip`, `ConnectionVault`, `ConnectionToken`, `YouTubeJob`, `OwnerNudge` (which also keeps its memory copy). Development keeps the fallback.
+- A bad value ("invalid value for column", too long, wrong type) is never read as a missing column.
+- `GET /api/internal/schema` (`Authorization: Bearer <OPS_TOKEN>`) lists the tables and columns the Data Store lacks, against `appsail/schema.js`. Run it before anyone uses Production.
+

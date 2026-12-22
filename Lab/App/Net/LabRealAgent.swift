@@ -26,7 +26,7 @@ struct LabAgentEnvironment {
     var connectTimeout: TimeInterval = LabTLSChannel.connectTimeout
 }
 
-final class LabRealAgent: LabAgentConnection, @unchecked Sendable {
+final class LabRealAgent: LabAgentConnection, LabCommanding, @unchecked Sendable {
     let deviceID: String
     var deviceName: String { snapshotLock.lock(); defer { snapshotLock.unlock() }; return snapshot.name }
 
@@ -49,6 +49,9 @@ final class LabRealAgent: LabAgentConnection, @unchecked Sendable {
         var system = ""
         var agentVersion = ""
         var permissions: HelperPermissions?
+        var capabilities = LabCapabilities()
+        var info: LabDeviceInfo?
+        var holder: String?
     }
 
     private let env: LabAgentEnvironment
@@ -83,6 +86,9 @@ final class LabRealAgent: LabAgentConnection, @unchecked Sendable {
     private var wantsSession = false
     /// The wanted (and running) session is a grid preview: screen only, small and slow.
     private var previewSession = false
+    /// The running (or asked for) session went out with `preview: true`: no marks, control or gaze there.
+    private var sentPreview = false
+    private lazy var commands = LabCommandChannel(queue: queue)
     private var sessionID: String?
     private var startPending = false
     private var sessionRunning = false
@@ -111,7 +117,8 @@ final class LabRealAgent: LabAgentConnection, @unchecked Sendable {
     func status() -> LabAgentStatus {
         snapshotLock.lock(); defer { snapshotLock.unlock() }
         return LabAgentStatus(reachable: snapshot.reachable || snapshot.linked, linked: snapshot.linked, system: snapshot.system,
-                              agentVersion: snapshot.agentVersion, permissions: snapshot.permissions)
+                              agentVersion: snapshot.agentVersion, permissions: snapshot.permissions,
+                              capabilities: snapshot.capabilities, info: snapshot.info, holder: snapshot.holder)
     }
 
     /// The hub tells the agent where Bonjour found it; nil when it is gone.
@@ -120,7 +127,7 @@ final class LabRealAgent: LabAgentConnection, @unchecked Sendable {
             // Also called when discovery changes and the address has not: that is a moment to try again.
             let moved = e != endpoint
             endpoint = e
-            updateSnapshot { $0.reachable = e != nil }
+            updateSnapshot { $0.reachable = e != nil; if e == nil { $0.holder = nil } }
             guard e != nil, wantsControl else { return }
             if let pending = control, !pending.isReady,
                moved || LabReconnectRules.isStale(age: pending.startedAt.map { Double(DispatchTime.now().uptimeNanoseconds - $0.uptimeNanoseconds) / 1e9 } ?? 0) {
@@ -260,7 +267,28 @@ final class LabRealAgent: LabAgentConnection, @unchecked Sendable {
         }
     }
 
-    // MARK: Commands
+    // MARK: Machine controls (PROTOCOL.md 6.14)
+
+    /// Sends one command over the live link and waits for its result (10 s; the test runs 60 s from their last step).
+    /// A command the device does not list is answered `unsupported` here, without being sent.
+    func run(_ command: LabCommand, progress: (@Sendable (LabTestProgress) -> Void)? = nil) async -> LabCommandResult {
+        await withCheckedContinuation { continuation in
+            queue.async { [self] in
+                let name = deviceName
+                guard linkedNow, let control else {
+                    continuation.resume(returning: .failure(command.name, code: "not_connected", reason: "\(name) is not connected."))
+                    return
+                }
+                guard hello?.capabilities.supports(command) == true else {
+                    continuation.resume(returning: .failure(command.name, code: "unsupported", reason: "\(name) cannot do this. Its agent may need an update."))
+                    return
+                }
+                commands.run(command, send: { control.send(text: $0) }, progress: progress) { continuation.resume(returning: $0) }
+            }
+        }
+    }
+
+    // MARK: Session commands
 
     private func handle(_ command: LabHostCommand) {
         switch command {
@@ -275,7 +303,7 @@ final class LabRealAgent: LabAgentConnection, @unchecked Sendable {
             reconcileSession()
         case .marks(let state):
             let messages = markWire.messages(to: state)
-            guard sessionRunning else { return }
+            guard sessionRunning, !sentPreview else { return }
             for m in messages { sendHost(m) }
         case .talk(let on):
             talking = on
@@ -286,7 +314,7 @@ final class LabRealAgent: LabAgentConnection, @unchecked Sendable {
             ch.send(binary: LabWire.opusFrame(packet, hostMicros: LabClockRules.hostMicros(LabTakeClock.hostNow())))
         case .control(let on):
             if on {
-                guard sessionRunning else { sink?.labSignal(.controlDenied("\(deviceName) has no session running yet."), device: deviceID); return }
+                guard sessionRunning, !sentPreview else { sink?.labSignal(.controlDenied("\(deviceName) has no session running yet."), device: deviceID); return }
                 controlCounter += 1
                 let id = "c\(controlCounter)"
                 controlID = id; controlActive = false
@@ -305,7 +333,7 @@ final class LabRealAgent: LabAgentConnection, @unchecked Sendable {
             guard linkedNow, levels?.brightness != nil else { return }
             sendHost(.deviceSetBrightness(level: LabLevelRules.clamp(level)))
         case let .gazeCalibrate(id, points, dwellMs):
-            guard sessionRunning else { sink?.labSignal(.gazeCalibrated(id: id, dots: [], completed: false), device: deviceID); return }
+            guard sessionRunning, !sentPreview else { sink?.labSignal(.gazeCalibrated(id: id, dots: [], completed: false), device: deviceID); return }
             sendHost(.gazeCalibrate(calibrationID: id, points: points, dwellMs: dwellMs))
         }
     }
@@ -322,6 +350,7 @@ final class LabRealAgent: LabAgentConnection, @unchecked Sendable {
         change(&snapshot)
         let changed = snapshot.reachable != before.reachable || snapshot.linked != before.linked || snapshot.system != before.system
             || snapshot.name != before.name || snapshot.agentVersion != before.agentVersion || snapshot.permissions != before.permissions
+            || snapshot.capabilities != before.capabilities || snapshot.info != before.info || snapshot.holder != before.holder
         snapshotLock.unlock()
         if changed { onChange?() }
     }
@@ -417,6 +446,8 @@ final class LabRealAgent: LabAgentConnection, @unchecked Sendable {
         pingTimer?.cancel(); pingTimer = nil
         pingsSent = 0
         levels = nil
+        commands.failAll("The link to \(deviceName) was lost.")
+        updateSnapshot { $0.capabilities = []; $0.info = nil }
         for (_, ch) in media { ch.close() }
         media = [:]; mediaReady = []; mediaRetries = [:]
         feed?.reset()
@@ -428,13 +459,18 @@ final class LabRealAgent: LabAgentConnection, @unchecked Sendable {
         let name = deviceName
         switch message {
         case .hello(let h): handleHello(h)
-        case .status(let helper, let session, let permissions):
-            updateSnapshot { $0.permissions = permissions }
+        case .status(let helper, let session, let permissions, let capabilities):
+            updateSnapshot { $0.permissions = permissions; if hello != nil { $0.capabilities = capabilities } }
             guard var h = hello else { return }
-            h.helperConnected = helper; h.sessionID = session
+            h.helperConnected = helper; h.sessionID = session; h.capabilities = capabilities
             hello = h
+            // A grid session started before the device said it has previews: ask again, as a preview.
+            if previewSession, !sentPreview, sessionRunning, capabilities.has(.preview) { stopRunningSession() }
             reconcileSession()
-        case .error(let code, let text, let fatal):
+        case .deviceInfo(let info):
+            if hello != nil { updateSnapshot { $0.info = info } }
+        case .error(let code, let text, let fatal, let holder):
+            if code == "busy" { updateSnapshot { $0.holder = holder } }
             if fatal { lastFatal = (code, text); return }
             // An agent from before R45 does not know the message.
             if updating, code == "unknown_type", text.contains("agent.update") {
@@ -461,7 +497,7 @@ final class LabRealAgent: LabAgentConnection, @unchecked Sendable {
             for (_, ch) in media { ch.close() }
             media = [:]; mediaReady = []
             feed?.reset()
-            if wantsSession, reason != "host_stopped" { sink?.labSignal(.problem("\(name) ended the session (\(reason))."), device: deviceID) }
+            if wantsSession, reason != "host_stopped", reason != "replaced" { sink?.labSignal(.problem("\(name) ended the session (\(reason))."), device: deviceID) }
         case .relayed(let host): handleRelayed(host)
         case .updateProgress(let step): if let step = LabUpdateStep(rawValue: step) { onUpdate?(.progress(step)) }
         case .updateFailed(let reason): onUpdate?(.failed(reason))
@@ -488,6 +524,7 @@ final class LabRealAgent: LabAgentConnection, @unchecked Sendable {
             $0.agentVersion = h.agentVersion
             $0.permissions = h.permissions
             $0.linked = true; $0.reachable = true; $0.system = LabInputWords.system(os: h.os)
+            $0.capabilities = h.capabilities; $0.holder = nil
             if !h.name.isEmpty { $0.name = h.name }
         }
         sink?.labSignal(.connected, device: deviceID)
@@ -516,8 +553,10 @@ final class LabRealAgent: LabAgentConnection, @unchecked Sendable {
             let sid = sessionID ?? "s\(Int(Date().timeIntervalSince1970))-\(sessionCounter)"
             sessionID = sid
             startPending = true
+            sentPreview = previewSession && h.capabilities.has(.preview)
             control.send(text: previewSession
-                         ? LabWire.sessionStart(id: sid, camera: false, mic: false, fps: LabStreamRules.previewFps, maxDimension: LabStreamRules.previewMaxDimension)
+                         ? LabWire.sessionStart(id: sid, camera: false, mic: false, fps: LabStreamRules.previewFps, maxDimension: LabStreamRules.previewMaxDimension,
+                                                preview: sentPreview)
                          : LabWire.sessionStart(id: sid, camera: true))
         } else if !wantsSession, sessionRunning || startPending {
             stopRunningSession()
@@ -538,7 +577,7 @@ final class LabRealAgent: LabAgentConnection, @unchecked Sendable {
         activeStreams = streams
         feed?.reset()
         for name in streams where ["screen", "camera", "mic", "talk"].contains(name) { openMedia(name) }
-        for m in markWire.resync() { sendHost(m) }
+        if !sentPreview { for m in markWire.resync() { sendHost(m) } }
         if talking { sendHost(.talkOn) }
         sink?.labSignal(.streaming(preview: previewSession), device: deviceID)
     }
@@ -563,6 +602,8 @@ final class LabRealAgent: LabAgentConnection, @unchecked Sendable {
     private func handleRelayed(_ host: HostMessage) {
         let name = deviceName
         switch host {
+        case .commandResult(let outcome): commands.result(outcome)
+        case .testProgress(let step): commands.progress(step)
         case .controlStarted(let id):
             guard id == controlID else { return }
             controlActive = true

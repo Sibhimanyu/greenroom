@@ -22,12 +22,15 @@ struct LabHello: Equatable {
     var clockUs: UInt64
     /// What macOS has allowed on the device; nil until its helper has said (or from an agent older than 0.1.1).
     var permissions: HelperPermissions? = nil
+    /// Agent 0.1.4 and newer; empty otherwise, and while the helper has not said.
+    var capabilities = LabCapabilities()
 }
 
 enum LabAgentMessage: Equatable {
     case hello(LabHello)
-    case status(helperConnected: Bool, sessionID: String?, permissions: HelperPermissions? = nil)
-    case error(code: String, message: String, fatal: Bool)
+    case status(helperConnected: Bool, sessionID: String?, permissions: HelperPermissions? = nil, capabilities: LabCapabilities = [])
+    /// `holder`: with `busy`, the name of the host that holds the device.
+    case error(code: String, message: String, fatal: Bool, holder: String? = nil)
     case clockPong(id: UInt64, t1: UInt64, t2: UInt64, t3: UInt64)
     case sessionStarted(sessionID: String, streams: [String], tAgentUs: UInt64)
     case sessionStopped(sessionID: String, reason: String)
@@ -40,7 +43,9 @@ enum LabAgentMessage: Equatable {
     /// `agent.update.progress` and `agent.update.failed` (PROTOCOL.md 6.11).
     case updateProgress(step: String)
     case updateFailed(reason: String)
-    /// `control.started`, `control.denied`, `input.event`, `gaze.calibrated`, `gaze.skipped`, `device.connected`, `device.lost`, `device.levels` (the helper's `HostMessage`).
+    /// `device.info` (6.15), with the service's fields the helper's `HostMessage` does not carry.
+    case deviceInfo(LabDeviceInfo)
+    /// `command.result`, `test.progress`, `control.started`, `control.denied`, `input.event`, `gaze.calibrated`, `gaze.skipped`, `device.connected`, `device.lost`, `device.levels` (the helper's `HostMessage`).
     case relayed(HostMessage)
     case unknown(type: String)
 
@@ -53,16 +58,17 @@ enum LabAgentMessage: Equatable {
             guard let o = obj["permissions"], let data = try? JSONSerialization.data(withJSONObject: o) else { return nil }
             return try? JSONDecoder().decode(HelperPermissions.self, from: data)
         }
+        func capabilities() -> LabCapabilities { LabCapabilities((obj["capabilities"] as? [String]) ?? []) }
         func uint(_ k: String) -> UInt64? { (obj[k] as? NSNumber).flatMap { $0.int64Value >= 0 ? UInt64($0.int64Value) : nil } }
         switch type {
         case "hello":
             guard let id = str("device_id"), let clock = uint("clock_us") else { return nil }
             return .hello(LabHello(deviceID: id, name: str("name") ?? "Lab device", os: str("os") ?? "", agentVersion: str("agent_version") ?? "",
-                                   helperConnected: (obj["helper_connected"] as? Bool) ?? false, sessionID: str("session_id"), clockUs: clock, permissions: permissions()))
+                                   helperConnected: (obj["helper_connected"] as? Bool) ?? false, sessionID: str("session_id"), clockUs: clock, permissions: permissions(), capabilities: capabilities()))
         case "status":
-            return .status(helperConnected: (obj["helper_connected"] as? Bool) ?? false, sessionID: str("session_id"), permissions: permissions())
+            return .status(helperConnected: (obj["helper_connected"] as? Bool) ?? false, sessionID: str("session_id"), permissions: permissions(), capabilities: capabilities())
         case "error":
-            return .error(code: str("code") ?? "unknown", message: str("message") ?? "", fatal: (obj["fatal"] as? Bool) ?? false)
+            return .error(code: str("code") ?? "unknown", message: str("message") ?? "", fatal: (obj["fatal"] as? Bool) ?? false, holder: str("holder"))
         case "clock.pong":
             guard let id = uint("id"), let t1 = uint("t1"), let t2 = uint("t2"), let t3 = uint("t3") else { return nil }
             return .clockPong(id: id, t1: t1, t2: t2, t3: t3)
@@ -83,9 +89,12 @@ enum LabAgentMessage: Equatable {
         case "pair.failed": return .pairFailed(reason: str("reason") ?? "", triesLeft: Int(num(obj, "tries_left") ?? 0))
         case "agent.update.progress": return .updateProgress(step: str("step") ?? "")
         case "agent.update.failed": return .updateFailed(reason: str("reason") ?? "The update failed.")
-        case "control.started", "control.denied", "input.event", "gaze.calibrated", "gaze.skipped", "device.connected", "device.lost", "device.levels":
+        case "control.started", "control.denied", "input.event", "gaze.calibrated", "gaze.skipped", "device.connected", "device.lost", "device.levels", "command.result", "test.progress":
             guard let host = try? JSONDecoder().decode(HostMessage.self, from: Data(text.utf8)) else { return nil }
             return .relayed(host)
+        case "device.info":
+            guard let info = try? JSONDecoder().decode(LabDeviceInfo.self, from: Data(text.utf8)) else { return nil }
+            return .deviceInfo(info)
         default: return .unknown(type: type)
         }
     }
@@ -131,10 +140,12 @@ enum LabWire {
     static func clockPing(id: UInt64, t1: UInt64) -> String { json(["type": "clock.ping", "id": id, "t1": t1]) }
 
     static func sessionStart(id: String, screen: Bool = true, camera: Bool = true, mic: Bool = true, fps: Int? = 30,
-                             maxDimension: Int? = 1920) -> String {
+                             maxDimension: Int? = 1920, preview: Bool = false) -> String {
         var o: [String: Any] = ["type": "session.start", "session_id": id, "screen": screen, "camera": camera, "mic": mic]
         if let fps { o["fps"] = fps }
         if let maxDimension { o["max_dimension"] = maxDimension }
+        // Only for an agent that lists `preview` (6.3).
+        if preview { o["preview"] = true }
         return json(o)
     }
 

@@ -30,6 +30,13 @@ private final class RecordingSink: LabMediaSink, @unchecked Sendable {
     func read<T>(_ f: (RecordingSink) -> T) -> T { lock.lock(); defer { lock.unlock() }; return f(self) }
 }
 
+private final class Steps: @unchecked Sendable {
+    private let lock = NSLock()
+    private var steps: [LabTestProgress] = []
+    func add(_ s: LabTestProgress) { lock.lock(); steps.append(s); lock.unlock() }
+    var all: [LabTestProgress] { lock.lock(); defer { lock.unlock() }; return steps }
+}
+
 private final class Box: @unchecked Sendable {
     private let lock = NSLock()
     private var events: [LabUpdateEvent] = []
@@ -181,6 +188,27 @@ final class LabRealAgentLoopbackTests: XCTestCase {
         await waitUntil(10, "clock samples") { agent.clockSnapshot().samples >= 3 }
         XCTAssertNotNil(agent.clockSnapshot().offsetUs)
         XCTAssertTrue(agent.status().linked)
+
+        // Machine controls against the real agent and the selftest helper's pretend Mac.
+        await waitUntil(15, "the capabilities") { agent.status().capabilities.has(.preview) && agent.status().capabilities.has(.appsList) }
+        await waitUntil(15, "device.info") { agent.status().info?.controller == "Control room" }
+        let apps = await agent.run(.listApps)
+        XCTAssertTrue(apps.ok, "\(apps)")
+        XCTAssertFalse((apps.apps ?? []).isEmpty)
+        let steps = Steps()
+        let prepared = await agent.run(.prepare(LabPreset(volume: 0.5, keepAwake: true))) { steps.add($0) }
+        XCTAssertTrue(prepared.ok, "\(prepared)")
+        XCTAssertEqual(steps.all.map(\.step), ["volume", "keep_awake"])
+
+        // A grid preview: the agent accepts the flag and sends the screen with no camera or microphone.
+        agent.send(.sessionStart(name: "grid", preview: true))
+        await waitUntil(20, "a preview picture") { sink.read { !($0.pictures[.screen] ?? []).isEmpty } }
+        sink.read { s in
+            XCTAssertTrue(s.signals.contains(.streaming(preview: true)))
+            XCTAssertTrue(s.audio.isEmpty)
+            XCTAssertNil(s.pictures[.camera])
+        }
+        XCTAssertFalse(agent.readyStreams().contains("mic"), "a preview has no microphone stream")
 
         // An update to anywhere but the project's release is refused by the real agent, over the real connection.
         let reports = Box()

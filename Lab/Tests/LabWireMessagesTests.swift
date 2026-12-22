@@ -76,7 +76,10 @@ final class LabWireMessagesTests: XCTestCase {
         XCTAssertGreaterThan(relays.count, 5)
         for original in relays {
             let text = String(decoding: try JSONSerialization.data(withJSONObject: original), as: UTF8.self)
-            guard case .relayed = LabAgentMessage.parse(text) else { XCTFail("not read: \(text)"); continue }
+            switch LabAgentMessage.parse(text) {
+            case .relayed, .deviceInfo: break
+            default: XCTFail("not read: \(text)")
+            }
         }
     }
 

@@ -9,6 +9,20 @@
 //  `pair(found:code:)` runs the real SPAKE2 exchange with the code the person typed (`LabPairingClient`) and keeps the agent's
 //  fingerprint in the Keychain-backed `LabTrustStore`, and `cancelCode(on:)` tells the device to close its window if the person gives up.
 //
+//  Machine controls API (PROTOCOL.md 6.14 to 6.17; `id` is the device id; observe `statuses` for changes):
+//
+//    capabilities(for id) -> LabCapabilities            empty: older agent, not linked, or helper not up yet
+//    info(for id) -> LabDeviceInfo?                     the last `device.info` of the live link
+//    controller(for id) -> String?                      who the device says holds it (normally this Mac)
+//    holder(for id) -> String?                          the other host that has it, after `busy`
+//    blockReason(command, on: id) -> String?            nil: it can be run now; else the sentence for a faded control
+//    run(command, on: id, progress:) async -> LabCommandResult      never throws; `ok`, `code`, `reason`
+//    prepare(id, preset:, progress:) async -> LabCommandResult      `test.prepare`
+//    finish(id, after:, progress:) async -> LabCommandResult        `test.finish`
+//    canWake(id) -> Bool;  wake(id) -> Bool             Wake-on-LAN to the MAC kept in devices.json
+//
+//  Ask the person before `.restart`, `.shutDown` and `.logOut`: `run` makes the confirm token and sends at once.
+//
 import Foundation
 import Network
 import SwiftUI
@@ -64,6 +78,7 @@ final class LabDeviceHub: ObservableObject {
         for agent in agents { next[agent.deviceID] = agent.status() }
         if next != statuses { statuses = next }
         noteSeen()
+        noteAddresses()
         noteVersions()
     }
 
@@ -72,6 +87,15 @@ final class LabDeviceHub: ObservableObject {
         var changed = false
         for (i, device) in paired.enumerated() where statuses[device.id]?.reachable == true {
             if device.lastSeen.map({ now - $0 > 60 }) ?? true { paired[i].lastSeen = now; changed = true }
+        }
+        if changed { store.save(paired) }
+    }
+
+    private func noteAddresses() {
+        var changed = false
+        for (i, device) in paired.enumerated() {
+            guard let mac = statuses[device.id]?.info?.mac, mac != device.mac else { continue }
+            paired[i].mac = mac; changed = true
         }
         if changed { store.save(paired) }
     }
@@ -199,6 +223,51 @@ final class LabDeviceHub: ObservableObject {
 
     /// The measured round trip to a linked machine.
     func roundTripMs(for id: String) -> Int? { agents.first { $0.deviceID == id }?.roundTripMs }
+
+    // MARK: Machine controls (the API is described at the top of this file)
+
+    func capabilities(for id: String) -> LabCapabilities { statuses[id]?.capabilities ?? [] }
+    func info(for id: String) -> LabDeviceInfo? { statuses[id]?.info }
+    func controller(for id: String) -> String? { statuses[id]?.info?.controller }
+    func holder(for id: String) -> String? { statuses[id]?.holder }
+
+    func blockReason(_ command: LabCommand, on id: String) -> String? {
+        let name = paired.first { $0.id == id }?.name ?? "That device"
+        if statuses[id]?.linked != true {
+            return holder(for: id).map { "\(name) is in use by \($0)." } ?? "\(name) is not connected."
+        }
+        return capabilities(for: id).supports(command) ? nil : "\(name) cannot do this. Its agent may need an update."
+    }
+
+    func run(_ command: LabCommand, on id: String, progress: (@MainActor (LabTestProgress) -> Void)? = nil) async -> LabCommandResult {
+        guard let device = connection(for: id) as? LabCommanding else {
+            return .failure(command.name, code: "not_connected", reason: "That device is no longer paired.")
+        }
+        var relay: (@Sendable (LabTestProgress) -> Void)?
+        if let progress {
+            // `main.async` keeps the steps in order.
+            relay = { step in DispatchQueue.main.async { MainActor.assumeIsolated { progress(step) } } }
+        }
+        return await device.run(command, progress: relay)
+    }
+
+    func prepare(_ id: String, preset: LabPreset, progress: @escaping @MainActor (LabTestProgress) -> Void) async -> LabCommandResult {
+        await run(.prepare(preset), on: id, progress: progress)
+    }
+
+    func finish(_ id: String, after: LabAfterTest, progress: (@MainActor (LabTestProgress) -> Void)? = nil) async -> LabCommandResult {
+        await run(.finish(after), on: id, progress: progress)
+    }
+
+    /// Whether this Mac has the address it needs to wake the device.
+    func canWake(_ id: String) -> Bool { paired.first { $0.id == id }?.mac.flatMap(LabWakeOnLAN.macBytes) != nil }
+
+    /// Sends the magic packet. True means it left this Mac, not that the device woke.
+    @discardableResult
+    func wake(_ id: String) -> Bool {
+        guard let mac = paired.first(where: { $0.id == id })?.mac else { return false }
+        return LabWakeOnLAN.wake(mac: mac)
+    }
 
     // MARK: The network
 

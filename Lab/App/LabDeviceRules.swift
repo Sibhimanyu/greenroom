@@ -17,6 +17,8 @@ struct LabPairedDevice: Codable, Equatable, Identifiable {
     var pairedAt: Double
     /// Seconds since 1970 when it was last found on the network (nil: not since this was recorded).
     var lastSeen: Double? = nil
+    /// Its network hardware address, from `device.info`: what Wake needs while it sleeps.
+    var mac: String? = nil
     /// The agent version it last said hello with.
     var agentVersion: String? = nil
 }
@@ -33,6 +35,11 @@ struct LabAgentStatus: Equatable {
     var agentVersion: String = ""
     /// What macOS has allowed there; nil when it has not said.
     var permissions: HelperPermissions? = nil
+    /// Agent 0.1.4 and newer, only while linked: what it can do, and what it says about itself.
+    var capabilities = LabCapabilities()
+    var info: LabDeviceInfo? = nil
+    /// Another host that holds the device (it answered `busy`).
+    var holder: String? = nil
 }
 
 struct LabDeviceRow: Equatable, Identifiable {

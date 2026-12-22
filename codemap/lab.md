@@ -62,6 +62,9 @@ A second macOS app in the same repo, separate from Greenroom: the host (control 
 | `LabDiscovery.swift` | `NWBrowser` for `_greenroomlab._tcp` on the normal network |
 | `LabWireMessages.swift` | agent messages parsed (`LabAgentMessage`), outbound builders (`LabWire`) |
 | `LabReleaseCheck.swift` | newest `lab-agent-v*` release from GitHub, hourly at most, cached in Lab's defaults |
+| `LabMachineTypes.swift` | machine controls (6.14 to 6.17): `LabCapability`, `LabCapabilities`, `LabCommand`, `LabDeviceInfo`, confirm token; `LabPreset`, `LabAfterTest`, `LabAppInfo`, `LabAudioOutput`, `LabCommandResult`, `LabTestProgress` are the helper's wire types under Lab names |
+| `LabCommandChannel.swift` | `command` ↔ `command.result` by request id, progress, timeouts, link loss; `LabCommanding` |
+| `LabWakeOnLAN.swift` | magic packet, UDP broadcast on ports 9 and 7 |
 | `LabNetRules.swift` | fingerprints, agent error words, mark diff (`LabMarkWire`), reconnect, discovery TXT, control input mapping |
 | `LabClockRules.swift` | clock exchange, min-RTT offset estimator, ping tracker |
 | `LabOpusTalkEncoder.swift` | talk-back Opus encoder behind `LabTalkEncoder` |
@@ -78,9 +81,28 @@ Outside `Lab/App`: `Lab/Agent/` is the device side (Rust crate `labagent`, binar
 
 ## Data flow (machines)
 
-`LabDeviceStore` → `LabDeviceHub` (paired machines, status from each `LabAgent`) → `LabControlRoomModel` (one `LabTile` each) → `LabMachineState.resolve` → cards, window and menu bar. A grid on screen asks for previews, an open window or a recording asks for the full stream (`LabStreamRules.level`, applied by `applyStreams`): `session.start` with `preview` = screen only, 3 fps, 640 px. The protocol cannot change a running session, so a level change stops and starts it; preview screen pictures never reach the recorder. Record: `fleet.record(ids)` (at most 4) → `LabSessionStore.create` → folder with `session.json` + `lab-session.json`; Stop finishes the session.
+`LabDeviceStore` → `LabDeviceHub` (paired machines, status from each `LabAgent`) → `LabControlRoomModel` (one `LabTile` each) → `LabMachineState.resolve` → cards, window and menu bar. A grid on screen asks for previews, an open window or a recording asks for the full stream (`LabStreamRules.level`, applied by `applyStreams`): `session.start` with no camera or mic, 3 fps, 640 px, plus `preview:true` when the agent lists `preview` (no marks, control or gaze then). The protocol cannot change a running session, so a level change stops and starts it; preview screen pictures never reach the recorder. Record: `fleet.record(ids)` (at most 4) → `LabSessionStore.create` → folder with `session.json` + `lab-session.json`; Stop finishes the session.
 
-Facts the agent does not report yet (model, battery, Wi-Fi, locked, asleep, controlled by someone else) are `LabMachineFacts`, all nil. Controls that need a newer agent are drawn faded with `LabAgentNeeds.reason`.
+The cards' `LabMachineFacts` (model, battery, Wi-Fi, locked, asleep, controlled by someone else) are not filled from `LabDeviceInfo` yet. Controls that need a newer agent are drawn faded with `LabAgentNeeds.reason`.
+
+## Machine controls API
+
+`LabDeviceHub` (`@MainActor`), for the UI; `id` is the device id, changes arrive through `hub.statuses` (`LabAgentStatus.capabilities`, `.info`, `.holder`).
+
+```swift
+func capabilities(for id: String) -> LabCapabilities          // .has(LabCapability), .supports(LabCommand)
+func info(for id: String) -> LabDeviceInfo?                   // .batteryPercent, .wifi, .displays, .mac, .controller ...
+func controller(for id: String) -> String?
+func holder(for id: String) -> String?                        // the other host, after `busy`
+func blockReason(_ command: LabCommand, on id: String) -> String?
+func run(_ command: LabCommand, on id: String, progress: (@MainActor (LabTestProgress) -> Void)? = nil) async -> LabCommandResult
+func prepare(_ id: String, preset: LabPreset, progress: @escaping @MainActor (LabTestProgress) -> Void) async -> LabCommandResult
+func finish(_ id: String, after: LabAfterTest, progress: (@MainActor (LabTestProgress) -> Void)? = nil) async -> LabCommandResult
+func canWake(_ id: String) -> Bool
+@discardableResult func wake(_ id: String) -> Bool
+```
+
+`LabCommandResult`: `ok`, `code`, `reason`, `apps`, `outputs`, `text`. Host-made codes: `not_connected`, `unsupported`, `disconnected`, `timeout` (10 s; test runs 60 s after their last step). Confirm `.restart`, `.shutDown`, `.logOut` with the person before `run`; the token is added at send time. The MAC for Wake is kept in `devices.json` (`LabPairedDevice.mac`). Tests: `Tests/LabMachineControlsTests.swift`.
 
 ## Data flow (heatmaps, R42 to R44)
 

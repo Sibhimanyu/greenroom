@@ -332,7 +332,9 @@ enum CoHostRules {
         case setCamera(String, Bool)
         case setPaused(Bool)
         case setProjector(Bool)
-        case usePresentation, stopPresenting, removePresenter
+        case usePresentation, stopPresenting
+        /// Which presenter slot (1 to 4); nil is the one on air (or slot 1).
+        case removePresenter(Int?)
         case goToSlide(Int)
         case setJoinCard(Bool)
         case clearQuestion, startFresh
@@ -365,7 +367,7 @@ enum CoHostRules {
             case .setProjector(let on): return "projector \(on ? "on" : "off")"
             case .usePresentation: return "put the slides in the recording"
             case .stopPresenting: return "stop the presenter\u{2019}s slides"
-            case .removePresenter: return "remove the presenter"
+            case .removePresenter(let slot): return slot.map { "remove presenter \($0)" } ?? "remove the presenter"
             case .goToSlide(let to): return "go to slide \(to + 1)"
             case .setJoinCard(let on): return "join card \(on ? "on" : "off")"
             case .clearQuestion: return "clear the question"
@@ -409,6 +411,18 @@ enum CoHostRules {
         return s
     }
 
+    /// A JSON boolean only: `1` and `0` also read as a Swift Bool, and the server refuses them.
+    private static func flag(_ any: Any?) -> Bool? {
+        guard let n = any as? NSNumber, CFGetTypeID(n) == CFBooleanGetTypeID() else { return nil }
+        return n.boolValue
+    }
+    /// The server's `ID_RE`: what a layout, question, knock or slide id may be.
+    private static func ident(_ args: [String: Any], _ key: String) -> String? {
+        guard let s = word(args, key), s.count <= 64,
+              s.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || "_.:-".contains($0)) }) else { return nil }
+        return s
+    }
+
     /// An action's type and arguments (the wire names `questionId`, `knockId`, `cameraId`, `micId`, `slideId`) as a command.
     static func decode(type: String, args: [String: Any]) -> Decoded {
         func some(_ c: Command?) -> Decoded { c.map { .command($0) } ?? .refused(badArgumentsError) }
@@ -419,18 +433,21 @@ enum CoHostRules {
         case "stopRecording": return .command(.stopRecording)
         case "keepRecording": return .command(.keepRecording)
         case "end": return .refused(hostOnlyError)   // owner, 2026-12-16: only the host ends the session
-        case "pickLayout": return some(word(args, "preset").map { .pickLayout($0) })
+        case "pickLayout": return some(ident(args, "preset").map { .pickLayout($0) })
         case "toggleCamera": return some(word(args, "cameraId").map { .toggleCamera($0) })
         case "setCamera":
-            guard let id = word(args, "cameraId"), let on = args["on"] as? Bool else { return .refused(badArgumentsError) }
+            guard let id = word(args, "cameraId"), let on = flag(args["on"]) else { return .refused(badArgumentsError) }
             return .command(.setCamera(id, on))
-        case "setPaused": return some((args["on"] as? Bool).map { .setPaused($0) })
-        case "setProjector": return some((args["on"] as? Bool).map { .setProjector($0) })
+        case "setPaused": return some(flag(args["on"]).map { .setPaused($0) })
+        case "setProjector": return some(flag(args["on"]).map { .setProjector($0) })
         case "usePresentation": return .command(.usePresentation)
         case "stopPresenting": return .command(.stopPresenting)
-        case "removePresenter": return .command(.removePresenter)
-        case "goToSlide": return some(int(args["to"]).map { .goToSlide($0) })
-        case "setJoinCard": return some((args["on"] as? Bool).map { .setJoinCard($0) })
+        case "removePresenter":
+            guard let raw = args["slot"] else { return .command(.removePresenter(nil)) }
+            guard let slot = wholeNumber(raw), (1...HotSwitchRules.maxPresenters).contains(slot) else { return .refused(badArgumentsError) }
+            return .command(.removePresenter(slot))
+        case "goToSlide": return some(wholeNumber(args["to"]).flatMap { (0...100_000).contains($0) ? .goToSlide($0) : nil })
+        case "setJoinCard": return some(flag(args["on"]).map { .setJoinCard($0) })
         case "clearQuestion": return .command(.clearQuestion)
         case "startFresh": return .command(.startFresh)
         case "question":
@@ -444,31 +461,31 @@ enum CoHostRules {
             case "restore": action = .restore
             default: action = nil
             }
-            guard let action, let id = word(args, "questionId") else { return .refused(badArgumentsError) }
+            guard let action, let id = ident(args, "questionId") else { return .refused(badArgumentsError) }
             return .command(.question(action, id))
-        case "setEveryoneSees": return some((args["on"] as? Bool).map { .setEveryoneSees($0) })
+        case "setEveryoneSees": return some(flag(args["on"]).map { .setEveryoneSees($0) })
         case "replyQuestion":
-            guard let id = word(args, "questionId"), let t = args["text"] as? String, case .ok(let clean) = QuestionsRules.cleanReply(t) else { return .refused(badArgumentsError) }
+            guard let id = ident(args, "questionId"), let t = args["text"] as? String, case .ok(let clean) = QuestionsRules.cleanReply(t) else { return .refused(badArgumentsError) }
             return .command(.replyQuestion(id, clean))
         case "editQuestion":
-            guard let id = word(args, "questionId"), let t = args["text"] as? String, case .ok(let clean) = QuestionsRules.cleanQuestion(t) else { return .refused(badArgumentsError) }
+            guard let id = ident(args, "questionId"), let t = args["text"] as? String, case .ok(let clean) = QuestionsRules.cleanQuestion(t) else { return .refused(badArgumentsError) }
             return .command(.editQuestion(id, clean))
         case "addQuestion":
             guard let t = args["text"] as? String, case .ok(let clean) = QuestionsRules.cleanQuestion(t) else { return .refused(badArgumentsError) }
             return .command(.addQuestion(clean))
-        case "allowKnock": return some(word(args, "knockId").map { .allowKnock($0) })
-        case "declineKnock": return some(word(args, "knockId").map { .declineKnock($0) })
+        case "allowKnock": return some(ident(args, "knockId").map { .allowKnock($0) })
+        case "declineKnock": return some(ident(args, "knockId").map { .declineKnock($0) })
         case "pickMic":
-            guard let id = args["micId"] as? String, id.count <= 400 else { return .refused(badArgumentsError) }
+            guard let id = args["micId"] as? String, id.count <= 200 else { return .refused(badArgumentsError) }
             return .command(.pickMic(id))
-        case "setMacSound": return some((args["on"] as? Bool).map { .setMacSound($0) })
+        case "setMacSound": return some(flag(args["on"]).map { .setMacSound($0) })
         case "clip":
             // Only the lengths the Mac offers: anything else is refused here, as the server refuses it too.
             guard let minutes = wholeNumber(args["minutes"]), ClipRules.isAllowed(minutes: minutes) else { return .refused(badArgumentsError) }
             return .command(.clip(minutes))
         case "toggleProjector": return .command(.toggleProjector)
-        case "pickSlide": return some(word(args, "slideId").map { .pickSlide($0) })
-        case "removeSlide": return some(word(args, "slideId").map { .removeSlide($0) })
+        case "pickSlide": return some(ident(args, "slideId").map { .pickSlide($0) })
+        case "removeSlide": return some(ident(args, "slideId").map { .removeSlide($0) })
         case "note":
             guard let t = args["text"] as? String else { return .refused(badArgumentsError) }
             let clean = t.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -489,7 +506,11 @@ enum CoHostRules {
             if id == "custom" { return "Custom is the layout you have now." }
             return s.layoutCards.contains { $0.id == id } ? nil : "That layout is not here any more."
         case .toggleCamera(let id), .setCamera(let id, _): return s.cameras.contains { $0.id == id } ? nil : "That camera is not available."
-        case .removePresenter: return s.presenter.connected ? nil : "There is no presenter to remove."
+        case .removePresenter(let slot):
+            // With several presenters each has its own card, so a named slot can be checked; a standby one counts.
+            let cards = s.slideCards.filter(\.isPresenter)
+            let there = slot.flatMap { n in cards.count >= 2 ? cards.contains { $0.id == HotSwitchRules.role(slot: n) } : nil } ?? s.presenter.connected
+            return there ? nil : "There is no presenter to remove."
         case .clip: return s.clip.available ? nil : (s.clip.reason ?? ClipRules.bufferOffReason)
         case .goToSlide(let to):
             guard let slide = s.presenter.slide else { return "There are no slides to move through." }
@@ -727,10 +748,13 @@ enum CoHostRules {
         var standby: Bool? = nil
         /// The presenter's own name (the server names an auto section after the on-air presenter); only on presenter cards that have one.
         var name: String? = nil
+        /// Which presenter slot (1 to 4) a presenter card is for, when there are several; the page sends it with a new section.
+        var slot: Int? = nil
 
         func encode(to e: Encoder) throws {
             var c = e.container(keyedBy: CodingKeys.self)
             try c.encodeIfPresent(name, forKey: .name)
+            try c.encodeIfPresent(slot, forKey: .slot)
             try c.encode(id, forKey: .id); try c.encode(title, forKey: .title); try c.encode(onAir, forKey: .onAir)
             try c.encode(isPresenter, forKey: .isPresenter); try c.encode(thumb, forKey: .thumb); try c.encode(thumbRev, forKey: .thumbRev)
             try c.encodeIfPresent(standby, forKey: .standby)
@@ -917,7 +941,7 @@ enum CoHostRules {
             return SlideCard(id: card.id, title: card.title, onAir: card.onAir, isPresenter: card.isPresenter,
                              thumb: none || thumbs[key] == nil ? nil : key, thumbRev: none ? 0 : thumbs[key] ?? 0,
                              standby: card.isPresenter && card.standby ? true : nil,
-                             name: card.isPresenter ? card.person : nil)
+                             name: card.isPresenter ? card.person : nil, slot: card.slot)
         }
         // Newest first, at most 100: a long list must still fit one snapshot.
         let questions = i.questions.sorted { $0.created > $1.created }.prefix(maxQuestions).map {

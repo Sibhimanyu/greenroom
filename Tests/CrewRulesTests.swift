@@ -179,7 +179,7 @@ final class CrewRulesTests: XCTestCase {
                   .addSlide(uploadId: "u", name: "a.png", size: 1, mime: "image/png")] {
             XCTAssertTrue(R.runsBesideQueue(c), "\(c)")
         }
-        for c in [R.Command.record, .togglePause, .stopRecording, .pickLayout("a"), .toggleCamera("c"), .usePresentation, .removePresenter,
+        for c in [R.Command.record, .togglePause, .stopRecording, .pickLayout("a"), .toggleCamera("c"), .usePresentation, .removePresenter(nil),
                   .goToSlide(1), .pickMic(""), .setMacSound(true), .toggleProjector, .pickSlide("s"), .note("n")] {
             XCTAssertFalse(R.runsBesideQueue(c), "\(c)")
         }

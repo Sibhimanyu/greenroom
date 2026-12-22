@@ -233,7 +233,7 @@ test('actions: shape fits the server rules, and args cannot override id/rev/type
   assert.strictEqual(R.makeAction('record', null, undefined, 'i').rev, 0);
   assert.strictEqual(R.makeAction('record', {}, 1, 'a b/c!' + 'z'.repeat(80)).id.length, 64);
   // every type the page sends is one the server accepts
-  for (const t of ['record', 'togglePause', 'stopRecording', 'keepRecording', 'end', 'usePresentation', 'stopPresenting', 'clearQuestion', 'startFresh', 'toggleProjector', 'toggleSlideCamera', 'removePresenter']) {
+  for (const t of ['record', 'togglePause', 'stopRecording', 'keepRecording', 'usePresentation', 'stopPresenting', 'clearQuestion', 'startFresh', 'toggleProjector', 'removePresenter']) {
     assert.ok(A.validateAction(R.makeAction(t, {}, 1, 'i1')).ok, t);
   }
   const good = [['toggleCamera', { cameraId: 'c1' }], ['pickLayout', { preset: 'p' }], ['goToSlide', { to: 2 }], ['setJoinCard', { on: true }], ['setMacSound', { on: false }],

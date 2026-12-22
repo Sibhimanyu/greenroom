@@ -187,11 +187,11 @@ never collide with those three. The server checks the type and arguments, adds `
 
 | `type` | Arguments | Console entry |
 |---|---|---|
-| `record`, `togglePause`, `stopRecording`, `keepRecording`, `end` | none | `record`, `togglePause`, `stopRecording`, `keepRecording`, `end`. The two-step asks (C2.5) are the Mac's: the first `stopRecording` / `end` arms `endAsk` in the snapshot, a second one confirms, `keepRecording` cancels. The page shows its own "Are you sure?" from `endAsk`. |
+| `record`, `togglePause`, `stopRecording`, `keepRecording` | none | `record`, `togglePause`, `stopRecording`, `keepRecording`. `end` is refused by the server (400 "Only the host can end the session."). The two-step asks (C2.5) are the Mac's: the first `stopRecording` arms `endAsk` in the snapshot, a second one confirms, `keepRecording` cancels. The page shows its own "Are you sure?" from `endAsk`. |
 | `pickLayout` | `preset` (a `layoutCards[].id`) | `pickLayout` |
 | `toggleCamera` | `cameraId` | `toggleCamera` |
 | `usePresentation`, `stopPresenting` | none | same names |
-| `removePresenter` | none | `removePresenter`: the Mac closes the peer and calls the stage `kick` (stage-webrtc S12.15); refused "There is no presenter to remove." unless `presenter.connected`. The page asks "Remove the presenter?" first. |
+| `removePresenter` | optional `slot` (1 to 4; none = the one on air, else slot 1) | `removePresenter`: the Mac closes the peer and calls the stage `kick` (stage-webrtc S12.15); refused "There is no presenter to remove." unless `presenter.connected`. The page asks "Remove the presenter?" first. |
 | `goToSlide` | `to` (integer, the `presenter.prevTarget` / `nextTarget` of the snapshot) | `goToSlide` |
 | `setJoinCard` | `on` bool | `setJoinCard` |
 | `clearQuestion`, `startFresh` | none | same names |
@@ -199,9 +199,9 @@ never collide with those three. The server checks the type and arguments, adds `
 | `allowKnock`, `declineKnock` | `knockId` (the **presenter** knock in the snapshot) | same names |
 | `pickMic` | `micId` (`""` = system default) | `pickMic` |
 | `setMacSound` | `on` | `setMacSound` |
-| `toggleProjector` | none | same name (old pages); new pages send `setProjector {on}`. Pause, camera and slide camera likewise: `setPaused`, `setCamera`, `setSlideCamera` (see "Two people at once") |
+| `toggleProjector` | none | same name (old pages); new pages send `setProjector {on}`. Pause and camera likewise: `setPaused`, `setCamera` (see "Two people at once") |
 | `clip` | `minutes` = `1`\|`2`\|`5` (anything else: 400 "bad arguments"; the Mac refuses it too) | `CoordinatorController.clip(minutes:)`; the ack's `message` is the outcome sentence (C4.1) |
-| `pickSlide`, `removeSlide` | `slideId` (`pickSlide` with `presenter` = the presenter's screen; it cannot be removed) | same names. `toggleSlideCamera` is retired (S15.8): the server still accepts it, the Mac refuses it |
+| `pickSlide`, `removeSlide` | `slideId` (`pickSlide` with `presenter` = the presenter's screen; it cannot be removed) | same names. `toggleSlideCamera` and `setSlideCamera` are retired (S15.8): the server answers 400 "unknown action" |
 | `note` | `text` (1 to 2000 chars) | saved as a note at the current time with the co-host's name (replaces `commitNote`) |
 | `addSlide` | `uploadId, name, size, mime` | **server-made only**, queued when an upload finishes (a co-host sending it gets 400). The Mac fetches `GET /upload/<uploadId>` (X-Host-Key), imports it like a dropped file (`dropSlides`), deletes it, then acks `id` `up-<uploadId>`. |
 
@@ -259,7 +259,7 @@ One-to-one conversations between any two of: the host and each crew member. The 
 Several operators and moderators plus the host act together. The rules, in one place. Built locally, not deployed.
 
 - **Moderators may show and hide the join card** (`joinCard` moved into the moderator capabilities). The moderator page has the Join card switch in the Overview's Questions card and in the Questions menu; the Mac's Questions card keeps its own.
-- **Set, never toggle.** Every on/off action carries its target: `setJoinCard {on}`, `setPaused {on}` (on = paused), `setProjector {on}`, `setCamera {cameraId, on}`, `setSlideCamera {on}`, `setMacSound {on}`, `setEveryoneSees {on}`. Two people pressing the same thing send the same target: both succeed, one effect. The old toggles (`togglePause`, `toggleProjector`, `toggleCamera`, `toggleSlideCamera`) still validate so a page that is already open keeps working. A control already where the action wants it is a quiet success on the Mac.
+- **Set, never toggle.** Every on/off action carries its target: `setJoinCard {on}`, `setPaused {on}` (on = paused), `setProjector {on}`, `setCamera {cameraId, on}`, `setMacSound {on}`, `setEveryoneSees {on}`. Two people pressing the same thing send the same target: both succeed, one effect. The old toggles (`togglePause`, `toggleProjector`, `toggleCamera`) still validate so a page that is already open keeps working. A control already where the action wants it is a quiet success on the Mac.
 - **The one on-screen question is compare-and-set.** `POST /question {action:"show", questionId, expect}` where `expect` is the id the person saw on screen, or `"none"`. If the screen differs (and the question is not already the one on screen) the server answers `409 {conflict:true, kind:"slot", current:{id, by:{id,name,role}, at}}` and changes nothing. `force:true` ("Show yours anyway", the second press) skips the check. No `expect` (an older page) is last writer wins. Hiding a question that is no longer on screen is `200 {unchanged:true, status}`, never an error. Show, hide and clear are decided one at a time per room. The Mac's own Show and Hide go through the same door (`POST /<code>/question` with the host key) when the room is up, and a clash shows as a calm note in the Questions card and panel in its own words; pressing Show again forces it.
 - **Editing.** A question edit sends `base` (the words it started from); a different current text is `409 {kind:"edit", current:{text}}`. A note edit sends `base` (the note's `editedAt`, `null` when never edited; a reaction does not change it); a clash is `409 {kind:"note", current:<record>}`. Both take `force:true`. The page offers Keep theirs / Use mine (for a note the outbox item waits in state `conflict`). A delete never clashes.
 - **Presence.** `POST /question {action:"editing", questionId, on}` while an edit box is open (every 8 s). The crew hears `presence {questionId, editors:[{id,name}]}` when the list changes, shows "Arjun is editing", and drops it 20 s after the last word (server sweep and page clock). No hard locks.

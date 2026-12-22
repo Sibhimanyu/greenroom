@@ -413,9 +413,9 @@ test('roles: a moderator is refused every operator-only action with 403 "That ne
   const op = await joined(c, 'Op', 'operator'); const mod = await joined(c, 'Mod', 'moderator');
   let k = 0;
   const send = (who, type, extra = {}) => c.call('POST', `/${c.code}/action`, { query: who.q, body: { id: 'a' + (++k), rev: 1, type, ...extra } });
-  const opOnly = [['record'], ['togglePause'], ['stopRecording'], ['keepRecording'], ['end'], ['pickLayout', { preset: 'p1' }], ['toggleCamera', { cameraId: 'cam' }],
+  const opOnly = [['record'], ['togglePause'], ['stopRecording'], ['keepRecording'], ['pickLayout', { preset: 'p1' }], ['toggleCamera', { cameraId: 'cam' }],
     ['usePresentation'], ['stopPresenting'], ['removePresenter'], ['goToSlide', { to: 1 }], ['startFresh'], ['pickMic', { micId: 'm' }],
-    ['setMacSound', { on: true }], ['toggleProjector'], ['setProjector', { on: true }], ['setPaused', { on: true }], ['setCamera', { cameraId: 'cam', on: true }], ['setSlideCamera', { on: true }], ['clip', { minutes: 1 }], ['pickSlide', { slideId: 's' }], ['toggleSlideCamera'], ['removeSlide', { slideId: 's' }],
+    ['setMacSound', { on: true }], ['toggleProjector'], ['setProjector', { on: true }], ['setPaused', { on: true }], ['setCamera', { cameraId: 'cam', on: true }], ['clip', { minutes: 1 }], ['pickSlide', { slideId: 's' }], ['removeSlide', { slideId: 's' }],
     ['allowKnock', { knockId: 'k' }], ['declineKnock', { knockId: 'k' }]];
   for (const [type, extra] of opOnly) {
     const r = await send(mod, type, extra);

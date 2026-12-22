@@ -972,7 +972,10 @@
     return { enabled: !!open, line };
   };
   // The presenters of the room, for the New section picker: [{name, slot?}] from the Screen row's presenter cards (a standby one counts).
-  Rules.sectionPresenters = (st) => ((st && st.slideCards) || []).filter((c) => c.isPresenter && String(c.title || "").trim()).map((c) => ({ name: Rules.cleanSectionName(String(c.title).replace(/\s+screen$/i, "")), slot: c.slot || null }));
+  // The person's `name` first (as the server's auto sections do): a lone presenter's card is titled "Presenter\u2019s screen", which names nobody.
+  Rules.sectionPresenters = (st) => ((st && st.slideCards) || []).filter((c) => c.isPresenter)
+    .map((c) => ({ name: Rules.cleanSectionName(c.name || (c.title === "Presenter\u2019s screen" ? "" : String(c.title || "").replace(/\s+screen$/i, ""))), slot: c.slot || null }))
+    .filter((c) => c.name);
   Rules.sectionDefaultName = (store) => "Section " + (Rules.sectionsList(store).length + 1);
   Rules.sectionCall = (cid, name, slot, store) => { const body = { cid, name: Rules.cleanSectionName(name) || Rules.sectionDefaultName(store) }; if (slot >= 1 && slot <= 4) body.slot = slot; return body; };
   // Key S starts the New section sheet, outside text fields and with no modifier; moderators never.

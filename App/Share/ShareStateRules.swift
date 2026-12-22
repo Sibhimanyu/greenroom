@@ -51,6 +51,14 @@ struct ShareRecord: Codable, Equatable, Identifiable {
     var deliveries: [String: InviteDelivery]?
 }
 
+extension ShareRecord {
+    /// The people side of `latest` (the record on disk) over this job's copy: a removal or a role change made while the upload ran stands.
+    mutating func takePeople(from latest: ShareRecord) {
+        recipients = latest.recipients; role = latest.role; personRoles = latest.personRoles; personScopes = latest.personScopes
+        sharedWith = latest.sharedWith; deliveries = latest.deliveries
+    }
+}
+
 enum ShareStatusRules {
     /// "Shared with 2 people · Updated 3 min ago".
     static func line(_ record: ShareRecord, now: Date) -> String {

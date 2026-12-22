@@ -172,6 +172,7 @@ final class ShareEngine {
         record.jobOpen = true
         record.lastProblem = nil
         record.stopped = false
+        if let latest = latest(record) { record.takePeople(from: latest) }
         store.save(record)
         // The service's copy moves pending -> uploading -> ready (package-state.js). `begun`: it knows this upload started, so a
         // cancel or failure must be told to it.
@@ -181,7 +182,10 @@ final class ShareEngine {
             if !scan.missing.isEmpty { throw ShareProblem.other(SharePathRules.missingLine(scan.missing)) }
             let sessionID = try await ensureSession(&record, length: scan.lengthSeconds)
             let folderID = try await ensureFolder(&record)
-            let plan = ShareDiffRules.plan(uploaded: record.uploaded.filter { $0.path != ShareManifest.fileName }, current: scan.files)
+            let cloud = try await cloudManifest(folderID: folderID, control: control)
+            let plan = ShareDiffRules.plan(uploaded: ShareDiffRules.base(cloud: cloud?.files, record: record.uploaded), current: scan.files)
+            // What the cloud already holds as it is now counts as uploaded (the commit names the manifest, the video and the poster).
+            for f in plan.unchanged where !record.uploaded.contains(where: { $0.path == f.path }) { record.uploaded.append(f) }
             let total = plan.uploadBytes
             do { try await service.beginUpload(sessionID: sessionID, folderID: folderID, totalBytes: total) }
             catch { throw ShareProblemRules.map(error: error) }
@@ -202,7 +206,7 @@ final class ShareEngine {
                 record.uploaded.removeAll { $0.path == file.path }
                 record.uploaded.append(file)
                 if !item.id.isEmpty { record.remoteFileIDs[file.path] = item.id }
-                store.save(record)
+                persist(&record)
                 progress(ShareProgress(doneBytes: done, totalBytes: total, currentName: file.path))
             }
             for path in plan.remove {
@@ -211,7 +215,7 @@ final class ShareEngine {
                 record.remoteFileIDs[path] = nil
             }
             let first = record.lastUpdated == nil && !record.uploaded.contains { $0.path == ShareManifest.fileName }
-            if !plan.isEmpty || first || record.sharedWith.isEmpty {
+            if !plan.isEmpty || first || record.sharedWith.isEmpty || cloud?.files.sorted(by: { $0.path < $1.path }) != scan.files.sorted(by: { $0.path < $1.path }) {
                 try await writeManifest(&record, scan: scan, identity: identity, parent: folderID)
             }
             // Ready is only ever set by this call, after everything is in WorkDrive; the service checks WorkDrive before it agrees.
@@ -219,19 +223,26 @@ final class ShareEngine {
                                                lengthSeconds: scan.lengthSeconds, title: record.title)
             do { try await service.commitUpload(sessionID: sessionID, commit: commit) }
             catch { throw ShareProblemRules.map(error: error) }
+            // Who is new is read from the store again just before each share: somebody removed during the upload is not added back.
+            if let latest = latest(record) { record.takePeople(from: latest) } else { record.recipients = [] }
             let newcomers = record.recipients.filter { r in !record.sharedWith.contains { $0.caseInsensitiveCompare(r) == .orderedSame } }
             for email in newcomers {
+                guard let now = latest(record), now.recipients.contains(where: { $0.caseInsensitiveCompare(email) == .orderedSame }) else { continue }
+                record.takePeople(from: now)
                 do {
                     let d = try await service.shareReportingDelivery(sessionID: sessionID, email: email, role: ShareStatusRules.role(for: email, in: record),
                                                                      scope: ShareStatusRules.scope(for: email, in: record), resend: false)
                     if let d { var all = record.deliveries ?? [:]; all[email.lowercased()] = d; record.deliveries = all }
                 } catch { throw ShareProblemRules.map(error: error) }
-                record.sharedWith.append(email)
+                guard let after = latest(record) else { break }
+                let deliveries = record.deliveries
+                record.takePeople(from: after); record.deliveries = deliveries
+                if !record.sharedWith.contains(where: { $0.caseInsensitiveCompare(email) == .orderedSame }) { record.sharedWith.append(email) }
                 store.save(record)
             }
             record.jobOpen = false
             record.lastUpdated = now()
-            store.save(record)
+            persist(&record)
             return record
         } catch is CancellationError {
             await canceled(&record, begun: begun)
@@ -241,7 +252,7 @@ final class ShareEngine {
             if control.isCancelled { await canceled(&record, begun: begun); throw CancellationError() }
             if begun, let id = record.sessionID, !problem.isRetryable { await reporter.fail(sessionID: id) }
             record.lastProblem = problem.message
-            store.save(record)
+            persist(&record)
             throw problem
         }
     }
@@ -261,10 +272,31 @@ final class ShareEngine {
                 return
             }
         }
+        persist(&record)
+    }
+
+    private func latest(_ record: ShareRecord) -> ShareRecord? { store.load().first { $0.folderPath == record.folderPath } }
+
+    /// Saves the job's progress without undoing what was changed about people meanwhile.
+    private func persist(_ record: inout ShareRecord) {
+        guard let latest = latest(record) else { return } // sharing was stopped meanwhile: it stays stopped
+        record.takePeople(from: latest)
         store.save(record)
     }
 
     // MARK: pieces
+
+    /// The manifest the cloud copy holds now; nil when there is none or it cannot be read (then it is written again).
+    private func cloudManifest(folderID: String, control: TransferControl) async throws -> ShareManifest? {
+        do {
+            guard let item = try await client.listChildren(folderID: folderID).first(where: { !$0.isFolder && $0.name == ShareManifest.fileName }) else { return nil }
+            let temp = FileManager.default.temporaryDirectory.appendingPathComponent("manifest-\(UUID().uuidString).json")
+            defer { try? FileManager.default.removeItem(at: temp) }
+            _ = try await client.download(id: item.id, to: temp, resumeFrom: 0, control: control, progress: { _ in })
+            return (try? Data(contentsOf: temp)).flatMap(ShareManifestCoding.decode)
+        } catch is CancellationError { throw CancellationError() }
+        catch { throw ShareProblemRules.map(error: error) }
+    }
 
     /// The library session on the service for this local session: found or made once, then remembered.
     private func ensureSession(_ record: inout ShareRecord, length: Double?) async throws -> String {
@@ -279,7 +311,7 @@ final class ShareEngine {
         do { id = try await service.createPackage(key: key, title: record.title, lengthSeconds: length, sessionID: libraryID, started: started, mode: mode) }
         catch { throw ShareProblemRules.map(error: error) }
         record.sessionID = id
-        store.save(record)
+        persist(&record)
         return id
     }
 
@@ -307,7 +339,7 @@ final class ShareEngine {
             id = try await client.createFolder(name: name, parentID: root).id
         }
         record.remoteFolderID = id
-        store.save(record)
+        persist(&record)
         return id
     }
 
@@ -321,7 +353,7 @@ final class ShareEngine {
             let id: String
             if let existing { id = existing.id } else { id = try await client.createFolder(name: String(part), parentID: parent).id }
             record.remoteFolders[built] = id
-            store.save(record)
+            persist(&record)
             parent = id
         }
         return parent
@@ -378,7 +410,7 @@ final class ShareEngine {
                 if !item.id.isEmpty { record.remoteFileIDs[ShareManifest.fileName] = item.id }
                 record.uploaded.removeAll { $0.path == ShareManifest.fileName }
                 record.uploaded.append(ShareFile(path: ShareManifest.fileName, size: Int64(data.count), hash: ShareHash.digest(of: data)))
-                store.save(record)
+                persist(&record)
                 return
             } catch {
                 let p = ShareProblemRules.map(error: error)

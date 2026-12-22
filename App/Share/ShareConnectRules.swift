@@ -144,10 +144,10 @@ enum ShareConnectRules {
     }
 
     /// Who is sent again from the sender's own address once Zoho Mail is allowed: the invitations that left from Greenroom's address
-    /// or did not leave. In the order given.
-    static func fallbackResend(_ deliveries: [String: InviteDelivery], order: [String]) -> [String] {
+    /// or did not leave. In the order given. `listed`: who the service still has on the session; nobody else is sent to.
+    static func fallbackResend(_ deliveries: [String: InviteDelivery], order: [String], listed: Set<String>) -> [String] {
         order.filter { e in
-            guard let d = deliveries[e.lowercased()] else { return false }
+            guard listed.contains(e.lowercased()), let d = deliveries[e.lowercased()] else { return false }
             return d.mail != .sent
         }
     }

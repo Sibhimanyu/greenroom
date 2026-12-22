@@ -33,6 +33,13 @@ final class LabPlayerModel: ObservableObject {
     @Published private(set) var currentMs = 0
     /// Types the Moments list and lane leave out.
     @Published var hiddenCategories = Set<LabEventCategory>()
+    /// The one group the list and timeline are narrowed to (nil: all), and the search text.
+    @Published var focus: LabMomentGroup?
+    @Published var search = ""
+    /// When the tester clicked, for the timeline: a burst of them is where they struggled.
+    @Published private(set) var testerClicks: [Int] = []
+    @Published private(set) var clipBusy = false
+    @Published var clipError: String?
     @Published private(set) var totalMs = 0
     @Published private(set) var isPlaying = false
     @Published private(set) var screenAspect: CGFloat = 16.0 / 9
@@ -95,7 +102,8 @@ final class LabPlayerModel: ObservableObject {
         let take = LabTakeFiles.takeURL(name: takeName, in: folder)
         events = LabEventStore.load(for: take)
         let notes = LabNoteRules.notes(ScreenroomNotesFile.load(in: folder), take: takeName)
-        items = LabTimelineRules.items(events: events, notes: notes, deviceNames: deviceNames)
+        items = LabTimelineRules.items(events: events, notes: notes, deviceNames: deviceNames,
+                                       speakerNames: Dictionary(uniqueKeysWithValues: zip(file.devices.map(\.id), file.testerLabels)))
         observer = player.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 10), queue: .main) { [weak self] time in
             MainActor.assumeIsolated { self?.timeChanged(time) }
         }
@@ -118,7 +126,8 @@ final class LabPlayerModel: ObservableObject {
         self.contents = LabTakeContents(name: takeName, devices: folderNames.map { .init(folderName: $0, screenFile: nil, cameraFile: nil, micFile: nil) }, controlRoomVoice: nil)
         self.selected = folderNames.first ?? ""
         self.events = events
-        self.items = LabTimelineRules.items(events: events, notes: LabNoteRules.notes(notes, take: takeName), deviceNames: deviceNames)
+        self.items = LabTimelineRules.items(events: events, notes: LabNoteRules.notes(notes, take: takeName), deviceNames: deviceNames,
+                                            speakerNames: Dictionary(uniqueKeysWithValues: zip(devices.map(\.id), labels)))
         self.totalMs = totalMs
         self.currentMs = currentMs
         self.screenAspect = aspect
@@ -126,7 +135,9 @@ final class LabPlayerModel: ObservableObject {
     }
 
     /// Off-screen renders: the heatmap picture, set by hand.
-    func applyPreview(heatMode: LabHeatmapMode, heatmap: LabHeatmapPicture?, still: CGImage?) {
+    func applyPreview(heatMode: LabHeatmapMode, heatmap: LabHeatmapPicture?, still: CGImage?, testerClicks: [Int] = [], sound: [(start: Int, end: Int)] = []) {
+        self.testerClicks = testerClicks
+        self.soundSpans = sound
         self.heatMode = heatMode
         self.heatmap = heatmap
         self.stillImage = still
@@ -136,7 +147,6 @@ final class LabPlayerModel: ObservableObject {
     // MARK: Lanes (the watch page's timeline)
 
     var speechBars: [LabLaneBar] { LabLaneRules.speech(events: events, device: selectedDeviceID, totalMs: totalMs) }
-    var moments: [LabMoment] { LabLaneRules.moments(items: items.filter { !hiddenCategories.contains($0.category) }, events: events, device: selectedDeviceID) }
 
     deinit { if let observer { player.removeTimeObserver(observer) } }
 
@@ -144,25 +154,81 @@ final class LabPlayerModel: ObservableObject {
 
     var selectedDeviceID: String? { deviceIDs[selected] }
 
-    /// The timeline beside the video: this device's lines plus the ones for everybody.
+    /// Everything logged for this tester and for everybody.
+    var deviceItems: [LabTimelineItem] { LabTimelineRules.filtered(items, device: selectedDeviceID) }
+
+    /// The list beside the video: the tester's lines, narrowed by the chip, the types menu and the search.
     var visibleItems: [LabTimelineItem] {
-        LabTimelineRules.filtered(items, device: selectedDeviceID).filter { !hiddenCategories.contains($0.category) }
+        let words = search.lowercased().split(separator: " ")
+        return deviceItems.filter { item in
+            guard !hiddenCategories.contains(item.category), focus == nil || item.group == focus else { return false }
+            if words.isEmpty { return true }
+            let hay = (item.text + " " + ChatLogRules.clock(ms: item.ms)).lowercased()
+            return words.allSatisfy { hay.contains($0) }
+        }
     }
+
+    /// The ticks on the timeline: the same lines, without speech (it has its own lane).
+    var timelineItems: [LabTimelineItem] { visibleItems.filter { $0.category != .speech } }
 
     /// The types this take has for this tester, in the menu's order.
     var categories: [LabEventCategory] {
-        let present = Set(LabTimelineRules.filtered(items, device: selectedDeviceID).map(\.category))
+        let present = Set(deviceItems.map(\.category))
         return LabEventCategory.allCases.filter(present.contains)
     }
 
-    var currentIndex: Int? { LabTimelineRules.currentIndex(in: visibleItems, atMs: currentMs) }
+    /// The line being watched (a jump lands a little before its moment, which still counts as that line).
+    var currentIndex: Int? { LabTimelineRules.currentIndex(in: visibleItems, atMs: currentMs + LabSeekRules.leadMs) }
+
+    var isFiltered: Bool { focus != nil || !hiddenCategories.isEmpty || !search.isEmpty }
+
+    func clearFilters() { focus = nil; hiddenCategories = []; search = "" }
+
+    func jump(to item: LabTimelineItem) { seek(toMs: LabSeekRules.target(forMomentAt: item.ms)) }
+
+    func neighbourTarget(forward: Bool) -> Int? {
+        LabSeekRules.neighbour(momentsMs: timelineItems.map(\.ms), currentMs: currentMs, forward: forward, playing: isPlaying)
+    }
+
+    func jumpMoment(forward: Bool) { if let ms = neighbourTarget(forward: forward) { seek(toMs: ms) } }
+
+    func skip(seconds: Int) { seek(toMs: LabLaneRules.skipped(currentMs: currentMs, bySeconds: seconds, totalMs: totalMs)) }
+
+    // MARK: A clip to share
+
+    /// Why no clip can be saved, or nil.
+    var clipBlockReason: String? {
+        if clipBusy { return "The last clip is still being saved." }
+        if player.currentItem == nil || totalMs == 0 { return "There is nothing to cut a clip from." }
+        return nil
+    }
+
+    /// Asks where, then writes the picture and the sound being played around `ms`. Drawings and the pointer are not part of it.
+    func saveClip(aroundMs ms: Int) {
+        guard clipBlockReason == nil, let item = player.currentItem, let range = LabSeekRules.clipRange(aroundMs: ms, totalMs: totalMs) else { return }
+        let video = item.videoComposition != nil
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [video ? .mpeg4Movie : .mpeg4Audio]
+        let who = testerLabels[selected] ?? selected
+        panel.nameFieldStringValue = "\(session.title), \(who) at \(ChatLogRules.clock(ms: ms).replacingOccurrences(of: ":", with: "."))" + (video ? ".mp4" : ".m4a")
+        panel.message = "A clip from \(ChatLogRules.clock(ms: range.lowerBound)) to \(ChatLogRules.clock(ms: range.upperBound)). Drawings and your pointer are not in it."
+        panel.canCreateDirectories = true
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        clipBusy = true
+        let asset = item.asset, composition = item.videoComposition, audio = item.audioMix
+        Task { [weak self] in
+            let ok = await LabClipExport.export(asset: asset, video: composition, audio: audio, rangeMs: range, to: url)
+            self?.clipBusy = false
+            if ok { NSWorkspace.shared.activateFileViewerSelecting([url]) } else { self?.clipError = "The clip could not be saved." }
+        }
+    }
 
     // MARK: Choosing a device
 
     func select(_ folderName: String, keepingMs: Int? = nil) async {
         selected = folderName
         player.pause(); isPlaying = false
-        heatTask?.cancel(); heatData = nil; heatmap = nil; heatmapError = nil; overlayTimelines = [:]
+        heatTask?.cancel(); heatData = nil; heatmap = nil; heatmapError = nil; overlayTimelines = [:]; testerClicks = []
         guard let device = contents.devices.first(where: { $0.folderName == folderName }) else { player.replaceCurrentItem(with: nil); return }
         guard LabPlayerRules.isPlayable(device) || device.micFile != nil || device.soundFile != nil else {
             message = "\(folderName) has nothing to play in this take."; player.replaceCurrentItem(with: nil); return
@@ -193,6 +259,7 @@ final class LabPlayerModel: ObservableObject {
         }
         heatData = LabHeatmapData.load(take: LabTakeFiles.takeURL(name: takeName, in: folder), device: folderName, screenFile: device.screenFile,
                                        aspect: Double(screenAspect), totalMs: totalMs)
+        testerClicks = heatData?.pointer?.clicks.map(\.t) ?? []
         refreshHeatmap()
     }
 

@@ -90,6 +90,24 @@ enum LabPlayerComposition {
     }
 }
 
+/// Part of the player's composition as a file: an .mp4, or an .m4a when there is only sound.
+enum LabClipExport {
+    static func export(asset: AVAsset, video: AVVideoComposition?, audio: AVAudioMix?, rangeMs: ClosedRange<Int>, to url: URL) async -> Bool {
+        let preset = video != nil ? AVAssetExportPresetHighestQuality : AVAssetExportPresetAppleM4A
+        guard let session = AVAssetExportSession(asset: asset, presetName: preset) else { return false }
+        session.videoComposition = video
+        session.audioMix = audio
+        session.timeRange = CMTimeRange(start: CMTime(value: Int64(rangeMs.lowerBound), timescale: 1000),
+                                        end: CMTime(value: Int64(rangeMs.upperBound), timescale: 1000))
+        // The person already agreed to replace a file of this name.
+        try? FileManager.default.removeItem(at: url)
+        session.outputURL = url
+        session.outputFileType = video != nil ? .mp4 : .m4a
+        await session.export()
+        return session.status == .completed
+    }
+}
+
 /// A layer file's first picture can be seconds after the take began, and a player would show black until then. The
 /// composition holds that first picture from time zero instead.
 enum LabVideoStart {

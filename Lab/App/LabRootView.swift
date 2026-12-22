@@ -2,7 +2,7 @@
 //  LabRootView.swift
 //
 //  The main window (docs/specs/lab-machines.md, "Structure"): no sidebar. The window toolbar (Machines | Sessions, search,
-//  Record all and Add machine) over the Machines grid or the Sessions grid. The Trash's Undo floats at the bottom.
+//  Record all and Add machine on Machines) over the Machines grid or the Sessions grid. The Trash's Undo floats at the bottom.
 //
 import SwiftUI
 
@@ -68,7 +68,7 @@ struct LabRootView: View {
                     .unavailable(because: fleet.state.canStop ? nil : "The recording is being saved.")
                     .help("Stop the recording (\u{2318}.)")
             }
-        } else if !fleet.tiles.isEmpty {
+        } else if model.tab == .machines, !fleet.tiles.isEmpty {
             ToolbarItem(placement: .primaryAction) {
                 let why = fleet.recordAllBlockReason
                 Button { model.record(fleet.tiles.map(\.id)) } label: {
@@ -78,11 +78,14 @@ struct LabRootView: View {
                 .unavailable(because: why).help(why ?? "Record every connected machine (\u{2318}R)")
             }
         }
-        // A capsule of its own, not one shared with the recording controls.
-        if #available(macOS 26, *) { ToolbarSpacer(.fixed, placement: .primaryAction) }
-        ToolbarItem(placement: .primaryAction) {
-            Button { model.showingAddMachine = true } label: { Label("Add machine", systemImage: "plus").labelStyle(.titleAndIcon) }
-                .buttonStyle(.borderedProminent).tint(Brand.buttonFill).help("Add a machine (\u{2318}N)")
+        // Machines' own actions; the Sessions pages have theirs (the menus and ⌘R, ⌘N still work there).
+        if model.tab == .machines {
+            // A capsule of its own, not one shared with the recording controls.
+            if #available(macOS 26, *) { ToolbarSpacer(.fixed, placement: .primaryAction) }
+            ToolbarItem(placement: .primaryAction) {
+                Button { model.showingAddMachine = true } label: { Label("Add machine", systemImage: "plus").labelStyle(.titleAndIcon) }
+                    .buttonStyle(.borderedProminent).tint(Brand.buttonFill).help("Add a machine (\u{2318}N)")
+            }
         }
         // The search field belongs to the two grids, not to a session being watched.
         if model.tab == .machines || model.openSession == nil {

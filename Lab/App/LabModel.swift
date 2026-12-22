@@ -112,6 +112,25 @@ final class LabModel: ObservableObject {
         LabTakeRules.takeNames(inFolderNames: (try? FileManager.default.contentsOfDirectory(atPath: sessionStore.folder(session.folderName).path)) ?? [])
     }
 
+    // MARK: Names (kept in the session's `session.json`; no folder or file is renamed)
+
+    func takeTitle(_ session: LabSessionSummary, take: String) -> String {
+        SessionMetadata.load(in: sessionStore.folder(session.folderName)).names?[take] ?? take
+    }
+
+    func rename(_ session: LabSessionSummary, to typed: String) {
+        guard let name = LabRenameRules.cleaned(typed) else { return }
+        guard sessionStore.rename(session.folderName, to: name) else { notice = "The new name could not be saved."; return }
+        reloadSessions()
+        if openSession?.folderName == session.folderName { openSession = sessions.first { $0.folderName == session.folderName } }
+    }
+
+    func rename(_ session: LabSessionSummary, take: String, to typed: String) {
+        guard let name = LabRenameRules.cleaned(typed) else { return }
+        if !sessionStore.rename(take: take, in: session.folderName, to: name) { notice = "The new name could not be saved." }
+        objectWillChange.send()
+    }
+
     // MARK: Off-screen renders only (nothing in the app calls these)
 
     /// A player to show on the session page instead of opening a take from disk.

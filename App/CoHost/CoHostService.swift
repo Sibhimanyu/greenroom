@@ -110,7 +110,7 @@ final class CoHostService: ObservableObject {
 
     // Actions
     private var actionChain: Task<Void, Never>?
-    private var handled: [String] = []
+    private var handled = CoHostRules.ActionMemory()
     /// Two people at once: the highest service number run per control, and who last changed the recording ("Already stopped by Ravi").
     private var appliedSeq: [String: Int] = [:]
     private var lastRecordChange: CoHostConcurrency.LastChange?
@@ -209,6 +209,7 @@ final class CoHostService: ObservableObject {
     private func start(code: String, key: String) {
         running = true
         runCode = code; runKey = key
+        ledger.enter(LiveTruthRules.Room(code: code, hostKey: key))
         kick.attach()
         generation += 1
         let mine = generation
@@ -237,7 +238,7 @@ final class CoHostService: ObservableObject {
         resetSections(); sectionQueued = nil; pauseClock.reset(); lastElapsedMs = nil
         thumbs = [:]; thumbsRefused = []; presenterThumbSent = nil; lastPresenterJPEG = nil
         PresenterThumbnail.shared.want("cohost", false)
-        requests = []; people = []; problem = nil; failingSince = nil; lastSeq = 0; appliedSeq = [:]; lastRecordChange = nil; recSeen = nil; ledger.room = nil; ending = false
+        requests = []; people = []; problem = nil; failingSince = nil; lastSeq = 0; appliedSeq = [:]; lastRecordChange = nil; recSeen = nil; ledger.leave(); handled = CoHostRules.ActionMemory(); ending = false
         setWatching(0)
         runCode = nil; runKey = nil
     }
@@ -885,9 +886,16 @@ final class CoHostService: ObservableObject {
     // MARK: Actions in (C7.4): one entry point, the console's own closures
 
     private func enqueue(_ action: CoHostRules.Incoming, generation mine: Int) {
-        guard !handled.contains(action.id) else { return }   // the service queues one id once; a retry or a replay must not run twice
-        handled.append(action.id)
-        if handled.count > 300 { handled.removeFirst(100) }
+        // A retry, a replay or the page asking again never runs twice: it is answered with what was answered before (LS4).
+        switch handled.arrive(action.id) {
+        case .run: break
+        case .running:
+            if CoHostRules.sendsReceivedAck { Task { [weak self] in await self?.ack(action.id, received: true, generation: mine) } }
+            return
+        case .answered(let body):
+            Task { [weak self] in await self?.deliver(body, generation: mine) }
+            return
+        }
         // K6.1: "received" at once, before anything runs. Off until the service can tell it from the final answer.
         if CoHostRules.sendsReceivedAck {
             Task { [weak self] in await self?.ack(action.id, received: true, generation: mine) }
@@ -1094,7 +1102,21 @@ final class CoHostService: ObservableObject {
     private func ack(_ id: String, error: String? = nil, message: String? = nil, received: Bool = false, generation mine: Int) async {
         guard mine == generation, let code = runCode, let key = runKey,
               let data = CoHostRules.ackBody(id: id, error: error, message: message, received: received) else { return }
-        _ = await call(code: code, key: key, path: ["ack"], json: data)
+        if received { _ = await call(code: code, key: key, path: ["ack"], json: data); return }
+        handled.finish(id, answer: data)
+        // Beside the queue: the retries never hold up the next action.
+        Task { [weak self] in await self?.deliver(data, generation: mine) }
+    }
+
+    /// The final ack, tried again after about 1, 2 and 4 s (same session only).
+    private func deliver(_ data: Data, generation mine: Int) async {
+        await CoHostRules.deliverAck(
+            send: { [weak self] in
+                guard let self, let code = self.runCode, let key = self.runKey else { return nil }
+                return await self.call(code: code, key: key, path: ["ack"], json: data)?.1
+            },
+            wait: { try? await Task.sleep(nanoseconds: UInt64($0 * 1e9)) },
+            sameSession: { [weak self] in mine == self?.generation })
     }
 
     // MARK: The crew's records (crew-catalyst-sync K2 to K4, K7)
@@ -1169,7 +1191,7 @@ final class CoHostService: ObservableObject {
         if kinds.contains("rec.start") { pauseClock.reset() }
         pauseClock.advance(to: now, nowMs: at)
         ledger.use(folder: feed?.coordinator.sessionFolder)
-        if let code = runCode, let key = runKey { ledger.room = LiveTruthRules.Room(code: code, hostKey: key) }
+        if let code = runCode, let key = runKey { ledger.enter(LiveTruthRules.Room(code: code, hostKey: key)) }
         let takeNo = kinds.contains("rec.start") ? ledger.takes + 1 : max(1, ledger.takes)
         let file = feed?.coordinator.recorder?.recordingURL?.lastPathComponent
         ledger.enqueue(LedgerRules.items(for: kinds, takeMs: elapsedMs.map { Int($0) }, takeNo: takeNo, macAt: at, file: file) { UUID().uuidString })
@@ -1292,10 +1314,22 @@ final class CoHostService: ObservableObject {
         while mine == generation, let item = ledger.outbox.first {
             guard let body = LedgerRules.eventBody(item),
                   let (data, status) = await call(code: code, key: key, path: ["event"], json: body),
-                  LedgerRules.settles(status: status) else { return }
-            if item.kind == "rec.start", (200..<300).contains(status) { keepTakeNo(from: data, for: item) }
+                  LedgerRules.settles(status: status, kind: item.kind, data: data) else { return }
+            if (200..<300).contains(status) {
+                if item.kind == "rec.start" { keepTakeNo(from: data, for: item) }
+                if item.kind == "section.start" { adoptEid(from: data, for: item) }
+            } else {
+                log("The service refused a \(item.kind) (\(status)); it is left out.")
+            }
             ledger.settle(cid: item.cid)
         }
+    }
+
+    /// The service had already made this section (the take's opening): later renames and the section running now use its eid.
+    private func adoptEid(from data: Data, for item: LedgerRules.OutboxItem) {
+        guard let old = item.eid, let stored = LedgerRules.storedEid(inAnswer: data), stored != old else { return }
+        ledger.renaming(eid: old, to: stored)
+        if lastAutoSection?.eid == old { lastAutoSection?.eid = stored }
     }
 
     /// The service numbered the take it just stored (`take_no`): kept against the take's file in `session.json`, and the count follows it.
@@ -1316,7 +1350,7 @@ final class CoHostService: ObservableObject {
             try? await Task.sleep(nanoseconds: UInt64(LiveTruthRules.pingInterval * 1e9))
             guard !Task.isCancelled, mine == generation else { return }
             guard roomReady, let code = runCode, let key = runKey else { continue }
-            _ = await call(code: code, key: key, path: LiveTruthRules.pingPath, json: LiveTruthRules.pingBody, timeout: 4)
+            _ = await call(code: code, key: key, path: LiveTruthRules.pingPath, json: LiveTruthRules.pingBody(state: recSeen, takeNo: ledger.takes), timeout: 4)
         }
     }
 

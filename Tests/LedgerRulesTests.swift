@@ -69,8 +69,81 @@ final class LedgerRulesTests: XCTestCase {
     }
 
     func testWhatSettlesAnItem() {
-        XCTAssertTrue(L.settles(status: 201)); XCTAssertTrue(L.settles(status: 200)); XCTAssertTrue(L.settles(status: 400))
-        XCTAssertFalse(L.settles(status: 503)); XCTAssertFalse(L.settles(status: 429)); XCTAssertFalse(L.settles(status: 0))
+        for kind in ["rec.start", "section.start"] {
+            for status in [200, 201, 400] { XCTAssertTrue(L.settles(status: status, kind: kind), "\(kind) \(status)") }
+            for status in [0, 401, 403, 429, 500, 503] { XCTAssertFalse(L.settles(status: status, kind: kind), "\(kind) \(status)") }
+        }
+        // LS1: a refused section never holds the line; a recording event waits.
+        for status in [404, 409, 410, 413] {
+            XCTAssertTrue(L.settles(status: status, kind: "section.edit"), "\(status)")
+            XCTAssertFalse(L.settles(status: status, kind: "rec.stop"), "\(status)")
+        }
+        XCTAssertTrue(L.settles(status: 404, kind: "section.edit", data: Data(#"{"error":"section not found"}"#.utf8)))
+        XCTAssertFalse(L.settles(status: 404, kind: "section.edit", data: Data(#"{"error":"not found"}"#.utf8)), "the room is being made again: wait")
+    }
+
+    func testARefusedSectionAtTheHeadDoesNotJamTheQueue() {
+        var queue = [L.queuedSectionItem(eid: "s1", name: "A", slot: nil, takeNo: 1, macAt: 1, cid: "a"),
+                     L.queuedSectionItem(eid: "s2", name: "B", slot: nil, takeNo: 1, macAt: 2, cid: "b")]
+        var sent: [String] = []
+        for status in [404, 201] where L.settles(status: status, kind: queue[0].kind) { sent.append(queue.removeFirst().cid) }
+        XCTAssertEqual(sent, ["a", "b"])
+    }
+
+    func testTheStoredEidReplacesTheMacsInWaitingEdits() {
+        XCTAssertEqual(L.storedEid(inAnswer: Data(#"{"event":{"id":"s000server","seq":4},"duplicate":true}"#.utf8)), "s000server")
+        XCTAssertNil(L.storedEid(inAnswer: Data(#"{"duplicate":true}"#.utf8)))
+        let queue = [L.queuedSectionItem(eid: "mine", name: "A", slot: nil, takeNo: 1, macAt: 1, cid: "a"),
+                     L.queuedSectionItem(eid: "other", name: "B", slot: nil, takeNo: 1, macAt: 2, cid: "b")]
+        XCTAssertEqual(L.renaming(queue, eid: "mine", to: "s000server").map(\.eid), ["s000server", "other"])
+    }
+
+    // MARK: LS2, the queue belongs to a session
+
+    func testAnOldOutboxLineDecodesWithNoRoom() {
+        let line = #"{"cid":"a","kind":"rec.stop","takeNo":1,"macAt":1,"takeMs":10}"# + "\n"
+        XCTAssertEqual(L.decodeOutbox(line).count, 1)
+        XCTAssertNil(L.decodeOutbox(line).first?.room)
+    }
+
+    @MainActor
+    func testAnotherSessionNeverTakesAlongWhatWaits() throws {
+        let fm = FileManager.default
+        let base = fm.temporaryDirectory.appendingPathComponent("ls2-\(UUID().uuidString)")
+        let one = base.appendingPathComponent("one"), two = base.appendingPathComponent("two")
+        for dir in [one, two] { try fm.createDirectory(at: dir, withIntermediateDirectories: true) }
+        defer { try? fm.removeItem(at: base) }
+        let a = LiveTruthRules.Room(code: "AAA111", hostKey: "key-a"), b = LiveTruthRules.Room(code: "BBB222", hostKey: "key-b")
+        func stop(_ cid: String) -> L.OutboxItem { L.OutboxItem(cid: cid, kind: "rec.stop", takeMs: 5, takeNo: 1, macAt: 1) }
+        func waiting(_ dir: URL) throws -> [String] {
+            L.decodeOutbox(try String(contentsOf: dir.appendingPathComponent(L.outboxFileName), encoding: .utf8)).map(\.cid)
+        }
+
+        let store = LedgerStore()
+        store.enter(a)
+        store.enqueue([stop("early")])   // before any folder
+        store.use(folder: one)
+        store.enqueue([stop("late")])
+        XCTAssertEqual(store.outbox.map(\.cid), ["early", "late"])
+
+        // A new folder starts clean; the old file keeps what waits.
+        store.use(folder: two)
+        XCTAssertEqual(store.outbox, [])
+        XCTAssertEqual(try waiting(one), ["early", "late"])
+
+        // Another room reading that folder sends nothing of the first one's and leaves its file alone.
+        store.leave()
+        store.enter(b)
+        store.use(folder: one)
+        XCTAssertEqual(store.outbox, [])
+        XCTAssertEqual(try waiting(one), ["early", "late"])
+
+        // Made in room B with no folder yet, then the session changes: never sent as A's.
+        store.leave()
+        store.enter(b)
+        store.enqueue([stop("bees")])
+        store.enter(a)
+        XCTAssertEqual(store.outbox, [])
     }
 
     func testAQueuedSectionHasNoTakeTimeAndTheOutboxFindsIt() throws {

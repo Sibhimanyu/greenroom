@@ -17,17 +17,36 @@ final class LedgerStore {
     /// Takes started so far in this session (mirrored starts plus the ones waiting): the next start is the next number.
     private(set) var takes = 0
 
-    /// The session folder the files belong to. A new folder is a new session: its own files (or none) are read; anything waiting in memory moves with us.
+    /// The session folder the files belong to. A new folder is a new session: what waits for the old one stays in that folder's own file (the
+    /// launch recovery sends it) and memory starts clean. Items made before any folder was known go to the first one, if they are this room's.
     func use(folder new: URL?) {
         guard let new, new != folder else { return }
+        if folder != nil { outbox = [] }
         folder = new
         let mirror = (try? String(contentsOf: new.appendingPathComponent(LedgerRules.mirrorFileName), encoding: .utf8)) ?? ""
         seen = LedgerRules.seenKeys(in: mirror)
-        let stored = (try? String(contentsOf: new.appendingPathComponent(LedgerRules.outboxFileName), encoding: .utf8)).map(LedgerRules.decodeOutbox) ?? []
+        var stored = (try? String(contentsOf: new.appendingPathComponent(LedgerRules.outboxFileName), encoding: .utf8)).map(LedgerRules.decodeOutbox) ?? []
+        // A line that says no room (an older build's) is the room named beside the file.
+        let beside = (try? Data(contentsOf: new.appendingPathComponent(LiveTruthRules.roomFileName))).flatMap { try? JSONDecoder().decode(LiveTruthRules.Room.self, from: $0) }
+        for k in stored.indices where stored[k].room == nil { stored[k].room = beside?.tag }
         let known = Set(outbox.map(\.cid))
-        outbox += stored.filter { !known.contains($0.cid) }
+        outbox = LedgerRules.belonging(outbox + stored.filter { !known.contains($0.cid) }, to: room?.tag)
         takes = LedgerRules.startCount(in: mirror) + outbox.filter { $0.kind == "rec.start" }.count
-        saveOutbox()
+        // Nothing of this room to write: another room's file in this folder is left as it is.
+        if !outbox.isEmpty { saveOutbox() }
+    }
+
+    /// The room is this one from now on. Another session's queue and folder are put down (its file stays); a new code of the same session is not another.
+    func enter(_ new: LiveTruthRules.Room) {
+        if let old = room, old.tag != new.tag { leave() }
+        room = new
+        outbox = LedgerRules.belonging(outbox, to: new.tag)
+    }
+
+    /// The room is over: memory starts clean. What had no folder yet stays, marked with its room.
+    func leave() {
+        if folder != nil { outbox = [] }
+        folder = nil; seen = []; takes = 0; room = nil
     }
 
     /// Appends the rows of a `records` answer that the mirror does not have yet. Returns how many were written.
@@ -58,15 +77,23 @@ final class LedgerStore {
 
     func enqueue(_ items: [LedgerRules.OutboxItem]) {
         takes += items.filter { $0.kind == "rec.start" }.count
-        outbox = LedgerRules.appended(outbox, items)
+        let tag = room?.tag
+        outbox = LedgerRules.appended(outbox, items.map { item in var item = item; item.room = item.room ?? tag; return item })
         saveOutbox()
     }
 
     /// The service numbered a take: later events of this run count from it.
     func adoptTakeNo(_ n: Int) { takes = max(takes, n) }
 
-    /// The room the outbox belongs to, kept beside it while items wait (`LiveTruthRules.roomFileName`) so a launch after a crash can still send them.
-    var room: LiveTruthRules.Room?
+    /// The room the outbox belongs to (`enter`), kept beside it while items wait (`LiveTruthRules.roomFileName`) so a launch after a crash can still send them.
+    private(set) var room: LiveTruthRules.Room?
+
+    /// The service stored a section under another eid: what waits for it names that one now.
+    func renaming(eid old: String, to new: String) {
+        guard outbox.contains(where: { $0.eid == old }) else { return }
+        outbox = LedgerRules.renaming(outbox, eid: old, to: new)
+        saveOutbox()
+    }
 
     func settle(cid: String) {
         outbox.removeAll { $0.cid == cid }

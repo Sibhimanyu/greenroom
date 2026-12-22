@@ -331,3 +331,111 @@ final class CoHostRulesTests: XCTestCase {
         XCTAssertNil(cards[1]["name"], "a slide has no person")
     }
 }
+
+/// Live safety LS4: one ack per action, retried; a repeated id runs nothing.
+final class CoHostAckTests: XCTestCase {
+    private typealias R = CoHostRules
+
+    @MainActor
+    func testADroppedAckIsSentAgain() async {
+        var answers: [Int?] = [nil, 503, 200], waited: [TimeInterval] = []
+        var sends = 0
+        let taken = await R.deliverAck(send: { sends += 1; return answers.removeFirst() }, wait: { waited.append($0) }, sameSession: { true })
+        XCTAssertTrue(taken)
+        XCTAssertEqual(sends, 3)
+        XCTAssertEqual(waited, [1, 2])
+    }
+
+    @MainActor
+    func testTheRetriesEndAndNeverCrossSessions() async {
+        var sends = 0
+        let taken = await R.deliverAck(send: { sends += 1; return nil }, wait: { _ in }, sameSession: { true })
+        XCTAssertFalse(taken)
+        XCTAssertEqual(sends, 4, "the first try and three more")
+        sends = 0
+        var same = true
+        await R.deliverAck(send: { sends += 1; return nil }, wait: { _ in same = false }, sameSession: { same })
+        XCTAssertEqual(sends, 1)
+        sends = 0
+        await R.deliverAck(send: { sends += 1; return 403 }, wait: { _ in }, sameSession: { true })
+        XCTAssertEqual(sends, 1)
+    }
+
+    func testARepeatedIdRunsNothingAndGetsTheKeptAnswer() {
+        var memory = R.ActionMemory()
+        XCTAssertEqual(memory.arrive("a"), .run)
+        XCTAssertEqual(memory.arrive("a"), .running)
+        let answer = Data(#"{"id":"a","ok":true}"#.utf8)
+        memory.finish("a", answer: answer)
+        XCTAssertEqual(memory.arrive("a"), .answered(answer))
+        for i in 0..<400 { _ = memory.arrive("n\(i)") }
+        XCTAssertEqual(memory.arrive("a"), .run, "kept for the last few hundred only")
+    }
+}
+
+/// Live safety LS7: End session is delivered.
+@MainActor
+final class PendingCloseTests: XCTestCase {
+    private typealias R = PendingCloseRules
+
+    private final class World {
+        var stored = ""
+        var now = Date(timeIntervalSince1970: 1_000_000)
+        var closeAnswers: [Int?] = []
+        var saves: [Bool] = []
+        var closes = 0, saved = 0
+    }
+
+    private func queue(_ world: World) -> PendingCloseQueue {
+        PendingCloseQueue(stored: world.stored, write: { world.stored = $0 },
+                          close: { _ in world.closes += 1; return world.closeAnswers.isEmpty ? nil : world.closeAnswers.removeFirst() },
+                          save: { _ in world.saved += 1; return world.saves.isEmpty ? false : world.saves.removeFirst() },
+                          now: { world.now }, wait: { _ in try? await Task.sleep(nanoseconds: 3_600_000_000_000) })
+    }
+
+    private func item(_ world: World, save: Bool = false) -> R.Item {
+        R.Item(code: "ABC234", hostKey: "k", at: world.now,
+               save: save ? R.Save(title: "T", started: world.now, ended: world.now, crew: [["Sam", "operator"]], recording: nil, session: nil, account: "a@b.c") : nil)
+    }
+
+    func testAnUnreachedCloseSurvivesARelaunchAndEndsWhenTheServiceAnswers() async {
+        let world = World()
+        let first = queue(world)
+        first.add(item(world))
+        first.report(code: "ABC234", closeStatus: nil, saved: false)   // offline at End session
+        XCTAssertFalse(world.stored.isEmpty)
+        let next = queue(world)   // the next launch
+        world.closeAnswers = [503]
+        await next.pass()
+        XCTAssertEqual(next.items.count, 1)
+        world.closeAnswers = [404]
+        await next.pass()
+        XCTAssertTrue(next.items.isEmpty)
+        XCTAssertEqual(world.stored, "")
+    }
+
+    func testTheRecordIsKeptUntilItIsSaved() async {
+        let world = World()
+        let q = queue(world)
+        q.add(item(world, save: true))
+        q.report(code: "ABC234", closeStatus: 200, saved: false)
+        XCTAssertEqual(q.items.first?.closed, true)
+        world.saves = [false, true]
+        await q.pass()
+        XCTAssertEqual(q.items.count, 1)
+        await q.pass()
+        XCTAssertTrue(q.items.isEmpty)
+        XCTAssertEqual(world.closes, 0, "closed already")
+        XCTAssertEqual(world.saved, 2)
+    }
+
+    func testNothingIsTriedAfterADay() async {
+        let world = World()
+        let q = queue(world)
+        q.add(item(world))
+        world.now.addTimeInterval(R.maxAge + 1)
+        await q.pass()
+        XCTAssertTrue(q.items.isEmpty)
+        XCTAssertEqual(world.closes, 0)
+    }
+}

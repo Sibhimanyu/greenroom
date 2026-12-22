@@ -183,7 +183,13 @@ final class QuestionsService: ObservableObject {
         kick.detach()
         let closing = (code, hostKey)
         reset()
-        if let code = closing.0, let key = closing.1 { Task { [base, session] in await Self.close(code: code, key: key, base: base, session: session, timeout: 15) } }
+        if let code = closing.0, let key = closing.1 {
+            PendingCloses.queue.add(PendingCloseRules.Item(code: code, hostKey: key, at: Date()))
+            Task { [base, session] in
+                let status = await Self.close(code: code, key: key, base: base, session: session, timeout: 15)
+                PendingCloses.queue.report(code: code, closeStatus: status, saved: false)
+            }
+        }
     }
 
     /// App quit: closes the room now and waits for the answer, but never longer than `timeout` seconds.
@@ -194,16 +200,20 @@ final class QuestionsService: ObservableObject {
         kick.detach()
         let closing = (code, hostKey)
         // A normal quit counts as End session (live-truth.md LT25): the account's row gets its end too, or it would stay Live until the service gives up.
+        var saved = false
+        let pending = keptClose(closing)
         if let code = closing.0, let key = closing.1, let started = openedAt, AccountStore.shared.isSignedIn {
             let crew = CoHostService.shared.panel.people.map { AccountRules.CrewName(name: $0.name, role: $0.role) }
-            await LibraryClient.shared.saveEnded(code: code, hostKey: key, title: title, started: started, ended: Date(), crew: crew, recording: recordingFacts, session: scheduledID, retryDelay: 200_000_000)
+            await LibraryClient.shared.saveEnded(code: code, hostKey: key, title: title, started: started, ended: pending?.save?.ended ?? Date(), crew: crew, recording: recordingFacts, session: scheduledID, retryDelay: 200_000_000)
+            saved = LibraryClient.shared.saveProblem == nil
         }
         recordingFacts = nil
         openedAt = nil
         scheduledID = nil
         reset()
         guard let code = closing.0, let key = closing.1 else { return }
-        await Self.close(code: code, key: key, base: base, session: session, timeout: timeout)
+        let status = await Self.close(code: code, key: key, base: base, session: session, timeout: timeout)
+        PendingCloses.queue.report(code: code, closeStatus: status, saved: saved)
     }
 
     /// Start Session (S14.7): opens the room, a fresh empty list, and starts reading it. If the room is still being made
@@ -223,9 +233,13 @@ final class QuestionsService: ObservableObject {
         guard !preparing else { return }   // nothing was opened yet, so nothing to close
         let closing = (code, hostKey)
         // A signed-in Mac keeps the ended session in its account (accounts.md A4), before the room closes: the service still knows the crew.
+        // Both are kept until the service has them (live safety LS7).
+        var saved = false
+        let pending = keptClose(closing)
         if let code = closing.0, let key = closing.1, let started = openedAt, AccountStore.shared.isSignedIn {
             let crew = CoHostService.shared.panel.people.map { AccountRules.CrewName(name: $0.name, role: $0.role) }
-            await LibraryClient.shared.saveEnded(code: code, hostKey: key, title: title, started: started, ended: Date(), crew: crew, recording: recordingFacts, session: scheduledID)
+            await LibraryClient.shared.saveEnded(code: code, hostKey: key, title: title, started: started, ended: pending?.save?.ended ?? Date(), crew: crew, recording: recordingFacts, session: scheduledID)
+            saved = LibraryClient.shared.saveProblem == nil
         }
         recordingFacts = nil
         openedAt = nil
@@ -233,10 +247,25 @@ final class QuestionsService: ObservableObject {
         let wasLive = sessionStarted
         reset()
         if let code = closing.0, let key = closing.1 {
-            await Self.close(code: code, key: key, base: base, session: session, timeout: 15)
+            let status = await Self.close(code: code, key: key, base: base, session: session, timeout: 15)
+            PendingCloses.queue.report(code: code, closeStatus: status, saved: saved)
         }
         if wasLive { Task { await CrewInviteClient.shared.refresh() } }   // the service has ended the plan by now
         if running { begin(forceNew: false, replacing: nil) }
+    }
+
+    /// Keeps the close (and, signed in, the account's record) before either is tried.
+    private func keptClose(_ closing: (String?, String?)) -> PendingCloseRules.Item? {
+        guard let code = closing.0, let key = closing.1 else { return nil }
+        var item = PendingCloseRules.Item(code: code, hostKey: key, at: Date())
+        if let started = openedAt, AccountStore.shared.isSignedIn {
+            item.save = PendingCloseRules.Save(title: title, started: started, ended: item.at,
+                                               crew: CoHostService.shared.panel.people.map { [$0.name, $0.role] },
+                                               recording: PendingCloseRules.recordingText(recordingFacts), session: scheduledID,
+                                               account: AccountStore.shared.profile?.email ?? "")
+        }
+        PendingCloses.queue.add(item)
+        return item
     }
 
     /// "New code" (S9.14): the TEAM code is replaced, in the same session. The old code stops working for new joins; the
@@ -714,8 +743,10 @@ final class QuestionsService: ObservableObject {
         return (data, (response as? HTTPURLResponse)?.statusCode ?? 0)
     }
 
-    private nonisolated static func close(code: String, key: String, base: URL, session: URLSession, timeout: TimeInterval, reason: String? = nil) async {
-        guard let url = QuestionsRules.sessionURL(code, "close", base: base) else { return }
+    /// The service's answer (nil: not reached).
+    @discardableResult
+    fileprivate nonisolated static func close(code: String, key: String, base: URL, session: URLSession, timeout: TimeInterval, reason: String? = nil) async -> Int? {
+        guard let url = QuestionsRules.sessionURL(code, "close", base: base) else { return nil }
         var request = URLRequest(url: url)
         GreenroomServerVersion.add(to: &request)
         request.httpMethod = "POST"
@@ -724,6 +755,31 @@ final class QuestionsService: ObservableObject {
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         // `end`: the session is over, so the service forgets both codes now (S9.15).
         request.httpBody = Data((reason.map { "{\"end\":true,\"reason\":\"\($0)\"}" } ?? "{\"end\":true}").utf8)
-        _ = try? await session.greenroomData(for: request)
+        let response = try? await session.greenroomData(for: request).1
+        return (response as? HTTPURLResponse)?.statusCode
+    }
+}
+
+/// The closes the service has not confirmed (live safety LS7): kept in the Keychain, tried again with backoff, when the network returns
+/// and at launch (`resume`). Beside the running session: a new one never waits for it.
+@MainActor
+enum PendingCloses {
+    static let queue = PendingCloseQueue(
+        stored: SecretStore.get(PendingCloseRules.storeKey),
+        write: { SecretStore.set($0, forKey: PendingCloseRules.storeKey) },
+        close: { await QuestionsService.close(code: $0.code, key: $0.hostKey, base: QuestionsRules.apiBase, session: .shared, timeout: 15) },
+        save: { item in
+            guard let save = item.save, AccountStore.shared.isSignedIn, AccountStore.shared.profile?.email == save.account else { return false }
+            let crew = save.crew.compactMap { $0.count == 2 ? AccountRules.CrewName(name: $0[0], role: $0[1]) : nil }
+            await LibraryClient.shared.saveEnded(code: item.code, hostKey: item.hostKey, title: save.title, started: save.started, ended: save.ended,
+                                                 crew: crew, recording: PendingCloseRules.recordingFacts(save.recording), session: save.session)
+            return LibraryClient.shared.saveProblem == nil
+        })
+
+    private static let kick = NetworkKick(onBack: { Task { @MainActor in await queue.kick() } })
+
+    static func resume() {
+        kick.attach()
+        Task { await queue.kick() }
     }
 }

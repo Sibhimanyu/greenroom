@@ -607,6 +607,60 @@ enum CoHostRules {
     /// from the final one: today `POST /ack` takes ANY `ok:true` as the action's end (the page would stop waiting for the result).
     static let sendsReceivedAck = true
 
+    // MARK: One ack per action, retried (LS4)
+
+    /// The waits before the final ack is sent again.
+    static let ackRetryDelays: [TimeInterval] = [1, 2, 4]
+
+    /// Whether an ack's answer ends the retries: taken, or refused in a way another try cannot change. No answer, a server error, a busy
+    /// server and an unknown action (the service restarted; the page asks again) are tried again.
+    static func ackSettled(status: Int?) -> Bool {
+        guard let status else { return false }
+        return (200..<300).contains(status) || status == 400 || status == 401 || status == 403
+    }
+
+    /// Sends the final ack until it is taken, the delays run out, or the session changed. True when the service took it.
+    @MainActor @discardableResult
+    static func deliverAck(send: () async -> Int?, wait: (TimeInterval) async -> Void, sameSession: () -> Bool) async -> Bool {
+        var delays = ackRetryDelays[...]
+        while sameSession() {
+            let status = await send()
+            if ackSettled(status: status) { return (200..<300).contains(status ?? 0) }
+            guard let delay = delays.popFirst() else { return false }
+            await wait(delay)
+        }
+        return false
+    }
+
+    /// The actions this Mac has seen, by id, and what it answered: a repeated id runs nothing and is answered with what was said before.
+    struct ActionMemory {
+        enum Arrival: Equatable {
+            /// Never seen: run it.
+            case run
+            /// Seen, not finished: say it is received.
+            case running
+            /// Finished: send this answer again.
+            case answered(Data)
+        }
+
+        private var ids: [String] = []
+        private var answers: [String: Data] = [:]
+
+        func contains(_ id: String) -> Bool { ids.contains(id) }
+
+        mutating func arrive(_ id: String) -> Arrival {
+            if ids.contains(id) { return answers[id].map(Arrival.answered) ?? .running }
+            ids.append(id)
+            if ids.count > 300 {
+                for old in ids.prefix(100) { answers[old] = nil }
+                ids.removeFirst(100)
+            }
+            return .run
+        }
+
+        mutating func finish(_ id: String, answer: Data) { if ids.contains(id) { answers[id] = answer } }
+    }
+
     static func ackBody(id: String, error: String? = nil, message: String? = nil, received: Bool = false) -> Data? {
         var o: [String: Any] = ["id": id, "ok": received ? true : error == nil]
         if received { o["received"] = true }

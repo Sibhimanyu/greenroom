@@ -60,6 +60,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // A share upload that was running when the app quit carries on (docs/specs/workdrive-sharing.md W22).
             JobCenter.shared.install()
             ShareController.resumeIfNeeded()
+            PendingCloses.resume()   // an End session the service has not confirmed yet (live safety LS7)
             // What each key does, and its default, is in ShortcutModel; the
             // bindings are Settings -> Shortcuts. ShortcutRuntime registers them
             // and keeps them registered as they change.

@@ -63,6 +63,7 @@ meetingWindow.view	string("gallery")	travels(transferKey: "meetingWindowView")
 micDeviceUID	string("")	travels(transferKey: "micDeviceUID")	Applied only if that microphone is connected to the importing Mac.
 overlayChatStyle	string("off")	travels(transferKey: "overlayChatStyle")	
 overlayReactions	unset	travels(transferKey: "overlayReactions")	
+pendingSessionCloses	unset	excluded(reason: "Keychain: session closes this Mac still has to deliver.")	
 peopleViewDisplayUUID	unset	importOnly(transferKey: "peopleViewDisplayUUID")	
 peopleViewOnStart	unset	importOnly(transferKey: "peopleViewOnStart")	
 prompterEnabled	bool(false)	travels(transferKey: "prompterEnabled")	

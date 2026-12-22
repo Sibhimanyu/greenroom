@@ -22,6 +22,7 @@ enum LedgerRecovery {
         // A folder written to in the last minute may belong to a session running now (this launch's): it is left alone.
         if let m = (try? fm.attributesOfItem(atPath: outboxURL.path))?[.modificationDate] as? Date, Date().timeIntervalSince(m) < 60 { return }
         let room = (try? Data(contentsOf: roomURL)).flatMap { try? JSONDecoder().decode(LiveTruthRules.Room.self, from: $0) }
+        items = LedgerRules.belonging(items, to: room?.tag)   // never another session's events into this room
 
         // A take the crash left open: stopped at its recovered length, and the section that was running closed there.
         if let end = takeEndMs, let open = LiveTruthRules.openTake(mirrorText: mirror, outbox: items) {
@@ -56,7 +57,7 @@ enum LedgerRecovery {
             var status: Int?
             var data = Data()
             if let (d, response) = try? await URLSession.shared.greenroomData(for: request) { data = d; status = (response as? HTTPURLResponse)?.statusCode }
-            switch LiveTruthRules.recoveryAnswer(status: status) {
+            switch LiveTruthRules.recoveryAnswer(status: status, kind: item.kind, data: data) {
             case .keep:
                 try? Data(LedgerRules.encodeOutbox(items).utf8).write(to: outboxURL, options: .atomic)
                 if sent > 0 { log("Crash recovery sent \(sent) ledger event(s); the rest wait for the next launch.") }
@@ -72,6 +73,9 @@ enum LedgerRecovery {
                     meta.save(in: folder)
                 }
                 items.removeFirst(); sent += 1
+                if item.kind == "section.start", let status, (200..<300).contains(status), let old = item.eid, let stored = LedgerRules.storedEid(inAnswer: data), stored != old {
+                    items = LedgerRules.renaming(items, eid: old, to: stored)
+                }
             }
         }
         try? fm.removeItem(at: outboxURL); try? fm.removeItem(at: roomURL)

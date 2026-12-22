@@ -119,7 +119,7 @@ struct LabPairSheetBody: View {
                     .fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
                 if model.onScreen {
                     // The words over the code on the tester's Mac, so the two people can tell they are on the same step.
-                    Text("That Mac says \u{201C}\(SetupRules.codeTitle)\u{201D}.").font(.callout).foregroundStyle(.secondary)
+                    Text("Type the 6-digit code shown on that Mac.").font(.callout).foregroundStyle(.secondary)
                         .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
                 }
                 content

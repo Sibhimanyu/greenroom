@@ -519,6 +519,10 @@ enum CrewInviteRules {
     static func startPlanTitle(_ p: Plan) -> String { "Start \(p.title.isEmpty ? "this session" : p.title)" }
     static let plannedHeader = "Scheduled"
     static let cancelPlanTitle = "Cancel session"
+    static let cancelPlanKeep = "Keep it"
+    static func cancelPlanConfirm(_ p: Plan) -> String { "Cancel \u{201C}\(p.title)\u{201D}?" }
+    /// S34: cancelling emails the host and everyone invited, so the Mac asks first.
+    static let cancelPlanDetail = "It will not start, and the host and everyone invited are emailed."
     static let noPlans = "No scheduled sessions."
 
     /// "Today, 3:00 PM", "Tomorrow, 9:30 AM", "Mon 21 Dec, 3:00 PM"; a time from yesterday says so.

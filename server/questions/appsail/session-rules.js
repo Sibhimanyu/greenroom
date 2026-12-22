@@ -258,7 +258,33 @@ function earlyMailFor({ starterName, title, plannedAt, role, link, tz }) {
   return { subject: name + ' has started early', text: m.text, html: m.html };
 }
 
+// S34: the time changed, or the session is off. To everyone invited and the host. No new invite link: the one they have still works, so the button opens
+// Upcoming, where a signed-in invitee joins. A cancelled session has nothing to open.
+function movedMailFor({ byName, title, was, plannedAt, role, link, tz }) {
+  const who = ML.oneLine(byName, 80) || 'Someone', name = ML.oneLine(title, 120) || 'a session', w = ROLES_IN_WORDS[role] || ROLES_IN_WORDS.moderator;
+  const m = ML.layout({
+    origin: ML.originOf(link), preheader: name + ' is now on ' + whenText(plannedAt, tz) + '.', heading: 'New time for your session',
+    intro: who + ' moved ' + name + ' to ' + whenText(plannedAt, tz) + '.', title: name,
+    details: [['New time', whenText(plannedAt, tz)], ['Was', whenText(was, tz)], ['Your role', w.name]],
+    note: role === 'host' ? '' : 'Your invite still works. You do not need a new one.',
+    button: { text: 'Open in Greenroom', link },
+    footer: 'Sent by Greenroom on behalf of ' + who + '. If you were not expecting this, you can ignore it.',
+  });
+  return { subject: 'New time: ' + name, text: m.text, html: m.html };
+}
+function cancelledMailFor({ byName, title, plannedAt, origin, tz }) {
+  const who = ML.oneLine(byName, 80) || 'Someone', name = ML.oneLine(title, 120) || 'a session';
+  const m = ML.layout({
+    origin: ML.originOf(origin), preheader: name + ' will not take place.', heading: 'This session was cancelled',
+    intro: who + ' cancelled ' + name + '. There is nothing you need to do.', title: name,
+    details: [['Was planned for', whenText(plannedAt, tz)]],
+    footer: 'Sent by Greenroom on behalf of ' + who + '. If you were not expecting this, you can ignore it.',
+  });
+  return { subject: 'Cancelled: ' + name, text: m.text, html: m.html };
+}
+
 module.exports = {
+  movedMailFor, cancelledMailFor,
   hostFirstOpen, DOWNLOAD_URL, ROLES_IN_WORDS, EARLY_MIN, earlyStartMin, earlyMailFor,
   DAY, EXPIRY_MS, MAX_AHEAD_MS, TITLE_MAX, MAX_OPEN_SESSIONS, MAX_INVITES, ROLES, ID_RE, EMAIL_RE,
   cleanTitle, cleanPlannedAt, normEmail, isRole, emailHint, newToken, hashToken, isToken, linkFor, stateFor, inviteState, applyInviteStates, isOver, canStartState, canCancelState,

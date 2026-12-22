@@ -1,4 +1,4 @@
-# One session: one row from Scheduled to Ended (S1 to S33)
+# One session: one row from Scheduled to Ended (S1 to S34)
 
 Status: decided 2026-12-22. Design and owner answers are in `.context/plans/one-session.md` (sections 1, 2 and 8). Contract only: nothing is built yet. Every later phase cites these S-numbers in its tests. Development only.
 
@@ -56,6 +56,7 @@ This replaces the "plan" model of [crew-invites.md](crew-invites.md) (I1 to I49)
 - **S31** Old Macs: the app goes to 1.17.0 and `MIN_MAC_VERSION` to 1.17.0. A 1.16 Mac gets 426 `update_required` and the Update / Quit screen on `/api/library/sessions`, `/api/schedule/upcoming` and the invite routes; browsers are unaffected. There are no `/api/plans` aliases: removed paths answer 404. Change-feed topics stay; `plans` now means "Upcoming".
 - **S32** Development data is converted by `POST /api/internal/migrate-sessions` (`Authorization: Bearer <OPS_TOKEN>`; 404 when unset). Default is a dry run that writes nothing; `?apply=1` writes. It is safe to run twice and deletes nothing. Classes: A scheduled not started, B scheduled then run, C ad-hoc live plan (the "Stage" bug), D bound with no row, E ambiguous (skipped and reported). The report never shows a full email or a token.
 - **S33** Open console for people who are not the owner: an invited operator, and the planner once someone else runs the session. The list and the session answer carry `canConsole` for them while it is live, and `POST /api/library/sessions/<id>/console` lets them in as crew through their invite (answer has `invite` and `session`, no `owner`), so the 2-operator cap (I21, moderator fallback), Remove (I33) and rejoining hold. The planner's own operator invite is made the first time they open it; after the host removes them they are refused. Moderators keep Join as crew; Can edit alone gives no seat.
+- **S34** A new `planned_at` or a cancel emails the host (when somebody else) and everyone whose invite is not withdrawn, one mail per address, never the person who did it. Sent after the answer (`emailing: n` counts them); before each mail the row is read again, so an older time, a started or a cancelled session sends no stale news. The invite link is unchanged: the button opens Upcoming. A host set in the same edit gets only the host mail. A changed name alone, and a missed session, mail nobody. The Mac asks before it cancels.
 
 ## Not changed
 Invite mail order and permission (I38 to I41), token hashing and resend limit (I9, I10, I45), the 2-operator seat cap and moderator fallback (I21), the join rate limit (I25), the one pending list (I46 to I48), Can edit grants, sections scope, YouTube and cloud copies.

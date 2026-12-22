@@ -366,7 +366,17 @@ struct PlanSessionSheet: View {
         self.cancelPlan = cancelPlan; self.signIn = signIn; self.done = done
     }
 
+    @State private var cancelling: CrewPlan?
+
     var body: some View {
+        sheet.confirmationDialog(cancelling.map { CrewInviteRules.cancelPlanConfirm($0) } ?? "",
+                                 isPresented: Binding(get: { cancelling != nil }, set: { if !$0 { cancelling = nil } }), presenting: cancelling) { plan in
+            Button(CrewInviteRules.cancelPlanTitle, role: .destructive) { cancelPlan(plan) }
+            Button(CrewInviteRules.cancelPlanKeep, role: .cancel) {}
+        } message: { _ in Text(CrewInviteRules.cancelPlanDetail) }
+    }
+
+    private var sheet: some View {
         VStack(alignment: .leading, spacing: 14) {
             SheetHeader(title: CrewInviteRules.planTitle, subtitle: saved == nil ? CrewInviteRules.planHelp : nil)
             if !signedIn {
@@ -438,7 +448,7 @@ struct PlanSessionSheet: View {
                             Text(CrewInviteRules.dateLine(plan.plannedAt, now: now) + " \u{00B7} " + CrewInviteRules.invitedCount(plan)).font(.system(size: 11)).foregroundStyle(.secondary)
                         }
                         Spacer(minLength: 6)
-                        InviteTextButton(title: CrewInviteRules.cancelPlanTitle, quiet: true) { cancelPlan(plan) }
+                        InviteTextButton(title: CrewInviteRules.cancelPlanTitle, quiet: true) { cancelling = plan }
                     }
                 }
             }

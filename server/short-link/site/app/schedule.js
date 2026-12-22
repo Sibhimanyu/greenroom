@@ -15,6 +15,8 @@
   }
 
   // New (p = null) or edit. `done(session, isNew)` runs after the server said yes.
+  // S34: everyone invited and the host hear about a new time or a cancellation.
+  G.savedWords = (n) => (n ? "Saved. " + R.plural(n, "person", "people") + " will be emailed the new time." : "Saved.");
   G.scheduleDialog = (p, opener, done) => Sh.dialog(p ? "Edit" : "Schedule a Stage session", (body, close) => {
     const title = el("input", { class: "field", id: "pt", type: "text", maxlength: "120", value: p ? p.title : "", placeholder: "Optics, week 3", autocomplete: "off" });
     const day = new Date(); day.setDate(day.getDate() + 1); day.setMinutes(0, 0, 0);
@@ -38,6 +40,7 @@
       const r = p ? await S.api(base(p.id), "PATCH", Object.assign(p.rev === undefined ? {} : { baseRev: Number(p.rev) || 0 }, fields)) : await S.api("/api/library/sessions/schedule", "POST", Object.assign({ mode: "stage" }, fields));
       if (r.status !== 200) { go.disabled = false; msg.textContent = r.body && r.body.error === "conflict" ? "Someone else changed it. Close this and try again." : (r.body && r.body.error) || "Couldn’t save. Try again."; msg.className = "msg err"; return; }
       close();
+      if (p) Sh.toast(G.savedWords(r.body.emailing));
       if (done) await done(r.body.session, !p);
     });
     body.append(form); setTimeout(() => title.focus(), 0);
@@ -52,10 +55,10 @@
       go.disabled = true;
       const r = await S.api(base(p.id) + "/cancel", "POST", {});
       if (r.status !== 200) { go.disabled = false; return say(r, "Couldn’t cancel it."); }
-      close(); Sh.toast("Scheduled session cancelled."); if (done) await done();
+      close(); Sh.toast("Session cancelled." + (r.body.emailing ? " " + R.plural(r.body.emailing, "person", "people") + " will be emailed." : "")); if (done) await done();
     });
     const no = el("button", { class: "btn ghost", type: "button" }, "Keep it"); no.addEventListener("click", close);
-    body.append(el("p", null, "“" + p.title + "” will not start" + (links ? ", and the " + R.plural(links, "invite link") + " will say it was cancelled." : ".")), el("div", { class: "row end" }, no, go));
+    body.append(el("p", null, "“" + p.title + "” will not start" + (links ? ", and the " + R.plural(links, "invite link") + " will say it was cancelled." : ".") + (links || p.host ? " Everyone invited is emailed." : "")), el("div", { class: "row end" }, no, go));
   }, opener);
 
   // `roles` is the server's own canInvite.

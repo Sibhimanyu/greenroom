@@ -28,7 +28,7 @@
   const actions = (i, canEdit, done) => {
     if (i.state !== "scheduled") return null;
     const G = window.GreenroomSchedule, b = (icon, text, open) => { const n = el("button", { class: "btn small", type: "button", "aria-label": text + " " + i.title }, icon ? Sh.icon(icon) : null, text); n.addEventListener("click", () => open(n)); return n; };
-    const kids = [canEdit ? b("", "Edit", (n) => G.scheduleDialog(i, n, async () => { Sh.toast("Saved."); if (done) await done(); })) : null,
+    const kids = [canEdit ? b("", "Edit", (n) => G.scheduleDialog(i, n, async () => { if (done) await done(); })) : null,
       R.hasCrew(i) ? b("plus", "Invite", (n) => G.inviteDialog(i, ["operator", "moderator", "presenter"], n, done)) : null].filter(Boolean);
     return kids.length ? el("div", { class: "up-acts" }, ...kids) : null;
   };

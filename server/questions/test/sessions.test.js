@@ -1127,3 +1127,40 @@ test('early start: a slow mail never delays the start answer; the planner alread
   assert.equal(calls.filter((m) => /has started early/.test(m.subject)).length, 3);
   assert.equal((await look(c, c.tokenOf(invs[0].link))).status, 404);
 });
+
+// ---- S34: moved and cancelled
+test('S34 a new time mails the host and everyone invited once, never the planner or a withdrawn invite; a new name alone mails nobody', async () => {
+  const c = await setup(), { p, invs } = await scheduledAhead(c, 60), edit = (body) => c.pcall(ADA, 'PATCH', '/api/library/sessions/' + p.id, body);
+  assert.equal((await edit({ plannedAt: c.T + 3600000, host: 'hana@zoho.com' })).body.emailing, undefined, 'only the host changed');
+  await c.sessions.idle(); c.mails.length = 0;
+  await edit({ plannedAt: c.T + 3600000, title: 'Renamed' }); await c.sessions.idle();
+  assert.equal(c.mails.length, 0);
+  assert.equal((await edit({ plannedAt: c.T + 7200000 })).body.emailing, 4);
+  await c.sessions.idle();
+  assert.deepEqual(c.mails.map((m) => m.to).sort(), ['hana@zoho.com', 'maya@zoho.com', 'pre@zoho.com', 'raj@zoho.com']);
+  assert.ok(c.mails.every((m) => m.subject === 'New time: Renamed'));
+  assert.match(c.mails.find((m) => m.to === 'maya@zoho.com').text, /Your invite still works/);
+  assert.equal((await look(c, c.tokenOf(invs[0].link))).status, 200, 'the old link still works');
+  c.mails.length = 0;
+  assert.equal((await edit({ plannedAt: c.T + 9000000, host: 'new@zoho.com' })).body.emailing, 3);
+  await c.sessions.idle();
+  assert.deepEqual(c.mails.filter((m) => m.to === 'new@zoho.com').map((m) => /asked you to host/.test(m.subject)), [true], 'a new host gets one mail');
+});
+test('S34 cancelling mails everyone once; cancelling twice mails nobody again; a failing mail never blocks it', async () => {
+  const c = await setup(), { p } = await scheduledAhead(c, 60), off = (x) => x.pcall(ADA, 'POST', '/api/library/sessions/' + p.id + '/cancel');
+  assert.deepEqual((await off(c)).body, { ok: true, emailing: 3 });
+  await c.sessions.idle();
+  assert.deepEqual(c.mails.map((m) => [m.to, m.subject]).sort(), ['maya', 'pre', 'raj'].map((n) => [n + '@zoho.com', 'Cancelled: Product Review']));
+  assert.deepEqual((await off(c)).body, { ok: true }); await c.sessions.idle();
+  assert.equal(c.mails.length, 3);
+  const f = await setup({ mailThrows: true }), q = (await scheduledAhead(f, 60)).p;
+  assert.equal((await f.pcall(ADA, 'POST', '/api/library/sessions/' + q.id + '/cancel')).status, 200); await f.sessions.idle();
+});
+test('S34 moved again while the mails are going out: the people still waiting hear only the last time', async () => {
+  let release; const gate = new Promise((r) => { release = r; }); const got = [];
+  const c = await setup({ own: { calls: [], answer: async (o) => { await gate; got.push(o); return { status: 'sent', from: 'ada@x.org' }; } } });
+  const { p } = await scheduledAhead(c, 60), edit = (at) => c.pcall(ADA, 'PATCH', '/api/library/sessions/' + p.id, { plannedAt: at });
+  await edit(c.T + 8000000); await edit(c.T + 9000000);
+  release(); await c.sessions.idle();
+  assert.deepEqual(got.map((o) => o.to).sort(), ['maya@zoho.com', 'maya@zoho.com', 'pre@zoho.com', 'raj@zoho.com'], 'one mail had already left; the rest go once');
+});

@@ -22,6 +22,8 @@ const mails = {
   'invite-moderator': R.mailFor({ ownerName: 'Priya Raman', title: 'Product Review', plannedAt: at, role: 'moderator', link: ORIGIN + '/join/#i=3f9a0c5d7e21b84c6a90d1e2f3a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6', tz: 'Asia/Kolkata' }),
   'invite-presenter': R.mailFor({ ownerName: 'Priya Raman', title: 'Quarterly planning: roadmap, risks and what we are not building this time', plannedAt: at, role: 'presenter', link: ORIGIN + '/join/#i=3f9a0c5d7e21b84c6a90d1e2f3a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6', tz: 'America/Los_Angeles' }),
   'host-request': R.hostMailFor({ plannerName: 'Priya Raman', title: 'Product Review', plannedAt: at, link: ORIGIN + '/app/scheduled/', tz: 'Europe/London' }),
+  'moved': R.movedMailFor({ byName: 'Priya Raman', title: 'Product Review', was: at, plannedAt: at + 90000000, role: 'operator', link: ORIGIN + '/app/sessions/#upcoming', tz: 'Asia/Kolkata' }),
+  'cancelled': R.cancelledMailFor({ byName: 'Priya Raman', title: 'Product Review', plannedAt: at, origin: ORIGIN, tz: 'Asia/Kolkata' }),
   'share-view': SM.mailFor({ ownerName: 'Tomas Okafor', title: 'Onboarding walkthrough, take 2', mode: 'view', link: ORIGIN + '/app/session/?id=481516' }),
   'share-edit': SM.mailFor({ ownerName: 'Tomas Okafor', title: 'Onboarding walkthrough, take 2', mode: 'edit', link: ORIGIN + '/app/session/?id=481516' }),
   'reconnect-workdrive': CR.nudgeMail({ ownerName: 'Priya', requesterName: 'Tomas Okafor', title: 'Product Review', link: ORIGIN + '/app/account/#connections' }),

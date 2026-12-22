@@ -223,14 +223,45 @@ function makeSessions({ hostUpdateRequired = async () => false, auth, libFor, jo
     await lib.update('LibSession', row.id, patch);
     const next = { ...row, ...patch };
     const hm = host && host.email && host.email !== R.normEmail(row.host_email) ? await sendHostMail({ req, row: next, me, host }) : undefined;
-    return out(200, { session: await view(lib, next, now, { state }), ...hostMailOf(hm) });
+    // S34: a new time is news to everyone; a host asked just now has the new time in that mail.
+    const to = num(row.planned_at) !== at ? await audienceOf(lib, next, me, hm ? host.email : '') : [];
+    if (to.length) tellAll({ lib, me, row: next, was: num(row.planned_at), to, req });
+    return out(200, { session: await view(lib, next, now, { state }), ...hostMailOf(hm), ...(to.length ? { emailing: to.length } : {}) });
   }
-  async function cancel({ lib, me, row, state, now }) {
+  async function cancel({ lib, me, row, state, req, now }) {
     if (!isPlannerOf(row, me)) return err(403, 'Only the person who scheduled this can change it.');
     if (state === 'cancelled') return out(200, { ok: true });
     if (!R.canCancelState(state)) return err(409, state === 'missed' ? 'This scheduled session was missed.' : 'This session has already started.');   // S19
     await lib.update('LibSession', row.id, { cancelled: now, updated: now });
-    return out(200, { ok: true });
+    const to = state === 'scheduled' ? await audienceOf(lib, row, me) : [];
+    if (to.length) tellAll({ lib, me, row: { ...row, cancelled: now }, to, req });
+    return out(200, { ok: true, ...(to.length ? { emailing: to.length } : {}) });
+  }
+
+  // S34: who hears that the session moved or is off: the host (when that is somebody else) and everyone invited, one mail each, never the person doing it.
+  async function audienceOf(lib, row, me, skipHost = '') {
+    const list = new Map(), host = R.normEmail(row.host_email);
+    if (host && host !== skipHost) list.set(host, 'host');
+    for (const i of await invitesOf(lib, row)) { const e = R.normEmail(i.email); if (e && i.state !== 'revoked' && !list.has(e)) list.set(e, i.role); }
+    list.delete(R.normEmail(me.email));
+    return [...list].map(([email, role]) => ({ email, role }));
+  }
+  // After the answer, like the early-start mails. The row is read again before each one: moved again, started or cancelled meanwhile means this news is old.
+  function tellAll({ lib, me, row, was = 0, to, req }) {
+    const off = num(row.cancelled) > 0, base = origin(req).replace(/\/+$/, ''), byName = me.name || me.email, tz = zoneOf(req);
+    const run = (async () => {
+      for (const p of to) {
+        try {
+          const cur = await rowOf(lib, row.id);
+          if (!cur || num(cur.planned_at) !== num(row.planned_at) || num(cur.cancelled) !== num(row.cancelled) || (!off && num(cur.started) > 0)) return;
+          if (!(await audienceOf(lib, cur, me)).some((x) => x.email === p.email)) continue;   // withdrawn meanwhile
+          const content = off ? R.cancelledMailFor({ byName, title: row.title, plannedAt: num(row.planned_at), origin: base, tz })
+            : R.movedMailFor({ byName, title: row.title, was, plannedAt: num(row.planned_at), role: p.role, link: base + '/app/sessions/#upcoming', tz });
+          await deliver({ req, me, to: p.email, what: off ? 'cancelled' : 'moved', content });
+        } catch (e) { console.error('change mail not sent', e && e.message ? e.message : String(e)); }
+      }
+    })().catch((e) => console.error('change mails not sent', e && e.message ? e.message : String(e))).finally(() => sending.delete(run));
+    sending.add(run);
   }
 
   // ---- start (S14, S15): library.js attaches the room save to the row, then tells this hook.
@@ -435,7 +466,7 @@ function makeSessions({ hostUpdateRequired = async () => false, auth, libFor, jo
     const { row, state, asOp } = found;
     if (patchEdit) return asOp ? err(404, 'not found') : await edit({ lib, me, row, state, body, req, now });
     if (asOp && sub !== 'invites') return err(404, 'not found');   // I42: an operator sees the session's invites, nothing else
-    if (sub === 'cancel' && parts.length === 2) return method === 'POST' ? await cancel({ lib, me, row, state, now }) : err(405, 'method not allowed');
+    if (sub === 'cancel' && parts.length === 2) return method === 'POST' ? await cancel({ lib, me, row, state, req, now }) : err(405, 'method not allowed');
     if (sub !== 'invites') return err(404, 'not found');
     if (parts.length === 2) {
       if (method === 'GET') return await invitesView({ lib, me, found, now });

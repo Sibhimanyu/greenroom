@@ -315,10 +315,14 @@ private struct LabMachineContent: View {
 
     private var subtitle: String {
         let state = state
-        let word: String
-        if case .recording(let ms) = state { word = "\(state.word) \(LabConsoleRules.clock(ms: ms))" } else { word = state.word }
-        let silent = tile.silentSeconds != nil && word != state.word ? (tile.isConnected ? "Not responding" : "Reconnecting") : nil
-        return [word, silent, tile.roundTripMs.map { "\($0) ms" }].compactMap { $0 }.joined(separator: " \u{00B7} ")
+        // The take is said here and by the red Stop button, not on the picture.
+        let take = tile.recorded ? LabOverlayRules.recordingWords(starting: fleet.state == .starting, paused: fleet.state == .paused, ms: fleet.clockMs) : nil
+        let other: String?
+        switch state {
+        case .recording, .starting: other = tile.silentSeconds == nil ? nil : (tile.isConnected ? "Not responding" : "Reconnecting")
+        default: other = state.word
+        }
+        return [take, other, tile.roundTripMs.map { "\($0) ms" }].compactMap { $0 }.joined(separator: " \u{00B7} ")
     }
 
     /// A menu, or a faded button with the reason when this machine can do none of it.
@@ -399,6 +403,27 @@ struct LabMachineScreen: View {
     @State private var gazeSettled = false
     @AppStorage("labCaptureHintShown") private var hintShown = false
     @AppStorage(LabWindowHint.dismissedKey) private var windowHintDismissed = false
+    @AppStorage(LabWindowHint.seenKey) private var windowHintSeen = 0
+    @State private var windowHintUp = false
+    /// Counted once per window, however often the line could show again.
+    @State private var windowHintOffered = false
+    /// The controls over the picture come and go (`LabOverlayRules`).
+    @StateObject private var overlay = LabOverlayVisibility()
+    @State private var overControls = false
+    @State private var menuOpen = false
+    @State private var lastPointer: CGPoint?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+
+    private var controlsShown: Bool {
+        LabOverlayRules.showsControls(awake: overlay.awake, hovering: overControls, menuOpen: menuOpen,
+                                      captured: tile.captured, voiceOver: voiceOver)
+    }
+    private var windowHintEligible: Bool { tile.isConnected && tile.hasScreen && !tile.inControl && !tile.controlPending }
+    /// What is said over the picture now; something new brings the controls back for a moment.
+    private var saying: [String] {
+        noticed.notices.map(\.text) + [controls.toast?.text, fleet.notice, tile.deniedPermission?.name].compactMap { $0 }
+    }
 
     var body: some View {
         GeometryReader { geo in
@@ -414,18 +439,38 @@ struct LabMachineScreen: View {
             .frame(width: geo.size.width, height: geo.size.height)
         }
         .overlay { if tile.captured { Rectangle().strokeBorder(Brand.green, lineWidth: 2).allowsHitTesting(false) } }
-        // At the bottom, not over the tester's menu bar, where it would take their clicks in Control. The hints sit above the
-        // controls so neither covers the other in a narrow window.
-        .overlay(alignment: .bottom) {
-            VStack(spacing: 8) {
-                hint
-                windowHint
-                HStack { viewControls; Spacer(minLength: 0) }
-            }
-            .padding(12)
+        .onContinuousHover { phase in
+            // Only a pointer that moved: a view changing under a still one must not bring the controls back.
+            guard case .active(let point) = phase, point != lastPointer else { return }
+            lastPointer = point
+            overlay.poke()
         }
-        .overlay(alignment: .topLeading) { if tile.recorded { LabRecPill(ms: fleet.clockMs, paused: fleet.state == .paused, starting: fleet.state == .starting).padding(12) } }
+        // The picture's own controls, over its foot only while wanted: the tester's Dock is under them.
+        .overlay(alignment: .bottomLeading) {
+            viewControls
+                .onHover { overControls = $0; if !$0 { overlay.poke() } }
+                .opacity(controlsShown ? 1 : 0)
+                .allowsHitTesting(controlsShown)
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: controlsShown)
+                .padding(12)
+        }
         .overlay(alignment: .top) { topNotices }
+        .onAppear { overlay.poke() }
+        .onChange(of: saying) { old, new in if !Set(new).subtracting(old).isEmpty { overlay.poke() } }
+        .onChange(of: tile.inControl) { _, _ in overlay.poke() }
+        .onChange(of: tile.captured) { _, captured in if !captured { overlay.poke() } }
+        // A menu from the controls holds them; the notice is app-wide, which only ever keeps them a little longer.
+        .onReceive(NotificationCenter.default.publisher(for: NSMenu.didBeginTrackingNotification)) { _ in menuOpen = true }
+        .onReceive(NotificationCenter.default.publisher(for: NSMenu.didEndTrackingNotification)) { _ in menuOpen = false; overlay.poke() }
+        .task(id: windowHintEligible) {
+            guard windowHintEligible, !windowHintOffered,
+                  LabOverlayRules.offersHint(dismissed: windowHintDismissed, seen: windowHintSeen) else { return }
+            windowHintOffered = true
+            windowHintSeen += 1
+            windowHintUp = true
+            try? await Task.sleep(nanoseconds: UInt64(LabOverlayRules.hintSeconds * 1_000_000_000))
+            windowHintUp = false
+        }
         .task(id: tile.gaze) {
             // "Gaze ready" is said for a while, then leaves the picture alone.
             gazeSettled = false
@@ -459,6 +504,9 @@ struct LabMachineScreen: View {
                                                 ? .init(machineID: tile.id, machine: tile.label, permission: denied) : nil),
                              ask: { controls.send(.askPermission($0.permission)) })
             } else if let notice = fleet.notice { floatingText(notice) }
+            // Hints are under the toolbar with the notices, never over the tester's Dock.
+            hint
+            windowHint
         }
         .padding(.top, 10).padding(.horizontal, 10)
     }
@@ -550,14 +598,16 @@ struct LabMachineScreen: View {
                 .task { try? await Task.sleep(nanoseconds: 6_000_000_000); if !Task.isCancelled { hintShown = true } }
         } else if tile.inControl && !tile.captured {
             floatingText("Click the screen to type on \(tile.label)").allowsHitTesting(false)
+                .opacity(controlsShown ? 1 : 0)
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: controlsShown)
         } else if tile.controlPending {
             floatingText("Asking \(tile.label) for control\u{2026}").allowsHitTesting(false)
         }
     }
 
-    /// The first window a person opens says its three keys, until they close the line.
+    /// The first windows a person opens say the three keys, for a few seconds or until they close the line.
     @ViewBuilder private var windowHint: some View {
-        if !windowHintDismissed && tile.isConnected && tile.hasScreen && !tile.inControl && !tile.controlPending {
+        if windowHintUp && !windowHintDismissed && windowHintEligible {
             HStack(spacing: 8) {
                 Text(LabWindowHint.words(canPoint: fleet.canPoint(tile)))
                 Button { windowHintDismissed = true } label: {

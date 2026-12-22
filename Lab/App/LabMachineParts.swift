@@ -15,7 +15,7 @@ struct LabStatusWord: View {
     let word: String
 
     var body: some View {
-        Text(word).font(.system(size: 11, weight: .medium)).lineLimit(1).help(word)
+        Text(word).font(.system(size: 11, weight: .medium)).monospacedDigit().lineLimit(1).help(word)
             .foregroundStyle(style)
     }
 

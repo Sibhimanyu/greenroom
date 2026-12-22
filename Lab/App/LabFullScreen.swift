@@ -149,7 +149,7 @@ final class LabFullScreenView: NSView {
     private var aspectWatch: AnyCancellable?
     /// "Not responding · 12 s" over the dimmed picture.
     private let silence = NSHostingView(rootView: LabFullScreenNotice(text: ""))
-    /// "Marked: …" with Undo, at the bottom.
+    /// "Marked: …" with Undo, under the bar.
     private let marked: NSHostingView<LabMarkPill>
     private var markWatch: AnyCancellable?
     private var silenceWatch: AnyCancellable?
@@ -400,10 +400,12 @@ final class LabFullScreenView: NSView {
         talking.frame = CGRect(x: (bounds.width - heard.width) / 2, y: safeTop + 6, width: heard.width, height: heard.height)
         let words = silence.fittingSize
         silence.frame = CGRect(x: (bounds.width - words.width) / 2, y: (bounds.height - words.height) / 2, width: words.width, height: words.height)
+        // Words go under the bar (and the pens), never over their Dock.
+        let below = safeTop + LabFullScreenRules.barHeight + 6 + (drawBar.isHidden ? 0 : pens.height + 6)
         let size = notice.fittingSize
-        notice.frame = CGRect(x: (bounds.width - size.width) / 2, y: bounds.height - size.height - 40, width: size.width, height: size.height)
+        notice.frame = CGRect(x: (bounds.width - size.width) / 2, y: below, width: size.width, height: size.height)
         let pill = marked.fittingSize
-        marked.frame = CGRect(x: (bounds.width - pill.width) / 2, y: bounds.height - pill.height - 88, width: pill.width, height: pill.height)
+        marked.frame = CGRect(x: (bounds.width - pill.width) / 2, y: below + (notice.isHidden ? 0 : size.height + 6), width: pill.width, height: pill.height)
     }
 }
 

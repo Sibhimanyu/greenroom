@@ -13,7 +13,7 @@ No sidebar. One main window, the **Machines** grid, with a slim top bar; every o
 │                                                                                             │
 │  ┌──────────────┐ ┌──────────────┐ ┌──────────────┐ ┌──────────────┐                         │
 │  │ live preview │ │ live preview │ │  asleep  zZ  │ │   offline    │                         │
-│  │              │ │  ● REC 04:12 │ │              │ │  last seen…  │                         │
+│  │              │ │              │ │              │ │  last seen…  │                         │
 │  ├──────────────┤ ├──────────────┤ ├──────────────┤ ├──────────────┤                         │
 │  │ ● Lab-01     │ │ ● Lab-02     │ │ ◐ Lab-03     │ │ ○ Lab-04     │                         │
 │  │ MacBook Air  │ │ MacBook Pro  │ │ Wake         │ │              │                         │
@@ -38,7 +38,9 @@ No sidebar. One main window, the **Machines** grid, with a slim top bar; every o
 
 Double-click a card or press **Open**. Each machine opens in its own window (several can be open, side by side or in Spaces). The screen fills the window; chrome is one toolbar and an optional inspector.
 
-**Toolbar, left to right**: machine name and state · **View / Control** switch · Talk, Listen · Pointer, Draw · Record, Gaze · Apps (Keys and apps in control), Sound, Display, Power · Full screen, Inspector. Icons only, grouped by intent; one that is on is filled, one that cannot run is faded and says why on hover and on a press. Under 1000 pt the Apps to Power group is one Machine menu, so a 900 pt window has no overflow menu. The picture's own controls (Fit / Actual pixels, Heatmap) float at its bottom left, and a dismissible line names P, D and ⌃⌘F the first time.
+**Toolbar, left to right**: machine name and state · **View / Control** switch · Talk, Listen · Pointer, Draw · Record, Gaze · Apps (Keys and apps in control), Sound, Display, Power · Full screen, Inspector. Icons only, grouped by intent; one that is on is filled, one that cannot run is faded and says why on hover and on a press. Under 1000 pt the Apps to Power group is one Machine menu, so a 900 pt window has no overflow menu. The picture's own controls (Fit / Actual pixels, Heatmap) float at its bottom left.
+
+**Over the picture**: the tester's screen is what is studied, so nothing stays on it. The controls show when the window opens, when the mouse moves over the picture, when something new is said (a notice or toast), and while their menu is open or the mouse rests on them. They fade after 3 s (Reduce Motion: they just go). While the tester has your keyboard and pointer they are hidden; with VoiceOver they stay. Hints and notices sit at the top, under the toolbar, never over the tester's Dock. A line naming P, D and ⌃⌘F shows for 8 s in each of the first three windows. A recording is said in the title ("Recording 4:12", "Paused 4:12") and by the red Stop button; on a card it is the footer's "Recording 4:12". Talking, Listening and a ready gaze are small marks by the card's name; only "Recalibrate" lies on its picture. In full screen, words appear under the top bar.
 
 **View mode** (default): watch only; clicks do nothing on the tester; Draw marks work.
 

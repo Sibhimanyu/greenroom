@@ -523,11 +523,8 @@ struct LabMachineCard: View {
         .overlay(alignment: .topLeading) {
             HStack(spacing: 6) {
                 if !model.selection.isEmpty { LabSelectionBadge(selected: selected) }
-                if case .recording(let ms) = state { LabRecPill(ms: ms, paused: fleet.state == .paused) }
-                if case .starting = state { LabRecPill(ms: 0, starting: true) }
-                if tile.talking { badge("Talking", "mic.fill") }
-                if !tile.muted { badge("Listening", "speaker.wave.2.fill") }
-                if let chip = LabGazeText.chip(tile.gaze, lost: tile.gazeLost) { gazeChip(chip) }
+                // Only what needs a press lies on the picture; the take, talk, listen and ready gaze are in the footer.
+                if let chip = LabGazeText.chip(tile.gaze, lost: tile.gazeLost), tile.gazeLost || !tile.gaze.isReady { gazeChip(chip) }
             }
             .padding(8)
             .allowsHitTesting(false)
@@ -616,12 +613,13 @@ struct LabMachineCard: View {
             .multilineTextAlignment(.center).lineLimit(2).allowsHitTesting(false)
     }
 
-    private func badge(_ word: String, _ symbol: String) -> some View {
-        Label(word, systemImage: symbol).font(.system(size: 11, weight: .semibold)).foregroundStyle(.white)
-            .padding(.horizontal, 8).padding(.vertical, 4).background(Capsule().fill(Brand.buttonFill))
+    /// What is on for this machine, as a small mark by its name.
+    private func mark(_ word: String, _ symbol: String) -> some View {
+        Image(systemName: symbol).font(.system(size: 10, weight: .semibold)).foregroundStyle(Brand.text)
+            .help(word).accessibilityLabel(word)
     }
 
-    /// "Gaze ready", or "Recalibrate" (which does it) once the camera or face has gone.
+    /// "Recalibrate" (which does it) once the camera or face has gone.
     private func gazeChip(_ word: String) -> some View {
         Button { fleet.calibrateGaze(on: tile) } label: {
             Label(word, systemImage: "eye").font(.system(size: 11, weight: .semibold)).foregroundStyle(.white)
@@ -680,14 +678,32 @@ struct LabMachineCard: View {
         // A recording card keeps the state "Recording"; a silent machine still says so here.
         let silentWord = tile.silentSeconds != nil && state != .offline ? (tile.isConnected ? "Not responding" : "Reconnecting") : nil
         let dot = silentWord == nil ? state.dot : .warning
-        let word = silentWord ?? state.word
+        // The take's time is part of the word, so no pill has to cover the picture.
+        let take: String?
+        switch state {
+        case .recording(let ms): take = LabOverlayRules.recordingWords(starting: false, paused: fleet.state == .paused, ms: ms)
+        case .starting: take = LabOverlayRules.recordingWords(starting: true, paused: false, ms: 0)
+        default: take = nil
+        }
+        let word = silentWord ?? take ?? state.word
         return VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 6) {
                 LabStateDot(dot: dot)
                 Text(tile.label).font(.system(size: 13, weight: .semibold)).lineLimit(1).layoutPriority(1)
                 LabSpeakingBars(speaking: tile.speaking && tile.isConnected, reduceMotion: reduceMotion)
+                if tile.talking { mark("Talking", "mic.fill") }
+                if !tile.muted { mark("Listening", "headphones") }
+                if tile.gaze.isReady && !tile.gazeLost { mark("Gaze ready (Experimental)", "eye") }
                 Spacer(minLength: 4)
-                LabStatusWord(dot: dot, word: word)
+                // A small card with marks by the name has room for the time alone; the red dot says it is a take.
+                if silentWord == nil, case .recording(let ms) = state, fleet.state != .paused {
+                    ViewThatFits(in: .horizontal) {
+                        LabStatusWord(dot: dot, word: word).fixedSize()
+                        LabStatusWord(dot: dot, word: LabConsoleRules.clock(ms: ms)).fixedSize()
+                    }
+                } else {
+                    LabStatusWord(dot: dot, word: word)
+                }
             }
             // The facts start under the name, not under the dot.
             VStack(alignment: .leading, spacing: 4) {
@@ -735,7 +751,7 @@ private struct LabSelectionBadge: View {
     }
 }
 
-/// "● REC 04:12" over a recorded picture.
+/// "● REC 04:12" in a toolbar or the menu bar.
 struct LabRecPill: View {
     let ms: Int
     var paused = false

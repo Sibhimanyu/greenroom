@@ -206,9 +206,10 @@ enum LabInspectorRules {
     }
 }
 
-/// The one line in a machine window that names its keys, shown until it is closed.
+/// The one line in a machine window that names its keys: a few seconds in each of the first windows, or until closed.
 enum LabWindowHint {
     static let dismissedKey = "labWindowHintDismissed"
+    static let seenKey = "labWindowHintSeen"
 
     static func words(canPoint: Bool) -> String {
         (canPoint ? "Press P to point, D to draw" : "Press D to draw") + ", \u{2303}\u{2318}F for full screen"

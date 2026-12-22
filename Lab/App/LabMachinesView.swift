@@ -3,7 +3,7 @@
 //
 //  The Machines grid (docs/specs/lab-machines.md, "The Machines grid"; mockup `.context/artifacts/lab-machines-mockup`):
 //  one card per paired machine with a small live picture, its name, a one-word state and a mono status line; hover actions
-//  and the ⋯ menu; group by room, sort, card size and drag to reorder; several selected act together from the bar at the
+//  and the ⋯ menu; group by room, sort, card size and drag to reorder; drag a box on the background to select (LabDragSelectRules); several selected act together from the bar at the
 //  bottom; the ready-to-pair banner; the recording's note field.
 //
 import AppKit
@@ -19,6 +19,12 @@ struct LabMachinesView: View {
     @State private var renaming: LabTile?
     @State private var removing: LabTile?
     @State private var tagging: LabTile?
+    /// Where each card is drawn, in the grid's content coordinates. Cards scrolled out of a lazy grid keep their last place.
+    @State private var cardFrames: [String: CGRect] = [:]
+    @State private var drag: LabGridDrag?
+    @GestureState private var dragBox: CGRect?
+
+    private static let gridSpace = "labMachinesGrid"
 
     var body: some View {
         VStack(spacing: 0) {
@@ -111,7 +117,7 @@ struct LabMachinesView: View {
         let shown = sections.flatMap { $0.tiles.map(\.id) }
         let size = model.arrangement.size
         let columns = [GridItem(.adaptive(minimum: size.minWidth, maximum: size.minWidth * 1.4), spacing: 16, alignment: .top)]
-        return ScrollView {
+        return GeometryReader { viewport in ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 ForEach(Array(sections.enumerated()), id: \.offset) { _, section in
                     VStack(alignment: .leading, spacing: 10) {
@@ -122,6 +128,9 @@ struct LabMachinesView: View {
                             ForEach(section.tiles) { tile in
                                 LabMachineCard(model: model, fleet: fleet, tile: tile,
                                                rename: { renaming = $0 }, remove: { removing = $0 }, tagRoom: { tagging = $0 })
+                                    .background(GeometryReader { card in
+                                        Color.clear.preference(key: LabCardFrames.self, value: [tile.id: card.frame(in: .named(Self.gridSpace))])
+                                    })
                                     .draggable(tile.id)
                                     .dropDestination(for: String.self) { ids, _ in
                                         guard let id = ids.first, shown.contains(id) else { return false }
@@ -137,14 +146,54 @@ struct LabMachinesView: View {
                 if shown.isEmpty { Text("No machine matches \u{201C}\(model.search)\u{201D}.").font(.callout).foregroundStyle(.secondary) }
             }
             .padding(20).padding(.bottom, 60)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            // At least as tall as what is visible, so the space under the last row starts a box too.
+            .frame(maxWidth: .infinity, minHeight: viewport.size.height, alignment: .topLeading)
             .contentShape(Rectangle())
             .onTapGesture { model.selection = [] }
-        }
+            .gesture(boxSelect(shown: shown))
+            .overlay(alignment: .topLeading) { selectionBox }
+            .coordinateSpace(name: Self.gridSpace)
+            .onPreferenceChange(LabCardFrames.self) { cardFrames.merge($0) { _, new in new } }
+        } }
         .focusable().focused($gridFocused).focusEffectDisabled()
         .onCommand(#selector(NSResponder.selectAll(_:))) { model.selection = Set(shown) }
-        .onExitCommand { model.selection = [] }
+        .onExitCommand { model.selection = []; drag?.cancelled = true }
         .onAppear { gridFocused = true }
+    }
+
+    // MARK: Drag box
+
+    private func boxSelect(shown: [String]) -> some Gesture {
+        DragGesture(minimumDistance: 4, coordinateSpace: .named(Self.gridSpace))
+            .updating($dragBox) { value, box, _ in
+                guard LabDragSelectRules.canStart(at: value.startLocation, frames: cardFrames, shown: shown) else { return }
+                box = LabDragSelectRules.box(from: value.startLocation, to: value.location)
+            }
+            .onChanged { value in
+                guard LabDragSelectRules.canStart(at: value.startLocation, frames: cardFrames, shown: shown) else { return }
+                if drag?.start != value.startLocation {
+                    let keys = NSEvent.modifierFlags
+                    drag = LabGridDrag(start: value.startLocation, base: model.selection,
+                                       mode: LabDragSelectRules.mode(shift: keys.contains(.shift), command: keys.contains(.command)))
+                    gridFocused = true
+                }
+                guard let drag, !drag.cancelled else { return }
+                let box = LabDragSelectRules.box(from: value.startLocation, to: value.location)
+                model.selection = LabDragSelectRules.selection(base: drag.base, hits: LabDragSelectRules.hits(box, frames: cardFrames, shown: shown),
+                                                               mode: drag.mode)
+            }
+            .onEnded { _ in drag = nil }
+    }
+
+    @ViewBuilder private var selectionBox: some View {
+        if let box = dragBox, drag?.cancelled != true {
+            Rectangle().fill(Brand.green.opacity(0.12))
+                .overlay(Rectangle().strokeBorder(Brand.green.opacity(0.8), lineWidth: 1))
+                .frame(width: box.width, height: box.height)
+                .offset(x: box.minX, y: box.minY)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
     }
 
     // MARK: Floating: action bar, banner, undo
@@ -166,6 +215,22 @@ struct LabMachinesView: View {
             if !model.selection.isEmpty { LabSelectionBar(model: model, fleet: fleet) }
         }
         .padding(.bottom, fleet.state.isRunning ? 62 : 16)
+    }
+}
+
+/// A box being drawn: where it began, what was selected then and how it combines with that.
+private struct LabGridDrag {
+    let start: CGPoint
+    let base: Set<String>
+    let mode: LabDragSelectRules.Mode
+    /// Esc was pressed: the selection stays cleared for the rest of this drag.
+    var cancelled = false
+}
+
+private struct LabCardFrames: PreferenceKey {
+    static var defaultValue: [String: CGRect] = [:]
+    static func reduce(value: inout [String: CGRect], nextValue: () -> [String: CGRect]) {
+        value.merge(nextValue()) { _, new in new }
     }
 }
 

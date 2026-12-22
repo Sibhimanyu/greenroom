@@ -7,6 +7,7 @@ const R = require('../../short-link/site/app/rules.js');
 const at = (y, m, d, h = 12, mi = 0) => new Date(y, m - 1, d, h, mi).getTime();
 const NOW = at(2026, 12, 18, 15, 0);
 
+const hm = (ms) => new Date(ms).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
 test('the sidebar has Home, Sessions and Shared with me; a session lights the list it came from', () => {
   assert.deepEqual(R.NAV.map((n) => n.label), ['Home', 'Sessions', 'Shared with me']);
   assert.ok(R.NAV.every((n) => n.href.startsWith('/app/')), 'nothing leaves the app');
@@ -55,7 +56,10 @@ test('dates and lengths read in plain words', () => {
   assert.equal(R.dayLabel(at(2026, 12, 5), NOW), '5 Dec');
   assert.equal(R.dayLabel(at(2025, 3, 2), NOW), '2 Mar 2025');
   assert.equal(R.dayLabel(0, NOW), '');
-  assert.equal(R.timeOf(at(2026, 12, 18, 9, 5)), '09:05');
+  // the reader's locale decides the clock; one format everywhere in the web app
+  assert.equal(R.timeOf(at(2026, 12, 18, 9, 5), 'en-GB'), '9:05');
+  assert.equal(R.timeOf(at(2026, 12, 18, 16, 5), 'en-US').replace(/\s/g, ' '), '4:05 PM');
+  assert.equal(R.timeOf(at(2026, 12, 18, 9, 5)), hm(at(2026, 12, 18, 9, 5)));
   assert.equal(R.lengthLabel(0, 1), '');
   assert.equal(R.lengthLabel(1000, 20000), 'under a minute');
   assert.equal(R.lengthLabel(0 + 1, 1 + 42 * 60000), '42 min');
@@ -325,7 +329,7 @@ test('cloud state: the web only draws the server’s state; In the cloud means r
   const c = (o) => R.cloudState({ cloud: o });
   assert.equal(c({ ready: true, state: 'ready' }).label, 'In the cloud');
   assert.equal(c({ ready: false, state: 'uploading', percent: 42 }).label, 'Uploading 42%');
-  assert.equal(c({ ready: false, state: 'canceled' }).label, 'Upload canceled');
+  assert.equal(c({ ready: false, state: 'canceled' }).label, 'Upload cancelled');
   assert.equal(c({ ready: false, state: 'failed' }).label, 'Upload didn’t finish');
   assert.equal(c({ ready: false, state: 'stale' }).label, 'Upload didn’t finish');
   assert.equal(c({ ready: false, state: 'stale' }).hint, 'Open the Mac app to try again.');
@@ -333,7 +337,7 @@ test('cloud state: the web only draws the server’s state; In the cloud means r
   // an update on a ready copy: still in the cloud, with a note; the previous version stays live
   const upd = c({ ready: true, state: 'uploading', percent: 7 });
   assert.deepEqual([upd.label, upd.note, upd.ready], ['In the cloud', 'Updating 7%', true]);
-  assert.equal(c({ ready: true, state: 'canceled' }).note, 'Update canceled');
+  assert.equal(c({ ready: true, state: 'canceled' }).note, 'Update cancelled');
   assert.equal(c({ ready: true, state: 'failed' }).note, 'Update didn’t finish');
   assert.equal(R.cloudState({}), null);
   // the old servers' answers (no state): ready:false is waiting, otherwise in the cloud
@@ -437,13 +441,10 @@ test('the Download button points at the newest DMG, else the Releases page (W154
 // ---- renders and which video plays (W169, W170)
 const NOW19 = new Date(2026, 11, 19, 17, 0).getTime();
 const at19 = (d, h, m) => new Date(2026, 11, d, h, m).getTime();
-test('clock12 and the render label: "Meera\'s render · 4:12 pm", with the day when it is not today', () => {
-  assert.equal(R.clock12(at19(19, 16, 12)), '4:12 pm');
-  assert.equal(R.clock12(at19(19, 0, 5)), '12:05 am');
-  assert.equal(R.clock12(at19(19, 12, 0)), '12:00 pm');
-  assert.equal(R.renderLabel({ by: 'Meera Iyer', at: at19(19, 16, 12) }, NOW19), 'Meera’s render · 4:12 pm');
-  assert.equal(R.renderLabel({ by: 'Meera Iyer', at: at19(18, 9, 3) }, NOW19), 'Meera’s render · Yesterday, 9:03 am');
-  assert.equal(R.renderLabel({ by: '', at: at19(19, 9, 3) }, NOW19), 'Someone’s render · 9:03 am');
+test('the render label: "Meera\'s render · <time>", with the day when it is not today', () => {
+  assert.equal(R.renderLabel({ by: 'Meera Iyer', at: at19(19, 16, 12) }, NOW19), 'Meera’s render · ' + hm(at19(19, 16, 12)));
+  assert.equal(R.renderLabel({ by: 'Meera Iyer', at: at19(18, 9, 3) }, NOW19), 'Meera’s render · Yesterday, ' + hm(at19(18, 9, 3)));
+  assert.equal(R.renderLabel({ by: '', at: at19(19, 9, 3) }, NOW19), 'Someone’s render · ' + hm(at19(19, 9, 3)));
 });
 test('canChoosePlay: owner and editors, never a viewer', () => {
   assert.equal(R.canChoosePlay({ you: { role: 'owner' } }), true);
@@ -462,15 +463,15 @@ test('renderRows: newest first, what is playing says so, only ready ones can be 
   assert.deepEqual(rows.map((r) => r.id), ['3', '2', '1', '4']);
   assert.deepEqual(rows.map((r) => [r.inUse, r.canUse]), [[false, false], [true, false], [false, true], [false, false]]);
   assert.deepEqual(rows.map((r) => r.status), ['Sending 42%', '', '', 'Did not finish']);
-  assert.equal(rows[1].meta, 'Meera · Today, 16:12 · 812 MB');
-  assert.equal(rows[2].meta, 'Ada · Today, 10:00 · 5.2 MB · 4:12');
+  assert.equal(rows[1].meta, 'Meera · Today, ' + hm(at19(19, 16, 12)) + ' · 812 MB');
+  assert.equal(rows[2].meta, 'Ada · Today, ' + hm(at19(19, 10, 0)) + ' · 5.2 MB · 4:12');
   assert.equal(R.renderRows(rs, { playing: '', canChoose: false, now: NOW19 }).some((r) => r.canUse), false, 'a viewer gets no button');
   assert.deepEqual(R.renderRows(undefined), []);
 });
 test('videoChoices: ready renders, then the owner export, then the recording; only what exists; the default is marked', () => {
   const rs = [{ id: '1', source: 'render:1', by: 'Meera Iyer', at: at19(19, 16, 12), size: 812000000, lengthSeconds: 252, state: 'ready' }, { id: '2', source: 'render:2', by: 'Ada', at: at19(19, 9, 0), state: 'uploading' }];
   const mine = R.videoChoices({ renders: rs, sources: { export: true, recording: true }, ownerName: 'Ada Lovelace', youAreOwner: true, selected: 'render:1', now: NOW19 });
-  assert.deepEqual(mine.map((c) => [c.source, c.label, c.selected]), [['render:1', 'Meera’s render · 4:12 pm', true], ['export', 'Your export', false], ['recording', 'The recording', false]]);
+  assert.deepEqual(mine.map((c) => [c.source, c.label, c.selected]), [['render:1', 'Meera’s render · ' + hm(at19(19, 16, 12)), true], ['export', 'Your export', false], ['recording', 'The recording', false]]);
   assert.equal(mine[0].hint, '812 MB · 4:12');
   const theirs = R.videoChoices({ renders: [], sources: { export: true, recording: false }, ownerName: 'Ada Lovelace', youAreOwner: false, selected: 'export', now: NOW19 });
   assert.deepEqual(theirs.map((c) => [c.source, c.label, c.selected]), [['export', 'Ada’s export', true]]);
@@ -602,6 +603,14 @@ test('share scope: the line, the body, the error, and only Can view takes one', 
 test('one-session: the state words come from the server, the mode tag says Stage or Meeting · Zoom', () => {
   assert.equal(R.stateWord({ state: 'live', stateWord: 'Live now', open: true }), 'Live now');
   assert.equal(R.stateWord({ state: 'scheduled', stateWord: '' }), 'Scheduled');
+  // lists show a chip only for the exceptions: their headings already say Upcoming, Past and Live now
+  for (const s of [{ state: 'scheduled' }, { state: 'ended', stateWord: 'Ended' }, { state: 'live', stateWord: 'Live now' }]) assert.equal(R.chipWord(s), '');
+  for (const w of ['Cancelled', 'Missed', 'Ended unexpectedly', 'Not ended']) assert.equal(R.chipWord({ state: 'x', stateWord: w }), w);
+  assert.equal(R.chipWord({ state: 'ended', stateWord: 'Ended', recorded: false }), 'Not recorded');
+  // an unscheduled session is under Live now only, never Upcoming
+  const items = [{ id: 'j1', session: '9', relation: 'invited', state: 'live', unscheduled: true }, { id: 'j2', session: '10', relation: 'invited', state: 'ended', unscheduled: true }, { id: '11', state: 'scheduled' }];
+  assert.deepEqual(R.splitUpcoming(items, []).live.map((i) => i.id), ['j1']);
+  assert.deepEqual(R.splitUpcoming(items, []).upcoming.map((i) => i.id), ['11']);
   for (const w of ['Ended', 'Cancelled', 'Missed', 'Ended unexpectedly', 'Not ended']) assert.equal(R.stateWord({ state: 'x', stateWord: w }), w);
   assert.equal(R.stateWord({ state: 'ended', stateWord: 'Ended', recorded: false }), 'Not recorded');
   assert.equal(R.stateWord({ state: 'live', stateWord: 'Live now', recorded: false, open: true }), 'Live now');
@@ -680,7 +689,7 @@ test('Phase A: the mode word, a Meeting\'s Chat tab, and where a chat line sits 
   assert.deepEqual(R.chatPlace({ at: 0, take: 65, takeNo: 1 }, 1), { placed: true, label: '1:05', note: '' });
   assert.deepEqual(R.chatPlace({ at: 0, take: 5, takeNo: 2 }, 1), { placed: false, label: '0:05', note: 'Recording 2' });
   const out = R.chatPlace({ at: new Date(2026, 11, 20, 9, 5).getTime(), take: null, takeNo: null }, 1);
-  assert.deepEqual([out.placed, out.label, out.note], [false, '09:05', 'Not recorded']);
+  assert.deepEqual([out.placed, out.label.replace(/\s/g, ' '), out.note], [false, hm(at(2026, 12, 18, 9, 5)).replace(/\s/g, ' '), 'Not recorded']);
   assert.equal(R.cloudOnly({ cloud: {}, chatCount: 3 }), false, 'a Meeting with chat is not just a saved package');
 });
 // ---- time maps (docs/specs/time-maps.md TM13 to TM20)
@@ -902,7 +911,7 @@ test('CW4 after Allow Zoho Mail, the invites that left from the fallback address
 test('CM3 the Zoom card says what the Mac says, and a failed own app puts Remove first', () => {
   const now = at(2026, 12, 21, 15, 0);
   let v = R.zoomCard({ mac: { connected: true, name: 'Ada', at: at(2026, 12, 21, 14, 5) }, ownApp: { set: true } }, now);
-  assert.equal(v.macLine, 'Zoom: connected on your Mac (Ada) \u00b7 checked 2:05 pm');
+  assert.match(v.macLine, /^Zoom: connected on your Mac \(Ada\) \u00b7 checked (2:05\sPM|14:05)$/i);
   assert.equal(v.problem, ''); assert.equal(v.removeIsPrimary, false);
   assert.equal(R.zoomCard({ mac: { connected: false, name: '', at: now } }, now).macLine, 'Not connected on your Mac');
   assert.equal(R.zoomCard({ mac: null }, now).macLine, 'Not connected on your Mac');

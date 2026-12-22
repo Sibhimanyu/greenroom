@@ -341,7 +341,7 @@
     // Rename (the owner and people who can edit) and Delete (the owner), L13 to L24.
     const ownerSees = R.canRename({ mine: s.you.role === "owner", canEdit: s.canEdit }) && !R.viewerScope(d);
     if (ownerSees) {
-      const rn = el("button", { class: "btn ghost small renamebtn", type: "button", "aria-label": "Rename this session" }, ctx.icon("note"), "Rename");
+      const rn = el("button", { class: "btn ghost small renamebtn", type: "button", "aria-label": "Rename this session" }, "Rename");
       rn.addEventListener("click", () => renameInline(h1, rn));
       h1.append(rn);
     }
@@ -858,7 +858,7 @@
     const plan = { state: s.state, host, hostSeenAt: view && view.hostSeenAt, hostingFor: amHost };
     const acts = el("div", { class: "acts" });
     if (can.edit) {
-      const b = el("button", { class: "btn", type: "button" }, ctx.icon("note"), "Edit");
+      const b = el("button", { class: "btn", type: "button" }, "Edit");
       b.addEventListener("click", () => G().scheduleDialog(s, b, async () => { await reload(); render(); }));
       acts.append(b);
     }

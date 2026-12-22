@@ -1000,3 +1000,19 @@ dialog, dialog.sharedlg { border-radius: 28px; }
 .planline { margin: 0 0 18px; }
 .people-groups { display: grid; gap: 16px; }
 .people-groups h3 { margin: 0 0 8px; font-size: 15px; }
+
+/* Polish: one-session lists. */
+.badge .sub { margin-top: 0; }
+.sessions-page .seg button[aria-pressed="true"] .n, .shared-page .seg button[aria-pressed="true"] .n { color: inherit; }
+.rendersbox .empty { margin: 12px 16px 16px; padding: 16px; }
+.table .show-sm { display: none; }
+@media (max-width: 639px) {
+  .sessions-page .table tr, .shared-page .table tr { display: grid; grid-template-columns: minmax(0,1fr) 44px; column-gap: 8px; }
+  .sessions-page .table td, .shared-page .table td { grid-column: 1; width: auto; }
+  .sessions-page .table td.hide-sm, .shared-page .table td.hide-sm { display: none; }
+  .sessions-page .table td.num, .shared-page .table td.num { padding-left: 108px; white-space: normal; font-size: 13px; }
+  .sessions-page .table td.act, .shared-page .table td.act { grid-column: 2; grid-row: 1 / span 2; align-self: center; padding: 0; }
+  .sessions-page .table td.act .rowmenu > button, .shared-page .table td.act .rowmenu > button { min-width: 44px; min-height: 44px; }
+  .table .show-sm { display: inline; }
+}
+@media (max-width: 860px) { .sessions-page .livecard .btn, .shared-page .livecard .btn { grid-column: 1 / -1; } }

@@ -536,7 +536,7 @@ test('note permissions: authors edit their own, the host edits any, a co-host ne
 });
 
 test('note rows: oldest first, deleted hidden, author label, wall-clock time and the take chip', () => {
-  const rows = R.noteRows(NOTES, ME, { timeZone: 'UTC' });
+  const rows = R.noteRows(NOTES, ME, { locale: 'en-GB', timeZone: 'UTC' });
   assert.deepStrictEqual(rows.map((r) => r.id), ['n1', 'n2', 'n4']);
   const [mine, host, other] = rows;
   assert.deepStrictEqual([mine.label, mine.isMe, mine.isHost, mine.time, mine.take, mine.takeText, mine.edited, mine.canEdit], ['You', true, false, '12:31', null, '', true, true]);
@@ -548,7 +548,8 @@ test('note rows: oldest first, deleted hidden, author label, wall-clock time and
 
 test('take stamps are mm:ss, and h:mm:ss from an hour', () => {
   assert.strictEqual(R.takeStamp(0), '00:00'); assert.strictEqual(R.takeStamp(252), '04:12'); assert.strictEqual(R.takeStamp(3599.9), '59:59'); assert.strictEqual(R.takeStamp(3725), '1:02:05');
-  assert.strictEqual(R.wallClock(Date.UTC(2026, 0, 1, 0, 5), { timeZone: 'UTC' }), '00:05');
+  assert.strictEqual(R.wallClock(Date.UTC(2026, 0, 1, 0, 5), { locale: 'en-GB', timeZone: 'UTC' }), '0:05');
+  assert.strictEqual(R.wallClock(Date.UTC(2026, 0, 1, 0, 5), { locale: 'en-US', timeZone: 'UTC' }).replace(/\s/g, ' '), '12:05 AM');
 });
 
 test('note and message actions are told apart by note id and recipient', () => {
@@ -1078,4 +1079,11 @@ test('the invite dialog is the shared one: picker, a segmented role, plain label
   assert.match(src, /"\/api\/library\/sessions\/" \+ enc\(inviteSid\(\)\) \+ "\/invites"/);
   assert.match(src, /ownerOpen && ownerLib\) \|\| sessionId/, 'the console session id: the library row, or the one the join answered');
   assert.match(src, /r\.body\.session \|\| x\.session/);
+});
+
+test('crew gate: an invite to a live unscheduled session is found, for crew and for a presenter', () => {
+  const x = { id: '1', session: '9', relation: 'invited', state: 'live', unscheduled: true, plannedAt: 1 };
+  const crew = R.crewInvites([{ ...x, role: 'operator' }]);
+  assert.deepStrictEqual([crew.live.length, crew.soon.length, crew.presenter], [1, 0, false]);
+  assert.strictEqual(R.crewInvites([{ ...x, role: 'presenter' }]).presenter, true);
 });

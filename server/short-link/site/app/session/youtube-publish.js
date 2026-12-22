@@ -175,7 +175,7 @@
       poll();
     }
     function poll() { clearTimeout(timer); timer = setTimeout(async () => { if (dead) return; const r = await api(base, "GET"); if (dead) return; if (r.status === 200 && r.body.job) return after(r.body.job); poll(); }, POLL_MS); }
-    function after(job) { if (job.state === "pending" || job.state === "uploading") return progress(job); if (job.state === "done") return finished(job); if (job.state === "canceled") return show(msg("Upload canceled."), el("div", { class: "ytp-row" }, button("Close", close, "btn ghost"), button("Start again", load, "btn small"))); failed(job); }
+    function after(job) { if (job.state === "pending" || job.state === "uploading") return progress(job); if (job.state === "done") return finished(job); if (job.state === "canceled") return show(msg("Upload cancelled."), el("div", { class: "ytp-row" }, button("Close", close, "btn ghost"), button("Start again", load, "btn small"))); failed(job); }
     // A job's error code says whose connection it was: "reconnect" = the YouTube sign-in ran out; "not_connected" = this person's own WorkDrive; "owner_not_connected" = the owner's.
     const failedBody = (job) => ({ code: job.code === "not_connected" ? "not_connected" : job.code, who: job.code === "not_connected" ? "you" : job.code === "owner_not_connected" ? "owner" : undefined, error: job.error, message: job.error });
     function failed(job) { show(needLine(failedBody(job)) || msg(job.error || "The upload did not finish.", "bad"), el("div", { class: "ytp-row" }, button("Close", close, "btn ghost"), button("Try again", load, "btn small"))); }

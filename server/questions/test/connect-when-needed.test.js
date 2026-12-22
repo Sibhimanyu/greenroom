@@ -126,3 +126,7 @@ test('CW3 the result pages may run our own script only (the copy and the tell-th
   const js = fs.readFileSync(path.join(__dirname, '../../short-link/site/shared/connect-done.js'), 'utf8');
   assert.match(js, /BroadcastChannel\("greenroom-connect"\)/); assert.ok(!/innerHTML|eval\(/.test(js));
 });
+
+test('the way back to the old Scheduled addresses says Sessions', () => {
+  for (const p of ['/app/planned/', '/app/scheduled/?id=1']) assert.equal(CR.backLabel(p), 'Back to Sessions', p);
+});

@@ -13,7 +13,7 @@
   function draw(...kids) { box.replaceChildren(mark, ...kids.filter(Boolean)); const h = box.querySelector("h1"); if (h) h.focus({ preventScroll: true }); }
   const head = (text) => el("h1", { tabindex: "-1" }, text);
   const lede = (text) => el("p", { class: "lede" }, text);
-  const what = (info) => el("div", { class: "what" }, el("b", null, info.title), info.plannedAt ? el("span", null, window.PlanCountdown.absolute(info.plannedAt), info.state === "planned" || info.state === "live" ? el("b", { class: "cd" }, " · " + window.PlanCountdown.countdown(info.plannedAt, Date.now(), info.state)) : null) : null, info.ownerName ? el("span", null, "Hosted by " + info.ownerName) : null, el("span", { class: "role" }, "Your role: " + R.roleName(info.role)));
+  const what = (info) => el("div", { class: "what" }, el("b", null, info.title), info.plannedAt ? el("span", null, window.PlanCountdown.absolute(info.plannedAt), info.state === "planned" || info.state === "live" ? el("b", { class: "cd" }, " · " + window.PlanCountdown.short(info.plannedAt, Date.now(), info.state)) : null) : null, info.ownerName ? el("span", null, "Hosted by " + info.ownerName) : null, el("span", { class: "role" }, "Your role: " + R.roleName(info.role)));
   const status = (text, kind) => el("p", { class: "status " + kind, role: "status" }, text);
   const button = (text, cls, fn) => { const b = el("button", { class: "btn " + (cls || ""), type: "button" }, text); b.addEventListener("click", fn); return b; };
 

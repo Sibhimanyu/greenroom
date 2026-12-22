@@ -60,7 +60,7 @@ function backLabel(next) {
   if (!p) return 'Go to your sessions';
   if (p.startsWith('/app/session')) return 'Back to the session';
   if (p.startsWith('/app/account')) return 'Back to your account';
-  if (p.startsWith('/app/planned') || p.startsWith('/app/scheduled')) return 'Back to Scheduled';
+  if (p.startsWith('/app/planned') || p.startsWith('/app/scheduled')) return 'Back to Sessions';
   if (p.startsWith('/app/sessions') || p === '/app/' || p === '/app') return 'Back to your sessions';
   if (p.startsWith('/app/shared')) return 'Back to Shared with me';
   return 'Back to Greenroom';

@@ -212,7 +212,7 @@ let guidePages = ["Welcome", "Sign in", "Connect", "Zoom", "Workspace", "Permiss
 struct TabStrip: View {
     var body: some View {
         HStack(spacing: 6) {
-            ForEach(MorePanelRules.tabs(includingAccount: true), id: \.id) { tab in
+            ForEach(MorePanelRules.tabs, id: \.id) { tab in
                 let on = tab.id == "connections"
                 VStack(spacing: 3) {
                     Image(systemName: tab.symbol).font(.system(size: 18))

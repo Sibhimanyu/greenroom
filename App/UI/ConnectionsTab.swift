@@ -30,11 +30,10 @@ struct ConnectionsTab: View {
     @ObservedObject private var share = ShareController.shared
     private typealias R = ConnectionsRules
 
-    private var accountAvailable: Bool { SettingsTabs.buildHasAccount }
     private var signedIn: Bool { account.isSignedIn }
 
     private func state(_ s: R.Service) -> R.ConnectorState {
-        R.connectorState(ready: ready(s), signedIn: signedIn, accountAvailable: accountAvailable)
+        R.connectorState(ready: ready(s), signedIn: signedIn, accountAvailable: true)
     }
 
     private func ready(_ s: R.Service) -> Bool {
@@ -46,7 +45,7 @@ struct ConnectionsTab: View {
     }
 
     private var items: [ConnectorRowItem] {
-        R.listed(accountAvailable: accountAvailable).map { ConnectorRowItem(service: $0, state: accountHeld($0)) }
+        R.listed(accountAvailable: true).map { ConnectorRowItem(service: $0, state: accountHeld($0)) }
     }
 
     /// WorkDrive requires the account; YouTube may also have a legacy connection on this Mac.
@@ -58,7 +57,7 @@ struct ConnectionsTab: View {
     var body: some View {
         ConnectionsShell(items: items,
                          selected: $nav.selected,
-                         showsSignedOutLine: accountAvailable && !signedIn,
+                         showsSignedOutLine: !signedIn,
                          onSignIn: { coordinator.openSettings(tab: "account") }) {
             VStack(spacing: 0) {
                 if !store.conflicts.isEmpty {
@@ -80,7 +79,6 @@ struct ConnectionsTab: View {
             }
         }
         .task {
-            guard accountAvailable else { return }
             await store.refresh(); await account.refresh(); await share.refreshConnection()
             // After this first look, the change feed (topic `connections`) brings a change made on the web.
         }

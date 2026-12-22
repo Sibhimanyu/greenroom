@@ -59,7 +59,7 @@ struct OnboardingView: View {
         }
         var nextTitle: String {
             switch self {
-            case .welcome: SettingsTabs.buildHasAccount ? "Sign in to Greenroom" : "Connect your services"
+            case .welcome: "Sign in to Greenroom"
             case .account: "Connect your services"
             case .connect: "Set up Zoom"
             case .zoom: "Set up your meeting"
@@ -72,8 +72,8 @@ struct OnboardingView: View {
         var isOptional: Bool { self == .youtube || self == .cues }
     }
 
-    /// The steps in order. The Sign in step exists where the build has an Account tab (`SettingsTabs.buildHasAccount`).
-    private static let pages: [SetupPage] = SetupPage.allCases.filter { $0 != .account || SettingsTabs.buildHasAccount }
+    /// The steps in order. Sign in is one of them; it can be passed over.
+    private static let pages: [SetupPage] = SetupPage.allCases
     private func page(before p: SetupPage) -> SetupPage? { Self.pages.firstIndex(of: p).flatMap { $0 > 0 ? Self.pages[$0 - 1] : nil } }
     private func page(after p: SetupPage) -> SetupPage? { Self.pages.firstIndex(of: p).flatMap { $0 + 1 < Self.pages.count ? Self.pages[$0 + 1] : nil } }
     private func number(_ p: SetupPage) -> Int { (Self.pages.firstIndex(of: p) ?? 0) + 1 }
@@ -182,7 +182,7 @@ struct OnboardingView: View {
         var connecting = false
         if case .connecting = share.connection { connecting = true }
         return ConnectionsRules.GuideFacts(
-            signedIn: account.isSignedIn, accountAvailable: SettingsTabs.buildHasAccount,
+            signedIn: account.isSignedIn, accountAvailable: true,
             zoomReady: coordinator.zoomRouteChoice.tone == .good, zoomLine: coordinator.zoomRouteChoice.status,
             youtubeChannels: channels.count, youtubeFirstName: channels.first?.name,
             workDriveReady: share.isConnected, workDriveConnecting: connecting, skipped: skippedConnectors)

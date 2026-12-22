@@ -22,7 +22,7 @@ extension Notification.Name {
 }
 
 struct SettingsView: View {
-    private static let tabOrder = SettingsTabs.order(includingAccount: SettingsTabs.buildHasAccount)
+    private static let tabOrder = SettingsTabs.order
 
     private var tabShortcuts: some View {
         ZStack {
@@ -57,12 +57,10 @@ struct SettingsView: View {
 
     var body: some View {
         TabView(selection: $tab) {
-            #if DEBUG
             AccountSettingsTab()
                 .settingsPageClip()
                 .tabItem { Label("Account", systemImage: "person.crop.circle") }
                 .tag("account")
-            #endif
 
             LayoutSettingsTab()
                 .settingsPageClip()

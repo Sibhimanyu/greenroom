@@ -89,7 +89,7 @@ function limitsFor(method, path) {
 // the person as a moderator for every gate and answers an operator-only call with NEEDS_SIGNIN. app.js turns it on; tests opt in.
 // `fanout` carries what happened to every stream that cares (fanout.js: in this process, or relayed between AppSail instances); `onLive(audienceCode, key, publicValue, at, states)` is
 // the audience's side of a live value (app.js pushes it to the ask pages at once); `ledger` is injectable for tests.
-function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = setInterval, sseHeartbeatMs = LV.BEAT_MS, startSeq = Date.now(), clock = Date.now, requireSignIn = false, fanout = makeLocalFanout(), onLive = null, onRemoved = null, onRoomState = null, onRoom = null, onEnded = null, changes = null, liveTruth = false, ledger: injected = null, refreshMs, legacyKnock = false, liveCache = null, files = null, claimSettleMs = 300, crewSettleMs = 0, mailSettleMs = 300, instanceId: INSTANCE = instanceId } = {}) {
+function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = setInterval, sseHeartbeatMs = LV.BEAT_MS, startSeq = Date.now(), clock = Date.now, requireSignIn = false, fanout = makeLocalFanout(), onLive = null, onRemoved = null, onRoomState = null, onRoom = null, onEnded = null, onCrewJoined = null, changes = null, liveTruth = false, ledger: injected = null, refreshMs, legacyKnock = false, liveCache = null, files = null, claimSettleMs = 300, crewSettleMs = 0, mailSettleMs = 300, instanceId: INSTANCE = instanceId } = {}) {
   // Phase 3 (resilient-cloud-design.md): the live bytes (upload chunks, thumbnails, the preview) go to `files` (Stratus: live-files.js), their small facts to `liveCache`
   // (get/put/del, never throw; phase 1's live-cache.js). Both default to this process, which is right while AppSail runs one instance.
   const lcache = liveCache || makeMemoryCache({ clock });
@@ -261,6 +261,19 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
 
   // ---- The shared crew roster (crew-store.js). room.cohosts is this instance's working copy; the store is the truth.
   const crewHint = (room) => { cs.invalidate(sk(room)); fanout.publish(room.key, { type: 'hint', part: 'crew', at: clock() }); };
+  // onCrewJoined({code, sessionKey, email, userId, name, role}): once per signed-in crew person (operator or moderator; presenters never come through here). The mark is
+  // `accessSeeded` on the member's shared record, written with a compare-and-set update, so a rejoin, a second tab or another instance does not fire it again.
+  async function crewJoined(room, k) {
+    if (!onCrewJoined || !k || !k.user || !k.user.id || !k.rev) return;
+    if (!C.isRole(k.role || C.DEFAULT_ROLE)) return;
+    const cur = await cs.get(sk(room), k.id);
+    if (!cur || cur.accessSeeded || cur.removed || !cur.userId) return;
+    // Two instances (or two tabs) can reach here together: the claim (write, wait, read back) lets exactly one go on; the flag then keeps every later join quiet.
+    if (!(await lcache.claim('cs:' + sk(room) + ':' + k.id, INSTANCE + ':' + hex(4), { ttlHours: cs.HOURS, settleMs: claimSettleMs }))) return;
+    const w = await cs.update(sk(room), k.id, (m) => ({ ...m, accessSeeded: true }));
+    if (w) { k.rev = w.rev; k.vAt = clock(); }
+    try { await onCrewJoined({ code: room.code, sessionKey: room.key, email: k.user.email || '', userId: String(k.user.id), name: k.user.name || k.name || '', role: (w && w.role) || k.role || C.DEFAULT_ROLE }); } catch (_) { /* the End-time seedCrew pass still covers it */ }
+  }
   const persist = async (room, k) => { const r = await cs.create(sk(room), toRecord(k, 0)); k.rev = r.rev; k.vAt = clock(); return k; };
   // Folds records from the store into the room's copy: new people, newer records, removals. What this instance did not do itself, it tells its own streams and the Mac.
   function applyRecords(room, recs, now = clock()) {
@@ -1272,6 +1285,7 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
             crewHint(room);
             hostPush(room, 'joined', { id: k.id, name: k.name, kind: k.kind, label: k.label, role, ...userPart(k, true) }, now);
             send(room, 'cohosts', { cohosts: publicList(room) });
+            await crewJoined(room, k);
             return out(200, { ok: true, role, needsSignIn: needsSignIn(k) });
           } else { k.state = 'declined'; k.at = now; }
           return out(200, { ok: true });
@@ -1468,7 +1482,8 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
         if (!k) return err(403, 'forbidden');
         const u = await user();
         if (!u) return out(401, { error: C.NEEDS_SIGNIN, code: C.SIGNIN_CODE });
-        if (!k.user || k.user.id !== u.userId) { bindUser(room, k, u, now); if (k.rev) { const w = await cs.update(sk(room), k.id, (m) => ({ ...m, userId: String(u.userId), email: u.email || '', userName: u.name || '' })); if (w) { k.rev = w.rev; k.vAt = clock(); } crewHint(room); } }
+        if (!k.user || k.user.id !== u.userId) { bindUser(room, k, u, now); if (k.rev) { const w = await cs.update(sk(room), k.id, (m) => ({ ...m, userId: String(u.userId), email: u.email || '', userName: u.name || '' })); if (w) { k.rev = w.rev; k.vAt = clock(); } crewHint(room); }
+          if (k.state === 'allowed') await crewJoined(room, k); }
         return out(200, { ok: true, role: k.role || C.DEFAULT_ROLE, ...userPart(k, false), name: u.name });
       }
       const me = await authCohost(room, headers, query);
@@ -1686,6 +1701,7 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
       announce(room, now);
     }
     crewHint(room);
+    await crewJoined(room, k);
     if (changes) changes.forKey(key, 'sessions');   // crew counts changed
     return { ok: true, code: room.code, id: k.id, cohostToken: token, role: 'operator', owner: true };
   }
@@ -1706,6 +1722,7 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
       k.moreHashes = [...(k.moreHashes || []), hashKey(token)].slice(-20);
       await cs.addToken(sk(room), k.id, hashKey(token));
       crewHint(room);
+      await crewJoined(room, k);
       return { ok: true, code: room.code, id: k.id, cohostToken: token, role: k.role || C.DEFAULT_ROLE, signedIn: true, needsSignIn: false };
     }
     let given = role, notice = '';
@@ -1721,6 +1738,8 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
     hostPush(room, 'joined', { id: k.id, name: k.name, kind: k.kind, label: k.label, role: given, ...userPart(k, true) }, now);
     announce(room, now);
     crewHint(room);
+    k.role = given;
+    await crewJoined(room, k);
     if (changes) changes.forKey(key, 'sessions');   // crew counts changed
     return { ok: true, code: room.code, id: k.id, cohostToken: token, role: given, signedIn: true, needsSignIn: false, ...(notice ? { notice, requested: role } : {}) };
   }

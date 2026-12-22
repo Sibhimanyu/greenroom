@@ -156,3 +156,65 @@ test('without requireSignIn (older tests, no accounts) operators work as before'
   assert.strictEqual(op.admit.body.needsSignIn, false);
   assert.strictEqual((await act(c, op, 'a1')).status, 200);
 });
+
+// Phase 1b (one-session.md 1.6, audit A1): onCrewJoined fires once per signed-in crew person, never for the signed out, never for presenters.
+const { makeMemoryCache } = require('../appsail/live-cache');
+const hookSetup = async ({ shared = null } = {}) => {
+  const calls = [];
+  const store = fakeStore();
+  const mk = () => makeCohost({ legacyKnock: true, randomBytes: rnd, setInterval: noTimers, startSeq: 0, requireSignIn: true, claimSettleMs: 5, onCrewJoined: async (o) => { calls.push(o); }, ...(shared ? { liveCache: shared } : {}) });
+  const cohost = mk();
+  const created = await handle({ method: 'POST', path: '/api/questions/session', body: { title: 't', teamCode: true }, store, now: 1000, randomBytes: rnd });
+  const { teamCode: code, hostKey } = created.body;
+  let clock = 2000;
+  const callOn = (co) => (method, path, o = {}) => co.handle({ method, path: '/api/cohost' + path, headers: o.headers || {}, query: o.query || {}, body: o.body, raw: null, store, now: o.now || (clock += 1000), ip: '1.1.1.1', limits: null, user: async () => (o.user === undefined ? null : o.user) });
+  const call = callOn(cohost);
+  const host = { 'x-host-key': hostKey };
+  await call('POST', `/${code}/open`, { headers: host, body: {} });
+  const knock = async (c, name, role) => {
+    const j = await c('POST', '/join', { body: { code, name } });
+    await c('POST', `/${code}/admit`, { headers: host, body: { id: j.body.knockId, allow: true, role } });
+    return { id: j.body.knockId, q: { t: j.body.cohostToken } };
+  };
+  return { calls, cohost, mk, callOn, call, code, host, knock, store, now: () => (clock += 1000) };
+};
+
+test('onCrewJoined: fires once when a signed-in person is admitted, and not again on sign-in again', async () => {
+  const c = await hookSetup();
+  const m = await c.knock(c.call, 'Meera', 'moderator');
+  assert.strictEqual(c.calls.length, 0, 'signed out so far: nothing');
+  await c.call('POST', `/${c.code}/signin`, { query: m.q, user: ADA });
+  await c.call('POST', `/${c.code}/signin`, { query: m.q, user: ADA });
+  assert.strictEqual(c.calls.length, 1);
+  assert.deepStrictEqual([c.calls[0].userId, c.calls[0].email, c.calls[0].name, c.calls[0].role, c.calls[0].code], ['42', 'ada@x.org', 'Ada L', 'moderator', c.code]);
+  assert.ok(c.calls[0].sessionKey, 'carries the session key');
+});
+
+test('onCrewJoined: never for a signed-out crew member, and a presenter is not a crew role', async () => {
+  const c = await hookSetup();
+  await c.knock(c.call, 'Ravi', 'operator');
+  await c.knock(c.call, 'Meera', 'moderator');
+  assert.strictEqual(c.calls.length, 0);
+  const j = await c.call('POST', '/join', { body: { code: c.code, name: 'Pat' } });
+  const r = await c.call('POST', `/${c.code}/admit`, { headers: c.host, body: { id: j.body.knockId, allow: true, role: 'presenter' } });
+  assert.strictEqual(r.status, 400, 'presenter is refused as a crew role');
+  assert.strictEqual(c.calls.length, 0);
+});
+
+test('onCrewJoined: once across two instances sharing the roster', async () => {
+  const cache = makeMemoryCache({ clock: () => 5000 });
+  const c = await hookSetup({ shared: cache });
+  const m = await c.knock(c.call, 'Meera', 'moderator');
+  const B = c.mk();
+  const sess = await c.store.getSessionByTeamCode(c.code);
+  const L = require('../appsail/ledger-rules');
+  const skey = L.sessionKey(sess);
+  await B.ensureKey(skey, c.store, 3000);
+  const onB = c.callOn(B);
+  const both = await Promise.all([
+    c.call('POST', `/${c.code}/signin`, { query: m.q, user: ADA }),
+    onB('POST', `/${c.code}/signin`, { query: m.q, user: ADA }),
+  ]);
+  assert.deepStrictEqual(both.map((r) => r.status), [200, 200], 'both instances accepted the sign-in');
+  assert.strictEqual(c.calls.length, 1, 'two instances bind the same person at once: one call');
+});

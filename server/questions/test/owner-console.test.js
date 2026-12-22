@@ -51,12 +51,12 @@ const fakeRes = () => { const r = new EventEmitter(); r.chunks = []; r.write = (
 const evs = (res, name) => [...res.text().matchAll(new RegExp('event: ' + name + '\\ndata: (.*)\\n\\n', 'g'))].map((m) => JSON.parse(m[1]));
 
 // A live room (the Mac has opened it), the cohost module, a library whose console door is cohost.ownerJoin, and Ada's open LibSession row for it.
-async function setup({ hostNeedsUpdate = false } = {}) {
+async function setup({ hostNeedsUpdate = false, onCrewJoined = null } = {}) {
   const store = fakeStore(), cache = makeViewCache();
   const made = await handle({ method: 'POST', path: '/api/questions/session', body: { title: 't', teamCode: true }, store, now: 1000, randomBytes: rnd });
   const { code: aud, teamCode: code, hostKey } = made.body;
   store.sessions[aud].is_open = true; store.sessions[aud].everyone_sees = false;
-  const cohost = makeCohost({ legacyKnock: true, randomBytes: crypto.randomBytes, setInterval: noTimers, startSeq: 0, requireSignIn: true });
+  const cohost = makeCohost({ legacyKnock: true, randomBytes: crypto.randomBytes, setInterval: noTimers, startSeq: 0, requireSignIn: true, claimSettleMs: 5, ...(onCrewJoined ? { onCrewJoined } : {}) });
   let clock = 2000;
   const call = (method, path, o = {}) => cohost.handle({ method, path: '/api/cohost' + path, headers: o.headers || {}, query: o.query || {}, body: o.body, raw: null, store, now: o.now || (clock += 10), ip: '1.1.1.1', limits: null, cache, notify: () => {}, user: o.user || (async () => null) });
   const host = { 'x-host-key': hostKey };
@@ -245,4 +245,12 @@ test('owner console explains when the host must update', async () => {
   assert.equal(result.status, 409);
   assert.equal(result.body.error, 'host_update_required');
   assert.equal(result.body.message, "The host's Greenroom app needs updating before this session can run.");
+});
+
+test('Phase 1b: opening the console fires onCrewJoined once for the owner (operator), however many times it is opened', async () => {
+  const calls = [];
+  const c = await setup({ onCrewJoined: async (o) => { calls.push(o); } });
+  await c.openConsole(); await c.openConsole();
+  assert.equal(calls.length, 1);
+  assert.deepEqual([calls[0].userId, calls[0].email, calls[0].role, calls[0].code], ['1', 'ada@x.org', 'operator', c.code]);
 });

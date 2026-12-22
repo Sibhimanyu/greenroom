@@ -28,7 +28,7 @@ function toRecord(k, rev) {
   return {
     id: k.id, name: k.name, kind: k.kind, label: k.label, role: k.role || 'moderator', state: k.state || 'allowed', owner: !!k.owner,
     userId: k.user ? String(k.user.id) : '', email: k.user ? k.user.email || '' : '', userName: k.user ? k.user.name || '' : '',
-    tokenHashes: hashes.slice(-MAX_HASHES), joinedAt: k.joinedAt || 0, at: k.at || 0, removed: !!k.removed, rev: rev !== undefined ? rev : (k.rev || 0),
+    tokenHashes: hashes.slice(-MAX_HASHES), joinedAt: k.joinedAt || 0, at: k.at || 0, removed: !!k.removed, ...(k.accessSeeded ? { accessSeeded: true } : {}), rev: rev !== undefined ? rev : (k.rev || 0),
   };
 }
 // A working copy for a room (the streams and rate limits stay in the process): `rate` is cohost's newCohostRate().

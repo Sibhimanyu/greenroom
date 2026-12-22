@@ -273,3 +273,7 @@ test('room mode (the presenter\u2019s laptop) lets a second presenter into slot 
   assert.ok(!r1.text().includes('"sdp":"two"'));
   assert.deepStrictEqual(byes(r1), []);
 });
+
+test('Phase 1b: a presenter is not crew, so no crew-joined hook exists on the stage and the presenter roles are not crew roles', () => {
+  for (const r of ['presenter', 'presenter2', 'presenter3', 'presenter4']) assert.strictEqual(CR.isRole(r), false);
+});

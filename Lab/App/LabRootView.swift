@@ -38,7 +38,7 @@ struct LabRootView: View {
         }
     }
 
-    /// 1 to 4 and ⌘M in the main window mean the selected machines, or every recorded one.
+    /// 1 to 4 and 0 in the main window mean the selected machines, or every recorded one.
     private func registerMarkKeys(_ window: NSWindow?) {
         guard let window else { return }
         LabMarkKeys.shared.register(window, fleet: fleet) { [weak model] in

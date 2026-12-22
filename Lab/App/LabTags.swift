@@ -60,7 +60,7 @@ final class LabTagNames: ObservableObject {
 
 // MARK: Keys
 
-/// 1 to 4 and ⌘M in every window that says which machines it is about. The keys go through untouched when no take runs,
+/// 1 to 4 and 0 in every window that says which machines it is about. The keys go through untouched when no take runs,
 /// while a text field has the cursor, and while the tester has the keyboard.
 @MainActor
 final class LabMarkKeys {

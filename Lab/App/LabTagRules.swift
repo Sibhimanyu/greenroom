@@ -10,7 +10,7 @@ import Foundation
 
 enum LabTag: String, Codable, CaseIterable, Hashable {
     case confused, bug, quote, delight
-    /// ⌘M: a moment worth coming back to, with no tag.
+    /// 0: a moment worth coming back to, with no tag.
     case moment
 
     /// The four the observer can rename, in key order (1 to 4).
@@ -39,7 +39,7 @@ enum LabTag: String, Codable, CaseIterable, Hashable {
     /// What is typed to make this mark, as shown in the menu.
     var keyLabel: String {
         if let i = Self.named.firstIndex(of: self) { return "\(i + 1)" }
-        return "\u{2318}M"
+        return "0"
     }
 }
 
@@ -72,10 +72,11 @@ enum LabTagRules {
     }
 
     /// The mark a key press means. nil: not ours (let it through). Keys mark only while a take runs and no text field has
-    /// the cursor; 1 to 4 bare, ⌘M for an untagged moment.
+    /// the cursor; 1 to 4 bare, 0 for an untagged moment.
     static func key(characters: String, command: Bool, otherModifiers: Bool, recording: Bool, typing: Bool) -> LabTag? {
         guard recording, !typing, !otherModifiers else { return nil }
-        if command { return characters.lowercased() == "m" ? .moment : nil }
+        if command { return nil }                       // ⌘M stays Minimize
+        if characters == "0" { return .moment }   // M is Listen in a machine window
         guard characters.count == 1, let n = Int(characters), (1...LabTag.named.count).contains(n) else { return nil }
         return LabTag.named[n - 1]
     }

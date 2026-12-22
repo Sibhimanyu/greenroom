@@ -1131,7 +1131,7 @@ struct LabNoteField: View {
         }
         .buttonStyle(.plain)
         .unavailable(because: why)
-        .help(why ?? "Mark this moment (1 to 4, or \u{2318}M)")
+        .help(why ?? "Mark this moment (1 to 4, or 0)")
         .accessibilityLabel("Tag this moment")
         .popover(isPresented: $choosing, arrowEdge: .top) { LabTagList(who: who ?? "", choose: choose) }
     }

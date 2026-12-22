@@ -8,15 +8,14 @@ final class LabTagRulesTests: XCTestCase {
 
     func testKeys() {
         XCTAssertEqual(["1", "2", "3", "4"].map { key($0) }, [.confused, .bug, .quote, .delight])
-        XCTAssertEqual(key("m", command: true), .moment)
-        XCTAssertEqual(key("M", command: true), .moment)
-        XCTAssertNil(key("m"), "bare M is Listen")
+        XCTAssertEqual(key("0"), .moment)
+        XCTAssertNil(key("m"), "M is Listen in a machine window")
+        XCTAssertNil(key("m", command: true), "\u{2318}M stays Minimize")
         XCTAssertNil(key("5"))
-        XCTAssertNil(key("0"))
         XCTAssertNil(key("1", command: true))
         XCTAssertNil(key("1", other: true))
         XCTAssertNil(key("1", recording: false))
-        XCTAssertNil(key("m", command: true, recording: false), "\u{2318}M still minimises when nothing records")
+        XCTAssertNil(key("0", recording: false), "0 types normally when nothing records")
         XCTAssertNil(key("2", typing: true))
     }
 

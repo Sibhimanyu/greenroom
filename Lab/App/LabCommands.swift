@@ -21,7 +21,7 @@ struct LabCommands: Commands {
                 .keyboardShortcut("p", modifiers: .command).disabled(!fleet.state.isRunning)
             Button("Stop") { fleet.stop() }.keyboardShortcut(".", modifiers: .command).disabled(!fleet.state.canStop)
             Divider()
-            Button("Mark Moment") { mark(.moment) }.keyboardShortcut("m", modifiers: .command).disabled(!fleet.state.isRunning)
+            Button("Mark Moment (0)") { mark(.moment) }.disabled(!fleet.state.isRunning)
             Menu("Tag Moment") {
                 ForEach(LabTag.named, id: \.self) { tag in
                     Button("\(LabTagNames.shared.name(tag))   \(tag.keyLabel)") { mark(tag) }

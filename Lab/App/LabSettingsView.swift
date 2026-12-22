@@ -77,7 +77,7 @@ struct LabSettingsView: View {
                     Button("Use the default names") { tags.reset() }.controlSize(.small)
                         .unavailable(because: tags.stored.isEmpty ? "The names are the default ones." : nil)
                 } label: {
-                    Text("\u{2318}M marks a moment with no tag.").foregroundStyle(.secondary)
+                    Text("0 marks a moment with no tag.").foregroundStyle(.secondary)
                 }
             } header: {
                 Text("Moment tags")

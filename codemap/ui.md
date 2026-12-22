@@ -235,7 +235,7 @@ Record is `MeetingMode.record` (enum in `App/Settings/MeetingMode.swift`; `.crea
 
 ## Activity (docs/specs/background-jobs.md)
 
-`App/Jobs/`: `JobRules.swift` (pure: queue, words, notification decisions, quit question), `JobCenter.swift` (the live list, queue, notifications with Open / Show in Finder / Try again, quit question), `JobViews.swift` (rows and list, plain values), `JobLive.swift` (menu section, toolbar button). Plugs in: `MenuBarStatusItem` (Activity entry first in the menu, progress line under the mark), `MeetingMenuSpec`'s `MenuEntry.Kind.activity` drawn by `MeetingMenuPanel`, `ContentView` (toolbar button), `AppDelegate` (install, quit question), `ShareController`, `CoordinatorController+YouTube`, `EditorViewModel` (`submitExport`). Render `scripts/render/jobs.sh`.
+`App/Jobs/`: `JobRules.swift` (pure: queue, words, notification decisions, quit question), `JobCenter.swift` (the live list, queue, notifications with Open / Show in Finder / Try again, quit question), `JobViews.swift` (rows and list, plain values), `JobLive.swift` (menu section, toolbar button; its icon and words are `JobActivityRules.buttonLook`, drawn by `ActivityButtonLabel`). Plugs in: `MenuBarStatusItem` (Activity entry first in the menu, progress line under the mark), `MeetingMenuSpec`'s `MenuEntry.Kind.activity` drawn by `MeetingMenuPanel`, `ContentView` (toolbar button), `AppDelegate` (install, quit question), `ShareController`, `CoordinatorController+YouTube`, `EditorViewModel` (`submitExport`). Render `scripts/render/jobs.sh`.
 
 ## Modes on cards and the adoption sheet (one-truth Phase A)
 

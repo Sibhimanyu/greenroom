@@ -4,7 +4,7 @@
 //
 //  The sharer's views: the Share sheet (emails and Can view / Can edit; the session goes to the sharer's own WorkDrive, which
 //  people never see), the card under a session's Share popover (status, who has it, saved versions, Update share, Stop
-//  sharing) and the calm bottom pill while an upload runs (the same pattern as SaveProgressPill). Thin: every decision is in
+//  sharing). An upload's progress is in Activity (App/Jobs). Thin: every decision is in
 //  ShareStateRules, CarrierRules, ShareManifestRules and ShareProblem. Amber marks what leaves the Mac (DESIGN.md).
 //  Spec W20 to W27, W70 to W99.
 //
@@ -231,48 +231,6 @@ struct SharedVersionsList: View {
                 }
             }
         }
-    }
-}
-
-// MARK: - The pill
-
-struct SharePill: View {
-    @ObservedObject var controller: ShareController
-
-    var body: some View {
-        if let job = controller.job {
-            HStack(spacing: 10) {
-                VStack(alignment: .leading, spacing: 5) {
-                    Text(ShareProgressRules.pillText(name: job.title, fraction: job.progress.fraction,
-                                                     paused: job.progress.paused, updating: job.updating))
-                        .font(.callout).lineLimit(1).truncationMode(.middle)
-                    ProgressView(value: job.progress.fraction).progressViewStyle(.linear).tint(Brand.net)
-                    if job.progress.paused {
-                        Text("Waiting for the recording to finish").font(.caption).foregroundStyle(.secondary)
-                    }
-                }
-                .frame(maxWidth: 260, alignment: .leading)
-                Button("Cancel") { controller.cancelJob() }
-                    .controlSize(.small)
-                    .help("Stop uploading. What is already in WorkDrive stays, and Update share carries on.")
-            }
-            .padding(.horizontal, 14).padding(.vertical, 10)
-            .greenroomGlass(in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .accessibilityElement(children: .contain)
-            .accessibilityLabel(ShareProgressRules.pillText(name: job.title, fraction: job.progress.fraction,
-                                                            paused: job.progress.paused, updating: job.updating))
-            .transition(.opacity)
-        }
-    }
-}
-
-/// Draws the pill once sharing exists; before that it costs nothing (no Keychain read at launch).
-struct ShareIndicator: View {
-    @State private var controller: ShareController? = ShareController.loaded
-
-    var body: some View {
-        Group { if let controller { SharePill(controller: controller) } }
-            .onReceive(NotificationCenter.default.publisher(for: .shareControllerLoaded)) { _ in controller = ShareController.loaded }
     }
 }
 

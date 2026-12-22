@@ -223,10 +223,9 @@ final class EditorViewModel: ObservableObject {
     @Published var isExporting = false {
         didSet { saveAwake.update(editorSaving: isExporting) }
     }
-    /// The take being saved (the original, as the recipe renders from it) and its name for the indicator and banners.
-    /// They outlive the editor's open video: a save keeps running when the owner leaves (editor-redesign R91).
+    /// The take being saved (the original, as the recipe renders from it).
+    /// It outlives the editor's open video: a save keeps running when the owner leaves (editor-redesign R91).
     @Published private(set) var exportingSource: URL?
-    @Published private(set) var exportingName = ""
     /// Holds the Mac awake while a save runs (StayAwakeRules, editor-redesign R94).
     private lazy var saveAwake = StayAwake(
         hold: .editorSave, log: { CoordinatorController.sessionLog($0) },
@@ -1610,7 +1609,6 @@ final class EditorViewModel: ObservableObject {
             guard let self else { return }
             // Shown at once (the pill), while the recipe is built.
             exportingSource = take
-            exportingName = Self.takeName(for: take)
             isExporting = true
             exportProgress = 0
             Task {
@@ -1653,7 +1651,6 @@ final class EditorViewModel: ObservableObject {
         let takeName = Self.takeName(for: originalURL)
         let jobID = Self.renderJobID(outputURL)
         exportingSource = originalURL
-        exportingName = takeName
         exportOutput = outputURL
         isExporting = true
         exportProgress = 0

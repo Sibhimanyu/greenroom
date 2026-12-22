@@ -67,14 +67,12 @@ final class ShareStateRulesTests: XCTestCase {
         XCTAssertFalse(ShareDownloadRules.needsLocalizing("T.versions/a.version.json"))
     }
 
-    func testStatusLineAndPill() {
+    func testStatusLineAndProgress() {
         let now = Date(timeIntervalSince1970: 100_000)
         var r = ShareRecord(folderPath: "/s", title: "Maths", recipients: ["a@x.com", "b@x.com"], role: .editor, note: "", options: ShareOptions())
         XCTAssertEqual(ShareStatusRules.line(r, now: now), "Shared with 2 people")
         r.lastUpdated = now.addingTimeInterval(-180)
         XCTAssertEqual(ShareStatusRules.line(r, now: now), "Shared with 2 people \u{B7} Updated 3 min ago")
-        XCTAssertEqual(ShareProgressRules.pillText(name: "Maths", fraction: 0.5, paused: false, updating: false), "Sharing Maths \u{B7} 50%")
-        XCTAssertEqual(ShareProgressRules.pillText(name: "Maths", fraction: 0.5, paused: true, updating: true), "Updating share of Maths paused \u{B7} 50%")
         XCTAssertEqual(ShareProgressRules.fraction(done: 5, total: 0), 0)
         XCTAssertTrue(ShareProgressRules.shouldPause(recordingActive: true))
         XCTAssertEqual(ShareRole.viewer.title, "Can view")

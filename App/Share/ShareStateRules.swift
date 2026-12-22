@@ -238,13 +238,6 @@ enum ShareDownloadRules {
 enum ShareProgressRules {
     static func fraction(done: Int64, total: Int64) -> Double { total <= 0 ? 0 : min(max(Double(done) / Double(total), 0), 1) }
 
-    /// The pill's words: "Sharing Maths 2 12%".
-    static func pillText(name: String, fraction: Double, paused: Bool, updating: Bool) -> String {
-        let verb = updating ? "Updating share of" : "Sharing"
-        let pct = "\(Int(min(max(fraction, 0), 1) * 100))%"
-        return paused ? "\(verb) \(name) paused \u{B7} \(pct)" : "\(verb) \(name) \u{B7} \(pct)"
-    }
-
     /// Recording takes priority: uploads wait while a take is running.
     static func shouldPause(recordingActive: Bool) -> Bool { recordingActive }
 }

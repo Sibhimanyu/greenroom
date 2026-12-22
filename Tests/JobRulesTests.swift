@@ -122,6 +122,27 @@ final class JobRulesTests: XCTestCase {
         XCTAssertEqual(JobActivityRules.iconFraction([job("x", .render, .running, progress: 0.4), job("y", .render, .paused, progress: 0.2)]) ?? 0, 0.3, accuracy: 0.001)
     }
 
+    func testTheToolbarButtonSaysWhatIsHappening() {
+        XCTAssertNil(JobActivityRules.buttonLook([]))
+        XCTAssertNil(JobActivityRules.buttonLook([job("v", .versionUpload, .running)]))   // quiet saves stay quiet
+        let up = job("a", .cloudUpload, .running, progress: 0.69)
+        XCTAssertEqual(JobActivityRules.buttonLook([up]), ActivityButtonLook(symbol: "icloud.and.arrow.up", words: "Uploading 69%"))
+        XCTAssertEqual(JobActivityRules.buttonLook([job("r", .render, .running, progress: 0.4)])?.words, "Exporting 40%")
+        XCTAssertEqual(JobActivityRules.buttonLook([job("p", .cloudUpload, .paused, progress: 0.5)])?.words, "Paused 50%")
+        XCTAssertEqual(JobActivityRules.buttonLook([job("q", .render, .queued)])?.words, "Waiting")
+        // Two uploads are still "Uploading"; two different jobs say how many.
+        XCTAssertEqual(JobActivityRules.buttonLook([job("a", .cloudUpload, .running, progress: 0.5), job("y", .youtube, .running, progress: 0.5)])?.words, "Uploading 50%")
+        XCTAssertEqual(JobActivityRules.buttonLook([job("a", .cloudUpload, .running, progress: 0.5), job("r", .render, .running, progress: 0.5)])?.words, "2 running \u{B7} 50%")
+    }
+
+    func testTheToolbarButtonKeepsAFailureInViewAndEndsOnATick() {
+        let bad = job("f", .youtube, .failed)
+        XCTAssertEqual(JobActivityRules.buttonLook([bad]), ActivityButtonLook(symbol: "exclamationmark.triangle", words: "Didn\u{2019}t finish", failed: true))
+        let both = JobActivityRules.buttonLook([bad, job("a", .cloudUpload, .running, progress: 0.2)])
+        XCTAssertEqual(both, ActivityButtonLook(symbol: "exclamationmark.triangle", words: "Uploading 20%", failed: true))
+        XCTAssertEqual(JobActivityRules.buttonLook([job("d", .cloudUpload, .done)]), ActivityButtonLook(symbol: "checkmark.circle", words: nil))
+    }
+
     func testMoreLine() {
         XCTAssertNil(JobActivityRules.moreLine(total: 4))
         XCTAssertEqual(JobActivityRules.moreLine(total: 6), "and 2 more")

@@ -32,6 +32,7 @@ for (const line of fs.readFileSync(envFile, "utf8").split("\n")) {
   const m = /^\s*([A-Z][A-Z0-9_]*)\s*=\s*(.*?)\s*$/.exec(line);
   if (m && !line.trim().startsWith("#")) c.env_variables[m[1]] = m[2].replace(/^"(.*)"$/, "$1");
 }
+c.env_variables.DEPLOY_ID = String(Date.now());   // one value per deploy: instances of the same deploy share the feed epoch (changes.js ce:)
 for (const k of ["ZOHO_CLIENT_ID", "ZOHO_CLIENT_SECRET"]) if (!c.env_variables[k]) { console.error("error: " + k + " is not in " + envFile); process.exit(1); }
 fs.writeFileSync(cfg, JSON.stringify(c, null, 2) + "\n");
 ' "$CONFIG" "$ENV_FILE"

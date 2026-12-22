@@ -422,4 +422,7 @@ enum HomeTileMetrics {
     static func tileWidth(count: Int) -> CGFloat {
         ((contentWidth - tileGap * CGFloat(max(0, count - 1))) / CGFloat(max(1, count))).rounded(.down)
     }
+
+    /// R134: a tile in a row that scrolls: three and a half show, so the cut one says there is more.
+    static let scrollingTileWidth: CGFloat = 78
 }

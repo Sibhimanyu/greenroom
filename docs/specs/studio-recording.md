@@ -2418,3 +2418,11 @@ Nothing already recorded is deleted because something later failed.
 - R131. An extra microphone that goes away, or was busy when the take began, is tried again by uid with the main microphone's backoff and goes on in the same file, silence between. One notification for each loss. The retries stop with the take.
 - R132. A live `.jsonl` (chat, reactions, questions, layout) is removed only once its final `.json` is written (`TakeFiles.finishLog`); otherwise readers fall back to it and the next launch tries again. A crash marker's process number counts only if that process started before the take did.
 - Status: built, unit-tested. Untested in the running app; a real `AVAssetWriter` failure, a real camera or microphone unplug and the recorder's own shared close (R127, tested with a fake recorder) have not been exercised.
+
+### R134. Home offers every scene to start on (owner, 2026-12-22)
+
+Owner (screenshot of Home's Recording pop-out, four tiles, "New scene" chosen but not among them): "I want it scrollable and show the new ones we create too, allowing us to start on that."
+
+- R134.1. The pop-out's "Starting scene" row lists the whole library (`StartingScene.choices`), in the same order as Settings and the Recording panel. It replaces R24.7's four tiles. The row scrolls (`CardStrip`), opens on the selected scene, and cuts the last visible tile so more is expected. Arrow keys keep the focused tile in view.
+- R134.2. An untouched built-in keeps its symbol. A scene you made, or a built-in you changed, is drawn as its boxes (`SceneSchematic`).
+- R134.3. A tile picks through `startRecordingsHere`, as before.

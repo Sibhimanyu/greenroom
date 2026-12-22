@@ -119,7 +119,7 @@ final class StartingSceneTests: XCTestCase {
 
     // MARK: Home's pop-out names and honours a custom scene
 
-    func testHomeNamesACustomStartingSceneAndSelectsNoQuickTile() {
+    func testHomeNamesACustomStartingSceneAndSelectsItsTile() {
         let lib = ShotLibrary(saved: [custom("custom-a", "Talk")])
         let current = StartingScene.resolve("custom-a", library: lib)
         let name = StartingScene.name(current, library: lib)
@@ -127,13 +127,25 @@ final class StartingSceneTests: XCTestCase {
         XCTAssertEqual(RecordLiteRules.summary(autoRecord: false, scene: name), "Recording starts when you press Record, on Talk.")
         XCTAssertEqual(RecordLiteRules.headerValue(scene: name), "Talk")
         XCTAssertEqual(PreviewModeRules.summary(.recording, .init(camera: .live, sharing: false, screenReady: true), startingSceneName: name), "The recording starts on Talk.")
-        XCTAssertTrue(StartingScene.quickChoices.filter { $0.id == current }.isEmpty, "none of the four tiles claims it")
+        XCTAssertEqual(StartingScene.choices(library: lib).filter { $0.design.id == current }.count, 1, "its own tile is selected")
+    }
+
+    // Spec: studio-recording R134
+    func testHomeOffersEverySceneInTheLibrarysOrder() {
+        let me = ShotBuiltIns.myStageID
+        XCTAssertTrue(StartingScene.choices(library: ShotLibrary()).allSatisfy { $0.symbol != nil }, "an untouched built-in keeps its symbol")
+        var edited = ShotBuiltIns.design(me)!
+        edited.boxes[0].rect = UnitRect(x: 0, y: 0, w: 0.5, h: 0.5)
+        let lib = ShotLibrary(saved: [custom("custom-a", "Talk"), edited], order: ["custom-a", me])
+        let choices = StartingScene.choices(library: lib)
+        XCTAssertEqual(choices.map(\.design.id), lib.all.map(\.id))
+        XCTAssertEqual(choices.first?.design.name, "Talk")
+        XCTAssertNil(choices[0].symbol, "a scene you made is drawn")
+        XCTAssertNil(choices[1].symbol, "so is a built-in you changed")
     }
 
     func testHomesQuickPickWritesTheOneIdAndTheDirectorFollowsIt() {
         let lib = ShotLibrary(saved: [custom("custom-a", "Talk")])
-        XCTAssertEqual(StartingScene.quickChoices.map(\.id),
-                       [ShotBuiltIns.myStageID, ShotBuiltIns.activeSpeakerID, ShotBuiltIns.shareCameraID, ShotBuiltIns.everyoneID])
         var d = ProgramDirector()
         _ = d.set { $0.library = lib }
         _ = d.set { $0.startingSceneID = "custom-a" }

@@ -40,8 +40,23 @@ enum StartingScene {
         }
     }
 
-    /// Home's quick choices: the four built-in scenes that mean something before anyone has joined, in order.
-    static let quickChoices: [(id: String, shot: StartingShot)] = StartingShot.allCases.map { (builtInID($0), $0) }
+    /// R134: Home's choices: every scene, yours included, in the same order as Settings and the Recording panel.
+    struct Choice: Equatable {
+        let design: ShotDesign
+        /// The built-in's own symbol; nil for a scene you made or changed, which is drawn as its boxes.
+        let symbol: String?
+    }
+
+    static func choices(library: ShotLibrary) -> [Choice] {
+        library.all.map { d in
+            let builtIn = ShotBuiltIns.isBuiltIn(d.id) && !library.isEdited(d.id)
+            return Choice(design: d, symbol: builtIn ? symbol(d.id) : nil)
+        }
+    }
+
+    private static func symbol(_ id: String) -> String? {
+        id == ShotBuiltIns.sideBySideID ? "rectangle.split.2x1" : StartingShot.allCases.first { builtInID($0) == id }?.symbol
+    }
 
     /// R73: the shot a recording starts on: the starting scene as the library has it (edited or not), straight to its design.
     static func shot(_ id: String, library: ShotLibrary) -> Shot {

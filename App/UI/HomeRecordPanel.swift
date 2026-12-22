@@ -19,10 +19,9 @@ struct HomeRecordPanel: View {
     var body: some View {
         let on = coordinator.recordingStartsWithMeeting
         let sections = RecordPanelRules.sections(isLive: isLive)
-        let choices = StartingScene.quickChoices
+        let choices = StartingScene.choices(library: coordinator.shotLibrary)
         // R110, R115.2: what the recording really starts on (the saved scene, Share + camera while my screen is on or Scenes are
-        // off), so the selected tile, the header and the line never disagree with the preview. A custom scene selects none
-        // of the four tiles.
+        // off), so the selected tile, the header and the line never disagree with the preview.
         let start = coordinator.recordingStart
         let current = start.id
         let currentName = start.name
@@ -41,10 +40,16 @@ struct HomeRecordPanel: View {
                 HomeTileSection(title: "Starting scene") {
                     HomeTileChoiceRow(
                         choices: choices.map {
-                            HomeTileChoice(id: $0.shot.rawValue, title: $0.shot.title, symbol: $0.shot.symbol, selected: $0.id == current)
+                            HomeTileChoice(id: $0.design.id, title: $0.design.name, symbol: $0.symbol ?? "rectangle",
+                                           selected: $0.design.id == current)
                         },
-                        tileWidth: HomeTileMetrics.tileWidth(count: choices.count), labelLines: 2, autofocus: true,
-                        pick: { coordinator.startRecordingsHere(choices[$0].id) })
+                        tileWidth: HomeTileMetrics.scrollingTileWidth, labelLines: 2, autofocus: true, scrolls: true,
+                        picture: { tile in
+                            guard let choice = choices.first(where: { $0.design.id == tile.id }), choice.symbol == nil else { return nil }
+                            return AnyView(SceneSchematic(design: choice.design)
+                                .environment(\.recordingCameraShape, coordinator.recordingCameraShape))
+                        },
+                        pick: { coordinator.startRecordingsHere(choices[$0].design.id) })
                 }
             }
             if sections.contains(.switches) {

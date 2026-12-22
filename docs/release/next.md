@@ -15,6 +15,7 @@ Greenroom's service has changed, so sessions with an audience, a presenter or a 
 - **The shared video follows your edit.** When you save an edit to a session in the cloud, its video on the web updates by itself.
 
 ## Changed
+- Start a meeting recording on any scene, including the ones you made, from Home.
 - Crew notes are now called Feedback.
 - The crew no longer joins with a code. Send an invite instead.
 - Presenters join with their own presenter code or by invite, and always give their name.

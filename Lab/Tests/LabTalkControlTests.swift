@@ -43,13 +43,8 @@ final class LabTalkControlTests: XCTestCase {
         XCTAssertNil(LabTalkKeyRules.rightOption(keyCode: 58, flags: option | 0x20), "the left Option is ignored")
     }
 
-    func testTheRightOptionIsNotSentToTheTester() {
-        XCTAssertEqual(LabControlInputRules.modifiers(rawFlags: LabTalkKeyRules.stripping(option | 0x40)), [])
-        XCTAssertEqual(LabControlInputRules.modifiers(rawFlags: LabTalkKeyRules.stripping(option | 0x20)), ["alt"])
-        XCTAssertEqual(LabControlInputRules.modifiers(rawFlags: LabTalkKeyRules.stripping(option | 0x60)), ["alt"], "the left one is still held")
-    }
-
-    func testAKeyTypedWhileTalkingReachesTheTesterWithoutOption() throws {
+    /// Right ⌥ types special characters: the chord reaches the tester as typed.
+    func testARightOptionChordReachesTheTesterWithOption() throws {
         let view = LabControlCaptureView()
         var sent: [LabControlInput] = []
         view.onInput = { sent.append($0) }
@@ -59,7 +54,43 @@ final class LabTalkControlTests: XCTestCase {
                                                    charactersIgnoringModifiers: "a", isARepeat: false, keyCode: 0))
         view.keyDown(with: event)
         guard case let .key(_, _, modifiers)? = sent.first else { return XCTFail("nothing sent") }
-        XCTAssertEqual(modifiers, [])
+        XCTAssertEqual(modifiers, ["alt"])
+    }
+
+    func testRightOptionTalksOnlyWhenHeldAlone() {
+        var hold = LabTalkHold()
+        let down = option | 0x40
+        XCTAssertEqual(hold.flags(keyCode: 61, flags: down), .arm)
+        XCTAssertEqual(hold.state, .waiting, "nothing is said yet")
+        XCTAssertEqual(hold.elapsed(), .begin)
+        XCTAssertEqual(hold.flags(keyCode: 61, flags: 0), .end)
+        XCTAssertEqual(hold.elapsed(), .none, "a clock that fires late does nothing")
+
+        // ⌥e: the key lands inside the wait.
+        XCTAssertEqual(hold.flags(keyCode: 61, flags: down), .arm)
+        XCTAssertEqual(hold.otherKey(), .disarm)
+        XCTAssertEqual(hold.elapsed(), .none)
+        XCTAssertEqual(hold.flags(keyCode: 61, flags: 0), .none)
+
+        // Typed slowly: the talk that had begun ends.
+        _ = hold.flags(keyCode: 61, flags: down); _ = hold.elapsed()
+        XCTAssertEqual(hold.otherKey(), .end)
+        XCTAssertEqual(hold.state, .idle)
+
+        // With another modifier it is a chord from the start, or becomes one.
+        XCTAssertEqual(hold.flags(keyCode: 61, flags: down | NSEvent.ModifierFlags.command.rawValue), .none)
+        XCTAssertEqual(hold.flags(keyCode: 61, flags: down | 0x20), .none)
+        _ = hold.flags(keyCode: 61, flags: down)
+        XCTAssertEqual(hold.flags(keyCode: 56, flags: down | NSEvent.ModifierFlags.shift.rawValue), .disarm)
+        XCTAssertEqual(hold.flags(keyCode: 58, flags: option | 0x20), .none, "the left Option never arms")
+
+        // An ⌥-click disarms; a click once talking does not stop the talk.
+        _ = hold.flags(keyCode: 61, flags: down)
+        XCTAssertEqual(hold.mouseDown(), .disarm)
+        _ = hold.flags(keyCode: 61, flags: 0)
+        _ = hold.flags(keyCode: 61, flags: down); _ = hold.elapsed()
+        XCTAssertEqual(hold.mouseDown(), .none)
+        XCTAssertEqual(hold.state, .talking)
     }
 }
 
@@ -134,17 +165,38 @@ final class LabTalkModelTests: XCTestCase {
         XCTAssertEqual(fleet.notice, "Microphone access is off for Greenroom Lab. Allow it in System Settings \u{2192} Privacy & Security \u{2192} Microphone.")
     }
 
-    func testTheRightOptionKeyHoldsToTalkInARegisteredWindow() {
+    func testTheRightOptionKeyHoldsToTalkInARegisteredWindowAfterAMoment() async throws {
         let window = NSWindow(contentRect: .zero, styleMask: .borderless, backing: .buffered, defer: true)
         window.isReleasedWhenClosed = false
-        LabTalkKey.shared.install(fleet)
-        LabTalkKey.shared.register(window) { ["d1"] }
+        let key = LabTalkKey.shared
+        key.install(fleet)
+        key.register(window) { ["d1"] }
+        key.holdDelay = 0.05
+        defer { key.holdDelay = LabTalkKeyRules.holdDelay; key.cancel() }
         let down = NSEvent.ModifierFlags.option.rawValue | 0x40
-        XCTAssertFalse(LabTalkKey.shared.key(58, flags: down, window: window))
-        XCTAssertTrue(LabTalkKey.shared.key(61, flags: down, window: window), "swallowed")
+
+        key.event(.flagsChanged, code: 58, flags: down, window: window)
+        key.event(.flagsChanged, code: 61, flags: down, window: window)
+        XCTAssertNil(fleet.talkTarget, "not at once")
+        try await Task.sleep(nanoseconds: 200_000_000)
         XCTAssertNotNil(fleet.talkTarget)
-        XCTAssertTrue(LabTalkKey.shared.key(61, flags: 0, window: window))
+        key.event(.flagsChanged, code: 61, flags: 0, window: window)
         XCTAssertNil(fleet.talkTarget)
+
+        // ⌥e typed quickly never opens the microphone.
+        connection.commands = []
+        key.event(.flagsChanged, code: 61, flags: down, window: window)
+        key.event(.keyDown, code: 14, flags: down, window: window)
+        try await Task.sleep(nanoseconds: 200_000_000)
+        key.event(.flagsChanged, code: 61, flags: 0, window: window)
+        XCTAssertNil(fleet.talkTarget)
+        XCTAssertEqual(connection.commands, [])
+
+        // A window with nobody to talk to never arms.
+        let other = NSWindow(contentRect: .zero, styleMask: .borderless, backing: .buffered, defer: true)
+        other.isReleasedWhenClosed = false
+        key.event(.flagsChanged, code: 61, flags: down, window: other)
+        XCTAssertEqual(key.hold.state, .idle)
     }
 
     func testTheLogRotates() throws {

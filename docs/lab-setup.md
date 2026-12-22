@@ -111,9 +111,23 @@ The helper needs these, and its set-up window asks for each. Camera and Micropho
 Greenroom Lab has two tabs: **Machines** (one card for each paired Mac, with a small live picture) and **Sessions** (past recordings).
 
 - **Open a machine.** Double-click its card. It opens in its own window. **View** only watches. **Control** uses its keyboard and mouse: click the screen to type there, then press and release ⌃⌥ (or click outside the screen) to get your keyboard back.
-- **Full screen.** Settings (⌘,) chooses what Control opens: full screen (the default) or the machine window. Hold ⌥ while pressing Control to do the other one. ⌃⌘F leaves full screen.
-- **Talk, listen, draw, volume, brightness.** These are in the machine window's toolbar. Volume and brightness need agent 0.1.3 (brightness works on a built-in display only).
-- **Record.** Nothing is recorded or written to disk until you press Record. Use Record in a machine window or in a card's ⋯ menu (also right-click), or **Record all** at the top. A recording takes up to four machines and is saved as a session.
+- **Full screen.** Settings (⌘,) chooses what Control opens: full screen (the default) or the machine window. Hold ⌥ while pressing Control to do the other one. Full screen works while only viewing too (the toolbar button or ⌃⌘F): the bar at the top edge has Pointer, Draw and **Take control**. ⌃⌘F leaves full screen.
+- **Talk.** Hold the Talk button, or hold the **right ⌥** key on its own for a moment (with any other key it just types). A click on the button keeps talk on.
+- **Listen, draw, volume, brightness.** These are in the machine window's toolbar. Volume and brightness need agent 0.1.3 (brightness works on a built-in display only).
+- **Record.** Nothing is recorded or written to disk until you press Record. Use Record in a machine window or in a card's ⋯ menu (also right-click), or **Record all** at the top. A recording takes up to four machines and is saved as a session. It does not wait for a camera that is missing, off or not allowed.
+
+### When a machine drops
+
+- A machine that is silent for 5 seconds says **Not responding**, and after 15 **Reconnecting**. It comes back by itself.
+- While it is silent, your clicks, keys and pointer moves for it are dropped (not saved up), and Lab says "input paused" once.
+- Record still works: it starts with the machines that are answering, and the silent one joins the recording when it is back.
+- Talk turns off 3 seconds after the machine is found silent. Press Talk again when it is back.
+
+### Permissions, sharing and Wi-Fi on the tester Mac
+
+- **Ask on <machine>.** When something was refused for a missing permission, or from the machine's inspector, **Ask on Lab-01** makes that Mac ask for it (the macOS prompt, or a card that opens the right Settings pane). Needs agent 0.1.5.
+- **Stop Sharing.** If the tester presses **Stop Sharing** in the menu bar, the agent (0.1.6+) starts the screen and sound again by itself, and Lab says so. To leave them stopped, put `resume_after_user_stop = false` in `/Library/Application Support/Greenroom Lab Agent/config` on that Mac (needs sudo; read at the next session).
+- **Wi-Fi is kept on.** The service (0.1.6+) turns Wi-Fi back on if it is switched off or disabled, and rejoins the last network. Tell whoever uses the Mac. `keep_network_on = false` in the same file turns it off; `sudo grlab config` shows both settings.
 
 Controls marked "Needs agent 0.1.4" are faded because no agent has them yet. Network shaping ("Wi-Fi choking") is not part of Lab for now; see "Later" in `docs/specs/lab.md`.
 

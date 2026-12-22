@@ -2,7 +2,9 @@
 //  LabTalkKey.swift
 //
 //  Talking by press: the pure rules (a quick click latches, a longer hold is push to talk, the right ⌥ key holds to
-//  talk) and the app's monitor for that key. The key is swallowed, so it never reaches a tester under take control.
+//  talk) and the app's monitor for that key. Right ⌥ also types special characters, so it talks only after it has been
+//  held ALONE for `LabTalkKeyRules.holdDelay`; any other key or a mouse button makes it an ordinary chord. Nothing is
+//  swallowed: every keystroke reaches the app (and, under take control, the tester) as typed.
 //
 import AppKit
 
@@ -56,16 +58,64 @@ enum LabTalkKeyRules {
     static let rightOptionKeyCode: UInt16 = 61
     /// The device-dependent bits of `NSEvent.modifierFlags.rawValue` (IOKit's NX_DEVICE…KEYMASK).
     static let leftOptionBit: UInt = 0x20, rightOptionBit: UInt = 0x40
+    /// How long right ⌥ is held alone before it means Talk.
+    static let holdDelay: TimeInterval = 0.25
 
     /// True: the right ⌥ went down. False: it came up. Nil: another key.
     static func rightOption(keyCode: UInt16, flags: UInt) -> Bool? {
         keyCode == rightOptionKeyCode ? flags & rightOptionBit != 0 : nil
     }
 
-    /// What goes to a tester: without the Option the right key alone contributes.
-    static func stripping(_ flags: UInt) -> UInt {
-        guard flags & rightOptionBit != 0, flags & leftOptionBit == 0 else { return flags }
-        return flags & ~(rightOptionBit | NSEvent.ModifierFlags.option.rawValue)
+    /// Right ⌥ and nothing else is held (Caps Lock does not count).
+    static func isAlone(flags: UInt) -> Bool {
+        let others = NSEvent.ModifierFlags([.shift, .control, .command, .function]).rawValue
+        return flags & others == 0 && flags & leftOptionBit == 0
+    }
+}
+
+/// Right ⌥ going down, waiting, talking: what each event means. Pure; `LabTalkKey` does the timing.
+struct LabTalkHold: Equatable {
+    enum State: Equatable { case idle, waiting, talking }
+    enum Act: Equatable {
+        case none
+        /// Start the `holdDelay` clock.
+        case arm
+        /// The clock is not wanted any more: nothing was said, nothing is to be stopped.
+        case disarm
+        case begin, end
+    }
+    private(set) var state = State.idle
+
+    /// A `flagsChanged` event.
+    mutating func flags(keyCode: UInt16, flags: UInt) -> Act {
+        if LabTalkKeyRules.rightOption(keyCode: keyCode, flags: flags) == false { return release() }
+        if state != .idle { return LabTalkKeyRules.isAlone(flags: flags) ? .none : release() }
+        guard LabTalkKeyRules.rightOption(keyCode: keyCode, flags: flags) == true, LabTalkKeyRules.isAlone(flags: flags) else { return .none }
+        state = .waiting
+        return .arm
+    }
+
+    /// A key went down: what is held is a chord, not Talk.
+    mutating func otherKey() -> Act { release() }
+
+    /// A mouse button: before talk has begun it is an ⌥-click; once talking, clicking around carries on.
+    mutating func mouseDown() -> Act { state == .waiting ? release() : .none }
+
+    /// The `holdDelay` clock ran out.
+    mutating func elapsed() -> Act {
+        guard state == .waiting else { return .none }
+        state = .talking
+        return .begin
+    }
+
+    /// The key came up, or the window or app lost focus.
+    mutating func release() -> Act {
+        defer { state = .idle }
+        switch state {
+        case .idle: return .none
+        case .waiting: return .disarm
+        case .talking: return .end
+        }
     }
 }
 
@@ -78,6 +128,12 @@ final class LabTalkKey {
     private let windows = NSMapTable<NSWindow, Targets>.weakToStrongObjects()
     private var monitor: Any?
     private var observers: [NSObjectProtocol] = []
+    private(set) var hold = LabTalkHold()
+    private var timer: DispatchWorkItem?
+    /// Whom the armed press will talk to.
+    private var armedIDs: [String] = []
+    /// Tests shorten it.
+    var holdDelay = LabTalkKeyRules.holdDelay
 
     private final class Targets { let ids: () -> [String]; init(_ ids: @escaping () -> [String]) { self.ids = ids } }
 
@@ -85,26 +141,52 @@ final class LabTalkKey {
     func register(_ window: NSWindow, targets: @escaping () -> [String]) { windows.setObject(Targets(targets), forKey: window) }
 
     func install(_ fleet: LabControlRoomModel) {
+        cancel()
         self.fleet = fleet
         guard monitor == nil else { return }
-        monitor = NSEvent.addLocalMonitorForEvents(matching: .flagsChanged) { event in
-            let code = event.keyCode, flags = event.modifierFlags.rawValue, window = event.window
-            let used = MainActor.assumeIsolated { LabTalkKey.shared.key(code, flags: flags, window: window ?? NSApp.keyWindow) }
-            return used ? nil : event
+        // Watches only: the event always goes on.
+        monitor = NSEvent.addLocalMonitorForEvents(matching: [.flagsChanged, .keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown]) { event in
+            let type = event.type, code = event.type == .flagsChanged || event.type == .keyDown ? event.keyCode : 0
+            let flags = event.modifierFlags.rawValue, window = event.window
+            MainActor.assumeIsolated { LabTalkKey.shared.event(type, code: code, flags: flags, window: window ?? NSApp.keyWindow) }
+            return event
         }
         // The key-up goes elsewhere once the app or the window loses focus.
         for name in [NSApplication.didResignActiveNotification, NSWindow.didResignKeyNotification] {
             observers.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { _ in
-                MainActor.assumeIsolated { LabTalkKey.shared.fleet?.talkUp(.key, cancelled: true) }
+                MainActor.assumeIsolated { LabTalkKey.shared.cancel() }
             })
         }
     }
 
-    /// True: the event was the talk key's and goes no further.
-    func key(_ code: UInt16, flags: UInt, window: NSWindow?) -> Bool {
-        guard let down = LabTalkKeyRules.rightOption(keyCode: code, flags: flags), let fleet, let window,
-              let targets = windows.object(forKey: window) else { return false }
-        if down { fleet.talkDown(targets.ids(), source: .key) } else { fleet.talkUp(.key) }
-        return true
+    func event(_ type: NSEvent.EventType, code: UInt16, flags: UInt, window: NSWindow?) {
+        switch type {
+        case .flagsChanged:
+            // A window with nobody to talk to never arms; the release is acted on wherever it lands.
+            let targets = window.flatMap { windows.object(forKey: $0) }
+            if targets == nil, LabTalkKeyRules.rightOption(keyCode: code, flags: flags) == true { return }
+            let act = hold.flags(keyCode: code, flags: flags)
+            if act == .arm { armedIDs = targets?.ids() ?? [] }
+            perform(act)
+        case .keyDown: perform(hold.otherKey())
+        default: perform(hold.mouseDown())
+        }
+    }
+
+    func cancel() { perform(hold.release()) }
+
+    private func perform(_ act: LabTalkHold.Act) {
+        switch act {
+        case .none: break
+        case .arm:
+            timer?.cancel()
+            let item = DispatchWorkItem { MainActor.assumeIsolated { let key = LabTalkKey.shared; key.perform(key.hold.elapsed()) } }
+            timer = item
+            DispatchQueue.main.asyncAfter(deadline: .now() + holdDelay, execute: item)
+        case .disarm:
+            timer?.cancel(); timer = nil
+        case .begin: fleet?.talkDown(armedIDs, source: .key)
+        case .end: fleet?.talkUp(.key)
+        }
     }
 }

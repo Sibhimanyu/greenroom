@@ -218,6 +218,8 @@ final class LabTile: ObservableObject, Identifiable {
     /// The permissions last heard of, to log what changed.
     var permissions: HelperPermissions?
     var linkIsDown = false
+    /// "Input paused" has been said for this silence.
+    var inputPauseTold = false
     var lostSources = Set<String>()
     /// Sources the device is starting again, with the stop's code.
     var resuming: [String: String] = [:]
@@ -292,6 +294,9 @@ final class LabControlRoomModel: ObservableObject {
     @Published private(set) var talkIDs = Set<String>()
     @Published private(set) var talkLevel = 0.0
     private var press = LabTalkPress()
+    /// How long a talk (held or latched) waits for a machine that stopped answering, after the link rules have said so.
+    static let talkLinkGrace = 3.0
+    private var talkLostAt: [String: Double] = [:]
     /// True in an off-screen render: nothing is connected, no timer runs, and the state is set by hand (`applyPreview`).
     let isPreview: Bool
 
@@ -620,7 +625,7 @@ final class LabControlRoomModel: ObservableObject {
                 linkDown(tile, reason: word == .ready ? "link closed" : "not found on the network")
             }
             // Nobody to hear: the microphone does not stay open.
-            if tile.talking, connected[tile.id] == nil { endTalk() }
+            if tile.talking, connected[tile.id] == nil { dropFromTalk(tile) }
             refreshFacts(tile)
             refreshSilence(tile)
             // The word is the link's: a real agent is `.connected` once its control link answered, so `wants` above does not set it.
@@ -628,6 +633,7 @@ final class LabControlRoomModel: ObservableObject {
             if word == .connected { tile.wasConnected = true }
             notePermissions(hub.statuses[tile.id]?.permissions, on: tile)
         }
+        checkTalkLinks()
         applyStreams()
         objectWillChange.send()
     }
@@ -657,6 +663,9 @@ final class LabControlRoomModel: ObservableObject {
 
     /// Types on a machine. The device types only for a host in control, so control is taken for the moment and given back.
     func typeText(_ text: String, on tile: LabTile) async -> LabCommandResult {
+        if inputPaused(on: tile) {
+            return .failure(LabCommand.typeText(text).name, code: "not_responding", reason: "\(tile.label) isn\u{2019}t responding.")
+        }
         let had = tile.inControl
         if !had {
             setControl(true, on: tile)
@@ -702,12 +711,26 @@ final class LabControlRoomModel: ObservableObject {
         let seconds = since.map { LabLivenessRules.seconds(since: $0, now: LabTakeClock.hostNow()) }
         let was = tile.silentSeconds
         if was != seconds { tile.silentSeconds = seconds }
+        if since == nil { tile.inputPauseTold = false }
         if let since {
             if tile.roundTripMs != nil { tile.roundTripMs = nil }
-            if was == nil { linkDown(tile, reason: "lost contact", at: clock?.ms(at: since)) }
+            if was == nil {
+                linkDown(tile, reason: "lost contact", at: clock?.ms(at: since))
+                if tile.inControl || tile.pointing { _ = inputPaused(on: tile) }
+            }
         } else if was != nil, status?.linked == true {
             linkUp(tile)
         }
+    }
+
+    /// True: `tile` is not answering, so input for it is dropped (`LabInputGate`). Says so once per silence.
+    private func inputPaused(on tile: LabTile) -> Bool {
+        guard tile.silentSeconds != nil else { return false }
+        if !tile.inputPauseTold {
+            tile.inputPauseTold = true
+            notice = "\(tile.label) isn\u{2019}t responding; input paused"
+        }
+        return true
     }
 
     private func linkDown(_ tile: LabTile, reason: String, at ms: Int? = nil) {
@@ -777,6 +800,8 @@ final class LabControlRoomModel: ObservableObject {
         case .connected: tile.problem = nil; linkUp(tile)
         case .streaming(let preview):
             linkUp(tile)
+            // A new full session says again whether there is a camera.
+            if !preview { tile.lostSources.remove("camera") }
             tile.stream = preview ? .preview : .full
             tile.problem = nil
             if !preview, tile.controlPending { connection(of: tile)?.send(.control(on: true)) }
@@ -879,7 +904,7 @@ final class LabControlRoomModel: ObservableObject {
                 if abs(aspect - tile.cameraAspect) > 0.01 { tile.cameraAspect = aspect }
             }
         }
-        if talkTarget != nil { talkLevel = LabAudioRules.meter(db: router.talkDB()) }
+        if talkTarget != nil { talkLevel = LabAudioRules.meter(db: router.talkDB()); checkTalkLinks(now: host) }
         refreshStorage()
         refreshRoundTrips()
         trimHeat(nowMs: Int((host * 1000).rounded()))
@@ -933,9 +958,15 @@ final class LabControlRoomModel: ObservableObject {
     /// Why these machines cannot be recorded now, nil when they can.
     func recordBlockReason(_ ids: [String]) -> String? {
         let picked = ids.compactMap(tile)
-        return LabRecordRules.blockReason(names: picked.map(\.label), connected: picked.filter(\.isConnected).count,
-                                          running: state.isRunning || state == .starting, saving: state == .saving)
+        let live = picked.filter(isAnswering), away = picked.filter { $0.silentSeconds != nil }
+        if let why = LabRecordRules.blockReason(names: picked.map(\.label), connected: live.count + away.count,
+                                                running: state.isRunning || state == .starting, saving: state == .saving) { return why }
+        // A silent machine joins a take; it cannot be the whole of one.
+        if live.isEmpty { return away.count == 1 ? "\(away[0].label) isn\u{2019}t responding." : "None of these machines is responding." }
+        return nil
     }
+
+    private func isAnswering(_ tile: LabTile) -> Bool { tile.isConnected && tile.silentSeconds == nil }
 
     /// Record all: every connected machine.
     var recordAllBlockReason: String? { recordBlockReason(tiles.map(\.id)) }
@@ -963,7 +994,8 @@ final class LabControlRoomModel: ObservableObject {
     /// Asks the machines for the full picture, then begins the take when it has arrived (`LabStartGate`).
     func record(_ ids: [String]) {
         guard recordBlockReason(ids) == nil else { notice = recordBlockReason(ids); return }
-        let recording = ids.compactMap(tile).filter(\.isConnected)
+        // The ones not responding or reconnecting are in the take too, and join when they are back.
+        let recording = ids.compactMap(tile).filter { isAnswering($0) || $0.silentSeconds != nil }
         madeSessionForStart = session == nil
         guard createSessionIfNeeded(recording) else { return }
         recordedIDs = Set(recording.map(\.id))
@@ -984,12 +1016,20 @@ final class LabControlRoomModel: ObservableObject {
 
     private func checkStart() {
         guard state == .starting else { return }
-        let machines = recordedTiles.map {
-            LabStartGate.Machine(name: $0.label, hasScreen: router.has(.screen, device: $0.id), hasCamera: router.has(.camera, device: $0.id))
+        // Only the ones that are answering are waited for.
+        let machines = recordedTiles.filter(isAnswering).map {
+            LabStartGate.Machine(name: $0.label, hasScreen: router.has(.screen, device: $0.id), hasCamera: router.has(.camera, device: $0.id),
+                                 cameraExpected: hasCameraToSend($0))
         }
+        if machines.isEmpty, LabTakeClock.hostNow() - startPressed < startTimeout { return }
         let decision = LabStartGate.decide(machines, cameraWanted: router.recordCamera,
                                            elapsed: LabTakeClock.hostNow() - startPressed, timeout: startTimeout)
         if case .start(let late) = decision { beginTake(late: late) }
+    }
+
+    /// False once the machine says there is no camera picture to come: not allowed, or lost (none, off, taken).
+    private func hasCameraToSend(_ tile: LabTile) -> Bool {
+        tile.permissions?.camera != false && !tile.lostSources.contains("camera")
     }
 
     private func beginTake(late: [String]) {
@@ -1010,6 +1050,9 @@ final class LabControlRoomModel: ObservableObject {
         takeName = name
         takeGaze = [:]
         takeStartHostMs = Int((LabTakeClock.hostNow() * 1000).rounded())
+        let away = recording.filter { !isAnswering($0) }
+        // The last picture of a silent machine is old: it must not be recorded as if it were live.
+        for tile in away { router.forget(tile.id) }
         recorder.start { router.attach(recorder) }
         pointerLog = LabObserverPointerLog(take: recorder.takeURL, folderNames: Dictionary(uniqueKeysWithValues: recording.map { ($0.id, $0.folderName) }))
         stayAwake.begin()
@@ -1017,8 +1060,12 @@ final class LabControlRoomModel: ObservableObject {
         // What is true at the start, so a reader of the log never has to look back: who is there, the marks on screen.
         log(LabEventRules.simple(.recordingStart, at: 0))
         for tile in recording {
-            tile.linkIsDown = false; tile.lostSources = []
-            log(LabEventRules.device(connected: true, reason: "start of take", at: 0, device: tile.id))
+            tile.linkIsDown = false; tile.lostSources.formIntersection(["camera"])
+            if away.contains(where: { $0 === tile }) { linkDown(tile, reason: "not responding at the start, joins when back", at: 0) }
+            else {
+                log(LabEventRules.device(connected: true, reason: "start of take", at: 0, device: tile.id))
+                if router.recordCamera, !hasCameraToSend(tile) { log(LabEventRules.device(connected: false, reason: "camera lost", at: 0, device: tile.id)) }
+            }
             if !tile.markState.marks.isEmpty { log(LabEventRules.markErase(at: 0, device: tile.id, remaining: tile.markState.marks)) }
             if tile.pointing { log(LabEventRules.pointer(.pointerOn, at: 0, device: tile.id)) }
             if tile.drawing { log(LabEventRules.simple(.drawOn, at: 0, device: tile.id)) }
@@ -1032,10 +1079,15 @@ final class LabControlRoomModel: ObservableObject {
             if case .ready(let e) = tile.gaze { log(LabEventRules.gaze(.gazeDone, at: 0, device: tile.id, reason: LabGazeQuality.of(errorPercent: e).rawValue)) }
         }
         if let talkTarget { log(LabEventRules.talk(true, target: talkTarget, at: 0)) }
-        if !late.isEmpty {
-            let line = "Recording started after waiting \(Int(startTimeout)) seconds: \(late.joined(separator: "; "))."
-            notice = line
-            NSLog("Greenroom Lab: %@", line)
+        var lines: [String] = []
+        if !late.isEmpty { lines.append("Recording started after waiting \(Int(startTimeout)) seconds: \(late.joined(separator: "; ")).") }
+        if !away.isEmpty {
+            let who = away.map(\.label).joined(separator: " and ")
+            lines.append("\(who) \(away.count == 1 ? "isn\u{2019}t" : "aren\u{2019}t") responding. \(away.count == 1 ? "It joins" : "They join") the recording when back.")
+        }
+        if !lines.isEmpty {
+            notice = lines.joined(separator: " ")
+            LabLog.log(lines.joined(separator: " "))
         }
         reloadTakes()
     }
@@ -1283,8 +1335,11 @@ final class LabControlRoomModel: ObservableObject {
     /// Hold to talk to several (Talk to all, or the selection).
     func beginTalk(to ids: [String]) {
         guard talkTarget == nil else { return }
-        let picked = ids.compactMap(tile).filter(\.isConnected)
-        guard !picked.isEmpty else { return }
+        let picked = ids.compactMap(tile).filter(isAnswering)
+        guard !picked.isEmpty else {
+            if let silent = ids.compactMap(tile).first(where: { $0.silentSeconds != nil }) { notice = "\(silent.label) isn\u{2019}t responding." }
+            return
+        }
         let target = picked.count == 1 ? picked[0].id : LabEventRules.allTarget
         talkTarget = target
         talkIDs = Set(picked.map(\.id))
@@ -1302,10 +1357,36 @@ final class LabControlRoomModel: ObservableObject {
         talkTarget = nil
         talkIDs = []
         talkLevel = 0
+        talkLostAt = [:]
         LabLog.log("talk end")
         for tile in tiles where tile.talking { tile.talking = false }
         log(LabEventRules.talk(false, target: target, at: nowMs()))
         talk.end()
+        applyStreams()
+    }
+
+    /// A talk whose machine stops answering goes on for `talkLinkGrace`, so a short drop changes nothing. After that the
+    /// machine is out of it (the last one out ends the talk and closes the microphone), held or latched alike, and it does
+    /// not start again by itself: the observer presses Talk again.
+    func checkTalkLinks(now: Double = LabTakeClock.hostNow()) {
+        guard talkTarget != nil else { return }
+        for tile in tiles where talkIDs.contains(tile.id) {
+            guard tile.linkIsDown || !tile.isConnected || tile.silentSeconds != nil else { talkLostAt[tile.id] = nil; continue }
+            let since = talkLostAt[tile.id] ?? now
+            talkLostAt[tile.id] = since
+            if now - since >= Self.talkLinkGrace { dropFromTalk(tile) }
+        }
+    }
+
+    private func dropFromTalk(_ tile: LabTile) {
+        guard talkIDs.contains(tile.id) else { return }
+        notice = "Talk to \(tile.label) stopped because it isn\u{2019}t responding."
+        LabLog.log("talk dropped: \(tile.label) [\(tile.id)]")
+        if talkIDs.count == 1 { endTalk(); return }
+        talkIDs.remove(tile.id)
+        talkLostAt[tile.id] = nil
+        tile.talking = false
+        talk.drop(tile.id)
         applyStreams()
     }
 
@@ -1478,7 +1559,9 @@ final class LabControlRoomModel: ObservableObject {
     /// The mouse or keyboard over a tile in control. A press (and a click) is logged as `control.click` where it fell.
     func controlInput(_ input: LabControlInput, on tile: LabTile) {
         guard tile.inControl else { return }
+        // Sent even while silent: the connection drops it, but lets go of what it had already pressed.
         connection(of: tile)?.send(.controlInput(input))
+        if inputPaused(on: tile) { return }
         if case let .button(x, y, button, action) = input, action != .up {
             log(LabEventRules.control(.controlClick, at: nowMs(), device: tile.id, x: x, y: y, button: button.rawValue))
         }
@@ -1486,14 +1569,14 @@ final class LabControlRoomModel: ObservableObject {
 
     /// A Send keys chord: logged by its name.
     func sendKey(_ key: LabSendKey, to tile: LabTile) {
-        guard tile.inControl else { return }
+        guard tile.inControl, !inputPaused(on: tile) else { return }
         logMachine(.keysSent, on: tile.id, detail: "\(key.title) \(key.symbols)")
         send([key.stroke], to: tile)
     }
 
     /// Text typed as key presses (an agent without `input.type_text`): logged without the text.
     func sendTyped(_ strokes: [LabKeyStroke], to tile: LabTile) {
-        guard tile.inControl else { return }
+        guard tile.inControl, !inputPaused(on: tile) else { return }
         logMachine(.keysTyped, on: tile.id)
         send(strokes, to: tile)
     }

@@ -88,6 +88,8 @@ final class LabRealAgent: LabAgentConnection, LabCommanding, @unchecked Sendable
     private var lastHeard = 0.0, lastCheck = 0.0
     /// The linked device has been silent for `LabLivenessRules.quietAfter`.
     private var quiet = false
+    /// Keeps control input, pointer moves and talk audio from piling up while `quiet` (they would all land at once).
+    private var inputGate = LabInputGate()
 
     private var wantsSession = false
     /// The wanted (and running) session is a grid preview: screen only, small and slow.
@@ -178,7 +180,7 @@ final class LabRealAgent: LabAgentConnection, LabCommanding, @unchecked Sendable
             feed = makeFeed(sink)
             dropPeek()
             wantsLink = true
-            if control == nil { attempt = 0; openControl() }
+            if control == nil { reconnect?.cancel(); reconnect = nil; attempt = 0; openControl() }
             else if linkedNow {
                 sink.labSignal(.connected, device: deviceID)
                 if let levels { sink.labSignal(.levels(levels), device: deviceID) }
@@ -299,7 +301,8 @@ final class LabRealAgent: LabAgentConnection, LabCommanding, @unchecked Sendable
                 control?.send(text: LabWire.setupShow); return
             }
             pendingSetup = true
-            if control == nil, endpoint != nil { peeking = true; openControl() }
+            // A link already wanted stays a real one: marked as a peek it would be closed right after `hello`.
+            if control == nil, endpoint != nil { peeking = !wantsLink; openControl() }
         }
     }
 
@@ -346,6 +349,8 @@ final class LabRealAgent: LabAgentConnection, LabCommanding, @unchecked Sendable
             guard sessionRunning, !sentPreview else { return }
             for m in messages { sendHost(m) }
         case .pointer(let message):
+            // Hiding still goes, so no dot is left behind when the link recovers.
+            if quiet, message != .pointerHide { return }
             sendPointer(message)
         case .talk(let on):
             talking = on
@@ -358,11 +363,13 @@ final class LabRealAgent: LabAgentConnection, LabCommanding, @unchecked Sendable
             log("talk.\(on ? "on" : "off") sent (talk stream ready=\(mediaReady.contains("talk")))")
             sendHost(on ? .talkOn : .talkOff)
         case .talkAudio(let packet):
+            if quiet { talkTally.add("droppedSilent"); return }
             sendTalk(packet)
         case .control(let on):
             if on {
                 guard sessionRunning, !sentPreview else { sink?.labSignal(.controlDenied("\(deviceName) has no session running yet."), device: deviceID); return }
                 controlCounter += 1
+                inputGate.reset()
                 let id = "c\(controlCounter)"
                 controlID = id; controlActive = false
                 sendHost(.controlStart(controlID: id))
@@ -371,7 +378,7 @@ final class LabRealAgent: LabAgentConnection, LabCommanding, @unchecked Sendable
                 controlID = nil; controlActive = false
             }
         case .controlInput(let input):
-            guard controlActive else { return }
+            guard controlActive, inputGate.admit(input, quiet: quiet) else { return }
             sendHost(input.message)
         case let .setVolume(level, muted):
             guard linkedNow, levels?.volume != nil else { return }
@@ -517,6 +524,8 @@ final class LabRealAgent: LabAgentConnection, LabCommanding, @unchecked Sendable
         pingTimer?.cancel(); pingTimer = nil
         livenessTimer?.cancel(); livenessTimer = nil
         quiet = false
+        inputGate.reset()
+        talkPending = []
         pingsSent = 0
         levels = nil
         commands.failAll("The link to \(deviceName) was lost.")
@@ -614,6 +623,9 @@ final class LabRealAgent: LabAgentConnection, LabCommanding, @unchecked Sendable
                 sessionStarted(streams: activeStreams.isEmpty ? ["screen", "camera", "mic", "talk"] : activeStreams)
             } else {
                 control?.send(text: LabWire.sessionStop(id: running))
+                // Ours, but no longer the kind wanted: the next one has a new id and waits for `session.stopped`, so the
+                // late answer to this stop cannot end it.
+                if running == sessionID { sessionID = nil }
             }
         }
         // After the stop above: the device refuses an update while a session is left over.
@@ -808,12 +820,13 @@ final class LabRealAgent: LabAgentConnection, LabCommanding, @unchecked Sendable
             self.log("stream \(stream) closed: \(why)")
             self.media[stream] = nil
             self.mediaReady.remove(stream)
-            guard self.sessionRunning, self.linkedNow else { return }
+            guard self.sessionRunning, self.linkedNow, self.sessionID == sid else { return }
             let tries = (self.mediaRetries[stream] ?? 0) + 1
             self.mediaRetries[stream] = tries
             guard tries <= 5 else { return }
             self.queue.asyncAfter(deadline: .now() + LabReconnectRules.delay(attempt: tries)) { [weak self] in
-                guard let self, self.sessionRunning, self.media[stream] == nil else { return }
+                // Not into a newer session: it may not have this stream (a preview has no microphone).
+                guard let self, self.sessionRunning, self.sessionID == sid, self.activeStreams.contains(stream), self.media[stream] == nil else { return }
                 self.openMedia(stream)
             }
         }

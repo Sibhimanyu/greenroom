@@ -37,7 +37,7 @@ struct LabRecordedDevice: Equatable {
 
 /// When a take may begin (t = 0): after Record, the machines switch from the small grid preview to the full picture,
 /// which takes seconds, so the take waits until every recorded machine has sent a full-size screen picture (and a camera
-/// picture when the camera is recorded), and no longer than `timeout`.
+/// picture when the camera is recorded and the machine has one to send), and no longer than `timeout`.
 enum LabStartGate {
     static let timeout = 6.0
 
@@ -45,6 +45,8 @@ enum LabStartGate {
         var name: String
         var hasScreen: Bool
         var hasCamera: Bool
+        /// False: the machine said it has no camera to send (none, off, or not allowed). Never waited for.
+        var cameraExpected = true
     }
 
     enum Decision: Equatable {
@@ -55,7 +57,7 @@ enum LabStartGate {
 
     static func decide(_ machines: [Machine], cameraWanted: Bool, elapsed: Double, timeout: Double = timeout) -> Decision {
         let late = machines.compactMap { m -> String? in
-            let missing = [m.hasScreen ? nil : "screen", !cameraWanted || m.hasCamera ? nil : "camera"].compactMap { $0 }
+            let missing = [m.hasScreen ? nil : "screen", !cameraWanted || !m.cameraExpected || m.hasCamera ? nil : "camera"].compactMap { $0 }
             return missing.isEmpty ? nil : "\(m.name) had sent no \(missing.joined(separator: " or ")) picture"
         }
         if late.isEmpty { return .start(late: []) }

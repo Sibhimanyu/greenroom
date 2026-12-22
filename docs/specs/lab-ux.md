@@ -2,7 +2,7 @@
 
 Design plan, written 2026-12-22. Applies to the host app (`Lab/App`) and to everything the agent shows on a tester's screen (`Lab/Agent/helper`). Follows [DESIGN.md](../../DESIGN.md) throughout: system font, mono only for machine facts, `Brand.green` from the asset catalog, lime only as a fill, Glass only for things that float, the window's own backdrop on pages, `.unavailable(because:)` on any faded button, `GreenroomSegmented` for switchers. Where this plan needs something DESIGN.md does not cover, it says so under "New to DESIGN.md".
 
-> **The host app's structure here is superseded by [lab-machines.md](lab-machines.md) (2026-12-22):** no sidebar, no Devices page, no New Session sheet, no separate control room. The tester-screen and set-up window sections still apply. Superseded sections are marked and kept as history.
+> **The host app's structure is in [lab-machines.md](lab-machines.md):** no sidebar, no Devices page, no New Session sheet, no separate control room. The sections that described those were removed from this file; git has them.
 
 ## Who and what
 
@@ -12,126 +12,50 @@ Design plan, written 2026-12-22. Applies to the host app (`Lab/App`) and to ever
 
 ## Principles
 
-- **LX1. One place for each job.** Devices pairs. A session runs in the control room. Sessions reviews. No screen does two of these.
-- **LX2. The screens are the content.** In the control room the testers' screens get the space. Controls sit under each tile (DESIGN.md "Panel composition"), small and in a fixed order.
+- **LX1. One place for each job.** **+ Add machine** pairs. The Machines grid and the machine windows run a session. Sessions reviews.
+- **LX2. The screens are the content.** The testers' screens get the space: card previews in the grid, the whole of a machine's window. Controls are small and in a fixed order.
 - **LX3. Status is always visible, never loud.** Recording, the take clock and each device's connection are on screen at all times in the toolbar and tile headers. A problem shows on the tile it belongs to, in amber, and names what to do.
 - **LX4. The keyboard runs a session.** Every action in a running session has a shortcut, listed in the menu bar.
 - **LX5. The tester's screen is borrowed.** One card at a time, centred, glass, non-activating, never taking keyboard focus, always left out of the screen recording, and gone the moment it is not needed.
 
-## Host app structure
+## The host app today
 
-> **Superseded (2026-12-22)** by [lab-machines.md](lab-machines.md). Kept as history.
+One main window (the **Machines** grid and the **Sessions** tab, a switcher in the toolbar) and one window per opened machine. [lab-machines.md](lab-machines.md) has the grid, the cards and the plan behind them.
 
-One window, `NavigationSplitView` with a system sidebar:
+**Main toolbar:** Machines / Sessions, search, **Record all** (while a recording runs: the clock, **Pause** and **Stop** instead), **+ Add machine**.
 
-```
-Sidebar                      Content
--------                      -------
-● Live        (when a session is running: the control room)
-  Sessions    (past sessions, newest first)
-  Devices     (paired and nearby lab laptops)
-```
+**Machine window toolbar:** **View / Control** in the middle; then Talk, Listen, Draw, Pointer, Calibrate gaze, Record (Stop while recording); then Send keys (only in control), Apps, Volume, Brightness, Power; then Full screen and Inspector.
 
-- The toolbar's primary action is **New Session** (⌘N) on every page.
-- The sidebar shows a red dot next to Live while recording, and a badge on Devices when a new device is nearby.
-- A first run with no paired devices opens Devices with the setup guide (below).
+**Full screen** works while only viewing too. The bar at the top edge has Pointer, and, while viewing, Draw and Take control; in control, End control. Taking or ending control stays in full screen.
 
-## Devices
+**Talk.** Hold the Talk button, or hold the **right ⌥** key; a quick click on the button keeps talk on until the next click. Right ⌥ talks only once it has been held alone for a quarter of a second: any other key or a click makes it an ordinary chord, so special characters can still be typed, and nothing is swallowed.
 
-> **Superseded (2026-12-22)** by [lab-machines.md](lab-machines.md). Kept as history.
+**Gaze calibration (Experimental).** Started per machine from the eye button or the card's menu, never by Record. One calibration covers every recording until it is turned off (inspector ▸ Turn off, or the card's menu) or Lab quits.
 
-**Layout.** Two sections on the window backdrop:
+**Keyboard:**
 
-1. **Paired.** Choice-style tiles (`.greenroomTile`), one per device, in a grid: a live thumbnail of the screen when connected (else the device's last screenshot, dimmed), the device name, and a status chip: Connected (green dot), Ready (grey dot: paired, agent running, no session), Not connected (hollow dot, "last seen 2 h ago"). A ⋯ menu holds Rename, Identify (flashes the device's name on its screen for 3 s) and Remove…
-2. **Nearby.** Compact rows for agents found on the network that are not paired: name, model, and a **Pair** button. When none: "Lab laptops show up here when grlab is running on them." with a **How to install** link to the guide.
-
-**Agent updates** (R45). A device whose agent is older than the newest release has a line under its name, inside the tile:
-
-| State | Line |
+| Action | Keys |
 |---|---|
-| Available | "Update available (0.1.0 → 0.2.0)" and an **Update** button; also "Update to 0.2.0" in the ⋯ menu |
-| Running | a small spinner, "Updating… Downloading", then Checking, Installing, Restarting |
-| Done | a check, "Updated to 0.2.0" |
-| Failed | an amber triangle, the reason in amber text, and **Try again** |
+| Add machine | ⌘N |
+| Record all / Pause / Stop | ⌘R / ⌘P / ⌘. |
+| Talk | hold right ⌥ (main window: the selected machines, or all), or hold Space in a machine window |
+| Listen / Draw / Pointer in a machine window | M / D / P |
+| Full screen / Inspector | ⌃⌘F / ⌥⌘I |
+| Select several cards | ⌘-click, ⌘A |
+| Give the keyboard back while in control | press and release ⌃⌥, or click outside the screen |
 
-The button is faded, and says why when pressed, while the device is in a session ("Lab-1 is in a session. End the session, then update it.") or is not on the network. In the control room the same line sits under the tile's controls when nothing else is there (no marks or gaze caption).
+While a machine's keyboard is captured, keys go to the tester instead.
 
-**The setup guide** (first run, and from Help): three numbered steps in a narrow column.
+## When something goes missing
 
-1. Install on each lab laptop: the command in a mono field with a **Copy** button: `curl -fsSL https://sibhimanyu.github.io/greenroom/lab/install.sh | sudo sh`
-2. Allow Screen Recording, Camera, Microphone and Accessibility for Greenroom Lab Helper on that laptop (with the four System Settings icons).
-3. Come back here and press Pair.
-
-**Pairing.** Pressing Pair opens a sheet that leads with what to look at:
-
-- A small illustration of a laptop with a card on its screen, and the title **"Type the code shown on Ana's MacBook"**.
-- Six separate digit boxes (mono, 28pt), 3 + 3 with a gap. Typing moves along, paste fills all six, Delete moves back. The sixth digit submits; there is no Pair button to press.
-- Under the boxes, one line that changes: "The code is on Ana's MacBook's screen for 4:52" (counting down), then on a wrong code "That code didn't match. 2 tries left." in amber, then "Pairing closed after 3 tries. Press Pair to start again."
-- Success: the boxes turn into a check and "Paired with Ana's MacBook" for 1 s, then the sheet closes and the new tile appears in Paired with a 250 ms rise.
-- Cancel closes the sheet and removes the card from the tester's screen.
-- When the device has nobody signed in: the sheet says "Nobody is signed in on Ana's MacBook, so it can't show a code. On that laptop, run `sudo grlab pair` and type the code it prints." with the command in mono.
-
-## New Session
-
-> **Superseded (2026-12-22)** by [lab-machines.md](lab-machines.md). Kept as history.
-
-A sheet, not a wizard: one scrolling column, three groups, and the primary button pinned at the bottom.
-
-1. **Name.** Prefilled "Session, 22 Dec, 10:30".
-2. **Testers.** The paired devices as small tiles; click to include (up to 4; a fifth says why it can't be picked). Each included device gets a tester label field ("Tester 1" by default) shown on its tile and in the recording.
-3. **Options.** Record camera (on). Calibrate gaze at the start of each take (off), tagged **Experimental**.
-
-**Start Session** opens the control room in its ready state. A device that is not connected is shown on its tile as waiting; the session can start without it.
-
-## The control room
-
-> **Superseded (2026-12-22)** by [lab-machines.md](lab-machines.md). Kept as history.
-
-```
-┌ Toolbar ──────────────────────────────────────────────────────────────────┐
-│ Usability study · Session 3     ● REC 00:12:41   [ Pause ] [ Stop ]        │
-├────────────────────────────────────────────────────────────────────────────┤
-│ ┌ Tester 1 · Ana's MacBook ● ┐  ┌ Tester 2 · Lab-04 ● ┐                    │
-│ │                            │  │                     │                    │
-│ │       screen               │  │      screen         │                    │
-│ │                  ┌──────┐  │  │            ┌──────┐ │                    │
-│ │                  │ cam  │  │  │            │ cam  │ │                    │
-│ └──────────────────┴──────┴──┘  └────────────┴──────┴─┘                    │
-│  [Listen] [Talk] [Draw] [Control] [More]  [Listen] [Talk] [Draw] ...       │
-│  ...                                                                       │
-├────────────────────────────────────────────────────────────────────────────┤
-│ ✎ Note at 12:41…                                                    ⌘L     │
-└────────────────────────────────────────────────────────────────────────────┘
-```
-
-**Toolbar (always visible).**
-
-- Session and study name as the subtitle.
-- Recording state: before the first take a prominent **Record** (⌘R). While recording, a red dot, "REC" and the take clock in mono, with **Pause** (⌘P) and **Stop** (⌘.). Stop asks nothing; a take is saved, and the next Record starts Take 2.
-- **Talk to all** (hold ⌥Space).
-
-**The grid.** 1 device fills the area; 2 sit side by side; 3 or 4 make a 2 × 2. Every tile keeps the device's screen aspect, centred, with surplus as margin (DESIGN.md panel rules).
-
-**A tile.**
-
-- Header line above the picture: the tester label, then the device name in secondary, then the status dot. A speaking indicator (three small bars) lights beside the label when the tester's mic is above the speech threshold.
-- The picture: the screen, with the tester's camera as a rounded inset in the bottom-right corner (drag it to another corner; double-click hides it for this tile).
-- A problem covers the picture, dimmed, with one amber line and an action: "Lost connection. Reconnecting… (3 s)", "Screen Recording isn't allowed on this laptop. Allow it in System Settings there.", "Camera is in use by another app."
-- Controls under the picture, glyph on top and an 11pt caption, in this order: **Listen** (hear this tester; on by default; off shows a slashed speaker), **Talk** (hold; or hold Space while the tile is focused), **Draw** (opens the drawing tools on this tile), **Control** (take control), **More** (Calibrate gaze, Identify, Hide camera, Device info).
-
-**Focus.** Double-click a tile, or ⌘1 to ⌘4, to fill the area with it. An inspector on the right shows that tester's live feed: notes about them, and recent clicks. Esc or ⌘0 returns to the grid.
-
-**Drawing.** Draw opens Greenroom's own annotation toolbar (`AnnotationToolbarView`) floating above the tile, in Glass: pen, highlighter, arrow, circle, rectangle, text, colours, eraser, Clear. Marks appear on the tester's screen as they are drawn. A small "Marks are on Ana's screen" caption sits under the tile while any are showing, with Clear. Esc closes the tools; marks stay until cleared.
-
-**Taking control.** Control asks once per session: "Control Ana's MacBook? Your mouse and keyboard will move hers while the pointer is over her screen." with **Take Control**. While in control: a 2 pt green ring on the tile and a banner on it "You're controlling Ana's MacBook · Esc to stop". Only the observer ends it (Esc or the button again); the tester sees nothing on their screen (owner decision, 2026-12-22).
-
-**Notes.** A bar along the bottom, always ready; ⌘L focuses it. The time is stamped at the first keystroke, so a note written slowly still lands where it happened. Return saves. While a tile is focused, the note is tagged to that tester; `@2` at the start tags Tester 2. Notes show in the focused tile's inspector and in the session's timeline.
-
-**Gaze calibration (Experimental).** From a tile's More menu, or automatically at Record when the option is on. The tile shows "Calibrating gaze… 4 of 9" over a dimmed picture while it runs. When it finishes, the tile caption says "Gaze calibrated", or in amber "Gaze calibration was rough. Ask Ana to sit square to the camera and try again." when the error is over 15%.
+- **No camera** (none, off or not allowed): Record does not wait for it. The take starts when the screen is there, and the log says the camera was missing.
+- **Not responding** (silent 5 to 15 s) or **Reconnecting**: clicks, keys, scrolling, pointer moves and talk for that machine are dropped, not saved up, and the observer is told once ("Lab-01 isn't responding; input paused"). A key or button already held down is still let go. Input made in the first 5 s of silence, before the machine counts as not responding, is already on its way.
+- **Record with such a machine:** the take starts with the machines that are answering. The silent one is part of the take and its tracks begin when it is back (link lost at 0:00 and link back are logged). A take cannot be made of silent machines only.
+- **Talk when the link drops:** talk (held or latched) stays on for 3 s after the machine is found not answering. After that it is off, the microphone closes, and it does not start again by itself: press Talk again. A shorter drop changes nothing. In a talk to several, only the silent one leaves.
 
 ## Sessions and the session page
 
-> Sessions is now a tab beside Machines ([lab-machines.md](lab-machines.md)). The session page still applies.
+> Sessions is a tab beside Machines ([lab-machines.md](lab-machines.md)).
 
 **Sessions** is a browse grid (borderless tiles on the backdrop, keyboard focus ring, no lasting selection): each tile is a mosaic of the devices' first screens (a quiet block saying so when there are none), the session name, date, length, and testers. A toolbar search filters by name, tester or note text. Sorted newest first. Right-click → Rename edits the name in place. Record all and Add machine are not in this page's toolbar.
 
@@ -187,8 +111,6 @@ Everything here is drawn by the helper on its overlay panel. It is non-activatin
 
 ## Setting up a tester Mac
 
-> On the control room, pairing is now **+ Add machine**, then **Pair** ([lab-machines.md](lab-machines.md)). Where this section says Devices, a tile or New Session, read the Machines grid, a card and Record. The set-up window on the tester Mac has not been updated yet and still says Devices.
-
 The one exception to "nothing on the tester's screen": a normal, focused window, only while there is something to set up, never during a session. A small header shows the three steps.
 
 1. **Allow.** "Allow Greenroom Lab on this Mac", one sentence why, and a row per permission with its symbol, one line of why and its state: Allow, "Waiting for System Settings…", or a green "✓ Allowed". **Allow all** walks camera, microphone, screen, accessibility, input monitoring, opening the System Settings pane only where a switch is needed, with the hint "Switch on Greenroom Lab Helper in System Settings, then come back." Camera, microphone and screen are required; the other two are marked Optional and have **Skip for now**. The helper restarts itself when macOS needs it to.
@@ -197,24 +119,7 @@ The one exception to "nothing on the tester's screen": a normal, focused window,
 
 A Mac that is already allowed and paired never sees it. `grlab setup` and **Show setup on <device>** open it again.
 
-The control room's half: the setup guide (install, click Allow all, press Pair, with a small picture of the tester's window); Nearby rows say "Setting up permissions…" or "Ready to pair"; a paired tile with something off says "Needs permission on this Mac: …" in amber with the Show setup button, faded with a reason during a session or when the Mac is away; for 30 s after pairing the tile says "Ready for a session" and "Start a session: New Session". Both Macs take their words from `HelperSetupRules.swift`.
-
-## Keyboard
-
-> **Superseded (2026-12-22)** by [lab-machines.md](lab-machines.md). Kept as history.
-
-| Action | Keys |
-|---|---|
-| New session | ⌘N |
-| Record / Pause / Stop | ⌘R / ⌘P / ⌘. |
-| Focus tile 1 to 4 / back to the grid | ⌘1 to ⌘4 / ⌘0 or Esc |
-| Talk to the focused tester / to all | hold Space / hold ⌥Space |
-| Listen on or off, focused tester | M |
-| Draw tools on the focused tile | D |
-| Note | ⌘L |
-| Take or release control | ⌘⇧C |
-
-All of these are in the menu bar under **Session**, with their states.
+The control room's half: the setup guide (install, click Allow all, press Pair, with a small picture of the tester's window) and **+ Add machine**, whose nearby rows say "Setting up permissions…" or "Ready to pair"; a paired machine with something off says so on its card, with **Show setup** (faded with a reason during a recording or when the Mac is away) and **Ask on <machine>** for the one permission. Both Macs take their words from `HelperSetupRules.swift`.
 
 ## New to DESIGN.md
 
@@ -241,9 +146,3 @@ UX4 notes: `pairing.update`, `identify` and `gaze.skipped` are in `PROTOCOL.md` 
 - No notice on the tester's screen while the observer controls it.
 - Only the observer ends take control; no Esc-twice on the tester side.
 - Identify stays.
-
-## Live view, full screen, volume (2026-12-22)
-
-> **Superseded (2026-12-22)** by [lab-machines.md](lab-machines.md). Kept as history.
-
-See docs/specs/lab.md R47 to R49. Devices: a click on an online laptop opens it live (the Live page; toolbar "Record" and "Close"); the tile header gains ×. A controlled tile shows **Full screen** (⌃⌘F) beside its green banner. **Volume and Brightness…** in a tile's More menu opens a small popover of sliders. There are no tasks anywhere.

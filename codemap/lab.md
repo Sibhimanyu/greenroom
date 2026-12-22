@@ -53,6 +53,7 @@ A second macOS app in the same repo, separate from Greenroom: the host (control 
 | `LabPairingRules.swift`, `LabDeviceRules.swift`, `LabSessionRules.swift` | pure decisions, tested in `Lab/Tests/` |
 | `Net/` | M4 real agents: see "Net" below |
 | `LabControlViews.swift` | take-control capture view (mouse, scroll, keys over a machine's screen; click captures, ⌃⌥ or a click outside releases) |
+| `LabCursorRules.swift` | the local cursor per mode (hidden while control has the keyboard, dot for Pointer, arrow or hand over host controls; `labHandCursor`/`labArrowCursor`) and `LabPresentationState` (menu bar and Dock hidden while full screen is key) |
 | `LabFullScreen.swift` | full screen while controlling (R48): borderless window, letterboxed picture and top bar below the notch; leaves on ⌃⌘F, ⌃⌥ or a 1.5 s Esc hold (`LabEscapeHold` in `LabLiveRules.swift`; a shorter Esc goes to the tester) |
 | `LabLiveRules.swift`, `LabLevelRules.swift`, `LabLevelsView.swift` | full-screen rules; volume and brightness values and popover (R49) |
 | `Info.plist`, `LabBridging-Header.h` | Bonjour service name; exposes `labpairing.h` (the Rust pairing library) to Swift |

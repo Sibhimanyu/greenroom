@@ -39,11 +39,13 @@ struct LabAnnotationCanvas: NSViewRepresentable {
 
 final class LabCanvasHost: NSView {
     let canvas: AnnotationCanvasView
+    private let model: ScreenAnnotationModel
     var reference: CGSize = CGSize(width: LabMarkRules.referenceWidth, height: 562) { didSet { if oldValue != reference { needsLayout = true } } }
     private var chromePanel: NSPanel?
     private var chromeView: AnnotationChromeView?
 
     init(model: ScreenAnnotationModel) {
+        self.model = model
         canvas = AnnotationCanvasView(model: model)
         super.init(frame: .zero)
         addSubview(canvas)
@@ -62,6 +64,25 @@ final class LabCanvasHost: NSView {
         canvas.setFrameOrigin(.zero)
         canvas.setBoundsSize(reference)
         canvas.needsDisplay = true
+    }
+
+    // The canvas has its own cursor rect, which reaches under the draw bar. The bar sets the arrow and the hand; coming
+    // back onto the canvas AppKit sees no edge crossed, so the drawing cursor is put back here.
+    private var covered = false
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        for t in trackingAreas { removeTrackingArea(t) }
+        addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseMoved, .activeInKeyWindow, .inVisibleRect], owner: self, userInfo: nil))
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        let over = canvas.labIsCovered(at: event.locationInWindow)
+        if covered, !over, MainActor.assumeIsolated({ model.tool != .pointer }) {
+            LabCursorRules.cursor(.draw, overPicture: true).nsCursor.set()
+            window?.invalidateCursorRects(for: canvas)   // the eraser's own cursor
+        }
+        covered = over
     }
 
     private func showChrome(_ box: NSRect?) {

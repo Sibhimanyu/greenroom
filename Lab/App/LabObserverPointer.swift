@@ -79,16 +79,36 @@ final class LabPointerTrackingView: NSView {
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         for t in trackingAreas { removeTrackingArea(t) }
-        addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseMoved, .activeInKeyWindow, .inVisibleRect], owner: self, userInfo: nil))
+        addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseMoved, .mouseEnteredAndExited, .cursorUpdate, .activeInKeyWindow, .inVisibleRect], owner: self, userInfo: nil))
     }
 
-    override func resetCursorRects() { addCursorRect(picture, cursor: .pointingHand) }
+    /// The pointer is on a bar or notice that lies over this view.
+    private var covered = false
+
+    private func applyCursor(_ event: NSEvent) {
+        guard !isHidden else { return }
+        let over = labIsCovered(at: event.locationInWindow)
+        defer { covered = over }
+        if over, covered { return }
+        LabCursorRules.cursor(.pointer, overPicture: picture.contains(convert(event.locationInWindow, from: nil)), overHostUI: over).nsCursor.set()
+    }
+
+    override func cursorUpdate(with event: NSEvent) { applyCursor(event) }
+    override func mouseEntered(with event: NSEvent) { applyCursor(event) }
+    override func mouseExited(with event: NSEvent) {
+        covered = false
+        if !isHidden { NSCursor.arrow.set() }
+    }
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        super.viewWillMove(toWindow: newWindow)
+        if newWindow == nil, window != nil { NSCursor.arrow.set() }
+    }
 
     private func unit(_ event: NSEvent) -> (x: Double, y: Double)? {
         LabObserverPointerRules.unit(convert(event.locationInWindow, from: nil), picture: picture)
     }
 
-    override func mouseMoved(with event: NSEvent) { if let p = unit(event) { onMove?(p.x, p.y) } }
+    override func mouseMoved(with event: NSEvent) { applyCursor(event); if let p = unit(event) { onMove?(p.x, p.y) } }
     override func mouseDragged(with event: NSEvent) { if let p = unit(event) { onMove?(p.x, p.y) } }
     override func mouseDown(with event: NSEvent) { if let p = unit(event) { onClick?(p.x, p.y) } }
     override func mouseUp(with event: NSEvent) {}

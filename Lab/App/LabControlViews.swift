@@ -48,7 +48,9 @@ final class LabControlCaptureView: NSView {
     /// Where the tester's picture is inside this view; nil means the whole of it.
     var pictureRect: (() -> CGRect)?
     /// The Pointer tool is on: the mouse does not go to the tester (tracking areas report moves even when covered).
-    var mouseIsPointer = false
+    var mouseIsPointer = false { didSet { if oldValue, !mouseIsPointer { refreshCursor() } } }
+    /// The pointer is on a bar or notice that lies over this view.
+    private var covered = false
     private var picture: CGRect { pictureRect?() ?? bounds }
     private var throttle = LabControlInputRules.throttle()
     private var capture = LabCaptureRules()
@@ -97,7 +99,27 @@ final class LabControlCaptureView: NSView {
     }
 
     private func note(_ outcome: LabCaptureRules.Outcome) {
-        if outcome != .none { onCaptureChange?(capture.captured) }
+        if outcome != .none {
+            onCaptureChange?(capture.captured)
+            refreshCursor()
+        }
+    }
+
+    /// The local cursor for where the pointer is. Over host controls it is set once, on arrival, so their own cursor stays.
+    private func applyCursor(at windowPoint: NSPoint) {
+        guard !mouseIsPointer else { return }   // the pointer view over this one has it
+        let over = labIsCovered(at: windowPoint)
+        defer { covered = over }
+        if over, covered { return }
+        let point = convert(windowPoint, from: nil)
+        LabCursorRules.cursor(.control(captured: capture.captured), overPicture: bounds.contains(point) && picture.contains(point),
+                              overHostUI: over).nsCursor.set()
+    }
+
+    private func refreshCursor() {
+        guard let window, window.isKeyWindow else { NSCursor.arrow.set(); return }
+        let point = window.mouseLocationOutsideOfEventStream
+        if bounds.contains(convert(point, from: nil)) { applyCursor(at: point) }
     }
 
     override func viewDidMoveToWindow() {
@@ -124,6 +146,7 @@ final class LabControlCaptureView: NSView {
     func tearDown() {
         releaseCapture()
         tearDownObservers()
+        NSCursor.arrow.set()
     }
 
     override func resignFirstResponder() -> Bool {
@@ -138,10 +161,15 @@ final class LabControlCaptureView: NSView {
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         for t in trackingAreas { removeTrackingArea(t) }
-        addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseMoved, .activeInKeyWindow, .inVisibleRect], owner: self, userInfo: nil))
+        addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseMoved, .mouseEnteredAndExited, .cursorUpdate, .activeInKeyWindow, .inVisibleRect], owner: self, userInfo: nil))
     }
 
-    override func resetCursorRects() { addCursorRect(picture, cursor: .crosshair) }
+    override func cursorUpdate(with event: NSEvent) { applyCursor(at: event.locationInWindow) }
+    override func mouseEntered(with event: NSEvent) { applyCursor(at: event.locationInWindow) }
+    override func mouseExited(with event: NSEvent) {
+        covered = false
+        if !mouseIsPointer { NSCursor.arrow.set() }
+    }
 
     /// nil on the black bars of full screen.
     private func unit(_ event: NSEvent, clamped: Bool = false) -> (x: Double, y: Double)? {
@@ -172,6 +200,7 @@ final class LabControlCaptureView: NSView {
 
     private func move(_ event: NSEvent) {
         onPointer?(convert(event.locationInWindow, from: nil).y)
+        applyCursor(at: event.locationInWindow)
         guard !mouseIsPointer, capture.captured, let p = unit(event), throttle.accept(t: event.timestamp, x: p.x, y: p.y) else { return }
         onInput?(.move(x: p.x, y: p.y))
     }

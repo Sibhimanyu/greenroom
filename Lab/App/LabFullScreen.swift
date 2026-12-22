@@ -4,7 +4,8 @@
 //  Full screen while controlling a tester (docs/specs/lab.md R48): a borderless window of its own on the observer's display,
 //  their screen letterboxed at its own shape, every key and the mouse going to them. ⌃⌘F, ⌃⌥ or holding Esc (1.5 s; a
 //  shorter press goes to the tester) leaves. Everything is drawn below the notch. The pointer at the top shows a bar with "Exit full screen" and "End control". Ending control, by any route,
-//  closes the window. Host only: nothing changes on the tester.
+//  closes the window. Host only: nothing changes on the tester. While the window is key the menu bar and Dock are hidden and
+//  it sits above the menu bar's level (`LabPresentationState`); cursors are `LabCursorRules`.
 //
 import AppKit
 import Combine
@@ -21,7 +22,8 @@ private final class LabFullScreenWindow: NSWindow {
 final class LabFullScreenController {
     private var window: LabFullScreenWindow?
     private var bag = Set<AnyCancellable>()
-    private var presentation: NSApplication.PresentationOptions = []
+    private var presentation = LabPresentationState()
+    private var observers: [NSObjectProtocol] = []
 
     var isShowing: Bool { window != nil }
 
@@ -47,13 +49,38 @@ final class LabFullScreenController {
                                         tile: tile, model: model, exit: { [weak self] in self?.close() })
         window.contentView = content
         window.setFrame(screen.frame, display: true)
-        presentation = NSApp.presentationOptions
-        NSApp.presentationOptions = [.hideDock, .hideMenuBar]
         self.window = window
         window.makeKeyAndOrderFront(nil)
+        hideSystemBars()
+        watchKey(window)
         content.capture.startCapture()
         // Control ends (the bar, a lost link, Stop, the room closing): so does full screen.
         tile.$inControl.dropFirst().filter { !$0 }.sink { [weak self] _ in self?.close() }.store(in: &bag)
+    }
+
+    private func hideSystemBars() {
+        guard let window else { return }
+        NSApp.presentationOptions = presentation.hide(current: NSApp.presentationOptions)
+        // Above the menu bar too: presentation options alone leave it drawn when the app's own windows reset them.
+        window.level = NSWindow.Level(rawValue: NSWindow.Level.mainMenu.rawValue + 1)
+    }
+
+    private func showSystemBars() {
+        window?.level = .normal
+        if let options = presentation.restore() { NSApp.presentationOptions = options }
+    }
+
+    /// Hidden only while this window has the keyboard, so another app or window is never covered.
+    private func watchKey(_ window: NSWindow) {
+        let centre = NotificationCenter.default
+        func on(_ name: Notification.Name, _ object: Any?, _ act: @escaping @MainActor (LabFullScreenController) -> Void) {
+            observers.append(centre.addObserver(forName: name, object: object, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { if let self { act(self) } }
+            })
+        }
+        on(NSWindow.didBecomeKeyNotification, window) { $0.hideSystemBars() }
+        on(NSWindow.didResignKeyNotification, window) { $0.showSystemBars() }
+        on(NSApplication.didBecomeActiveNotification, nil) { if $0.window?.isKeyWindow == true { $0.hideSystemBars() } }
     }
 
     func close() {
@@ -63,7 +90,10 @@ final class LabFullScreenController {
         (window.contentView as? LabFullScreenView)?.capture.tearDown()
         (window.contentView as? LabFullScreenView)?.stopPointing()
         bag.removeAll()
-        NSApp.presentationOptions = presentation
+        observers.forEach(NotificationCenter.default.removeObserver)
+        observers = []
+        showSystemBars()
+        window.level = .normal
         window.orderOut(nil)
         window.contentView = nil
     }
@@ -96,6 +126,10 @@ private final class LabFullScreenView: NSView {
             MainActor.assumeIsolated { if let model, let tile { model.setControl(false, on: tile) } }
         }))
         super.init(frame: frame)
+        // Placed below the notch by `layout`, so SwiftUI must not inset them a second time.
+        picture.safeAreaRegions = []
+        bar.safeAreaRegions = []
+        notice.safeAreaRegions = []
         addSubview(picture)
         addSubview(capture)
         addSubview(pointer)
@@ -163,8 +197,6 @@ private final class LabFullScreenView: NSView {
         bar.frame = LabFullScreenRules.barFrame(width: bar.fittingSize.width, in: bounds.size, safeTop: safeTop)
         let size = notice.fittingSize
         notice.frame = CGRect(x: (bounds.width - size.width) / 2, y: bounds.height - size.height - 40, width: size.width, height: size.height)
-        window?.invalidateCursorRects(for: capture)
-        window?.invalidateCursorRects(for: pointer)
     }
 }
 
@@ -193,16 +225,36 @@ private struct LabFullScreenBar: View {
             Text(label).font(.system(size: 12, weight: .semibold))
             if canPoint {
                 Button(action: togglePointer) { Label("Pointer", systemImage: tile.pointing ? "smallcircle.filled.circle.fill" : "smallcircle.filled.circle") }
+                    .labHandCursor()
                     .help(tile.pointing ? "Use its mouse again" : "Point without clicking. Your keys still go to it.")
                     .accessibilityAddTraits(tile.pointing ? .isSelected : [])
             }
-            Button("Exit full screen  \u{2303}\u{2318}F", action: exit)
-            Button("End control", action: endControl)
+            Button("Exit full screen  \u{2303}\u{2318}F", action: exit).labHandCursor()
+            Button("End control", action: endControl).labHandCursor()
         }
+        .buttonStyle(LabBarButtonStyle())
         .padding(.horizontal, 16)
         .frame(height: LabFullScreenRules.barHeight - 8)
         .greenroomGlass(in: Capsule())
+        .labArrowCursor()
         .padding(.top, 6)
         .fixedSize()
+    }
+}
+
+private struct LabBarButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View { Highlight(configuration: configuration) }
+
+    private struct Highlight: View {
+        let configuration: ButtonStyleConfiguration
+        @State private var hovering = false
+
+        var body: some View {
+            configuration.label.font(.system(size: 12, weight: .medium))
+                .padding(.horizontal, 10).padding(.vertical, 5)
+                .background(Capsule().fill(Color.primary.opacity(configuration.isPressed ? 0.26 : hovering ? 0.18 : 0.08)))
+                .contentShape(Capsule())
+                .onHover { hovering = $0 }
+        }
     }
 }

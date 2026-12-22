@@ -315,6 +315,8 @@ Taken out for now, kept in git history:
 
 - Control opens full screen or the machine window, as set in Settings (default full screen); holding ⌥ does the other one. **Full screen** in the window's toolbar, or ⌃⌘F, opens a borderless window over the observer's display with the tester's screen letterboxed at its own shape; the pointer maps through that rectangle and the black bars send nothing.
 - Every key goes to the tester, Esc and ⌘Q included. ⌃⌘F leaves full screen; ⌃⌥ gives the keyboard back. Keys macOS itself takes first (⌘Tab, ⌘Space, Mission Control, media keys) do not reach the tester.
+- While that window is key the menu bar and Dock are hidden; they come back when it is not.
+- The local cursor over the picture: hidden while the tester has the keyboard, a green dot for Pointer. Over the host's own controls it always shows, with a hand on buttons.
 - The pointer at the top edge shows a bar: **Exit full screen**, **End control**. Ending control by any route leaves full screen. Host only.
 - The picture is the session's stream (long edge 1920 px), scaled.
 

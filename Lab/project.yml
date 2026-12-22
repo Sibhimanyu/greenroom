@@ -244,6 +244,7 @@ targets:
       - path: App/LabDigitBoxRules.swift
       - path: App/LabLayoutRules.swift
       - path: App/LabLiveRules.swift
+      - path: App/LabCursorRules.swift
       - path: App/LabMachineRules.swift
       - path: App/LabActionRules.swift
       - path: App/LabPresets.swift

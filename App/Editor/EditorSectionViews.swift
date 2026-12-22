@@ -44,6 +44,9 @@ struct SectionInspectorPage: View {
             Text(SectionLane.removeNote).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 .onAppear { name = s.name; email = s.assignee?.email ?? "" }
                 .onChange(of: s.id) { name = s.name; email = s.assignee?.email ?? "" }
+                // Changed elsewhere: show it, unless something is being typed over the old value.
+                .onChange(of: s.name) { old, new in if name == old { name = new } }
+                .onChange(of: s.assignee?.email ?? "") { old, new in if email == old { email = new } }
         }
     }
 

@@ -622,7 +622,7 @@
         if (only) { location.href = "/app/sessions/"; return; }
         close(); versions = null; await reload(); render(); Sh.toast("The cloud video is removed.");
       });
-      body.append(el("p", null, only ? "This removes the saved copy from your WorkDrive and everyone’s access. The session on your Mac is not touched." : "This removes the video from your WorkDrive and everyone’s access to it. The session, its notes and questions stay here. To delete the whole session, use Delete at the top."), msg, el("div", { class: "row" }, cancel, go));
+      body.append(el("p", null, only ? "This removes the saved copy from your WorkDrive and everyone’s access. The session stays in your list without a cloud copy, and on your Mac." : "This removes the video from your WorkDrive and everyone’s access to it. The session, its notes and questions stay here. To delete the whole session, use Delete at the top."), msg, el("div", { class: "row" }, cancel, go));
       setTimeout(() => cancel.focus(), 0);
     }, opener);
   }

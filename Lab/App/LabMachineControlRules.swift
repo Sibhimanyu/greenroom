@@ -193,3 +193,24 @@ enum LabSendRules {
         return text
     }
 }
+
+// MARK: Inspector and hints
+
+enum LabInspectorRules {
+    /// A linked machine that cannot even list its apps runs an agent from before the machine controls.
+    static func needsUpdate(connected: Bool, linked: Bool, canListApps: Bool) -> Bool { connected && linked && !canListApps }
+
+    static func updateWords(machine: String, canUpdate: Bool) -> String {
+        canUpdate ? "Apps, power and display controls on \(machine) need a newer agent."
+                  : "Apps, power and display controls are not available on \(machine) yet."
+    }
+}
+
+/// The one line in a machine window that names its keys, shown until it is closed.
+enum LabWindowHint {
+    static let dismissedKey = "labWindowHintDismissed"
+
+    static func words(canPoint: Bool) -> String {
+        (canPoint ? "Press P to point, D to draw" : "Press D to draw") + ", \u{2303}\u{2318}F for full screen"
+    }
+}

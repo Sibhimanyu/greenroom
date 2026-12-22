@@ -371,60 +371,59 @@ private struct LabFullScreenDrawBar: View {
     var body: some View { LabDrawBar(model: model, onDone: done).tint(Brand.green) }
 }
 
-private struct LabFullScreenBar: View {
+/// Which machine and what you are doing, the two tools, control, and the way out. Not private: the off-screen renders draw it.
+struct LabFullScreenBar: View {
     let model: LabControlRoomModel
     @ObservedObject var tile: LabTile
     let exit: () -> Void
 
     var body: some View {
-        HStack(spacing: 12) {
-            Circle().strokeBorder(tile.inControl ? Brand.green : Color.secondary, lineWidth: 2).frame(width: 9, height: 9)
-            Text(tile.label).font(.system(size: 12, weight: .semibold))
+        HStack(spacing: 4) {
+            HStack(spacing: 8) {
+                Group {
+                    if tile.inControl { Circle().fill(Brand.green) }
+                    else { Circle().strokeBorder(Color.secondary, lineWidth: 1.5) }
+                }
+                .frame(width: 8, height: 8).accessibilityHidden(true)
+                Text(tile.label).font(.system(size: 12, weight: .semibold))
+                Text(tile.inControl ? "In control" : tile.controlPending ? "Asking for control\u{2026}" : "Viewing")
+                    .font(.system(size: 12, weight: .medium)).foregroundStyle(tile.inControl ? Brand.text : Color.secondary)
+            }
+            .padding(.horizontal, 8)
+            .accessibilityElement(children: .combine)
+            LabBarDivider()
             if model.canPoint(tile) {
-                Button { model.setPointing(!tile.pointing, on: tile) } label: { Label("Pointer", systemImage: tile.pointing ? "smallcircle.filled.circle.fill" : "smallcircle.filled.circle") }
-                    .labHandCursor()
-                    .help(tile.inControl ? (tile.pointing ? "Use its mouse again" : "Point without clicking. Your keys still go to it.")
-                                         : "Point at its screen; a click says look here. Nothing is clicked there. (P)")
-                    .accessibilityAddTraits(tile.pointing ? .isSelected : [])
+                Button { model.setPointing(!tile.pointing, on: tile) } label: {
+                    LabBarLabel("Pointer", symbol: "cursorarrow.rays", keys: tile.inControl ? nil : "P", on: tile.pointing)
+                }
+                .help(tile.inControl ? (tile.pointing ? "Use its mouse again" : "Point without clicking. Your keys still go to it.")
+                                     : "Point at its screen; a click says look here. Nothing is clicked there. (P)")
+                .accessibilityAddTraits(tile.pointing ? .isSelected : [])
             }
             if !tile.inControl {
-                Button { model.setDrawing(!tile.drawing, on: tile) } label: { Label("Draw", systemImage: tile.drawing ? "pencil.tip.crop.circle.fill" : "pencil.tip.crop.circle") }
-                    .labHandCursor().help("Draw on its screen (D)")
+                Button { model.setDrawing(!tile.drawing, on: tile) } label: { LabBarLabel("Draw", symbol: "pencil.tip", keys: "D", on: tile.drawing) }
+                    .help("Draw on its screen (D)")
                     .accessibilityAddTraits(tile.drawing ? .isSelected : [])
             }
-            Button("Exit full screen  \u{2303}\u{2318}F", action: exit).labHandCursor()
             if tile.inControl {
-                Button("End control") { model.setControl(false, on: tile) }.labHandCursor()
+                Button { model.setControl(false, on: tile) } label: { LabBarLabel("End control", symbol: "xmark.circle") }
+                    .help("Give up its keyboard and mouse. Full screen stays.")
             } else if tile.controlPending {
-                Button("Cancel control request") { model.setControl(false, on: tile) }.labHandCursor()
+                Button { model.setControl(false, on: tile) } label: { LabBarLabel("Cancel request", symbol: "xmark.circle") }
             } else {
                 let why = model.controlBlockReason(for: tile)
-                Button("Take control") { model.setControl(true, on: tile) }.labHandCursor().unavailable(because: why).help(why ?? "Use its keyboard and mouse")
+                Button { model.setControl(true, on: tile) } label: { LabBarLabel("Take control", symbol: "keyboard") }
+                    .unavailable(because: why).help(why ?? "Use its keyboard and mouse")
             }
+            LabBarDivider()
+            Button(action: exit) { LabBarLabel("Exit", symbol: "arrow.down.right.and.arrow.up.left", keys: "\u{2303}\u{2318}F") }
+                .help(tile.inControl ? "Leave full screen (\u{2303}\u{2318}F, or hold Esc). Control stays on." : "Leave full screen (\u{2303}\u{2318}F, or hold Esc)")
         }
-        .buttonStyle(LabBarButtonStyle())
-        .padding(.horizontal, 16)
-        .frame(height: LabFullScreenRules.barHeight - 8)
-        .greenroomGlass(in: Capsule())
+        .buttonStyle(.plain)
+        .padding(4)
+        .greenroomGlass(in: Capsule(), interactive: true)
         .labArrowCursor()
         .padding(.top, 6)
         .fixedSize()
-    }
-}
-
-private struct LabBarButtonStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View { Highlight(configuration: configuration) }
-
-    private struct Highlight: View {
-        let configuration: ButtonStyleConfiguration
-        @State private var hovering = false
-
-        var body: some View {
-            configuration.label.font(.system(size: 12, weight: .medium))
-                .padding(.horizontal, 10).padding(.vertical, 5)
-                .background(Capsule().fill(Color.primary.opacity(configuration.isPressed ? 0.26 : hovering ? 0.18 : 0.08)))
-                .contentShape(Capsule())
-                .onHover { hovering = $0 }
-        }
     }
 }

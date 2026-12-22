@@ -149,9 +149,10 @@ struct LabPointerButton: View {
     var body: some View {
         let why = tile.pointing ? nil : fleet.pointerBlockReason(for: tile)
         Button { fleet.setPointing(!tile.pointing, on: tile) } label: {
-            Label("Pointer", systemImage: tile.pointing ? "smallcircle.filled.circle.fill" : "smallcircle.filled.circle")
+            LabToolLabel("Pointer", "cursorarrow.rays", on: tile.pointing)
         }
-        .unavailable(because: why).help(why ?? "Point at its screen; a click says look here. Nothing is clicked there. (P)")
+        .unavailable(because: why.map { "Pointer: \($0)" })
+        .help(why.map { "Pointer: \($0)" } ?? (tile.pointing ? "Stop pointing (P)" : "Point at its screen; a click says look here. Nothing is clicked there. (P)"))
         .accessibilityAddTraits(tile.pointing ? .isSelected : [])
     }
 }

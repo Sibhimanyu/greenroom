@@ -64,9 +64,15 @@ struct LabLiveHeatLayer: View {
 struct LabHeatControl<Extra: View>: View {
     @Binding var mode: LabHeatmapMode
     var range: Binding<LabHeatRange>?
+    /// Part of a floating cluster that draws the background (the machine window); else a pill of its own (the player).
+    var inCluster = false
     @ViewBuilder var extra: () -> Extra
 
     var body: some View {
+        if inCluster { content } else { content.padding(.horizontal, 12).padding(.vertical, 6).greenroomGlass(in: Capsule(), interactive: true) }
+    }
+
+    private var content: some View {
         HStack(spacing: 6) {
             if mode.isExperimental { ExperimentalTag() }
             Menu {
@@ -82,12 +88,15 @@ struct LabHeatControl<Extra: View>: View {
                 }
                 extra()
             } label: {
-                Text("Heatmap: " + mode.title + (range.map { mode == .off ? "" : " \u{00B7} \($0.wrappedValue.title)" } ?? ""))
-                    .font(.system(size: 11.5))
+                if inCluster {
+                    LabBarLabel("Heatmap: " + mode.title, symbol: "square.stack.3d.down.right", menu: true)
+                } else {
+                    Text("Heatmap: " + mode.title + (range.map { mode == .off ? "" : " \u{00B7} \($0.wrappedValue.title)" } ?? ""))
+                        .font(.system(size: 11.5))
+                }
             }
-            .menuStyle(.button).buttonStyle(.plain).fixedSize()
+            .menuStyle(.button).buttonStyle(.plain).menuIndicator(inCluster ? .hidden : .automatic).fixedSize()
         }
-        .padding(.horizontal, 12).padding(.vertical, 6).greenroomGlass(in: Capsule(), interactive: true)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Heatmap over the picture")
     }

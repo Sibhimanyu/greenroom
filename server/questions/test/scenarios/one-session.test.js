@@ -303,3 +303,26 @@ test('A3 with no next visit a late question still counts', () => withH(async (h)
   await question(h, run.code, 'after the end');
   assert.deepEqual(await textsOf(h, run.id), ['after the end']);
 }));
+
+test('purging one visit after the room code changed leaves the other visit its timeline, notes and questions', () => withH(async (h) => {
+  const first = await h.macStart(ADA);
+  h.advance(MIN);
+  await question(h, first.code, 'one');
+  const chat = (id, cid, text) => h.mac(ADA).post(SAVE + '/' + id + '/event', { cid, kind: 'chat', at: h.now(), data: { from: 'Sam', text } });
+  assert.equal((await chat(first.id, 'c1', 'chat one')).status, 201);
+  await h.mac(ADA).post(SAVE + '/' + first.id + '/close', { ended: h.now() });
+  h.advance(2 * MIN);
+  const second = await h.mac(ADA).post(SAVE, { code: first.code, title: 'Again', started: h.now() }, first.hk);
+  // The room's code changed between the visits: the rows share only the session key.
+  await h.store.lib.update('LibSession', second.body.id, { code: '000001' });
+  h.advance(MIN);
+  assert.equal((await chat(second.body.id, 'c2', 'chat two')).status, 201);
+  await question(h, '000001', 'two');
+  assert.equal((await h.web(ADA).post(SAVE + '/' + first.id + '/trash', {})).status, 200);
+  const gone = await h.web(ADA).del(SAVE + '/' + first.id);
+  assert.equal(gone.status, 200, gone.text);
+  const left = (await h.web(ADA).get(SAVE + '/' + second.body.id)).body;
+  assert.deepEqual([left.chat.map((c) => c.text), left.questions.map((q) => q.text)], [['chat two'], ['two']]);
+  assert.deepEqual(h.fake.data.SessionEvent.map((e) => JSON.parse(e.data).text), ['chat two']);
+  assert.deepEqual(h.fake.data.Question.map((q) => q.qbody), ['two']);
+}));

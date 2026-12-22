@@ -47,7 +47,7 @@ const SR = require('./section-rules');
 const { seqCmp, sessionKey, isKey: isLedgerKey, QUESTION_KINDS: LEDGER_QUESTION_KINDS } = LR;
 const { makeLibrarySections, ledgerKeyOf } = require('./library-sections');   // sections.md: scope cuts, the sections routes
 const LS = require('./library-sync-rules');   // L13 to L24: rev, trash, purge, merge plan, cid cache
-const { GRACE_MS, makeVisits, eventsOfVisit } = require('./visit-rules');   // which items are this visit's, and not the next one's
+const { GRACE_MS, makeVisits, eventsOfVisit, eventsToPurge } = require('./visit-rules');   // which items are this visit's, and not the next one's
 const { isKey } = require('./packages-rules');   // a seq is a decimal string (a ROWID is past 2^53)
 
 const MAX_CREW = 30;
@@ -502,15 +502,22 @@ function makeLibrary({ hostUpdateRequired = async () => false, deliver = null, m
     else for (const t of ['LibVersion', 'LibRender', 'LibPackage', 'LibSectionClip']) for (const r of await lib.select(t, { session: String(row.id) })) await lib.remove(t, r.id);
     for (const a of await lib.select('LibAccess', { session: String(row.id) })) await lib.remove('LibAccess', a.id);
     for (const g of await lib.select('LibGrant', { session: String(row.id) })) await lib.remove('LibGrant', g.id);
-    // The ledger and the notes belong to the room, and a room's key is shared by every visit of it: they go only when no other session row uses them.
-    const sharing = row.code ? (await lib.select('LibSession', { code: row.code })).filter((r) => String(r.id) !== String(row.id)).length : 0;
-    if (!sharing && store) {
+    // The ledger, the notes and the audience's questions belong to the room (its code, its session key), shared by every visit of it. With no other
+    // visit left they all go; while another row uses the room, only this visit's own items do (visit-rules.js).
+    if (store) {
       try {
         const key = await ledgerKeyOf({ store, row });
-        if (key && isLedgerKey(key) && typeof store.deleteSessionLedger === 'function') await store.deleteSessionLedger(key);
-        if (row.code && typeof store.deleteCrewRecords === 'function') await store.deleteCrewRecords(row.code);
-        // The audience's questions, their votes and the reaction buckets are keyed by the same room code (session_code / code), so the same guard holds.
-        if (row.code && typeof store.deleteQuestions === 'function') await store.deleteQuestions(row.code);
+        const visit = await makeVisits(lib, clock(), { strict: true })({ ...row, session_key: isLedgerKey(row.session_key) ? row.session_key : key });
+        const shared = visit.others.length > 0 || (!!row.code && (await lib.select('LibSession', { code: row.code })).some((r) => String(r.id) !== String(row.id)));
+        if (!shared) {
+          if (key && isLedgerKey(key) && typeof store.deleteSessionLedger === 'function') await store.deleteSessionLedger(key);
+          if (row.code && typeof store.deleteCrewRecords === 'function') await store.deleteCrewRecords(row.code);
+          if (row.code && typeof store.deleteQuestions === 'function') await store.deleteQuestions(row.code);
+        } else if (num(row.started) > 0) {
+          if (key && isLedgerKey(key) && typeof store.deleteSessionEvents === 'function') await store.deleteSessionEvents(key, eventsToPurge(await store.listSessionEvents(key), visit).map((e) => e.eid));
+          if (row.code && typeof store.deleteCrewRecordsBetween === 'function') await store.deleteCrewRecordsBetween(row.code, visit.from, visit.to);
+          if (row.code && typeof store.deleteQuestionsBetween === 'function') await store.deleteQuestionsBetween(row.code, visit.from, visit.to);
+        }
       } catch (e) { console.error('library purge: ledger not removed', e && e.message ? e.message : String(e)); }
     }
     await lib.remove('LibSession', row.id);

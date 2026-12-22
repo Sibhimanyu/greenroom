@@ -214,3 +214,18 @@ test('deleteQuestions: the room\'s questions, their votes and reaction buckets g
   assert.deepStrictEqual(f.data.Question, []);
   await load({ missing: ['Question', 'QVote', 'QReaction'] }).store.deleteQuestions('111111');
 });
+
+test('one visit of a shared room: only its window and its events go', async () => {
+  const { store, data } = load({ tables: {
+    Question: [{ ROWID: 11, session_code: '111111', created_ms: 5 }, { ROWID: 12, session_code: '111111', created_ms: 50 }],
+    QVote: [{ question_id: '11', device_id: 'a' }, { question_id: '12', device_id: 'a' }],
+    QReaction: [{ code: '111111', bucket_ms: 5 }, { code: '111111', bucket_ms: 50 }],
+    CrewNote: [{ code: '111111', at_ms: 5 }, { code: '111111', at_ms: 50 }], CrewMessage: [],
+    SessionEvent: [{ code: 'abc', eid: 'a' }, { code: 'abc', eid: 'b' }, { code: 'keep', eid: 'a' }],
+  } });
+  await store.deleteQuestionsBetween('111111', 1, 10);
+  await store.deleteCrewRecordsBetween('111111', 1, 10);
+  await store.deleteSessionEvents('abc', ['a']);
+  assert.deepStrictEqual([data.Question.map((r) => r.created_ms), data.QVote.map((r) => r.question_id), data.QReaction.map((r) => r.bucket_ms), data.CrewNote.map((r) => r.at_ms)], [[50], ['12'], [50], [50]]);
+  assert.deepStrictEqual(data.SessionEvent.map((r) => r.code + r.eid), ['abcb', 'keepa']);
+});

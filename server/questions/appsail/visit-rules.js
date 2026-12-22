@@ -20,14 +20,15 @@ function windowOf(row, others, now) {
   const before = others.filter((r) => num(r.started) < started), after = others.filter((r) => num(r.started) > started);
   const next = after.length ? Math.min(...after.map((r) => num(r.started))) : Infinity;
   const prevTo = before.length ? Math.max(...before.map((r) => Math.min(endOf(r), started - 1))) : -Infinity;
-  return { row, others, from: started, early: Math.min(Math.max(started - GRACE_MS, prevTo + 1), started), to: Math.min(endOf(row), next - 1), lo: before.length ? started : -Infinity, hi: next - 1 };
+  return { row, others, now, from: started, early: Math.min(Math.max(started - GRACE_MS, prevTo + 1), started), to: Math.min(endOf(row), next - 1), lo: before.length ? started : -Infinity, hi: next - 1 };
 }
 
-function makeVisits(lib, now) {
+// `strict`: a lookup that fails throws (a purge must not take "could not ask" for "no other visit").
+function makeVisits(lib, now, { strict = false } = {}) {
   const memo = new Map();
   const select = (where) => {
     const k = JSON.stringify(where);
-    if (!memo.has(k)) memo.set(k, lib.select('LibSession', where).catch(() => []));
+    if (!memo.has(k)) memo.set(k, strict ? lib.select('LibSession', where) : lib.select('LibSession', where).catch(() => []));
     return memo.get(k);
   };
   return async (row) => {
@@ -63,4 +64,11 @@ function eventsOfVisit(events, w, { capped = true } = {}) {
   return events.filter((e) => mine(anchors.get(groupOf(e)).e));
 }
 
-module.exports = { GRACE_MS, windowOf, makeVisits, eventsOfVisit };
+// The ledger events a purge of this visit may remove: its own, less anything another visit shows.
+function eventsToPurge(events, w) {
+  const kept = new Set();
+  for (const o of w.others) for (const e of eventsOfVisit(events, windowOf(o, [w.row, ...w.others.filter((x) => x !== o)], w.now))) kept.add(e);
+  return eventsOfVisit(events, w, { capped: false }).filter((e) => !kept.has(e));
+}
+
+module.exports = { GRACE_MS, windowOf, makeVisits, eventsOfVisit, eventsToPurge };

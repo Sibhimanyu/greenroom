@@ -324,6 +324,27 @@ function makeStore(t) {
       }
       await t.removeWhere('QReaction', `code = '${code}'`, { retry: true });
     },
+    // The same, for one visit of a room that other visits still use (library purge): only what falls in [from, to], and only the named events.
+    async deleteQuestionsBetween(code, from, to) {
+      const a = Math.floor(num(from)), b = Math.floor(num(to));
+      for (;;) {
+        const qs = await t.scan('Question', `session_code = '${code}' AND created_ms >= ${a} AND created_ms <= ${b}`, { select: 'ROWID', max: 100, retry: true });
+        if (!qs || !qs.length) break;
+        const ids = qs.map((x) => String(x.ROWID)).filter((i) => /^[0-9]{1,24}$/.test(i));
+        if (!ids.length) break;
+        await t.removeWhere('QVote', `question_id IN (${ids.map((i) => `'${i}'`).join(', ')})`, { retry: true });
+        for (const id of ids) await t.remove('Question', id, { retry: true });
+        if (qs.length < 100) break;
+      }
+      await t.removeWhere('QReaction', `code = '${code}' AND bucket_ms >= ${a} AND bucket_ms <= ${b}`, { retry: true });
+    },
+    async deleteCrewRecordsBetween(code, from, to) {
+      for (const table of ['CrewNote', 'CrewMessage']) await t.removeWhere(table, `code = '${code}' AND at_ms >= ${Math.floor(num(from))} AND at_ms <= ${Math.floor(num(to))}`);
+    },
+    async deleteSessionEvents(key, eids) {
+      const ok = [...new Set(eids.map(String))].filter((e) => /^[A-Za-z0-9_.:-]{1,64}$/.test(e));
+      for (let i = 0; i < ok.length; i += 50) await t.removeWhere('SessionEvent', `code = '${key}' AND eid IN (${ok.slice(i, i + 50).map((e) => `'${e}'`).join(', ')})`, { retry: true });
+    },
     async deleteCrewRecords(code) {
       for (const table of ['CrewNote', 'CrewMessage']) await t.removeWhere(table, `code = '${code}'`);
     },

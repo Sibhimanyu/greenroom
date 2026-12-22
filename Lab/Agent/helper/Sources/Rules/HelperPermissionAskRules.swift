@@ -1,7 +1,7 @@
 //
 //  HelperPermissionAskRules.swift
 //
-//  Asking on the tester's Mac when something needs a permission it does not have (PROTOCOL.md 6.18): which
+//  Asking on the tester's Mac when something needs a permission it does not have (PROTOCOL.md 6.19): which
 //  permissions a test needs, whether to raise macOS's own prompt or show the one-permission card, how often the card
 //  may come back, and what the card says. Pure Foundation; the machine is behind `PermissionSystem`.
 //

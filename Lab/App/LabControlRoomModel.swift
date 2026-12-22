@@ -182,6 +182,9 @@ final class LabTile: ObservableObject, Identifiable {
     @Published var levels: LabDeviceLevels?
     /// The pen toolbar is showing and a tool is picked.
     @Published var drawing = false
+    /// The Pointer tool is on: the observer's cursor over the picture is a laser pointer on their screen.
+    @Published var pointing = false
+    var pointerSend = LabPointerCoalescer()
     /// A gaze calibration (experimental) is on this device's screen right now.
     @Published var calibratingGaze = false
     @Published var gaze: LabGazeTileState = .none
@@ -281,6 +284,8 @@ final class LabControlRoomModel: ObservableObject {
     private var madeSessionForStart = false
     /// Where the pictures arrive (tests feed it).
     var mediaSink: LabMediaSink { router }
+    /// The observer's pointer in the running take (`LabObserverPointer.swift`).
+    var pointerLog: LabObserverPointerLog?
     private var timer: Timer?
     private var bag = Set<AnyCancellable>()
     /// The connection each linked tile holds, so a re-paired device (a new agent) is linked again.
@@ -382,6 +387,7 @@ final class LabControlRoomModel: ObservableObject {
             tile.wantsFullScreen = false
             setControl(false, on: tile)
             closeDrawing(on: tile)
+            setPointing(false, on: tile)
             setMuted(true, on: tile)
             fullScreen.close(tile: id)
         }
@@ -502,7 +508,7 @@ final class LabControlRoomModel: ObservableObject {
         hub.update(id: tile.id)
     }
 
-    private func connection(of tile: LabTile) -> LabAgentConnection? { connectionOverride?(tile.id) ?? hub.connection(for: tile.id) }
+    func connection(of tile: LabTile) -> LabAgentConnection? { connectionOverride?(tile.id) ?? hub.connection(for: tile.id) }
 
     /// Opens a link to each machine on the network and drops one that is gone; a link that appears or goes during a take
     /// is logged (`device.connected`, `device.lost`).
@@ -642,6 +648,7 @@ final class LabControlRoomModel: ObservableObject {
     private func tick() {
         let host = LabTakeClock.hostNow()
         if let clock, state.isRunning { clockMs = Int((clock.position(at: host) * 1000).rounded()) }
+        pointerLog?.flush()
         for (id, until) in suspended where until <= Date() { suspended[id] = nil; applyStreams() }
         for tile in tiles {
             if gazeWanted.contains(tile.id), tile.stream == .full, tile.hasCamera, state.isRunning {
@@ -715,9 +722,9 @@ final class LabControlRoomModel: ObservableObject {
 
     var recordedTiles: [LabTile] { tiles.filter(\.recorded) }
 
-    private func nowMs() -> Int { clock?.ms(at: LabTakeClock.hostNow()) ?? 0 }
+    func nowMs() -> Int { clock?.ms(at: LabTakeClock.hostNow()) ?? 0 }
 
-    private func log(_ event: LabEvent) {
+    func log(_ event: LabEvent) {
         guard state.isRunning else { return }
         recorder?.event(event)
     }
@@ -775,12 +782,14 @@ final class LabControlRoomModel: ObservableObject {
         self.clock = clock; self.recorder = recorder
         takeName = name
         recorder.start { router.attach(recorder) }
+        pointerLog = LabObserverPointerLog(take: recorder.takeURL, folderNames: Dictionary(uniqueKeysWithValues: recording.map { ($0.id, $0.folderName) }))
         stayAwake.begin()
         state = .recording
         // What is true at the start, so a reader of the log never has to look back: who is there, the marks on screen.
         for tile in recording {
             log(LabEventRules.device(connected: true, reason: "start of take", at: 0, device: tile.id))
             if !tile.markState.marks.isEmpty { log(LabEventRules.markErase(at: 0, device: tile.id, remaining: tile.markState.marks)) }
+            if tile.pointing { log(LabEventRules.pointer(.pointerOn, at: 0, device: tile.id)) }
         }
         if !late.isEmpty {
             let line = "Recording started after waiting \(Int(startTimeout)) seconds: \(late.joined(separator: "; "))."
@@ -848,6 +857,8 @@ final class LabControlRoomModel: ObservableObject {
         if talkTarget != nil { endTalk() }
         for tile in tiles where tile.recorded && (tile.inControl || tile.controlPending) { setControl(false, on: tile) }
         gazeWanted = []
+        pointerLog?.finish()
+        pointerLog = nil
         state = .saving
         let taken = takeName ?? ""
         let recordedTiles = tiles.filter { recordedIDs.contains($0.id) }
@@ -1103,6 +1114,7 @@ final class LabControlRoomModel: ObservableObject {
     func setControl(_ on: Bool, on tile: LabTile) {
         if on {
             guard !tile.inControl, !tile.controlPending, tile.isConnected else { return }
+            setPointing(false, on: tile)
             tile.controlPending = true
             tile.drawing = false
             wipeMarks(on: tile, why: "control starts")
@@ -1137,8 +1149,12 @@ final class LabControlRoomModel: ObservableObject {
         }
     }
 
+    /// The machine can show a laser pointer (agent 0.1.5, capability `pointer`).
+    func canPoint(_ tile: LabTile) -> Bool { hub.capabilities(for: tile.id).has(.pointer) }
+
     func setDrawing(_ on: Bool, on tile: LabTile) {
         guard on else { closeDrawing(on: tile); return }
+        setPointing(false, on: tile)
         tile.drawing = true
         tile.annotation.tool = .arrow
     }

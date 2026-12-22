@@ -11,7 +11,7 @@
 //  process still says no, the helper restarts itself (its LaunchAgent, or a plain relaunch).
 //
 //  The other thing it can show is the card: one permission, when a test needs it and it is missing
-//  (`PermissionAsker`, PROTOCOL.md 6.18). That one may come up during a session, in a panel that never takes focus.
+//  (`PermissionAsker`, PROTOCOL.md 6.19). That one may come up during a session, in a panel that never takes focus.
 //
 //  All state lives on the main thread; `permissions` is also readable from the controller's queue. Untested on a real
 //  Mac: the prompts, the deep links, the restart.

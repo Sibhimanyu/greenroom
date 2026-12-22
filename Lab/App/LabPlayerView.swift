@@ -64,6 +64,10 @@ struct LabWatchView: View {
                     }
                     LabMarksOverlay(marks: screenShown ? player.marks : [], aspect: player.screenAspect)
                         .frame(width: fit.width, height: fit.height).offset(x: fit.minX, y: fit.minY).allowsHitTesting(false)
+                    if screenShown, player.showObserverPointer, !player.observerPointer.isEmpty {
+                        LabObserverPointerOverlay(track: player.observerPointer, offs: player.pointerOffs, ms: { player.playheadMs }, playing: player.isPlaying)
+                            .frame(width: fit.width, height: fit.height).offset(x: fit.minX, y: fit.minY)
+                    }
                     if screenShown, player.heatMode != .off, let heat = player.heatmap, let image = heat.image {
                         Image(decorative: image, scale: 1).resizable().interpolation(.high)
                             .frame(width: fit.width, height: fit.height).offset(x: fit.minX, y: fit.minY).allowsHitTesting(false)
@@ -127,6 +131,8 @@ struct LabWatchView: View {
             } label: { Text(LabLaneRules.speedTitle(player.rate)).font(.system(size: 12, weight: .medium)).monospacedDigit() }
                 .menuStyle(.borderlessButton).fixedSize().help("Playback speed").accessibilityLabel("Speed")
             let testerWhy = player.contents.devices.first { $0.folderName == player.selected }?.micFile == nil ? "This tester has no voice in this take." : nil
+            Toggle("Observer pointer", isOn: $player.showObserverPointer)
+                .unavailable(because: player.observerPointer.isEmpty ? "The pointer was not used on this tester in this take." : nil)
             Toggle("Tester", isOn: $player.hearTester).toggleStyle(.checkbox).unavailable(because: testerWhy)
             let soundWhy = player.contents.devices.first { $0.folderName == player.selected }?.soundFile == nil ? "This take has no sound from this tester\u{2019}s Mac." : nil
             Toggle("Mac sound", isOn: $player.hearMacSound).toggleStyle(.checkbox).unavailable(because: soundWhy)
@@ -261,6 +267,17 @@ struct LabLanesView: View {
                         .map { "\(player.testerLabels[player.selected] ?? player.selected) sound \(ChatLogRules.clock(ms: $0.start))" }
                 }
             }
+            if !player.observerPointer.isEmpty {
+                lane("Observer pointer") { w in
+                    ForEach(player.observerPointerSpans, id: \.start) { span in
+                        let x = w * LabLaneRules.fraction(ms: span.start, totalMs: total)
+                        Capsule().fill(Brand.green.opacity(0.8))
+                            .frame(width: max(2, w * LabLaneRules.fraction(ms: span.end, totalMs: total) - x), height: 7).offset(x: x)
+                    }
+                } detail: { ms in
+                    player.observerPointerSpans.first { ($0.start...$0.end).contains(ms) }.map { "The pointer was on their screen at \(ChatLogRules.clock(ms: $0.start))" }
+                }
+            }
             lane("Moments") { w in
                 ForEach(player.moments) { m in
                     Image(systemName: m.symbol).font(.system(size: 11, weight: .semibold))
@@ -271,8 +288,10 @@ struct LabLanesView: View {
                 LabLaneRules.nearestMoment(player.moments, atFraction: LabLaneRules.fraction(ms: ms, totalMs: total), totalMs: total).map { ChatLogRules.clock(ms: $0.ms) + "  " + $0.text }
             }
         }
-        .frame(height: hasSound ? 3 * 26 + 12 : 2 * 26 + 6)
+        .frame(height: CGFloat(lanes) * 26 + CGFloat(lanes - 1) * 6)
     }
+
+    private var lanes: Int { 2 + (hasSound ? 1 : 0) + (player.observerPointer.isEmpty ? 0 : 1) }
 
     private var hasSound: Bool { player.contents.devices.first { $0.folderName == player.selected }?.soundFile != nil }
 
@@ -290,7 +309,7 @@ private struct LabLane<C: View>: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            Text(title).font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary).frame(width: 64, alignment: .trailing)
+            Text(title).font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary).lineLimit(1).frame(width: 92, alignment: .trailing)
             GeometryReader { g in
                 ZStack(alignment: .leading) {
                     RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Color.primary.opacity(0.05))

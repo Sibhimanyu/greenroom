@@ -2,7 +2,7 @@
 //  HelperOverlay.swift
 //
 //  Everything the helper draws on the tester's screen lives in ONE borderless, click-through, all-spaces, top-level
-//  panel the size of the captured display: the control room's marks, the card (pairing, Identify, calibration intro and
+//  panel the size of the captured display: the control room's marks and laser pointer, the card (pairing, Identify, calibration intro and
 //  done), the calibration's dim and dot. The marks are painted by Greenroom's own `AnnotationPainter` from a
 //  `ScreenAnnotationModel` (App/Recording/ScreenAnnotation.swift, compiled in place), so pen, highlighter, arrow and eraser
 //  look exactly as they do in Greenroom. This replaces Greenroom's `ScreenAnnotationController` canvas, which is an
@@ -24,6 +24,8 @@ final class HelperOverlay: OverlayPresenting {
     private var canvas: OverlayCanvas?
     private var cards: CardPresenter?
     private var board = MarkBoard()
+    private var trail = PointerTrail()
+    private var pointerTimer: Timer?
     private var screenObserver: NSObjectProtocol?
     private var sessionShown = false
     private var cardUp = false
@@ -54,6 +56,8 @@ final class HelperOverlay: OverlayPresenting {
         onMain {
             self.sessionShown = false
             self.board = MarkBoard()
+            self.trail = PointerTrail()
+            self.animatePointer()
             self.canvas?.setScene(nil, animated: false)
             self.sceneUp = false
             MainActor.assumeIsolated { self.model?.clear() }
@@ -98,7 +102,25 @@ final class HelperOverlay: OverlayPresenting {
         }
     }
 
+    func showPointer(_ trail: PointerTrail) {
+        onMain {
+            self.trail = trail
+            self.animatePointer()
+        }
+    }
+
     // MARK: main thread
+
+    /// Redraws the pointer 30 times a second while anything of it is on screen.
+    private func animatePointer() {
+        let now = ProcessInfo.processInfo.systemUptime
+        canvas?.pointer.frameToDraw = trail.frame(at: now)
+        guard trail.isVisible(at: now) else { pointerTimer?.invalidate(); pointerTimer = nil; return }
+        guard pointerTimer == nil else { return }
+        let timer = Timer(timeInterval: 1.0 / 30, repeats: true) { [weak self] _ in self?.animatePointer() }
+        RunLoop.main.add(timer, forMode: .common)
+        pointerTimer = timer
+    }
 
     private func onMain(_ work: @escaping () -> Void) {
         if Thread.isMainThread { work() } else { DispatchQueue.main.sync(execute: work) }
@@ -177,12 +199,46 @@ private final class CalibrationDotView: NSView {
     }
 }
 
+/// The observer's laser pointer: a soft lime dot (`--accent-lime`, a fill) with a white edge so it shows on any picture,
+/// a short fading trail, and a ring that opens where they click.
+private final class PointerDotView: NSView {
+    var frameToDraw = PointerTrail.Frame() { didSet { if frameToDraw != oldValue { needsDisplay = true } } }
+    override var isFlipped: Bool { true }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let size = bounds.size
+        let lime = NSColor(srgbRed: 0x78 / 255.0, green: 0xC0 / 255.0, blue: 0, alpha: 1)
+        func at(_ x: Double, _ y: Double) -> CGPoint { MarkMapping.point(UnitPoint(x: x, y: y), size: size) }
+        func circle(_ c: CGPoint, _ r: CGFloat) -> NSBezierPath { NSBezierPath(ovalIn: NSRect(x: c.x - r, y: c.y - r, width: 2 * r, height: 2 * r)) }
+        let trail = frameToDraw.trail
+        for (a, b) in zip(trail, trail.dropFirst()) {
+            let line = NSBezierPath()
+            line.move(to: at(a.x, a.y)); line.line(to: at(b.x, b.y))
+            line.lineWidth = 3 + 7 * CGFloat(b.alpha); line.lineCapStyle = .round
+            lime.withAlphaComponent(0.55 * CGFloat(a.alpha)).setStroke(); line.stroke()
+        }
+        for r in frameToDraw.ripples {
+            let ring = circle(at(r.x, r.y), 10 + 34 * CGFloat(r.progress))
+            ring.lineWidth = 3
+            lime.withAlphaComponent(CGFloat(1 - r.progress)).setStroke(); ring.stroke()
+        }
+        guard let head = frameToDraw.head else { return }
+        let c = at(head.x, head.y), alpha = CGFloat(head.alpha)
+        lime.withAlphaComponent(0.25 * alpha).setFill(); circle(c, 18).fill()
+        lime.withAlphaComponent(0.9 * alpha).setFill(); circle(c, 8).fill()
+        let edge = circle(c, 8); edge.lineWidth = 1.5
+        NSColor.white.withAlphaComponent(0.85 * alpha).setStroke(); edge.stroke()
+    }
+}
+
 /// Top-left origin, so the points the painter gets are the display-relative points `MarkMapping` produced. The marks are
 /// drawn here; the dim, the dot and the card are subviews above them.
 private final class OverlayCanvas: NSView {
     private let model: ScreenAnnotationModel
     private let scrim = CalibrationScrimView(frame: .zero)
     private let dot = CalibrationDotView(frame: .zero)
+    let pointer = PointerDotView(frame: .zero)
     private var scrimShown = false
 
     init(model: ScreenAnnotationModel) {
@@ -190,7 +246,7 @@ private final class OverlayCanvas: NSView {
         super.init(frame: .zero)
         wantsLayer = true
         layer?.backgroundColor = NSColor.clear.cgColor
-        for v in [scrim, dot] {
+        for v in [pointer, scrim, dot] {
             v.autoresizingMask = [.width, .height]
             addSubview(v)
         }
@@ -202,6 +258,7 @@ private final class OverlayCanvas: NSView {
 
     override func layout() {
         super.layout()
+        pointer.frame = bounds
         scrim.frame = bounds
         dot.frame = bounds
     }

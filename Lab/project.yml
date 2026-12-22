@@ -182,6 +182,7 @@ targets:
       - path: Agent/helper/Sources/IPC/HelperFraming.swift
       - path: Agent/helper/Sources/Rules/HelperInputRules.swift
       - path: Agent/helper/Sources/Rules/HelperMediaRules.swift
+      - path: Agent/helper/Sources/Rules/HelperPointerRules.swift   # the observer's laser pointer: overlay and player fade alike
       - path: Agent/helper/Sources/Media/OpusEncoder.swift
       # The pairing exchange's Swift face; the library is linked below.
       - path: Agent/pairing-ffi/swift/LabPairingFFI.swift
@@ -235,6 +236,8 @@ targets:
       - path: App/LabTakeLoader.swift
       - path: App/LabPlayerComposition.swift
       - path: App/LabPointerRules.swift
+      - path: App/LabObserverPointerRules.swift
+      - path: App/LabObserverPointer.swift
       - path: App/LabHeatmapRules.swift
       - path: App/LabGazeRules.swift
       # UX: pure rules of the redesigned host (digit boxes, grid arithmetic, shortcuts, lanes, ...)
@@ -286,6 +289,7 @@ targets:
       - path: Agent/helper/Sources/IPC/HelperFraming.swift
       - path: Agent/helper/Sources/Rules/HelperInputRules.swift
       - path: Agent/helper/Sources/Rules/HelperMediaRules.swift
+      - path: Agent/helper/Sources/Rules/HelperPointerRules.swift   # the observer's laser pointer: overlay and player fade alike
       - path: Agent/helper/Sources/Media/OpusEncoder.swift
       # The pairing exchange's Swift face; the library is linked below.
       - path: Agent/pairing-ffi/swift/LabPairingFFI.swift

@@ -52,6 +52,7 @@ enum LabTimelineRules {
         case .markErase, .markClear: return "eraser"
         case .talkStart, .talkEnd: return "mic.fill"
         case .testerSpeech: return "waveform"
+        case .pointerOn, .pointerOff, .pointerClick: return "smallcircle.filled.circle"
         case .controlStart, .controlClick, .controlEnd: return "cursorarrow.click"
         case .networkProfile: return "network"
         case .note: return "note.text"
@@ -76,6 +77,9 @@ enum LabTimelineRules {
         case .markClear: return "Cleared the marks on \(who)"
         case .talkStart: return "Started talking to \(name(e.payload.target ?? e.device))"
         case .talkEnd: return "Stopped talking to \(name(e.payload.target ?? e.device))"
+        case .pointerOn: return "Started pointing on \(who)"
+        case .pointerOff: return "Stopped pointing on \(who)"
+        case .pointerClick: return "Pointed \u{201C}look here\u{201D} on \(who)"
         case .testerSpeech:
             let seconds = max(0, ((e.payload.endMs ?? e.t) - e.t) / 1000)
             return "\(who) spoke for \(seconds) s"

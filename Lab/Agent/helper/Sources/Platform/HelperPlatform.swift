@@ -35,6 +35,8 @@ protocol OverlayPresenting: AnyObject {
     func show()
     func hide()
     func update(_ board: MarkBoard)
+    /// The observer's laser pointer (6.18), drawn and faded by the overlay itself; part of the one panel, so not captured.
+    func showPointer(_ trail: PointerTrail)
     /// The one card on the tester's screen (pairing, Identify, the calibration's intro and done cards), or none. A card of
     /// another kind crossfades over the old one; the same kind is updated in place. Independent of `show`/`hide`: a card
     /// appears when no session is running, and the panel stays up for as long as anything needs it.

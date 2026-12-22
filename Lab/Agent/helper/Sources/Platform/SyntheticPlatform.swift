@@ -190,6 +190,11 @@ private final class SyntheticOverlay: OverlayPresenting {
     }
     func show() { SelftestReport.emit(["event": "overlay.show"]) }
     func hide() { SelftestReport.emit(["event": "overlay.hide"]) }
+    func showPointer(_ trail: PointerTrail) {
+        let frame = trail.frame(at: ProcessInfo.processInfo.systemUptime)
+        let at = frame.head.map { MarkMapping.point(UnitPoint(x: $0.x, y: $0.y), size: size) }
+        SelftestReport.emit(["event": "pointer.update", "dot": at.map { [Double($0.x), Double($0.y)] } ?? [], "ripples": frame.ripples.count])
+    }
     func update(_ board: MarkBoard) {
         let marks: [[String: Any]] = board.marks.map { m in
             let pts = m.points.map { MarkMapping.point($0, size: size) }

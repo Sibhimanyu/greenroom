@@ -42,7 +42,7 @@ extension HelperController {
         let machine = platform.machine
         commandQueue.async { [weak self] in
             let supported = machine.supportedCommands()
-            self?.q.async { self?.sendText(.controls(supported + ["preview", "system_audio", "permissions.ask"])) }
+            self?.q.async { self?.sendText(.controls(supported + ["preview", "system_audio", "permissions.ask", "pointer"])) }
         }
         lastInfo = nil
         sendInfo()

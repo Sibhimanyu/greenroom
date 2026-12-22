@@ -78,6 +78,10 @@ enum HostMessage: Equatable {
     case markEnd(id: String)
     case markErase(id: String)
     case markClear
+    /// Host to helper (6.18): the observer's laser pointer, 0 to 1 device coordinates. Drawn only.
+    case pointerMove(x: Double, y: Double)
+    case pointerClick(x: Double, y: Double)
+    case pointerHide
     case talkOn
     case talkOff
     case controlStart(controlID: String)
@@ -132,6 +136,9 @@ extension HostMessage: Codable {
         case "mark.end": self = .markEnd(id: try c.decode(String.self, forKey: key("id")))
         case "mark.erase": self = .markErase(id: try c.decode(String.self, forKey: key("id")))
         case "mark.clear": self = .markClear
+        case "pointer.move": self = .pointerMove(x: try c.decode(Double.self, forKey: key("x")), y: try c.decode(Double.self, forKey: key("y")))
+        case "pointer.click": self = .pointerClick(x: try c.decode(Double.self, forKey: key("x")), y: try c.decode(Double.self, forKey: key("y")))
+        case "pointer.hide": self = .pointerHide
         case "talk.on": self = .talkOn
         case "talk.off": self = .talkOff
         case "control.start": self = .controlStart(controlID: try c.decode(String.self, forKey: key("control_id")))
@@ -190,6 +197,9 @@ extension HostMessage: Codable {
         case let .markEnd(id): try put("type", "mark.end"); try put("id", id)
         case let .markErase(id): try put("type", "mark.erase"); try put("id", id)
         case .markClear: try put("type", "mark.clear")
+        case let .pointerMove(x, y): try put("type", "pointer.move"); try put("x", x); try put("y", y)
+        case let .pointerClick(x, y): try put("type", "pointer.click"); try put("x", x); try put("y", y)
+        case .pointerHide: try put("type", "pointer.hide")
         case .talkOn: try put("type", "talk.on")
         case .talkOff: try put("type", "talk.off")
         case let .controlStart(id): try put("type", "control.start"); try put("control_id", id)

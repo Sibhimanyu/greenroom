@@ -103,7 +103,7 @@ struct SessionRow<Menu: View>: View {
     private var actions: some View {
         HStack(spacing: 8) {
             Button { onOpen() } label: {
-                card.isRemote ? Label("Open", systemImage: "arrow.up.forward.app") : Label("Watch", systemImage: "play.fill")
+                card.isRemote || card.nothingToWatch ? Label("Open", systemImage: "arrow.up.forward.app") : Label("Watch", systemImage: "play.fill")
             }
             if card.hasVideo && !card.isUploaded {
                 Button { onShare() } label: { Label("Share\u{2026}", systemImage: "square.and.arrow.up") }

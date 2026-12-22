@@ -118,6 +118,25 @@ final class CloudRulesTests: XCTestCase {
         XCTAssertTrue(CloudRules.deleteEverywhereMessage(onThisMac: true, sharedWith: 1).contains("1 person loses access"))
     }
 
+    func testNoRecordingHasNothingToUploadOrShare() {
+        func menu(_ s: CloudStatus, _ recorded: Bool) -> [CloudAction] { CloudRules.menuActions(for: s, context: ready, hasRecording: recorded).map(\.action) }
+        XCTAssertEqual(menu(status(), true), [.saveToCloud, .share])
+        XCTAssertEqual(menu(status(), false), [])
+        var listed = status(); listed.inLibrary = true
+        XCTAssertEqual(menu(listed, false), [.deleteEverywhere], "it can still be taken off the web")
+        var editor = status(owner: false, sharedWithMe: true); editor.canEdit = true
+        XCTAssertTrue(menu(editor, false).contains(.share), "someone else's session is invited onward, nothing is uploaded")
+    }
+
+    func testShowOnTheWebIsOnlyForASessionWithNoRecording() {
+        func offers(signedIn: Bool = true, loaded: Bool = true, recorded: Bool = false, listed: Bool = false) -> Bool {
+            CloudRules.offersShowOnWeb(signedIn: signedIn, listLoaded: loaded, hasRecording: recorded, inAccount: listed)
+        }
+        XCTAssertTrue(offers())
+        XCTAssertFalse(offers(recorded: true), "Save to cloud lists it too")
+        XCTAssertFalse(offers(listed: true)); XCTAssertFalse(offers(signedIn: false)); XCTAssertFalse(offers(loaded: false))
+    }
+
     // MARK: settings
 
     func testAutoSaveRules() {

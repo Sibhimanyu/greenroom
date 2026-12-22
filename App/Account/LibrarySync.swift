@@ -244,6 +244,15 @@ final class LibrarySync: ObservableObject {
         return metadata.save(in: folder)
     }
 
+    /// A session deleted from the cloud is in the account again under a new row (`LibraryClient.addLocal`): the folder is that row.
+    func relink(_ folder: URL, id: String) {
+        var meta = SessionMetadata.load(in: folder)
+        meta.library = LibraryLink(id: id, key: CarrierRules.packageKey(folderName: folder.lastPathComponent), rev: nil)
+        meta.deletedCloudLink = nil; meta.deletedFromCloud = nil; meta.localOnly = nil
+        meta.save(in: folder)
+        NotificationCenter.default.post(name: .sharedSessionsChanged, object: nil)
+    }
+
     // MARK: Migration (once per install, signed in)
 
     func migrateOnce() async {

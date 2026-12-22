@@ -253,6 +253,23 @@ enum CloudRules {
         return out
     }
 
+    /// The buttons in a session's menu on this Mac. With no recording there is no video to upload or share, so the owner's upload and Share
+    /// are left out; such a session is offered "Show on the web" instead (`offersShowOnWeb`).
+    static func menuActions(for s: CloudStatus, context c: CloudContext, hasRecording: Bool) -> [CloudActionState] {
+        actions(for: s, context: c).filter { a in
+            if a.action == .download { return false }
+            return hasRecording || !s.isOwner || ![.saveToCloud, .updateCloud, .share].contains(a.action)
+        }
+    }
+
+    static let showOnWebTitle = "Show on the web"
+
+    /// "Show on the web" lists a session in the account without uploading anything. Save to cloud lists it too, so only a session with no
+    /// recording needs it.
+    static func offersShowOnWeb(signedIn: Bool, listLoaded: Bool, hasRecording: Bool, inAccount: Bool) -> Bool {
+        signedIn && listLoaded && !hasRecording && !inAccount
+    }
+
     static func state(_ action: CloudAction, in list: [CloudActionState]) -> CloudActionState? { list.first { $0.action == action } }
 
     /// Where Share goes (workdrive-sharing.md W150): the owner uploads this Mac's folder to their own cloud and invites; a person with

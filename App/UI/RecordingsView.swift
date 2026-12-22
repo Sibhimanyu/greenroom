@@ -689,7 +689,7 @@ struct RecordingsView: View {
             }
             if session.folder != nil {
                 cloudMenu(card, session)
-                if CloudRules.shareRoute(card.cloud) != .none { Button("Share\u{2026}") { requestShare(session) } }
+                if CloudRules.menuActions(for: card.cloud, context: share.cloudContext, hasRecording: session.primaryTake != nil).contains(where: { $0.action == .share }) { Button("Share\u{2026}") { requestShare(session) } }
             }
             if let take = session.primaryTake, let upload = take.upload, let url = URL(string: upload.url) {
                 Divider()
@@ -708,20 +708,39 @@ struct RecordingsView: View {
         }
     }
 
-    /// This session as "Add to your account" knows it (session-ledger.md L10); nil for loose legacy files.
+    /// This session as "Show on the web" knows it (session-ledger.md L10); nil for loose legacy files.
     private func accountCandidate(_ session: Session) -> AccountRules.LocalSession? {
         guard let folder = session.folder else { return nil }
         let title = SessionsIndex.shared.title(for: session.id, fallback: session.displayTitle)
-        return AccountRules.LocalSession(id: CarrierRules.packageKey(folderName: folder.lastPathComponent), title: title, started: session.date, ended: session.recordings.map(\.date).max())
+        return AccountRules.LocalSession(id: CarrierRules.packageKey(folderName: folder.lastPathComponent), title: title, started: session.date, ended: session.recordings.map(\.date).max(),
+                                         mode: SessionLibraryRules.Mode.of(mode: session.mode, kind: session.kind))
+    }
+
+    /// Lists a session with no recording in the account. One deleted from the cloud comes back from Recently deleted, with its feedback
+    /// and questions; else it gets a new row.
+    private func showOnWeb(_ session: Session, _ local: AccountRules.LocalSession) {
+        guard let folder = session.folder else { return }
+        if let id = SessionMetadata.load(in: folder).deletedCloudLink?.id, library.trashed.contains(where: { $0.id == id }) {
+            LibrarySync.shared.restore(id: id)
+            return
+        }
+        Task {
+            if let id = await library.addLocal(local) { LibrarySync.shared.relink(folder, id: id) }
+            else { ToastController.show("Couldn\u{2019}t show it on the web", detail: "Check your connection and try again.") }
+            reload()
+        }
     }
 
     /// Save to cloud, Update, Remove from this Mac and Delete everywhere in a session's menu, each off with its reason as the help.
     @ViewBuilder private func cloudMenu(_ card: SessionCardModel, _ session: Session) -> some View {
-        if cloudAccount.isSignedIn, library.loaded, let local = accountCandidate(session), !AccountRules.sessionsToAdd([local], rows: library.rows).isEmpty {
-            Button("Add to your account") { Task { await library.addLocal(local) } }
+        let recorded = session.primaryTake != nil
+        if let local = accountCandidate(session),
+           CloudRules.offersShowOnWeb(signedIn: cloudAccount.isSignedIn, listLoaded: library.loaded, hasRecording: recorded,
+                                      inAccount: AccountRules.sessionsToAdd([local], rows: library.rows).isEmpty) {
+            Button(CloudRules.showOnWebTitle) { showOnWeb(session, local) }
         }
-        let list = CloudRules.actions(for: card.cloud, context: share.cloudContext)
-        ForEach(list.filter { $0.action != .share && $0.action != .download }) { a in
+        let list = CloudRules.menuActions(for: card.cloud, context: share.cloudContext, hasRecording: recorded)
+        ForEach(list.filter { $0.action != .share }) { a in
             Button(a.action.rawValue, role: a.action.isDestructive ? .destructive : nil) {
                 switch a.action {
                 case .saveToCloud, .updateCloud: saveToCloud(session)

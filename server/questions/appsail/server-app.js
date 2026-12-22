@@ -60,7 +60,7 @@ function json(res, status, body, headers = {}) {
   res.end(JSON.stringify(body));
 }
 
-function makeApp({ storeFor, liveCache: liveCacheIn = null, files: filesIn = null, libFor: libForIn = null, auth: authIn = null, clock = Date.now, env = process.env, fetch: fetchIn = undefined, instanceId: instanceIdIn = null } = {}) {
+function makeApp({ storeFor, liveCache: liveCacheIn = null, files: filesIn = null, libFor: libForIn = null, auth: authIn = null, clock = Date.now, env = process.env, fetch: fetchIn = undefined, instanceId: instanceIdIn = null, rss = undefined, drainOptions = {} } = {}) {
   const instanceId = instanceIdIn || require('./instance').instanceId;
   const timers = [];   // every interval and delayed start of this app, so stop() can end them
   const setIv = (fn, ms) => { const t = setInterval(fn, ms); timers.push(t); return t; };
@@ -81,6 +81,9 @@ function makeApp({ storeFor, liveCache: liveCacheIn = null, files: filesIn = nul
   const bus = makeBus({ payload: (code) => ({ v: cache.version(code), ...reactions.live(code), live: cohost.liveFor(code), room: { ...cohost.roomPublicFor(code), ...(hostVersions.cached(code) ? { hostUpdateRequired: true } : {}) } }) });
   const limits = makeLimits();
   const streamsOpen = makeRegistry();   // every SSE response of this app (drain.js ends them; each is guarded against a slow reader)
+  // Draining is this app's own flag (one process holds one app in production; the chaos tests hold several), mirrored to instance.js.
+  const drainState = { d: false, isDraining: () => drainState.d, setDraining: (v = true) => { drainState.d = !!v; require('./instance').setDraining(v); } };
+  const audienceStreams = new Set();   // the audience's SSE responses (not the Mac's, not the crew's): shed first at the memory guard's hard level
   const refuseStream = (res) => json(res, 503, { error: 'draining', retryMs: 1000 }, { 'Retry-After': '1' });   // draining: a new SSE goes elsewhere
   // The room state (live-truth.md) is the co-host room's: the stage streams ask it and are told when it changes; a call with the host key there counts as a host call.
   // The account and library tables (DeviceLink, LibSession, LibAccess) live in the Data Store once made in the console; until then in this memory.
@@ -220,7 +223,7 @@ function makeApp({ storeFor, liveCache: liveCacheIn = null, files: filesIn = nul
 
   async function api(req, res, url) {
     // Memory guards (memguard.js). Hard: everything but the host's own calls and the crew's writes is told to come back in 2 s.
-    if (guard.hard() && !req.headers['x-host-key'] && !(/^\/api\/cohost\//.test(url.pathname) && req.method !== 'GET' && req.method !== 'OPTIONS')) return json(res, 503, { error: 'busy', retryMs: 2000 }, { 'Retry-After': '2' });
+    if (guard.hard() && !req.headers['x-host-key'] && !(/^\/api\/cohost\//.test(url.pathname) && (req.method !== 'GET' && req.method !== 'OPTIONS' || req.headers['x-cohost-token'] || url.searchParams.get('t')))) return json(res, 503, { error: 'busy', retryMs: 2000 }, { 'Retry-After': '2' });
     // Soft: the Mac's preview pictures slow down.
     if (guard.soft() && req.method === 'POST' && /^\/api\/cohost\/[^/]+\/preview\/?$/.test(url.pathname)) return json(res, 429, { error: 'busy', retryMs: 2000 }, { 'Retry-After': '2' });
     if (url.pathname === '/api/internal/library-purge') return scheduledPurge(req, res);
@@ -382,6 +385,7 @@ function makeApp({ storeFor, liveCache: liveCacheIn = null, files: filesIn = nul
           Connection: 'keep-alive', 'X-Accel-Buffering': 'no',
         });
         streamsOpen.add(res);
+        if (!result.stream.host) { audienceStreams.add(res); res.on('close', () => audienceStreams.delete(res)); }   // the memory guard's hard level ends these first
         res.write('retry: 4000\n\n');
         if (!bus.subscribe(result.stream.code, res, { ip: clientIp(req), host: result.stream.host })) return res.end();
         return;
@@ -409,15 +413,48 @@ function makeApp({ storeFor, liveCache: liveCacheIn = null, files: filesIn = nul
 
 
   // Shrinks under memory pressure (soft) and gives the sizes back; the ledger also sheds idle sessions every minute.
-  const guard = makeMemguard({ env, onSoft: (on) => { cache.setMax(on ? CACHE_SOFT : CACHE_MAX); cohost.ledger.setMax(on ? LEDGER_SOFT : LEDGER_MAX); if (on) directory.shrink(); } });
+  const guard = makeMemguard({ env, ...(rss ? { rss } : {}), onHard: (on) => { if (on) for (const res of [...audienceStreams]) { audienceStreams.delete(res); streamsOpen.moved(res); } }, onSoft: (on) => { cache.setMax(on ? CACHE_SOFT : CACHE_MAX); cohost.ledger.setMax(on ? LEDGER_SOFT : LEDGER_MAX); if (on) directory.shrink(); } });
   cohost.ledger.setPinned((key) => cohost.hasKey(key));   // a session with a room here keeps its ledger
   const idleTimer = setIv(() => { cohost.ledger.sweepIdle().catch(() => {}); }, 60000); if (idleTimer.unref) idleTimer.unref();
   // The drain (drain.js): flush what only this process holds, within 2 s; then the streams end with `retry: 500` + `moved`. app.js calls drain.start({ server }) on SIGTERM.
-  const drain = makeDrain({ registry: streamsOpen, stopApp: () => stop(), flushers: [() => cohost.ledger.flushAll(), () => reactions.flushAll(), () => { changes.flushAll(); return changes.idle(); }] });
+  const drain = makeDrain({ ...drainOptions, instance: drainState, registry: streamsOpen, stopApp: () => stop(), flushers: [() => cohost.ledger.flushAll(), () => reactions.flushAll(), () => { changes.flushAll(); return changes.idle(); }] });
   if (env === process.env) guard.start();
+  // GET /health/deep: what an operator checks after a deploy. 404 without the secret (the same PURGE_SECRET the cleanup job uses); then a real round trip to the
+  // Catalyst Cache (put, get, del of a probe key) and to Stratus (put, head, delete of a tiny object). Numbers and words only: never an env value or an error text.
+  async function deepHealth(req, res) {
+    const want = env.PURGE_SECRET || '';
+    const hash = (v) => require('node:crypto').createHash('sha256').update(String(v)).digest();
+    if (!want || req.method !== 'GET' || !require('node:crypto').timingSafeEqual(hash(req.headers['x-purge-secret'] || ''), hash(want))) return json(res, 404, { error: 'not found' });
+    lastReq = req;
+    const timed = async (fn) => { const t = Date.now(); let ok = false; try { ok = !!(await Promise.race([fn(), new Promise((_, no) => { const x = setTimeout(() => no(new Error('timeout')), 3000); if (x.unref) x.unref(); })])); } catch (_) { ok = false; } return { ok, ms: Date.now() - t }; };
+    const probe = 'hp:' + instanceId + ':' + require('node:crypto').randomBytes(4).toString('hex');
+    const cacheR = await timed(async () => {
+      if (liveCache.probe) return (await liveCache.probe(probe)) && (await liveCache.healthy());   // the real Catalyst Cache, never the fallback Map
+      if (!(await liveCache.put(probe, { n: probe }, { ttlHours: 1 }))) return false;
+      const back = await liveCache.get(probe);
+      await liveCache.del(probe);
+      return !!back && back.n === probe;
+    });
+    const fileKey = 'live/_health/' + instanceId + '-' + probe.slice(-8);
+    const filesR = await timed(async () => {
+      await liveFiles.put(fileKey, Buffer.from('ok'), { contentType: 'text/plain' });
+      const there = await liveFiles.head(fileKey);
+      await liveFiles.del(fileKey);
+      return there;
+    });
+    const mu = process.memoryUsage();
+    return json(res, 200, {
+      instance: instanceId, draining: drain.draining(),
+      cache: { mode: liveCache.kind === 'catalyst' ? 'catalyst' : 'memory', ok: cacheR.ok, ms: cacheR.ms, breaker: (await liveCache.healthy()) ? 'closed' : 'open' },
+      files: { mode: liveFiles.kind === 'stratus' ? 'stratus' : 'memory', ok: filesR.ok, ms: filesR.ms },
+      memory: { rssMb: Math.round(mu.rss / 1048576), heapMb: Math.round(mu.heapUsed / 1048576), level: guard.level() },
+      streams: streamsOpen.size(),
+    });
+  }
   const handler = (req, res) => {
     const url = new URL(req.url, 'http://localhost');
     const p = url.pathname;
+    if (p === '/health/deep') return deepHealth(req, res).catch(() => json(res, 500, { error: 'internal error' }));
     if (p === '/health') return drain.draining() ? json(res, 503, { status: 'draining' }, { 'Retry-After': '1' }) : json(res, 200, { status: 'ok' });
     if (guard.hard() && p !== '/api' && !p.startsWith('/api/')) return json(res, 503, { error: 'busy', retryMs: 2000 }, { 'Retry-After': '2' });
     if (p === '/api' || p.startsWith('/api/')) return api(req, res, url);
@@ -430,7 +467,7 @@ function makeApp({ storeFor, liveCache: liveCacheIn = null, files: filesIn = nul
   const tickTimer = setIv(() => { tick().catch(() => {}); }, 60000);
   if (tickTimer.unref) tickTimer.unref();
   const stop = () => { guard.stop(); changes.closeAll(); for (const t of timers) { clearInterval(t); clearTimeout(t); } timers.length = 0; };
-  return { handler, stop, tick, libFor, modules: { liveCache, liveFiles, changes, cohost, stage, bus, cache, reactions, limits, auth, plans, upcoming, library, packages, workdrive, directory, grants, connections, youtube, publisher, hostVersions, macVersion, fanout } };
+  return { handler, stop, tick, libFor, drain, guard, streamsOpen, modules: { liveCache, liveFiles, changes, cohost, stage, bus, cache, reactions, limits, auth, plans, upcoming, library, packages, workdrive, directory, grants, connections, youtube, publisher, hostVersions, macVersion, fanout } };
 }
 
 module.exports = { makeApp };

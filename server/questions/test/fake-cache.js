@@ -4,8 +4,8 @@
 function makeFakeSegment({ clock = Date.now } = {}) {
   const m = new Map();
   const seg = {
-    puts: [], calls: 0, failing: false, hang: false, missAsError: false,
-    async _gate() { seg.calls += 1; if (seg.hang) return new Promise(() => {}); if (seg.failing) throw new Error('boom'); },
+    puts: [], calls: 0, failing: false, hang: false, missAsError: false, delayMs: 0,   // delayMs: latency injection (real ms before every call answers)
+    async _gate() { seg.calls += 1; if (seg.hang) return new Promise(() => {}); if (seg.delayMs) await new Promise((r) => setTimeout(r, seg.delayMs)); if (seg.failing) throw new Error('boom'); },
     async put(key, value, expiry) {
       await seg._gate();
       seg.puts.push({ key, expiry });

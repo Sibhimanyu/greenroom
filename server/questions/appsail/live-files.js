@@ -29,6 +29,7 @@ function makeLiveFiles({ bucket, sdkFor }) {
   if (!bucket || typeof sdkFor !== 'function') throw new Error('makeLiveFiles needs a bucket name and sdkFor()');
   const b = async () => (await sdkFor()).stratus().bucket(bucket);
   return {
+    kind: 'stratus',
     async put(key, buffer, meta = {}) {
       await (await b()).putObject(key, buffer, { overwrite: true, ...(meta.contentType ? { contentType: meta.contentType } : {}) });
     },
@@ -57,6 +58,7 @@ function makeMemoryFiles() {
   const objects = new Map();
   const { Readable } = require('node:stream');
   return {
+    kind: 'memory',
     objects,
     async put(key, buffer, meta = {}) { objects.set(key, { buf: Buffer.from(buffer), contentType: meta.contentType || '' }); },
     async get(key) { const o = objects.get(key); return o ? Buffer.from(o.buf) : null; },

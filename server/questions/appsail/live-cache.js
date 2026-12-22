@@ -20,6 +20,7 @@ const MAX_BYTES = 5 * 1024 * 1024;
 const FAIL_LIMIT = 5;
 const OPEN_MS = 10000;
 const HOUR_MS = 3600000;
+const MAX_DIRTY = 2000;   // writes made while the cache was out that wait to be replayed into it
 
 function hours(ttlHours) {
   const n = Math.ceil(Number(ttlHours));
@@ -112,7 +113,26 @@ function makeLiveCache({ segment, sdkFor, clock = Date.now, timeoutMs = 300, log
     return app ? app.cache().segment(segment) : null;
   };
   const isOpen = () => openUntil > clock();
-  const onOk = () => { fails = 0; openUntil = 0; trial = false; };
+  // Writes the fallback Map took while the cache was out (key -> {str, exp} or {del}), replayed into the real cache once a call succeeds again, so mail and
+  // state queued during an outage are not lost to the other instances (a Map in this process is invisible to them). Cleared from the fallback when replayed.
+  const dirty = new Map();
+  let replaying = false;
+  const markDirty = (key, v) => { dirty.delete(key); dirty.set(key, v); if (dirty.size > MAX_DIRTY) dirty.delete(dirty.keys().next().value); };
+  async function replay() {
+    if (replaying || !dirty.size) return;
+    replaying = true;
+    try {
+      for (const [key, v] of [...dirty]) {
+        const s = seg();
+        if (!s) return;
+        if (v.del) await withTimeout(s.delete(key).catch((e) => { if (!isMiss(e)) throw e; }));
+        else { const left = Math.ceil((v.exp - clock()) / HOUR_MS); if (left >= 1) await withTimeout(s.put(key, v.str, left)); }
+        if (dirty.get(key) === v) { dirty.delete(key); await fallback.del(key); }
+      }
+    } catch (e) { onFail(e); }
+    finally { replaying = false; }
+  }
+  const onOk = () => { fails = 0; openUntil = 0; trial = false; if (dirty.size && !replaying) Promise.resolve().then(replay).catch(() => {}); };
   const onFail = (e) => {
     fails += 1; trial = false;
     if (fails >= FAIL_LIMIT) { openUntil = clock() + OPEN_MS; fails = FAIL_LIMIT - 1; log(`live-cache: circuit open for ${OPEN_MS / 1000}s (${e && e.message ? e.message : String(e)})`); }
@@ -135,10 +155,24 @@ function makeLiveCache({ segment, sdkFor, clock = Date.now, timeoutMs = 300, log
   }
   const be = {
     get: (key) => remote(async (s) => { const r = await s.get(key); const v = r && typeof r === 'object' ? r.cache_value : r; return v === undefined || v === null || v === '' ? null : String(v); }, () => fallback.get(key)),
-    put: (key, str, ttl) => remote(async (s) => { await s.put(key, str, ttl); }, () => fallback.put(key, str, ttl)),
-    del: (key) => remote(async (s) => { await s.delete(key); await fallback.del(key); }, () => fallback.del(key)),
+    put: (key, str, ttl) => remote(async (s) => { await s.put(key, str, ttl); }, () => { markDirty(key, { str, exp: clock() + ttl * HOUR_MS }); return fallback.put(key, str, ttl); }),
+    del: (key) => remote(async (s) => { await s.delete(key); await fallback.del(key); }, () => { markDirty(key, { del: true }); return fallback.del(key); }),
   };
-  return { ...makeOps(be, { clock, log, healthy: () => !isOpen() && !!seg() }), kind: 'catalyst' };
+  // One real round trip to the Catalyst Cache that never falls back to the in-process Map (the deep health check, /health/deep): true only when put, get and delete all worked.
+  // A failure counts toward the breaker like any other call; a missing segment (no request yet) is false.
+  async function probe(key) {
+    const s = seg();
+    if (!s) return false;
+    try {
+      const v = JSON.stringify({ p: key });
+      await withTimeout(s.put(key, v, 1));
+      const r = await withTimeout(s.get(key));
+      await withTimeout(s.delete(key));
+      onOk();
+      return String(r && typeof r === 'object' ? r.cache_value : r) === v;
+    } catch (e) { if (!isMiss(e)) onFail(e); return false; }
+  }
+  return { ...makeOps(be, { clock, log, healthy: () => !isOpen() && !!seg() }), kind: 'catalyst', probe, pending: () => dirty.size };
 }
 
 module.exports = { makeLiveCache, makeMemoryCache, hours, isMiss, MAX_BYTES, FAIL_LIMIT, OPEN_MS };

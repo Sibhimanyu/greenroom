@@ -22,7 +22,7 @@ const userIdOf = (email) => String(1000 + (parseInt(sha(email).slice(0, 6), 16) 
 const nameOf = (email) => email.split('@')[0].replace(/^./, (c) => c.toUpperCase());
 const macTokenOf = (email) => sha('mac:' + email);
 
-async function start({ now = Date.now(), env = {}, fetch: fetchFn = undefined, shared = false } = {}) {
+async function start({ now = Date.now(), env = {}, fetch: fetchFn = undefined, shared = false, liveCache = null, files = null, rss = undefined } = {}) {
   const fake = makeFakeDatastore();
   const store = makeStore(makeTables({ zcql: fake.zcql, ds: fake.ds, warn: () => {} }));
   const clock = { t: now };
@@ -30,13 +30,16 @@ async function start({ now = Date.now(), env = {}, fetch: fetchFn = undefined, s
   // shared: true puts every app of this harness on ONE memory live cache (the poll fanout between them is on), the way AppSail instances share the Catalyst Cache segment.
   // The cache outlives restart(), as the real one does. h.instance(id) adds another app on the same Data Store, clock and cache.
   const { makeMemoryCache } = require('../../appsail/live-cache');
-  if (shared) h.liveCache = makeMemoryCache({ clock: () => clock.t, log: () => {} });
+  // liveCache: a cache to share instead (makeLiveCache over a fake segment, to fail it); files: the live-bytes twin; rss: a memory reading for the guard.
+  if (shared || liveCache) h.liveCache = liveCache || makeMemoryCache({ clock: () => clock.t, log: () => {} });
+  if (files) h.files = files;
 
   // Fake sign-in: the lookup is what Catalyst's cookie check would answer.
   const lookup = async (req) => {
     const email = req.headers['x-test-user'];
     return email ? { user_id: userIdOf(String(email)), email_id: String(email), first_name: nameOf(String(email)), last_name: '' } : null;
   };
+  const extra = () => ({ ...(h.liveCache ? { liveCache: h.liveCache } : {}), ...(h.files ? { files: h.files } : {}), ...(rss ? { rss } : {}) });
   const { makeAuth } = require('../../appsail/auth');
   const { makeLib, makeMemory } = require('../../appsail/libstore');
 
@@ -45,7 +48,7 @@ async function start({ now = Date.now(), env = {}, fetch: fetchFn = undefined, s
     const libFor = () => makeLib({ backend: store.lib, memory, warn: () => {} });
     // auth writes (DeviceLink) must reach the change feed too, so it asks the app's own wrapped libFor (set once makeApp has returned).
     const auth = makeAuth({ lookup, libFor: (req) => h.app.libFor(req), clock: () => clock.t });
-    h.app = makeApp({ storeFor: () => store, libFor, auth, clock: () => clock.t, env: { MAIL_FROM: '', PUBLIC_ORIGIN: 'http://greenroom.test', ...(shared ? { LIVE_CACHE_SEGMENT: 'test' } : {}), ...env }, ...(shared ? { liveCache: h.liveCache, instanceId: 'instA' } : {}), ...(fetchFn ? { fetch: fetchFn } : {}) });
+    h.app = makeApp({ storeFor: () => store, libFor, auth, clock: () => clock.t, env: { MAIL_FROM: '', PUBLIC_ORIGIN: 'http://greenroom.test', ...(shared ? { LIVE_CACHE_SEGMENT: 'test' } : {}), ...env }, ...(shared ? { instanceId: 'instA' } : {}), ...extra(), ...(fetchFn ? { fetch: fetchFn } : {}) });
     h.server = http.createServer(h.app.handler);
     await new Promise((r) => h.server.listen(0, '127.0.0.1', r));
     h.url = 'http://127.0.0.1:' + h.server.address().port;
@@ -70,10 +73,10 @@ async function start({ now = Date.now(), env = {}, fetch: fetchFn = undefined, s
     del: (p, headers) => call('DELETE', p, { headers: { ...base, ...headers } }),
   });
   // Another AppSail instance: its own app, server and in-memory state; the Data Store, the clock and (shared) the live cache are the first one's.
-  h.instance = async (id = 'instB') => {
+  h.instance = async (id = 'instB', { drainOptions } = {}) => {
     const libFor = () => makeLib({ backend: store.lib, memory: makeMemory(), warn: () => {} });
     const auth = makeAuth({ lookup, libFor: (req) => app.libFor(req), clock: () => clock.t });
-    const app = makeApp({ storeFor: () => store, libFor, auth, clock: () => clock.t, env: { MAIL_FROM: '', PUBLIC_ORIGIN: 'http://greenroom.test', ...(shared ? { LIVE_CACHE_SEGMENT: 'test' } : {}), ...env }, instanceId: id, ...(shared ? { liveCache: h.liveCache } : {}) });
+    const app = makeApp({ storeFor: () => store, libFor, auth, clock: () => clock.t, env: { MAIL_FROM: '', PUBLIC_ORIGIN: 'http://greenroom.test', ...(shared ? { LIVE_CACHE_SEGMENT: 'test' } : {}), ...env }, instanceId: id, ...extra(), ...(drainOptions ? { drainOptions } : {}) });
     const server = http.createServer(app.handler);
     await new Promise((r) => server.listen(0, '127.0.0.1', r));
     const url = 'http://127.0.0.1:' + server.address().port;
@@ -83,7 +86,8 @@ async function start({ now = Date.now(), env = {}, fetch: fetchFn = undefined, s
       return { status: res.status, body: json, text };
     };
     const inst = { app, url, get: (p, headers) => go('GET', p, { headers }), post: (p, body = {}, headers) => go('POST', p, { headers, body }),
-      stop: async () => { app.stop(); server.closeAllConnections && server.closeAllConnections(); await new Promise((r) => server.close(r)); } };
+      stop: async () => { if (inst.dead) return; inst.dead = true; app.stop(); server.closeAllConnections && server.closeAllConnections(); await new Promise((r) => server.close(r)); } };
+    inst.kill = inst.stop;   // the process is gone: its timers stop, its sockets reset, no flush, no `moved` frame (the chaos tests)
     h.extra.push(inst);
     return inst;
   };

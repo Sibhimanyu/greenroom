@@ -110,7 +110,26 @@ test('breaker: opens after 5 failures, serves from memory, half-opens after 10 s
   assert.equal(await c.put('ok', { z: 1 }, { ttlHours: 1 }), true);
   assert.equal(await c.healthy(), true);
   assert.deepEqual(await c.get('ok'), { z: 1 });
-  assert.equal(seg.puts.at(-1).key, 'ok');
+  assert.ok(seg.puts.some((p) => p.key === 'ok'));
+});
+
+test('writes made while the breaker was open are replayed into the real cache on recovery (and a delete made then is replayed too); another client reads them', async () => {
+  const { t, seg, c } = setup();
+  const other = makeLiveCache({ segment: seg, clock: () => t.now, log: () => {} });
+  await c.put('keep', { v: 1 }, { ttlHours: 2 }); await c.put('gone', { v: 2 }, { ttlHours: 2 });
+  seg.failing = true;
+  for (let i = 0; i < 5; i++) await c.get('x' + i);   // five failures: open
+  assert.equal(await c.healthy(), false);
+  await c.put('ml:1', { id: 'a1' }, { ttlHours: 1 }); await c.put('ml:2', { id: 'a2' }, { ttlHours: 1 }); await c.del('gone');
+  assert.equal(c.pending(), 3);
+  assert.equal(await other.get('ml:1'), null, 'invisible to others while it is only in this process');
+  seg.failing = false; t.now += 10001;
+  await c.get('anything');   // the trial succeeds: the breaker closes and the replay starts
+  for (let i = 0; i < 10 && c.pending(); i++) await new Promise((r) => setImmediate(r));
+  assert.equal(c.pending(), 0);
+  assert.deepEqual(await other.get('ml:1'), { id: 'a1' }); assert.deepEqual(await other.get('ml:2'), { id: 'a2' });
+  assert.equal(await other.get('gone'), null, 'the delete was replayed'); assert.deepEqual(await other.get('keep'), { v: 1 });
+  assert.ok(seg.puts.filter((p) => p.key === 'ml:1').every((p) => Number.isInteger(p.expiry) && p.expiry >= 1), 'a replayed write keeps a whole-hour TTL');
 });
 
 test('a success resets the failure count (only consecutive failures open it)', async () => {

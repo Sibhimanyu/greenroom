@@ -110,7 +110,7 @@ struct ColleaguePhotosRow: View {
                     Button("Show photos") { ZohoPhotoSession.shared.open() }
                 }
             }
-            Text("Shows your colleagues\u{2019} real pictures next to their names. You sign in to Zoho once, on Zoho\u{2019}s own page; Greenroom never sees your password.")
+            Text("Show Zoho profile pictures instead of initials. Needs a one-time Zoho sign-in.")
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
         .task { await photos.refreshSession() }

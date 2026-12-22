@@ -40,9 +40,9 @@ test('layout: the button link and the pasted link are the same address; the logo
   assert.ok(hrefs.length >= 2 && hrefs.every((h) => h === esc), 'every link is the invite link');
   assert.ok(m.html.includes('>' + esc + '</a>'), 'the fallback shows the same address');
   assert.ok(m.text.includes(LINK));
-  assert.ok(m.html.includes('src="https://gr.test/mail/greenroom-mark.png"'));
-  assert.match(m.html, /width="40" height="40" alt="Greenroom"/);
-  assert.match(m.html, /color-scheme/);
+  assert.ok(m.html.includes('src="https://gr.test/mail/greenroom-mark-light.png"'));
+  assert.match(m.html, /width="32" height="32" alt="Greenroom"/);
+  assert.ok(/color-scheme: light only/.test(m.html) && !/prefers-color-scheme/.test(m.html), 'always light');
   assert.match(m.text, /3:00 pm IST/);
   assert.equal(m.subject, 'Priya invited you to run Product Review');
 });
@@ -64,7 +64,7 @@ test('layout: brand rules in the markup (no em dashes, lime never text, button t
   for (const m of mails) {
     for (const part of [m.html, m.text, m.subject]) assert.ok(!/\u2014|\u2013/.test(part));
     assert.ok(!/color:\s*#78C000/i.test(m.html), 'lime is a fill only');
-    assert.match(m.html, /background-color:#2F6118/);   // --brand-green, white text 7.4:1
+    assert.match(m.html, /background-color:#00401C/);   // --brand-deep, the web's primary button, white text
     assert.match(m.html, /Sent by Greenroom on behalf of P\. If you were not expecting this, you can ignore it\./);
   }
 });

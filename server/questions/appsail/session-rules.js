@@ -188,7 +188,7 @@ const earlyStartMin = (row, now) => {
 
 // I12: plain words, no em dashes. Each role is a name and a plain sentence (the mail shows them as one details row).
 const ROLES_IN_WORDS = {
-  presenter: { name: 'Presenter', says: 'You show your screen on the audience screen. No code to type.' },
+  presenter: { name: 'Presenter', says: 'You show your screen on the audience screen.' },
   operator: { name: 'Operator', says: 'You run the show with the host: layouts, questions and what is on screen.' },
   moderator: { name: 'Moderator', says: 'You look after the questions and notes while the host presents.' },
   host: { name: 'Host', says: 'You start the session from Greenroom on your Mac.' },

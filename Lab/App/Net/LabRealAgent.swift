@@ -122,6 +122,9 @@ final class LabRealAgent: LabAgentConnection, @unchecked Sendable {
     /// For tests: how many clock exchanges the offset rests on, and the offset (agent minus host, microseconds).
     func clockSnapshot() -> (samples: Int, offsetUs: Int64?) { queue.sync { (clock.count, clock.offsetUs) } }
 
+    /// For tests: the media streams that are open and have said which they are.
+    func readyStreams() -> Set<String> { queue.sync { mediaReady } }
+
     // MARK: LabAgentConnection
 
     func connect(sink: LabMediaSink) {
@@ -549,6 +552,8 @@ final class LabRealAgent: LabAgentConnection, @unchecked Sendable {
             if device == "helper" { hello?.helperConnected = true }
             sink?.labSignal(.source(name: device, connected: true, detail: detail), device: deviceID)
         case .deviceLost(let device, let reason):
+            // The device's speaker closing after a talk is not a loss.
+            if device == "speaker", reason == "stopped" { break }
             if device == "helper" { hello?.helperConnected = false }
             sink?.labSignal(.source(name: device, connected: false, detail: LabAgentWords.sourceLost(device: device, reason: reason, name: name)), device: deviceID)
         default: break

@@ -250,6 +250,7 @@ targets:
       # M4: the real agent connection (rules, wire messages, TLS channel, pairing, identity, trust) and the files it shares with the helper
       - path: App/Net
       - path: App/LabAgentConnection.swift
+      - path: App/LabTalk.swift
       # ---- M4: the session helper's own files, compiled in place (one copy of the host messages, framing, key names, Opus) ----
       # HostMessage (Codable twin of the host messages in Agent/src/protocol.rs) and HelperFraming (u32 length | kind | body),
       # HelperKeys / MoveThrottle (key names and mouse throttle for take control), OpusBlocker + OpusEncoder (talk-back).

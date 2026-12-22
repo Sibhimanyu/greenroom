@@ -70,7 +70,7 @@ final class LabMonitorMix {
     }
 }
 
-final class LabTalkMic {
+final class LabTalkMic: LabTalkMicSource {
     /// Mono 48 kHz floats and the host-clock second of the first one, on the tap's own queue.
     var onBlock: (([Float], Double) -> Void)?
     var onProblem: ((String) -> Void)?
@@ -107,6 +107,9 @@ final class LabTalkMic {
     }
 
     private func open() {
+        // The permission question can outlast the press: then there is nothing to open for.
+        lock.lock(); let wanted = running; lock.unlock()
+        guard wanted else { return }
         tap.onSamples = { [weak self] buffer in
             guard let self, let block = AudioMixer.floats(from: buffer) else { return }
             self.onBlock?(TakeVoices.mono(block.samples), block.time)

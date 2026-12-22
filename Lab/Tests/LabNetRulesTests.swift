@@ -209,4 +209,9 @@ final class LabNetRulesTests: XCTestCase {
         XCTAssertEqual(LabControlInput.key(name: "Return", down: true, modifiers: ["shift"]).message, .controlKey(key: "Return", down: true, modifiers: ["shift"]))
         XCTAssertEqual(LabControlInput.scroll(x: 0.5, y: 0.5, dx: 0, dy: -3).message, .controlScroll(x: 0.5, y: 0.5, dx: 0, dy: -3))
     }
+
+    func testWhatTheDevicesSpeakerSaysIsShownAsItIs() {
+        XCTAssertEqual(LabAgentWords.sourceLost(device: "speaker", reason: "The sound is muted or at zero.", name: "Ada"), "Ada: The sound is muted or at zero.")
+    }
+
 }

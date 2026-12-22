@@ -251,6 +251,7 @@ final class LabRealAgentLoopbackTests: XCTestCase {
         }
 
         // Talk-back: one silent-ish block through the real Opus encoder.
+        await waitUntil(10, "the talk stream to open") { agent.readyStreams().contains("talk") }
         agent.send(.talk(on: true))
         let encoder = LabOpusTalkEncoder()
         XCTAssertTrue(encoder.isAvailable)
@@ -289,6 +290,8 @@ final class LabRealAgentLoopbackTests: XCTestCase {
 
         XCTAssertTrue(names.contains("gaze.dot"), "the calibration dots should reach the helper's overlay: \(names)")
 
+        XCTAssertEqual(events.filter { $0["event"] as? String == "speaker.play" }.count, packets.count, "every talk packet reaches the speaker")
+        XCTAssertFalse(sink.read { $0.signals.contains { if case .source("speaker", false, _) = $0 { return true }; return false } }, "letting go of Talk is not a problem to report")
         let played = events.first { $0["event"] as? String == "speaker.play" }
         XCTAssertNotNil(played, "the speaker should be given a talk packet: \(names)")
         if let n = played?["decodedSamples"] as? Int { XCTAssertTrue([840, 960].contains(n), "decoded \(n) samples") }

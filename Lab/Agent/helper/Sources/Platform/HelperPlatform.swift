@@ -67,10 +67,19 @@ protocol InputInjecting: AnyObject {
     func post(_ actions: [InjectAction])
 }
 
+/// How the speaker path opened.
+enum TalkStart: Equatable {
+    case failed
+    /// Playing, without echo cancellation: the microphone path stays as it was.
+    case plain
+    /// Playing with echo cancellation: `onMic` now supplies the microphone.
+    case echoCancelled
+}
+
 protocol TalkPlaying: AnyObject {
     /// `voiceProcessing`: echo-cancel the microphone against what is played (no headset). When on, the speaker also
     /// supplies the microphone, because only its own input path is echo-cancelled; `onMic` receives it (mono 48 kHz).
-    func start(voiceProcessing: Bool, onMic: (([Float], Double) -> Void)?) -> Bool
+    func start(voiceProcessing: Bool, onMic: (([Float], Double) -> Void)?) -> TalkStart
     /// One Opus packet from the control room.
     func play(opus packet: Data)
     func stop()
@@ -113,4 +122,6 @@ protocol HelperPlatform: AnyObject {
     func makeSpeaker() -> TalkPlaying
     /// The default output has no headset on it (so echo cancellation is needed while talking).
     func needsEchoCancellation() -> Bool
+    /// The default output is muted or at zero volume.
+    func outputIsSilent() -> Bool
 }

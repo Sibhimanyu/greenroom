@@ -27,6 +27,7 @@ A second macOS app in the same repo, separate from Greenroom: the host (control 
 | `LabUpdateRules.swift` | agent updates (R45): versions, newest release, when Update can be pressed, progress states and words |
 | `LabMicCapture.swift` | the microphone for talk-back |
 | `LabAudioIO.swift`, `LabPictureView.swift` | monitor mix (per-device mute), talk mic; picture port for frames |
+| `LabTalk.swift` | `LabTalkSender`: a press sends `talk.on`, encodes the mic and sends the packets, a release sends `talk.off` |
 | `LabAnnotationCanvas.swift` | hosts Greenroom's pen canvas and toolbar over a tile |
 | `LabSessionPage.swift` (watch page + toolbar), `LabPlayerView.swift` (`LabWatchView`, lanes, inspector tabs incl. Heatmaps), `LabPlayerModel.swift`, `LabTakeLoader.swift`, `LabSpeechAnalyzer.swift` | session page, multi-track player, take reader, post-take speech |
 | `LabEventRules.swift`, `LabEventStore.swift`, `LabTakeFiles.swift`, `LabMarkRules.swift`, `LabConsoleRules.swift`, `LabSpeechRules.swift`, `LabTimelineRules.swift` | M2 pure rules, tested
@@ -63,7 +64,7 @@ Outside `Lab/App`: `Lab/Agent/` is the device side (Rust crate `labagent`, binar
 
 ## Data flow (M4: a real agent)
 
-`LabDiscovery` (Bonjour) → `LabDeviceHub.found` → Pair button → `LabPairRequestClient` (the agent has its helper draw a code on the tester's screen) → Pair sheet → `LabPairingClient` → `LabTrustStore` → `LabRealAgent` (endpoint from discovery). Link: `LabTLSChannel` control → `hello` → pings → `LabOffsetEstimator` → agent stamps become take-clock seconds. Session: `session.start` (with the profile) → screen/camera/mic channels → `LabAgentFeed` (`WifiCamDecoder`, `WifiMicIngest`) → `LabMediaRouter` as for the fake. Out: marks (`LabMarkWire`), talk (`LabOpusTalkEncoder`), `profile.set`, `control.*` (from `LabControlCaptureView`). In: `profile.confirmed` → `network.profile` event; `control.started/denied`; `device.connected/lost` → tile problem and event.
+`LabDiscovery` (Bonjour) → `LabDeviceHub.found` → Pair button → `LabPairRequestClient` (the agent has its helper draw a code on the tester's screen) → Pair sheet → `LabPairingClient` → `LabTrustStore` → `LabRealAgent` (endpoint from discovery). Link: `LabTLSChannel` control → `hello` → pings → `LabOffsetEstimator` → agent stamps become take-clock seconds. Session: `session.start` (with the profile) → screen/camera/mic channels → `LabAgentFeed` (`WifiCamDecoder`, `WifiMicIngest`) → `LabMediaRouter` as for the fake. Out: marks (`LabMarkWire`), talk (`LabTalkSender` → `LabOpusTalkEncoder`; on the device `HelperSpeaker`, `Rules/HelperTalkRules.swift`), `profile.set`, `control.*` (from `LabControlCaptureView`). In: `profile.confirmed` → `network.profile` event; `control.started/denied`; `device.connected/lost` → tile problem and event.
 
 ## Data flow (agent update, R45)
 

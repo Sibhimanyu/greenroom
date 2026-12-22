@@ -21,8 +21,12 @@ final class HelperControllerTests: XCTestCase {
         func makeOverlay() -> OverlayPresenting { overlay }
         func makeInputLogger() -> InputLogging { logger }
         func makeInjector() -> InputInjecting { injector }
-        func makeSpeaker() -> TalkPlaying { inner.makeSpeaker() }
-        func needsEchoCancellation() -> Bool { false }
+        let speaker = RecordingSpeaker()
+        func makeSpeaker() -> TalkPlaying { speaker }
+        var echoCancel = false
+        var silent = false
+        func needsEchoCancellation() -> Bool { echoCancel }
+        func outputIsSilent() -> Bool { silent }
         var excluded: UInt32?
     }
     final class RecordingOverlay: OverlayPresenting {
@@ -66,6 +70,19 @@ final class HelperControllerTests: XCTestCase {
         var posted: [[InjectAction]] { lock.lock(); defer { lock.unlock() }; return _posted }
     }
 
+    final class RecordingSpeaker: TalkPlaying {
+        private let lock = NSLock()
+        private var _starts = 0, _stops = 0, _played = 0
+        var outcome: TalkStart?
+        func start(voiceProcessing: Bool, onMic: (([Float], Double) -> Void)?) -> TalkStart {
+            lock.lock(); defer { lock.unlock() }; _starts += 1
+            return outcome ?? (voiceProcessing ? .echoCancelled : .plain)
+        }
+        func play(opus packet: Data) { lock.lock(); _played += 1; lock.unlock() }
+        func stop() { lock.lock(); _stops += 1; lock.unlock() }
+        var counts: (starts: Int, stops: Int, played: Int) { lock.lock(); defer { lock.unlock() }; return (_starts, _stops, _played) }
+    }
+
     final class Collector {
         private let lock = NSLock()
         private(set) var frames: [HelperFrame] = []
@@ -80,9 +97,9 @@ final class HelperControllerTests: XCTestCase {
         }
     }
 
-    private func make() -> (HelperController, TestPlatform, Collector) {
+    private func make(linger: Double = TalkRules.lingerSeconds) -> (HelperController, TestPlatform, Collector) {
         let p = TestPlatform(), c = Collector()
-        let controller = HelperController(platform: p, send: { f, _ in c.add(f); return true })
+        let controller = HelperController(platform: p, send: { f, _ in c.add(f); return true }, talkLingerSeconds: linger)
         return (controller, p, c)
     }
 
@@ -321,6 +338,48 @@ final class HelperControllerTests: XCTestCase {
         c.handle(HelperFraming.media(.talk, frame: packet))
         send(c, .forward(.talkOff))
         wait("speaker stopped") { out.texts().contains { if case .captureState("speaker", .stopped, _) = $0 { return true } else { return false } } }
+    }
+
+    private var opusPacket: Data { WifiCamWire.frameHeaderBytes(kind: .opus, timestampMicros: 77) + Data([0xF8, 0xFF, 0xFE]) }
+
+    private func speakerStates(_ out: Collector) -> [(HelperCaptureStatus, String?)] {
+        out.texts().compactMap { if case .captureState("speaker", let status, let detail) = $0 { return (status, detail) } else { return nil } }
+    }
+
+    func testAudioQueuedAtReleaseIsNotCutOffAndTheNextPressDoesNotReopen() {
+        let (c, p, out) = make(linger: 0.6)
+        send(c, .forward(.talkOn))
+        c.handle(HelperFraming.media(.talk, frame: opusPacket))
+        send(c, .forward(.talkOff))
+        c.handle(HelperFraming.media(.talk, frame: opusPacket))      // sent before the release, arriving after it
+        wait("both played") { p.speaker.counts.played == 2 }
+        XCTAssertEqual(p.speaker.counts.stops, 0, "the speaker stays open so what is queued plays out")
+        send(c, .forward(.talkOn))
+        wait("running twice") { self.speakerStates(out).filter { $0.0 == .running }.count == 2 }
+        XCTAssertEqual(p.speaker.counts.starts, 1, "a press inside the linger reuses the open path")
+        send(c, .forward(.talkOff))
+        wait("closed after the linger") { p.speaker.counts.stops == 1 }
+        c.handle(HelperFraming.media(.talk, frame: opusPacket))
+        Thread.sleep(forTimeInterval: 0.1)
+        XCTAssertEqual(p.speaker.counts.played, 2, "long after the release nothing is played")
+    }
+
+    func testAMutedMacIsReportedToTheControlRoom() {
+        let (c, p, out) = make()
+        p.silent = true
+        send(c, .forward(.talkOn))
+        wait("reported") { !self.speakerStates(out).isEmpty }
+        XCTAssertEqual(speakerStates(out).first?.0, .unavailable)
+        XCTAssertEqual(speakerStates(out).first?.1, TalkRules.silentWords)
+        c.handle(HelperFraming.media(.talk, frame: opusPacket))
+        wait("still played, in case the volume comes up") { p.speaker.counts.played == 1 }
+    }
+
+    func testASpeakerThatWillNotOpenIsReported() {
+        let (c, p, out) = make()
+        p.speaker.outcome = .failed
+        send(c, .forward(.talkOn))
+        wait("reported") { self.speakerStates(out).first?.0 == .unavailable }
     }
 
     // MARK: The card

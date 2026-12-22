@@ -265,7 +265,9 @@ Needs a running session. Points outside `0..1` are `invalid`. The agent forwards
 -> {"type":"talk.off"}
 ```
 
-`talk.on` opens the speaker path in the helper; the audio itself travels on the `talk` stream (8). The host
+`talk.on` opens the speaker path in the helper; the audio itself travels on the `talk` stream (8). After `talk.off` the
+helper keeps the path open for 8 s (queued audio plays out, the next press starts at once). A muted or zero-volume
+output is reported as `speaker` unavailable with the reason. The host
 logs `talk.start`/`talk.end` itself; the agent does not echo them.
 
 ### 6.7 Take control

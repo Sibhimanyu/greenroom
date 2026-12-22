@@ -34,6 +34,13 @@ final class HelperController {
     private var injector: InputInjecting?
     private var speaker: TalkPlaying?
     private var talkOn = false
+    /// The speaker path is open: during a talk, and for `TalkRules.lingerSeconds` after it.
+    private var speakerOpen: TalkStart?
+    /// What the open path was asked for (the output can change between two presses).
+    private var speakerWantedEchoCancellation = false
+    private var speakerClose: DispatchWorkItem?
+    private var talkOffAt = -Double.infinity
+    private let talkLingerSeconds: Double
     private var micFromSpeaker = false
     private var session: Session?
     private var idleTimer: DispatchSourceTimer?
@@ -85,7 +92,8 @@ final class HelperController {
         init(id: String, clock: AgentClockMap, fps: Int, maxDimension: Int?) { self.id = id; self.clock = clock; self.fps = fps; self.maxDimension = maxDimension }
     }
 
-    init(platform: HelperPlatform, log: @escaping (String) -> Void = { _ in }, send: @escaping Sender) {
+    init(platform: HelperPlatform, log: @escaping (String) -> Void = { _ in }, send: @escaping Sender, talkLingerSeconds: Double = TalkRules.lingerSeconds) {
+        self.talkLingerSeconds = talkLingerSeconds
         self.platform = platform
         self.send = send
         self.log = log
@@ -104,7 +112,8 @@ final class HelperController {
                 catch { self.log("Ignored a service message that did not parse: \(error)") }
             case .binary(let b):
                 guard let (stream, wire) = HelperFraming.unwrapMedia(b), stream == .talk else { return }
-                if self.talkOn, let header = WifiCamWire.parseFrameHeader(wire), header.kind == .opus {
+                let late = ProcessInfo.processInfo.systemUptime - self.talkOffAt < TalkRules.lateAudioSeconds
+                if self.talkOn || late, let header = WifiCamWire.parseFrameHeader(wire), header.kind == .opus {
                     self.speaker?.play(opus: wire.dropFirst(WifiCamWire.FrameHeader.payloadOffset))
                 }
             }
@@ -385,7 +394,9 @@ final class HelperController {
         }
         session = nil
         platform.setup.setSessionActive(false)
-        if talkOn { speaker?.stop(); talkOn = false; micFromSpeaker = false; if announce { report("speaker", .stopped) } }
+        if talkOn, announce { report("speaker", .stopped) }
+        talkOn = false; talkOffAt = -Double.infinity
+        closeSpeaker()
         gate.endAll()
         board = MarkBoard()
         overlay?.hide()
@@ -399,19 +410,20 @@ final class HelperController {
             if board.apply(m) { overlay?.update(board) }
         case .talkOn:
             guard platform.capabilities.speaker, !talkOn else { return }
-            let sp = speaker ?? platform.makeSpeaker()
-            speaker = sp
+            speakerClose?.cancel(); speakerClose = nil
             let vp = platform.needsEchoCancellation()
-            let s = session
-            let ok = sp.start(voiceProcessing: vp, onMic: vp ? { [weak self] samples, host in
-                if let s { self?.onMicSamples(samples, host, session: s, fromSpeaker: true) }
-            } : nil)
-            talkOn = ok
-            micFromSpeaker = ok && vp && s?.mic != nil
-            report("speaker", ok ? .running : .unavailable, ok ? (vp ? "Echo cancellation on" : "Headset") : "The speaker could not start.")
+            if speakerOpen == nil || speakerWantedEchoCancellation != vp { openSpeaker(echoCancelled: vp) }
+            talkOn = speakerOpen != nil
+            guard let open = speakerOpen else { report("speaker", .unavailable, "The speaker could not start."); return }
+            if platform.outputIsSilent() { report("speaker", .unavailable, TalkRules.silentWords) }
+            else { report("speaker", .running, open == .echoCancelled ? "Echo cancellation on" : (vp ? "Echo cancellation could not start" : "Headset")) }
         case .talkOff:
             guard talkOn else { return }
-            speaker?.stop(); talkOn = false; micFromSpeaker = false
+            talkOn = false
+            talkOffAt = ProcessInfo.processInfo.systemUptime
+            let close = DispatchWorkItem { [weak self] in self?.closeSpeaker() }
+            speakerClose = close
+            q.asyncAfter(deadline: .now() + talkLingerSeconds, execute: close)
             report("speaker", .stopped)
         case .controlStart(let id):
             let inj = injector ?? platform.makeInjector()
@@ -427,6 +439,26 @@ final class HelperController {
         default:
             break
         }
+    }
+
+    private func openSpeaker(echoCancelled: Bool) {
+        closeSpeaker()
+        let sp = speaker ?? platform.makeSpeaker()
+        speaker = sp
+        let s = session
+        let outcome = sp.start(voiceProcessing: echoCancelled, onMic: echoCancelled ? { [weak self] samples, host in
+            if let s { self?.onMicSamples(samples, host, session: s, fromSpeaker: true) }
+        } : nil)
+        guard outcome != .failed else { return }
+        speakerOpen = outcome
+        speakerWantedEchoCancellation = echoCancelled
+        micFromSpeaker = outcome == .echoCancelled && s?.mic != nil
+    }
+
+    private func closeSpeaker() {
+        speakerClose?.cancel(); speakerClose = nil
+        if speakerOpen != nil { speaker?.stop() }
+        speakerOpen = nil; micFromSpeaker = false
     }
 
     // MARK: Gaze calibration (experimental, R44)

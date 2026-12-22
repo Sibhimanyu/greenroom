@@ -203,7 +203,7 @@ final class LabControlRoomModel: ObservableObject {
 
     private let router = LabMediaRouter()
     private let talkMic = LabTalkMic()
-    private let talkEncoder: LabTalkEncoder = LabOpusTalkEncoder()
+    private lazy var talk = LabTalkSender(mic: talkMic, encoder: LabOpusTalkEncoder())
     /// Greenroom's own power hold (App/Recording/StayAwake.swift) with Lab's reason: the Mac stays awake while a take runs.
     private let stayAwake = StayAwake(hold: StayAwake.Hold(
         begin: { ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleSystemSleepDisabled, .idleDisplaySleepDisabled],
@@ -247,7 +247,8 @@ final class LabControlRoomModel: ObservableObject {
                 DispatchQueue.main.async { tile?.canvas?.needsDisplay = true; if let c = tile?.canvas { c.window?.invalidateCursorRects(for: c) } }
             }
         }
-        talkMic.onBlock = { [weak self] samples, start in self?.talkBlock(samples, start: start) }
+        let router = router
+        talk.onVoice = { samples, start in router.recorder?.controlRoomAudio(samples, hostStart: start) }
         talkMic.onProblem = { [weak self] text in DispatchQueue.main.async { self?.notice = text } }
         reloadTakes()
         updateContext()
@@ -277,7 +278,7 @@ final class LabControlRoomModel: ObservableObject {
         for tile in tiles { connection(of: tile)?.send(.sessionStop); connection(of: tile)?.disconnect() }
         connected = []
         router.monitor.stop()
-        talkMic.end()
+        talk.end()
     }
 
     /// What a tile says about its device's agent. In a room the button is always faded: the device is in a session.
@@ -646,36 +647,20 @@ final class LabControlRoomModel: ObservableObject {
     func beginTalk(to target: String) {
         guard talkTarget == nil else { return }
         talkTarget = target
-        talkEncoder.reset()
+        var connections: [LabAgentConnection] = []
         for tile in tiles where target == LabEventRules.allTarget || tile.id == target {
-            if tile.isConnected { tile.talking = true; connection(of: tile)?.send(.talk(on: true)) }
+            if tile.isConnected, let c = connection(of: tile) { tile.talking = true; connections.append(c) }
         }
         log(LabEventRules.talk(true, target: target, at: nowMs()))
-        talkMic.begin()
+        talk.begin(to: connections)
     }
 
     func endTalk() {
         guard let target = talkTarget else { return }
         talkTarget = nil
-        for tile in tiles where tile.talking { tile.talking = false; connection(of: tile)?.send(.talk(on: false)) }
+        for tile in tiles where tile.talking { tile.talking = false }
         log(LabEventRules.talk(false, target: target, at: nowMs()))
-        talkMic.end()
-    }
-
-    /// The talk microphone's block, on its own queue: Opus packets (20 ms each) go to every device being talked to.
-    private nonisolated func talkBlock(_ samples: [Float], start: Double) {
-        let packets = talkEncoder.encode(samples, hostStart: start)
-        if !packets.isEmpty {
-            DispatchQueue.main.async { [weak self] in
-                MainActor.assumeIsolated {
-                    guard let self, self.talkTarget != nil else { return }
-                    for tile in self.tiles where tile.talking {
-                        for packet in packets { self.connection(of: tile)?.send(.talkAudio(packet)) }
-                    }
-                }
-            }
-        }
-        router.recorder?.controlRoomAudio(samples, hostStart: start)
+        talk.end()
     }
 
     // MARK: Commands (the Session menu, the keys and the buttons all come here)

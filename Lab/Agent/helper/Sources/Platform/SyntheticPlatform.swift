@@ -60,6 +60,7 @@ final class SyntheticPlatform: HelperPlatform {
     func makeInputLogger() -> InputLogging { SyntheticInputLogger() }
     func makeInjector() -> InputInjecting { SyntheticInjector() }
     func makeSpeaker() -> TalkPlaying { SyntheticSpeaker() }
+    func outputIsSilent() -> Bool { false }
     func needsEchoCancellation() -> Bool { false }
 }
 
@@ -208,9 +209,9 @@ private final class SyntheticInjector: InputInjecting {
 
 private final class SyntheticSpeaker: TalkPlaying {
     private let decoder = OpusPacketDecoder(channels: 1)
-    func start(voiceProcessing: Bool, onMic: (([Float], Double) -> Void)?) -> Bool {
+    func start(voiceProcessing: Bool, onMic: (([Float], Double) -> Void)?) -> TalkStart {
         SelftestReport.emit(["event": "speaker.start", "voiceProcessing": voiceProcessing])
-        return true
+        return voiceProcessing ? .echoCancelled : .plain
     }
     func play(opus packet: Data) {
         SelftestReport.emit(["event": "speaker.play", "bytes": packet.count, "decodedSamples": decoder?.decode(packet).count ?? -1])

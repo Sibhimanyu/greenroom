@@ -9,8 +9,8 @@ final class LabMachineRulesTests: XCTestCase {
     }
 
     func testOneWordPerCard() {
-        XCTAssertEqual(state().word, "Running")
-        XCTAssertEqual(state { $0.windowOpen = true }.word, "In use by you")
+        XCTAssertEqual(state().word, "Running", "a window that only watches leaves it Running")
+        XCTAssertEqual(state { $0.controlling = true }.word, "In use by you")
         XCTAssertEqual(state { $0.updateAvailable = true }.word, "Update available")
         XCTAssertEqual(state { $0.linked = false }.word, "Connecting")
         XCTAssertEqual(state { $0.reachable = false; $0.linked = false }.word, "Offline")
@@ -22,16 +22,16 @@ final class LabMachineRulesTests: XCTestCase {
     }
 
     func testTheOrderOfStates() {
-        XCTAssertEqual(state { $0.recordingMs = 1; $0.reachable = false; $0.windowOpen = true }.word, "Recording", "a take runs through a lost link")
-        XCTAssertEqual(state { $0.reachable = false; $0.permissionNotice = "x"; $0.windowOpen = true }.word, "Offline")
-        XCTAssertEqual(state { $0.permissionNotice = "x"; $0.windowOpen = true; $0.facts.locked = true }.word, "Setting up")
-        XCTAssertEqual(state { $0.facts.locked = true; $0.windowOpen = true }.word, "Locked")
-        XCTAssertEqual(state { $0.windowOpen = true; $0.updateAvailable = true }.word, "In use by you")
+        XCTAssertEqual(state { $0.recordingMs = 1; $0.reachable = false; $0.controlling = true }.word, "Recording", "a take runs through a lost link")
+        XCTAssertEqual(state { $0.reachable = false; $0.permissionNotice = "x"; $0.controlling = true }.word, "Offline")
+        XCTAssertEqual(state { $0.permissionNotice = "x"; $0.controlling = true; $0.facts.locked = true }.word, "Setting up")
+        XCTAssertEqual(state { $0.facts.locked = true; $0.controlling = true }.word, "Locked")
+        XCTAssertEqual(state { $0.controlling = true; $0.updateAvailable = true }.word, "In use by you")
     }
 
     func testDotsAndRanks() {
         XCTAssertEqual(state().dot, .running)
-        XCTAssertEqual(state { $0.windowOpen = true }.dot, .ring)
+        XCTAssertEqual(state { $0.controlling = true }.dot, .ring)
         XCTAssertEqual(state { $0.recordingMs = 0 }.dot, .recording)
         XCTAssertEqual(state { $0.reachable = false }.dot, .offline)
         XCTAssertLessThan(state { $0.recordingMs = 0 }.rank, state().rank)

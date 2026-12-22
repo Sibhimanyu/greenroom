@@ -77,25 +77,37 @@ struct LabMachinesView: View {
             Text("\(fleet.tiles.count) paired" + (recording > 0 ? " \u{00B7} \(recording) recording" : ""))
                 .font(.system(size: 12)).foregroundStyle(.secondary)
             Spacer()
-            Menu {
+            headerMenu("Group: \(model.arrangement.groupByRoom ? "Room" : "None")") {
                 Picker("Group", selection: $model.arrangement.groupByRoom) {
                     Text("None").tag(false)
                     Text("Room").tag(true)
                 }
                 .pickerStyle(.inline)
-            } label: { Text("Group: \(model.arrangement.groupByRoom ? "Room" : "None")") }
-                .menuStyle(.borderlessButton).fixedSize()
-            Menu {
+            }
+            headerMenu("Sort: \(model.arrangement.sort.title)") {
                 Picker("Sort", selection: $model.arrangement.sort) {
                     ForEach(LabSort.allCases) { Text($0.title).tag($0) }
                 }
                 .pickerStyle(.inline)
-            } label: { Text("Sort: \(model.arrangement.sort.title)") }
-                .menuStyle(.borderlessButton).fixedSize()
+            }
             GreenroomSegmented("Card size", selection: $model.arrangement.size, options: LabCardSize.allCases) { Text($0.letter) }
                 .fixedSize()
         }
         .padding(.horizontal, 20).padding(.top, 14).padding(.bottom, 4)
+    }
+
+    /// Neutral words with a chevron: the system's borderless menu takes the accent and reads as a link.
+    private func headerMenu<C: View>(_ title: String, @ViewBuilder content: () -> C) -> some View {
+        Menu(content: content) {
+            HStack(spacing: 4) {
+                Text(title)
+                Image(systemName: "chevron.down").font(.system(size: 8, weight: .semibold))
+            }
+            .font(.system(size: 12))
+            .foregroundStyle(.secondary)
+            .contentShape(Rectangle())
+        }
+        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
     }
 
     @ViewBuilder private var notices: some View {
@@ -145,7 +157,9 @@ struct LabMachinesView: View {
                 }
                 if shown.isEmpty { Text("No machine matches \u{201C}\(model.search)\u{201D}.").font(.callout).foregroundStyle(.secondary) }
             }
-            .padding(20).padding(.bottom, 60)
+            .padding(20)
+            // Room for what floats over the grid, so the last row can scroll clear of it.
+            .padding(.bottom, floatingClearance)
             // At least as tall as what is visible, so the space under the last row starts a box too.
             .frame(maxWidth: .infinity, minHeight: viewport.size.height, alignment: .topLeading)
             .contentShape(Rectangle())
@@ -198,9 +212,20 @@ struct LabMachinesView: View {
 
     // MARK: Floating: action bar, banner, undo
 
+    /// The machine offered for pairing. Not while machines are selected: the action bar has the bottom then.
+    private var offered: LabFoundDevice? {
+        guard model.selection.isEmpty else { return nil }
+        return hub.pairable.first { !model.dismissedPairing.contains($0.id) }
+    }
+
+    private var floatingClearance: CGFloat {
+        if !model.selection.isEmpty { return 84 }
+        return offered == nil ? 0 : 60
+    }
+
     private var floating: some View {
         VStack(spacing: 10) {
-            if let device = hub.pairable.first(where: { !model.dismissedPairing.contains($0.id) }) {
+            if let device = offered {
                 HStack(spacing: 10) {
                     LabStateDot(dot: .running)
                     Text("\(device.name) is ready to pair").font(.system(size: 13, weight: .semibold))
@@ -214,7 +239,7 @@ struct LabMachinesView: View {
             }
             if !model.selection.isEmpty { LabSelectionBar(model: model, fleet: fleet) }
         }
-        .padding(.bottom, fleet.state.isRunning ? 62 : 16)
+        .padding(.bottom, fleet.state.isRunning || fleet.state == .saving ? 62 : 16)
     }
 }
 
@@ -261,7 +286,8 @@ struct LabMachineCard: View {
             .padding(8)
             .contentShape(Rectangle())
         }
-        .greenroomTile(role: .choice(selected: selected), radius: 14)
+        // The tile style draws its checkmark under the picture, so the ring and the badge are drawn here.
+        .greenroomTile(role: .choice(selected: false), radius: 14)
         .overlay(alignment: .top) {
             preview(state)
                 .aspectRatio(16.0 / 10, contentMode: .fit)
@@ -270,11 +296,12 @@ struct LabMachineCard: View {
                 .padding(8)
         }
         .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
-            .strokeBorder(Brand.green, lineWidth: state == .inUse ? 1.5 : 0).allowsHitTesting(false))
+            .strokeBorder(Brand.green, lineWidth: selected ? 2 : state == .inUse ? 1.5 : 0).allowsHitTesting(false))
         .onHover { hovering = $0 }
         .contextMenu { LabMachineMenu(model: model, fleet: fleet, tile: tile, rename: rename, remove: remove, tagRoom: tagRoom) }
         .task(id: tile.id) { thumbnail = LabThumbnailStore.shared.image(for: tile.id) }
         .accessibilityElement(children: .contain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityLabel("\(tile.label), \(state.word)")
         .accessibilityHint("Double-click to open its window. Command-click to select.")
         .accessibilityAction(named: "Open") { openWindow.machine(tile.id, model: model) }
@@ -302,11 +329,19 @@ struct LabMachineCard: View {
                 }
             case .asleep:
                 veil("moon") {
-                    Button("Wake") {}.controlSize(.small).unavailable(because: LabAgentNeeds.reason)
+                    Button {} label: {
+                        Text("Wake").font(.system(size: 11.5, weight: .semibold)).foregroundStyle(.white)
+                            .padding(.horizontal, 12).padding(.vertical, 4)
+                            .background(Brand.buttonFill, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    }
+                    .buttonStyle(LabUndimmedButtonStyle()).unavailable(because: LabAgentNeeds.reason)
                     Text("Wake may not work on this network").font(.system(size: 10.5)).foregroundStyle(.white.opacity(0.6))
                 }
             case .locked:
-                veil("lock") { Text("Screen is locked").font(.system(size: 12, weight: .semibold)).foregroundStyle(.white) }
+                veil("lock") {
+                    Text("Screen is locked").font(.system(size: 12, weight: .semibold)).foregroundStyle(.white)
+                    Text("Control resumes on unlock").font(.system(size: 10.5)).foregroundStyle(.white.opacity(0.6))
+                }
             case .settingUp(let notice):
                 veil("exclamationmark.triangle", tint: .labAmber) {
                     Text(notice).font(.system(size: 11)).foregroundStyle(.white.opacity(0.85)).multilineTextAlignment(.center)
@@ -319,7 +354,11 @@ struct LabMachineCard: View {
             }
         }
         .overlay(alignment: .topLeading) {
-            if case .recording(let ms) = state { LabRecPill(ms: ms, paused: fleet.state == .paused).padding(8) }
+            HStack(spacing: 6) {
+                if !model.selection.isEmpty { LabSelectionBadge(selected: selected) }
+                if case .recording(let ms) = state { LabRecPill(ms: ms, paused: fleet.state == .paused) }
+            }
+            .padding(8)
         }
         .overlay(alignment: .topTrailing) {
             if hovering {
@@ -361,6 +400,7 @@ struct LabMachineCard: View {
 
     private var quickActions: some View {
         let away = tile.isConnected ? nil : "\(tile.label) is not connected."
+        let shape = RoundedRectangle(cornerRadius: 11, style: .continuous)
         return HStack(spacing: 2) {
             quick("Open", "macwindow", reason: nil) { openWindow.machine(tile.id, model: model) }
             quick("Control", "cursorarrow", reason: away) { openWindow.machine(tile.id, control: true, model: model) }
@@ -369,17 +409,24 @@ struct LabMachineCard: View {
                 fleet.setMuted(!tile.muted, on: tile)
             }
         }
-        .padding(.horizontal, 6).padding(.vertical, 3)
-        .greenroomGlass(in: Capsule(), interactive: true)
+        .padding(4)
+        .greenroomGlass(in: shape, interactive: true)
     }
 
     private func quick(_ title: String, _ symbol: String, reason: String?, action: @escaping () -> Void) -> some View {
         Button(action: action) { quickLabel(title, symbol) }.buttonStyle(.plain).unavailable(because: reason).help(reason ?? title)
     }
 
+    /// Icon over word, so four fit side by side; on small cards the icon alone (the tooltip has the word).
     private func quickLabel(_ title: String, _ symbol: String) -> some View {
-        Label(title, systemImage: symbol).font(.system(size: 11, weight: .medium)).lineLimit(1)
-            .padding(.horizontal, 6).padding(.vertical, 3).contentShape(Rectangle())
+        VStack(spacing: 2) {
+            Image(systemName: symbol).font(.system(size: 13)).frame(height: 16)
+            if model.arrangement.size != .small { Text(title).font(.system(size: 10, weight: .medium)).lineLimit(1) }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 4).contentShape(Rectangle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(title)
     }
 
     // MARK: Words
@@ -400,7 +447,7 @@ struct LabMachineCard: View {
                     .foregroundStyle(state.dot == .warning ? AnyShapeStyle(Color.labAmberText) : state.dot == .recording ? AnyShapeStyle(Color.red) : AnyShapeStyle(.secondary))
             }
             Text(model.isEmpty ? " " : model).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
-            Text(line.isEmpty ? " " : line).font(.system(size: 11, design: .monospaced)).foregroundStyle(.tertiary).lineLimit(1)
+            Text(line.isEmpty ? " " : line).font(.system(size: 11, design: .monospaced)).foregroundStyle(.secondary).lineLimit(1)
             if case .updating = hub.updateDisplay(for: tile.id) {
                 LabUpdateRow(display: hub.updateDisplay(for: tile.id), deviceName: tile.label, compact: true)
             } else if case .failed = hub.updateDisplay(for: tile.id) {
@@ -416,6 +463,29 @@ struct LabMachineCard: View {
 
 extension String {
     var capitalizedFirst: String { prefix(1).uppercased() + dropFirst() }
+}
+
+/// The label as drawn: `.plain` dims a disabled button by itself, which on top of the unavailable dimming left
+/// a filled button on black almost invisible.
+private struct LabUndimmedButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View { configuration.label }
+}
+
+/// The tick on a card's picture while machines are selected: filled on the chosen ones, an empty circle on the rest.
+private struct LabSelectionBadge: View {
+    let selected: Bool
+
+    var body: some View {
+        ZStack {
+            Circle().fill(selected ? Brand.green : Color.black.opacity(0.4))
+            Circle().strokeBorder(Color.white, lineWidth: 1.5)
+            if selected { Image(systemName: "checkmark").font(.system(size: 10, weight: .heavy)).foregroundStyle(.white) }
+        }
+        .frame(width: 20, height: 20)
+        .shadow(color: .black.opacity(0.35), radius: 2, y: 1)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
 }
 
 /// "● REC 04:12" over a recorded picture.
@@ -553,8 +623,8 @@ struct LabSelectionBar: View {
         let ids = tiles.map(\.id)
         let connected = tiles.filter(\.isConnected)
         let none = connected.isEmpty ? "None of the selected machines is connected." : nil
-        HStack(spacing: 12) {
-            Text("\(ids.count) selected").font(.system(size: 13, weight: .bold))
+        HStack(spacing: 4) {
+            Text("\(ids.count) selected").font(.system(size: 12.5, weight: .bold)).padding(.leading, 8).padding(.trailing, 12)
             item("Record", "record.circle", reason: fleet.recordBlockReason(ids)) { model.record(ids) }
             LabHoldToTalk(fleet: fleet, ids: ids, reason: none) { label("Talk to all", "mic") }
             item("Volume", "speaker.wave.2", reason: connected.contains { $0.levels?.volume != nil } ? nil : LabLevelRules.noVolume) { showing = .volume }
@@ -565,14 +635,21 @@ struct LabSelectionBar: View {
             item("Lock", "lock", reason: LabAgentNeeds.reason) {}
             item("Restart", "arrow.clockwise", reason: LabAgentNeeds.reason) {}
         }
-        .padding(.horizontal, 16).padding(.vertical, 9)
-        .greenroomGlass(in: Capsule())
+        .padding(8)
+        .greenroomGlass(in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Actions for \(ids.count) selected machines")
     }
 
     private func label(_ title: String, _ symbol: String) -> some View {
-        Label(title, systemImage: symbol).font(.system(size: 12, weight: .medium)).lineLimit(1).contentShape(Rectangle())
+        VStack(spacing: 3) {
+            Image(systemName: symbol).font(.system(size: 15)).frame(height: 18)
+            Text(title).font(.system(size: 11, weight: .medium)).lineLimit(1)
+        }
+        .frame(minWidth: 44)
+        .padding(.horizontal, 8).padding(.vertical, 4).contentShape(Rectangle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(title)
     }
 
     private func item(_ title: String, _ symbol: String, reason: String?, action: @escaping () -> Void) -> some View {

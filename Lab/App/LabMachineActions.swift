@@ -17,7 +17,7 @@ extension LabModel {
         i.reachable = status?.reachable ?? false
         i.linked = tile.isConnected
         i.recordingMs = tile.recorded ? fleet.clockMs : nil
-        i.windowOpen = fleet.openWindows.contains(tile.id)
+        i.controlling = tile.inControl || tile.controlPending
         i.facts = tile.facts
         i.permissionNotice = hub.permissionNotice(for: tile.id)
         i.problem = tile.problem

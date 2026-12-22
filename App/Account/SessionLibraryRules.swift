@@ -92,6 +92,16 @@ enum SessionLibraryRules {
         var endMs: Int?
         /// The kind's own fields as JSON text (`{from, text}`, `{emoji, sec, n}`, `{id, at}`).
         var dataJSON: String
+        /// The account that queued it (AM3). Nil: from before stamps.
+        var owner: String? = nil
+    }
+
+    static func stamped(_ items: [Item], owner: String) -> [Item] {
+        items.map { var i = $0; if i.owner == nil { i.owner = owner }; return i }
+    }
+
+    static func next(_ items: [Item], account: String?) -> Item? {
+        items.first { AccountRules.mayRun(owner: $0.owner, current: account) }
     }
 
     /// The most the outbox keeps (a long meeting's chat); the oldest go first.
@@ -195,6 +205,14 @@ enum SessionLibraryRules {
         /// Kept so a session added later still lands on its scheduled row (nil for an unscheduled one).
         var session: String? = nil
         var zoomMeetingId: String? = nil
+        /// Who was signed in when it was made; nil when nobody was (offered to whoever signs in).
+        var owner: String? = nil
+    }
+
+    /// The waiting sessions this account may be asked about.
+    static func offered(_ queue: [Pending], account: String?) -> [Pending] {
+        guard let account else { return [] }
+        return queue.filter { $0.owner == nil || $0.owner == account }
     }
 
     static func queueAdding(_ queue: [Pending], _ p: Pending) -> [Pending] {
@@ -266,15 +284,23 @@ enum SessionLibraryRules {
     /// A folder on this Mac: its row link, and the end of its last take when a media file says so.
     struct FolderFacts: Equatable { var path: String; var linkID: String?; var lastTakeEnd: Date? }
     struct Orphan: Equatable { var id: String; var ended: Date? }
+    /// A take's file is only believed as a lost session's end within this long of its start: a video made in the folder later is not the session.
+    static let lostRepairSpan: TimeInterval = 12 * 3600
 
     /// The rows to close at launch and at sign-in: mine, still open in the account (live or "not ended"), tied to a folder on this Mac, and not the session
     /// running now (`runningPaths`; nothing else is "running" at launch). The end is the folder's last take end when known; never before the row's start.
     static func orphans(rows: [AccountRules.Row], folders: [FolderFacts], runningPaths: Set<String>, sessionRunning: Bool) -> [Orphan] {
         guard !sessionRunning else { return [] }
         var out: [Orphan] = []
-        for row in rows where row.mine && row.ended == nil && !row.endedUnexpectedly && (row.isOpen || row.notEnded) {
+        for row in rows where row.mine {
             guard let f = folders.first(where: { $0.linkID == row.id }), !runningPaths.contains(f.path) else { continue }
-            out.append(Orphan(id: row.id, ended: f.lastTakeEnd.map { max($0, row.started) }))
+            if row.ended == nil && !row.endedUnexpectedly && (row.isOpen || row.notEnded) {
+                out.append(Orphan(id: row.id, ended: f.lastTakeEnd.map { max($0, row.started) }))
+            } else if row.endedUnexpectedly, let closed = row.ended, let real = f.lastTakeEnd,
+                      real.timeIntervalSince(closed) > 1, real.timeIntervalSince(row.started) <= lostRepairSpan {
+                // AM6: the server closed it as lost, at the last thing it heard. This Mac kept recording longer: the real end is sent.
+                out.append(Orphan(id: row.id, ended: real))
+            }
         }
         return out
     }

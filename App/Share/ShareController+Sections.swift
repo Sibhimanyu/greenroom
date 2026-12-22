@@ -20,7 +20,8 @@ extension ShareController {
     /// Asks for wanted clips of every session of this Mac and queues the ones it can cut. Quiet when signed out, offline or nothing is wanted.
     func pollSectionClips() async {
         guard AccountStore.shared.isSignedIn else { return }
-        for r in records {
+        for r in records where AccountRules.visible(owner: r.ownerID, current: AccountStore.shared.owner?.id) {
+            guard AccountStore.shared.owner != nil else { return }
             guard let sid = r.sessionID, FileManager.default.fileExists(atPath: r.folderPath) else { continue }
             guard let wanted = try? await carrier.wantedClips(sessionID: sid), !wanted.isEmpty else { continue }
             let active = Set(clipTasks.keys)
@@ -44,6 +45,7 @@ extension ShareController {
         let id = SectionClipRules.jobID(folder: folder, sectionID: want.sectionID)
         let ctl = TransferControl()
         let clipper = SectionClipper(client: client, service: carrier)
+        let asker = AccountStore.shared.owner?.id
         let task = Task { [weak self] in
             defer { Task { @MainActor in self?.clipTasks[id] = nil } }
             do {
@@ -61,7 +63,7 @@ extension ShareController {
                 await MainActor.run {
                     if ShareConnectRules.interruptedByConnection(problem) {
                         // WorkDrive ran out (or is not connected): ask for it, then make the clip again by itself (CM21).
-                        self?.clipsWaiting.append((want, sessionID, folder))
+                        self?.clipsWaiting.append((want, sessionID, folder, asker))
                         self?.note(problem, askToast: "Connect WorkDrive to finish preparing \u{201C}\(want.name)\u{201D}. It carries on when you do.")
                     }
                     JobCenter.shared.fail(id, reason: problem.message, network: problem == .noNetwork)

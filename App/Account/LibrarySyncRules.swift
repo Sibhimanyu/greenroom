@@ -88,6 +88,18 @@ enum LibrarySyncRules {
         var id: String
         var title: String?
         var baseRev: Int?
+        /// The account that queued it (AM3). Nil: from before stamps, or queued before any account was known.
+        var owner: String? = nil
+    }
+
+    /// Items with no owner become this account's: done the first time the signed-in account is known.
+    static func stamped(_ box: [OutboxItem], owner: String) -> [OutboxItem] {
+        box.map { var i = $0; if i.owner == nil { i.owner = owner }; return i }
+    }
+
+    /// The write to send next: the oldest of this account's. Other accounts' stay where they are.
+    static func next(_ box: [OutboxItem], account: String?) -> OutboxItem? {
+        box.first { AccountRules.mayRun(owner: $0.owner, current: account) }
     }
 
     static func rename(cid: String, id: String, title: String, baseRev: Int?) -> OutboxItem { OutboxItem(cid: cid, op: .rename, id: id, title: title, baseRev: baseRev) }
@@ -96,19 +108,21 @@ enum LibrarySyncRules {
     /// renames pointless. A trash and a restore of the same session that both still wait cancel each other.
     static func enqueue(_ box: [OutboxItem], _ new: OutboxItem) -> [OutboxItem] {
         var out = box
+        // Only the same account's writes merge with or cancel each other.
+        func same(_ i: OutboxItem, _ op: Op) -> Bool { i.op == op && i.id == new.id && i.owner == new.owner }
         switch new.op {
         case .rename:
-            if let i = out.firstIndex(where: { $0.op == .rename && $0.id == new.id }) {
+            if let i = out.firstIndex(where: { same($0, .rename) }) {
                 var merged = new; merged.baseRev = out[i].baseRev
                 out[i] = merged
             } else { out.append(new) }
         case .trash:
-            if out.contains(where: { $0.op == .restore && $0.id == new.id }) { return out.filter { !($0.op == .restore && $0.id == new.id) } }
-            out.removeAll { $0.op == .rename && $0.id == new.id }
-            if !out.contains(where: { $0.op == .trash && $0.id == new.id }) { out.append(new) }
+            if out.contains(where: { same($0, .restore) }) { return out.filter { !same($0, .restore) } }
+            out.removeAll { same($0, .rename) }
+            if !out.contains(where: { same($0, .trash) }) { out.append(new) }
         case .restore:
-            if out.contains(where: { $0.op == .trash && $0.id == new.id }) { return out.filter { !($0.op == .trash && $0.id == new.id) } }
-            if !out.contains(where: { $0.op == .restore && $0.id == new.id }) { out.append(new) }
+            if out.contains(where: { same($0, .trash) }) { return out.filter { !same($0, .trash) } }
+            if !out.contains(where: { same($0, .restore) }) { out.append(new) }
         }
         return out
     }

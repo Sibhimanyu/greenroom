@@ -145,10 +145,17 @@ enum YouTubeServerRules {
         list.first { $0.id == defaultID } ?? list.first { !$0.needsReconnect } ?? list.first
     }
 
-    /// The channel an upload, rename or delete uses: the one asked for when it is still connected, else the default.
+    /// The channel an upload, rename or delete uses. A named channel is that one or none: never another in its place
+    /// (account-safety.md AM1). No name (old records, or "legacy" from the 1.16 sign-in) is the default.
     static func resolved(requested: String?, in list: [YouTubeConnectedChannel], defaultID: String) -> YouTubeConnectedChannel? {
-        if let requested, !requested.isEmpty, let hit = list.first(where: { $0.id == requested }) { return hit }
+        if let requested, !requested.isEmpty, requested != "legacy" { return list.first { $0.id == requested } }
         return defaultChannel(in: list, defaultID: defaultID)
+    }
+
+    /// The request names a channel that is not connected.
+    static func isMissing(requested: String?, in list: [YouTubeConnectedChannel]) -> Bool {
+        guard let requested, !requested.isEmpty, requested != "legacy" else { return false }
+        return !list.contains { $0.id == requested }
     }
 
     /// The upload sheet starts on the default channel that can take an upload.

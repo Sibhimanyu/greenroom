@@ -37,6 +37,16 @@ struct CloudCardSection: View {
                           needsSignIn: !account.isSignedIn,
                           needsConnect: account.isSignedIn && share.connection != .connecting && !share.isConnected && share.connection != .notSetUp,
                           signIn: { account.signIn() }, connect: { share.connectWorkDrive() })
+            // What another account left queued here (account-safety.md AM2): it waits for them, or goes.
+            if let line = share.waitingLine(forFolder: folderPath) {
+                HStack(spacing: 8) {
+                    Text(line).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                    Button("Remove") { share.removeWaiting(folder: folderPath) }
+                        .controlSize(.small)
+                        .help("Forget what is waiting to upload. The session on this Mac stays.")
+                }
+            }
             VersionsSection(folderPath: folderPath, takeURL: takeURL, watching: watchingVersion, status: s, actions: actions)
             if let id = share.libraryRowSessionID(forFolder: folderPath) {
                 RendersSection(sessionID: id)

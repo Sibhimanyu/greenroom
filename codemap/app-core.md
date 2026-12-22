@@ -178,5 +178,7 @@ Library sync (Phase C, `docs/specs/session-ledger.md` L25): `App/Account/Library
 
 Own-app key sharing consent is per service, remembered by `ConnectionsStore` and changeable in Settings > Connections; `ConnectionsRules` gates every push. See upgrade-from-1-16 U2.
 
+Whose queued work it is (accounts.md A12): the pure rules are on `AccountRules` (`Owner`, `mayRun`, `waits`, `dropsOnRefusal`, `keepToken`), tested in `Tests/AccountSafetyTests.swift`. `AccountStore.owner` is the signed-in account by server id (`queueOwner` for stamping); `LibrarySyncRules.next` / `SessionLibraryRules.next` pick what may be replayed; `ConnectionsRules.assignOwnAppValues` moved the per-Mac own-app keys to per-account ones.
+
 The 1.16 YouTube desktop token remains usable via `YouTubeConnectionStore` and its old Google desktop client until an account channel is connected (upgrade-from-1-16 U1).
 - Mandatory-update work in progress: `GreenroomServerVersion` in `App/Account/ServiceClient.swift` sets the service header; `App/MandatoryUpdateScreen.swift` shows the blocking update window and rechecks on activation. See `docs/specs/update-gate.md` before continuing.

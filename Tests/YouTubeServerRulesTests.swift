@@ -148,7 +148,14 @@ final class YouTubeServerRulesTests: XCTestCase {
     func testAnUploadUsesTheAskedForChannelElseTheDefault() {
         let list = [ch("A"), ch("B")]
         XCTAssertEqual(R.resolved(requested: "B", in: list, defaultID: "A")?.id, "B")
-        XCTAssertEqual(R.resolved(requested: "gone", in: list, defaultID: "B")?.id, "B")
+        XCTAssertNil(R.resolved(requested: "gone", in: list, defaultID: "B"), "a missing channel is never replaced by the default")
+        XCTAssertTrue(R.isMissing(requested: "gone", in: list))
+        XCTAssertFalse(R.isMissing(requested: "", in: list))
+        XCTAssertFalse(R.isMissing(requested: nil, in: []))
+        XCTAssertEqual(R.resolved(requested: "legacy", in: list, defaultID: "B")?.id, "B")
+        let missing = YouTubeErrorRules.channelMissing("Acme Talks")
+        XCTAssertTrue(missing.detail.hasPrefix("Acme Talks isn"))
+        XCTAssertEqual(missing.actions, [.connect, .chooseChannel, .openStudio])
         XCTAssertEqual(R.resolved(requested: nil, in: list, defaultID: "")?.id, "A")
         XCTAssertEqual(R.resolved(requested: "", in: list, defaultID: "B")?.id, "B")
     }

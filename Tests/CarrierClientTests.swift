@@ -48,6 +48,16 @@ final class CarrierClientTests: XCTestCase {
         XCTAssertEqual(t.requests[0].value(forHTTPHeaderField: "Authorization"), "Bearer T")
     }
 
+    func testAWorkDriveTokenIsForgottenWhenTheAccountChanges() async throws {
+        let t = ScriptedTransport()
+        t.answers = [(200, #"{"accessToken":"A","expiresIn":3600,"dc":"in"}"#), (200, #"{"accessToken":"B","expiresIn":3600,"dc":"in"}"#)]
+        let c = make(t)
+        let first = try await c.accessToken()
+        await c.forgetToken()
+        let second = try await c.accessToken()
+        XCTAssertEqual([first.token, second.token], ["A", "B"])
+    }
+
     func testNotConnectedAndNotSetUpReadPlainlyAndAreNotCached() async throws {
         let t = ScriptedTransport()
         t.answers = [(409, #"{"code":"not_connected","error":"x"}"#), (503, #"{"code":"not_configured","error":"y"}"#), (200, #"{"accessToken":"A","expiresIn":60,"dc":"us"}"#)]

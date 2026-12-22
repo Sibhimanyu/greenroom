@@ -70,7 +70,12 @@ final class CarrierClient: ZohoTokenProviding, PackageService, PackageSource, Di
     /// How many token requests went out (the tests check single flight).
     var tokenRequests: Int { get async { await tokens.requests } }
 
+    /// The Greenroom account changed: a WorkDrive token of the last one is never used for the next.
+    func forgetToken() async { await tokens.clear() }
+
     private actor TokenCache {
+        /// Bumped by `clear`, so a fetch that was already out is not kept.
+        private var era = 0
         private var current: CarrierToken?
         private var inFlight: Task<CarrierToken, Error>?
         private(set) var requests = 0
@@ -81,18 +86,19 @@ final class CarrierClient: ZohoTokenProviding, PackageService, PackageSource, Di
             requests += 1
             let task = Task { try await fetch() }
             inFlight = task
-            defer { inFlight = nil }
+            let mine = era
+            defer { if era == mine { inFlight = nil } }
             do {
                 let t = try await task.value
-                current = t
+                if era == mine { current = t }
                 return t
             } catch {
-                current = nil
+                if era == mine { current = nil }
                 throw error
             }
         }
 
-        func clear() { current = nil }
+        func clear() { era += 1; current = nil; inFlight = nil }
     }
 
     // MARK: PackageService

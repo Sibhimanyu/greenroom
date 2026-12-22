@@ -110,6 +110,7 @@ enum SettingsCatalog {
         excluded("zoomSDKAppID", .unset, "The Marketplace app ID the Zoom window last saw for the Meeting app; it only builds links on this Mac."),
         excluded("zoomS2SAppID", .unset, "The Marketplace app ID the Zoom window last saw for the Hosting app; it only builds links on this Mac."),
         excluded("zoomRefusedAccountIDs", .string(""), "Zoom accounts that Zoom refused on this Mac's sign-in; learned per Mac."),
+        excluded("greenroomAccountOwner", .unset, "The id and email of the Greenroom account last signed in here, so queued uploads stay with it; the sign-in does not travel."),
         excluded("zoomPrefersSignIn", .bool(false), "Picks between this Mac's Zoom sign-in and the pasted apps; the sign-in does not travel, so neither does the choice."),
         travels("youtubeClientSecret", .string("")),
         excluded("sectionsAutoStart", .bool(true), "New section when the presenter changes: a switch on the Stage console that follows the Stage sessions run from this Mac."),

@@ -32,19 +32,25 @@ final class ConnectionsStore: ObservableObject {
     /// When a person last edited each service's own-app fields on this Mac (ms). A removal on the account newer than this clears
     /// the Mac; fields are only sent up after an edit here (ConnectionsRules.decidePull).
     private let defaults = UserDefaults.standard
-    private func editedAt(_ s: ConnectionsRules.Service) -> Double? { defaults.object(forKey: "connections.ownAppEditedAt.\(s.rawValue)") as? Double }
-    private func markEdited(_ s: ConnectionsRules.Service, _ at: Double?) { defaults.set(at, forKey: "connections.ownAppEditedAt.\(s.rawValue)") }
+    private var account: String? { AccountStore.shared.owner?.id }
+    private func editedAt(_ s: ConnectionsRules.Service) -> Double? {
+        account.flatMap { defaults.object(forKey: ConnectionsRules.editedAtKey(s, account: $0)) as? Double }
+    }
+    private func markEdited(_ s: ConnectionsRules.Service, _ at: Double?) {
+        if let account { defaults.set(at, forKey: ConnectionsRules.editedAtKey(s, account: account)) }
+    }
     func keySharing(_ s: ConnectionsRules.Service) -> ConnectionsRules.KeySharing? {
-        defaults.string(forKey: "connections.keySharing.\(s.rawValue)").flatMap(ConnectionsRules.KeySharing.init(rawValue:))
+        account.flatMap { defaults.string(forKey: ConnectionsRules.keySharingKey(s, account: $0)) }.flatMap(ConnectionsRules.KeySharing.init(rawValue:))
     }
     func setKeySharing(_ choice: ConnectionsRules.KeySharing, for s: ConnectionsRules.Service) {
-        defaults.set(choice.rawValue, forKey: "connections.keySharing.\(s.rawValue)")
+        guard let account else { return }
+        defaults.set(choice.rawValue, forKey: ConnectionsRules.keySharingKey(s, account: account))
         objectWillChange.send()
         if choice == .account { Task { await sync() } }
     }
     private var askingKeySharing = Set<ConnectionsRules.Service>()
     private func askKeySharingIfNeeded(_ s: ConnectionsRules.Service) {
-        guard !askingKeySharing.contains(s), ConnectionsRules.askToShareKeys(choice: keySharing(s), hasLocalKeys: localSet(s), signedIn: AccountStore.shared.isSignedIn) else { return }
+        guard !askingKeySharing.contains(s), ConnectionsRules.askToShareKeys(choice: keySharing(s), hasLocalKeys: localSet(s), signedIn: account != nil) else { return }
         askingKeySharing.insert(s)
         defer { askingKeySharing.remove(s) }
         let alert = NSAlert()
@@ -66,6 +72,8 @@ final class ConnectionsStore: ObservableObject {
         guard self.coordinator == nil else { return }
         self.coordinator = coordinator
         startPresenceTimer()
+        // Signed out at the first launch of this build: nothing says whose the old per-Mac values were.
+        if AccountStore.shared.token == nil { ConnectionsRules.assignOwnAppValues(defaults, to: nil) }
         // The publishers fire before the property changes: read one hop later.
         let changes: [AnyPublisher<Void, Never>] = [
             coordinator.$sdkClientID.map { _ in () }.eraseToAnyPublisher(),
@@ -94,13 +102,16 @@ final class ConnectionsStore: ObservableObject {
         coordinator.objectWillChange.debounce(for: .seconds(3), scheduler: DispatchQueue.main)
             .sink { [weak self] _ in Task { await self?.reportZoomPresence() } }
             .store(in: &bag)
-        AccountStore.shared.$state
-            .map { $0.isSignedInState }
+        AccountStore.shared.$owner
+            .map { $0?.id }
             .removeDuplicates()
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] signedIn in
+            .sink { [weak self] id in
                 guard let self else { return }
-                if signedIn { Task { await self.sync() } } else { self.reset() }
+                reset()
+                guard let id else { return }
+                ConnectionsRules.assignOwnAppValues(defaults, to: id)
+                Task { await self.sync() }
             }
             .store(in: &bag)
     }
@@ -153,12 +164,14 @@ final class ConnectionsStore: ObservableObject {
 
     /// Sign-in and launch: pull the account's own apps and decide per service.
     func sync() async {
-        guard AccountStore.shared.isSignedIn, coordinator != nil, !syncing else { return }
+        guard AccountStore.shared.isSignedIn, let account, coordinator != nil, !syncing else { return }
         syncing = true; defer { syncing = false }
         await refresh()
         await reportZoomPresence()
         guard let (d, st) = await call("/api/account/connections/own-app"), let pulled = ConnectionsRules.decodePulled(d, status: st) else { return }
         for (s, copy) in pulled {
+            // The account changed while this was out: the answer is about someone else.
+            guard self.account == account else { return }
             askKeySharingIfNeeded(s)
             let server = copy.fields
             serverCopy[s] = server
@@ -232,6 +245,7 @@ final class ConnectionsStore: ObservableObject {
     }
 
     private func save(_ s: ConnectionsRules.Service, _ f: ConnectionsRules.Fields) async {
+        // Nothing is uploaded before the account is known and has answered (AM4).
         guard ConnectionsRules.mayPushKeys(keySharing(s)) else { return }
         let n = ConnectionsRules.normalized(f, s)
         guard let (_, st) = await call("/api/account/connections/\(s.rawValue)/own-app", method: "POST", json: ConnectionsRules.pushBody(n, s)) else {
@@ -276,6 +290,4 @@ final class ConnectionsStore: ObservableObject {
     }
 }
 
-private extension AccountStore.State {
-    var isSignedInState: Bool { if case .signedIn = self { return true }; return false }
-}
+

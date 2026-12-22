@@ -41,6 +41,15 @@ final class SessionLibrary: ObservableObject {
     private var reactions = SessionLibraryRules.ReactionCounter()
     private var flushing = Set<String>()
     private var discards: [String] = []
+    private var discardOwners: [String: String] = [:]
+    /// Who was signed in when the running session began.
+    private var sessionOwner: String?
+
+    /// The waiting sessions the signed-in account is asked about.
+    var offered: [SessionLibraryRules.Pending] { SessionLibraryRules.offered(pending, account: AccountStore.shared.owner?.id) }
+
+    /// Signed out: nothing queued is lost, the sheet just closes.
+    func accountLeft() { sheetUp = false }
 
     private var queueURL: URL { Self.supportFolder.appendingPathComponent("library-queue.json") }
 
@@ -53,6 +62,7 @@ final class SessionLibrary: ObservableObject {
     func sessionBegan(folder: URL, mode: SessionLibraryRules.Mode, typedTitle: String?, startedAt: Date, makesRow: Bool = true) {
         self.folder = folder; self.mode = mode; self.startedAt = startedAt; takes = 0
         reactions = SessionLibraryRules.ReactionCounter()
+        sessionOwner = AccountStore.shared.isSignedIn ? AccountStore.shared.owner?.id : nil
         scheduledID = nil; zoomID = nil
         if mode == .meeting {   // a Stage's chosen session goes with its room save (QuestionsService)
             scheduledID = CrewInviteClient.shared.takeChosen()
@@ -102,7 +112,7 @@ final class SessionLibrary: ObservableObject {
 
     private func enqueue(folder: URL, key: String, title: String) {
         guard FileManager.default.fileExists(atPath: folder.path) else { return }
-        pending = SessionLibraryRules.queueAdding(pending, .init(path: folder.path, key: key, title: title, started: startedAt, ended: nil, mode: mode.rawValue, session: scheduledID, zoomMeetingId: zoomID))
+        pending = SessionLibraryRules.queueAdding(pending, .init(path: folder.path, key: key, title: title, started: startedAt, ended: nil, mode: mode.rawValue, session: scheduledID, zoomMeetingId: zoomID, owner: sessionOwner))
         saveQueue()
     }
 
@@ -114,15 +124,18 @@ final class SessionLibrary: ObservableObject {
         let started = self.folder == folder ? startedAt : ((try? folder.resourceValues(forKeys: [.creationDateKey]))?.creationDate ?? ended)
         let heading = meta.title ?? title
         let session = self.folder == folder ? scheduledID : nil, zoom = self.folder == folder ? zoomID : nil
+        let owner = self.folder == folder ? sessionOwner : pending.first { $0.path == folder.path }?.owner
         if self.folder == folder { self.folder = nil }
         flush(folder)
         // A room's End session is saved with the room (`QuestionsService.closeSession`); one that never got its row is queued like the rest.
         if m == .stage, meta.library != nil { return }
         Task {
             if meta.library != nil {
+                // Another account signed in during the session: its row is closed when the owner is back (closeOrphans).
+                if AccountRules.waits(owner: owner, current: AccountStore.shared.owner?.id) { return }
                 _ = await LibraryClient.shared.makeRow(key: CarrierRules.packageKey(folderName: folder.lastPathComponent), title: heading, started: started, ended: ended, mode: m, session: session, zoomMeetingId: zoom)
             } else if meta.localOnly != true {
-                pending = SessionLibraryRules.queueAdding(pending, .init(path: folder.path, key: CarrierRules.packageKey(folderName: folder.lastPathComponent), title: heading, started: started, ended: ended, mode: m.rawValue, session: session, zoomMeetingId: zoom))
+                pending = SessionLibraryRules.queueAdding(pending, .init(path: folder.path, key: CarrierRules.packageKey(folderName: folder.lastPathComponent), title: heading, started: started, ended: ended, mode: m.rawValue, session: session, zoomMeetingId: zoom, owner: owner))
                 saveQueue()
             }
         }
@@ -134,7 +147,11 @@ final class SessionLibrary: ObservableObject {
         pending = SessionLibraryRules.queueRemoving(pending, paths: [path]); saveQueue()
         guard let link else { return }
         Task {
-            if await !LibraryClient.shared.discardRow(id: link.id) { self.discards.append(link.id); self.saveQueue() }
+            if await !LibraryClient.shared.discardRow(id: link.id) {
+                self.discards.append(link.id)
+                self.discardOwners[link.id] = AccountStore.shared.queueOwner?.id
+                self.saveQueue()
+            }
         }
     }
 
@@ -178,27 +195,36 @@ final class SessionLibrary: ObservableObject {
         else { try? d.write(to: url, options: .atomic) }
     }
 
-    private func send(_ item: SessionLibraryRules.Item, folder: URL) {
+    private func send(_ new: SessionLibraryRules.Item, folder: URL) {
+        var item = new
+        item.owner = AccountStore.shared.queueOwner?.id
         append(line: Data(SessionLibraryRules.encodeOutbox([item]).trimmingCharacters(in: .newlines).utf8), named: Self.outboxName, in: folder)
         flush(folder)
     }
 
-    /// Sends what waits in a folder's outbox, oldest first; the first that does not get through stops the line (the next call tries it again).
+    /// Sends what waits in a folder's outbox for this account, oldest first; the first that does not get through stops the line (the next call tries it again).
     func flush(_ folder: URL) {
-        guard AccountStore.shared.isSignedIn, !flushing.contains(folder.path),
+        guard AccountStore.shared.isSignedIn, let account = AccountStore.shared.owner?.id, !flushing.contains(folder.path),
               let link = SessionMetadata.load(in: folder).library else { return }
         let url = folder.appendingPathComponent(Self.outboxName)
         guard let text = try? String(contentsOf: url, encoding: .utf8), !text.isEmpty else { return }
         flushing.insert(folder.path)
         Task {
             defer { self.flushing.remove(folder.path) }
+            func read() -> [SessionLibraryRules.Item] { SessionLibraryRules.decodeOutbox((try? String(contentsOf: url, encoding: .utf8)) ?? "") }
+            func write(_ items: [SessionLibraryRules.Item]) {
+                if items.isEmpty { try? FileManager.default.removeItem(at: url) }
+                else { try? Data(SessionLibraryRules.encodeOutbox(items).utf8).write(to: url, options: .atomic) }
+            }
             while true {
-                let items = SessionLibraryRules.decodeOutbox((try? String(contentsOf: url, encoding: .utf8)) ?? "")
-                guard let first = items.first else { try? FileManager.default.removeItem(at: url); return }
-                guard let status = await LibraryClient.shared.postEvent(rowID: link.id, item: first), SessionLibraryRules.settles(status: status) else { return }
-                let rest = Array(items.dropFirst())
-                if rest.isEmpty { try? FileManager.default.removeItem(at: url) }
-                else { try? Data(SessionLibraryRules.encodeOutbox(rest).utf8).write(to: url, options: .atomic) }
+                let items = SessionLibraryRules.stamped(read(), owner: account)
+                write(items)
+                guard let item = SessionLibraryRules.next(items, account: account) else { return }
+                guard let status = await LibraryClient.shared.postEvent(rowID: link.id, item: item), SessionLibraryRules.settles(status: status),
+                      AccountStore.shared.owner?.id == account else { return }
+                var rest = read()
+                if let i = rest.firstIndex(where: { $0.cid == item.cid }) { rest.remove(at: i) }
+                write(rest)
             }
         }
     }
@@ -210,14 +236,17 @@ final class SessionLibrary: ObservableObject {
         Task {
             LibrarySync.shared.start()
             await LibrarySync.shared.sync()   // outbox, both lists, the one-time migration (folders get their ids before the sheet counts them)
-            for id in discards { if await LibraryClient.shared.discardRow(id: id) { discards.removeAll { $0 == id } } }
+            let account = AccountStore.shared.owner?.id
+            for id in discards where AccountRules.mayRun(owner: discardOwners[id], current: account, serverChecks: true) {
+                if await LibraryClient.shared.discardRow(id: id) { discards.removeAll { $0 == id }; discardOwners[id] = nil }
+            }
             // Queued sessions whose folder is gone leave the queue; one that already has a row (made meanwhile) too.
             pending = pending.filter { FileManager.default.fileExists(atPath: $0.path) && SessionMetadata.load(in: URL(fileURLWithPath: $0.path)).library == nil
                 && SessionMetadata.load(in: URL(fileURLWithPath: $0.path)).localOnly != true }
             saveQueue()
             resumeOutboxes()
             await closeOrphans()
-            sheetUp = SessionLibraryRules.offersSheet(signedIn: AccountStore.shared.isSignedIn, queue: pending)
+            sheetUp = SessionLibraryRules.offersSheet(signedIn: AccountStore.shared.isSignedIn, queue: offered)
         }
     }
 
@@ -251,7 +280,7 @@ final class SessionLibrary: ObservableObject {
 
     /// The sheet's answer: ticked sessions get their rows, unticked are marked local-only for good.
     func resolveSheet(ticked: Set<String>) {
-        let parts = SessionLibraryRules.partition(pending, ticked: ticked)
+        let parts = SessionLibraryRules.partition(offered, ticked: ticked)
         sheetUp = false
         for p in parts.localOnly {
             let f = URL(fileURLWithPath: p.path)
@@ -272,16 +301,16 @@ final class SessionLibrary: ObservableObject {
 
     // MARK: The queue file
 
-    private struct QueueFile: Codable { var pending: [SessionLibraryRules.Pending]; var discards: [String]? }
+    private struct QueueFile: Codable { var pending: [SessionLibraryRules.Pending]; var discards: [String]?; var discardOwners: [String: String]? }
 
     private func loadQueue() {
         guard let data = try? Data(contentsOf: queueURL) else { return }
         let d = JSONDecoder(); d.dateDecodingStrategy = .secondsSince1970
-        if let q = try? d.decode(QueueFile.self, from: data) { pending = q.pending; discards = q.discards ?? [] }
+        if let q = try? d.decode(QueueFile.self, from: data) { pending = q.pending; discards = q.discards ?? []; discardOwners = q.discardOwners ?? [:] }
     }
 
     private func saveQueue() {
         let e = JSONEncoder(); e.dateEncodingStrategy = .secondsSince1970
-        if let data = try? e.encode(QueueFile(pending: pending, discards: discards)) { try? data.write(to: queueURL, options: .atomic) }
+        if let data = try? e.encode(QueueFile(pending: pending, discards: discards, discardOwners: discardOwners)) { try? data.write(to: queueURL, options: .atomic) }
     }
 }

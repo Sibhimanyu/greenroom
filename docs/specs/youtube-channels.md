@@ -25,6 +25,7 @@ What YouTube allows (unchanged): a Google token is tied to one channel identity.
 **M4. Uploading.** built
 - M4.1 The resumable upload code is unchanged. Its access token comes from `POST .../token {channelId}` (device token only), cached per channel until 60 s before `expiresAt`.
 - M4.2 410 (`reconnect`) means the sign-in ended: the cache forgets it, the channel is listed again, and the upload stops with "The YouTube connection has ended" and a Reconnect YouTube button. 404 says YouTube is not connected.
+- M4.4 A named channel that is not connected is "not connected": upload, rename and delete never use the default instead (account-safety AM1). An upload says which channel is missing and offers Connect YouTube, Choose another channel and Upload in YouTube Studio. No channel id (old records) still means the default.
 - M4.3 Rename and Delete on a recorded session use the same tokens. Cues' YouTube search uses the default channel's token.
 - M4.4 An upload needs a channel that does not need reconnecting and no problem with the Google app (`readyToUpload`).
 

@@ -14,11 +14,11 @@ struct AdoptSessionsSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text(SessionLibraryRules.sheetTitle(count: library.pending.count))
+            Text(SessionLibraryRules.sheetTitle(count: library.offered.count))
                 .font(.title3.weight(.semibold))
             Text(SessionLibraryRules.sheetBody)
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            List(library.pending) { p in
+            List(library.offered) { p in
                 Toggle(isOn: Binding(get: { ticked.contains(p.id) }, set: { on in if on { ticked.insert(p.id) } else { ticked.remove(p.id) } })) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(p.title).lineLimit(1)
@@ -38,6 +38,6 @@ struct AdoptSessionsSheet: View {
         }
         .padding(20)
         .frame(width: 460)
-        .onAppear { if !seeded { ticked = Set(library.pending.map(\.id)); seeded = true } }
+        .onAppear { if !seeded { ticked = Set(library.offered.map(\.id)); seeded = true } }
     }
 }

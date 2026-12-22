@@ -186,6 +186,8 @@ enum LabStreamRules {
         var listening = false
         var talking = false
         var gridVisible = false
+        /// Gaze is calibrated or being calibrated: it is read from the camera all the while.
+        var gaze = false
         /// Stopped for a moment so an update or the set-up window can run (the agent refuses both during a session).
         var suspended = false
     }
@@ -194,7 +196,7 @@ enum LabStreamRules {
     static func level(_ i: Input) -> LabStreamLevel? {
         if i.recording { return .full }
         if i.suspended { return nil }
-        if i.windowOpen || i.listening { return .full }
+        if i.windowOpen || i.listening || i.gaze { return .full }
         return i.gridVisible || i.talking ? .preview : nil
     }
 }

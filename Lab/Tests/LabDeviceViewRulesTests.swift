@@ -42,25 +42,15 @@ final class LabDeviceViewRulesTests: XCTestCase {
         XCTAssertEqual(LabDeviceViewRules.defaultSessionName(now: date, calendar: cal), "Session, 22 Dec, 10:30")
     }
 
-    func testGazeNeedsTheCamera() {
-        XCTAssertNotNil(LabSessionRules.gazeBlockReason(recordCamera: false))
-        XCTAssertNil(LabSessionRules.gazeBlockReason(recordCamera: true))
-        var draft = LabSessionDraft(); draft.name = "x"; draft.deviceIDs = ["a"]
-        draft.recordCamera = false; draft.calibrateGaze = true
-        let f = LabSessionRules.file(for: draft, devices: [LabPairedDevice(id: "a", name: "A", pairedAt: 0)], created: Date())
-        XCTAssertFalse(f.calibrateGaze, "gaze is read from the recorded camera: with it off, the option is off")
-    }
-
     func testSessionFileCarriesLabelsAndOptions() {
         let devices = [LabPairedDevice(id: "a", name: "Ana's MacBook", pairedAt: 0), LabPairedDevice(id: "b", name: "Lab-04", pairedAt: 0)]
         var draft = LabSessionDraft()
         draft.name = "Refunds"; draft.deviceIDs = ["b", "a"]
         draft.testerLabels = ["a": " Ana "]
-        draft.recordCamera = false; draft.calibrateGaze = true
+        draft.recordCamera = false
         let file = LabSessionRules.file(for: draft, devices: devices, created: Date(timeIntervalSince1970: 0))
         XCTAssertEqual(file.testerLabels, ["Tester 1", "Ana"], "in the order picked; blank falls back to the position")
         XCTAssertFalse(file.recordCamera)
-        XCTAssertFalse(file.calibrateGaze, "gaze needs the camera")
     }
 
     func testAnOldSessionFileStillDecodes() throws {
@@ -69,6 +59,5 @@ final class LabDeviceViewRulesTests: XCTestCase {
         let file = try d.decode(LabSessionFile.self, from: Data(json.utf8))
         XCTAssertEqual(file.testerLabels, ["Tester 1"])
         XCTAssertTrue(file.recordCamera)
-        XCTAssertFalse(file.calibrateGaze)
     }
 }

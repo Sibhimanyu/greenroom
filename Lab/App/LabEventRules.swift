@@ -30,6 +30,8 @@ enum LabEventKind: String, Codable, CaseIterable, Equatable {
     case deviceVolume = "device.volume", deviceBrightness = "device.brightness"
     /// One dot of a gaze calibration (experimental, R44): where it was (`x`, `y`) and when it was on screen (`t` to `endMs`).
     case gazeCalibration = "gaze.calibration"
+    /// The observer asked for a calibration; how it ended (`reason`: good, fair or rough, or why it failed).
+    case gazeStart = "gaze.calibration.start", gazeDone = "gaze.calibration.done", gazeFailed = "gaze.calibration.failed"
 }
 
 enum LabActor: String, Codable, Equatable { case observer, tester }
@@ -86,7 +88,7 @@ enum LabEventRules {
     /// Who does it: the observer in the control room, or the tester's device.
     static func actor(for kind: LabEventKind) -> LabActor {
         switch kind {
-        case .testerSpeech, .deviceConnected, .deviceLost, .gazeCalibration: return .tester
+        case .testerSpeech, .deviceConnected, .deviceLost, .gazeCalibration, .gazeDone, .gazeFailed: return .tester
         default: return .observer
         }
     }
@@ -155,6 +157,12 @@ enum LabEventRules {
     static func gazeCalibration(device: String, x: Double, y: Double, startMs: Int, endMs: Int) -> LabEvent {
         var p = LabEventPayload(); p.x = x; p.y = y; p.endMs = endMs
         return make(.gazeCalibration, at: startMs, device: device, payload: p)
+    }
+
+    /// `.gazeStart`, `.gazeDone` or `.gazeFailed`.
+    static func gaze(_ kind: LabEventKind, at ms: Int, device: String, reason: String? = nil) -> LabEvent {
+        var p = LabEventPayload(); p.reason = reason
+        return make(kind, at: ms, device: device, payload: p)
     }
 
     static func speech(device: String, startMs: Int, endMs: Int) -> LabEvent {

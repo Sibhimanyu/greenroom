@@ -17,13 +17,12 @@ enum LabTab: String, CaseIterable, Identifiable {
     var title: String { self == .machines ? "Machines" : "Sessions" }
 }
 
-/// Settings' two recording options.
+/// Settings' recording option.
 enum LabRecordingPrefs {
     static let recordCamera = "labRecordCamera"
-    static let calibrateGaze = "labCalibrateGaze"
     static func options(_ defaults: UserDefaults = .standard) -> LabSessionOptions {
         let camera = defaults.object(forKey: recordCamera) as? Bool ?? true
-        return LabSessionOptions(recordCamera: camera, calibrateGaze: camera && defaults.bool(forKey: calibrateGaze))
+        return LabSessionOptions(recordCamera: camera)
     }
 }
 

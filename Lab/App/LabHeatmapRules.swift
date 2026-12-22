@@ -195,7 +195,7 @@ enum LabHeatmapRules {
     /// The gaze map's quality line. `errorPercent` is the calibration error in percent of the screen's width.
     static let largeGazeErrorPercent = 15.0
     static func gazeNote(calibrationErrorPercent: Double?, hasGaze: Bool) -> Note {
-        if !hasGaze { return Note(text: "No gaze was estimated for this device: it needs a calibration during the take and a camera that saw the face.", isWarning: true) }
+        if !hasGaze { return Note(text: "No gaze was estimated for this device: it needs Calibrate gaze on this machine and a camera that saw the face.", isWarning: true) }
         guard let e = calibrationErrorPercent else {
             return Note(text: "This take was not calibrated, so the gaze map is not reliable.", isWarning: true)
         }

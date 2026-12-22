@@ -73,7 +73,7 @@ enum LabLaneRules {
         case .talkStart: return .talk
         case .markEnd, .markErase, .markClear: return .mark
         case .deviceLost: return .lost
-        case .gazeCalibration: return .gaze
+        case .gazeCalibration, .gazeStart, .gazeDone, .gazeFailed: return .gaze
         default: return nil
         }
     }

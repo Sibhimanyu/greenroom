@@ -16,10 +16,9 @@ struct LabSessionDevice: Codable, Equatable, Identifiable {
     var label: String? = nil
 }
 
-/// The two switches of the New Session sheet's Options group (`lab-session.json`).
+/// The recording options (`lab-session.json`).
 struct LabSessionOptions: Codable, Equatable {
     var recordCamera = true
-    var calibrateGaze = false
 }
 
 /// The layers the watcher turned off in one take: left out of playback and the zip, never deleted.
@@ -68,7 +67,6 @@ struct LabSessionFile: Codable, Equatable {
 
     var testerLabels: [String] { devices.indices.map(testerLabel(at:)) }
     var recordCamera: Bool { options?.recordCamera ?? true }
-    var calibrateGaze: Bool { options?.calibrateGaze ?? false }
 }
 
 /// What the Sessions list shows for one folder.
@@ -93,18 +91,12 @@ struct LabSessionDraft: Equatable {
     /// What each picked device's tester is called, by device id (blank: "Tester N").
     var testerLabels: [String: String] = [:]
     var recordCamera = true
-    var calibrateGaze = false
 }
 
 enum LabSessionRules {
     static let sessionFileName = "lab-session.json"
     static let kind = "lab"
     static let maxNameLength = 60
-
-    /// Why "Calibrate gaze" cannot be on: the estimate is read from the recorded camera.
-    static func gazeBlockReason(recordCamera: Bool) -> String? {
-        recordCamera ? nil : "Gaze is estimated from the recorded camera. Turn on Record camera first."
-    }
 
     /// The reason Start Session is dimmed, or nil when the draft is complete.
     static func createBlockReason(_ draft: LabSessionDraft, knownDeviceIDs: Set<String>) -> String? {
@@ -132,8 +124,7 @@ enum LabSessionRules {
         }
         return LabSessionFile(name: SessionFolders.sanitizedClassName(draft.name), createdAt: created,
                               devices: picked,
-                              options: LabSessionOptions(recordCamera: draft.recordCamera,
-                                                         calibrateGaze: draft.recordCamera && draft.calibrateGaze))
+                              options: LabSessionOptions(recordCamera: draft.recordCamera))
     }
 
     /// Newest first.

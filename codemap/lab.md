@@ -13,7 +13,7 @@ A second macOS app in the same repo, separate from Greenroom: the host (control 
 
 | File | Role |
 |---|---|
-| `GreenroomLabApp.swift`, `LabCommands.swift`, `LabSettingsView.swift` | `@main`: the main window, one window per machine (`WindowGroup(for: String)`, the machine's id), Settings (Taking control opens, preview quality, presets, record the camera, gaze), menu bar extra; ⌘N Add Machine, Recording menu (⌘R ⌘P ⌘.), Lab Setup Guide |
+| `GreenroomLabApp.swift`, `LabCommands.swift`, `LabSettingsView.swift` | `@main`: the main window, one window per machine (`WindowGroup(for: String)`, the machine's id), Settings (Taking control opens, preview quality, presets, record the camera), menu bar extra; ⌘N Add Machine, Recording menu (⌘R ⌘P ⌘.), Lab Setup Guide |
 | `LabRootView.swift` | main window shell (no sidebar): mark, Machines/Sessions switcher, search, Record all / take clock, Add machine; sheets; Trash undo bar |
 | `LabMachinesView.swift` | the Machines grid: cards with live preview, state and hover actions, ⋯ menu, group/sort/size/drag order, ⌘-click and ⌘A with the bottom action bar, ready-to-pair banner, fleet note while recording |
 | `LabActions.swift`, `LabActionRules.swift` | what the ⋯ menu and action bar run (`hub.run`): confirm questions, result toast, Wake, Ready for test, Prepare runs, app and output lists; `LabModel.actions`; rules tested |
@@ -47,6 +47,8 @@ A second macOS app in the same repo, separate from Greenroom: the host (control 
 | `LabObserverPointerRules.swift`, `LabObserverPointer.swift` | the Pointer tool (PROTOCOL.md 6.18): picture to 0..1 mapping, 30 Hz coalescing, the take's `.observer.pointer` log (10 Hz and clicks); the mouse-taking view, the toolbar button (P), the control room's actions, the player's redraw. The fade rule is the helper's `Rules/HelperPointerRules.swift`, compiled into both |
 | `LabHeatmapRules.swift`, `LabHeatmapRender.swift`, `LabPlayerView.swift` (heatmap bar) | heatmaps (R43): modes, binning, blur, dwell weights, colour ramp, export names; the still (`AVAssetImageGenerator`), composing, PNG, `LabHeatmapData` per device |
 | `LabGazeRules.swift`, `LabGazeAnalyzer.swift` | EXPERIMENTAL gaze (R44): features, ridge model, calibration windows and events, smoothing, `gaze.json`; the Vision + AVAssetReader pass after a take |
+| `LabGazeSessionRules.swift`, `LabLiveGaze.swift` | one-click gaze: the per-machine state machine (`LabGazeFlow`), quality words, card chip, camera/face loss, live smoothing; Vision on the live camera (fit, then predict) |
+| `LabHeatLiveRules.swift`, `LabHeatOverlay.swift` | heatmaps that move: per-second buckets (player, "So far" / "Last N s"), the live buffer (recording or last 5 min), the overlay and its pill |
 | `LabModel.swift`, `LabDeviceHub.swift` | app state (tab, selection, arrangement, the fleet); every agent, paired machines, pairing |
 | `LabStores.swift` | `devices.json` and the session folders on disk |
 | `LabIdentity.swift` | names and folders (R4) |
@@ -125,7 +127,9 @@ Set-up (R46): helper `HelperSetupCoordinator` (window `HelperSetupView`, rules a
 
 Tester's screen (helper): `HelperController` → `CardPresenter` (one glass card in `HelperOverlay`'s single panel, so capture exclusion covers it) with `TesterCardView` (`HelperCardViews`), rules in `HelperCardRules` / `HelperPairingCardRules`; agent sends `pairing.show|update|hide` and `identify` (host `LabRealAgent.identify(testerLabel:)`, `LabTesterScreen.swift`). `grlab-helper --render-cards DIR` renders each card to PNG (`HelperCardRender`).
 
-Gaze (experimental): Settings toggle at Record start → `LabHostCommand.gazeCalibrate` → `gaze.calibrate` → agent → helper (`HelperController.startGaze`, `GazeRunTracker`, `OverlayCanvas.drawGazeDot`) → `gaze.calibrated` (agent-clock times) → `LabDeviceSignal.gazeCalibrated` → `gaze.calibration` events (take clock). After Stop: `LabGazeAnalyzer` (camera layer, Vision) → `LabGazeRules.estimate` → `Take N.<Device>.gaze.json`.
+Gaze (experimental): eye button / card menu / selection bar → `LabControlRoomModel.calibrateGaze` → `feedGaze` (`LabGazeFlow`; an active gaze makes `LabStreamRules` ask for a full session) → `lookAtGaze` waits for the camera → `LabHostCommand.gazeCalibrate` → agent → helper (`HelperController.startGaze`) → `gaze.calibrated` → `LabLiveGaze.finishCalibration` → ready. Every camera frame then → `gazeFrame` → gaze dot, live heat buffer, and the running take's samples → `Take N.<Device>.gaze.json` at Stop. `LabGazeAnalyzer` reads the camera file only for a take with dots and no live samples. Gate checks: `Tests/LabLiveModelTests` (`makeLiveGaze` stands in for Vision).
+
+Live heat: `LabMediaRouter.labInput` (tester clicks and moves) and `noteGaze` → `LabLiveHeat` per device → `LabLiveHeatLayer`. Player: `LabHeatmapData.timeline` → `LabPlayerModel.overlayPoints` → `LabPlayerHeatLayer`. Observer-only; nothing is sent to the tester.
 
 ## Data flow (M2)
 
@@ -168,4 +172,4 @@ The three words from `WifiLink`; sessions card from `App/UI/SessionsRow.swift`; 
 
 ## Off-screen renders (UX5)
 
-`.context/rr-lab/` (untracked) rendered the old sidebar, Devices and control-room pages and no longer compiles against this structure; there is no off-screen render of the machines UI yet. `LabModel.previewPlayer`, `LabControlRoomModel(preview:)` and `LabPlayerModel(preview:)` exist for such renders.
+`.context/rr-lab/go.sh <repo-root>` (untracked, in the main Conductor workspace) renders the grid, selection bar, machine window, Settings and Sessions to PNG with sample values. `LabModel.previewPlayer`, `LabControlRoomModel(preview:)` and `LabPlayerModel(preview:)` exist for such renders.

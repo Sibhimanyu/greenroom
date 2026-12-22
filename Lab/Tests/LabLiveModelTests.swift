@@ -161,7 +161,7 @@ final class LabLiveModelTests: XCTestCase {
     }
 
     func testTheSettingsOptionsAreRead() async throws {
-        let fleet = room(options: { LabSessionOptions(recordCamera: false, calibrateGaze: false) })
+        let fleet = room(options: { LabSessionOptions(recordCamera: false) })
         fleet.tiles[0].link = .connected
         fleet.record(["d1"])
         let session = try XCTUnwrap(fleet.session)
@@ -181,6 +181,76 @@ final class LabLiveModelTests: XCTestCase {
         XCTAssertEqual(hub.sessionDevices, ["d1"])
         fleet.windowClosed("d1")
         XCTAssertEqual(hub.sessionDevices, [])
+    }
+
+    /// One click to the recording: no take needed to calibrate, and every take after carries the gaze.
+    func testGazeCalibratesWithoutATakeAndIsWrittenIntoTheNextOne() async throws {
+        let agent = GazeAgent()
+        let fleet = LabControlRoomModel(hub: hub, store: store, connections: { $0 == "d1" ? agent : nil })
+        fleet.startTimeout = 0
+        // Vision's stand-in: the features say where the eyes point, which the test moves with the dot.
+        let eyes = GazeEyes()
+        fleet.makeLiveGaze = { LabLiveGaze(analyse: { _, t in eyes.frame(t) }) }
+        let tile = fleet.tiles[0]
+        tile.link = .connected
+        fleet.calibrateGaze(on: tile)
+        XCTAssertTrue(tile.gaze.isActive)
+        XCTAssertNotNil(fleet.gazeBlockReason(for: tile))
+        fleet.feedGaze(.look(cameraReady: false, permissionMissing: true, nowMs: 0), tile)
+        XCTAssertEqual(tile.gaze, .waitingPermission)
+        fleet.feedGaze(.look(cameraReady: true, permissionMissing: false, nowMs: 100), tile)
+        guard case .calibrating = tile.gaze else { return XCTFail("\(tile.gaze)") }
+        let id = try XCTUnwrap(agent.calibrations.first)
+
+        // Nine dots, fifteen frames each, sent through the router like camera pictures.
+        var buffer: CVPixelBuffer?
+        CVPixelBufferCreate(nil, 64, 48, kCVPixelFormatType_32BGRA, nil, &buffer)
+        var host = LabTakeClock.hostNow() - 100
+        var dots: [LabGazeShownDot] = []
+        let router = fleet.mediaSink
+        func feed(_ x: Double, _ y: Double) async throws {
+            eyes.look(x, y)
+            host += 0.1
+            router.labPicture(LabPicture(buffer: buffer!, hostTime: host), track: .camera, device: "d1")
+            try await Task.sleep(nanoseconds: 5_000_000)
+        }
+        for p in LabGazePlan.points {
+            let start = host + 0.05
+            for _ in 0..<15 { try await feed(p.x, p.y) }
+            dots.append(LabGazeShownDot(x: p.x, y: p.y, startHost: start, endHost: host + 0.01))
+        }
+        router.labSignal(.gazeCalibrated(id: id, dots: dots, completed: true), device: "d1")
+        try await wait { tile.gaze.isReady }
+        guard case .ready(let error) = tile.gaze else { return XCTFail("\(tile.gaze)") }
+        XCTAssertLessThan(error, 7)
+
+        fleet.record(["d1"])
+        XCTAssertEqual(fleet.state, .recording)
+        let take = try XCTUnwrap(fleet.folder.map { LabTakeFiles.takeURL(name: fleet.takeName ?? "", in: $0) })
+        // Live frames are stamped now, inside the take.
+        host = LabTakeClock.hostNow()
+        for _ in 0..<5 {
+            eyes.look(0.5, 0.5)
+            router.labPicture(LabPicture(buffer: buffer!, hostTime: LabTakeClock.hostNow()), track: .camera, device: "d1")
+            try await Task.sleep(nanoseconds: 120_000_000)
+        }
+        fleet.stop()
+        try await finishStopping(fleet)
+        let data = try Data(contentsOf: LabTakeFiles.gazeURL(device: tile.folderName, for: take))
+        let file = try JSONDecoder().decode(LabGazeRules.File.self, from: data)
+        XCTAssertFalse(file.t.isEmpty)
+        XCTAssertNotNil(file.calibration)
+        XCTAssertTrue(LabEventStore.load(for: take).contains { $0.kind == .gazeDone && $0.payload.reason == "good" })
+        tile.heatMode = .gaze
+        XCTAssertFalse(fleet.liveHeatPoints(tile).isEmpty)
+        fleet.stopGaze(on: tile)
+        XCTAssertEqual(tile.gaze, .none)
+    }
+
+    private func wait(_ done: @escaping () -> Bool) async throws {
+        let end = Date().addingTimeInterval(5)
+        while !done(), Date() < end { try await Task.sleep(nanoseconds: 20_000_000) }
+        XCTAssertTrue(done())
     }
 
     func testControlAskedBeforeThePictureRunsWaitsAndEndsWithTheWindow() {
@@ -209,5 +279,26 @@ final class LabLiveModelTests: XCTestCase {
         XCTAssertEqual(tile.levels, LabDeviceLevels(volume: 1, muted: true, brightness: nil))
         fleet.setBrightness(0.5, on: tile, commit: true)
         XCTAssertNil(tile.levels?.brightness)
+    }
+}
+
+private final class GazeEyes: @unchecked Sendable {
+    private let lock = NSLock()
+    private var at = (0.5, 0.5)
+    func look(_ x: Double, _ y: Double) { lock.lock(); at = (x, y); lock.unlock() }
+    func frame(_ t: Int) -> LabGazeFrame {
+        lock.lock(); defer { lock.unlock() }
+        return LabGazeFrame(t: t, features: [at.0, at.1, at.0, at.1, 0, 0, 0, 0.5, 0.5, 0.3], confidence: 1)
+    }
+}
+
+/// An agent that only remembers which calibrations it was asked for.
+private final class GazeAgent: LabAgentConnection {
+    let deviceID = "d1"
+    var calibrations: [String] = []
+    func connect(sink: LabMediaSink) {}
+    func disconnect() {}
+    func send(_ command: LabHostCommand) {
+        if case let .gazeCalibrate(id, _, _) = command { calibrations.append(id) }
     }
 }

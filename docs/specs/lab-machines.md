@@ -125,7 +125,7 @@ Steps 1, 2 and 6. Not yet tried on a real machine. Where the app differs from th
 - **Previews** are a small session of their own (screen only, 3 fps, 640 px), restarted as a full one when a machine is opened or recorded, because the protocol cannot change a running session.
 - **Recording** takes at most 4 machines, as before; Record all is faded when more are connected.
 - **Type text** presses the keys of a US keyboard (the protocol carries key names, not characters); a character it has no key for blocks Send and is named.
-- **The New Session sheet is gone.** A tester's label is the machine's name; "Record the camera" and "Calibrate gaze" are in Settings.
+- **The New Session sheet is gone.** A tester's label is the machine's name; "Record the camera" is in Settings; gaze is calibrated per machine.
 - **Faded, "Needs agent 0.1.4"**: Wake, every Power action, Prepare for test, Do Not Disturb, Night Shift, True Tone, appearance, output device, input volume, app actions, clipboard send and get, Restart agent, and the inspector's system, battery, Wi-Fi and apps rows. Cards leave out model, battery and Wi-Fi.
 - **Hooks only** (no agent report yet): locked, asleep, controlled by another Mac.
 - **In the window, not fed yet**: Quality Auto / Sharp / Smooth is saved per machine but not sent; the display picker, "Tester is also using the mouse" and the secure-input notice wait for the agent to report them.

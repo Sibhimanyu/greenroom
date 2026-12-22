@@ -240,6 +240,9 @@ targets:
       - path: App/LabObserverPointer.swift
       - path: App/LabHeatmapRules.swift
       - path: App/LabGazeRules.swift
+      - path: App/LabGazeSessionRules.swift
+      - path: App/LabHeatLiveRules.swift
+      - path: App/LabLiveGaze.swift
       # UX: pure rules of the redesigned host (digit boxes, grid arithmetic, shortcuts, lanes, ...)
       - path: App/LabDigitBoxRules.swift
       - path: App/LabLayoutRules.swift

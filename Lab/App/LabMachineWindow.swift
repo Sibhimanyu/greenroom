@@ -25,7 +25,7 @@ struct LabMachineWindow: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .frame(minWidth: 900, minHeight: 560)
+        .frame(minWidth: 960, minHeight: 560)
     }
 }
 
@@ -193,6 +193,7 @@ private struct LabMachineContent: View {
             Button { fleet.setDrawing(!tile.drawing, on: tile) } label: { Label("Draw", systemImage: tile.drawing ? "pencil.tip.crop.circle.fill" : "pencil.tip.crop.circle") }
                 .unavailable(because: drawWhy).help(drawWhy ?? "Draw on its screen (D)")
             LabPointerButton(fleet: fleet, tile: tile)
+            gazeButton
             record
         }
         if #available(macOS 26, *) { ToolbarSpacer(.fixed, placement: .primaryAction) }
@@ -280,6 +281,17 @@ private struct LabMachineContent: View {
         }
     }
 
+    private var gazeButton: some View {
+        let why = fleet.gazeBlockReason(for: tile)
+        let ready = tile.gaze.isReady
+        return Button { fleet.calibrateGaze(on: tile) } label: {
+            Label(ready ? "Recalibrate gaze" : "Calibrate gaze", systemImage: ready ? "eye.fill" : "eye")
+                .foregroundStyle(ready ? AnyShapeStyle(Brand.green) : AnyShapeStyle(.primary))
+        }
+        .unavailable(because: why)
+        .help(why ?? (ready ? "Recalibrate gaze (Experimental)" : "Calibrate gaze (Experimental): the tester follows nine dots, about 15 seconds"))
+    }
+
     @ViewBuilder private var record: some View {
         if tile.recorded {
             Button { fleet.stop() } label: { Label("Stop", systemImage: "stop.fill") }
@@ -308,6 +320,7 @@ struct LabMachineScreen: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.displayScale) private var displayScale
     @State private var dragOffset: CGSize = .zero
+    @State private var gazeSettled = false
     @AppStorage("labCaptureHintShown") private var hintShown = false
 
     var body: some View {
@@ -325,9 +338,17 @@ struct LabMachineScreen: View {
         }
         .overlay { if tile.captured { Rectangle().strokeBorder(Brand.green, lineWidth: 2).allowsHitTesting(false) } }
         .overlay(alignment: .bottom) { hint }
-        .overlay(alignment: .bottomLeading) { pill }
+        // Beside the Picture pill, not over the tester's menu bar, where it would take their clicks in Control.
+        .overlay(alignment: .bottomLeading) { HStack(spacing: 0) { pill; heatControl } }
         .overlay(alignment: .topLeading) { if tile.recorded { LabRecPill(ms: fleet.clockMs, paused: fleet.state == .paused, starting: fleet.state == .starting).padding(12) } }
         .overlay(alignment: .top) { topNotices }
+        .task(id: tile.gaze) {
+            // "Gaze ready" is said for a while, then leaves the picture alone.
+            gazeSettled = false
+            guard tile.gaze.isReady else { return }
+            try? await Task.sleep(nanoseconds: 8_000_000_000)
+            if !Task.isCancelled { gazeSettled = true }
+        }
     }
 
     private var noticed: LabMachineNoticeRules.Result {
@@ -345,10 +366,34 @@ struct LabMachineScreen: View {
                            wakeWhy: controls.hub.canWake(tile.id) ? nil : "\(tile.label) has not told this Mac its network address.",
                            wake: wake)
             if fleet.isTalking(toAnyOf: [tile.id]) { LabTalkPill(fleet: fleet) }
+            gazeNotice
             if let toast = controls.toast { LabToastView(toast: toast) }
             if let notice = fleet.notice { floatingText(notice) }
         }
         .padding(.top, 10).padding(.horizontal, 10)
+    }
+
+    /// The gaze's words with what can be done next. The dots' progress has its own panel.
+    @ViewBuilder private var gazeNotice: some View {
+        let quiet: Bool = {
+            if case .calibrating = tile.gaze { return true }
+            return tile.gaze.isReady && gazeSettled && !tile.gazeLost
+        }()
+        if !quiet, let words = LabGazeText.status(tile.gaze, machine: tile.label) {
+            HStack(spacing: 8) {
+                Text(tile.gazeLost ? "Gaze lost: the camera or face is not there" : words).font(.system(size: 12.5))
+                ExperimentalTag()
+                switch tile.gaze {
+                case .ready: Button("Recalibrate") { fleet.calibrateGaze(on: tile) }.controlSize(.small).unavailable(because: fleet.gazeBlockReason(for: tile))
+                case .failed:
+                    Button("Try again") { fleet.calibrateGaze(on: tile) }.controlSize(.small).unavailable(because: fleet.gazeBlockReason(for: tile))
+                    Button("Dismiss") { fleet.stopGaze(on: tile) }.controlSize(.small)
+                case .waitingCamera, .waitingPermission: Button("Cancel") { fleet.stopGaze(on: tile) }.controlSize(.small)
+                default: EmptyView()
+                }
+            }
+            .padding(.horizontal, 14).padding(.vertical, 6).greenroomGlass(in: Capsule())
+        }
     }
 
     private func wake() {
@@ -366,6 +411,7 @@ struct LabMachineScreen: View {
                     else { LabPictureView(port: tile.screenPort) }
                 }
                 .frame(width: size.width, height: size.height)
+                LabLiveHeatLayer(fleet: fleet, tile: tile).frame(width: size.width, height: size.height)
                 camera(in: rect)
                 LabPenLayer(tile: tile, annotation: tile.annotation, reference: reference, done: { fleet.closeDrawing(on: tile) }).frame(width: size.width, height: size.height)
                 if tile.inControl { LabControlCapture(tile: tile, model: fleet).frame(width: size.width, height: size.height) }
@@ -464,6 +510,15 @@ struct LabMachineScreen: View {
             floatingText("Click the screen to type on \(tile.label)").padding(.bottom, 14).allowsHitTesting(false)
         } else if tile.controlPending {
             floatingText("Asking \(tile.label) for control\u{2026}").padding(.bottom, 14).allowsHitTesting(false)
+        }
+    }
+
+    @ViewBuilder private var heatControl: some View {
+        if tile.hasScreen || tile.stillImage != nil {
+            LabHeatControl(mode: $tile.heatMode, range: nil) {
+                Divider()
+                Toggle("Gaze dot (Experimental)", isOn: $tile.showGazeDot).disabled(!tile.gaze.isReady)
+            }
         }
     }
 
@@ -599,11 +654,12 @@ struct LabInspector: View {
                     if tile.recentClicks.isEmpty { quiet("None yet.") }
                     else { LabClickMap(clicks: tile.recentClicks, aspect: tile.screenAspect) }
                 }
-                if tile.recorded {
-                    let why = fleet.gazeBlockReason(for: tile)
-                    Button("Calibrate Gaze (Experimental)") { fleet.calibrateGaze(on: tile) }.controlSize(.small).unavailable(because: why)
-                    if let c = LabGazeTileRules.caption(tile.gaze, label: tile.label) {
-                        Text(c.text).font(.system(size: 11)).foregroundStyle(c.isAmber ? Color.labAmberText : Color.secondary)
+                section("Gaze (Experimental)") {
+                    quiet(LabGazeText.status(tile.gaze, machine: tile.label) ?? "Not calibrated.")
+                    HStack {
+                        Button(tile.gaze.isReady ? "Recalibrate" : "Calibrate gaze") { fleet.calibrateGaze(on: tile) }
+                            .controlSize(.small).unavailable(because: fleet.gazeBlockReason(for: tile))
+                        if tile.gaze.isActive { Button("Turn off") { fleet.stopGaze(on: tile) }.controlSize(.small) }
                     }
                 }
                 if !tile.annotation.marks.isEmpty {

@@ -33,7 +33,7 @@ enum LabGazeAnalyzer {
         return out
     }
 
-    private static func frame(_ pixels: CVPixelBuffer, atMs t: Int) -> LabGazeFrame {
+    static func frame(_ pixels: CVPixelBuffer, atMs t: Int) -> LabGazeFrame {
         let request = VNDetectFaceLandmarksRequest()
         let handler = VNImageRequestHandler(cvPixelBuffer: pixels, orientation: .up, options: [:])
         guard (try? handler.perform([request])) != nil,
@@ -47,6 +47,13 @@ enum LabGazeAnalyzer {
         return LabGazeFrame(t: t, features: features, confidence: Double(min(face.confidence, landmarks.confidence)))
     }
 
+    /// Writes `Take N.<Device>.gaze.json`.
+    static func write(_ file: LabGazeRules.File, device folderName: String, for take: URL) {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        if let data = try? encoder.encode(file) { try? data.write(to: LabTakeFiles.gazeURL(device: folderName, for: take), options: .atomic) }
+    }
+
     /// Makes `Take N.<Device>.gaze.json` for each device that has a camera file and calibration dots. `cameraFiles`: device id to
     /// (name in file names, camera file); `aspects`: device id to screen width over height.
     static func analyse(take: URL, cameraFiles: [String: (folderName: String, url: URL)], aspects: [String: Double]) async {
@@ -55,10 +62,7 @@ enum LabGazeAnalyzer {
             let dots = LabGazeRules.dots(from: events.filter { $0.device == device })
             guard !dots.isEmpty, FileManager.default.fileExists(atPath: camera.url.path) else { continue }
             let result = LabGazeRules.estimate(frames: await frames(of: camera.url), dots: dots, aspect: aspects[device] ?? 16.0 / 9)
-            let file = LabGazeRules.file(result)
-            let encoder = JSONEncoder()
-            encoder.outputFormatting = [.sortedKeys]
-            if let data = try? encoder.encode(file) { try? data.write(to: LabTakeFiles.gazeURL(device: camera.folderName, for: take), options: .atomic) }
+            write(LabGazeRules.file(result), device: camera.folderName, for: take)
         }
     }
 }

@@ -263,6 +263,7 @@ async function http({ ownerUp = true } = {}) {
   const wdFetch = async (url, o = {}) => {
     let m;
     if (o.method === 'GET' && (m = /\/files\/([^/?]+)\/files\?/.exec(url))) return jres({ data: (kids[m[1]] || []).map((c) => ({ id: c.id, attributes: { name: c.name, is_folder: !!c.folder, storage_info: { size_in_bytes: c.size || 0 } } })) });
+    if (o.method === 'GET' && /\/download\/fm$/.test(url)) return { ok: true, status: 200, arrayBuffer: async () => Buffer.from('{"files":[]}') };
     if (o.method === 'POST' && url.endsWith('/files')) { const a = JSON.parse(o.body).data.attributes; const id = 'D-' + a.name; kids[a.parent_id].push({ id, name: a.name, folder: true }); kids[id] = []; return jres({ data: { id } }); }
     return jres({}, 404);
   };

@@ -528,16 +528,29 @@ function makeSessions({ hostUpdateRequired = async () => false, auth, libFor, jo
 
   // I33: the host removed a signed-in crew member from the room. Their invite (on the room's open session, same email) becomes `revoked` and marked removed,
   // so neither the link nor the invited-join door lets them back. The host can invite again: that makes a new invite.
-  async function onRemoved({ lib, key, user, now = clock() }) {
+  // The access they got by joining goes too (AC5). A row made by joining is one they "invited" themselves to (crewJoined); anything given by sharing,
+  // by End session, by scheduling or of unknown origin stays. Tried twice: nothing else comes back to do it.
+  async function onRemoved({ lib, key, user, req = null, now = clock() }) {
     const email = R.normEmail(user && user.email);
     if (!key || !email || !lib) return 0;
     const row = await openRowOf(lib, key);
     if (!row) return 0;
+    const uid = String((user && (user.userId || user.id)) || '');
+    let ended = false;
+    if (uid && email !== R.normEmail(row.planner_email)) {
+      for (let tries = 0; tries < 2; tries++) {
+        try {
+          const was = (await lib.select('LibAccess', { session: String(row.id), email }))[0];
+          if (was && (was.role === 'editor' || was.role === 'crew') && String(was.invited_by) === uid) { await accessFor(lib, req).revoke(row, email, { by: row.owner_id }); ended = true; n += 1; }
+          break;
+        } catch (e) { console.error('crew access not removed', e && e.message ? e.message : String(e)); }
+      }
+    }
     let n = 0;
     for (const i of await invitesOf(lib, row)) {
       if (i.email === email && i.state === 'joined') { await lib.update('CrewInvite', i.id, { state: 'revoked', mail_state: 'removed' }); n++; }
     }
-    if (n) changed(row);
+    if (n || ended) changed(row);
     return n;
   }
   // The hook the room calls once per signed-in crew person (cohost.js onCrewJoined): the open row gets their access row at once (S24; presenters never, S25).

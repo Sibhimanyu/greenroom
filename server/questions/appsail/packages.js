@@ -322,7 +322,11 @@ function makePackages({ libFor, workdrive, grants = null, auth = null, sectionsF
       trees.delete(b.folderId);
       const files = await tree(t, b.folderId);
       const claimed = Array.isArray(b.files) ? b.files.slice(0, 40).map((f) => ({ path: String((f && f.path) || ''), id: String((f && f.id) || ''), size: num(f && f.size), poster: !!(f && f.poster) })) : [];
-      const v = S.verifyCommit(claimed, files);
+      let v = S.verifyCommit(claimed, files);
+      if (v.ok) {   // every file the manifest names, not only the ones the Mac listed. WorkDrive not handing the manifest over is "try again".
+        const manifest = await downloadText(t, files.find((f) => f.path === S.MANIFEST_NAME).id);
+        v = S.verifyManifest(manifest, files, v);
+      }
       if (!v.ok) {
         const f = S.apply(pkg, 'fail', now);
         if (f.ok) await lib.update('LibPackage', pkg.id, f.patch);
@@ -416,6 +420,13 @@ function makePackages({ libFor, workdrive, grants = null, auth = null, sectionsF
       return TM.clean(await downloadText(t, side.id));
     } catch (_) { return null; }
   }
+  // Which recording is which take: by the take number in session.json or the name, never by size. One rule for the web player and YouTube.
+  async function takeVideosOf(t, files) {
+    let meta = null;
+    const sj = (files || []).find((f) => f && f.path === 'session.json' && num(f.size) < 200000);
+    if (sj) { try { const j = JSON.parse(await downloadText(t, sj.id)); meta = Array.isArray(j.takes) ? j.takes : null; } catch (_) { meta = null; } }
+    return R.takeVideos(files, meta);
+  }
   async function preview({ lib, me, row, grant, req, now, query = {} }) {
     const pkg = await copiesOf(lib).live(row.id);
     if (!pkg) return err(404, 'There is no cloud copy to play.', 'no_package');
@@ -433,10 +444,7 @@ function makePackages({ libFor, workdrive, grants = null, auth = null, sectionsF
     let takeNo = 1, tv = [], ledgerTakes = [];
     if (takesFor) { try { ledgerTakes = await takesFor(req, row); } catch (_) { ledgerTakes = []; } }
     if ((!asked && (!pick || pick.kind === 'recording' || wantTake)) || (asked && pick && pick.kind === 'recording')) {
-      let meta = null;
-      const sj = (files || []).find((f) => f && f.path === 'session.json' && num(f.size) < 200000);
-      if (sj) { try { const j = JSON.parse(await downloadText(rd.t, sj.id)); meta = Array.isArray(j.takes) ? j.takes : null; } catch (_) { meta = null; } }
-      tv = R.takeVideos(files, meta);
+      tv = await takeVideosOf(rd.t, files);
       const lists = [...new Set([...tv.map((x) => x.takeNo), ...ledgerTakes.map((x) => x.no)])].sort((a, b) => a - b);
       const want = wantTake || (tv.length ? tv[0].takeNo : 1);
       const hit = tv.find((x) => x.takeNo === want);
@@ -764,7 +772,17 @@ function makePackages({ libFor, workdrive, grants = null, auth = null, sectionsF
     const withFile = clips.filter((c) => c.file_id);
     if (withFile.length) {
       const t = await owner(row, req);
+      const seen = new Map();   // folder -> the file ids it holds; a clip's file id came from a Mac, so only one that is really in sections/ is trashed
       for (const c of withFile) {
+        const folder = String(c.folder_id || (pkg && pkg.sections_folder) || '');
+        if (!folder) continue;
+        if (!seen.has(folder)) {
+          try { seen.set(folder, new Set((await children(t, folder)).filter((x) => !x.isFolder).map((x) => String(x.id)))); } catch (e) {
+            if (!(e instanceof PkgError && e.res.status === 404)) throw e;
+            seen.set(folder, new Set());
+          }
+        }
+        if (!seen.get(folder).has(String(c.file_id))) continue;
         try { await wdJson(t, 'PATCH', `files/${c.file_id}`, { data: { attributes: { status: '51' }, type: 'files' } }); } catch (e) {
           if (!(e instanceof PkgError && e.res.status === 404)) throw e;
         }
@@ -782,18 +800,29 @@ function makePackages({ libFor, workdrive, grants = null, auth = null, sectionsF
     for (const r of await lib.select('LibRender', { session: String(row.id) })) await lib.remove('LibRender', r.id);
     for (const p of await lib.select('LibPackage', { session: String(row.id) })) await lib.remove('LibPackage', p.id);
   }
+  // Stop sharing (and delete the cloud copy): people lose access first, then the copy goes. The session stays in the owner's list, without a copy.
   async function remove({ lib, me, row, body, headers, req }) {
     const g = writeGate(me, headers); if (g) return g;
     const pkg = await copiesOf(lib).of(row.id);
+    const access = makeSessionAccess({ lib, onChange: grants ? grants.changed(req) : null });
+    try {
+      for (const a of await lib.select('LibAccess', { session: String(row.id) })) if (a.role !== 'owner') await access.revoke(row, a.email, { by: me.userId });
+    } catch (e) {
+      console.error('stop sharing: access not removed', e && e.message ? e.message : String(e));
+      return err(503, 'Could not stop sharing. Try again.');
+    }
     if (!pkg) return out(200, { ok: true });
     if (body && body.deleteCopy === true && pkg.folder_id) {
       const t = await owner(row, req);
       try { await wdJson(t, 'PATCH', `files/${pkg.folder_id}`, { data: { attributes: { status: '51' }, type: 'files' } }); } catch (e) {
-        if (!(e instanceof PkgError && e.res.status === 404)) throw e;   // already gone from WorkDrive: that is what was wanted
+        if (!(e instanceof PkgError && e.res.status === 404)) return err(502, 'People can no longer see it. The cloud copy is still in your WorkDrive. Try again.');   // already gone: what was wanted
       }
       trees.delete(pkg.folder_id); versionDirs.delete(pkg.folder_id);
     }
-    await dropRow(lib, row, pkg);
+    for (const t of ['LibRender', 'LibSectionClip', 'LibVersion']) for (const r of await lib.select(t, { session: String(row.id) })) await lib.remove(t, r.id);
+    await lib.remove('LibPackage', pkg.id);
+    // A row made for the copy alone: give it the Mac's key, so saving it to the cloud again finds this row.
+    if (!row.code && !row.session_key && pkg.pkg_key) { try { await lib.update('LibSession', row.id, { session_key: 'l:' + pkg.pkg_key }); } catch (e) { console.error('session key not saved', e && e.message ? e.message : String(e)); } }
     return out(200, { ok: true });
   }
 
@@ -846,6 +875,10 @@ function makePackages({ libFor, workdrive, grants = null, auth = null, sectionsF
       if (source === undefined) pick = legacy && { file: legacy.file, kind: legacy.kind, source: legacy.kind };
       else if (source === '') pick = R.pickPlay({ files, renders: await rendersOf(lib, row, now), play: row.play || '' });
       else pick = R.resolveSource(source, files, await rendersOf(lib, row, now));
+      if (source !== undefined && (pick ? pick.kind === 'recording' : !source)) {   // the recording is take 1, as in the player
+        const first = (await takeVideosOf(rd.t, files))[0];
+        if (first) pick = { file: first.file, kind: 'recording', source: 'recording' };
+      }
       if (!pick) return { error: source ? err(404, 'That video is not in this cloud copy any more.', 'no_source') : err(404, 'This cloud copy has no video to upload.', 'no_video') };
       return { file: pick.file, kind: pick.kind, source: pick.source, as: rd.as, legacySame: !!legacy && legacy.file.id === pick.file.id, type: R.videoType(pick.file.path), url: `${rd.t.download}/v1/workdrive/download/${pick.file.id}`, authorization: 'Zoho-oauthtoken ' + rd.t.accessToken };
     } catch (e) { if (e instanceof PkgError) return { error: e.res }; throw e; }

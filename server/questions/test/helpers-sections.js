@@ -61,6 +61,7 @@ async function world({ files = true, missing = [] } = {}) {
     st.calls.push({ url, auth: o.headers && o.headers.Authorization });
     if ((m = /\/files\/([^/?]+)\/files\?/.exec(url))) return { ok: true, status: 200, json: async () => ({ data: tree[m[1]] || [] }) };
     if (/\/files\/PKGFOLDER1$/.test(url)) return { ok: true, status: 200, json: async () => ({ data: { id: 'PKGFOLDER1' } }) };
+    if (o.method === 'GET' && /\/v1\/workdrive\/download\/mf$/.test(url)) return { ok: true, status: 200, arrayBuffer: async () => new TextEncoder().encode('{"files":[]}').buffer };
     if ((m = /\/v1\/workdrive\/download\/(\w+)/.exec(url))) {
       const r = /bytes=(\d+)-(\d+)/.exec(o.headers.Range); const a = Number(r[1]), b = Math.min(Number(r[2]), bytes.length - 1);
       st.lastDownload = m[1];

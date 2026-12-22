@@ -5,7 +5,8 @@
 //   POST .../renders                 {name, size, lengthSeconds?, timeMap?, versionId?}              (owner, active editor) -> {id, existing, state, folderId, fileId?, upDone}
 //   POST .../renders/<id>/progress   {doneBytes, fileId?}                      (the uploader)         -> {ok, state, percent}
 //   POST .../renders/<id>/commit     {fileId, size?, lengthSeconds?}           (the uploader)         -> {ok, state, id, source}   only after WorkDrive holds that file, in renders/, with the declared size
-//   POST .../renders/<id>/cancel     {fileId?}                                 (the uploader, the owner) -> {ok, state}   the partial file is trashed
+//   POST .../renders/<id>/cancel     {fileId?}                                 (the uploader, the owner) -> {ok, state}   the partial file is trashed only if it is in renders/
+//   progress, commit and cancel need edit access now (or the owner)
 //   GET  .../renders                                                           (anyone with access)   -> {renders:[...], play, default, sources}   (packages.js: it needs WorkDrive)
 // A row that nobody has spoken for in 30 minutes while uploading reads as failed (renders-rules.js STALE_MS) and is saved as failed when seen.
 // ops: {rendersFolder(ctx) -> id|'', listFolder(ctx, folderId) -> [{id,name,isFolder,size}] (the caller's own token), trash(ctx, fileId) -> void (best effort), changed(pkg)}
@@ -77,6 +78,7 @@ function makeRenders({ ops, copiesOf, writeGate, clock = Date.now }) {
     const r = (await lib.select('LibRender', { id: rid }))[0];
     if (!r || String(r.session) !== String(row.id)) return err(404, 'not found');
     if (!mineOrOwner(r, ctx, ev === 'cancel')) return err(403, 'Only the person who sent this render can do that.');
+    if (!grant.isOwner && !grant.canEdit) return err(403, 'You can no longer edit this session.');   // having started it is not enough
     const b = body && typeof body === 'object' ? body : {};
     const fileId = typeof b.fileId === 'string' && P.isFolderId(b.fileId) ? b.fileId : '';
     const st = RR.derive(r, now);
@@ -102,17 +104,18 @@ function makeRenders({ ops, copiesOf, writeGate, clock = Date.now }) {
     } else patch = RR.apply(r, ev, now, { doneBytes: b.doneBytes, fileId });
     if (!patch.ok) return err(409, 'That render cannot do that right now.', 'illegal_transition');
     if (ev === 'cancel') {
-      let target = r.file_id || fileId;
+      // Only a file WorkDrive shows in this session's own renders/ folder, and never another render's: a file id is never taken on trust.
+      // The Mac may not have said which file: then the one with this render's name. WorkDrive cannot be read: nothing is trashed.
+      const target = r.file_id || fileId;
       const pkg = await copiesOf(lib).of(row.id);
-      if (!target && pkg) {   // the Mac never said which file: the one that carries this render's name, unless it is another render's
+      if (pkg) {
         try {
           const others = new Set((await rowsOf(lib, row)).filter((x) => x.id !== r.id).map((x) => String(x.file_id)));
           const folder = await ops.rendersFolder(ctx, pkg);
-          const f = folder && (await ops.listFolder(ctx, folder)).find((c) => !c.isFolder && c.name === r.name && !others.has(c.id));
-          if (f) target = f.id;
-        } catch (_) { /* nothing to trash that we can find */ }
+          const f = folder && (await ops.listFolder(ctx, folder)).find((c) => !c.isFolder && !others.has(c.id) && (target ? c.id === target : c.name === r.name));
+          if (f) await ops.trash(ctx, f.id);
+        } catch (_) { /* best effort: the partial file may stay in WorkDrive */ }
       }
-      if (target) { try { await ops.trash(ctx, target); } catch (_) { /* best effort: the partial file may stay in WorkDrive */ } }
     }
     if (Object.keys(patch.patch).length) await lib.update('LibRender', r.id, patch.patch);
     if (ev === 'commit') await keepMap(lib, r.id, RR.parseCreate({ name: r.name || 'x.mp4', size: 1, timeMap: b.timeMap, versionId: b.versionId }));

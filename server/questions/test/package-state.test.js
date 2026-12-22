@@ -86,6 +86,7 @@ function setup({ tree = null } = {}) {
     let m;
     if (o.method === 'GET' && (m = /\/files\/([^/?]+)\/files\?/.exec(url))) return jres({ data: m[1] === 'FOLDER0001' ? wd.files.map((f) => ({ id: f.id, attributes: { name: f.name, is_folder: false, storage_info: { size_in_bytes: f.size } } })) : [] });
     if (o.method === 'GET' && /\/files\/FOLDER0001$/.test(url)) return jres({ data: { id: 'FOLDER0001' } });
+    if (o.method === 'GET' && /\/v1\/workdrive\/download\/m$/.test(url)) return { ok: true, status: 200, arrayBuffer: async () => Buffer.from('{"files":[]}') };
     if (o.method === 'GET' && /\/v1\/workdrive\/download\/p$/.test(url)) return jres('x');
     if (o.method === 'PATCH') { wd.trashed = url; return jres({ data: {} }); }
     return jres({}, 404);

@@ -57,6 +57,7 @@ function setup({ files, now = { v: T0 + 60_000 }, rangeIgnored = false } = {}) {
     let m;
     if ((m = /\/files\/([^/?]+)\/files\?/.exec(url))) return { ok: true, status: 200, json: async () => ({ data: kids(m[1]) }) };
     if (/\/files\/PKGFOLDER1$/.test(url)) return { ok: true, status: 200, json: async () => ({ data: { id: 'PKGFOLDER1' } }) };
+    if (o.method === 'GET' && /\/v1\/workdrive\/download\/mf$/.test(url)) return { ok: true, status: 200, arrayBuffer: async () => new TextEncoder().encode('{"files":[]}').buffer };
     if (/\/v1\/workdrive\/download\//.test(url)) {
       const r = /bytes=(\d+)-(\d+)/.exec(o.headers.Range);
       const a = Number(r[1]), b = Math.min(Number(r[2]), bytes.length - 1);

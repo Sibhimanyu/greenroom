@@ -19,7 +19,7 @@ function setup({ wdDown = false } = {}) {
   const { lib, backend } = fakeLib();
   const auth = makeAuth({ lookup: async (req) => req.user || null, libFor: () => lib });
   const calls = [];
-  const fetch = async (url, o = {}) => { calls.push({ url, method: o.method }); if (wdDown) throw new Error('network'); return jres({ data: {} }); };
+  const fetch = async (url, o = {}) => { calls.push({ url, method: o.method }); if (wdDown) throw new Error('network'); return jres(/\/files\/SECF\/files\?/.test(url) ? { data: [{ id: 'CLIPF1', attributes: { name: 's1-1.mp4' } }] } : { data: {} }); };
   const workdrive = { async tokenFor() { return { accessToken: 'T', dc: 'in', api: 'https://www.zohoapis.in', upload: 'u', download: 'd' }; } };
   const packages = makePackages({ libFor: () => lib, workdrive, fetch, clock: () => T0 });
   const ledgerGone = [], notesGone = [], questionsGone = [];
@@ -251,7 +251,7 @@ test('packages create: attaches to the named row (own, not trashed), else to the
   assert.notEqual(fresh.body.id, id3, 'a trashed row is not matched by key');
 });
 
-test('removing the cloud video keeps a roomless Record row (it has its key); a package-only row still goes', async () => {
+test('removing the cloud video keeps a roomless Record row (it has its key); a package-only row stays too (AC4)', async () => {
   const s = setup();
   const id = (await start(s, ADA, 'folder-1')).body.id;
   await s.call(ADA, 'POST', '/api/library/packages', { body: { key: 'folder-1', sessionId: id } });
@@ -260,7 +260,7 @@ test('removing the cloud video keeps a roomless Record row (it has its key); a p
   assert.equal((s.backend.tables.LibPackage || []).length, 0);
   const lone = (await s.call(ADA, 'POST', '/api/library/packages', { body: { key: 'lonely', title: 'L' } })).body.id;
   await s.call(ADA, 'POST', S(lone, '/package/remove'), { body: {} });
-  assert.ok(!s.backend.tables.LibSession.some((r) => r.id === lone));
+  assert.ok(s.backend.tables.LibSession.some((r) => r.id === lone));
 });
 
 test('sweepNow (the scheduled purge): purges due rows even right after the hourly sweep was throttled, with the room\'s questions', async () => {

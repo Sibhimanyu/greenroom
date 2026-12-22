@@ -508,6 +508,9 @@ function makeLibrary({ hostUpdateRequired = async () => false, deliver = null, m
 
   // L17: everything of a session, for good. WorkDrive first (it can fail: then nothing else is touched and the purge is tried again).
   async function purgeRow({ lib, row, store, req }) {
+    // People first: every share and WorkDrive permission goes before the copy does (grants retries a permission WorkDrive would not give up).
+    const access = makeSessionAccess({ lib, onChange: grants ? grants.changed(req) : null });
+    for (const a of await lib.select('LibAccess', { session: String(row.id) })) if (a.role !== 'owner') await access.revoke(row, a.email);
     if (packages && packages.purgeCopy) { const bad = await packages.purgeCopy({ lib, row, req }); if (bad) return bad; }
     else for (const t of ['LibVersion', 'LibRender', 'LibPackage', 'LibSectionClip']) for (const r of await lib.select(t, { session: String(row.id) })) await lib.remove(t, r.id);
     for (const a of await lib.select('LibAccess', { session: String(row.id) })) await lib.remove('LibAccess', a.id);
@@ -671,6 +674,8 @@ function makeLibrary({ hostUpdateRequired = async () => false, deliver = null, m
         if (sc.error) return sc.error;
         const email = normEmail((body || {}).email);
         const had = !!email && (await lib.select('LibAccess', { session: row.id })).some((a) => a.email === email);
+        // "Send again" is for people still on the list: it never adds back somebody who was removed meanwhile.
+        if ((body || {}).resend === true && !had) return out(409, { error: 'That person no longer has access, so nothing was sent.', code: 'no_access' });
         const r = await access.share(row, grant, (body || {}).email, (body || {}).role, sc.scope);
         // The person is told by email when they are new (or the sharer asks again with resend); what happened rides on the answer and never fails the share.
         if (r.status === 200 && email && deliver && (!had || (body || {}).resend === true)) {

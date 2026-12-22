@@ -12,7 +12,7 @@
 //     POST /api/account/devices/<id|current>/revoke -> {ok}
 // The lookup is injectable so tests need no Catalyst: makeAuth({ lookup: async (req) => ({ user_id, email_id, first_name, last_name }), libFor: (req) => lib }).
 const crypto = require('node:crypto');
-const { makeLocalCache } = require('./local-cache');
+const { makeMemoryCache } = require('./live-cache');
 
 // The Catalyst user (user scope): catalyst.initialize(req) reads the session from the request; getCurrentUser() is null for a project
 // collaborator (not an app user). The SDK is required here, not at the top, so tests and tools can load this file without it.
@@ -62,7 +62,7 @@ const fromOurPage = (headers) => !!headers && headers['x-greenroom'] === '1';
 //   dl:<deviceCode> {state, userCode, name, expires, token? (only after approval, handed out once, at most 10 min)}   du:<userCode> -> deviceCode   TTL 1 h
 const LINK_TTL_HOURS = 1;
 function makeAuth({ lookup = catalystLookup, libFor = null, clock = Date.now, randomBytes = crypto.randomBytes, liveCache = null } = {}) {
-  const cache = liveCache || makeLocalCache({ clock });
+  const cache = liveCache || makeMemoryCache({ clock });
   const seen = new WeakMap();   // one lookup per request, even when a route asks twice
   const cookies = new WeakMap();
   const devices = new Map();    // token hash -> {user, rowId, until, seenAt}: a minute of memory, so a Mac's calls do not each read the table

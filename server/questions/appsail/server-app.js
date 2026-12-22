@@ -47,6 +47,7 @@ const { makePlans } = require('./plans');
 const { makeLifecycle } = require('./lifecycle');
 const { makeUpcoming } = require('./upcoming');
 const { makeZohoMail } = require('./zoho-mail');
+const { makeLiveCache, makeMemoryCache } = require('./live-cache');
 
 
 function json(res, status, body) {
@@ -54,13 +55,19 @@ function json(res, status, body) {
   res.end(JSON.stringify(body));
 }
 
-function makeApp({ storeFor, libFor: libForIn = null, auth: authIn = null, clock = Date.now, env = process.env, fetch: fetchIn = undefined, liveCache = null, instance = null } = {}) {
+function makeApp({ storeFor, liveCache: liveCacheIn = null, libFor: libForIn = null, auth: authIn = null, clock = Date.now, env = process.env, fetch: fetchIn = undefined } = {}) {
   const timers = [];   // every interval and delayed start of this app, so stop() can end them
   const setIv = (fn, ms) => { const t = setInterval(fn, ms); timers.push(t); return t; };
   const hostVersions = makeHostVersions();
+  // The shared live state (live-cache.js). Real Catalyst Cache when LIVE_CACHE_SEGMENT is set, else in this process (right for one instance).
+  // Context: the SDK needs a request to act as the app, so the app object is built from the most recent request (`lastReq`, below, set on every
+  // request) with admin scope, and rebuilt per call so a background timer after the last request still gets one. No request yet: the cache serves from memory.
+  const liveCache = liveCacheIn || (env.LIVE_CACHE_SEGMENT
+    ? makeLiveCache({ segment: env.LIVE_CACHE_SEGMENT, clock, sdkFor: () => (lastReq ? require('zcatalyst-sdk-node').initialize(lastReq, { scope: 'admin' }) : null) })
+    : makeMemoryCache({ clock }));
   const macVersion = makeMacVersionGate(env === process.env ? undefined : { minimum: env.MIN_MAC_VERSION || undefined, opsToken: env.OPS_TOKEN });
   const cache = makeViewCache();
-  const reactions = makeReactions({ liveCache, instance });
+  const reactions = makeReactions({ liveCache, instance: require('./instance').instanceId });
   // A change event carries the view version, and (once set) the session's reactions and name, so an ask page applies them at once.
   // It also carries the session's live values (the question on screen, the join card, the take clock), so a page that connects starts right.
   const bus = makeBus({ payload: (code) => ({ v: cache.version(code), ...reactions.live(code), live: cohost.liveFor(code), room: { ...cohost.roomPublicFor(code), ...(hostVersions.cached(code) ? { hostUpdateRequired: true } : {}) } }) });
@@ -79,7 +86,7 @@ function makeApp({ storeFor, libFor: libForIn = null, auth: authIn = null, clock
   // Between AppSail instances, what happened is relayed through ONE Catalyst Data Streams channel, server to server (browsers never subscribe to it): set
   // DATASTREAMS_CHANNEL_ID and DATASTREAMS_USER_ID (session-ledger.md "Scale"). Unset: this process only, which is right while AppSail runs one instance.
   const dsEnv = enabledFromEnv(env);
-  const instanceId = require('node:crypto').randomBytes(6).toString('hex');
+  const { instanceId } = require('./instance');
   const fanout = dsEnv
     ? makeRelayFanout({
       instanceId,
@@ -378,7 +385,7 @@ function makeApp({ storeFor, libFor: libForIn = null, auth: authIn = null, clock
   const tickTimer = setIv(() => { tick().catch(() => {}); }, 60000);
   if (tickTimer.unref) tickTimer.unref();
   const stop = () => { changes.closeAll(); for (const t of timers) { clearInterval(t); clearTimeout(t); } timers.length = 0; };
-  return { handler, stop, tick, libFor, modules: { changes, cohost, stage, bus, cache, reactions, limits, auth, plans, upcoming, library, packages, workdrive, directory, grants, connections, youtube, publisher, hostVersions, macVersion, fanout } };
+  return { handler, stop, tick, libFor, modules: { liveCache, changes, cohost, stage, bus, cache, reactions, limits, auth, plans, upcoming, library, packages, workdrive, directory, grants, connections, youtube, publisher, hostVersions, macVersion, fanout } };
 }
 
 module.exports = { makeApp };

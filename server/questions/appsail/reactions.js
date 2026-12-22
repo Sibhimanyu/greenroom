@@ -9,7 +9,8 @@
 //     taps come in, `mac(code)` (a nudge to pull GET /reactions) at most every 5 seconds, after a bucket closes.
 // Everything here is a cache of recent activity except the closed buckets and the config, which are written through.
 const R = require('./rules');
-const { makeLocalCache, instanceId } = require('./local-cache');
+const { makeMemoryCache } = require('./live-cache');
+const { instanceId } = require('./instance');
 
 const BUCKET_MS = 10000;
 const CREW_EVERY_MS = 1000;
@@ -29,8 +30,8 @@ const RR_FRESH_MS = 15000;
 const RR_TTL_HOURS = 13;
 
 function makeReactions({ clock = Date.now, setTimer = setTimeout, clearTimer = clearTimeout, log = console.error, liveCache = null, instance = null } = {}) {
-  const cache = liveCache || makeLocalCache({ clock });
-  const inst = instance || instanceId();   // TODO(merge): phase 1's instance.js
+  const cache = liveCache || makeMemoryCache({ clock });
+  const inst = instance || instanceId;   
   const sessions = new Map();      // audience code -> state
   const devices = new Map();       // code:device -> {tokens, at}
   const hooks = { takeFor: () => null, gate: () => null, crew: () => {}, mac: () => {} };

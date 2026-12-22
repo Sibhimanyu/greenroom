@@ -424,9 +424,9 @@ test('the session name: at most 10 a minute', async () => {
 
 // ---- two instances (resilient-cloud row 23)
 test('two instances: crew totals are summed through the cache; one logical bucket per t', async () => {
-  const { makeLocalCache } = require('../appsail/local-cache');
+  const { makeMemoryCache } = require('../appsail/live-cache');
   let now = 1_000_000_003_000;
-  const liveCache = makeLocalCache({ clock: () => now });
+  const liveCache = makeMemoryCache({ clock: () => now });
   const rows = [];
   const store = { insertReactionBucket: async (code, b) => { rows.push({ ...b, counts: { ...b.counts } }); return true; }, listReactionBuckets: async () => rows.map((r) => ({ ...r })) };
   const mk = (id) => { const crew = []; const rx = makeReactions({ clock: () => now, liveCache, instance: id, setTimer: () => ({ unref() {} }), clearTimer() {} }); rx.attach({ takeFor: () => 7, crew: (c, p) => crew.push(p) }); return { rx, crew }; };

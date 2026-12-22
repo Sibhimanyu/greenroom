@@ -47,10 +47,10 @@ test('the default lookup with no Catalyst session answers signed out, never an e
 
 // ---- the device link across instances (resilient-cloud row 26)
 test('device link: start on instance A, approve on B, poll on C, one shared cache', async () => {
-  const { makeLocalCache } = require('../appsail/local-cache');
+  const { makeMemoryCache } = require('../appsail/live-cache');
   let now = 5_000_000;
   const clock = () => now;
-  const liveCache = makeLocalCache({ clock });
+  const liveCache = makeMemoryCache({ clock });
   const rows = [];
   const lib = { select: async (t, w) => rows.filter((r) => Object.keys(w || {}).every((k) => String(r[k]) === String(w[k]))), insert: async (t, r) => { const row = { id: String(rows.length + 1), ...r }; rows.push(row); return row; }, update: async () => {}, remove: async () => {} };
   const mk = () => makeAuth({ lookup: async () => ({ user_id: 7, email_id: 'a@x.org', first_name: 'A' }), libFor: () => lib, clock, liveCache });
@@ -77,9 +77,9 @@ test('device link: start on instance A, approve on B, poll on C, one shared cach
 });
 
 test('device link: expires inside the value even when the cache still holds it', async () => {
-  const { makeLocalCache } = require('../appsail/local-cache');
+  const { makeMemoryCache } = require('../appsail/live-cache');
   let now = 5_000_000;
-  const liveCache = makeLocalCache({ clock: () => now });
+  const liveCache = makeMemoryCache({ clock: () => now });
   const a = makeAuth({ lookup: async () => null, clock: () => now, liveCache });
   const s = await a.handle({ method: 'POST', path: '/api/account/link', req: {}, now });
   now += 11 * 60 * 1000;

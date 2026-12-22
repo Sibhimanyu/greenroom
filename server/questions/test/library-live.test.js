@@ -223,7 +223,7 @@ test('LT25: the owner closes an open row of its own with the Mac\'s end time; no
   const store = { async getSession() { return null; }, async listQuestions() { return []; }, async listSessionEvents() { return []; } };
   const call = (user, id, body) => library.handle({ method: 'POST', path: `/api/library/sessions/${id}/close`, req: { user, headers: PAGE }, headers: PAGE, body, store, now: T0 + 9_000_000 });
   const { id } = await lib.insert('LibSession', roomRow());
-  await lib.insert('LibAccess', { session: id, email: 'ada@x.org', role: 'owner', user_id: '1' });
+  await lib.insert('LibAccess', { session: id, email: 'ada@x.org', role: 'owner' });
   rooms[SKEY] = 'live';
   assert.equal((await call(ADA, id, { ended: T0 + 100 })).status, 409);
   rooms[SKEY] = '';

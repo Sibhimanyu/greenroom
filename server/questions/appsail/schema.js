@@ -17,7 +17,7 @@ const SCHEMA = Object.fromEntries(Object.entries({
   // Accounts, the library and connections (libstore.js)
   DeviceLink: 'user_id email user_name token_hash name created last_seen',
   LibSession: 'code owner_id owner_name owner_email title started ended youtube_id crew trashed rev timeline play mode session_key ended_by cancelled updated host_email host_name host_seen_at planned_at planner_id planner_name planner_email legacy_plan zoom_meeting_id',
-  LibAccess: 'session email role invited_by user_id scope section_ids video_mode',
+  LibAccess: 'session email role invited_by scope section_ids video_mode',
   WorkDriveLink: 'user_id dc refresh_token scopes email zoho_email zuid created updated',
   LibPackage: 'session owner_id pkg_key title folder_id dc size length_s updated created state committed up_done up_total up_at poster_id versions_id media_id renders_id sections_folder',
   LibVersion: 'session name by_name by_email by_id saved file_id size media',

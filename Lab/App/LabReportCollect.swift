@@ -26,9 +26,10 @@ enum LabReportCollect {
         guard let file else { return report }
         dates.dateStyle = .none
         let allNotes = ScreenroomNotesFile.load(in: folder)
+        let marks = LabNotesFile.marks(in: folder)
         for take in takes {
             report.takes.append(await collect(take: take.name, title: take.title, folder: folder, file: file,
-                                              notes: LabNoteRules.notes(allNotes, take: take.name), times: dates))
+                                              notes: LabNoteRules.notes(allNotes, take: take.name), marks: marks, times: dates))
         }
         return report
     }
@@ -43,7 +44,7 @@ enum LabReportCollect {
     }
 
     private static func collect(take name: String, title: String, folder: URL, file: LabSessionFile,
-                                notes: [ScreenroomNote], times: DateFormatter) async -> LabReportTake {
+                                notes: [ScreenroomNote], marks: [UUID: LabNoteMark], times: DateFormatter) async -> LabReportTake {
         let take = LabTakeFiles.takeURL(name: name, in: folder)
         let events = LabEventStore.load(for: take)
         let folderNames = LabTakeFiles.folderNames(for: file.devices.map(\.name))
@@ -77,7 +78,7 @@ enum LabReportCollect {
             out.time = times.string(from: Date(timeIntervalSince1970: Double(start) / 1000))
         }
         out.counts = LabReportCounts.of(events)
-        out.counts.notes = notes.count
+        out.counts.notes = notes.filter { !$0.text.isEmpty }.count
 
         for device in devices {
             var m = LabReportMachine(tester: device.tester, name: device.name)
@@ -101,6 +102,7 @@ enum LabReportCollect {
         for note in notes {
             let tagged = noteDevice[note.id.uuidString]
             var item = LabReportNote(ms: note.atMs, text: note.text, tester: devices.first { $0.id == tagged }?.tester)
+            item.mark = marks[note.id]
             for device in devices where tagged == nil || device.id == tagged {
                 guard let screen = device.screen, let image = await still(screen, atMs: note.atMs),
                       let jpeg = jpeg(image, maxWidth: stillWidth) else { continue }

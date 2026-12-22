@@ -51,7 +51,11 @@ struct LabInspector: View {
                     ForEach(notes) { n in
                         HStack(alignment: .firstTextBaseline, spacing: 8) {
                             Text(n.offsetLabel).font(.system(size: 11, design: .monospaced)).foregroundStyle(.secondary)
-                            Text(n.text).font(.system(size: 12))
+                            if let mark = fleet.takeMarks[n.id] {
+                                Image(systemName: mark.tag.symbol).font(.system(size: 11, weight: .semibold)).foregroundStyle(mark.tag.color)
+                                    .accessibilityHidden(true)
+                            }
+                            Text(fleet.takeMarks[n.id]?.line(n.text) ?? n.text).font(.system(size: 12))
                         }
                     }
                 }

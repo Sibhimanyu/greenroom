@@ -16,6 +16,14 @@ struct LabTimelineItem: Equatable, Identifiable {
     var isNote: Bool
     var category: LabEventCategory = .note
     var group: LabMomentGroup = .note
+    /// A tagged note's tag, and whether words were typed for it.
+    var mark: LabNoteMark? = nil
+    var hasWords = true
+
+    /// Whether the chip for `group` shows this line. A tagged note with words is also a note.
+    func matches(_ focus: LabMomentGroup) -> Bool {
+        focus == .note && mark != nil ? hasWords : group == focus
+    }
 }
 
 enum LabTimelineRules {
@@ -24,7 +32,7 @@ enum LabTimelineRules {
     /// Strokes show once, when they end; `mark.begin` is the log's, not the person's.
     /// `speakerNames` (the tester labels, by device id) name who spoke: "Ana spoke", not the machine.
     static func items(events: [LabEvent], notes: [ScreenroomNote], deviceNames: [String: String],
-                      speakerNames: [String: String] = [:]) -> [LabTimelineItem] {
+                      speakerNames: [String: String] = [:], marks: [UUID: LabNoteMark] = [:]) -> [LabTimelineItem] {
         var out: [LabTimelineItem] = []
         var lastGazeEnd: [String: Int] = [:]
         // A note's tester (the `note` event's device) is where the note is shown; notes with none are about the session.
@@ -45,7 +53,10 @@ enum LabTimelineRules {
         }
         for n in notes {
             // The `note` event is skipped above; the note itself is the one line (and shows even if its event was lost).
-            out.append(LabTimelineItem(id: n.id.uuidString, ms: n.atMs, symbol: "note.text", text: n.text, device: noteDevice[n.id.uuidString], isNote: true))
+            let mark = marks[n.id]
+            out.append(LabTimelineItem(id: n.id.uuidString, ms: n.atMs, symbol: mark?.tag.symbol ?? "note.text", text: mark?.line(n.text) ?? n.text,
+                                       device: noteDevice[n.id.uuidString], isNote: true, group: mark == nil ? .note : .tag, mark: mark,
+                                       hasWords: !n.text.isEmpty))
         }
         return out.enumerated().sorted { $0.element.ms != $1.element.ms ? $0.element.ms < $1.element.ms : $0.offset < $1.offset }
             .map(\.element)

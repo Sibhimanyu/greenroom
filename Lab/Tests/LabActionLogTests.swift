@@ -98,7 +98,7 @@ final class LabLogExportTests: XCTestCase {
         XCTAssertEqual(rows[1].text, note.text)
 
         let csv = LabLogExport.csv(rows).components(separatedBy: "\r\n")
-        XCTAssertEqual(csv[0], "take,take_time,take_ms,absolute_time,device,actor,type,event,text,ok,detail")
+        XCTAssertEqual(csv[0], "take,take_time,take_ms,absolute_time,device,actor,type,event,text,ok,detail,tag")
         XCTAssertTrue(csv[2].contains("\"'=cmd, \"\"quoted\"\"\""), csv[2])
         XCTAssertEqual(csv.count, 6)
         let json = try XCTUnwrap(try JSONSerialization.jsonObject(with: LabLogExport.json(rows)) as? [[String: Any]])

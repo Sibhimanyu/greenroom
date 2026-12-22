@@ -34,7 +34,9 @@ final class LabPlayerModel: ObservableObject {
     /// Types the Moments list and lane leave out.
     @Published var hiddenCategories = Set<LabEventCategory>()
     /// The one group the list and timeline are narrowed to (nil: all), and the search text.
-    @Published var focus: LabMomentGroup?
+    @Published var focus: LabMomentGroup? { didSet { if focus != .tag { tagFocus = nil } } }
+    /// One tag under the Tags chip.
+    @Published var tagFocus: LabTag?
     @Published var search = ""
     /// When the tester clicked, for the timeline: a burst of them is where they struggled.
     @Published private(set) var testerClicks: [Int] = []
@@ -106,7 +108,8 @@ final class LabPlayerModel: ObservableObject {
         events = LabEventStore.load(for: take)
         let notes = LabNoteRules.notes(ScreenroomNotesFile.load(in: folder), take: takeName)
         items = LabTimelineRules.items(events: events, notes: notes, deviceNames: deviceNames,
-                                       speakerNames: Dictionary(uniqueKeysWithValues: zip(file.devices.map(\.id), file.testerLabels)))
+                                       speakerNames: Dictionary(uniqueKeysWithValues: zip(file.devices.map(\.id), file.testerLabels)),
+                                       marks: LabNotesFile.marks(in: folder))
         observer = player.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 10), queue: .main) { [weak self] time in
             MainActor.assumeIsolated { self?.timeChanged(time) }
         }
@@ -118,7 +121,7 @@ final class LabPlayerModel: ObservableObject {
 
     /// Off-screen renders: a player that holds what it is given and opens nothing.
     init(preview session: LabSessionSummary, takeName: String, devices: [LabSessionDevice], labels: [String], events: [LabEvent], notes: [ScreenroomNote],
-         totalMs: Int, currentMs: Int, aspect: CGFloat = 16.0 / 9) {
+         totalMs: Int, currentMs: Int, aspect: CGFloat = 16.0 / 9, marks: [UUID: LabNoteMark] = [:]) {
         self.session = session
         self.takeName = takeName
         self.folder = URL(fileURLWithPath: "/dev/null")
@@ -130,7 +133,7 @@ final class LabPlayerModel: ObservableObject {
         self.selected = folderNames.first ?? ""
         self.events = events
         self.items = LabTimelineRules.items(events: events, notes: LabNoteRules.notes(notes, take: takeName), deviceNames: deviceNames,
-                                            speakerNames: Dictionary(uniqueKeysWithValues: zip(devices.map(\.id), labels)))
+                                            speakerNames: Dictionary(uniqueKeysWithValues: zip(devices.map(\.id), labels)), marks: marks)
         self.totalMs = totalMs
         self.currentMs = currentMs
         self.screenAspect = aspect
@@ -164,7 +167,8 @@ final class LabPlayerModel: ObservableObject {
     var visibleItems: [LabTimelineItem] {
         let words = search.lowercased().split(separator: " ")
         return deviceItems.filter { item in
-            guard !hiddenCategories.contains(item.category), focus == nil || item.group == focus else { return false }
+            guard !hiddenCategories.contains(item.category), focus.map(item.matches) ?? true,
+                  tagFocus == nil || item.mark?.tag == tagFocus else { return false }
             if words.isEmpty { return true }
             let hay = (item.text + " " + ChatLogRules.clock(ms: item.ms)).lowercased()
             return words.allSatisfy { hay.contains($0) }
@@ -185,7 +189,7 @@ final class LabPlayerModel: ObservableObject {
 
     var isFiltered: Bool { focus != nil || !hiddenCategories.isEmpty || !search.isEmpty }
 
-    func clearFilters() { focus = nil; hiddenCategories = []; search = "" }
+    func clearFilters() { focus = nil; tagFocus = nil; hiddenCategories = []; search = "" }
 
     func jump(to item: LabTimelineItem) { seek(toMs: LabSeekRules.target(forMomentAt: item.ms)) }
 

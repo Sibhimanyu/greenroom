@@ -295,6 +295,8 @@ targets:
       - path: App/LabGazeAnalyzer.swift
       - path: App/LabSpeechAnalyzer.swift
       - path: App/LabNoteTagRules.swift
+      - path: App/LabTagRules.swift
+      - path: App/LabTags.swift
       - path: App/LabDeviceViewRules.swift
       - path: App/LabLaneRules.swift
       - path: App/LabSessionBrowseRules.swift

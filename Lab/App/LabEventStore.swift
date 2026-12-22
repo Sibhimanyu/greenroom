@@ -23,6 +23,16 @@ enum LabEventStore {
         return (try? handle.write(contentsOf: line)) != nil
     }
 
+    /// Replaces the live `.jsonl` with `events` (an event was taken back).
+    static func rewrite(_ events: [LabEvent], for take: URL) {
+        var data = Data()
+        for event in events {
+            guard let line = LabEventRules.jsonLine(event) else { continue }
+            data.append(line); data.append(UInt8(ascii: "\n"))
+        }
+        try? data.write(to: LabTakeFiles.url(.eventsLines, for: take), options: .atomic)
+    }
+
     /// Writes `T.lab.json` from `events` (the `.jsonl` when none are given: a take cut short) and removes the
     /// `.jsonl`. With nothing at all, no file is written. Returns the events written.
     @discardableResult

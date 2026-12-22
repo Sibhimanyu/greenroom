@@ -112,6 +112,8 @@ final class ShareController: ObservableObject {
     private let receivedURL: URL
     private let pendingURL: URL
     private let rendersURL: URL
+    /// `LibrarySyncRules.AutoUploadQueue`: sessions waiting to go up by themselves.
+    private let autoQueueURL: URL
     /// Sends saved versions and renders straight into the owner's WorkDrive folder with this Mac's own WorkDrive token (W167 to W169).
     let direct: DirectEditor
     /// Why a session's saved versions are waiting, by session folder path ("Your versions will be sent when you connect WorkDrive.").
@@ -156,6 +158,7 @@ final class ShareController: ObservableObject {
         receivedURL = dir.appendingPathComponent("received.json")
         pendingURL = dir.appendingPathComponent("pending-versions.json")
         rendersURL = dir.appendingPathComponent("pending-renders.json")
+        autoQueueURL = dir.appendingPathComponent("auto-uploads.json")
         direct = DirectEditor(client: client, service: carrier)
         records = store.load()
         received = Self.loadReceived(receivedURL)
@@ -170,6 +173,7 @@ final class ShareController: ObservableObject {
         c.installVersionRelay()
         c.installRenderRelay()
         c.installAutoSave()
+        c.resumeAutoSaves()
         c.sweepSharedVideos()
         SharedVideoUpdater.shared.install()
         c.installReconcile()
@@ -661,6 +665,7 @@ final class ShareController: ObservableObject {
         job = Job(folderPath: record.folderPath, title: record.title,
                   progress: ShareProgress(doneBytes: 0, totalBytes: 0, currentName: ""), updating: updating)
         awake.begin()
+        Self.uploadLog(record.folderPath, updating ? "updating the cloud copy." : "uploading.")
         watchRecording()
         let length = lengths[record.folderPath] ?? nil
         let identity = ShareIdentity(name: AccountStore.shared.profile?.name ?? "", zuid: "",
@@ -683,11 +688,14 @@ final class ShareController: ObservableObject {
                                                 progress: { p in Task { @MainActor in self?.setProgress(p) } })
                 self?.finished(done, updating: updating)
             } catch is CancellationError {
+                Self.uploadLog(record.folderPath, ctl.isSuspended ? "stopped, the account signed out. It goes on when they sign in."
+                    : "canceled at \(Int((self?.job?.progress.fraction ?? 0) * 100))% (Cancel was pressed, or WorkDrive was disconnected).")
                 self?.ended(folder: record.folderPath, message: nil)
                 JobCenter.shared.remove(jobID)
                 await LibraryClient.shared.refresh()   // the service forgot a canceled first upload: the list agrees
             } catch {
                 let p = ShareProblemRules.map(error: error)
+                Self.uploadLog(record.folderPath, "failed. \(p.message)")
                 self?.note(p)
                 if ShareConnectRules.interruptedByConnection(p) { self?.interrupted.insert(record.folderPath) }
                 self?.ended(folder: record.folderPath, message: p.message)
@@ -711,6 +719,7 @@ final class ShareController: ObservableObject {
     }
 
     private func finished(_ record: ShareRecord, updating: Bool) {
+        Self.uploadLog(record.folderPath, "done.")
         let folder = URL(fileURLWithPath: record.folderPath)
         var meta = SessionMetadata.load(in: folder)
         if meta.deletedFromCloud == true, let id = record.sessionID,
@@ -920,30 +929,68 @@ final class ShareController: ObservableObject {
         }
     }
 
+    // MARK: The waiting list on disk
+
+    private func changeAutoQueue(_ change: (inout LibrarySyncRules.AutoUploadQueue) -> Void) {
+        let old = (try? Data(contentsOf: autoQueueURL)).flatMap { try? JSONDecoder().decode(LibrarySyncRules.AutoUploadQueue.self, from: $0) }
+            ?? .init()
+        var queue = old
+        change(&queue)
+        guard queue != old, let data = try? JSONEncoder().encode(queue) else { return }
+        try? data.write(to: autoQueueURL, options: .atomic)
+    }
+
+    /// At launch: what was still waiting when Greenroom quit goes on waiting, for the account it belongs to.
+    private func resumeAutoSaves() {
+        var waiting: [LibrarySyncRules.AutoUploadQueue.Item] = []
+        changeAutoQueue { waiting = $0.items }
+        for item in waiting {
+            let owner = item.ownerID.map { AccountRules.Owner(id: $0, email: item.ownerEmail ?? "") }
+            autoSave(URL(fileURLWithPath: item.folder), resumedFor: owner, resumed: true)
+        }
+    }
+
+    private static func uploadLog(_ folder: String, _ what: String) {
+        CoordinatorController.sessionLog("Cloud upload, \(URL(fileURLWithPath: folder).lastPathComponent): \(what)")
+    }
+
     /// A session just ended: when the setting is on and the account is ready, it goes up on its own (`LibrarySyncRules.autoUpload`): never while a
-    /// recording runs, only on power and Wi-Fi (else it waits and asks again each minute), after a look at WorkDrive's free space. A few seconds
-    /// first, so the recorder has closed its files. Progress is the Activity centre's, like any upload.
-    private func autoSave(_ folder: URL) {
-        guard autoSaveEnabled, AccountStore.shared.isSignedIn, SessionMetadata.load(in: folder).deletedFromCloud != true else { return }
+    /// recording runs, only on Wi-Fi and with power or enough battery (else it waits and asks again each minute, also after a quit), after a look
+    /// at WorkDrive's free space. A few seconds first, so the recorder has closed its files. Progress is the Activity centre's, like any upload.
+    private func autoSave(_ folder: URL, resumedFor known: AccountRules.Owner? = nil, resumed: Bool = false) {
+        let path = folder.path
+        guard autoSaveEnabled, resumed || AccountStore.shared.isSignedIn, SessionMetadata.load(in: folder).deletedFromCloud != true else {
+            if resumed { changeAutoQueue { $0.remove(path) } }
+            return
+        }
         // Whose session this is, taken now: it goes up for this account only (AM2).
-        var wanted = owner
+        var wanted = known ?? (resumed ? nil : owner)
         let signOuts = AccountStore.shared.signOuts
-        autoRemoved.remove(folder.path)
+        autoRemoved.remove(path)
+        changeAutoQueue { $0.put(.init(folder: path, ownerID: wanted?.id, ownerEmail: wanted?.email)) }
         Task { @MainActor in
             try? await Task.sleep(nanoseconds: 6_000_000_000)
             await refreshConnection()
-            let path = folder.path
-            defer { autoOwners[path] = nil; if autoWaiting.remove(path) != nil { shareProblems[path] = nil } }
+            var keepForNextLaunch = false
+            var said = ""
+            @MainActor func say(_ what: String) { if said != what { said = what; Self.uploadLog(path, what) } }
+            defer {
+                autoOwners[path] = nil
+                if autoWaiting.remove(path) != nil { shareProblems[path] = nil }
+                if !keepForNextLaunch { changeAutoQueue { $0.remove(path) } }
+            }
             while FileManager.default.fileExists(atPath: path), !autoRemoved.contains(path) {
                 // Not known when the session ended: the first one known is it, unless somebody signed out in between.
                 if wanted == nil {
                     guard AccountStore.shared.signOuts == signOuts else { return }
                     wanted = owner
+                    if let wanted { changeAutoQueue { $0.put(.init(folder: path, ownerID: wanted.id, ownerEmail: wanted.email)) } }
                 }
                 guard let wanted, wanted.id == owner?.id else {
                     if let wanted {
                         autoOwners[path] = wanted; autoWaiting.insert(path); shareProblems[path] = AccountRules.waitingLine(wanted.email)
                     }
+                    say("waiting for its account to sign in.")
                     try? await Task.sleep(nanoseconds: 60_000_000_000)
                     continue
                 }
@@ -951,24 +998,31 @@ final class ShareController: ObservableObject {
                 let files = Self.videoSizes(in: folder)
                 let onWiFi = await AutoUploadConditions.onWiFi()
                 let free = await freeWorkDriveBytes()
-                let decision = LibrarySyncRules.autoUpload(.init(
+                let input = LibrarySyncRules.AutoUploadInput(
                     setting: autoSaveEnabled, signedIn: AccountStore.shared.isSignedIn, connected: cloudContext.connected && cloudContext.signedIn,
                     isOwnSession: true, alreadyInCloud: record(for: path)?.lastUpdated != nil, hasRecording: !files.isEmpty,
                     recording: CoordinatorController.shared?.isRecording == true,
-                    onPower: AutoUploadConditions.onPower, onWiFi: onWiFi, freeBytes: free, neededBytes: LibrarySyncRules.neededBytes(fileSizes: files)))
-                switch decision {
-                case .never: return
+                    onPower: AutoUploadConditions.onPower, batteryPercent: AutoUploadConditions.batteryPercent, onWiFi: onWiFi,
+                    freeBytes: free, neededBytes: LibrarySyncRules.neededBytes(fileSizes: files))
+                switch LibrarySyncRules.autoUpload(input) {
+                case .never:
+                    keepForNextLaunch = LibrarySyncRules.neverForNow(input)
+                    if keepForNextLaunch { say("not now, WorkDrive is not connected. Tried again when Greenroom next opens.") }
+                    return
                 case .stop(let line):
                     autoWaiting.remove(path); shareProblems[path] = line
+                    say("stopped, \(line)")
                     ToastController.show(line, detail: "The session stays on this Mac.", kind: .failure)
                     return
                 case .wait(let why):
                     shareProblems[path] = why; autoWaiting.insert(path)
+                    say(why + ".")
                     try? await Task.sleep(nanoseconds: 60_000_000_000)
                 case .start:
                     shareProblems[path] = nil; autoWaiting.remove(path)
                     let title = SessionMetadata.load(in: folder).title ?? folder.lastPathComponent
                     let length = await Self.length(of: folder)
+                    say("starting by itself.")
                     saveToCloud(ShareRequest(folder: folder, title: title, lengthSeconds: length), asked: true)
                     return
                 }

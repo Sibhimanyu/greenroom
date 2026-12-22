@@ -53,13 +53,16 @@ final class LabDeviceHub: ObservableObject {
     private let releases: LabReleaseCheck?
 
     private let store: LabDeviceStore
+    /// Who the agents' connections say this Mac is (tests use their own).
+    private let hostIdentity: () throws -> LabHostIdentity
     private let trust: LabTrustStore
     private var agents: [LabRealAgent] = []
     private let discovery = LabDiscovery()
 
     /// `network: false` leaves Bonjour and the release check off (tests, previews).
     init(store: LabDeviceStore = LabDeviceStore(), trust: LabTrustStore = LabTrustStore(), network: Bool = true,
-         releases: LabReleaseCheck? = nil) {
+         releases: LabReleaseCheck? = nil, identity: @escaping () throws -> LabHostIdentity = { try LabHostIdentity.loadShared() }) {
+        self.hostIdentity = identity
         self.releases = releases ?? (network ? LabReleaseCheck() : nil)
         self.latestRelease = self.releases?.cached
         self.store = store
@@ -288,8 +291,14 @@ final class LabDeviceHub: ObservableObject {
         refreshStatuses()
     }
 
+    /// Tests, which have no Bonjour: where a paired device is.
+    func locate(_ id: String, at endpoint: NWEndpoint) {
+        agents.first { $0.deviceID == id }?.setEndpoint(endpoint)
+        refreshStatuses()
+    }
+
     private func makeAgent(_ device: LabPairedDevice) -> LabRealAgent {
-        let env = LabAgentEnvironment(identity: { try LabHostIdentity.loadShared() }, trust: trust)
+        let env = LabAgentEnvironment(identity: hostIdentity, trust: trust)
         let agent = LabRealAgent(deviceID: device.id, name: device.name, env: env)
         agent.onChange = { [weak self] in Task { @MainActor in self?.refreshStatuses() } }
         let id = device.id

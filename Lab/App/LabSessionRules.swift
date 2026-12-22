@@ -22,6 +22,14 @@ struct LabSessionOptions: Codable, Equatable {
     var calibrateGaze = false
 }
 
+/// The layers the watcher turned off in one take: left out of playback and the zip, never deleted.
+struct LabTakeView: Codable, Equatable {
+    var hideCamera = false
+    /// Device folder names (only offered when a take has several machines).
+    var hideScreen: [String] = []
+    var isDefault: Bool { !hideCamera && hideScreen.isEmpty }
+}
+
 /// `lab-session.json`: what a session was set up with. (The shared `session.json` holds only
 /// SessionMetadata with kind "lab": shared code rewrites that file and would drop Lab's fields.)
 struct LabSessionFile: Codable, Equatable {
@@ -31,6 +39,27 @@ struct LabSessionFile: Codable, Equatable {
     var devices: [LabSessionDevice]
     /// nil in a session made before the options existed (camera on, gaze off).
     var options: LabSessionOptions? = nil
+    /// Per take name ("Take 1"); nil when everything is shown.
+    var takeViews: [String: LabTakeView]? = nil
+
+    func view(take: String) -> LabTakeView { takeViews?[take] ?? LabTakeView() }
+
+    mutating func setView(_ view: LabTakeView, take: String) {
+        var all = takeViews ?? [:]
+        all[take] = view.isDefault ? nil : view
+        takeViews = all.isEmpty ? nil : all
+    }
+
+    /// `zip -x` patterns for the video files of hidden layers, inside a session folder of any name.
+    var hiddenFilePatterns: [String] {
+        // `zip` has no working escape for its wildcard characters: each becomes "any one character".
+        func escaped(_ s: String) -> String { String(s.map { "*?[]\\".contains($0) ? "?" : $0 }) }
+        return (takeViews ?? [:]).sorted { $0.key < $1.key }.flatMap { take, view -> [String] in
+            let layers = "*/\(escaped(take)) layers"
+            return (view.hideCamera ? ["\(layers)/*/camera*", "\(layers)/*/mask*"] : [])
+                + view.hideScreen.map { "\(layers)/\(escaped($0))/screen.mp4" }
+        }
+    }
 
     /// The label of device `index`: what was typed, else "Tester N".
     func testerLabel(at index: Int) -> String {

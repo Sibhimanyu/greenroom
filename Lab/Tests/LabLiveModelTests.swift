@@ -22,6 +22,81 @@ final class LabLiveModelTests: XCTestCase {
 
     override func tearDown() async throws { try? FileManager.default.removeItem(at: dir) }
 
+    /// A room that records at once: there are no pictures to wait for in these tests.
+    private func room(options: @escaping () -> LabSessionOptions = { LabSessionOptions() }) -> LabControlRoomModel {
+        let fleet = LabControlRoomModel(hub: hub, store: store, options: options)
+        fleet.startTimeout = 0
+        return fleet
+    }
+
+    private func picture(_ width: Int, _ height: Int) -> LabPicture {
+        var buffer: CVPixelBuffer?
+        CVPixelBufferCreate(nil, width, height, kCVPixelFormatType_32BGRA, [kCVPixelBufferIOSurfacePropertiesKey: [:]] as CFDictionary, &buffer)
+        return LabPicture(buffer: buffer!, hostTime: LabTakeClock.hostNow())
+    }
+
+    private func wait(for state: LabTakeState, in fleet: LabControlRoomModel) async throws {
+        let end = Date().addingTimeInterval(5)
+        while fleet.state != state, Date() < end { try await Task.sleep(nanoseconds: 20_000_000) }
+        XCTAssertEqual(fleet.state, state)
+    }
+
+    func testTheTakeBeginsWhenTheFullScreenPictureArrives() async throws {
+        let fleet = LabControlRoomModel(hub: hub, store: store)
+        fleet.startTimeout = 60
+        fleet.tiles[0].link = .connected
+        fleet.record(["d1"])
+        XCTAssertEqual(fleet.state, .starting)
+        XCTAssertNil(fleet.takeName, "nothing is on the take clock yet")
+        XCTAssertNotNil(fleet.recordBlockReason(["d1"]))
+        fleet.mediaSink.labPicture(picture(640, 480), track: .camera, device: "d1")
+        fleet.mediaSink.labPicture(picture(640, 412), track: .screen, device: "d1")   // the grid preview's picture
+        try await Task.sleep(nanoseconds: 300_000_000)
+        XCTAssertEqual(fleet.state, .starting, "the camera and a small preview picture are not the screen")
+        XCTAssertEqual(fleet.clockMs, 0)
+        fleet.mediaSink.labPicture(picture(1920, 1240), track: .screen, device: "d1")
+        try await wait(for: .recording, in: fleet)
+        XCTAssertNil(fleet.notice)
+        fleet.stop()
+        try await finishStopping(fleet)
+    }
+
+    func testAMachineThatStaysSilentIsNamedAndTheTakeStartsAnyway() async throws {
+        let fleet = LabControlRoomModel(hub: hub, store: store)
+        fleet.startTimeout = 0.2
+        fleet.tiles[0].link = .connected
+        fleet.record(["d1"])
+        XCTAssertEqual(fleet.state, .starting)
+        try await wait(for: .recording, in: fleet)
+        XCTAssertTrue(fleet.notice?.contains("Mac 1 had sent no screen or camera picture") == true, fleet.notice ?? "nil")
+        fleet.stop()
+        try await finishStopping(fleet)
+    }
+
+    func testStopWhileStartingKeepsNothing() {
+        let fleet = LabControlRoomModel(hub: hub, store: store)
+        fleet.tiles[0].link = .connected
+        fleet.record(["d1"])
+        XCTAssertEqual(fleet.state, .starting)
+        fleet.stop()
+        XCTAssertEqual(fleet.state, .idle)
+        XCTAssertNil(fleet.session)
+        XCTAssertTrue(fleet.recordedTiles.isEmpty)
+        XCTAssertEqual(store.list(), [])
+        XCTAssertEqual(hub.sessionDevices, [])
+    }
+
+    func testFullPicturesAlreadyRunningStartTheTakeAtOnce() async throws {
+        let fleet = LabControlRoomModel(hub: hub, store: store)
+        fleet.tiles[0].link = .connected
+        fleet.mediaSink.labPicture(picture(1920, 1240), track: .screen, device: "d1")
+        fleet.mediaSink.labPicture(picture(640, 480), track: .camera, device: "d1")
+        fleet.record(["d1"])
+        XCTAssertEqual(fleet.state, .recording)
+        fleet.stop()
+        try await finishStopping(fleet)
+    }
+
     private func finishStopping(_ fleet: LabControlRoomModel) async throws {
         let end = Date().addingTimeInterval(20)
         while fleet.state != .idle, Date() < end { try await Task.sleep(nanoseconds: 50_000_000) }
@@ -49,7 +124,7 @@ final class LabLiveModelTests: XCTestCase {
     }
 
     func testARecordingIsOneSessionOfTheMachinesRecorded() async throws {
-        let fleet = LabControlRoomModel(hub: hub, store: store)
+        let fleet = room()
         fleet.record(["d1"])
         XCTAssertNil(fleet.session, "nothing connected: nothing recorded, nothing saved")
         fleet.tiles[0].link = .connected
@@ -77,7 +152,7 @@ final class LabLiveModelTests: XCTestCase {
     }
 
     func testFiveMachinesCannotBeRecordedTogether() {
-        let fleet = LabControlRoomModel(hub: hub, store: store)
+        let fleet = room()
         fleet.tiles.forEach { $0.link = .connected }
         XCTAssertEqual(fleet.recordAllBlockReason, LabRecordRules.tooMany)
         fleet.record(fleet.tiles.map(\.id))
@@ -86,7 +161,7 @@ final class LabLiveModelTests: XCTestCase {
     }
 
     func testTheSettingsOptionsAreRead() async throws {
-        let fleet = LabControlRoomModel(hub: hub, store: store, options: { LabSessionOptions(recordCamera: false, calibrateGaze: false) })
+        let fleet = room(options: { LabSessionOptions(recordCamera: false, calibrateGaze: false) })
         fleet.tiles[0].link = .connected
         fleet.record(["d1"])
         let session = try XCTUnwrap(fleet.session)

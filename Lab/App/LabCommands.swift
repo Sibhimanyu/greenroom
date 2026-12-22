@@ -19,7 +19,7 @@ struct LabCommands: Commands {
                 .keyboardShortcut("r", modifiers: .command).disabled(fleet.recordAllBlockReason != nil)
             Button(fleet.state == .paused ? "Resume" : "Pause") { fleet.pauseOrResume() }
                 .keyboardShortcut("p", modifiers: .command).disabled(!fleet.state.isRunning)
-            Button("Stop") { fleet.stop() }.keyboardShortcut(".", modifiers: .command).disabled(!fleet.state.isRunning)
+            Button("Stop") { fleet.stop() }.keyboardShortcut(".", modifiers: .command).disabled(!fleet.state.canStop)
             Divider()
             // A hint, not a command: a menu cannot hold a key down.
             Button("Hold to Talk   right \u{2325}") {}.disabled(true)

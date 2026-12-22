@@ -12,6 +12,7 @@
 //  Skipped, with a message, when the binaries are not built: `Lab/scripts/check.sh` builds both. Override the places with
 //  GRLAB_BIN and LABHELPER_BIN.
 //
+import AVFoundation
 import Network
 import XCTest
 
@@ -44,6 +45,31 @@ private final class Box: @unchecked Sendable {
     private var events: [LabUpdateEvent] = []
     func add(_ e: LabUpdateEvent) { lock.lock(); events.append(e); lock.unlock() }
     var all: [LabUpdateEvent] { lock.lock(); defer { lock.unlock() }; return events }
+}
+
+private struct Failed: Error, CustomStringConvertible {
+    let description: String
+    init(_ description: String) { self.description = description }
+}
+
+/// A talk button's microphone that hums, so the take has the control room's voice without opening this Mac's.
+private final class HummingMic: LabTalkMicSource, @unchecked Sendable {
+    var onBlock: (([Float], Double) -> Void)?
+    var onProblem: ((String) -> Void)?
+    private var timer: DispatchSourceTimer?
+    func begin() {
+        let t = DispatchSource.makeTimerSource(queue: DispatchQueue(label: "lab.test.mic"))
+        t.schedule(deadline: .now() + 0.02, repeating: 0.02)
+        var phase = 0.0
+        t.setEventHandler { [weak self] in
+            var block = [Float](repeating: 0, count: 960)
+            for i in 0..<960 { block[i] = Float(sin(phase)) * 0.3; phase += 2 * .pi * 330 / 48_000 }
+            self?.onBlock?(block, LabTakeClock.hostNow() - 0.02)
+        }
+        timer = t
+        t.resume()
+    }
+    func end() { timer?.cancel(); timer = nil }
 }
 
 final class LabRealAgentLoopbackTests: XCTestCase {
@@ -128,15 +154,20 @@ final class LabRealAgentLoopbackTests: XCTestCase {
         return codes.last
     }
 
-    // MARK: A paired, linked agent and helper
+    // MARK: Pairing
 
-    private func linkedAgent() async throws -> (agentBin: URL, state: String, agent: LabRealAgent, sink: RecordingSink, helper: Tail) {
-        let agentBin = try binary(env: "GRLAB_BIN", relative: ["Agent/target/debug/grlab"])
-        let helperBin = try binary(env: "LABHELPER_BIN", relative: [
-            "../.build/LabHelperDerivedData/Build/Products/Debug/GreenroomLabHelper.app/Contents/MacOS/GreenroomLabHelper",
-            "Agent/helper/.build/Build/Products/Debug/GreenroomLabHelper.app/Contents/MacOS/GreenroomLabHelper",
-        ])
+    private struct Lab {
+        var state: String
+        var host: LabHostIdentity
+        var trust: LabTrustStore
+        var endpoint: NWEndpoint
+        var paired: LabPairingClient.Paired
+        var helper: Tail
+        var agent: Tail
+    }
 
+    /// A real agent and helper, paired with this "control room" the way a person does it.
+    private func pairedLab(agentBin: URL, helperBin: URL) async throws -> Lab {
         // Unix socket paths are short: keep the state directory out of the long DerivedData path.
         dir = URL(fileURLWithPath: "/private/tmp/labe2e-\(UUID().uuidString.prefix(6))")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -146,7 +177,7 @@ final class LabRealAgentLoopbackTests: XCTestCase {
         let (_, agentOut) = try run(agentBin, ["--state-dir", state, "run", "--loopback", "--port", String(port), "--name", "Loopback Lab Mac"])
         let agentTail = Tail(agentOut)
         await waitUntil(10, "the agent to listen") { agentTail.all.contains("listening on") && agentTail.all.contains("helper socket") }
-        guard let helperSocket = firstMatch(#"helper socket (\S+)"#, in: agentTail.all) else { XCTFail("no helper socket in: \(agentTail.all)"); throw CancellationError() }
+        guard let helperSocket = firstMatch(#"helper socket (\S+)"#, in: agentTail.all) else { throw Failed("no helper socket in: \(agentTail.all)") }
 
         let (_, helperOut) = try run(helperBin, ["--selftest", "--socket", helperSocket])
         let helperTail = Tail(helperOut)
@@ -161,24 +192,38 @@ final class LabRealAgentLoopbackTests: XCTestCase {
         // Press Pair: the agent has the helper show a code on the tester's screen. (Wait for the helper to be up first.)
         await waitUntil(15, "the helper to connect to the agent") { self.agentStatus(agentBin, state).contains("Helper     connected") }
         let requested = await LabPairRequestClient(endpoint: endpoint, host: host, hostName: "Control room").request()
-        guard case let .success(window) = requested else { XCTFail("pair.request failed: \(requested); agent said: \(agentTail.all)"); throw CancellationError() }
+        guard case let .success(window) = requested else { throw Failed("pair.request failed: \(requested); agent said: \(agentTail.all)") }
         XCTAssertEqual(window, 300, "the window is five minutes")
         // The code never comes over the wire: read it off the helper's (selftest) screen, as the person would.
         await waitUntil(10, "the code on the tester's screen") { self.shownCode(helperTail.all) != nil }
-        guard let code = shownCode(helperTail.all) else { XCTFail("no pairing.show in the helper's output: \(helperTail.all)"); throw CancellationError() }
+        guard let code = shownCode(helperTail.all) else { throw Failed("no pairing.show in the helper's output: \(helperTail.all)") }
 
         // A wrong code is refused and counted; the right one pairs.
         let wrong = code == "000000" ? "111111" : "000000"
         let refused = await LabPairingClient(endpoint: endpoint, host: host, hostName: "Control room", code: wrong).run()
-        guard case let .failure(.refused(reason, tries)) = refused else { XCTFail("a wrong code should be refused, got \(refused); agent said: \(agentTail.all)"); throw CancellationError() }
+        guard case let .failure(.refused(reason, tries)) = refused else { throw Failed("a wrong code should be refused, got \(refused); agent said: \(agentTail.all)") }
         XCTAssertEqual(reason, "wrong_code")
         XCTAssertEqual(tries, 2)
 
         let paired = await LabPairingClient(endpoint: endpoint, host: host, hostName: "Control room", code: code).run()
-        guard case let .success(ok) = paired else { XCTFail("pairing failed: \(paired)"); throw CancellationError() }
+        guard case let .success(ok) = paired else { throw Failed("pairing failed: \(paired)") }
         XCTAssertTrue(LabFingerprint.isValid(ok.agent.fingerprint))
         let trust = LabTrustStore(keychain: LabMemoryKeychain())
         XCTAssertTrue(trust.save(ok.agent))
+
+        return Lab(state: state, host: host, trust: trust, endpoint: endpoint, paired: ok, helper: helperTail, agent: agentTail)
+    }
+
+    // MARK: A paired, linked agent and helper
+
+    private func linkedAgent() async throws -> (agentBin: URL, state: String, agent: LabRealAgent, sink: RecordingSink, helper: Tail) {
+        let agentBin = try binary(env: "GRLAB_BIN", relative: ["Agent/target/debug/grlab"])
+        let helperBin = try binary(env: "LABHELPER_BIN", relative: [
+            "../.build/LabHelperDerivedData/Build/Products/Debug/GreenroomLabHelper.app/Contents/MacOS/GreenroomLabHelper",
+            "Agent/helper/.build/Build/Products/Debug/GreenroomLabHelper.app/Contents/MacOS/GreenroomLabHelper",
+        ])
+        let lab = try await pairedLab(agentBin: agentBin, helperBin: helperBin)
+        let (host, trust, endpoint, ok) = (lab.host, lab.trust, lab.endpoint, lab.paired)
 
         // The connection.
         let agent = LabRealAgent(deviceID: ok.agent.deviceID, name: ok.agent.name,
@@ -191,7 +236,7 @@ final class LabRealAgentLoopbackTests: XCTestCase {
         XCTAssertNotNil(agent.clockSnapshot().offsetUs)
         XCTAssertTrue(agent.status().linked)
 
-        return (agentBin, state, agent, sink, helperTail)
+        return (agentBin, lab.state, agent, sink, lab.helper)
     }
 
     private func speakerPlays(_ tail: Tail) -> Int { tail.all.components(separatedBy: "\"speaker.play\"").count - 1 }
@@ -392,5 +437,136 @@ final class LabRealAgentLoopbackTests: XCTestCase {
         let played = events.first { $0["event"] as? String == "speaker.play" }
         XCTAssertNotNil(played, "the speaker should be given a talk packet: \(names)")
         if let n = played?["decodedSamples"] as? Int { XCTAssertTrue([840, 960].contains(n), "decoded \(n) samples") }
+    }
+
+    // MARK: A real take, through the Record button's own path
+
+    /// Peak of an audio file's samples, and its length.
+    private func audio(_ url: URL) throws -> (peak: Float, seconds: Double) {
+        let file = try AVAudioFile(forReading: url)
+        let format = file.processingFormat
+        let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(file.length)))
+        try file.read(into: buffer)
+        var peak: Float = 0
+        for c in 0..<Int(format.channelCount) { for i in 0..<Int(buffer.frameLength) { peak = max(peak, abs(buffer.floatChannelData![c][i])) } }
+        return (peak, Double(file.length) / format.sampleRate)
+    }
+
+    private func video(_ url: URL) async throws -> (first: Double, end: Double, frames: Int) {
+        let asset = AVURLAsset(url: url)
+        let tracks = try await asset.loadTracks(withMediaType: .video)
+        let track = try XCTUnwrap(tracks.first, url.lastPathComponent)
+        let range = try await track.load(.timeRange)
+        let first = await LabVideoStart.firstPicture(of: track, in: asset)
+        let reader = try AVAssetReader(asset: asset)
+        let output = AVAssetReaderTrackOutput(track: track, outputSettings: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA])
+        reader.add(output)
+        XCTAssertTrue(reader.startReading())
+        var frames = 0
+        while let sample = output.copyNextSampleBuffer() { if CMSampleBufferGetImageBuffer(sample) != nil { frames += 1 } }
+        XCTAssertEqual(reader.status, .completed, "\(url.lastPathComponent) decodes to the end")
+        return (first.seconds, range.end.seconds, frames)
+    }
+
+    @MainActor
+    func testARecordedTakeIsWholeOnDisk() async throws {
+        let agentBin = try binary(env: "GRLAB_BIN", relative: ["Agent/target/debug/grlab"])
+        let helperBin = try binary(env: "LABHELPER_BIN", relative: [
+            "../.build/LabHelperDerivedData/Build/Products/Debug/GreenroomLabHelper.app/Contents/MacOS/GreenroomLabHelper",
+            "Agent/helper/.build/Build/Products/Debug/GreenroomLabHelper.app/Contents/MacOS/GreenroomLabHelper",
+        ])
+        let lab = try await pairedLab(agentBin: agentBin, helperBin: helperBin)
+        let id = lab.paired.agent.deviceID
+        let devices = LabDeviceStore(directory: dir.appendingPathComponent("support"))
+        devices.save([LabPairedDevice(id: id, name: "Loop Mac", pairedAt: 0)])
+        let host = lab.host
+        let hub = LabDeviceHub(store: devices, trust: lab.trust, network: false, identity: { host })
+        let store = LabSessionStore(root: dir.appendingPathComponent("sessions"))
+        let fleet = LabControlRoomModel(hub: hub, store: store, talkMic: HummingMic())
+        fleet.open()
+        defer { fleet.close() }
+        hub.locate(id, at: lab.endpoint)
+        let tile = try XCTUnwrap(fleet.tiles.first)
+        await waitUntil(15, "the link") { tile.isConnected }
+
+        // The Machines grid is up: a small preview runs, as when a person presses Record.
+        fleet.setGridVisible(true)
+        await waitUntil(20, "a preview picture") { tile.hasScreen }
+
+        fleet.record([id])
+        XCTAssertEqual(fleet.state, .starting, "a preview is not enough to start from")
+        await waitUntil(10, "the take to begin") { fleet.state == .recording }
+        XCTAssertNil(fleet.notice, "nothing was late")
+        let folder = try XCTUnwrap(fleet.folder)
+
+        await waitUntil(5, "a first note") { fleet.noteStart() != nil }
+        fleet.submitNote("Looks for the button", startedAt: fleet.noteStart(), device: id)
+        fleet.beginTalk(to: id)
+        try await Task.sleep(nanoseconds: 1_200_000_000)
+        fleet.endTalk()
+        let now = LabTakeClock.hostNow()
+        fleet.mediaSink.labInput(LabInputEvent(kind: .click(x: 0.3, y: 0.4), hostTime: now, button: "left"), device: id)
+        fleet.mediaSink.labInput(LabInputEvent(kind: .key("a"), hostTime: now + 0.01), device: id)
+        fleet.mediaSink.labInput(LabInputEvent(kind: .move(x: 0.35, y: 0.4), hostTime: now + 0.15), device: id)
+        try await Task.sleep(nanoseconds: 1_800_000_000)
+        let length = Double(fleet.clockMs) / 1000
+        fleet.stop()
+        await waitUntil(60, "the take to be saved") { fleet.state == .idle }
+        XCTAssertEqual(length, 3, accuracy: 1)
+
+        let take = LabTakeFiles.takeURL(name: "Take 1", in: folder)
+        let name = tile.folderName
+        let layers = LabTakeFiles.layersFolder(device: name, for: take)
+        for file in [LayerStore.screenName, LayerStore.cameraAlphaName] {
+            let v = try await video(layers.appendingPathComponent(file))
+            XCTAssertLessThan(v.first, 0.3, "\(file) begins with the take, not \(v.first) s into it")
+            XCTAssertEqual(v.end, length, accuracy: 0.6, file)
+            XCTAssertGreaterThan(v.frames, Int(length * 15), file)
+        }
+
+        let voices = LabTakeFiles.voicesFolder(for: take)
+        for file in [LabTakeFiles.micVoiceFile(device: name), LabTakeFiles.soundVoiceFile(device: name), LabTakeFiles.controlRoomVoiceFile] {
+            let a = try audio(voices.appendingPathComponent(file))
+            XCTAssertGreaterThan(a.peak, 0.1, "\(file) has sound in it")
+            XCTAssertEqual(a.seconds, length, accuracy: 0.6, file)
+        }
+        let listData = try Data(contentsOf: voices.appendingPathComponent(VoiceStore.listName))
+        let list = try XCTUnwrap(String(data: listData, encoding: .utf8))
+        for file in [LabTakeFiles.micVoiceFile(device: name), LabTakeFiles.soundVoiceFile(device: name), LabTakeFiles.controlRoomVoiceFile] {
+            XCTAssertTrue(list.contains(file), "voices.json lists \(file): \(list)")
+        }
+
+        let document = try XCTUnwrap(LayerStore.readFinal(in: layers))
+        XCTAssertEqual(document.tracks.screen?.status, "ok")
+        XCTAssertEqual(document.tracks.camera?.status, "ok")
+        XCTAssertFalse(document.events.isEmpty)
+        XCTAssertEqual(document.events.map(\.t), document.events.map(\.t).sorted())
+        XCTAssertTrue(document.events.allSatisfy { $0.t >= 0 && $0.t <= length + 0.6 })
+
+        let events = LabEventStore.load(for: take)
+        XCTAssertTrue(events.contains { $0.kind == .testerSpeech } || events.count >= 3, "\(events.map(\.kind))")
+        XCTAssertEqual(events.map(\.t), events.map(\.t).sorted())
+        XCTAssertTrue(events.allSatisfy { $0.t >= 0 && $0.t <= Int((length + 0.6) * 1000) }, "\(events.map(\.t))")
+
+        let pointer = try XCTUnwrap(LabPointerStore.load(device: name, for: take))
+        XCTAssertFalse(pointer.isEmpty)
+        XCTAssertEqual(pointer.t, pointer.t.sorted())
+        XCTAssertTrue(pointer.t.allSatisfy { $0 >= 0 && $0 <= Int((length + 0.6) * 1000) })
+        let inputs = try JSONDecoder().decode(RecordingEvents.self, from: Data(contentsOf: LabTakeFiles.eventsURL(device: name, for: take)))
+        XCTAssertTrue(inputs.clicks.contains { abs($0.x - 0.3) < 0.001 })
+        XCTAssertTrue(inputs.keys.contains { $0.text == "a" })
+        XCTAssertFalse(FileManager.default.fileExists(atPath: folder.appendingPathComponent("take-in-progress.json").path))
+
+        // And the player can put it together, with and without the camera.
+        let contents = LabTakeLoader.load(takeName: "Take 1", in: folder, deviceFolders: [name])
+        let track = try XCTUnwrap(contents.devices.first)
+        for showCamera in [true, false] {
+            let built = await LabPlayerComposition.build(device: track, control: contents.controlRoomVoice, showCamera: showCamera)
+            let b = try XCTUnwrap(built)
+            XCTAssertLessThan(b.screenStart, 0.3)
+            XCTAssertEqual(b.composition.tracks(withMediaType: .video).count, showCamera ? 2 : 1)
+            XCTAssertEqual(b.composition.tracks(withMediaType: .audio).count, 3)
+            XCTAssertNotNil(b.video)
+        }
     }
 }

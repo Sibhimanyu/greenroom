@@ -16,7 +16,8 @@ extension LabModel {
         var i = LabMachineState.Input()
         i.reachable = status?.reachable ?? false
         i.linked = tile.isConnected
-        i.recordingMs = tile.recorded ? fleet.clockMs : nil
+        i.starting = tile.recorded && fleet.state == .starting
+        i.recordingMs = tile.recorded && !i.starting ? fleet.clockMs : nil
         i.controlling = tile.inControl || tile.controlPending
         i.facts = tile.facts
         i.permissionNotice = hub.permissionNotice(for: tile.id)

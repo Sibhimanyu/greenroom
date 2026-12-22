@@ -233,6 +233,7 @@ targets:
       - path: App/LabSpeechRules.swift
       - path: App/LabTimelineRules.swift
       - path: App/LabTakeLoader.swift
+      - path: App/LabPlayerComposition.swift
       - path: App/LabPointerRules.swift
       - path: App/LabHeatmapRules.swift
       - path: App/LabGazeRules.swift

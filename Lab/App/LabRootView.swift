@@ -58,7 +58,7 @@ struct LabRootView: View {
         } else {
             ToolbarItem(placement: .principal) { pageSwitcher }
         }
-        if fleet.state.isRunning || fleet.state == .saving {
+        if fleet.state != .idle {
             if #available(macOS 26, *) {
                 ToolbarItem(placement: .primaryAction) { recPill }.sharedBackgroundVisibility(.hidden)
             } else {
@@ -66,10 +66,10 @@ struct LabRootView: View {
             }
             ToolbarItemGroup(placement: .primaryAction) {
                 Button { fleet.pauseOrResume() } label: { Label(fleet.state == .paused ? "Resume" : "Pause", systemImage: fleet.state == .paused ? "play.fill" : "pause.fill") }
-                    .unavailable(because: fleet.state.isRunning ? nil : "The recording is being saved.")
+                    .unavailable(because: fleet.state.isRunning ? nil : fleet.state == .starting ? "The recording is starting." : "The recording is being saved.")
                     .help("Pause or resume the recording (\u{2318}P)")
                 Button { fleet.stop() } label: { Label("Stop", systemImage: "stop.fill") }
-                    .unavailable(because: fleet.state.isRunning ? nil : "The recording is being saved.")
+                    .unavailable(because: fleet.state.canStop ? nil : "The recording is being saved.")
                     .help("Stop the recording (\u{2318}.)")
             }
         } else {
@@ -94,7 +94,7 @@ struct LabRootView: View {
         GreenroomSegmented("Page", selection: $model.tab, options: LabTab.allCases, toolbar: true) { Text($0.title) }
     }
 
-    private var recPill: some View { LabRecPill(ms: fleet.clockMs, paused: fleet.state == .paused) }
+    private var recPill: some View { LabRecPill(ms: fleet.clockMs, paused: fleet.state == .paused, starting: fleet.state == .starting) }
 
     @ViewBuilder private var undoBar: some View {
         if let t = model.trashed {

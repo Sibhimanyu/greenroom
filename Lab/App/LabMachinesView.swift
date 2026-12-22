@@ -394,6 +394,7 @@ struct LabMachineCard: View {
             HStack(spacing: 6) {
                 if !model.selection.isEmpty { LabSelectionBadge(selected: selected) }
                 if case .recording(let ms) = state { LabRecPill(ms: ms, paused: fleet.state == .paused) }
+                if case .starting = state { LabRecPill(ms: 0, starting: true) }
                 if tile.talking { badge("Talking", "mic.fill") }
                 if !tile.muted { badge("Listening", "speaker.wave.2.fill") }
             }
@@ -559,17 +560,24 @@ private struct LabSelectionBadge: View {
 struct LabRecPill: View {
     let ms: Int
     var paused = false
+    /// Record was pressed and the take has not begun.
+    var starting = false
 
     var body: some View {
         HStack(spacing: 5) {
-            Circle().fill(paused ? Color.secondary : Color.red).frame(width: 8, height: 8)
-            Text("\(paused ? "PAUSED" : "REC") \(LabConsoleRules.clock(ms: ms))").font(.system(size: 11, weight: .semibold, design: .monospaced)).monospacedDigit()
+            if starting {
+                ProgressView().controlSize(.mini)
+                Text("Starting recording\u{2026}").font(.system(size: 11, weight: .semibold))
+            } else {
+                Circle().fill(paused ? Color.secondary : Color.red).frame(width: 8, height: 8)
+                Text("\(paused ? "PAUSED" : "REC") \(LabConsoleRules.clock(ms: ms))").font(.system(size: 11, weight: .semibold, design: .monospaced)).monospacedDigit()
+            }
         }
         .padding(.horizontal, 8).padding(.vertical, 4)
         .greenroomGlass(in: Capsule())
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(paused ? "Paused" : "Recording")
-        .accessibilityValue(LabConsoleRules.clock(ms: ms))
+        .accessibilityLabel(starting ? "Starting recording" : paused ? "Paused" : "Recording")
+        .accessibilityValue(starting ? "" : LabConsoleRules.clock(ms: ms))
     }
 }
 

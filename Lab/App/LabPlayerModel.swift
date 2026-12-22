@@ -34,6 +34,11 @@ final class LabPlayerModel: ObservableObject {
     @Published private(set) var totalMs = 0
     @Published private(set) var isPlaying = false
     @Published private(set) var screenAspect: CGFloat = 16.0 / 9
+    /// When the screen file's first picture is (it can be seconds after the take began).
+    @Published private(set) var screenStartMs = 0
+    /// What the watcher turned off in this take.
+    @Published private(set) var view = LabTakeView()
+    @Published private(set) var viewError: String?
     @Published private(set) var marks: [LabMarkRecord] = []
     @Published private(set) var speech: [ClosedRange<Double>] = []
     @Published var hearTester = true { didSet { applyMix() } }
@@ -73,6 +78,7 @@ final class LabPlayerModel: ObservableObject {
         self.testerLabels = Dictionary(uniqueKeysWithValues: zip(folderNames, file.devices.indices.map { file.testerLabel(at: $0) }))
         let contents = LabTakeLoader.load(takeName: takeName, in: folder, deviceFolders: folderNames)
         self.contents = contents
+        self.view = file.view(take: takeName)
         self.selected = contents.devices.first(where: LabPlayerRules.isPlayable)?.folderName ?? contents.devices.first?.folderName ?? ""
         let take = LabTakeFiles.takeURL(name: takeName, in: folder)
         events = LabEventStore.load(for: take)
@@ -133,7 +139,7 @@ final class LabPlayerModel: ObservableObject {
 
     // MARK: Choosing a device
 
-    func select(_ folderName: String) async {
+    func select(_ folderName: String, keepingMs: Int? = nil) async {
         selected = folderName
         player.pause(); isPlaying = false
         heatTask?.cancel(); heatData = nil; heatmap = nil; heatmapError = nil
@@ -142,7 +148,10 @@ final class LabPlayerModel: ObservableObject {
             message = "\(folderName) has nothing to play in this take."; player.replaceCurrentItem(with: nil); return
         }
         message = nil
-        let built = await Self.compose(device: device, control: contents.controlRoomVoice)
+        let showScreen = !screenHidden(folderName), showCamera = !cameraHidden
+        let built = await LabPlayerComposition.build(device: device, control: contents.controlRoomVoice,
+                                                     showScreen: showScreen, showCamera: showCamera)
+        guard selected == folderName else { return }
         guard let built else { message = "This take could not be opened."; return }
         mix = []
         micTrackID = built.micID; controlTrackID = built.controlID; soundTrackID = built.soundID
@@ -152,7 +161,9 @@ final class LabPlayerModel: ObservableObject {
         item.videoComposition = built.video
         player.replaceCurrentItem(with: item)
         applyMix()
-        currentMs = 0; marks = []
+        screenStartMs = Int((built.screenStart * 1000).rounded())
+        marks = []
+        seek(toMs: keepingMs ?? LabPlayerRules.openingMs(screenStartMs: screenStartMs, totalMs: totalMs))
         await loadSpeech(device: device)
         soundSpans = []
         if let url = device.soundFile {
@@ -162,6 +173,40 @@ final class LabPlayerModel: ObservableObject {
         heatData = LabHeatmapData.load(take: LabTakeFiles.takeURL(name: takeName, in: folder), device: folderName, screenFile: device.screenFile,
                                        aspect: Double(screenAspect), totalMs: totalMs)
         refreshHeatmap()
+    }
+
+    // MARK: Hiding a layer (playback and export only; nothing is deleted)
+
+    var cameraHidden: Bool { view.hideCamera }
+    func screenHidden(_ folderName: String) -> Bool { view.hideScreen.contains(folderName) }
+
+    func setCameraHidden(_ hidden: Bool) {
+        var next = view
+        next.hideCamera = hidden
+        apply(next)
+    }
+
+    func setScreenHidden(_ hidden: Bool) {
+        var next = view
+        next.hideScreen.removeAll { $0 == selected }
+        if hidden { next.hideScreen.append(selected) }
+        apply(next)
+    }
+
+    /// Kept in the session's `lab-session.json`, and the picture is built again where it stood.
+    private func apply(_ next: LabTakeView) {
+        guard next != view else { return }
+        view = next
+        let store = LabSessionStore(root: folder.deletingLastPathComponent())
+        if var file = store.file(in: folder.lastPathComponent) {
+            file.setView(next, take: takeName)
+            if !store.save(file, in: folder.lastPathComponent) { viewError = "This choice could not be saved with the session." }
+        }
+        let wasPlaying = isPlaying, at = currentMs
+        Task {
+            await select(selected, keepingMs: at)
+            if wasPlaying { togglePlay() }
+        }
     }
 
     // MARK: Heatmaps
@@ -196,73 +241,6 @@ final class LabPlayerModel: ObservableObject {
             }
             do { try png.write(to: url, options: .atomic) } catch { self?.heatmapError = "The heatmap could not be saved: \(error.localizedDescription)" }
         }
-    }
-
-    private struct Built {
-        var composition: AVMutableComposition
-        var video: AVVideoComposition?
-        var screenSize: CGSize?
-        var duration: Double
-        var micID: CMPersistentTrackID?
-        var controlID: CMPersistentTrackID?
-        var soundID: CMPersistentTrackID?
-    }
-
-    private static func compose(device: LabTakeContents.DeviceTracks, control: URL?) async -> Built? {
-        let comp = AVMutableComposition()
-        var duration = 0.0
-        var screenSize: CGSize?
-        var screenTrack: AVMutableCompositionTrack?
-        var cameraTrack: AVMutableCompositionTrack?
-        var cameraSize: CGSize?
-
-        func addVideo(_ url: URL) async -> (AVMutableCompositionTrack, CGSize)? {
-            let asset = AVURLAsset(url: url)
-            guard let source = try? await asset.loadTracks(withMediaType: .video).first,
-                  let range = try? await source.load(.timeRange), let size = try? await source.load(.naturalSize),
-                  let track = comp.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid) else { return nil }
-            try? track.insertTimeRange(range, of: source, at: .zero)
-            duration = max(duration, range.end.seconds)
-            return (track, size)
-        }
-        func addAudio(_ url: URL) async -> CMPersistentTrackID? {
-            let asset = AVURLAsset(url: url)
-            guard let source = try? await asset.loadTracks(withMediaType: .audio).first,
-                  let range = try? await source.load(.timeRange),
-                  let track = comp.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid) else { return nil }
-            try? track.insertTimeRange(range, of: source, at: .zero)
-            duration = max(duration, range.end.seconds)
-            return track.trackID
-        }
-        if let url = device.screenFile, let (track, size) = await addVideo(url) { screenTrack = track; screenSize = size }
-        if let url = device.cameraFile, let (track, size) = await addVideo(url) { cameraTrack = track; cameraSize = size }
-        let micID = await device.micFile.asyncFlatMap(addAudio)
-        let controlID = await control.asyncFlatMap(addAudio)
-        let soundID = await device.soundFile.asyncFlatMap(addAudio)
-        guard screenTrack != nil || cameraTrack != nil || micID != nil || soundID != nil else { return nil }
-
-        var video: AVVideoComposition?
-        if let screenTrack, let screenSize {
-            let render = screenSize
-            let instruction = AVMutableVideoCompositionInstruction()
-            instruction.timeRange = CMTimeRange(start: .zero, duration: comp.duration)
-            var layers: [AVMutableVideoCompositionLayerInstruction] = []
-            if let cameraTrack, let cameraSize {
-                let rect = LabGeometryRules.cameraRect(in: CGRect(origin: .zero, size: render), cameraAspect: cameraSize.width / max(1, cameraSize.height))
-                let li = AVMutableVideoCompositionLayerInstruction(assetTrack: cameraTrack)
-                let scale = rect.width / max(1, cameraSize.width)
-                li.setTransform(CGAffineTransform(scaleX: scale, y: scale).concatenating(CGAffineTransform(translationX: rect.minX, y: rect.minY)), at: .zero)
-                layers.append(li)
-            }
-            layers.append(AVMutableVideoCompositionLayerInstruction(assetTrack: screenTrack))
-            instruction.layerInstructions = layers
-            let vc = AVMutableVideoComposition()
-            vc.renderSize = render
-            vc.frameDuration = CMTime(value: 1, timescale: 30)
-            vc.instructions = [instruction]
-            video = vc
-        }
-        return Built(composition: comp, video: video, screenSize: screenSize, duration: duration, micID: micID, controlID: controlID, soundID: soundID)
     }
 
     private func applyMix() {
@@ -314,11 +292,4 @@ final class LabPlayerModel: ObservableObject {
     }
 
     var timeLabel: String { LabPlayerRules.timeLabel(currentMs: currentMs, totalMs: totalMs) }
-}
-
-private extension Optional {
-    func asyncFlatMap<T>(_ transform: (Wrapped) async -> T?) async -> T? {
-        guard let value = self else { return nil }
-        return await transform(value)
-    }
 }

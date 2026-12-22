@@ -56,26 +56,18 @@ struct ActivityPopoverContent: View {
     }
 }
 
-/// The small Activity indicator in the main window's toolbar: shown while anything runs or finished lately.
+/// The Activity button in the main window's toolbar: "Uploading 69%" while anything runs, a tick once it is done. It is the
+/// only progress on the page; nothing floats over the content.
 struct ActivityToolbarButton: View {
     @ObservedObject private var center = JobCenter.shared
     @State private var open = false
 
     var body: some View {
-        Button { open.toggle() } label: {
-            ZStack {
-                if let f = center.iconFraction {
-                    Circle().stroke(Color.secondary.opacity(0.25), lineWidth: 2)
-                    Circle().trim(from: 0, to: max(0.04, f)).stroke(Brand.green, style: StrokeStyle(lineWidth: 2, lineCap: .round))
-                        .rotationEffect(.degrees(-90))
-                }
-                Image(systemName: center.activity.contains { $0.state == .failed } ? "exclamationmark.triangle" : "arrow.up.arrow.down")
-                    .font(.system(size: 10, weight: .semibold))
-            }
-            .frame(width: 20, height: 20)
+        if let look = JobActivityRules.buttonLook(center.items) {
+            Button { open.toggle() } label: { ActivityButtonLabel(look: look) }
+                .help(look.words == nil ? "Recent uploads and exports" : "Uploads, downloads and exports. Click for details.")
+                .accessibilityLabel(look.words.map { "Activity, \($0)" } ?? "Activity, all done")
+                .greenroomPopover(isPresented: $open) { ActivityPopoverContent(close: { open = false }) }
         }
-        .help("Activity: uploads, saves and exports")
-        .accessibilityLabel(JobActivityRules.iconDescription(center.items))
-        .greenroomPopover(isPresented: $open) { ActivityPopoverContent(close: { open = false }) }
     }
 }

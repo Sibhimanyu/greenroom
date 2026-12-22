@@ -626,9 +626,9 @@ the editor the whole time (Back did nothing). Pure decisions: `App/Editor/Editor
 - R92 Done: When a save ends it closes the open video only if that is still the take it saved. If another video was opened
   meanwhile it is left alone and a toast says "Saved <take>". With nothing open, the saved card is set and shows the next
   time the editor page is up.
-- R93 Done: While a save runs and the editor is not showing that take, a small card at the window's bottom right, over every
-  page, says "Saving <take>... 37%" with a thin bar and Cancel. Clicking the words opens that take in the editor again (its
-  edits come back from the edit file); there the save's own progress shows as before.
+- R93 Done: While a save runs and the editor is not showing that take, its progress and Cancel are in Activity (toolbar button
+  "Exporting 37%" and the menu bar, background-jobs J6). Opened in the editor again, the take shows its own progress as before.
+  (Was a small card at the window's bottom right; removed 2026-12-22, it covered the page.)
 - R94 Done: A running save holds the Mac awake (idle system and display sleep), reason "Greenroom is saving an edit",
   released on success, failure and cancel (`EditorViewModel.isExporting` drives it).
 - R95 Done: Quitting while a save runs asks "A save is still running. Quit and stop it?" (Quit and Stop / Keep Saving); a
@@ -678,7 +678,7 @@ tests: `Tests/TakeVersionRulesTests.swift`.
   the version it holds and ignored when that version is already there. `format` is 1; a newer file is skipped, and a future
   format 2 reader upgrades by reading format 1 as it is.
 - R145 A video file is made only by Export: the Save panel (starting in Documents/Greenroom/Exports, a file name of letters,
-  digits, dot, dash), format and size as before, in the background with the pill, the notification and the keep-awake of R91
+  digits, dot, dash), format and size as before, in the background with Activity, the notification and the keep-awake of R91
   to R96 (those now say "Exporting", "Exported"). The editor exports the working draft; Watch exports the shown version
   (`VersionRender.recipe`, the same recipe the editor builds). No session folder is made, no `editedFrom` link is written.
 - R146 Files are written through `NSFileCoordinator`, atomically (temp file in the same folder, renamed), and `VersionList`

@@ -51,6 +51,17 @@ enum JobKind: String, Codable, CaseIterable, Equatable {
         }
     }
 
+    /// The one word the toolbar button says while it runs ("Uploading 69%").
+    var shortVerb: String {
+        switch self {
+        case .cloudUpload, .youtube, .renderUpload: return "Uploading"
+        case .versionUpload: return "Saving"
+        case .download: return "Downloading"
+        case .render: return "Exporting"
+        case .sectionClip: return "Preparing"
+        }
+    }
+
     /// What the job is doing, as the row says it while it runs.
     var activeVerb: String {
         switch self {
@@ -282,6 +293,13 @@ enum JobTextRules {
 
 // MARK: - What the menu and toolbar show
 
+/// What the toolbar's Activity button draws: a picture, and words while there is something to say.
+struct ActivityButtonLook: Equatable {
+    var symbol: String
+    var words: String?
+    var failed = false
+}
+
 enum JobActivityRules {
     static let finishedLimit = 5
     /// Rows the menu popout draws before "and N more".
@@ -321,6 +339,25 @@ enum JobActivityRules {
             return min(1, known.reduce(0) { $0 + $1.0 } / total)
         }
         return min(1, live.reduce(0) { $0 + $1.progress } / Double(live.count))
+    }
+
+    /// The toolbar button (J6): it says what is happening in words, because an icon alone was not understood. Two kinds of
+    /// job at once say how many. A failure keeps its triangle until dismissed. nil: nothing to show.
+    static func buttonLook(_ items: [JobItem]) -> ActivityButtonLook? {
+        let list = activity(items)
+        let failed = list.contains { $0.state == .failed }
+        let live = list.filter { $0.state == .running || $0.state == .paused }
+        let warning = "exclamationmark.triangle"
+        if let first = live.first {
+            let percent = JobTextRules.percent(iconFraction(items) ?? 0)
+            let same = Set(live.map(\.kind.shortVerb)).count == 1
+            let verb = live.allSatisfy { $0.state == .paused } ? "Paused" : same ? first.kind.shortVerb : "\(live.count) running"
+            return ActivityButtonLook(symbol: failed ? warning : first.kind.symbol,
+                                      words: same || verb == "Paused" ? "\(verb) \(percent)" : "\(verb) \u{B7} \(percent)", failed: failed)
+        }
+        if failed { return ActivityButtonLook(symbol: warning, words: "Didn\u{2019}t finish", failed: true) }
+        if let next = list.first { return ActivityButtonLook(symbol: next.kind.symbol, words: "Waiting") }
+        return recentlyFinished(items).isEmpty ? nil : ActivityButtonLook(symbol: "checkmark.circle", words: nil)
     }
 
     /// The icon's spoken state.

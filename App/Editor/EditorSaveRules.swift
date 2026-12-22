@@ -43,17 +43,8 @@ enum EditorSaveRules {
         saving && savingSource != nil && savingSource == openSource
     }
 
-    /// The small indicator elsewhere in the app: while a save runs and the editor is not showing it.
-    static func showsIndicator(saving: Bool, progressShownHere: Bool) -> Bool {
-        saving && !progressShownHere
-    }
-
     static func percent(_ fraction: Double) -> Int {
         Int((min(max(fraction, 0), 1) * 100).rounded(.down))
-    }
-
-    static func indicatorText(name: String, fraction: Double) -> String {
-        "Exporting \(name)\u{2026} \(percent(fraction))%"
     }
 
     static func savedTitle(_ name: String) -> String { "Exported \(name)" }

@@ -38,7 +38,15 @@ func spin(_ s: Double) { RunLoop.main.run(until: Date().addingTimeInterval(s)) }
             }
             return a
         }
-        let list = ActivityListView(active: active, finished: finished, actions: actions, now: Date())
+        let looks = [[active[0]], [active[1], active[2]], [active[0], { var r = active[2]; r.state = .running; r.progress = 0.3; return r }()], [active[3]], [finished[0]]]
+        let buttons = HStack(spacing: 10) {
+            ForEach(Array(looks.enumerated()), id: \.offset) { _, items in
+                if let look = JobActivityRules.buttonLook(items) {
+                    ActivityButtonLabel(look: look).padding(6).background(Capsule().fill(Color.primary.opacity(0.08)))
+                }
+            }
+        }
+        let list = VStack(alignment: .leading, spacing: 12) { buttons; ActivityListView(active: active, finished: finished, actions: actions, now: Date()) }
             .padding(8)
             .background(RoundedRectangle(cornerRadius: 10).fill(dark ? Color(white: 0.16) : Color(white: 0.97)))
             .padding(16)

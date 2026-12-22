@@ -31,17 +31,12 @@ final class EditorSaveRulesTests: XCTestCase {
         XCTAssertFalse(EditorSaveRules.showsProgressHere(saving: true, savingSource: a, openSource: b))
         XCTAssertFalse(EditorSaveRules.showsProgressHere(saving: true, savingSource: a, openSource: nil))
         XCTAssertFalse(EditorSaveRules.showsProgressHere(saving: false, savingSource: a, openSource: a))
-        XCTAssertTrue(EditorSaveRules.showsIndicator(saving: true, progressShownHere: false))
-        XCTAssertFalse(EditorSaveRules.showsIndicator(saving: true, progressShownHere: true))
-        XCTAssertFalse(EditorSaveRules.showsIndicator(saving: false, progressShownHere: false))
     }
 
     func testWords() {
-        XCTAssertEqual(EditorSaveRules.indicatorText(name: "Take 2", fraction: 0.376), "Exporting Take 2\u{2026} 37%")
         XCTAssertEqual(EditorSaveRules.percent(1.4), 100)
         XCTAssertEqual(EditorSaveRules.percent(-1), 0)
-        for text in [EditorSaveRules.alreadyRunning, EditorSaveRules.quitMessage, EditorSaveRules.savedBody,
-                     EditorSaveRules.indicatorText(name: "x", fraction: 0)] {
+        for text in [EditorSaveRules.alreadyRunning, EditorSaveRules.quitMessage, EditorSaveRules.savedBody] {
             XCTAssertFalse(text.contains("\u{2014}"))
         }
     }

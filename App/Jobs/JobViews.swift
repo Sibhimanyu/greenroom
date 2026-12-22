@@ -19,6 +19,25 @@ struct JobRowActions {
     var dismiss: (() -> Void)?
 }
 
+// MARK: - The toolbar button's label
+
+struct ActivityButtonLabel: View {
+    let look: ActivityButtonLook
+
+    var body: some View {
+        HStack(spacing: 5) {
+            Image(systemName: look.symbol)
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(look.failed ? Brand.net : Color.primary)
+            if let words = look.words {
+                Text(words).font(.system(size: 12, weight: .medium)).monospacedDigit().lineLimit(1).fixedSize()
+            }
+        }
+        .padding(.horizontal, look.words == nil ? 0 : 4)
+        .frame(minWidth: 20, minHeight: 20)
+    }
+}
+
 // MARK: - A row
 
 struct ActivityRowView: View {

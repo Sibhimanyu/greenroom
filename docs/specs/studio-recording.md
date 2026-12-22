@@ -2517,3 +2517,10 @@ Owner (screenshot of their own scene: shared screen top left, chat under it, Act
 - R146.1. **Discussion** is the sixth built-in scene. The screen and both speakers are 16:9, the chat is as wide as the screen, every gap is the standard one and all outer edges line up (`ShotStandard.discussion`).
 - R146.2. It is offered like your own scenes: in Settings, Home's Starting scene (drawn as its boxes), and the Recording panel in a meeting. Like every built-in it can be edited, reset and duplicated, not deleted. A Record take does not offer it (its people and chat need a meeting).
 - R146.3. In an untouched order it takes key 6; scenes you made follow it.
+
+### R147. A share started in a meeting is a separate share (owner, 2026-12-22)
+
+Owner: "Right now when I share it becomes recording and meeting while I am in a meeting. While I'm in a meeting the default should be a separate screen share, but if I chose it before then it is fine, and I should be able to change that during a meeting as well from that Share menu."
+
+- R147.1. A meeting that starts with nothing shared uses **As a share** for shares started in it, whatever was chosen for an earlier share. One that starts while you are sharing keeps what you chose (`ShareDeliveryRules.forNewMeeting`, `CoordinatorController.meetingShareDelivery`).
+- R147.2. "How everyone sees it" is in the Share menu all through a meeting, before you share as well, with a line saying what each does. A pick there is for this meeting and applies at once; the saved choice (Home) is untouched and back after the meeting.

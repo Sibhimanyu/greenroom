@@ -126,6 +126,20 @@ final class ShareDeliveryRulesTests: XCTestCase {
         XCTAssertFalse(Rules.showsRow(state(.inMyVideo, sharing: false, record: true)))
     }
 
+    // Spec: studio-recording R147 (owner, 2026-12-22)
+    func testAShareStartedInAMeetingIsASeparateShareUnlessChosenBefore() {
+        XCTAssertEqual(Rules.forNewMeeting(sharesNothing: true), .asShare, "an old choice does not decide a share started now")
+        XCTAssertNil(Rules.forNewMeeting(sharesNothing: false), "already sharing at Start: what was chosen stands")
+    }
+
+    // Spec: studio-recording R147
+    func testTheMenuOffersTheChoiceAllThroughAMeeting() {
+        XCTAssertTrue(Rules.menuOffers(state(.asShare, sharing: false)), "before sharing too")
+        XCTAssertTrue(Rules.menuOffers(state(.inMyVideo)))
+        XCTAssertFalse(Rules.menuOffers(state(.asShare, sharing: false, inMeeting: false)))
+        XCTAssertFalse(Rules.menuOffers(state(.asShare, sharing: false, record: true)))
+    }
+
     // MARK: R114.4 one meeting video
 
     // Spec: studio-recording R114.4

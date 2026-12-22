@@ -57,6 +57,16 @@ enum ShareDeliveryRules {
     /// What the choice means right now: Record mode is always as-a-share (nothing goes to a meeting).
     static func effective(_ s: State) -> ShareDelivery { s.session.takesTheRecordPath ? .asShare : s.delivery }
 
+    // MARK: This meeting's answer (R147)
+
+    /// What a meeting that starts now does with a screen. Sharing already when it starts: the saved choice, made with that
+    /// share in front of you (nil: nothing of its own). Not sharing: a share started during the meeting is a normal Zoom
+    /// share, whatever was chosen for an earlier one, until it is changed in the Share menu.
+    static func forNewMeeting(sharesNothing: Bool) -> ShareDelivery? { sharesNothing ? .asShare : nil }
+
+    /// The Share menu offers the choice for the whole of a meeting, so it can be made BEFORE sharing too.
+    static func menuOffers(_ s: State) -> Bool { showsRow(s) || (s.session == .meeting && s.inMeeting) }
+
     // MARK: What the meeting's video carries (R114.4, R69.4, R69.6)
 
     /// The one answer to "what does the meeting's video carry". Every label, caption, the Home row, the video sender and the

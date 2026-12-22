@@ -209,6 +209,10 @@ enum LabReconnectRules {
         min(5, 0.5 * pow(2, Double(max(0, min(attempt, 10)))))
     }
 
+    /// A connection attempt this old that is still not ready is given up when discovery reports the device again.
+    static let staleAfter: TimeInterval = 2
+    static func isStale(age: TimeInterval) -> Bool { age >= staleAfter }
+
     /// Codes after which trying again is pointless until a person acts.
     static func shouldRetry(afterErrorCode code: String) -> Bool {
         !["unpaired", "not_paired", "version"].contains(code)

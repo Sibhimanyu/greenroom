@@ -23,6 +23,7 @@ struct LabAgentEnvironment {
     var identity: () throws -> LabHostIdentity
     var trust: LabTrustStore
     var hostName: () -> String = { LabHostIdentity.hostName }
+    var connectTimeout: TimeInterval = LabTLSChannel.connectTimeout
 }
 
 final class LabRealAgent: LabAgentConnection, @unchecked Sendable {
@@ -112,10 +113,17 @@ final class LabRealAgent: LabAgentConnection, @unchecked Sendable {
     /// The hub tells the agent where Bonjour found it; nil when it is gone.
     func setEndpoint(_ e: NWEndpoint?) {
         queue.async { [self] in
-            guard e != endpoint else { return }
+            // Also called when discovery changes and the address has not: that is a moment to try again.
+            let moved = e != endpoint
             endpoint = e
             updateSnapshot { $0.reachable = e != nil }
-            if e != nil, wantsControl, control == nil { attempt = 0; openControl() }
+            guard e != nil, wantsControl else { return }
+            if let pending = control, !pending.isReady,
+               moved || LabReconnectRules.isStale(age: pending.startedAt.map { Double(DispatchTime.now().uptimeNanoseconds - $0.uptimeNanoseconds) / 1e9 } ?? 0) {
+                pending.close()
+                control = nil
+            }
+            if control == nil { reconnect?.cancel(); reconnect = nil; attempt = 0; openControl() }
         }
     }
 
@@ -313,7 +321,8 @@ final class LabRealAgent: LabAgentConnection, @unchecked Sendable {
             return
         }
         lastFatal = nil
-        let ch = LabTLSChannel(endpoint: endpoint, identity: identity.identity, pin: .fingerprint(fingerprint), queue: queue)
+        let ch = LabTLSChannel(endpoint: endpoint, identity: identity.identity, pin: .fingerprint(fingerprint), queue: queue,
+                               connectTimeout: env.connectTimeout)
         control = ch
         ch.onReady = { [weak self, weak ch] in
             guard let self, let ch, self.control === ch else { return }
@@ -408,6 +417,8 @@ final class LabRealAgent: LabAgentConnection, @unchecked Sendable {
                 return
             }
             startPending = false
+            // Our stop for a session it had already ended: nothing is left over, so ours may start.
+            if code == "no_session", hello?.sessionID != nil, hello?.sessionID != sessionID { hello?.sessionID = nil; reconcileSession() }
             let words = LabAgentWords.error(code: code, message: text, name: name)
             switch code {
             case "no_session", "session_active": break

@@ -32,6 +32,9 @@ final class LabTLSChannel {
         case closed
     }
 
+    /// From `start()` to `.ready`. A Bonjour service endpoint can sit in `.preparing` for ever while its resolution hangs,
+    /// which Network.framework reports neither as failed nor as waiting.
+    static let connectTimeout: TimeInterval = 8
     static let serverName = "grlab.greenroomlab.invalid"
     static let maxReceive = 256 * 1024
 
@@ -46,6 +49,11 @@ final class LabTLSChannel {
     private var decoder = HelperFraming.Decoder()
     private var finished = false
     private var started = false
+    private let timeout: TimeInterval
+    private var deadline: DispatchWorkItem?
+    /// Both on `queue`.
+    private(set) var isReady = false
+    private(set) var startedAt: DispatchTime?
 
     /// What the verify block saw, readable from any queue.
     private final class Seen {
@@ -57,8 +65,10 @@ final class LabTLSChannel {
         func set(_ fp: String?, mismatch: Bool) { lock.lock(); _fingerprint = fp; _mismatch = mismatch; lock.unlock() }
     }
 
-    init(endpoint: NWEndpoint, identity: sec_identity_t, pin: Pin, queue: DispatchQueue) {
+    init(endpoint: NWEndpoint, identity: sec_identity_t, pin: Pin, queue: DispatchQueue,
+         connectTimeout: TimeInterval = LabTLSChannel.connectTimeout) {
         self.queue = queue
+        self.timeout = connectTimeout
         let seen = self.seen
         let tls = NWProtocolTLS.Options()
         let sec = tls.securityProtocolOptions
@@ -96,6 +106,10 @@ final class LabTLSChannel {
         queue.async { [self] in
             guard !started else { return }
             started = true
+            startedAt = .now()
+            let late = DispatchWorkItem { [weak self] in self?.fail(.network("timeout")) }
+            deadline = late
+            queue.asyncAfter(deadline: .now() + timeout, execute: late)
             connection.stateUpdateHandler = { [weak self] state in self?.stateChanged(state) }
             connection.start(queue: queue)
         }
@@ -104,6 +118,8 @@ final class LabTLSChannel {
     private func stateChanged(_ state: NWConnection.State) {
         switch state {
         case .ready:
+            isReady = true
+            deadline?.cancel(); deadline = nil
             receive()
             onReady?()
         case .failed(let e): fail(seen.mismatch ? .pinMismatch : .network("\(e)"))
@@ -138,6 +154,7 @@ final class LabTLSChannel {
     private func fail(_ why: Failure) {
         guard !finished else { return }
         finished = true
+        deadline?.cancel(); deadline = nil
         connection.cancel()
         onClose?(why)
     }
@@ -147,6 +164,7 @@ final class LabTLSChannel {
         queue.async { [self] in
             guard !finished else { return }
             finished = true
+            deadline?.cancel(); deadline = nil
             onClose = nil; onFrame = nil; onReady = nil
             let c = connection
             c.send(content: nil, contentContext: .finalMessage, isComplete: true, completion: .contentProcessed { _ in c.cancel() })

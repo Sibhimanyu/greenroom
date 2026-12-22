@@ -49,7 +49,7 @@ A second macOS app in the same repo, separate from Greenroom: the host (control 
 | File | Role |
 |---|---|
 | `LabRealAgent.swift` | `LabAgent` + `LabAgentConnection` for a real grlab: control link, hello, clock pings, session, media streams, marks, talk, take control, reconnect |
-| `LabTLSChannel.swift` | one mutual-TLS 1.3 `NWConnection` with PROTOCOL.md framing; pins a fingerprint (or accepts any while pairing) |
+| `LabTLSChannel.swift` | one mutual-TLS 1.3 `NWConnection` with PROTOCOL.md framing; pins a fingerprint (or accepts any while pairing). Gives up after 8 s without `.ready` (a Bonjour endpoint can stay `.preparing` for ever); `LabRealAgent` then retries, and discovery changes re-kick a stale attempt |
 | `LabPairRequestClient.swift` | `pair.request` (the code appears on the tester's screen) and `pair.cancel` |
 | `LabPairingClient.swift` | host side of the code exchange (PROTOCOL.md section 5) over `LabPairingSession` |
 | `LabHostIdentity.swift`, `LabTrustStore.swift` | the host's certificate (openssl, `lab-host.p12` + `lab-host.pass`) and the trust store (`lab-trust.json`, `LabFileKeychain`), 0600 files in Lab's support folder; the old Keychain items are only read, quietly, and migrated |

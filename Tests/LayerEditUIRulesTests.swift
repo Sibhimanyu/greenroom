@@ -213,6 +213,8 @@ final class LayerEditUIRulesTests: XCTestCase {
         XCTAssertEqual(LayerBlocks.laneWords(.camera, blocks: blocks), "Camera lane, 2 edits, 2 hidden stretches")
         XCTAssertEqual(LayerBlocks.laneWords(.screen, blocks: blocks), "Screen lane, 1 edit")
         XCTAssertEqual(LayerBlocks.laneWords(.screen, blocks: []), "Screen lane, no edits")
+        XCTAssertEqual(LayerBlocks.laneWords(.camera, blocks: [], meeting: true), "People lane, no edits")
+        XCTAssertEqual(LayerBlocks.cameraLaneTitle(meeting: false), "Camera")
         XCTAssertEqual(LayerBlocks.value(blocks[2]), "0:30 to 0:34")
     }
 
@@ -225,6 +227,12 @@ final class LayerEditUIRulesTests: XCTestCase {
         let packed = LayerBlocks.rows(blocks)
         XCTAssertEqual(packed.count, 2)
         XCTAssertNotEqual(packed.rows[blocks[0].id], packed.rows[blocks[1].id])
+        // A diamond gets the top row to itself: no block is on it. With no moves, or no blocks, nothing changes.
+        let withMoves = LayerBlocks.rows(blocks, moves: 1)
+        XCTAssertEqual(withMoves.count, packed.count + 1)
+        XCTAssertEqual(withMoves.rows, packed.rows.mapValues { $0 + 1 })
+        XCTAssertEqual(LayerBlocks.rows(blocks, moves: 0).rows, packed.rows)
+        XCTAssertEqual(LayerBlocks.rows([], moves: 3).count, 0)
     }
 
     // Spec: editor-redesign R63

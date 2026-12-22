@@ -71,7 +71,7 @@ struct LayerEditSections: View {
                 InspectorTimes(start: block.start, end: block.end, duration: vm.duration, minLength: LayerEditTimes.minLength) { s, e in
                     vm.commitLayerEditRange(id: edit.id, start: s, end: e)
                 }
-                footnote("Drag the ends of the block on the \(block.lane == .screen ? "Screen" : "Camera") lane, or type a time.")
+                footnote("Drag the ends of the block on the \(block.lane == .screen ? "Screen" : LayerBlocks.cameraLaneTitle(meeting: vm.isMeetingTake)) lane, or type a time.")
             }
             InspectorSection(title: "Remove") {
                 DestructiveRow(title: deleteTitle(edit), icon: "trash") { vm.removeLayerEdit(id: edit.id) }
@@ -210,7 +210,7 @@ struct CameraChangeSections: View {
                                                                    set: { vm.setCameraChangeStyle(id: change.id, glide: $0 == .glide, duration: change.duration) }),
                                options: Way.allCases) { Text($0.rawValue) }
                 .controlSize(.small)
-                .help("A change starts at the playhead and lasts until the next diamond on the Camera lane. Jump is instant; Glide moves over the time you choose.")
+                .help("A change starts at the playhead and lasts until the next diamond on the \(LayerBlocks.cameraLaneTitle(meeting: vm.isMeetingTake)) lane. Jump is instant; Glide moves over the time you choose.")
                 .frame(maxWidth: .infinity, alignment: .leading)
             if change.glide {
                 HStack {

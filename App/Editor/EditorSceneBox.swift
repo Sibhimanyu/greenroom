@@ -43,7 +43,8 @@ extension EditorViewModel {
     func showChoices(_ box: SceneBox) -> [SceneShowChoice] {
         guard let plan = takeCompose.plan, plan.meeting, box.holdsOnePerson else { return [] }
         return SceneBoxWords.showChoices(plan: plan, presence: takeCompose.presence, names: takeCompose.names,
-                                         at: composeRecordingTime, current: boxShows(box))
+                                         at: composeRecordingTime, current: boxShows(box),
+                                         youOn: SceneBoxWords.ownerHasPicture(takeCompose.sceneIndex, at: composeRecordingTime))
     }
 
     private var leftOut: [String] {

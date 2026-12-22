@@ -241,6 +241,17 @@ enum LayerBlocks {
         LaneRows.pack(blocks.map { (id: $0.id, start: $0.start, end: $0.end) })
     }
 
+    /// What the lane of a take's cameras is called: in a meeting the boxes on it are people.
+    static func cameraLaneTitle(meeting: Bool) -> String { meeting ? "People" : "Camera" }
+
+    /// The rows of a lane that also has camera moves: their diamonds take the top row to themselves, so none sits on
+    /// the icon of a block. With only moves, or only blocks, there is no extra row.
+    static func rows(_ blocks: [LayerBlock], moves: Int) -> (rows: [UUID: Int], count: Int) {
+        let packed = rows(blocks)
+        guard moves > 0, !blocks.isEmpty else { return packed }
+        return (packed.rows.mapValues { $0 + 1 }, packed.count + 1)
+    }
+
     /// R60: every edit as a block, in the editor's clock.
     static func blocks(from set: LayerEditSet, videoStart: Double,
                        cuts: [(start: Double, end: Double)], trimStart: Double, trimEnd: Double,
@@ -272,10 +283,10 @@ enum LayerBlocks {
     }
 
     /// R62: "Camera lane, 3 edits, 1 hidden stretch".
-    static func laneWords(_ lane: LayerLane, blocks: [LayerBlock], cameraMoves: Int = 0) -> String {
+    static func laneWords(_ lane: LayerLane, blocks: [LayerBlock], cameraMoves: Int = 0, meeting: Bool = false) -> String {
         let mine = blocks.filter { $0.lane == lane }
         let moves = lane == .camera ? cameraMoves : 0
-        let name = lane == .screen ? "Screen lane" : "Camera lane"
+        let name = lane == .screen ? "Screen lane" : "\(cameraLaneTitle(meeting: meeting)) lane"
         guard !mine.isEmpty || moves > 0 else { return "\(name), no edits" }
         var parts = [name]
         if !mine.isEmpty { parts.append(mine.count == 1 ? "1 edit" : "\(mine.count) edits") }

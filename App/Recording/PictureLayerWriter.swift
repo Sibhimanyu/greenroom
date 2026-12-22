@@ -34,6 +34,7 @@ final class PictureLayerWriter {
     private let lock = NSLock()
     private var _stats = TakeLayers.LayerStats()
     private var offered: CMTime?
+    private var missed: CMTime?
     private var queuedAt: Double?
     private var first: CMTime?
 
@@ -64,13 +65,17 @@ final class PictureLayerWriter {
         lock.lock()
         guard _stats.failure == nil else { lock.unlock(); return }
         let isNew = frame != nil && frame?.hostTime != offered
-        if isNew { offered = frame?.hostTime }
         let decision = PeopleLayerRules.write(isNew: isNew, sinceLast: queuedAt.map { mapped.seconds - $0 }, frameRate: frameRate)
-        if decision == .new, _stats.inFlight >= LayerRules.maxInFlight { _stats.dropped += 1; lock.unlock(); return }
+        if decision == .new, _stats.inFlight >= LayerRules.maxInFlight {
+            // Counted once, and still new next tick: a shared screen that stays still sends no other picture.
+            if missed != frame?.hostTime { missed = frame?.hostTime; _stats.dropped += 1 }
+            lock.unlock(); return
+        }
         // A repeat never queues behind a picture: that one is the newer.
         guard decision == .new || (decision == .again && _stats.inFlight == 0) else { lock.unlock(); return }
         // The first picture is the take's first frame's.
         let at = queuedAt == nil ? takeFirst : mapped
+        if isNew { offered = frame?.hostTime }
         first = takeFirst
         queuedAt = at.seconds
         _stats.inFlight += 1

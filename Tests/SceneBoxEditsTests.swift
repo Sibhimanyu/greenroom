@@ -285,6 +285,36 @@ final class SceneBoxEditsTests: XCTestCase {
                        ["As recorded", "You", "Priya", "Priya (2)", "Arun"], "the one chosen stays listed past their picture")
     }
 
+    // R148.11: "You" only while your camera had a picture, as the take's scenes recorded it.
+    func testYouAreOfferedOnlyWhileYourCameraHadAPicture() {
+        let scene = LayerScene(shape: "", cameraShape: "", presenceBox: LayerPresenceBox(widthFraction: 0, rightInset: 0, bottomInset: 0,
+                                                                                       cutoutHeightFraction: 0, cutoutRightInset: 0),
+                               showsContent: false, showsCamera: true, mirrorsCamera: false, contentIsWholeDisplay: false, removal: "",
+                               background: "", backgroundImage: "", liveSlot: 0, fade: nil, contentRect: nil, cameraRect: nil,
+                               plateRect: nil, screenSourceSize: nil, cameraSourceSize: LayerSize(width: 640, height: 360),
+                               cameraSourceRect: nil, whiteboardMode: false, marksPresent: false, alpha: "none")
+        var timeline = LayerTimeline()
+        timeline.observe(scene, at: 0)
+        var off = scene
+        off.showsCamera = false
+        timeline.observe(off, at: 2)
+        var dead = scene   // in the picture, but the device sends nothing
+        dead.cameraSourceSize = nil
+        timeline.observe(dead, at: 4)
+        timeline.observe(scene, at: 6)
+        let scenes = LayerSceneIndex(events: timeline.events)
+        XCTAssertEqual([1, 3, 5, 7].map { SceneBoxWords.ownerHasPicture(scenes, at: $0) }, [true, false, false, true])
+        XCTAssertTrue(SceneBoxWords.ownerHasPicture(LayerSceneIndex(events: []), at: 1), "nothing recorded says nothing")
+
+        var plan = TakeComposePlan(needs: [.camera1], entries: [], movable: [.camera1], maskedCameras: [])
+        plan.meeting = true
+        func titles(youOn: Bool, current: String?) -> [String] {
+            SceneBoxWords.showChoices(plan: plan, presence: MeetingPresence(), names: [:], at: 3, current: current, youOn: youOn).map(\.title)
+        }
+        XCTAssertEqual(titles(youOn: false, current: nil), ["As recorded"])
+        XCTAssertEqual(titles(youOn: false, current: "you"), ["As recorded", "You"], "a choice already made stays listed")
+    }
+
     func testChangesAreNamedByBoxAndWhatWasDone() {
         let names: [UInt32: String] = [1: "Priya", 3: "Arun"]
         XCTAssertEqual(allKinds().edits.map { SceneBoxWords.label($0, meeting: true, names: names) },

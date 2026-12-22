@@ -301,6 +301,25 @@ final class MeetingLayerWriterTests: XCTestCase {
         XCTAssertLessThan(try pixel("person-1.mp4", at: 4.0, x: 40, y: 360)[0], 50)
     }
 
+    // R148.3: a picture that found its queue full is still new next tick (a still shared screen sends no other).
+    func testAPictureThatFoundTheQueueFullIsWrittenWhenThereIsRoom() async throws {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let writer = PictureLayerWriter(label: "person 1", folder: folder, profile: LayerEncoderRules.person(1),
+                                        size: CGSize(width: 640, height: 360), frameRate: 30, log: { _ in })
+        let buffers = [60, 120, 200].map { planar(640, 360, y: UInt8($0), cb: 128, cr: 128) }
+        func offer(_ i: Int, tick: Int) {
+            writer.offer(picture(1, buffers[i], tick: i * 2), mapped: first + CMTime(value: Int64(tick), timescale: 30), first: first)
+        }
+        offer(0, tick: 0); offer(1, tick: 1); offer(2, tick: 2)   // the first is still setting the file up
+        XCTAssertEqual(writer.stats.dropped, 1)
+        try await Task.sleep(nanoseconds: 1_000_000_000)
+        offer(2, tick: 3)
+        try await Task.sleep(nanoseconds: 300_000_000)
+        await writer.finish(end: first + CMTime(value: 6, timescale: 30))
+        let want = try drawn(buffers[2])
+        XCTAssertEqual(try pixel("person-1.mp4", at: 0.15, x: 320, y: 180)[0], want[0], accuracy: 8)
+    }
+
     // R148.5
     func testAFileThatFailsStopsAlone() async throws {
         try FileManager.default.createDirectory(at: folder.appendingPathComponent("person-2.mp4/in-the-way"),

@@ -79,10 +79,14 @@ struct LaneTimelineData {
     var recordedChanges: [Double] = []
     /// P5: the camera changes, as diamonds on the Camera lane.
     var cameraMarks: [CameraMark] = []
+    /// R148: a meeting take, whose camera lane holds people's boxes.
+    var meeting = false
     var selectedLayerEdit: UUID?
 
     func layerBlocks(in lane: LayerLane) -> [LayerBlock] { layerBlocks.filter { $0.lane == lane } }
-    func layerRows(in lane: LayerLane) -> (rows: [UUID: Int], count: Int) { LayerBlocks.rows(layerBlocks(in: lane)) }
+    func layerRows(in lane: LayerLane) -> (rows: [UUID: Int], count: Int) {
+        LayerBlocks.rows(layerBlocks(in: lane), moves: lane == .camera ? cameraMarks.count : 0)
+    }
 
     var noteRows: (rows: [UUID: Int], count: Int) {
         LaneRows.pack(notes.map { (id: $0.id, start: $0.start, end: $0.end) })
@@ -716,7 +720,9 @@ struct LaneTimeline: View {
                 }
             }
             if lane == .camera {
-                ForEach(data.cameraMarks) { mark in cameraDiamond(mark, axis: axis, top: top, height: plan.row(kind)?.height ?? 0) }
+                // With blocks on the lane the diamonds keep to the first row (`LayerBlocks.rows(_:moves:)`).
+                let height = mine.isEmpty ? plan.row(kind)?.height ?? 0 : LanePlan.layerRowHeight
+                ForEach(data.cameraMarks) { mark in cameraDiamond(mark, axis: axis, top: top, height: height) }
             }
             ForEach(mine) { block in
                 let row = CGFloat(packed.rows[block.id] ?? 0)
@@ -755,12 +761,12 @@ struct LaneTimeline: View {
                 .overlay(Rectangle().strokeBorder(mark.selected ? Color.white : Color.clear, lineWidth: 1.5))
                 .frame(width: 11, height: 11)
                 .rotationEffect(.degrees(45))
-                .frame(width: 24, height: 24)
+                .frame(width: 24, height: LanePlan.layerRowHeight)
                 .contentShape(Rectangle())
                 .offset(x: -12)
         }
-        .frame(height: 24)
-        .offset(x: x, y: top + (height - 24) / 2)
+        .frame(height: LanePlan.layerRowHeight)
+        .offset(x: x, y: top + (height - LanePlan.layerRowHeight) / 2)
         .onTapGesture { actions.selectLayerEdit(mark.id) }
         .accessibilityElement(children: .ignore)
         .accessibilityAddTraits(mark.selected ? [.isButton, .isSelected] : .isButton)
@@ -1184,7 +1190,9 @@ struct LaneTimeline: View {
                     .offset(y: laneTop(plan, .screen))
             }
             if let rows = plan.row(.camera) {
-                plainHeader("Camera", icon: "person.crop.circle", height: rows.height, width: header, words: LayerBlocks.laneWords(.camera, blocks: data.layerBlocks, cameraMoves: data.cameraMarks.count))
+                plainHeader(LayerBlocks.cameraLaneTitle(meeting: data.meeting), icon: data.meeting ? "person.2" : "person.crop.circle",
+                            height: rows.height, width: header,
+                            words: LayerBlocks.laneWords(.camera, blocks: data.layerBlocks, cameraMoves: data.cameraMarks.count, meeting: data.meeting))
                     .offset(y: laneTop(plan, .camera))
             }
             if let voices = data.voices {

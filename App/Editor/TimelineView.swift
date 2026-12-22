@@ -68,6 +68,7 @@ struct EditorTimelineView: View {
         d.layerBlocks = vm.layerBlocks
         d.recordedChanges = vm.layerRecordedChanges
         d.cameraMarks = vm.cameraMarks
+        d.meeting = vm.isMeetingTake
         d.selectedLayerEdit = vm.selectedLayerEditID
         d.mainTiles = LaneTiles(images: thumbs.images, count: thumbs.count)
         // P6: every take's marks on the one Clips row, and a chip at each join (R81, R85).

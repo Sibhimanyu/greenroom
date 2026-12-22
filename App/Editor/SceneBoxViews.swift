@@ -79,6 +79,8 @@ struct EveryoneList: View {
 struct SceneScopePicker: View {
     @ObservedObject var compose: EditorTakeCompose
 
+    private var meeting: Bool { compose.plan?.meeting == true }
+
     var body: some View {
         HStack(spacing: 8) {
             Text("Applies").font(.system(size: 12)).foregroundStyle(.secondary)
@@ -88,6 +90,6 @@ struct SceneScopePicker: View {
             }
             .controlSize(.small)
         }
-        .help("From here on: a change starts at the playhead and stays until the next one on the Camera lane. Whole take: it holds all through.")
+        .help("From here on: a change starts at the playhead and stays until the next one on the \(LayerBlocks.cameraLaneTitle(meeting: meeting)) lane. Whole take: it holds all through.")
     }
 }

@@ -623,6 +623,7 @@ targets:
       - path: App/Recording/StageEncoder.swift
       - path: App/Recording/TakeVoices.swift
       - path: App/Recording/TakeLayers.swift
+      - path: App/Recording/LayerRebuild.swift
       - path: App/Recording/PeopleLayerRules.swift
       - path: App/Recording/PictureLayerWriter.swift
       - path: App/Recording/MeetingTakeLayers.swift

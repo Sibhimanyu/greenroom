@@ -64,10 +64,18 @@ enum SceneBoxWords {
         }
     }
 
+    /// R148.11: whether your camera had a picture at `t` (the take's own clock): in the picture, with a frame. The take
+    /// records it in its scenes (`showsCamera`, `cameraSourceSize`); off, the camera layer holds only clear pixels. A take
+    /// that recorded no scene is taken to have had one.
+    static func ownerHasPicture(_ scenes: LayerSceneIndex?, at t: Double) -> Bool {
+        guard let scene = scenes?.scene(forFrameAt: t) else { return true }
+        return scene.showsCamera && scene.cameraSourceSize != nil
+    }
+
     /// The Show menu at `t`. `current` stays listed even after their picture ended.
     static func showChoices(plan: TakeComposePlan, presence: MeetingPresence, names: [UInt32: String], at t: Double,
-                            current: String?) -> [SceneShowChoice] {
-        var whos: [String] = plan.hasYou ? [SceneWho.you] : []
+                            current: String?, youOn: Bool = true) -> [SceneShowChoice] {
+        var whos: [String] = plan.hasYou && youOn ? [SceneWho.you] : []
         whos += present(plan, presence: presence, at: t)
             .map { (id: $0, name: names[$0] ?? "") }
             .sorted { ($0.name.localizedLowercase, $0.id) < ($1.name.localizedLowercase, $1.id) }

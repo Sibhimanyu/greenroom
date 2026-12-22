@@ -74,6 +74,13 @@ final class LabObserverPointerTests: XCTestCase {
         XCTAssertNil(LabPointerStore.load(device: "Lab Mac", for: take), "the tester's own pointer file is another one")
     }
 
+    func testWhyAPointerMessageIsDropped() {
+        XCTAssertNil(LabObserverPointerRules.dropReason(sessionRunning: true, preview: false, capable: true))
+        XCTAssertEqual(LabObserverPointerRules.dropReason(sessionRunning: false, preview: false, capable: true), "no session running")
+        XCTAssertEqual(LabObserverPointerRules.dropReason(sessionRunning: true, preview: true, capable: true), "the session is a preview")
+        XCTAssertEqual(LabObserverPointerRules.dropReason(sessionRunning: true, preview: false, capable: false), "the device does not list the pointer capability")
+    }
+
     func testTheWireAndTheEventLog() throws {
         for message in [HostMessage.pointerMove(x: 0.5, y: 0.25), .pointerClick(x: 0.5, y: 0.25), .pointerHide] {
             let text = LabWire.host(message)

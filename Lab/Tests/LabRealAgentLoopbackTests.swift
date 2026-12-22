@@ -14,6 +14,7 @@
 //
 import AVFoundation
 import Network
+import SwiftUI
 import XCTest
 
 private final class RecordingSink: LabMediaSink, @unchecked Sendable {
@@ -341,6 +342,83 @@ final class LabRealAgentLoopbackTests: XCTestCase {
 
     private func streaming(_ sink: RecordingSink, preview: Bool) -> Int {
         sink.read { $0.signals.filter { $0 == .streaming(preview: preview) }.count }
+    }
+
+    // MARK: The pointer while only viewing
+
+    /// The machine window's picture and full screen, neither in control: a move over it goes through the real agent to the
+    /// real helper's overlay, after the preview has become a full session as opening the window does.
+    @MainActor
+    func testPointingWhileViewingReachesTheTestersOverlay() async throws {
+        _ = NSApplication.shared
+        let (_, _, agent, sink, helperTail) = try await linkedAgent()
+        await waitUntil(15, "the capabilities") { agent.status().capabilities.has(.preview) && agent.status().capabilities.has(.pointer) }
+        agent.send(.sessionStart(name: "grid", preview: true))
+        await waitUntil(20, "the preview") { self.streaming(sink, preview: true) == 1 }
+        agent.send(.sessionStart(name: "window", preview: false))
+        await waitUntil(20, "the full session") { self.streaming(sink, preview: false) == 1 }
+
+        let devices = LabDeviceStore(directory: dir.appendingPathComponent("support"))
+        devices.save([LabPairedDevice(id: agent.deviceID, name: "Loop", pairedAt: 0)])
+        let hub = LabDeviceHub(store: devices, trust: LabTrustStore(keychain: LabMemoryKeychain()), network: false)
+        hub.statusOverride[agent.deviceID] = agent.status()
+        hub.refreshStatuses()
+        let fleet = LabControlRoomModel(hub: hub, store: LabSessionStore(root: dir.appendingPathComponent("sessions")), connections: { _ in agent })
+        let tile = fleet.tiles[0]
+        tile.link = .connected
+        tile.hasScreen = true
+
+        // The window.
+        let size = CGSize(width: 800, height: 450)
+        let host = NSHostingView(rootView: LabStage(fleet: fleet, tile: tile, size: size))
+        let window = NSWindow(contentRect: CGRect(origin: .zero, size: size), styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        fleet.setPointing(true, on: tile)
+        try await move(over: host, to: CGPoint(x: 200, y: 225), in: window)
+        await waitUntil(10, "the dot on the tester's screen") { self.dots(helperTail).contains { abs($0[0] - 360) < 8 && abs($0[1] - 450) < 8 } }
+
+        // Full screen, still viewing.
+        let full = CGSize(width: 1280, height: 720)
+        let view = LabFullScreenView(frame: CGRect(origin: .zero, size: full), safeTop: 0, tile: tile, model: fleet, exit: {})
+        let second = NSWindow(contentRect: CGRect(origin: .zero, size: full), styleMask: [.titled], backing: .buffered, defer: false)
+        second.isReleasedWhenClosed = false
+        second.contentView = view
+        view.attach()
+        try await move(over: view, to: CGPoint(x: 960, y: 360), in: second)
+        await waitUntil(10, "the dot from full screen") { self.dots(helperTail).contains { abs($0[0] - 1080) < 8 && abs($0[1] - 450) < 8 } }
+
+        XCTAssertFalse(tile.inControl)
+        XCTAssertFalse(sink.read { $0.signals.contains(.controlStarted) })
+        fleet.setPointing(false, on: tile)
+        await waitUntil(10, "the dot gone") { self.dots(helperTail, hidden: true).last == [] }
+        view.tearDown()
+        agent.send(.sessionStop)
+        agent.disconnect()
+    }
+
+    /// Lets SwiftUI lay out, then hands the view under `point` a mouse-moved event.
+    @MainActor
+    private func move(over content: NSView, to point: CGPoint, in window: NSWindow) async throws {
+        for _ in 0..<5 {
+            content.layoutSubtreeIfNeeded()
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
+        // The window's y runs up from the bottom.
+        let location = CGPoint(x: point.x, y: content.bounds.height - point.y)
+        let view = try XCTUnwrap(content.hitTest(content.superview!.convert(location, from: nil)) as? LabPointerTrackingView)
+        view.mouseMoved(with: NSEvent.mouseEvent(with: .mouseMoved, location: location, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                                 windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0)!)
+    }
+
+    /// Where the selftest overlay drew the pointer (pixels of its pretend 1440 x 900 display), from its `pointer.update` lines.
+    private func dots(_ tail: Tail, hidden: Bool = false) -> [[Double]] {
+        tail.all.split(separator: "\n").compactMap { line in
+            guard line.hasPrefix("SELFTEST "), let d = line.dropFirst(9).data(using: .utf8),
+                  let o = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any], o["event"] as? String == "pointer.update",
+                  let dot = o["dot"] as? [Double], hidden || dot.count == 2 else { return nil }
+            return dot
+        }
     }
 
     // MARK: The test

@@ -9,8 +9,8 @@ import AppKit
 import SwiftUI
 
 extension LabControlRoomModel {
-    /// Why the tool cannot be turned on in a machine window now, nil when it can. (Full screen is Control's own; there the
-    /// bar's button pauses the mouse going to the tester instead.)
+    /// Why the tool cannot be turned on in a machine window now, nil when it can. (Full screen has its own bar: it points
+    /// while viewing, and in Control its button pauses the mouse going to the tester.)
     func pointerBlockReason(for tile: LabTile) -> String? {
         if !tile.isConnected { return "\(tile.label) is not connected." }
         if !tile.hasScreen { return "There is no picture to point at yet." }
@@ -27,6 +27,7 @@ extension LabControlRoomModel {
         }
         tile.pointing = on
         tile.pointerSend.reset()
+        LabLog.log("pointer \(on ? "on" : "off"): \(tile.label) [\(tile.id)] mode=\(tile.inControl ? "control" : "view")")
         if !on { connection(of: tile)?.send(.pointer(.pointerHide)) }
         if tile.recorded { log(LabEventRules.pointer(on ? .pointerOn : .pointerOff, at: nowMs(), device: tile.id)) }
     }
@@ -75,6 +76,12 @@ final class LabPointerTrackingView: NSView {
 
     override var isFlipped: Bool { true }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    /// The area is there from the moment the view is in a window, without waiting for AppKit to ask.
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        updateTrackingAreas()
+    }
 
     override func updateTrackingAreas() {
         super.updateTrackingAreas()

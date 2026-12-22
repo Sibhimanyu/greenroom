@@ -12,6 +12,14 @@ import Foundation
 enum LabObserverPointerRules {
     static let sendGap = 1.0 / 30
 
+    /// Why a `pointer.*` message cannot go to the device, nil when it can. Written to lab.log.
+    static func dropReason(sessionRunning: Bool, preview: Bool, capable: Bool) -> String? {
+        if !sessionRunning { return "no session running" }
+        if preview { return "the session is a preview" }
+        if !capable { return "the device does not list the pointer capability" }
+        return nil
+    }
+
     /// A point of the view, mapped through the letterboxed picture to 0...1 of the tester's display (top-left origin, y
     /// down, as in a flipped view). nil on the black bars or with no picture.
     static func unit(_ point: CGPoint, picture: CGRect) -> (x: Double, y: Double)? {

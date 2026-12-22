@@ -24,4 +24,36 @@ final class LabLiveRulesTests: XCTestCase {
         XCTAssertTrue(LabControlInputRules.isFullScreenChord(keyCode: 3, modifiers: ["control", "command"]))
         XCTAssertFalse(LabControlInputRules.isFullScreenChord(keyCode: 3, modifiers: ["command"]))
     }
+
+    func testFullScreenOpensViewingAndFollowsControlBothWays() {
+        XCTAssertNil(LabFullScreenRules.openBlockReason(name: "Mac", connected: true, hasScreen: true, inControl: false), "no need to take control")
+        XCTAssertNil(LabFullScreenRules.openBlockReason(name: "Mac", connected: false, hasScreen: false, inControl: true))
+        XCTAssertEqual(LabFullScreenRules.openBlockReason(name: "Mac", connected: false, hasScreen: true, inControl: false), "Mac is not connected.")
+        XCTAssertNotNil(LabFullScreenRules.openBlockReason(name: "Mac", connected: true, hasScreen: false, inControl: false))
+
+        let view = LabFullScreenRules.mode(inControl: false, pending: false)
+        let asking = LabFullScreenRules.mode(inControl: false, pending: true)
+        let control = LabFullScreenRules.mode(inControl: true, pending: false)
+        XCTAssertEqual([view, asking, control], [.view, .asking, .control])
+        XCTAssertNil(LabFullScreenRules.captureChange(from: view, to: asking))
+        XCTAssertEqual(LabFullScreenRules.captureChange(from: asking, to: control), true)
+        XCTAssertEqual(LabFullScreenRules.captureChange(from: view, to: control), true)
+        XCTAssertNil(LabFullScreenRules.captureChange(from: control, to: control))
+        XCTAssertEqual(LabFullScreenRules.captureChange(from: control, to: view), false)
+        XCTAssertNil(LabFullScreenRules.captureChange(from: asking, to: view), "refused")
+    }
+
+    func testKeysWhileViewingInFullScreen() {
+        func key(_ letter: String = "", escape: Bool = false, chord: Bool = false, command: Bool = false, drawing: Bool = false) -> LabViewKey {
+            LabFullScreenRules.viewKey(escape: escape, fullScreenChord: chord, commandOrControl: command, letter: letter, drawing: drawing)
+        }
+        XCTAssertEqual(key("p"), .pointer)
+        XCTAssertEqual(key("D"), .draw)
+        XCTAssertEqual(key("a"), .drop)
+        XCTAssertEqual(key("p", drawing: true), .pass)
+        XCTAssertEqual(key("z", command: true), .pass)
+        XCTAssertEqual(key(escape: true, drawing: true), .escape)
+        XCTAssertEqual(key("f", chord: true, command: true), .exit)
+    }
 }
+

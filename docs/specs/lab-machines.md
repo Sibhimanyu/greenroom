@@ -49,7 +49,7 @@ Double-click a card or press **Open**. Each machine opens in its own window (sev
 **Opening in full screen** is a choice, not forced:
 - Settings → "Taking control opens: **Full screen** / **The machine window**" (default: full screen, as asked).
 - Hold ⌥ while pressing Control to do the other one this time.
-- In full screen: pointer at the top edge reveals the toolbar; ⌃⌘F leaves; ending control leaves; on a second display, full screen goes to the display the window was on.
+- In full screen: pointer at the top edge reveals the toolbar; ⌃⌘F leaves; it opens while viewing or in control, and taking or ending control stays in it; on a second display, full screen goes to the display the window was on.
 
 **Picture**: Fit (default) / Actual pixels (scrolls) · Quality Auto / Sharp (higher bitrate, lower fps) / Smooth · Display picker when the tester has more than one screen · the tester's real pointer is drawn even when you are not controlling.
 

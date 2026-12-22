@@ -49,6 +49,10 @@ final class LabControlCaptureView: NSView {
     var pictureRect: (() -> CGRect)?
     /// The Pointer tool is on: the mouse does not go to the tester (tracking areas report moves even when covered).
     var mouseIsPointer = false { didSet { if oldValue, !mouseIsPointer { refreshCursor() } } }
+    /// Full screen while only viewing: nothing here is input and the keyboard is never captured.
+    var viewOnly = false
+    /// A short Esc while only viewing (held, it is `onEscapeExit` as in control).
+    var onEscapeTap: (() -> Void)?
     /// The pointer is on a bar or notice that lies over this view.
     private var covered = false
     private var picture: CGRect { pictureRect?() ?? bounds }
@@ -179,6 +183,7 @@ final class LabControlCaptureView: NSView {
     }
 
     private func button(_ event: NSEvent, _ b: HostMouseButton, _ action: HostButtonAction) {
+        guard !viewOnly else { return }
         capture.used()
         if action == .up, swallowUp { swallowUp = false; return }
         if !capture.captured {
@@ -257,6 +262,15 @@ final class LabControlCaptureView: NSView {
         return true
     }
 
+    /// The Esc of full screen while only viewing.
+    func viewEscape(_ event: NSEvent, down: Bool) {
+        if down { holdEscape(at: event.timestamp); return }
+        let up = escape.up(at: event.timestamp)
+        guard up != .notOurs else { return }
+        cancelEscape()
+        if up == .tap { onEscapeTap?() }
+    }
+
     /// True: the Esc is being held back (or was the exit). Another key pressed meanwhile sends the held Esc first.
     private func handledEscape(_ event: NSEvent, down: Bool, modifiers: [String]) -> Bool {
         guard event.keyCode == LabControlInputRules.escapeKeyCode else {
@@ -283,6 +297,12 @@ final class LabControlCaptureView: NSView {
     }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if viewOnly {
+            let mods = LabControlInputRules.modifiers(rawFlags: LabTalkKeyRules.stripping(event.modifierFlags.rawValue))
+            guard event.type == .keyDown, LabControlInputRules.isFullScreenChord(keyCode: event.keyCode, modifiers: mods) else { return false }
+            if !event.isARepeat { onFullScreen?() }
+            return true
+        }
         guard window?.firstResponder === self, event.type == .keyDown, key(event, down: true) else { return false }
         let mods = LabControlInputRules.modifiers(rawFlags: LabTalkKeyRules.stripping(event.modifierFlags.rawValue))
         // AppKit swallows the key-up of a ⌘ key, which would leave it held down on the tester.

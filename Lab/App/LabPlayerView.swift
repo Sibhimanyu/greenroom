@@ -429,3 +429,12 @@ struct LabMarksOverlay: NSViewRepresentable {
         }
     }
 }
+
+/// The player's map, following the playhead.
+struct LabPlayerHeatLayer: View {
+    @ObservedObject var player: LabPlayerModel
+
+    var body: some View {
+        LabHeatLayerView(mode: player.overlayMode, points: player.overlayPoints(), aspect: Double(player.screenAspect))
+    }
+}

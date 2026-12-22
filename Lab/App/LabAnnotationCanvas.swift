@@ -100,6 +100,8 @@ final class LabCanvasHost: NSView {
             panel.contentView = view
             chromePanel = panel; chromeView = view
         }
+        // Above the window the canvas is in (full screen sits above the menu bar).
+        chromePanel?.level = NSWindow.Level(rawValue: max(NSWindow.Level.floating.rawValue, window.level.rawValue + 1))
         if let screen = window.screen { chromePanel?.setFrame(screen.frame, display: false) }
         chromePanel?.orderFrontRegardless()
         chromeView?.box = box

@@ -239,7 +239,7 @@ function makeLedger({ clock = Date.now, onEvent = () => {}, onState = () => {}, 
   const setMax = (n) => { max = n > 0 ? n : MAX_SESSIONS; if (sessions.size > max) trim(); };
   const isLoaded = (key) => { const s = sessions.get(key); return !!s && s.loaded; };
 
-  return { load, refresh, ingest, serial, commit, append, duplicate, latest, count, since, last, all, recEvents, setState, getState, states, flush, flushAll, forget, isLoaded, evict, sweepIdle, setMax, setPinned: (fn) => { pinned = typeof fn === 'function' ? fn : () => false; }, size: () => sessions.size, OVERLAP };
+  return { load, refresh, ingest, serial, commit, append, duplicate, latest, count, since, last, all, recEvents, setState, getState, states, flush, flushAll, forget, isLoaded, evict, sweepIdle, setMax, setPinned: (fn) => { pinned = typeof fn === 'function' ? fn : () => false; }, size: () => sessions.size, keys: () => [...sessions.keys()], OVERLAP };
 }
 
 module.exports = { MAX_SESSIONS, SOFT_SESSIONS, IDLE_MS, makeLedger, OVERLAP };

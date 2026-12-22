@@ -115,14 +115,16 @@ function hostOk(session, headers, trusted = false) {
   return typeof key === 'string' && key.length > 0 && sameHash(hashKey(key), session.host_key_hash);
 }
 
-async function handle({ method, path, headers = {}, query = {}, body, store, now = Date.now(), randomBytes = crypto.randomBytes, notify = () => {}, ip = 'unknown', limits = null, cache = null, trusted = false, reactions = null, onQuestion = null, onCounts = null, actor = null, qcid = '', gate = null, roomOf = null }) {
+async function handle({ method, path, headers = {}, query = {}, body, store, now = Date.now(), randomBytes = crypto.randomBytes, notify = () => {}, ip = 'unknown', limits = null, cache = null, trusted = false, reactions = null, onQuestion = null, onCounts = null, hint = null, actor = null, qcid = '', gate = null, roomOf = null }) {
   const parts = String(path || '/').replace(/^\/api\/questions(?=\/|$)/, '').split('/').filter(Boolean).map(decodeURIComponent);
   // POST /api/questions/<code>/react is the audience's short form of /session/<code>/react.
   if (parts.length === 2 && parts[1] === 'react' && /^[0-9]{6}$/.test(parts[0])) parts.unshift('session');
   const [a, b, c] = parts;
   // Every change bumps the session's version (SSE events carry it) and nudges the listeners. A change to the session row
   // itself drops the cached copy; the next read rebuilds it from the Data Store.
-  const changed = (code, rowChanged) => { if (cache) { if (rowChanged) cache.drop(code); else cache.bump(code); } notify(code); if (onCounts) { try { onCounts(code); } catch (_) { /* a hint only */ } } };
+  // Tell this instance's listeners, and the other instances (the hint: fanout.js part `q`, so their /public and open/closed are read again).
+  const ping = (code) => { notify(code); if (hint) { try { hint(code, 'q', cache ? cache.version(code) : undefined); } catch (_) { /* a hint only */ } } };
+  const changed = (code, rowChanged) => { if (cache) { if (rowChanged) cache.drop(code); else cache.bump(code); } ping(code); if (onCounts) { try { onCounts(code); } catch (_) { /* a hint only */ } } };
 
   // POST /session
   if (a === 'session' && parts.length === 1 && method === 'POST') {
@@ -207,7 +209,7 @@ async function handle({ method, path, headers = {}, query = {}, body, store, now
       if (cache) cache.addQuestion(session.code, { id, session_code: session.code, text: v.text, name: v.name, votes: 0, status: 'new', device_id: v.deviceId, created: now, reply: '' });
       const author = trusted === true ? cleanAuthor(body && body.author) : null;
       if (trusted === true) rememberAuthor(store, id, author);
-      notify(session.code);
+      ping(session.code);
       // The ledger records that it was asked (a failure there never fails the question): not waited for, the asker is not kept.
       if (onQuestion) Promise.resolve(onQuestion({ session, store, now, kind: 'question', qid: id, text: v.text, name: v.name, by: author || { id: 'audience', name: v.name || '', role: 'audience' }, cid: 'qa:' + id })).catch(() => {});
       return out(201, { id });
@@ -286,7 +288,7 @@ async function handle({ method, path, headers = {}, query = {}, body, store, now
       const was = q.status;   // read before the write: a cached or fake row is the same object the write changes
       await store.setStatus(q.id, to);
       if (cache) cache.patchQuestion(session.code, q.id, { status: to });
-      notify(session.code);
+      ping(session.code);
       // What changed goes on the ledger where it happened (the Mac and the crew both come through here). Nothing changed: nothing written.
       const kind = onQuestion ? ledgerKind(was, to) : null;
       if (kind) {
@@ -302,7 +304,7 @@ async function handle({ method, path, headers = {}, query = {}, body, store, now
       if (!v.ok) return err(400, v.error);
       try { await store.setText(q.id, v.text); } catch (_) { return err(503, 'not available yet'); }
       if (cache) cache.patchQuestion(session.code, q.id, { text: v.text });
-      notify(session.code);
+      ping(session.code);
       return out(200, { id: q.id, text: v.text });
     }
 
@@ -312,7 +314,7 @@ async function handle({ method, path, headers = {}, query = {}, body, store, now
       if (!v.ok) return err(400, v.error);
       try { await store.setReply(q.id, v.text); } catch (_) { return err(503, 'not available yet'); }
       if (cache) cache.patchQuestion(session.code, q.id, { reply: v.text });
-      notify(session.code);
+      ping(session.code);
       return out(200, { id: q.id, reply: v.text });
     }
 
@@ -328,7 +330,7 @@ async function handle({ method, path, headers = {}, query = {}, body, store, now
         const left = await store.countVotes(q.id);
         await store.setVotes(q.id, left);
         if (cache) cache.patchQuestion(session.code, q.id, { votes: left });
-        notify(session.code);
+        ping(session.code);
         return out(200, { votes: left, voted: false });
       }
       return out(200, { votes: q.votes, voted: false });
@@ -344,7 +346,7 @@ async function handle({ method, path, headers = {}, query = {}, body, store, now
     const votes = await store.countVotes(q.id);
     await store.setVotes(q.id, votes);
     if (cache) cache.patchQuestion(session.code, q.id, { votes });
-    notify(session.code);
+    ping(session.code);
     return out(200, { votes, voted: true });
   }
 

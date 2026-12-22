@@ -63,7 +63,7 @@ SESSION KEY (the `QSession` ROWID in base 36, at most 13 characters), never the 
 `SessionEvent` (code varchar16, seq bigint (unused: the row's ROWID is the cursor), eid varchar64, kind varchar24, ver int, cid varchar64, by_id varchar64, by_name varchar120, by_role varchar16, to_id varchar64, at bigint, take_ms bigint, end_ms bigint, take_no int, data text(10000), deleted boolean),
 `SessionState` (code varchar16, skey varchar40, value text(10000), seq bigint, updated bigint),
 `ReactionCount` (code varchar16, sec bigint, take_ms bigint, reaction varchar32, source varchar16, n int; phase 3, not written yet).
-A missing table or column keeps the value in memory and logs once. Optional environment variables `DATASTREAMS_CHANNEL_ID` and `DATASTREAMS_USER_ID` switch on the Data Streams relay between AppSail instances (see the spec's "Scale"). `@zcatalyst/auth` and `@zcatalyst/datastreams` are in `package.json` for it: run `npm install` before a deploy.
+A missing table or column keeps the value in memory and logs once. When `LIVE_CACHE_SEGMENT` is set, AppSail instances tell each other what changed through one Cache hint per session (`fanout.js` `makePollFanout`: `rv:<key>`, polled every 250 ms for the Mac's stream, 500 ms for crew, 1 s for audience only, a full refresh every 5 s, the 2 s Data Store refresh while the Cache breaker is open). The Data Streams relay is gone (`DATASTREAMS_*` are no longer read).
 
 ## Accounts and the session library (`/api/account`, `/api/library`)
 

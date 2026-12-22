@@ -31,6 +31,7 @@ const { makeLocalFanout, makePollFanout } = require('./fanout');
 const LR = require('./ledger-rules');
 const { makeReactions } = require('./reactions');
 const { makeAuth } = require('./auth');
+const T = require('./store-trouble');
 const { makeLib, makeMemory, withOnWrite } = require('./libstore');
 const { makeChanges } = require('./changes');
 const LibSync = require('./library-sync-rules');
@@ -49,6 +50,8 @@ const { makeSessionAccess } = require('./session-access');
 const { makeLifecycle } = require('./lifecycle');
 const { makeUpcoming } = require('./upcoming');
 const { makeMigration } = require('./migrate-sessions');
+const { makeSchemaCheck } = require('./schema-check');
+const { isProduction } = require('./environment');
 const { makeZohoMail } = require('./zoho-mail');
 const { makeRegistry, makeDrain } = require('./drain');
 const { makeMemguard } = require('./memguard');
@@ -57,7 +60,8 @@ const { SOFT_SESSIONS: CACHE_SOFT, MAX_SESSIONS: CACHE_MAX } = require('./viewca
 const { makeLiveCache, makeMemoryCache } = require('./live-cache');
 
 
-function json(res, status, body, headers = {}) {
+function json(res, asked, said, headers = {}) {
+  const { status, body } = T.answer(res.req, { status: asked, body: said });   // a failed store is 503, whatever the route made of it (AS3, AS4)
   res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...headers });
   res.end(JSON.stringify(body));
 }
@@ -80,7 +84,9 @@ function makeApp({ storeFor, liveCache: liveCacheIn = null, files: filesIn = nul
   const reactions = makeReactions({ liveCache, instance: instanceId });
   // A change event carries the view version, and (once set) the session's reactions and name, so an ask page applies them at once.
   // It also carries the session's live values (the question on screen, the join card, the take clock), so a page that connects starts right.
-  const bus = makeBus({ payload: (code) => ({ v: cache.version(code), ...reactions.live(code), live: cohost.liveFor(code), room: { ...cohost.roomPublicFor(code), ...(hostVersions.cached(code) ? { hostUpdateRequired: true } : {}) } }) });
+  // null while the room state is unknown (live-truth LS8): the ask page keeps what it showed.
+  const roomFor = (code, blocked) => { const r = cohost.roomPublicFor(code); return r || blocked ? { ...r, ...(blocked ? { hostUpdateRequired: true } : {}) } : null; };
+  const bus = makeBus({ payload: (code) => ({ v: cache.version(code), ...reactions.live(code), live: cohost.liveFor(code), room: roomFor(code, hostVersions.cached(code)) }) });
   const limits = makeLimits();
   const streamsOpen = makeRegistry();   // every SSE response of this app (drain.js ends them; each is guarded against a slow reader)
   // Draining is this app's own flag (one process holds one app in production; the chaos tests hold several), mirrored to instance.js.
@@ -90,7 +96,7 @@ function makeApp({ storeFor, liveCache: liveCacheIn = null, files: filesIn = nul
   // The room state (live-truth.md) is the co-host room's: the stage streams ask it and are told when it changes; a call with the host key there counts as a host call.
   // The account and library tables (DeviceLink, LibSession, LibAccess) live in the Data Store once made in the console; until then in this memory.
   const libMemory = makeMemory();
-  const libBase = libForIn || ((req) => makeLib({ backend: storeFor(req).lib, memory: libMemory }));
+  const libBase = libForIn || ((req) => makeLib({ backend: storeFor(req).lib, memory: libMemory, strict: isProduction(req), onNotReady: (write) => T.mark(req, 'not_ready', write) }));
   // The change feed (changes.js, one-truth B1): every write through libFor tells it, so every account's versions move; the in-memory room state calls it directly (cohost.js).
   let lastReq = null;   // the most recent request: the Catalyst SDK needs one to act as the app (publishing and the token pair)
   const changes = makeChanges({ select: (t, w) => libBase(lastReq).select(t, w), liveCache, shared: liveCache.kind !== 'memory', instanceId: require('./instance').instanceId, deployId: env.DEPLOY_ID || '' });   // more than one instance: journal, versions and epoch through the shared cache (Phase 5)
@@ -132,7 +138,7 @@ function makeApp({ storeFor, liveCache: liveCacheIn = null, files: filesIn = nul
     } });
   if (fanout.start) fanout.start();   // a timer made through setIv, so stop() ends it
   // grants.js and workdrive.js refer to each other (a connect applies waiting grants; a grant needs the owner's token): lazy arrows tie the knot.
-  const workdrive = makeWorkDrive({ auth, libFor, onConnected: (a) => grants.onUserConnected(a) });
+  const workdrive = makeWorkDrive({ auth, libFor, onConnected: (a) => grants.onUserConnected(a), env, cache: liveCache });
   const directory = makeDirectory({ auth, libFor, workdrive: { tokenFor: (u, r) => workdrive.tokenFor(u, r) } });
   const grants = makeGrants({ libFor, tokenFor: (userId, req) => workdrive.tokenFor(userId, req) });
   const connections = makeConnections({ auth, libFor });
@@ -141,14 +147,15 @@ function makeApp({ storeFor, liveCache: liveCacheIn = null, files: filesIn = nul
     libFor, workdrive, grants, auth, notifyOwner: (o) => sessions.sendPlain(o), sectionsFor: async (req, row) => (await loadSectionData({ store: storeFor(req), row, lib: libFor(req), now: clock() })).sections,
     takesFor: async (req, row) => SR.takeTable((await loadSectionData({ store: storeFor(req), row, lib: libFor(req), now: clock() })).recEvents).map((t) => ({ no: t.no, lengthMs: t.lengthMs })),
   });
-  const youtube = makeYouTube({ auth, libFor, env, clock, ...(fetchIn ? { fetch: fetchIn } : {}) });
+  const youtube = makeYouTube({ auth, libFor, env, clock, cache: liveCache, ...(fetchIn ? { fetch: fetchIn } : {}) });
   const publisher = makePublisher({ libFor, packages, youtube });
   const zohoMail = makeZohoMail({ tokenFor: (u, r) => workdrive.tokenFor(u, r) });
   const lifecycle = makeLifecycle({ clock, roomLive: (k) => cohost.liveOf(k), primeLive: (ks) => cohost.primeLive(ks) });   // one answer to "is it live?" for the library, the sessions and Upcoming (one-truth rule 1)
   const sessions = makeSessions({ clock, lifecycle, accessFor: (lib, req) => makeSessionAccess({ lib, onChange: req ? grants.changed(req) : null }), mailFrom: () => env.MAIL_FROM || '', hostUpdateRequired: (store, key) => hostVersions.blockedKey(store, key), auth, libFor, inviterMail: ({ req, me, to, subject, html }) => zohoMail.sendAs({ userId: me.userId, email: me.email, req, to, subject, html }), joinInvited: async (o) => { await cohost.ensureKey(o.key, lastReq ? storeFor(lastReq) : null); return cohost.joinInvited(o); }, crewFor: (...c) => cohost.crewOf(...c), crewForShared: (...c) => cohost.crewOfShared(...c), codeOfKey: (k) => cohost.codeOfKey(k), onInvitesChanged: (k) => cohost.invitesChanged(k), joinPresenter: (o) => stage.admitInvited(o), presenterCodeOfKey: (k) => stage.codeOfKey(k) });
   const migration = makeMigration({ libFor, env, clock });   // one-session S32: the one-time move from CrewPlan
+  const schemaCheck = makeSchemaCheck({ storeFor, env });
   const upcoming = makeUpcoming({ auth, libFor, sessions, env, clock, ...(fetchIn ? { fetchFn: fetchIn } : {}) });
-  const library = makeLibrary({ clock, lifecycle, onLifecycle: (r) => { if (r.session_key) { changes.forKey(r.session_key, 'sessions'); changes.forKey(r.session_key, 'plans'); } }, mailFrom: () => env.MAIL_FROM || '', hostUpdateRequired: (store, key) => hostVersions.blockedKey(store, key), deliver: (o) => sessions.deliver(o), ledger: cohost.ledger, auth, libFor, packages, publisher, grants, onStarted: (o) => sessions.started(o), appendSection: (a) => cohost.appendSectionEvent(a), onSections: (row) => changes.forRow(row), roomLive: (k) => cohost.liveOf(k), roomLiveShared: (k) => cohost.liveOfShared(k), crewFor: (...codes) => cohost.crewOfShared(...codes), canConsole: (o) => sessions.canConsole(o), crewConsole: (o) => sessions.crewConsole(o), ownerConsole: async (o) => { await cohost.ensureKey(o.key, lastReq ? storeFor(lastReq) : null); return cohost.ownerJoin(o); } });
+  const library = makeLibrary({ clock, lifecycle, storeFor, onLifecycle: (r) => { if (r.session_key) { changes.forKey(r.session_key, 'sessions'); changes.forKey(r.session_key, 'plans'); } }, mailFrom: () => env.MAIL_FROM || '', hostUpdateRequired: (store, key) => hostVersions.blockedKey(store, key), deliver: (o) => sessions.deliver(o), ledger: cohost.ledger, auth, libFor, packages, publisher, grants, onStarted: (o) => sessions.started(o), appendSection: (a) => cohost.appendSectionEvent(a), onSections: (row) => changes.forRow(row), roomLive: (k) => cohost.liveOf(k), roomLiveShared: (k) => cohost.liveOfShared(k), crewFor: (...codes) => cohost.crewOfShared(...codes), canConsole: (o) => sessions.canConsole(o), crewConsole: (o) => sessions.crewConsole(o), ownerConsole: async (o) => { await cohost.ensureKey(o.key, lastReq ? storeFor(lastReq) : null); return cohost.ownerJoin(o); } });
   reactions.attach({ takeFor: cohost.takeFor, gate: cohost.gateFor, crew: cohost.reactionsEvent, mac: cohost.reactionsNudge });
   // Allow-Origin * is deliberate: the Mac app calls from no origin at all, and a page on one AppSail app asking the other
   // calls this API cross-origin. Do NOT also turn on Catalyst "Authorized Domains" for this app: the gateway would add its own
@@ -215,7 +222,8 @@ function makeApp({ storeFor, liveCache: liveCacheIn = null, files: filesIn = nul
   // GET /api/account/changes: the account's change feed (changes.js). SSE for `Accept: text/event-stream`, else a JSON snapshot {epoch, topics}.
   async function accountChanges(req, res) {
     if (req.method !== 'GET') return json(res, 405, { error: 'method not allowed' });
-    const me = await auth.userFor(req);
+    let me = null;
+    try { me = await auth.userFor(req); } catch (e) { return json(res, 503, { error: T.WORDS.unavailable, code: 'unavailable' }); }
     if (!me || !me.email) return json(res, 401, { error: 'Sign in first.' });
     changes.learn(me.userId, me.email);
     if (!String(req.headers.accept || '').includes('text/event-stream')) return json(res, 200, await changes.snapshotAsync(me.email));
@@ -231,6 +239,7 @@ function makeApp({ storeFor, liveCache: liveCacheIn = null, files: filesIn = nul
     if (guard.soft() && req.method === 'POST' && /^\/api\/cohost\/[^/]+\/preview\/?$/.test(url.pathname)) return json(res, 429, { error: 'busy', retryMs: 2000 }, { 'Retry-After': '2' });
     if (url.pathname === '/api/internal/library-purge') return scheduledPurge(req, res);
     if (url.pathname === '/api/internal/migrate-sessions') { lastReq = req; return migration.route(req, res, url); }
+    if (url.pathname === '/api/internal/schema') return schemaCheck.route(req, res);
     if (url.pathname === '/api/admin/versions') { const r = macVersion.admin(req.method, req.headers); return json(res, r.status, r.body); }
     if (req.method !== 'OPTIONS') {
       const refusal = macVersion.check(req.headers);
@@ -242,10 +251,11 @@ function makeApp({ storeFor, liveCache: liveCacheIn = null, files: filesIn = nul
     }
     if (url.pathname === '/api/mac-version' && req.method === 'GET') return json(res, 200, { ok: true });
     lastReq = req;
-    publisher.sweep(req).catch(() => {});   // adopt an upload whose instance went away (throttled)
-    library.sweep(req, storeFor(req)).catch(() => {});   // trashed more than 30 days ago: purged (throttled to an hour, L17)
-    library.sweepGone(req).catch(() => {});   // open room rows with no room here after a restart end (LT24)
-    grants.sweep(req).catch(() => {});      // edit grants: retry what is waiting, re-check old ones (throttled to a minute, W166)
+    const bg = { headers: req.headers };   // the background sweeps ride on this request: their store trouble is not its answer
+    publisher.sweep(bg).catch(() => {});   // adopt an upload whose instance went away (throttled)
+    library.sweep(bg, storeFor(bg)).catch(() => {});   // trashed more than 30 days ago: purged (throttled to an hour, L17)
+    library.sweepGone(bg).catch(() => {});   // open room rows with no room here after a restart end (LT24)
+    grants.sweep(bg).catch(() => {});      // edit grants: retry what is waiting, re-check old ones (throttled to a minute, W166)
     const pv = /^\/api\/library\/sessions\/([0-9m]{1,24})\/preview\/stream\/?$/.exec(url.pathname);
     if (pv) return previewStream(req, res, url, pv[1]);
     const th = /^\/api\/library\/sessions\/([0-9m]{1,24})\/thumb\/?$/.exec(url.pathname);
@@ -283,7 +293,7 @@ function makeApp({ storeFor, liveCache: liveCacheIn = null, files: filesIn = nul
       try {
         const kind = url.pathname.startsWith('/api/account/') ? 'account' : url.pathname.startsWith('/api/workdrive/') ? 'workdrive' : 'library';
         const query = Object.fromEntries(url.searchParams);
-        const r = url.pathname.startsWith('/api/connections/youtube/')
+        let r = url.pathname.startsWith('/api/connections/youtube/')
           ? await youtube.handle({ method: req.method, path: url.pathname, req, query, body })
           : kind === 'account' && url.pathname.startsWith('/api/account/connections')
           ? await connections.handle({ method: req.method, path: url.pathname, req, body })
@@ -292,6 +302,7 @@ function makeApp({ storeFor, liveCache: liveCacheIn = null, files: filesIn = nul
           : kind === 'workdrive'
             ? await workdrive.handle({ method: req.method, path: url.pathname, req, query, body })
             : (kind === 'library' && await sessions.handle({ method: req.method, path: url.pathname, req, query, body, store: storeFor(req), ip: clientIp(req), limits })) || await library.handle({ method: req.method, path: url.pathname, req, query, body, store: storeFor(req) });
+        r = T.answer(req, r);
         if (r && r.redirect) { res.writeHead(r.status, { Location: r.redirect, 'Cache-Control': 'no-store' }); return res.end(); }
         if (r && kind === 'library' && req.method === 'GET' && r.status === 200 && /^\/api\/library\/sessions(\/[^/]+)?\/?$/.test(url.pathname)) {
           // The live lists and the live session page re-ask often: an unchanged answer is a 304 (the browser keeps the body and revalidates).
@@ -300,7 +311,7 @@ function makeApp({ storeFor, liveCache: liveCacheIn = null, files: filesIn = nul
           res.writeHead(200, head); return res.end(JSON.stringify(r.body));
         }
         if (r && r.html) {
-          res.writeHead(r.status, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'", 'Referrer-Policy': 'no-referrer' });
+          res.writeHead(r.status, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'", 'Referrer-Policy': 'no-referrer' });
           return res.end(r.html);
         }
         return r ? json(res, r.status, r.body) : json(res, 404, { error: 'not found' });
@@ -374,9 +385,10 @@ function makeApp({ storeFor, liveCache: liveCacheIn = null, files: filesIn = nul
       const audienceMatch = /^\/api\/questions\/session\/([^/]+)\/(?:public|stream)\/?$/.exec(url.pathname);
       const audienceSession = audienceMatch ? await hostVersions.find(store, audienceMatch[1]) : null;
       const hostBlocked = audienceSession && await hostVersions.blocked(store, audienceSession);
+      if (audienceSession) await cohost.warm(audienceMatch[1], store);   // after a restart: the room and its ledger before anything is said about recording
       const result = await handle({
         method: req.method, path: url.pathname, headers: req.headers,
-        query: Object.fromEntries(url.searchParams), body, store: storeFor(req), notify: bus.notify, hint: qHint, ip: clientIp(req), limits, cache, reactions, onQuestion: cohost.recordQuestionEvent, onCounts: (c) => changes.forCode(c, 'sessions'), gate: cohost.questionGate, roomOf: (c) => ({ ...cohost.roomPublicFor(c), ...(hostBlocked ? { hostUpdateRequired: true } : {}) }),
+        query: Object.fromEntries(url.searchParams), body, store: storeFor(req), notify: bus.notify, hint: qHint, ip: clientIp(req), limits, cache, reactions, onQuestion: cohost.recordQuestionEvent, onCounts: (c) => changes.forCode(c, 'sessions'), gate: cohost.questionGate, roomOf: (c) => roomFor(c, hostBlocked),
       });
       if (req.method === 'POST' && url.pathname === '/api/questions/session' && result.status === 201) {
         const created = await hostVersions.find(store, result.body.code);

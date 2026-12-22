@@ -28,7 +28,7 @@ Branch: sibhimanyu/crew-v2-mics. Owner asked 2026-12-18: "we have multiple audio
 - R5. Each extra microphone is its own voice file `<device> mic.m4a` in the take's voices folder, listed in `voices.json` with `beside: true`, through the same `TakeVoices` writer as the phone's microphone (mono 48 kHz AAC, fragmented, padded, crash-safe). The take opens its voices for extras even in Record mode. `voices.json` is the one shape the editor reads for every extra track.
 - R6. Alignment: every local microphone is stamped on the host clock, the same clock as the picture. `TakeVoices` places each block by it, so each file starts at the take's first frame (silence before its first sound) and the editor lines tracks up by file time. There is no drift correction in v1: two devices on different clocks can slide apart by a few milliseconds an hour.
 - R7. Main is unchanged: same tap, same mix, same meeting, same fallback and logging when it disconnects.
-- R8. An extra microphone that will not open (no permission, not connected, busy) is logged and left out; the take is not stopped. One that disconnects mid-take is logged once; the take and the other tracks go on and that file is padded with silence to the end (the track "ends").
+- R8. An extra microphone that will not open (no permission, not connected, busy) is logged and tried again while the take runs; the take is not stopped. One that disconnects mid-take is logged and notified once; the take and the other tracks go on, that file is padded with silence, and the microphone is reopened by uid into the same file when it returns (studio-recording R131).
 - R9. A track that stayed silent the whole take is deleted when the take closes (the existing rule for voices).
 
 ### Editor

@@ -73,6 +73,18 @@
   Rules.vanishRetryMs = 3000;
   Rules.vanishedStillWaiting = function (until, now) { return until > 0 && now < until; };
 
+  // A room is gone only after three 404s in a row over at least 3 s. A 503 ("could not ask"), another server error or no network says nothing;
+  // any other answer starts the count again. goneStep(state, status, now) -> the next state ({n, since, gone}) or null.
+  Rules.GONE_404S = 3;
+  Rules.GONE_MS = 3000;
+  Rules.goneStep = function (state, status, now) {
+    if (status === 404) {
+      var n = (state ? state.n : 0) + 1, since = state ? state.since : now;
+      return { n: n, since: since, gone: n >= Rules.GONE_404S && now - since >= Rules.GONE_MS };
+    }
+    return !status || status === 429 || status >= 500 ? state : null;
+  };
+
   // Where a peer connection state means "lost" (reconnect) rather than "still trying".
   Rules.isLost = function (state) { return state === "failed" || state === "closed" || state === "disconnected"; };
 

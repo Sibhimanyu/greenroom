@@ -61,6 +61,7 @@ extension CoordinatorController {
     private func soundTick() {
         stateWatchTick()   // R30: shares ending under a recording (CoordinatorController+StateAudit.swift)
         pruneSetupFailures()
+        pictureTick()
         let verdict = currentSoundVerdict()
         if verdict != soundVerdict {
             log(Self.soundLogLine(verdict))   // once per change

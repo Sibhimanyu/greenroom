@@ -37,7 +37,7 @@ const MAIL_MARK = '~m', NOMAIL_MARK = '~x';
 const CR = require('./connect-rules');
 // The state may also carry where to go back to ('^<ctx>' after the mark, connect-rules.js): {next, tab} come back with the user id.
 const stateId = (v) => {
-  const sp = CR.splitState(v), s = sp.id, ctx = sp.next || sp.tab ? { next: sp.next, tab: sp.tab } : {};
+  const sp = CR.splitState(v), s = sp.id, ctx = { ...(sp.next || sp.tab ? { next: sp.next, tab: sp.tab } : {}), ...(sp.who ? { who: sp.who } : {}) };
   if (s.endsWith(MAIL_MARK)) return { userId: s.slice(0, -MAIL_MARK.length), mail: true, blocked: false, ...ctx };
   if (s.endsWith(NOMAIL_MARK)) return { userId: s.slice(0, -NOMAIL_MARK.length), mail: false, blocked: true, ...ctx };
   return { userId: s, mail: false, blocked: false, ...ctx };
@@ -89,9 +89,12 @@ function verifyTicket(ticket, env, now) {
 }
 
 // ---- config and addresses
-function readConfig(env) {
+// Production needs its own WORKDRIVE_TOKEN_KEY (AS1): no key derived from the client secret there, so without it WorkDrive is not set up.
+// Development keeps that fallback (workdrive.js warns once).
+function readConfig(env, { production = false } = {}) {
   const clientId = String((env && env.ZOHO_CLIENT_ID) || '').trim(), clientSecret = String((env && env.ZOHO_CLIENT_SECRET) || '').trim();
-  return { configured: !!(clientId && clientSecret), clientId, clientSecret };
+  const keyed = !production || !!String((env && env.WORKDRIVE_TOKEN_KEY) || '').trim();
+  return { configured: !!(clientId && clientSecret) && keyed, clientId, clientSecret };
 }
 function originOf(headers, env) {
   const fixed = String((env && env.PUBLIC_ORIGIN) || '').trim().replace(/\/+$/, '');

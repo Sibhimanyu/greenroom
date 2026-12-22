@@ -305,6 +305,13 @@ function makeStore(t) {
         if (!LIB_TABLES.includes(table) || !/^[0-9]{1,24}$/.test(String(id))) throw new Error('bad update');
         try { await t.table(table).updateRow({ ROWID: id, ...patch }); } catch (e) { throw libError(e); }
       },
+      // The columns a table really has (schema-check.js). null: there is no such table. Any other failure is thrown.
+      async columns(table) {
+        try { return ((await t.table(table).getAllColumns()) || []).map((c) => String((c && c.column_name) || '')).filter(Boolean); } catch (e) {
+          if (isUnknownTable(e) || Number(e && e.statusCode) === 404) return null;
+          throw e;
+        }
+      },
       async remove(table, id) {
         if (!LIB_TABLES.includes(table) || !/^[0-9]{1,24}$/.test(String(id))) throw new Error('bad delete');
         try { await t.table(table).deleteRow(id); } catch (e) { throw libError(e); }

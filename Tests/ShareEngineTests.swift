@@ -270,6 +270,28 @@ final class ShareEngineTests: XCTestCase {
         XCTAssertNil(store.records[session.path])
     }
 
+    // account-safety.md AM2: queued as A, A signs out, the app is relaunched, A signs in again.
+    func testAnUploadStoppedByAnAccountSwitchIsKeptAndCarriesOnForItsOwner() async throws {
+        let fake = FakeWorkDriveClient(), store = MemoryShareStore(), svc = FakePackageService(drive: fake)
+        let control = TransferControl()
+        control.suspend()
+        var r = record()
+        r.ownerID = "A"; r.ownerEmail = "a@example.com"
+        let scan = ShareScanner.scan(folder: session, options: r.options)
+        do { _ = try await engine(fake, store, svc).run(record: r, scan: scan, identity: identity, control: control, shouldPause: { false }, progress: { _ in }); XCTFail() }
+        catch { XCTAssertTrue(error is CancellationError) }
+        let kept = try XCTUnwrap(store.records[session.path])
+        XCTAssertTrue(kept.jobOpen)
+        XCTAssertFalse(kept.stopped)
+        XCTAssertFalse(svc.events.contains("cancel"), "the service is not told to forget it")
+        XCTAssertFalse(AccountRules.mayRun(owner: kept.ownerID, current: "B", serverChecks: kept.sessionID != nil))
+        XCTAssertTrue(AccountRules.mayRun(owner: kept.ownerID, current: "A"))
+        let done = try await run(engine(fake, store, svc), kept)
+        XCTAssertFalse(done.jobOpen)
+        XCTAssertNotNil(done.lastUpdated)
+        XCTAssertEqual(done.ownerID, "A")
+    }
+
     func testFilesOutsideTheSessionAreCopiedAndRewritten() async throws {
         let music = root.appendingPathComponent("theme.mp3")
         try Data("music bytes".utf8).write(to: music)

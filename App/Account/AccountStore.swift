@@ -30,6 +30,23 @@ final class AccountStore: ObservableObject {
             if case .signedIn = state, !oldValue.isSignedInValue { Task { @MainActor in SessionLibrary.shared.accountReady() } }
         }
     }
+    /// Who is signed in, by the server's id (AM2 to AM4): what queued work is stamped with and checked against. Nil when signed out,
+    /// and after a first link until /api/account/me has answered. Kept between launches so it is known offline.
+    @Published private(set) var owner: AccountRules.Owner? {
+        didSet {
+            if let id = owner?.id, id != oldValue?.id { Task { @MainActor in SessionLibrary.shared.accountReady() } }
+        }
+    }
+    private static let ownerKey = "greenroomAccountOwner"
+    /// The last account this Mac knew, signed out or not: work queued while signed out is still that account's. Forgotten at a new link.
+    var lastOwner: AccountRules.Owner? {
+        get { UserDefaults.standard.data(forKey: Self.ownerKey).flatMap { try? JSONDecoder().decode(AccountRules.Owner.self, from: $0) } }
+        set { UserDefaults.standard.set(newValue.flatMap { try? JSONEncoder().encode($0) }, forKey: Self.ownerKey) }
+    }
+    /// What newly queued work is stamped with: the signed-in account, or signed out, the last one.
+    var queueOwner: AccountRules.Owner? { owner ?? lastOwner }
+    /// How many times this launch has signed out, so a wait can tell the account may have changed.
+    private(set) var signOuts = 0
     /// One plain sentence when the last sign-in or sign-out did not work.
     @Published private(set) var problem: String?
     /// The sign-in page this Mac opened, kept so the Account tab can offer it again (copy, or another browser) when the hand-off to the browser fails.
@@ -48,7 +65,11 @@ final class AccountStore: ObservableObject {
     init(origin: String = QuestionsRules.serviceOrigin) {
         self.origin = origin
         // A token from an earlier launch: signed in at once (so the Sessions page can show), then checked against the service.
-        if token != nil { state = .signedIn(AccountRules.Profile(name: AccountRules.unknownName, email: "")) }
+        if token != nil {
+            state = .signedIn(AccountRules.Profile(name: AccountRules.unknownName, email: ""))
+            owner = lastOwner
+            Task { await self.refresh() }
+        }
     }
 
     var token: String? { SecretStore.get(AccountRules.tokenKey).flatMap { AccountRules.isToken($0) ? $0 : nil } }
@@ -65,7 +86,10 @@ final class AccountStore: ObservableObject {
     func refresh() async {
         guard !checking else { return }
         checking = true; defer { checking = false }
+        let held = token
         let answer = await service.call("/api/account/me")
+        // Signed out, or linked anew, while this was out: the answer is about another token.
+        guard token == held else { return }
         let me: AccountRules.Me
         switch answer {
         case .ok(let data): me = AccountRules.decodeMe(data, status: 200)
@@ -73,8 +97,13 @@ final class AccountStore: ObservableObject {
         case .signedOut, .unreachable: return
         }
         switch me {
-        case .signedIn(let p): state = .signedIn(p)
-        case .signedOut: SecretStore.remove(AccountRules.tokenKey); state = .signedOut
+        case .signedIn(let p):
+            state = .signedIn(p)
+            if let id = p.userId {
+                let o = AccountRules.Owner(id: id, email: p.email)
+                lastOwner = o; owner = o
+            }
+        case .signedOut: SecretStore.remove(AccountRules.tokenKey); state = .signedOut; accountLeft()
         case .unknown: break
         }
     }
@@ -123,7 +152,10 @@ final class AccountStore: ObservableObject {
                 state = .signedOut; problem = "That sign-in ran out of time. Try again."
                 return
             case .approved(let token):
-                SecretStore.set(token, forKey: AccountRules.tokenKey)
+                // A new link: nothing known about an earlier account applies to it.
+                lastOwner = nil
+                let kept = await AccountRules.keepToken(token, save: { SecretStore.set($0, forKey: AccountRules.tokenKey) }, revoke: { await revoke($0) })
+                guard kept else { state = .signedOut; problem = AccountRules.notSavedLine; return }
                 state = .signedIn(AccountRules.Profile(name: AccountRules.unknownName, email: ""))
                 await refresh()
                 return
@@ -141,8 +173,22 @@ final class AccountStore: ObservableObject {
         let held = token
         SecretStore.remove(AccountRules.tokenKey)
         state = .signedOut
+        accountLeft()
+        if let held { Task { await revoke(held) } }
+    }
+
+    private func revoke(_ token: String) async {
+        _ = await service.call("/api/account/devices/current/revoke", method: "POST", json: Data("{}".utf8), as: .token(token))
+    }
+
+    /// Signed out, by this person or by the service. Queued work stays for its owner.
+    private func accountLeft() {
+        signOuts += 1
+        owner = nil
+        // Own-app values from before accounts that were never given to one are not the next account's (AM4).
+        ConnectionsRules.assignOwnAppValues(.standard, to: nil)
         LibraryClient.shared.clear()
         ShareController.loaded?.accountSignedOut()
-        if let held { Task { [service] in _ = await service.call("/api/account/devices/current/revoke", method: "POST", json: Data("{}".utf8), as: .token(held)) } }
+        SessionLibrary.shared.accountLeft()
     }
 }

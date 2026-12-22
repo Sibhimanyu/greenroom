@@ -56,21 +56,26 @@ final class LibrarySync: ObservableObject {
         else { try? Data(LibrarySyncRules.encode(outbox).utf8).write(to: outboxURL, options: .atomic) }
     }
 
-    private func enqueue(_ item: LibrarySyncRules.OutboxItem) {
+    private func enqueue(_ new: LibrarySyncRules.OutboxItem) {
+        var item = new
+        item.owner = AccountStore.shared.queueOwner?.id
         outbox = LibrarySyncRules.enqueue(outbox, item)
         saveOutbox()
         Task { await replay() }
     }
 
-    /// Sends what waits, oldest first; the first that does not get through stops the line.
+    /// Sends what waits of this account's, oldest first; the first that does not get through stops the line.
     func replay() async {
-        guard !replaying, AccountStore.shared.isSignedIn else { return }
+        guard !replaying, AccountStore.shared.isSignedIn, let account = AccountStore.shared.owner?.id else { return }
         replaying = true
         defer { replaying = false }
         var changed = false
-        while let item = outbox.first {
+        let stamped = LibrarySyncRules.stamped(outbox, owner: account)
+        if stamped != outbox { outbox = stamped; saveOutbox() }
+        while let item = LibrarySyncRules.next(outbox, account: account) {
             let answer = await LibraryClient.shared.send(item)
-            if answer == .keep { break }
+            // An answer that came after the account changed says nothing about this item.
+            if answer == .keep || AccountStore.shared.owner?.id != account { break }
             outbox.removeAll { $0.cid == item.cid }
             switch answer {
             case .done(let rev):
@@ -177,6 +182,8 @@ final class LibrarySync: ObservableObject {
 
     /// The outbox first, then both lists, then what the lists mean for this Mac's folders.
     func sync() async {
+        // Offline at the first launch after linking: who is signed in is still to be asked.
+        if AccountStore.shared.isSignedIn, AccountStore.shared.owner == nil { await AccountStore.shared.refresh() }
         guard AccountStore.shared.isSignedIn, !syncing else { return }
         syncing = true
         defer { syncing = false }
@@ -192,6 +199,7 @@ final class LibrarySync: ObservableObject {
         let client = LibraryClient.shared
         guard client.loaded, client.listProblem == nil else { return }
         let all = folders
+        let outbox = self.outbox.filter { !AccountRules.waits(owner: $0.owner, current: AccountStore.shared.owner?.id) }
         let live = Set(client.rows.filter(\.mine).map(\.id))
         var relinked = false
         for folder in all {

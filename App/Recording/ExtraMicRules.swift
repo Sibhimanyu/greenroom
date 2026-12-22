@@ -86,14 +86,59 @@ enum ExtraMicRules {
             + picks.map(\.name).joined(separator: ", ") + "."
     }
 
-    /// What a take logs when an extra microphone goes away mid-take: the take goes on, that track just ends.
+    /// What a take logs when an extra microphone goes away mid-take: the take goes on, the track is silent until it is back.
     static func lostLine(name: String) -> String {
-        "The extra microphone \u{201C}\(name)\u{201D} was disconnected. The recording goes on; that track ends here."
+        "The extra microphone \u{201C}\(name)\u{201D} was disconnected. The recording goes on; its track is silent until it is back."
     }
 
     /// What a take logs when an extra microphone will not open (permission, busy, gone): the take is not stopped.
     static func failedLine(name: String, why: String) -> String {
-        "The extra microphone \u{201C}\(name)\u{201D} would not open (\(why)); it is left out of this take."
+        "The extra microphone \u{201C}\(name)\u{201D} would not open (\(why)); Greenroom keeps trying while the take runs."
+    }
+
+    static func backLine(name: String) -> String { "The extra microphone \u{201C}\(name)\u{201D} is recording again." }
+}
+
+/// One extra microphone during a take: open or not, and when to try again (the Main microphone's rule, `MicRules`).
+struct ExtraMicLink: Equatable {
+    private(set) var running = false
+    private(set) var opening = false
+    private(set) var state: MicState = .off
+    private(set) var failures = 0
+    private var lastAttempt: TimeInterval = 0
+    private var everRan = false
+    private var saidFailure = false
+
+    mutating func attempting(now: TimeInterval) { opening = true; lastAttempt = now }
+
+    func due(auth: MicAuth, now: TimeInterval) -> Bool {
+        !running && !opening && MicRules.retryDue(state: state, auth: auth, failures: failures, sinceLastAttempt: now - lastAttempt)
+    }
+
+    enum Answer: Equatable { case none, sayFailed, sayBack }
+
+    /// The tap answered. A failure is said once, a return after a failure or a loss once.
+    mutating func answered(_ result: MicStartOutcome) -> Answer {
+        opening = false
+        let outcome = MicRules.outcome(result)
+        running = outcome.isRunning
+        state = outcome.state
+        if case .failed = state { failures += 1 } else { failures = 0 }
+        if running {
+            let back = everRan || saidFailure
+            everRan = true; saidFailure = false
+            return back ? .sayBack : .none
+        }
+        if saidFailure || everRan { return .none }
+        saidFailure = true
+        return .sayFailed
+    }
+
+    /// The device went away. True when it was running (one notification for this loss).
+    mutating func lost() -> Bool {
+        let was = running
+        running = false; opening = false; state = .noDevice
+        return was
     }
 }
 

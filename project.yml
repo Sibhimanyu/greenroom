@@ -541,6 +541,7 @@ targets:
       - path: App/Questions/CardMotionRules.swift
       - path: App/Questions/QuestionPlacementRules.swift
       - path: App/Questions/SessionCodeLedger.swift
+      - path: App/Questions/PendingCloseRules.swift
       - path: App/Presentation/StageRTCRules.swift
       - path: App/Presentation/StageRecoveryRules.swift
       - path: App/Network/NetworkChangeRules.swift
@@ -553,6 +554,7 @@ targets:
       - path: App/CoHost/UpcomingRules.swift
       - path: App/CoHost/PlanCountdown.swift
       - path: App/CoHost/LedgerRules.swift
+      - path: App/CoHost/LedgerStore.swift
       - path: App/CoHost/LiveTruthRules.swift
       - path: App/CoHost/ReactionsRules.swift
       - path: App/Screenroom/NoteByline.swift
@@ -611,6 +613,12 @@ targets:
       - path: App/Zoom/VideoBudget.swift
       - path: App/Zoom/VideoFocusRules.swift
       - path: App/Recording/StageEncoderRules.swift
+      - path: App/Recording/StageEncoder.swift
+      - path: App/Recording/TakeVoices.swift
+      - path: App/Recording/TakeLayers.swift
+      - path: App/Recording/LayerCameraPixels.swift
+      - path: App/Recording/LayerAlphaProbe.swift
+      - path: App/Recording/PictureOutageRules.swift
       - path: App/Zoom/SubscribeBackoff.swift
       - path: App/Zoom/RawDataRules.swift
       - path: App/Zoom/VideoSubscriptionRules.swift

@@ -27,6 +27,9 @@ struct DirectVersionJob: Codable, Equatable {
     var media: [DirectFileRef] = []
     var envelopeName: String?
     var envelope: DirectFileRef?
+    /// The account that saved it (AM2). Nil: from before stamps.
+    var ownerID: String?
+    var ownerEmail: String?
 
     init(sessionID: String, folder: String, path: String) { self.sessionID = sessionID; self.folder = folder; self.path = path }
 
@@ -40,8 +43,10 @@ struct DirectVersionJob: Codable, Equatable {
         media = try c.decodeIfPresent([DirectFileRef].self, forKey: .media) ?? []
         envelopeName = try c.decodeIfPresent(String.self, forKey: .envelopeName)
         envelope = try c.decodeIfPresent(DirectFileRef.self, forKey: .envelope)
+        ownerID = try c.decodeIfPresent(String.self, forKey: .ownerID)
+        ownerEmail = try c.decodeIfPresent(String.self, forKey: .ownerEmail)
     }
-    private enum Key: String, CodingKey { case sessionID, folder, path, stage, media, envelopeName, envelope }
+    private enum Key: String, CodingKey { case sessionID, folder, path, stage, media, envelopeName, envelope, ownerID, ownerEmail }
 }
 
 enum RenderStage: String, Codable, Equatable { case start, created, uploaded, committed }
@@ -64,6 +69,9 @@ struct RenderUploadJob: Codable, Equatable {
     var versionId: String?
     /// Set on a video made by itself from a saved edit (SV8): its file is Greenroom's own and goes once the upload is over.
     var auto: RenderAuto?
+    /// The account that asked for the upload (AM2). Nil: from before stamps.
+    var ownerID: String?
+    var ownerEmail: String?
 
     var jobID: String { "render-up:" + file }
 }

@@ -89,6 +89,10 @@ final class TakeVoices {
     private var overCap = Set<UInt32>()
     private var folderMade = false
     private var discarded = false
+    /// The meeting's voices are over (permission or the feed was lost part way): what was saved stays.
+    private var meetingClosed = false
+    /// The files opened so far, kept in `VoiceStore.liveName` for crash recovery.
+    private var live: [VoiceEntry] = []
     /// Where the take was at the last `tick`: a block stamped far past it is a broken stamp (R104.3).
     private var position = 0.0
     private static let maxHeld = 500
@@ -122,6 +126,7 @@ final class TakeVoices {
     /// (host-clock seconds). Anything else about the block is decided here.
     func add(_ speaker: Speaker, stereo: [Float], at time: Double, downmixed: Bool = false) {
         guard !discarded else { return }
+        if meetingClosed { switch speaker { case .user, .sharedSound: return; default: break } }
         guard let first = firstFrame else {
             if held.count < Self.maxHeld {
                 held.append((speaker, downmixed ? stereo : Self.mono(stereo), time))
@@ -213,9 +218,14 @@ final class TakeVoices {
             guard writer.startWriting() else { throw writer.error ?? RecorderError.writerRejected("voice file") }
             writer.startSession(atSourceTime: .zero)
             v.writer = writer; v.input = input
+            // Written as each file opens: after a crash nothing else says which tracks sit beside the recording's sound.
+            live.append(VoiceEntry(name: shownName(v), userID: v.userID, file: file, firstHeardMs: 0, secondsHeard: 0,
+                                   beside: v.isBesideMic ? true : nil))
+            VoiceStore.saveLive(live, in: folder)
         } catch {
             v.failed = true
-            log("A separate voice file would not start (\(file): \(error.localizedDescription)); that voice is only in the recording.")
+            log("A separate voice file would not start (\(file): \(error.localizedDescription)); "
+                + (v.isBesideMic ? "that microphone is not saved." : "that voice is only in the recording."))
         }
     }
 
@@ -267,11 +277,27 @@ final class TakeVoices {
         return true
     }
 
+    private func shownName(_ v: Voice) -> String {
+        v.isShared ? SharedSoundRules.title(sharer: v.name)
+            : (v.name.isEmpty ? (v.speaker == .owner ? ownerName : "Guest") : v.name)
+    }
+
+    /// What a failed writer costs: a voice in the mix is still in the recording, a microphone beside it is not.
+    private func consequence(_ v: Voice) -> String {
+        v.isBesideMic ? "that track stops there" : "that voice is only in the recording"
+    }
+
+    /// No more sound for the meeting's people and their shared sound; the files so far are closed with the take.
+    func closeMeetingVoices() { meetingClosed = true }
+
+    /// Test seam: a voice whose writer is treated as failed (a real failure cannot be asked for).
+    func markFailedForTesting(_ speaker: Speaker) { bySpeaker[speaker]?.failed = true }
+
     /// R6.3: a writer that failed stops that voice only.
     private func check(_ v: Voice) {
         guard let writer = v.writer, writer.status == .failed, !v.failed else { return }
         v.failed = true
-        log("A separate voice file stopped (\(v.url?.lastPathComponent ?? "voice"): \(writer.error?.localizedDescription ?? "writer failed")); that voice is only in the recording.")
+        log("A separate voice file stopped (\(v.url?.lastPathComponent ?? "voice"): \(writer.error?.localizedDescription ?? "writer failed")); \(consequence(v)).")
     }
 
     /// No voices for this take after all: stop every writer and delete the folder.
@@ -297,58 +323,68 @@ final class TakeVoices {
         for v in voices where !v.named { v.name = ""; register(v, isOwner: false, alreadyListed: true) }
         var entries: [VoiceEntry] = []
         for v in voices {
-            guard let writer = v.writer, let input = v.input, !v.failed, let url = v.url else {
-                if let url = v.url { try? FileManager.default.removeItem(at: url) }
+            guard let writer = v.writer, let input = v.input, let url = v.url else {
+                if let url = v.url { try? FileManager.default.removeItem(at: url) }   // never opened: nothing in it
                 continue
             }
-            // Silence to the take's length, waiting for the writer when it is behind.
-            var probe = v.track
-            var cursor = v.track.written
-            var left = probe.pad(toSeconds: seconds)
-            let deadline = Date().addingTimeInterval(10)
-            while left > 0, writer.status == .writing, Date() < deadline {
-                if input.isReadyForMoreMediaData {
-                    let n = min(left, Self.silenceBlock)
-                    let chunk = n == Self.silenceBlock ? Self.silence : Array(Self.silence[0..<n])
-                    if let buffer = Self.monoBuffer(chunk, atFrame: cursor), input.append(buffer) {
-                        cursor += n; left -= n
-                    } else { break }
-                } else {
-                    try? await Task.sleep(nanoseconds: 5_000_000)
+            // A failed writer is left alone: what it wrote in fragments is still on disk.
+            var closed = false
+            if !v.failed, writer.status == .writing {
+                // Silence to the take's length, waiting for the writer when it is behind.
+                var probe = v.track
+                var cursor = v.track.written
+                var left = probe.pad(toSeconds: seconds)
+                let deadline = Date().addingTimeInterval(10)
+                while left > 0, writer.status == .writing, Date() < deadline {
+                    if input.isReadyForMoreMediaData {
+                        let n = min(left, Self.silenceBlock)
+                        let chunk = n == Self.silenceBlock ? Self.silence : Array(Self.silence[0..<n])
+                        if let buffer = Self.monoBuffer(chunk, atFrame: cursor), input.append(buffer) {
+                            cursor += n; left -= n
+                        } else { break }
+                    } else {
+                        try? await Task.sleep(nanoseconds: 5_000_000)
+                    }
+                }
+                if writer.status == .writing {
+                    input.markAsFinished()
+                    await writer.finishWriting()
+                    closed = writer.status == .completed
                 }
             }
-            guard writer.status == .writing else {
-                log("A separate voice file stopped before the end (\(url.lastPathComponent): \(writer.error?.localizedDescription ?? "writer failed")); it is left out.")
-                writer.cancelWriting()
-                try? FileManager.default.removeItem(at: url)
-                continue
-            }
-            input.markAsFinished()
-            await writer.finishWriting()
-            if writer.status != .completed {
-                log("A separate voice file did not close cleanly (\(url.lastPathComponent): \(writer.error?.localizedDescription ?? "unknown")); it is left out.")
-                try? FileManager.default.removeItem(at: url)
-                continue
+            var readable: Double?
+            if !closed {
+                let why = writer.error?.localizedDescription ?? "writer failed"
+                readable = await Self.readableSeconds(url)
+                guard let kept = readable else {
+                    log("A separate voice file could not be read back (\(url.lastPathComponent): \(why)); it is left out, \(consequence(v)).")
+                    try? FileManager.default.removeItem(at: url)
+                    continue
+                }
+                log("A separate voice file did not close cleanly (\(url.lastPathComponent): \(why)); its first \(Int(kept.rounded())) s are kept, \(consequence(v)).")
             }
             if v.activity.wasSilent {
                 try? FileManager.default.removeItem(at: url)
                 continue
             }
-            let shown = v.isShared ? SharedSoundRules.title(sharer: v.name)
-                : (v.name.isEmpty ? (v.speaker == .owner ? ownerName : "Guest") : v.name)
-            entries.append(VoiceEntry(name: shown,
-                                      userID: v.userID, file: url.lastPathComponent,
-                                      firstHeardMs: v.activity.firstHeardMs, secondsHeard: v.activity.secondsHeard,
+            entries.append(VoiceEntry(name: shownName(v), userID: v.userID, file: url.lastPathComponent,
+                                      firstHeardMs: v.activity.firstHeardMs,
+                                      secondsHeard: min(v.activity.secondsHeard, readable ?? .infinity),
                                       beside: v.isBesideMic ? true : nil))
         }
+        if entries.isEmpty || VoiceStore.save(entries, in: folder) { VoiceStore.removeLive(in: folder) }
         if entries.isEmpty {
             // Nothing worth keeping: no empty folder left behind.
             let rest = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
             if rest.isEmpty { try? FileManager.default.removeItem(at: folder) }
-        } else {
-            VoiceStore.save(entries, in: folder)
         }
         return entries
+    }
+
+    /// The seconds that play from a file, nil when it cannot be read.
+    private static func readableSeconds(_ url: URL) async -> Double? {
+        guard let duration = try? await AVURLAsset(url: url).load(.duration), duration.isNumeric else { return nil }
+        return duration.seconds > 0 ? duration.seconds : nil
     }
 
     // MARK: Samples

@@ -242,7 +242,9 @@ final class ZoomUserAuth: ObservableObject {
             guard let refresh = set.refreshToken else { throw ZoomUserAuthError.badResponse }
             tokens = set
             profile = try await loadProfile()
-            SecretStore.set(refresh, forKey: Self.refreshKey)
+            guard SecretStore.set(refresh, forKey: Self.refreshKey) else {
+                throw ZoomUserAuthError.requestFailed(AccountRules.notSavedLine)
+            }
             if let scope = set.scope { defaults.set(scope, forKey: Self.scopesKey) }
             else { defaults.removeObject(forKey: Self.scopesKey) }
             defaults.set(ZoomOAuth.publicClientID, forKey: Self.clientIDKey)

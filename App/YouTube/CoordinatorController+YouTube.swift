@@ -80,7 +80,7 @@ extension CoordinatorController {
     /// The default channel's name and picture, for "Connected as".
     var youtubeChannel: YouTubeChannel? { youtubeDefaultChannel?.channel }
 
-    /// The channel for an id, or the default when it is nil, empty (old records) or no longer connected.
+    /// The channel for an id; the default when it is nil or empty (old records). Nil when a named one is not connected.
     func youtubeChannel(for id: String?) -> YouTubeConnectedChannel? {
         YouTubeServerRules.resolved(requested: id, in: youtubeChannels, defaultID: youtubeDefaultChannelID)
     }
@@ -102,7 +102,7 @@ extension CoordinatorController {
     }
 
     /// Access tokens for one channel, from the server (cached until 60 s before they expire). No id (or an unknown one): the
-    /// default channel.
+    /// default channel. A named channel that is not connected: `notConnected`, never another.
     func youtubeTokenProvider(channelID: String? = nil) -> () async throws -> String {
         guard let channel = youtubeChannel(for: channelID) else {
             return { throw YouTubeConnectionError.notConnected }
@@ -205,9 +205,15 @@ extension CoordinatorController {
             reportYouTubeFailure(file, given, YouTubeErrorRules.problem(kind, sharedApp: !youtubeUsesOwnApp))
             return
         }
+        guard !YouTubeServerRules.isMissing(requested: given.channelID, in: youtubeChannels) else {
+            reportYouTubeFailure(file, given, YouTubeErrorRules.channelMissing(given.channelName))
+            return
+        }
         // The channel is settled now, so a retry goes to the same one even if the default changes meanwhile.
         var settled = given
-        settled.channelID = youtubeChannel(for: given.channelID)?.id ?? ""
+        let chosen = youtubeChannel(for: given.channelID)
+        settled.channelID = chosen?.id ?? ""
+        settled.channelName = chosen.map(YouTubeServerRules.displayName) ?? ""
         let details = settled
         let id = Self.youtubeJobID(file)
         guard !JobCenter.shared.isActive(id) else { return }
@@ -233,6 +239,14 @@ extension CoordinatorController {
             youtubeUploadProgress = nil
         }
 
+        // Disconnected, or another account signed in, while this waited its turn.
+        if YouTubeServerRules.isMissing(requested: details.channelID, in: youtubeChannels) {
+            let problem = YouTubeErrorRules.channelMissing(details.channelName)
+            reportYouTubeFailure(file, details, problem, notify: false)
+            JobCenter.shared.fail(jobID, reason: problem.detail)
+            return
+        }
+
         let privacy = details.privacy
         let channel = youtubeChannel(for: details.channelID)
         let channelNote = channel.map { " to \(YouTubeServerRules.displayName($0))" } ?? ""
@@ -254,7 +268,7 @@ extension CoordinatorController {
             let result = try await YouTubeUploader.upload(
                 file: picture.url,
                 details: details,
-                token: youtubeTokenProvider(channelID: channel?.id),
+                token: youtubeTokenProvider(channelID: details.channelID),
                 progress: { fraction in
                     Task { @MainActor [weak self] in
                         guard let self else { return }
@@ -349,6 +363,8 @@ extension CoordinatorController {
             NSWorkspace.shared.open(YouTubeUploadRules.createChannelURL)
         case .openCloudConsole:
             NSWorkspace.shared.open(YouTubeUploadRules.cloudConsoleURL)
+        case .chooseChannel:
+            if let failure { presentYouTubeUpload(failure.file, title: failure.details.title) }
         }
     }
 
@@ -375,7 +391,7 @@ extension CoordinatorController {
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return "The title cannot be empty." }
         // The channel it was uploaded to; a record from before several channels uses the default.
-        guard let channel = youtubeChannel(for: upload.channelID) else { return YouTubeConnectionError.notConnected.localizedDescription }
+        guard let channel = youtubeChannel(for: upload.channelID) else { return youtubeMissingMessage(upload) }
         do {
             try await YouTubeUploader.rename(
                 videoID: upload.videoID, title: trimmed, description: "Recorded with Greenroom.",
@@ -394,13 +410,21 @@ extension CoordinatorController {
         }
     }
 
+    /// Why rename or delete cannot reach the video's channel.
+    private func youtubeMissingMessage(_ upload: SessionMetadata.Upload) -> String {
+        guard !youtubeChannels.isEmpty, YouTubeServerRules.isMissing(requested: upload.channelID, in: youtubeChannels) else {
+            return YouTubeConnectionError.notConnected.localizedDescription
+        }
+        return "The channel this video is on isn\u{2019}t connected. Connect it in Settings \u{2192} Connections \u{2192} YouTube."
+    }
+
     // MARK: Delete from YouTube (Sessions window)
 
     /// Deletes an uploaded video from the channel and forgets its link.
     /// The recording on this Mac is not touched. Returns nil on success, or
     /// the message to show.
     func deleteYouTubeVideo(_ upload: SessionMetadata.Upload, in folder: URL) async -> String? {
-        guard let channel = youtubeChannel(for: upload.channelID) else { return YouTubeConnectionError.notConnected.localizedDescription }
+        guard let channel = youtubeChannel(for: upload.channelID) else { return youtubeMissingMessage(upload) }
         do {
             try await YouTubeUploader.delete(videoID: upload.videoID, acceptNotFound: !(upload.channelID?.isEmpty ?? true), token: youtubeTokenProvider(channelID: channel.id))
             SessionMetadata.forgetUpload(videoID: upload.videoID, in: folder)

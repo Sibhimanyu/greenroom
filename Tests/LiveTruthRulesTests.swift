@@ -57,6 +57,31 @@ final class LiveTruthRulesTests: XCTestCase {
         XCTAssertEqual(R.takeNo(inAnswer: Data(#"{"take_no":"2"}"#.utf8)), 2)
         XCTAssertNil(R.takeNo(inAnswer: Data(#"{"take_no":0}"#.utf8)))
         XCTAssertNil(R.takeNo(inAnswer: Data("nope".utf8)))
+        // LS6: what the service really sends (`respond(201, { event: published(...), takeNo })`).
+        XCTAssertEqual(R.takeNo(inAnswer: Data(#"{"event":{"id":"k","seq":7,"kind":"rec.start","take_no":3},"takeNo":3}"#.utf8)), 3)
+    }
+
+    // MARK: LS3, the ping says what the Mac is doing
+
+    func testThePingSaysWhatIsRecording() throws {
+        func body(_ state: S?, _ take: Int) throws -> [String: Any] {
+            try XCTUnwrap(JSONSerialization.jsonObject(with: R.pingBody(state: state, takeNo: take)) as? [String: Any])
+        }
+        XCTAssertTrue(try body(nil, 2).isEmpty)
+        XCTAssertEqual(try body(.running, 2)["recording"] as? String, "on")
+        XCTAssertEqual(try body(.running, 2)["takeNo"] as? Int, 2)
+        XCTAssertEqual(try body(.paused, 0)["takeNo"] as? Int, 1)
+        XCTAssertEqual(try body(.paused, 0)["recording"] as? String, "paused")
+        XCTAssertEqual(try body(.off, 2)["recording"] as? String, "off")
+        XCTAssertNil(try body(.off, 2)["takeNo"])
+    }
+
+    func testACancelledStopLeavesTheTakeOpen() {
+        let mirror = [#"{"kind":"rec.start","take_no":1,"id":"a","seq":1,"at":1000}"#,
+                      #"{"kind":"rec.stop","take_no":1,"id":"b","seq":2,"at":5000,"take_ms":4000}"#,
+                      #"{"kind":"rec.void","take_no":1,"id":"b","seq":3,"at":5000}"#].joined(separator: "\n")
+        XCTAssertEqual(R.openTake(mirrorText: mirror, outbox: []), 1)
+        XCTAssertEqual(SectionRules.decode(ledgerText: mirror).takeEnds, [], "the editor's take has no end at the gap")
     }
 
     func testTakeMappingAndTheEditorsNumber() {

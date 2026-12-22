@@ -2,7 +2,8 @@
 // Who is signed in (docs/specs/accounts.md A1 to A3). The ONLY sources are the request itself: the Catalyst session cookie that the
 // gateway and zcatalyst-sdk-node read from it (the web), or `Authorization: Bearer <device token>` (a linked Mac). Nothing the page
 // sends (an id, an email, a name) is ever believed.
-//   userFor(req)  -> {userId, email, name, deviceId?, deviceName?} | null   (never throws; null = signed out, a Catalyst admin/collaborator, a revoked token, or any failure; deviceId is set only for a device token)
+//   userFor(req)  -> {userId, email, name, deviceId?, deviceName?} | null   (null = signed out, a Catalyst admin/collaborator, or a revoked token; deviceId is set only for a device token.
+//                    A lookup that FAILED is not "signed out": it throws {status: 503, code: 'unavailable'}, marks the request (store-trouble.js) and is not remembered)
 //   handle({method, path, req, headers, query, body, ip, limits, now}) -> {status, body} | null
 //     GET  /api/account/me                      -> {signedIn, userId?, email?, name?, device?}
 //     POST /api/account/link {name?}            -> {deviceCode, userCode, url, expiresIn, interval}   (the Mac starts a link)
@@ -13,6 +14,7 @@
 // The lookup is injectable so tests need no Catalyst: makeAuth({ lookup: async (req) => ({ user_id, email_id, first_name, last_name }), libFor: (req) => lib }).
 const crypto = require('node:crypto');
 const { makeMemoryCache } = require('./live-cache');
+const T = require('./store-trouble');
 
 // The Catalyst user (user scope): catalyst.initialize(req) reads the session from the request; getCurrentUser() is null for a project
 // collaborator (not an app user). The SDK is required here, not at the top, so tests and tools can load this file without it.
@@ -21,6 +23,15 @@ async function catalystLookup(req) {
   const app = catalyst.initialize(req);
   return app.userManagement().getCurrentUser();
 }
+
+// The service being down or busy, as opposed to Catalyst answering "nobody is signed in" (a 401 and the like).
+const isOutage = (e) => !!e && (Number(e.statusCode) >= 500 || Number(e.statusCode) === 429 || e.code === 'api/request_failure' || /^E[A-Z_]{3,}$/.test(String(e.code || '')) || /timed? ?out|ECONN|EAI_AGAIN|socket hang up|network/i.test(String(e.message || '')));
+function lookupFailed(req) {
+  T.mark(req, 'unavailable');
+  return Object.assign(new Error('sign-in lookup failed'), { status: 503, code: 'unavailable' });
+}
+const isLookupFailure = (e) => !!e && e.code === 'unavailable' && e.status === 503;
+const DOWN = () => ({ status: 503, body: { error: T.WORDS.unavailable, code: 'unavailable' } });
 
 const clean = (v, max) => (typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, max) : '');
 
@@ -71,7 +82,7 @@ function makeAuth({ lookup = catalystLookup, libFor = null, clock = Date.now, ra
 
   function cookieUser(req) {
     if (!req || typeof req !== 'object') return Promise.resolve(null);
-    if (!cookies.has(req)) cookies.set(req, Promise.resolve().then(() => lookup(req)).then(normalizeUser, () => null));
+    if (!cookies.has(req)) cookies.set(req, Promise.resolve().then(() => lookup(req)).then(normalizeUser, (e) => { if (isOutage(e)) throw lookupFailed(req); return null; }));
     return cookies.get(req);
   }
   async function deviceUser(req, token) {
@@ -86,10 +97,11 @@ function makeAuth({ lookup = catalystLookup, libFor = null, clock = Date.now, ra
       if (!row) { devices.delete(hash); return null; }
       const user = { userId: String(row.user_id), email: row.email || '', name: row.user_name || '', deviceId: row.id, deviceName: row.name || '' };
       let seenAt = Number(row.last_seen) || 0;
-      if (now - seenAt > SEEN_EVERY_MS) { seenAt = now; lib.update('DeviceLink', row.id, { last_seen: now }).catch(() => {}); }
+      // Best effort, on a copy of the request: its failure is not this answer's.
+      if (now - seenAt > SEEN_EVERY_MS) { seenAt = now; libFor({ headers: req.headers }).update('DeviceLink', row.id, { last_seen: now }).catch(() => {}); }
       devices.set(hash, { user, rowId: row.id, until: now + CACHE_MS, seenAt });
       return user;
-    } catch (_) { return null; }
+    } catch (_) { throw lookupFailed(req); }
   }
   function userFor(req) {
     if (!req || typeof req !== 'object') return Promise.resolve(null);
@@ -196,7 +208,10 @@ function makeAuth({ lookup = catalystLookup, libFor = null, clock = Date.now, ra
     return out(404, { error: 'not found' });
   }
 
-  async function handle({ method, path, req, headers = (req && req.headers) || {}, query = {}, body = {}, ip = 'unknown', limits = null, now = clock() }) {
+  async function handle(args) {
+    try { return await route(args); } catch (e) { if (isLookupFailure(e)) return DOWN(); throw e; }
+  }
+  async function route({ method, path, req, headers = (req && req.headers) || {}, query = {}, body = {}, ip = 'unknown', limits = null, now = clock() }) {
     const m = /^\/api\/account\/(.*?)\/?$/.exec(path || '');
     if (!m) return null;
     const parts = m[1].split('/').filter(Boolean);

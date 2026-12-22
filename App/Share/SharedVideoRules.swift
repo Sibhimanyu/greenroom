@@ -28,6 +28,9 @@ enum SharedVideoRules {
         /// The last try failed for something trying again will not change (a file of the edit is gone): only Try again or a new
         /// save starts it, never a launch.
         var stopped: Bool?
+        /// The account that saved the edit (AM2). Nil: from before stamps.
+        var ownerID: String?
+        var ownerEmail: String?
     }
 
     struct Queue: Codable, Equatable {
@@ -36,9 +39,11 @@ enum SharedVideoRules {
         func owed(_ take: String) -> Owed? { items.first { $0.take == take } }
 
         /// A save: it replaces what was owed for the take and the wait starts again.
-        mutating func saved(folder: String, take: String, versionID: String, now: Date, wait: TimeInterval = SharedVideoRules.wait) {
+        mutating func saved(folder: String, take: String, versionID: String, now: Date, wait: TimeInterval = SharedVideoRules.wait,
+                            owner: AccountRules.Owner? = nil) {
             drop(take)
-            items.append(Owed(folder: folder, take: take, versionID: versionID, readyAt: now.addingTimeInterval(wait)))
+            items.append(Owed(folder: folder, take: take, versionID: versionID, readyAt: now.addingTimeInterval(wait),
+                              ownerID: owner?.id, ownerEmail: owner?.email))
         }
 
         mutating func drop(_ take: String) { items.removeAll { $0.take == take } }

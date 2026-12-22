@@ -2224,6 +2224,8 @@ final class CoordinatorController: ObservableObject {
     /// (SoundCheckRules). Set once a second by `soundTick` (CoordinatorController+SoundCheck.swift) and
     /// only when it changes. Home's and the menu bar's Mic pill read it.
     @Published var soundVerdict: SoundVerdict = .ready
+    /// R130: a camera or screen that stopped sending during a take (CoordinatorController+PictureOutage.swift).
+    var pictureOutages: [PictureSource: PictureOutageState] = [:]
     /// The microphone's recent level in 10 dB steps below full scale (0 = near full, 7 = under -70), nil when it is not running.
     /// Published only when the step changes, so it does not redraw views every second.
     @Published var micLevelBand: Int?

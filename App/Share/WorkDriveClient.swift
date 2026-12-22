@@ -33,6 +33,10 @@ struct WDItem: Equatable {
 final class TransferControl: @unchecked Sendable {
     private let lock = NSLock()
     private var _cancelled = false
+    private var _suspended = false
+    /// Stopped because the account left, not by the person: the job is kept for its owner.
+    var isSuspended: Bool { lock.lock(); defer { lock.unlock() }; return _suspended }
+    func suspend() { lock.lock(); _suspended = true; _cancelled = true; lock.unlock() }
     var isCancelled: Bool { lock.lock(); defer { lock.unlock() }; return _cancelled }
     func cancel() { lock.lock(); _cancelled = true; lock.unlock() }
 }

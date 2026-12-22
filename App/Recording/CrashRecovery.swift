@@ -29,7 +29,8 @@ enum CrashRecovery {
         let fm = FileManager.default
         let marker = TakeMarkerStore.read(in: folder)
         let owned = marker.map {
-            CrashRecoveryRules.isOwnedByLiveProcess(markerPID: $0.pid, selfPID: getpid(), isRunning: { kill($0, 0) == 0 })
+            CrashRecoveryRules.isOwnedByLiveProcess(markerPID: $0.pid, selfPID: getpid(), startedAt: $0.startedAt,
+                                                    isRunning: { kill($0, 0) == 0 }, processStart: processStart)
         } ?? false
         let names = ((try? fm.contentsOfDirectory(atPath: folder.path)) ?? []).sorted()
         let takes = names.filter {
@@ -66,7 +67,7 @@ enum CrashRecovery {
                 switch step {
                 case .finishChat: ChatLogStore.finish([], for: take)                       // R8
                 case .adoptPendingClips: SessionClipStore.adoptPending(in: folder, as: take) // R8
-                case .rebuildLayers: await rebuildLayers(of: take, folder: layersFolder, log: log) // R6
+                case .rebuildLayers: await rebuildLayers(of: take, seconds: seconds, folder: layersFolder, log: log) // R6
                 case .rebuildVoices: await rebuildVoices(in: voicesFolder, names: voiceNames)      // R7
                 case .finishLayout: ProgramLayoutStore.finish(nil, for: take)              // R8: the overlays' timeline
                 case .finishReactions: ReactionLogStore.finish([], for: take)              // R8: the reactions log
@@ -90,6 +91,16 @@ enum CrashRecovery {
         return recovered
     }
 
+    /// When a running process started, from the kernel; nil when it cannot be asked.
+    static func processStart(_ pid: Int32) -> Date? {
+        var info = kinfo_proc()
+        var size = MemoryLayout<kinfo_proc>.stride
+        var name = [CTL_KERN, KERN_PROC, KERN_PROC_PID, pid]
+        guard sysctl(&name, u_int(name.count), &info, &size, nil, 0) == 0, size > 0 else { return nil }
+        let at = info.kp_proc.p_starttime
+        return Date(timeIntervalSince1970: Double(at.tv_sec) + Double(at.tv_usec) / 1_000_000)
+    }
+
     // MARK: Looking at files
 
     /// The seconds AVFoundation can play from a file, nil when it cannot be read.
@@ -101,7 +112,7 @@ enum CrashRecovery {
         return seconds.isFinite && seconds > 0 ? seconds : nil
     }
 
-    private static func rebuildLayers(of take: URL, folder: URL, log: (String) -> Void) async {
+    private static func rebuildLayers(of take: URL, seconds: Double?, folder: URL, log: (String) -> Void) async {
         let lines = LayerStore.readLines(folder.appendingPathComponent(LayerStore.liveName))
         var files: [LayerFileFact] = []
         for name in [LayerStore.screenName, LayerStore.cameraAlphaName, LayerStore.cameraName, LayerStore.maskName,
@@ -120,7 +131,8 @@ enum CrashRecovery {
             }
         }
         guard let doc = LayerRecovery.document(take: take.lastPathComponent, lines: lines, files: files,
-                                               fallbackCanvas: canvas, fallbackFrameRate: rate) else {
+                                               fallbackCanvas: canvas, fallbackFrameRate: rate,
+                                               takeSeconds: seconds) else {
             log("The layers' layout of \(take.lastPathComponent) could not be rebuilt; its live file is kept.")
             return
         }
@@ -131,7 +143,7 @@ enum CrashRecovery {
     private static func rebuildVoices(in folder: URL, names: [String]) async {
         var files: [VoiceFileFact] = []
         for name in names { files.append(VoiceFileFact(file: name, seconds: await readableSeconds(folder.appendingPathComponent(name)))) }
-        let entries = VoiceRecovery.entries(files: files, existing: [])
-        if !entries.isEmpty { VoiceStore.save(entries, in: folder) }
+        let entries = VoiceRecovery.entries(files: files, existing: [], live: VoiceStore.loadLive(in: folder))
+        if !entries.isEmpty, VoiceStore.save(entries, in: folder) { VoiceStore.removeLive(in: folder) }
     }
 }

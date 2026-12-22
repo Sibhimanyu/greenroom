@@ -800,6 +800,15 @@
     if (st.phase === "received" && now - st.at >= Rules.ACK_TIMEOUT_MS) return { phase: "timeout", at: now };
     return st;
   };
+  // A press with no answer is asked about once, with the SAME id and `again` (the server gives the kept answer, or tells the Mac again, which
+  // runs an id once). And for what must not happen twice (a clip, an added question), the same press made again within REUSE_MS keeps the id.
+  // `memory` is a Map of sig -> {id, until}: unanswered(memory, sig, id, now) keeps one, pressId() takes it, answered() forgets it.
+  Rules.ONCE = ["clip", "addQuestion"];
+  Rules.REUSE_MS = 120000;
+  Rules.onceSig = (type, args) => (Rules.ONCE.indexOf(type) >= 0 ? type + ":" + JSON.stringify(args || {}) : "");
+  Rules.pressId = (memory, sig, fresh, now) => { const k = sig ? memory.get(sig) : null; return k && now < k.until ? { id: k.id, again: true } : { id: fresh, again: false }; };
+  Rules.unanswered = (memory, sig, id, now) => { if (sig) memory.set(sig, { id: id, until: now + Rules.REUSE_MS }); };
+  Rules.answered = (memory, id) => { for (const [sig, k] of memory) if (k.id === id) memory.delete(sig); };
   Rules.ackBusy = (st) => !!st && st.phase === "sending";      // the control spins
   Rules.ackQuiet = (st) => !!st && st.phase === "received";    // "Sent to the Mac", nothing else blocked
   Rules.SENT_TEXT = "Sent to the Mac";

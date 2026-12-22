@@ -67,6 +67,14 @@ function makeOps(be, { log = (m) => console.error(m), clock = Date.now, healthy 
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
   const get = safe('get', null, read);
+  // LS9: like get, but a cache that could not be asked is not an empty one: {known:true, value} | {known:false}.
+  const ask = async (key) => {
+    try {
+      const s = await (be.ask || be.get)(key);
+      if (s === null || s === undefined || s === '') return { known: true, value: null };
+      try { return { known: true, value: JSON.parse(s) }; } catch (_) { return { known: true, value: null }; }
+    } catch (e) { log(`live-cache ask: ${e && e.message ? e.message : String(e)}`); return { known: false, value: null }; }
+  };
   const put = safe('put', false, (key, value, { ttlHours } = {}) => write(key, value, ttlHours));
   const del = safe('del', false, async (key) => { await be.del(key); return true; });
   const putIfNewer = safe('putIfNewer', false, async (key, value, { ttlHours, field = 'rev' } = {}) => {
@@ -91,7 +99,7 @@ function makeOps(be, { log = (m) => console.error(m), clock = Date.now, healthy 
     const back = await read(key);
     return !!back && back.owner === owner;
   });
-  return { get, put, del, putIfNewer, mergeMap, claim, healthy: async () => !!healthy() };
+  return { get, ask, put, del, putIfNewer, mergeMap, claim, healthy: async () => !!healthy() };
 }
 
 function makeMemoryCache({ clock = Date.now, log } = {}) {
@@ -153,8 +161,11 @@ function makeLiveCache({ segment, sdkFor, clock = Date.now, timeoutMs = 300, log
       onFail(e); return viaFallback();
     }
   }
+  const fetchKey = async (s, key) => { const r = await s.get(key); const v = r && typeof r === 'object' ? r.cache_value : r; return v === undefined || v === null || v === '' ? null : String(v); };
   const be = {
-    get: (key) => remote(async (s) => { const r = await s.get(key); const v = r && typeof r === 'object' ? r.cache_value : r; return v === undefined || v === null || v === '' ? null : String(v); }, () => fallback.get(key)),
+    get: (key) => remote((s) => fetchKey(s, key), () => fallback.get(key)),
+    // The fallback stands in only for what it holds: nothing there while the cache is out means "could not ask", not "not there".
+    ask: (key) => remote((s) => fetchKey(s, key), async () => { const v = await fallback.get(key); if (v === null) throw new Error('cache unavailable'); return v; }),
     put: (key, str, ttl) => remote(async (s) => { await s.put(key, str, ttl); }, () => { markDirty(key, { str, exp: clock() + ttl * HOUR_MS }); return fallback.put(key, str, ttl); }),
     del: (key) => remote(async (s) => { await s.delete(key); await fallback.del(key); }, () => { markDirty(key, { del: true }); return fallback.del(key); }),
   };

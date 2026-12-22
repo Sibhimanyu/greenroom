@@ -30,6 +30,8 @@ enum TakeLayerKind: String, Codable, CaseIterable, Equatable {
 
 enum TakeLayerStatus: String, Codable, Equatable {
     case ok
+    /// The layer stopped before the take did (low disk): its file is whole but not long enough to compose from.
+    case short
     /// The writer failed (disk, encoder); `reason` says why.
     case failed
     /// Nothing was written (it was never needed, or never had a picture).
@@ -94,7 +96,10 @@ enum TakeLayerRules {
     /// One calm line for the session page when some layer could not be saved; nil when nothing is wrong.
     static func cannotEditLine(_ manifest: TakeLayerManifest) -> String? {
         let bad = manifest.entries.filter { $0.status == .failed || $0.status == .missing }
-        guard !bad.isEmpty else { return nil }
+        guard !bad.isEmpty else {
+            return manifest.entries.contains { $0.status == .short }
+                ? "The editing layers stop part way through this take. The recording itself is complete." : nil
+        }
         let names = bad.map { $0.kind.title }
         let list = names.count == 1 ? names[0]
             : names.dropLast().joined(separator: ", ") + " and " + names[names.count - 1]
@@ -129,7 +134,7 @@ struct TakeLayerManifest: Equatable {
         func entry(_ kind: TakeLayerKind, _ track: LayerTrackInfo?, hasMask: Bool) -> TakeLayerEntry? {
             guard let track else { return nil }
             var status = TakeLayerStatus(rawValue: track.status) ?? .failed
-            if status == .ok, !fileExists(track.file) || (track.maskFile.map { !fileExists($0) } ?? false) { status = .missing }
+            if status == .ok || status == .short, !fileExists(track.file) || (track.maskFile.map { !fileExists($0) } ?? false) { status = .missing }
             return TakeLayerEntry(kind: kind, file: track.file, maskFile: track.maskFile, size: track.size,
                                   startOffset: track.startOffset ?? 0, status: status, reason: track.reason,
                                   hasMask: hasMask && (track.alpha == true || track.maskFile != nil))

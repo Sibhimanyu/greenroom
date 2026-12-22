@@ -88,6 +88,8 @@ The take's MP4 and the layer files are already fragmented. The separate voice fi
 - The take then shows in Sessions, Watch and Edit like any take.
 - Status: built.
 
+A marker's process number counts as the take's recorder only if that process started before the take did, and a live `.jsonl` goes only once its final file is written (studio-recording R132).
+
 ### R10. Recovery never deletes media
 
 - Recovery removes only `take-in-progress.json`, `layers.jsonl` (after `layers.json` is written), `chat.jsonl` (after its final files are written) and `pending-clips.json` (after adoption). It never removes or rewrites an MP4, a layer file or a voice file.

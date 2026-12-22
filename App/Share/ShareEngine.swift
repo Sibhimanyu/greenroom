@@ -245,11 +245,11 @@ final class ShareEngine {
             persist(&record)
             return record
         } catch is CancellationError {
-            await canceled(&record, begun: begun)
+            await canceled(&record, begun: begun, control: control)
             throw CancellationError()
         } catch {
             let problem = ShareProblemRules.map(error: error)
-            if control.isCancelled { await canceled(&record, begun: begun); throw CancellationError() }
+            if control.isCancelled { await canceled(&record, begun: begun, control: control); throw CancellationError() }
             if begun, let id = record.sessionID, !problem.isRetryable { await reporter.fail(sessionID: id) }
             record.lastProblem = problem.message
             persist(&record)
@@ -259,7 +259,9 @@ final class ShareEngine {
 
     /// The person canceled: tell the service (it forgets a first upload and trashes its partial folder, or keeps the previous
     /// version live for an update), and make this Mac's record agree. Runs apart from the canceled task, so the call is not cut off.
-    private func canceled(_ record: inout ShareRecord, begun: Bool) async {
+    private func canceled(_ record: inout ShareRecord, begun: Bool, control: TransferControl) async {
+        // The account left (AM2): nothing is told to the service and the job stays open for its owner.
+        if control.isSuspended { record.jobOpen = true; record.stopped = false; persist(&record); return }
         record.jobOpen = false
         record.stopped = true
         if let id = record.sessionID, record.lastUpdated == nil || begun {

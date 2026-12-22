@@ -21,7 +21,14 @@ const isSectionEvent = (e) => !!e && L.SECTION_KINDS.includes(e.kind);
 
 // ---- takes, from the rec.* events. [{no, startAt, stopAt, lengthMs}] in the order they began; `no` is the Mac's take_no, else the order (1, 2, ...).
 function takeTable(recEvents) {
-  const recs = (recEvents || []).filter((e) => e && typeof e.kind === 'string' && e.kind.startsWith('rec.')).sort((a, b) => (a.at - b.at) || L.seqCmp(a.seq, b.seq));
+  // The latest version of each event only: a real stop, or a voided one (rec.void), replaces the synthetic stop under the same eid.
+  const latest = new Map();
+  for (const e of recEvents || []) {
+    if (!e || typeof e.kind !== 'string' || !e.kind.startsWith('rec.')) continue;
+    const have = latest.get(e.eid || e);
+    if (!have || (e.ver || 1) > (have.ver || 1) || ((e.ver || 1) === (have.ver || 1) && L.seqCmp(e.seq, have.seq) > 0)) latest.set(e.eid || e, e);
+  }
+  const recs = [...latest.values()].sort((a, b) => (a.at - b.at) || L.seqCmp(a.seq, b.seq));
   const takes = [];
   for (const e of recs) {
     if (e.kind === 'rec.start') takes.push({ no: e.take_no != null ? e.take_no : takes.length + 1, startAt: e.at, stopAt: null, lengthMs: null });

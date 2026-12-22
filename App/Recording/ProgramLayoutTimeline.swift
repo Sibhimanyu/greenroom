@@ -291,13 +291,13 @@ enum ProgramLayoutStore {
 
     /// `.json` from what was kept (or from the `.jsonl` when nothing is held), then the `.jsonl` goes.
     static func finish(_ timeline: ProgramLayoutTimeline?, for recording: URL) {
-        let fm = FileManager.default
         var final = timeline
         if final == nil || final?.entries.isEmpty == true,
            let data = try? Data(contentsOf: linesURL(for: recording)), let parsed = parseLines(data) { final = parsed }
-        defer { try? fm.removeItem(at: linesURL(for: recording)) }
-        guard let final, let data = try? encoder(pretty: true).encode(final) else { return }
-        try? data.write(to: jsonURL(for: recording), options: .atomic)
+        TakeFiles.finishLog(lines: linesURL(for: recording)) {
+            guard let final, let data = try? encoder(pretty: true).encode(final) else { return false }
+            return (try? data.write(to: jsonURL(for: recording), options: .atomic)) != nil
+        }
     }
 
     /// The take's timeline; falls back to the `.jsonl` of a take that never finished. Nil: no marker, so the take has its overlays

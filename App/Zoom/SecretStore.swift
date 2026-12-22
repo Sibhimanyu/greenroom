@@ -56,7 +56,9 @@ enum SecretStore {
         return vault
     }()
 
-    static func set(_ value: String, forKey key: String) { shared.set(value, forKey: key) }
+    /// False when the Keychain refused (SecretVault.set).
+    @discardableResult
+    static func set(_ value: String, forKey key: String) -> Bool { shared.set(value, forKey: key) }
     static func get(_ key: String) -> String? { shared.get(key) }
     static func remove(_ key: String) { shared.remove(key) }
 

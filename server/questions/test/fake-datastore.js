@@ -1,4 +1,6 @@
 'use strict';
+const { guard } = require('./schema-guard');
+const { SCHEMA } = require('../appsail/schema');
 // An in-memory Catalyst Data Store for tests: the `zcql` and `ds` halves makeTables() takes. It reads the same ZCQL the store sends
 // (`SELECT <cols>|COUNT(ROWID) FROM T [WHERE a = 'x' AND n > 3] [ORDER BY c ASC|DESC] [LIMIT from, n]`), so paging, ordering and the
 // exact query strings are all under test. Like the real thing: ROWIDs are decimal strings, booleans come back as 'true'/'false' strings,
@@ -54,6 +56,7 @@ function makeFakeDatastore({ tables = {}, missing = [], missingColumns = {}, str
   const ds = {
     table: (name) => ({
       async insertRow(row) {
+        guard(name, row);
         ops.push(['insert', name, row]);
         const rows = need(name);
         for (const c of missingColumns[name] || []) if (c in row) throw new Error(`Invalid column name ${c}`);
@@ -62,11 +65,17 @@ function makeFakeDatastore({ tables = {}, missing = [], missingColumns = {}, str
         return out(stored);
       },
       async updateRow(row) {
+        guard(name, row);
         ops.push(['update', name, row]);
         for (const c of missingColumns[name] || []) if (c in row) throw new Error(`Invalid column name ${c}`);
         const hit = need(name).find((r) => r.ROWID === String(row.ROWID));
         if (hit) Object.assign(hit, row, { ROWID: hit.ROWID });
         return hit ? out(hit) : null;
+      },
+      // The columns the console has: every declared one, without those a test says are missing.
+      async getAllColumns() {
+        need(name);
+        return (SCHEMA[name] || []).filter((c) => !(missingColumns[name] || []).includes(c)).map((c) => ({ column_name: c }));
       },
       async deleteRow(id) {
         ops.push(['delete', name, id]);

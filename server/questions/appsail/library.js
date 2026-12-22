@@ -47,6 +47,7 @@ const SR = require('./section-rules');
 const { seqCmp, sessionKey, isKey: isLedgerKey, QUESTION_KINDS: LEDGER_QUESTION_KINDS } = LR;
 const { makeLibrarySections, ledgerKeyOf } = require('./library-sections');   // sections.md: scope cuts, the sections routes
 const LS = require('./library-sync-rules');   // L13 to L24: rev, trash, purge, merge plan, cid cache
+const { isMissing } = require('./tables');
 const { GRACE_MS, makeVisits, eventsOfVisit, eventsToPurge } = require('./visit-rules');   // which items are this visit's, and not the next one's
 const { isKey } = require('./packages-rules');   // a seq is a decimal string (a ROWID is past 2^53)
 
@@ -98,7 +99,7 @@ function summary(row, mine, role, now = 0, ctx = {}) {
 }
 
 // libFor(req) -> lib (libstore.js); crewFor(code) -> [{id, name, role, userId?, email?}] (cohost.crewOf).
-function makeLibrary({ hostUpdateRequired = async () => false, deliver = null, mailFrom = () => process.env.MAIL_FROM || '', origin = originOf, ledger = null, auth, libFor, crewFor = () => [], ownerConsole = null, crewConsole = null, canConsole = null, packages = null, publisher = null, grants = null, appendSection = null, onSections = null, onStarted = null, roomLive = null, roomLiveShared = null, primeLive = null, clock = Date.now, lifecycle = null, onLifecycle = null }) {
+function makeLibrary({ hostUpdateRequired = async () => false, deliver = null, mailFrom = () => process.env.MAIL_FROM || '', origin = originOf, ledger = null, auth, libFor, crewFor = () => [], ownerConsole = null, crewConsole = null, canConsole = null, packages = null, publisher = null, grants = null, appendSection = null, onSections = null, onStarted = null, roomLive = null, roomLiveShared = null, primeLive = null, clock = Date.now, lifecycle = null, onLifecycle = null, storeFor = null }) {
   const life = lifecycle || makeLifecycle({ clock, roomLive, primeLive });   // the one lifecycle (lifecycle.js); the app passes the same one to plans
   const bootAt = life.bootAt;
   roomLive = roomLive || life.roomLive;
@@ -175,6 +176,7 @@ function makeLibrary({ hostUpdateRequired = async () => false, deliver = null, m
       if (LS.revOf(have) > 0) delete patch.title;   // renamed since: End session never takes the title back (L15)
       if (num(have.planned_at) > 0 && have.title) delete patch.title;   // one row: the planner's title stands; the Mac's room title never replaces it (PATCH renames)
       if (open && num(have.ended) > 0) { delete patch.ended; delete patch.started; }
+      else if (have.ended_by === 'lost' && num(patch.ended) < num(have.ended)) delete patch.ended;   // a swept end only ever moves later
       saved = patch;
       // I36: the named host who starts it and has no name yet gets theirs.
       if (attach && !have.host_name && me.name && have.host_email && have.host_email === normEmail(me.email) && String(have.planner_id) !== String(me.userId)) patch.host_name = clean(me.name, 80);
@@ -203,6 +205,25 @@ function makeLibrary({ hostUpdateRequired = async () => false, deliver = null, m
   async function endRow(lib, r, at) {
     await lib.update('LibSession', r.id, { ended: Math.max(Math.floor(num(at)), num(r.started) + 1) });
     try { await lib.update('LibSession', r.id, { ended_by: 'lost' }); } catch (e) { console.error('library ended_by not saved', e && e.message ? e.message : String(e)); }
+  }
+  // When a session nobody ended was last heard from: its newest question, note, chat, reaction or ledger event, no later than now. Nothing
+  // recorded: its start (endRow adds the millisecond). The owner's Mac may later say a later end (closeRow, save), never an earlier one.
+  async function lastSeenOf({ lib, store, row, now }) {
+    if (!store) return num(row.started);
+    const window = await makeVisits(lib, now)(row), { from, to } = window;
+    const read = async (fn) => { try { return (await fn()) || []; } catch (e) { if (isMissing(e)) return []; throw e; } };
+    const times = [];
+    if (row.code) {
+      if (store.listQuestions) times.push(...(await read(() => store.listQuestions(row.code, null, from))).map((q) => q.created));
+      if (store.listCrewRecords) times.push(...(await read(() => store.listCrewRecords(row.code))).map((x) => x && x.record && x.record.at));
+      if (store.listReactionBuckets) times.push(...(await read(() => store.listReactionBuckets(row.code, from - 1))).map((b) => b.t));
+    }
+    if (store.listSessionEvents) {
+      const key = await ledgerKeyOf({ store, row });
+      if (key && isLedgerKey(key)) times.push(...(await read(() => store.listSessionEvents(key))).map((e) => e.at));
+    }
+    const last = Math.min(to, now);
+    return times.reduce((max, t) => (num(t) >= from && num(t) <= last && num(t) > max ? num(t) : max), num(row.started));
   }
   async function endedByServer({ key, at, lib }) {
     if (!key || !lib) return 0;
@@ -237,7 +258,9 @@ function makeLibrary({ hostUpdateRequired = async () => false, deliver = null, m
         if (now - Math.max(bootAt, num(r.started)) <= GONE_MS) continue;
         // "No room in this process" is not gone: the shared room (rm) and its host liveness (rh) say whether another instance has it.
         if ((roomLiveShared ? await roomLiveShared(r.session_key) : roomLive(r.session_key)) !== '') continue;
-        await endRow(lib, r, num(r.started) + 1); n++;
+        let at;
+        try { at = await lastSeenOf({ lib, store: storeFor && storeFor(req), row: r, now }); } catch (e) { console.error('open row not swept yet', e && e.message ? e.message : String(e)); continue; }   // next round
+        await endRow(lib, r, at); n++;
       }
     } catch (e) { console.error('open rows not swept', e && e.message ? e.message : String(e)); } finally { goneRunning = false; }
     return n;
@@ -327,7 +350,7 @@ function makeLibrary({ hostUpdateRequired = async () => false, deliver = null, m
     try {
       const key = await ledgerKeyOf({ store, row });   // the room's key, or x + the row id for a session with none (SC22: a Meeting or Record session)
       if (!key || !isLedgerKey(key)) return [];
-      const kinds = [...LEDGER_QUESTION_KINDS, ...LR.MAC_KINDS, 'rec.start', 'rec.pause', 'rec.resume', 'rec.stop'];
+      const kinds = [...LEDGER_QUESTION_KINDS, ...LR.MAC_KINDS, 'rec.start', 'rec.pause', 'rec.resume', 'rec.stop', 'rec.void'];
       return TL.latestVersions(eventsOfVisit((await store.listSessionEvents(key)).filter((e) => kinds.includes(e.kind)), window));
     } catch (_) { return []; }
   }
@@ -403,6 +426,9 @@ function makeLibrary({ hostUpdateRequired = async () => false, deliver = null, m
   // makes, without the room (gone with the restart, so there is no host key). A room that is live right now is not closed this way.
   async function closeRow({ lib, me, row, body, now }) {
     if (String(row.owner_id) !== String(me.userId)) return err(403, 'Only the owner can end a session.');
+    // Swept as lost: the server only knew the last thing it heard. The Mac knows when the session really ended, and may move the end later.
+    const real = Math.min(Math.floor(num(body.ended)), now);
+    if (row.ended_by === 'lost' && num(row.ended) > 0 && real > num(row.ended)) { await lib.update('LibSession', row.id, { ended: real }); return out(200, { id: row.id, ended: real }); }
     if (num(row.ended) > 0) return out(200, { id: row.id, ended: num(row.ended), already: true });
     if (!(num(row.started) > 0)) return err(409, 'This session has not started.');   // a scheduled session has nothing to close
     await life.prime([row.session_key]);
@@ -720,6 +746,8 @@ function makeLibrary({ hostUpdateRequired = async () => false, deliver = null, m
         const raw = (body || {}).youtube;
         const yt = raw === '' ? '' : youtubeId(String(raw || ''));
         if (raw !== '' && !yt) return err(400, 'That is not a YouTube link.');
+        // An upload still owing this session its link (youtube-publish.js) must not undo what the owner sets now, so that goes first.
+        for (const j of await lib.select('YouTubeJob', { session: String(row.id), state: 'done' })) if (j.error_code === 'link') await lib.update('YouTubeJob', j.id, { error_code: '' });
         await lib.update('LibSession', row.id, { youtube_id: yt });
         return out(200, { ok: true, youtubeId: yt });
       }

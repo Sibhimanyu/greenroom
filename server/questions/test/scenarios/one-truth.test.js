@@ -297,7 +297,7 @@ test('7. reconnect YouTube: needsReconnect is false on /channels, and connection
     assert.equal((await h.web(ADA).get('/api/connections/youtube/channels')).body.channels[0].needsReconnect, true);
     const c0 = await h.feeds([ADA, ZED]);
     const state = YT.signTicket('s', CR.withCtx(uid, {}), env, h.now());
-    const cb = await h.anon.get('/api/connections/youtube/callback?state=' + encodeURIComponent(state) + '&code=abc');
+    const cb = await h.web(ADA).get('/api/connections/youtube/callback?state=' + encodeURIComponent(state) + '&code=abc');
     assert.equal(cb.status, 200, cb.text);
     const c1 = await h.feeds([ADA, ZED]);
     assert.deepEqual(h.moved(c0, c1, 'connections'), [ADA], 'connections moved for the account, and only for it');

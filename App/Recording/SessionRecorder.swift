@@ -98,9 +98,14 @@ final class SessionRecorder: StageFrameSink, StageLayerSink, StageOverlayFreeSin
     var clipBufferFolder: URL?
     /// One line of plain words for the coordinator's log.
     var log: (String) -> Void
-    /// The recording ended without being asked to (disk full, writer failure).
-    /// The file so far is kept. Called on an arbitrary queue.
+    /// The recording is ending without being asked to (disk full, writer failure).
+    /// The file so far is kept and is still closing: `stop()` waits for it.
+    /// Called on an arbitrary queue.
     var onUnexpectedStop: ((String) -> Void)?
+    /// The take's editing layers stopped before the take did (once a take). Called on an arbitrary queue.
+    var onLayersStopped: ((String) -> Void)?
+    /// An extra microphone that was recording went away (its name). Called on an arbitrary queue.
+    var onExtraMicLost: ((String) -> Void)?
     /// A recording has begun (its file is chosen; the first frame may not have
     /// been written yet). On the main thread. For `InputEventTracker`.
     var onRecordingStarted: (@MainActor () -> Void)?
@@ -125,8 +130,11 @@ final class SessionRecorder: StageFrameSink, StageLayerSink, StageOverlayFreeSin
 
     private let lock = NSLock()
     private var recordingActive = false
-    /// stop() has taken the recording and is still closing the file.
+    /// stop() (or the recorder itself) has taken the recording and is still closing the file.
     private var stopping = false
+    /// The close of a take that ended by itself (disk full, writer failure): `stop()` awaits this one and gets its
+    /// URL. Kept until the next start. Under `lock`.
+    private var closing: Task<URL?, Never>?
     private var bufferActive = false
     private var pendingFrames = 0
     private var droppedBusy = 0
@@ -145,6 +153,8 @@ final class SessionRecorder: StageFrameSink, StageLayerSink, StageOverlayFreeSin
     /// The take's separate voices, its chat and the timer that keeps voice files growing. On `queue`.
     private var voices: TakeVoices?
     private var voiceTimer: DispatchSourceTimer?
+    /// Sound from the meeting's feed has reached this take (under `lock`).
+    private var meetingSoundArrived = false
     /// The take's layers, on `queue`; `layersActive` and the hop counters are under `lock`.
     private var layers: TakeLayers?
     private var layersActive = false
@@ -371,7 +381,8 @@ final class SessionRecorder: StageFrameSink, StageLayerSink, StageOverlayFreeSin
             if wantsLayers {
                 let made = TakeLayers(folder: LayerStore.folder(for: url), takeName: url.lastPathComponent,
                                       canvas: source.outputSize, frameRate: source.frameRate,
-                                      freeBytes: { [weak self] in self?.freeBytes() }, log: log)
+                                      freeBytes: { [weak self] in self?.freeBytes() }, log: log,
+                                      notify: { [weak self] message in self?.onLayersStopped?(message) })
                 layers = made
                 #if DEBUG
                 LayerCostLog.start(layers: made, mainDropped: { [weak self] in self?.droppedFrames ?? 0 })
@@ -386,6 +397,8 @@ final class SessionRecorder: StageFrameSink, StageLayerSink, StageOverlayFreeSin
         lock.lock()
         recordingActive = true
         recordingURL_ = url
+        closing = nil
+        meetingSoundArrived = false
         firstFrameTime = nil
         droppedBusy = 0
         mergedAtStart = (source as? StageDropCounting)?.framesMerged ?? 0
@@ -427,16 +440,17 @@ final class SessionRecorder: StageFrameSink, StageLayerSink, StageOverlayFreeSin
     }
 
     /// Stops the recording and returns the finished file. Nil when nothing was
-    /// recording or no frame ever arrived (the empty file is removed).
+    /// recording or no frame ever arrived (the empty file is removed). When the
+    /// take ended by itself, waits for that close and returns its file.
     @discardableResult
     func stop() async -> URL? {
-        let (was, url): (Bool, URL?) = lock.withLock {
+        let (was, url, ending): (Bool, URL?, Task<URL?, Never>?) = lock.withLock {
             let was = recordingActive
             recordingActive = false
             if was { stopping = true }
-            return (was, recordingURL_)
+            return (was, recordingURL_, closing)
         }
-        guard was else { return nil }
+        guard was else { return await ending?.value }
         extraMicTaps.stop()
         defer { lock.withLock { stopping = false } }
         guard let url else { await announceEnd(nil); return nil }
@@ -756,7 +770,7 @@ final class SessionRecorder: StageFrameSink, StageLayerSink, StageOverlayFreeSin
         guard !picks.isEmpty else { return }
         extraMicTaps.start(picks, deliver: { [weak self] pick, samples, time in
             self?.appendTrack(.extraMic(uid: pick.uid, name: pick.name), samples, at: time)
-        }, log: log)
+        }, log: log, onLost: { [weak self] pick in self?.onExtraMicLost?(pick.name) })
     }
 
     /// The current state, for callers that want it now.
@@ -963,12 +977,10 @@ final class SessionRecorder: StageFrameSink, StageLayerSink, StageOverlayFreeSin
                 }
             }
             if let failure = encoder.failure {
-                recording = nil
                 endUnexpectedly("The recording stopped: \(failure). What was written so far is kept.", encoder: encoder)
             } else if Date().timeIntervalSince(lastDiskCheck) > 5 {
                 lastDiskCheck = Date()
                 if let free = freeBytes(), free < Self.minimumFreeBytes {
-                    recording = nil
                     endUnexpectedly("The recording stopped: the disk is almost full. What was written so far is kept.",
                                     encoder: encoder)
                 }
@@ -1017,7 +1029,10 @@ final class SessionRecorder: StageFrameSink, StageLayerSink, StageOverlayFreeSin
         case .microphone: return
         }
         if lane == .system { noteMacSoundLevel(samples) }   // the meter reads before a take and when the backlog drops a block
-        lock.lock(); let wanted = recordingActive || bufferActive; lock.unlock()
+        lock.lock()
+        let wanted = recordingActive || bufferActive
+        if lane == .meeting, recordingActive { meetingSoundArrived = true }
+        lock.unlock()
         guard wanted else { return }
         guard soundBacklog.enter() else { return }
         queue.async { [weak self] in
@@ -1050,7 +1065,10 @@ final class SessionRecorder: StageFrameSink, StageLayerSink, StageOverlayFreeSin
     /// and when this take has no voice files (`recordsVoices`, `recordsOwnShareTrack`, `dropVoices`).
     /// `mono`: the samples are one channel (the phone's microphone) rather than interleaved stereo.
     func appendTrack(_ speaker: TakeVoices.Speaker, _ samples: [Float], at time: Double, mono: Bool = false) {
-        lock.lock(); let wanted = recordingActive; lock.unlock()
+        lock.lock()
+        let wanted = recordingActive
+        if wanted { switch speaker { case .user, .sharedSound: meetingSoundArrived = true; default: break } }
+        lock.unlock()
         guard wanted, soundBacklog.enter() else { return }
         queue.async { [weak self] in
             defer { self?.soundBacklog.leave() }
@@ -1059,9 +1077,16 @@ final class SessionRecorder: StageFrameSink, StageLayerSink, StageOverlayFreeSin
         }
     }
 
-    /// The meeting's audio feed is not running: no separate voices for this take
-    /// (docs/specs/recording-voices-and-chat.md R2.1). Whatever was started is deleted.
+    /// The meeting's audio feed stopped or was refused. Once its sound has reached the take (permission lost part
+    /// way), only new meeting sound stops: what was saved while allowed is kept and the owner's track goes on. A
+    /// refusal before any sound: no separate voices for this take (docs/specs/recording-voices-and-chat.md R2.1),
+    /// and whatever was started is deleted.
     func dropVoices() {
+        lock.lock(); let flowed = recordingActive && meetingSoundArrived; lock.unlock()
+        if flowed {
+            queue.async { [weak self] in self?.voices?.closeMeetingVoices() }
+            return
+        }
         recordsVoices = false
         recordsOwnShareTrack = false
         queue.async { [weak self] in
@@ -1295,22 +1320,33 @@ final class SessionRecorder: StageFrameSink, StageLayerSink, StageOverlayFreeSin
         return values?.volumeAvailableCapacityForImportantUsage
     }
 
+    /// On `queue`. A take that ends itself has one owner: this claims it (unless `stop()` already has it), and one
+    /// task closes it. `onUnexpectedStop` is told at once; `stop()` waits for the close.
     private func endUnexpectedly(_ message: String, encoder: StageEncoder) {
-        lock.lock(); recordingActive = false; lock.unlock()
-        extraMicTaps.stop()
-        let detached = detachTake()
-        closePause()
-        log(message)
-        Task { [weak self] in
+        lock.lock()
+        guard recordingActive, let url = recordingURL_ else { lock.unlock(); return }   // stop() closes it as usual
+        recordingActive = false
+        stopping = true
+        closing = Task { [self] () -> URL? in
+            let detached: DetachedTake = await withCheckedContinuation { cont in
+                queue.async { [self] in cont.resume(returning: detachTake()) }
+            }
             let layersTask: Task<TakeLayers.Summary, Never>? = detached.layers.map { l in Task { await l.finish() } }
             await encoder.finish()
             _ = await layersTask?.value
             let seconds = encoder.startTime.flatMap { start in encoder.lastVideoTime.map { $0.seconds - start.seconds } } ?? 0
-            await Self.closeTake(detached, seconds: seconds, log: { _ in })
-            if let url = self?.recordingURL { Self.takeClosed(url) }
-            self?.syncPlumbing()
-            await self?.announceEnd(self?.recordingURL)
-            self?.onUnexpectedStop?(message)
+            await Self.closeTake(detached, seconds: seconds, log: log)
+            Self.takeClosed(url)
+            syncPlumbing()
+            await announceEnd(url)
+            lock.withLock { stopping = false }
+            return url
         }
+        lock.unlock()
+        recording = nil
+        extraMicTaps.stop()
+        closePause()
+        log(message)
+        onUnexpectedStop?(message)
     }
 }

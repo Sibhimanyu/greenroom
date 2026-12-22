@@ -154,6 +154,18 @@ struct VoiceEntry: Codable, Equatable, Identifiable {
 /// Where a take's voices live and the list that names them.
 enum VoiceStore {
     static let listName = "voices.json"
+    /// While a take runs: the files opened so far (crash recovery reads it; a normal end removes it). Not a voice list.
+    static let liveName = "voices-live.json"
+
+    static func saveLive(_ entries: [VoiceEntry], in folder: URL) {
+        try? encode(entries)?.write(to: folder.appendingPathComponent(liveName), options: .atomic)
+    }
+
+    static func loadLive(in folder: URL) -> [VoiceEntry] {
+        (try? Data(contentsOf: folder.appendingPathComponent(liveName))).flatMap(decode) ?? []
+    }
+
+    static func removeLive(in folder: URL) { try? FileManager.default.removeItem(at: folder.appendingPathComponent(liveName)) }
 
     /// `Take.mp4` -> `Take voices/`, beside it.
     static func folder(for recording: URL) -> URL {

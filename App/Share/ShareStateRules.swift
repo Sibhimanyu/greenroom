@@ -49,6 +49,9 @@ struct ShareRecord: Codable, Equatable, Identifiable {
     var stopped = false
     /// What the service said about each invitation email, by lower-case address (the lines under the people in the Share sheet).
     var deliveries: [String: InviteDelivery]?
+    /// The Greenroom account this upload belongs to (AM2). Nil: from before stamps.
+    var ownerID: String?
+    var ownerEmail: String?
 }
 
 extension ShareRecord {

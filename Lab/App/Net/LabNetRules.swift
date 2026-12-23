@@ -50,7 +50,17 @@ enum LabAgentWords {
     }
 
     /// A capture source the agent lost (`device.lost`), for the tile.
-    static func sourceLost(device: String, reason: String, name: String) -> String {
+    static func sourceLost(device: String, reason: String, name: String, family: LabOSFamily = .mac) -> String {
+        if !LabPlatformCopy.isMacLike(family), reason == "denied" {
+            switch device {
+            case "camera": return family == .windows ? "Camera is blocked in Windows privacy settings on \(name)." : "Camera is off on \(name)."
+            case "mic": return family == .windows ? "Microphone is blocked in Windows privacy settings on \(name)." : "Microphone is off on \(name)."
+            case "screen": return "\(name) could not capture its screen."
+            case "sound": return "\(name) could not capture its sound, so it is not recorded."
+            case "input": return "\(name) could not read the tester\u{2019}s clicks and keys, so they are not recorded."
+            default: break
+            }
+        }
         switch (device, reason) {
         case ("screen", "denied"): return "Screen Recording is off for the Greenroom Lab helper on \(name). Allow it in System Settings, Privacy & Security."
         case ("camera", "denied"): return "Camera access is off for the Greenroom Lab helper on \(name)."
@@ -65,8 +75,8 @@ enum LabAgentWords {
     }
 
     /// Take control refused (`control.denied`).
-    static func controlDenied(reason: String, name: String) -> String {
-        reason == "accessibility_not_granted"
+    static func controlDenied(reason: String, name: String, family: LabOSFamily = .mac) -> String {
+        reason == "accessibility_not_granted" && LabPlatformCopy.isMacLike(family)
             ? "Accessibility is off for the Greenroom Lab helper on \(name), so it cannot be controlled. Allow it in System Settings, Privacy & Security."
             : "\(name) did not allow take control (\(reason))."
     }

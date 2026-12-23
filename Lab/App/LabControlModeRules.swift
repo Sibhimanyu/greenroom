@@ -73,7 +73,17 @@ struct LabCaptureRules: Equatable {
 /// The chords macOS takes before an app sees them, sent as key events over the control channel.
 enum LabSendKey: String, CaseIterable, Identifiable {
     case appSwitcher, spotlight, forceQuit, missionControl, lockScreen, screenshot, screenshotSelection
+    // A Windows PC's own.
+    case switchWindows, startMenu, taskManager, closeWindow
     var id: String { rawValue }
+
+    /// The chords offered for a machine. The agent on Windows presses Ctrl for `command`, so a Mac chord would mean
+    /// something else there.
+    static func keys(for family: LabOSFamily) -> [LabSendKey] {
+        LabPlatformCopy.isMacLike(family)
+            ? [.appSwitcher, .spotlight, .forceQuit, .missionControl, .lockScreen, .screenshot, .screenshotSelection]
+            : [.switchWindows, .startMenu, .taskManager, .closeWindow]
+    }
 
     var title: String {
         switch self {
@@ -84,6 +94,10 @@ enum LabSendKey: String, CaseIterable, Identifiable {
         case .lockScreen: return "Lock screen"
         case .screenshot: return "Screenshot"
         case .screenshotSelection: return "Screenshot a selection"
+        case .switchWindows: return "Switch windows"
+        case .startMenu: return "Start menu"
+        case .taskManager: return "Task Manager"
+        case .closeWindow: return "Close window"
         }
     }
 
@@ -96,6 +110,10 @@ enum LabSendKey: String, CaseIterable, Identifiable {
         case .lockScreen: return "\u{2303}\u{2318}Q"
         case .screenshot: return "\u{2318}\u{21E7}3"
         case .screenshotSelection: return "\u{2318}\u{21E7}4"
+        case .switchWindows: return "Alt+Tab"
+        case .startMenu: return "Ctrl+Esc"
+        case .taskManager: return "Ctrl+Shift+Esc"
+        case .closeWindow: return "Alt+F4"
         }
     }
 
@@ -109,6 +127,10 @@ enum LabSendKey: String, CaseIterable, Identifiable {
         case .lockScreen: return LabKeyStroke("q", ["control", "command"])
         case .screenshot: return LabKeyStroke("3", ["shift", "command"])
         case .screenshotSelection: return LabKeyStroke("4", ["shift", "command"])
+        case .switchWindows: return LabKeyStroke("Tab", ["alt"])
+        case .startMenu: return LabKeyStroke("Escape", ["control"])
+        case .taskManager: return LabKeyStroke("Escape", ["control", "shift"])
+        case .closeWindow: return LabKeyStroke("F4", ["alt"])
         }
     }
 }

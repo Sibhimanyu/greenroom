@@ -96,7 +96,7 @@ private struct LabMachineContent: View {
             .sheet(item: $sheet) { which in
                 switch which {
                 case .typeText: LabTypeTextSheet(fleet: fleet, tile: tile, controls: controls) { sheet = nil }
-                case .openApp: LabOpenAppSheet(machine: tile.label, apps: controls.apps,
+                case .openApp: LabOpenAppSheet(machine: tile.label, apps: controls.apps, mac: LabPlatformCopy.isMacLike(hub.family(for: tile.id)),
                                                open: { controls.send(.openApp(bundleID: $0)) }, done: { sheet = nil })
                 case .openURL: LabOpenURLSheet(machine: tile.label, open: { controls.send(.openURL($0)) }, done: { sheet = nil })
                 }
@@ -235,10 +235,10 @@ private struct LabMachineContent: View {
             } else {
                 commands
                 Button { showVolume = true } label: { LabToolLabel("Sound", "speaker.wave.2", on: showVolume) }
-                    .unavailable(because: soundWhy).help(soundWhy ?? "Sound: volume, output and Do Not Disturb")
+                    .unavailable(because: soundWhy).help(soundWhy ?? "Sound: \(soundWords)")
                     .popover(isPresented: $showVolume, arrowEdge: .bottom) { soundPopover }
                 Button { showBrightness = true } label: { LabToolLabel("Display", "sun.max", on: showBrightness) }
-                    .unavailable(because: screenWhy).help(screenWhy ?? "Display: brightness, Night Shift, light or dark")
+                    .unavailable(because: screenWhy).help(screenWhy ?? "Display: brightness\(nightWords), light or dark")
                     .popover(isPresented: $showBrightness, arrowEdge: .bottom) { displayPopover }
                 power
             }
@@ -253,6 +253,14 @@ private struct LabMachineContent: View {
                 .keyboardShortcut(LabShortcuts.inspector.keyboard)
                 .help(showInspector ? "Hide the inspector (\u{2325}\u{2318}I)" : "Show the inspector: details, permissions, notes (\u{2325}\u{2318}I)")
         }
+    }
+
+    private var soundWords: String {
+        LabPlatformCopy.soundHelp(doNotDisturb: !controls.target.hidden(.doNotDisturb(true)))
+    }
+
+    private var nightWords: String {
+        controls.target.hidden(.nightShift(true)) ? "" : ", " + LabPlatformCopy.nightShiftTitle(hub.family(for: tile.id))
     }
 
     private var soundWhy: String? {
@@ -271,8 +279,8 @@ private struct LabMachineContent: View {
     /// The narrow window's one menu for the machine itself.
     private var machineMenu: some View {
         Menu {
-            Button("Sound\u{2026}") { showVolume = true }.disabled(soundWhy != nil).help(soundWhy ?? "Volume, output and Do Not Disturb")
-            Button("Display\u{2026}") { showBrightness = true }.disabled(screenWhy != nil).help(screenWhy ?? "Brightness, Night Shift, light or dark")
+            Button("Sound\u{2026}") { showVolume = true }.disabled(soundWhy != nil).help(soundWhy ?? soundWords.capitalizedFirst)
+            Button("Display\u{2026}") { showBrightness = true }.disabled(screenWhy != nil).help(screenWhy ?? "Brightness\(nightWords), light or dark")
             Divider()
             if tile.inControl {
                 Menu("Keys and text") { keyItems }
@@ -288,7 +296,7 @@ private struct LabMachineContent: View {
     }
 
     @ViewBuilder private var keyItems: some View {
-        ForEach(LabSendKey.allCases) { key in
+        ForEach(LabSendKey.keys(for: hub.family(for: tile.id))) { key in
             Button("\(key.title)  \(key.symbols)") { fleet.sendKey(key, to: tile) }
         }
         Divider()
@@ -422,7 +430,7 @@ struct LabMachineScreen: View {
     private var windowHintEligible: Bool { tile.isConnected && tile.hasScreen && !tile.inControl && !tile.controlPending }
     /// What is said over the picture now; something new brings the controls back for a moment.
     private var saying: [String] {
-        noticed.notices.map(\.text) + [controls.toast?.text, fleet.notice, tile.deniedPermission?.name].compactMap { $0 }
+        noticed.notices.map(\.text) + [controls.toast?.text, fleet.notice, tile.deniedPermission?.name, tile.controlHint].compactMap { $0 }
     }
 
     var body: some View {
@@ -499,7 +507,7 @@ struct LabMachineScreen: View {
             gazeNotice
             if let toast = controls.toast { LabToastView(toast: toast, ask: { controls.send(.askPermission($0.permission)) }) }
             if let denied = tile.deniedPermission {
-                LabToastView(toast: LabToast(text: fleet.notice ?? "\(denied.name) is off on \(tile.label).", failed: true,
+                LabToastView(toast: LabToast(text: fleet.notice ?? LabPlatformCopy.refused(denied, controls.hub.family(for: tile.id), machine: tile.label), failed: true,
                                              ask: controls.blocked(.askPermission(denied)) == nil
                                                 ? .init(machineID: tile.id, machine: tile.label, permission: denied) : nil),
                              ask: { controls.send(.askPermission($0.permission)) })
@@ -593,6 +601,7 @@ struct LabMachineScreen: View {
     // MARK: Hints
 
     @ViewBuilder private var hint: some View {
+        if tile.inControl, let words = tile.controlHint { floatingText(words).allowsHitTesting(false) }
         if tile.captured && !hintShown {
             floatingText(LabCaptureRules.hint(machine: tile.label)).allowsHitTesting(false)
                 .task { try? await Task.sleep(nanoseconds: 6_000_000_000); if !Task.isCancelled { hintShown = true } }

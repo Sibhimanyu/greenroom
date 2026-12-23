@@ -114,19 +114,20 @@ struct LabInspector: View {
 
     /// All allowed is one line. Otherwise what is missing, each with its Ask button.
     @ViewBuilder private func permissions(_ p: HelperPermissions?) -> some View {
-        if let p {
-            let missing = SetupRules.missing(p)
+        if p != nil {
+            let family = model.hub.family(for: tile.id)
+            let missing = model.hub.missingPermissions(for: tile.id)
             if missing.isEmpty {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Image(systemName: "checkmark.circle.fill").font(.system(size: 11)).foregroundStyle(Brand.text).accessibilityHidden(true)
                     Text("All allowed").font(.system(size: 12))
                 }
-                .help(SetupPermission.allCases.map(\.name).joined(separator: ", "))
+                .help(LabPlatformCopy.permissions(family).map(\.name).joined(separator: ", "))
             } else {
                 ForEach(missing, id: \.self) { permission in
                     HStack(spacing: 8) {
                         Image(systemName: "exclamationmark.triangle").font(.system(size: 11)).foregroundStyle(Color.labAmber).accessibilityHidden(true)
-                        Text("\(permission.name) is off").font(.system(size: 12)).lineLimit(1)
+                        Text(LabPlatformCopy.off(permission, family)).font(.system(size: 12)).fixedSize(horizontal: false, vertical: true)
                         Spacer(minLength: 0)
                     }
                     // Only an agent that can ask gets the button; the rest use the set-up window.

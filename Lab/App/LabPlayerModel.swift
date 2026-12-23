@@ -24,6 +24,7 @@ final class LabPlayerModel: ObservableObject {
     private let folder: URL
     private let deviceIDs: [String: String]   // folderName -> device id
     private let deviceNames: [String: String] // device id -> name
+    private var deviceFamilies: [String: LabOSFamily] = [:] // folderName -> what it ran
     /// folderName -> what the observer calls that tester ("Tester 1" or the label typed in New Session).
     let testerLabels: [String: String]
 
@@ -101,6 +102,7 @@ final class LabPlayerModel: ObservableObject {
         let folderNames = LabTakeFiles.folderNames(for: file.devices.map(\.name))
         self.deviceIDs = Dictionary(uniqueKeysWithValues: zip(folderNames, file.devices.map(\.id)))
         self.deviceNames = Dictionary(uniqueKeysWithValues: file.devices.map { ($0.id, $0.name) })
+        self.deviceFamilies = Dictionary(uniqueKeysWithValues: zip(folderNames, file.devices.map { Self.family(of: $0) }))
         self.testerLabels = Dictionary(uniqueKeysWithValues: zip(folderNames, file.devices.indices.map { file.testerLabel(at: $0) }))
         let contents = LabTakeLoader.load(takeName: takeName, in: folder, deviceFolders: folderNames)
         self.contents = contents
@@ -131,6 +133,7 @@ final class LabPlayerModel: ObservableObject {
         self.deviceIDs = Dictionary(uniqueKeysWithValues: zip(folderNames, devices.map(\.id)))
         self.deviceNames = Dictionary(uniqueKeysWithValues: devices.map { ($0.id, $0.name) })
         self.testerLabels = Dictionary(uniqueKeysWithValues: zip(folderNames, labels))
+        self.deviceFamilies = Dictionary(uniqueKeysWithValues: zip(folderNames, devices.map { Self.family(of: $0) }))
         self.contents = LabTakeContents(name: takeName, devices: folderNames.map { .init(folderName: $0, screenFile: nil, cameraFile: nil, micFile: nil) }, controlRoomVoice: nil)
         self.selected = folderNames.first ?? ""
         self.events = events
@@ -159,6 +162,13 @@ final class LabPlayerModel: ObservableObject {
     deinit { if let observer { player.removeTimeObserver(observer) } }
 
     var deviceChoices: [LabTakeContents.DeviceTracks] { contents.devices }
+    /// The machine being watched ran this; a session that does not say was recorded from a Mac.
+    var selectedFamily: LabOSFamily { deviceFamilies[selected] ?? .mac }
+
+    private static func family(of device: LabSessionDevice) -> LabOSFamily {
+        let family = LabDeviceLabelRules.family(os: device.os)
+        return family == .unknown ? .mac : family
+    }
 
     var selectedDeviceID: String? { deviceIDs[selected] }
 

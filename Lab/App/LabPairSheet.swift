@@ -33,6 +33,8 @@ final class LabPairFlow: ObservableObject {
 
     private let hub: LabDeviceHub
     let device: LabFoundDevice
+    /// Known only for a machine paired before.
+    var family: LabOSFamily { hub.family(for: device.id) }
 
     init(hub: LabDeviceHub, device: LabFoundDevice) { self.hub = hub; self.device = device }
 
@@ -87,6 +89,8 @@ struct LabPairSheetModel: Equatable {
     var closed: LabPairLineRules.ClosedReason?
     var busy: Bool
     var paired: Bool
+    /// What the machine runs, when it was paired before.
+    var family = LabOSFamily.unknown
 
     var typing: Bool { if case .typing = stage { return true } else { return false } }
     var onScreen: Bool { if case .typing(let on) = stage { return on } else { return false } }
@@ -119,7 +123,7 @@ struct LabPairSheetBody: View {
                     .fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
                 if model.onScreen {
                     // The words over the code on the tester's Mac, so the two people can tell they are on the same step.
-                    Text("Type the 6-digit code shown on that Mac.").font(.callout).foregroundStyle(.secondary)
+                    Text(LabPlatformCopy.typeTheCode(model.family)).font(.callout).foregroundStyle(.secondary)
                         .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
                 }
                 content
@@ -275,7 +279,7 @@ struct LabPairSheet: View {
     private func model(at date: Date) -> LabPairSheetModel {
         LabPairSheetModel(deviceName: flow.device.name, stage: flow.stage, digits: typed,
                           secondsLeft: flow.expiresAt.map { max(0, Int($0.timeIntervalSince(date).rounded(.up))) },
-                          message: flow.message, closed: flow.closed, busy: flow.busy, paired: flow.paired)
+                          message: flow.message, closed: flow.closed, busy: flow.busy, paired: flow.paired, family: flow.family)
     }
 
     private func cancel() { flow.end(); done() }

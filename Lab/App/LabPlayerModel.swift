@@ -65,23 +65,21 @@ final class LabPlayerModel: ObservableObject {
     /// Where this tester's Mac was playing something (the sound lane).
     @Published private(set) var soundSpans: [(start: Int, end: Int)] = []
     @Published private(set) var message: String?
-    /// The heatmap control (R43, R44): Off, Clicks, Pointer or Gaze (experimental), over the whole take.
-    @Published var heatMode: LabHeatmapMode = .off {
-        didSet { if heatMode != oldValue { if heatMode != .off { overlayMode = .off }; refreshHeatmap() } }
+    /// The heatmap (R43, R44): off, building with the playhead, or the whole take, over the video.
+    @Published var heatMode: LabPlayerHeatMode = .off {
+        didSet { if heatMode != .off, oldValue == .off { pickHeatSource() } }
     }
-    /// The map over the playing video, following the playhead. It and the whole-take still are not shown together.
-    @Published var overlayMode: LabHeatmapMode = .off { didSet { if overlayMode != .off { heatMode = .off } } }
-    @Published var overlayRange: LabHeatRange = .soFar
-    private var overlayTimelines: [LabHeatmapMode: LabHeatTimeline] = [:]
-    @Published private(set) var heatmap: LabHeatmapPicture?
-    @Published private(set) var heatmapBusy = false
+    /// What the map is of: clicks, pointer or gaze (never `.off`).
+    @Published var heatSource: LabHeatmapMode = .clicks
+    /// In Live: everything up to the playhead, or only the last seconds.
+    @Published var heatRange: LabHeatRange = .soFar
+    @Published private(set) var heatData: LabHeatmapData?
     @Published private(set) var heatmapError: String?
+    private var heatTimelines: [LabHeatmapMode: LabHeatTimeline] = [:]
     /// Playback speed (0.5, 1, 1.5, 2).
     @Published var rate = 1.0 { didSet { if isPlaying { player.rate = Float(rate) } } }
     /// A picture to show instead of the video (off-screen renders only).
     @Published var stillImage: CGImage?
-    private var heatData: LabHeatmapData?
-    private var heatTask: Task<Void, Never>?
 
     let player = AVPlayer()
     private var events: [LabEvent] = []
@@ -145,12 +143,15 @@ final class LabPlayerModel: ObservableObject {
         self.speech = []
     }
 
-    /// Off-screen renders: the heatmap picture, set by hand.
-    func applyPreview(heatMode: LabHeatmapMode, heatmap: LabHeatmapPicture?, still: CGImage?, testerClicks: [Int] = [], sound: [(start: Int, end: Int)] = []) {
+    /// Off-screen renders: the picture, the tester's data and the playhead, set by hand.
+    func applyPreview(heat: LabHeatmapData?, mode: LabPlayerHeatMode = .off, source: LabHeatmapMode = .clicks, still: CGImage?,
+                      testerClicks: [Int] = [], sound: [(start: Int, end: Int)] = []) {
+        self.heatData = heat
+        self.heatTimelines = [:]
+        self.heatMode = mode
+        self.heatSource = source   // after the mode, which picks one by itself
         self.testerClicks = testerClicks
         self.soundSpans = sound
-        self.heatMode = heatMode
-        self.heatmap = heatmap
         self.stillImage = still
         self.speech = LabPlayerRules.laneFractions(spans: events.filter { $0.kind == .testerSpeech }.map { (start: $0.t, end: $0.payload.endMs ?? $0.t) }, totalMs: totalMs)
     }
@@ -260,7 +261,7 @@ final class LabPlayerModel: ObservableObject {
     func select(_ folderName: String, keepingMs: Int? = nil) async {
         selected = folderName
         player.pause(); isPlaying = false
-        heatTask?.cancel(); heatData = nil; heatmap = nil; heatmapError = nil; overlayTimelines = [:]; testerClicks = []
+        heatData = nil; heatmapError = nil; heatTimelines = [:]; testerClicks = []
         guard let device = contents.devices.first(where: { $0.folderName == folderName }) else { player.replaceCurrentItem(with: nil); return }
         guard LabPlayerRules.isPlayable(device) || device.micFile != nil || device.soundFile != nil else {
             message = "\(folderName) has nothing to play in this take."; player.replaceCurrentItem(with: nil); return
@@ -283,16 +284,17 @@ final class LabPlayerModel: ObservableObject {
         marks = []
         seek(toMs: keepingMs ?? LabPlayerRules.openingMs(screenStartMs: screenStartMs, totalMs: totalMs))
         loadObserverPointer(device: folderName)
+        // Before the speech and sound are read, which takes seconds on a long take.
+        heatData = LabHeatmapData.load(take: LabTakeFiles.takeURL(name: takeName, in: folder), device: folderName, screenFile: device.screenFile,
+                                       aspect: Double(screenAspect), totalMs: totalMs)
+        testerClicks = heatData?.pointer?.clicks.map(\.t) ?? []
+        if heatMode != .off { pickHeatSource() }
         await loadSpeech(device: device)
         soundSpans = []
         if let url = device.soundFile {
             let spans = LabSoundRules.audibleSpans(mono: await LabSpeechAnalyzer.samples(of: url))
             if selected == folderName { soundSpans = spans }
         }
-        heatData = LabHeatmapData.load(take: LabTakeFiles.takeURL(name: takeName, in: folder), device: folderName, screenFile: device.screenFile,
-                                       aspect: Double(screenAspect), totalMs: totalMs)
-        testerClicks = heatData?.pointer?.clicks.map(\.t) ?? []
-        refreshHeatmap()
     }
 
     // MARK: Hiding a layer (playback and export only; nothing is deleted)
@@ -347,40 +349,66 @@ final class LabPlayerModel: ObservableObject {
 
     // MARK: Heatmaps
 
-    /// What the map over the video draws at the playhead.
-    func overlayPoints() -> [LabHeatPoint] {
-        guard overlayMode != .off, let data = heatData else { return [] }
-        let timeline = overlayTimelines[overlayMode] ?? data.timeline(overlayMode)
-        overlayTimelines[overlayMode] = timeline
-        return timeline.points(overlayRange, nowMs: currentMs)
+    /// A map that has something to show: the one picked, else clicks, else the pointer.
+    private func pickHeatSource() {
+        guard let data = heatData, !data.has(heatSource) else { return }
+        if data.has(.clicks) { heatSource = .clicks } else if data.has(.pointer) { heatSource = .pointer }
     }
 
-    /// Builds the picture for the focused device and mode (a still read from the screen file, so off the main thread's way).
-    func refreshHeatmap() {
-        heatTask?.cancel()
-        guard heatMode != .off, let data = heatData else { heatmap = nil; heatmapBusy = false; return }
-        let mode = heatMode
-        heatmapBusy = true
-        heatTask = Task { [weak self] in
-            let picture = await data.picture(mode: mode)
-            guard !Task.isCancelled, let self else { return }
-            self.heatmap = picture
-            self.heatmapBusy = false
+    private func timeline(_ source: LabHeatmapMode) -> LabHeatTimeline {
+        if let t = heatTimelines[source] { return t }
+        let t = heatData?.timeline(source) ?? LabHeatTimeline()
+        if heatData != nil { heatTimelines[source] = t }
+        return t
+    }
+
+    /// What the map draws of `source`: up to the playhead in Live, everything in Whole take.
+    func heatPoints(_ source: LabHeatmapMode) -> [LabHeatPoint] {
+        switch heatMode {
+        case .off: return []
+        case .live: return timeline(source).points(heatRange, nowMs: currentMs)
+        case .whole: return timeline(source).points(fromMs: 0, nowMs: Int.max / 2)
         }
     }
 
-    /// Asks where to save, then writes the picture with its caption (for gaze, "Experimental" is in the file name and on it).
+    /// Click marks shown with the map (the pointer map carries them too).
+    func heatClicks() -> [LabHeatPoint] { heatSource == .gaze ? [] : heatPoints(.clicks) }
+
+    /// Why there is no map, said instead of a blank one. Nil while the take is still being read.
+    var heatNoData: String? {
+        guard let data = heatData else { return nil }
+        return LabHeatWords.noData(source: heatSource, hasSource: data.has(heatSource), hasInput: data.has(.clicks) || data.has(.pointer),
+                                   inputWasOff: LabInputRules.wasOff(events, device: selectedDeviceID),
+                                   machine: selectedDeviceID.flatMap { deviceNames[$0] } ?? selected, mac: selectedFamily == .mac)
+    }
+
+    /// The line over the picture while a map is on.
+    var heatBadge: String {
+        LabHeatWords.badge(source: heatSource, mode: heatMode, shown: heatPoints(heatSource).count, clicks: heatClicks().count,
+                           firstMs: heatData?.firstMs(heatSource))
+    }
+
+    var gazeNote: LabHeatmapRules.Note? {
+        guard heatSource == .gaze, let data = heatData else { return nil }
+        return LabHeatmapRules.gazeNote(calibrationErrorPercent: data.gaze?.calibration?.errorPercent, hasGaze: data.gaze != nil)
+    }
+
+    var canExportHeatmap: Bool { heatMode != .off && !heatPoints(heatSource).isEmpty }
+
+    /// Asks where to save, then writes the map over a still with its caption (for gaze, "Experimental" is in the file name and on it).
     func exportHeatmap() {
-        guard let picture = heatmap, let data = heatData else { return }
-        let name = LabHeatmapRules.exportName(take: takeName, device: selected, mode: picture.mode)
+        guard canExportHeatmap, let data = heatData else { return }
+        let mode = heatSource, points = heatPoints(heatSource), clicks = heatClicks()
+        let stillMs = max(screenStartMs, heatMode == .live ? currentMs : 0)
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.png]
-        panel.nameFieldStringValue = name
+        panel.nameFieldStringValue = LabHeatmapRules.exportName(take: takeName, device: selected, mode: mode)
         panel.canCreateDirectories = true
         guard panel.runModal() == .OK, let url = panel.url else { return }
         let takeLabel = takeName, device = selected
         Task { [weak self] in
-            guard let image = await data.exportImage(picture, take: takeLabel, device: device), let png = LabHeatmapRender.png(image) else {
+            guard let image = await data.exportImage(mode: mode, points: points, clicks: clicks, stillMs: stillMs, take: takeLabel, device: device),
+                  let png = LabHeatmapRender.png(image) else {
                 self?.heatmapError = "The heatmap could not be saved."; return
             }
             do { try png.write(to: url, options: .atomic) } catch { self?.heatmapError = "The heatmap could not be saved: \(error.localizedDescription)" }

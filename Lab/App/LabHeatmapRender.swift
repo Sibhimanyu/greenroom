@@ -10,18 +10,6 @@ import AVFoundation
 import AppKit
 import Foundation
 
-/// What the player shows for one device, mode and range.
-struct LabHeatmapPicture {
-    var mode: LabHeatmapMode
-    var image: CGImage?
-    var grid: LabHeatGrid
-    var clicks: [CGPoint]
-    var note: LabHeatmapRules.Note?
-    /// Said over the picture when nothing fell in the range.
-    var emptyWords: String?
-    var aspect: Double
-}
-
 enum LabHeatmapRender {
     /// The grid as a small RGBA picture (one pixel a cell), premultiplied.
     static func heatImage(_ grid: LabHeatGrid) -> CGImage? {
@@ -52,7 +40,7 @@ enum LabHeatmapRender {
         // A veil so a bright screen does not wash the heat out.
         ctx.setFillColor(CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.28)); ctx.fill(rect)
         ctx.interpolationQuality = .high
-        if let heat = heatImage(grid) { ctx.draw(heat, in: rect) }
+        if let heat = heatImage(LabHeatmapRules.upsample(grid, by: 6)) { ctx.draw(heat, in: rect) }
         // CGContext's origin is bottom-left; clicks are top-left.
         let radius = max(4, CGFloat(width) * 0.0055)
         for p in clicks {
@@ -137,23 +125,24 @@ struct LabHeatmapData {
         }
     }
 
-    func picture(mode: LabHeatmapMode) async -> LabHeatmapPicture {
-        let pts = points(mode)
-        let grid = LabHeatmapRules.grid(points: pts, aspect: aspect, sigma: LabHeatmapRules.sigma(mode))
-        let clicks = mode == .clicks ? pts.map { CGPoint(x: $0.x, y: $0.y) } : []
-        let still: CGImage?
-        if let screenFile { still = await LabHeatmapRender.still(of: screenFile, atMs: 0) } else { still = nil }
-        let image = LabHeatmapRender.compose(still: still, grid: grid, clicks: clicks, aspect: aspect, caption: nil)
-        let note = mode == .gaze ? LabHeatmapRules.gazeNote(calibrationErrorPercent: gaze?.calibration?.errorPercent, hasGaze: gaze != nil) : nil
-        return LabHeatmapPicture(mode: mode, image: image, grid: grid, clicks: clicks, note: note,
-                                 emptyWords: grid.isEmpty ? LabHeatmapRules.emptyWords(mode) : nil, aspect: aspect)
+    func has(_ mode: LabHeatmapMode) -> Bool { !points(mode).isEmpty }
+
+    /// When the first thing of this map happened.
+    func firstMs(_ mode: LabHeatmapMode) -> Int? {
+        switch mode {
+        case .off: return nil
+        case .clicks: return pointer?.clicks.map(\.t).min()
+        case .pointer: return pointer?.t.min()
+        case .gaze: return gaze?.t.min()
+        }
     }
 
-    /// The same picture with its caption, for a file.
-    func exportImage(_ picture: LabHeatmapPicture, take: String, device: String) async -> CGImage? {
+    /// The map over a still of the screen at `stillMs`, with its caption, for a file.
+    func exportImage(mode: LabHeatmapMode, points: [LabHeatPoint], clicks: [LabHeatPoint], stillMs: Int, take: String, device: String) async -> CGImage? {
+        let grid = LabHeatmapRules.grid(points: points, aspect: aspect, sigma: LabHeatmapRules.sigma(mode))
         let still: CGImage?
-        if let screenFile { still = await LabHeatmapRender.still(of: screenFile, atMs: 0) } else { still = nil }
-        return LabHeatmapRender.compose(still: still, grid: picture.grid, clicks: picture.clicks, aspect: aspect,
-                                        caption: LabHeatmapRules.caption(take: take, device: device, mode: picture.mode))
+        if let screenFile { still = await LabHeatmapRender.still(of: screenFile, atMs: stillMs) } else { still = nil }
+        return LabHeatmapRender.compose(still: still, grid: grid, clicks: clicks.map { CGPoint(x: $0.x, y: $0.y) }, aspect: aspect,
+                                        caption: LabHeatmapRules.caption(take: take, device: device, mode: mode))
     }
 }

@@ -143,6 +143,8 @@ final class LabMediaRouter: LabMediaSink, @unchecked Sendable {
 
     func labInput(_ event: LabInputEvent, device: String) {
         recorder?.input(event, device: device)
+        // Not in a paused take, so the live map shows what the player will.
+        if recorder?.leavesOut(hostTime: event.hostTime, device: device) == true { return }
         let ms = Int((event.hostTime * 1000).rounded())
         lock.lock()
         switch event.kind {
@@ -784,6 +786,13 @@ final class LabControlRoomModel: ObservableObject {
         }
     }
 
+    /// Input Monitoring is a macOS permission; other systems have nothing to ask for.
+    func askForInput(_ tiles: [LabTile]) {
+        for tile in tiles where LabPlatformCopy.isMacLike(hub.family(for: tile.id)) {
+            Task { await askPermission(.inputMonitoring, on: tile) }
+        }
+    }
+
     /// Asks the tester's Mac to show its prompt (or card) for `permission`.
     @discardableResult
     func askPermission(_ permission: SetupPermission, on tile: LabTile) async -> LabCommandResult {
@@ -823,7 +832,7 @@ final class LabControlRoomModel: ObservableObject {
         case .streaming(let preview):
             linkUp(tile)
             // A new full session says again whether there is a camera.
-            if !preview { tile.lostSources.remove("camera") }
+            if !preview { tile.lostSources.subtract(["camera", "input"]) }
             tile.stream = preview ? .preview : .full
             tile.problem = nil
             if !preview, tile.controlPending { connection(of: tile)?.send(.control(on: true)) }
@@ -947,6 +956,11 @@ final class LabControlRoomModel: ObservableObject {
         router.liveHeat(of: tile.id).points(tile.heatMode, nowMs: nowMs, recordingSinceMs: tile.recorded ? takeStartHostMs : nil)
     }
 
+    /// The clicks marked over the pointer map.
+    func liveHeatClicks(_ tile: LabTile, nowMs: Int = Int((LabTakeClock.hostNow() * 1000).rounded())) -> [LabHeatPoint] {
+        router.liveHeat(of: tile.id).points(.clicks, nowMs: nowMs, recordingSinceMs: tile.recorded ? takeStartHostMs : nil)
+    }
+
     private var lastRoundTrip = Date.distantPast
     private func refreshRoundTrips() {
         guard Date().timeIntervalSince(lastRoundTrip) > 2 else { return }
@@ -995,6 +1009,14 @@ final class LabControlRoomModel: ObservableObject {
     var recordAllBlockReason: String? { recordBlockReason(tiles.map(\.id)) }
 
     var recordedTiles: [LabTile] { tiles.filter(\.recorded) }
+
+    /// True when this machine's clicks and pointer are not reaching this Mac (`LabInputRules`).
+    func inputUnavailable(_ tile: LabTile) -> Bool {
+        LabInputRules.unavailable(permission: tile.permissions?.input, lost: tile.lostSources.contains("input"))
+    }
+
+    /// Recorded machines that are sending no clicks or pointer, for the warning beside the record controls.
+    var recordedWithoutInput: [LabTile] { recordedTiles.filter { $0.isConnected && inputUnavailable($0) } }
 
     func nowMs() -> Int { clock?.ms(at: LabTakeClock.hostNow()) ?? 0 }
 
@@ -1085,7 +1107,7 @@ final class LabControlRoomModel: ObservableObject {
         // What is true at the start, so a reader of the log never has to look back: who is there, the marks on screen.
         log(LabEventRules.simple(.recordingStart, at: 0))
         for tile in recording {
-            tile.linkIsDown = false; tile.lostSources.formIntersection(["camera"])
+            tile.linkIsDown = false; tile.lostSources.formIntersection(["camera", "input"])
             if away.contains(where: { $0 === tile }) { linkDown(tile, reason: "not responding at the start, joins when back", at: 0) }
             else {
                 log(LabEventRules.device(connected: true, reason: "start of take", at: 0, device: tile.id))
@@ -1100,6 +1122,11 @@ final class LabControlRoomModel: ObservableObject {
             if tile.captured { log(LabEventRules.simple(.keyboardCaptured, at: 0, device: tile.id)) }
             if let p = tile.permissions {
                 for missing in LabPlatformCopy.missing(p, hub.family(for: tile.id)) { log(LabEventRules.simple(.permissionDenied, at: 0, device: tile.id, detail: missing.wireName)) }
+            }
+            // Known later even if nothing was ever clicked: the player says why a heatmap is empty.
+            if !away.contains(where: { $0 === tile }),
+               let input = LabInputRules.status(permission: tile.permissions?.input, lost: tile.lostSources.contains("input")) {
+                log(LabEventRules.inputState(input, at: 0, device: tile.id))
             }
             if case .ready(let e) = tile.gaze { log(LabEventRules.gaze(.gazeDone, at: 0, device: tile.id, reason: LabGazeQuality.of(errorPercent: e).rawValue)) }
         }

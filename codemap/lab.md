@@ -63,7 +63,8 @@ A second macOS app in the same repo, separate from Greenroom: the host (control 
 | `LabHeatmapRules.swift`, `LabHeatmapRender.swift`, `LabPlayerView.swift` (heatmap bar) | heatmaps (R43): modes, binning, blur, dwell weights, colour ramp, export names; the still (`AVAssetImageGenerator`), composing, PNG, `LabHeatmapData` per device |
 | `LabGazeRules.swift`, `LabGazeAnalyzer.swift` | EXPERIMENTAL gaze (R44): features, ridge model, calibration windows and events, smoothing, `gaze.json`; the Vision + AVAssetReader pass after a take |
 | `LabGazeSessionRules.swift`, `LabLiveGaze.swift` | one-click gaze: the per-machine state machine (`LabGazeFlow`), quality words, card chip, camera/face loss, live smoothing; Vision on the live camera (fit, then predict) |
-| `LabHeatLiveRules.swift`, `LabHeatOverlay.swift` | heatmaps that move: per-second buckets (player, "So far" / "Last N s"), the live buffer (recording or last 5 min), the overlay and its menu (in the machine window's bottom cluster and the player's controls row) |
+| `LabHeatLiveRules.swift`, `LabHeatOverlay.swift` | heatmaps that move: per-second buckets (player Live "So far" / "Last N s", and Whole take), the live buffer (recording or last 5 min), the overlay, the live window's menu and the player's (Off, Live, Whole take; Clicks, Pointer, Gaze) |
+| `LabHeatDataRules.swift` | whether clicks and pointer can be read (Input Monitoring), the take's `input.state`, why a map is empty, the line over the picture, point placement; tested in `Tests/LabHeatDataRulesTests.swift` (also: recorder writes a fake device's input, player at several playhead times) |
 | `LabModel.swift`, `LabDeviceHub.swift` | app state (tab, selection, arrangement, the fleet); every agent, paired machines, pairing |
 | `LabStores.swift` | `devices.json` and the session folders on disk |
 | `LabIdentity.swift` | names and folders (R4) |
@@ -143,7 +144,7 @@ func canWake(_ id: String) -> Bool
 
 ## Data flow (heatmaps, R42 to R44)
 
-Helper input log (`HelperInput`, moves throttled) → agent `input.event` → `LabRealAgent` (`.move`, click button) → `LabMediaRouter.labInput` → `LabRecorder.input` → `LabPointerSampler` → `Take N.<Device>.pointer.jsonl`, finished to `.pointer.json` at Stop (or by `LabCrashRecovery`). Player: `LabPlayerModel.refreshHeatmap` → `LabHeatmapData` (pointer file, else `events.json` clicks; `gaze.json`) → `LabHeatmapRules.grid` → `LabHeatmapRender.compose` over a still of `screen.mp4`.
+Helper input log (`HelperInput`, moves throttled; full sessions only, never a preview) → agent `input.event` → `LabRealAgent` (`.move`, click button) → `LabMediaRouter.labInput` → `LabRecorder.input` → `T.<Device>.events.json` (clicks, keys) and, through `LabPointerSampler`, `Take N.<Device>.pointer.jsonl`, finished to `.pointer.json` at Stop (or by `LabCrashRecovery`). Input events are never lines of `T.lab.json`; that log has `input.state` (on/off per machine at the start) and later `device.lost`/`connected` for `input`. Player: `LabPlayerModel.heatData` (`LabHeatmapData`: pointer file, else `events.json` clicks; `gaze.json`) → `heatPoints` → `LabPlayerHeatLayer` over the video; Export PNG draws the same points over a still. Machine with no input: notice with "Ask on X" (heatmap on or recording), warning beside the record controls.
 
 Observer pointer: `LabPointerTrackingView` (window picture and full screen while viewing; in full screen control the bar's Pointer pauses the mouse going to the tester) → `LabControlRoomModel.pointerMoved/Clicked` → `LabHostCommand.pointer` → `pointer.move|click|hide` → agent forwards → helper `PointerTrail` → `HelperOverlay` (same panel as marks, so never in the recording). While recording: `pointer.on|off|click` events and `Take N.<Device>.observer.pointer.json` → player overlay, "Observer pointer" lane and toggle. Agent 0.1.5, capability `pointer`. lab.log says `pointer on/off` (host), then `pointer sending to the device` or `pointer dropped: <why>` once per time on; `pointer on` with neither means no mouse move reached the view.
 
@@ -157,7 +158,7 @@ Tester's screen (helper): `HelperController` → `CardPresenter` (one glass card
 
 Gaze (experimental): eye button / card menu / selection bar → `LabControlRoomModel.calibrateGaze` → `feedGaze` (`LabGazeFlow`; an active gaze makes `LabStreamRules` ask for a full session) → `lookAtGaze` waits for the camera → `LabHostCommand.gazeCalibrate` → agent → helper (`HelperController.startGaze`) → `gaze.calibrated` → `LabLiveGaze.finishCalibration` → ready. Every camera frame then → `gazeFrame` → gaze dot, live heat buffer, and the running take's samples → `Take N.<Device>.gaze.json` at Stop. `LabGazeAnalyzer` reads the camera file only for a take with dots and no live samples. Gate checks: `Tests/LabLiveModelTests` (`makeLiveGaze` stands in for Vision).
 
-Live heat: `LabMediaRouter.labInput` (tester clicks and moves) and `noteGaze` → `LabLiveHeat` per device → `LabLiveHeatLayer`. Player: `LabHeatmapData.timeline` → `LabPlayerModel.overlayPoints` → `LabPlayerHeatLayer`. Observer-only; nothing is sent to the tester.
+Live heat: `LabMediaRouter.labInput` (tester clicks and moves) and `noteGaze` → `LabLiveHeat` per device → `LabLiveHeatLayer`. Paused takes leave events out of both. Player: `LabHeatmapData.timeline` → `LabPlayerModel.heatPoints`. Observer-only; nothing is sent to the tester.
 
 ## Data flow (the take's log of actions)
 

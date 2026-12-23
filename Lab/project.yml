@@ -256,6 +256,7 @@ targets:
       - path: App/LabAskRules.swift
       - path: App/LabTakeLoader.swift
       - path: App/LabPlayerComposition.swift
+      - path: App/LabPlayerModel.swift
       - path: App/LabPointerRules.swift
       - path: App/LabObserverPointerRules.swift
       - path: App/LabObserverPointer.swift
@@ -263,6 +264,7 @@ targets:
       - path: App/LabGazeRules.swift
       - path: App/LabGazeSessionRules.swift
       - path: App/LabHeatLiveRules.swift
+      - path: App/LabHeatDataRules.swift
       - path: App/LabLiveGaze.swift
       # UX: pure rules of the redesigned host (digit boxes, grid arithmetic, shortcuts, lanes, ...)
       - path: App/LabDigitBoxRules.swift

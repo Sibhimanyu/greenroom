@@ -506,7 +506,10 @@ struct LabMachineScreen: View {
         LabMachineNoticeRules.resolve(.init(machine: tile.label, secureInputActive: signals.secureInputActive,
                                             localInputDuringControl: signals.localInputDuringControl,
                                             screenLocked: facts.locked, controlledByOtherHost: facts.controlledBy,
-                                            linkLost: tile.wasConnected && !tile.isConnected))
+                                            linkLost: tile.wasConnected && !tile.isConnected,
+                                            inputUnavailable: fleet.inputUnavailable(tile), recording: tile.recorded,
+                                            inputHeatmap: tile.heatMode == .clicks || tile.heatMode == .pointer,
+                                            mac: LabPlatformCopy.isMacLike(controls.hub.family(for: tile.id))))
     }
 
     private var topNotices: some View {
@@ -515,7 +518,8 @@ struct LabMachineScreen: View {
                            stopControlWhy: tile.inControl || tile.controlPending ? nil : "You are not in control.",
                            stopControl: { fleet.setControl(false, on: tile) },
                            wakeWhy: controls.hub.canWake(tile.id) ? nil : "\(tile.label) has not told this Mac its network address.",
-                           wake: wake)
+                           wake: wake,
+                           askInput: { controls.send(.askPermission(.inputMonitoring)) })
             if fleet.isTalking(toAnyOf: [tile.id]) { LabTalkPill(fleet: fleet) }
             LabMarkPill(fleet: fleet)
             gazeNotice
@@ -658,7 +662,14 @@ struct LabMachineScreen: View {
             pictureMenu
             if tile.hasScreen || tile.stillImage != nil {
                 LabBarDivider()
-                LabHeatControl(mode: $tile.heatMode, range: nil, inCluster: true) {
+                LabHeatControl(mode: $tile.heatMode) {
+                    if fleet.inputUnavailable(tile) {
+                        Divider()
+                        Text(LabPlatformCopy.isMacLike(controls.hub.family(for: tile.id)) ? "Input Monitoring is off on \(tile.label)" : "\(tile.label) cannot read clicks and keys")
+                        if LabPlatformCopy.isMacLike(controls.hub.family(for: tile.id)) {
+                            Button("Ask on \(tile.label)") { controls.send(.askPermission(.inputMonitoring)) }
+                        }
+                    }
                     Divider()
                     Toggle("Gaze dot (Experimental)", isOn: $tile.showGazeDot).disabled(!tile.gaze.isReady)
                 }

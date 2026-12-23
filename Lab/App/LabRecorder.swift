@@ -242,6 +242,12 @@ final class LabRecorder {
         }
     }
 
+    /// True for a recorded device's event inside a pause.
+    func leavesOut(hostTime: Double, device id: String) -> Bool {
+        guard devices.contains(where: { $0.id == id }), let start = clock.start, hostTime >= start else { return false }
+        return clock.seconds(at: hostTime) == nil
+    }
+
     func input(_ e: LabInputEvent, device id: String) {
         guard let t = clock.seconds(at: e.hostTime) else { return }
         lock.lock(); defer { lock.unlock() }

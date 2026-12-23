@@ -68,6 +68,7 @@ struct LabRootView: View {
         // While something records, its clock, Pause and Stop are one group; otherwise Record all.
         if fleet.state != .idle {
             ToolbarItemGroup(placement: .primaryAction) {
+                inputWarning
                 recPill
                 Button { fleet.pauseOrResume() } label: { Label(fleet.state == .paused ? "Resume" : "Pause", systemImage: fleet.state == .paused ? "play.fill" : "pause.fill") }
                     .unavailable(because: fleet.state.isRunning ? nil : fleet.state == .starting ? "The recording is starting." : "The recording is being saved.")
@@ -108,6 +109,20 @@ struct LabRootView: View {
         GreenroomSegmented("Page", selection: $model.tab, options: LabTab.allCases, toolbar: true) { Text($0.title) }
     }
 
+    /// A recorded machine that sends no clicks or pointer: said now, while it can still be fixed.
+    @ViewBuilder private var inputWarning: some View {
+        let missing = fleet.recordedWithoutInput
+        if !missing.isEmpty {
+            let names = missing.map(\.label).formatted(.list(type: .and))
+            Button {
+                fleet.askForInput(missing)
+            } label: {
+                LabInputWarningLabel(names: names)
+            }
+            .help("\(names): clicks and pointer are not being recorded. Click to ask there for Input Monitoring.")
+        }
+    }
+
     private var recPill: some View { LabRecPill(ms: fleet.clockMs, paused: fleet.state == .paused, starting: fleet.state == .starting, plain: true) }
 
     @ViewBuilder private var undoBar: some View {
@@ -117,6 +132,20 @@ struct LabRootView: View {
                 .padding(.bottom, 16)
                 .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
         }
+    }
+}
+
+/// Beside the recording clock.
+struct LabInputWarningLabel: View {
+    let names: String
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Color.labAmber)
+            Text("No clicks from \(names)").foregroundStyle(Color.labAmberText).lineLimit(1)
+        }
+        .font(.system(size: 12, weight: .medium))
+        .padding(.horizontal, 8)
     }
 }
 

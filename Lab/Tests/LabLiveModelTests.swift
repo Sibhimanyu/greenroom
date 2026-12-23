@@ -97,6 +97,21 @@ final class LabLiveModelTests: XCTestCase {
         try await finishStopping(fleet)
     }
 
+    func testTheTakeSaysAtTheStartThatInputWasNotBeingRead() async throws {
+        let fleet = room()
+        fleet.tiles[0].link = .connected
+        fleet.tiles[0].permissions = HelperPermissions(screen: true, camera: true, mic: true, accessibility: true, input: false)
+        fleet.record(["d1"])
+        try await wait(for: .recording, in: fleet)
+        XCTAssertEqual(fleet.recordedWithoutInput.map(\.id), ["d1"])
+        let take = LabTakeFiles.takeURL(name: try XCTUnwrap(fleet.takeName), in: try XCTUnwrap(fleet.folder))
+        fleet.stop()
+        try await finishStopping(fleet)
+        let events = LabEventStore.load(for: take)
+        XCTAssertEqual(events.first { $0.kind == .inputState }?.payload.status, "off")
+        XCTAssertTrue(LabInputRules.wasOff(events, device: "d1"))
+    }
+
     private func finishStopping(_ fleet: LabControlRoomModel) async throws {
         let end = Date().addingTimeInterval(60)
         while fleet.state != .idle, Date() < end { try await Task.sleep(nanoseconds: 50_000_000) }

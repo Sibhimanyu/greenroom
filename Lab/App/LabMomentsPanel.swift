@@ -179,24 +179,30 @@ struct LabWatchPanel: View {
     private var heatmaps: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                GreenroomSegmented("Heatmap", selection: $player.heatMode, options: LabHeatmapMode.allCases) { mode in
+                GreenroomSegmented("Heatmap", selection: $player.heatMode, options: LabPlayerHeatMode.allCases) { mode in
                     Text(mode.title)
                 }
-                if player.heatMode.isExperimental { ExperimentalTag() }
                 if player.heatMode == .off {
-                    Text("Pick Clicks, Pointer or Gaze for one picture of the whole take. For a map that follows the video, use Heatmap under the picture.")
-                        .font(.system(size: 12)).foregroundStyle(.secondary)
+                    Text("Live builds the map as the video plays. Whole take shows everything at once. Both are drawn over the video.")
+                        .font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 } else {
-                    if player.heatmapBusy { ProgressView().controlSize(.small) }
-                    if let note = player.heatmap?.note, player.heatMode == .gaze {
+                    GreenroomSegmented("Show", selection: $player.heatSource, options: [LabHeatmapMode.clicks, .pointer, .gaze]) { Text($0.title) }
+                    if player.heatSource.isExperimental { ExperimentalTag() }
+                    if let why = player.heatNoData {
+                        Label(why, systemImage: "exclamationmark.triangle")
+                            .font(.system(size: 12)).foregroundStyle(Color.labAmberText).fixedSize(horizontal: false, vertical: true)
+                    } else if player.heatData != nil {
+                        Text(player.heatBadge).font(.system(size: 12)).monospacedDigit().foregroundStyle(.secondary)
+                    }
+                    if let note = player.gazeNote, player.heatNoData == nil {
                         Label(note.text, systemImage: note.isWarning ? "exclamationmark.triangle" : "info.circle")
                             .font(.system(size: 12)).foregroundStyle(note.isWarning ? Color.labAmberText : Color.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     if let error = player.heatmapError { Text(error).font(.system(size: 12)).foregroundStyle(Color.labAmberText) }
                     Button("Export PNG\u{2026}") { player.exportHeatmap() }
-                        .unavailable(because: player.heatmap?.image == nil ? "There is no map to save yet." : nil)
-                        .help(player.heatMode.isExperimental ? "Saves the picture with \"Experimental\" in its name and caption" : "Saves the picture as a PNG")
+                        .unavailable(because: player.canExportHeatmap ? nil : "There is no map to save yet.")
+                        .help(player.heatSource.isExperimental ? "Saves the picture with \"Experimental\" in its name and caption" : "Saves the picture as a PNG")
                 }
             }
             .padding(16).frame(maxWidth: .infinity, alignment: .leading)

@@ -8,6 +8,11 @@ import SwiftUI
 
 /// One glass line per notice, at the top of the picture.
 struct LabNoticeStrip: View {
+    private static func machine(_ notice: LabMachineNotice) -> String {
+        if case let .noInput(m, _, _, _) = notice { return m }
+        return ""
+    }
+
     let notices: [LabMachineNotice]
     /// nil: the tester can be released now.
     let stopControlWhy: String?
@@ -15,6 +20,7 @@ struct LabNoticeStrip: View {
     /// nil: this Mac has the address to wake it with.
     let wakeWhy: String?
     let wake: () -> Void
+    var askInput: () -> Void = {}
 
     var body: some View {
         ForEach(notices) { notice in
@@ -31,6 +37,7 @@ struct LabNoticeStrip: View {
                     case .wake: Button("Wake", action: wake).controlSize(.small).help(wakeWhy ?? "Send a wake signal")
                     // Only while there is control to stop.
                     case .stopControl: if stopControlWhy == nil { Button("Stop control", action: stopControl).controlSize(.small) }
+                    case .askInput: Button("Ask on \(Self.machine(notice))", action: askInput).controlSize(.small).help("Show the permission prompt on their Mac")
                     }
                 }
             }

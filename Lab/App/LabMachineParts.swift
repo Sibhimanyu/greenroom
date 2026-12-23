@@ -134,11 +134,11 @@ struct LabUpdateRow: View {
 
 /// First run, and from Help: three numbered steps in a narrow column.
 struct LabSetupGuide: View {
-    static let installCommand = "curl -fsSL https://sibhimanyu.github.io/greenroom/lab/install.sh | sudo sh"
     static let instructions = URL(string: "https://sibhimanyu.github.io/greenroom/lab/")!
 
     /// Off where the page already has a title of its own (the empty grid).
     var showsTitle = true
+    @State private var system = LabInstallSystem.macLinux
 
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
@@ -153,12 +153,13 @@ struct LabSetupGuide: View {
                 }
             }
             step(1, "Install on each lab laptop") {
-                body_("Open Terminal on the laptop, run this and type the admin password:")
-                LabMonoField(text: Self.installCommand, copyHelp: "Copy the install command")
+                LabInstallSwitch(system: $system)
+                body_(system.installStep)
+                LabMonoField(text: system.command, copyHelp: "Copy the install command")
             }
-            step(2, "On that laptop, click Allow all") {
-                body_("A set-up window opens by itself and asks for each permission macOS needs.")
-                LabTesterPreview()
+            step(2, system.allowTitle) {
+                body_(system.allowWords)
+                if system == .macLinux { LabTesterPreview() }
             }
             step(3, "Come back here and press Pair") {
                 body_("Press Add machine, then Pair next to it, and type the code its window shows.")
@@ -182,6 +183,16 @@ struct LabSetupGuide: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Step \(n): \(title)")
+    }
+}
+
+/// Which command to show: a Mac (and Linux) or a Windows PC.
+struct LabInstallSwitch: View {
+    @Binding var system: LabInstallSystem
+
+    var body: some View {
+        GreenroomSegmented("Tester computer", selection: $system, options: LabInstallSystem.allCases) { Text($0.title) }
+            .fixedSize()
     }
 }
 

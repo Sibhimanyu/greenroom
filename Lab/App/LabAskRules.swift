@@ -10,11 +10,11 @@ enum LabAskRules {
     static func title(machine: String) -> String { "Ask on \(machine)" }
 
     /// What happened, for the toast.
-    static func words(_ result: CommandOutcome, permission: SetupPermission, name: String) -> String {
+    static func words(_ result: CommandOutcome, permission: SetupPermission, name: String, family: LabOSFamily = .mac) -> String {
         guard result.ok else { return result.reason ?? "Could not ask on \(name) for \(permission.name)." }
         switch result.text {
         case "allowed": return "\(permission.name) is already allowed on \(name)."
-        case "prompted": return "macOS is asking for \(permission.name) on \(name)."
+        case "prompted": return "\(LabPlatformCopy.asker(family)) is asking for \(permission.name) on \(name)."
         default: return "\(name) now shows a card asking for \(permission.name)."
         }
     }

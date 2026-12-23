@@ -166,8 +166,17 @@ final class LabDeviceHub: ObservableObject {
 
     // MARK: Permissions on the device
 
+    /// What the machine runs, from what it says now, else what it last said.
+    func family(for id: String) -> LabOSFamily { deviceLabel(for: id).family }
+
     /// "Needs permission on this Mac: ...", nil when nothing is missing or the device has not said.
-    func permissionNotice(for id: String) -> String? { SetupRules.hostNotice(statuses[id]?.permissions) }
+    func permissionNotice(for id: String) -> String? { LabPlatformCopy.hostNotice(statuses[id]?.permissions, family(for: id)) }
+
+    /// The permissions this machine lacks and its system has.
+    func missingPermissions(for id: String) -> [SetupPermission] { LabPlatformCopy.missing(statuses[id]?.permissions, family(for: id)) }
+
+    /// Whether the menus leave this command out for the machine (`LabPlatformCopy.hides`).
+    func hides(_ command: LabCommand, on id: String) -> Bool { LabPlatformCopy.hides(command, family(for: id), capabilities(for: id)) }
 
     func showSetupBlockReason(for id: String) -> String? {
         LabDeviceRules.showSetupBlockReason(name: paired.first { $0.id == id }?.name ?? "That device",
@@ -278,6 +287,7 @@ final class LabDeviceHub: ObservableObject {
     }
 
     func run(_ command: LabCommand, on id: String, progress: (@MainActor (LabTestProgress) -> Void)? = nil) async -> LabCommandResult {
+        let command = LabPlatformCopy.adapted(command, family(for: id), capabilities(for: id))
         let answered = commandLog?(command, id)
         guard let device = commandingOverride?(id) ?? (connection(for: id) as? LabCommanding) else {
             let result = LabCommandResult.failure(command.name, code: "not_connected", reason: "That device is no longer paired.")

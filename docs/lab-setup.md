@@ -96,6 +96,26 @@ The helper needs these, and its set-up window asks for each. Camera and Micropho
 - As Apple documents PPPC (check your MDM and macOS version; none of this has been tried with this helper): Accessibility can be pre-approved for a signed app; Camera, Microphone and Screen Recording cannot be silently allowed, only denied, or (Screen Recording) left for a standard user to approve themselves. Plan on one hands-on visit per tester Mac for those prompts.
 - No notarisation has been done. A Gatekeeper-blocked helper will not start.
 
+### Windows PCs
+
+A Windows 10 or 11 PC joins the lab the same way: same app, same pairing, same cards. The Windows agent is new and has not been tried on a real PC yet.
+
+**Install.** Open PowerShell **as administrator** on the PC and run:
+
+```powershell
+irm https://sibhimanyu.github.io/greenroom/lab/install.ps1 | iex
+```
+
+The same command is on the **Windows** tab of **+ Add machine**. It puts `grlab.exe` in `C:\Program Files\Greenroom Lab\` (added to the PATH) and sets it up as a Windows service that starts with the PC. The service starts the session helper (`grlab-helper.exe`) for whoever is signed in. Its identity and pairings are kept in `C:\ProgramData\Greenroom Lab`. Then pair it (section 4).
+
+**Camera and microphone.** Windows has no Screen Recording, Accessibility or Input Monitoring switches. Only the privacy switches for camera and microphone can be off: Settings > Privacy & security > Camera (and Microphone), with access on for desktop apps too. The card says "Camera is blocked in Windows privacy settings" when it is.
+
+**What is different in Greenroom Lab.** While you control a PC, ⌘ is sent as Ctrl. The keys menu has Windows chords (Alt+Tab, Ctrl+Esc, Ctrl+Shift+Esc, Alt+F4). Controls the PC does not have (Do Not Disturb, hiding desktop icons, and so on) are not shown.
+
+**Update.** The same as a Mac: **Update available** on the card, then **Update**.
+
+**Uninstall.** In PowerShell as administrator: `grlab uninstall` (`grlab uninstall --purge` also forgets the identity and pairings).
+
 ## 4. Pairing
 
 1. On the tester Mac the agent is already running and announcing itself, and the set-up window is on "Now pair this Mac". On the control room: **+ Add machine**. The tester Mac appears under Nearby machines with a **Pair** button ("Setting up permissions…" until the required ones are allowed; pairing works either way). The window on the tester Mac may still say "Devices"; use **+ Add machine**.
@@ -147,7 +167,7 @@ Controls marked "Needs agent 0.1.4" are faded because no agent has them yet. Net
 - The helper's real devices: ScreenCaptureKit, the camera, the microphone, the overlay window, the event tap, CGEvent injection, speaker playback; and all the permission prompts. Also the helper as a LaunchAgent, Gatekeeper, notarisation, multi-display.
 - Reconnect timing across a real cable pull; a host Mac sleeping mid-session.
 - The control-room UI by eye (the app was never launched for this work): the Machines grid, the machine windows, the take-control capture view, the Pair sheet with a real device.
-- Windows and Linux agents (not written).
+- The Windows agent on a real PC (the Windows section above). A Linux agent is not written.
 - MDM/PPPC deployment of the helper.
 
 ## Experimental: gaze heatmap

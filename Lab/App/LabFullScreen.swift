@@ -287,10 +287,12 @@ final class LabFullScreenView: NSView {
         case true?:
             say(nil)
             capture.startCapture()
+            var words = [tile?.controlHint].compactMap { $0 }
             if !UserDefaults.standard.bool(forKey: Self.hintShownKey) {
                 UserDefaults.standard.set(true, forKey: Self.hintShownKey)
-                sayBriefly(LabEscapeHold.firstTimeHint)
+                words.append(LabEscapeHold.firstTimeHint)
             }
+            if !words.isEmpty { sayBriefly(words.joined(separator: ". ")) }
         case false?:
             capture.releaseCapture()
             window?.makeFirstResponder(capture)
@@ -301,7 +303,7 @@ final class LabFullScreenView: NSView {
         // Refused: their reason, which the machine window would show.
         if old == .asking, next == .view, let model, let tile {
             if let notice = model.notice, notice != noticeBefore { sayBriefly(notice) }
-            else if let denied = tile.deniedPermission { sayBriefly("\(denied.name) is off on \(tile.label).") }
+            else if let denied = tile.deniedPermission { sayBriefly(LabPlatformCopy.refused(denied, model.family(of: tile), machine: tile.label)) }
         }
         needsLayout = true
         // The bar's buttons differ by mode, and so does its width.

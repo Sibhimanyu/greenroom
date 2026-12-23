@@ -53,7 +53,7 @@ struct LabTimelineView: View {
             VStack(alignment: .trailing, spacing: Self.spacing) {
                 Color.clear.frame(height: Self.rulerHeight)
                 ForEach(lanes, id: \.self) { lane in
-                    Text(lane.rawValue).font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary).lineLimit(1)
+                    Text(lane == .sound ? LabPlatformCopy.soundLane(player.selectedFamily) : lane.rawValue).font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary).lineLimit(1)
                         .frame(height: Self.laneHeight)
                 }
             }

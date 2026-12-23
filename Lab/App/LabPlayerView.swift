@@ -194,7 +194,7 @@ struct LabWatchView: View {
         let allOff = !player.hearTester && !player.hearMacSound && !player.hearControlRoom
         return chipMenu(compact ? nil : "Sound", allOff ? "speaker.slash" : "speaker.wave.2", help: "Which sounds you hear") {
             soundToggle("Tester\u{2019}s voice", $player.hearTester, missing: device?.micFile == nil)
-            soundToggle("Sound from their Mac", $player.hearMacSound, missing: device?.soundFile == nil)
+            soundToggle(LabPlatformCopy.soundToggle(player.selectedFamily), $player.hearMacSound, missing: device?.soundFile == nil)
             soundToggle("Control room", $player.hearControlRoom, missing: player.contents.controlRoomVoice == nil)
         }
     }

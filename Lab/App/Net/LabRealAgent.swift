@@ -76,6 +76,8 @@ final class LabRealAgent: LabAgentConnection, LabCommanding, @unchecked Sendable
     private var updateGeneration = 0
     private var control: LabTLSChannel?
     private var hello: LabHello?
+    /// What the agent's `hello` says it runs, for the words about it (`LabPlatformCopy`).
+    private var osFamily: LabOSFamily { LabDeviceLabelRules.family(os: hello?.os) }
     private var lastFatal: (code: String, message: String)?
     private var attempt = 0
     private var reconnect: DispatchWorkItem?
@@ -749,8 +751,8 @@ final class LabRealAgent: LabAgentConnection, LabCommanding, @unchecked Sendable
         case .controlDenied(let id, let reason):
             guard id == controlID else { return }
             controlID = nil; controlActive = false
-            sink?.labSignal(.controlDenied(LabAgentWords.controlDenied(reason: reason, name: name),
-                                           missing: reason == "accessibility_not_granted" ? .accessibility : nil), device: deviceID)
+            sink?.labSignal(.controlDenied(LabAgentWords.controlDenied(reason: reason, name: name, family: osFamily),
+                                           missing: reason == "accessibility_not_granted" && LabPlatformCopy.isMacLike(osFamily) ? .accessibility : nil), device: deviceID)
         case let .inputEvent(t, kind, x, y, button, key, down, modifiers):
             let hostTime = clock.hostSeconds(forAgentUs: t) ?? LabTakeClock.hostNow()
             switch kind {
@@ -785,7 +787,7 @@ final class LabRealAgent: LabAgentConnection, LabCommanding, @unchecked Sendable
             if resuming { sink?.labSignal(.interrupted(name: device, code: code), device: deviceID); break }
             if LabSourceRules.isBenign(source: device, reason: reason) { break }
             if device == "helper" { hello?.helperConnected = false }
-            sink?.labSignal(.source(name: device, connected: false, detail: LabAgentWords.sourceLost(device: device, reason: reason, name: name)), device: deviceID)
+            sink?.labSignal(.source(name: device, connected: false, detail: LabAgentWords.sourceLost(device: device, reason: reason, name: name, family: osFamily)), device: deviceID)
         default: break
         }
     }
@@ -844,7 +846,7 @@ final class LabRealAgent: LabAgentConnection, LabCommanding, @unchecked Sendable
             case .audio(let cfg): log("stream \(stream) audio config"); if stream == "mic" { feed.mic.configure(cfg) } else if stream == "sound" { feed.sound.configure(cfg) }
             case .audioOff(let why):
                 log("stream \(stream) audio off: \(why)")
-                if stream == "mic" || stream == "sound", !LabSourceRules.isBenign(source: stream, reason: why) { sink?.labSignal(.source(name: stream, connected: false, detail: LabAgentWords.sourceLost(device: stream, reason: why, name: deviceName)), device: deviceID) }
+                if stream == "mic" || stream == "sound", !LabSourceRules.isBenign(source: stream, reason: why) { sink?.labSignal(.source(name: stream, connected: false, detail: LabAgentWords.sourceLost(device: stream, reason: why, name: deviceName, family: osFamily)), device: deviceID) }
             default: if stream == "talk" { log("talk stream said: \(text.prefix(200))") }
             }
         case .binary(let data):

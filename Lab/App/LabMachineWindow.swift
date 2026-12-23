@@ -117,8 +117,12 @@ private struct LabMachineContent: View {
                 focused = true
                 takeRequest()
             }
-            .onDisappear { fleet.windowClosed(tile.id) }
-            .onChange(of: window) { _, _ in registerTalkKey() }
+            // Only the window really closing counts (LabWindowReader's willClose above). SwiftUI also runs onDisappear
+            // when the content is rebuilt with the window still up, which used to stop the picture of an open window.
+            .onChange(of: window) { _, new in
+                if new != nil { fleet.windowOpened(tile.id) }
+                registerTalkKey()
+            }
             .onChange(of: hub.info(for: tile.id)) { _, _ in controls.reported() }
             .onChange(of: showInspector) { _, shown in if shown { Task { await controls.refreshApps() } } }
             .onChange(of: fleet.controlRequests[tile.id]) { _, _ in takeRequest() }

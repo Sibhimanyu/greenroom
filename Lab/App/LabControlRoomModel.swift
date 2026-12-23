@@ -464,7 +464,7 @@ final class LabControlRoomModel: ObservableObject {
     }
 
     func windowOpened(_ id: String) {
-        openWindows.insert(id)
+        guard openWindows.insert(id).inserted else { return }
         applyStreams()
     }
 

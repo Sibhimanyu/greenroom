@@ -91,6 +91,7 @@ final class LabDeviceHub: ObservableObject {
         if next != statuses { statuses = next }
         noteSeen()
         noteAddresses()
+        noteHardware()
         noteVersions()
     }
 
@@ -110,6 +111,31 @@ final class LabDeviceHub: ObservableObject {
             paired[i].mac = mac; changed = true
         }
         if changed { store.save(paired) }
+    }
+
+    private func noteHardware() {
+        var changed = false
+        for (i, device) in paired.enumerated() {
+            var next = device
+            if let os = statuses[device.id]?.system, !os.isEmpty { next.os = os }
+            if let info = statuses[device.id]?.info {
+                next.modelName = info.modelName ?? next.modelName
+                next.chip = info.chip ?? next.chip
+                next.osVersion = info.osVersion ?? next.osVersion
+            }
+            if next != device { paired[i] = next; changed = true }
+        }
+        if changed { store.save(paired) }
+    }
+
+    /// The OS glyph and short label of a paired machine: what it says now, else what it last said.
+    func deviceLabel(for id: String, model: String? = nil) -> LabDeviceLabel {
+        let status = statuses[id], device = paired.first { $0.id == id }
+        let system = status?.system ?? ""
+        return LabDeviceLabelRules.label(os: system.isEmpty ? device?.os : system,
+                                         modelName: status?.info?.modelName ?? model ?? device?.modelName,
+                                         chip: status?.info?.chip ?? device?.chip,
+                                         osVersion: status?.info?.osVersion ?? device?.osVersion)
     }
 
     private func noteVersions() {

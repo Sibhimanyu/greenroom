@@ -20,16 +20,25 @@ struct LabInspector: View {
         let displays = LabMachineInfoRules.displays(info?.displays)
         let needsUpdate = LabInspectorRules.needsUpdate(connected: tile.isConnected, linked: status?.linked == true,
                                                         canListApps: model.hub.capabilities(for: tile.id).supports(.listApps))
+        let device = model.hub.deviceLabel(for: tile.id, model: facts.model)
+        let stored = model.hub.paired.first { $0.id == tile.id }
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 if !tile.isConnected { quiet("\(tile.label) is not connected. This is what it last said.") }
                 if needsUpdate { updateCard }
-                factSection(title: "System", [
-                    Fact("Model", facts.model),
-                    Fact("Chip and memory", LabMachineInfoRules.chipLine(chip: info?.chip, memoryBytes: info?.memoryBytes)),
-                    Fact("System", info?.osVersion.map { "macOS \($0)" } ?? (status?.system.isEmpty == false ? status?.system : nil)),
-                    Fact("Disk free", LabMachineInfoRules.diskLine(free: info?.diskFreeBytes, total: info?.diskTotalBytes)),
-                ])
+                section("System") {
+                    HStack(spacing: 4) {
+                        LabOSGlyph(family: device.family).foregroundStyle(.secondary)
+                        Text(device.short).font(.system(size: 12, weight: .semibold)).fixedSize(horizontal: false, vertical: true)
+                    }
+                    rows([
+                        Fact("Model", facts.model ?? stored?.modelName),
+                        Fact("Chip and memory", LabMachineInfoRules.chipLine(chip: info?.chip ?? stored?.chip, memoryBytes: info?.memoryBytes)),
+                        Fact("System", LabDeviceLabelRules.systemLine(system: status?.system ?? stored?.os ?? "",
+                                                                      osVersion: info?.osVersion ?? stored?.osVersion)),
+                        Fact("Disk free", LabMachineInfoRules.diskLine(free: info?.diskFreeBytes, total: info?.diskTotalBytes)),
+                    ])
+                }
                 factSection(title: "Power and network", [
                     Fact("Battery", LabMachineInfoRules.batteryLine(percent: facts.batteryPercent, charging: info?.charging, onAC: info?.onAC)),
                     Fact("Wi-Fi", tile.silentSeconds != nil ? nil : LabMachineInfoRules.wifiLine(info?.wifi) ?? facts.wifi?.capitalized),
@@ -165,10 +174,11 @@ struct LabInspector: View {
 
     /// A section of the reported facts; nothing reported, no section.
     @ViewBuilder private func factSection(title: String, _ all: [Fact]) -> some View {
-        let known = all.filter { $0.value != nil }
-        if !known.isEmpty {
-            section(title) { ForEach(known, id: \.title) { row($0.title, $0.value ?? "", mono: $0.mono) } }
-        }
+        if all.contains(where: { $0.value != nil }) { section(title) { rows(all) } }
+    }
+
+    private func rows(_ all: [Fact]) -> some View {
+        ForEach(all.filter { $0.value != nil }, id: \.title) { row($0.title, $0.value ?? "", mono: $0.mono) }
     }
 
     private func row(_ title: String, _ value: String, mono: Bool = false) -> some View {

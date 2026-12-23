@@ -269,6 +269,7 @@ targets:
       - path: App/LabLiveRules.swift
       - path: App/LabCursorRules.swift
       - path: App/LabMachineRules.swift
+      - path: App/LabDeviceLabelRules.swift
       - path: App/LabActionRules.swift
       - path: App/LabPresets.swift
       - path: App/LabDragSelectRules.swift

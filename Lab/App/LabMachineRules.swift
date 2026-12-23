@@ -172,10 +172,6 @@ enum LabMachineText {
         return parts.joined(separator: " \u{00B7} ")
     }
 
-    /// The line under the name: model or system, room, and a waiting update when the state word says something else.
-    static func modelLine(model: String?, system: String, room: String?) -> String {
-        [model ?? (system.isEmpty ? nil : system), room].compactMap { $0 }.joined(separator: " \u{00B7} ")
-    }
 }
 
 // MARK: Streaming

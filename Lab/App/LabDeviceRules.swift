@@ -21,6 +21,11 @@ struct LabPairedDevice: Codable, Equatable, Identifiable {
     var mac: String? = nil
     /// The agent version it last said hello with.
     var agentVersion: String? = nil
+    /// What it last said it is (`hello` and `device.info`), so its card says so while it is away.
+    var os: String? = nil
+    var modelName: String? = nil
+    var chip: String? = nil
+    var osVersion: String? = nil
 }
 
 /// What a device last said about itself (the agent's status report).

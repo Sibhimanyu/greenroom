@@ -669,9 +669,9 @@ struct LabMachineCard: View {
     // MARK: Words
 
     private func meta(_ state: LabMachineState) -> some View {
-        let status = hub.statuses[tile.id]
-        var model = LabMachineText.modelLine(model: tile.facts.model, system: status?.system ?? "", room: self.model.arrangement.rooms[tile.id])
-        if state != .updateAvailable, case .available = hub.updateDisplay(for: tile.id) { model += model.isEmpty ? "Update ready" : " \u{00B7} Update ready" }
+        let device = hub.deviceLabel(for: tile.id, model: tile.facts.model)
+        var update = false
+        if state != .updateAvailable, case .available = hub.updateDisplay(for: tile.id) { update = true }
         let line = LabMachineText.statusLine(facts: tile.facts, roundTripMs: tile.roundTripMs,
                                              offlineWords: state == .offline ? self.model.lastSeenWords(tile) : nil,
                                              silent: tile.silentSeconds != nil)
@@ -707,7 +707,7 @@ struct LabMachineCard: View {
             }
             // The facts start under the name, not under the dot.
             VStack(alignment: .leading, spacing: 4) {
-            Text(model.isEmpty ? " " : model).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
+            modelRow(device, room: self.model.arrangement.rooms[tile.id], update: update)
             Text(line.isEmpty ? " " : line.capitalizedFirst).font(.system(size: 11, design: .monospaced)).foregroundStyle(.secondary).lineLimit(1).help(line)
             if case .updating = hub.updateDisplay(for: tile.id) {
                 LabUpdateRow(display: hub.updateDisplay(for: tile.id), deviceName: tile.label, compact: true)
@@ -719,6 +719,31 @@ struct LabMachineCard: View {
         }
         .padding(.horizontal, 4).padding(.bottom, 2)
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// The OS mark, the model and the room, with a waiting update in words where they fit and as a mark where they do not.
+    /// A small card with no room for model and room keeps the room: the OS mark still says what it is.
+    private func modelRow(_ device: LabDeviceLabel, room: String?, update: Bool) -> some View {
+        let full = [device.short, room].compactMap { $0 }.joined(separator: " \u{00B7} ")
+        let words = update ? full + " \u{00B7} Update ready" : full
+        let short = model.arrangement.size == .small ? room ?? full : full
+        return HStack(spacing: 4) {
+            LabOSGlyph(family: device.family)
+            ViewThatFits(in: .horizontal) {
+                Text(words).lineLimit(1).fixedSize()
+                updateMarked(full, update).fixedSize()
+                updateMarked(short, update)
+            }
+        }
+        .font(.system(size: 11)).foregroundStyle(.secondary)
+        .help(words)
+    }
+
+    private func updateMarked(_ text: String, _ update: Bool) -> some View {
+        HStack(spacing: 4) {
+            Text(text).lineLimit(1)
+            if update { Image(systemName: "arrow.down.circle").accessibilityLabel("Update ready") }
+        }
     }
 
     private var hub: LabDeviceHub { model.hub }

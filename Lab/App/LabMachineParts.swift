@@ -29,6 +29,36 @@ struct LabStatusWord: View {
     }
 }
 
+// MARK: The operating system
+
+/// The small mark before a machine's model. Takes the text's colour.
+struct LabOSGlyph: View {
+    let family: LabOSFamily
+
+    var body: some View {
+        Group {
+            switch family {
+            case .mac: symbol("apple.logo")
+            case .linux: symbol("terminal")
+            case .unknown: symbol("desktopcomputer")
+            case .windows:
+                // Four plain panes, not the coloured logo.
+                VStack(spacing: 1) {
+                    ForEach(0..<2, id: \.self) { _ in
+                        HStack(spacing: 1) { ForEach(0..<2, id: \.self) { _ in Rectangle().frame(width: 3.5, height: 3.5) } }
+                    }
+                }
+            }
+        }
+        .frame(width: 12, height: 12)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(family.name)
+        .help(family.name)
+    }
+
+    private func symbol(_ name: String) -> some View { Image(systemName: name).font(.system(size: 10, weight: .medium)) }
+}
+
 // MARK: Permissions on the device
 
 /// What is off on the device, in amber, and the button that opens its set-up window there.

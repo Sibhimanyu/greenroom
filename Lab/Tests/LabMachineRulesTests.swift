@@ -44,9 +44,6 @@ final class LabMachineRulesTests: XCTestCase {
         XCTAssertEqual(LabMachineText.statusLine(facts: .init(batteryPercent: 82, wifi: "good"), roundTripMs: 38, offlineWords: nil),
                        "82% \u{00B7} Wi-Fi good \u{00B7} 38 ms")
         XCTAssertEqual(LabMachineText.statusLine(facts: .init(batteryPercent: 82), roundTripMs: 38, offlineWords: "last seen 2 h ago"), "last seen 2 h ago")
-        XCTAssertEqual(LabMachineText.modelLine(model: nil, system: "macOS", room: "Room A"), "macOS \u{00B7} Room A")
-        XCTAssertEqual(LabMachineText.modelLine(model: "MacBook Air", system: "macOS", room: nil), "MacBook Air")
-        XCTAssertEqual(LabMachineText.modelLine(model: nil, system: "", room: nil), "")
     }
 
     func testFactsComeFromDeviceInfo() {

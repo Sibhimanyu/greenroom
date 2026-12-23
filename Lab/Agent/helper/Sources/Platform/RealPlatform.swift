@@ -12,7 +12,7 @@ import Foundation
 final class RealPlatform: HelperPlatform {
     let permissionSetup = HelperSetupCoordinator()
     var setup: PermissionSetup { permissionSetup }
-    var helperVersion: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.10" }
+    var helperVersion: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.11" }
 
     let machine: MachineControls = RealMachine()
     var selectedDisplayID: UInt32?

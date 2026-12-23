@@ -4324,6 +4324,7 @@ final class CoordinatorController: ObservableObject {
             customUIGridTask = nil
             zoomChatClient.onParticipantCountChanged = nil
         }
+        if byPerson, let window = ParticipantGridWindowController.frameInScreen { MeetingControlBarController.follow(window: window) }
         ParticipantGridWindowController.close()
         MeetingSurfaceOwner.send(MeetingSurface.closePlan(byPerson: byPerson, facts: MeetingSurface.Facts()).event)
     }

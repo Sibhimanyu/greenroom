@@ -196,6 +196,31 @@ final class MeetingBarPlacementTests: XCTestCase {
         XCTAssertEqual(m.width, (pill.width + puck.width) / 2)
     }
 
+    // MARK: Between displays (R22)
+
+    func testTheBarFollowsTheWindowToItsDisplay() {
+        let laptop = CGRect(x: 0, y: 0, width: 1512, height: 949), big = CGRect(x: 1512, y: 133, width: 1920, height: 1050)
+        let bar = P.defaultFrame(size: pill, in: laptop)
+        let window = CGRect(x: 1800, y: 300, width: 1000, height: 700)
+        let there = P.follow(bar: bar, window: window, areas: [laptop, big])
+        XCTAssertEqual(there?.midX ?? 0, big.midX, accuracy: 1)
+        XCTAssertEqual(there?.minY, big.minY + P.edgeMargin, "docked at the bottom there too")
+        XCTAssertNil(P.follow(bar: bar, window: CGRect(x: 100, y: 100, width: 800, height: 600), areas: [laptop, big]))
+        XCTAssertEqual(P.follow(bar: there!, window: CGRect(x: 100, y: 100, width: 800, height: 600), areas: [laptop, big])?.midX ?? 0,
+                       laptop.midX, accuracy: 1)
+    }
+
+    func testAWindowOnADisplayThatIsGoneIsNotReachable() {
+        let laptop = CGRect(x: 0, y: 0, width: 1512, height: 949)
+        let window = CGRect(x: 1800, y: 300, width: 1700, height: 700)
+        XCTAssertFalse(P.isReachable(window, areas: [laptop]))
+        XCTAssertFalse(P.isReachable(CGRect(x: 1500, y: 100, width: 800, height: 600), areas: [laptop]), "a sliver")
+        XCTAssertTrue(P.isReachable(CGRect(x: 1000, y: 100, width: 800, height: 600), areas: [laptop]))
+        let back = P.centred(window, in: laptop)
+        XCTAssertEqual(back.width, laptop.width)
+        XCTAssertTrue(laptop.contains(back))
+    }
+
     // MARK: Notes bar's remembered spot (per display)
 
 

@@ -491,12 +491,52 @@ enum ParticipantGridWindowController {
         if !takingYouThere, !MeetingSurfaceOwner.layoutMayRaiseWindow { return }
         userHidden = false
         guard let panel else { return }
+        if takingYouThere {
+            // Its display went away or changed while it was hidden: it opens where the Bar is (R22).
+            if !MeetingBarPlacement.isReachable(panel.frame, areas: NSScreen.screens.map(\.visibleFrame)) { bringToBar(panel) }
+            confirmShown()
+        }
         if takingYouThere, isElsewhere {
             panel.comeToThisDesktop(settledBehavior: [.managed, .fullScreenAuxiliary])
             return
         }
         if panel.isMiniaturized { panel.deminiaturize(nil) }
         panel.orderFrontRegardless()
+    }
+
+    /// The person asked for the window: a moment later it must be in sight. One that came up on a
+    /// desktop not in view, or wholly covered, comes to the Bar's display; if even that fails, the
+    /// report brings the Bar back. Never neither (R22).
+    private static func confirmShown() {
+        shownCheck?.cancel()
+        let check = DispatchWorkItem {
+            MainActor.assumeIsolated {
+                guard let panel, !userHidden, !panel.isMiniaturized, MeetingSurfaceOwner.isLive,
+                      !MeetingControlBarController.morphRunning else { return }
+                let facts = windowFacts
+                if facts.covered || facts.elsewhere || !panel.isVisible {
+                    log?("Meeting window: not in sight after it was opened (\(facts.elsewhere ? "on another desktop" : "covered"), at "
+                        + "\(StrandedWindowRule.describe(panel.frame))); bringing it to where the Bar is.")
+                    bringToBar(panel)
+                    panel.comeToThisDesktop(settledBehavior: [.managed, .fullScreenAuxiliary])
+                }
+                MeetingSurfaceOwner.syncWindowFacts()
+            }
+        }
+        shownCheck = check
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.7, execute: check)
+    }
+    private static var shownCheck: DispatchWorkItem?
+
+    /// Onto the Bar's display, unless enough of it is there already.
+    private static func bringToBar(_ panel: NSWindow) {
+        let areas = NSScreen.screens.map(\.visibleFrame)
+        let bar = MeetingControlBarController.currentFrame.flatMap { MeetingBarPlacement.area(for: $0, in: areas) }
+        guard let area = bar ?? NSScreen.main?.visibleFrame,
+              !MeetingBarPlacement.isReachable(panel.frame, areas: [area]) else { return }
+        let old = panel.frame
+        panel.setFrame(MeetingBarPlacement.centred(old, in: area), display: true)
+        log?("Meeting window: moved from \(StrandedWindowRule.describe(old)) to \(StrandedWindowRule.describe(panel.frame)).")
     }
 
     /// The safety check's correction: a window that should be up but was ordered

@@ -76,6 +76,39 @@ enum MeetingBarPlacement {
         return clamp(snap(frame, to: area), to: area)
     }
 
+    // MARK: Between displays (docs/specs/meeting-surface.md R22)
+
+    /// Where the bar goes when the Meeting window shrinks on another display: the same place
+    /// on the window's display. Nil when they already share one.
+    static func follow(bar: CGRect, window: CGRect, areas: [CGRect]) -> CGRect? {
+        guard let to = area(for: window, in: areas), let from = area(for: bar, in: areas), to != from else { return nil }
+        func place(_ v: CGFloat, _ fromLow: CGFloat, _ fromRoom: CGFloat, _ toLow: CGFloat, _ toRoom: CGFloat) -> CGFloat {
+            let share = fromRoom > 0 ? min(1, max(0, (v - fromLow) / fromRoom)) : 0.5
+            return (toLow + share * max(0, toRoom)).rounded()
+        }
+        let moved = CGRect(x: place(bar.minX, from.minX, from.width - bar.width, to.minX, to.width - bar.width),
+                           y: place(bar.minY, from.minY, from.height - bar.height, to.minY, to.height - bar.height),
+                           width: bar.width, height: bar.height)
+        return drop(moved, areas: [to])
+    }
+
+    /// Enough of a window is on some screen to find it and take hold of it: a quarter of it.
+    static func isReachable(_ window: CGRect, areas: [CGRect]) -> Bool {
+        let size = window.width * window.height
+        guard size > 0 else { return false }
+        let shown = areas.reduce(CGFloat(0)) { sum, area in
+            let hit = area.intersection(window)
+            return hit.isNull ? sum : sum + hit.width * hit.height
+        }
+        return shown >= size / 4
+    }
+
+    /// The window centred in `area`, made smaller only if it does not fit.
+    static func centred(_ window: CGRect, in area: CGRect) -> CGRect {
+        let w = min(window.width, area.width), h = min(window.height, area.height)
+        return CGRect(x: (area.midX - w / 2).rounded(), y: (area.midY - h / 2).rounded(), width: w, height: h)
+    }
+
     // MARK: Default and saved spots
 
     /// Bottom centre of the area.

@@ -1433,6 +1433,7 @@ enum MeetingControlBarController {
             if let next = MeetingMorph.retarget(current, toward: target, at: now) { morphTimeline = next }
             return
         }
+        if target == 0, let window = ParticipantGridWindowController.frameInScreen { follow(window: window) }
         guard let shot = ParticipantGridWindowController.morphSnapshot() else {
             // Nothing to draw: do it plainly.
             if target == 1 { ParticipantGridWindowController.show(); panel.orderOut(nil) }
@@ -1510,6 +1511,8 @@ enum MeetingControlBarController {
         }
         // Tells the model, which draws.
         MeetingSurfaceOwner.send(.morphFinished)
+        // A window that comes back already covered sends no notice of it, so it is asked (R22).
+        MeetingSurfaceOwner.syncWindowFacts()
     }
 
     // MARK: Collapse and expand
@@ -1546,6 +1549,18 @@ enum MeetingControlBarController {
         let target = MeetingBarPlacement.drop(panel.frame, areas: screenAreas)
         move(to: target)
         avoidBar(target)
+    }
+
+    /// The Meeting window is going away: the bar comes up on the display the window was on, in the
+    /// same place there, so it is never on a screen the person is not looking at (R22).
+    static func follow(window: CGRect) {
+        guard let panel, !isStarting,
+              let target = MeetingBarPlacement.follow(bar: panel.frame, window: window, areas: screenAreas) else { return }
+        cancelSettling()
+        panel.setFrame(target, display: true)
+        saveFrame(target, collapsed: isCollapsed)
+        avoidBar(target)
+        coordinator?.log("Bar: moved to the display the Meeting window was on, at \(StrandedWindowRule.describe(target)).")
     }
 
     /// A press began while the frame was still settling: stop where it is.

@@ -9,11 +9,15 @@
 //!
 //! Access control: the socket is created mode 0600 owned by the service's user, then handed to the
 //! console user (`allowed_uid`), and each connection's peer uid is checked (`peer_cred`).
+//! On Windows the socket is a named pipe (`win/ipc.rs`), used through the same names.
 
+#[cfg(unix)]
 use std::io;
+#[cfg(unix)]
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
+#[cfg(unix)]
 use tokio::net::UnixListener;
 
 use crate::media::MediaText;
@@ -244,7 +248,27 @@ impl FromHelper {
     }
 }
 
+#[cfg(windows)]
+pub use crate::win::ipc::{connect, current_uid, give_to_uid, listen, listen_admin, peer_is_allowed, LocalListener, LocalStream};
+
+#[cfg(unix)]
+pub type LocalListener = UnixListener;
+#[cfg(unix)]
+pub type LocalStream = tokio::net::UnixStream;
+
+/// The admin socket is made like the helper's (on Windows the two pipes admit different people).
+#[cfg(unix)]
+pub fn listen_admin(path: &Path) -> io::Result<LocalListener> {
+    listen(path)
+}
+
+#[cfg(unix)]
+pub async fn connect(path: &Path) -> io::Result<LocalStream> {
+    tokio::net::UnixStream::connect(path).await
+}
+
 /// Listens on a Unix socket, replacing a stale file, mode 0600.
+#[cfg(unix)]
 pub fn listen(path: &Path) -> io::Result<UnixListener> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
@@ -260,6 +284,7 @@ pub fn listen(path: &Path) -> io::Result<UnixListener> {
     Ok(l)
 }
 
+#[cfg(unix)]
 /// Hands the socket to the console user so the helper (running as them) can connect. Needs root.
 pub fn give_to_uid(path: &Path, uid: u32) -> io::Result<()> {
     let c = std::ffi::CString::new(path.as_os_str().as_encoded_bytes()).map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "path"))?;
@@ -267,6 +292,7 @@ pub fn give_to_uid(path: &Path, uid: u32) -> io::Result<()> {
     if unsafe { libc::chown(c.as_ptr(), uid, u32::MAX) } == 0 { Ok(()) } else { Err(io::Error::last_os_error()) }
 }
 
+#[cfg(unix)]
 /// Is this connection from the user we expect (or root)?
 pub fn peer_is_allowed(stream: &tokio::net::UnixStream, allowed_uid: u32) -> bool {
     match stream.peer_cred() {
@@ -275,6 +301,7 @@ pub fn peer_is_allowed(stream: &tokio::net::UnixStream, allowed_uid: u32) -> boo
     }
 }
 
+#[cfg(unix)]
 pub fn current_uid() -> u32 {
     // SAFETY: geteuid has no preconditions.
     unsafe { libc::geteuid() }
@@ -332,6 +359,7 @@ mod tests {
         assert_eq!(v["text"]["type"], "config");
     }
 
+    #[cfg(unix)]
     #[tokio::test]
     async fn socket_is_private_and_peer_uid_is_checked() {
         use std::os::unix::fs::PermissionsExt;

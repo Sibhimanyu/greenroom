@@ -120,6 +120,7 @@ mod tests {
         assert!(s.peers().is_empty());
     }
 
+    #[cfg(unix)]
     #[test]
     fn trust_file_is_owner_only() {
         use std::os::unix::fs::PermissionsExt;

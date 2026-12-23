@@ -1,6 +1,8 @@
 //! Where things live, and the names the agent installs under. Nothing here touches the system.
 
-use std::path::{Path, PathBuf};
+#[cfg(unix)]
+use std::path::Path;
+use std::path::PathBuf;
 
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
@@ -9,9 +11,16 @@ pub const DEFAULT_PORT: u16 = 8770; // clear of the phone camera's 8742 / 8743
 pub const SERVICE_LABEL: &str = "com.sibhimanyu.greenroom.lab.agent";
 pub const HELPER_LABEL: &str = "com.sibhimanyu.greenroom.lab.helper";
 pub const SERVICE_TYPE: &str = "_greenroomlab._tcp.local.";
+#[cfg(unix)]
 pub const SERVICE_STATE_DIR: &str = "/Library/Application Support/Greenroom Lab Agent";
+#[cfg(unix)]
 pub const SERVICE_RUN_DIR: &str = "/var/run/greenroomlab";
+#[cfg(unix)]
 pub const SERVICE_LOG: &str = "/var/log/greenroomlab-agent.log";
+#[cfg(windows)]
+pub const SERVICE_STATE_DIR: &str = r"C:\ProgramData\Greenroom Lab";
+#[cfg(windows)]
+pub const SERVICE_LOG: &str = r"C:\ProgramData\Greenroom Lab\agent.log";
 
 /// Everything the agent keeps, in one folder.
 #[derive(Debug, Clone)]
@@ -29,7 +38,15 @@ impl StateDir {
         StateDir::new(SERVICE_STATE_DIR)
     }
 
+    /// Running as an ordinary user (development, tests): `%LOCALAPPDATA%\Greenroom Lab Agent\`.
+    #[cfg(windows)]
+    pub fn user() -> Self {
+        let home = std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
+        StateDir::new(home.join("Greenroom Lab Agent"))
+    }
+
     /// Running as an ordinary user (development, tests): `~/Library/Application Support/Greenroom Lab Agent/`.
+    #[cfg(unix)]
     pub fn user() -> Self {
         let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
         StateDir::new(home.join("Library/Application Support/Greenroom Lab Agent"))
@@ -41,11 +58,28 @@ impl StateDir {
     pub fn device_file(&self) -> PathBuf {
         self.root.join("device.json")
     }
+    /// A pipe of this folder's own (pipes are not files, so the folder is hashed into the name).
+    #[cfg(windows)]
+    fn pipe(&self, kind: &str) -> PathBuf {
+        use sha2::Digest;
+        let tag = hex::encode(&sha2::Sha256::digest(self.root.as_os_str().as_encoded_bytes())[..4]);
+        PathBuf::from(format!(r"\\.\pipe\greenroomlab-{kind}-{tag}"))
+    }
+    #[cfg(windows)]
+    pub fn helper_socket(&self) -> PathBuf {
+        self.pipe("helper")
+    }
+    #[cfg(windows)]
+    pub fn admin_socket(&self) -> PathBuf {
+        self.pipe("admin")
+    }
     /// Where the session helper connects.
+    #[cfg(unix)]
     pub fn helper_socket(&self) -> PathBuf {
         self.root.join("helper.sock")
     }
     /// Where `grlab pair|status|unpair` talk to the running agent.
+    #[cfg(unix)]
     pub fn admin_socket(&self) -> PathBuf {
         self.root.join("admin.sock")
     }
@@ -59,9 +93,19 @@ impl StateDir {
 }
 
 /// The socket paths when installed as a service (a root-owned run folder).
+#[cfg(windows)]
+pub fn service_helper_socket() -> PathBuf {
+    PathBuf::from(r"\\.\pipe\greenroomlab-helper")
+}
+#[cfg(windows)]
+pub fn service_admin_socket() -> PathBuf {
+    PathBuf::from(r"\\.\pipe\greenroomlab-admin")
+}
+#[cfg(unix)]
 pub fn service_helper_socket() -> PathBuf {
     Path::new(SERVICE_RUN_DIR).join("helper.sock")
 }
+#[cfg(unix)]
 pub fn service_admin_socket() -> PathBuf {
     Path::new(SERVICE_RUN_DIR).join("admin.sock")
 }
@@ -179,6 +223,7 @@ mod tests {
         assert!(!p.keep_network_on && p.resume_after_user_stop);
     }
 
+    #[cfg(unix)]
     #[test]
     fn user_dir_is_under_application_support() {
         assert!(StateDir::user().root.ends_with("Library/Application Support/Greenroom Lab Agent"));

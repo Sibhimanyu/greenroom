@@ -153,6 +153,8 @@ pub fn keep_alive(tcp: &TcpStream) -> io::Result<()> {
 pub fn bind_listener(spec: &BindSpec) -> io::Result<TcpListener> {
     let domain = if spec.addr.is_ipv4() { socket2::Domain::IPV4 } else { socket2::Domain::IPV6 };
     let sock = socket2::Socket::new(domain, socket2::Type::STREAM, None)?;
+    // On Windows this would let another program take the port; a restart does not need it there.
+    #[cfg(unix)]
     sock.set_reuse_address(true)?;
     sock.bind(&spec.addr.into())?;
     sock.listen(128)?;
@@ -205,6 +207,8 @@ mod tests {
         keep_alive(&tcp).unwrap();
         let s = socket2::SockRef::from(&tcp);
         assert!(s.keepalive().unwrap());
+        // Windows has no way to read the timings back.
+        #[cfg(unix)]
         assert_eq!((s.tcp_keepalive_time().unwrap(), s.tcp_keepalive_interval().unwrap(), s.tcp_keepalive_retries().unwrap()), (KEEPALIVE_IDLE, KEEPALIVE_INTERVAL, KEEPALIVE_RETRIES));
     }
 

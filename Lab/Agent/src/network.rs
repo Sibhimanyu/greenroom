@@ -7,8 +7,11 @@ use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+#[cfg(unix)]
 const NETWORKSETUP: &str = "/usr/sbin/networksetup";
+#[cfg(unix)]
 const IFCONFIG: &str = "/sbin/ifconfig";
+#[cfg(unix)]
 const IPCONFIG: &str = "/usr/sbin/ipconfig";
 
 /// How often the service looks.
@@ -49,6 +52,15 @@ pub enum Action {
     Join { device: String, ssid: String },
 }
 
+#[cfg(windows)]
+impl Action {
+    /// The `netsh` call that carries it out. No password is ever passed: the saved profile holds it.
+    pub fn command(&self) -> (&'static str, Vec<String>) {
+        crate::netsh::command(self)
+    }
+}
+
+#[cfg(unix)]
 impl Action {
     /// The program and arguments that carry it out. No password is ever passed: `networksetup` uses the keychain's.
     pub fn command(&self) -> (&'static str, Vec<String>) {
@@ -106,9 +118,18 @@ pub struct Watchdog {
     seen_joined: bool,
     last_ssid: Option<String>,
     outage: Option<Outage>,
+    /// Windows: switching the adapter on cannot turn a radio on, so a join is asked for too, with backoff.
+    #[cfg(any(windows, test))]
+    join_when_off: bool,
 }
 
 impl Watchdog {
+    /// The Windows watchdog.
+    #[cfg(any(windows, test))]
+    pub fn joining_while_off() -> Watchdog {
+        Watchdog { join_when_off: true, ..Watchdog::default() }
+    }
+
     /// `now`: seconds on any steady clock. `keep_on`: the lab's `keep_network_on`.
     pub fn step(&mut self, now: u64, s: &WifiState, keep_on: bool) -> Step {
         let mut step = Step::default();
@@ -130,6 +151,19 @@ impl Watchdog {
             if let Some(service) = &s.service {
                 step.actions.push(Action::EnableService(service.clone()));
             }
+        }
+        #[cfg(any(windows, test))]
+        if !s.powered && self.join_when_off {
+            o.powered_off = true;
+            if o.next_join.is_none_or(|due| now >= due) {
+                step.actions.push(Action::PowerOn(s.device.clone()));
+                if let Some(ssid) = &self.last_ssid {
+                    step.actions.push(Action::Join { device: s.device.clone(), ssid: ssid.clone() });
+                }
+                o.next_join = Some(now + JOIN_BACKOFF_S[o.joins.min(JOIN_BACKOFF_S.len() - 1)]);
+                o.joins += 1;
+            }
+            return step;
         }
         if !s.powered {
             o.powered_off = true;
@@ -244,6 +278,15 @@ impl NetworkTool for SystemNetwork {
             .stderr(Stdio::piped())
             .spawn()
             .map_err(|e| format!("{program}: {e}"))?;
+        // A Windows pipe holds only a few kilobytes: read while the program runs, and never fail on its code page.
+        #[cfg(windows)]
+        let reader = child.stdout.take().map(|mut pipe| {
+            std::thread::spawn(move || {
+                let mut bytes = Vec::new();
+                let _ = pipe.read_to_end(&mut bytes);
+                String::from_utf8_lossy(&bytes).into_owned()
+            })
+        });
         let started = Instant::now();
         let status = loop {
             if let Some(status) = child.try_wait().map_err(|e| e.to_string())? {
@@ -258,6 +301,10 @@ impl NetworkTool for SystemNetwork {
         };
         // These print a few lines at most, so reading after the exit cannot block on a full pipe.
         let mut out = String::new();
+        #[cfg(windows)]
+        if let Some(reader) = reader {
+            out = reader.join().unwrap_or_default();
+        }
         if let Some(mut pipe) = child.stdout.take() {
             let _ = pipe.read_to_string(&mut out);
         }
@@ -291,7 +338,11 @@ impl std::fmt::Debug for NetworkKeeper {
     }
 }
 
+#[cfg(windows)]
+pub use crate::netsh::observe;
+
 /// None when this Mac has no Wi-Fi, or a tool did not answer (then nothing is changed).
+#[cfg(unix)]
 pub fn observe(tool: &dyn NetworkTool) -> Option<WifiState> {
     let run = |program: &str, args: &[&str]| tool.run(program, &args.iter().map(|a| a.to_string()).collect::<Vec<_>>()).ok();
     let device = wifi_device(&run(NETWORKSETUP, &["-listallhardwareports"])?)?;
@@ -416,6 +467,17 @@ mod tests {
         assert_eq!(w.step(6, &up(), true), Step::default());
     }
 
+    #[test]
+    fn on_windows_a_radio_that_is_off_is_switched_on_and_joined_with_backoff() {
+        let mut w = Watchdog::joining_while_off();
+        w.step(0, &up(), true);
+        assert_eq!(w.step(3, &off(), true).actions, [Action::PowerOn("en0".into()), join("Lab")]);
+        assert_eq!(w.step(6, &off(), true), Step::default());
+        assert_eq!(w.step(13, &off(), true).actions, [Action::PowerOn("en0".into()), join("Lab")]);
+        assert_eq!(w.step(16, &up(), true).restored.unwrap().detail, "Wi-Fi was turned off; turned back on");
+    }
+
+    #[cfg(unix)]
     #[test]
     fn commands_are_these_and_carry_no_password() {
         let words = |a: Action| {

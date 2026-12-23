@@ -89,6 +89,10 @@ enum Cmd {
         #[arg(long)]
         console_uid: u32,
     },
+    /// Internal: swaps in a staged update once the service has stopped.
+    #[cfg(windows)]
+    #[command(hide = true)]
+    UpdateApply,
     /// Run the agent in this process (what the LaunchDaemon runs).
     Run {
         /// Run as the installed system service (root): listens on the network, Bonjour.
@@ -128,6 +132,15 @@ fn is_root() -> bool {
     labagent::helper_ipc::current_uid() == 0
 }
 
+#[cfg(unix)]
+const NEEDS_ROOT: &str = "this needs root: run it with sudo";
+#[cfg(windows)]
+const NEEDS_ROOT: &str = "this needs an administrator: run it in an administrator PowerShell";
+#[cfg(unix)]
+const COMPUTER: &str = "Mac";
+#[cfg(windows)]
+const COMPUTER: &str = "PC";
+
 #[tokio::main]
 async fn main() {
     if let Err(e) = real_main().await {
@@ -162,7 +175,7 @@ async fn real_main() -> Result<()> {
         Cmd::Update { version, dry_run } => {
             let env = UpdateEnv::system(service::console_uid());
             if !*dry_run && !is_root() {
-                bail!("this needs root: run it with sudo (or add --dry-run to see what it would do)");
+                bail!("{NEEDS_ROOT} (or add --dry-run to see what it would do)");
             }
             let req = env.resolve(version.as_deref()).map_err(|e| anyhow!(e))?;
             if version.is_none() && labagent::update::parse_version(&req.version) <= labagent::update::parse_version(&env.current_version) {
@@ -195,9 +208,18 @@ async fn real_main() -> Result<()> {
             .map(|v| println!("Updated to {v}. It confirms itself within {} s, or the old version is put back.", labagent::update::WATCH_WINDOW.as_secs()))
             .map_err(|e| anyhow!(e))
         }
+        #[cfg(windows)]
+        Cmd::UpdateApply => {
+            if !is_root() {
+                bail!("{NEEDS_ROOT}");
+            }
+            let env = UpdateEnv::system(0);
+            tokio::task::spawn_blocking(move || env.update_apply()).await?;
+            Ok(())
+        }
         Cmd::UpdateWatch { console_uid } => {
             if !is_root() {
-                bail!("this needs root");
+                bail!("{NEEDS_ROOT}");
             }
             let env = UpdateEnv::system(*console_uid);
             tokio::task::spawn_blocking(move || env.watch()).await?;
@@ -207,7 +229,7 @@ async fn real_main() -> Result<()> {
             let r = agent::admin_request(&t.admin_socket, "pair.open", None).await?;
             let d = ok_data(r)?;
             println!("Pairing code for {}: {}", d["name"].as_str().unwrap_or("this device"), d["code"].as_str().unwrap_or("?"));
-            println!("In Greenroom Lab, press + Add machine, then Pair next to this Mac, and type the code within {} minutes. Three wrong tries close the window.", d["expires_in_s"].as_u64().unwrap_or(300) / 60);
+            println!("In Greenroom Lab, press + Add machine, then Pair next to this {COMPUTER}, and type the code within {} minutes. Three wrong tries close the window.", d["expires_in_s"].as_u64().unwrap_or(300) / 60);
             let before = hosts(&ok_data(agent::admin_request(&t.admin_socket, "status", None).await?)?);
             loop {
                 tokio::time::sleep(Duration::from_secs(1)).await;
@@ -241,7 +263,8 @@ async fn real_main() -> Result<()> {
                     Ok(())
                 }
                 Err(e) => {
-                    if is_root() || !std::path::Path::new(service::DEFAULT_HELPER).exists() {
+                    // The Windows helper takes no requests from the command line.
+                    if cfg!(windows) || is_root() || !std::path::Path::new(service::DEFAULT_HELPER).exists() {
                         return Err(e);
                     }
                     let ok = std::process::Command::new(service::DEFAULT_HELPER).arg("--show-setup").status()?.success();
@@ -258,7 +281,10 @@ async fn real_main() -> Result<()> {
             let text = match std::fs::read_to_string(&path) {
                 Ok(text) => text,
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+                #[cfg(unix)]
                 Err(e) => bail!("cannot read {}: {e} (try sudo)", path.display()),
+                #[cfg(windows)]
+                Err(e) => bail!("cannot read {}: {e} ({NEEDS_ROOT})", path.display()),
             };
             let p = Policy::parse(&text);
             println!("File                    {}{}", path.display(), if text.is_empty() { " (not there: defaults)" } else { "" });
@@ -281,6 +307,11 @@ async fn real_main() -> Result<()> {
             Ok(())
         }
         Cmd::Run { service, loopback, port, name, console_uid } => {
+            // The Windows service answers to the Service Control Manager, which runs the same agent from there.
+            #[cfg(windows)]
+            if *service {
+                return tokio::task::block_in_place(|| labagent::win::host::run(name.clone(), *port));
+            }
             let cfg = if *service {
                 AgentConfig {
                     state: StateDir::service(),
@@ -368,7 +399,11 @@ fn print_status(s: &serde_json::Value) {
                 println!("  {line}");
             }
             if !p.required_allowed() {
-                println!("  Run  grlab setup  and click Allow all on this Mac.");
+                if cfg!(windows) {
+                    println!("  Allow camera and microphone in Settings > Privacy & security on this PC.");
+                } else {
+                    println!("  Run  grlab setup  and click Allow all on this Mac.");
+                }
             }
         }
         Err(_) => println!("Permissions unknown (the helper has not reported yet)"),

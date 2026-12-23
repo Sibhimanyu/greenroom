@@ -14,7 +14,7 @@ use anyhow::{anyhow, Result};
 use base64::Engine;
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader, WriteHalf};
-use tokio::net::{TcpStream, UnixListener};
+use tokio::net::TcpStream;
 use tokio::sync::{broadcast, mpsc, watch, Notify};
 use tokio::task::JoinHandle;
 
@@ -24,7 +24,7 @@ use crate::control::{self, CommandLimiter, PowerRunner};
 use crate::discovery::{self, Advert, Advertisement};
 use crate::framing::{read_frame, write_frame, Frame};
 use crate::protocol::{CommandOutcome, CommandRequest, Permissions, SystemInfo};
-use crate::helper_ipc::{self, Capabilities, CaptureStatus, FromHelper, MediaStream, PairingState, ToHelper};
+use crate::helper_ipc::{self, Capabilities, CaptureStatus, FromHelper, LocalListener, LocalStream, MediaStream, PairingState, ToHelper};
 use crate::identity::Identity;
 use crate::media::{self, MediaText};
 use crate::network::{self, NetworkKeeper};
@@ -248,6 +248,12 @@ impl LinkWatch {
 fn console_is_root() -> bool {
     use std::os::unix::fs::MetadataExt;
     std::fs::metadata("/dev/console").is_ok_and(|m| m.uid() == 0)
+}
+
+/// The sign-in screen: no one to run a helper for.
+#[cfg(windows)]
+fn console_is_root() -> bool {
+    !crate::win::console_has_user()
 }
 
 fn log(msg: impl AsRef<str>) {
@@ -524,7 +530,10 @@ impl RunningAgent {
         }
         self.shared.advert.lock().unwrap().take();
         self.shared.end_card(CardEnd::Hide);
+        // A named pipe goes away with its listener; there is no file to remove.
+        #[cfg(unix)]
         let _ = std::fs::remove_file(&self.shared.cfg.helper_socket);
+        #[cfg(unix)]
         let _ = std::fs::remove_file(&self.shared.cfg.admin_socket);
     }
 }
@@ -640,7 +649,7 @@ pub async fn start(cfg: AgentConfig) -> Result<RunningAgent> {
 
     // Admin socket (pair, status, unpair).
     {
-        let l = helper_ipc::listen(&cfg.admin_socket)?;
+        let l = helper_ipc::listen_admin(&cfg.admin_socket)?;
         let shared = shared.clone();
         tasks.push(tokio::spawn(admin_loop(shared, l)));
     }
@@ -693,7 +702,10 @@ pub async fn start(cfg: AgentConfig) -> Result<RunningAgent> {
 // ---- keeping the network on (6.21) ----
 
 async fn network_loop(shared: Arc<Shared>, keeper: NetworkKeeper, mut stop: watch::Receiver<bool>) {
+    #[cfg(unix)]
     let mut watchdog = network::Watchdog::default();
+    #[cfg(windows)]
+    let mut watchdog = network::Watchdog::joining_while_off();
     let mut ticks = tokio::time::interval(keeper.interval);
     ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     loop {
@@ -1541,7 +1553,7 @@ async fn handle_talk(shared: Arc<Shared>, stream: Tls, fp: String, session_id: O
 
 // ---- the session helper ----
 
-async fn helper_accept_loop(shared: Arc<Shared>, l: UnixListener) {
+async fn helper_accept_loop(shared: Arc<Shared>, l: LocalListener) {
     loop {
         let Ok((sock, _)) = l.accept().await else { continue };
         if !helper_ipc::peer_is_allowed(&sock, shared.cfg.helper_uid) {
@@ -1557,7 +1569,7 @@ async fn helper_accept_loop(shared: Arc<Shared>, l: UnixListener) {
     }
 }
 
-async fn handle_helper(shared: Arc<Shared>, sock: tokio::net::UnixStream) -> Result<()> {
+async fn handle_helper(shared: Arc<Shared>, sock: LocalStream) -> Result<()> {
     let (mut rd, mut wr) = tokio::io::split(sock);
     let (tx, mut rx) = mpsc::unbounded_channel::<Frame>();
     let writer = tokio::spawn(async move {
@@ -1715,7 +1727,7 @@ pub struct AdminReply {
     pub data: Option<serde_json::Value>,
 }
 
-async fn admin_loop(shared: Arc<Shared>, l: UnixListener) {
+async fn admin_loop(shared: Arc<Shared>, l: LocalListener) {
     loop {
         let Ok((sock, _)) = l.accept().await else { continue };
         // The admin socket is mode 0600 in the service's folder; only its owner (root) gets this far.
@@ -1723,11 +1735,15 @@ async fn admin_loop(shared: Arc<Shared>, l: UnixListener) {
         tokio::spawn(async move {
             let (rd, mut wr) = tokio::io::split(sock);
             let mut line = String::new();
-            if BufReader::new(rd).read_line(&mut line).await.is_err() {
+            let mut rd = BufReader::new(rd);
+            if rd.read_line(&mut line).await.is_err() {
                 return;
             }
             let reply = admin_command(&shared, &line);
             let _ = wr.write_all(format!("{}\n", serde_json::to_string(&reply).unwrap()).as_bytes()).await;
+            // Closing a pipe can drop a reply not yet sent: wait for the caller to hang up first.
+            #[cfg(windows)]
+            let _ = tokio::time::timeout(Duration::from_secs(5), rd.read_line(&mut line)).await;
         });
     }
 }
@@ -1781,7 +1797,7 @@ fn admin_command(shared: &Arc<Shared>, line: &str) -> AdminReply {
 
 /// `grlab pair|status|unpair` call this: one line out, one line back.
 pub async fn admin_request(socket: &std::path::Path, cmd: &str, host: Option<&str>) -> Result<AdminReply> {
-    let mut s = tokio::net::UnixStream::connect(socket).await.map_err(|e| anyhow!("cannot reach the agent at {} ({e}). Is it running?", socket.display()))?;
+    let mut s = helper_ipc::connect(socket).await.map_err(|e| anyhow!("cannot reach the agent at {} ({e}). Is it running?", socket.display()))?;
     let req = serde_json::json!({ "cmd": cmd, "host": host });
     s.write_all(format!("{req}\n").as_bytes()).await?;
     let mut line = String::new();

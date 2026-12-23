@@ -3,6 +3,7 @@
 //! us on. Everything but `interface_of` is pure.
 
 use std::collections::{HashMap, VecDeque};
+#[cfg(not(windows))]
 use std::net::IpAddr;
 use std::sync::{Arc, Mutex};
 
@@ -185,6 +186,22 @@ impl CommandLimiter {
 }
 
 /// The command the service runs for one of `SERVICE_COMMANDS`.
+#[cfg(windows)]
+pub fn power_command(name: &str) -> Option<Command> {
+    let shutdown = crate::win::system32("shutdown.exe");
+    Some(match name {
+        "power.sleep" => Command::new(
+            &crate::win::system32(r"WindowsPowerShell\v1.0\powershell.exe"),
+            &["-NoProfile", "-NonInteractive", "-Command", "Add-Type -AssemblyName System.Windows.Forms; [void][System.Windows.Forms.Application]::SetSuspendState('Suspend', $false, $false)"],
+        ),
+        "power.restart" => Command::new(&shutdown, &["/r", "/t", "0"]),
+        "power.shutdown" => Command::new(&shutdown, &["/s", "/t", "0"]),
+        _ => return None,
+    })
+}
+
+/// The command the service runs for one of `SERVICE_COMMANDS`.
+#[cfg(unix)]
 pub fn power_command(name: &str) -> Option<Command> {
     Some(match name {
         "power.sleep" => Command::new("/usr/bin/pmset", &["sleepnow"]),
@@ -273,7 +290,10 @@ pub fn interface_of(local: IpAddr) -> Option<(String, String)> {
     Some((name, mac))
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(windows)]
+pub use crate::win::interface::interface_of;
+
+#[cfg(not(any(target_os = "macos", windows)))]
 pub fn interface_of(_local: IpAddr) -> Option<(String, String)> {
     None
 }
@@ -342,9 +362,18 @@ mod tests {
         for n in DESTRUCTIVE.iter().chain(SERVICE_COMMANDS).chain(SESSION_ONLY) {
             assert!(COMMANDS.contains(n), "{n}");
         }
-        assert_eq!(power_command("power.restart").unwrap().display(), "/sbin/shutdown -r now");
-        assert_eq!(power_command("power.shutdown").unwrap().display(), "/sbin/shutdown -h now");
-        assert_eq!(power_command("power.sleep").unwrap().display(), "/usr/bin/pmset sleepnow");
+        #[cfg(unix)]
+        {
+            assert_eq!(power_command("power.restart").unwrap().display(), "/sbin/shutdown -r now");
+            assert_eq!(power_command("power.shutdown").unwrap().display(), "/sbin/shutdown -h now");
+            assert_eq!(power_command("power.sleep").unwrap().display(), "/usr/bin/pmset sleepnow");
+        }
+        #[cfg(windows)]
+        {
+            assert!(power_command("power.restart").unwrap().display().ends_with("shutdown.exe /r /t 0"));
+            assert!(power_command("power.shutdown").unwrap().display().ends_with("shutdown.exe /s /t 0"));
+            assert!(power_command("power.sleep").is_some());
+        }
         assert!(power_command("power.lock").is_none());
     }
 

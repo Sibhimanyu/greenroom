@@ -81,7 +81,24 @@ fn pem(label: &str, der: &[u8]) -> String {
     out
 }
 
+/// Writes a file only SYSTEM (and, in development, its owner) can read.
+#[cfg(windows)]
+pub fn write_private(path: &Path, bytes: &[u8]) -> Result<()> {
+    let tmp = path.with_extension("tmp");
+    let _ = fs::remove_file(&tmp);
+    drop(fs::File::create(&tmp)?);
+    // Closed to others before anything is in it.
+    crate::win::protect_file(&tmp).with_context(|| format!("protecting {}", tmp.display()))?;
+    let mut f = fs::OpenOptions::new().write(true).open(&tmp)?;
+    f.write_all(bytes)?;
+    f.sync_all()?;
+    drop(f);
+    fs::rename(&tmp, path)?;
+    Ok(())
+}
+
 /// Writes a file only its owner can read.
+#[cfg(unix)]
 pub fn write_private(path: &Path, bytes: &[u8]) -> Result<()> {
     use std::os::unix::fs::OpenOptionsExt;
     let tmp = path.with_extension("tmp");
@@ -110,9 +127,12 @@ mod tests {
         let a = Identity::load_or_create(dir.path(), "greenroom-lab-agent").unwrap();
         let b = Identity::load_or_create(dir.path(), "greenroom-lab-agent").unwrap();
         assert_eq!(a.fingerprint, b.fingerprint);
-        use std::os::unix::fs::PermissionsExt;
-        let mode = fs::metadata(dir.path().join("identity-key.pem")).unwrap().permissions().mode();
-        assert_eq!(mode & 0o077, 0, "key readable by others: {mode:o}");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = fs::metadata(dir.path().join("identity-key.pem")).unwrap().permissions().mode();
+            assert_eq!(mode & 0o077, 0, "key readable by others: {mode:o}");
+        }
     }
 
     #[test]

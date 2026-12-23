@@ -1,6 +1,6 @@
 //! `agent.update` without root or network: a temp install root, a `file://` release folder, `launchctl` stubbed
 //! (everything else, `curl`, `tar`, `ditto`, runs for real inside the temp folder).
-#![cfg(debug_assertions)]
+#![cfg(all(unix, debug_assertions))]
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};

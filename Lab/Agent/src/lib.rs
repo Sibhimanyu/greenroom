@@ -15,9 +15,15 @@ pub mod helper_ipc;
 pub mod identity;
 pub mod media;
 pub mod network;
+/// The Windows network keeper's words (`netsh`). Pure parsing, so it is also tested on macOS.
+#[cfg(any(windows, test))]
+pub mod netsh;
 pub mod pairing;
 pub mod protocol;
+#[cfg_attr(windows, path = "win/service.rs")]
 pub mod service;
 pub mod transport;
 pub mod trust;
 pub mod update;
+#[cfg(windows)]
+pub mod win;

@@ -6,6 +6,8 @@
 //!
 //! Skipped (with a note) unless LABHELPER_BIN points at the helper executable.
 
+#![cfg(unix)]
+
 use std::io::{BufRead, BufReader};
 use std::process::{Command, Stdio};
 use std::time::Duration;

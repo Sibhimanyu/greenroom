@@ -13,8 +13,16 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::commands::{Command, CommandRunner, SystemRunner};
-use crate::config::{HELPER_LABEL, SERVICE_LABEL, SERVICE_LOG, SERVICE_STATE_DIR};
-use crate::service::{self, Step, BIN_PATH, HELPER_APP, WATCH_LABEL, WATCH_PLIST};
+use crate::config::SERVICE_STATE_DIR;
+use crate::service::{BIN_PATH, HELPER_APP};
+#[cfg(unix)]
+use crate::config::{HELPER_LABEL, SERVICE_LABEL, SERVICE_LOG};
+#[cfg(unix)]
+use crate::service::{self, Step, WATCH_LABEL, WATCH_PLIST};
+
+#[cfg(windows)]
+#[path = "win/update.rs"]
+mod windows;
 
 /// The only place a new agent may come from.
 pub const RELEASE_BASE: &str = "https://github.com/Sibhimanyu/greenroom/releases/download";
@@ -40,6 +48,25 @@ pub fn parse_version(s: &str) -> Option<(u32, u32, u32)> {
     parts.next().is_none().then_some(v)
 }
 
+/// Windows releases are one zip per processor.
+#[cfg(windows)]
+pub fn archive_name(version: &str) -> String {
+    let arch = if cfg!(target_arch = "aarch64") { "arm64" } else { "x86_64" };
+    format!("grlab-windows-{arch}-{version}.zip")
+}
+
+/// Whether a release listing's entry carries this platform's package. Every release has the Mac's.
+#[cfg(unix)]
+fn has_package(_release: &serde_json::Value, _version: &str) -> bool {
+    true
+}
+#[cfg(windows)]
+fn has_package(release: &serde_json::Value, version: &str) -> bool {
+    let name = archive_name(version);
+    release["assets"].as_array().is_some_and(|a| a.iter().any(|x| x["name"].as_str() == Some(name.as_str())))
+}
+
+#[cfg(unix)]
 pub fn archive_name(version: &str) -> String {
     format!("grlab-macos-{version}.tar.gz")
 }
@@ -54,8 +81,9 @@ pub fn newest_version(releases_json: &str) -> Option<String> {
     list.as_array()?
         .iter()
         .filter(|r| !r["draft"].as_bool().unwrap_or(false))
-        .filter_map(|r| r["tag_name"].as_str()?.strip_prefix(TAG_PREFIX))
-        .filter_map(|v| parse_version(v).map(|n| (n, v.to_string())))
+        .filter_map(|r| Some((r, r["tag_name"].as_str()?.strip_prefix(TAG_PREFIX)?)))
+        .filter(|(r, v)| has_package(r, v))
+        .filter_map(|(_, v)| parse_version(v).map(|n| (n, v.to_string())))
         .max()
         .map(|(_, v)| v)
 }
@@ -117,6 +145,12 @@ pub struct Layout {
 }
 
 impl Layout {
+    #[cfg(windows)]
+    pub fn system() -> Layout {
+        let work = Path::new(SERVICE_STATE_DIR).join("update");
+        Layout { bin: BIN_PATH.into(), helper_app: HELPER_APP.into(), watch_plist: work.join("watch"), work }
+    }
+    #[cfg(unix)]
     pub fn system() -> Layout {
         Layout {
             bin: BIN_PATH.into(),
@@ -129,10 +163,10 @@ impl Layout {
         self.work.join("download")
     }
     pub fn previous_bin(&self) -> PathBuf {
-        self.work.join("grlab.previous")
+        self.work.join(PREVIOUS_BIN)
     }
     pub fn previous_app(&self) -> PathBuf {
-        self.work.join("GreenroomLabHelper.app.previous")
+        self.work.join(PREVIOUS_APP)
     }
     /// Present while a new agent has not yet proved itself.
     pub fn marker(&self) -> PathBuf {
@@ -147,6 +181,43 @@ impl Layout {
         self.work.join("failed.txt")
     }
 }
+
+/// The names that differ between the platforms: the tools, and what the package holds.
+#[cfg(unix)]
+mod names {
+    pub const PREVIOUS_BIN: &str = "grlab.previous";
+    pub const PREVIOUS_APP: &str = "GreenroomLabHelper.app.previous";
+    pub const PACKAGE_BIN: &str = "grlab";
+    pub const PACKAGE_APP: &str = "GreenroomLabHelper.app";
+    /// The helper is an app bundle (a folder).
+    pub const APP_IS_DIR: bool = true;
+    pub const UNPACK_FLAGS: &str = "-xzf";
+    pub const COMPUTER: &str = "Mac";
+    pub fn curl() -> String {
+        "/usr/bin/curl".into()
+    }
+    pub fn tar() -> String {
+        "/usr/bin/tar".into()
+    }
+}
+#[cfg(windows)]
+mod names {
+    pub const PREVIOUS_BIN: &str = "grlab.previous.exe";
+    pub const PREVIOUS_APP: &str = "grlab-helper.previous.exe";
+    pub const PACKAGE_BIN: &str = "grlab.exe";
+    pub const PACKAGE_APP: &str = "grlab-helper.exe";
+    pub const APP_IS_DIR: bool = false;
+    /// Windows' own tar (bsdtar) reads zips.
+    pub const UNPACK_FLAGS: &str = "-xf";
+    pub const COMPUTER: &str = "PC";
+    pub fn curl() -> String {
+        crate::win::system32("curl.exe")
+    }
+    pub fn tar() -> String {
+        crate::win::system32("tar.exe")
+    }
+}
+use names::*;
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
 pub struct Marker {
@@ -220,6 +291,7 @@ impl UpdateEnv {
         self.runner.lock().unwrap().run(&cmd).map(|o| o.output).map_err(|e| e.to_string())
     }
 
+    #[cfg(unix)]
     fn execute(&self, steps: &[Step]) -> Result<(), String> {
         for s in steps {
             log(s.display().lines().next().unwrap_or(""));
@@ -231,7 +303,7 @@ impl UpdateEnv {
         let out = out.to_string_lossy();
         let max = MAX_DOWNLOAD_BYTES.to_string();
         self.run(Command::new(
-            "/usr/bin/curl",
+            &curl(),
             &["-fsSL", "--proto", self.protocols, "--proto-redir", self.protocols, "--max-filesize", &max, "--max-time", "600", "-o", &out, url],
         ))
         .map(|_| ())
@@ -240,7 +312,7 @@ impl UpdateEnv {
     /// The request for `version` (the newest release when None), with the checksum read from the release.
     pub fn resolve(&self, version: Option<&str>) -> Result<Request, String> {
         let text = |url: &str| {
-            self.run(Command::new("/usr/bin/curl", &["-fsSL", "--proto", self.protocols, "--proto-redir", self.protocols, "--max-time", "60", url]))
+            self.run(Command::new(&curl(), &["-fsSL", "--proto", self.protocols, "--proto-redir", self.protocols, "--max-time", "60", url]))
         };
         let version = match version {
             Some(v) => v.to_string(),
@@ -257,10 +329,30 @@ impl UpdateEnv {
     }
 
     /// The installer's file steps for the new (or the previous) pair of files.
+    #[cfg(unix)]
     pub fn swap_steps(&self, binary: &Path, app: Option<&Path>) -> Vec<Step> {
         service::place_files(&self.layout.bin, &self.layout.helper_app, binary, app)
     }
 
+    #[cfg(unix)]
+    fn restart_after_install(&self) -> Result<(), String> {
+        self.execute(&self.restart_steps())
+    }
+
+    #[cfg(unix)]
+    fn restart_after_rollback(&self) -> Result<(), String> {
+        self.execute(&self.restart_steps())
+    }
+
+    /// Removes the rollback watchdog's job.
+    #[cfg(unix)]
+    fn drop_watchdog(&self) {
+        let _ = std::fs::remove_file(&self.layout.watch_plist);
+        // Last: inside the watchdog this ends its own job.
+        let _ = self.execute(&[Step::Run(Command::new("launchctl", &["bootout", &format!("system/{WATCH_LABEL}")]).tolerant())]);
+    }
+
+    #[cfg(unix)]
     fn restart_steps(&self) -> Vec<Step> {
         vec![
             Step::Run(Command::new("launchctl", &["kickstart", "-k", &format!("gui/{}/{HELPER_LABEL}", self.console_uid)]).tolerant()),
@@ -307,15 +399,15 @@ impl UpdateEnv {
         if !hex::encode(Sha256::digest(&bytes)).eq_ignore_ascii_case(&req.sha256) {
             return Err("The download did not match its checksum, so nothing was changed.".into());
         }
-        self.run(Command::new("/usr/bin/tar", &["-xzf", &tarball.to_string_lossy(), "-C", &pkg.to_string_lossy()]))
+        self.run(Command::new(&tar(), &[UNPACK_FLAGS, &tarball.to_string_lossy(), "-C", &pkg.to_string_lossy()]))
             .map_err(|_| "The download could not be unpacked, so nothing was changed.".to_string())?;
-        let (bin, app) = (pkg.join("grlab"), pkg.join("GreenroomLabHelper.app"));
+        let (bin, app) = (pkg.join(PACKAGE_BIN), pkg.join(PACKAGE_APP));
         // `symlink_metadata`: a link in the archive must not make root copy some other file into place.
         let is = |p: &Path, dir: bool| std::fs::symlink_metadata(p).map(|m| if dir { m.is_dir() } else { m.is_file() }).unwrap_or(false);
-        if !is(&bin, false) || !is(&app, true) {
+        if !is(&bin, false) || !is(&app, APP_IS_DIR) {
             return Err("The download does not hold grlab and its helper, so nothing was changed.".into());
         }
-        let reported = self.run(Command::new(&bin.to_string_lossy(), &["--version"])).map_err(|_| "The new grlab does not run on this Mac.".to_string())?;
+        let reported = self.run(Command::new(&bin.to_string_lossy(), &["--version"])).map_err(|_| format!("The new grlab does not run on this {COMPUTER}."))?;
         if reported.trim() != format!("grlab {}", req.version) {
             return Err(format!("The download is not version {}, so nothing was changed.", req.version));
         }
@@ -326,7 +418,7 @@ impl UpdateEnv {
 
         progress(Phase::Restarting);
         std::thread::sleep(self.restart_delay);
-        if let Err(e) = self.execute(&self.restart_steps()) {
+        if let Err(e) = self.restart_after_install() {
             self.roll_back();
             return Err(format!("The new version could not be started ({e}). The old one was put back."));
         }
@@ -334,6 +426,7 @@ impl UpdateEnv {
     }
 
     /// Back up, mark, swap, start the watchdog. Anything that fails puts the old files back before returning.
+    #[cfg(unix)]
     fn install(&self, req: &Request, bin: &Path, app: &Path) -> Result<(), String> {
         let l = &self.layout;
         let failed = |e: String| format!("The files could not be replaced ({e}). The old version is still installed.");
@@ -367,6 +460,7 @@ impl UpdateEnv {
 
     /// Puts the previous files back and forgets the pending update. Does not restart anything. False when the files
     /// could not be put back: the backup, the marker and the watchdog stay, so it is tried again at the next boot.
+    #[cfg(unix)]
     fn roll_back(&self) -> bool {
         let l = &self.layout;
         let app = l.previous_app();
@@ -399,10 +493,9 @@ impl UpdateEnv {
         }
         log(format!("{} started and is confirmed", self.current_version));
         let _ = std::fs::remove_file(l.previous_bin());
-        let _ = std::fs::remove_dir_all(l.previous_app());
+        remove_app(&l.previous_app());
         let _ = std::fs::remove_file(l.failure());
-        let _ = std::fs::remove_file(&l.watch_plist);
-        let _ = self.execute(&[Step::Run(Command::new("launchctl", &["bootout", &format!("system/{WATCH_LABEL}")]).tolerant())]);
+        self.drop_watchdog();
         true
     }
 
@@ -425,18 +518,16 @@ impl UpdateEnv {
             } else {
                 format!("Version {version} did not start and the previous one could not be put back. Run the install command on the laptop.")
             });
-            if let Err(e) = self.execute(&self.restart_steps()) {
+            if let Err(e) = self.restart_after_rollback() {
                 log(format!("restart after rollback failed: {e}"));
             }
             if !restored {
                 return true;
             }
             let _ = std::fs::remove_file(l.previous_bin());
-            let _ = std::fs::remove_dir_all(l.previous_app());
+            remove_app(&l.previous_app());
         }
-        let _ = std::fs::remove_file(&l.watch_plist);
-        // Last: this ends the watchdog's own job.
-        let _ = self.execute(&[Step::Run(Command::new("launchctl", &["bootout", &format!("system/{WATCH_LABEL}")]).tolerant())]);
+        self.drop_watchdog();
         claimed
     }
 
@@ -453,6 +544,7 @@ impl UpdateEnv {
     }
 
     /// What `grlab update --dry-run` prints.
+    #[cfg(unix)]
     pub fn describe(&self, req: &Request) -> Vec<String> {
         let dir = self.layout.download();
         let mut out = vec![
@@ -469,12 +561,41 @@ impl UpdateEnv {
     }
 }
 
+/// The backed-up helper: an app bundle on macOS, one file on Windows.
+fn remove_app(path: &Path) {
+    let _ = if APP_IS_DIR { std::fs::remove_dir_all(path) } else { std::fs::remove_file(path) };
+}
+
+#[cfg(windows)]
+fn set_private(path: &Path) -> Result<(), String> {
+    crate::win::protect_dir(path).map_err(|e| format!("Could not protect the update folder: {e}"))
+}
+
+/// One update at a time, across the service and a `grlab update` run by hand. Released when the file closes.
+#[cfg(windows)]
+fn lock(path: &Path) -> Result<std::fs::File, String> {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Storage::FileSystem::{LockFileEx, LOCKFILE_EXCLUSIVE_LOCK, LOCKFILE_FAIL_IMMEDIATELY};
+    let f = std::fs::File::create(path).map_err(|e| format!("Could not lock the update folder: {e}"))?;
+    // SAFETY: a handle this function owns; zeroed OVERLAPPED means offset 0.
+    let locked = unsafe {
+        let mut at = std::mem::zeroed();
+        LockFileEx(f.as_raw_handle().cast(), LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY, 0, 1, 0, &mut at)
+    };
+    if locked == 0 {
+        return Err("An update is already being applied on this device.".into());
+    }
+    Ok(f)
+}
+
+#[cfg(unix)]
 fn set_private(path: &Path) -> Result<(), String> {
     use std::os::unix::fs::PermissionsExt;
     std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700)).map_err(|e| format!("Could not protect the update folder: {e}"))
 }
 
 /// One update at a time, across the service and a `grlab update` run by hand. Released when the file closes.
+#[cfg(unix)]
 fn lock(path: &Path) -> Result<std::fs::File, String> {
     use std::os::fd::AsRawFd;
     let f = std::fs::File::create(path).map_err(|e| format!("Could not lock the update folder: {e}"))?;
@@ -502,6 +623,17 @@ mod tests {
         }
     }
 
+    #[cfg(windows)]
+    #[test]
+    fn on_windows_only_a_release_with_this_processors_zip_counts() {
+        let zip = archive_name("0.3.0");
+        let json = format!(r#"[{{"tag_name":"lab-agent-v0.4.0","assets":[{{"name":"grlab-macos-0.4.0.tar.gz"}}]}},{{"tag_name":"lab-agent-v0.3.0","assets":[{{"name":"{zip}"}}]}}]"#);
+        assert_eq!(newest_version(&json).as_deref(), Some("0.3.0"));
+        let good = req("0.3.0");
+        assert!(good.url.ends_with(&zip) && check(&good, RELEASE_BASE, "0.1.0").is_ok());
+    }
+
+    #[cfg(unix)]
     #[test]
     fn only_the_exact_release_address_is_accepted() {
         let good = req("0.2.0");
@@ -530,6 +662,7 @@ mod tests {
         assert!(check(&r, RELEASE_BASE, "0.1.0").is_err());
     }
 
+    #[cfg(unix)]
     #[test]
     fn newest_release_skips_drafts_and_the_apps_own_tags() {
         let json = r#"[{"tag_name":"v9.0.0"},{"tag_name":"lab-agent-v0.2.0","prerelease":true},

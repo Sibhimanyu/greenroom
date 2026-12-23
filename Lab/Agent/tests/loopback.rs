@@ -19,7 +19,11 @@ use labagent::media::{self, encode_frame, FrameKind, MediaText};
 use labagent::protocol::*;
 use labagent::trust::TrustStore;
 use labagent::network::{NetworkKeeper, NetworkTool};
-use tokio::net::UnixStream;
+
+#[cfg(unix)]
+type ClientStream = tokio::net::UnixStream;
+#[cfg(windows)]
+type ClientStream = tokio::net::windows::named_pipe::NamedPipeClient;
 
 struct Lab {
     _dir: tempfile::TempDir,
@@ -61,12 +65,12 @@ async fn pair_host(l: &Lab, h: &HostIdentity) -> labagent::trust::TrustedPeer {
 }
 
 struct FakeHelper {
-    s: UnixStream,
+    s: ClientStream,
 }
 
 impl FakeHelper {
     async fn connect(l: &Lab) -> FakeHelper {
-        let mut s = UnixStream::connect(&l.helper_sock).await.unwrap();
+        let mut s = helper_ipc::connect(&l.helper_sock).await.unwrap();
         // The agent greets first.
         match read_frame(&mut s).await.unwrap().unwrap() {
             Frame::Text(t) => assert!(t.contains("service.hello")),

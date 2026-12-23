@@ -798,7 +798,10 @@ async fn power_commands_run_through_the_runner_only_when_confirmed() {
     send_command(&mut c, command("3", "power.sleep")).await;
     assert!(outcome(&mut c, "3").await.ok);
     let lines: Vec<String> = ran.lock().unwrap().iter().map(|c| c.display()).collect();
+    #[cfg(unix)]
     assert_eq!(lines, ["/sbin/shutdown -r now", "/usr/bin/pmset sleepnow"]);
+    #[cfg(windows)]
+    assert!(lines.len() == 2 && lines[0].ends_with("shutdown.exe /r /t 0") && lines[1].contains("SetSuspendState"), "{lines:?}");
     l.agent.shutdown().await;
 }
 
@@ -914,6 +917,8 @@ async fn a_preview_ends_as_soon_as_its_host_leaves() {
     let h = host("Control room A");
     let peer = pair_host(&l, &h).await;
     let mut c = control(&l, &h, &peer.fingerprint).await;
+    // Only once the agent has this link does the helper's news reach it.
+    assert!(matches!(c.recv().await.unwrap(), Some(Message::Hello { .. })));
     helper.send(Frame::Text(FromHelper::Controls { controls: vec!["preview".into()] }.to_json())).await;
     c.recv_until(|m| matches!(m, Message::Status { capabilities, .. } if !capabilities.is_empty()).then_some(())).await.unwrap();
     c.send(&start("p1", true)).await.unwrap();
@@ -1048,6 +1053,28 @@ struct FakeWifi {
     ran: std::sync::Mutex<Vec<String>>,
 }
 
+#[cfg(windows)]
+impl NetworkTool for FakeWifi {
+    fn run(&self, _program: &str, args: &[String]) -> Result<String, String> {
+        use std::sync::atomic::Ordering::SeqCst;
+        let on = self.on.load(SeqCst);
+        Ok(match args.join(" ").as_str() {
+            "interface show interface" => "Enabled        Connected      Dedicated        Wi-Fi\n".into(),
+            "wlan show interfaces" => {
+                let (state, radio) = if on { ("connected", "Software On") } else { ("disconnected", "Software Off") };
+                format!("    Name                   : Wi-Fi\n    State                  : {state}\n    Radio status           : Hardware On\n                             {radio}\n")
+            }
+            set if set.starts_with("interface set interface") => {
+                self.ran.lock().unwrap().push(set.to_string());
+                self.on.store(true, SeqCst);
+                String::new()
+            }
+            _ => String::new(),
+        })
+    }
+}
+
+#[cfg(unix)]
 impl NetworkTool for FakeWifi {
     fn run(&self, _program: &str, args: &[String]) -> Result<String, String> {
         use std::sync::atomic::Ordering::SeqCst;
@@ -1074,7 +1101,10 @@ async fn wifi_is_turned_back_on_and_the_host_hears_of_it_at_its_next_ping() {
     let h = host("Control room A");
     let peer = pair_host(&l, &h).await;
     tokio::time::sleep(std::time::Duration::from_millis(300)).await; // the outage is over before the host is back
+    #[cfg(unix)]
     assert_eq!(*wifi.ran.lock().unwrap(), ["-setairportpower en0 on"]);
+    #[cfg(windows)]
+    assert_eq!(*wifi.ran.lock().unwrap(), ["interface set interface name=Wi-Fi admin=enabled"]);
     let mut c = control(&l, &h, &peer.fingerprint).await;
     match c.recv().await.unwrap() {
         Some(Message::Hello { capabilities, .. }) => assert!(capabilities.iter().any(|x| x == "network.keepalive"), "{capabilities:?}"),

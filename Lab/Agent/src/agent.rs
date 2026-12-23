@@ -1285,7 +1285,7 @@ fn start_update(shared: &Arc<Shared>, req: update::Request) -> Vec<Message> {
         vec![Message::AgentUpdateFailed { reason }]
     };
     let env = shared.cfg.updater.clone();
-    if let Err(why) = env.as_ref().map_or_else(|| update::check_release(&req), |e| e.check(&req)) {
+    if let Err(why) = env.as_ref().map_or_else(|| update::check_asked_release(&req), |e| e.check_asked(&req)) {
         return refuse(why);
     }
     // A preview never stands in the way of an update.
@@ -1307,7 +1307,7 @@ fn start_update(shared: &Arc<Shared>, req: update::Request) -> Vec<Message> {
     let env = env.expect("checked above");
     let shared = shared.clone();
     tokio::task::spawn_blocking(move || {
-        let result = env.apply(
+        let result = env.apply_asked(
             &req,
             &mut |step| {
                 *shared.update_step.lock().unwrap() = Some(step);

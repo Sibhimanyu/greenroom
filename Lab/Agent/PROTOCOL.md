@@ -401,6 +401,7 @@ Nothing updates by itself: the host asks, after the person presses **Update**.
 * **Rollback.** The watchdog is a one-shot LaunchDaemon (`com.sibhimanyu.greenroom.lab.update`) that runs the *previous* binary (`grlab update-watch`), and runs again at boot if the Mac went down mid-update. The new agent confirms itself after its first `hello` to a host, or after 10 s up, which removes `pending.json`, the previous files and the watchdog. If `pending.json` is still there after 30 s, the watchdog puts the previous files back, restarts both jobs, and the old agent reports `agent.update.failed` right after its next `hello`. A helper app that is broken on its own is not detected.
 * After a reconnect during an update the agent repeats the current `agent.update.progress` after `hello`.
 * An agent from before this message answers `error{code:"unknown_type"}`: it needs the install command once.
+* **Windows** agents use only `version`: the host sends the Mac package's `url` and `sha256` to every device, so they are ignored, the address of `grlab-windows-<arch>-<version>.zip` is built by the agent and the checksum read from its `.sha256` asset. The version checks and the refusals are the same.
 
 ### 6.12 Set-up window on request
 

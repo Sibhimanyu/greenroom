@@ -47,10 +47,18 @@ fn a_download_is_checked_unpacked_and_staged_and_put_back_if_it_cannot_be_handed
     let layout = Layout { bin: install.join("grlab.exe"), helper_app: install.join("grlab-helper.exe"), work: root.join("update"), watch_plist: root.join("watch") };
     let tasks = Arc::new(Mutex::new(Vec::new()));
     let env = UpdateEnv::for_tests(layout.clone(), &base, "0.0.1", Box::new(StubTasks(tasks.clone())));
-    let request = Request { version: version.into(), url: format!("{base}/lab-agent-v{version}/{}", archive_name(version)), sha256 };
+    std::fs::write(folder.join(format!("{}.sha256", archive_name(version))), format!("{sha256}  {}\n", archive_name(version))).unwrap();
+    // What a host really sends: the Mac package's address and checksum. Only the version may be used.
+    let request = Request {
+        version: version.into(),
+        url: format!("{base}/lab-agent-v{version}/grlab-macos-{version}.tar.gz"),
+        sha256: "b".repeat(64),
+    };
+    assert!(env.check_asked(&request).is_ok());
+    assert!(env.check_asked(&Request { version: "0.0.1".into(), ..request.clone() }).unwrap_err().contains("not newer"));
 
     let mut phases = Vec::new();
-    let error = env.apply(&request, &mut |p| phases.push(p), &|| Ok(())).unwrap_err();
+    let error = env.apply_asked(&request, &mut |p| phases.push(p), &|| Ok(())).unwrap_err();
     assert_eq!(phases, [Phase::Downloading, Phase::Checking, Phase::Installing, Phase::Restarting], "{error}");
     assert!(error.contains("could not be started"), "{error}");
     assert_eq!(std::fs::read_to_string(&layout.bin).unwrap(), "not a program");

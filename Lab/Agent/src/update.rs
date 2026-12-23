@@ -97,17 +97,35 @@ pub struct Request {
 
 /// Everything that can be refused before anything is downloaded. The reasons are shown to the person at the host.
 fn check(req: &Request, base: &str, current: &str) -> Result<(), String> {
-    let new = parse_version(&req.version).ok_or("That is not a version number.")?;
+    parse_version(&req.version).ok_or("That is not a version number.")?;
     if req.url != archive_url(base, &req.version) {
         return Err("The address is not this version's Greenroom Lab release, so it was refused.".into());
     }
     if req.sha256.len() != 64 || !req.sha256.bytes().all(|b| b.is_ascii_hexdigit()) {
         return Err("The checksum is not a SHA-256.".into());
     }
+    check_version(&req.version, current)
+}
+
+/// A version number newer than the installed one.
+fn check_version(version: &str, current: &str) -> Result<(), String> {
+    let new = parse_version(version).ok_or("That is not a version number.")?;
     if Some(new) <= parse_version(current) {
-        return Err(format!("Version {} is not newer than the installed {current}.", req.version));
+        return Err(format!("Version {version} is not newer than the installed {current}."));
     }
     Ok(())
+}
+
+/// What a host asked for, refused before anything is downloaded. On Windows only the version counts: the host sends
+/// the Mac package's `url` and `sha256` to every device, so this agent finds its own (`apply_asked`).
+#[cfg(windows)]
+pub fn check_asked_release(req: &Request) -> Result<(), String> {
+    check_version(&req.version, env!("CARGO_PKG_VERSION"))
+}
+
+#[cfg(unix)]
+pub fn check_asked_release(req: &Request) -> Result<(), String> {
+    check_release(req)
 }
 
 /// `check` against the real release address and this build's version (also what an agent that cannot update says first).
@@ -285,6 +303,31 @@ impl UpdateEnv {
 
     pub fn check(&self, req: &Request) -> Result<(), String> {
         check(req, &self.release_base, &self.current_version)
+    }
+
+    /// `check` for a host's `agent.update` (see `check_asked_release`).
+    #[cfg(unix)]
+    pub fn check_asked(&self, req: &Request) -> Result<(), String> {
+        self.check(req)
+    }
+
+    #[cfg(windows)]
+    pub fn check_asked(&self, req: &Request) -> Result<(), String> {
+        check_version(&req.version, &self.current_version)
+    }
+
+    /// `apply` for a host's `agent.update`.
+    #[cfg(unix)]
+    pub fn apply_asked(&self, req: &Request, progress: &mut dyn FnMut(Phase), may_install: &dyn Fn() -> Result<(), String>) -> Result<(), String> {
+        self.apply(req, progress, may_install)
+    }
+
+    /// On Windows the address and checksum of that version's zip come from the release itself.
+    #[cfg(windows)]
+    pub fn apply_asked(&self, req: &Request, progress: &mut dyn FnMut(Phase), may_install: &dyn Fn() -> Result<(), String>) -> Result<(), String> {
+        self.check_asked(req)?;
+        let own = self.resolve(Some(&req.version))?;
+        self.apply(&own, progress, may_install)
     }
 
     fn run(&self, cmd: Command) -> Result<String, String> {

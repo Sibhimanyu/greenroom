@@ -35,7 +35,7 @@ jobs:
           rustup toolchain install stable --profile minimal
           rustup default stable
       - name: Test
-        run: cargo test
+        run: cargo test --no-fail-fast
       - name: Build release
         env:
           # A clean PC may not have the Visual C++ runtime: link it in.

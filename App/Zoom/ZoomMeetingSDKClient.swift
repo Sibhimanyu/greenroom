@@ -604,16 +604,12 @@ final class ZoomMeetingSDKClient: NSObject, ObservableObject {
         }
         let now = Date()
         if stageUserID != userID, now >= nextStageSwitchAt {
-            // Same element, new userid: that re-subscribes it, with no blank
-            // gap while a fresh element waits out its grace.
-            let old = stageUserID ?? 0
-            element.userid = userID
-            stageUserID = userID
-            stageWatch = ElementWatch.afterUserSwitch(at: now)
+            // A new person gets an element of their own (video-subscriptions R2.6): a new `userid` on this one
+            // could leave the last speaker's picture under the new speaker's name.
+            retireStage(why: "new speaker \(userID)")
+            stageRetiredAt = .distantPast   // another person's subscription: nothing to wait out
             resetStageRecovery()
-            nextStageSwitchAt = now.addingTimeInterval(2)
-            Self.videoLog("stage \(Self.tag(element)) switched user \(old) -> \(userID) on same element")
-            return element.getVideoView()
+            return makeStageElement(userID: userID, frame: frame)
         }
         if stageWatch.freshPending {
             // VideoArrival: video came to an element subscribed while it drew an

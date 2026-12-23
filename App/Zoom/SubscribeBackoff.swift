@@ -99,14 +99,6 @@ struct ElementWatch {
         return now >= due
     }
 
-    /// A new person on the same element (R2.6): one request, the `userid`. A
-    /// resolution already pinned stays; none is asked again.
-    static func afterUserSwitch(at now: Date) -> ElementWatch {
-        var w = ElementWatch(userSetAt: now)
-        w.resolutionSet = true
-        return w
-    }
-
     /// Zoom refused the last request. Returns how long to wait before acting
     /// (R7.6): code 7 on a setResolution means "slow down", so while quick retries
     /// are left the wait is the per-element spacing (R3.2), not W; anything else

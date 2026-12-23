@@ -77,7 +77,7 @@ enum VideoFirstAsk {
 
 /// Which SDK request an element made last, so a refusal knows what it refused (R7.6).
 enum VideoRequestKind: String, Equatable {
-    /// Setting `userid` (made, or a new person on the same element).
+    /// Setting `userid` (the element was made).
     case user
     case resolution
     /// An explicit subscribeVideo(YES), made only while the data type is None (R2.3).

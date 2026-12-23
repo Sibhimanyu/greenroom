@@ -427,8 +427,13 @@ which finds the place by element. No other routing exists.
   change (R5.4).
 - R2.5 The owner's own video gets no `setResolution` (39 of 39 first calls fail,
   E3.6; own video is free, E2.1).
-- R2.6 A new person in the same place is the same element with a new `userid`
-  (one request), at most once every 2 s per place (kept from 64cc2e1).
+- R2.6 (2026-12-23, replaces "the same element with a new `userid`") A new person in the same place gets an
+  element of their own, at most once every 2 s per place. Owner's report: the name of who speaks changes and the
+  picture does not. An element given a new `userid` reports video at once whether or not it draws the new person:
+  on 2026-12-21 16:20:40Z the one switch watched by the pixel check was never seen drawing in 6 s, where fresh
+  elements are seen in 1 to 2 s. In a view window the last person's element is parked warm (R12), so going back to
+  them asks nothing; one that would leave the new person short of room is released first. The Meeting window's
+  stage releases its element and makes a new one.
 - R2.7 (2026-11-29, E3.12; replaces R2.2's open question for elements whose data
   type is not None when on screen) An element's first request is the `userid`,
   set when it is made: the view's size picks the tier (R5.2). Once the view is in

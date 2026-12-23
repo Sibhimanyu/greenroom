@@ -2,6 +2,7 @@
 name = "grlab-helper"
 version = "0.1.8"
 edition = "2021"
+rust-version = "1.88"
 description = "Greenroom Lab session helper for Windows: screen, camera, mic, speaker, overlay and input (PROTOCOL.md section 9)."
 publish = false
 
@@ -12,15 +13,53 @@ path = "src/main.rs"
 [dependencies]
 anyhow = "1"
 base64 = "0.23"
+# Pure-Rust port of libopus (bit-exact): no C build, so it cross-compiles with llvm-mingw and builds on MSVC alike.
+ropus = "0.14"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "io-util", "time", "sync", "net"] }
 
 [target.'cfg(windows)'.dependencies]
 # Add the features each module needs (Win32_Graphics_Direct3D11, Media_MediaFoundation, Win32_Media_Audio, ...).
-windows = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Threading"] }
+windows = { version = "0.61", features = [
+    "Foundation",
+    "Graphics_Capture",
+    "Graphics_DirectX",
+    "Graphics_DirectX_Direct3D11",
+    "Win32_Foundation",
+    "Win32_Graphics_Direct3D",
+    "Win32_Graphics_Direct3D11",
+    "Win32_Graphics_Dxgi",
+    "Win32_Graphics_Dxgi_Common",
+    "Win32_Graphics_Gdi",
+    "Win32_Media_Audio",
+    "Win32_Media_Audio_Endpoints",
+    "Win32_Media_KernelStreaming",
+    "Win32_Media_MediaFoundation",
+    "Win32_Media_Multimedia",
+    "Win32_Security",
+    "Win32_System_Com",
+    "Win32_System_Com_StructuredStorage",
+    "Win32_System_Ole",
+    "Win32_System_Performance",
+    "Win32_System_Pipes",
+    "Win32_System_Registry",
+    "Win32_System_RemoteDesktop",
+    "Win32_System_Threading",
+    "Win32_System_Variant",
+    "Win32_System_WinRT",
+    "Win32_System_WinRT_Direct3D11",
+    "Win32_System_WinRT_Graphics_Capture",
+    "Win32_UI_HiDpi",
+    "Win32_UI_WindowsAndMessaging",
+] }
+windows-core = "0.61"
 
 [dev-dependencies]
 
 # Its own root: not part of the macOS agent build.
 [workspace]
+
+# Debug builds would be too slow for the picture conversion and Opus to keep up.
+[profile.dev.package.ropus]
+opt-level = 2

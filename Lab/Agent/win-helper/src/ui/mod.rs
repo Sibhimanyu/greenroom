@@ -15,3 +15,15 @@ pub enum UiCmd {
     Host(serde_json::Value),
     Quit,
 }
+
+// STUB: helper-ui replaces this
+pub struct UiHandle {
+    pub tx: std::sync::mpsc::Sender<UiCmd>,
+}
+
+// STUB: helper-ui replaces this
+pub fn spawn(_outbox: crate::Outbox) -> UiHandle {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || rx.into_iter().for_each(drop));
+    UiHandle { tx }
+}

@@ -13,3 +13,15 @@ pub enum InputCmd {
     LogStart { agent_clock_us: i64 },
     LogStop,
 }
+
+// STUB: helper-ui replaces this
+pub struct InputHandle {
+    pub tx: std::sync::mpsc::Sender<InputCmd>,
+}
+
+// STUB: helper-ui replaces this
+pub fn spawn(_outbox: crate::Outbox) -> InputHandle {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || rx.into_iter().for_each(drop));
+    InputHandle { tx }
+}

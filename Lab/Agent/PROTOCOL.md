@@ -666,6 +666,10 @@ bytes 9...  payload (must be non-empty: WifiCamWire.parseFrameHeader refuses a b
 
 ## 9. Helper IPC (service to session helper, macOS)
 
+The Windows helper (`win-helper/`) implements this too, over the named pipe `\\.\pipe\greenroomlab-helper` instead of the
+Unix socket, with the same framing, messages and media frames. `helper.hello.uid` is its Windows session id.
+`resume_after_user_stop` has no effect there (Windows has no "Stop Sharing" button).
+
 The service listens on a Unix-domain socket (`/var/run/greenroomlab/helper.sock` installed; `<state dir>/helper.sock` in development), mode `0600`,
 handed to the console user; the helper connects and each connection's peer uid is checked. Framing is the same as section 3.
 **Text** = JSON below. **Binary** = `u8 stream` + one WifiCamWire frame (8): `1` screen, `2` camera, `3` mic (helper to service), `4` talk (service to helper), `5` sound (helper to service).

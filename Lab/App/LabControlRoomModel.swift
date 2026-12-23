@@ -210,6 +210,8 @@ final class LabTile: ObservableObject, Identifiable {
     /// Take control: asked for and waiting for the device (R39), then granted.
     @Published var controlPending = false
     @Published var inControl = false
+    /// A one-time line about this machine's keys, while it is up (`LabPlatformCopy.controlHint`).
+    @Published var controlHint: String?
     @Published var problem: String?
     /// A permission the machine said it lacks when asked for something: the window offers to ask there.
     @Published var deniedPermission: SetupPermission?
@@ -583,6 +585,7 @@ final class LabControlRoomModel: ObservableObject {
     /// What a tile says about its device's agent. In a room the button is always faded: the device is in a session.
     func updateDisplay(for tile: LabTile) -> LabUpdateDisplay { hub.updateDisplay(for: tile.id) }
 
+    func family(of tile: LabTile) -> LabOSFamily { hub.family(for: tile.id) }
     func permissionNotice(for tile: LabTile) -> String? { hub.permissionNotice(for: tile.id) }
     func showSetupBlockReason(for tile: LabTile) -> String? { hub.showSetupBlockReason(for: tile.id) }
     func showSetup(on tile: LabTile) {
@@ -781,7 +784,7 @@ final class LabControlRoomModel: ObservableObject {
     @discardableResult
     func askPermission(_ permission: SetupPermission, on tile: LabTile) async -> LabCommandResult {
         let result = await hub.run(.askPermission(permission), on: tile.id)
-        notice = LabAskRules.words(result, permission: permission, name: tile.label)
+        notice = LabAskRules.words(result, permission: permission, name: tile.label, family: hub.family(for: tile.id))
         return result
     }
 
@@ -860,6 +863,7 @@ final class LabControlRoomModel: ObservableObject {
             }
         case .controlStarted:
             guard tile.controlPending else { return }
+            sayControlHint(on: tile)   // before `inControl`: full screen reads it as it takes the keyboard
             tile.controlPending = false; tile.inControl = true
             tile.deniedPermission = nil; tile.awaitingAccessibility = nil
             log(LabEventRules.control(.controlStart, at: nowMs(), device: tile.id))
@@ -1091,7 +1095,7 @@ final class LabControlRoomModel: ObservableObject {
             else if tile.controlPending { log(LabEventRules.simple(.controlRequested, at: 0, device: tile.id)) }
             if tile.captured { log(LabEventRules.simple(.keyboardCaptured, at: 0, device: tile.id)) }
             if let p = tile.permissions {
-                for missing in SetupRules.missing(p) { log(LabEventRules.simple(.permissionDenied, at: 0, device: tile.id, detail: missing.wireName)) }
+                for missing in LabPlatformCopy.missing(p, hub.family(for: tile.id)) { log(LabEventRules.simple(.permissionDenied, at: 0, device: tile.id, detail: missing.wireName)) }
             }
             if case .ready(let e) = tile.gaze { log(LabEventRules.gaze(.gazeDone, at: 0, device: tile.id, reason: LabGazeQuality.of(errorPercent: e).rawValue)) }
         }
@@ -1633,10 +1637,22 @@ final class LabControlRoomModel: ObservableObject {
         }
     }
 
+    /// "⌘ works as Ctrl on this PC", the first time a Windows PC is controlled.
+    private func sayControlHint(on tile: LabTile) {
+        guard let words = LabPlatformCopy.controlHint(hub.family(for: tile.id)),
+              !UserDefaults.standard.bool(forKey: LabPlatformCopy.controlHintKey) else { return }
+        UserDefaults.standard.set(true, forKey: LabPlatformCopy.controlHintKey)
+        tile.controlHint = words
+        Task { [weak tile] in
+            try? await Task.sleep(nanoseconds: UInt64(LabPlatformCopy.controlHintSeconds * 1_000_000_000))
+            tile?.controlHint = nil
+        }
+    }
+
     private func endControl(on tile: LabTile, sendToDevice: Bool) {
         let was = tile.inControl
         guard was || tile.controlPending else { return }
-        tile.inControl = false; tile.controlPending = false; tile.captured = false; tile.wantsFullScreen = false
+        tile.inControl = false; tile.controlPending = false; tile.captured = false; tile.wantsFullScreen = false; tile.controlHint = nil
         if sendToDevice { connection(of: tile)?.send(.control(on: false)) }
         if was { log(LabEventRules.control(.controlEnd, at: nowMs(), device: tile.id)) }
         else { log(LabEventRules.simple(.controlDenied, at: nowMs(), device: tile.id, reason: "cancelled")) }

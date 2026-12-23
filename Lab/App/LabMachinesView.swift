@@ -80,7 +80,7 @@ struct LabMachinesView: View {
         case .prepare(let ids):
             LabPrepareSheet(actions: actions, fleet: fleet, ids: ids, done: done)
         case .openApp(let id):
-            LabOpenAppSheet(machine: actions.name(id), apps: actions.apps[id] ?? [],
+            LabOpenAppSheet(machine: actions.name(id), apps: actions.apps[id] ?? [], mac: LabPlatformCopy.isMacLike(actions.platform(id).family),
                             open: { actions.send(.openApp(bundleID: $0), on: [id]) }, done: done)
         case .openURL(let id):
             LabOpenURLSheet(machine: actions.name(id), open: { actions.send(.openURL($0), on: [id]) }, done: done)
@@ -102,7 +102,7 @@ struct LabMachinesView: View {
                     VStack(alignment: .leading, spacing: 8) {
                         Text("Add your first lab laptop").font(.system(size: 20, weight: .heavy)).tracking(-0.3)
                             .accessibilityAddTraits(.isHeader)
-                        Text("Watch, control and record a tester\u{2019}s Mac from here. Set up each laptop once.")
+                        Text("Watch, control and record a tester\u{2019}s Mac or Windows PC from here. Set up each laptop once.")
                             .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                         Button { model.showingAddMachine = true } label: { Label("Add machine", systemImage: "plus") }
                             .buttonStyle(.borderedProminent).tint(Brand.buttonFill).controlSize(.large).padding(.top, 4)
@@ -190,6 +190,12 @@ struct LabMachinesView: View {
         }
     }
 
+    /// The commands for what is paired here: the Mac one unless every machine is a PC, and the Windows one when there is a PC.
+    private var awaySystems: [LabInstallSystem] {
+        let windows = fleet.tiles.map { model.hub.family(for: $0.id) == .windows }
+        return LabInstallSystem.allCases.filter { $0 == .windows ? windows.contains(true) : windows.contains(false) }
+    }
+
     private var awayStrip: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -203,7 +209,9 @@ struct LabMachinesView: View {
                 Button { model.showingAddMachine = true } label: { Label("Add machine", systemImage: "plus") }
                     .buttonStyle(.borderedProminent).tint(Brand.buttonFill)
             }
-            LabMonoField(text: LabSetupGuide.installCommand, copyHelp: "Copy the install command")
+            ForEach(awaySystems) { system in
+                LabMonoField(text: system.command, copyHelp: "Copy the install command")
+            }
         }
         .padding(12)
         .background(.quinary, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
@@ -568,12 +576,12 @@ struct LabMachineCard: View {
     /// One permission missing or several: ask for it there (when the agent can), with the set-up window behind the ⋯.
     /// An agent that cannot ask gets the set-up window as its one button.
     @ViewBuilder private func settingUp(_ notice: String) -> some View {
-        let missing = model.hub.statuses[tile.id]?.permissions.map(SetupRules.missing) ?? []
+        let missing = model.hub.missingPermissions(for: tile.id)
         let canAsk = !missing.isEmpty && actions.blockReason(.askPermission(.screen), on: [tile.id]) == nil
         let why = fleet.showSetupBlockReason(for: tile)
         let setupTitle = LabDeviceRules.showSetupTitle(name: tile.label)
         calm("exclamationmark.triangle", tint: .labAmber) {
-            calmLine(missing.isEmpty ? notice : "Needs \(missing.map(\.name).formatted(.list(type: .and)))")
+            calmLine(missing.isEmpty ? notice : LabPlatformCopy.needs(missing, model.hub.family(for: tile.id)))
             if canAsk {
                 HStack(spacing: 4) {
                     LabAskMenu(machine: tile.label, missing: missing) { actions.send(.askPermission($0), on: [tile.id]) }
@@ -840,7 +848,7 @@ struct LabMachineMenu: View {
         Divider()
         Menu("Sound") { sound }
         Menu("Display") { display }
-        Menu("Focus") { focus }
+        if !actions.target(id).hidden(.doNotDisturb(true)) { Menu("Focus") { focus } }
         Menu("Power") { LabPowerMenuItems(target: actions.target(id), keepAwake: info?.keepAwake == true) }
         Menu("Wake") {
             let why = actions.wakeBlockReason(id)
@@ -894,7 +902,7 @@ struct LabMachineMenu: View {
 
     /// The first reason in a group, under its items (a menu item's tooltip is easy to miss).
     @ViewBuilder private func why(_ commands: [LabCommand]) -> some View {
-        if let reason = commands.lazy.compactMap({ actions.blockReason($0, on: [id]) }).first {
+        if let reason = commands.lazy.filter({ !actions.target(id).hidden($0) }).compactMap({ actions.blockReason($0, on: [id]) }).first {
             Divider()
             Text(reason)
         }
@@ -912,18 +920,22 @@ struct LabMachineMenu: View {
         Button(levels?.muted == true ? "Unmute" : "Mute") { fleet.setVolume(levels?.volume ?? 0, muted: levels?.muted != true, on: tile, commit: true) }
             .disabled(levels?.volume == nil)
         let devices = actions.outputs[id] ?? []
-        Menu("Output device") {
-            ForEach(devices, id: \.id) { d in
-                Toggle(d.name, isOn: Binding(get: { d.current }, set: { _ in actions.send(.setAudioOutput(id: d.id), on: [id]) }))
+        if !actions.target(id).hidden(.listAudioOutputs) {
+            Menu("Output device") {
+                ForEach(devices, id: \.id) { d in
+                    Toggle(d.name, isOn: Binding(get: { d.current }, set: { _ in actions.send(.setAudioOutput(id: d.id), on: [id]) }))
+                }
             }
+            .disabled(devices.isEmpty)
         }
-        .disabled(devices.isEmpty)
-        Menu("Input volume") {
-            ForEach(Self.steps, id: \.self) { v in
-                item(LabLevelRules.percent(v), .setInputVolume(v))
+        if !actions.target(id).hidden(.setInputVolume(0)) {
+            Menu("Input volume") {
+                ForEach(Self.steps, id: \.self) { v in
+                    item(LabLevelRules.percent(v), .setInputVolume(v))
+                }
             }
+            .disabled(actions.blockReason(.setInputVolume(0), on: [id]) != nil)
         }
-        .disabled(actions.blockReason(.setInputVolume(0), on: [id]) != nil)
         if let reason { Divider(); Text(reason) }
     }
 
@@ -935,7 +947,8 @@ struct LabMachineMenu: View {
         }
         .disabled(tile.levels?.brightness == nil)
         let night = info?.nightShift == true
-        item(night ? "Turn Night Shift off" : "Turn Night Shift on", .nightShift(!night))
+        let nightName = LabPlatformCopy.nightShiftTitle(model.hub.family(for: id))
+        item(night ? "Turn \(nightName) off" : "Turn \(nightName) on", .nightShift(!night))
         let dark = info?.appearance == "dark"
         item(dark ? "Light appearance" : "Dark appearance", .appearance(dark ? .light : .dark))
         why([.nightShift(true), .appearance(.dark)])

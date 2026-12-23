@@ -37,7 +37,8 @@ final class LabMachineControls: ObservableObject {
     func blocked(_ command: LabCommand) -> String? { hub.blockReason(command, on: id) }
 
     var target: LabCommandTarget {
-        LabCommandTarget(blocked: { [weak self] in self?.blocked($0) }, send: { [weak self] in self?.send($0) })
+        LabCommandTarget(blocked: { [weak self] in self?.blocked($0) }, send: { [weak self] in self?.send($0) },
+                         hidden: { [weak self] command in self.map { $0.hub.hides(command, on: $0.id) } ?? false })
     }
 
     /// A menu item or a button. Restart, Shut down, Log out and Force quit ask first.
@@ -89,7 +90,7 @@ final class LabMachineControls: ObservableObject {
                 say("\(name)\u{2019}s clipboard has no text.")
             }
         case .setClipboard: say("Your clipboard is now on \(name).")
-        case .askPermission(let p): say(LabAskRules.words(result, permission: p, name: name))
+        case .askPermission(let p): say(LabAskRules.words(result, permission: p, name: name, family: hub.family(for: id)))
         case .setAudioOutput: await perform(.listAudioOutputs)
         case .openApp, .quitApp, .forceQuitApp, .hideOtherApps: await refreshApps()
         default: break
@@ -107,7 +108,7 @@ final class LabMachineControls: ObservableObject {
         default: break
         }
         say(result.reason ?? "\(name) could not do that.", failed: true)
-        let missing = hub.statuses[id]?.permissions.map(SetupRules.missing) ?? []
+        let missing = hub.missingPermissions(for: id)
         if let p = LabAskRules.permission(refusing: command, code: result.code, missing: missing) {
             toast?.ask = LabToast.Ask(machineID: id, machine: name, permission: p)
         }

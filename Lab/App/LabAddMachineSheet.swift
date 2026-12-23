@@ -1,7 +1,7 @@
 //
 //  LabAddMachineSheet.swift
 //
-//  Add machine (docs/specs/lab-machines.md): the install command, the machines found on the network with Pair, and the
+//  Add machine (docs/specs/lab-machines.md): the install command for a Mac or a Windows PC, the machines found on the network with Pair, and the
 //  instructions page.
 //
 import SwiftUI
@@ -10,14 +10,24 @@ struct LabAddMachineSheet: View {
     @ObservedObject var hub: LabDeviceHub
     let done: () -> Void
     @State private var pairing: LabFoundDevice?
+    @State private var system: LabInstallSystem
+
+    init(hub: LabDeviceHub, system: LabInstallSystem = .macLinux, done: @escaping () -> Void) {
+        self.hub = hub
+        _system = State(initialValue: system)
+        self.done = done
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Add a machine").font(.system(size: 20, weight: .heavy)).tracking(-0.3).accessibilityAddTraits(.isHeader)
-            Text("Install the agent on the tester Mac, allow what it asks for, then pair it here.")
-                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            eyebrow("01 \u{00B7} Run this on the other Mac")
-            LabMonoField(text: LabSetupGuide.installCommand, copyHelp: "Copy the install command")
+            Text(system.intro).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            LabInstallSwitch(system: $system)
+            eyebrow("01 \u{00B7} \(system.runTitle)")
+            LabMonoField(text: system.command, copyHelp: "Copy the \(system == .windows ? "Windows" : "Mac") install command")
+            if let note = system.note {
+                Text(note).font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
             eyebrow("02 \u{00B7} Nearby machines")
             // Four rows fit; a room full of new laptops scrolls.
             if hub.pairable.count > 4 {

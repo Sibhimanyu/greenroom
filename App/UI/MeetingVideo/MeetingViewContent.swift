@@ -88,7 +88,8 @@ final class MeetingViewContentView: NSView {
 
     // Callbacks the live window wires.
     var onChange: (() -> Void)?
-    var onSpotlight: ((MeetingViewPerson) -> Void)?
+    /// A person's controls, for a click on their picture.
+    var tileMenu: ((MeetingViewPerson) -> [MenuEntry])?
     var onPickShare: ((UInt32) -> Void)?
     var onUseMeetingWindow: (() -> Void)?
     var handsActions: HandsUpActions { get { hands.actions } set { hands.actions = newValue } }
@@ -313,7 +314,7 @@ final class MeetingViewContentView: NSView {
 
     private func makeTile(_ slot: ViewSlot) -> MeetingVideoTile {
         let tile = MeetingVideoTile(frame: .zero)
-        tile.onSpotlight = { [weak self] in self?.onSpotlight?($0) }
+        tile.personMenu = { [weak self] in self?.tileMenu?($0) ?? [] }
         tiles[slot] = tile
         addSubview(tile, positioned: .below, relativeTo: failure)
         return tile

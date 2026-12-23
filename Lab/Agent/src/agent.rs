@@ -1212,6 +1212,8 @@ async fn pair_exchange(shared: &Shared, stream: &mut Tls, code: &str, observed_h
 async fn handle_control(shared: Arc<Shared>, stream: Tls, fp: String, host_name: String) -> Result<()> {
     let interface = stream.get_ref().0.local_addr().ok().and_then(|a| control::interface_of(a.ip()));
     let conn_id = shared.next_conn.fetch_add(1, Ordering::Relaxed);
+    // No idle sleep while a control room is linked: a sleeping Mac drops off the network mid-session.
+    let _awake = crate::awake::hold();
     let (mut rd, mut wr) = tokio::io::split(stream);
     let (out_tx, mut out_rx) = mpsc::unbounded_channel::<Message>();
     let kick = Arc::new(Notify::new());

@@ -4,6 +4,7 @@
 //! state machine / rule set (tested without I/O) or a thin runtime that drives one.
 
 pub mod agent;
+pub mod awake;
 pub mod client;
 pub mod clock;
 pub mod commands;

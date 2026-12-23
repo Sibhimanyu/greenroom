@@ -421,9 +421,37 @@ pub enum Message {
         resuming: bool,
     },
 
-    /// Agent to host: something happened to the device while the host could not see it (6.21). `kind`: `network_restored`.
+    /// Agent to host: something happened to the device while the host could not see it (6.21). `kind`: `network_restored` or `network_switched_back`.
     #[serde(rename = "device.notice")]
     DeviceNotice { kind: String, detail: String, off_seconds: u64 },
+
+    // ---- the observer and the Wi-Fi (PROTOCOL.md 6.22); the service handles these, never the helper ----
+    /// Agent to host: the Wi-Fi now. Sent on connect and on change.
+    #[serde(rename = "device.network")]
+    DeviceNetwork {
+        /// The network it is on, when known.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        ssid: Option<String>,
+        /// The saved networks it can be switched to.
+        saved: Vec<String>,
+        locked: bool,
+        /// Seconds since 1970 until which the tester may change the Wi-Fi.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        allowed_until: Option<u64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        lab_ssid: Option<String>,
+    },
+    /// Host to agent: let the tester change the Wi-Fi for `minutes`, or (`off`) stop now.
+    #[serde(rename = "network.allow_changes")]
+    NetworkAllowChanges {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        minutes: Option<u32>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        off: bool,
+    },
+    /// Host to agent: join this saved network. Answered by a `device.notice`.
+    #[serde(rename = "network.switch")]
+    NetworkSwitch { ssid: String },
 
     // ---- volume, brightness and Bluetooth (PROTOCOL.md 6.13); they need the session helper, not a session ----
     /// Host to agent to helper: the default output's volume (0..1) and mute.
@@ -755,6 +783,12 @@ impl Message {
             if (0.0..=1.0).contains(&v) { Ok(()) } else { Err("levels must be within 0..1".into()) }
         }
         match self {
+            Message::NetworkAllowChanges { minutes, off } => {
+                if *off || minutes.is_some_and(|m| (1..=240).contains(&m)) { Ok(()) } else { Err("minutes must be within 1..240, or off".into()) }
+            }
+            Message::NetworkSwitch { ssid } => {
+                if ssid.is_empty() || ssid.len() > 255 { Err("ssid must be 1 to 255 bytes".into()) } else { Ok(()) }
+            }
             Message::DeviceSetVolume { level: l, .. } | Message::DeviceSetBrightness { level: l } => level(*l),
             Message::DeviceLevels { volume, brightness, .. } => volume.iter().chain(brightness.iter()).try_for_each(|v| level(*v)),
             Message::MarkBegin { id: i, color, points, .. } => {

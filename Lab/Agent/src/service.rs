@@ -43,6 +43,8 @@ pub enum Step {
     CopyFile { from: PathBuf, to: PathBuf, mode: u32 },
     RemoveFile { path: PathBuf },
     RemoveDir { path: PathBuf },
+    /// Puts back what the network lock changed (6.21).
+    ReleaseNetworkLock,
     Run(Command),
 }
 
@@ -60,6 +62,7 @@ impl Step {
             Step::CopyFile { from, to, mode } => format!("copy {} -> {} (mode {:o})", from.display(), to.display(), mode),
             Step::RemoveFile { path } => format!("rm -f {}", path.display()),
             Step::RemoveDir { path } => format!("rm -rf {}", path.display()),
+            Step::ReleaseNetworkLock => "restore the Wi-Fi settings the network lock changed".into(),
             Step::Run(c) => c.display(),
         }
     }
@@ -195,6 +198,8 @@ pub fn uninstall_plan(console_uid: u32, purge: bool) -> Vec<Step> {
     let mut steps = vec![
         Step::Run(Command::new("launchctl", &["bootout", &format!("gui/{console_uid}/{HELPER_LABEL}")]).tolerant()),
         Step::Run(Command::new("launchctl", &["bootout", &format!("system/{SERVICE_LABEL}")]).tolerant()),
+        // After the service stopped, so it cannot lock again; before the record of what it changed can be purged.
+        Step::ReleaseNetworkLock,
         Step::RemoveFile { path: PathBuf::from(AGENT_PLIST) },
         Step::RemoveFile { path: PathBuf::from(DAEMON_PLIST) },
         Step::RemoveDir { path: PathBuf::from(INSTALL_DIR) },
@@ -241,6 +246,7 @@ pub fn execute(steps: &[Step], runner: &mut dyn CommandRunner) -> Result<()> {
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
                 Err(e) => return Err(anyhow!("removing {}: {e}", path.display())),
             },
+            Step::ReleaseNetworkLock => crate::netlock::release_installed(),
             Step::Run(c) => {
                 runner.run(c)?;
             }
@@ -350,6 +356,14 @@ mod tests {
         assert_eq!(shown[1], "launchctl bootout system/com.sibhimanyu.greenroom.lab.agent");
         assert!(shown.contains(&format!("rm -f {DAEMON_PLIST}")));
         assert!(!shown.contains(&format!("rm -rf {SERVICE_STATE_DIR}")), "trust store kept without --purge");
+    }
+
+    #[test]
+    fn uninstall_unlocks_the_network_after_stopping_the_service_and_before_purging() {
+        let plan = uninstall_plan(501, true);
+        let at = |s: &Step| plan.iter().position(|x| x == s).unwrap();
+        assert!(at(&Step::ReleaseNetworkLock) > 1);
+        assert!(at(&Step::ReleaseNetworkLock) < at(&Step::RemoveDir { path: PathBuf::from(SERVICE_STATE_DIR) }));
     }
 
     #[test]

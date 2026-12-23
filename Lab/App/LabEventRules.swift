@@ -28,6 +28,8 @@ enum LabEventKind: String, Codable, CaseIterable, Equatable {
     case deviceConnected = "device.connected", deviceLost = "device.lost"
     /// A capture source the tester's Mac is starting again, and it being back; its network put back by the agent.
     case captureStopped = "capture.stopped", captureResumed = "capture.resumed", networkRestored = "network.restored"
+    /// The observer and a machine's Wi-Fi: the tester allowed to change it, locked again, and a switch (`detail`: minutes, or the network).
+    case networkAllow = "network.allow", networkLock = "network.lock", networkSwitch = "network.switch"
     /// The observer changed the tester Mac's volume, mute, brightness or Bluetooth.
     case deviceVolume = "device.volume", deviceBrightness = "device.brightness", deviceBluetooth = "device.bluetooth"
     /// One dot of a gaze calibration (experimental, R44): where it was (`x`, `y`) and when it was on screen (`t` to `endMs`).
@@ -206,6 +208,14 @@ enum LabEventRules {
         return make(.networkRestored, at: ms, device: device, payload: p)
     }
 
+    static func network(_ request: LabNetworkRequest, at ms: Int, device: String) -> LabEvent {
+        switch request {
+        case .allow(let minutes): return simple(.networkAllow, at: ms, device: device, detail: String(minutes))
+        case .lockNow: return simple(.networkLock, at: ms, device: device)
+        case .switchTo(let ssid): return simple(.networkSwitch, at: ms, device: device, detail: ssid)
+        }
+    }
+
     static func volume(level: Double, muted: Bool, at ms: Int, device: String) -> LabEvent {
         var p = LabEventPayload(); p.level = level; p.muted = muted
         return make(.deviceVolume, at: ms, device: device, payload: p)
@@ -252,7 +262,8 @@ enum LabEventRules {
         case .testStep: return .test
         case .permissionAsked, .permissionGranted, .permissionDenied: return .permission
         case .deviceConnected, .deviceLost, .deviceReconnected, .helperRestarted, .linkLost, .linkRegained, .networkProfile,
-             .machineWake, .machineIdentify, .machineSetup, .agentUpdate, .captureStopped, .captureResumed, .networkRestored: return .device
+             .machineWake, .machineIdentify, .machineSetup, .agentUpdate, .captureStopped, .captureResumed, .networkRestored,
+             .networkAllow, .networkLock, .networkSwitch: return .device
         case .recordingStart, .recordingPause, .recordingResume, .recordingStop: return .recording
         case .testerSpeech: return .speech
         case .gazeCalibration, .gazeStart, .gazeDone, .gazeFailed: return .gaze

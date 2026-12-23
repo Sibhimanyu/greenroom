@@ -36,6 +36,20 @@ jobs:
           rustup default stable
       - name: Test
         run: cargo test --no-fail-fast
+      # The network lock's netsh words. The filters only touch Wi-Fi, which the runner does not use. A Server runner has
+      # no Wireless AutoConfig service until the feature is added; where it cannot start, this only says so.
+      - name: Network lock against the real netsh
+        run: |
+          netsh wlan add filter /?
+          if ((Get-Command Install-WindowsFeature -ErrorAction SilentlyContinue)) { Install-WindowsFeature Wireless-Networking | Out-String | Write-Host }
+          Start-Service wlansvc -ErrorAction SilentlyContinue
+          if ((Get-Service wlansvc -ErrorAction SilentlyContinue).Status -eq 'Running') {
+            cargo test --lib the_real_netsh -- --ignored --nocapture
+            if ($LASTEXITCODE) { throw "the real netsh did not take or show the filters" }
+          } else {
+            Write-Host "::warning::wlansvc is not available on this runner; the netsh filter commands were not tried"
+          }
+          $global:LASTEXITCODE = 0
       - name: Test the session helper
         run: cargo test --no-fail-fast --manifest-path win-helper/Cargo.toml --target-dir target
       - name: Build release

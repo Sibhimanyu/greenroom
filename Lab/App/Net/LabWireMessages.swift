@@ -49,6 +49,8 @@ enum LabAgentMessage: Equatable {
     case relayed(HostMessage)
     /// `device.notice` (6.21): something the agent put right by itself. Kinds this build does not know are ignored.
     case notice(kind: String, detail: String, offSeconds: Int?)
+    /// `device.network` (6.22).
+    case network(LabNetworkReport)
     case unknown(type: String)
 
     static func parse(_ text: String) -> LabAgentMessage? {
@@ -97,6 +99,9 @@ enum LabAgentMessage: Equatable {
         case "device.notice":
             guard let kind = str("kind") else { return nil }
             return .notice(kind: kind, detail: str("detail") ?? "", offSeconds: num(obj, "off_seconds").map { Int($0.rounded()) })
+        case "device.network":
+            return .network(LabNetworkReport(ssid: str("ssid"), saved: (obj["saved"] as? [String]) ?? [], locked: (obj["locked"] as? Bool) ?? false,
+                                             allowedUntil: num(obj, "allowed_until").map { Int($0) }, labSSID: str("lab_ssid")))
         case "device.info":
             guard let info = try? JSONDecoder().decode(LabDeviceInfo.self, from: Data(text.utf8)) else { return nil }
             return .deviceInfo(info)
@@ -112,6 +117,15 @@ enum LabWire {
     static let pairCancel = #"{"type":"pair.cancel"}"#
     /// Opens the set-up window on the device (PROTOCOL.md 6.12).
     static let setupShow = #"{"type":"setup.show"}"#
+    /// The observer and the machine's Wi-Fi (PROTOCOL.md 6.22).
+    static func network(_ request: LabNetworkRequest) -> String {
+        switch request {
+        case .allow(let minutes): return json(["type": "network.allow_changes", "minutes": minutes])
+        case .lockNow: return json(["type": "network.allow_changes", "off": true])
+        case .switchTo(let ssid): return json(["type": "network.switch", "ssid": ssid])
+        }
+    }
+
     /// Media connections: ask for a key frame / a fresh encoder (WifiCamWire.keyframeMessage, restartMessage).
     static let keyframe = WifiCamWire.keyframeMessage
     static let restart = WifiCamWire.restartMessage

@@ -13,12 +13,14 @@ import Foundation
 final class LabActions: ObservableObject {
     enum Sheet: Identifiable, Equatable {
         case openApp(String), openURL(String), typeText(String), prepare([String])
+        case switchNetwork(String, ssid: String)
         var id: String {
             switch self {
             case .openApp(let id): return "app-" + id
             case .openURL(let id): return "url-" + id
             case .typeText(let id): return "type-" + id
             case .prepare(let ids): return "prepare-" + ids.joined()
+            case .switchNetwork(let id, let ssid): return "switch-" + id + ssid
             }
         }
     }

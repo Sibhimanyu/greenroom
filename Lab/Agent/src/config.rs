@@ -117,11 +117,13 @@ pub struct Policy {
     pub resume_after_user_stop: bool,
     /// Turn Wi-Fi back on and rejoin when it is switched off, disabled or dropped (6.21).
     pub keep_network_on: bool,
+    /// Keep the device on the network it was on with its paired host (6.21).
+    pub lock_network: bool,
 }
 
 impl Default for Policy {
     fn default() -> Self {
-        Policy { resume_after_user_stop: true, keep_network_on: true }
+        Policy { resume_after_user_stop: true, keep_network_on: true, lock_network: true }
     }
 }
 
@@ -141,6 +143,7 @@ impl Policy {
                 match key.trim() {
                     "resume_after_user_stop" => p.resume_after_user_stop = yes,
                     "keep_network_on" => p.keep_network_on = yes,
+                    "lock_network" => p.lock_network = yes,
                     _ => {}
                 }
             }
@@ -220,7 +223,8 @@ mod tests {
     fn keeping_the_network_on_is_the_default() {
         assert!(Policy::parse("").keep_network_on);
         let p = Policy::parse("keep_network_on = false\n");
-        assert!(!p.keep_network_on && p.resume_after_user_stop);
+        assert!(!p.keep_network_on && p.resume_after_user_stop && p.lock_network);
+        assert!(!Policy::parse("lock_network=false\n").lock_network);
     }
 
     #[cfg(unix)]

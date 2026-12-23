@@ -323,6 +323,27 @@ final class LabDeviceHub: ObservableObject {
         return LabWakeOnLAN.wake(mac: mac)
     }
 
+    // MARK: The machine's Wi-Fi (PROTOCOL.md 6.22)
+
+    /// The take's log hears of every request.
+    var networkLog: (@MainActor (LabNetworkRequest, String) -> Void)?
+
+    func network(for id: String) -> LabNetworkReport? { statuses[id]?.network }
+
+    func networkBlockReason(for id: String) -> String? {
+        let name = paired.first { $0.id == id }?.name ?? "That device"
+        if statuses[id]?.linked != true {
+            return holder(for: id).map { "\(name) is in use by \($0)." } ?? "\(name) is not connected."
+        }
+        return capabilities(for: id).names.contains(LabNetworkRules.capability) ? nil : "\(name) cannot do this. Its agent may need an update."
+    }
+
+    func requestNetwork(_ request: LabNetworkRequest, on id: String) {
+        guard networkBlockReason(for: id) == nil else { return }
+        networkLog?(request, id)
+        agents.first { $0.deviceID == id }?.network(request)
+    }
+
     // MARK: The network
 
     private func startNetworking() {

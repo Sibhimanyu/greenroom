@@ -47,6 +47,8 @@ struct LabAgentStatus: Equatable {
     var holder: String? = nil
     /// The device stopped answering (`LabLivenessRules`): when it was last heard, on the host clock.
     var silentSince: Double? = nil
+    /// Its Wi-Fi (`device.network`), only while linked and from an agent that reports it.
+    var network: LabNetworkReport? = nil
 }
 
 struct LabDeviceRow: Equatable, Identifiable {

@@ -128,7 +128,7 @@ final class ShortcutModelTests: XCTestCase {
                 XCTAssertNil(ReservedShortcuts.reason(for: d), "\(action) default \(d.glyphs) is refused")
             }
         }
-        XCTAssertEqual(seen.count, 14, "eleven before, Stop video's Control-Option-Command-V (R49), the recording panel's T, and New section's N (sections SC7)")
+        XCTAssertEqual(seen.count, 15, "eleven before, Stop video's Control-Option-Command-V (R49), the recording panel's T, New section's N (sections SC7), and Active speaker's A")
     }
 
     func testRecorderRules() {
@@ -267,12 +267,28 @@ final class ShortcutModelTests: XCTestCase {
 
     // MARK: View actions
 
+    /// Owner, 2026-12-23: showing and hiding the active speaker works out of the box.
+    func testActiveSpeakerShipsWithControlOptionCommandA() {
+        let a = KeyCombo.controlOptionCommand(kVK_ANSI_A)
+        XCTAssertEqual(ShortcutAction.viewActiveSpeaker.defaultCombo, a)
+        XCTAssertTrue(ShortcutBindings().resolved(among: ShortcutCatalog.slots(layouts: [])).contains { $0.slot == .action(.viewActiveSpeaker) && $0.combo == a })
+    }
+
+    func testActiveSpeakersDefaultNeverTakesAKeySomeoneAlreadyUses() {
+        let a = KeyCombo.controlOptionCommand(kVK_ANSI_A), id = UUID()
+        let slots = ShortcutCatalog.slots(layouts: [ShortcutLayoutRef(id: id, name: "Two displays")])   // workspaces are listed last
+        var b = ShortcutBindings()
+        b.set(a, for: .layout(id))
+        XCTAssertEqual(b.resolved(among: slots).filter { $0.combo == a }.map(\.slot), [.layout(id)])
+        XCTAssertNil(b.working(among: slots, unavailable: []).combo(for: .action(.viewActiveSpeaker)), "and no hint shows it")
+    }
+
     func testEveryViewHasAnUnboundOpenOrCloseAction() {
         let actions = ShortcutAction.allCases.compactMap { action in action.meetingView.map { (action, $0) } }
         XCTAssertEqual(Set(actions.map(\.1)), Set(MeetingView.allCases))
         for (action, view) in actions {
             XCTAssertEqual(action.title, "Open or close \(view.title)")
-            XCTAssertNil(action.defaultCombo, "\(view) ships unbound")
+            if action != .viewActiveSpeaker { XCTAssertNil(action.defaultCombo, "\(view) ships unbound") }
             XCTAssertEqual(action.group, .meeting)
             XCTAssertEqual(action.rawValue, "view.\(view.rawValue)")
         }

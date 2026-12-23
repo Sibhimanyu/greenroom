@@ -35,6 +35,9 @@ final class MeetingMenuPanel {
     private static weak var dismissedAnchor: NSView?
     private static var dismissedAt = Date.distantPast
 
+    /// A click closed a menu a moment ago: the same click must not open it again (a person's tile).
+    static var dismissedJustNow: Bool { chain.isEmpty && Date().timeIntervalSince(dismissedAt) < 0.3 }
+
     /// True (and forgotten) when `view`'s menu was closed by this same press.
     private static func justDismissed(_ view: NSView) -> Bool {
         defer { dismissedAnchor = nil }
@@ -132,6 +135,8 @@ final class MeetingMenuPanel {
                 // A press on the anchor cell is the toggle: its own handler closes.
                 if let anchor = anchorView, event.window === anchor.window,
                    anchor.bounds.contains(anchor.convert(event.locationInWindow, from: nil)) { return }
+                dismissedAnchor = nil
+                dismissedAt = Date()
                 closeAll()
             }
             return event

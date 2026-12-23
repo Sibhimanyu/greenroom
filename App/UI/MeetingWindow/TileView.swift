@@ -19,8 +19,8 @@ final class TileView: NSView {
 
     let userID: UInt32
     var onSelect: ((UInt32) -> Void)?
-    /// Right-click: this person, large, in a window of their own.
-    var onSpotlightInWindow: ((UInt32) -> Void)?
+    /// Right-click: this person's controls. Nil on your own share's tile.
+    var personMenu: ((UInt32) -> [MenuEntry])?
 
     private var video: NSView?
     private let scrim = NSView()
@@ -193,9 +193,8 @@ final class TileView: NSView {
 
     /// Right-click: our own panel, since an NSMenu shows nothing while Greenroom is inactive.
     override func rightMouseDown(with event: NSEvent) {
-        guard let onSpotlightInWindow, MeetingViewPieces.enabled else { return }
-        let id = userID
-        MeetingMenuPanel.show([.item("Spotlight in window") { onSpotlightInWindow(id) }], for: event)
+        guard let entries = personMenu?(userID), !entries.isEmpty else { return }
+        MeetingMenuPanel.show(entries, for: event)
     }
 }
 

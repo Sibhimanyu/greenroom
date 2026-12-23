@@ -472,7 +472,6 @@ enum MeetingViewWindows {
         }
         let content = controller.content
         content.onChange = { tick() }
-        content.onSpotlight = { person in spotlight(userID: person.id, name: person.name) }
         content.onPickShare = { client.shareViewer.pick($0); tick() }
         content.onUseMeetingWindow = { useMeetingWindow() }
         content.handsActions = HandsUpActions(
@@ -483,6 +482,10 @@ enum MeetingViewWindows {
         // (ParticipantActionRules), as a menu. A click on a row opens it at the
         // pointer; the row's "..." opens it below the button.
         let surface = ParticipantActionRunner.Surface(perform: { sentence, body in perform(sentence, body) })
+        content.tileMenu = { person in
+            ParticipantActionRules.tileMenu(controls: ParticipantActionRunner.menu(userID: person.id, client: client, surface: surface),
+                                            spotlightInWindow: { spotlight(userID: person.id, name: person.name) })
+        }
         content.peopleActions = MeetingParticipantsActions(
             select: { [weak content] id in
                 guard let content else { return }

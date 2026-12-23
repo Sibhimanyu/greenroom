@@ -201,7 +201,7 @@ Agent's first message after `open` is `hello`. Everything is JSON text. `->` hos
     "permissions":{"screen":true,"camera":true,"mic":true,"accessibility":false,"input":false}}
 ```
 
-* `capabilities` (0.1.4+, also on `status`): what this device can do now: the command names of 6.14 (`permissions.ask` from 0.1.5), `preview`, `system_audio`, `pointer`, `capture.autoresume` (0.1.6+, 6.20), `network.keepalive` (0.1.6+, 6.21) and `network.lock` (0.1.10+, 6.21). Left out while empty
+* `capabilities` (0.1.4+, also on `status`): what this device can do now: the command names of 6.14 (`permissions.ask` from 0.1.5), `preview`, `system_audio`, `pointer`, `capture.autoresume` (0.1.6+, 6.20), `network.keepalive` (0.1.6+, 6.21), `network.lock` (0.1.10+, 6.21) and `network.control` (0.1.10+, 6.22). Left out while empty
   (no helper yet); a `status` follows when the helper has said. A host fades what is not listed.
 * A second host's `error{code:"busy"}` also carries `holder`, the name of the host that holds the device.
 * `session_id` non-null: a session is already running (the host reconnected); resume by opening media streams for it.
@@ -623,7 +623,8 @@ tried in the Mac's order. A Mac the agent never saw on Wi-Fi is not joined to an
 
 * Sent on the control stream right after the `clock.pong` of the first `clock.ping` that arrives once the network is back, so
   it cannot vanish into a connection that died. Up to 10 wait; they are not kept across an agent restart.
-* `kind`: `network_restored`, or `network_switched_back` (0.1.10+, the lock below). Ignore kinds you do not know. `detail` is a sentence: that one, `Wi-Fi was disabled in Network
+* `kind`: `network_restored`; from 0.1.10 also `network_switched_back` (the lock below), `network_switched` and
+  `network_switch_failed` (6.22). Ignore kinds you do not know. `detail` is a sentence: that one, `Wi-Fi was disabled in Network
   settings; enabled again`, or `Wi-Fi left its network; connected again` (only after 10 s or more; `lost` before 0.1.8).
 * `off_seconds`: from when the agent saw the problem to when it saw it fixed. Stamp it on the take clock when it arrives.
 * Policy: `keep_network_on = false` in the `config` file of 6.20 turns it off (read every 3 s; no capability then). Default true.
@@ -668,6 +669,31 @@ Add-Content "C:\ProgramData\Greenroom Lab\config" "lock_network = false"      (a
 ```
 
 To move a device to a new lab network: unlock, connect to it from the host on the new network, then set `true` again.
+
+### 6.22 The observer and the Wi-Fi (0.1.10+, capability `network.control`)
+
+Handled by the root service; none of it reaches the session helper. Only network names travel, never a password.
+
+```json
+<- {"type":"device.network","ssid":"Lab","saved":["Lab","Lab 5G"],"locked":true,"lab_ssid":"Lab"}
+-> {"type":"network.allow_changes","minutes":10}
+-> {"type":"network.allow_changes","off":true}
+-> {"type":"network.switch","ssid":"Lab 5G"}
+<- {"type":"device.notice","kind":"network_switched","detail":"Switched to Lab 5G","off_seconds":0}
+```
+
+* `device.network` is sent after `hello` and on change. `ssid`: the network it is on, left out when not known. `saved`: the
+  networks it can be switched to (macOS: `-listpreferredwirelessnetworks`; Windows: the saved profiles of
+  `netsh wlan show profiles`, since no other network can be joined without a password). `locked`: the lock of 6.21 is on.
+  `allowed_until` (seconds since 1970, the device's clock): only while the tester may change the Wi-Fi.
+* `network.allow_changes`: `minutes` 1 to 240, or `off:true` to end it now. While allowed, the filters or preferences are
+  put back and nothing is restored or undone. When it ends, the network the device is then on becomes the lab's if a paired
+  host's link is up there over Wi-Fi, or does so within 30 s; otherwise the old lab network is kept and 6.21 joins it.
+* `network.switch`: only a name in `saved`. The agent closes the host link, joins, and waits 30 s from then for a paired
+  host to be heard. Heard: that network is the lab's, `network_switched`. Not heard: `network_switch_failed`, it joins the
+  previous network again, and says `network_switched_back` ("Back on Lab after trying Cafe") once there. A join refused
+  outright is `network_switch_failed` at once. The allowed time and a switch in progress are kept in `network-lock.json`, so
+  a restart of the agent does not lose the way back. A host should wait a few seconds (8) before it reconnects.
 
 ## 7. Safety: a host that goes quiet
 

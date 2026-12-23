@@ -49,6 +49,8 @@ pub const FEATURES: &[&str] = &["preview", "system_audio", "pointer", "capture.a
 pub const NETWORK_KEEPALIVE: &str = "network.keepalive";
 /// Offered while the device is locked to the lab's network (6.21).
 pub const NETWORK_LOCK: &str = "network.lock";
+/// The service reports its Wi-Fi and takes `network.allow_changes` and `network.switch` (6.22).
+pub const NETWORK_CONTROL: &str = "network.control";
 pub const PREVIEW_DEFAULT_FPS: u32 = 3;
 pub const PREVIEW_MAX_FPS: u32 = 5;
 pub const PREVIEW_DEFAULT_DIMENSION: u32 = 640;

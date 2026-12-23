@@ -95,6 +95,10 @@ pub struct Step {
 
 pub const NETWORK_RESTORED: &str = "network_restored";
 pub const NETWORK_SWITCHED_BACK: &str = "network_switched_back";
+pub const NETWORK_SWITCHED: &str = "network_switched";
+pub const NETWORK_SWITCH_FAILED: &str = "network_switch_failed";
+/// How long a paired host has to reach the device after a switch before it goes back.
+pub const SWITCH_SETTLE: Duration = Duration::from_secs(30);
 
 #[derive(Debug, Default)]
 struct Outage {
@@ -146,6 +150,11 @@ impl Watchdog {
     /// `now`: seconds on any steady clock. `keep_on`: the lab's `keep_network_on`.
     pub fn step(&mut self, now: u64, s: &WifiState, keep_on: bool) -> Step {
         self.step_locked(now, s, keep_on, None)
+    }
+
+    /// Forgets what was going wrong: someone else has seen to it.
+    pub fn clear_outage(&mut self) {
+        self.outage = None;
     }
 
     /// `lab`: the network the device is locked to, by the name `WifiState::ssid` shows it; None when not locked.
@@ -313,6 +322,11 @@ pub fn ssid(text: &str) -> Option<String> {
     })
 }
 
+/// Whether what a join printed says it did not happen (`networksetup` exits 0 even then).
+pub fn join_refused(said: &str) -> bool {
+    ["Could not find network", "Failed to join", "Error:"].iter().any(|w| said.contains(w))
+}
+
 /// `-listpreferredwirelessnetworks`: a heading, then one indented name per line.
 pub fn preferred(text: &str) -> Vec<String> {
     text.lines().filter(|l| l.starts_with('\t')).map(|l| l.trim().to_string()).filter(|l| !l.is_empty()).collect()
@@ -384,11 +398,13 @@ impl NetworkTool for SystemNetwork {
 pub struct NetworkKeeper {
     pub tool: Arc<dyn NetworkTool>,
     pub interval: Duration,
+    /// `SWITCH_SETTLE`, shorter in tests.
+    pub settle: Duration,
 }
 
 impl NetworkKeeper {
     pub fn system() -> NetworkKeeper {
-        NetworkKeeper { tool: Arc::new(SystemNetwork), interval: INTERVAL }
+        NetworkKeeper { tool: Arc::new(SystemNetwork), interval: INTERVAL, settle: SWITCH_SETTLE }
     }
 }
 
@@ -399,7 +415,14 @@ impl std::fmt::Debug for NetworkKeeper {
 }
 
 #[cfg(windows)]
-pub use crate::netsh::observe;
+pub use crate::netsh::{observe, saved_networks};
+
+/// The saved networks, most preferred first: the only ones that can be joined without a password.
+#[cfg(unix)]
+pub fn saved_networks(tool: &dyn NetworkTool, device: &str) -> Vec<String> {
+    let args = ["-listpreferredwirelessnetworks", device].map(String::from);
+    tool.run(NETWORKSETUP, &args).map(|t| preferred(&t)).unwrap_or_default()
+}
 
 /// None when this Mac has no Wi-Fi, or a tool did not answer (then nothing is changed).
 #[cfg(unix)]

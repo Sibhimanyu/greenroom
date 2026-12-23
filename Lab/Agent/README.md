@@ -106,7 +106,8 @@ grlab --user status
 
 **The network is locked.** Once a paired host has reached the device over Wi-Fi, it stays on that network: Windows hides
 the others, macOS asks for an administrator to switch, and a switch is undone (PROTOCOL.md 6.21). To unlock, put
-`lock_network = false` in the same file; `grlab uninstall` unlocks too.
+`lock_network = false` in the same file; `grlab uninstall` unlocks too. From Greenroom Lab the observer can also let the
+tester change Wi-Fi for 10 minutes, or switch the device to another saved network (PROTOCOL.md 6.22).
 
 ## The other pieces in this folder
 

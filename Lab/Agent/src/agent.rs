@@ -102,6 +102,16 @@ enum Bus {
     /// This host's control link was replaced or dropped: its media and talk connections are left over.
     LinkReset(String),
     Shutdown,
+    /// The Wi-Fi is about to change: the host link is closed so the host connects again.
+    Switching,
+}
+
+/// What the host asked of the Wi-Fi (6.22); `network_loop` does it.
+#[derive(Debug)]
+enum NetRequest {
+    Allow(u64),
+    LockNow,
+    Switch(String),
 }
 
 #[derive(Clone)]
@@ -164,6 +174,11 @@ struct Shared {
     notices: Mutex<Vec<Message>>,
     /// The device is locked to the lab's network now (6.21).
     network_locked: AtomicBool,
+    /// The last `device.network`, repeated to a host that connects.
+    network_report: Mutex<Option<Message>>,
+    net_requests: Mutex<Option<mpsc::UnboundedSender<NetRequest>>>,
+    /// When the host link last said anything (`now_ms`).
+    heard_ms: AtomicU64,
     /// The helper's latest `device.info`.
     info: Mutex<Option<SystemInfo>>,
     limiter: Mutex<CommandLimiter>,
@@ -427,6 +442,9 @@ impl Shared {
         if self.network_locked.load(Ordering::SeqCst) {
             all.push(control::NETWORK_LOCK.to_string());
         }
+        if self.network_report.lock().unwrap().is_some() {
+            all.push(control::NETWORK_CONTROL.to_string());
+        }
         all.sort();
         all.dedup();
         all
@@ -453,14 +471,19 @@ impl Shared {
         self.control.lock().unwrap().as_ref().is_some_and(|c| c.interface.as_ref().is_none_or(|(name, _)| name == wifi))
     }
 
+    fn host_heard_after(&self, ms: u64) -> bool {
+        self.control.lock().unwrap().is_some() && self.heard_ms.load(Ordering::SeqCst) > ms
+    }
+
     /// Kept until a host is heard from again: sent into a connection that died with the network it would be lost.
     fn take_notices(&self) -> Vec<Message> {
         std::mem::take(&mut *self.notices.lock().unwrap())
     }
 
-    fn keep_notice(&self, restored: network::Restored) {
+    fn keep_notice(&self, kind: &str, detail: String, off_seconds: u64) {
+        log(format!("network: {detail}"));
         let mut notices = self.notices.lock().unwrap();
-        notices.push(Message::DeviceNotice { kind: restored.kind.into(), detail: restored.detail, off_seconds: restored.off_seconds });
+        notices.push(Message::DeviceNotice { kind: kind.into(), detail, off_seconds });
         let extra = notices.len().saturating_sub(MAX_NOTICES);
         notices.drain(..extra);
     }
@@ -598,6 +621,9 @@ pub async fn start(cfg: AgentConfig) -> Result<RunningAgent> {
         levels: Mutex::new(None),
         notices: Mutex::new(Vec::new()),
         network_locked: AtomicBool::new(false),
+        network_report: Mutex::new(None),
+        net_requests: Mutex::new(None),
+        heard_ms: AtomicU64::new(0),
         info: Mutex::new(None),
         limiter: Mutex::new(CommandLimiter::default()),
         taken_control: AtomicBool::new(false),
@@ -668,7 +694,9 @@ pub async fn start(cfg: AgentConfig) -> Result<RunningAgent> {
 
     // Comms watchdog: Wi-Fi switched off, disabled or dropped is put back (6.21).
     if let Some(keeper) = cfg.network.clone() {
-        tasks.push(tokio::spawn(network_loop(shared.clone(), keeper, shutdown_rx.clone())));
+        let (tx, rx) = mpsc::unbounded_channel();
+        *shared.net_requests.lock().unwrap() = Some(tx);
+        tasks.push(tokio::spawn(network_loop(shared.clone(), keeper, rx, shutdown_rx.clone())));
     }
 
     // Link watchdog: a host that stays silent for 10 s ends the session (nobody is watching the screen any more).
@@ -716,38 +744,104 @@ pub async fn start(cfg: AgentConfig) -> Result<RunningAgent> {
 /// How often the lock's own settings are looked at again, so one removed by hand comes back.
 const LOCK_CHECK: Duration = Duration::from_secs(30);
 
-async fn network_loop(shared: Arc<Shared>, keeper: NetworkKeeper, mut stop: watch::Receiver<bool>) {
+/// One `networksetup` / `netsh` call; what it said, or why it failed.
+async fn run_action(keeper: &NetworkKeeper, action: network::Action) -> Result<String, String> {
+    let tool = keeper.tool.clone();
+    let (program, args) = action.command();
+    log(format!("network: {action:?}"));
+    let said = tokio::task::spawn_blocking(move || tool.run(program, &args)).await.map_err(|e| e.to_string()).and_then(|r| r);
+    match &said {
+        // `networksetup` reports some failures (a join, above all) in words with a success status.
+        Ok(said) if !said.trim().is_empty() => log(format!("network: {}", said.trim())),
+        Err(why) => log(format!("network: {why}")),
+        _ => {}
+    }
+    if matches!(action, network::Action::PowerOff(_)) {
+        // Give the radio a moment to go down before it is switched back on.
+        tokio::time::sleep(Duration::from_secs(2)).await;
+    }
+    said
+}
+
+fn unix_now() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())
+}
+
+async fn network_loop(shared: Arc<Shared>, keeper: NetworkKeeper, mut requests: mpsc::UnboundedReceiver<NetRequest>, mut stop: watch::Receiver<bool>) {
     #[cfg(unix)]
     let mut watchdog = network::Watchdog::default();
     #[cfg(windows)]
     let mut watchdog = network::Watchdog::joining_while_off();
     let mut ticks = tokio::time::interval(keeper.interval);
     ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    let settle = keeper.settle.as_secs();
     let mut lock = netlock::LockRecord::load(&shared.cfg.state);
     let mut checked: Option<(netlock::LabNetwork, Instant)> = None;
     let mut told = String::new();
+    let mut saved: Option<(Vec<String>, Instant)> = None;
+    // The network the device is on and since when (`now_ms`); a host must be heard after that to be "there".
+    let mut on: (Option<String>, u64) = (None, 0);
+    let mut switched_at = 0;
     loop {
-        tokio::select! {
+        let request = tokio::select! {
             _ = stop.changed() => break,
-            _ = ticks.tick() => {}
-        }
+            Some(request) = requests.recv() => Some(request),
+            _ = ticks.tick() => None,
+        };
         let policy = Policy::load(&shared.cfg.state);
         let paired = !shared.trust.lock().unwrap().peers().is_empty();
         let tool = keeper.tool.clone();
         let state = tokio::task::spawn_blocking(move || network::observe(tool.as_ref())).await.ok().flatten();
+        let current = state.as_ref().and_then(netlock::LabNetwork::of);
+        let name = current.as_ref().map(|c| c.name().to_string());
+        if name != on.0 {
+            on = (name, shared.now_ms());
+        }
+        if let Some(s) = &state {
+            if saved.as_ref().is_none_or(|(_, at)| at.elapsed() >= LOCK_CHECK) {
+                let (tool, device) = (keeper.tool.clone(), s.device.clone());
+                let list = tokio::task::spawn_blocking(move || network::saved_networks(tool.as_ref(), &device)).await.unwrap_or_default();
+                saved = Some((list, Instant::now()));
+            }
+        }
+
+        // What the observer asked for. A switch is only written down here; the join waits for the lock to be lifted.
+        let mut switch_to: Option<String> = None;
+        match request {
+            _ if !paired => {}
+            Some(NetRequest::Allow(seconds)) => lock.allow(&shared.cfg.state, unix_now(), seconds),
+            Some(NetRequest::LockNow) => lock.lock_now(&shared.cfg.state, unix_now()),
+            Some(NetRequest::Switch(to)) => {
+                if !saved.as_ref().is_some_and(|(list, _)| list.contains(&to)) {
+                    shared.keep_notice(network::NETWORK_SWITCH_FAILED, format!("{to} is not a saved network on this device"), 0);
+                } else if current.as_ref().is_some_and(|c| c.name() == to) {
+                    shared.keep_notice(network::NETWORK_SWITCHED, format!("Already on {to}"), 0);
+                } else if state.is_none() {
+                    shared.keep_notice(network::NETWORK_SWITCH_FAILED, "The Wi-Fi on this device cannot be read".into(), 0);
+                } else {
+                    lock.begin_switch(&shared.cfg.state, unix_now(), settle, &to, current.clone());
+                    switched_at = shared.now_ms();
+                    switch_to = Some(to);
+                }
+            }
+            None => {}
+        }
 
         // The lab network is where a paired host last reached this device; while locked it stays what it was.
+        let mut changes = Vec::new();
         if !paired {
             lock.forget(&shared.cfg.state);
         } else if let Some(s) = &state {
-            if (lock.lab.is_none() || !policy.lock_network) && shared.host_on(&s.device) {
+            if switch_to.is_none() {
+                let since = if lock.probation.as_ref().is_some_and(|p| p.to.is_some()) { on.1.max(switched_at) } else { on.1 };
+                let host = netlock::Host { heard: shared.host_heard_after(since), on_wifi: shared.host_on(&s.device) };
+                changes = lock.advance(&shared.cfg.state, unix_now(), settle, s.joined, current.as_ref(), host);
+            }
+            if !lock.holding() && lock.returning.is_none() && (lock.lab.is_none() || !policy.lock_network) && shared.host_on(&s.device) {
                 lock.learn(&shared.cfg.state, s);
             }
         }
-        let target = lock.lab.clone().filter(|_| paired && policy.lock_network);
-        if shared.network_locked.swap(target.is_some(), Ordering::SeqCst) != target.is_some() {
-            shared.send_to_host(shared.status_message());
-        }
+        let target = lock.lab.clone().filter(|_| paired && policy.lock_network && !lock.holding());
 
         // The layer that prevents a switch; without a lock, whatever it changed is put back.
         let due = match &target {
@@ -759,7 +853,7 @@ async fn network_loop(shared: Arc<Shared>, keeper: NetworkKeeper, mut stop: watc
             let device = state.as_ref().map(|s| s.device.clone()).unwrap_or_default();
             let (tool, dir, lab) = (keeper.tool.clone(), shared.cfg.state.clone(), target.clone());
             let mut record = lock.clone();
-            let Ok((record, result)) = tokio::task::spawn_blocking(move || {
+            if let Ok((record, result)) = tokio::task::spawn_blocking(move || {
                 let result = match &lab {
                     Some(lab) => record.apply(&dir, tool.as_ref(), &device, lab),
                     None => record.release(&dir, tool.as_ref()),
@@ -767,44 +861,91 @@ async fn network_loop(shared: Arc<Shared>, keeper: NetworkKeeper, mut stop: watc
                 (record, result)
             })
             .await
-            else {
-                continue;
-            };
-            lock = record;
-            checked = target.clone().map(|lab| (lab, Instant::now()));
-            let why = result.err().unwrap_or_default();
-            if why != told {
-                if !why.is_empty() {
-                    log(format!("network lock: {why}"));
+            {
+                lock = record;
+                checked = target.clone().map(|lab| (lab, Instant::now()));
+                let why = result.err().unwrap_or_default();
+                if why != told {
+                    if !why.is_empty() {
+                        log(format!("network lock: {why}"));
+                    }
+                    told = why;
                 }
-                told = why;
             }
         }
 
+        let device = state.as_ref().map(|s| s.device.clone()).unwrap_or_default();
+        if let Some(to) = switch_to {
+            // Close the link first, so the host hears it go and looks for the device at once.
+            let _ = shared.bus.send(Bus::Switching);
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            let said = run_action(&keeper, network::Action::Join { device: device.clone(), ssid: to.clone() }).await;
+            // The host's time to follow starts once the device has moved.
+            switched_at = shared.now_ms();
+            lock.restart_clock(&shared.cfg.state, unix_now(), settle);
+            if said.map_or(true, |said| network::join_refused(&said)) {
+                shared.keep_notice(network::NETWORK_SWITCH_FAILED, format!("Could not join {to}"), 0);
+                if let Some(back) = lock.switch_refused(&shared.cfg.state) {
+                    let _ = run_action(&keeper, network::Action::Join { device: device.clone(), ssid: back.name().to_string() }).await;
+                }
+            }
+            shared.advertise();
+        }
+        let failed = changes.iter().any(|c| matches!(c, netlock::Change::SwitchFailed(_) | netlock::Change::Back { .. }));
+        for change in changes {
+            match change {
+                netlock::Change::Switched(to) => shared.keep_notice(network::NETWORK_SWITCHED, format!("Switched to {to}"), 0),
+                netlock::Change::SwitchFailed(to) => {
+                    shared.keep_notice(network::NETWORK_SWITCH_FAILED, format!("Lab could not reach it on {to}; going back"), 0)
+                }
+                netlock::Change::Join(back) => {
+                    let _ = run_action(&keeper, network::Action::Join { device: device.clone(), ssid: back }).await;
+                    shared.advertise();
+                }
+                netlock::Change::Back { tried, on } => {
+                    watchdog.clear_outage();
+                    shared.keep_notice(network::NETWORK_SWITCHED_BACK, format!("Back on {on} after trying {tried}"), 0);
+                }
+            }
+        }
+
+        // Tell the host what the Wi-Fi is like now.
+        let report = state.as_ref().map(|_| Message::DeviceNetwork {
+            ssid: on.0.clone(),
+            saved: saved.as_ref().map(|(list, _)| list.clone()).unwrap_or_default(),
+            locked: target.is_some(),
+            allowed_until: lock.allowed_until,
+            lab_ssid: lock.lab.as_ref().map(|l| l.name().to_string()),
+        });
+        let before = shared.capabilities();
+        shared.network_locked.store(target.is_some(), Ordering::SeqCst);
+        let changed = {
+            let mut last = shared.network_report.lock().unwrap();
+            let changed = report.is_some() && *last != report;
+            if changed {
+                *last = report.clone();
+            }
+            changed
+        };
+        if shared.capabilities() != before {
+            shared.send_to_host(shared.status_message());
+        }
+        if let (true, Some(report)) = (changed, report) {
+            shared.send_to_host(report);
+        }
+
         let Some(state) = state else { continue };
-        if !policy.keep_network_on && target.is_none() {
+        // While the tester may change the Wi-Fi, or a change is being tried, nothing is put back.
+        if lock.holding() || (!policy.keep_network_on && target.is_none()) {
             watchdog.step(0, &Default::default(), false);
             continue;
         }
         let step = watchdog.step_locked(shared.started.elapsed().as_secs(), &state, policy.keep_network_on, target.as_ref().map(|l| l.name()));
         for action in step.actions {
-            let tool = keeper.tool.clone();
-            let (program, args) = action.command();
-            log(format!("network: {action:?}"));
-            match tokio::task::spawn_blocking(move || tool.run(program, &args)).await {
-                // `networksetup` reports some failures (a join, above all) in words with a success status.
-                Ok(Ok(said)) if !said.trim().is_empty() => log(format!("network: {}", said.trim())),
-                Ok(Err(why)) => log(format!("network: {why}")),
-                _ => {}
-            }
-            if matches!(action, network::Action::PowerOff(_)) {
-                // Give the radio a moment to go down before it is switched back on.
-                tokio::time::sleep(Duration::from_secs(2)).await;
-            }
+            let _ = run_action(&keeper, action).await;
         }
-        if let Some(restored) = step.restored {
-            log(format!("network: {} after {} s", restored.detail, restored.off_seconds));
-            shared.keep_notice(restored);
+        if let Some(restored) = step.restored.filter(|_| lock.returning.is_none() && !failed) {
+            shared.keep_notice(restored.kind, restored.detail, restored.off_seconds);
             shared.advertise();
         }
     }
@@ -1148,6 +1289,10 @@ async fn handle_control(shared: Arc<Shared>, stream: Tls, fp: String, host_name:
     if result.is_ok() {
         result = send_msg(&mut wr, &shared.device_info()).await.map_err(Into::into);
     }
+    let report = shared.network_report.lock().unwrap().clone();
+    if let (true, Some(report)) = (result.is_ok(), report) {
+        result = send_msg(&mut wr, &report).await.map_err(Into::into);
+    }
     let mut last_rx_ms = shared.now_ms();
     let mut silent = false;
     let mut watchdog = tokio::time::interval(Duration::from_millis(250));
@@ -1170,7 +1315,7 @@ async fn handle_control(shared: Arc<Shared>, stream: Tls, fp: String, host_name:
                     send_msg(&mut wr, &Message::error("unpaired", "this host was unpaired", true)).await.ok();
                     break;
                 }
-                Ok(Bus::Shutdown) => break,
+                Ok(Bus::Shutdown | Bus::Switching) => break,
                 _ => {}
             },
             out = out_rx.recv() => {
@@ -1182,6 +1327,7 @@ async fn handle_control(shared: Arc<Shared>, stream: Tls, fp: String, host_name:
                 Some(Err(e)) => { result = Err(e.into()); }
                 Some(Ok(Some((Frame::Text(t), t2)))) => {
                     last_rx_ms = shared.now_ms();
+                    shared.heard_ms.store(last_rx_ms, Ordering::SeqCst);
                     for reply in on_control_text(&shared, &t, t2) {
                         if let Err(e) = send_msg(&mut wr, &reply).await { result = Err(e.into()); break; }
                     }
@@ -1245,6 +1391,16 @@ fn on_control_text(shared: &Arc<Shared>, text: &str, t2: u64) -> Vec<Message> {
             replies
         }
         Message::ClockPong { .. } => vec![],
+        m @ (Message::NetworkAllowChanges { .. } | Message::NetworkSwitch { .. }) => {
+            let request = match m {
+                Message::NetworkAllowChanges { off: true, .. } => NetRequest::LockNow,
+                Message::NetworkAllowChanges { minutes, .. } => NetRequest::Allow(u64::from(minutes.unwrap_or(0)) * 60),
+                Message::NetworkSwitch { ssid } => NetRequest::Switch(ssid),
+                _ => return vec![],
+            };
+            let sent = shared.net_requests.lock().unwrap().as_ref().is_some_and(|tx| tx.send(request).is_ok());
+            if sent { vec![] } else { vec![Message::error("invalid", "this device does not control its Wi-Fi", false)] }
+        }
         Message::SessionStart { session_id, screen, camera, mic, fps, max_dimension, preview, sound } => {
             let mut replies = start_session(shared, session_id, screen, camera, mic, fps, max_dimension, preview, sound);
             if matches!(replies.last(), Some(Message::SessionStarted { .. })) {

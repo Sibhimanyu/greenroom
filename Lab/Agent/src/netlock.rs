@@ -20,6 +20,15 @@ pub struct LabNetwork {
 }
 
 impl LabNetwork {
+    /// The network the device is on, when it is joined to one with a name.
+    pub fn of(s: &WifiState) -> Option<LabNetwork> {
+        if !(s.enabled && s.powered && s.joined) {
+            return None;
+        }
+        let ssid = s.broadcast.clone().or_else(|| s.ssid.clone())?;
+        Some(LabNetwork { ssid, profile: if cfg!(windows) { s.ssid.clone() } else { None } })
+    }
+
     /// As `WifiState::ssid` shows it, and as it is joined by.
     pub fn name(&self) -> &str {
         self.profile.as_deref().unwrap_or(&self.ssid)
@@ -46,6 +55,44 @@ pub struct LockRecord {
     /// macOS: what to restore.
     #[serde(default)]
     pub prefs: Option<AdminPrefs>,
+    /// The observer let the tester change the Wi-Fi until this time (seconds since 1970).
+    #[serde(default)]
+    pub allowed_until: Option<u64>,
+    /// Waiting for a paired host to reach the device after a switch, or after the tester's own changes.
+    #[serde(default)]
+    pub probation: Option<Probation>,
+    /// The switch that did not work out, while the device is on its way back.
+    #[serde(default)]
+    pub returning: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Probation {
+    /// Where to be if no host reaches the device in time.
+    pub fallback: Option<LabNetwork>,
+    /// The network the observer picked; None after the tester's own changes.
+    pub to: Option<String>,
+    pub until: u64,
+}
+
+/// What `advance` saw happen.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Change {
+    Switched(String),
+    /// No host reached the device on the picked network.
+    SwitchFailed(String),
+    Join(String),
+    /// Back where it was before a switch that failed.
+    Back { tried: String, on: String },
+}
+
+/// What is known of the hosts since the last change of network.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Host {
+    /// A paired host has been heard from.
+    pub heard: bool,
+    /// Its link is over the Wi-Fi, not a cable.
+    pub on_wifi: bool,
 }
 
 fn file(dir: &StateDir) -> PathBuf {
@@ -66,13 +113,97 @@ impl LockRecord {
         !self.allowed.is_empty() || self.denied_all || self.prefs.is_some()
     }
 
+    /// The lock is set aside: the tester may change the Wi-Fi, or a change is being tried.
+    pub fn holding(&self) -> bool {
+        self.allowed_until.is_some() || self.probation.is_some()
+    }
+
+    pub fn allow(&mut self, dir: &StateDir, now: u64, seconds: u64) {
+        self.allowed_until = Some(now + seconds);
+        self.probation = None;
+        self.returning = None;
+        let _ = self.save(dir);
+    }
+
+    /// "Lock now": the time is up at once.
+    pub fn lock_now(&mut self, dir: &StateDir, now: u64) {
+        if self.allowed_until.is_some() {
+            self.allowed_until = Some(now);
+            let _ = self.save(dir);
+        }
+    }
+
+    /// Written down before the Wi-Fi is touched, so a restart in between still finds the way back.
+    pub fn begin_switch(&mut self, dir: &StateDir, now: u64, settle: u64, to: &str, current: Option<LabNetwork>) {
+        // A second pick while the first is still being tried goes back to where it all started.
+        let tried = self.probation.take().and_then(|p| p.fallback);
+        let fallback = tried.or(current).or_else(|| self.lab.clone());
+        self.allowed_until = None;
+        self.returning = None;
+        self.probation = Some(Probation { fallback, to: Some(to.to_string()), until: now + settle });
+        let _ = self.save(dir);
+    }
+
+    /// The join has returned: the time a host has to follow counts from now.
+    pub fn restart_clock(&mut self, dir: &StateDir, now: u64, settle: u64) {
+        if let Some(p) = self.probation.as_mut() {
+            p.until = now + settle;
+            let _ = self.save(dir);
+        }
+    }
+
+    /// The join was refused outright: the lab network stays what it was before.
+    pub fn switch_refused(&mut self, dir: &StateDir) -> Option<LabNetwork> {
+        let fallback = self.probation.take()?.fallback;
+        self.lab = fallback.clone();
+        let _ = self.save(dir);
+        fallback
+    }
+
+    /// Moves the allowed time and the probation along.
+    pub fn advance(&mut self, dir: &StateDir, now: u64, settle: u64, joined: bool, current: Option<&LabNetwork>, host: Host) -> Vec<Change> {
+        let before = self.clone();
+        let mut changes = Vec::new();
+        if self.allowed_until.is_some_and(|until| now >= until) {
+            self.allowed_until = None;
+            self.probation = Some(Probation { fallback: self.lab.clone(), to: None, until: now + settle });
+        }
+        if let Some(p) = self.probation.clone() {
+            let arrived = match &p.to {
+                // With the name unreadable, a host reaching the device after the join is proof enough.
+                Some(to) => joined && host.heard && current.is_none_or(|c| c.name() == to),
+                None => current.is_some_and(|c| (host.heard && host.on_wifi) || p.fallback.as_ref() == Some(c)),
+            };
+            if arrived {
+                self.probation = None;
+                self.lab = current.cloned().or_else(|| p.to.as_ref().map(|to| LabNetwork { ssid: to.clone(), profile: cfg!(windows).then(|| to.clone()) }));
+                changes.extend(p.to.map(Change::Switched));
+            } else if now >= p.until {
+                self.probation = None;
+                self.lab = p.fallback.clone();
+                if let Some(to) = p.to {
+                    changes.push(Change::SwitchFailed(to.clone()));
+                    if let Some(back) = p.fallback {
+                        changes.push(Change::Join(back.name().to_string()));
+                        self.returning = Some(to);
+                    }
+                }
+            }
+        } else if let (Some(tried), Some(current), Some(lab)) = (&self.returning, current, &self.lab) {
+            if current.name() == lab.name() {
+                changes.push(Change::Back { tried: tried.clone(), on: current.name().to_string() });
+                self.returning = None;
+            }
+        }
+        if *self != before {
+            let _ = self.save(dir);
+        }
+        changes
+    }
+
     /// Remembers the network the device is on as the lab's, when it has a name.
     pub fn learn(&mut self, dir: &StateDir, s: &WifiState) {
-        if !(s.enabled && s.powered && s.joined) {
-            return;
-        }
-        let Some(ssid) = s.broadcast.clone().or_else(|| s.ssid.clone()) else { return };
-        let lab = LabNetwork { ssid, profile: if cfg!(windows) { s.ssid.clone() } else { None } };
+        let Some(lab) = LabNetwork::of(s) else { return };
         if self.lab.as_ref() != Some(&lab) {
             self.lab = Some(lab);
             let _ = self.save(dir);
@@ -81,7 +212,8 @@ impl LockRecord {
 
     /// No paired host is left: there is no lab network any more.
     pub fn forget(&mut self, dir: &StateDir) {
-        if self.lab.take().is_some() {
+        if self.lab.is_some() || self.holding() || self.returning.is_some() {
+            (self.lab, self.allowed_until, self.probation, self.returning) = (None, None, None, None);
             let _ = self.save(dir);
         }
     }
@@ -355,6 +487,87 @@ mod tests {
         let (tool, mut r) = (Fake::showing(""), LockRecord::default());
         assert!(airport::apply(&mut r, &dir, &tool, "en0").is_err());
         assert!(tool.ran().is_empty() && !r.changed_something());
+    }
+
+    fn net(name: &str) -> LabNetwork {
+        LabNetwork { ssid: name.into(), profile: None }
+    }
+
+    const HEARD: Host = Host { heard: true, on_wifi: true };
+    const SILENT: Host = Host { heard: false, on_wifi: false };
+
+    fn locked_to(name: &str) -> (tempfile::TempDir, StateDir, LockRecord) {
+        let (d, dir) = state_dir();
+        (d, dir, LockRecord { lab: Some(net(name)), ..Default::default() })
+    }
+
+    #[test]
+    fn after_the_allowed_time_the_network_a_host_is_on_becomes_the_labs() {
+        let (_d, dir, mut r) = locked_to("Lab");
+        r.allow(&dir, 100, 600);
+        assert!(r.holding() && LockRecord::load(&dir) == r, "it survives a restart");
+        assert!(r.advance(&dir, 400, 30, true, Some(&net("Home")), HEARD).is_empty() && r.holding());
+        assert!(r.advance(&dir, 700, 30, true, Some(&net("Guest")), HEARD).is_empty());
+        assert_eq!((r.holding(), r.lab.clone()), (false, Some(net("Guest"))));
+    }
+
+    #[test]
+    fn locked_again_with_no_host_there_the_old_network_is_kept() {
+        let (_d, dir, mut r) = locked_to("Lab");
+        r.allow(&dir, 100, 600);
+        r.lock_now(&dir, 200);
+        r.advance(&dir, 200, 30, true, Some(&net("Home")), SILENT);
+        assert!(r.holding(), "a moment for a host to reach it there");
+        r.advance(&dir, 230, 30, true, Some(&net("Home")), SILENT);
+        assert_eq!((r.holding(), r.lab.clone()), (false, Some(net("Lab"))));
+        // A cable's link says nothing of the Wi-Fi.
+        r.allow(&dir, 300, 60);
+        r.advance(&dir, 360, 30, true, Some(&net("Home")), Host { heard: true, on_wifi: false });
+        r.advance(&dir, 390, 30, true, Some(&net("Home")), SILENT);
+        assert_eq!(r.lab, Some(net("Lab")));
+        // Still on the lab network: locked at once.
+        r.allow(&dir, 400, 60);
+        r.advance(&dir, 460, 30, true, Some(&net("Lab")), SILENT);
+        assert!(!r.holding());
+    }
+
+    #[test]
+    fn a_switch_a_host_follows_becomes_the_lab_network() {
+        let (_d, dir, mut r) = locked_to("Lab");
+        r.begin_switch(&dir, 100, 30, "Studio", Some(net("Lab")));
+        assert!(r.advance(&dir, 103, 30, true, Some(&net("Lab")), HEARD).is_empty(), "still on the old one");
+        assert!(r.advance(&dir, 106, 30, true, Some(&net("Studio")), SILENT).is_empty());
+        assert_eq!(r.advance(&dir, 110, 30, true, Some(&net("Studio")), HEARD), [Change::Switched("Studio".into())]);
+        assert_eq!((r.holding(), r.lab.clone()), (false, Some(net("Studio"))));
+    }
+
+    #[test]
+    fn a_switch_no_host_follows_is_undone() {
+        let (_d, dir, mut r) = locked_to("Lab");
+        r.begin_switch(&dir, 100, 30, "Cafe", Some(net("Lab")));
+        assert!(r.advance(&dir, 129, 30, true, Some(&net("Cafe")), SILENT).is_empty());
+        let mut r = LockRecord::load(&dir); // restarted in the middle
+        assert_eq!(r.advance(&dir, 130, 30, true, Some(&net("Cafe")), SILENT), [Change::SwitchFailed("Cafe".into()), Change::Join("Lab".into())]);
+        assert_eq!(r.lab, Some(net("Lab")));
+        assert!(r.advance(&dir, 133, 30, false, None, SILENT).is_empty());
+        assert_eq!(r.advance(&dir, 136, 30, true, Some(&net("Lab")), SILENT), [Change::Back { tried: "Cafe".into(), on: "Lab".into() }]);
+        assert!(r.advance(&dir, 139, 30, true, Some(&net("Lab")), SILENT).is_empty());
+    }
+
+    #[test]
+    fn a_second_pick_still_goes_back_to_where_it_started() {
+        let (_d, dir, mut r) = locked_to("Lab");
+        r.begin_switch(&dir, 100, 30, "Cafe", Some(net("Lab")));
+        r.begin_switch(&dir, 110, 30, "Studio", Some(net("Cafe")));
+        assert!(r.advance(&dir, 140, 30, true, Some(&net("Studio")), SILENT).contains(&Change::Join("Lab".into())));
+    }
+
+    #[test]
+    fn a_refused_join_changes_nothing() {
+        let (_d, dir, mut r) = locked_to("Lab");
+        r.begin_switch(&dir, 100, 30, "Gone", Some(net("Lab")));
+        assert_eq!(r.switch_refused(&dir), Some(net("Lab")));
+        assert_eq!((r.holding(), r.lab.clone()), (false, Some(net("Lab"))));
     }
 
     #[test]

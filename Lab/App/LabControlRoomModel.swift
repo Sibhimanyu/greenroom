@@ -390,6 +390,10 @@ final class LabControlRoomModel: ObservableObject {
         }
         talkMic.onProblem = { [weak self] text in DispatchQueue.main.async { MainActor.assumeIsolated { self?.talkFailed(text) } } }
         hub.commandLog = { [weak self] command, id in self?.commandSent(command, on: id) ?? { _ in } }
+        hub.networkLog = { [weak self] request, id in
+            guard let self else { return }
+            self.log(LabEventRules.network(request, at: self.nowMs(), device: id))
+        }
         hub.stepLog = { [weak self] step, id in
             guard let self else { return }
             self.log(LabActionLog.step(step, at: self.nowMs(), device: id))

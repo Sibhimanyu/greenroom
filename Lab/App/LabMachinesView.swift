@@ -84,6 +84,12 @@ struct LabMachinesView: View {
                             open: { actions.send(.openApp(bundleID: $0), on: [id]) }, done: done)
         case .openURL(let id):
             LabOpenURLSheet(machine: actions.name(id), open: { actions.send(.openURL($0), on: [id]) }, done: done)
+        case .switchNetwork(let id, let ssid):
+            LabSwitchSheet(machine: actions.name(id), ssid: ssid, cancel: done, confirm: {
+                done()
+                actions.show(LabToast(text: LabNetworkRules.switching(machine: actions.name(id), ssid: ssid), failed: false))
+                hub.requestNetwork(.switchTo(ssid), on: id)
+            })
         case .typeText(let id):
             LabCardTypeSheet(machine: actions.name(id), commit: { actions.send(.typeText($0), on: [id]) }, done: done)
         }
@@ -849,6 +855,11 @@ struct LabMachineMenu: View {
         Menu("Sound") { sound }
         Menu("Display") { display }
         if !actions.target(id).hidden(.doNotDisturb(true)) { Menu("Focus") { focus } }
+        if let report = hub.network(for: id) {
+            Menu("Wi-Fi") {
+                LabWifiMenuItems(report: report, send: { hub.requestNetwork($0, on: id) }, pick: { actions.sheet = .switchNetwork(id, ssid: $0) })
+            }
+        }
         Menu("Power") { LabPowerMenuItems(target: actions.target(id), keepAwake: info?.keepAwake == true) }
         Menu("Wake") {
             let why = actions.wakeBlockReason(id)

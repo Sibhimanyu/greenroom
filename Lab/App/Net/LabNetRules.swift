@@ -235,6 +235,9 @@ enum LabReconnectRules {
         min(5, 0.5 * pow(2, Double(max(0, min(attempt, 10)))))
     }
 
+    /// After asking a machine to switch Wi-Fi: it hangs up first and needs this long to be on the new network.
+    static let afterSwitch: TimeInterval = 8
+
     /// A connection attempt this old that is still not ready is given up when discovery reports the device again.
     static let staleAfter: TimeInterval = 2
     static func isStale(age: TimeInterval) -> Bool { age >= staleAfter }

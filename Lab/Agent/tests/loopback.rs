@@ -1097,7 +1097,7 @@ impl NetworkTool for FakeWifi {
 #[tokio::test]
 async fn wifi_is_turned_back_on_and_the_host_hears_of_it_at_its_next_ping() {
     let wifi = std::sync::Arc::new(FakeWifi::default());
-    let l = lab_full(None, Some(NetworkKeeper { tool: wifi.clone(), interval: std::time::Duration::from_millis(30) })).await;
+    let l = lab_full(None, Some(NetworkKeeper { tool: wifi.clone(), interval: std::time::Duration::from_millis(30), settle: std::time::Duration::from_secs(2) })).await;
     let h = host("Control room A");
     let peer = pair_host(&l, &h).await;
     tokio::time::sleep(std::time::Duration::from_millis(300)).await; // the outage is over before the host is back
@@ -1132,10 +1132,11 @@ impl NetworkTool for RoamingWifi {
             "-listnetworkserviceorder" => "(1) Wi-Fi\n(Hardware Port: Wi-Fi, Device: en0)\n".into(),
             "-getairportpower" => "Wi-Fi Power (en0): On\n".into(),
             "getsummary" => format!("  SSID : {}\n", self.network.lock().unwrap()),
+            "-listpreferredwirelessnetworks" => "Preferred networks on en0:\n\tLab\n\tStudio\n\tCafe\n".into(),
             _ if words == "en0" => "\tstatus: active\n".into(),
             _ => {
-                if words == "-setairportnetwork en0 Lab" {
-                    *self.network.lock().unwrap() = "Lab";
+                if let Some(joined) = ["Lab", "Studio", "Cafe"].into_iter().find(|n| words == format!("-setairportnetwork en0 {n}")) {
+                    *self.network.lock().unwrap() = joined;
                 }
                 if words.starts_with("-set") {
                     self.ran.lock().unwrap().push(words);
@@ -1150,7 +1151,7 @@ impl NetworkTool for RoamingWifi {
 #[tokio::test]
 async fn a_switch_to_another_network_is_undone_and_the_host_hears_of_it() {
     let wifi = std::sync::Arc::new(RoamingWifi { network: "Lab".into(), ran: Default::default() });
-    let l = lab_full(None, Some(NetworkKeeper { tool: wifi.clone(), interval: std::time::Duration::from_millis(100) })).await;
+    let l = lab_full(None, Some(NetworkKeeper { tool: wifi.clone(), interval: std::time::Duration::from_millis(100), settle: std::time::Duration::from_secs(2) })).await;
     let h = host("Control room A");
     let peer = pair_host(&l, &h).await;
     let mut c = control(&l, &h, &peer.fingerprint).await;
@@ -1172,6 +1173,68 @@ async fn a_switch_to_another_network_is_undone_and_the_host_hears_of_it() {
     };
     assert!(matches!(&notice, Message::DeviceNotice { kind, detail, .. } if kind == "network_switched_back" && detail == "Tried to join another network; back on Lab"), "{notice:?}");
     assert_eq!(*wifi.ran.lock().unwrap(), ["-setairportnetwork en0 Lab"]);
+    l.agent.shutdown().await;
+}
+
+/// Sends pings and returns the first notice of `kind`, and the last `device.network` seen on the way.
+#[cfg(unix)]
+async fn notice_of(c: &mut Connection, kind: &str) -> (String, Option<Message>) {
+    let started = std::time::Instant::now();
+    let (mut id, mut report) = (100, None);
+    loop {
+        assert!(started.elapsed() < std::time::Duration::from_secs(20), "no {kind}; {report:?}");
+        id += 1;
+        c.send(&Message::ClockPing { id, t1: 1 }).await.unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        // Up to this ping's pong; queued notices follow a pong and are read on the next round.
+        loop {
+            match c.recv().await.unwrap().expect("the link stays") {
+                Message::DeviceNotice { kind: k, detail, .. } if k == kind => return (detail, report),
+                m @ Message::DeviceNetwork { .. } => report = Some(m),
+                Message::ClockPong { id: answered, .. } if answered == id => break,
+                _ => {}
+            }
+        }
+    }
+}
+
+/// The agent hangs up (the Wi-Fi is about to change).
+#[cfg(unix)]
+async fn closed(c: &mut Connection) {
+    while let Ok(Some(_)) = c.recv().await {}
+}
+
+/// The picked network is followed by the host (kept) or not (undone).
+#[cfg(unix)]
+#[tokio::test]
+async fn a_switch_from_the_host_is_kept_when_it_follows_and_undone_when_it_does_not() {
+    let wifi = std::sync::Arc::new(RoamingWifi { network: "Lab".into(), ran: Default::default() });
+    let keeper = NetworkKeeper { tool: wifi.clone(), interval: std::time::Duration::from_millis(100), settle: std::time::Duration::from_secs(2) };
+    let l = lab_full(None, Some(keeper)).await;
+    let h = host("Control room A");
+    let peer = pair_host(&l, &h).await;
+    let mut c = control(&l, &h, &peer.fingerprint).await;
+    assert!(matches!(c.recv().await.unwrap(), Some(Message::Hello { .. })));
+    c.recv_until(|m| matches!(m, Message::DeviceNetwork { locked: true, .. }).then_some(())).await.unwrap();
+
+    c.send(&Message::NetworkSwitch { ssid: "Nowhere".into() }).await.unwrap();
+    assert_eq!(notice_of(&mut c, "network_switch_failed").await.0, "Nowhere is not a saved network on this device");
+
+    // The host follows.
+    c.send(&Message::NetworkSwitch { ssid: "Studio".into() }).await.unwrap();
+    closed(&mut c).await;
+    let mut c = control(&l, &h, &peer.fingerprint).await;
+    let (detail, report) = notice_of(&mut c, "network_switched").await;
+    assert_eq!(detail, "Switched to Studio");
+    assert!(matches!(report, Some(Message::DeviceNetwork { ssid: Some(ref s), lab_ssid: Some(ref l), .. }) if s == "Studio" && l == "Studio"), "{report:?}");
+
+    // Nobody follows: back after the settle time.
+    c.send(&Message::NetworkSwitch { ssid: "Cafe".into() }).await.unwrap();
+    closed(&mut c).await;
+    tokio::time::sleep(std::time::Duration::from_secs(4)).await;
+    assert_eq!(*wifi.network.lock().unwrap(), "Studio", "{:?}", wifi.ran.lock().unwrap());
+    let mut c = control(&l, &h, &peer.fingerprint).await;
+    assert_eq!(notice_of(&mut c, "network_switched_back").await.0, "Back on Studio after trying Cafe");
     l.agent.shutdown().await;
 }
 

@@ -90,7 +90,9 @@ enum LabTimelineRules {
         case .deviceConnected, .deviceLost: return "display"
         case .captureStopped: return "rectangle.on.rectangle.slash"
         case .captureResumed: return "rectangle.on.rectangle"
-        case .networkRestored: return "wifi"
+        case .networkRestored, .networkSwitch: return "wifi"
+        case .networkAllow: return "lock.open"
+        case .networkLock: return "lock"
         case .gazeCalibration: return "scope"
         case .gazeStart, .gazeDone, .gazeFailed: return "eye"
         case .deviceVolume: return "speaker.wave.2"
@@ -159,6 +161,9 @@ enum LabTimelineRules {
         case .captureStopped: return LabResumeRules.logStopped(machine: who, source: e.payload.source ?? "capture", code: e.payload.detail)
         case .captureResumed: return LabResumeRules.logResumed(machine: who, source: e.payload.source ?? "capture")
         case .networkRestored: return LabResumeRules.networkRestored(machine: who, detail: e.payload.detail ?? "", offSeconds: e.payload.offSeconds)
+        case .networkAllow: return LabNetworkRules.logAllowed(machine: who, minutes: e.payload.detail ?? "\(LabNetworkRules.allowMinutes)")
+        case .networkLock: return LabNetworkRules.logLocked(machine: who)
+        case .networkSwitch: return LabNetworkRules.logSwitch(machine: who, ssid: e.payload.detail ?? "another network")
         case .gazeCalibration: return "Gaze calibration on \(who) (experimental)"
         case .gazeStart: return "Asked \(who) to calibrate gaze (experimental)"
         case .gazeDone: return "Gaze ready on \(who): \(e.payload.reason ?? "calibrated") (experimental)"

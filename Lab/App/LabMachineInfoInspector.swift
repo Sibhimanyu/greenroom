@@ -12,6 +12,7 @@ struct LabInspector: View {
     @ObservedObject var fleet: LabControlRoomModel
     @ObservedObject var tile: LabTile
     @ObservedObject var controls: LabMachineControls
+    @State private var pick: LabSwitchPick?
 
     var body: some View {
         let status = model.hub.statuses[tile.id]
@@ -41,9 +42,15 @@ struct LabInspector: View {
                 }
                 factSection(title: "Power and network", [
                     Fact("Battery", LabMachineInfoRules.batteryLine(percent: facts.batteryPercent, charging: info?.charging, onAC: info?.onAC)),
-                    Fact("Wi-Fi", tile.silentSeconds != nil ? nil : LabMachineInfoRules.wifiLine(info?.wifi) ?? facts.wifi?.capitalized),
+                    Fact(status?.network == nil ? "Wi-Fi" : "Wi-Fi signal", tile.silentSeconds != nil ? nil : LabMachineInfoRules.wifiLine(info?.wifi) ?? facts.wifi?.capitalized),
                     Fact("Round trip", tile.roundTripMs.map { "\($0) ms" }, mono: true),
                 ])
+                if let report = status?.network {
+                    section("Wi-Fi") {
+                        LabWifiSection(machine: tile.label, report: report, blocked: model.hub.networkBlockReason(for: tile.id),
+                                       send: { model.hub.requestNetwork($0, on: tile.id) }, pick: { pick = LabSwitchPick(ssid: $0) })
+                    }
+                }
                 if !displays.isEmpty {
                     section("Displays") { ForEach(displays) { quiet($0.menuTitle) } }
                 }
@@ -89,6 +96,13 @@ struct LabInspector: View {
             .padding(16).frame(maxWidth: .infinity, alignment: .leading)
         }
         .accessibilityLabel("Inspector for \(tile.label)")
+        .sheet(item: $pick) { picked in
+            LabSwitchSheet(machine: tile.label, ssid: picked.ssid, cancel: { pick = nil }, confirm: {
+                pick = nil
+                controls.say(LabNetworkRules.switching(machine: tile.label, ssid: picked.ssid))
+                model.hub.requestNetwork(.switchTo(picked.ssid), on: tile.id)
+            })
+        }
     }
 
     // MARK: Update

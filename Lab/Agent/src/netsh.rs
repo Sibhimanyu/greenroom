@@ -138,6 +138,12 @@ fn looks_wireless(name: &str) -> bool {
     ["wi-fi", "wifi", "wireless", "wlan"].iter().any(|w| n.contains(w))
 }
 
+/// The saved profiles: the only networks that can be joined without a password.
+pub fn saved_networks(tool: &dyn NetworkTool, _device: &str) -> Vec<String> {
+    let args = ["wlan", "show", "profiles"].map(String::from);
+    tool.run(NETSH, &args).map(|t| profiles(&t)).unwrap_or_default()
+}
+
 /// None when this PC has no Wi-Fi, or `netsh` did not answer (then nothing is changed).
 pub fn observe(tool: &dyn NetworkTool) -> Option<WifiState> {
     let run = |args: &[&str]| tool.run(NETSH, &args.iter().map(|a| a.to_string()).collect::<Vec<_>>()).ok();

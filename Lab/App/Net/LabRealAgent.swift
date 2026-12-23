@@ -51,6 +51,7 @@ final class LabRealAgent: LabAgentConnection, LabCommanding, @unchecked Sendable
         var permissions: HelperPermissions?
         var capabilities = LabCapabilities()
         var info: LabDeviceInfo?
+        var network: LabNetworkReport?
         var holder: String?
         /// When the device was last heard, while it is not answering (and until it is linked again).
         var silentSince: Double?
@@ -79,6 +80,8 @@ final class LabRealAgent: LabAgentConnection, LabCommanding, @unchecked Sendable
     /// What the agent's `hello` says it runs, for the words about it (`LabPlatformCopy`).
     private var osFamily: LabOSFamily { LabDeviceLabelRules.family(os: hello?.os) }
     private var lastFatal: (code: String, message: String)?
+    /// A Wi-Fi switch was just asked for: the next reconnect waits until the machine has moved.
+    private var switching = false
     private var attempt = 0
     private var reconnect: DispatchWorkItem?
     private var helloTimeout: DispatchWorkItem?
@@ -139,7 +142,7 @@ final class LabRealAgent: LabAgentConnection, LabCommanding, @unchecked Sendable
         return LabAgentStatus(reachable: snapshot.reachable || snapshot.linked, linked: snapshot.linked, system: snapshot.system,
                               agentVersion: snapshot.agentVersion, permissions: snapshot.permissions,
                               capabilities: snapshot.capabilities, info: snapshot.info, holder: snapshot.holder,
-                              silentSince: snapshot.silentSince)
+                              silentSince: snapshot.silentSince, network: snapshot.network)
     }
 
     /// The hub tells the agent where Bonjour found it; nil when it is gone.
@@ -292,6 +295,15 @@ final class LabRealAgent: LabAgentConnection, LabCommanding, @unchecked Sendable
         queue.async { [self] in
             guard linkedNow, let control else { return }
             control.send(text: LabWire.identify(testerLabel: testerLabel))
+        }
+    }
+
+    /// Allow, lock or switch the machine's Wi-Fi (6.22), over the live link only.
+    func network(_ request: LabNetworkRequest) {
+        queue.async { [self] in
+            guard linkedNow, let control else { return }
+            if case .switchTo = request { switching = true }
+            control.send(text: LabWire.network(request))
         }
     }
 
@@ -514,7 +526,9 @@ final class LabRealAgent: LabAgentConnection, LabCommanding, @unchecked Sendable
 
     private func scheduleReconnect() {
         reconnect?.cancel()
-        let delay = LabReconnectRules.delay(attempt: attempt)
+        // The machine hangs up just before it moves: calling back at once would reach it on the old network.
+        let delay = max(LabReconnectRules.delay(attempt: attempt), switching ? LabReconnectRules.afterSwitch : 0)
+        switching = false
         attempt += 1
         let item = DispatchWorkItem { [weak self] in self?.openControl() }
         reconnect = item
@@ -531,7 +545,7 @@ final class LabRealAgent: LabAgentConnection, LabCommanding, @unchecked Sendable
         pingsSent = 0
         levels = nil
         commands.failAll("The link to \(deviceName) was lost.")
-        updateSnapshot { $0.capabilities = []; $0.info = nil }
+        updateSnapshot { $0.capabilities = []; $0.info = nil; $0.network = nil }
         for (_, ch) in media { ch.close() }
         media = [:]; mediaReady = []; mediaRetries = [:]
         feed?.reset()
@@ -586,7 +600,11 @@ final class LabRealAgent: LabAgentConnection, LabCommanding, @unchecked Sendable
             feed?.reset()
             if wantsSession, reason != "host_stopped", reason != "replaced" { sink?.labSignal(.problem("\(name) ended the session (\(reason))."), device: deviceID) }
         case .relayed(let host): handleRelayed(host)
+        case .network(let report):
+            // A refused switch leaves the link up; only one that moves the machine drops it.
+            updateSnapshot { $0.network = report }
         case let .notice(kind, detail, offSeconds):
+            if LabResumeRules.networkKinds.contains(kind) { switching = false }
             log("device.notice \(kind): \(detail)")
             if LabResumeRules.networkKinds.contains(kind) { sink?.labSignal(.networkRestored(detail: detail, offSeconds: offSeconds), device: deviceID) }
         case .updateProgress(let step): if let step = LabUpdateStep(rawValue: step) { onUpdate?(.progress(step)) }

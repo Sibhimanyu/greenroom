@@ -20,6 +20,12 @@ final class LabResumeRulesTests: XCTestCase {
         XCTAssertEqual(LabResumeRules.networkRestored(machine: "Lab-01", detail: "", offSeconds: nil), "Lab-01: Wi-Fi restored")
     }
 
+    func testASwitchBackIsShownLikeARestore() {
+        XCTAssertTrue(LabResumeRules.networkKinds.contains("network_switched_back"))
+        XCTAssertEqual(LabResumeRules.networkRestored(machine: "Lab-01", detail: "Tried to join another network; back on Lab", offSeconds: 9),
+                       "Lab-01: Tried to join another network \u{2014} back on Lab (9 s)")
+    }
+
     func testTheThreeLinesOfAgent016Decode() {
         let lost = #"{"type":"device.lost","device":"screen","reason":"The screen capture stopped: The user stopped the stream","code":"user_stopped","resuming":true}"#
         XCTAssertEqual(LabAgentMessage.parse(lost), .relayed(.deviceLost(device: "screen", reason: "The screen capture stopped: The user stopped the stream",

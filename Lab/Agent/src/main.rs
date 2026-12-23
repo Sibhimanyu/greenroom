@@ -10,6 +10,7 @@ use clap::{Parser, Subcommand};
 use labagent::agent::{self, AgentConfig};
 use labagent::control::PowerRunner;
 use labagent::config::{self, Policy, StateDir, DEFAULT_PORT};
+use labagent::netlock;
 use labagent::network::NetworkKeeper;
 use labagent::service::{self, InstallOptions};
 use labagent::commands::{CommandRunner, SystemRunner};
@@ -289,7 +290,12 @@ async fn real_main() -> Result<()> {
             let p = Policy::parse(&text);
             println!("File                    {}{}", path.display(), if text.is_empty() { " (not there: defaults)" } else { "" });
             println!("keep_network_on         {}", p.keep_network_on);
+            println!("lock_network            {}", p.lock_network);
             println!("resume_after_user_stop  {}", p.resume_after_user_stop);
+            match netlock::LockRecord::load(&t.state).lab {
+                Some(lab) => println!("lab network             {}", lab.name()),
+                None => println!("lab network             none yet"),
+            }
             Ok(())
         }
         Cmd::Unpair { host } => {

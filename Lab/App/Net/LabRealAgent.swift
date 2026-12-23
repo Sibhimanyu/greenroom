@@ -588,7 +588,7 @@ final class LabRealAgent: LabAgentConnection, LabCommanding, @unchecked Sendable
         case .relayed(let host): handleRelayed(host)
         case let .notice(kind, detail, offSeconds):
             log("device.notice \(kind): \(detail)")
-            if kind == LabResumeRules.networkRestoredKind { sink?.labSignal(.networkRestored(detail: detail, offSeconds: offSeconds), device: deviceID) }
+            if LabResumeRules.networkKinds.contains(kind) { sink?.labSignal(.networkRestored(detail: detail, offSeconds: offSeconds), device: deviceID) }
         case .updateProgress(let step): if let step = LabUpdateStep(rawValue: step) { onUpdate?(.progress(step)) }
         case .updateFailed(let reason): onUpdate?(.failed(reason))
         case .pairSpake, .pairConfirm, .pairPaired, .pairFailed, .pairWaiting, .unknown: break

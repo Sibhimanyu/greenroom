@@ -47,6 +47,8 @@ pub const PERMISSION_NAMES: &[&str] = &["screen", "camera", "mic", "accessibilit
 pub const FEATURES: &[&str] = &["preview", "system_audio", "pointer", "capture.autoresume"];
 /// Offered by the service itself while it keeps Wi-Fi on (6.21).
 pub const NETWORK_KEEPALIVE: &str = "network.keepalive";
+/// Offered while the device is locked to the lab's network (6.21).
+pub const NETWORK_LOCK: &str = "network.lock";
 pub const PREVIEW_DEFAULT_FPS: u32 = 3;
 pub const PREVIEW_MAX_FPS: u32 = 5;
 pub const PREVIEW_DEFAULT_DIMENSION: u32 = 640;

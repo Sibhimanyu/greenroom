@@ -14,6 +14,9 @@ pub mod framing;
 pub mod helper_ipc;
 pub mod identity;
 pub mod media;
+pub mod netlock;
+#[cfg(target_os = "macos")]
+pub mod known_networks;
 pub mod network;
 /// The Windows network keeper's words (`netsh`). Pure parsing, so it is also tested on macOS.
 #[cfg(any(windows, test))]

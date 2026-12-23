@@ -147,7 +147,11 @@ Greenroom Lab has two tabs: **Machines** (one card for each paired Mac, with a s
 
 - **Ask on <machine>.** When something was refused for a missing permission, or from the machine's inspector, **Ask on Lab-01** makes that Mac ask for it (the macOS prompt, or a card that opens the right Settings pane). Needs agent 0.1.5.
 - **Stop Sharing.** If the tester presses **Stop Sharing** in the menu bar, the agent (0.1.6+) starts the screen and sound again by itself, and Lab says so. To leave them stopped, put `resume_after_user_stop = false` in `/Library/Application Support/Greenroom Lab Agent/config` on that Mac (needs sudo; read at the next session).
-- **Wi-Fi is kept on.** The service (0.1.6+) turns Wi-Fi back on if it is switched off or disabled, and rejoins the last network. Tell whoever uses the Mac. `keep_network_on = false` in the same file turns it off; `sudo grlab config` shows both settings.
+- **Wi-Fi is kept on.** The service (0.1.6+) turns Wi-Fi back on if it is switched off or disabled, and rejoins the last network. Tell whoever uses the Mac. `keep_network_on = false` in the same file turns it off; `sudo grlab config` shows the settings.
+- **The network is locked.** (0.1.10+) Once Lab has been connected to a tester device over Wi-Fi, that device stays on that network. On Windows other networks disappear from the list. On a Mac switching asks for an administrator, and a switch that happens anyway is undone after a few seconds. Lab says "Tried to join another network". Tell whoever uses the device.
+  - **Unlock a Mac:** `sudo sh -c 'echo "lock_network = false" >> "/Library/Application Support/Greenroom Lab Agent/config"'`
+  - **Unlock a PC** (administrator PowerShell): `Add-Content "C:\ProgramData\Greenroom Lab\config" "lock_network = false"`
+  - **Move to a new lab network:** unlock, switch the device, connect to it from Lab, then set it back to `true`. `grlab uninstall` also unlocks.
 
 Controls marked "Needs agent 0.1.4" are faded because no agent has them yet. Network shaping ("Wi-Fi choking") is not part of Lab for now; see "Later" in `docs/specs/lab.md`.
 

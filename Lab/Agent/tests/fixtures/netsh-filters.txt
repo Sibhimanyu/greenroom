@@ -1,0 +1,16 @@
+
+Allow list on the system (group policy)
+---------------------------------------
+    <None>
+
+Allow list on the system (user)
+-------------------------------
+    SSID: "Lab 5G", Type: Infrastructure
+
+Block list on the system (group policy)
+---------------------------------------
+    <None>
+
+Block list on the system (user)
+-------------------------------
+    SSID: "", Type: Infrastructure

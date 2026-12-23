@@ -27,6 +27,7 @@ use crate::protocol::{CommandOutcome, CommandRequest, Permissions, SystemInfo};
 use crate::helper_ipc::{self, Capabilities, CaptureStatus, FromHelper, LocalListener, LocalStream, MediaStream, PairingState, ToHelper};
 use crate::identity::Identity;
 use crate::media::{self, MediaText};
+use crate::netlock;
 use crate::network::{self, NetworkKeeper};
 use crate::pairing::{self, PairingWindow, RequestLimiter, Role, Spake, Transcript};
 use crate::protocol::{EndReason, Message, StreamKind, PROTOCOL_VERSION};
@@ -161,6 +162,8 @@ struct Shared {
     levels: Mutex<Option<Message>>,
     /// `device.notice`s waiting for a host to be heard from.
     notices: Mutex<Vec<Message>>,
+    /// The device is locked to the lab's network now (6.21).
+    network_locked: AtomicBool,
     /// The helper's latest `device.info`.
     info: Mutex<Option<SystemInfo>>,
     limiter: Mutex<CommandLimiter>,
@@ -421,6 +424,9 @@ impl Shared {
         if self.cfg.network.is_some() && Policy::load(&self.cfg.state).keep_network_on {
             all.push(control::NETWORK_KEEPALIVE.to_string());
         }
+        if self.network_locked.load(Ordering::SeqCst) {
+            all.push(control::NETWORK_LOCK.to_string());
+        }
         all.sort();
         all.dedup();
         all
@@ -442,6 +448,11 @@ impl Shared {
         Message::DeviceInfo(Box::new(info))
     }
 
+    /// A paired host's control link is up, and not over another interface (a cable) than the Wi-Fi.
+    fn host_on(&self, wifi: &str) -> bool {
+        self.control.lock().unwrap().as_ref().is_some_and(|c| c.interface.as_ref().is_none_or(|(name, _)| name == wifi))
+    }
+
     /// Kept until a host is heard from again: sent into a connection that died with the network it would be lost.
     fn take_notices(&self) -> Vec<Message> {
         std::mem::take(&mut *self.notices.lock().unwrap())
@@ -449,7 +460,7 @@ impl Shared {
 
     fn keep_notice(&self, restored: network::Restored) {
         let mut notices = self.notices.lock().unwrap();
-        notices.push(Message::DeviceNotice { kind: "network_restored".into(), detail: restored.detail, off_seconds: restored.off_seconds });
+        notices.push(Message::DeviceNotice { kind: restored.kind.into(), detail: restored.detail, off_seconds: restored.off_seconds });
         let extra = notices.len().saturating_sub(MAX_NOTICES);
         notices.drain(..extra);
     }
@@ -586,6 +597,7 @@ pub async fn start(cfg: AgentConfig) -> Result<RunningAgent> {
         last_text: Mutex::new(HashMap::new()),
         levels: Mutex::new(None),
         notices: Mutex::new(Vec::new()),
+        network_locked: AtomicBool::new(false),
         info: Mutex::new(None),
         limiter: Mutex::new(CommandLimiter::default()),
         taken_control: AtomicBool::new(false),
@@ -699,7 +711,10 @@ pub async fn start(cfg: AgentConfig) -> Result<RunningAgent> {
     })
 }
 
-// ---- keeping the network on (6.21) ----
+// ---- keeping the network on, and on the lab's (6.21) ----
+
+/// How often the lock's own settings are looked at again, so one removed by hand comes back.
+const LOCK_CHECK: Duration = Duration::from_secs(30);
 
 async fn network_loop(shared: Arc<Shared>, keeper: NetworkKeeper, mut stop: watch::Receiver<bool>) {
     #[cfg(unix)]
@@ -708,19 +723,70 @@ async fn network_loop(shared: Arc<Shared>, keeper: NetworkKeeper, mut stop: watc
     let mut watchdog = network::Watchdog::joining_while_off();
     let mut ticks = tokio::time::interval(keeper.interval);
     ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    let mut lock = netlock::LockRecord::load(&shared.cfg.state);
+    let mut checked: Option<(netlock::LabNetwork, Instant)> = None;
+    let mut told = String::new();
     loop {
         tokio::select! {
             _ = stop.changed() => break,
             _ = ticks.tick() => {}
         }
-        let keep_on = Policy::load(&shared.cfg.state).keep_network_on;
-        if !keep_on {
+        let policy = Policy::load(&shared.cfg.state);
+        let paired = !shared.trust.lock().unwrap().peers().is_empty();
+        let tool = keeper.tool.clone();
+        let state = tokio::task::spawn_blocking(move || network::observe(tool.as_ref())).await.ok().flatten();
+
+        // The lab network is where a paired host last reached this device; while locked it stays what it was.
+        if !paired {
+            lock.forget(&shared.cfg.state);
+        } else if let Some(s) = &state {
+            if (lock.lab.is_none() || !policy.lock_network) && shared.host_on(&s.device) {
+                lock.learn(&shared.cfg.state, s);
+            }
+        }
+        let target = lock.lab.clone().filter(|_| paired && policy.lock_network);
+        if shared.network_locked.swap(target.is_some(), Ordering::SeqCst) != target.is_some() {
+            shared.send_to_host(shared.status_message());
+        }
+
+        // The layer that prevents a switch; without a lock, whatever it changed is put back.
+        let due = match &target {
+            Some(lab) => checked.as_ref().is_none_or(|(l, at)| l != lab || at.elapsed() >= LOCK_CHECK),
+            None => lock.changed_something(),
+        };
+        // Locking needs the Wi-Fi's name; unlocking goes ahead even when the Wi-Fi cannot be read.
+        if due && (target.is_none() || state.is_some()) {
+            let device = state.as_ref().map(|s| s.device.clone()).unwrap_or_default();
+            let (tool, dir, lab) = (keeper.tool.clone(), shared.cfg.state.clone(), target.clone());
+            let mut record = lock.clone();
+            let Ok((record, result)) = tokio::task::spawn_blocking(move || {
+                let result = match &lab {
+                    Some(lab) => record.apply(&dir, tool.as_ref(), &device, lab),
+                    None => record.release(&dir, tool.as_ref()),
+                };
+                (record, result)
+            })
+            .await
+            else {
+                continue;
+            };
+            lock = record;
+            checked = target.clone().map(|lab| (lab, Instant::now()));
+            let why = result.err().unwrap_or_default();
+            if why != told {
+                if !why.is_empty() {
+                    log(format!("network lock: {why}"));
+                }
+                told = why;
+            }
+        }
+
+        let Some(state) = state else { continue };
+        if !policy.keep_network_on && target.is_none() {
             watchdog.step(0, &Default::default(), false);
             continue;
         }
-        let tool = keeper.tool.clone();
-        let Ok(Some(state)) = tokio::task::spawn_blocking(move || network::observe(tool.as_ref())).await else { continue };
-        let step = watchdog.step(shared.started.elapsed().as_secs(), &state, keep_on);
+        let step = watchdog.step_locked(shared.started.elapsed().as_secs(), &state, policy.keep_network_on, target.as_ref().map(|l| l.name()));
         for action in step.actions {
             let tool = keeper.tool.clone();
             let (program, args) = action.command();

@@ -1116,6 +1116,65 @@ async fn wifi_is_turned_back_on_and_the_host_hears_of_it_at_its_next_ping() {
     l.agent.shutdown().await;
 }
 
+/// A Mac on the Wi-Fi network named here; a join of the lab network takes it back. No real tool is ever run.
+#[cfg(unix)]
+struct RoamingWifi {
+    network: std::sync::Mutex<&'static str>,
+    ran: std::sync::Mutex<Vec<String>>,
+}
+
+#[cfg(unix)]
+impl NetworkTool for RoamingWifi {
+    fn run(&self, _program: &str, args: &[String]) -> Result<String, String> {
+        let words = args.join(" ");
+        Ok(match args.first().map(String::as_str).unwrap_or("") {
+            "-listallhardwareports" => "Hardware Port: Wi-Fi\nDevice: en0\n".into(),
+            "-listnetworkserviceorder" => "(1) Wi-Fi\n(Hardware Port: Wi-Fi, Device: en0)\n".into(),
+            "-getairportpower" => "Wi-Fi Power (en0): On\n".into(),
+            "getsummary" => format!("  SSID : {}\n", self.network.lock().unwrap()),
+            _ if words == "en0" => "\tstatus: active\n".into(),
+            _ => {
+                if words == "-setairportnetwork en0 Lab" {
+                    *self.network.lock().unwrap() = "Lab";
+                }
+                if words.starts_with("-set") {
+                    self.ran.lock().unwrap().push(words);
+                }
+                String::new()
+            }
+        })
+    }
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_switch_to_another_network_is_undone_and_the_host_hears_of_it() {
+    let wifi = std::sync::Arc::new(RoamingWifi { network: "Lab".into(), ran: Default::default() });
+    let l = lab_full(None, Some(NetworkKeeper { tool: wifi.clone(), interval: std::time::Duration::from_millis(100) })).await;
+    let h = host("Control room A");
+    let peer = pair_host(&l, &h).await;
+    let mut c = control(&l, &h, &peer.fingerprint).await;
+    assert!(matches!(c.recv().await.unwrap(), Some(Message::Hello { .. })));
+    // The network the host reached it on is now the lab's.
+    c.recv_until(|m| matches!(m, Message::Status { capabilities, .. } if capabilities.iter().any(|x| x == "network.lock")).then_some(())).await.unwrap();
+    *wifi.network.lock().unwrap() = "Home";
+    let mut id = 0;
+    let started = std::time::Instant::now();
+    let notice = loop {
+        assert!(started.elapsed() < std::time::Duration::from_secs(20), "no notice; ran {:?}", wifi.ran.lock().unwrap());
+        id += 1;
+        c.send(&Message::ClockPing { id, t1: 1 }).await.unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        let m = c.recv().await.unwrap().unwrap();
+        if matches!(m, Message::DeviceNotice { .. }) {
+            break m;
+        }
+    };
+    assert!(matches!(&notice, Message::DeviceNotice { kind, detail, .. } if kind == "network_switched_back" && detail == "Tried to join another network; back on Lab"), "{notice:?}");
+    assert_eq!(*wifi.ran.lock().unwrap(), ["-setairportnetwork en0 Lab"]);
+    l.agent.shutdown().await;
+}
+
 #[tokio::test]
 async fn a_host_that_comes_back_on_a_new_link_starts_fresh_and_its_old_media_is_closed() {
     let l = lab().await;

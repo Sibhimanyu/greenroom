@@ -43,7 +43,8 @@ Lab/Agent/helper/build.sh          # pairing-ffi (universal .a + test oracle), h
 | `clock` | monotonic stamps; ping/pong offset estimation (min-RTT sample) |
 | `discovery` | Bonjour `_greenroomlab._tcp` advert (opaque id + name only) on the normal network |
 | `helper_ipc` | Unix-socket protocol to the session helper (the Swift side is `helper/`; `tests/fixtures/helper_ipc.json` keeps them in step) |
-| `network` | the comms watchdog that keeps Wi-Fi on (pure decisions, and the `networksetup` words) |
+| `network` | the comms watchdog that keeps Wi-Fi on and on the lab network (pure decisions, and the `networksetup` words) |
+| `netlock`, `known_networks`, `netsh` | the network lock (6.21): the lab network, the WLAN filters or `airportd prefs`, macOS's saved networks |
 | `control` | machine controls: command names and checks, rate limits, confirm tokens, the service's power commands, the MAC address |
 | `service` | LaunchDaemon / LaunchAgent plists, install and uninstall plans |
 | `commands` | `Command` / `CommandRunner` for `launchctl` and `ditto` (recording runner for tests, system runner for install) |
@@ -101,7 +102,11 @@ grlab --user status
 `/Library/Application Support/Greenroom Lab Agent/config` (needs sudo; read at the next session).
 
 **Wi-Fi is kept on.** The service turns Wi-Fi back on when it is switched off or disabled and rejoins the last network
-(PROTOCOL.md 6.21). Tell whoever uses the Mac. `keep_network_on = false` in the same file turns it off; `grlab config` shows both.
+(PROTOCOL.md 6.21). Tell whoever uses the Mac. `keep_network_on = false` in the same file turns it off; `grlab config` shows the settings.
+
+**The network is locked.** Once a paired host has reached the device over Wi-Fi, it stays on that network: Windows hides
+the others, macOS asks for an administrator to switch, and a switch is undone (PROTOCOL.md 6.21). To unlock, put
+`lock_network = false` in the same file; `grlab uninstall` unlocks too.
 
 ## The other pieces in this folder
 

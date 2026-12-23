@@ -421,7 +421,7 @@ pub enum Message {
         resuming: bool,
     },
 
-    /// Agent to host: something happened to the device while the host could not see it (6.21). `kind`: `network_restored`.
+    /// Agent to host: something happened to the device while the host could not see it (6.21). `kind`: `network_restored` or `network_switched_back`.
     #[serde(rename = "device.notice")]
     DeviceNotice { kind: String, detail: String, off_seconds: u64 },
 

@@ -70,6 +70,59 @@ pub fn wlan_interfaces(text: &str) -> Vec<Wlan> {
     all
 }
 
+/// The user's own WLAN filters in `netsh wlan show filters` (group policy's are not ours to see to).
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct Filters {
+    pub allowed: Vec<String>,
+    pub deny_all: bool,
+}
+
+/// None when the text has no allow and block list (another language, or `netsh` failed): then nothing is changed.
+pub fn filters(text: &str) -> Option<Filters> {
+    let (mut list, mut found) = (None, Filters::default());
+    let mut seen = (false, false);
+    for line in text.lines() {
+        let line = line.trim();
+        let low = line.to_ascii_lowercase();
+        if low.starts_with("allow list") || low.starts_with("block list") {
+            let allow = low.starts_with("allow");
+            if allow {
+                seen.0 = true;
+            } else {
+                seen.1 = true;
+            }
+            list = low.contains("(user)").then_some(allow);
+            continue;
+        }
+        let Some(allow) = list else { continue };
+        if !low.contains("ssid") && !low.contains("type") && !low.contains("deny") {
+            continue;
+        }
+        let name = line.split_once('"').and_then(|(_, r)| r.rsplit_once('"')).map(|(n, _)| n.to_string());
+        if allow {
+            found.allowed.extend(name.filter(|n| !n.is_empty()));
+        } else if low.contains("infrastructure") && name.is_none_or(|n| n.is_empty()) {
+            found.deny_all = true;
+        }
+    }
+    (seen == (true, true)).then_some(found)
+}
+
+pub fn show_filters() -> Vec<String> {
+    ["wlan", "show", "filters"].map(String::from).to_vec()
+}
+
+/// `netsh wlan add|delete filter` for one lab network (`Some`) or for "deny all other networks" (`None`).
+pub fn filter_command(verb: &str, allow: Option<&str>) -> Vec<String> {
+    let mut args: Vec<String> = ["wlan", verb, "filter"].map(String::from).to_vec();
+    match allow {
+        Some(ssid) => args.extend(["permission=allow".into(), format!("ssid={ssid}")]),
+        None => args.push("permission=denyall".into()),
+    }
+    args.push("networktype=infrastructure".into());
+    args
+}
+
 /// `netsh wlan show profiles`: the saved networks, most preferred first.
 pub fn profiles(text: &str) -> Vec<String> {
     text.lines()
@@ -96,9 +149,10 @@ pub fn observe(tool: &dyn NetworkTool) -> Option<WifiState> {
     // A disabled adapter says nothing about its radio: enabling comes first.
     let powered = wlan.as_ref().is_none_or(|w| !w.radio_off);
     let joined = enabled && powered && wlan.as_ref().is_some_and(|w| w.connected);
+    let broadcast = wlan.as_ref().and_then(|w| w.ssid.clone()).filter(|_| joined);
     let network = wlan.and_then(|w| w.profile.or(w.ssid)).filter(|_| joined);
     let preferred = if joined { Vec::new() } else { run(&["wlan", "show", "profiles"]).map(|t| profiles(&t)).unwrap_or_default() };
-    Some(WifiState { device: name.clone(), service: Some(name), enabled, powered, joined, ssid: network, preferred })
+    Some(WifiState { device: name.clone(), service: Some(name), enabled, powered, joined, ssid: network, broadcast, preferred })
 }
 
 #[cfg(test)]
@@ -139,6 +193,21 @@ mod tests {
         assert!(s.enabled && !s.powered && !s.joined);
         assert_eq!(s.preferred, ["Lab", "Home Wi-Fi"]);
         assert_eq!(observe(&Fake("Enabled  Connected  Dedicated  Ethernet\n", "nothing")), None);
+    }
+
+    #[test]
+    fn the_filters_are_read() {
+        let text = include_str!("../tests/fixtures/netsh-filters.txt");
+        assert_eq!(filters(text), Some(Filters { allowed: vec!["Lab 5G".into()], deny_all: true }));
+        let none = "Allow list on the system (user)\n    <None>\nBlock list on the system (user)\n    SSID: \"Cafe\", Type: Infrastructure\n";
+        assert_eq!(filters(none), Some(Filters::default()), "one blocked network is not deny-all");
+        assert_eq!(filters("The Wireless AutoConfig Service (wlansvc) is not running.\n"), None);
+    }
+
+    #[test]
+    fn the_filter_commands_are_these() {
+        assert_eq!(filter_command("add", Some("Lab 5G")), ["wlan", "add", "filter", "permission=allow", "ssid=Lab 5G", "networktype=infrastructure"]);
+        assert_eq!(filter_command("delete", None), ["wlan", "delete", "filter", "permission=denyall", "networktype=infrastructure"]);
     }
 
     #[test]

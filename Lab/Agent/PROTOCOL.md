@@ -201,7 +201,7 @@ Agent's first message after `open` is `hello`. Everything is JSON text. `->` hos
     "permissions":{"screen":true,"camera":true,"mic":true,"accessibility":false,"input":false}}
 ```
 
-* `capabilities` (0.1.4+, also on `status`): what this device can do now: the command names of 6.14 (`permissions.ask` from 0.1.5), `preview`, `system_audio`, `pointer`, `capture.autoresume` (0.1.6+, 6.20) and `network.keepalive` (0.1.6+, 6.21). Left out while empty
+* `capabilities` (0.1.4+, also on `status`): what this device can do now: the command names of 6.14 (`permissions.ask` from 0.1.5), `preview`, `system_audio`, `pointer`, `capture.autoresume` (0.1.6+, 6.20), `network.keepalive` (0.1.6+, 6.21) and `network.lock` (0.1.10+, 6.21). Left out while empty
   (no helper yet); a `status` follows when the helper has said. A host fades what is not listed.
 * A second host's `error{code:"busy"}` also carries `holder`, the name of the host that holds the device.
 * `session_id` non-null: a session is already running (the host reconnected); resume by opening media streams for it.
@@ -623,15 +623,51 @@ tried in the Mac's order. A Mac the agent never saw on Wi-Fi is not joined to an
 
 * Sent on the control stream right after the `clock.pong` of the first `clock.ping` that arrives once the network is back, so
   it cannot vanish into a connection that died. Up to 10 wait; they are not kept across an agent restart.
-* `kind`: `network_restored`. Ignore kinds you do not know. `detail` is a sentence: that one, `Wi-Fi was disabled in Network
+* `kind`: `network_restored`, or `network_switched_back` (0.1.10+, the lock below). Ignore kinds you do not know. `detail` is a sentence: that one, `Wi-Fi was disabled in Network
   settings; enabled again`, or `Wi-Fi left its network; connected again` (only after 10 s or more; `lost` before 0.1.8).
 * `off_seconds`: from when the agent saw the problem to when it saw it fixed. Stamp it on the take clock when it arrives.
 * Policy: `keep_network_on = false` in the `config` file of 6.20 turns it off (read every 3 s; no capability then). Default true.
-  `grlab config` shows both settings.
+  `grlab config` shows the settings and the lab network.
 * **Windows** (`src/netsh.rs`): the same watchdog over `netsh`. A disabled Wi-Fi adapter is enabled; "restart" is disable,
   2 s, enable; the last network is remembered by its profile name (`netsh wlan connect name=<profile>`). With the radio
   off, the adapter is enabled and a join asked for, with the same backoff. `netsh` output is read in English only, and
   nothing is changed when it cannot be read.
+
+#### The network lock (0.1.10+, capability `network.lock`)
+
+A tester must not leave the lab's network. Policy `lock_network` in the `config` file, default true.
+
+* **The lab network** is the Wi-Fi network the device was on while a paired host's control connection was up (not counted
+  when that connection came over another interface, such as a cable). It is kept in `network-lock.json` in the state folder:
+  the name, and on Windows the profile name. Never a password. While the lock is on it does not change; with
+  `lock_network = false` it follows the host again. It is forgotten when no paired host is left.
+* **Never locked:** a device that has not yet been on a Wi-Fi network with a paired host, or has none now.
+* **Prevented, Windows:** `netsh wlan add filter permission=allow ssid="<lab>" networktype=infrastructure`, then
+  `permission=denyall`. Other networks disappear from the list and cannot be joined. `netsh wlan show filters` is read first
+  (English only; unread means untouched). Only filters the agent added are ever deleted.
+* **Prevented, macOS:** `airportd <dev> prefs RequireAdminNetworkChange=YES RequireAdminIBSS=YES`; the values from before are
+  written down and restored. Where `airportd prefs` does not answer, this layer is skipped and logged once.
+* **Undone:** joined to a network of another name for more than 5 s, the device asks for the lab network
+  (`-setairportnetwork`, `netsh wlan connect`), then takes turns with a restart of the Wi-Fi, after 10, 20, 30 and every
+  60 s. Unjoined, the lab network is the only one asked for. A network whose name cannot be read is left alone.
+  With the name hidden, macOS's is read from `/Library/Preferences/com.apple.wifi.known-networks.plist`: the network
+  joined most recently (`src/known_networks.rs`).
+
+```json
+<- {"type":"device.notice","kind":"network_switched_back","detail":"Tried to join another network; back on Lab","off_seconds":9}
+```
+
+Sent and queued like `network_restored`. The capability is listed while the device is locked, and a `status` follows a change.
+
+**Unlocking.** The policy is read every 3 s; turned off, the filters or preferences are put back. `grlab uninstall` puts them
+back too.
+
+```
+sudo sh -c 'echo "lock_network = false" >> "/Library/Application Support/Greenroom Lab Agent/config"'
+Add-Content "C:\ProgramData\Greenroom Lab\config" "lock_network = false"      (administrator PowerShell)
+```
+
+To move a device to a new lab network: unlock, connect to it from the host on the new network, then set `true` again.
 
 ## 7. Safety: a host that goes quiet
 

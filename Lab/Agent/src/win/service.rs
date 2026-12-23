@@ -60,6 +60,8 @@ pub enum Step {
     RemoveDir(PathBuf),
     /// The install folder, which may hold the program doing the removing.
     RemoveInstallDir(PathBuf),
+    /// Puts back what the network lock changed (6.21).
+    ReleaseNetworkLock,
     Run(Command),
 }
 
@@ -79,6 +81,7 @@ impl Step {
             Step::StartService => format!("start the {SERVICE_NAME} service"),
             Step::DeleteService => format!("delete the {SERVICE_NAME} service"),
             Step::RemoveDir(p) | Step::RemoveInstallDir(p) => format!("remove {}", p.display()),
+            Step::ReleaseNetworkLock => "remove the WLAN filters the network lock added".into(),
             Step::Run(c) => c.display(),
         }
     }
@@ -152,6 +155,8 @@ pub fn install_plan(o: &InstallOptions) -> Vec<Step> {
 /// `purge` also deletes the identity, the trust store and the log (the host must pair again).
 pub fn uninstall_plan(_console_uid: u32, purge: bool) -> Vec<Step> {
     let mut steps = vec![Step::StopService, Step::KillHelper, Step::DeleteService];
+    // After the service stopped, so it cannot lock again; before the record of what it added can be purged.
+    steps.push(Step::ReleaseNetworkLock);
     steps.extend(clear_update_steps());
     steps.extend(firewall_remove());
     steps.push(Step::RemoveFromPath(INSTALL_DIR.into()));
@@ -387,6 +392,7 @@ pub fn execute(steps: &[Step], runner: &mut dyn CommandRunner) -> Result<()> {
                     remove_dir(p)?;
                 }
             }
+            Step::ReleaseNetworkLock => crate::netlock::release_installed(),
             Step::Run(c) => {
                 runner.run(c)?;
             }
@@ -428,6 +434,14 @@ mod tests {
         assert!(!kept.contains(&data));
         assert_eq!(kept.last().unwrap(), &format!("remove {INSTALL_DIR}"));
         assert!(uninstall_plan(0, true).iter().any(|s| s.display() == data));
+    }
+
+    #[test]
+    fn uninstall_unlocks_the_network_after_the_service_is_gone_and_before_purging() {
+        let plan = uninstall_plan(0, true);
+        let at = |s: Step| plan.iter().position(|x| x.display() == s.display()).unwrap();
+        assert!(at(Step::DeleteService) < at(Step::ReleaseNetworkLock));
+        assert!(at(Step::ReleaseNetworkLock) < at(Step::RemoveDir(SERVICE_STATE_DIR.into())));
     }
 
     #[test]

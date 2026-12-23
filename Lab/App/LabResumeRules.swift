@@ -10,7 +10,8 @@ import Foundation
 enum LabResumeRules {
     static let userStopped = "user_stopped"
     static let resumedCode = "resumed"
-    static let networkRestoredKind = "network_restored"
+    /// The `device.notice` kinds shown and logged; both carry the agent's own sentence.
+    static let networkKinds = ["network_restored", "network_switched_back"]
 
     /// The notice while the machine is starting `source` (screen, sound, camera or mic) again.
     static func interrupted(machine: String, source: String, code: String?) -> String {

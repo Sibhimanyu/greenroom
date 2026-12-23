@@ -57,7 +57,7 @@ enum LabDeviceSignal: Equatable {
     /// A source stopped and the device is starting it again (`device.lost` with `resuming`), and it is back (`code: resumed`).
     case interrupted(name: String, code: String?)
     case resumed(name: String)
-    /// The device put its own network back (`device.notice` `network_restored`).
+    /// The device put its own network back (`device.notice` `network_restored` or `network_switched_back`).
     case networkRestored(detail: String, offSeconds: Int?)
     /// The device accepted take control (R39): input may flow now.
     case controlStarted

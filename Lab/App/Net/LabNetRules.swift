@@ -331,6 +331,8 @@ enum LabControlInputRules {
     static let escapeKeyCode: UInt16 = 53
 
     static func isFullScreenChord(keyCode: UInt16, modifiers: [String]) -> Bool { keyCode == 3 && modifiers == ["control", "command"] }
+    /// ⇧⌘D, the other: Draw on or off without ending control. Never sent on.
+    static func isDrawChord(keyCode: UInt16, modifiers: [String]) -> Bool { keyCode == 2 && Set(modifiers) == ["shift", "command"] }
 
     /// A move is sent at most 60 times a second and not for a hair's breadth.
     static func throttle() -> HelperInputRules.MoveThrottle {

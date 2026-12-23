@@ -220,7 +220,7 @@ private struct LabMachineContent: View {
             LabPointerButton(fleet: fleet, tile: tile)
             let drawWhy = named("Draw", tile.hasScreen ? nil : "There is no picture to draw on yet.")
             Button { fleet.setDrawing(!tile.drawing, on: tile) } label: { LabToolLabel("Draw", "pencil.tip", on: tile.drawing) }
-                .unavailable(because: drawWhy).help(drawWhy ?? (tile.drawing ? "Stop drawing and clear the marks (D)" : "Draw on its screen (D)"))
+                .unavailable(because: drawWhy).help(drawWhy ?? drawHelp)
                 .accessibilityAddTraits(tile.drawing ? .isSelected : [])
         }
         if #available(macOS 26, *) { ToolbarSpacer(.fixed, placement: .primaryAction) }
@@ -228,6 +228,12 @@ private struct LabMachineContent: View {
             record
             gazeButton
         }
+    }
+
+    private var drawHelp: String {
+        let keys = tile.inControl ? LabShortcuts.drawInControl.keys : LabShortcuts.draw.keys
+        if tile.drawing { return "Stop drawing and clear the marks (\(keys))" }
+        return tile.inControl ? "Draw on its screen. Control pauses while you draw. (\(keys))" : "Draw on its screen (\(keys))"
     }
 
     /// The machine itself, then this window.
@@ -413,6 +419,8 @@ struct LabMachineScreen: View {
     let signals: LabMachineSignals
     @Environment(\.displayScale) private var displayScale
     @State private var gazeSettled = false
+    /// The screen's area, to keep the notices under the pens.
+    @State private var area = CGSize.zero
     @AppStorage("labCaptureHintShown") private var hintShown = false
     @AppStorage(LabWindowHint.dismissedKey) private var windowHintDismissed = false
     @AppStorage(LabWindowHint.seenKey) private var windowHintSeen = 0
@@ -449,6 +457,8 @@ struct LabMachineScreen: View {
                 overlays
             }
             .frame(width: geo.size.width, height: geo.size.height)
+            .onAppear { area = geo.size }
+            .onChange(of: geo.size) { _, size in area = size }
         }
         .overlay { if tile.captured { Rectangle().strokeBorder(Brand.green, lineWidth: 2).allowsHitTesting(false) } }
         .onContinuousHover { phase in
@@ -520,7 +530,15 @@ struct LabMachineScreen: View {
             hint
             windowHint
         }
-        .padding(.top, 10).padding(.horizontal, 10)
+        .padding(.top, noticeTop).padding(.horizontal, 10)
+    }
+
+    /// Under the pens (and the "control paused" chip), which lie along the top of the picture while drawing.
+    private var noticeTop: CGFloat {
+        guard tile.drawing else { return 10 }
+        let picture = actualPixels ? 0 : LabGeometryRules.fit(aspect: tile.screenAspect, in: area).minY
+        let chip = LabDrawControlRules.paused(inControl: tile.inControl, drawing: tile.drawing) ? LabPill.height + 6 : 0
+        return picture + 6 + LabPill.height + chip + 8
     }
 
     /// The gaze's words with what can be done next. The dots' progress has its own panel.
@@ -609,7 +627,7 @@ struct LabMachineScreen: View {
         if tile.captured && !hintShown {
             floatingText(LabCaptureRules.hint(machine: tile.label)).allowsHitTesting(false)
                 .task { try? await Task.sleep(nanoseconds: 6_000_000_000); if !Task.isCancelled { hintShown = true } }
-        } else if tile.inControl && !tile.captured {
+        } else if tile.inControl && !tile.captured && !tile.drawing {
             floatingText("Click the screen to type on \(tile.label)").allowsHitTesting(false)
                 .opacity(controlsShown ? 1 : 0)
                 .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: controlsShown)

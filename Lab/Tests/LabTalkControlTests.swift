@@ -315,7 +315,7 @@ final class LabDrawTests: XCTestCase {
         func send(_ command: LabHostCommand) { commands.append(command) }
     }
 
-    func testDrawOffAndTakingControlClearTheMarksHereAndOnTheTester() {
+    func testDrawOffClearsTheMarksAndTakingControlKeepsThem() {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("lab-draw-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: dir) }
         let devices = LabDeviceStore(directory: dir)
@@ -343,9 +343,104 @@ final class LabDrawTests: XCTestCase {
 
         draw()
         fleet.takeControl(of: tile, fullScreen: false)
-        XCTAssertFalse(fleet.hasMarks(tile))
-        XCTAssertFalse(tile.drawing)
-        XCTAssertTrue(connection.commands.contains(empty))
+        XCTAssertTrue(fleet.hasMarks(tile))
+        XCTAssertTrue(tile.drawing, "control starts paused")
+        XCTAssertNotEqual(connection.commands.last, empty)
+    }
+
+    func testControlAndDrawTogether() {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("lab-draw-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let devices = LabDeviceStore(directory: dir)
+        devices.save([LabPairedDevice(id: "d1", name: "Mac 1", pairedAt: 0)])
+        let hub = LabDeviceHub(store: devices, trust: LabTrustStore(keychain: LabMemoryKeychain()), network: false)
+        let connection = Connection()
+        let fleet = LabControlRoomModel(hub: hub, store: LabSessionStore(root: dir), connections: { _ in connection }, freeBytes: { 100_000_000_000 })
+        let tile = fleet.tiles[0]
+        tile.link = .connected
+        var inputs: [LabControlInput] { connection.commands.compactMap { if case let .controlInput(i) = $0 { return i }; return nil } }
+        var ends: Int { connection.commands.filter { $0 == .control(on: false) }.count }
+        let click = LabControlInput.button(x: 0.5, y: 0.5, button: .left, action: .down)
+
+        fleet.setControl(true, on: tile)
+        tile.inControl = true; tile.controlPending = false
+        fleet.setDrawing(true, on: tile)
+        XCTAssertTrue(tile.inControl, "the session is kept")
+        fleet.controlInput(click, on: tile)
+        fleet.controlInput(.key(name: "d", down: true, modifiers: []), on: tile)
+        XCTAssertEqual(inputs, [])
+        fleet.send([LabKeyStroke("tab", ["command"])], to: tile)
+        XCTAssertEqual(inputs.count, 2, "Send keys is asked for, so it goes")
+
+        fleet.setDrawing(false, on: tile)
+        XCTAssertTrue(tile.inControl)
+        XCTAssertEqual(ends, 0, "no control.end, no asking again")
+        fleet.controlInput(click, on: tile)
+        XCTAssertEqual(inputs.last, click)
+
+        fleet.setDrawing(true, on: tile)
+        fleet.setControl(false, on: tile)
+        XCTAssertTrue(tile.drawing, "ending control leaves you drawing")
+        XCTAssertEqual(ends, 1)
+    }
+
+    func testWhatDrawingDoesToControl() {
+        XCTAssertTrue(LabDrawControlRules.forwardsInput(inControl: true, drawing: false))
+        XCTAssertFalse(LabDrawControlRules.forwardsInput(inControl: true, drawing: true))
+        XCTAssertFalse(LabDrawControlRules.forwardsInput(inControl: false, drawing: false))
+        XCTAssertFalse(LabDrawControlRules.forwardsInput(inControl: false, drawing: true))
+        XCTAssertTrue(LabDrawControlRules.paused(inControl: true, drawing: true))
+        XCTAssertFalse(LabDrawControlRules.paused(inControl: false, drawing: true))
+        XCTAssertTrue(LabDrawControlRules.resumesCapture(inControl: true, windowIsKey: true))
+        XCTAssertFalse(LabDrawControlRules.resumesCapture(inControl: false, windowIsKey: true))
+        XCTAssertFalse(LabDrawControlRules.resumesCapture(inControl: true, windowIsKey: false))
+        let chord = LabShortcuts.drawInControl.chords[0]
+        XCTAssertEqual(chord, LabChord(key: "d", modifiers: [.shift, .command]))
+        XCTAssertTrue(LabControlInputRules.isDrawChord(keyCode: 2, modifiers: ["shift", "command"]))
+        XCTAssertTrue(LabControlInputRules.isDrawChord(keyCode: 2, modifiers: ["command", "shift"]))
+        XCTAssertFalse(LabControlInputRules.isDrawChord(keyCode: 2, modifiers: []), "plain D is theirs")
+    }
+
+    private func press(_ code: UInt16, _ flags: NSEvent.ModifierFlags = [], down: Bool = true) throws -> NSEvent {
+        try XCTUnwrap(NSEvent.keyEvent(with: down ? .keyDown : .keyUp, location: .zero, modifierFlags: flags, timestamp: 1, windowNumber: 0,
+                                       context: nil, characters: "d", charactersIgnoringModifiers: "d", isARepeat: false, keyCode: code))
+    }
+
+    func testTheDrawChordAndEscAreNeverSentOn() throws {
+        let view = LabControlCaptureView()
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 200, height: 100), styleMask: [.titled], backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        window.contentView = view
+        var sent: [LabControlInput] = [], chords = 0, stops = 0
+        view.onInput = { sent.append($0) }
+        view.onDrawChord = { chords += 1; view.paused.toggle() }
+        view.onStopDrawing = { stops += 1; view.paused = false }
+        view.mayResume = { true }
+        view.isKey = { _ in true }
+        view.startCapture()
+
+        // ⇧⌘D, captured: Draw on, and neither the press nor the release is theirs.
+        XCTAssertTrue(view.performKeyEquivalent(with: try press(2, [.command, .shift])))
+        view.keyUp(with: try press(2, [.command, .shift], down: false))
+        XCTAssertTrue(view.paused)
+        XCTAssertFalse(view.isCaptured)
+        view.keyDown(with: try press(2))
+        view.keyUp(with: try press(2, down: false))
+        XCTAssertNil(view.hitTest(NSPoint(x: 50, y: 50)))
+        view.startCapture()
+        XCTAssertFalse(view.isCaptured, "not while drawing")
+
+        // Esc ends the drawing, not control, and its release is not sent either.
+        view.keyDown(with: try press(53))
+        XCTAssertEqual(stops, 1)
+        XCTAssertTrue(view.isCaptured, "theirs again at once")
+        view.keyUp(with: try press(53, down: false))
+        XCTAssertEqual(sent, [])
+
+        view.keyDown(with: try press(2))
+        view.keyUp(with: try press(2, down: false))
+        XCTAssertEqual(sent.count, 2, "plain D goes to the tester")
+        XCTAssertEqual(chords, 1)
     }
 
     func testTheDrawBarHasNoWhiteboard() {

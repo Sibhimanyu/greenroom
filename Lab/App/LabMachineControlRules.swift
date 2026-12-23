@@ -212,6 +212,24 @@ enum LabWindowHint {
     static let seenKey = "labWindowHintSeen"
 
     static func words(canPoint: Bool) -> String {
-        (canPoint ? "Press P to point, D to draw" : "Press D to draw") + ", \u{2303}\u{2318}F for full screen"
+        (canPoint ? "Press P to point, D to draw" : "Press D to draw")
+            + " (\(LabShortcuts.drawInControl.keys) in Control), \u{2303}\u{2318}F for full screen"
     }
+}
+
+// MARK: Drawing while in control
+
+/// Draw stays available in Control: the session is kept, and nothing of the mouse or keyboard goes to the tester while the
+/// pen is out.
+enum LabDrawControlRules {
+    static let pausedWords = "Drawing \u{00B7} control paused"
+
+    /// The observer's mouse and keys go to the tester.
+    static func forwardsInput(inControl: Bool, drawing: Bool) -> Bool { inControl && !drawing }
+
+    /// In control with the pen out: the picture says so.
+    static func paused(inControl: Bool, drawing: Bool) -> Bool { inControl && drawing }
+
+    /// The pen was just put away: the tester gets the keyboard again at once, but only from a window the observer is in.
+    static func resumesCapture(inControl: Bool, windowIsKey: Bool) -> Bool { inControl && windowIsKey }
 }

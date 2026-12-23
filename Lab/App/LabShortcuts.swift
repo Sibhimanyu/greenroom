@@ -151,6 +151,9 @@ enum LabShortcuts {
                                        places: [.machine, .drawing])
     static let releaseKeyboard = LabShortcut(id: "releaseKeyboard", group: .machine, title: "In control: take your keyboard back",
                                              chords: [key("controlOption")], places: [.inControl, .fullScreenControl])
+    /// Also heard while that drawing runs, to end it.
+    static let drawInControl = LabShortcut(id: "drawInControl", group: .machine, title: "In control: draw on its screen, or stop",
+                                           chords: [key("d", .shift, .command)], places: [.drawing, .inControl, .fullScreenControl])
 
     // MARK: While drawing
     static let drawTools = LabShortcut(id: "drawTools", group: .drawing, title: "Pen, highlighter, arrow, eraser",
@@ -183,7 +186,7 @@ enum LabShortcuts {
         help, addMachine, search, talk, settings,
         recordAll, pause, stop, tags, mark,
         gridMove, gridExtend, selectAll, openMachine, quickLook, clearSelection,
-        talkMachine, listen, draw, pointer, fullScreen, inspector, releaseKeyboard,
+        talkMachine, listen, draw, pointer, fullScreen, inspector, releaseKeyboard, drawInControl,
         drawTools, drawRest, drawUndo, drawDone,
         leaveFullScreen, fullScreenTalk, fullScreenListen, fullScreenPointer, fullScreenDraw,
         playPause, skipBack, skipForward, previousMoment, nextMoment, stepSecond, tester, backToSessions,

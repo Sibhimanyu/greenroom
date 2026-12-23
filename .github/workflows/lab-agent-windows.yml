@@ -36,6 +36,8 @@ jobs:
           rustup default stable
       - name: Test
         run: cargo test --no-fail-fast
+      - name: Test the session helper
+        run: cargo test --no-fail-fast --manifest-path win-helper/Cargo.toml --target-dir target
       - name: Build release
         env:
           # A clean PC may not have the Visual C++ runtime: link it in.

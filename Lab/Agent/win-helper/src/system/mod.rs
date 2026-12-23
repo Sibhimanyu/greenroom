@@ -1,9 +1,9 @@
-//! The PC itself (owner: helper-ui). levels.rs: volume (IAudioEndpointVolume) and brightness (WMI
-//! WmiMonitorBrightness; desktops without it say so) + `device.levels` once a second on change. info.rs:
+//! The PC itself (owner: helper-ui). levels.rs: volume (IAudioEndpointVolume) brightness (WMI
+//! WmiMonitorBrightness; desktops without it say so), Bluetooth (Windows.Devices.Radios) + `device.levels` once a second on change. info.rs:
 //! `device.info` (model, CPU name, memory, Windows version, disk, battery). commands.rs: section 6.14 commands that
 //! make sense on Windows (apps, power, clipboard, prepare/after test); others answer unsupported. windows_machine.rs: the Windows calls behind commands.rs.
 //!
-//! The controller sends the host messages of a `forward` (`device.set_volume`, `device.set_brightness`, `command`),
+//! The controller sends the host messages of a `forward` (`device.set_volume`, `device.set_brightness`, `device.set_bluetooth`, `command`),
 //! `service.hello` (say the controls, levels and info on every connection), `host.gone` and `capture.stop` (let the PC
 //! sleep again).
 
@@ -51,7 +51,8 @@ pub fn device_info() -> Value {
 /// The capabilities for `helper.controls`.
 #[allow(dead_code)]
 pub fn controls() -> Vec<String> {
-    commands::controls(machine().has_input_volume())
+    let machine = machine();
+    commands::controls(machine.has_input_volume(), machine.levels().bluetooth.is_some())
 }
 
 /// The Windows privacy switches that say no.
@@ -101,10 +102,18 @@ fn run(machine: Arc<dyn Machine>, rx: Receiver<Value>, out: crate::Outbox) {
                             publish_levels(&*machine, &mut sent_levels, &send);
                         }
                     }
+                    "device.set_bluetooth" => {
+                        if let Some(on) = message["on"].as_bool() {
+                            let _ = machine.set_bluetooth(on);
+                            // Said even when nothing changed (refused): the host's switch must not keep a wish.
+                            sent_levels = None;
+                            publish_levels(&*machine, &mut sent_levels, &send);
+                        }
+                    }
                     "command" => runner.command(&message),
                     "service.hello" => {
                         // Not a relay: the service reads it itself.
-                        let controls = serde_json::json!({"type":"helper.controls","controls":commands::controls(machine.has_input_volume())});
+                        let controls = serde_json::json!({"type":"helper.controls","controls":commands::controls(machine.has_input_volume(), machine.levels().bluetooth.is_some())});
                         let _ = out.send(crate::Outgoing::Text(controls));
                         sent_levels = None;
                         sent_info = None;

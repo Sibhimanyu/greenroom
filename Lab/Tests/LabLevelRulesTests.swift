@@ -25,4 +25,29 @@ final class LabLevelRulesTests: XCTestCase {
         XCTAssertTrue(LabWire.host(.deviceSetVolume(level: 0.25, muted: false)).contains("\"device.set_volume\""))
         XCTAssertTrue(LabWire.host(.deviceSetBrightness(level: 1)).contains("\"device.set_brightness\""))
     }
+
+    func testBluetoothShowsOnlyWhenOfferedAndKnown() {
+        let on = LabDeviceLevels(bluetooth: true)
+        XCTAssertEqual(LabBluetoothRules.state(["bluetooth"], on), true)
+        XCTAssertEqual(LabBluetoothRules.state(["bluetooth"], LabDeviceLevels(bluetooth: false)), false)
+        XCTAssertNil(LabBluetoothRules.state(["power.lock"], on), "not advertised")
+        XCTAssertNil(LabBluetoothRules.state(["bluetooth"], LabDeviceLevels(volume: 1, muted: false)), "not said yet")
+        XCTAssertNil(LabBluetoothRules.state(["bluetooth"], nil))
+        XCTAssertFalse(on.isEmpty)
+    }
+
+    func testBluetoothSummaryForSeveralMachines() {
+        XCTAssertEqual(LabBluetoothRules.summary([true]), "On now")
+        XCTAssertEqual(LabBluetoothRules.summary([true, true, true]), "All 3 are on")
+        XCTAssertEqual(LabBluetoothRules.summary([false, false]), "All 2 are off")
+        XCTAssertEqual(LabBluetoothRules.summary([true, false, true]), "2 on, 1 off")
+    }
+
+    func testBluetoothOnTheWire() throws {
+        XCTAssertEqual(LabAgentMessage.parse(#"{"type":"device.levels","bluetooth":false}"#),
+                       .relayed(.deviceLevels(volume: nil, muted: nil, brightness: nil, bluetooth: false)))
+        let set = HostMessage.deviceSetBluetooth(on: true)
+        XCTAssertEqual(try JSONDecoder().decode(HostMessage.self, from: Data(LabWire.host(set).utf8)), set)
+        XCTAssertTrue(LabWire.host(set).contains("\"device.set_bluetooth\""))
+    }
 }

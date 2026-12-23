@@ -34,6 +34,7 @@ final class HelperControllerTests: XCTestCase {
         func readLevels() -> DeviceLevels { inner.readLevels() }
         func setVolume(_ level: Double, muted: Bool) { inner.setVolume(level, muted: muted) }
         func setBrightness(_ level: Double) { inner.setBrightness(level) }
+        func setBluetooth(_ on: Bool) { inner.setBluetooth(on) }
         var excluded: UInt32?
     }
     final class RecordingOverlay: OverlayPresenting {
@@ -122,7 +123,7 @@ final class HelperControllerTests: XCTestCase {
     }
 
     private func levels(_ out: Collector) -> [DeviceLevels] {
-        out.texts().compactMap { if case .relay(.deviceLevels(let v, let m, let b)) = $0 { return DeviceLevels(volume: v, muted: m, brightness: b) } else { return nil } }
+        out.texts().compactMap { if case .relay(.deviceLevels(let v, let m, let b, let t)) = $0 { return DeviceLevels(volume: v, muted: m, brightness: b, bluetooth: t) } else { return nil } }
     }
 
     // MARK: Asking for permissions
@@ -193,7 +194,7 @@ final class HelperControllerTests: XCTestCase {
         let c = HelperController(platform: p, send: { f, _ in out.add(f); return true }, levelPollSeconds: 0.05)
         send(c, .serviceHello(v: 1))
         wait("the first levels") { !self.levels(out).isEmpty }
-        XCTAssertEqual(levels(out), [DeviceLevels(volume: 0.5, muted: false, brightness: 0.8)])
+        XCTAssertEqual(levels(out), [DeviceLevels(volume: 0.5, muted: false, brightness: 0.8, bluetooth: true)])
         Thread.sleep(forTimeInterval: 0.3)
         XCTAssertEqual(levels(out).count, 1, "nothing changed, nothing is said")
         p.inner.simulate(DeviceLevels(volume: 0.25, muted: true, brightness: nil))     // the tester's own keys; the lid closes
@@ -210,8 +211,8 @@ final class HelperControllerTests: XCTestCase {
         send(c, .serviceHello(v: 1))
         send(c, .forward(.deviceSetVolume(level: 0.9, muted: true)))
         send(c, .forward(.deviceSetBrightness(level: 7)))     // clamped
-        wait("the levels after both sets") { self.levels(out).last == DeviceLevels(volume: 0.9, muted: true, brightness: 1) }
-        XCTAssertEqual(p.inner.readLevels(), DeviceLevels(volume: 0.9, muted: true, brightness: 1))
+        wait("the levels after both sets") { self.levels(out).last == DeviceLevels(volume: 0.9, muted: true, brightness: 1, bluetooth: true) }
+        XCTAssertEqual(p.inner.readLevels(), DeviceLevels(volume: 0.9, muted: true, brightness: 1, bluetooth: true))
     }
 
     /// The grid only previews machines, and its selection bar sets volume and brightness: a preview must not stop them.
@@ -221,8 +222,19 @@ final class HelperControllerTests: XCTestCase {
         start(c, preview: true)
         send(c, .forward(.deviceSetVolume(level: 0.3, muted: false)))
         send(c, .forward(.deviceSetBrightness(level: 0.4)))
-        wait("the levels after both sets") { self.levels(out).last == DeviceLevels(volume: 0.3, muted: false, brightness: 0.4) }
-        XCTAssertEqual(p.inner.readLevels(), DeviceLevels(volume: 0.3, muted: false, brightness: 0.4))
+        wait("the levels after both sets") { self.levels(out).last == DeviceLevels(volume: 0.3, muted: false, brightness: 0.4, bluetooth: true) }
+        XCTAssertEqual(p.inner.readLevels(), DeviceLevels(volume: 0.3, muted: false, brightness: 0.4, bluetooth: true))
+    }
+
+    func testBluetoothSwitchesWithNoSessionAndDuringAPreview() {
+        let (c, p, out) = make()
+        send(c, .serviceHello(v: 1))
+        send(c, .forward(.deviceSetBluetooth(on: false)))
+        wait("Bluetooth off") { self.levels(out).last?.bluetooth == false }
+        start(c, preview: true)
+        send(c, .forward(.deviceSetBluetooth(on: true)))
+        wait("Bluetooth on again") { self.levels(out).last?.bluetooth == true }
+        XCTAssertEqual(p.inner.readLevels().bluetooth, true)
     }
 
     // MARK: The Mac's own sound

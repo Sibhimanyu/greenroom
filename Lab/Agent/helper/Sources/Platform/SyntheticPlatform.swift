@@ -77,9 +77,9 @@ final class SyntheticPlatform: HelperPlatform {
     func outputIsSilent() -> Bool { false }
     func needsEchoCancellation() -> Bool { false }
 
-    /// Volume and brightness that exist only here: the machine's own are never read or touched.
+    /// Volume, brightness and Bluetooth that exist only here: the machine's own are never read or touched.
     private let levelsLock = NSLock()
-    private var levels = DeviceLevels(volume: 0.5, muted: false, brightness: 0.8)
+    private var levels = DeviceLevels(volume: 0.5, muted: false, brightness: 0.8, bluetooth: true)
     func readLevels() -> DeviceLevels { levelsLock.lock(); defer { levelsLock.unlock() }; return levels }
     func setVolume(_ level: Double, muted: Bool) {
         levelsLock.lock(); if levels.volume != nil { levels.volume = level; levels.muted = muted }; levelsLock.unlock()
@@ -88,6 +88,10 @@ final class SyntheticPlatform: HelperPlatform {
     func setBrightness(_ level: Double) {
         levelsLock.lock(); if levels.brightness != nil { levels.brightness = level }; levelsLock.unlock()
         SelftestReport.emit(["event": "brightness.set", "level": level])
+    }
+    func setBluetooth(_ on: Bool) {
+        levelsLock.lock(); if levels.bluetooth != nil { levels.bluetooth = on }; levelsLock.unlock()
+        SelftestReport.emit(["event": "bluetooth.set", "on": on])
     }
     /// A test's stand for the tester pressing the keys, or for a Mac without a control (nil).
     func simulate(_ new: DeviceLevels) { levelsLock.lock(); levels = new; levelsLock.unlock() }

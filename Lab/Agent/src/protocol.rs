@@ -425,13 +425,16 @@ pub enum Message {
     #[serde(rename = "device.notice")]
     DeviceNotice { kind: String, detail: String, off_seconds: u64 },
 
-    // ---- volume and brightness (PROTOCOL.md 6.13); they need the session helper, not a session ----
+    // ---- volume, brightness and Bluetooth (PROTOCOL.md 6.13); they need the session helper, not a session ----
     /// Host to agent to helper: the default output's volume (0..1) and mute.
     #[serde(rename = "device.set_volume")]
     DeviceSetVolume { level: f64, muted: bool },
     /// Host to agent to helper: the built-in display's brightness (0..1).
     #[serde(rename = "device.set_brightness")]
     DeviceSetBrightness { level: f64 },
+    /// Host to agent to helper: the Bluetooth controller's power.
+    #[serde(rename = "device.set_bluetooth")]
+    DeviceSetBluetooth { on: bool },
     /// Helper to agent to host: the levels now. A value the Mac has no control for is absent.
     #[serde(rename = "device.levels")]
     DeviceLevels {
@@ -441,6 +444,8 @@ pub enum Message {
         muted: Option<bool>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         brightness: Option<f64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        bluetooth: Option<bool>,
     },
 
     // ---- machine controls and system information (PROTOCOL.md 6.14 to 6.17) ----
@@ -507,6 +512,9 @@ pub struct Preset {
     pub volume: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub brightness: Option<f64>,
+    /// Absent leaves Bluetooth as it is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bluetooth: Option<bool>,
     #[serde(default)]
     pub hide_desktop_icons: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -946,9 +954,10 @@ mod tests {
         assert_eq!(v.to_json(), r#"{"type":"device.set_volume","level":0.5,"muted":true}"#);
         let b = Message::DeviceSetBrightness { level: 1.0 };
         assert_eq!(b.to_json(), r#"{"type":"device.set_brightness","level":1.0}"#);
-        let all = Message::DeviceLevels { volume: Some(0.25), muted: Some(false), brightness: Some(0.75) };
-        assert_eq!(all.to_json(), r#"{"type":"device.levels","volume":0.25,"muted":false,"brightness":0.75}"#);
-        let none = Message::DeviceLevels { volume: None, muted: None, brightness: None };
+        assert_eq!(Message::DeviceSetBluetooth { on: false }.to_json(), r#"{"type":"device.set_bluetooth","on":false}"#);
+        let all = Message::DeviceLevels { volume: Some(0.25), muted: Some(false), brightness: Some(0.75), bluetooth: Some(false) };
+        assert_eq!(all.to_json(), r#"{"type":"device.levels","volume":0.25,"muted":false,"brightness":0.75,"bluetooth":false}"#);
+        let none = Message::DeviceLevels { volume: None, muted: None, brightness: None, bluetooth: None };
         assert_eq!(none.to_json(), r#"{"type":"device.levels"}"#);
         for m in [v, b, all, none] {
             assert_eq!(Message::from_json(&m.to_json()).unwrap(), m);
@@ -958,7 +967,7 @@ mod tests {
         for bad in [-0.1, 1.01, f64::NAN, f64::INFINITY] {
             assert!(Message::DeviceSetVolume { level: bad, muted: false }.validate().is_err(), "{bad}");
             assert!(Message::DeviceSetBrightness { level: bad }.validate().is_err(), "{bad}");
-            assert!(Message::DeviceLevels { volume: None, muted: None, brightness: Some(bad) }.validate().is_err(), "{bad}");
+            assert!(Message::DeviceLevels { volume: None, muted: None, brightness: Some(bad), bluetooth: None }.validate().is_err(), "{bad}");
         }
     }
 

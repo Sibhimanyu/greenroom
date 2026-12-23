@@ -63,7 +63,7 @@ enum LabDeviceSignal: Equatable {
     case controlStarted
     /// The device refused take control; the sentence says why.
     case controlDenied(String, missing: SetupPermission? = nil)
-    /// The device's output volume and built-in display brightness (`device.levels`). Never sent by an agent older than 0.1.3.
+    /// The device's output volume, built-in display brightness and Bluetooth power (`device.levels`). Never sent by an agent older than 0.1.3.
     case levels(LabDeviceLevels)
     /// The calibration dots were shown (or the run was cut short: `completed` false). `dots` are in host-clock seconds.
     case gazeCalibrated(id: String, dots: [LabGazeShownDot], completed: Bool)
@@ -110,6 +110,8 @@ enum LabHostCommand: Equatable {
     case setVolume(level: Double, muted: Bool)
     /// The tester Mac's built-in display brightness (0 to 1).
     case setBrightness(level: Double)
+    /// The tester Mac's Bluetooth on or off.
+    case setBluetooth(on: Bool)
     /// Experimental gaze calibration (R44): show these dots one at a time on the device's screen, `dwellMs` each. The device
     /// answers with `LabDeviceSignal.gazeCalibrated`.
     case gazeCalibrate(id: String, points: [UnitPoint], dwellMs: Int)

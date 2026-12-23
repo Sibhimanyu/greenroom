@@ -79,7 +79,7 @@ Grouped as they appear in the toolbar's menus and the card's ⋯.
 
 Laptops are not VMs, so there are no snapshots; the closest honest equivalents:
 
-- **Prepare for test** (one click, per machine or all selected): quit all apps (asks first if any have unsaved work — skips them and says which), close Finder windows, empty Downloads into a dated folder (opt-in), set volume and brightness to the preset, Do Not Disturb on, hide desktop icons, open the start app or URL, keep awake. Ends with the card saying **Ready for test**.
+- **Prepare for test** (one click, per machine or all selected): quit all apps (asks first if any have unsaved work — skips them and says which), close Finder windows, empty Downloads into a dated folder (opt-in), set volume and brightness to the preset, Bluetooth off or on if the preset says so (left alone by default), Do Not Disturb on, hide desktop icons, open the start app or URL, keep awake. Ends with the card saying **Ready for test**.
 - **Presets**: named setups ("Mobile web test": Safari at a URL, volume 50%, brightness 80%). Applied by Prepare for test.
 - **After test**: quit the test apps, clear the browser's test profile (only a Lab-made profile, never the tester's own), turn Do Not Disturb off.
 

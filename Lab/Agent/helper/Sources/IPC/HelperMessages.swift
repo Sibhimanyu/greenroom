@@ -102,11 +102,12 @@ enum HostMessage: Equatable {
     case gazeCalibrated(calibrationID: String, dots: [HostGazeDot], completed: Bool)
     /// The tester pressed Esc during the calibration. Relayed to the host, followed by a `gazeCalibrated` with `completed: false`.
     case gazeSkipped(calibrationID: String)
-    /// Host to helper (PROTOCOL.md 6.13): output volume and mute, and built-in display brightness, each 0...1.
+    /// Host to helper (PROTOCOL.md 6.13): output volume and mute, built-in display brightness (0...1) and Bluetooth power.
     case deviceSetVolume(level: Double, muted: Bool)
     case deviceSetBrightness(level: Double)
+    case deviceSetBluetooth(on: Bool)
     /// Helper to host: the levels now. A value this Mac has no control for is absent.
-    case deviceLevels(volume: Double?, muted: Bool?, brightness: Double?)
+    case deviceLevels(volume: Double?, muted: Bool?, brightness: Double?, bluetooth: Bool? = nil)
     /// Host to helper (6.14), helper to host (6.14 to 6.17).
     case command(CommandRequest)
     case commandResult(CommandOutcome)
@@ -179,9 +180,11 @@ extension HostMessage: Codable {
         case "gaze.skipped": self = .gazeSkipped(calibrationID: try c.decode(String.self, forKey: key("calibration_id")))
         case "device.set_volume": self = .deviceSetVolume(level: try c.decode(Double.self, forKey: key("level")), muted: try c.decode(Bool.self, forKey: key("muted")))
         case "device.set_brightness": self = .deviceSetBrightness(level: try c.decode(Double.self, forKey: key("level")))
+        case "device.set_bluetooth": self = .deviceSetBluetooth(on: try c.decode(Bool.self, forKey: key("on")))
         case "device.levels":
             self = .deviceLevels(volume: try c.decodeIfPresent(Double.self, forKey: key("volume")), muted: try c.decodeIfPresent(Bool.self, forKey: key("muted")),
-                                 brightness: try c.decodeIfPresent(Double.self, forKey: key("brightness")))
+                                 brightness: try c.decodeIfPresent(Double.self, forKey: key("brightness")),
+                                 bluetooth: try c.decodeIfPresent(Bool.self, forKey: key("bluetooth")))
         case "command": self = .command(try CommandRequest(from: decoder))
         case "command.result": self = .commandResult(try CommandOutcome(from: decoder))
         case "test.progress": self = .testProgress(try StepProgress(from: decoder))
@@ -233,8 +236,9 @@ extension HostMessage: Codable {
         case let .gazeSkipped(id): try put("type", "gaze.skipped"); try put("calibration_id", id)
         case let .deviceSetVolume(level, muted): try put("type", "device.set_volume"); try put("level", level); try put("muted", muted)
         case let .deviceSetBrightness(level): try put("type", "device.set_brightness"); try put("level", level)
-        case let .deviceLevels(volume, muted, brightness):
-            try put("type", "device.levels"); try putIf("volume", volume); try putIf("muted", muted); try putIf("brightness", brightness)
+        case let .deviceSetBluetooth(on): try put("type", "device.set_bluetooth"); try put("on", on)
+        case let .deviceLevels(volume, muted, brightness, bluetooth):
+            try put("type", "device.levels"); try putIf("volume", volume); try putIf("muted", muted); try putIf("brightness", brightness); try putIf("bluetooth", bluetooth)
         case let .command(r): try put("type", "command"); try r.encode(to: encoder)
         case let .commandResult(r): try put("type", "command.result"); try r.encode(to: encoder)
         case let .testProgress(p): try put("type", "test.progress"); try p.encode(to: encoder)
@@ -505,6 +509,8 @@ struct PreparePreset: Codable, Equatable {
     var dnd = false
     var volume: Double? = nil
     var brightness: Double? = nil
+    /// nil leaves Bluetooth as it is.
+    var bluetooth: Bool? = nil
     var hideDesktopIcons = false
     var openApp: String? = nil
     var openURL: String? = nil
@@ -512,14 +518,14 @@ struct PreparePreset: Codable, Equatable {
     var emptyDownloads = false
 
     enum CodingKeys: String, CodingKey {
-        case quitApps = "quit_apps", skipUnsaved = "skip_unsaved", keep, dnd, volume, brightness
+        case quitApps = "quit_apps", skipUnsaved = "skip_unsaved", keep, dnd, volume, brightness, bluetooth
         case hideDesktopIcons = "hide_desktop_icons", openApp = "open_app", openURL = "open_url"
         case keepAwake = "keep_awake", emptyDownloads = "empty_downloads"
     }
 
     init(quitApps: Bool = false, skipUnsaved: Bool = true, keep: [String]? = nil, dnd: Bool = false, volume: Double? = nil, brightness: Double? = nil,
-         hideDesktopIcons: Bool = false, openApp: String? = nil, openURL: String? = nil, keepAwake: Bool = false, emptyDownloads: Bool = false) {
-        self.quitApps = quitApps; self.skipUnsaved = skipUnsaved; self.keep = keep; self.dnd = dnd; self.volume = volume; self.brightness = brightness
+         bluetooth: Bool? = nil,         hideDesktopIcons: Bool = false, openApp: String? = nil, openURL: String? = nil, keepAwake: Bool = false, emptyDownloads: Bool = false) {
+        self.quitApps = quitApps; self.skipUnsaved = skipUnsaved; self.keep = keep; self.dnd = dnd; self.volume = volume; self.brightness = brightness; self.bluetooth = bluetooth
         self.hideDesktopIcons = hideDesktopIcons; self.openApp = openApp; self.openURL = openURL; self.keepAwake = keepAwake; self.emptyDownloads = emptyDownloads
     }
 
@@ -532,6 +538,7 @@ struct PreparePreset: Codable, Equatable {
         dnd = try flag(.dnd)
         volume = try c.decodeIfPresent(Double.self, forKey: .volume)
         brightness = try c.decodeIfPresent(Double.self, forKey: .brightness)
+        bluetooth = try c.decodeIfPresent(Bool.self, forKey: .bluetooth)
         hideDesktopIcons = try flag(.hideDesktopIcons)
         openApp = try c.decodeIfPresent(String.self, forKey: .openApp)
         openURL = try c.decodeIfPresent(String.self, forKey: .openURL)

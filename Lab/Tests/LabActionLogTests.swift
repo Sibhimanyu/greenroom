@@ -42,7 +42,7 @@ final class LabCommandMappingTests: XCTestCase {
     ]
 
     func testEveryCommandHasAnEvent() {
-        let unsent: Set<LabCapability> = [.preview, .systemAudio, .pointer]
+        let unsent: Set<LabCapability> = [.preview, .systemAudio, .pointer, .bluetooth]
         XCTAssertEqual(Set(Self.samples.map(\.capability)), Set(LabCapability.allCases).subtracting(unsent))
         for command in Self.samples {
             let entry = LabActionLog.entry(for: command)

@@ -7,7 +7,7 @@
 //
 import Foundation
 
-/// The prepare runner's actions: the machine, with volume and brightness going through the platform's own controls.
+/// The prepare runner's actions: the machine, with volume, brightness and Bluetooth going through the platform's own controls.
 private final class PlatformPrepareActions: PrepareActions {
     let platform: HelperPlatform
     let onLevels: () -> Void
@@ -28,6 +28,10 @@ private final class PlatformPrepareActions: PrepareActions {
         guard platform.readLevels().brightness != nil else { return ControlFailure("unsupported", "This display's brightness cannot be set.") }
         platform.setBrightness(level); onLevels(); return nil
     }
+    func applyBluetooth(_ on: Bool) -> ControlFailure? {
+        guard platform.readLevels().bluetooth != nil else { return ControlFailure("unsupported", "Bluetooth cannot be set on this Mac.") }
+        platform.setBluetooth(on); onLevels(); return nil
+    }
     func setDoNotDisturb(_ on: Bool) -> ControlFailure? { machine.setDoNotDisturb(on) }
     func setDesktopIcons(shown: Bool) -> ControlFailure? { machine.setDesktopIcons(shown: shown) }
     func openApp(bundleID: String) -> ControlFailure? { machine.openApp(bundleID: bundleID) }
@@ -39,9 +43,11 @@ extension HelperController {
     // MARK: What this Mac is and can do (controller queue)
 
     func startControls() {
-        let machine = platform.machine
+        let platform = platform, machine = platform.machine
         commandQueue.async { [weak self] in
-            let supported = machine.supportedCommands()
+            var supported = machine.supportedCommands()
+            // Offered only when the controller's power can really be read here.
+            if platform.readLevels().bluetooth != nil { supported.append("bluetooth") }
             self?.q.async { self?.sendText(.controls(supported + ["preview", "system_audio", "permissions.ask", "pointer", "capture.autoresume"])) }
         }
         lastInfo = nil

@@ -1,8 +1,9 @@
 //
 //  HelperLevels.swift
 //
-//  The real volume and brightness: CoreAudio on the default output device, and the private DisplayServices framework for
-//  the built-in display (there is no public call for it). Anything this Mac does not offer reads as nil and ignores a set.
+//  The real volume, brightness and Bluetooth power: CoreAudio on the default output device, and the private DisplayServices framework for
+//  the built-in display (there is no public call for it), and IOBluetooth's private preference calls for the Bluetooth
+//  controller's power (as `blueutil` does). Anything this Mac does not offer reads as nil and ignores a set.
 //
 import CoreAudio
 import AudioToolbox
@@ -88,5 +89,31 @@ enum HelperBrightness {
     static func set(_ level: Float) {
         guard let calls, let display = builtIn() else { return }
         _ = calls.set(display, level)
+    }
+}
+
+/// The Bluetooth controller's power. No public API sets it, so IOBluetooth's private preference calls are looked up at
+/// run time (nothing links to them). Missing symbols, or no controller, read as nil.
+enum HelperBluetooth {
+    private typealias Get = @convention(c) () -> Int32
+    private typealias Set = @convention(c) (Int32) -> Void
+
+    private static let calls: (available: Get?, get: Get, set: Set)? = {
+        guard let lib = dlopen("/System/Library/Frameworks/IOBluetooth.framework/IOBluetooth", RTLD_NOW),
+              let get = dlsym(lib, "IOBluetoothPreferenceGetControllerPowerState"),
+              let set = dlsym(lib, "IOBluetoothPreferenceSetControllerPowerState") else { return nil }
+        let available = dlsym(lib, "IOBluetoothPreferencesAvailable").map { unsafeBitCast($0, to: Get.self) }
+        return (available, unsafeBitCast(get, to: Get.self), unsafeBitCast(set, to: Set.self))
+    }()
+
+    static func read() -> Bool? {
+        guard let calls, calls.available?() != 0 else { return nil }
+        return calls.get() != 0
+    }
+
+    /// The controller takes a moment to follow: the next reading may still say the old state.
+    static func set(_ on: Bool) {
+        guard let calls, calls.available?() != 0 else { return }
+        calls.set(on ? 1 : 0)
     }
 }

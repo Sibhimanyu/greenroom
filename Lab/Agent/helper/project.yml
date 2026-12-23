@@ -56,6 +56,7 @@ targets:
         INFOPLIST_KEY_LSUIElement: YES
         INFOPLIST_KEY_NSHumanReadableCopyright: ""
         INFOPLIST_KEY_NSCameraUsageDescription: Greenroom Lab sends this device's camera picture to the control room during a test session.
+        INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription: Greenroom Lab turns this Mac's Bluetooth on or off when the control room asks.
         INFOPLIST_KEY_NSMicrophoneUsageDescription: Greenroom Lab sends this device's microphone to the control room during a test session.
         INFOPLIST_KEY_NSAppleEventsUsageDescription: Greenroom Lab logs this Mac out when the control room asks.
         INFOPLIST_KEY_NSDownloadsFolderUsageDescription: Greenroom Lab moves downloaded files into a dated folder when the control room prepares this Mac for a test.

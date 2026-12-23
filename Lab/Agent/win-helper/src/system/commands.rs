@@ -41,10 +41,13 @@ const COMMANDS: &[&str] = &[
 /// Capabilities that are not commands.
 const FEATURES: &[&str] = &["preview", "system_audio", "pointer"];
 
-pub fn controls(input_volume: bool) -> Vec<String> {
+pub fn controls(input_volume: bool, bluetooth: bool) -> Vec<String> {
     let mut out: Vec<String> = COMMANDS.iter().chain(FEATURES).map(|s| s.to_string()).collect();
     if input_volume {
         out.push("audio.set_input_volume".into());
+    }
+    if bluetooth {
+        out.push("bluetooth".into());
     }
     out
 }
@@ -98,6 +101,7 @@ pub trait Machine: std::marker::Send + std::marker::Sync {
     fn levels(&self) -> Levels;
     fn set_volume(&self, level: f64, muted: bool) -> Done;
     fn set_brightness(&self, level: f64) -> Done;
+    fn set_bluetooth(&self, on: bool) -> Done;
     fn has_input_volume(&self) -> bool;
     fn set_input_volume(&self, level: f64) -> Done;
     fn power(&self, what: Power) -> Done;
@@ -145,6 +149,9 @@ impl Machine for NoMachine {
         nothing()
     }
     fn set_brightness(&self, _: f64) -> Done {
+        nothing()
+    }
+    fn set_bluetooth(&self, _: bool) -> Done {
         nothing()
     }
     fn has_input_volume(&self) -> bool {
@@ -419,6 +426,7 @@ enum Step<'a> {
     EmptyDownloads,
     Volume(f64),
     Brightness(f64),
+    Bluetooth(bool),
     Dnd,
     Icons(bool),
     OpenApp(&'a str),
@@ -464,6 +472,10 @@ fn plan<'a>(phase: &str, p: &'a Value) -> Result<Vec<(&'static str, Step<'a>)>, 
         }
         if let Some(v) = p["brightness"].as_f64() {
             steps.push(("brightness", Step::Brightness(v)));
+        }
+        // Absent leaves it as it is.
+        if let Some(on) = p["bluetooth"].as_bool() {
+            steps.push(("bluetooth", Step::Bluetooth(on)));
         }
         if flag("dnd") {
             steps.push(("dnd", Step::Dnd));
@@ -558,6 +570,7 @@ fn steps(shared: &Shared, request: &Value, phase: &str, body: &Value) -> Result<
             },
             Step::Volume(v) => machine.set_volume(v, false),
             Step::Brightness(v) => machine.set_brightness(v),
+            Step::Bluetooth(on) => machine.set_bluetooth(on),
             Step::Dnd => Err(Failure::unsupported("Windows has no way to set Do Not Disturb from here.")),
             Step::Icons(shown) => machine.set_desktop_icons(shown),
             Step::OpenApp(app) => machine.open_app(app),
@@ -615,6 +628,9 @@ mod tests {
         }
         fn set_brightness(&self, _: f64) -> Done {
             Err(Failure::unsupported("This display's brightness cannot be set."))
+        }
+        fn set_bluetooth(&self, on: bool) -> Done {
+            self.log(format!("bluetooth {on}"))
         }
         fn has_input_volume(&self) -> bool {
             true
@@ -702,10 +718,11 @@ mod tests {
     #[test]
     fn every_listed_command_is_known() {
         let (_, s, _) = setup();
-        for name in controls(true).iter().filter(|c| !FEATURES.contains(&c.as_str())) {
+        for name in controls(true, false).iter().filter(|c| !FEATURES.contains(&c.as_str())) {
             assert_ne!(command(&s, json!({"name":name}))["code"], "unsupported", "{name}");
         }
-        assert!(!controls(false).contains(&"audio.set_input_volume".to_string()));
+        assert!(!controls(false, false).contains(&"audio.set_input_volume".to_string()));
+        assert!(controls(false, true).contains(&"bluetooth".to_string()) && !controls(false, false).contains(&"bluetooth".to_string()));
     }
 
     #[test]
@@ -731,7 +748,7 @@ mod tests {
     fn prepare_runs_in_order_and_skips_what_it_cannot_do() {
         let (fake, s, sent) = setup();
         let r = command(&s, json!({"name":"test.prepare","preset":{"keep_awake":true,"open_url":"https://example.com","quit_apps":true,
-            "keep":["chrome.exe"],"volume":0.5,"brightness":0.8,"dnd":true,"hide_desktop_icons":true}}));
+            "keep":["chrome.exe"],"volume":0.5,"brightness":0.8,"bluetooth":false,"dnd":true,"hide_desktop_icons":true}}));
         assert_eq!(r["ok"], true);
         let lines: Vec<(String, String)> =
             sent.lock().unwrap().iter().map(|m| (m["step"].as_str().unwrap().into(), m["status"].as_str().unwrap().into())).collect();
@@ -739,13 +756,14 @@ mod tests {
             ("quit_apps", "skipped"),
             ("volume", "ok"),
             ("brightness", "skipped"),
+            ("bluetooth", "ok"),
             ("dnd", "skipped"),
             ("hide_desktop_icons", "ok"),
             ("open_url", "ok"),
             ("keep_awake", "ok"),
         ];
         assert_eq!(lines, want.map(|(a, b)| (a.to_string(), b.to_string())));
-        assert_eq!(sent.lock().unwrap()[0]["total"], 7);
+        assert_eq!(sent.lock().unwrap()[0]["total"], 8);
         assert_eq!(fake.closed.lock().unwrap().as_slice(), &[2]);
         assert!(s.keep_awake.load(Ordering::SeqCst));
 

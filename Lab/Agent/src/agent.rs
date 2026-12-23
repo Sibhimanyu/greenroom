@@ -1187,7 +1187,7 @@ fn on_control_text(shared: &Arc<Shared>, text: &str, t2: u64) -> Vec<Message> {
             replies
         }
         // No session needed: the observer may set a laptop up before one starts.
-        m @ (Message::DeviceSetVolume { .. } | Message::DeviceSetBrightness { .. }) => {
+        m @ (Message::DeviceSetVolume { .. } | Message::DeviceSetBrightness { .. } | Message::DeviceSetBluetooth { .. }) => {
             if shared.send_to_helper(&ToHelper::Forward { message: m }) { vec![] } else { vec![Message::error("helper_unavailable", "the session helper is not running on this device", false)] }
         }
         Message::SessionStop { session_id } => {
@@ -1627,7 +1627,7 @@ async fn handle_helper(shared: Arc<Shared>, sock: LocalStream) -> Result<()> {
         drop(h);
         // Nothing can be set any more: a host that showed levels is told there are none.
         if shared.levels.lock().unwrap().take().is_some() {
-            shared.send_to_host(Message::DeviceLevels { volume: None, muted: None, brightness: None });
+            shared.send_to_host(Message::DeviceLevels { volume: None, muted: None, brightness: None, bluetooth: None });
         }
         shared.send_to_host(Message::DeviceLost { device: "helper".into(), reason: "the session helper disconnected".into(), code: None, resuming: false });
         shared.send_to_host(shared.status_message());

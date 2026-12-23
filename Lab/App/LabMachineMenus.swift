@@ -135,7 +135,7 @@ private func quietLine(_ text: String) -> some View {
     Text(text).font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
 }
 
-/// Output volume and mute, the output device, input volume and Do Not Disturb.
+/// Output volume and mute, Bluetooth, the output device, input volume and Do Not Disturb.
 struct LabSoundPopover: View {
     @ObservedObject var tile: LabTile
     let fleet: LabControlRoomModel
@@ -146,7 +146,7 @@ struct LabSoundPopover: View {
         let target = controls.target
         let reported = controls.inputVolume ?? controls.hub.info(for: tile.id)?.inputVolume
         VStack(alignment: .leading, spacing: 0) {
-            LabLevelsView(tile: tile, model: fleet, parts: [.volume])
+            LabLevelsView(tile: tile, model: fleet, parts: [.volume, .bluetooth])
             let outputs = !target.hidden(.listAudioOutputs)
             let inputs = !target.hidden(.setInputVolume(0))
             let focus = !target.hidden(.doNotDisturb(true))

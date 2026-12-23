@@ -21,6 +21,8 @@ enum LabCapability: String, CaseIterable {
     case systemAudio = "system_audio"
     /// The observer's laser pointer (PROTOCOL.md 6.18).
     case pointer
+    /// Switching the Bluetooth controller's power (PROTOCOL.md 6.13).
+    case bluetooth
     case powerLock = "power.lock"
     case powerDisplaySleep = "power.display_sleep"
     case powerSleep = "power.sleep"

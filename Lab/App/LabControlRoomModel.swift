@@ -226,7 +226,7 @@ final class LabTile: ObservableObject, Identifiable {
     /// Sources the device is starting again, with the stop's code.
     var resuming: [String: String] = [:]
     var observers = Set<AnyCancellable>()
-    /// The device's volume and brightness, nil until it says (an agent older than 0.1.3 never does).
+    /// The device's volume, brightness and Bluetooth, nil until it says (an agent older than 0.1.3 never does).
     @Published var levels: LabDeviceLevels?
     /// The pen toolbar is showing and a tool is picked.
     @Published var drawing = false
@@ -1588,7 +1588,7 @@ final class LabControlRoomModel: ObservableObject {
         setControl(true, on: tile)
     }
 
-    // MARK: Volume and brightness
+    // MARK: Volume, brightness and Bluetooth
 
     /// A slider or the mute switch. `commit` (the drag ended, the switch flipped) is what the take's log records.
     func setVolume(_ level: Double, muted: Bool, on tile: LabTile, commit: Bool) {
@@ -1606,6 +1606,17 @@ final class LabControlRoomModel: ObservableObject {
         tile.levels?.brightness = level
         connection(of: tile)?.send(.setBrightness(level: level))
         if commit { log(LabEventRules.brightness(level: level, at: nowMs(), device: tile.id)) }
+    }
+
+    /// What the machine's Bluetooth switch shows, nil when there is none to show.
+    func bluetooth(of tile: LabTile) -> Bool? { LabBluetoothRules.state(hub.capabilities(for: tile.id), tile.levels) }
+
+    /// The switch shows the wish at once; the device's next report has the last word.
+    func setBluetooth(_ on: Bool, on tile: LabTile) {
+        guard let now = bluetooth(of: tile), now != on else { return }
+        tile.levels?.bluetooth = on
+        connection(of: tile)?.send(.setBluetooth(on: on))
+        log(LabEventRules.bluetooth(on: on, at: nowMs(), device: tile.id))
     }
 
     // MARK: Listening and control

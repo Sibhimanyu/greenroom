@@ -239,7 +239,7 @@ private struct LabMachineContent: View {
             } else {
                 commands
                 Button { showVolume = true } label: { LabToolLabel("Sound", "speaker.wave.2", on: showVolume) }
-                    .unavailable(because: soundWhy).help(soundWhy ?? "Sound: \(soundWords)")
+                    .unavailable(because: soundWhy).help(soundWhy ?? "Sound: \(soundWords)\(fleet.bluetooth(of: tile) == nil ? "" : ", Bluetooth")")
                     .popover(isPresented: $showVolume, arrowEdge: .bottom) { soundPopover }
                 Button { showBrightness = true } label: { LabToolLabel("Display", "sun.max", on: showBrightness) }
                     .unavailable(because: screenWhy).help(screenWhy ?? "Display: brightness\(nightWords), light or dark")

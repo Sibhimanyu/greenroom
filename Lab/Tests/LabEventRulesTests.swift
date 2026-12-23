@@ -15,7 +15,7 @@ final class LabEventRulesTests: XCTestCase {
             LabEventRules.control(.controlClick, at: 90, device: "d1", x: 0.2, y: 0.3, button: "left"),
             LabEventRules.control(.controlEnd, at: 95, device: "d1"),
             LabEventRules.make(.networkProfile, at: 100, device: "d1"),
-            LabEventRules.volume(level: 0.5, muted: true, at: 110, device: "d1"), LabEventRules.brightness(level: 0.7, at: 120, device: "d1"),
+            LabEventRules.volume(level: 0.5, muted: true, at: 110, device: "d1"), LabEventRules.brightness(level: 0.7, at: 120, device: "d1"), LabEventRules.bluetooth(on: false, at: 125, device: "d1"),
             LabEventRules.note(id: "n1", at: 130),
             LabEventRules.device(connected: true, reason: nil, at: 140, device: "d1"),
             LabEventRules.device(connected: false, reason: "cable", at: 150, device: "d1"),

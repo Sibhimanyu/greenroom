@@ -55,6 +55,7 @@ MainActor.assumeIsolated {
         ("toast2", .toast(IslandToast(title: "Recording saved", detail: "Class \u{00B7} 14 Nov \u{00B7} 982 KB", kind: .success, duration: 3)), false),
         ("failed", .status(.failed(NotchFailure(message: "Zoom refused the sign-in", detail: "Sample detail line"))), false),
         ("failed-open", .status(.failed(NotchFailure(message: "Zoom refused the sign-in", detail: "Sample detail line that explains more of what went wrong."))), true),
+        ("hand", .prompt(IslandPrompt(title: HandNoticeWords.title([RaisedHand(id: 1, name: "Ana Fernandes"), RaisedHand(id: 2, name: "Ben"), RaisedHand(id: 3, name: "Chen")]), detail: HandNoticeWords.detail, uploadTitle: "Lower all", style: .hand, dismissTitle: "Dismiss")), false),
         ("prompt", .prompt(IslandPrompt(title: "Upload this recording to YouTube?", detail: "Class \u{00B7} 14 Nov \u{00B7} 982 KB \u{00B7} Unlisted")), false),
     ]
     for (n, c, o) in states {

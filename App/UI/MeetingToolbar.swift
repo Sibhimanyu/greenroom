@@ -37,6 +37,8 @@ struct MeetingToolbarState {
     var isHost = false
     var participants = 0
     var waiting = 0
+    /// Raised hands, yours not counted.
+    var hands = 0
     var peopleOpen = false
     var chatOpen = false
     var unread = 0
@@ -239,7 +241,9 @@ struct MeetingToolbarBar: View {
         case .people:
             cell(symbol: "person.2", caption: state.waiting > 0 ? "\(state.waiting) waiting" : "Participants",
                  on: state.peopleOpen, badge: state.participants > 0 ? "\(state.participants)" : nil,
-                 captionPill: state.waiting > 0, help: peopleHelp, action: actions.togglePeople)
+                 captionPill: state.waiting > 0, help: peopleHelp, value: HandNoticeWords.spoken(state.hands),
+                 action: actions.togglePeople)
+                .overlay(alignment: .topLeading) { HandCountBadge(count: state.hands).offset(x: 3, y: 2).allowsHitTesting(false) }
         case .chat:
             cell(symbol: "bubble.left", caption: "Chat", on: state.chatOpen,
                  badge: state.unread > 0 ? (state.unread > 9 ? "9+" : "\(state.unread)") : nil,
@@ -300,6 +304,7 @@ struct MeetingToolbarBar: View {
     private var peopleHelp: String {
         var parts = ["Participants"]
         if state.waiting > 0 { parts.append("\(state.waiting) waiting to be admitted") }
+        if let hands = HandNoticeWords.spoken(state.hands) { parts.append(hands) }
         return parts.joined(separator: ", ")
     }
 
@@ -330,7 +335,8 @@ struct MeetingToolbarBar: View {
             return .submenu("Camera: \(state.cameraState.name)", enabled: state.inMeeting, menus.video())
         case .security: return .submenu("Security", enabled: state.inMeeting, menus.security())
         case .people:
-            return .item(state.waiting > 0 ? "Participants (\(state.waiting) waiting)" : "Participants",
+            let notes = [state.waiting > 0 ? "\(state.waiting) waiting" : nil, HandNoticeWords.spoken(state.hands)].compactMap { $0 }
+            return .item(notes.isEmpty ? "Participants" : "Participants (\(notes.joined(separator: ", ")))",
                          checked: state.peopleOpen, actions.togglePeople)
         case .chat:
             return .item(state.unread > 0 ? "Chat (\(state.unread) unread)" : "Chat",

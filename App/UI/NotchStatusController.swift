@@ -899,9 +899,10 @@ private struct NotchPillView: View {
         let request = prompt.style == .request
         let warning = prompt.style == .warning
         let waiting = prompt.style == .waiting
-        let tint: Color = confirm ? Color(nsColor: .systemRed) : (waiting ? Brand.fill : (warning || request ? Brand.net : Brand.green))
+        let hand = prompt.style == .hand
+        let tint: Color = confirm ? Color(nsColor: .systemRed) : (hand ? MeetingTheme.hand : (waiting ? Brand.fill : (warning || request ? Brand.net : Brand.green)))
         return HStack(spacing: 12) {
-            Image(systemName: confirm ? "phone.down.fill" : (request ? "record.circle" : (warning ? "mic.slash.fill" : (waiting ? "person.crop.circle.badge.clock" : "play.rectangle.fill"))))
+            Image(systemName: confirm ? "phone.down.fill" : (request ? "record.circle" : (warning ? "mic.slash.fill" : (hand ? "hand.raised.fill" : waiting ? "person.crop.circle.badge.clock" : "play.rectangle.fill"))))
                 .font(.system(size: confirm ? 22 : 26))
                 .foregroundStyle(tint)
                 .frame(width: 32)

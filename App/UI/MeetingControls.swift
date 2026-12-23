@@ -79,6 +79,7 @@ final class MeetingControlsModel: ObservableObject {
     /// Someone asking to record the meeting: the island's Allow / Deny (participant-recording R2).
     private var recordNotice: RecordRequestNotice?
     private var waitingNotice: WaitingNotice?
+    private var handNotice: HandNotice?
     private var ticks = 0
     /// Incoming messages the teacher has had the chance to read.
     private var seenIncoming = 0
@@ -127,6 +128,7 @@ final class MeetingControlsModel: ObservableObject {
         client.roomEvents.onWaitingLeft = { id in admitter.waitingLeft(id) }
         let doorNotice = WaitingNotice(model: admitter)
         waitingNotice = doorNotice
+        handNotice = HandNotice(lower: { client.lowerHand(userID: $0) }, log: { [weak self] in self?.coordinator.log($0) })
         client.roomEvents.onWaitingJoin = { person, _ in
             let waiting = client.waitingRoomNames().map { WaitingPerson(id: $0.id, name: $0.name) }
             // The newcomer may not be in Zoom's list yet when the callback fires.
@@ -153,6 +155,8 @@ final class MeetingControlsModel: ObservableObject {
         client.roomEvents.onWaitingLeft = nil
         waitingNotice?.hide()
         waitingNotice = nil
+        handNotice?.hide()
+        handNotice = nil
         WaitingAdmitModel.shared.reset()
         client.recordingEvents.onRequestsChanged = nil
         client.recordingEvents.onNote = nil
@@ -184,7 +188,9 @@ final class MeetingControlsModel: ObservableObject {
                 security = client.securityState()
                 cannotShare = client.cannotShareReason()
             }
-            raisedHands = client.meetingRoster().filter { $0.isRaisingHand && !$0.isMyself }.count
+            let hands = client.meetingRoster().filter { $0.isRaisingHand && !$0.isMyself }.map { RaisedHand(id: $0.id, name: $0.name) }
+            raisedHands = hands.count
+            handNotice?.sync(raised: hands, canLower: isHost)
             if PeoplePopOutController.isOpen || PoppedPanels.shared.isOpen(.people) { PeoplePopOutController.feedWithoutWindow(client: client, controls: self) }
             // Device lists are not worth asking for every second.
             if ticks % 5 == 1 { refreshDevices() }
@@ -655,6 +661,7 @@ struct MeetingToolbarView: View {
         s.isHost = model.isHost
         s.participants = model.participantCount
         s.waiting = model.waitingCount
+        s.hands = model.raisedHands
         s.peopleOpen = model.sidePanel == .people || model.poppedOut.contains(.people)
         s.chatOpen = model.sidePanel == .chat || model.poppedOut.contains(.chat) || (model.chatOpen && model.sidePanel == nil)
         s.unread = model.unread
@@ -903,6 +910,7 @@ private struct MeetingPuckView: View {
         var parts: [String] = []
         if recording { parts.append(coordinator.recordingPhase == .paused ? "Recording paused" : "Recording") }
         if muted { parts.append("Muted") }
+        if let hands = HandNoticeWords.spoken(model.raisedHands) { parts.append(hands) }
         return parts.joined(separator: ", ")
     }
 
@@ -924,6 +932,16 @@ private struct MeetingPuckView: View {
                     .overlay(Circle().strokeBorder(Color(nsColor: .windowBackgroundColor), lineWidth: 2))
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                     .padding(.top, 6).padding(.trailing, 6)
+            }
+            if model.raisedHands > 0 {
+                Image(systemName: "hand.raised.fill")
+                    .font(.system(size: 8, weight: .bold))
+                    .foregroundStyle(Color.black)
+                    .frame(width: 15, height: 15)
+                    .background(MeetingTheme.hand, in: Circle())
+                    .overlay(Circle().strokeBorder(Color(nsColor: .windowBackgroundColor), lineWidth: 2))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    .padding(.top, 5).padding(.leading, 5)
             }
             if muted {
                 Image(systemName: "mic.slash.fill")
@@ -1067,6 +1085,7 @@ private struct MeetingControlBarView: View {
         s.videoButtons = model.videoButtons
         s.unread = model.unread
         s.participants = model.participantCount
+        s.hands = model.raisedHands
         s.phase = coordinator.recordingPhase
         s.classSeconds = coordinator.sessionStartedAt.map { max(0, Date().timeIntervalSince($0)) } ?? 0
         // Paused time is not recording time: the same clock as the file.

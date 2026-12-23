@@ -339,7 +339,8 @@ struct IslandPrompt: Equatable {
     /// the title may run to two lines.
     /// `.warning`: something is wrong and the take goes on (the microphone sends no sound); amber, with a mic-slash icon.
     /// `.waiting`: someone is at the waiting room's door; the lime fill, a person-and-clock icon.
-    enum Style: Equatable { case upload, confirm, request, warning, waiting }
+    /// `.hand`: somebody raised a hand; Zoom's yellow, a raised hand.
+    enum Style: Equatable { case upload, confirm, request, warning, waiting, hand }
 }
 
 enum IslandMessage: Equatable {

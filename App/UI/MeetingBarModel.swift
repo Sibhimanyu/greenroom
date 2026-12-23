@@ -39,6 +39,8 @@ struct MeetingBarSnapshot: Equatable {
     var videoButtons = true
     var unread = 0
     var participants = 1
+    /// Raised hands, yours not counted: the yellow badge on the people count.
+    var hands = 0
     var phase: RecordingPhase = .idle
     var classSeconds: TimeInterval = 0
     var recordingSeconds: TimeInterval = 0

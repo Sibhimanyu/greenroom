@@ -13,7 +13,7 @@ enum LabInstallSystem: String, CaseIterable, Identifiable {
     case macLinux, windows
     var id: String { rawValue }
 
-    var title: String { self == .windows ? "Windows" : "Mac \u{00B7} Linux" }
+    var title: String { self == .windows ? "Windows" : "Mac" }  // Linux joins this tab once there is a Linux agent
 
     var command: String {
         self == .windows ? "irm https://sibhimanyu.github.io/greenroom/lab/install.ps1 | iex"

@@ -24,7 +24,7 @@ struct LabAddMachineSheet: View {
             Text(system.intro).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             LabInstallSwitch(system: $system)
             eyebrow("01 \u{00B7} \(system.runTitle)")
-            LabMonoField(text: system.command, copyHelp: "Copy the \(system == .windows ? "Windows" : "Mac and Linux") install command")
+            LabMonoField(text: system.command, copyHelp: "Copy the \(system == .windows ? "Windows" : "Mac") install command")
             if let note = system.note {
                 Text(note).font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }

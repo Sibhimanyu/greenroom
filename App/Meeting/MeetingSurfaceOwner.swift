@@ -144,6 +144,7 @@ enum MeetingSurfaceOwner {
         facts.placedFull = ParticipantGridWindowController.isPlacedFull
         facts.meetingIsSlot = ParticipantGridWindowController.isSlot
         facts.live = model.isLive
+        facts.windowInSight = !model.isLive || model.surface == .window
         facts.reopenIsWindow = model.reopenTarget == .window
         return facts
     }

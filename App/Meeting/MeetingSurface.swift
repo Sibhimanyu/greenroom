@@ -130,6 +130,11 @@ struct MeetingSurface: Hashable {
         !collapsed && !isCovered && !onOtherDesktop && !isMinimised && !hiddenByTile
     }
 
+    /// The person is using the Meeting window, in sight or not: a window that is only covered or on another
+    /// desktop still counts. What moves other windows about (the Recording panel's host) reads this, so
+    /// putting a window over the meeting rearranges nothing (layouts-builder R45.9).
+    var windowInUse: Bool { phase == .live && !collapsed && !hiddenByTile && !isMinimised }
+
     /// The surface that should carry the controls. Nil only when not live or starting.
     var surface: Surface? {
         switch phase {
@@ -340,6 +345,8 @@ extension MeetingSurface {
         /// The model's reopen target is the window (a window only covered still counts).
         var reopenIsWindow = false
         var windowHidden = false
+        /// Live: the window carries the controls now. False while it is covered or away and the Bar stands in.
+        var windowInSight = true
         var barInstalled = false
         /// The layout places the Meeting piece at full size (not a whole display, not compact).
         var placedFull = false
@@ -416,7 +423,8 @@ extension MeetingSurface {
     /// shrinks); else the window goes down and the Bar comes up.
     static func togglePlan(facts: Facts) -> ToggleAction {
         if let heading = facts.morphHeading { return heading == 0 ? .expandFromBar : .shrinkToBar }
-        return facts.size == .window ? .collapse : .expandFromBar
+        // The Bar is what the person sees while the window is covered: the one click brings the window up.
+        return facts.size == .window && facts.windowInSight ? .collapse : .expandFromBar
     }
 
     /// The close button. The window goes by code or by person (R18.9: the person's close lands on the

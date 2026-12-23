@@ -4585,6 +4585,7 @@ final class CoordinatorController: ObservableObject {
         // meeting-setup R5.1: windows only. What is shared and the camera stay as they are now.
         Task {
             await layoutEngine.apply(template, open: openApps)
+            if trigger == .snapBack, workspaceInUse?.id == template.id { await layoutEngine.raiseWorkspace(template) }
         }
         // Snap Back is also the manual "fix the composite" action: hand the
         // picture its settings again alongside the window re-tiling.
@@ -4596,6 +4597,13 @@ final class CoordinatorController: ObservableObject {
         }
         // The meeting's own windows exist only while a class does.
         guard phase.isInMeeting else { return }
+        // The workspace has a Meeting window and it was folded to the Bar (or closed): a pass the owner asked for
+        // brings it back, by the one model that says which is up (R45.9).
+        if layoutEngine.placesMeeting(template), !speakerTileQuickHidden, MeetingSurfaceOwner.personChoseTheBar || !meetingWindowOpen {
+            meetingWindowWanted = true
+            MeetingSurfaceOwner.send(.expand)
+            if MeetingControlBarController.morphRunning { MeetingControlBarController.morph(toward: 1) }
+        }
         // Our own windows: re-place them.
         presentMeetingSurfaces(trigger: trigger)
     }

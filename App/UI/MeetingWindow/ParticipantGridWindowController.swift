@@ -357,7 +357,7 @@ enum ParticipantGridWindowController {
         if !MeetingSurfaceOwner.layoutMayRaiseWindow { return }
         if isNewWindow {
             hosting.comeToThisDesktop(settledBehavior: [.managed, .fullScreenAuxiliary])
-        } else if (!hosting.isVisible && !hosting.isMiniaturized && !userHidden) {
+        } else if !hosting.isVisible, !hosting.isMiniaturized, !userHidden, !NSApp.isHidden {   // Command-H hides it too
             hosting.orderFrontRegardless()
         }
     }

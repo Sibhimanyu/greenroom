@@ -186,6 +186,14 @@ different order; this table is the authority.
   remembered is put back without activating or taking key, unless the owner clicked or typed first. A window we
   hid that must come back (the meeting window's safety check) goes back above the window that was under it, not
   to the front (`WindowStackRules`, `WindowStackKeeper`; owner, 2026-11-26: Self view went behind the browser).
+- R45.9 **Nothing is held on top** (owner, 2026-12-23: "Once the workspace is open, we should not be holding any window on
+  top ... only bring them back to the top in that same layout if the snap shortcut is pressed"). The Recording panel is an
+  ordinary-level window. Covering the Meeting window moves no other window: the Recording panel changes host only when the
+  person moves between the window and the Bar (`MeetingSurface.windowInUse`). The Meeting coming back raises no view, and a
+  quiet pass neither hides nor shows them. Command-H is not undone by the one-second loop. Snap Back is the one thing that
+  raises: frames first, then the apps, then Greenroom's windows, once (`LayoutEngine.raiseWorkspace`); it also brings back a
+  Meeting window folded to the Bar. Still floating, by design: the Bar, the notes bar, the self-view bubble, the recording
+  outline, drawing tools, menus and the island.
 - R45.7 The stranded-window rescue moves only a window whose frame touches no listed screen, checked once the
   displays have been quiet for 1.5 s (a newer change restarts the wait); a window on a screen still listed never
   moves. Each rescue logs the window, its frame and every listed screen (`StrandedWindowRule`; owner's log,

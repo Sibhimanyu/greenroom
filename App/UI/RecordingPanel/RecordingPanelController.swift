@@ -92,6 +92,7 @@ final class RecordingPanelController {
     func toggle(takeKey: Bool = true) {
         // Popped out: its window comes forward, never a second copy (side-panels R5).
         if poppedOpen { PoppedPanels.shared.bringForward(.shots); return }
+        if isOutOfSight { show(takeKey: takeKey); return }
         let opening = RecordingPanelRules.toggle(surfaceIsWindow: surfaceIsWindow, workspacePlaces: LayoutShareChoice.placesRecordingPanel,
                                                  sideOpen: sideOpen, floatingOpen: isOpen)
         // Closed by the owner: no quiet workspace pass opens it again.
@@ -103,7 +104,7 @@ final class RecordingPanelController {
     /// second choice closes it.
     func toggleFloating(takeKey: Bool = true) {
         if poppedOpen { PoppedPanels.shared.bringForward(.shots); return }
-        if isOpen { close() } else { show(takeKey: takeKey) }
+        if isOpen, !isOutOfSight { close() } else { show(takeKey: takeKey) }
     }
 
     /// The Meeting toolbar's Studio cell.
@@ -116,11 +117,24 @@ final class RecordingPanelController {
         controls.refresh()
     }
 
-    /// The live surface changed: an open panel follows it to the other host.
+    /// Open, but wholly under other windows, minimised or on another desktop: asked for, it comes forward
+    /// instead of closing.
+    private var isOutOfSight: Bool {
+        guard isOpen, let panel else { return false }
+        return panel.isMiniaturized || !panel.isOnActiveSpace || !panel.occlusionState.contains(.visible)
+    }
+
+    /// The person moved between the Meeting window and the Bar: an open panel follows to the other host. A
+    /// Meeting window that is only covered moves nothing (layouts-builder R45.9).
+    private var followedWindow: Bool?
     func surfaceChanged() {
+        let model = MeetingSurfaceOwner.model
+        guard model.surface != nil else { followedWindow = nil; return }
+        let inUse = model.windowInUse
+        guard inUse != followedWindow else { return }
+        followedWindow = inUse
         if poppedOpen { return } // its own window follows no surface
-        guard let surface = MeetingSurfaceOwner.model.surface else { return }
-        apply(RecordingPanelRules.surfaceChanged(surfaceIsWindow: surface == .window,
+        apply(RecordingPanelRules.surfaceChanged(surfaceIsWindow: inUse,
                                                  workspacePlaces: LayoutShareChoice.placesRecordingPanel, sideOpen: sideOpen, floatingOpen: isOpen),
               takeKey: false)
     }
@@ -329,14 +343,14 @@ final class RecordingPanelController {
         // R112: an ordinary window: titled, movable, resizable, closable, exactly like the Studio popped out of the Meeting
         // window (PoppedPanels), with the same content (the side style, as wide as the window) and the same dark frost.
         // It was a borderless overlay of its own, which could not be moved by its picture or resized at all. It stays a
-        // non-activating panel (opening it never pulls Greenroom in front, and it can sit over a full-screen app) and
-        // floats, so it is in reach over the slides.
+        // non-activating panel (opening it never pulls Greenroom in front, and it can sit over a full-screen app).
         let panel = RecordingPanel(contentRect: NSRect(origin: .zero, size: size),
                                    styleMask: [.titled, .closable, .miniaturizable, .resizable, .nonactivatingPanel],
                                    backing: .buffered, defer: false)
         panel.title = RecordLiteRules.tileLabel
         panel.isReleasedWhenClosed = false
-        panel.level = .floating
+        // An ordinary window (owner, 2026-12-23): anything can be put over it. Snap Windows Back raises it again.
+        panel.level = .normal
         panel.hidesOnDeactivate = false
         panel.minSize = RecordingPanelRules.minimumSize
         panel.collectionBehavior = [.managed, .fullScreenAuxiliary]

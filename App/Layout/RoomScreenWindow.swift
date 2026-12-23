@@ -118,6 +118,7 @@ enum RoomScreen {
             ownership.beginPlacing(); win.setFrame(target, display: false); ownership.endPlacing()
         }
         setHidden(hidden)
+        if LayoutPlacementRules.raisesPlacedWindows(trigger), !hidden, !fullScreen { win.orderFrontRegardless() }
         if steps.contains(.enterFullScreen), !hidden, win.isVisible {
             ownership.expectOurFullScreenChange()
             win.toggleFullScreen(nil)

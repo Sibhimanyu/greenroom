@@ -428,7 +428,9 @@ enum MeetingViewWindows {
     }
 
     /// ⌃⌥⌘H: every view goes out, or comes back, with the Meeting window.
+    /// Unchanged, it raises nothing: the Meeting coming back must not pull every view to the front (R45.9).
     static func setHiddenTogether(_ hidden: Bool) {
+        guard hidden != hiddenTogether else { return }
         hiddenTogether = hidden
         for controller in controllers.values {
             if hidden { controller.panel.orderOut(nil) } else { controller.panel.orderFrontRegardless() }

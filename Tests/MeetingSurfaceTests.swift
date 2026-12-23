@@ -357,4 +357,24 @@ final class MeetingSurfaceTests: XCTestCase {
         var m = liveWindow(); m.apply(.windowClosedByPerson)
         XCTAssertEqual(m.surface, .bar)
     }
+
+    // Spec: layouts-builder R45.9
+    func testCoveringTheWindowIsNotLeavingIt() {
+        var m = liveWindow()
+        XCTAssertTrue(m.windowInUse)
+        m.apply(.covered); m.apply(.settleElapsed)
+        XCTAssertEqual(m.surface, .bar, "the controls stay in reach")
+        XCTAssertTrue(m.windowInUse, "but nothing else is rearranged for it")
+        m.apply(.uncovered); m.apply(.settleElapsed)
+        XCTAssertTrue(m.windowInUse)
+        m.apply(.movedToOtherDesktop)
+        XCTAssertTrue(m.windowInUse)
+        m.apply(.backOnDesktop)
+        m.apply(.collapseByPerson)
+        XCTAssertFalse(m.windowInUse)
+        m.apply(.expand)
+        XCTAssertTrue(m.windowInUse)
+        m.apply(.sessionEnded)
+        XCTAssertFalse(m.windowInUse)
+    }
 }

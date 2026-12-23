@@ -97,6 +97,17 @@ enum AppWindowManager {
         }
     }
 
+    /// Snap Back: the app's front window to the top, at once. With Accessibility this works while another app
+    /// is active; without it the app is only asked to come forward.
+    static func raiseFrontWindow(of app: NSRunningApplication) {
+        guard hasAccessibilityPermission else { app.activate(); return }
+        if let bundleID = app.bundleIdentifier, let window = frontWindow(ofAppWithBundleID: bundleID) {
+            AXUIElementPerformAction(window, kAXRaiseAction as CFString)
+        }
+        AXUIElementSetAttributeValue(AXUIElementCreateApplication(app.processIdentifier),
+                                     kAXFrontmostAttribute as CFString, kCFBooleanTrue)
+    }
+
     static func title(of window: AXUIElement) -> String? {
         var titleRef: CFTypeRef?
         AXUIElementCopyAttributeValue(window, kAXTitleAttribute as CFString, &titleRef)

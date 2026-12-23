@@ -270,6 +270,39 @@ final class LayoutEngine {
         }
     }
 
+    /// Snap Back, after everything is back in its frame: the workspace's windows come to the top, once
+    /// (R45.9). Apps first, the one that had the focus last if it is in the workspace, else the largest;
+    /// then Greenroom's own windows, which take no focus. Nothing is launched or unminimised.
+    func raiseWorkspace(_ template: LayoutTemplate) async {
+        let r = resolve(template)
+        let run = runs.number
+        let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
+        func area(_ p: Placed) -> CGFloat { p.frames.ns.width * p.frames.ns.height }
+        let apps = r.apps.filter { placed in
+            !Visibility.opensMinimised(piece: placed.piece) && !openingPieces.contains(placed.piece.id)
+                && !pendingApps.contains { $0.pieceID == placed.piece.id }
+        }.sorted { a, b in
+            let fa = a.piece.kind.app?.bundleID == front, fb = b.piece.kind.app?.bundleID == front
+            return fa == fb ? area(a) < area(b) : fb
+        }
+        for placed in apps {
+            guard runs.isCurrent(run), let bundleID = placed.piece.kind.app?.bundleID else { return }
+            if AppCatalog.isBuiltInBrowser(bundleID) {
+                if BrowserWindowController.isOpen { BrowserWindowController.activate() }
+            } else if let app = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first {
+                AppWindowManager.raiseFrontWindow(of: app)
+            } else { continue }
+            try? await Task.sleep(nanoseconds: 80_000_000)   // one app is in front before the next is asked
+        }
+        guard runs.isCurrent(run) else { return }
+        var own: [NSWindow?] = r.views.compactMap { $0.piece.kind.view }.map { MeetingViewWindows.panel(for: $0) }
+        if r.chat != nil, ChatWindowController.isOpen { own.append(ChatWindowController.currentWindow) }
+        if r.recordingPanel != nil { own.append(RecordingPanelController.shared.floatingWindow) }
+        if r.meeting != nil, MeetingSurfaceOwner.layoutMayRaiseWindow { own.append(ParticipantGridWindowController.meetingWindow) }
+        for case let window? in own where window.isVisible && !window.isMiniaturized { window.orderFrontRegardless() }
+        log("Snap Windows Back: the workspace is in place and on top (\(apps.count) app\(apps.count == 1 ? "" : "s")). Nothing is held there.")
+    }
+
     /// `open: false` is Snap Back, a display change and a live edit: re-place
     /// what is there. `open: true` also opens the apps (Apply now with another
     /// layout). The Chat moves if it is open; the Meeting is the coordinator's,
@@ -343,6 +376,7 @@ final class LayoutEngine {
         if let piece = r.chat, let frame = frames[piece.piece.id]?.ns, ChatWindowController.isOpen,
            LayoutPlacementRules.shouldPlace(trigger, placementState(piece.piece)) {
             ChatWindowController.setFrame(frame)
+            if LayoutPlacementRules.raisesPlacedWindows(trigger) { ChatWindowController.currentWindow?.orderFrontRegardless() }
             recordPlacement(piece.piece)
         }
         placeViews(r, frames: frames, hidden: hidden, trigger: trigger)
@@ -353,13 +387,14 @@ final class LayoutEngine {
         // by the follow loop (ParticipantGridWindowController.refresh).
         let meetingState: PlacedWindowState = ParticipantGridWindowController.meetingWindowIsOpen ? .placed : .neverPlaced
         guard LayoutPlacementRules.shouldPlace(trigger, meetingState) else { return }
-        guard let meeting = r.meeting, !meeting.fillsDisplay else { return }
-        if hidden {
+        guard let meeting = r.meeting else { return }
+        let frame = meeting.fillsDisplay ? screen(of: meeting)?.visibleFrame ?? meeting.frames.ns : meeting.frames.ns
+        if hidden, !meeting.fillsDisplay {
             ParticipantGridWindowController.hide()
         } else {
             // Snap Back never leaves it hidden; a placing pass never switches desktops.
             ParticipantGridWindowController.show(takingYouThere: false)
-            ParticipantGridWindowController.place(frame: meeting.frames.ns)
+            ParticipantGridWindowController.place(frame: frame)
         }
     }
 
@@ -394,6 +429,8 @@ final class LayoutEngine {
     /// (\u{2325}\u{2318}Z, "Starts hidden"), they stay away, together with the Meeting window.
     private func placeViews(_ r: Resolution, frames: [UUID: LayoutFrames], hidden: Bool, trigger: PlacementTrigger) {
         guard MeetingViewPieces.enabled else { return }
+        // Only a pass the owner asked for decides hidden or shown; any other leaves the views as they are (R45.9).
+        let hidden = LayoutPlacementRules.isExplicit(trigger) ? hidden : MeetingViewWindows.hiddenTogether
         MeetingViewWindows.setHiddenTogether(hidden)
         for placed in r.views {
             guard let view = placed.piece.kind.view, let frame = frames[placed.piece.id]?.ns else { continue }

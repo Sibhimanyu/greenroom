@@ -255,6 +255,7 @@ targets:
       - path: App/Zoom/ZoomSoundSafety.swift
       - path: App/Zoom/ParticipantRecordingRules.swift
       - path: App/Zoom/RecordPermissionRules.swift
+      - path: App/Zoom/PickedPeopleRules.swift
       - path: App/UI/ParticipantConsole/WaitingAdmitRules.swift
       - path: App/Recording/RecordingSafety.swift
       - path: App/Recording/VoiceRules.swift

@@ -85,6 +85,8 @@ final class ZoomMeetingSDKClient: NSObject, ObservableObject {
     let roomEvents = RoomEvents()
     /// Other people's local recording: their requests and who is recording (+Recording.swift).
     let recordingEvents = ParticipantRecordingEvents()
+    /// Who is spotlighted and pinned, as this Mac asked (`meetingRoster` reads them).
+    var spotlights = PickedPeople(), pins = PickedPeople()
 
     /// Appends one line to ~/Library/Logs/Greenroom-video.log.
     ///
@@ -903,6 +905,7 @@ final class ZoomMeetingSDKClient: NSObject, ObservableObject {
     /// The freed budget slot matters as much as the stale tile.
     func noteUsersLeft(_ ids: [UInt32]) {
         recordingEvents.usersLeft(ids)
+        spotlights.left(ids); pins.left(ids)
         for id in ids {
             if let element = participantElements.removeValue(forKey: id) {
                 _ = element.subscribeVideo(false)
@@ -936,6 +939,7 @@ final class ZoomMeetingSDKClient: NSObject, ObservableObject {
         shareViewer.reset()
         roomEvents.reset()
         recordingEvents.reset()
+        spotlights.reset(); pins.reset()
         if let element = railSelfElement {
             _ = videoContainer?.clean(element)
             element.getVideoView().removeFromSuperview()

@@ -90,7 +90,7 @@ struct LabWatchView: View {
                         Text("Screen and camera are hidden. The sound still plays.").font(.system(size: 12)).foregroundStyle(.white.opacity(0.8))
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
-                    if screenShown, player.overlayMode != .off {
+                    if screenShown, player.heatMode != .off {
                         LabPlayerHeatLayer(player: player)
                             .frame(width: fit.width, height: fit.height).offset(x: fit.minX, y: fit.minY)
                     }
@@ -100,16 +100,10 @@ struct LabWatchView: View {
                         LabObserverPointerOverlay(track: player.observerPointer, offs: player.pointerOffs, ms: { player.playheadMs }, playing: player.isPlaying)
                             .frame(width: fit.width, height: fit.height).offset(x: fit.minX, y: fit.minY)
                     }
-                    if screenShown, player.heatMode != .off, let heat = player.heatmap, let image = heat.image {
-                        Image(decorative: image, scale: 1).resizable().interpolation(.high)
-                            .frame(width: fit.width, height: fit.height).offset(x: fit.minX, y: fit.minY).allowsHitTesting(false)
-                            .transition(.opacity)
-                        if let words = heat.emptyWords {
-                            Text(words)
-                                .labPill().environment(\.colorScheme, .dark)
-                                .frame(width: fit.width, height: fit.height).offset(x: fit.minX, y: fit.minY)
-                        }
-                        if heat.mode.isExperimental { ExperimentalTag().padding(10).offset(x: fit.minX, y: fit.minY) }
+                    if screenShown, player.heatMode != .off {
+                        LabPlayerHeatWords(player: player)
+                            .padding(10).frame(width: fit.width, height: fit.height, alignment: .topLeading).offset(x: fit.minX, y: fit.minY)
+                            .allowsHitTesting(false)
                     }
                 }
             }
@@ -117,7 +111,6 @@ struct LabWatchView: View {
         .aspectRatio(player.screenAspect, contentMode: .fit)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .animation(reduceMotion ? nil : .snappy(duration: 0.25), value: player.heatMode)
         .accessibilityLabel("Recording of \(player.testerLabels[player.selected] ?? player.selected)")
     }
 
@@ -157,7 +150,7 @@ struct LabWatchView: View {
             soundMenu(compact)
             showMenu(compact)
             if player.message == nil, screenShown {
-                LabHeatControl(mode: $player.overlayMode, range: $player.overlayRange, compact: compact) { EmptyView() }
+                LabPlayerHeatControl(player: player, compact: compact)
             }
             transportButton("scissors", "Save a clip of this moment", nil, why: player.clipBlockReason) { player.saveClip(aroundMs: player.currentMs) }
         }
@@ -275,11 +268,35 @@ struct LabMarksOverlay: NSViewRepresentable {
     }
 }
 
-/// The player's map, following the playhead.
+/// The player's map: it follows the playhead in Live.
 struct LabPlayerHeatLayer: View {
     @ObservedObject var player: LabPlayerModel
 
     var body: some View {
-        LabHeatLayerView(mode: player.overlayMode, points: player.overlayPoints(), aspect: Double(player.screenAspect))
+        LabHeatLayerView(mode: player.heatSource, points: player.heatPoints(player.heatSource),
+                         clicks: player.heatSource == .pointer ? player.heatClicks() : [], aspect: Double(player.screenAspect))
+    }
+}
+
+/// Over the picture while a map is on: what is being shown, or why there is nothing to show.
+struct LabPlayerHeatWords: View {
+    @ObservedObject var player: LabPlayerModel
+
+    var body: some View {
+        Group {
+            if let why = player.heatNoData {
+                Text(why)
+                    .font(.system(size: 13, weight: .medium)).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                    .foregroundStyle(.white)
+                    .padding(16).frame(maxWidth: 360)
+                    .background(Color.black.opacity(0.82), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if player.heatData != nil {
+                Text(player.heatBadge).monospacedDigit()
+                    .labPill().environment(\.colorScheme, .dark)
+            }
+        }
+        // The "screen starts at" note has the top line to itself.
+        .padding(.top, LabPlayerRules.screenStartsNote(currentMs: player.currentMs, screenStartMs: player.screenStartMs) == nil ? 0 : 44)
     }
 }

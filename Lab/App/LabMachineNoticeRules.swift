@@ -18,9 +18,11 @@ enum LabMachineNotice: Equatable, Identifiable {
     case controlledByOtherHost(String)
     case secureInput(machine: String)
     case localInput(machine: String)
+    /// Clicks and pointer are not reaching this Mac while it matters: in a recording, or with a heatmap on.
+    case noInput(machine: String, mac: Bool, recording: Bool, canAsk: Bool)
 
     enum Tone: Equatable { case amber, quiet }
-    enum Action: Equatable { case wake, stopControl }
+    enum Action: Equatable { case wake, stopControl, askInput }
 
     var id: String {
         switch self {
@@ -28,6 +30,7 @@ enum LabMachineNotice: Equatable, Identifiable {
         case .controlledByOtherHost: return "otherHost"
         case .secureInput: return "secureInput"
         case .localInput: return "localInput"
+        case .noInput: return "noInput"
         }
     }
 
@@ -37,6 +40,7 @@ enum LabMachineNotice: Equatable, Identifiable {
         case .controlledByOtherHost(let host): return "Controlled by \(host). You can watch."
         case .secureInput(let m): return "Typing is blocked: a password field is active on \(m)."
         case .localInput(let m): return "\(m)\u{2019}s tester is also using the mouse."
+        case let .noInput(m, mac, recording, _): return LabInputRules.liveWords(machine: m, mac: mac, recording: recording)
         }
     }
 
@@ -46,19 +50,21 @@ enum LabMachineNotice: Equatable, Identifiable {
         case .controlledByOtherHost: return "eye"
         case .secureInput: return "keyboard"
         case .localInput: return "computermouse"
+        case .noInput: return "cursorarrow.slash"
         }
     }
 
     /// Amber when the observer's input does not get through; quiet when it is only worth knowing.
     var tone: Tone {
         switch self {
-        case .screenLocked, .secureInput: return .amber
+        case .screenLocked, .secureInput, .noInput: return .amber
         case .controlledByOtherHost, .localInput: return .quiet
         }
     }
 
     var actions: [Action] {
         if case .screenLocked = self { return [.wake, .stopControl] }
+        if case .noInput(_, _, _, true) = self { return [.askInput] }
         return []
     }
 }
@@ -71,6 +77,10 @@ enum LabMachineNoticeRules {
         var screenLocked = false
         var controlledByOtherHost: String?
         var linkLost = false
+        var inputUnavailable = false
+        var recording = false
+        var inputHeatmap = false
+        var mac = true
     }
 
     struct Result: Equatable {
@@ -90,6 +100,9 @@ enum LabMachineNoticeRules {
         if !i.screenLocked && other == nil {
             if i.secureInputActive { notices.append(.secureInput(machine: i.machine)) }
             if i.localInputDuringControl { notices.append(.localInput(machine: i.machine)) }
+        }
+        if i.inputUnavailable, i.recording || i.inputHeatmap {
+            notices.append(.noInput(machine: i.machine, mac: i.mac, recording: i.recording, canAsk: i.mac))
         }
         return Result(notices: notices)
     }

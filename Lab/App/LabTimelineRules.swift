@@ -42,6 +42,8 @@ enum LabTimelineRules {
         for e in events where e.kind == .note { if let id = e.payload.noteID, let d = e.device { noteDevice[id] = d } }
         for e in events {
             if e.kind == .markBegin || e.kind == .note { continue }
+            // "Being read" is the normal case, and a refused permission already has its own line.
+            if e.kind == .inputState, e.payload.status != "off" || events.contains(where: { $0.kind == .permissionDenied && $0.device == e.device && $0.payload.detail == "input" }) { continue }
             if e.kind == .gazeCalibration {
                 // Nine dots are one calibration: one line, where the first dot came up.
                 let key = e.device ?? ""
@@ -88,6 +90,7 @@ enum LabTimelineRules {
         case .networkProfile: return "network"
         case .note: return "note.text"
         case .deviceConnected, .deviceLost: return "display"
+        case .inputState: return "keyboard"
         case .captureStopped: return "rectangle.on.rectangle.slash"
         case .captureResumed: return "rectangle.on.rectangle"
         case .networkRestored: return "wifi"
@@ -154,6 +157,7 @@ enum LabTimelineRules {
         case .controlEnd: return "Gave control of \(who) back"
         case .networkProfile: return "\(who): network changed (an older take)"
         case .note: return "Note"
+        case .inputState: return "\(who): clicks and pointer " + (e.payload.status == "off" ? "are not being read" : "are being read")
         case .deviceConnected: return "\(who) connected"
         case .deviceLost: return "\(who) lost" + (e.payload.reason.map { " (\($0))" } ?? "")
         case .captureStopped: return LabResumeRules.logStopped(machine: who, source: e.payload.source ?? "capture", code: e.payload.detail)

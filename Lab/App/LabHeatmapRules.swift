@@ -145,6 +145,29 @@ enum LabHeatmapRules {
                            values: normalise(blur(binned, columns: size.columns, rows: size.rows, sigma: sigma)))
     }
 
+    /// `factor` times the cells each way, each new one interpolated between its neighbours, so a map stretched over a large
+    /// picture has no visible cells.
+    static func upsample(_ grid: LabHeatGrid, by factor: Int) -> LabHeatGrid {
+        guard factor > 1, grid.columns > 0, grid.rows > 0, grid.values.count == grid.columns * grid.rows else { return grid }
+        let columns = grid.columns * factor, rows = grid.rows * factor
+        var out = [Float](repeating: 0, count: columns * rows)
+        func span(_ i: Int, _ count: Int) -> (Int, Int, Float) {
+            let at = min(max((Float(i) + 0.5) / Float(factor) - 0.5, 0), Float(count - 1))
+            let low = Int(at)
+            return (low, min(low + 1, count - 1), at - Float(low))
+        }
+        for r in 0..<rows {
+            let (top, bottom, down) = span(r, grid.rows)
+            for c in 0..<columns {
+                let (left, right, across) = span(c, grid.columns)
+                let a = grid.values[top * grid.columns + left] * (1 - across) + grid.values[top * grid.columns + right] * across
+                let b = grid.values[bottom * grid.columns + left] * (1 - across) + grid.values[bottom * grid.columns + right] * across
+                out[r * columns + c] = a * (1 - down) + b * down
+            }
+        }
+        return LabHeatGrid(columns: columns, rows: rows, values: out)
+    }
+
     // MARK: Colour
 
     struct RGBA: Equatable { var r: Double; var g: Double; var b: Double; var a: Double }

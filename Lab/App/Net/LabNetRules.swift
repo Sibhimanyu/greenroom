@@ -66,7 +66,7 @@ enum LabAgentWords {
         case ("camera", "denied"): return "Camera access is off for the Greenroom Lab helper on \(name)."
         case ("mic", "denied"): return "Microphone access is off for the Greenroom Lab helper on \(name)."
         case ("sound", "denied"): return "Screen & System Audio Recording is off for the Greenroom Lab helper on \(name): its sound is not recorded."
-        case ("input", "denied"): return "Input Monitoring is off on \(name): the tester's clicks and keys are not recorded."
+        case ("input", let why) where LabInputRules.isRefusal(why): return "Input Monitoring is off on \(name): the tester's clicks and keys are not recorded."
         case ("speaker", let why) where why != "unavailable": return "\(name): \(why)"
         case ("helper", _): return "The session helper on \(name) is not running. Is anyone logged in?"
         case (let d, "unavailable"): return "\(name) has no \(d) to capture."

@@ -25,6 +25,8 @@ enum LabEventKind: String, Codable, CaseIterable, Equatable {
     /// Never written now (network shaping is gone); kept so a take made by an earlier build still decodes.
     case networkProfile = "network.profile"
     case note
+    /// Whether a recorded machine's clicks and pointer were being read at the start of the take (`status`: on or off).
+    case inputState = "input.state"
     case deviceConnected = "device.connected", deviceLost = "device.lost"
     /// A capture source the tester's Mac is starting again, and it being back; its network put back by the agent.
     case captureStopped = "capture.stopped", captureResumed = "capture.resumed", networkRestored = "network.restored"
@@ -123,7 +125,7 @@ enum LabEventRules {
     static func actor(for kind: LabEventKind) -> LabActor {
         switch kind {
         case .testerSpeech, .deviceConnected, .deviceLost, .gazeCalibration, .gazeDone, .gazeFailed, .deviceReconnected, .helperRestarted,
-             .linkLost, .linkRegained, .permissionGranted, .permissionDenied, .captureStopped, .captureResumed, .networkRestored: return .tester
+             .linkLost, .linkRegained, .inputState, .permissionGranted, .permissionDenied, .captureStopped, .captureResumed, .networkRestored: return .tester
         default: return .observer
         }
     }
@@ -225,6 +227,11 @@ enum LabEventRules {
         return make(kind, at: ms, device: device, payload: p)
     }
 
+    static func inputState(_ status: String, at ms: Int, device: String) -> LabEvent {
+        var p = LabEventPayload(); p.status = status
+        return make(.inputState, at: ms, device: device, payload: p)
+    }
+
     /// An event that is just its kind and, at most, a word or two.
     static func simple(_ kind: LabEventKind, at ms: Int, device: String? = nil, detail: String? = nil, reason: String? = nil) -> LabEvent {
         var p = LabEventPayload(); p.detail = detail; p.reason = reason
@@ -243,7 +250,7 @@ enum LabEventRules {
         case .deviceVolume, .deviceBrightness, .qualityChanged: return .display
         case .command: return LabCapability(rawValue: e.payload.command ?? "").map { LabActionLog.category($0) } ?? .device
         case .testStep: return .test
-        case .permissionAsked, .permissionGranted, .permissionDenied: return .permission
+        case .inputState, .permissionAsked, .permissionGranted, .permissionDenied: return .permission
         case .deviceConnected, .deviceLost, .deviceReconnected, .helperRestarted, .linkLost, .linkRegained, .networkProfile,
              .machineWake, .machineIdentify, .machineSetup, .agentUpdate, .captureStopped, .captureResumed, .networkRestored: return .device
         case .recordingStart, .recordingPause, .recordingResume, .recordingStop: return .recording

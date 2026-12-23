@@ -18,6 +18,7 @@ item = matches[0]
 for field in ('criticalUpdate', 'minimumAutoupdateVersion'):
     for old in item.findall(name(field)):
         item.remove(old)
-ET.SubElement(item, name('criticalUpdate'))
+# Critical only for builds older than the minimum: an app that still works is offered the update as usual.
+ET.SubElement(item, name('criticalUpdate')).set(name('version'), minimum)
 ET.SubElement(item, name('minimumAutoupdateVersion')).text = minimum
 tree.write(path, encoding='utf-8', xml_declaration=True)

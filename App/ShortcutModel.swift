@@ -269,7 +269,7 @@ enum ShortcutAction: String, CaseIterable {
     case snapBack = "snap"
     case openGreenroom = "openGreenroom"
     case openSessions = "openSessions"
-    // One per meeting view window: open it, or close it if it is open. Unbound.
+    // One per meeting view window: open it, or close it if it is open. Unbound, except Active speaker.
     case viewActiveSpeaker = "view.activeSpeaker"
     case viewGallery = "view.gallery"
     case viewMultiSpeaker = "view.multiSpeaker"
@@ -409,6 +409,8 @@ enum ShortcutAction: String, CaseIterable {
     /// The new actions ship unbound: a default is only worth taking when it is
     /// clearly safe, and none of them is clearly safe to guess.
     var defaultCombo: KeyCombo? {
+        // Active speaker (owner, 2026-12-23): A for Active. Free of every other default and of the reserved list.
+        if self == .viewActiveSpeaker { return .controlOptionCommand(kVK_ANSI_A) }
         if meetingView != nil { return nil }
         switch self {
         case .startClass: return .controlOptionCommand(kVK_ANSI_G)
@@ -604,12 +606,16 @@ struct ShortcutBindings: Equatable, Codable {
 
     /// What to register: every slot that has a combination, in order. When two
     /// slots share one (an import, say) the first keeps it and the later one is
-    /// left out, so registration never double-claims a key.
+    /// left out, so registration never double-claims a key. Active speaker's default came
+    /// in an update (1.19), so it gives way to anyone who had already put that key on something else, wherever it is listed.
     func resolved(among slots: [ShortcutSlot]) -> [(slot: ShortcutSlot, combo: KeyCombo)] {
         var seen = Set<KeyCombo>()
         var out: [(ShortcutSlot, KeyCombo)] = []
+        let late = ShortcutSlot.action(.viewActiveSpeaker)
+        let lateGivesWay = entries[late.id] == nil && slots.contains { $0 != late && combo(for: $0) == late.defaultCombo }
         for slot in slots {
-            guard let combo = combo(for: slot), seen.insert(combo).inserted else { continue }
+            guard let combo = combo(for: slot), !(slot == late && lateGivesWay),
+                  seen.insert(combo).inserted else { continue }
             out.append((slot, combo))
         }
         return out

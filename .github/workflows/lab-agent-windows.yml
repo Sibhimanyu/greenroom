@@ -1,0 +1,131 @@
+# Builds and tests the Greenroom Lab agent on Windows. It only produces artifacts: publishing a release stays a
+# manual step.
+name: Lab agent (Windows)
+
+on:
+  push:
+    branches: ['**']
+    paths:
+      - 'Lab/Agent/**'
+      - 'docs/lab/install.ps1'
+      - '.github/workflows/lab-agent-windows.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lab-agent-windows-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  x86_64:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: Lab/Agent
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      - name: Test
+        run: cargo test
+      - name: Build release
+        env:
+          # A clean PC may not have the Visual C++ runtime: link it in.
+          RUSTFLAGS: -C target-feature=+crt-static
+        run: |
+          cargo build --release --target x86_64-pc-windows-msvc
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo build --release --target x86_64-pc-windows-msvc --manifest-path win-helper/Cargo.toml --target-dir target
+      - name: Package
+        id: package
+        run: |
+          $version = (cargo metadata --no-deps --format-version 1 | ConvertFrom-Json).packages | Where-Object name -eq labagent | Select-Object -ExpandProperty version
+          New-Item -ItemType Directory -Force dist | Out-Null
+          $name = "grlab-windows-x86_64-$version.zip"
+          Compress-Archive -Path target/x86_64-pc-windows-msvc/release/grlab.exe, target/x86_64-pc-windows-msvc/release/grlab-helper.exe -DestinationPath "dist/$name"
+          "$((Get-FileHash -Algorithm SHA256 "dist/$name").Hash.ToLower())  $name" | Set-Content -Encoding ascii "dist/$name.sha256"
+          "zip=$((Resolve-Path "dist/$name").Path)" >> $env:GITHUB_OUTPUT
+      - uses: actions/upload-artifact@v4
+        with:
+          name: grlab-windows-x86_64
+          path: Lab/Agent/dist/*
+          if-no-files-found: error
+      # The runner is an elevated administrator, so the real thing can be tried: install.ps1, the service, its pipes,
+      # pairing on the agent port, then uninstall.
+      - name: Smoke (install the service)
+        env:
+          GRLAB_ZIP: ${{ steps.package.outputs.zip }}
+          GRLAB_NAME: CI PC
+        run: |
+          Get-Content -Raw ../../docs/lab/install.ps1 | Invoke-Expression
+          if ($LASTEXITCODE) { throw "install.ps1 failed" }
+          $grlab = "$env:ProgramFiles\Greenroom Lab\grlab.exe"
+          & $grlab status
+          if ($LASTEXITCODE) { throw "grlab status failed" }
+          if ((Get-Service GreenroomLab).Status -ne 'Running') { throw "the service is not running" }
+          if (([Environment]::GetEnvironmentVariable('Path', 'Machine') -split ';') -notcontains "$env:ProgramFiles\Greenroom Lab") { throw "not on PATH" }
+          netsh advfirewall firewall show rule name="Greenroom Lab agent"
+          if ($LASTEXITCODE) { throw "no firewall rule" }
+          icacls "$env:ProgramData\Greenroom Lab" "$env:ProgramData\Greenroom Lab\identity-key.pem"
+      - name: Smoke (pair with the service)
+        run: cargo test --test binary -- --ignored
+      - name: Smoke (upgrade in place, then uninstall)
+        env:
+          GRLAB_ZIP: ${{ steps.package.outputs.zip }}
+        run: |
+          Get-Content -Raw ../../docs/lab/install.ps1 | Invoke-Expression
+          if ($LASTEXITCODE) { throw "running install.ps1 again failed" }
+          $grlab = "$env:ProgramFiles\Greenroom Lab\grlab.exe"
+          & $grlab uninstall --dry-run
+          & $grlab uninstall --purge
+          if ($LASTEXITCODE) { throw "grlab uninstall failed" }
+          Start-Sleep -Seconds 10
+          if (Get-Service GreenroomLab -ErrorAction SilentlyContinue) { throw "the service is still there" }
+          if (Test-Path "$env:ProgramFiles\Greenroom Lab") { throw "the install folder is still there" }
+          if (Test-Path "$env:ProgramData\Greenroom Lab") { throw "the data folder is still there" }
+      - name: Service log
+        if: always()
+        run: |
+          if (Test-Path "$env:ProgramData\Greenroom Lab\agent.log") { Get-Content "$env:ProgramData\Greenroom Lab\agent.log" }
+
+  arm64:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: Lab/Agent
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rust
+        run: |
+          rustup toolchain install stable --profile minimal --target aarch64-pc-windows-msvc
+          rustup default stable
+          # ring's ARM assembly needs clang.
+          "C:\Program Files\LLVM\bin" >> $env:GITHUB_PATH
+      - name: Build release
+        env:
+          RUSTFLAGS: -C target-feature=+crt-static
+        run: |
+          cargo build --release --target aarch64-pc-windows-msvc
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo build --release --target aarch64-pc-windows-msvc --manifest-path win-helper/Cargo.toml --target-dir target
+      - name: Package
+        run: |
+          $version = (cargo metadata --no-deps --format-version 1 | ConvertFrom-Json).packages | Where-Object name -eq labagent | Select-Object -ExpandProperty version
+          New-Item -ItemType Directory -Force dist | Out-Null
+          $name = "grlab-windows-arm64-$version.zip"
+          Compress-Archive -Path target/aarch64-pc-windows-msvc/release/grlab.exe, target/aarch64-pc-windows-msvc/release/grlab-helper.exe -DestinationPath "dist/$name"
+          "$((Get-FileHash -Algorithm SHA256 "dist/$name").Hash.ToLower())  $name" | Set-Content -Encoding ascii "dist/$name.sha256"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: grlab-windows-arm64
+          path: Lab/Agent/dist/*
+          if-no-files-found: error

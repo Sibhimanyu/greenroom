@@ -77,7 +77,7 @@ final class HelperRunner {
 }
 
 let options = HelperOptions.parse(CommandLine.arguments)
-if options.version { print("GreenroomLabHelper 0.1.7 ipc \(HelperIPC.version)"); exit(0) }
+if options.version { print("GreenroomLabHelper 0.1.8 ipc \(HelperIPC.version)"); exit(0) }
 signal(SIGPIPE, SIG_IGN)
 
 // Child of a running helper: what a new process is allowed to do (HelperProbe.fresh).

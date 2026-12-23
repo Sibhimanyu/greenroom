@@ -82,6 +82,9 @@ final class GreenScreenTracker {
     private var costMeter = SegmentationCostMeter()
     private let keyFilter = GreenScreenKey.makeCube()
     private let despillFilter = GreenScreenKey.makeCube(despillOnly: true)
+    /// R67.9: the screen fills the picture, so the key works alone.
+    private var coverage = ScreenCoverage()
+    private var wasPlain = false
     /// The green clothes, from the frame the guard was last found on (GreenScreenRules.greenClothes).
     private var clothes: GreenScreenRules.Plane?
     /// Cleans the guard (Vision's mask) down to the main person, with its own memory; the key's mask has another.
@@ -101,11 +104,13 @@ final class GreenScreenTracker {
 
     /// A green screen is in use for this camera now.
     var isKeying: Bool { watch.isFound }
+    /// R67.9: plain green screen removal: no person finding, and no guard in the mask.
+    var isPlain: Bool { watch.isFound && coverage.fills }
 
     /// Nothing asked for a mask any more, or the camera restarted: forget it, so the next ask starts from "no screen".
     func reset() {
         let was = watch.isFound
-        watch.reset(); measureGate.reset(); guardGate.reset(); costMeter.reset()
+        watch.reset(); coverage.reset(); wasPlain = false; measureGate.reset(); guardGate.reset(); costMeter.reset()
         guardRefiner.reset(); keyRefiner.reset(); clothes = nil
         if was { log("\(label): green screen forgotten (nothing uses the mask now).") }
     }
@@ -119,9 +124,11 @@ final class GreenScreenTracker {
 
     // MARK: Person finding as a guard (R67.3)
 
-    /// Whether person finding should run on this frame: every frame without a screen, about 5 a second with one.
+    /// Whether person finding should run on this frame: every frame without a screen, about 5 a second with one that leaves
+    /// some of the room showing, never with one that fills the picture (R67.9).
     func personFindingDue(now: TimeInterval = CFAbsoluteTimeGetCurrent()) -> Bool {
-        guardGate.due(now: now, interval: GreenScreenRules.personFindingInterval(keying: isKeying))
+        guard !isPlain else { return false }
+        return guardGate.due(now: now, interval: GreenScreenRules.personFindingInterval(keying: isKeying))
     }
 
     /// Vision's mask cleaned down to the main person (in place). Used as the guard while keying.
@@ -145,8 +152,19 @@ final class GreenScreenTracker {
         GreenScreenKey.context.render(small, toBitmap: &bytes, rowBytes: w * 4,
                                       bounds: CGRect(x: 0, y: 0, width: w, height: h), format: .BGRA8,
                                       colorSpace: CGColorSpace(name: CGColorSpace.sRGB))
-        let summary = GreenScreenRules.summarize(bgra: bytes, width: w, height: h,
-                                                 personMask: personMask.flatMap(Self.plane(from:)))
+        let person = personMask.flatMap(Self.plane(from:))
+        let summary = GreenScreenRules.summarize(bgra: bytes, width: w, height: h, personMask: person)
+        if watch.isFound {
+            // Going plain takes a look round the person; staying plain only a look at the edges.
+            let full = coverage.fills ? GreenScreenRules.fillsEdges(bgra: bytes, width: w, height: h)
+                : person.map { GreenScreenRules.fillsAround(bgra: bytes, width: w, height: h, personMask: $0) } ?? false
+            if coverage.ingest(full) {
+                guardGate.reset()
+                clothes = nil
+                log(full ? "\(label): the green screen fills the picture; person finding is off."
+                         : "\(label): the green screen no longer fills the picture; person finding helps again.")
+            }
+        }
         switch watch.ingest(summary, now: now) {
         case .found?:
             log("\(label): green screen found; cutting out with it.")
@@ -154,7 +172,7 @@ final class GreenScreenTracker {
             return true
         case .lost?:
             log("\(label): green screen gone; finding the person instead.")
-            keyRefiner.reset(); clothes = nil
+            keyRefiner.reset(); clothes = nil; coverage.reset(); wasPlain = false
             return true
         case nil:
             return false
@@ -197,10 +215,13 @@ final class GreenScreenTracker {
         GreenScreenKey.context.render(alpha, toBitmap: &alphaBytes, rowBytes: mw, bounds: rect, format: .R8, colorSpace: nil)
 
         // 2. United with the guard. Bitmaps and mask buffers both store the top row first.
-        let guardPlane = personGuard.flatMap(Self.plane(from:))
+        // R67.9: a screen that fills the picture is keyed as it is. The frame after it stops waits for a guard the same way.
+        let plain = isPlain || (wasPlain && personGuard == nil)
+        wasPlain = plain
+        let guardPlane = plain ? nil : personGuard.flatMap(Self.plane(from:))
         let keyPlane = GreenScreenRules.Plane(width: mw, height: mh, bytes: alphaBytes)
         if guardIsNew { clothes = guardPlane.map { GreenScreenRules.greenClothes(key: keyPlane, personGuard: $0) } }
-        let combined = GreenScreenRules.combine(key: keyPlane, personGuard: guardPlane,
+        let combined = plain ? keyPlane : GreenScreenRules.combine(key: keyPlane, personGuard: guardPlane,
                                                 clothes: clothes ?? GreenScreenRules.Plane(width: mw, height: mh))
         // No smoothing over time: the key is exact on every frame, and a blend with earlier masks trails behind a moving hand.
         guard let buffer = Self.buffer(from: combined),

@@ -245,6 +245,33 @@ final class GreenScreenRulesTests: XCTestCase {
         XCTAssertEqual(clothes[170, 130], 255, "the shirt")
     }
 
+    // Spec: studio-recording R67.9
+    private func picture(_ f: (Int, Int) -> Bool) -> [UInt8] {   // true: screen green, false: a beige room or a person
+        (0..<(64 * 36)).flatMap { i -> [UInt8] in f(i % 64, i / 64) ? [40, 180, 30, 255] : [150, 180, 200, 255] }
+    }
+    private let sitter = { (x: Int, y: Int) in x >= 22 && x < 42 && y >= 10 }
+
+    func testAScreenThatFillsThePictureIsKnownAndAStripOfRoomIsNot() {
+        let mask = plane(64, 36) { self.sitter($0, $1) ? 255 : 0 }
+        XCTAssertTrue(GreenScreenRules.fillsAround(bgra: picture { !self.sitter($0, $1) }, width: 64, height: 36, personMask: mask))
+        XCTAssertFalse(GreenScreenRules.fillsAround(bgra: picture { x, y in x < 60 && !self.sitter(x, y) }, width: 64, height: 36, personMask: mask))
+        XCTAssertFalse(GreenScreenRules.fillsAround(bgra: picture { _, _ in true }, width: 64, height: 36, personMask: plane(64, 36) { _, _ in 0 }), "nobody found says nothing")
+    }
+
+    func testTheEdgesTellWhenTheRoomShowsAgain() {
+        XCTAssertTrue(GreenScreenRules.fillsEdges(bgra: picture { !self.sitter($0, $1) }, width: 64, height: 36))
+        XCTAssertTrue(GreenScreenRules.fillsEdges(bgra: picture { x, y in y < 28 }, width: 64, height: 36), "arms along the bottom are not the room")
+        XCTAssertFalse(GreenScreenRules.fillsEdges(bgra: picture { x, y in x < 60 && !self.sitter(x, y) }, width: 64, height: 36))
+    }
+
+    func testOneLookNeverChangesTheCoverage() {
+        var c = ScreenCoverage()
+        XCTAssertFalse(c.ingest(true)); XCTAssertFalse(c.fills)
+        XCTAssertTrue(c.ingest(true)); XCTAssertTrue(c.fills)
+        XCTAssertFalse(c.ingest(false)); XCTAssertFalse(c.ingest(true)); XCTAssertFalse(c.ingest(false)); XCTAssertTrue(c.fills)
+        XCTAssertTrue(c.ingest(false)); XCTAssertFalse(c.fills)
+    }
+
     // Spec: studio-recording R67.8
     func testAPauseKeepsTheScreenFound() {
         var watch = GreenScreenWatch.found

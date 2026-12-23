@@ -9,7 +9,8 @@
 //   - which pixels are screen green (`isScreenGreen`) and how much of the background is (`summarize`), measured on a
 //     ~64x36 copy about once a second (`measureInterval`);
 //   - found / lost with hysteresis (`GreenScreenWatch`: about 2 s each way, found >= 0.6, lost <= 0.35);
-//   - how often person finding runs as a guard while keying (`personFindingInterval`, about 5 a second);
+//   - whether the screen fills the picture (`ScreenCoverage`): then the key works alone and person finding does not run;
+//   - how often person finding runs as a guard while keying a screen that does not (`personFindingInterval`, about 5 a second);
 //   - how the key's alpha and the guard's person mask become one mask (`combine`).
 //
 //  The drawing side (Core Image) is `GreenScreenKey` / `GreenScreenTracker`.
@@ -121,6 +122,51 @@ enum GreenScreenRules {
             }
         }
         return Summary(greenFraction: samples == 0 ? 0 : Double(green) / Double(samples), samples: samples)
+    }
+
+    // MARK: Does the screen fill the picture (R67.9)
+
+    /// With somebody found: this share of everything clearly not them must be green. A 5% strip of room fails it.
+    static let fillsAt = 0.97
+    /// With nobody looked for: this share of each of the top, left and right edges must be green.
+    static let edgeFillsAt = 0.8
+
+    /// Everything round the person is screen green. Samples within 2 of the person are left out: Vision's edge is loose
+    /// and a small copy mixes the two there.
+    static func fillsAround(bgra: [UInt8], width: Int, height: Int, personMask: Plane) -> Bool {
+        guard width > 0, height > 0, bgra.count >= width * height * 4, personMask.coverage >= minimumPersonCoverage else { return false }
+        var green = 0, samples = 0
+        for y in 0..<height {
+            for x in 0..<width {
+                var near = false
+                for dy in -2...2 where !near {
+                    for dx in -2...2 where personMask.sample(x: min(max(x + dx, 0), width - 1), y: min(max(y + dy, 0), height - 1), in: width, height) >= 64 {
+                        near = true; break
+                    }
+                }
+                if near { continue }
+                samples += 1
+                let i = (y * width + x) * 4
+                if isScreenGreen(r: bgra[i + 2], g: bgra[i + 1], b: bgra[i]) { green += 1 }
+            }
+        }
+        return samples >= minimumSamples && Double(green) >= Double(samples) * fillsAt
+    }
+
+    /// The top edge, and the left and right edges down to two thirds (below that the person's arms often reach the side).
+    static func fillsEdges(bgra: [UInt8], width: Int, height: Int) -> Bool {
+        guard width > 0, height > 0, bgra.count >= width * height * 4 else { return false }
+        let bandX = max(1, Int((Double(width) * borderBand).rounded())), bandY = max(1, Int((Double(height) * borderBand).rounded()))
+        func green(_ xs: Range<Int>, _ ys: Range<Int>) -> Bool {
+            var n = 0
+            for y in ys { for x in xs {
+                let i = (y * width + x) * 4
+                if isScreenGreen(r: bgra[i + 2], g: bgra[i + 1], b: bgra[i]) { n += 1 }
+            } }
+            return Double(n) >= Double(xs.count * ys.count) * edgeFillsAt
+        }
+        let sides = 0..<max(1, height * 2 / 3)
+        return green(0..<width, 0..<bandY) && green(0..<bandX, sides) && green((width - bandX)..<width, sides)
     }
 
     // MARK: The mask (R67.2, R67.3)
@@ -252,6 +298,25 @@ struct GreenScreenWatch {
 
     /// The camera restarted or its picture went away: forget it all.
     mutating func reset() { isFound = false; since = nil }
+}
+
+/// R67.9: whether a found screen fills the picture. Two looks in a row (about a second apart) decide either way, so one hand
+/// at the edge changes nothing.
+struct ScreenCoverage {
+    private(set) var fills = false
+    private var against = 0
+
+    /// Returns true when the answer changed.
+    mutating func ingest(_ looksFull: Bool) -> Bool {
+        guard looksFull != fills else { against = 0; return false }
+        against += 1
+        guard against >= 2 else { return false }
+        fills = looksFull
+        against = 0
+        return true
+    }
+
+    mutating func reset() { self = ScreenCoverage() }
 }
 
 // MARK: Rate

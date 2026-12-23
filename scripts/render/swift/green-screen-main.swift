@@ -163,6 +163,18 @@ for scene in scenes {
     lines.append("\(scene.name): \(state); key \(String(format: "%.1f", cost)) ms a frame; log: \(log)")
 }
 
+// R67.9: the full screen goes plain, and green clothes are then cut out with it; the partial one keeps its guard.
+for (i, name) in [(0, "screen"), (1, "green-clothes"), (2, "partial")] {
+    let (frame, guardMask) = make(scenes[i])
+    let tracker = GreenScreenTracker(label: "Camera 1", log: { _ in })
+    for t in 0...6 { tracker.observe(frame, personMask: tracker.isPlain ? nil : guardMask, now: Double(t)) }
+    lines.append("plain \(name): \(tracker.isPlain), person finding due: \(tracker.personFindingDue(now: 10))")
+    if let k = tracker.keyed(frame: frame, personGuard: tracker.isPlain ? nil : guardMask, guardIsNew: true),
+       let image = context.createCGImage(CameraEffects.cutout(ci(k.picture), maskBuffer: k.mask).composited(over: checker(full)), from: full) {
+        try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "\(outDir)/green-screen-plain-\(name).png"))
+    }
+}
+
 // The screen going away: found, then 3 s of a plain room: lost, with the line each way; and flicker never toggles it.
 do {
     let green = make(scenes[0]), plain = make(scenes[3])

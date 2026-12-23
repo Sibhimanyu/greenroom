@@ -374,7 +374,7 @@ final class CutoutPublisher: NSObject {
         let wantsMask = lock.withLock { _wantsPersonMask }
         let segmenting = wantsEffect || wantsMask
         let now = CFAbsoluteTimeGetCurrent()
-        // R67.3: with a green screen in use, person finding is only a guard, about 5 a second.
+        // R67.3: with a green screen in use, person finding is only a guard, about 5 a second; off when the screen fills the picture (R67.9).
         let keyingNow = segmenting && greenScreen.isKeying
         let findsPerson = segmenting && (!keyingNow || greenScreen.personFindingDue(now: now))
         var found: CVPixelBuffer?
@@ -411,6 +411,7 @@ final class CutoutPublisher: NSObject {
             }
             // R67.1: about once a second, is there a green screen behind the person?
             greenScreen.observe(frame, personMask: keyingNow ? lastGuard : (refined ?? lastGuard), now: now)
+            if greenScreen.isPlain { lastGuard = nil }   // R67.9: nobody is looked for; an old outline must not come back
             reportGreenScreen(greenScreen.isKeying)
             if greenScreen.isKeying {
                 // R67.2: the key's mask, united with the guard; the person's spill pulled off.

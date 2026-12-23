@@ -59,9 +59,11 @@ pub struct Injector {
     buttons: Vec<Button>,
 }
 
-fn lines(v: f64) -> i32 {
+/// Wheel units for `v` lines. Windows scrolls 3 lines per notch (WHEEL_DELTA) by default, so one line is a third of
+/// a notch; precise wheels accept the fraction.
+pub fn wheel_units(v: f64) -> i32 {
     if v.is_finite() {
-        v.round().clamp(-100.0, 100.0) as i32
+        (v.clamp(-100.0, 100.0) * WHEEL_DELTA as f64 / 3.0).round() as i32
     } else {
         0
     }
@@ -89,8 +91,8 @@ impl Injector {
             "control.scroll" => {
                 let Some(mv) = at() else { return Vec::new() };
                 // The wire: positive dy scrolls down, positive dx right.
-                let vertical = -lines(message["dy"].as_f64().unwrap_or(0.0)) * WHEEL_DELTA;
-                let horizontal = lines(message["dx"].as_f64().unwrap_or(0.0)) * WHEEL_DELTA;
+                let vertical = -wheel_units(message["dy"].as_f64().unwrap_or(0.0));
+                let horizontal = wheel_units(message["dx"].as_f64().unwrap_or(0.0));
                 vec![mv, Action::Wheel { vertical, horizontal }]
             }
             "control.key" => self.key(message),
@@ -238,6 +240,13 @@ pub fn send(actions: &[Action]) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn three_lines_is_one_notch() {
+        assert_eq!(super::wheel_units(3.0), 120);
+        assert_eq!(super::wheel_units(-1.0), -40);
+        assert_eq!(super::wheel_units(f64::NAN), 0);
+    }
+
     use super::*;
     use serde_json::json;
 
@@ -281,7 +290,7 @@ mod tests {
             ]
         );
         let scroll = i.actions(&json!({"type":"control.scroll","x":0.5,"y":0.5,"dx":2.0,"dy":-3.0}));
-        assert_eq!(scroll[1], Action::Wheel { vertical: 360, horizontal: 240 });
+        assert_eq!(scroll[1], Action::Wheel { vertical: 120, horizontal: 80 });
         assert!(i.release_all().is_empty());
     }
 

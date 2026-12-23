@@ -60,6 +60,13 @@ Lab/Agent/helper/build.sh          # pairing-ffi (universal .a + test oracle), h
 Maintainers: `Lab/scripts/package-agent.sh` builds the tarball (`.build/lab-agent/`), `Lab/scripts/release-agent.sh` also prints the
 (unrun) `gh release create` command. `GRLAB_DRY_RUN=1` makes the script print instead of act.
 
+## Windows
+
+The same crate builds `grlab.exe`: a Windows service with named pipes in place of the sockets (`src/win/`, `src/netsh.rs`).
+The session helper is `win-helper/`. Install and protocol notes: PROTOCOL.md section 11. CI:
+`.github/workflows/lab-agent-windows.yml` builds, tests and zips both processors; it does not publish.
+Cross-compile check from a Mac: `cargo clippy --all-targets --target x86_64-pc-windows-gnullvm` with llvm-mingw.
+
 ## Command line
 
 With the service installed, `pair`, `status`, `unpair` and `logs` need `sudo` (the admin socket is root-only); `--user` mode needs none.

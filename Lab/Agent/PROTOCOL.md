@@ -617,6 +617,10 @@ tried in the Mac's order. A Mac the agent never saw on Wi-Fi is not joined to an
 * `off_seconds`: from when the agent saw the problem to when it saw it fixed. Stamp it on the take clock when it arrives.
 * Policy: `keep_network_on = false` in the `config` file of 6.20 turns it off (read every 3 s; no capability then). Default true.
   `grlab config` shows both settings.
+* **Windows** (`src/netsh.rs`): the same watchdog over `netsh`. A disabled Wi-Fi adapter is enabled; "restart" is disable,
+  2 s, enable; the last network is remembered by its profile name (`netsh wlan connect name=<profile>`). With the radio
+  off, the adapter is enabled and a join asked for, with the same backoff. `netsh` output is read in English only, and
+  nothing is changed when it cannot be read.
 
 ## 7. Safety: a host that goes quiet
 
@@ -665,6 +669,12 @@ bytes 9...  payload (must be non-empty: WifiCamWire.parseFrameHeader refuses a b
   them to the helper in arrival order. (The host knows what it sent and when, so it needs no clock conversion for its own file.)
 
 ## 9. Helper IPC (service to session helper, macOS)
+
+**Windows:** the same messages and framing over the named pipe `\\.\pipe\greenroomlab-helper` (development:
+`greenroomlab-helper-<hash of the state dir>`, printed by `grlab run`). Its access list admits SYSTEM and the user signed
+in at the console, and each client's user and session are checked. The service starts `grlab-helper.exe --pipe <name>`
+in that session, one at a time, restarts it if it exits, and ends it at sign-out and when the service stops. `helper.hello.uid`
+is ignored there. `hello.os` is `windows`.
 
 The service listens on a Unix-domain socket (`/var/run/greenroomlab/helper.sock` installed; `<state dir>/helper.sock` in development), mode `0600`,
 handed to the console user; the helper connects and each connection's peer uid is checked. Framing is the same as section 3.
@@ -783,6 +793,19 @@ microseconds since the agent process started. The host maps them onto its take c
 `{"cmd":"unpair","host":"Control room A"}` `{"cmd":"setup.show"}` answered by `{"ok":true,"data":{...}}` or `{"ok":false,"error":"..."}`.
 `status` includes `permissions` when known. `grlab setup` run without root cannot reach the socket, so it asks the helper directly (`GreenroomLabHelper --show-setup`).
 This is not a network interface; the host never uses it.
+
+**Windows:** the named pipe `\\.\pipe\greenroomlab-admin`, open to SYSTEM and elevated administrators only, so run
+`grlab pair|status|unpair` in an administrator PowerShell. `grlab setup` does not ask the Windows helper: there are no
+permissions to grant but the camera and microphone switches in Settings.
+
+### Installing on Windows
+
+`irm https://sibhimanyu.github.io/greenroom/lab/install.ps1 | iex` in an administrator PowerShell (`docs/lab/install.ps1`).
+`grlab install` puts `grlab.exe` and `grlab-helper.exe` in `C:\Program Files\Greenroom Lab` (added to PATH), keeps state in
+`C:\ProgramData\Greenroom Lab` (SYSTEM and Administrators; the key SYSTEM only), creates the auto-start LocalSystem service
+`GreenroomLab` (restarted on failure) and allows TCP 8770 and UDP 5353 in the firewall. `grlab uninstall [--purge]` reverses it.
+Updates (6.11) take `grlab-windows-<x86_64|arm64>-<v>.zip`: the files are staged beside the install folder, a detached copy of
+the old `grlab.exe` (`update-apply`) stops the service, swaps them, starts it and rolls back as above.
 
 ## 12. What the Swift host must do (checklist)
 

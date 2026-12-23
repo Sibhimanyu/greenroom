@@ -10,7 +10,18 @@ import Foundation
 
 enum AccountRules {
     /// The Keychain key (SecretStore) holding this Mac's device token.
-    static let tokenKey = "greenroomDeviceToken"
+    static let tokenKey = key(realTokenKey, origin: QuestionsRules.serviceOrigin)
+    private static let realTokenKey = "greenroomDeviceToken"
+
+    /// Test builds talk to another service, which refuses the real one's token, and a refused token is deleted: with one
+    /// key for both, opening a test build signed the real app out. The real service keeps the plain key.
+    static func key(_ base: String, origin: String) -> String {
+        origin == QuestionsRules.developmentOrigin ? base + ".development" : base
+    }
+
+    /// Said when a session ends signed out on a Mac that was signed in before: nothing goes to the cloud by itself then.
+    static let notUploadedTitle = "This session was not uploaded"
+    static let notUploadedDetail = "You\u{2019}re signed out of Greenroom. The recording is safe on this Mac. Sign in, then choose Save to cloud."
 
     static func url(_ origin: String, _ path: String) -> URL? { URL(string: origin + path) }
 

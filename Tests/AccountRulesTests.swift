@@ -3,6 +3,12 @@ import XCTest
 /// The Greenroom account on this Mac (docs/specs/accounts.md A3 to A7): the device link's wire shapes, who is signed in,
 /// what an ended session sends, and what the shared page reads.
 final class AccountRulesTests: XCTestCase {
+    /// A test build must never read (and so never delete) the real app's sign-in.
+    func testATestBuildKeepsItsOwnSignIn() {
+        XCTAssertEqual(AccountRules.key("greenroomDeviceToken", origin: QuestionsRules.productionOrigin), "greenroomDeviceToken")
+        XCTAssertNotEqual(AccountRules.key("greenroomDeviceToken", origin: QuestionsRules.developmentOrigin), "greenroomDeviceToken")
+    }
+
     private let R = AccountRules.self
     private let dc = String(repeating: "ab12", count: 10)
     private let token = String(repeating: "0f", count: 32)

@@ -963,6 +963,11 @@ final class ShareController: ObservableObject {
         let path = folder.path
         guard autoSaveEnabled, resumed || AccountStore.shared.isSignedIn, SessionMetadata.load(in: folder).deletedFromCloud != true else {
             if resumed { changeAutoQueue { $0.remove(path) } }
+            // Signed out, on a Mac that was signed in: it used to stay here without a word.
+            if autoSaveEnabled, !resumed, !AccountStore.shared.isSignedIn, AccountStore.shared.lastOwner != nil, !Self.videoSizes(in: folder).isEmpty {
+                Self.uploadLog(path, "not uploaded, signed out of Greenroom.")
+                ToastController.show(AccountRules.notUploadedTitle, detail: AccountRules.notUploadedDetail, kind: .failure, dismissAfter: nil)
+            }
             return
         }
         // Whose session this is, taken now: it goes up for this account only (AM2).

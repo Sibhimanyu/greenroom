@@ -37,7 +37,8 @@ final class AccountStore: ObservableObject {
             if let id = owner?.id, id != oldValue?.id { Task { @MainActor in SessionLibrary.shared.accountReady() } }
         }
     }
-    private static let ownerKey = "greenroomAccountOwner"
+    private static let realOwnerKey = "greenroomAccountOwner"
+    private static let ownerKey = AccountRules.key(realOwnerKey, origin: QuestionsRules.serviceOrigin)
     /// The last account this Mac knew, signed out or not: work queued while signed out is still that account's. Forgotten at a new link.
     var lastOwner: AccountRules.Owner? {
         get { UserDefaults.standard.data(forKey: Self.ownerKey).flatMap { try? JSONDecoder().decode(AccountRules.Owner.self, from: $0) } }
@@ -103,7 +104,9 @@ final class AccountStore: ObservableObject {
                 let o = AccountRules.Owner(id: id, email: p.email)
                 lastOwner = o; owner = o
             }
-        case .signedOut: SecretStore.remove(AccountRules.tokenKey); state = .signedOut; accountLeft()
+        case .signedOut:
+            CoordinatorController.sessionLog("Greenroom account: the service refused this Mac's sign-in, so it is signed out.")
+            SecretStore.remove(AccountRules.tokenKey); state = .signedOut; accountLeft()
         case .unknown: break
         }
     }

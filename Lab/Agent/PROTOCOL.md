@@ -599,10 +599,12 @@ sudo sh -c 'echo "resume_after_user_stop = false" >> "/Library/Application Suppo
 ### 6.21 Keeping Wi-Fi on (0.1.6+, capability `network.keepalive`)
 
 The root service (not the helper) looks at Wi-Fi every 3 s with `networksetup`. It enables a disabled Wi-Fi network service,
-turns the radio back on, and, if the Mac has not rejoined by itself after 8 s, asks for the last network it saw this Mac on
-(`-setairportnetwork`, with the password the keychain has; it never prompts), again after 10, 20, 30 and then every 60 s. Newer
-macOS often hides the network's name; then up to three saved networks are tried in the Mac's order. A Mac the agent never saw on
-Wi-Fi is not joined to anything.
+turns the radio back on, and, if the Mac has not rejoined by itself after 8 s, takes turns between two fixes, again after 10, 20,
+30 and then every 60 s. First (0.1.8+) it restarts the Wi-Fi: off, 2 s, on. That is the fix for a Mac disconnected from its network
+by hand ("Disconnect" in Control Center), which macOS does not rejoin by itself and whose name newer macOS hides; after a restart
+macOS joins its saved networks as it does when Wi-Fi is switched back on. Then it asks for the last network it saw this Mac on
+(`-setairportnetwork`, with the password the keychain has; it never prompts); with the name hidden, up to three saved networks are
+tried in the Mac's order. A Mac the agent never saw on Wi-Fi is not joined to anything.
 
 ```json
 <- {"type":"device.notice","kind":"network_restored","detail":"Wi-Fi was turned off; turned back on","off_seconds":12}
@@ -611,7 +613,7 @@ Wi-Fi is not joined to anything.
 * Sent on the control stream right after the `clock.pong` of the first `clock.ping` that arrives once the network is back, so
   it cannot vanish into a connection that died. Up to 10 wait; they are not kept across an agent restart.
 * `kind`: `network_restored`. Ignore kinds you do not know. `detail` is a sentence: that one, `Wi-Fi was disabled in Network
-  settings; enabled again`, or `Wi-Fi lost its network; connected again` (only after 10 s or more).
+  settings; enabled again`, or `Wi-Fi left its network; connected again` (only after 10 s or more; `lost` before 0.1.8).
 * `off_seconds`: from when the agent saw the problem to when it saw it fixed. Stamp it on the take clock when it arrives.
 * Policy: `keep_network_on = false` in the `config` file of 6.20 turns it off (read every 3 s; no capability then). Default true.
   `grlab config` shows both settings.

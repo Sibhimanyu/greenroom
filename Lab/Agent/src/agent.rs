@@ -719,6 +719,10 @@ async fn network_loop(shared: Arc<Shared>, keeper: NetworkKeeper, mut stop: watc
                 Ok(Err(why)) => log(format!("network: {why}")),
                 _ => {}
             }
+            if matches!(action, network::Action::PowerOff(_)) {
+                // Give the radio a moment to go down before it is switched back on.
+                tokio::time::sleep(Duration::from_secs(2)).await;
+            }
         }
         if let Some(restored) = step.restored {
             log(format!("network: {} after {} s", restored.detail, restored.off_seconds));

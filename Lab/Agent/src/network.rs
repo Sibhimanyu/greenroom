@@ -42,6 +42,10 @@ pub struct WifiState {
 pub enum Action {
     EnableService(String),
     PowerOn(String),
+    /// Off, then on again by the next action. macOS will not rejoin a network the person disconnected from by hand,
+    /// and newer versions hide every network's name, so a fresh start of the Wi-Fi is the one rejoin that always works:
+    /// macOS then joins its saved networks by itself, as it does when Wi-Fi is switched back on.
+    PowerOff(String),
     Join { device: String, ssid: String },
 }
 
@@ -51,6 +55,7 @@ impl Action {
         let args: Vec<&str> = match self {
             Action::EnableService(service) => vec!["-setnetworkserviceenabled", service, "on"],
             Action::PowerOn(device) => vec!["-setairportpower", device, "on"],
+            Action::PowerOff(device) => vec!["-setairportpower", device, "off"],
             Action::Join { device, ssid } => vec!["-setairportnetwork", device, ssid],
         };
         (NETWORKSETUP, args.into_iter().map(str::to_string).collect())
@@ -87,7 +92,7 @@ impl Outage {
         } else if self.powered_off {
             "Wi-Fi was turned off; turned back on"
         } else if off_seconds >= NOTICE_AFTER_S {
-            "Wi-Fi lost its network; connected again"
+            "Wi-Fi left its network; connected again"
         } else {
             return None;
         };
@@ -142,16 +147,20 @@ impl Watchdog {
             }
             let due = *o.next_join.get_or_insert(now + JOIN_GRACE_S);
             if now >= due {
+                // Turns alternate: restart the Wi-Fi first (it works without a name), then ask for a saved network.
                 let candidates: Vec<&String> = match &self.last_ssid {
                     Some(ssid) => vec![ssid],
                     None => s.preferred.iter().take(PREFERRED_TRIED).collect(),
                 };
-                if !candidates.is_empty() {
-                    let ssid = candidates[o.joins % candidates.len()].clone();
+                if o.joins % 2 == 0 || candidates.is_empty() {
+                    step.actions.push(Action::PowerOff(s.device.clone()));
+                    step.actions.push(Action::PowerOn(s.device.clone()));
+                } else {
+                    let ssid = candidates[(o.joins / 2) % candidates.len()].clone();
                     step.actions.push(Action::Join { device: s.device.clone(), ssid });
-                    o.next_join = Some(now + JOIN_BACKOFF_S[o.joins.min(JOIN_BACKOFF_S.len() - 1)]);
-                    o.joins += 1;
                 }
+                o.next_join = Some(now + JOIN_BACKOFF_S[o.joins.min(JOIN_BACKOFF_S.len() - 1)]);
+                o.joins += 1;
             }
         }
         step
@@ -349,7 +358,24 @@ mod tests {
         w.step(0, &up(), true);
         let asked: Vec<u64> = (1..200).filter(|t| !w.step(*t, &unjoined(), true).actions.is_empty()).collect();
         assert_eq!(asked, [9, 19, 39, 69, 129, 189]);
-        assert_eq!(w.step(250, &unjoined(), true).actions, [join("Lab")]);
+        assert_eq!(w.step(250, &unjoined(), true).actions, restart(), "turns alternate: restart, then join");
+        assert_eq!(w.step(310, &unjoined(), true).actions, [join("Lab")]);
+    }
+
+    fn restart() -> [Action; 2] {
+        [Action::PowerOff("en0".into()), Action::PowerOn("en0".into())]
+    }
+
+    #[test]
+    fn disconnected_by_hand_the_wifi_is_restarted_first() {
+        // "Disconnect" in Control Center: Wi-Fi stays on, no network, and macOS will not rejoin by itself.
+        let mut w = Watchdog::default();
+        w.step(0, &WifiState { ssid: None, ..up() }, true);
+        assert_eq!(w.step(3, &unjoined(), true), Step::default(), "macOS gets a moment first");
+        assert_eq!(w.step(11, &unjoined(), true).actions, restart());
+        let back = w.step(17, &WifiState { ssid: None, ..up() }, true).restored.unwrap();
+        // 14 s after it went: long enough to tell the observer.
+        assert!(back.detail.contains("left its network") && back.off_seconds == 14);
     }
 
     #[test]
@@ -358,7 +384,8 @@ mod tests {
         w.step(0, &WifiState { ssid: None, ..up() }, true);
         let lost = WifiState { preferred: ["a", "b", "c", "d"].map(String::from).to_vec(), ..unjoined() };
         let asked: Vec<Action> = (1..100).flat_map(|t| w.step(t, &lost, true).actions).collect();
-        assert_eq!(asked, [join("a"), join("b"), join("c"), join("a")]);
+        let r = restart();
+        assert_eq!(asked, [r[0].clone(), r[1].clone(), join("a"), r[0].clone(), r[1].clone(), join("b")]);
     }
 
     #[test]

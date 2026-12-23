@@ -38,7 +38,8 @@ struct LabPrepareSheet: View {
                         ForEach(store.presets) { Text($0.name).tag($0.id) }
                     }
                     .disabled(running)
-                    ForEach(LabPresetRules.checklist(preset.preset)) { line in
+                    let machines = ids.map(actions.platform)
+                    ForEach(LabPresetRules.checklist(preset.preset).filter { LabPlatformCopy.showsPresetLine($0.id, for: machines) }) { line in
                         HStack(spacing: 8) {
                             Image(systemName: line.on ? "checkmark.circle.fill" : "circle")
                                 .foregroundStyle(line.on ? AnyShapeStyle(Brand.green) : AnyShapeStyle(.tertiary))

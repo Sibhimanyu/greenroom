@@ -671,11 +671,13 @@ bytes 9...  payload (must be non-empty: WifiCamWire.parseFrameHeader refuses a b
 
 ## 9. Helper IPC (service to session helper, macOS)
 
-**Windows:** the same messages and framing over the named pipe `\\.\pipe\greenroomlab-helper` (development:
-`greenroomlab-helper-<hash of the state dir>`, printed by `grlab run`). Its access list admits SYSTEM and the user signed
-in at the console, and each client's user and session are checked. The service starts `grlab-helper.exe --pipe <name>`
-in that session, one at a time, restarts it if it exits, and ends it at sign-out and when the service stops. `helper.hello.uid`
-is ignored there. `hello.os` is `windows`.
+**Windows:** the Windows helper (`win-helper/`) implements this too, with the same framing, messages and media frames,
+over the named pipe `\\.\pipe\greenroomlab-helper` (development: `greenroomlab-helper-<hash of the state dir>`, printed by
+`grlab run`). The pipe's access list admits SYSTEM and the user signed in at the console, and each client's user and
+session are checked. The service starts `grlab-helper.exe --pipe <name>` in that session, one at a time, restarts it if it
+exits, and ends it at sign-out and when the service stops. `helper.hello.uid` is its Windows session id (the service does
+not use it), `resume_after_user_stop` has no effect there (Windows has no "Stop Sharing" button), and `hello.os` is
+`windows`.
 
 The service listens on a Unix-domain socket (`/var/run/greenroomlab/helper.sock` installed; `<state dir>/helper.sock` in development), mode `0600`,
 handed to the console user; the helper connects and each connection's peer uid is checked. Framing is the same as section 3.

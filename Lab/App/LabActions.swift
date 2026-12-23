@@ -81,8 +81,12 @@ final class LabActions: ObservableObject {
     }
 
     /// Where one machine's shared menu items (LabMachineMenus) go.
+    /// What a machine runs and can do, for the prepare sheet's checklist and the sheets' words.
+    func platform(_ id: String) -> (family: LabOSFamily, capabilities: LabCapabilities) { (hub.family(for: id), hub.capabilities(for: id)) }
+
     func target(_ id: String) -> LabCommandTarget {
-        LabCommandTarget(blocked: { [weak self] in self?.blockReason($0, on: [id]) }, send: { [weak self] in self?.send($0, on: [id]) })
+        LabCommandTarget(blocked: { [weak self] in self?.blockReason($0, on: [id]) }, send: { [weak self] in self?.send($0, on: [id]) },
+                         hidden: { [weak self] in self?.hub.hides($0, on: id) ?? false })
     }
 
     /// A menu item or a bar button. Restart, Shut down, Log out and Force quit ask first (`LabConfirmRules`).
@@ -123,7 +127,7 @@ final class LabActions: ObservableObject {
                 if case .typeText(let text) = command, let tile = self.fleet.tile(id) { result = await self.fleet.typeText(text, on: tile) }
                 else { result = await self.hub.run(command, on: id) }
                 if result.ok { self.succeeded(command, on: id, result) }
-                let missing = self.hub.statuses[id]?.permissions.map(SetupRules.missing) ?? []
+                let missing = self.hub.missingPermissions(for: id)
                 if !result.ok, let p = LabAskRules.permission(refusing: command, code: result.code, missing: missing) {
                     offers.append(LabToast.Ask(machineID: id, machine: self.name(id), permission: p))
                 }

@@ -38,6 +38,15 @@ Windows allows. Nothing about the macOS agent, the host app's Mac behaviour, Gre
 * Release: CI builds `grlab-windows-x86_64-<v>.zip` and `grlab-windows-arm64-<v>.zip` (both exes + sha256). Publishing
   stays a manual step with its own go-ahead.
 
+## The host app
+
+`Lab/App/LabPlatformCopy.swift` holds everything that depends on the tester's OS: only camera and microphone can be off
+on a PC, "PC sound", the Windows key chords, the one-time "⌘ works as Ctrl on this PC", and menus that show only what
+`helper.controls` advertises (a Mac keeps every item, faded).
+
+`agent.update` is the same for every OS: its `url` and `sha256` are the **macOS** archive's. The Windows agent must take
+only `version` from it and fetch its own zip and `.sha256`.
+
 ## Not in the first build
 
 Linux. Gaze on Windows is the same host-side camera path, so it should work but is untested. The set-up window is a

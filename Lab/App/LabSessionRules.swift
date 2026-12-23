@@ -14,6 +14,8 @@ struct LabSessionDevice: Codable, Equatable, Identifiable {
     /// What the observer calls this tester ("Tester 1" by default): on the tile and in the recording. nil in a session
     /// made before labels existed.
     var label: String? = nil
+    /// What it ran when the session was made ("macOS", "Windows"), for the player's words. nil: an older session, a Mac.
+    var os: String? = nil
 }
 
 /// The recording options (`lab-session.json`).
@@ -120,7 +122,8 @@ enum LabSessionRules {
         for id in draft.deviceIDs {
             guard let d = byID[id] else { continue }
             picked.append(LabSessionDevice(id: id, name: d.name,
-                                           label: LabDeviceViewRules.testerLabel(typed: draft.testerLabels[id], index: picked.count)))
+                                           label: LabDeviceViewRules.testerLabel(typed: draft.testerLabels[id], index: picked.count),
+                                           os: d.os))
         }
         return LabSessionFile(name: SessionFolders.sanitizedClassName(draft.name), createdAt: created,
                               devices: picked,

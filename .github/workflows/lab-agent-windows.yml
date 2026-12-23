@@ -76,7 +76,13 @@ jobs:
           if (([Environment]::GetEnvironmentVariable('Path', 'Machine') -split ';') -notcontains "$env:ProgramFiles\Greenroom Lab") { throw "not on PATH" }
           netsh advfirewall firewall show rule name="Greenroom Lab agent"
           if ($LASTEXITCODE) { throw "no firewall rule" }
-          icacls "$env:ProgramData\Greenroom Lab" "$env:ProgramData\Greenroom Lab\identity-key.pem"
+          # The data folder is closed to ordinary users, and the key to everyone but SYSTEM (administrators too).
+          $acl = icacls "$env:ProgramData\Greenroom Lab" | Out-String
+          Write-Host $acl
+          if ($acl -match 'Users|Everyone') { throw "ordinary users can reach the data folder" }
+          $read = $false
+          try { Get-Content "$env:ProgramData\Greenroom Lab\identity-key.pem" -ErrorAction Stop | Out-Null; $read = $true } catch { Write-Host "the key is not readable: $($_.Exception.Message)" }
+          if ($read) { throw "an administrator can read the private key" }
       - name: Smoke (pair with the service)
         run: cargo test --test binary -- --ignored
       - name: Smoke (upgrade in place, then uninstall)

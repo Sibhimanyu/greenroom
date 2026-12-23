@@ -1133,13 +1133,20 @@ final class SessionRecorder: StageFrameSink, StageLayerSink, StageOverlayFreeSin
     }
 
     /// A chat message went on the overlay (or came off), or a reaction arrived that could be shown. `age`: seconds it had
-    /// already been up (a message from before the take, R133), so it replays as old as it was. Any queue.
-    func noteOverlayEvent(_ entry: ProgramLayoutEntry, age: Double = 0) {
+    /// already been up (a message from before the take, R133), so it replays as old as it was. `picture`: the chat picture
+    /// the entry names, written into the take's chat folder first (R149.8). Any queue.
+    func noteOverlayEvent(_ entry: ProgramLayoutEntry, age: Double = 0, picture: OverlayPicture? = nil) {
         guard let t = positionNow() else { return }
         var e = entry
         e.t = t - age
         queue.async { [weak self] in
             guard let self, let url = self.layoutURL, let line = ProgramLayoutStore.jsonLine(e) else { return }
+            if let picture, OverlayRules.isPictureFileName(picture.name) {
+                // A picture that cannot be written leaves the file row on playback.
+                let folder = TakeFiles.chatFolder(for: url)
+                try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                try? picture.data.write(to: folder.appendingPathComponent(picture.name), options: .atomic)
+            }
             self.layoutTimeline?.entries.append(e)
             ProgramLayoutStore.append(line, for: url)
         }

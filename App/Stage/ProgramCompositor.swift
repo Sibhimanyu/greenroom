@@ -252,7 +252,8 @@ final class ProgramCompositor: StageFrameSource, StageFrameSink, StageLayerSourc
     func noteReaction(_ reaction: OverlayReaction) {
         lock.lock()
         overlayReactions.append(reaction)
-        if overlayReactions.count > 40 { overlayReactions.removeFirst(overlayReactions.count - 40) }
+        let keep = RisingReactionRules.history
+        if overlayReactions.count > keep { overlayReactions.removeFirst(overlayReactions.count - keep) }
         lock.unlock()
     }
 

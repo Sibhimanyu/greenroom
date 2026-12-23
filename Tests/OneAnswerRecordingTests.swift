@@ -221,12 +221,12 @@ final class OneAnswerRecordingTests: XCTestCase {
     // Spec: studio-recording R115.4
     func testRecordModeCountsNoChatOrReactionsForTheTiles() {
         var saved = OverlaySettings()
-        saved.chatOn = true
+        saved.savedChatOn = true
         saved.reactionsChosen = true
         let record = RecordModeRules.overlays(saved, mode: .record)
-        XCTAssertFalse(record.chatOn)
+        XCTAssertNil(record.effective(regions: OverlayRegions(chat: .zero)).chatLook)
         XCTAssertFalse(record.reactionsOn)
         let meeting = RecordModeRules.overlays(saved, mode: .meeting)
-        XCTAssertTrue(meeting.chatOn)
+        XCTAssertNotNil(meeting.effective(regions: OverlayRegions(chat: .zero)).chatLook)
     }
 }

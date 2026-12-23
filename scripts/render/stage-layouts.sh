@@ -15,7 +15,7 @@ enum StageFrame { static let ink = (red: 16.0 / 255, green: 24.0 / 255, blue: 40
 SWIFT
 render stage-layouts-render stage-layouts-main.swift "$STAGE/Stubs.swift" \
   App/Stage/StageLayoutRules.swift App/Stage/RecordLayoutRules.swift App/Stage/RecordArrangementRules.swift App/Stage/RecordCameraRules.swift \
-  App/Stage/ShotDrawing.swift App/Stage/OverlayDrawing.swift App/Stage/OverlayRules.swift App/Stage/DirectorRules.swift App/Stage/ShotDesign.swift \
+  App/Stage/ShotDrawing.swift App/Stage/OverlayDrawing.swift App/Stage/ChatPictures.swift App/Stage/OverlayRules.swift App/Stage/DirectorRules.swift App/Stage/ShotDesign.swift \
   App/Stage/ShotStandard.swift App/Layout/UnitRect.swift App/Stage/I420Conversion.swift App/Stage/MeSceneRules.swift \
   App/Stage/CameraShapeRules.swift App/Stage/CameraShapeDrawing.swift App/Stage/CameraEffects.swift App/Stage/MainPersonSelector.swift App/Stage/CameraBackgroundChoice.swift \
   App/Stage/PictureFitRules.swift App/Stage/PictureKit.swift \

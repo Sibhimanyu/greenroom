@@ -27,7 +27,7 @@ struct Room: Equatable {
     var hidden: Set<UInt32> = []
     var corner: Corner = DirectorRules.defaultCorner
     var widthFraction: Double = DirectorRules.defaultWidthFraction
-    /// R133: NOT the switches. The meeting has a chat (and reactions), so a scene's Chat or Reactions box resolves; what
+    /// R133: NOT the switches. The meeting has a chat (and reactions), so a scene's Chat box resolves; what
     /// shows is `OverlaySettings.effective(regions:)`.
     var chatOn = false
     var reactionsOn = false

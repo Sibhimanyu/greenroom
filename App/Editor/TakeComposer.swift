@@ -54,7 +54,7 @@ final class TakeComposer: @unchecked Sendable, TakeFrameDrawing {
         self.wantsMask = wanted
         self.scenes = LayerSceneIndex(events: source.document.events)
         self.presence = MeetingPresence(events: source.plan.meeting ? source.document.events : [])
-        self.overlays = OverlayBurnIn.make(timeline: source.timeline, edits: source.removed)?.painter()
+        self.overlays = OverlayBurnIn.make(timeline: source.timeline, edits: source.removed, take: source.take)?.painter()
         if source.plan.meeting {
             let layouts = source.timeline.entries.filter { $0.layout != nil }.map(\.t)
             let edits = arrangement.edits.edits.flatMap { [$0.start, $0.end] }.filter { $0 < LayerEdit.untilTheEnd }

@@ -479,12 +479,6 @@ final class RecordingPanelController {
             self.refresh()
         }
         a.askAgain = { [weak self] in self?.coordinator?.askRecordPermissionAgain(); self?.refresh() }
-        a.setChat = { [weak self] on in
-            guard let self, let c = self.coordinator else { return }
-            let hasBox = c.directorState.shot.design.boxes.contains { $0.role == .chat }
-            c.overlaySettings = c.overlaySettings.settingLiveComments(on, sceneHasChatBox: hasBox)   // R143
-            self.refresh()
-        }
         a.setReactions = { [weak self] on in self?.coordinator?.overlaySettings.reactionsChosen = on; self?.refresh() }
         a.setFades = { [weak self] on in self?.coordinator?.setDirectorFades(on); self?.refresh() }
         a.setHidden = { [weak self] id, hidden in self?.coordinator?.setHiddenFromEveryone(id, hidden); self?.refresh() }

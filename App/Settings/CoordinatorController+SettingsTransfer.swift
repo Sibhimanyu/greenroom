@@ -87,8 +87,8 @@ extension CoordinatorController {
         // app); the connected account never does - each Mac connects its own.
         if let value = transfer.youtubeClientSecret { youtubeClientSecret = value }
         if let value = transfer.speakerTileShortcutEnabled { speakerTileShortcutEnabled = value }   // import-only, not published, so not bound
-        if let value = transfer.overlayChatStyle { overlaySettings.chatOn = OverlaySettings.migratedChatOn(savedStyle: value) }
-        if let value = OverlaySettings.migratedReactions(saved: transfer.overlayReactions, chatOn: overlaySettings.chatOn) {
+        if let value = transfer.overlayChatStyle { overlaySettings.savedChatOn = OverlaySettings.migratedChatOn(savedStyle: value) }
+        if let value = OverlaySettings.migratedReactions(saved: transfer.overlayReactions, chatOn: overlaySettings.savedChatOn) {
             overlaySettings.reactionsChosen = value   // R44.6: an old export with no value followed the chat
         }
         if let value = transfer.shotDesigns { importShotDesigns(value) }   // R75.2: this Mac keeps its scene order

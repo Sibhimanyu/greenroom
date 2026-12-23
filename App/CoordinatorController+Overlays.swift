@@ -38,17 +38,56 @@ extension CoordinatorController {
     }
 
     /// A new chat message. Only what was sent to everyone goes on (R21.2); it goes straight onto the recording's
-    /// chat overlay, nothing waits for anyone. The program keeps the list whatever the style, so switching the chat
-    /// on mid-take shows the last minute.
+    /// chat overlay, nothing waits for anyone. The program keeps the list whatever the scene, so a Chat box added
+    /// mid-take shows what was said.
     func noteOverlayChat(_ message: ChatMessage) {
-        guard let text = OverlayRules.admit(content: message.content, isPrivate: message.isPrivateForRecording) else {
+        guard let admitted = OverlayRules.admitted(content: message.content, isPrivate: message.isPrivateForRecording) else {
             let why = ChatIntakeRules.rejection(content: message.content, isPrivate: message.isPrivateForRecording) ?? "not admitted"
             log("Chat not on the overlay (\(why)): id \(message.id), sender \(message.senderUserID), \(message.content.count) characters.")
             return
         }
-        log("Chat on the overlay: id \(message.id), sender \(message.senderUserID), \(text.count) characters.")
-        overlayChat.append(OverlayMessage(id: message.id, sender: message.senderName, text: text,
-                                          arrival: ProcessInfo.processInfo.systemUptime))
+        log("Chat on the overlay: id \(message.id), sender \(message.senderUserID), \(admitted.text.count) characters.")
+        appendToOverlayChat(OverlayMessage(id: message.id, sender: message.senderName, text: admitted.text,
+                                           arrival: ProcessInfo.processInfo.systemUptime, links: admitted.links))
+    }
+
+    /// R149.5, R149.6: files sent to everyone. A file goes on as a row; a picture takes its place once the file is here and
+    /// read. Called with the whole list on every change of it. Logs ids and sizes only, never a file's name.
+    func noteOverlayFiles(_ messages: [ChatMessage]) {
+        for message in messages {
+            guard let attachment = message.attachment else { continue }
+            if !overlayFilesShown.contains(message.id) {
+                guard ChatIntakeRules.showsFile(isPrivate: message.isPrivateForRecording, isOutgoing: message.isOutgoing,
+                                                finished: attachment.finishedFile != nil || attachment.state == .sent) else { continue }
+                overlayFilesShown.insert(message.id)
+                log("File on the chat overlay: id \(message.id), sender \(message.senderUserID), \(attachment.sizeBytes) bytes.")
+                appendToOverlayChat(OverlayMessage(id: message.id, sender: message.senderName, text: "",
+                                                   arrival: ProcessInfo.processInfo.systemUptime,
+                                                   file: OverlayRules.fileName(attachment.name)))
+            }
+            guard attachment.isImage, !message.isPrivateForRecording, let url = attachment.finishedFile,
+                  overlayPicturesAsked.insert(message.id).inserted else { continue }
+            let id = message.id
+            ChatPictures.queue.async { [weak self] in
+                let picture = ChatPictures.make(from: url, id: id)
+                DispatchQueue.main.async { MainActor.assumeIsolated { self?.showOverlayPicture(picture, on: id) } }
+            }
+        }
+    }
+
+    private func showOverlayPicture(_ picture: OverlayPicture?, on id: String) {
+        // Gone when the meeting ended or newer messages pushed it off the list.
+        guard let i = overlayChat.firstIndex(where: { $0.id == id }), overlayChat[i].file != nil else { return }
+        guard let picture else { log("Chat picture not readable: id \(id)."); return }
+        log("Chat picture on the overlay: id \(id), \(Int(picture.pixels.width)) by \(Int(picture.pixels.height)).")
+        overlayChat[i].picture = picture
+        program?.setChat(overlayChat)
+        guard let recorder, recorder.isRecording, recorder.overlaysSeparate, loggedChatShown.contains(id) else { return }
+        recorder.noteOverlayEvent(ProgramLayoutEntry(t: 0, picture: picture.name, pictureFor: id), picture: picture)
+    }
+
+    private func appendToOverlayChat(_ message: OverlayMessage) {
+        overlayChat.append(message)
         overlayChat = Array(overlayChat.suffix(OverlayRules.feedHistory))
         pushChatToProgram()
     }
@@ -59,8 +98,7 @@ extension CoordinatorController {
         let events = OverlayPlaybackRules.takeStartChatEvents(messages: overlayChat, now: ProcessInfo.processInfo.systemUptime,
                                                               shown: &loggedChatShown)
         for e in events {
-            recorder.noteOverlayEvent(ProgramLayoutEntry(t: 0, chatShown: e.message.id, sender: e.message.sender,
-                                                         text: e.message.text), age: e.age)
+            recorder.noteOverlayEvent(.chat(e.message), age: e.age, picture: e.message.picture)
         }
     }
 
@@ -68,9 +106,10 @@ extension CoordinatorController {
     /// reactions all go, so nothing of the old meeting can be drawn on the next recording.
     func resetOverlaysForMeeting() {
         overlayChat = []
-        overlaySettings.liveCommentsWithChatBox = false   // R143: this meeting's answer only
         chatForwarded = 0
         loggedChatShown = []
+        overlayFilesShown = []
+        overlayPicturesAsked = []
         program?.clearOverlays()
     }
 
@@ -79,12 +118,12 @@ extension CoordinatorController {
         // R63.6: each message that went on the overlay is kept in the take's timeline with its words.
         let events = OverlayPlaybackRules.chatEvents(messages: overlayChat, shown: &loggedChatShown)
         guard let recorder, recorder.isRecording, recorder.overlaysSeparate else { return }
-        for m in events { recorder.noteOverlayEvent(ProgramLayoutEntry(t: 0, chatShown: m.id, sender: m.sender, text: m.text)) }
+        for m in events { recorder.noteOverlayEvent(.chat(m), picture: m.picture) }
     }
 
     /// R30.6: what the Studio button and the Bar say while chat or reactions are on the recording.
     var overlayIndicator: OverlayIndicator.Line? {
-        // R133: the scene on air counts too: its Chat or Reactions box shows with the switch off.
+        // R149.1: chat is on the recording when the scene on air has a Chat box.
         OverlayIndicator.line(settings: RecordModeRules.overlays(overlaySettings, mode: sessionMode)
             .effective(in: directorState.shot.design))
     }
@@ -99,6 +138,6 @@ extension CoordinatorController {
         if old.timelineFields != overlaySettings.timelineFields {
             recorder?.noteLayerEvent("overlays", overlaySettings.timelineFields.mapValues { LayerValue.string($0) })
         }
-        log("Overlays: chat \(overlaySettings.chatOn ? "on" : "off"), reactions \(overlaySettings.reactionsOn ? "on" : "off").")
+        log("Overlays: reactions \(overlaySettings.reactionsOn ? "on" : "off").")
     }
 }

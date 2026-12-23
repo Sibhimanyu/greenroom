@@ -78,7 +78,7 @@ enum ShotRole: String, Codable, CaseIterable, Equatable {
     var isRecordPiece: Bool { self == .mainCamera || self == .secondCamera }
 
     /// The roles the scene editor offers.
-    static var editable: [ShotRole] { allCases.filter { !$0.isRecordPiece } }
+    static var editable: [ShotRole] { allCases.filter { !$0.isRecordPiece && $0 != .reactions } }
 
     /// R139: a box of this role already shows you, so the scene's Everyone box leaves you out.
     var showsYou: Bool { self == .myCamera || self == .mainCamera || self == .secondCamera || self == .myScreen }
@@ -240,10 +240,14 @@ extension ShotDesign {
         let boxes = try c.decode([ShotBox].self, forKey: .boxes)
         let raw = try c.decode([RawBoxRole].self, forKey: .boxes).map(\.role)
         self.init(id: try c.decode(String.self, forKey: .id), name: try c.decode(String.self, forKey: .name),
-                  boxes: Self.migratedBoxes(boxes, rawRoles: raw),
+                  boxes: Self.withoutReactions(Self.migratedBoxes(boxes, rawRoles: raw)),
                   background: try c.decodeIfPresent(ShotBackground.self, forKey: .background) ?? ShotBackground(),
                   locked: try c.decodeIfPresent(Bool.self, forKey: .locked) ?? false)
     }
+
+    /// R149.9: there is no Reactions box any more. A saved one is left out as the scene loads; nothing else moves, and a
+    /// scene left with no box stays a scene (it draws Me). The role stays, so older takes and older builds still read it.
+    static func withoutReactions(_ boxes: [ShotBox]) -> [ShotBox] { boxes.filter { $0.role != .reactions } }
 
     /// R49.2: the two camera roles became one "My camera". Main camera boxes become it; second-camera boxes are
     /// removed, except that a design with only second-camera boxes keeps its first one as My camera. Only one My
@@ -265,14 +269,14 @@ extension ShotDesign {
     }
 }
 
-// MARK: Chat and reactions in a scene (R133)
+// MARK: Chat and reactions in a scene (R149)
 
 extension OverlaySettings {
-    /// What this scene puts on the recording: its boxes and the switches, by the one rule (`effective(regions:)`). For the
+    /// What this scene puts on the recording: its Chat box and the Reactions switch, by the one rule (`effective(regions:)`). For the
     /// words and marks that say so; the drawing has the resolved rectangles.
     func effective(in design: ShotDesign) -> OverlaySettings {
         func box(_ role: ShotRole) -> CGRect? { design.boxes.contains { $0.role == role } ? .zero : nil }
-        return effective(regions: OverlayRegions(chat: box(.chat), reactions: box(.reactions)))
+        return effective(regions: OverlayRegions(chat: box(.chat)))
     }
 }
 
@@ -342,6 +346,8 @@ struct ShotLibrary: Equatable {
         self.saved = saved.filter { !ShotBuiltIns.removedIDs.contains($0.id) }.map { d in
             var d = d
             if let old = Self.legacyBuiltInNames[d.id], d.name == old, let now = ShotBuiltIns.design(d.id)?.name { d.name = now }
+            // R149.9: no Reactions box.
+            d.boxes = ShotDesign.withoutReactions(d.boxes)
             // R48.3: a scene saved with its own colours, radii or borders comes out standard.
             return ShotStandard.normalized(d)
         }
@@ -592,11 +598,13 @@ enum ShotDesignRules {
         }
     }
 
-    /// R33: where the shot's Chat and Reactions boxes are (program space); nil for a side with no box showing, so the overlay
-    /// sits in its corner of the picture as before.
-    static func overlayRegions(_ shot: Shot, _ s: DirectorSources) -> (chat: CGRect?, reactions: CGRect?) {
+    /// R33, R149.2: where the shot's Chat box is (program space) and whether the other boxes drawing now lie under it.
+    static func overlayRegions(_ shot: Shot, _ s: DirectorSources) -> OverlayRegions {
         let r = resolve(shot, s)
-        return (r.boxes.last { $0.role == .chat }?.rect, r.boxes.last { $0.role == .reactions }?.rect)
+        let chat = r.boxes.last { $0.role == .chat }?.rect
+        let others = r.boxes.filter { !$0.role.isOverlay }.map(\.rect)
+        return OverlayRegions(chat: chat, reactions: r.boxes.last { $0.role == .reactions }?.rect,
+                              chatSeeThrough: chat.map { ChatLookRules.seeThrough(chat: $0, under: others) } ?? false)
     }
 
     // MARK: Telling two shots apart (R32.2)

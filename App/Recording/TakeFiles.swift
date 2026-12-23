@@ -55,6 +55,9 @@ enum TakeFiles {
     /// Folders beside the take: the layers (`Take layers/`) and the voices (`Take voices/`).
     static let layersFolderSuffix = " layers"
     static let voicesFolderSuffix = " voices"
+    /// The pictures the chat shows (`Take chat/`, studio-recording R149.8). Not with the layers: removing the editing files
+    /// keeps the chat.
+    static let chatFolderSuffix = " chat"
     /// The saved versions of the edit: `<take>.versions/` (`TakeVersionStore`).
     static let versionsFolderSuffix = ".versions"
 
@@ -69,6 +72,7 @@ enum TakeFiles {
     static func layersFolder(for take: URL) -> URL { companionFolder(take, suffix: layersFolderSuffix) }
     static func voicesFolder(for take: URL) -> URL { companionFolder(take, suffix: voicesFolderSuffix) }
     static func versionsFolder(for take: URL) -> URL { companionFolder(take, suffix: versionsFolderSuffix) }
+    static func chatFolder(for take: URL) -> URL { companionFolder(take, suffix: chatFolderSuffix) }
     static func isLayersFolder(name: String) -> Bool { name.hasSuffix(layersFolderSuffix) }
 
     private static func companionFolder(_ take: URL, suffix: String) -> URL {
@@ -81,12 +85,12 @@ enum TakeFiles {
                                                    .questionsJSON, .questionsLines, .layoutJSON, .layoutLines]
 
     static func recordingLeftovers(of take: URL) -> [URL] {
-        [voicesFolder(for: take), layersFolder(for: take)] + writtenWhileRecording.map { url($0, for: take) }
+        [voicesFolder(for: take), layersFolder(for: take), chatFolder(for: take)] + writtenWhileRecording.map { url($0, for: take) }
     }
 
-    /// Everything that belongs to the take apart from its MP4: the two folders, then every sidecar.
+    /// Everything that belongs to the take apart from its MP4: the folders, then every sidecar.
     static func owned(by take: URL) -> [URL] {
-        [voicesFolder(for: take), layersFolder(for: take), versionsFolder(for: take)] + Sidecar.allCases.map { url($0, for: take) }
+        [voicesFolder(for: take), layersFolder(for: take), versionsFolder(for: take), chatFolder(for: take)] + Sidecar.allCases.map { url($0, for: take) }
     }
 }
 

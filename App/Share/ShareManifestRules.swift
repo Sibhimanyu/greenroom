@@ -152,7 +152,9 @@ enum ShareIncludeRules {
         if name.contains(TakeFilesNames.unreadable), name.hasSuffix(".json") { return .skip("damaged edit, kept aside") }
         if name.hasSuffix(".partial") || name.hasSuffix(".tmp") || name.hasSuffix(".part") { return .skip("unfinished") }
         let lower = name.lowercased()
-        if lower.contains(".chat.") && !options.includeChat { return .skip("chat") }
+        // R149.8: a take's chat pictures go only with the chat.
+        if (lower.contains(".chat.") || parts.dropLast().contains { $0.hasSuffix(TakeFilesNames.chatFolderSuffix) }),
+           !options.includeChat { return .skip("chat") }
         if lower.contains(".questions.") && !options.includeQuestions { return .skip("questions") }
         return .include
     }
@@ -161,6 +163,7 @@ enum ShareIncludeRules {
     enum TakeFilesNames {
         static let marker = "take-in-progress.json"
         static let pendingClips = "pending-clips.json"
+        static let chatFolderSuffix = " chat"
         /// `DraftAside.mark`.
         static let unreadable = ".unreadable-"
     }

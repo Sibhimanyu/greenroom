@@ -65,16 +65,30 @@ struct ProgramLayoutSnapshot: Codable, Equatable {
     /// R148 (additive, absent in earlier files and with one camera: nil): how the two cameras sit in the camera picture
     /// (`CameraArrangement` raw word).
     var cameraArrangement: String? = nil
+    /// R149.2 (additive, absent in earlier files: nil): how the scene's Chat box draws (`ChatLook` raw word).
+    var chatLook: String? = nil
+    /// R149.9 (additive, absent in earlier files: nil): how reactions move. Every entry of a take made since R149 has it.
+    var reactionMotion: String? = nil
+
+    static let risingMotion = "anywhere"
 
     var regions: OverlayRegions {
         OverlayRegions(chat: chatRegion.map(Self.rect), reactions: reactionsRegion.map(Self.rect))
     }
     var settings: OverlaySettings {
         var s = OverlaySettings()
-        let before = chatPanel == nil && chatStays == true
-        s.chatPanel = chatPanel ?? before
-        s.chatOn = chatOn && !before
         s.reactionsChosen = reactionsOn
+        if chatLook != nil || reactionMotion != nil {
+            s.chatLook = chatLook.flatMap(ChatLook.init)
+            s.chatTicker = s.chatLook == .seeThrough && chatRegion.map { ChatLookRules.isTicker(boxHeight: CGFloat($0.height)) } == true
+            s.reactionsRise = reactionMotion == Self.risingMotion
+        } else {
+            // R149.10: a take from before R149 draws as it did: the panel, the comment column, the right-hand side.
+            let before = chatPanel == nil && chatStays == true
+            s.chatLook = (chatPanel ?? before) ? .solid : nil
+            s.comments = chatOn && !before
+            s.reactionsRise = false
+        }
         return s
     }
     private static func rect(_ r: LayerRect) -> CGRect { CGRect(x: r.x, y: r.y, width: r.width, height: r.height) }
@@ -95,6 +109,40 @@ struct ProgramLayoutEntry: Codable, Equatable {
     /// A Zoom reaction that arrived while Reactions were on (`ReactionLogEntry.id`, who, which emoji).
     var reaction: String?
     var glyph: String?
+    /// R149.6 (additive): the shown message is a file with this name (`text` repeats it, for older builds).
+    var file: String? = nil
+    /// R149.7 (additive): the shortened links inside `text`.
+    var links: [String]? = nil
+    /// R149.8 (additive): a picture's file name in the take's chat folder; on the entry that shows the message, or on a later
+    /// one with `pictureFor`.
+    var picture: String? = nil
+    var pictureFor: String? = nil
+
+    /// The entry that says this message went on the recording.
+    static func chat(_ m: OverlayMessage) -> ProgramLayoutEntry {
+        ProgramLayoutEntry(t: 0, chatShown: m.id, sender: m.sender, text: m.file ?? m.text, file: m.file,
+                           links: m.links.isEmpty ? nil : m.links, picture: m.picture?.name)
+    }
+}
+
+/// One message's time on the recording, as the take's timeline tells it.
+struct ChatShownWindow: Equatable {
+    var id: String
+    var sender: String
+    var text: String
+    var shown: Double
+    var hidden: Double?
+    var links: [String] = []
+    var file: String?
+    var picture: String?
+    /// From when the picture was there.
+    var pictureAt: Double = 0
+
+    /// As the overlay draws it at `t`; a picture that is missing leaves the file row (R149.8).
+    func message(at t: Double, pictures: [String: OverlayPicture]) -> OverlayMessage {
+        OverlayMessage(id: id, sender: sender, text: file == nil ? text : "", arrival: shown, links: links, file: file,
+                       picture: pictureAt <= t ? picture.flatMap { pictures[$0] } : nil)
+    }
 }
 
 struct ProgramLayoutTimeline: Codable, Equatable {
@@ -110,18 +158,25 @@ struct ProgramLayoutTimeline: Codable, Equatable {
         return (layouts.last { $0.t <= t } ?? layouts.first)?.layout
     }
 
-    /// When each message went on the overlay, with who sent it and the words.
+    /// When each message went on the overlay, with who sent it, the words and its picture.
     /// An old take's `chatHidden` ends that message's window (`hidden`).
-    func chatWindows() -> [(id: String, sender: String, text: String, shown: Double, hidden: Double?)] {
-        var out: [(id: String, sender: String, text: String, shown: Double, hidden: Double?)] = []
+    func chatWindows() -> [ChatShownWindow] {
+        var out: [ChatShownWindow] = []
+        var at: [String: Int] = [:]
         for e in entries {
-            if let id = e.chatShown, !out.contains(where: { $0.id == id }) {
-                out.append((id, e.sender ?? "", e.text ?? "", e.t, nil))
+            if let id = e.chatShown, at[id] == nil {
+                at[id] = out.count
+                out.append(ChatShownWindow(id: id, sender: e.sender ?? "", text: e.text ?? "", shown: e.t, links: e.links ?? [],
+                                           file: e.file, picture: e.picture, pictureAt: e.t))
             }
-            if let id = e.chatHidden, let i = out.firstIndex(where: { $0.id == id }), out[i].hidden == nil { out[i].hidden = e.t }
+            if let id = e.pictureFor, let i = at[id], out[i].picture == nil { out[i].picture = e.picture; out[i].pictureAt = e.t }
+            if let id = e.chatHidden, let i = at[id], out[i].hidden == nil { out[i].hidden = e.t }
         }
         return out
     }
+
+    /// The names of the pictures the take's chat draws.
+    var pictureNames: Set<String> { Set(entries.compactMap(\.picture).filter(OverlayRules.isPictureFileName)) }
 
     /// Adds a layout entry only when it differs from the one in force (a change of nothing is not an event).
     mutating func noteLayout(_ snapshot: ProgramLayoutSnapshot, at t: Double) -> ProgramLayoutEntry? {
@@ -137,15 +192,15 @@ struct ProgramLayoutTimeline: Codable, Equatable {
 enum OverlayPlaybackRules {
     /// The overlay as the program would have drawn it at `t`, from the take's own timeline, leaving out what was removed
     /// (R63.4). Nil when nothing is on at `t`.
-    static func frame(at t: Double, timeline: ProgramLayoutTimeline, edits: TimelineEdits)
+    static func frame(at t: Double, timeline: ProgramLayoutTimeline, edits: TimelineEdits, pictures: [String: OverlayPicture] = [:])
         -> (frame: OverlayFrame, regions: OverlayRegions)? {
         guard let layout = timeline.layout(at: t) else { return nil }
         let settings = layout.settings
         guard !settings.isOff else { return nil }
         var messages: [OverlayMessage] = []
-        if settings.chatOn || settings.chatPanel {
+        if settings.showsChat {
             for w in timeline.chatWindows() where w.shown <= t && !edits.hidesChat(w.id) && !(w.hidden.map { $0 <= t } ?? false) {
-                messages.append(OverlayMessage(id: w.id, sender: w.sender, text: w.text, arrival: w.shown))
+                messages.append(w.message(at: t, pictures: pictures))
             }
             messages.sort { $0.arrival < $1.arrival }
             messages = Array(messages.suffix(40))
@@ -156,7 +211,7 @@ enum OverlayPlaybackRules {
                 guard let id = e.reaction, e.t <= t, !edits.hidesReaction(id) else { return nil }
                 return OverlayReaction(id: id, sender: e.sender ?? "", glyph: e.glyph ?? "", arrival: e.t)
             }
-            shown = Array(shown.suffix(40))
+            shown = Array(shown.suffix(RisingReactionRules.history))
         }
         let frame = OverlayFrame(settings: settings, messages: messages, reactions: shown, now: t)
         guard OverlayRules.hasContent(frame) else { return nil }
@@ -167,13 +222,13 @@ enum OverlayPlaybackRules {
     /// `chatWindows()` compares each message with all the ones before it), which is fine for a player asking now and then but
     /// was a growing cost per picture when a save asks for every frame of a long take with a busy chat. Here the layouts,
     /// the chat windows and the reactions are put in order once, and a frame finds its place by bisection and reads at most
-    /// 40 of each. A timeline whose entries are not in time order (nothing writes one) falls back to `frame` itself.
+    /// 40 messages and `RisingReactionRules.history` reactions. A timeline whose entries are not in time order (nothing writes one) falls back to `frame` itself.
     struct Prepared {
         let timeline: ProgramLayoutTimeline
         private let ordered: Bool
         private let layoutTimes: [Double]
         private let layouts: [ProgramLayoutSnapshot]
-        private let windows: [(id: String, sender: String, text: String, shown: Double, hidden: Double?)]
+        private let windows: [ChatShownWindow]
         private let windowTimes: [Double]
         private let reactions: [OverlayReaction]
         private let reactionTimes: [Double]
@@ -208,19 +263,20 @@ enum OverlayPlaybackRules {
             return lo
         }
 
-        func frame(at t: Double, edits: TimelineEdits) -> (frame: OverlayFrame, regions: OverlayRegions)? {
-            guard ordered else { return OverlayPlaybackRules.frame(at: t, timeline: timeline, edits: edits) }
+        func frame(at t: Double, edits: TimelineEdits, pictures: [String: OverlayPicture] = [:])
+            -> (frame: OverlayFrame, regions: OverlayRegions)? {
+            guard ordered else { return OverlayPlaybackRules.frame(at: t, timeline: timeline, edits: edits, pictures: pictures) }
             let upTo = Self.count(layoutTimes, through: t)
             guard let layout = upTo > 0 ? layouts[upTo - 1] : layouts.first else { return nil }
             let settings = layout.settings
             guard !settings.isOff else { return nil }
             var messages: [OverlayMessage] = []
-            if settings.chatOn || settings.chatPanel {
+            if settings.showsChat {
                 var i = Self.count(windowTimes, through: t) - 1
                 while i >= 0, messages.count < 40 {
                     let w = windows[i]
                     if !edits.hidesChat(w.id) && !(w.hidden.map { $0 <= t } ?? false) {
-                        messages.append(OverlayMessage(id: w.id, sender: w.sender, text: w.text, arrival: w.shown))
+                        messages.append(w.message(at: t, pictures: pictures))
                     }
                     i -= 1
                 }
@@ -229,7 +285,7 @@ enum OverlayPlaybackRules {
             var shown: [OverlayReaction] = []
             if settings.reactionsOn {
                 var i = Self.count(reactionTimes, through: t) - 1
-                while i >= 0, shown.count < 40 {
+                while i >= 0, shown.count < RisingReactionRules.history {
                     if !edits.hidesReaction(reactions[i].id) { shown.append(reactions[i]) }
                     i -= 1
                 }

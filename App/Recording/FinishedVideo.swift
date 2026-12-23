@@ -198,7 +198,7 @@ struct FinishedVideo {
         for (index, url) in segmentURLs.enumerated() {
             let burnIn: OverlayBurnIn?
             if let removals, url == segmentURLs.first {
-                burnIn = OverlayBurnIn.make(timeline: TakeFolder.layout(of: url), edits: removals)
+                burnIn = OverlayBurnIn.make(timeline: TakeFolder.layout(of: url), edits: removals, take: url)
             } else {
                 burnIn = of(url).overlays
             }

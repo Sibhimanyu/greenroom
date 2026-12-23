@@ -18,6 +18,7 @@ enum ShotBoxRules {
         var boxes: [Box]
         var chatRegion: CGRect?
         var reactionsRegion: CGRect?
+        var chatSeeThrough = false
     }
 
     static func result(shot: Shot, sources: DirectorSources) -> Result {
@@ -29,7 +30,7 @@ enum ShotBoxRules {
                        border: box.border, fit: box.fit.rawValue, nameChip: box.nameChip, cast: shot.cast.person(for: box.role))
         }
         let regions = ShotDesignRules.overlayRegions(shot, sources)
-        return Result(boxes: boxes, chatRegion: regions.chat, reactionsRegion: regions.reactions)
+        return Result(boxes: boxes, chatRegion: regions.chat, reactionsRegion: regions.reactions, chatSeeThrough: regions.chatSeeThrough)
     }
 
     static func boxes(shot: Shot, sources: DirectorSources) -> [Box] { result(shot: shot, sources: sources).boxes }

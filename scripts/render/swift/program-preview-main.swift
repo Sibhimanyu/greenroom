@@ -87,7 +87,7 @@ func config(_ shape: RecordingCameraShape, shot: Shot = shareCamera, two: Bool =
     c.ownerName = "Ms Rao"
     c.demoOverlays = demo
     c.sharer = shot == .myStage ? nil : SpeakerDwell.owner   // I am sharing
-    if chat { c.overlays.chatOn = true; c.overlays.reactionsChosen = true }
+    if chat { c.overlays.reactionsChosen = true }
     return c
 }
 let cases: [Case] = [

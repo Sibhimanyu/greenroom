@@ -1791,7 +1791,7 @@ final class CoordinatorController: ObservableObject {
         }
         shotLibrary = SceneLibraryStore.load(from: defaults)
         let savedChatOn = OverlaySettings.migratedChatOn(savedStyle: SavedSettings.overlayChatStyle.load(from: defaults))
-        overlaySettings = OverlaySettings(chatOn: savedChatOn,
+        overlaySettings = OverlaySettings(savedChatOn: savedChatOn,
                                           reactionsChosen: OverlaySettings.migratedReactions(saved: SavedSettings.overlayReactions.load(from: defaults),
                                                                                              chatOn: savedChatOn))
         // ON by default: the point of the built-in browser is that the
@@ -2730,6 +2730,9 @@ final class CoordinatorController: ObservableObject {
     var chatForwarded = 0
     /// R63.6: the overlay messages already kept in the take's layout timeline; a new meeting clears them.
     var loggedChatShown = Set<String>()
+    /// R149.5, R149.6: the file messages already on the recording's chat, and those whose picture has been asked for.
+    var overlayFilesShown = Set<String>()
+    var overlayPicturesAsked = Set<String>()
 
     /// Records the composited picture (screen + webcam bubble/cutout) with
     /// SessionRecorder - the same picture the meeting gets, so what's
@@ -3310,10 +3313,11 @@ final class CoordinatorController: ObservableObject {
 
     /// Hands a new chat message to the recording, which stamps its position in the take.
     private func forwardChat(_ messages: [ChatMessage]) {
+        noteOverlayFiles(messages)   // every message: a file's state changes long after it arrived
         let fresh = ChatIntakeRules.newRange(total: messages.count, forwarded: chatForwarded)
         chatForwarded = messages.count
         for message in messages[fresh] {
-            noteOverlayChat(message)
+            if !message.isFile { noteOverlayChat(message) }
             SessionLibrary.shared.publicChat(id: message.id, from: message.isOutgoing ? "You" : message.senderName, text: message.content, at: message.timestamp, isPrivate: message.isPrivateForRecording)
             guard let recorder, recorder.isRecording, recorder.recordsChat else { continue }
             recorder.appendChat(ChatLogEntry(

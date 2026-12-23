@@ -45,6 +45,10 @@ enum ChatIntakeRules {
         return start..<max(start, total)
     }
 
+    /// R149.6: whether a file goes on the recording's chat now: to everyone only; yours once it has been sent (a send
+    /// that fails reaches nobody), another's as soon as it is offered.
+    static func showsFile(isPrivate: Bool, isOutgoing: Bool, finished: Bool) -> Bool { !isPrivate && (!isOutgoing || finished) }
+
     /// One log line for a received chat: ids, kinds and sizes only, never the words (privacy).
     static func receiptLine(id: String, isPrivate: Bool, fromMe: Bool, repeated: Bool, length: Int) -> String {
         "Chat in: id \(id.isEmpty ? "empty" : id), \(isPrivate ? "private" : "to everyone"), \(fromMe ? "from me" : "from others"), \(length) characters\(repeated ? ", dropped as a repeat" : "")."

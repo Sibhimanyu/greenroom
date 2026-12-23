@@ -58,8 +58,10 @@ let reactions = [
 ]
 
 func frame(chat: Bool, reactionsOn on: Bool = true, messages m: [OverlayMessage], reactions r: [OverlayReaction] = []) -> OverlayFrame {
-    OverlayFrame(settings: OverlaySettings(chatOn: chat, reactionsChosen: on), messages: m, reactions: r, now: now)
+    OverlayFrame(settings: OverlaySettings(reactionsChosen: on, comments: chat, reactionsRise: false), messages: m, reactions: r, now: now)
 }
+
+// (a) to (g): takes from before R149 (R149.10), drawn as they were. (h) onwards: R149.
 
 // (a) the chat alone (R44.6: reactions switched off): the comment column holds only the comments.
 save(drawing.applyOverlays(to: base(scale: 1), frame(chat: true, reactionsOn: false, messages: chat), scale: 1), scale: 1, "a-chat-only")
@@ -80,7 +82,7 @@ let incoming = [message("L3", "Ana Ruiz", "Thank you!", age: 0.18)]
 save(drawing.applyOverlays(to: base(scale: 1), frame(chat: true, messages: live + incoming, reactions: liveReactions), scale: 1), scale: 1, "b-live-comments")
 // the same column a moment later, at rest.
 let restNow = now + 0.6
-save(drawing.applyOverlays(to: base(scale: 1), OverlayFrame(settings: OverlaySettings(chatOn: true, reactionsChosen: true),
+save(drawing.applyOverlays(to: base(scale: 1), OverlayFrame(settings: OverlaySettings(reactionsChosen: true, comments: true, reactionsRise: false),
                                                               messages: live + incoming, reactions: liveReactions, now: restNow), scale: 1), scale: 1, "b2-live-comments-at-rest")
 
 // (c) reactions only (the chat is off): they float up the right side (R52).
@@ -102,8 +104,9 @@ save(drawing.applyOverlays(to: base(scale: 1), frame(chat: true, messages: live 
 let ink = CIImage(color: CIColor(red: 16.0 / 255, green: 24.0 / 255, blue: 40.0 / 255))
 func panel(_ box: CGRect, _ m: [OverlayMessage], comments: Bool = false, scale: CGFloat = 1, _ name: String) {
     var f = OverlayFrame(settings: OverlaySettings(), messages: m, now: now)
-    f.settings.chatPanel = true
-    f.settings.chatOn = comments
+    f.settings.chatLook = .solid
+    f.settings.comments = comments
+    f.settings.reactionsRise = false
     let canvas = ink.cropped(to: CGRect(x: 0, y: 0, width: 1920 * scale, height: 1080 * scale))
     let photo = CIImage(color: CIColor(red: 0.62, green: 0.52, blue: 0.42)).cropped(to: CGRect(x: 90 * scale, y: 240 * scale, width: 1060 * scale, height: 596 * scale))
     save(OverlayDrawing().apply(to: photo.composited(over: canvas), f, scale: scale, regions: OverlayRegions(chat: box, reactions: nil)), scale: scale, name)
@@ -115,3 +118,69 @@ panel(CGRect(x: 90, y: 760, width: 1060, height: 270), Array(chat.prefix(2)), "g
 panel(tall, [], "g3-chat-panel-empty")
 panel(tall, talk, scale: tile, "g4-chat-panel-tile")
 panel(tall, Array(chat.prefix(3)) + live, comments: true, "g5-chat-panel-and-live-comments")
+
+// MARK: R149. Everything below is generated sample content: flat shapes and made-up words, no camera, no person.
+
+/// A sample photo written as a PNG and read back the way a received one is (`ChatPictures.make`).
+func samplePhoto(_ id: String, width: Int, height: Int) -> OverlayPicture {
+    let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0, space: sRGB,
+                            bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+    let w = CGFloat(width), h = CGFloat(height)
+    context.setFillColor(CGColor(red: 0.55, green: 0.75, blue: 0.92, alpha: 1)); context.fill(CGRect(x: 0, y: 0, width: w, height: h))
+    context.setFillColor(CGColor(red: 0.98, green: 0.82, blue: 0.35, alpha: 1)); context.fillEllipse(in: CGRect(x: w * 0.7, y: h * 0.62, width: h * 0.25, height: h * 0.25))
+    context.setFillColor(CGColor(red: 0.36, green: 0.55, blue: 0.38, alpha: 1))
+    context.move(to: .zero); context.addLine(to: CGPoint(x: w * 0.35, y: h * 0.65)); context.addLine(to: CGPoint(x: w * 0.7, y: 0)); context.fillPath()
+    context.setFillColor(CGColor(red: 0.27, green: 0.42, blue: 0.33, alpha: 1))
+    context.move(to: CGPoint(x: w * 0.4, y: 0)); context.addLine(to: CGPoint(x: w * 0.75, y: h * 0.45)); context.addLine(to: CGPoint(x: w, y: 0)); context.fillPath()
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent("overlays-sample-\(id).png")
+    try! NSBitmapImageRep(cgImage: context.makeImage()!).representation(using: .png, properties: [:])!.write(to: url)
+    defer { try? FileManager.default.removeItem(at: url) }
+    return ChatPictures.make(from: url, id: id)!
+}
+
+func said(_ id: String, _ who: String, _ text: String, age: TimeInterval) -> OverlayMessage {
+    let a = OverlayRules.admitted(content: text, isPrivate: false)!
+    return OverlayMessage(id: id, sender: who, text: a.text, arrival: now - age, links: a.links)
+}
+func sent(_ id: String, _ who: String, _ file: String, _ picture: OverlayPicture? = nil, age: TimeInterval) -> OverlayMessage {
+    OverlayMessage(id: id, sender: who, text: "", arrival: now - age, file: OverlayRules.fileName(file), picture: picture)
+}
+
+let photo = samplePhoto("p1", width: 1600, height: 1000)
+let rich = [
+    said("n1", "Ana Ruiz", "Good morning everyone", age: 60),
+    said("n2", "Ben Okafor", "Here is the worksheet for today", age: 50),
+    sent("n3", "Ben Okafor", "Geometry worksheet with the worked examples, week 4 (final).pdf", age: 48),
+    said("n4", "Cy Tran", "My drawing of the triangle", age: 30),
+    sent("n5", "Cy Tran", "drawing.png", photo, age: 28),
+    said("n6", "Dara Quinn", "This explains it well https://www.example.com/lessons/geometry/angles-in-a-triangle?session=12", age: 9),
+    said("n7", "Ana Ruiz", "Got it, thanks", age: 3),
+]
+
+/// A shared-screen stand-in: a light page with bars.
+func screen() -> CIImage {
+    func block(_ white: CGFloat, _ r: CGRect) -> CIImage { CIImage(color: CIColor(red: white, green: white, blue: white)).cropped(to: r) }
+    var out = block(0.93, CGRect(x: 0, y: 0, width: 1920, height: 1080))
+    out = block(0.25, CGRect(x: 160, y: 880, width: 820, height: 60)).composited(over: out)
+    for i in 0..<8 { out = block(0.66, CGRect(x: 160, y: CGFloat(780 - i * 82), width: CGFloat(1500 - (i % 3) * 230), height: 28)).composited(over: out) }
+    return out
+}
+
+func look(_ name: String, box: CGRect, seeThrough: Bool, _ m: [OverlayMessage], reactions r: [OverlayReaction] = [], on base: CIImage) {
+    let regions = OverlayRegions(chat: box, chatSeeThrough: seeThrough)
+    let f = OverlayFrame(settings: OverlaySettings(reactionsChosen: !r.isEmpty), messages: m, reactions: r, now: now).effective(regions: regions)
+    save(OverlayDrawing().apply(to: base, f, scale: 1, regions: regions), scale: 1, name)
+}
+
+let beside = CIImage(color: CIColor(red: 0.62, green: 0.52, blue: 0.42)).cropped(to: CGRect(x: 90, y: 240, width: 1060, height: 596))
+    .composited(over: ink.cropped(to: CGRect(x: 0, y: 0, width: 1920, height: 1080)))
+look("h-solid-panel-photo-file-link", box: CGRect(x: 1240, y: 60, width: 590, height: 960), seeThrough: false, rich, on: beside)
+look("h2-solid-panel-small", box: CGRect(x: 1240, y: 60, width: 590, height: 420), seeThrough: false, Array(rich.prefix(5)), on: beside)
+look("i-see-through-tall", box: CGRect(x: 0, y: 0, width: 760, height: 1080), seeThrough: true, rich, on: screen())
+look("j-see-through-medium", box: CGRect(x: 1220, y: 500, width: 640, height: 500), seeThrough: true, rich, on: screen())
+look("j2-see-through-narrow", box: CGRect(x: 1600, y: 300, width: 300, height: 700), seeThrough: true, rich, on: screen())
+look("k-ticker", box: CGRect(x: 60, y: 760, width: 900, height: 280), seeThrough: true,
+     [said("t1", "Ana Ruiz", "An older message, already fading", age: 7.4), said("t2", "Ben Okafor", "See https://example.com/a", age: 1)], on: screen())
+let spread = ["\u{1F44F}", "\u{2764}\u{FE0F}", "\u{1F389}", "\u{1F44D}", "\u{1F602}", "\u{1F62E}"]
+look("l-reactions-everywhere", box: .zero, seeThrough: false, [],
+     reactions: (0..<12).map { reaction("s\($0)", "Ana Ruiz", spread[$0 % spread.count], age: 0.3 + Double($0) * 0.24) }, on: screen())

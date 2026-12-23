@@ -16,11 +16,14 @@ extension ProgramLayoutSnapshot {
         // Every shot, built-in or designed, records the boxes the program draws (`ShotBoxRules`, R64.1).
         let made = ShotBoxRules.result(shot: shot, sources: sources)
         let boxes = made.boxes, chat = made.chatRegion, reactions = made.reactionsRegion
-        let shown = settings.effective(regions: OverlayRegions(chat: chat, reactions: reactions))   // R133, R143
-        return ProgramLayoutSnapshot(shot: shot.label, cameraShape: "\(cameraShape)", chatOn: shown.chatOn,
+        let shown = settings.effective(regions: OverlayRegions(chat: chat, reactions: reactions, chatSeeThrough: made.chatSeeThrough))
+        // R149.10: `chatLook` and `reactionMotion` are what a reader goes by. `chatOn` for a see-through box is for an older
+        // build, which then shows the comments inside the box.
+        return ProgramLayoutSnapshot(shot: shot.label, cameraShape: "\(cameraShape)", chatOn: shown.chatLook == .seeThrough,
                                      reactionsOn: shown.reactionsOn, chatRegion: chat.map(LayerRect.init),
                                      reactionsRegion: reactions.map(LayerRect.init), boxes: boxes, look: look, lookImage: lookImage,
                                      backgroundKind: backgroundKind, backgroundColour: backgroundColour,
-                                     chatPanel: shown.chatPanel ? true : nil, cameraArrangement: cameraArrangement)
+                                     chatPanel: shown.chatPanel ? true : nil, cameraArrangement: cameraArrangement,
+                                     chatLook: shown.chatLook?.rawValue, reactionMotion: ProgramLayoutSnapshot.risingMotion)
     }
 }

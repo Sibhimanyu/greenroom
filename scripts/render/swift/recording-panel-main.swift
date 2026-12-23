@@ -136,7 +136,7 @@ func saveFloating(_ st: RecordingPanelState, dark: Bool, height: CGFloat? = nil,
 
 func withChat(_ st: RecordingPanelState) -> RecordingPanelState {
     var st = st
-    st.overlays = OverlaySettings(chatOn: true, reactionsChosen: true)
+    st.overlays = OverlaySettings( reactionsChosen: true)
     return st
 }
 
@@ -219,4 +219,4 @@ func saveGear(_ overlays: OverlaySettings, dark: Bool, _ name: String) {
     let probe = NSHostingView(rootView: content)
     render(content, size: NSSize(width: 300, height: ceil(probe.fittingSize.height)), dark: dark, name)
 }
-saveGear(OverlaySettings(chatOn: true, reactionsChosen: nil), dark: true, "gear-popover-dark")
+saveGear(OverlaySettings( reactionsChosen: nil), dark: true, "gear-popover-dark")

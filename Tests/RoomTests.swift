@@ -47,7 +47,7 @@ final class RoomTests: XCTestCase {
     // Spec: studio-recording R115.4
     func testChatAndReactionsAreNotOnInRecordMode() {
         var saved = OverlaySettings()
-        saved.chatOn = true
+        saved.savedChatOn = true
         saved.reactionsChosen = true
         let zoom = FakeZoom()
         let record = RoomRules.make(zoom, facts { $0.mode = .record; $0.overlaySettings = saved })

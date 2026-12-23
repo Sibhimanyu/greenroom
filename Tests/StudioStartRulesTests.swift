@@ -36,23 +36,16 @@ final class StudioStartRulesTests: XCTestCase {
         XCTAssertFalse(line.lowercased().contains("class"))
     }
 
-    // Spec: studio-recording R44.6 (R24.8 was one switch for both; now two)
-    func testChatAndReactionsAreTwoIndependentSwitches() {
-        XCTAssertFalse(RecordLiteRules.chatOn(OverlaySettings()))
-        XCTAssertTrue(RecordLiteRules.chatOn(OverlaySettings(chatOn: true)))
-        XCTAssertFalse(RecordLiteRules.chatOn(OverlaySettings(chatOn: false, reactionsChosen: true)), "reactions alone are not chat")
-        let chat = RecordLiteRules.settingChat(true, from: OverlaySettings())
-        XCTAssertTrue(chat.chatOn)
-        XCTAssertFalse(chat.reactionsOn, "turning chat on does not turn reactions on")
-        let reactions = RecordLiteRules.settingReactions(true, from: chat)
-        XCTAssertTrue(reactions.reactionsOn)
-        XCTAssertTrue(reactions.chatOn, "reactions on leaves the chat as it was")
-        let chatOff = RecordLiteRules.settingChat(false, from: reactions)
-        XCTAssertFalse(chatOff.chatOn)
-        XCTAssertTrue(chatOff.reactionsOn, "chat off leaves reactions on")
-        let reactionsOff = RecordLiteRules.settingReactions(false, from: reactions)
-        XCTAssertFalse(reactionsOff.reactionsOn)
-        XCTAssertTrue(reactionsOff.chatOn, "reactions off leaves the chat on")
+    // Spec: studio-recording R149.1 (no chat switch; reactions are the only one)
+    func testReactionsAreASwitchAndTheSavedChatKeyIsLeftAlone() {
+        for saved in [false, true] {
+            let on = RecordLiteRules.settingReactions(true, from: OverlaySettings(savedChatOn: saved))
+            XCTAssertTrue(on.reactionsOn)
+            XCTAssertEqual(on.savedChatOn, saved)
+            let off = RecordLiteRules.settingReactions(false, from: on)
+            XCTAssertFalse(off.reactionsOn)
+            XCTAssertEqual(off.savedChatStyle, saved ? "liveComments" : "off")
+        }
     }
 
     // R24.7: the pop-out's one line and the tile.

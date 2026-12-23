@@ -52,7 +52,7 @@ SWIFT
   App/Stage/StageLayout.swift \
   App/Stage/StageRenderer.swift \
   App/Stage/ShotDrawing.swift \
-  App/Stage/OverlayDrawing.swift \
+  App/Stage/OverlayDrawing.swift App/Stage/ChatPictures.swift \
   App/Stage/OverlayRules.swift \
   App/Stage/DirectorRules.swift \
   App/Stage/ShotDesign.swift \

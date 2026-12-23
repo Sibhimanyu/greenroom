@@ -52,6 +52,17 @@ struct ChatAttachment: Equatable {
     var name: String
     var sizeBytes: Int
     var state: ChatAttachmentState
+    /// The file you chose to send, so the recording can show your own picture (studio-recording R149.5).
+    var localCopy: URL? = nil
+
+    /// The file on this Mac, once it has gone or come in full.
+    var finishedFile: URL? {
+        switch state {
+        case .saved(let url): return url
+        case .sent: return localCopy
+        default: return nil
+        }
+    }
 
     /// Only what AppKit can actually draw a thumbnail of. Anything else is
     /// shown as a file row, which is honest rather than a broken image well.
@@ -145,6 +156,8 @@ final class ZoomChatBridge: NSObject, ObservableObject {
     /// Receivers held until the teacher accepts. The SDK gives one object per
     /// offered file and it is the only handle to that transfer.
     private var pendingReceivers: [String: ZoomSDKFileReceiver] = [:]
+    /// The files being sent, by name, until Zoom reports the send and it has a message.
+    private var pendingSends: [String: [URL]] = [:]
 
     var fileTransferEnabled: Bool { controller?.isFileTransferEnabled() ?? false }
     var maxFileBytes: UInt64 { controller?.getMaxTransferFileSizeBytes() ?? 0 }
@@ -176,6 +189,7 @@ final class ZoomChatBridge: NSObject, ObservableObject {
         messages.removeAll()
         Task { @MainActor in ParticipantAvatarStore.shared.reset() }
         pendingReceivers.removeAll()
+        pendingSends.removeAll()
         lastError = nil
         composer.clear()
     }
@@ -242,8 +256,10 @@ final class ZoomChatBridge: NSObject, ObservableObject {
             return
         }
         lastError = nil
+        pendingSends[url.lastPathComponent, default: []].append(url)
         let result = controller.transferFile(toAll: url.path)
         if result != ZoomSDKError_Success {
+            _ = pendingSends[url.lastPathComponent]?.popLast()
             lastError = "Couldn't send \(url.lastPathComponent)."
         }
     }
@@ -377,6 +393,7 @@ extension ZoomChatBridge: ZoomSDKMeetingChatControllerDelegate {
     func onFileSendStart(_ sender: ZoomSDKFileSender) {
         let info = sender.transferInfo
         guard !ChatIntakeRules.isRepeat(id: info.messageId, known: messages.lazy.map(\.id)) else { return }
+        let sent = pendingSends[info.fileName]?.isEmpty == false ? pendingSends[info.fileName]?.removeFirst() : nil
         messages.append(ChatMessage(
             id: info.messageId,
             senderName: "You",
@@ -385,7 +402,7 @@ extension ZoomChatBridge: ZoomSDKMeetingChatControllerDelegate {
             timestamp: Date(timeIntervalSince1970: TimeInterval(info.timeStamp)),
             attachment: ChatAttachment(name: info.fileName,
                                        sizeBytes: Int(info.fileSizeBytes),
-                                       state: .sending(0)),
+                                       state: .sending(0), localCopy: sent),
             privateTo: info.isSendToAll ? nil : "one person",
             senderUserID: mySelfUserID()
         ))

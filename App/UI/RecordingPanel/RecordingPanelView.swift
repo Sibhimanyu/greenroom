@@ -78,7 +78,6 @@ struct RecordingPanelActions {
     var setCorner: (Corner) -> Void = { _ in }
     var setFades: (Bool) -> Void = { _ in }
     /// R21.1, R21.3: the overlay choices.
-    var setChat: (Bool) -> Void = { _ in }
     var setReactions: (Bool) -> Void = { _ in }
     var askAgain: () -> Void = {}
     /// R141: hide a person from Everyone boxes (false: show them), and show all.
@@ -746,9 +745,7 @@ struct RecordingPanelView: View {
     private var sectionBody: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 6) {
-                chatChip
                 chip("Reactions", on: shownOverlays.reactionsOn, help: R.overlayCaption) { model.actions.setReactions(!s.overlays.reactionsOn) }
-                    .unavailable(because: R.boxKeepsOn("Reactions", switchOn: s.overlays.reactionsOn, shown: shownOverlays.reactionsOn))
                 Spacer(minLength: 0)
                 Button { model.actions.openStudioSettings() } label: {
                     Text("Settings\u{2026}").font(.system(size: 11, weight: .medium)).foregroundStyle(Brand.link)
@@ -782,11 +779,6 @@ struct RecordingPanelView: View {
             .accessibilityValue(on ? "On" : "Off")
             .accessibilityAddTraits(.isToggle)
             .background(PointerCursor())
-    }
-
-    /// R44.6, R143: Live comments and Reactions are two plain chips. A Chat box in the scene has no switch: it is in the scene.
-    private var chatChip: some View {
-chip("Live comments", on: shownOverlays.chatOn, help: R.liveCommentsHelp) { model.actions.setChat(!shownOverlays.chatOn) }
     }
 
     // MARK: In Everyone (R141)
@@ -996,9 +988,6 @@ extension RecordingPanelView {
     /// R21.1, R21.3: chat and reactions on the recording. The corner folds away with the chat Off.
     fileprivate var overlayChoices: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HomeTileToggleRow(title: StudioPageWords.chatTitle,
-                              isOn: Binding(get: { shownOverlays.chatOn }, set: { model.actions.setChat($0) }),
-                              help: RecordingPanelRules.liveCommentsHelp)
             HomeTileToggleRow(title: "Reactions on the recording",
                               isOn: Binding(get: { s.overlays.reactionsOn }, set: { model.actions.setReactions($0) }),
                               help: RecordingPanelRules.overlayCaption)

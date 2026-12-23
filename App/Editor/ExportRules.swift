@@ -66,11 +66,11 @@ enum ExportRules {
         return (try? fresh.resourceValues(forKeys: [.fileResourceIdentifierKey]))?.fileResourceIdentifier as? NSObject
     }
 
-    /// Every file and folder an edit of `take` reads: the take, the joined takes, the music, and each take's voices and layers.
+    /// Every file and folder an edit of `take` reads: the take, the joined takes, the music, and each take's voices, layers and chat pictures.
     static func inputs(take: URL, edit: TakeEditDocument) -> [URL] {
         let takes = [take] + edit.joins.map { URL(fileURLWithPath: $0.path) }
         var list = takes
-        for url in takes { list += [TakeFiles.voicesFolder(for: url), TakeFiles.layersFolder(for: url)] }
+        for url in takes { list += [TakeFiles.voicesFolder(for: url), TakeFiles.layersFolder(for: url), TakeFiles.chatFolder(for: url)] }
         if let music = edit.music { list.append(URL(fileURLWithPath: music.path)) }
         return list
     }

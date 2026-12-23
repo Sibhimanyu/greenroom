@@ -311,8 +311,7 @@ final class ShotDrawing {
 
     /// R33: a design's Chat / Reactions boxes.
     static func overlayRegions(_ shot: Shot, _ sources: DirectorSources) -> OverlayRegions {
-        let r = ShotDesignRules.overlayRegions(shot, sources)
-        return OverlayRegions(chat: r.chat, reactions: r.reactions)
+        ShotDesignRules.overlayRegions(shot, sources)
     }
 
     /// The chat and reactions over `base`, after the shot (and its cross-fade) is drawn, so the program, the

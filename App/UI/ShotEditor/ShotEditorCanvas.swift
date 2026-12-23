@@ -95,7 +95,7 @@ struct ShotEditorCanvas: View {
     /// R71: the box's look by the one rule: radius from its own size, border from the canvas height, flush and overlay
     /// boxes square without border.
     private func boxLook(_ box: ShotBox, canvas: CGSize) -> PictureLookRules.BoxLook {
-        PictureLookRules.boxLook(rect: liveRect(box), canvas: canvas, overlay: box.role == .reactions)
+        PictureLookRules.boxLook(rect: liveRect(box), canvas: canvas)
     }
 
     @ViewBuilder private var background: some View {
@@ -163,8 +163,6 @@ struct ShotEditorCanvas: View {
                     VStack(alignment: .leading, spacing: 3) {
                         ForEach(0..<3, id: \.self) { i in Capsule().fill(.white.opacity(0.35)).frame(height: 4).padding(.trailing, CGFloat(i) * 8) }
                     }.frame(maxWidth: size.width * 0.6)
-                } else if box.role == .reactions {
-                    Text("\u{1F44F}").font(.system(size: max(10, min(24, small * 0.3))))
                 }
                 Text(box.role.title)
                     .font(.system(size: max(8, min(13, small * 0.14)), weight: .semibold))

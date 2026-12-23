@@ -32,15 +32,15 @@ final class StateAuditShotsTests: XCTestCase {
     func testTheIndicatorSaysWhatIsOnTheRecording() {
         var s = OverlaySettings()
         XCTAssertNil(OverlayIndicator.line(settings: s), "nothing on: nothing to say")
-        s.chatOn = true
+        s.chatLook = .solid
         XCTAssertEqual(OverlayIndicator.line(settings: s)?.text, "Chat on the recording", "R44.6: reactions are separate")
         s.reactionsChosen = true
         XCTAssertEqual(OverlayIndicator.line(settings: s)?.text, "Chat and reactions on the recording")
-        s.chatOn = false
+        s.chatLook = nil
         XCTAssertEqual(OverlayIndicator.line(settings: s)?.text, "Reactions on the recording")
     }
 
-    // Spec: studio-recording R133
+    // Spec: studio-recording R149.1
     func testTheIndicatorCountsTheSceneOnAirsBoxes() {
         let off = OverlaySettings()
         var scene = ShotBuiltIns.design(ShotBuiltIns.myStageID)!
@@ -48,8 +48,6 @@ final class StateAuditShotsTests: XCTestCase {
         scene.boxes.append(ShotBox(id: "chat", role: .chat, rect: UnitRect(x: 0.7, y: 0, w: 0.3, h: 1)))
         XCTAssertEqual(OverlayIndicator.line(settings: off.effective(in: scene))?.text, "Chat on the recording")
         XCTAssertNil(OverlayIndicator.line(settings: RecordModeRules.overlays(off, mode: .record).effective(in: scene)), "no meeting, no chat")
-        XCTAssertNotNil(RecordingPanelRules.boxKeepsOn("Reactions", switchOn: false, shown: true))
-        XCTAssertNil(RecordingPanelRules.boxKeepsOn("Reactions", switchOn: true, shown: true))
     }
 
     // MARK: R30.17 the panel fits the screen

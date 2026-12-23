@@ -35,7 +35,7 @@ final class EveryoneBoxTests: XCTestCase {
         let s = DirectorSources(ownerCameraOn: true)
         let design = ShotDesign(name: "S", boxes: [box(.myCamera, 0, 0.5), box(.everyoneGrid, 0.5, 0.5)])
         XCTAssertEqual(ShotDesignRules.resolve(design, s).boxes.map(\.role), [.myCamera])
-        XCTAssertTrue(ShotEditorRules.emptyBoxes(design, s, hasMessages: false, hasReactions: false).contains(design.boxes[1].id))
+        XCTAssertTrue(ShotEditorRules.emptyBoxes(design, s, hasMessages: false).contains(design.boxes[1].id))
     }
 
     // MARK: R140 steady places

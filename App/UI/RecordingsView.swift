@@ -140,6 +140,8 @@ struct RecordingsView: View {
     @State private var timelineEdits = TimelineEdits()
     /// R63.6: the take's layout and overlay timeline; nil for a take from before (its chat and reactions are in the picture).
     @State private var takeLayout: ProgramLayoutTimeline?
+    /// The take `takeLayout` came from: where its chat pictures are.
+    @State private var takeFile: URL?
     /// One read of the selected take's files (`TakeFolder`): what its layers can do and the calm line.
     @State private var takeContents: TakeContents?
     /// R64.7: bytes the selected take's editing files (its layers) use, and whether "Remove the editing files?" is asked.
@@ -1496,11 +1498,12 @@ struct RecordingsView: View {
         takeReactions = contents?.reactions ?? []
         timelineEdits = contents?.removals ?? TimelineEdits()
         takeLayout = contents?.layout
+        takeFile = recording?.url
         editingFilesBytes = recording.map { TakeFolder.layersSize(of: $0.url) } ?? 0
     }
 
     /// R63.6: what the player draws over the picture, and what exports draw in; nil when the picture already has them.
-    private var overlayBurn: OverlayBurnIn? { OverlayBurnIn.make(timeline: takeLayout, edits: timelineEdits) }
+    private var overlayBurn: OverlayBurnIn? { OverlayBurnIn.make(timeline: takeLayout, edits: timelineEdits, take: takeFile) }
 
     /// Show in Finder for one voice file.
     private func showVoice(_ voice: VoiceEntry) {
@@ -2222,6 +2225,7 @@ struct RecordingsView: View {
                 if overlay != overlayValue {
                     overlayValue = overlay
                     still = overlay?.still()
+                    still?.whenLoaded { [weak self] in self?.refreshOverlay() }
                     refreshOverlay()
                 }
             }

@@ -193,7 +193,7 @@ struct DirectorSources: Equatable {
     var recent: [UInt32]
     /// R33: whose share it is (`SpeakerDwell.owner` for the owner's own); nil when nobody shares or it is not known.
     var sharer: UInt32?
-    /// R33, R133: there is a meeting chat and reactions, so the Chat and Reactions boxes resolve. NOT the switches: a box
+    /// R33, R133: there is a meeting chat and reactions, so a Chat box resolves (R149.9: no Reactions box is saved). NOT the switches: a box
     /// shows whatever they say (`OverlaySettings.effective`).
     var chatOn: Bool
     var reactionsOn: Bool

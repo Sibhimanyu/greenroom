@@ -171,13 +171,14 @@ final class ProgramLayoutTimelineTests: XCTestCase {
     // Spec: studio-recording R133
     func testASceneWithAChatBoxIsRecordedShowingChatThatStays() {
         let box = program([.myCamera, .chat])
-        XCTAssertFalse(box.chatOn, "no live comments: the panel shows the chat (R143)")
+        XCTAssertEqual(box.chatLook, "solid", "nothing under the box")
+        XCTAssertFalse(box.chatOn)
         XCTAssertEqual(box.chatPanel, true)
         XCTAssertNotNil(box.chatRegion)
         let plain = program([.myCamera])
-        XCTAssertFalse(plain.chatOn, "no box, switch off")
+        XCTAssertNil(plain.chatLook, "no box, no chat")
         XCTAssertNil(plain.chatPanel)
-        var record = OverlaySettings(chatOn: true)
+        var record = OverlaySettings(savedChatOn: true)
         record = RecordModeRules.overlays(record, mode: .record)
         XCTAssertTrue(program([.myCamera, .chat], settings: record).settings.isOff)
     }
@@ -189,7 +190,7 @@ final class ProgramLayoutTimelineTests: XCTestCase {
         let edits = TimelineEdits()
         XCTAssertEqual(OverlayPlaybackRules.frame(at: 90, timeline: line, edits: edits)?.frame.messages.map(\.id), ["a"])
         XCTAssertEqual(OverlayPlaybackRules.Prepared(line).frame(at: 90, edits: edits)?.frame.messages.map(\.id), ["a"])
-        XCTAssertNil(OverlayPlaybackRules.frame(at: 101, timeline: line, edits: edits), "the next scene has no box and the switch is off")
+        XCTAssertNil(OverlayPlaybackRules.frame(at: 101, timeline: line, edits: edits), "the next scene has no box")
         XCTAssertNil(OverlayPlaybackRules.Prepared(line).frame(at: 101, edits: edits))
     }
 
@@ -208,7 +209,7 @@ final class ProgramLayoutTimelineTests: XCTestCase {
         // A take made on 2026-12-22, before the panel: its Chat box gets the panel, and no live comments.
         var early = snapshot; early.chatStays = true
         XCTAssertTrue(early.settings.chatPanel)
-        XCTAssertFalse(early.settings.chatOn)
+        XCTAssertFalse(early.settings.comments)
     }
 
     // Spec: studio-recording R133
@@ -229,7 +230,7 @@ final class ProgramLayoutTimelineTests: XCTestCase {
         XCTAssertEqual(OverlayPlaybackRules.frame(at: 0, timeline: boxed, edits: TimelineEdits())?.frame.messages.map(\.id), ["a"])
         XCTAssertEqual(OverlayPlaybackRules.Prepared(boxed).frame(at: 0, edits: TimelineEdits())?.frame.messages.map(\.id), ["a"])
         XCTAssertTrue(FinishedVideoRules.overlaysShow(timeline: boxed, edits: TimelineEdits(), range: nil))
-        let fading = timeline([ProgramLayoutEntry(t: 0, layout: program([.myCamera], settings: OverlaySettings(chatOn: true))),
+        let fading = timeline([ProgramLayoutEntry(t: 0, layout: program([.myCamera], settings: OverlaySettings(savedChatOn: true))),
                                said(-600, "a")])
         XCTAssertNil(OverlayPlaybackRules.frame(at: 0, timeline: fading, edits: TimelineEdits()))
         XCTAssertFalse(FinishedVideoRules.overlaysShow(timeline: fading, edits: TimelineEdits(), range: nil))

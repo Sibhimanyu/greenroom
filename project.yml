@@ -378,6 +378,7 @@ targets:
       - path: App/Recording/FinishedVideo.swift
       - path: App/Recording/OverlayBurnIn.swift
       - path: App/Stage/OverlayDrawing.swift
+      - path: App/Stage/ChatPictures.swift
       - path: App/Editor/FastExportEngine.swift
       - path: App/Editor/ExportRules.swift
       - path: App/Editor/SafeOutput.swift

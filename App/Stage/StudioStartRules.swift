@@ -95,17 +95,7 @@ enum RecordLiteRules {
         autoRecord ? "Recording starts by itself with the meeting." : "Recording starts when you press Record."
     }
 
-    /// R44.6: chat and reactions are two switches. Chat is on while its switch is.
-    static func chatOn(_ s: OverlaySettings) -> Bool { s.chatOn }
-
-    /// Chat on or off by itself; reactions are left as they were.
-    static func settingChat(_ on: Bool, from s: OverlaySettings) -> OverlaySettings {
-        var next = s
-        next.chatOn = on
-        return next
-    }
-
-    /// Reactions on or off by themselves; the chat is left as it was.
+    /// R44.6, R149.1: Reactions on or off; there is no chat switch.
     static func settingReactions(_ on: Bool, from s: OverlaySettings) -> OverlaySettings {
         var next = s
         next.reactionsChosen = on

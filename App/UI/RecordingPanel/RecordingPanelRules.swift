@@ -21,14 +21,7 @@ enum RecordingPanelRules {
 
     /// R21: under the overlay choices.
     /// R29.4: the meeting never sees the program, so the caption no longer says it might.
-    static let overlayCaption = "Only messages to everyone appear, never private ones. They are on the recording only. A Chat or Reactions box in a scene always shows."
-    /// R143: the switch is the livestream look, not the Chat box.
-    static let liveCommentsHelp = "Messages pop up over the picture, bottom left, then fade, like a livestream. A Chat box in a scene shows either way."
-
-    /// R133: why a chip is on and cannot be turned off here: its switch is off, but the scene on air has the box.
-    static func boxKeepsOn(_ title: String, switchOn: Bool, shown: Bool) -> String? {
-        shown && !switchOn ? "This scene has a \(title) box, so it always shows." : nil
-    }
+    static let overlayCaption = "Reactions are on the recording only. To show the chat, add a Chat box to a scene: messages to everyone appear, never private ones."
 
     // MARK: In Everyone (R141)
 

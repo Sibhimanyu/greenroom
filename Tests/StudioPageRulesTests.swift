@@ -123,18 +123,16 @@ final class StudioPageRulesTests: XCTestCase {
 
     // MARK: Words
 
-    // Spec: studio-recording R44.6
+    // Spec: studio-recording R149.1, R149.2
     func testTheChatAndReactionsWords() {
-        XCTAssertEqual(StudioPageWords.chatTitle, "Live comments on the recording")
         XCTAssertEqual(StudioPageWords.reactionsTitle, "Reactions on the recording")
-        XCTAssertEqual(StudioPageWords.overlayBoxNote(.chat), "A chat window for the recording: messages to everyone, newest at the bottom.")
-        XCTAssertTrue(StudioPageWords.overlayBoxNote(.reactions).contains("even with the reactions switch off"))
+        XCTAssertTrue(StudioPageWords.chatBoxNote.contains("see-through"))
     }
 
     // Spec: studio-recording R38.1
     func testNoUserVisibleCameraOneOrShotWordsOnThePage() {
         let words = [StudioPageWords.subtitle, StudioPageWords.camerasHeader, StudioPageWords.looksHeader, StudioPageWords.newLook,
-                     StudioPageWords.chatDetail, StudioPageWords.reactionsDetail, StudioPageWords.startDetail, LookGalleryRules.hint, CameraCardRules.footnote(connected: 2) ?? ""]
+                     StudioPageWords.chatBoxNote, StudioPageWords.reactionsDetail, StudioPageWords.startDetail, LookGalleryRules.hint, CameraCardRules.footnote(connected: 2) ?? ""]
         for w in words {
             XCTAssertFalse(w.contains("Camera 1") || w.contains("Camera 2"), w)
             XCTAssertFalse(w.lowercased().contains("shot"), w)

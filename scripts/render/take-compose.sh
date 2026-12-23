@@ -18,7 +18,7 @@ render take-compose-render take-compose-main.swift "$STAGE/Stubs.swift" \
   App/Recording/LayerRules.swift App/Recording/LayerTimeline.swift App/Recording/TakeLayerManifest.swift App/Editor/MeetingPictures.swift App/Recording/ProgramLayoutTimeline.swift \
   App/Recording/OverlayBurnIn.swift App/Recording/SessionTimelineRules.swift App/Recording/StageEncoderRules.swift App/Recording/VoiceRules.swift App/Recording/ChatLogRules.swift \
   App/Stage/GreenScreenKey.swift App/Stage/GreenScreenRules.swift App/Stage/StageFrames.swift App/Stage/StageFrame.swift App/Stage/StageLayout.swift App/Stage/StageRenderer.swift App/Stage/AudioOnlyCard.swift \
-  App/Stage/ShotDrawing.swift App/Stage/OverlayDrawing.swift App/Stage/OverlayRules.swift App/Stage/DirectorRules.swift App/Stage/ShotDesign.swift \
+  App/Stage/ShotDrawing.swift App/Stage/OverlayDrawing.swift App/Stage/ChatPictures.swift App/Stage/OverlayRules.swift App/Stage/DirectorRules.swift App/Stage/ShotDesign.swift \
   App/Stage/ShotStandard.swift App/Layout/UnitRect.swift App/Stage/I420Conversion.swift App/Stage/MeSceneRules.swift \
   App/Stage/CameraShapeRules.swift App/Stage/CameraShapeDrawing.swift App/Stage/CameraEffects.swift App/Stage/MainPersonSelector.swift App/Stage/CameraBackgroundChoice.swift \
   App/Stage/PictureFitRules.swift App/Stage/StudioStartRules.swift App/Stage/StudioPageRules.swift App/Stage/PresenceGeometry.swift App/Stage/WebcamShape.swift \

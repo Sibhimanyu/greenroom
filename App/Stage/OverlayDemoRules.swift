@@ -41,7 +41,7 @@ enum OverlayDemoRules {
     ]
 
     /// The overlay as it is `seconds` after the demo began. Nothing without a meeting chat. Both kinds are always
-    /// there: the scene drawn decides what shows (R133, a box shows with its switch off). The time inside the loop is the "now" of the frame, so the same rules that run the
+    /// there: the scene drawn decides what shows (R149.1, a Chat box is the chat). The time inside the loop is the "now" of the frame, so the same rules that run the
     /// recording's comment column and floating reactions run the demo.
     static func frame(settings: OverlaySettings, secondsSinceStart seconds: TimeInterval) -> OverlayFrame? {
         guard settings.available else { return nil }

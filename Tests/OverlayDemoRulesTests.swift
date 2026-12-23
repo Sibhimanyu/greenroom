@@ -4,7 +4,7 @@ import XCTest
 final class OverlayDemoRulesTests: XCTestCase {
     private typealias R = OverlayDemoRules
     private func settings(_ chat: Bool, reactions: Bool? = nil) -> OverlaySettings {
-        OverlaySettings(chatOn: chat, reactionsChosen: reactions)
+        OverlaySettings(savedChatOn: chat, reactionsChosen: reactions)
     }
 
     // Spec: studio-recording R25.6 R133
@@ -37,13 +37,13 @@ final class OverlayDemoRulesTests: XCTestCase {
         XCTAssertEqual(R.lines.map(\.at), R.lines.map(\.at).sorted())
     }
 
-    // Spec: studio-recording R25.6 R133
+    // Spec: studio-recording R25.6 R149.1
     func testChatStyleAndReactionsAreChosenSeparately() {
         let reactionsOnly = R.frame(settings: settings(false, reactions: true), secondsSinceStart: 10)!
-        XCTAssertFalse(reactionsOnly.settings.effective(regions: OverlayRegions()).chatOn)
+        XCTAssertNil(reactionsOnly.settings.effective(regions: OverlayRegions()).chatLook)
         XCTAssertTrue(reactionsOnly.settings.effective(regions: OverlayRegions()).reactionsOn)
         let chatOnly = R.frame(settings: settings(true, reactions: false), secondsSinceStart: 10)!
-        XCTAssertTrue(chatOnly.settings.effective(regions: OverlayRegions()).chatOn)
+        XCTAssertNil(chatOnly.settings.effective(regions: OverlayRegions()).chatLook, "R149.1: the old chat switch shows nothing")
         XCTAssertFalse(chatOnly.settings.effective(regions: OverlayRegions()).reactionsOn)
     }
 
@@ -62,14 +62,14 @@ final class OverlayDemoRulesTests: XCTestCase {
         XCTAssertEqual(OverlayRules.floaters(f.reactions, now: f.now).map(\.id), ["demo-r0-1", "demo-r0-2", "demo-r0-3"], "the three hearts float, each its own (R52.5)")
     }
 
-    // Spec: studio-recording R44.6 R133 (the sample carries both; each scene shows what its switches and boxes say)
+    // Spec: studio-recording R44.6 R149.1 (the sample carries both; each scene shows what its switch and box say)
     func testTheSampleIsHonestForEachCombination() {
         let box = CGRect(x: 0, y: 0, width: 400, height: 400)
         for chat in [false, true] {
             for reactions in [false, true] {
                 let f = R.frame(settings: settings(chat, reactions: reactions), secondsSinceStart: 10)!
                 let plain = f.settings.effective(regions: OverlayRegions())
-                XCTAssertEqual(plain.chatOn, chat, "comments without a box only with the chat on")
+                XCTAssertNil(plain.chatLook, "no Chat box, no chat, whatever the old switch says")
                 XCTAssertEqual(plain.reactionsOn, reactions, "reactions without a box only with reactions on")
                 XCTAssertTrue(OverlayRules.hasContent(f.effective(regions: OverlayRegions(chat: box, reactions: nil))),
                               "a Chat box always shows the sample chat")

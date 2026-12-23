@@ -59,15 +59,10 @@ struct HomeRecordPanel: View {
                         isOn: Binding(get: { coordinator.autoRecordOnStart }, set: { coordinator.autoRecordOnStart = $0 }),
                         help: "Off: press Record or \(ShortcutStore.phrase(.toggleRecording)). It is off again every time Greenroom opens.")
                     HomeTileToggleRow(
-                        title: StudioPageWords.chatTitle,
-                        isOn: Binding(get: { RecordLiteRules.chatOn(coordinator.overlaySettings) },
-                                      set: { coordinator.overlaySettings = RecordLiteRules.settingChat($0, from: coordinator.overlaySettings) }),
-                        help: StudioPageWords.chatDetail + " " + RecordingPanelRules.overlayCaption)
-                    HomeTileToggleRow(
                         title: "Reactions on the recording",
                         isOn: Binding(get: { coordinator.overlaySettings.reactionsOn },
                                       set: { coordinator.overlaySettings = RecordLiteRules.settingReactions($0, from: coordinator.overlaySettings) }),
-                        help: "Hearts, claps and the like float up the side of the recording, with or without the chat.")
+                        help: StudioPageWords.reactionsDetail)
                 }
             }
             if sections.contains(.switches) {

@@ -122,7 +122,7 @@ final class LabRealAgent: LabAgentConnection, LabCommanding, @unchecked Sendable
     private var controlActive = false
     private var controlCounter = 0
     private var sessionCounter = 0
-    /// What the device last said about its volume and brightness on this link.
+    /// What the device last said about its volume, brightness and Bluetooth on this link.
     private var levels: LabDeviceLevels?
 
     init(deviceID: String, name: String, env: LabAgentEnvironment) {
@@ -388,6 +388,9 @@ final class LabRealAgent: LabAgentConnection, LabCommanding, @unchecked Sendable
         case let .setBrightness(level):
             guard linkedNow, levels?.brightness != nil else { return }
             sendHost(.deviceSetBrightness(level: LabLevelRules.clamp(level)))
+        case let .setBluetooth(on):
+            guard linkedNow, levels?.bluetooth != nil else { return }
+            sendHost(.deviceSetBluetooth(on: on))
         case let .gazeCalibrate(id, points, dwellMs):
             guard sessionRunning, !sentPreview else { sink?.labSignal(.gazeCalibrated(id: id, dots: [], completed: false), device: deviceID); return }
             sendHost(.gazeCalibrate(calibrationID: id, points: points, dwellMs: dwellMs))
@@ -773,8 +776,8 @@ final class LabRealAgent: LabAgentConnection, LabCommanding, @unchecked Sendable
             sink?.labSignal(.gazeCalibrated(id: id, dots: shown, completed: completed && shown.count == dots.count), device: deviceID)
         case .gazeSkipped(let id):
             onGazeSkipped?(id)
-        case let .deviceLevels(volume, muted, brightness):
-            let new = LabDeviceLevels(volume: volume, muted: muted, brightness: brightness)
+        case let .deviceLevels(volume, muted, brightness, bluetooth):
+            let new = LabDeviceLevels(volume: volume, muted: muted, brightness: brightness, bluetooth: bluetooth)
             levels = new
             sink?.labSignal(.levels(new), device: deviceID)
         case .deviceConnected(let device, let detail, let code):

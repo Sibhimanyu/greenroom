@@ -12,6 +12,18 @@ final class LabPresetsTests: XCTestCase {
     override func setUp() async throws { dir = FileManager.default.temporaryDirectory.appendingPathComponent("lab-presets-\(UUID().uuidString)") }
     override func tearDown() async throws { try? FileManager.default.removeItem(at: dir) }
 
+    func testBluetoothIsLeftAloneUnlessThePresetSaysOtherwise() throws {
+        XCTAssertNil(LabNamedPreset.standard.preset.bluetooth)
+        let line = { (p: LabPreset) in LabPresetRules.checklist(p).first { $0.id == "bluetooth" }! }
+        XCTAssertEqual(line(LabPreset()).on, false)
+        XCTAssertEqual(line(LabPreset()).offWord, "leave")
+        XCTAssertEqual(line(LabPreset(bluetooth: false)).detail, "off")
+        XCTAssertEqual(LabPresetRules.summary(LabPreset(bluetooth: true)), "Bluetooth on")
+        let data = try JSONEncoder().encode(LabPreset(bluetooth: false))
+        XCTAssertEqual(try JSONDecoder().decode(LabPreset.self, from: data).bluetooth, false)
+        XCTAssertFalse(String(decoding: try JSONEncoder().encode(LabPreset()), as: UTF8.self).contains("bluetooth"))
+    }
+
     func testTheStandardTest() {
         let p = LabNamedPreset.standard.preset
         XCTAssertTrue(p.quitApps && p.skipUnsaved && p.dnd && p.hideDesktopIcons && p.keepAwake)

@@ -26,6 +26,8 @@ final class LabTimelineRulesTests: XCTestCase {
                        "Muted the sound of Pixel")
         XCTAssertEqual(LabTimelineRules.describe(LabEventRules.brightness(level: 1, at: 0, device: "d1"), deviceNames: names),
                        "Set the brightness of Pixel to 100%")
+        XCTAssertEqual(LabTimelineRules.describe(LabEventRules.bluetooth(on: false, at: 0, device: "d1"), deviceNames: names),
+                       "Turned Bluetooth off on Pixel")
         XCTAssertEqual(LabTimelineRules.describe(LabEventRules.talk(true, target: "all", at: 0), deviceNames: names), "Started talking to everyone")
         XCTAssertEqual(LabTimelineRules.describe(LabEventRules.device(connected: false, reason: "wifi", at: 0, device: "d1"), deviceNames: names),
                        "Pixel lost (wifi)")

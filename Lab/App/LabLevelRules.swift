@@ -1,7 +1,7 @@
 //
 //  LabLevelRules.swift
 //
-//  The tester Mac's volume and brightness, as the host shows and sends them (docs/specs/lab.md R49). Values are 0 to 1; a
+//  The tester Mac's volume, brightness and Bluetooth, as the host shows and sends them (docs/specs/lab.md R49). Values are 0 to 1; a
 //  value the device cannot report is nil and its control is off. Pure: Foundation only; tested in
 //  Lab/Tests/LabLevelRulesTests.swift.
 //
@@ -11,9 +11,11 @@ struct LabDeviceLevels: Equatable {
     var volume: Double?
     var muted: Bool?
     var brightness: Double?
+    /// The Bluetooth controller's power (`true` on), nil when the device cannot say.
+    var bluetooth: Bool? = nil
 
-    /// Nothing to show: the helper went away, or the Mac has neither.
-    var isEmpty: Bool { volume == nil && brightness == nil }
+    /// Nothing to show: the helper went away, or the Mac has none of them.
+    var isEmpty: Bool { volume == nil && brightness == nil && bluetooth == nil }
 }
 
 enum LabLevelRules {
@@ -33,4 +35,23 @@ enum LabLevelRules {
 
     static let noVolume = "Not available: this sound output has no volume control."
     static let noBrightness = "Not available: only a built-in display can be dimmed."
+}
+
+/// The Bluetooth switch (PROTOCOL.md 6.13).
+enum LabBluetoothRules {
+    /// What the switch shows. nil hides it: the machine does not offer the control, or has not said how it is set.
+    static func state(_ capabilities: LabCapabilities, _ levels: LabDeviceLevels?) -> Bool? {
+        capabilities.has(.bluetooth) ? levels?.bluetooth : nil
+    }
+
+    /// Said beside the switch: turning it off can take the tester's own keyboard or headphones with it.
+    static let caution = "Off also disconnects its Bluetooth keyboard, mouse and headphones."
+
+    /// For several machines: how many are on and off now.
+    static func summary(_ states: [Bool]) -> String {
+        let on = states.filter { $0 }.count, off = states.count - on
+        if off == 0 { return on == 1 ? "On now" : "All \(on) are on" }
+        if on == 0 { return off == 1 ? "Off now" : "All \(off) are off" }
+        return "\(on) on, \(off) off"
+    }
 }

@@ -28,8 +28,8 @@ enum LabEventKind: String, Codable, CaseIterable, Equatable {
     case deviceConnected = "device.connected", deviceLost = "device.lost"
     /// A capture source the tester's Mac is starting again, and it being back; its network put back by the agent.
     case captureStopped = "capture.stopped", captureResumed = "capture.resumed", networkRestored = "network.restored"
-    /// The observer changed the tester Mac's volume, mute or brightness.
-    case deviceVolume = "device.volume", deviceBrightness = "device.brightness"
+    /// The observer changed the tester Mac's volume, mute, brightness or Bluetooth.
+    case deviceVolume = "device.volume", deviceBrightness = "device.brightness", deviceBluetooth = "device.bluetooth"
     /// One dot of a gaze calibration (experimental, R44): where it was (`x`, `y`) and when it was on screen (`t` to `endMs`).
     case gazeCalibration = "gaze.calibration"
     case listenOn = "listen.on", listenOff = "listen.off"
@@ -90,6 +90,8 @@ struct LabEventPayload: Codable, Equatable {
     // device.volume, device.brightness: 0 to 1, and (volume) muted.
     var level: Double?
     var muted: Bool?
+    // device.bluetooth: true when turned on.
+    var on: Bool?
     // tester.speech: the span's end (`t` is its start), ms into the take.
     var endMs: Int?
     // command, test.step, permission.*: see `LabActionLog`.
@@ -214,6 +216,11 @@ enum LabEventRules {
         return make(.deviceBrightness, at: ms, device: device, payload: p)
     }
 
+    static func bluetooth(on: Bool, at ms: Int, device: String) -> LabEvent {
+        var p = LabEventPayload(); p.on = on
+        return make(.deviceBluetooth, at: ms, device: device, payload: p)
+    }
+
     static func control(_ kind: LabEventKind, at ms: Int, device: String, x: Double? = nil, y: Double? = nil,
                         button: String? = nil) -> LabEvent {
         var p = LabEventPayload(); p.x = x; p.y = y; p.button = button
@@ -240,7 +247,7 @@ enum LabEventRules {
         case .keyboardCaptured, .keyboardReleased, .keysSent, .keysTyped: return .keyboard
         case .pointerOn, .pointerOff, .pointerClick: return .pointer
         case .markBegin, .markEnd, .markErase, .markClear, .drawOn, .drawOff: return .draw
-        case .deviceVolume, .deviceBrightness, .qualityChanged: return .display
+        case .deviceVolume, .deviceBrightness, .deviceBluetooth, .qualityChanged: return .display
         case .command: return LabCapability(rawValue: e.payload.command ?? "").map { LabActionLog.category($0) } ?? .device
         case .testStep: return .test
         case .permissionAsked, .permissionGranted, .permissionDenied: return .permission

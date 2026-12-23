@@ -49,6 +49,7 @@
     {"type":"forward","message":{"type":"gaze.calibrate","calibration_id":"g1","points":[{"x":0.1,"y":0.1},{"x":0.5,"y":0.5}],"dwell_ms":1500}},
     {"type":"forward","message":{"type":"device.set_volume","level":0.5,"muted":false}},
     {"type":"forward","message":{"type":"device.set_brightness","level":0.75}},
+    {"type":"forward","message":{"type":"device.set_bluetooth","on":false}},
     {"type":"host.gone"},
     {"type":"forward","message":{"type":"command","request_id":"r1","name":"power.lock"}},
     {"type":"forward","message":{"type":"command","request_id":"r2","name":"power.log_out","confirm":"token-123456"}},
@@ -60,7 +61,7 @@
     {"type":"forward","message":{"type":"command","request_id":"r8","name":"apps.open","bundle_id":"com.apple.Safari"}},
     {"type":"forward","message":{"type":"command","request_id":"r9","name":"apps.open_url","url":"https://example.com"}},
     {"type":"forward","message":{"type":"command","request_id":"r10","name":"input.type_text","text":"hello\n"}},
-    {"type":"forward","message":{"type":"command","request_id":"r11","name":"test.prepare","preset":{"quit_apps":true,"skip_unsaved":true,"keep":["com.apple.Terminal"],"dnd":true,"volume":0.5,"brightness":0.8,"hide_desktop_icons":true,"open_app":"com.apple.Safari","open_url":"https://example.com","keep_awake":true,"empty_downloads":false}}},
+    {"type":"forward","message":{"type":"command","request_id":"r11","name":"test.prepare","preset":{"quit_apps":true,"skip_unsaved":true,"keep":["com.apple.Terminal"],"dnd":true,"volume":0.5,"brightness":0.8,"bluetooth":false,"hide_desktop_icons":true,"open_app":"com.apple.Safari","open_url":"https://example.com","keep_awake":true,"empty_downloads":false}}},
     {"type":"forward","message":{"type":"command","request_id":"r12","name":"test.finish","after":{"quit_apps":["com.apple.Safari"],"dnd_off":true,"release_keep_awake":true,"show_desktop_icons":false}}}
   ],
   "from_helper": [
@@ -92,6 +93,8 @@
     {"type":"relay","message":{"type":"device.connected","device":"screen","detail":"Display 1"}},
     {"type":"relay","message":{"type":"device.lost","device":"camera","reason":"unplugged"}},
     {"type":"relay","message":{"type":"device.levels","volume":0.5,"muted":true,"brightness":0.25}},
+    {"type":"relay","message":{"type":"device.levels","volume":0.5,"muted":false,"brightness":0.8,"bluetooth":true}},
+    {"type":"relay","message":{"type":"device.levels","bluetooth":false}},
     {"type":"relay","message":{"type":"device.levels","brightness":0.25}},
     {"type":"relay","message":{"type":"device.levels","volume":0.5,"muted":false}},
     {"type":"relay","message":{"type":"device.levels"}},

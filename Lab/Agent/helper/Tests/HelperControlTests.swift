@@ -3,7 +3,7 @@ import XCTest
 
 /// Machine controls and "Prepare for test" over `SyntheticMachine`: nothing on this Mac is locked, quit or changed.
 final class HelperPrepareRulesTests: XCTestCase {
-    /// The synthetic machine plus volume and brightness, as the runner sees them.
+    /// The synthetic machine plus volume, brightness and Bluetooth, as the runner sees them.
     private final class Fake: PrepareActions {
         let machine = SyntheticMachine()
         var calls: [String] = []
@@ -17,6 +17,7 @@ final class HelperPrepareRulesTests: XCTestCase {
         func emptyDownloads() -> Result<Int, ControlFailure> { calls.append("downloads"); return .success(2) }
         func applyVolume(_ level: Double) -> ControlFailure? { calls.append("volume \(level)"); return nil }
         func applyBrightness(_ level: Double) -> ControlFailure? { calls.append("brightness \(level)"); return brightnessFailure }
+        func applyBluetooth(_ on: Bool) -> ControlFailure? { calls.append("bluetooth \(on)"); return nil }
         func setDoNotDisturb(_ on: Bool) -> ControlFailure? { calls.append("dnd \(on)"); return machine.setDoNotDisturb(on) }
         func setDesktopIcons(shown: Bool) -> ControlFailure? { calls.append("icons \(shown)"); return nil }
         func openApp(bundleID: String) -> ControlFailure? { calls.append("app \(bundleID)"); return machine.openApp(bundleID: bundleID) }
@@ -44,6 +45,14 @@ final class HelperPrepareRulesTests: XCTestCase {
         XCTAssertEqual(summary, PrepareRunner.Summary(ok: 9, skipped: 1, failed: 0))
         XCTAssertEqual(lines.map(\.total), Array(repeating: 9, count: 10))
         XCTAssertEqual(lines.last?.index, 9)
+    }
+
+    func testBluetoothIsAStepOnlyWhenThePresetSaysSo() {
+        let fake = Fake()
+        let (_, lines) = run(fake) { $0.prepare(PreparePreset(volume: 0.5, bluetooth: false)) }
+        XCTAssertEqual(lines.map(\.step), ["volume", "bluetooth"])
+        XCTAssertEqual(fake.calls, ["volume 0.5", "bluetooth false"])
+        XCTAssertFalse(run(Fake()) { $0.prepare(PreparePreset(volume: 0.5)) }.1.contains { $0.step == "bluetooth" })
     }
 
     func testAnAppThatDoesNotQuitIsSkippedAfterFiveSecondsAndNeverForced() {
@@ -168,7 +177,7 @@ final class HelperCommandTests: XCTestCase {
             controls = out.texts().compactMap { if case .controls(let c) = $0 { return c } else { return nil } }.first ?? []
             Thread.sleep(forTimeInterval: 0.02)
         }
-        XCTAssertTrue(controls.contains("power.lock") && controls.contains("test.prepare"))
+        XCTAssertTrue(controls.contains("power.lock") && controls.contains("test.prepare") && controls.contains("bluetooth"))
         XCTAssertEqual(infos.first?.modelName, "Synthetic Mac")
         XCTAssertEqual(infos.first?.capturedDisplay, 1)
         XCTAssertEqual(infos.first?.displays?.count, 2)

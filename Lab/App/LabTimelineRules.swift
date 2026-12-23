@@ -95,6 +95,7 @@ enum LabTimelineRules {
         case .gazeStart, .gazeDone, .gazeFailed: return "eye"
         case .deviceVolume: return "speaker.wave.2"
         case .deviceBrightness: return "sun.max"
+        case .deviceBluetooth: return "dot.radiowaves.left.and.right"
         case .listenOn: return "headphones"
         case .listenOff: return "headphones.circle"
         case .controlRequested: return "cursorarrow"
@@ -166,6 +167,7 @@ enum LabTimelineRules {
         case .deviceVolume:
             return e.payload.muted == true ? "Muted the sound of \(who)" : "Set the volume of \(who) to \(LabLevelRules.percent(e.payload.level ?? 0))"
         case .deviceBrightness: return "Set the brightness of \(who) to \(LabLevelRules.percent(e.payload.level ?? 0))"
+        case .deviceBluetooth: return "Turned Bluetooth \(e.payload.on == true ? "on" : "off") on \(who)"
         case .listenOn: return "Started listening to \(who)"
         case .listenOff: return "Stopped listening to \(who)"
         case .controlRequested: return "Asked for control of \(who)"

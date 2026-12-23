@@ -23,6 +23,8 @@ struct LabPresetLine: Equatable, Identifiable {
     var title: String
     var detail = ""
     var on: Bool
+    /// What the sheet says when the step does not run.
+    var offWord = "off"
 }
 
 enum LabPresetRules {
@@ -57,11 +59,21 @@ enum LabPresetRules {
          LabPresetLine(id: "empty_downloads", title: "Move Downloads to a dated folder", on: p.emptyDownloads),
          LabPresetLine(id: "volume", title: "Set volume", detail: p.volume.map(LabLevelRules.percent) ?? "", on: p.volume != nil),
          LabPresetLine(id: "brightness", title: "Set brightness", detail: p.brightness.map(LabLevelRules.percent) ?? "", on: p.brightness != nil),
+         LabPresetLine(id: "bluetooth", title: "Bluetooth", detail: bluetoothWord(p.bluetooth), on: p.bluetooth != nil, offWord: "leave"),
          LabPresetLine(id: "dnd", title: "Do Not Disturb on", on: p.dnd),
          LabPresetLine(id: "hide_desktop_icons", title: "Hide desktop icons", on: p.hideDesktopIcons),
          LabPresetLine(id: "open_app", title: "Open app", detail: p.openApp.map(LabKnownApps.name) ?? "", on: p.openApp != nil),
          LabPresetLine(id: "open_url", title: "Open address", detail: p.openURL ?? "", on: p.openURL != nil),
          LabPresetLine(id: "keep_awake", title: "Keep awake", on: p.keepAwake)]
+    }
+
+    /// A preset's Bluetooth setting: leave it, or turn it off or on.
+    static func bluetoothWord(_ on: Bool?) -> String {
+        switch on {
+        case .none: "leave"
+        case .some(true): "on"
+        case .some(false): "off"
+        }
     }
 
     /// The row in Settings.
@@ -72,6 +84,7 @@ enum LabPresetRules {
             case "empty_downloads": return "empty Downloads"
             case "volume": return "volume \(line.detail)"
             case "brightness": return "brightness \(line.detail)"
+            case "bluetooth": return "Bluetooth \(line.detail)"
             case "dnd": return "Do Not Disturb"
             case "hide_desktop_icons": return "hide icons"
             case "open_app": return "open \(line.detail)"

@@ -201,7 +201,7 @@ Agent's first message after `open` is `hello`. Everything is JSON text. `->` hos
     "permissions":{"screen":true,"camera":true,"mic":true,"accessibility":false,"input":false}}
 ```
 
-* `capabilities` (0.1.4+, also on `status`): what this device can do now: the command names of 6.14 (`permissions.ask` from 0.1.5), `preview`, `system_audio`, `pointer`, `capture.autoresume` (0.1.6+, 6.20) and `network.keepalive` (0.1.6+, 6.21). Left out while empty
+* `capabilities` (0.1.4+, also on `status`): what this device can do now: the command names of 6.14 (`permissions.ask` from 0.1.5), `preview`, `system_audio`, `pointer`, `bluetooth` (6.13), `capture.autoresume` (0.1.6+, 6.20) and `network.keepalive` (0.1.6+, 6.21). Left out while empty
   (no helper yet); a `status` follows when the helper has said. A host fades what is not listed.
 * A second host's `error{code:"busy"}` also carries `holder`, the name of the host that holds the device.
 * `session_id` non-null: a session is already running (the host reconnected); resume by opening media streams for it.
@@ -411,16 +411,20 @@ Nothing updates by itself: the host asks, after the person presses **Update**.
 
 The agent tells the helper (`setup.show`, section 9) to open its set-up window on the tester's screen. Refused with `error{code:"session_active"}` while a session runs (the window never opens over a test) and `helper_unavailable` without a helper. There is no success reply; progress shows as changes in `permissions`.
 
-### 6.13 Volume and brightness
+### 6.13 Volume, brightness and Bluetooth
 
 ```json
 -> {"type":"device.set_volume","level":0.5,"muted":false}
 -> {"type":"device.set_brightness","level":0.8}
-<- {"type":"device.levels","volume":0.5,"muted":false,"brightness":0.8}
+-> {"type":"device.set_bluetooth","on":false}
+<- {"type":"device.levels","volume":0.5,"muted":false,"brightness":0.8,"bluetooth":false}
 ```
 
 * `level`, `volume`, `brightness` are 0...1. A set outside that range is `error{code:"invalid"}`.
 * `volume` and `muted` are the default output device's; `brightness` is the built-in display's. A Mac without the control (external display only, lid closed, an output with no volume of its own) leaves the value out: `volume` and `muted` together, `brightness` alone.
+* `bluetooth` is the Bluetooth controller's power (`true` is on); `device.set_bluetooth {on}` switches it. A device that cannot read it leaves the value out and does not list `bluetooth` in `helper.controls` (and so in `capabilities`); a host shows the switch only when both are there. macOS has no public API: the helper looks up IOBluetooth's `IOBluetoothPreference…ControllerPowerState` calls at run time. Windows uses `Windows.Devices.Radios`.
+* The controller follows a Bluetooth switch a moment later, or not at all. The Mac helper says `device.levels` again about 2 s after a set, changed or not; the Windows helper says it at once.
+* Turning Bluetooth off disconnects the device's Bluetooth keyboard, mouse and headphones.
 * Sets need the helper, not a session (`error{code:"helper_unavailable"}` without it). There is no reply of their own: the change comes back as `device.levels`.
 * The agent sends the latest `device.levels` right after `hello` and after `session.started`, and passes on every change (including ones made on the tester's Mac). If the helper disconnects, it sends an empty `device.levels` (no values) to a host that may have shown some.
 * An older agent never sends `device.levels`, so a host shows controls only after receiving one.
@@ -508,7 +512,7 @@ signal and free space are ignored). Each message is the whole picture. Every fie
 
 ```json
 -> {"type":"command","request_id":"p1","name":"test.prepare","preset":{"quit_apps":true,"skip_unsaved":true,"keep":["com.apple.Terminal"],
-     "dnd":true,"volume":0.5,"brightness":0.8,"hide_desktop_icons":true,"open_app":"com.apple.Safari","open_url":"https://example.com",
+     "dnd":true,"volume":0.5,"brightness":0.8,"bluetooth":false,"hide_desktop_icons":true,"open_app":"com.apple.Safari","open_url":"https://example.com",
      "keep_awake":true,"empty_downloads":false}}
 <- {"type":"test.progress","request_id":"p1","phase":"prepare","step":"quit_apps","status":"skipped","index":1,"total":8,"reason":"Skipped Notes: unsaved changes","app":"Notes"}
 <- {"type":"command.result","request_id":"p1","name":"test.prepare","ok":true}
@@ -516,7 +520,8 @@ signal and free space are ignored). Each message is the whole picture. Every fie
 ```
 
 * Every preset field is optional; absent or `false` means the step is not run (`skip_unsaved` defaults to `true`). Steps, in this order:
-  `quit_apps`, `empty_downloads`, `volume`, `brightness`, `dnd`, `hide_desktop_icons`, `open_app`, `open_url`, `keep_awake`.
+  `quit_apps`, `empty_downloads`, `volume`, `brightness`, `bluetooth`, `dnd`, `hide_desktop_icons`, `open_app`, `open_url`, `keep_awake`.
+  `bluetooth` is `true` (turn on) or `false` (turn off); only absent leaves it as it is. After test does not put it back.
   `index` of `total` counts these steps; `quit_apps` sends one line per app (`app`), or one "No apps to quit".
 * `status`: `ok`, `skipped` (with `reason`: unsaved changes, did not quit, or this Mac cannot do it) or `failed`. A step that fails does not
   stop the rest; the result is `ok:false, code:"failed"` if any failed. One run at a time (`busy`).
@@ -732,7 +737,7 @@ Service to helper:
 * `capture.start.preview:true` (left out otherwise): screen only, no overlay, input log, camera or microphone, and the set-up window is not closed.
 * `host.gone`: the control host left and no session runs; the helper lets go of keep-awake.
 * Commands (6.14) come as `forward` with the `command` message; the helper answers `relay` `command.result`, `test.progress` and `device.info`.
-* Volume and brightness (6.13) need no session: `forward` carries `device.set_volume` and `device.set_brightness`, and the helper
+* Volume, brightness and Bluetooth (6.13) need no session: `forward` carries `device.set_volume`, `device.set_brightness` and `device.set_bluetooth`, and the helper
   sends `relay` `device.levels` after `service.hello` and on every change (polled once a second, moves under 0.005 ignored).
   Brightness goes through the private DisplayServices framework. `--selftest` simulates both and never touches the Mac's own.
 * While the set-up window is on its Pair step it shows the pairing code itself, and the overlay card is not drawn.
@@ -740,7 +745,7 @@ Service to helper:
   pairing card, which comes back after it.
 * The card, the calibration dim and the dot all live in the one overlay panel, so the capture exclusion that covers marks covers them.
 * `forward.message` is a host message passed on **unchanged**: `mark.begin|points|end|erase|clear` (draw on the overlay), `pointer.move|click|hide` (6.18),
-  `talk.on|off` (open/close the speaker path), `control.start|end` (take control), `control.click|move|scroll|key` (inject input) and `gaze.calibrate` (6.9: draw the calibration dots on the overlay), and `device.set_volume|set_brightness` (6.13).
+  `talk.on|off` (open/close the speaker path), `control.start|end` (take control), `control.click|move|scroll|key` (inject input) and `gaze.calibrate` (6.9: draw the calibration dots on the overlay), and `device.set_volume|set_brightness|set_bluetooth` (6.13).
 * `capture.start.agent_clock_us` is the agent clock at the moment the message is sent; the helper stamps frames with
   `agent_clock_us + (its monotonic time now - its monotonic time when it received this message)`, so all stamps are on one clock.
   On reconnect mid-session the service sends `capture.start` again.

@@ -322,7 +322,8 @@ Taken out for now, kept in git history:
 - The pointer at the top edge shows a bar. Viewing: **Pointer**, **Draw**, **Take control**, **Exit full screen**. In control: **Pointer** (pauses the mouse going to the tester), **Draw** (also ⇧⌘D; pauses the mouse and keys, Esc ends the drawing and not control), **Exit full screen**, **End control**. Taking control keeps full screen, and ending it by any route goes back to viewing in full screen. Closing the machine window or removing the machine closes it. Host only.
 - The picture is the session's stream (long edge 1920 px), scaled.
 
-### R49. Volume and brightness
+### R49. Volume, brightness and Bluetooth
 
 - **Volume** and **Brightness** in the machine window's toolbar (also a card's ⋯ menu under Sound and Display, and the selection bar for several): a volume slider, Mute, and a brightness slider, showing what the device reports (`device.levels`; agent 0.1.3). A value the Mac cannot set (an output without volume, an external display) is off with the reason. With an older agent they are off.
 - The host sends `device.set_volume` and `device.set_brightness` (PROTOCOL.md). During a take each committed change is logged (`device.volume`, `device.brightness`).
+- **Bluetooth** on or off (`device.set_bluetooth`), only for a machine that lists the `bluetooth` capability and reports its state: a switch in the Sound popover, a card's ⋯ menu, and Turn on / Turn off in the selection bar for several. It says that turning it off also disconnects the tester's Bluetooth keyboard, mouse and headphones. Logged as `device.bluetooth`. A preset can leave it, turn it off or turn it on (default: leave); After test does not put it back.

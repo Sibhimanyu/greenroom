@@ -16,12 +16,18 @@ pub struct Levels {
     pub volume: Option<f64>,
     pub muted: Option<bool>,
     pub brightness: Option<f64>,
+    pub bluetooth: Option<bool>,
 }
 
 impl Levels {
     pub fn new(volume: Option<f64>, muted: Option<bool>, brightness: Option<f64>) -> Levels {
         let volume = volume.and_then(clamp);
-        Levels { volume, muted: volume.map(|_| muted.unwrap_or(false)), brightness: brightness.and_then(clamp) }
+        Levels { volume, muted: volume.map(|_| muted.unwrap_or(false)), brightness: brightness.and_then(clamp), bluetooth: None }
+    }
+
+    /// With the Bluetooth radio's power (`None`: no radio, or one this PC does not let be switched).
+    pub fn with_bluetooth(self, bluetooth: Option<bool>) -> Levels {
+        Levels { bluetooth, ..self }
     }
 
     pub fn message(&self) -> Value {
@@ -32,6 +38,9 @@ impl Levels {
         }
         if let Some(b) = self.brightness {
             m["brightness"] = json!(b);
+        }
+        if let Some(on) = self.bluetooth {
+            m["bluetooth"] = json!(on);
         }
         m
     }
@@ -44,7 +53,7 @@ pub fn changed(last: Option<&Levels>, new: &Levels) -> bool {
         (Some(a), Some(b)) => (a - b).abs() > TOLERANCE,
         _ => true,
     };
-    last.is_none_or(|l| l.muted != new.muted || moved(l.volume, new.volume) || moved(l.brightness, new.brightness))
+    last.is_none_or(|l| l.muted != new.muted || l.bluetooth != new.bluetooth || moved(l.volume, new.volume) || moved(l.brightness, new.brightness))
 }
 
 #[cfg(test)]
@@ -66,5 +75,7 @@ mod tests {
         assert!(changed(Some(&a), &Levels::new(Some(0.506), Some(false), Some(0.8))));
         assert!(changed(Some(&a), &Levels::new(Some(0.5), Some(true), Some(0.8))));
         assert!(changed(Some(&a), &Levels::new(Some(0.5), Some(false), None)));
+        assert!(changed(Some(&a), &a.with_bluetooth(Some(false))));
+        assert_eq!(Levels::default().with_bluetooth(Some(false)).message(), json!({"type":"device.levels","bluetooth":false}));
     }
 }

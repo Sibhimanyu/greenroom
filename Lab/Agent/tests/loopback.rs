@@ -640,7 +640,7 @@ async fn volume_and_brightness_need_no_session_and_a_later_host_still_learns_the
     let h = host("Control room A");
     let peer = pair_host(&l, &h).await;
     let mut helper = FakeHelper::connect(&l).await;
-    let levels = Message::DeviceLevels { volume: Some(0.5), muted: Some(false), brightness: None };
+    let levels = Message::DeviceLevels { volume: Some(0.5), muted: Some(false), brightness: None, bluetooth: None };
     helper.send(Frame::Text(FromHelper::Relay { message: levels.clone() }.to_json())).await;
     tokio::time::sleep(Duration::from_millis(100)).await;
 
@@ -650,7 +650,7 @@ async fn volume_and_brightness_need_no_session_and_a_later_host_still_learns_the
     assert_eq!(c.recv().await.unwrap(), Some(levels.clone()));
 
     // A change reaches the connected host.
-    let louder = Message::DeviceLevels { volume: Some(0.75), muted: Some(true), brightness: Some(0.25) };
+    let louder = Message::DeviceLevels { volume: Some(0.75), muted: Some(true), brightness: Some(0.25), bluetooth: Some(true) };
     helper.send(Frame::Text(FromHelper::Relay { message: louder.clone() }.to_json())).await;
     c.recv_until(|m| (*m == louder).then_some(())).await.unwrap();
 
@@ -660,7 +660,7 @@ async fn volume_and_brightness_need_no_session_and_a_later_host_still_learns_the
         let code = c.recv_until(|m| if let Message::Error { code, .. } = m { Some(code.clone()) } else { None }).await.unwrap();
         assert_eq!(code, "invalid");
     }
-    for set in [Message::DeviceSetVolume { level: 0.2, muted: false }, Message::DeviceSetBrightness { level: 0.9 }] {
+    for set in [Message::DeviceSetVolume { level: 0.2, muted: false }, Message::DeviceSetBrightness { level: 0.9 }, Message::DeviceSetBluetooth { on: false }] {
         c.send(&set).await.unwrap();
         let t = helper.next_text_matching("\"forward\"").await;
         assert_eq!(serde_json::from_str::<serde_json::Value>(&t).unwrap()["message"], serde_json::to_value(&set).unwrap());
@@ -677,7 +677,7 @@ async fn volume_and_brightness_need_no_session_and_a_later_host_still_learns_the
 
     // The helper goes: the host is told there are no levels, and a set is refused.
     drop(helper);
-    let none = Message::DeviceLevels { volume: None, muted: None, brightness: None };
+    let none = Message::DeviceLevels { volume: None, muted: None, brightness: None, bluetooth: None };
     c.recv_until(|m| (*m == none).then_some(())).await.unwrap();
     c.send(&Message::DeviceSetBrightness { level: 0.5 }).await.unwrap();
     let code = c.recv_until(|m| if let Message::Error { code, .. } = m { Some(code.clone()) } else { None }).await.unwrap();

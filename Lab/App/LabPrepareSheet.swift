@@ -45,11 +45,11 @@ struct LabPrepareSheet: View {
                                 .foregroundStyle(line.on ? AnyShapeStyle(Brand.green) : AnyShapeStyle(.tertiary))
                             Text(line.title).foregroundStyle(line.on ? .primary : .secondary)
                             Spacer(minLength: 6)
-                            Text(line.on ? line.detail : "off").foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                            Text(line.on ? line.detail : line.offWord).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
                         }
                         .font(.system(size: 12))
                         .accessibilityElement(children: .combine)
-                        .accessibilityValue(line.on ? "on" : "off")
+                        .accessibilityValue(line.on ? "included" : line.offWord)
                     }
                 }
                 .frame(width: 290)
@@ -154,6 +154,10 @@ struct LabPresetEditor: View {
             Toggle("Quit all apps (apps with unsaved work are skipped)", isOn: $draft.preset.quitApps)
             level("Set volume", $draft.preset.volume, start: 0.5)
             level("Set brightness", $draft.preset.brightness, start: 0.8)
+            Picker("Bluetooth", selection: $draft.preset.bluetooth) {
+                ForEach([Bool?.none, false, true], id: \.self) { Text(LabPresetRules.bluetoothWord($0).capitalized).tag($0) }
+            }
+            .pickerStyle(.segmented)
             Toggle("Do Not Disturb on", isOn: $draft.preset.dnd)
             Toggle("Hide desktop icons", isOn: $draft.preset.hideDesktopIcons)
             Toggle("Keep awake", isOn: $draft.preset.keepAwake)

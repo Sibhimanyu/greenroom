@@ -1,17 +1,17 @@
 //
 //  LabLevelsView.swift
 //
-//  A tile's volume and brightness popover (docs/specs/lab.md R49): what the device reports, and sliders that set it. While a
+//  A tile's volume, brightness and Bluetooth popover (docs/specs/lab.md R49): what the device reports, and sliders that set it. While a
 //  slider is held its own value shows, so the device's reports do not pull it back.
 //
 import SwiftUI
 
 struct LabLevelsView: View {
-    enum Part { case volume, brightness }
+    enum Part { case volume, brightness, bluetooth }
     @ObservedObject var tile: LabTile
     let model: LabControlRoomModel
-    /// The machine window shows one at a time, inside its Sound and Display popovers.
-    var parts: Set<Part> = [.volume, .brightness]
+    /// The machine window splits them between its Sound (volume, Bluetooth) and Display popovers.
+    var parts: Set<Part> = [.volume, .brightness, .bluetooth]
     @State private var volume: Double?
     @State private var brightness: Double?
     @State private var lastSent = Date.distantPast
@@ -31,6 +31,18 @@ struct LabLevelsView: View {
                 row("Brightness", symbol: "sun.max", value: brightness ?? levels.brightness,
                     reason: levels.brightness == nil ? LabLevelRules.noBrightness : nil,
                     changed: { v, commit in brightness = commit ? nil : v; send(commit) { model.setBrightness(v, on: tile, commit: commit) } })
+            }
+            if parts.contains(.bluetooth), let on = model.bluetooth(of: tile) {
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack {
+                        Label("Bluetooth", systemImage: "dot.radiowaves.left.and.right")
+                        Spacer()
+                        Toggle("Bluetooth on \(tile.device.name)", isOn: Binding(get: { on }, set: { model.setBluetooth($0, on: tile) }))
+                            .toggleStyle(.switch).controlSize(.small).labelsHidden()
+                    }
+                    .font(.system(size: 12))
+                    Text(LabBluetoothRules.caution).font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
             }
         }
         .tint(Brand.green)

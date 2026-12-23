@@ -11,8 +11,9 @@
 //     reports each device with `capture.state`; pictures are H.264 (`config` text, then key/delta frames), the
 //     microphone Opus 20 ms blocks (`audio` text first); every frame carries its capture time on the agent clock;
 //   * `keyframe` forces a key frame; `forward` carries marks, talk, take-control and gaze messages;
-//   * volume and brightness need no session: `device.levels` after `service.hello` and on every change (polled once a
-//     second), and `forward` carries `device.set_volume` / `device.set_brightness`;
+//   * volume, brightness and Bluetooth need no session: `device.levels` after `service.hello` and on every change (polled once a
+//     second), and `forward` carries `device.set_volume` / `device.set_brightness` /
+//     `device.set_bluetooth`;
 //   * `pairing.show|update|hide` and `identify` put the one card on the tester's screen (it needs no session);
 //   * `capture.stop`, or the link closing, stops everything and ends control.
 //
@@ -653,7 +654,7 @@ final class HelperController {
         sendText(.captureChange(device: device, status: status, detail: detail, code: code, resuming: resuming))
     }
 
-    // MARK: Volume and brightness
+    // MARK: Volume, brightness and Bluetooth
 
     /// The levels as soon as the link is up, then whenever they change (keys on this Mac, another app, a new output).
     private func startLevels() {
@@ -709,8 +710,8 @@ final class HelperController {
         // In a preview the tester's Mac is only looked at (and may be talked to).
         if session?.preview == true {
             switch m {
-            // Volume and brightness need no session at all, so a preview does not stop them either.
-            case .talkOn, .talkOff, .controlEnd, .deviceSetVolume, .deviceSetBrightness: break
+            // Volume, brightness and Bluetooth need no session at all, so a preview does not stop them either.
+            case .talkOn, .talkOff, .controlEnd, .deviceSetVolume, .deviceSetBrightness, .deviceSetBluetooth: break
             default: return
             }
         }
@@ -762,6 +763,16 @@ final class HelperController {
             guard let level = LevelRules.clamp(level) else { return }
             platform.setBrightness(level)
             publishLevels()
+        case let .deviceSetBluetooth(on):
+            platform.setBluetooth(on)
+            publishLevels()
+            // The controller follows a moment later, or not at all. Say what it really is, even if nothing changed,
+            // so the host's switch does not keep a wish.
+            q.asyncAfter(deadline: .now() + LevelRules.bluetoothSettleSeconds) { [weak self] in
+                guard let self, self.levelTimer != nil else { return }
+                self.sentLevels = nil
+                self.publishLevels()
+            }
         case let .gazeCalibrate(id, points, dwellMs):
             startGaze(id: id, points: points, dwellMs: dwellMs)
         default:

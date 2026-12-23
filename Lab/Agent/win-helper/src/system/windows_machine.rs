@@ -4,6 +4,7 @@ use std::ffi::c_void;
 use std::os::windows::process::CommandExt;
 use std::path::PathBuf;
 
+use windows::Devices::Radios::{Radio, RadioAccessStatus, RadioKind, RadioState};
 use windows::core::{w, BOOL, BSTR, HSTRING, PCWSTR, PWSTR};
 use windows::Win32::Foundation::{CloseHandle, GlobalFree, HANDLE, HGLOBAL, HWND, LPARAM, RECT, WPARAM};
 use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED};
@@ -91,6 +92,57 @@ fn endpoint(flow: EDataFlow) -> windows::core::Result<IAudioEndpointVolume> {
         let devices: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
         devices.GetDefaultAudioEndpoint(flow, eConsole)?.Activate(CLSCTX_ALL, None)
     }
+}
+
+// MARK: Bluetooth (Windows.Devices.Radios)
+
+/// How often a PC that showed no Bluetooth radio is asked again (a dongle may be plugged in).
+const RADIO_RETRY: std::time::Duration = std::time::Duration::from_secs(30);
+
+fn find_radio() -> windows::core::Result<Option<Radio>> {
+    com();
+    for radio in Radio::GetRadiosAsync()?.get()? {
+        if radio.Kind()? == RadioKind::Bluetooth {
+            return Ok(Some(radio));
+        }
+    }
+    Ok(None)
+}
+
+/// This thread's radio, looked up once: its state is read every second.
+fn radio() -> Option<Radio> {
+    thread_local! {
+        static FOUND: std::cell::RefCell<(Option<Radio>, Option<std::time::Instant>)> = const { std::cell::RefCell::new((None, None)) };
+    }
+    FOUND.with(|cell| {
+        let mut found = cell.borrow_mut();
+        // A radio that no longer answers was removed.
+        if found.0.as_ref().is_some_and(|r| r.State().is_err()) {
+            *found = (None, None);
+        }
+        if found.0.is_none() && found.1.is_none_or(|at| at.elapsed() >= RADIO_RETRY) {
+            *found = (find_radio().ok().flatten(), Some(std::time::Instant::now()));
+        }
+        found.0.clone()
+    })
+}
+
+/// `None`: no radio, or one that is disabled (a hardware switch or a policy) and cannot be switched from here.
+fn bluetooth_power() -> Option<bool> {
+    match radio()?.State().ok()? {
+        RadioState::On => Some(true),
+        RadioState::Off => Some(false),
+        _ => None,
+    }
+}
+
+fn write_bluetooth(on: bool) -> windows::core::Result<bool> {
+    let Some(radio) = radio() else { return Ok(false) };
+    if Radio::RequestAccessAsync()?.get()? != RadioAccessStatus::Allowed {
+        return Ok(false);
+    }
+    let state = if on { RadioState::On } else { RadioState::Off };
+    Ok(radio.SetStateAsync(state)?.get()? == RadioAccessStatus::Allowed)
 }
 
 // MARK: Brightness (WMI, laptop panels only)
@@ -354,7 +406,7 @@ impl Machine for WindowsMachine {
             Some(e) => unsafe { (e.GetMasterVolumeLevelScalar().ok().map(|v| v as f64), e.GetMute().ok().map(|m| m.as_bool())) },
             None => (None, None),
         };
-        Levels::new(volume, muted, read_brightness())
+        Levels::new(volume, muted, read_brightness()).with_bluetooth(bluetooth_power())
     }
 
     fn set_volume(&self, level: f64, muted: bool) -> Done {
@@ -366,6 +418,12 @@ impl Machine for WindowsMachine {
         }
     }
 
+    fn set_bluetooth(&self, on: bool) -> Done {
+        match write_bluetooth(on) {
+            Ok(true) => Ok(()),
+            _ => Err(Failure::unsupported("Bluetooth cannot be set on this PC.")),
+        }
+    }
     fn set_brightness(&self, level: f64) -> Done {
         match write_brightness(level) {
             Ok(true) => Ok(()),

@@ -24,6 +24,7 @@ protocol PrepareActions: AnyObject {
     func emptyDownloads() -> Result<Int, ControlFailure>
     func applyVolume(_ level: Double) -> ControlFailure?
     func applyBrightness(_ level: Double) -> ControlFailure?
+    func applyBluetooth(_ on: Bool) -> ControlFailure?
     func setDoNotDisturb(_ on: Bool) -> ControlFailure?
     func setDesktopIcons(shown: Bool) -> ControlFailure?
     func openApp(bundleID: String) -> ControlFailure?
@@ -76,7 +77,7 @@ final class PrepareRunner {
         self.actions = actions; self.requestID = requestID; self.phase = phase; self.cancelled = cancelled; self.report = report
     }
 
-    /// The wanted steps in their fixed order: quit apps, Downloads, volume, brightness, Do Not Disturb, desktop icons,
+    /// The wanted steps in their fixed order: quit apps, Downloads, volume, brightness, Bluetooth, Do Not Disturb, desktop icons,
     /// open the app, open the address, keep awake.
     func prepare(_ p: PreparePreset) -> Summary {
         var steps: [(String, () -> Void)] = []
@@ -96,6 +97,7 @@ final class PrepareRunner {
         }
         if let v = p.volume { steps.append(("volume", { [unowned self] in simple("volume", actions.applyVolume(v)) })) }
         if let v = p.brightness { steps.append(("brightness", { [unowned self] in simple("brightness", actions.applyBrightness(v)) })) }
+        if let on = p.bluetooth { steps.append(("bluetooth", { [unowned self] in simple("bluetooth", actions.applyBluetooth(on)) })) }
         if p.dnd { steps.append(("dnd", { [unowned self] in simple("dnd", actions.setDoNotDisturb(true)) })) }
         if p.hideDesktopIcons { steps.append(("hide_desktop_icons", { [unowned self] in simple("hide_desktop_icons", actions.setDesktopIcons(shown: false)) })) }
         if let app = p.openApp { steps.append(("open_app", { [unowned self] in simple("open_app", actions.openApp(bundleID: app)) })) }

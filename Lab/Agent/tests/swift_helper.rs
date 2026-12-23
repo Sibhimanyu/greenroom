@@ -52,7 +52,7 @@ async fn swift_helper_selftest_against_the_real_agent() {
     }
 
     // Volume and brightness (synthetic ones): said on connect, settable with no session, reported back.
-    let levels = |volume, muted, brightness| Message::DeviceLevels { volume: Some(volume), muted: Some(muted), brightness: Some(brightness) };
+    let levels = |volume, muted, brightness| Message::DeviceLevels { volume: Some(volume), muted: Some(muted), brightness: Some(brightness), bluetooth: Some(true) };
     let first = levels(0.5, false, 0.8);
     c.recv_until(|m| (*m == first).then_some(())).await.unwrap();
     c.send(&Message::DeviceSetVolume { level: 0.25, muted: true }).await.unwrap();
@@ -61,6 +61,8 @@ async fn swift_helper_selftest_against_the_real_agent() {
     c.send(&Message::DeviceSetBrightness { level: 0.6 }).await.unwrap();
     let dimmer = levels(0.25, true, 0.6);
     c.recv_until(|m| (*m == dimmer).then_some(())).await.unwrap();
+    c.send(&Message::DeviceSetBluetooth { on: false }).await.unwrap();
+    c.recv_until(|m| matches!(m, Message::DeviceLevels { bluetooth: Some(false), .. }).then_some(())).await.unwrap();
 
     // Machine controls against the synthetic machine: what it can do, one command, then prepare for test step by step.
     let run = |id: &str, name: &str| CommandRequest { request_id: id.into(), name: name.into(), ..Default::default() };
@@ -68,7 +70,7 @@ async fn swift_helper_selftest_against_the_real_agent() {
     let apps = c.recv_until(|m| if let Message::CommandResult(o) = m { (o.request_id == "r1").then(|| (o.ok, o.apps.clone())) } else { None }).await.unwrap();
     assert!(apps.0, "the helper has said what it can do by now");
     assert_eq!(apps.1.unwrap().iter().map(|a| (a.name.as_str(), a.unsaved)).collect::<Vec<_>>(), [("Safari", Some(false)), ("Notes", Some(true))]);
-    let preset = Preset { quit_apps: true, skip_unsaved: true, volume: Some(0.25), open_url: Some("https://example.com".into()), ..Default::default() };
+    let preset = Preset { quit_apps: true, skip_unsaved: true, volume: Some(0.25), bluetooth: Some(false), open_url: Some("https://example.com".into()), ..Default::default() };
     c.send(&Message::Command(Box::new(CommandRequest { preset: Some(preset), ..run("r2", "test.prepare") }))).await.unwrap();
     let mut steps = vec![];
     let ready = c
@@ -83,7 +85,7 @@ async fn swift_helper_selftest_against_the_real_agent() {
         .await
         .unwrap();
     assert!(ready);
-    let want = [("quit_apps", "ok"), ("quit_apps", "skipped"), ("volume", "ok"), ("open_url", "ok")];
+    let want = [("quit_apps", "ok"), ("quit_apps", "skipped"), ("volume", "ok"), ("bluetooth", "ok"), ("open_url", "ok")];
     assert_eq!(steps, want.map(|(a, b)| (a.to_string(), b.to_string())));
 
     // A preview from the real helper: small screen pictures, and the scripted tester click is never logged.

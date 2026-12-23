@@ -515,10 +515,12 @@ final class HelperLevelRulesTests: XCTestCase {
         XCTAssertTrue(LevelRules.changed(from: a, to: DeviceLevels(volume: 0.51, muted: false, brightness: 0.5)))
         XCTAssertTrue(LevelRules.changed(from: a, to: DeviceLevels(volume: 0.5, muted: true, brightness: 0.5)))
         XCTAssertTrue(LevelRules.changed(from: a, to: DeviceLevels(volume: 0.5, muted: false, brightness: nil)), "a control that went away")
+        XCTAssertTrue(LevelRules.changed(from: a, to: DeviceLevels(volume: 0.5, muted: false, brightness: 0.5, bluetooth: false)))
     }
 
     func testAnAbsentValueIsLeftOutOfTheMessage() {
         XCTAssertEqual(HelperJSON.encode(DeviceLevels().message), #"{"type":"device.levels"}"#)
+        XCTAssertTrue(HelperJSON.encode(DeviceLevels(bluetooth: false).message).contains(#""bluetooth":false"#))
     }
 }
 

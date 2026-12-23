@@ -144,11 +144,11 @@ impl Controller {
     fn forward(&mut self, message: Value) {
         let kind = message["type"].as_str().unwrap_or_default().to_string();
         // In a preview the PC is only looked at (and may be talked to). Levels and commands need no session.
-        if self.session == Some(true) && !matches!(kind.as_str(), "talk.on" | "talk.off" | "control.end" | "device.set_volume" | "device.set_brightness" | "command") {
+        if self.session == Some(true) && !matches!(kind.as_str(), "talk.on" | "talk.off" | "control.end" | "device.set_volume" | "device.set_brightness" | "device.set_bluetooth" | "command") {
             return;
         }
         match kind.as_str() {
-            "command" | "device.set_volume" | "device.set_brightness" => {
+            "command" | "device.set_volume" | "device.set_brightness" | "device.set_bluetooth" => {
                 let _ = self.system.send(message);
             }
             "talk.on" => self.media.send(MediaCmd::TalkOn),

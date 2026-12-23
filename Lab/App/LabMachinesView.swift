@@ -848,6 +848,9 @@ struct LabMachineMenu: View {
         Divider()
         Menu("Sound") { sound }
         Menu("Display") { display }
+        if let on = fleet.bluetooth(of: tile) {
+            Button(on ? "Turn Bluetooth Off" : "Turn Bluetooth On") { fleet.setBluetooth(!on, on: tile) }.help(on ? LabBluetoothRules.caution : "")
+        }
         if !actions.target(id).hidden(.doNotDisturb(true)) { Menu("Focus") { focus } }
         Menu("Power") { LabPowerMenuItems(target: actions.target(id), keepAwake: info?.keepAwake == true) }
         Menu("Wake") {
@@ -990,7 +993,7 @@ struct LabSelectionBar: View {
     @ObservedObject var actions: LabActions
     @State private var showing: Level?
 
-    private enum Level: String, Identifiable { case volume, brightness; var id: String { rawValue } }
+    private enum Level: String, Identifiable { case volume, brightness, bluetooth; var id: String { rawValue } }
 
     private var tiles: [LabTile] { fleet.tiles.filter { model.selection.contains($0.id) } }
 
@@ -1021,6 +1024,12 @@ struct LabSelectionBar: View {
                 .popover(isPresented: Binding(get: { showing == .volume }, set: { if !$0 { showing = nil } })) { slider(.volume) }
             item("Brightness", "sun.max", reason: connected.contains { $0.levels?.brightness != nil } ? nil : LabLevelRules.noBrightness) { showing = .brightness }
                 .popover(isPresented: Binding(get: { showing == .brightness }, set: { if !$0 { showing = nil } })) { slider(.brightness) }
+            if !switchable.isEmpty {
+                item("Bluetooth", "dot.radiowaves.left.and.right", reason: nil) { showing = .bluetooth }
+                    .popover(isPresented: Binding(get: { showing == .bluetooth }, set: { if !$0 { showing = nil } })) {
+                        LabManyBluetooth(fleet: fleet, tiles: switchable)
+                    }
+            }
             item("Prepare", "checklist", help: "Prepare for test", reason: actions.blockReason(.prepare(LabPreset()), on: ids)) { actions.openPrepare(ids) }
             item("Lock", "lock", reason: actions.blockReason(.lock, on: ids)) { actions.send(.lock, on: ids) }
             item("Restart", "arrow.clockwise", reason: actions.blockReason(.restart, on: ids)) {
@@ -1048,6 +1057,9 @@ struct LabSelectionBar: View {
         Button(action: action) { label(title, symbol) }.buttonStyle(LabBarButtonStyle()).unavailable(because: reason).help(reason ?? help ?? title)
     }
 
+    /// The selected machines that offer the Bluetooth switch.
+    private var switchable: [LabTile] { tiles.filter { $0.isConnected && fleet.bluetooth(of: $0) != nil } }
+
     private func slider(_ level: Level) -> some View {
         LabManySlider(title: level == .volume ? "Volume of \(tiles.count) machines" : "Brightness of \(tiles.count) machines",
                       start: (level == .volume ? tiles.compactMap { $0.levels?.volume } : tiles.compactMap { $0.levels?.brightness }).first ?? 0.5) { v, commit in
@@ -1056,6 +1068,34 @@ struct LabSelectionBar: View {
                 else { fleet.setBrightness(v, on: t, commit: commit) }
             }
         }
+    }
+}
+
+/// Bluetooth for several machines: they can differ, so two buttons instead of a switch.
+struct LabManyBluetooth: View {
+    @ObservedObject var fleet: LabControlRoomModel
+    let tiles: [LabTile]
+
+    var body: some View {
+        let states = tiles.compactMap { fleet.bluetooth(of: $0) }
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("Bluetooth on \(tiles.count) \(tiles.count == 1 ? "machine" : "machines")").font(.system(size: 12, weight: .semibold))
+                Spacer()
+                Text(LabBluetoothRules.summary(states)).font(.system(size: 11)).foregroundStyle(.secondary)
+            }
+            HStack(spacing: 8) {
+                button("Turn on", on: true, unavailable: !states.contains(false))
+                button("Turn off", on: false, unavailable: !states.contains(true))
+            }
+            Text(LabBluetoothRules.caution).font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(14).frame(width: 260)
+    }
+
+    private func button(_ title: String, on: Bool, unavailable: Bool) -> some View {
+        Button { for t in tiles { fleet.setBluetooth(on, on: t) } } label: { Text(title).frame(maxWidth: .infinity) }
+            .disabled(unavailable)
     }
 }
 

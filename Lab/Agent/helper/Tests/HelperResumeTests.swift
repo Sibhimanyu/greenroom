@@ -86,6 +86,7 @@ final class HelperResumeControllerTests: XCTestCase {
         func readLevels() -> DeviceLevels { inner.readLevels() }
         func setVolume(_ level: Double, muted: Bool) {}
         func setBrightness(_ level: Double) {}
+        func setBluetooth(_ on: Bool) {}
     }
 
     private let platform = Platform()

@@ -73,7 +73,7 @@ enum LabActionLog {
         case .powerLock, .powerDisplaySleep, .powerSleep, .powerRestart, .powerShutdown, .powerLogOut, .powerKeepAwake: return .power
         case .appsList, .appsOpen, .appsOpenURL, .appsQuit, .appsForceQuit, .appsHideOthers: return .apps
         case .displayNightShift, .displayAppearance, .displaySelect, .audioListOutputs, .audioSetOutput, .audioSetInputVolume,
-             .focusDND, .systemAudio, .preview: return .display
+             .focusDND, .systemAudio, .preview, .bluetooth: return .display
         case .typeText, .clipboardSet, .clipboardGet: return .keyboard
         case .testPrepare, .testFinish: return .test
         case .permissionsAsk: return .permission
@@ -160,7 +160,7 @@ enum LabActionLog {
         case .clipboardGet: text = "Copied the clipboard of \(who)"
         case .testPrepare: text = "Prepared \(who) for the test"
         case .testFinish: text = "Turned \(who) back after the test"
-        case .permissionsAsk, .preview, .systemAudio, .pointer, nil: text = "Sent \(p.command ?? "a command") to \(who)"
+        case .permissionsAsk, .preview, .systemAudio, .pointer, .bluetooth, nil: text = "Sent \(p.command ?? "a command") to \(who)"
         }
         if p.ok == nil { text = "Asked: " + text.prefix(1).lowercased() + text.dropFirst() }
         if p.ok == false { text += " (failed: \(p.reason ?? p.code ?? "no reason given"))" }

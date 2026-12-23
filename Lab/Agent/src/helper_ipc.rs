@@ -172,6 +172,10 @@ pub enum ToHelper {
     /// This Mac's name and whether a host is paired with it, after `service.hello` and on change.
     #[serde(rename = "device.state")]
     DeviceState { name: String, paired: bool },
+    /// The answer to `permission.reset`: `ok` false when the service did not or could not clear the entry, and the
+    /// helper then tries itself.
+    #[serde(rename = "permission.reset_done")]
+    PermissionResetDone { permission: String, ok: bool },
 }
 
 /// The outcome the pairing card shows (`pairing.update.state`).
@@ -225,6 +229,10 @@ pub enum FromHelper {
     /// The tester typed a new name for this Mac in the set-up window.
     #[serde(rename = "device.rename")]
     Rename { name: String },
+    /// Clear this Mac's old privacy entry for the helper before it asks again (6.19). `permission`: `screen`,
+    /// `accessibility` or `input`.
+    #[serde(rename = "permission.reset")]
+    PermissionReset { permission: String },
 }
 
 fn yes() -> bool {

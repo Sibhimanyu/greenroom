@@ -45,7 +45,14 @@ enum SetupRender {
 
     /// The one-permission cards, as `tester-ask-<permission>.png`.
     static func renderCards(to directory: URL) throws -> [URL] {
-        try [false, true].flatMap { dark in
+        let tile = NSHostingView(rootView: DragTileView(app: URL(fileURLWithPath: "/usr/local/libexec/greenroomlab/GreenroomLabHelper.app")))
+        let tileURL = directory.appendingPathComponent("tester-drag-tile.png")
+        guard let tilePNG = png(of: tile, dark: true) else { throw NSError(domain: "SetupRender", code: 1, userInfo: [NSLocalizedDescriptionKey: "could not draw the tile"]) }
+        try tilePNG.write(to: tileURL)
+        let done = NSHostingView(rootView: PermissionCardView(permission: .accessibility, done: true))
+        let doneURL = directory.appendingPathComponent("tester-ask-done.png")
+        try png(of: done, dark: false)?.write(to: doneURL)
+        return try [tileURL, doneURL] + [false, true].flatMap { dark in
             try SetupPermission.allCases.map { permission in
                 let host = NSHostingView(rootView: PermissionCardView(permission: permission).environment(\.colorScheme, dark ? .dark : .light))
                 guard let png = png(of: host, dark: dark) else { throw NSError(domain: "SetupRender", code: 1, userInfo: [NSLocalizedDescriptionKey: "could not draw the card"]) }

@@ -58,6 +58,7 @@ final class HelperPermissionAskRulesTests: XCTestCase {
         asker.ask([.accessibility], explicit: false)
         XCTAssertEqual(asker.ask([.accessibility], explicit: true), [.accessibility: .card])
         XCTAssertEqual(system.cards.count, 2)
+        XCTAssertEqual(system.prompts, [.accessibility, .accessibility], "asked again each time: the old entry is reset first")
     }
 
     func testAllowedDoesNothing() {

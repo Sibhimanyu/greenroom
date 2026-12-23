@@ -116,6 +116,10 @@ protocol PermissionSetup: AnyObject {
     /// session). Never called for a preview. `explicit`: the observer asked, so the card may come back at once.
     @discardableResult
     func ask(_ permissions: [SetupPermission], explicit: Bool) -> [SetupPermission: PermissionAskOutcome]
+    /// Asks the service to clear an old privacy entry (`permission.reset`). The newest controller takes it over.
+    var onPermissionReset: ((SetupPermission) -> Void)? { get set }
+    /// The service's `permission.reset_done`.
+    func permissionResetDone(_ permission: SetupPermission, ok: Bool)
     /// What the agent says about this Mac.
     func setDevice(name: String, paired: Bool)
     /// The pairing in progress (nil: none). True: the window shows it, so no overlay card is needed.

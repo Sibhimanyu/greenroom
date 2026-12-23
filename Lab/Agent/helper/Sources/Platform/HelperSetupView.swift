@@ -319,6 +319,7 @@ struct PermissionCardView: View {
 
     var permission: SetupPermission
     var restarting = false
+    var done = false
     var open: () -> Void = {}
     var restart: () -> Void = {}
     var later: () -> Void = {}
@@ -332,7 +333,10 @@ struct PermissionCardView: View {
                 Text(PermissionAskRules.cardWhy(permission)).font(.system(size: 13)).foregroundStyle(.secondary).multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            if restarting {
+            if done {
+                Label(PermissionAskRules.done, systemImage: "checkmark.circle.fill").font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Brand.green)
+            } else if restarting {
                 HStack(spacing: 8) { SetupSpinner(); Text(SetupRules.restarting).font(.system(size: 12)).foregroundStyle(.secondary) }
             } else {
                 Text(SetupRules.switchHint).font(.system(size: 12)).multilineTextAlignment(.center)

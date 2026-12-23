@@ -27,6 +27,9 @@ final class SyntheticSetup: PermissionSetup {
     var permissions = HelperPermissions(screen: true, camera: true, mic: true, accessibility: true, input: true)
     var onPermissionsChange: ((HelperPermissions) -> Void)?
     var onRename: ((String) -> Void)?
+    var onPermissionReset: ((SetupPermission) -> Void)?
+    private(set) var resetAnswers: [(permission: SetupPermission, ok: Bool)] = []
+    func permissionResetDone(_ permission: SetupPermission, ok: Bool) { resetAnswers.append((permission, ok)) }
     var onPairingPlaceChange: (() -> Void)?
     private(set) var shown = 0
     private(set) var device: (name: String, paired: Bool)?

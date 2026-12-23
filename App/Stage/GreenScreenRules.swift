@@ -127,9 +127,10 @@ enum GreenScreenRules {
 
     /// One mask from the key and the guard. `key` is the key's alpha: 255 keeps (not green), 0 removes (screen green).
     /// Inside the screen's reach (between its green pixels along the row or the column) the key decides, united with the
-    /// guard so green clothes never cut the person; outside it (the frame edges the screen does not cover) the guard alone
+    /// green clothes the guard found (`greenClothes`) so they never cut the person; outside it (the frame edges the screen does not cover) the guard alone
     /// decides, because there the key would keep the whole room. No guard: the key alone inside the reach, nothing outside.
-    static func combine(key: Plane, personGuard: Plane?) -> Plane {
+    /// `clothes` comes from the frame the guard was found on; nil works it out here, for a guard found on this very frame.
+    static func combine(key: Plane, personGuard: Plane?, clothes: Plane? = nil) -> Plane {
         let w = key.width, h = key.height
         var out = Plane(width: w, height: h)
         guard w > 0, h > 0 else { return out }
@@ -147,23 +148,41 @@ enum GreenScreenRules {
                 if y > colMax[x] { colMax[x] = y }
             }
         }
-        // The guard on the key's grid, and shrunk a little: Vision's mask is coarse and loose at the edge, so inside the
-        // screen only its interior may override the key (green clothes), never its edge (which would bring the green back).
-        var full = Plane(width: w, height: h)
-        if let personGuard {
-            for y in 0..<h { for x in 0..<w { full.bytes[y * w + x] = personGuard.sample(x: x, y: y, in: w, h) } }
-        }
-        let inner = personGuard == nil ? full : eroded(full, radius: max(2, w / 100))
+        let full = personGuard.map { resized($0, w, h) } ?? Plane(width: w, height: h)
+        let held = clothes ?? personGuard.map { greenClothes(key: key, personGuard: $0) } ?? Plane(width: w, height: h)
         for y in 0..<h {
             let rowOn = rowCount[y] >= minRow
             for x in 0..<w {
                 let reach = (rowOn && x >= rowMin[y] && x <= rowMax[y])
                     || (colCount[x] >= minCol && y >= colMin[x] && y <= colMax[x])
                 let i = y * w + x
-                out.bytes[i] = reach ? max(key.bytes[i], inner.bytes[i]) : full.bytes[i]
+                out.bytes[i] = reach ? max(key.bytes[i], held.bytes[i]) : full.bytes[i]
             }
         }
         return out
+    }
+
+    /// The green clothes: where the guard's person was screen green ON THE SAME FRAME, as 0 or 255. Both must be of one frame:
+    /// the guard is up to 0.2 s old while keying, and an old guard laid over a newer key puts the screen's green back
+    /// wherever a hand has just been. The guard is shrunk first (Vision's mask is coarse and loose at the edge), then only
+    /// pieces wide enough to be clothing stay, so the gaps between fingers and a rim round the head never count.
+    static func greenClothes(key: Plane, personGuard: Plane) -> Plane {
+        let w = key.width, h = key.height
+        var out = eroded(resized(personGuard, w, h), radius: max(2, w / 100))
+        for i in 0..<(w * h) where key.bytes[i] >= 128 { out.bytes[i] = 0 }
+        let wide = max(2, w / 60)
+        return inverted(eroded(inverted(eroded(out, radius: wide)), radius: wide))
+    }
+
+    private static func resized(_ plane: Plane, _ w: Int, _ h: Int) -> Plane {
+        guard plane.width != w || plane.height != h else { return plane }
+        var out = Plane(width: w, height: h)
+        for y in 0..<h { for x in 0..<w { out.bytes[y * w + x] = plane.sample(x: x, y: y, in: w, h) } }
+        return out
+    }
+
+    private static func inverted(_ plane: Plane) -> Plane {
+        Plane(width: plane.width, height: plane.height, bytes: plane.bytes.map { 255 - $0 })
     }
 
     /// The plane with every bright region (above half) shrunk by `radius` pixels, as 0 or 255 (a two-pass distance to the
@@ -227,6 +246,9 @@ struct GreenScreenWatch {
         since = nil
         return isFound ? .found : .lost
     }
+
+    /// Nothing looks at this camera for a while: the answer stays, a half-counted change does not.
+    mutating func pause() { since = nil }
 
     /// The camera restarted or its picture went away: forget it all.
     mutating func reset() { isFound = false; since = nil }

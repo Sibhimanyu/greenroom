@@ -143,7 +143,7 @@ for scene in scenes {
     if tracker.isKeying {
         let began = CFAbsoluteTimeGetCurrent()
         var k: GreenScreenKeyed?
-        for _ in 0..<20 { k = tracker.keyed(frame: frame, personGuard: guardMask) }
+        for _ in 0..<20 { k = tracker.keyed(frame: frame, personGuard: guardMask, guardIsNew: true) }
         cost = (CFAbsoluteTimeGetCurrent() - began) / 20 * 1000
         if let k { keyedImage = ci(k.picture); maskForPanel = k.mask; cut = CameraEffects.cutout(ci(k.picture), maskBuffer: k.mask) }
     }
@@ -172,6 +172,32 @@ do {
     let foundAfter = tracker.isKeying
     for t in 3...5 { tracker.observe(plain.frame, personMask: plain.guardMask, now: Double(t)) }
     lines.append("screen then plain room: found \(foundAfter), then keying \(tracker.isKeying); log: \(log)")
+}
+// Somebody moving fast (R67.7): the guard is from where they were, the picture is where they are. Counts the frame's screen-green
+// pixels left inside the cutout; and the same movement through the plain person mask (MaskRefiner), one frame later.
+do {
+    var a = scenes[0], b = scenes[0]
+    a.figureX = 0.36; b.figureX = 0.46
+    let was = make(a), now = make(b)
+    let tracker = GreenScreenTracker(label: "Camera 1", log: { _ in })
+    for t in 0...3 { tracker.observe(was.frame, personMask: was.guardMask, now: Double(t)) }
+    for _ in 0..<5 { _ = tracker.keyed(frame: was.frame, personGuard: was.guardMask, guardIsNew: true) }
+    if let k = tracker.keyed(frame: now.frame, personGuard: was.guardMask, guardIsNew: false) {
+        func green(_ mask: CVPixelBuffer, _ picture: CVPixelBuffer) -> Int {
+            let cut = CameraEffects.cutout(ci(picture), maskBuffer: mask).composited(over: CIImage(color: .black).cropped(to: full))
+            var px = [UInt8](repeating: 0, count: W * H * 4)
+            context.render(cut, toBitmap: &px, rowBytes: W * 4, bounds: full, format: .BGRA8, colorSpace: sRGB)
+            return stride(from: 0, to: px.count, by: 4).filter { GreenScreenRules.isScreenGreen(r: px[$0 + 2], g: px[$0 + 1], b: px[$0]) }.count
+        }
+        let refiner = MaskRefiner()
+        for _ in 0..<8 { _ = refiner.refine(make(a).guardMask) }
+        let person = refiner.refine(now.guardMask)!
+        lines.append("moving: green left in the cutout, of \(W * H) pixels: keyed \(green(k.mask, k.picture)), person finding \(green(person, now.frame)) (exact mask: \(green(make(b).guardMask, now.frame)))")
+        let cut = CameraEffects.cutout(ci(k.picture), maskBuffer: k.mask).composited(over: checker(full))
+        if let image = context.createCGImage(cut, from: full) {
+            try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "\(outDir)/green-screen-moving.png"))
+        }
+    }
 }
 let summary = lines.joined(separator: "\n")
 print(summary)

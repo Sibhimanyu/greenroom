@@ -37,7 +37,7 @@ private final class GreenScreenPhoneKey: SecondCameraPhoneKey {
 
     func key(_ buffer: CVPixelBuffer) -> (picture: CVPixelBuffer, mask: CVPixelBuffer?) {
         tracker.observe(buffer, personMask: nil)
-        guard tracker.isKeying, let keyed = tracker.keyed(frame: buffer, personGuard: nil) else { return (buffer, nil) }
+        guard tracker.isKeying, let keyed = tracker.keyed(frame: buffer, personGuard: nil, guardIsNew: true) else { return (buffer, nil) }
         return (keyed.picture, keyed.mask)
     }
     func reset() { tracker.reset() }

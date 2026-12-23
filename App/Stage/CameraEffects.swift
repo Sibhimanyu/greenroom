@@ -218,7 +218,7 @@ final class MaskRefiner {
 
     /// One context for every camera: building one per frame is the classic
     /// way to make a cheap thing expensive.
-    private static let context = CIContext()
+    private static let context = CIContext(options: [.workingColorSpace: NSNull(), .outputColorSpace: NSNull()])
 
     /// Nil in, nil out. Modifies `raw` in place (it is Vision's own result,
     /// not used for anything else).
@@ -246,8 +246,9 @@ final class MaskRefiner {
         return buffer
     }
 
-    /// Exponential moving average over masks: 65% previous + 35% current,
-    /// rendered into a pooled buffer so the CI graph never grows.
+    /// A moving average over masks that follows movement at once: a pixel takes 35% of the
+    /// new mask where it barely changed (a calm edge) and all of it where it changed a lot (somebody moved), so the mask
+    /// never trails behind a moving hand. Share = 0.35 + 2.6 x (change - 0.2), kept within 0.35...1. Rendered into a pooled buffer so the CI graph never grows.
     private func smoothedMask(from raw: CVPixelBuffer?) -> CVPixelBuffer? {
         guard let raw else {
             smoothedMaskBuffer = nil
@@ -255,16 +256,29 @@ final class MaskRefiner {
         }
         let width = CVPixelBufferGetWidth(raw)
         let height = CVPixelBufferGetHeight(raw)
-        let rawImage = CIImage(cvPixelBuffer: raw)
+        let plain: [CIImageOption: Any] = [.colorSpace: NSNull()]
+        let rawImage = CIImage(cvPixelBuffer: raw, options: plain)
 
         var blended = rawImage
         if let previous = smoothedMaskBuffer,
            CVPixelBufferGetWidth(previous) == width,
            CVPixelBufferGetHeight(previous) == height {
-            let mix = CIFilter.dissolveTransition()
-            mix.inputImage = CIImage(cvPixelBuffer: previous)
-            mix.targetImage = rawImage
-            mix.time = 0.35
+            let before = CIImage(cvPixelBuffer: previous, options: plain)
+            // The share of the new mask, per pixel.
+            let share = rawImage.applyingFilter("CIDifferenceBlendMode", parameters: [kCIInputBackgroundImageKey: before])
+                .applyingFilter("CIColorMatrix", parameters: [
+                    "inputRVector": CIVector(x: 2.6, y: 0, z: 0, w: 0), "inputGVector": CIVector(x: 2.6, y: 0, z: 0, w: 0),
+                    "inputBVector": CIVector(x: 2.6, y: 0, z: 0, w: 0),
+                    "inputBiasVector": CIVector(x: -0.17, y: -0.17, z: -0.17, w: 0),
+                ])
+                .applyingFilter("CIColorClamp", parameters: [
+                    "inputMinComponents": CIVector(x: 0.35, y: 0.35, z: 0.35, w: 1),
+                    "inputMaxComponents": CIVector(x: 1, y: 1, z: 1, w: 1),
+                ])
+            let mix = CIFilter.blendWithRedMask()
+            mix.inputImage = rawImage
+            mix.backgroundImage = before
+            mix.maskImage = share
             blended = (mix.outputImage ?? rawImage).cropped(to: rawImage.extent)
         }
 
@@ -283,8 +297,7 @@ final class MaskRefiner {
         var rendered: CVPixelBuffer?
         CVPixelBufferPoolCreatePixelBuffer(kCFAllocatorDefault, maskPool, &rendered)
         guard let rendered else { return raw }
-        Self.context.render(blended, to: rendered, bounds: rawImage.extent,
-                            colorSpace: CGColorSpaceCreateDeviceGray())
+        Self.context.render(blended, to: rendered, bounds: rawImage.extent, colorSpace: nil)
         smoothedMaskBuffer = rendered
         return rendered
     }

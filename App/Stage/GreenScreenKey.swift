@@ -82,6 +82,8 @@ final class GreenScreenTracker {
     private var costMeter = SegmentationCostMeter()
     private let keyFilter = GreenScreenKey.makeCube()
     private let despillFilter = GreenScreenKey.makeCube(despillOnly: true)
+    /// The green clothes, from the frame the guard was last found on (GreenScreenRules.greenClothes).
+    private var clothes: GreenScreenRules.Plane?
     /// Cleans the guard (Vision's mask) down to the main person, with its own memory; the key's mask has another.
     private let guardRefiner = MaskRefiner()
     private let keyRefiner = MaskRefiner()
@@ -104,8 +106,15 @@ final class GreenScreenTracker {
     func reset() {
         let was = watch.isFound
         watch.reset(); measureGate.reset(); guardGate.reset(); costMeter.reset()
-        guardRefiner.reset(); keyRefiner.reset()
+        guardRefiner.reset(); keyRefiner.reset(); clothes = nil
         if was { log("\(label): green screen forgotten (nothing uses the mask now).") }
+    }
+
+    /// Nothing uses the mask for now (a scene without a cutout). The screen is remembered, so the next cutout is keyed from
+    /// its first frame instead of after ~3 s of person finding; if the screen has gone, `observe` finds out as usual.
+    func pause() {
+        watch.pause(); measureGate.reset(); guardGate.reset(); costMeter.reset()
+        guardRefiner.reset(); keyRefiner.reset(); clothes = nil
     }
 
     // MARK: Person finding as a guard (R67.3)
@@ -145,7 +154,7 @@ final class GreenScreenTracker {
             return true
         case .lost?:
             log("\(label): green screen gone; finding the person instead.")
-            keyRefiner.reset()
+            keyRefiner.reset(); clothes = nil
             return true
         case nil:
             return false
@@ -156,7 +165,8 @@ final class GreenScreenTracker {
 
     /// The key's mask united with the guard, tidied, and the picture with the spill pulled off the person. Nil when it cannot
     /// be made (the caller falls back to person finding for that frame). The cost is logged like R60.6.
-    func keyed(frame: CVPixelBuffer, personGuard: CVPixelBuffer?) -> GreenScreenKeyed? {
+    /// `guardIsNew`: `personGuard` was found on this very frame, not on an earlier one.
+    func keyed(frame: CVPixelBuffer, personGuard: CVPixelBuffer?, guardIsNew: Bool) -> GreenScreenKeyed? {
         let began = CFAbsoluteTimeGetCurrent()
         defer {
             if let average = costMeter.add(CFAbsoluteTimeGetCurrent() - began) {
@@ -188,10 +198,13 @@ final class GreenScreenTracker {
 
         // 2. United with the guard. Bitmaps and mask buffers both store the top row first.
         let guardPlane = personGuard.flatMap(Self.plane(from:))
-        let combined = GreenScreenRules.combine(key: GreenScreenRules.Plane(width: mw, height: mh, bytes: alphaBytes),
-                                                personGuard: guardPlane)
+        let keyPlane = GreenScreenRules.Plane(width: mw, height: mh, bytes: alphaBytes)
+        if guardIsNew { clothes = guardPlane.map { GreenScreenRules.greenClothes(key: keyPlane, personGuard: $0) } }
+        let combined = GreenScreenRules.combine(key: keyPlane, personGuard: guardPlane,
+                                                clothes: clothes ?? GreenScreenRules.Plane(width: mw, height: mh))
+        // No smoothing over time: the key is exact on every frame, and a blend with earlier masks trails behind a moving hand.
         guard let buffer = Self.buffer(from: combined),
-              let mask = keyRefiner.refine(buffer) else { return nil }
+              let mask = keyRefiner.keepMainPerson(buffer) else { return nil }
 
         // 3. The spill pulled off the person's edge: only a band just inside the mask (where the screen's light lands on hair,
         //    shoulders and ears), so green clothes keep their colour Outside the mask the picture is as the camera saw it.

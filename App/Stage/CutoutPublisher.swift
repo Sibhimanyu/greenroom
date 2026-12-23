@@ -414,7 +414,7 @@ final class CutoutPublisher: NSObject {
             reportGreenScreen(greenScreen.isKeying)
             if greenScreen.isKeying {
                 // R67.2: the key's mask, united with the guard; the person's spill pulled off.
-                if let keyed = greenScreen.keyed(frame: frame, personGuard: lastGuard) {
+                if let keyed = greenScreen.keyed(frame: frame, personGuard: lastGuard, guardIsNew: keyingNow && findsPerson) {
                     refined = keyed.mask
                     picture = keyed.picture
                 } else { refined = refined ?? lastGuard }
@@ -428,7 +428,7 @@ final class CutoutPublisher: NSObject {
         } else if effectWasOn {
             effectWasOn = false
             refiner.reset()
-            greenScreen.reset()
+            greenScreen.pause()
             reportGreenScreen(false)
             lastGuard = nil
         }

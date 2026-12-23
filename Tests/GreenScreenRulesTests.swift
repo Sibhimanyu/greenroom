@@ -221,6 +221,37 @@ final class GreenScreenRulesTests: XCTestCase {
         XCTAssertEqual(out[30, 25], 255)
     }
 
+    // Spec: studio-recording R67.7
+    func testAHandThatMovedAwayLeavesNoGreenBehind() {
+        // The guard was found while the hand was at x 20..<60; the clothes come from that frame. Now the hand is at x 90..<130.
+        let was = plane(200, 120) { x, y in (x >= 20 && x < 60 && y >= 30) ? 255 : 0 }
+        let clothes = GreenScreenRules.greenClothes(key: was, personGuard: was)
+        let now = plane(200, 120) { x, y in (x >= 90 && x < 130 && y >= 30) ? 255 : 0 }
+        let out = GreenScreenRules.combine(key: now, personGuard: was, clothes: clothes)
+        XCTAssertEqual(out[40, 80], 0, "the screen shows again where the hand was")
+        XCTAssertEqual(out[110, 80], 255, "the hand where it is now")
+    }
+
+    // Spec: studio-recording R67.7
+    func testTheGapsBetweenFingersAreScreenAndAShirtIsClothes() {
+        // Vision's mask is one blob over fingers 6 px apart; the key sees the screen between them.
+        let blob = plane(300, 200) { x, y in (x >= 20 && x < 80 && y >= 20 && y < 80) || (x >= 120 && x < 220 && y >= 60) ? 255 : 0 }
+        let key = plane(300, 200) { x, y in
+            if x >= 120 && x < 220 && y >= 60 { return 0 }                       // a green shirt
+            return (x >= 20 && x < 80 && y >= 20 && y < 80 && x % 12 < 6) ? 255 : 0
+        }
+        let clothes = GreenScreenRules.greenClothes(key: key, personGuard: blob)
+        XCTAssertEqual(clothes[45, 50], 0, "between two fingers")
+        XCTAssertEqual(clothes[170, 130], 255, "the shirt")
+    }
+
+    // Spec: studio-recording R67.8
+    func testAPauseKeepsTheScreenFound() {
+        var watch = GreenScreenWatch.found
+        watch.pause()
+        XCTAssertTrue(watch.isFound)
+    }
+
     // Spec: studio-recording R67.3
     func testAPersonCutByTheFramesEdgeStaysWholeThere() {
         let eroded = GreenScreenRules.eroded(plane(20, 20) { x, _ in x >= 10 ? 255 : 0 }, radius: 2)

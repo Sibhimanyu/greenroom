@@ -134,6 +134,7 @@ impl Controller {
                     let _ = self.ui.send(UiCmd::SetupShow);
                 }
             }
+            ToHelper::PermissionResetDone { .. } => {}
             ToHelper::HostGone {} => {
                 let _ = self.system.send(json!({"type": "host.gone"}));
             }

@@ -24,7 +24,7 @@ enum PermissionAskOutcome: String, Equatable {
 protocol PermissionSystem: AnyObject {
     /// Never shows anything.
     func state(of permission: SetupPermission) -> PermissionState
-    /// macOS's own prompt. Only the first one per app does anything for most permissions.
+    /// macOS's own prompt. Only the first one per app does anything, unless the old entry was reset first.
     func prompt(_ permission: SetupPermission)
     /// The card on the tester's screen, for these, the first on top. Never takes keyboard focus.
     func showCard(_ permissions: [SetupPermission])
@@ -73,7 +73,8 @@ enum PermissionAskRules {
             return permission.needsSwitch ? (true, true, .card) : (true, false, .prompted)
         case .denied:
             if !explicit, let lastCard, now.timeIntervalSince(lastCard) < cardEvery { return (false, false, .recent) }
-            return (false, true, .card)
+            // A switch permission is asked again too: the old entry is reset first, so macOS prompts and lists the helper.
+            return (permission.needsSwitch, true, .card)
         }
     }
 
@@ -105,6 +106,7 @@ enum PermissionAskRules {
 
     static let openSettings = "Open Settings"
     static let notNow = "Not now"
+    static let done = "Done"
 }
 
 /// The one place that decides. A preview never gets here (`HelperController`).

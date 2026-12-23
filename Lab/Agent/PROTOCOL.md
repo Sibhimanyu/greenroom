@@ -542,7 +542,17 @@ A missing permission is asked for on the tester's Mac, not only reported to the 
   `camera` needs `camera`, `mic` needs `mic`, the input log needs `input`. `control.start` without Accessibility asks for `accessibility`
   (and is still answered `control.denied`: send it again once `permissions.accessibility` is true). Talk-back needs none.
 * **Never asked yet**: macOS's own prompt comes up. For the three that need a switch in System Settings (`screen`, `accessibility`,
-  `input`) the card below comes too, because macOS cannot say whether its prompt will appear.
+  `input`) the card below comes too, because macOS cannot say whether its prompt will appear. When it was asked before and
+  is still missing, these three are prompted again (after the reset above) along with the card.
+* **The old entry is cleared first.** macOS prompts once per entry, and an entry made for an earlier build can look switched
+  on without counting. So before any prompt for `screen`, `accessibility` or `input` that is still missing (the host's
+  `permissions.ask`, a session's own ask, or the set-up window), the helper sends `permission.reset` (section 9) and the
+  service runs `/usr/bin/tccutil reset ScreenCapture|Accessibility|ListenEvent com.sibhimanyu.greenroom.lab.agent.helper`,
+  then the helper prompts. A granted permission is never reset (nor one a fresh process of the helper says is granted), and
+  not twice within 30 s. If the service says `ok:false` or nothing for 5 s, the helper runs the same command as the user.
+* **A drag tile** ("Turn on Greenroom Lab Helper in the list, or drag this icon into it.") sits beside System Settings while
+  that list is open for one of the three, until the grant or until the tester closes it. It also says which folder the app is
+  in (the installed one is hidden from Finder) and has **Show in Finder**, for the list's + button.
 * **Refused** (macOS will not ask again): a small card on the tester's screen, "Greenroom Lab needs the Microphone so the observer can
   hear you", with a button that opens that pane of System Settings and **Not now**. It never takes keyboard focus. Unlike the set-up
   window it can come up during a session (and is then in the screen recording). By itself it comes back at most once per permission
@@ -700,6 +710,7 @@ Service to helper:
 {"type":"identify","device_name":"Lab-04","tester_label":"Tester 2"}
 {"type":"device.state","name":"Lab-04","paired":false}
 {"type":"setup.show"}
+{"type":"permission.reset_done","permission":"accessibility","ok":true}
 {"type":"forward","message":{"type":"mark.begin","id":"m1","tool":"pen","color":"#FF3B30","points":[{"x":0.1,"y":0.2}]}}
 ```
 
@@ -744,12 +755,16 @@ Helper to service:
 {"type":"capture.state","device":"screen","status":"unavailable","detail":"The screen capture stopped: ...","code":"user_stopped","resuming":true}
 {"type":"helper.permissions","screen":false,"camera":true,"mic":true,"accessibility":false,"input":false}
 {"type":"device.rename","name":"Lab-04"}
+{"type":"permission.reset","permission":"accessibility"}
 {"type":"helper.controls","controls":["power.lock","apps.list","preview"]}
 {"type":"stream.text","stream":"screen","text":{"type":"config","codec":"avc1.64001f","width":1920,"height":1080,"description":"<b64>"}}
 {"type":"relay","message":{"type":"input.event","t":48999000,"kind":"click","x":0.4,"y":0.6,"button":"left"}}
 {"type":"relay","message":{"type":"control.started","control_id":"c1"}}
 ```
 
+* `permission.reset` (6.19): `permission` is `screen`, `accessibility` or `input`. The service acts only when the last
+  `helper.permissions` says that one is missing, only on the helper's own bundle id, and answers `permission.reset_done`
+  (`ok:false`: refused or `tccutil` failed). The Windows helper never sends it.
 * `helper.permissions`: sent after `helper.hello` and on every change.
 * `device.rename`: the name typed in the set-up window; the agent saves it in its config, re-announces itself and answers with `device.state`.
 * `capture.state.status`: `running|stopped|denied|unavailable`; the service turns these into `device.connected` / `device.lost`, passing `code` and `resuming` (6.20) through.

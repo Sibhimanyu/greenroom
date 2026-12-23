@@ -1670,6 +1670,7 @@ fn on_helper_message(shared: &Arc<Shared>, m: FromHelper) {
             }
         }
         FromHelper::Rename { name } => shared.rename(&name),
+        FromHelper::PermissionReset { permission } => reset_permission(shared, permission),
         FromHelper::Relay { message: message @ Message::DeviceLevels { .. } } => match message.validate() {
             Ok(()) => {
                 *shared.levels.lock().unwrap() = Some(message.clone());
@@ -1707,6 +1708,25 @@ fn on_helper_message(shared: &Arc<Shared>, m: FromHelper) {
             }
         }
     }
+}
+
+/// Clears the helper's old privacy entry and tells it when that is done (6.19). Only a permission the helper last
+/// reported as missing: a granted one is never touched.
+fn reset_permission(shared: &Arc<Shared>, permission: String) {
+    let allowed = crate::tcc::may_reset(&permission, shared.permissions());
+    let shared = shared.clone();
+    // `tccutil` blocks; keep it off the runtime.
+    std::thread::spawn(move || {
+        let ok = allowed
+            && match crate::tcc::reset(&permission) {
+                Ok(()) => true,
+                Err(e) => {
+                    log(format!("could not reset the {permission} permission: {e}"));
+                    false
+                }
+            };
+        shared.send_to_helper(&ToHelper::PermissionResetDone { permission, ok });
+    });
 }
 
 // ---- the admin socket ----

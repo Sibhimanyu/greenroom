@@ -277,6 +277,8 @@ enum ToHelper: Equatable {
     case hostGone
     /// This Mac's name on the lab network and whether a control room is paired with it (the set-up window's step 2).
     case deviceState(name: String, paired: Bool)
+    /// The answer to `permission.reset`; not `ok`: the helper tries itself.
+    case permissionResetDone(permission: String, ok: Bool)
 }
 
 extension ToHelper: Codable {
@@ -302,6 +304,8 @@ extension ToHelper: Codable {
         case "pairing.update":
             self = .pairingUpdate(state: try c.decode(HelperPairingState.self, forKey: key("state")), triesLeft: try c.decodeIfPresent(Int.self, forKey: key("tries_left")))
         case "setup.show": self = .setupShow
+        case "permission.reset_done":
+            self = .permissionResetDone(permission: try c.decode(String.self, forKey: key("permission")), ok: try c.decode(Bool.self, forKey: key("ok")))
         case "host.gone": self = .hostGone
         case "device.state": self = .deviceState(name: try c.decode(String.self, forKey: key("name")), paired: try c.decode(Bool.self, forKey: key("paired")))
         case "identify":
@@ -332,6 +336,7 @@ extension ToHelper: Codable {
             try put("type", "pairing.update"); try put("state", state)
             if let triesLeft { try put("tries_left", triesLeft) }
         case .setupShow: try put("type", "setup.show")
+        case let .permissionResetDone(permission, ok): try put("type", "permission.reset_done"); try put("permission", permission); try put("ok", ok)
         case .hostGone: try put("type", "host.gone")
         case let .deviceState(name, paired): try put("type", "device.state"); try put("name", name); try put("paired", paired)
         case let .identify(deviceName, testerLabel):
@@ -392,6 +397,8 @@ enum FromHelper: Equatable {
     case rename(name: String)
     /// The command names this Mac can carry out.
     case controls([String])
+    /// Clear this Mac's old privacy entry for the helper before it asks again.
+    case permissionReset(permission: String)
 }
 
 extension FromHelper: Codable {
@@ -415,6 +422,7 @@ extension FromHelper: Codable {
         case "helper.permissions": self = .permissions(try HelperPermissions(from: decoder))
         case "device.rename": self = .rename(name: try c.decode(String.self, forKey: key("name")))
         case "helper.controls": self = .controls(try c.decode([String].self, forKey: key("controls")))
+        case "permission.reset": self = .permissionReset(permission: try c.decode(String.self, forKey: key("permission")))
         case "relay": self = .relay(try c.decode(HostMessage.self, forKey: key("message")))
         case let other:
             throw DecodingError.dataCorruptedError(forKey: key("type"), in: c, debugDescription: "unknown helper message \(other)")
@@ -441,6 +449,7 @@ extension FromHelper: Codable {
         case let .permissions(p): try put("type", "helper.permissions"); try p.encode(to: encoder)
         case let .rename(name): try put("type", "device.rename"); try put("name", name)
         case let .controls(list): try put("type", "helper.controls"); try put("controls", list)
+        case let .permissionReset(permission): try put("type", "permission.reset"); try put("permission", permission)
         }
     }
 }

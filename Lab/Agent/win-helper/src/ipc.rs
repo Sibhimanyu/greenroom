@@ -121,6 +121,9 @@ pub enum ToHelper {
     HostGone {},
     #[serde(rename = "device.state")]
     DeviceState { name: String, paired: bool },
+    /// macOS only (6.19); Windows never asks for it.
+    #[serde(rename = "permission.reset_done")]
+    PermissionResetDone { permission: String, ok: bool },
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Default)]
@@ -198,6 +201,9 @@ pub enum FromHelper {
     Controls { controls: Vec<String> },
     #[serde(rename = "device.rename")]
     Rename { name: String },
+    /// macOS only (6.19); this helper never sends it.
+    #[serde(rename = "permission.reset")]
+    PermissionReset { permission: String },
 }
 
 impl FromHelper {

@@ -138,6 +138,7 @@ final class HelperController {
         self.send = send
         self.log = log
         platform.setup.onPermissionsChange = { [weak self] p in self?.q.async { self?.sendText(.permissions(p)); self?.resumeGranted(p) } }
+        platform.setup.onPermissionReset = { [weak self] p in self?.q.async { self?.sendText(.permissionReset(permission: p.wireName)) } }
         platform.setup.onRename = { [weak self] name in self?.q.async { self?.sendText(.rename(name: name)) } }
         platform.setup.onPairingPlaceChange = { [weak self] in self?.q.async { self?.refreshCard() } }
     }
@@ -199,6 +200,8 @@ final class HelperController {
             showPairing(PairingCard(code: code, hostName: PairingCardRules.cleanHostName(hostName), expiresAt: Date(timeIntervalSince1970: TimeInterval(expiresAt))))
         case let .deviceState(name, paired):
             platform.setup.setDevice(name: name, paired: paired)
+        case let .permissionResetDone(permission, ok):
+            if let permission = SetupPermission(wireName: permission) { platform.setup.permissionResetDone(permission, ok: ok) }
         case .setupShow:
             if !hasSession { platform.setup.show() }     // never during a session
         case .pairingHide:

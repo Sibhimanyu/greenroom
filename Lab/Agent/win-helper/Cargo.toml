@@ -1,6 +1,6 @@
 [package]
 name = "grlab-helper"
-version = "0.1.9"
+version = "0.1.10"
 edition = "2021"
 rust-version = "1.88"
 description = "Greenroom Lab session helper for Windows: screen, camera, mic, speaker, overlay and input (PROTOCOL.md section 9)."

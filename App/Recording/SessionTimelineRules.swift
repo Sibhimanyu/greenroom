@@ -96,6 +96,7 @@ enum SessionTimelineRules {
     static func moments(from events: [LayerEvent]) -> [TimelineEntry] {
         var out: [TimelineEntry] = []
         var lastShare: String?
+        var lastShot: String?
         for (index, event) in events.enumerated() {
             let id = "moment-\(index)"
             func text(_ key: String) -> String? {
@@ -116,7 +117,12 @@ enum SessionTimelineRules {
                 guard event.t > 0, changed else { continue }
                 out.append(TimelineEntry(id: id, time: event.t, kind: .share, title: label, detail: ""))
             case "shot":
-                guard event.t > 0, let label = text("label") else { continue }
+                guard let label = text("label") else { continue }
+                // The event is also written when the speaker in the scene changes; that is not a new scene.
+                let shot = text("shot") ?? label
+                let changed = shot != lastShot
+                lastShot = shot
+                guard event.t > 0, changed else { continue }
                 out.append(TimelineEntry(id: id, time: event.t, kind: .scene, title: "Scene", detail: label))
             case "layoutSwitched":
                 guard event.t > 0, let name = text("name") else { continue }

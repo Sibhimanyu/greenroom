@@ -6,7 +6,8 @@
 //  (`LabFullScreenMode`). Viewing: the mouse drives only the Pointer and Draw, no key or click reaches the tester, and the
 //  top bar offers Pointer, Draw, Take control, Talk, Listen and Exit; Space held talks and M listens. In control: every key and the mouse go to them, and the bar offers
 //  Pointer (which pauses the mouse), Exit and End control; ending control, by any route, goes back to viewing. ⌃⌘F or
-//  holding Esc (1.5 s) leaves, and in control so does ⌃⌥ (a shorter Esc goes to the tester). Everything is drawn below the
+//  holding Esc (1.5 s) leaves, and in control so does ⌃⌥ (a shorter Esc goes to the tester). Draw works in control too
+//  (the bar, or ⇧⌘D): the session stays, but nothing is sent while the pen is out, and the keys are this Mac's. Everything is drawn below the
 //  notch. While the window is key the menu bar and Dock are hidden and it sits above the menu bar's level
 //  (`LabPresentationState`); cursors are `LabCursorRules`.
 //
@@ -127,6 +128,8 @@ final class LabFullScreenView: NSView {
     /// Greenroom's pens over their picture, while viewing with Draw on.
     private let pen: LabCanvasHost
     private let drawBar: NSHostingView<LabFullScreenDrawBar>
+    /// "Drawing · control paused", under the pens.
+    private let paused = NSHostingView(rootView: LabDrawPausedChip())
     private(set) var mode = LabFullScreenMode.view
     private var watches = Set<AnyCancellable>()
     /// `model.notice` when control was asked for, so only a new one is repeated here.
@@ -174,12 +177,15 @@ final class LabFullScreenView: NSView {
         silence.safeAreaRegions = []
         marked.safeAreaRegions = []
         drawBar.safeAreaRegions = []
+        paused.safeAreaRegions = []
+        paused.isHidden = true
         talking.safeAreaRegions = []
         addSubview(picture)
         addSubview(capture)
         addSubview(pen)          // over the capture view, so a stroke is the pen's; hidden unless drawing
         addSubview(pointer)
         addSubview(drawBar)
+        addSubview(paused)
         addSubview(bar)
         addSubview(talking)
         // The bar and the pill change width with what is on; measured after the value is set.
@@ -239,12 +245,15 @@ final class LabFullScreenView: NSView {
             MainActor.assumeIsolated { if let model, let tile { model.controlInput(input, on: tile) } }
         }
         capture.onFullScreen = exit
+        capture.connectDrawing(tile: tile, model: model)
+        capture.paused = tile.drawing
         // ⌃⌥ has nowhere to give the keyboard back to in full screen: it leaves it (control stays on, in the window).
         // Only in control: control ending releases the keyboard too, and that stays in full screen.
         capture.onCaptureChange = { [weak self, weak tile] captured in
             MainActor.assumeIsolated {
                 tile?.captured = captured
-                if !captured, self?.mode == .control { DispatchQueue.main.async { exit() } }
+                // Draw takes the keyboard back too, and full screen stays.
+                if !captured, self?.mode == .control, self?.capture.paused == false { DispatchQueue.main.async { exit() } }
             }
         }
         capture.viewOnly = true
@@ -288,17 +297,20 @@ final class LabFullScreenView: NSView {
             say(nil)
             capture.startCapture()
             var words = [tile?.controlHint].compactMap { $0 }
-            if !UserDefaults.standard.bool(forKey: Self.hintShownKey) {
+            // The keyboard's first-time words wait until it is really theirs.
+            if !capture.paused, !UserDefaults.standard.bool(forKey: Self.hintShownKey) {
                 UserDefaults.standard.set(true, forKey: Self.hintShownKey)
                 words.append(LabEscapeHold.firstTimeHint)
             }
+            if capture.paused { words = [] }
             if !words.isEmpty { sayBriefly(words.joined(separator: ". ")) }
         case false?:
             capture.releaseCapture()
-            window?.makeFirstResponder(capture)
+            window?.makeFirstResponder(tile?.drawing == true ? pen.canvas : capture)
         case nil:
             break
         }
+        showPaused()
         if next == .asking { noticeBefore = model?.notice }
         // Refused: their reason, which the machine window would show.
         if old == .asking, next == .view, let model, let tile {
@@ -321,16 +333,25 @@ final class LabFullScreenView: NSView {
         pen.isHidden = !on
         drawBar.isHidden = !on
         capture.mouseIsPointer = on || tile?.pointing == true
+        // Before the pen takes the keys: the capture view losing them must read as a pause, not as leaving.
+        capture.paused = on
         if on { window?.makeFirstResponder(pen.canvas) }
-        else { pen.closeChrome(); if window?.firstResponder === pen.canvas { window?.makeFirstResponder(capture) } }
+        else {
+            releaseSpaceTalk()
+            pen.closeChrome()
+            if window?.firstResponder === pen.canvas { window?.makeFirstResponder(capture) }
+        }
+        showPaused()
         needsLayout = true
     }
+
+    private func showPaused() { paused.isHidden = !(mode == .control && !pen.isHidden) }
 
     /// The keys while only viewing (`LabFullScreenRules.viewKey`). False: not taken.
     func viewKey(_ event: NSEvent) -> Bool {
         // Whatever changed while it was held, Space coming up ends its talk.
         if event.type == .keyUp, spaceTalking, event.charactersIgnoringModifiers == " " { releaseSpaceTalk(); return true }
-        guard mode != .control, let model, let tile else { return false }
+        guard let model, let tile, !LabDrawControlRules.forwardsInput(inControl: mode == .control, drawing: tile.drawing) else { return false }
         let down = event.type == .keyDown
         let mods = LabControlInputRules.modifiers(rawFlags: event.modifierFlags.rawValue)
         let key = LabFullScreenRules.viewKey(escape: event.keyCode == LabControlInputRules.escapeKeyCode,
@@ -402,8 +423,11 @@ final class LabFullScreenView: NSView {
         talking.frame = CGRect(x: (bounds.width - heard.width) / 2, y: safeTop + 6, width: heard.width, height: heard.height)
         let words = silence.fittingSize
         silence.frame = CGRect(x: (bounds.width - words.width) / 2, y: (bounds.height - words.height) / 2, width: words.width, height: words.height)
+        let chip = paused.fittingSize
+        let underPens = safeTop + LabFullScreenRules.barHeight + 6 + (drawBar.isHidden ? 0 : pens.height + 6)
+        paused.frame = CGRect(x: (bounds.width - chip.width) / 2, y: underPens, width: chip.width, height: chip.height)
         // Words go under the bar (and the pens), never over their Dock.
-        let below = safeTop + LabFullScreenRules.barHeight + 6 + (drawBar.isHidden ? 0 : pens.height + 6)
+        let below = underPens + (paused.isHidden ? 0 : chip.height + 6)
         let size = notice.fittingSize
         notice.frame = CGRect(x: (bounds.width - size.width) / 2, y: below, width: size.width, height: size.height)
         let pill = marked.fittingSize
@@ -455,11 +479,11 @@ struct LabFullScreenBar: View {
                                      : "Point at its screen; a click says look here. Nothing is clicked there. (P)")
                 .accessibilityAddTraits(tile.pointing ? .isSelected : [])
             }
-            if !tile.inControl {
-                Button { model.setDrawing(!tile.drawing, on: tile) } label: { LabBarLabel("Draw", symbol: "pencil.tip", keys: "D", on: tile.drawing) }
-                    .help("Draw on its screen (D)")
-                    .accessibilityAddTraits(tile.drawing ? .isSelected : [])
-            }
+            let drawKeys = (tile.inControl ? LabShortcuts.drawInControl : LabShortcuts.fullScreenDraw).keys
+            Button { model.setDrawing(!tile.drawing, on: tile) } label: { LabBarLabel("Draw", symbol: "pencil.tip", keys: drawKeys, on: tile.drawing) }
+                .help(tile.drawing ? "Stop drawing and clear the marks (\(drawKeys))"
+                      : tile.inControl ? "Draw on its screen. Control pauses while you draw. (\(drawKeys))" : "Draw on its screen (\(drawKeys))")
+                .accessibilityAddTraits(tile.drawing ? .isSelected : [])
             if tile.inControl {
                 Button { model.setControl(false, on: tile) } label: { LabBarLabel("End control", symbol: "xmark.circle") }
                     .help("Give up its keyboard and mouse. Full screen stays.")

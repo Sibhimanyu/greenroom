@@ -220,5 +220,66 @@ final class LabPointerViewTests: XCTestCase {
         XCTAssertEqual(exits, 0, "ending control goes back to viewing, not out")
         view.tearDown()
     }
-}
 
+    // MARK: Draw in control
+
+    private func control(_ tile: LabTile) {
+        tile.stream = .full
+        fleet.setControl(true, on: tile)
+        tile.inControl = true; tile.controlPending = false
+    }
+
+    func testInControlTheWindowsPenHasTheMouseWhileDrawing() async throws {
+        let tile = fleet.tiles[0]
+        control(tile)
+        let size = CGSize(width: 800, height: 450)
+        let host = NSHostingView(rootView: LabStage(fleet: fleet, tile: tile, size: size))
+        let window = offScreen(host, size: size)
+        try await settle(window)
+        let middle = CGPoint(x: 400, y: 225)
+        XCTAssertTrue(hit(host, middle) is LabControlCaptureView)
+        fleet.setDrawing(true, on: tile)
+        try await settle(window)
+        XCTAssertTrue(hit(host, middle) is AnnotationCanvasView, "\(String(describing: hit(host, middle)))")
+        fleet.setDrawing(false, on: tile)
+        try await settle(window)
+        XCTAssertTrue(hit(host, middle) is LabControlCaptureView)
+    }
+
+    func testDrawInControlInFullScreenPausesAndResumes() async throws {
+        let tile = fleet.tiles[0]
+        control(tile)
+        let (view, window) = fullScreen(tile)
+        view.capture.isKey = { _ in true }
+        try await settle(window)
+        XCTAssertTrue(view.capture.isCaptured)
+
+        fleet.setDrawing(true, on: tile)
+        try await settle(window)
+        XCTAssertFalse(view.capture.isCaptured)
+        XCTAssertEqual(exits, 0, "full screen stays")
+        let middle = CGPoint(x: 640, y: 400)
+        XCTAssertTrue(hit(view, middle) is AnnotationCanvasView)
+        view.capture.mouseDown(with: click(middle, in: window))
+
+        // The keys are this Mac's: the pens' letters pass, and a short Esc ends the drawing only.
+        XCTAssertFalse(view.viewKey(key(35, "p", in: window)))
+        XCTAssertTrue(view.viewKey(key(53, "\u{1b}", in: window)))
+        XCTAssertTrue(view.viewKey(key(53, "\u{1b}", down: false, in: window)))
+        XCTAssertFalse(tile.drawing)
+        XCTAssertTrue(tile.inControl)
+        XCTAssertTrue(view.capture.isCaptured)
+        XCTAssertEqual(exits, 0)
+        XCTAssertFalse(agent.sent.contains { if case .controlInput = $0 { return true }; return false }, "nothing went to the tester")
+
+        // Ending control while drawing leaves you drawing, still in full screen.
+        fleet.setDrawing(true, on: tile)
+        fleet.setControl(false, on: tile)
+        try await settle(window)
+        XCTAssertEqual(view.mode, .view)
+        XCTAssertTrue(tile.drawing)
+        XCTAssertTrue(hit(view, middle) is AnnotationCanvasView)
+        XCTAssertEqual(exits, 0)
+        view.tearDown()
+    }
+}

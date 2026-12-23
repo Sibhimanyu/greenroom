@@ -1632,8 +1632,6 @@ final class LabControlRoomModel: ObservableObject {
             tile.controlPending = true
             tile.deniedPermission = nil; tile.awaitingAccessibility = nil
             log(LabEventRules.simple(.controlRequested, at: nowMs(), device: tile.id))
-            tile.drawing = false
-            wipeMarks(on: tile, why: "control starts")
             if tile.stream == .full { connection(of: tile)?.send(.control(on: true)) }
         } else {
             tile.awaitingAccessibility = nil
@@ -1663,8 +1661,13 @@ final class LabControlRoomModel: ObservableObject {
     }
 
     /// The mouse or keyboard over a tile in control. A press (and a click) is logged as `control.click` where it fell.
+    /// Nothing goes while Draw is on: the mouse and keys are the pen's and this Mac's.
     func controlInput(_ input: LabControlInput, on tile: LabTile) {
-        guard tile.inControl else { return }
+        guard LabDrawControlRules.forwardsInput(inControl: tile.inControl, drawing: tile.drawing) else { return }
+        forward(input, on: tile)
+    }
+
+    private func forward(_ input: LabControlInput, on tile: LabTile) {
         // Sent even while silent: the connection drops it, but lets go of what it had already pressed.
         connection(of: tile)?.send(.controlInput(input))
         if inputPaused(on: tile) { return }
@@ -1688,10 +1691,12 @@ final class LabControlRoomModel: ObservableObject {
     }
 
     /// Presses the keys the protocol carries (Send keys, Type text).
+    /// Asked for from a menu, so it goes with Draw on too.
     func send(_ strokes: [LabKeyStroke], to tile: LabTile) {
+        guard tile.inControl else { return }
         for s in strokes {
-            controlInput(.key(name: s.name, down: true, modifiers: s.modifiers), on: tile)
-            controlInput(.key(name: s.name, down: false, modifiers: s.modifiers), on: tile)
+            forward(.key(name: s.name, down: true, modifiers: s.modifiers), on: tile)
+            forward(.key(name: s.name, down: false, modifiers: s.modifiers), on: tile)
         }
     }
 

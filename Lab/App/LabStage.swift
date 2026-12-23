@@ -64,11 +64,26 @@ struct LabStage: View {
     }
 
     private func drawBar(width: CGFloat) -> some View {
-        LabDrawBar(model: tile.annotation, onDone: { fleet.closeDrawing(on: tile) })
-            .tint(Brand.green)
-            .scaleEffect(min(1, width / 580), anchor: .top)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-            .padding(.top, 6)
+        VStack(spacing: 6) {
+            LabDrawBar(model: tile.annotation, onDone: { fleet.closeDrawing(on: tile) })
+                .tint(Brand.green)
+                .scaleEffect(min(1, width / 580), anchor: .top)
+            if LabDrawControlRules.paused(inControl: tile.inControl, drawing: tile.drawing) { LabDrawPausedChip().allowsHitTesting(false) }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .padding(.top, 6)
+    }
+}
+
+/// On the picture while Draw is on in Control.
+struct LabDrawPausedChip: View {
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "pause.fill").font(.system(size: 10)).foregroundStyle(.secondary).accessibilityHidden(true)
+            Text(LabDrawControlRules.pausedWords)
+        }
+        .labPill()
+        .fixedSize()
     }
 }
 

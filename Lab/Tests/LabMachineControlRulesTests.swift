@@ -83,7 +83,7 @@ final class LabInspectorRulesTests: XCTestCase {
     }
 
     func testTheHintLeavesPointingOutWhenTheMachineCannot() {
-        XCTAssertEqual(LabWindowHint.words(canPoint: true), "Press P to point, D to draw, \u{2303}\u{2318}F for full screen")
-        XCTAssertEqual(LabWindowHint.words(canPoint: false), "Press D to draw, \u{2303}\u{2318}F for full screen")
+        XCTAssertEqual(LabWindowHint.words(canPoint: true), "Press P to point, D to draw (\u{21E7}\u{2318}D in Control), \u{2303}\u{2318}F for full screen")
+        XCTAssertEqual(LabWindowHint.words(canPoint: false), "Press D to draw (\u{21E7}\u{2318}D in Control), \u{2303}\u{2318}F for full screen")
     }
 }

@@ -10,6 +10,7 @@
 //  captured.
 //
 import AppKit
+import Combine
 import SwiftUI
 
 struct LabControlCapture: NSViewRepresentable {
@@ -26,6 +27,9 @@ struct LabControlCapture: NSViewRepresentable {
         view.onFullScreen = { [weak model, weak tile, weak view] in
             MainActor.assumeIsolated { if let model, let tile { model.toggleFullScreen(tile, on: view?.window?.screen) } }
         }
+        view.connectDrawing(tile: tile, model: model)
+        // Here and not in `updateNSView`: taking the keyboard publishes `captured`, which a view update must not.
+        view.drawingWatch = tile.$drawing.sink { [weak view] on in MainActor.assumeIsolated { view?.paused = on } }
         return view
     }
 
@@ -51,8 +55,21 @@ final class LabControlCaptureView: NSView {
     var mouseIsPointer = false { didSet { if oldValue, !mouseIsPointer { refreshCursor() } } }
     /// Full screen while only viewing: nothing here is input and the keyboard is never captured.
     var viewOnly = false
-    /// A short Esc while only viewing (held, it is `onEscapeExit` as in control).
+    /// A short Esc while the keys are this Mac's: viewing, or drawing in control (held, it is `onEscapeExit` as in control).
     var onEscapeTap: (() -> Void)?
+    /// Draw is on while in control: nothing here is input, the pen below has the mouse and this Mac keeps the keys.
+    var paused = false { didSet { if paused != oldValue { pausedChanged() } } }
+    /// ⇧⌘D: Draw on or off.
+    var onDrawChord: (() -> Void)?
+    /// Esc pressed here while drawing.
+    var onStopDrawing: (() -> Void)?
+    var mayResume: () -> Bool = { false }
+    /// A seam for tests: an off-screen window is never key.
+    var isKey: (NSWindow) -> Bool = { $0.isKeyWindow }
+    var drawingWatch: AnyCancellable?
+    /// Key downs sent on. A key up goes only after its down, so the Esc or letter that ended drawing sends nothing.
+    private var sentDown: Set<String> = []
+    private var heldButton: (button: HostMouseButton, x: Double, y: Double)?
     /// The pointer is on a bar or notice that lies over this view.
     private var covered = false
     private var picture: CGRect { pictureRect?() ?? bounds }
@@ -65,8 +82,27 @@ final class LabControlCaptureView: NSView {
 
     var isCaptured: Bool { capture.captured }
 
-    /// Gives the tester the keyboard.
+    func connectDrawing(tile: LabTile, model: LabControlRoomModel) {
+        onDrawChord = { [weak model, weak tile] in MainActor.assumeIsolated { if let model, let tile { model.setDrawing(!tile.drawing, on: tile) } } }
+        onStopDrawing = { [weak model, weak tile] in MainActor.assumeIsolated { if let model, let tile { model.closeDrawing(on: tile) } } }
+        mayResume = { [weak tile] in MainActor.assumeIsolated { tile?.inControl == true } }
+    }
+
+    private func pausedChanged() {
+        if paused {
+            // A button held into the pause must not stay down there.
+            if let held = heldButton { onInput?(.button(x: held.x, y: held.y, button: held.button, action: .up)) }
+            heldButton = nil
+            swallowUp = false
+            releaseCapture()
+        } else if let window, LabDrawControlRules.resumesCapture(inControl: mayResume(), windowIsKey: isKey(window)) {
+            startCapture()
+        }
+    }
+
+    /// Gives the tester the keyboard. Not while drawing.
     func startCapture() {
+        guard !paused else { return }
         window?.makeFirstResponder(self)
         note(capture.clickedInside())
     }
@@ -111,7 +147,7 @@ final class LabControlCaptureView: NSView {
 
     /// The local cursor for where the pointer is. Over host controls it is set once, on arrival, so their own cursor stays.
     private func applyCursor(at windowPoint: NSPoint) {
-        guard !mouseIsPointer else { return }   // the pointer view over this one has it
+        guard !mouseIsPointer, !paused else { return }   // the pointer view or the pen has it
         let over = labIsCovered(at: windowPoint)
         defer { covered = over }
         if over, covered { return }
@@ -172,7 +208,7 @@ final class LabControlCaptureView: NSView {
     override func mouseEntered(with event: NSEvent) { applyCursor(at: event.locationInWindow) }
     override func mouseExited(with event: NSEvent) {
         covered = false
-        if !mouseIsPointer { NSCursor.arrow.set() }
+        if !mouseIsPointer, !paused { NSCursor.arrow.set() }
     }
 
     /// nil on the black bars of full screen.
@@ -183,7 +219,7 @@ final class LabControlCaptureView: NSView {
     }
 
     private func button(_ event: NSEvent, _ b: HostMouseButton, _ action: HostButtonAction) {
-        guard !viewOnly else { return }
+        guard !viewOnly, !paused else { return }
         capture.used()
         if action == .up, swallowUp { swallowUp = false; return }
         if !capture.captured {
@@ -193,6 +229,7 @@ final class LabControlCaptureView: NSView {
         window?.makeFirstResponder(self)
         // A button let go on a black bar must still go up on the tester.
         guard let p = unit(event, clamped: action == .up) else { return }
+        heldButton = action == .down ? (b, p.x, p.y) : nil
         onInput?(.button(x: p.x, y: p.y, button: b, action: action))
     }
 
@@ -255,10 +292,24 @@ final class LabControlCaptureView: NSView {
             if down, !event.isARepeat { onFullScreen?() }
             return true
         }
+        if !viewOnly, LabControlInputRules.isDrawChord(keyCode: event.keyCode, modifiers: mods) {
+            if down, !event.isARepeat { onDrawChord?() }
+            return true
+        }
+        if paused {
+            guard event.keyCode == LabControlInputRules.escapeKeyCode else { return false }
+            if down, !event.isARepeat { onStopDrawing?() }
+            return true
+        }
         guard capture.captured else { return false }
         if onEscapeExit != nil, handledEscape(event, down: down, modifiers: mods) { return true }
-        if let name = LabControlInputRules.keyName(code: event.keyCode) { onInput?(.key(name: name, down: down, modifiers: mods)) }
+        if let name = LabControlInputRules.keyName(code: event.keyCode) { forwardKey(name, down: down, modifiers: mods) }
         return true
+    }
+
+    private func forwardKey(_ name: String, down: Bool, modifiers: [String]) {
+        if down { sentDown.insert(name) } else if sentDown.remove(name) == nil { return }
+        onInput?(.key(name: name, down: down, modifiers: modifiers))
     }
 
     /// The Esc of full screen while only viewing.
@@ -275,7 +326,7 @@ final class LabControlCaptureView: NSView {
         guard event.keyCode == LabControlInputRules.escapeKeyCode else {
             if down, escape.since != nil, let esc = LabControlInputRules.keyName(code: LabControlInputRules.escapeKeyCode) {
                 cancelEscape()
-                onInput?(.key(name: esc, down: true, modifiers: []))
+                forwardKey(esc, down: true, modifiers: [])
             }
             return false
         }
@@ -295,7 +346,15 @@ final class LabControlCaptureView: NSView {
         return true
     }
 
+    override func hitTest(_ point: NSPoint) -> NSView? { paused ? nil : super.hitTest(point) }
+
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        // ⇧⌘D works whoever in this window has the keys: the tester, the pen or a field.
+        if !viewOnly, event.type == .keyDown,
+           LabControlInputRules.isDrawChord(keyCode: event.keyCode, modifiers: LabControlInputRules.modifiers(rawFlags: event.modifierFlags.rawValue)) {
+            if !event.isARepeat { onDrawChord?() }
+            return true
+        }
         if viewOnly {
             let mods = LabControlInputRules.modifiers(rawFlags: event.modifierFlags.rawValue)
             guard event.type == .keyDown, LabControlInputRules.isFullScreenChord(keyCode: event.keyCode, modifiers: mods) else { return false }

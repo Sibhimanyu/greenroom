@@ -315,11 +315,11 @@ Taken out for now, kept in git history:
 ### R48. Full screen, viewing or controlling
 
 - **Full screen** in the window's toolbar, or ⌃⌘F, opens a borderless window over the observer's display with the tester's screen letterboxed at its own shape, while only viewing or in control; it never takes control by itself. Control opens full screen or the machine window, as set in Settings (default full screen); holding ⌥ does the other one. In control the pointer maps through that rectangle and the black bars send nothing.
-- In control every key goes to the tester, Esc and ⌘Q included (a short Esc; held 1.5 s it leaves full screen). ⌃⌘F leaves full screen; ⌃⌥ gives the keyboard back and leaves too. Keys macOS itself takes first (⌘Tab, ⌘Space, Mission Control, media keys) do not reach the tester.
+- In control every key goes to the tester, Esc and ⌘Q included (a short Esc; held 1.5 s it leaves full screen), except ⌃⌘F and ⇧⌘D (Draw). While Draw is on, nothing goes to them. ⌃⌘F leaves full screen; ⌃⌥ gives the keyboard back and leaves too. Keys macOS itself takes first (⌘Tab, ⌘Space, Mission Control, media keys) do not reach the tester.
 - Viewing, nothing is sent as input: the mouse drives only the Pointer (6.18) and Draw, P and D turn them on, a short Esc turns Draw off, and holding Esc (or ⌃⌘F) leaves.
 - While that window is key the menu bar and Dock are hidden; they come back when it is not.
 - The local cursor over the picture: hidden while the tester has the keyboard, a green dot for Pointer. Over the host's own controls it always shows, with a hand on buttons.
-- The pointer at the top edge shows a bar. Viewing: **Pointer**, **Draw**, **Take control**, **Exit full screen**. In control: **Pointer** (pauses the mouse going to the tester), **Exit full screen**, **End control**. Taking control keeps full screen, and ending it by any route goes back to viewing in full screen. Closing the machine window or removing the machine closes it. Host only.
+- The pointer at the top edge shows a bar. Viewing: **Pointer**, **Draw**, **Take control**, **Exit full screen**. In control: **Pointer** (pauses the mouse going to the tester), **Draw** (also ⇧⌘D; pauses the mouse and keys, Esc ends the drawing and not control), **Exit full screen**, **End control**. Taking control keeps full screen, and ending it by any route goes back to viewing in full screen. Closing the machine window or removing the machine closes it. Host only.
 - The picture is the session's stream (long edge 1920 px), scaled.
 
 ### R49. Volume and brightness

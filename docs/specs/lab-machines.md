@@ -44,6 +44,8 @@ Double-click a card or press **Open**. Each machine opens in its own window (sev
 
 **View mode** (default): watch only; clicks do nothing on the tester; Draw marks work.
 
+**Draw in Control** (toolbar, full-screen bar or ⇧⌘D): control is kept, nothing of the mouse or keyboard is sent while Draw is on, the picture says "Drawing · control paused", and turning Draw off (or Esc, or ⇧⌘D) hands the keyboard straight back. Taking control with Draw on starts paused with the marks kept; ending control leaves Draw on.
+
 **Control mode**:
 - Click into the screen to capture the keyboard and pointer (like Cua: command chords go to the tester). **Press and release ⌃⌥** or click outside the screen to give the keyboard back to your Mac. ⌃⌘F stays yours (full screen).
 - A one-line hint the first time: "Your keyboard goes to Lab-01. Press ⌃⌥ to get it back."
@@ -53,7 +55,7 @@ Double-click a card or press **Open**. Each machine opens in its own window (sev
 **Opening in full screen** is a choice, not forced:
 - Settings → "Taking control opens: **Full screen** / **The machine window**" (default: full screen, as asked).
 - Hold ⌥ while pressing Control to do the other one this time.
-- In full screen: pointer at the top edge reveals the toolbar; ⌃⌘F leaves; it opens while viewing or in control, and taking or ending control stays in it; on a second display, full screen goes to the display the window was on. The bar is centred below the notch: machine and mode, Pointer, Draw, Take or End control, Exit, with their keys.
+- In full screen: pointer at the top edge reveals the toolbar; ⌃⌘F leaves; it opens while viewing or in control, and taking or ending control stays in it; on a second display, full screen goes to the display the window was on. The bar is centred below the notch: machine and mode, Pointer, Draw, Take or End control, Exit, with their keys. Draw is there in both modes.
 
 **Picture**: Fit (default) / Actual pixels (scrolls) · Quality Auto / Sharp (higher bitrate, lower fps) / Smooth · Display picker when the tester has more than one screen · the tester's real pointer is drawn even when you are not controlling.
 

@@ -26,7 +26,7 @@ One main window (the **Machines** grid and the **Sessions** tab, a switcher in t
 
 **Machine window toolbar:** **View / Control** in the middle; then Talk, Listen, Draw, Pointer, Calibrate gaze, Record (Stop while recording); then Send keys (only in control), Apps, Volume, Brightness, Power; then Full screen and Inspector.
 
-**Full screen** works while only viewing too. The bar at the top edge has Pointer, Talk and Listen, and, while viewing, Draw and Take control; in control, End control. While viewing, holding Space talks and M listens, as in the machine window; in control the keyboard is the tester's, so only the bar's buttons do (right ⌥ stays off). While a talk runs and the bar is away, the "Talking to …" pill shows at the top. Taking or ending control stays in full screen.
+**Full screen** works while only viewing too. The bar at the top edge has Pointer, Draw, Talk and Listen, and Take control, or in control End control. While viewing, holding Space talks and M listens, as in the machine window; in control the keyboard is the tester's, so only the bar's buttons do (right ⌥ stays off). **Draw in control** (the toolbar, the bar or ⇧⌘D) keeps the session and pauses what is sent: the mouse draws, the keys stay on your Mac, Esc ends the drawing and the picture says "Drawing · control paused". While a talk runs and the bar is away, the "Talking to …" pill shows at the top. Taking or ending control stays in full screen.
 
 **Talk.** Hold the Talk button, or hold the **right ⌥** key; a quick click on the button keeps talk on until the next click. Right ⌥ talks only once it has been held alone for 0.4 seconds, and never while a text field has the cursor or a tester has the keyboard (in control, give the keyboard back first with ⌃⌥): any other key or a click makes it an ordinary chord, so special characters can still be typed, and nothing is swallowed.
 
@@ -111,6 +111,7 @@ While you control a machine, your keys go to it.
 | ⌃⌘F | Full screen, in and out |
 | ⌥⌘I | Show or hide the inspector |
 | ⌃⌥ | In control: take your keyboard back |
+| ⇧⌘D | In control: draw on its screen, or stop |
 
 ### While drawing
 

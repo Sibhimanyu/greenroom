@@ -893,7 +893,9 @@ struct LabMachineMenu: View {
                 Button(LabUpdateRules.buttonTitle(version: version)) { fleet.update(tile) }.disabled(why != nil).help(why ?? "Installs the new agent on this machine")
             case let .failed(_, why):
                 Button("Try the Update Again") { fleet.update(tile) }.disabled(why != nil).help(why ?? "")
-            default: Text("Agent \(hub.paired.first { $0.id == tile.id }?.agentVersion ?? "version unknown")")
+            default:
+                Text("Agent \(hub.paired.first { $0.id == tile.id }?.agentVersion ?? "version unknown")")
+                Button("Check for Updates") { hub.checkForUpdates(force: true) }.help("Asks for the newest agent now")
             }
             let setup = fleet.showSetupBlockReason(for: tile)
             Button(LabDeviceRules.showSetupTitle(name: tile.label)) { fleet.showSetup(on: tile) }.disabled(setup != nil).help(setup ?? "")

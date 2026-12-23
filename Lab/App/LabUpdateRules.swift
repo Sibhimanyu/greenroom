@@ -72,6 +72,10 @@ enum LabUpdateRules {
     /// The site's one-line "newest version" file, the same one the installer reads. Asked first: GitHub's API limits
     /// unauthenticated callers per address, and a lab shares one address.
     static let siteLatest = URL(string: "https://sibhimanyu.github.io/greenroom/lab/latest")!
+    /// `siteLatest` with a query string that changes every check, so neither URLSession nor the CDN serves an old copy.
+    static func freshSiteLatest(now: Double) -> URL {
+        URL(string: siteLatest.absoluteString + "?t=\(Int(now))")!
+    }
     /// How often the newest version is asked for, at most.
     static let checkInterval: Double = 600
 

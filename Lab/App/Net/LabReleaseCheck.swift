@@ -28,9 +28,10 @@ final class LabReleaseCheck {
         defaults.data(forKey: Self.releaseKey).flatMap { try? JSONDecoder().decode(LabAgentRelease.self, from: $0) }
     }
 
-    func latest() async -> LabAgentRelease? {
+    /// `force`: the observer asked (Agent › Check for Updates); the 10-minute pause does not apply.
+    func latest(force: Bool = false) async -> LabAgentRelease? {
         let last = defaults.object(forKey: Self.checkedKey) as? Double
-        guard LabUpdateRules.shouldCheck(lastChecked: last, now: now()) else { return cached }
+        guard force || LabUpdateRules.shouldCheck(lastChecked: last, now: now()) else { return cached }
         // Stamped before asking, so two callers do not both ask.
         defaults.set(now(), forKey: Self.checkedKey)
         do {
@@ -46,7 +47,8 @@ final class LabReleaseCheck {
     }
 
     private func newestRelease() async -> (version: String, url: String, sumURL: URL)? {
-        if let data = try? await fetch(LabUpdateRules.siteLatest), let version = LabUpdateRules.version(fromSiteLatest: data) {
+        // The site sits behind a CDN that keeps a file for 10 minutes; a query string asks for a fresh copy.
+        if let data = try? await fetch(LabUpdateRules.freshSiteLatest(now: now())), let version = LabUpdateRules.version(fromSiteLatest: data) {
             let url = LabUpdateRules.downloadURL(version: version)
             if let sum = URL(string: url + ".sha256") { return (version, url, sum) }
         }
@@ -55,7 +57,7 @@ final class LabReleaseCheck {
     }
 
     nonisolated static func download(_ url: URL) async throws -> Data {
-        var request = URLRequest(url: url, timeoutInterval: 20)
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
         request.setValue("GreenroomLab", forHTTPHeaderField: "User-Agent")
         let (data, response) = try await URLSession.shared.data(for: request)
         guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }

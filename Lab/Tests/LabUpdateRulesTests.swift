@@ -102,7 +102,7 @@ final class LabUpdateRulesTests: XCTestCase {
         let check = LabReleaseCheck(defaults: defaults, fetch: { url in
             asked += 1
             if offline { throw URLError(.notConnectedToInternet) }
-            if url == LabUpdateRules.siteLatest { throw URLError(.fileDoesNotExist) }
+            if url.absoluteString.hasPrefix(LabUpdateRules.siteLatest.absoluteString) { throw URLError(.fileDoesNotExist) }
             return url == LabUpdateRules.releasesAPI ? listing : Data("\(hash)  x\n".utf8)
         }, now: { now })
         let first = await check.latest()
@@ -124,7 +124,7 @@ final class LabUpdateRulesTests: XCTestCase {
         var asked: [URL] = []
         let check = LabReleaseCheck(defaults: defaults, fetch: { url in
             asked.append(url)
-            if url == LabUpdateRules.siteLatest { return Data("0.1.4\n".utf8) }
+            if url.absoluteString.hasPrefix(LabUpdateRules.siteLatest.absoluteString) { return Data("0.1.4\n".utf8) }
             if url == LabUpdateRules.releasesAPI { throw URLError(.badServerResponse) }
             return Data("\(hash)  grlab-macos-0.1.4.tar.gz\n".utf8)
         }, now: { 1000 })
@@ -132,5 +132,26 @@ final class LabUpdateRulesTests: XCTestCase {
         XCTAssertEqual(got, LabAgentRelease(version: "0.1.4", url: LabUpdateRules.downloadURL(version: "0.1.4"), sha256: hash))
         XCTAssertFalse(asked.contains(LabUpdateRules.releasesAPI), "the API is not asked when the site answers")
         XCTAssertNil(LabUpdateRules.version(fromSiteLatest: Data("<html>".utf8)))
+    }
+
+    @MainActor
+    func testForcedCheckSkipsTheTenMinutePauseAndAsksForAFreshCopy() async throws {
+        let suite = "labrel-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        var site = "0.1.9", asked: [URL] = []
+        let check = LabReleaseCheck(defaults: defaults, fetch: { url in
+            asked.append(url)
+            if url.absoluteString.hasPrefix(LabUpdateRules.siteLatest.absoluteString) { return Data("\(site)\n".utf8) }
+            return Data("\(String(repeating: "c", count: 64))  x\n".utf8)
+        }, now: { 1000 })
+        let first = await check.latest()
+        XCTAssertEqual(first?.version, "0.1.9")
+        site = "0.1.10"
+        let paused = await check.latest()
+        XCTAssertEqual(paused?.version, "0.1.9", "within ten minutes the last answer stands")
+        let forced = await check.latest(force: true)
+        XCTAssertEqual(forced?.version, "0.1.10", "Check for Updates asks again")
+        XCTAssertTrue(asked.first?.query?.hasPrefix("t=") == true, "the site file is fetched past the CDN cache")
     }
 }

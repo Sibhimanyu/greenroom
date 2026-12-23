@@ -149,10 +149,10 @@ final class LabDeviceHub: ObservableObject {
 
     // MARK: Agent updates (on request only)
 
-    func checkForUpdates() {
+    func checkForUpdates(force: Bool = false) {
         guard let releases else { return }
         Task { [weak self] in
-            let latest = await releases.latest()
+            let latest = await releases.latest(force: force)
             guard let self, latest != self.latestRelease else { return }
             self.latestRelease = latest
         }

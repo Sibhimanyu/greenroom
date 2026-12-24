@@ -486,7 +486,15 @@ enum StageCardDrawing {
             line("Ask a question", font: labelFont, color: inkColor, in: CGRect(x: startX + markW + g.gap, y: top - g.headH, width: labelW, height: g.headH))
         }
         if what.contains(.address) {
-            line(j.address, font: .systemFont(ofSize: L.joinAddressFont * W, weight: .regular), color: secondaryColor, in: g.addrRect, align: .center)
+            // A long address is set smaller, never past the card's edges (S9.8).
+            // Measured again after each step: small letters are spaced wider, so one step can fall short.
+            var font = NSFont.systemFont(ofSize: L.joinAddressFont * W, weight: .regular)
+            for _ in 0..<5 {
+                let scale = L.fit(needs: NSAttributedString(string: j.address, attributes: [.font: font]).size().width, room: g.addrRect.width)
+                if scale == 1 { break }
+                font = NSFont.systemFont(ofSize: font.pointSize * scale, weight: .regular)
+            }
+            line(j.address, font: font, color: secondaryColor, in: g.addrRect, align: .center)
         }
         if what.contains(.code) {
             line(j.code, font: .monospacedSystemFont(ofSize: g.codeSize, weight: .bold), color: inkColor, kern: g.codeSize * 0.08, in: g.codeRect, align: .center)

@@ -38,6 +38,21 @@ struct AdoptSessionsSheet: View {
         }
         .padding(20)
         .frame(width: 460)
+        .background(SheetAllowsQuit())
         .onAppear { if !seeded { ticked = Set(library.offered.map(\.id)); seeded = true } }
     }
+}
+
+/// AppKit refuses Quit while a sheet is up. This one only makes an offer that comes back at the next launch, so Quit goes through.
+private struct SheetAllowsQuit: NSViewRepresentable {
+    final class Probe: NSView {
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            window?.preventsApplicationTerminationWhenModal = false
+        }
+    }
+
+    func makeNSView(context: Context) -> Probe { Probe() }
+    func updateNSView(_ probe: Probe, context: Context) {}
 }

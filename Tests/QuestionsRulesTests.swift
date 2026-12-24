@@ -333,6 +333,15 @@ final class QuestionsRulesTests: XCTestCase {
         XCTAssertEqual(QuestionsRules.teamCodeChange(heldKey: nil, heldCode: nil, nowKey: "k", nowCode: "222222"), .restart)
     }
 
+    func testALongAddressShrinksToTheCardAndAShortOneDoesNot() {
+        XCTAssertEqual(StageCardLayout.fit(needs: 200, room: 400), 1)
+        XCTAssertEqual(StageCardLayout.fit(needs: 400, room: 400), 1)
+        let scale = StageCardLayout.fit(needs: 800, room: 400)
+        XCTAssertLessThanOrEqual(800 * scale, 400)
+        XCTAssertGreaterThan(800 * scale, 390)
+        XCTAssertEqual(StageCardLayout.fit(needs: 10, room: 0), 1)
+    }
+
     func testAQuestionDimsThePictureLikeTheJoinCardOnceAndWithNoBlinkBetweenQuestions() {
         let full = StageCardLayout.scrimAlpha
         XCTAssertEqual(StageCardLayout.scrim(cardAlphas: []), 0)

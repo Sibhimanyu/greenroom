@@ -104,6 +104,19 @@
       node._hideTimer = setTimeout(() => { node.hidden = true; }, wait);
     }
   }
+  // A long address is set smaller, never cut at the card's edge. The card must be laid out (shown) to be measured.
+  // Measured again after each step: small letters are spaced wider, so one step can fall short.
+  function fitLine(node) {
+    let fit = 1;
+    node.style.removeProperty("--fit");
+    for (let i = 0; i < 5; i++) {
+      const needs = node.scrollWidth, room = node.clientWidth;
+      if (!(room > 0 && needs > room)) return;
+      fit *= room / needs * 0.99;
+      node.style.setProperty("--fit", String(fit));
+    }
+  }
+  window.addEventListener("resize", function () { if (!el.ovJoin.hidden) fitLine(el.jAddr); });
   function setOverlay(kind, card) {
     if (kind === "question") {
       if (card) { el.qText.textContent = String(card.text || ""); el.qName.textContent = String(card.name || ""); }
@@ -115,6 +128,7 @@
         if (qr.indexOf("data:image/png;base64,") === 0) el.jQr.src = qr; else el.jQr.removeAttribute("src");
       }
       setShown(el.ovJoin, !!card);
+      if (card) fitLine(el.jAddr);
     } else {
       if (card) { el.ovTitle.textContent = String(card.title || ""); el.ovTitle.hidden = !card.title; el.ovBody.textContent = String(card.body || ""); }
       setShown(el.ovCard, !!card);

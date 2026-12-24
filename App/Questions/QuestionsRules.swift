@@ -666,6 +666,12 @@ enum StageCardLayout {
     /// Line heights as multiples of the font size.
     static let lineHeight: CGFloat = 1.3
 
+    /// How much a one-line text is scaled so it fits its room: 1 when it fits already.
+    static func fit(needs: CGFloat, room: CGFloat) -> CGFloat {
+        guard needs > room, needs > 0, room > 0 else { return 1 }
+        return room / needs * 0.99
+    }
+
     static func joinHeight(width W: CGFloat) -> CGFloat {
         let pad = joinPad * W, gap = joinGap * W
         let inner = joinWidth * W - 2 * pad

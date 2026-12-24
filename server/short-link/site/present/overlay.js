@@ -273,6 +273,19 @@
       };
       frame();
     }
+    // A long address is set smaller, never cut at the card's edge. The card must be laid out (shown) to be measured.
+    // Measured again after each step: small letters are spaced wider, so one step can fall short.
+    function fitLine(node) {
+      let fit = 1;
+      node.style.removeProperty("--fit");
+      for (let i = 0; i < 5; i++) {
+        const needs = node.scrollWidth, room = node.clientWidth;
+        if (!(room > 0 && needs > room)) return;
+        fit *= room / needs * 0.99;
+        node.style.setProperty("--fit", String(fit));
+      }
+    }
+    root.addEventListener("resize", function () { if (!el.ovJoin.hidden) fitLine(el.jAddr); });
     function setJoinContent(card) {
       el.jAddr.textContent = String(card.address || "");
       const grouped = Rules.groupCode(card.code || "");
@@ -296,6 +309,7 @@
       applyLayout("join", nextLayout.join);
       const c = setJoinContent(card);
       n.hidden = false; n.classList.add("show");
+      fitLine(el.jAddr);
       const a = play(n, [{ opacity: op, transform: "translateY(" + plan.card.rise * (1 - op) + "px)" }, { opacity: 1, transform: "translateY(0)" }], plan.card, J.card_a);
       done(a, function () { if (a) a.cancel(); });
       if (red || !plan.qr) return;
@@ -380,6 +394,7 @@
         else if (tr === "switch") {   // a new code while one is up: swap it in place, no ceremony
           if (J.stopQr) J.stopQr();
           setJoinContent(card);
+          fitLine(el.jAddr);
         } else joinOut();
       }
       if (glide) glideAfter(glide);

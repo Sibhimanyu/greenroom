@@ -94,7 +94,7 @@ final class WindowListTests: XCTestCase {
 
     func testTheRecordingPanelWords() {
         XCTAssertEqual(WindowListRules.recordingPanelTitle, "Recording panel")
-        XCTAssertEqual(WindowListRules.recordingPanelBlurb, "What is recorded, the scenes, Cut")
+        XCTAssertEqual(WindowListRules.recordingPanelBlurb, "What is recorded, the scenes, Stage this")
         XCTAssertEqual(WindowListRules.recordingPanelSymbol, "film")
     }
 

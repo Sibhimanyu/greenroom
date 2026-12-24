@@ -112,7 +112,7 @@ enum PanelListRules {
     }
 
     static let nextEmpty = "Click a scene to line it up"
-    static let listHint = "Click to line up, double-click to cut"
+    static let listHint = "Click to line up, double-click to stage"
     /// One line shown instead of the list while the Studio switch is off (R41.2).
     static let studioOffNote = StudioSwitchRules.panelOffNote
 

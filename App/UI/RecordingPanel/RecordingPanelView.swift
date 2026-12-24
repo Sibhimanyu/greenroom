@@ -317,7 +317,7 @@ struct RecordingPanelView: View {
                     }
                     .buttonStyle(PressScaleStyle(scale: 0.98))
                     .background(PointerCursor())
-                    .help("Press Return to cut to it, or click here")
+                    .help("Press Return to stage it, or click here")
                     .accessibilityLabel(n.text)
                 case .info:
                     HStack(spacing: 8) {
@@ -356,7 +356,7 @@ struct RecordingPanelView: View {
                 timerChip
                 if let onAir = s.onAir {
                     Text(onAir).font(.system(size: 10, weight: .semibold)).foregroundStyle(Brand.link).lineLimit(1)
-                        .help("Your screen is in your video, so every cut here is live for everyone in the meeting.")
+                        .help("Your screen is in your video, so every change here is live for everyone in the meeting.")
                 }
                 Spacer(minLength: 0)
                 if inlineButtons { buttonCluster }
@@ -498,7 +498,7 @@ struct RecordingPanelView: View {
         let on = queued != nil
         return Button { model.actions.cut() } label: {
             HStack(spacing: 6) {
-                Text("Cut").font(.system(size: 14, weight: .semibold))
+                Text("Stage this").font(.system(size: 14, weight: .semibold)).lineLimit(1).fixedSize()
                 Text("\u{23CE}").font(.system(size: 13, weight: .semibold))
             }
             .foregroundStyle(on ? Color.white : Color.secondary)
@@ -508,7 +508,7 @@ struct RecordingPanelView: View {
         }
         .buttonStyle(HoverPressStyle(enabled: on))
         .unavailable(because: on ? nil : RecordingPanelRules.lineUpFirstReason)
-        .help(on ? "Cut to the lined-up scene (Return)" : RecordingPanelRules.lineUpFirstReason)
+        .help(on ? "Put the lined-up scene on the recording now (Return)" : RecordingPanelRules.lineUpFirstReason)
         .accessibilityLabel(SwitcherRules.cutHint(nextLabel: queued?.label))
         .background(on ? PointerCursor() : nil)
     }
@@ -563,7 +563,7 @@ struct RecordingPanelView: View {
             .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
         }
         .buttonStyle(HoverPressStyle(enabled: true))
-        .help("Follow the active speaker on its own (A). A manual cut pauses it.")
+        .help("Follow the active speaker on its own (A). Staging a scene yourself pauses it.")
         .accessibilityLabel("Auto, follows the active speaker")
         .accessibilityValue(s.auto == .on ? "On" : s.auto == .paused ? "Paused" : "Off")
         .accessibilityAddTraits(.isToggle)
@@ -656,11 +656,11 @@ struct RecordingPanelView: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(L.spoken(row, monitor: monitor))
-        .accessibilityHint(row.isEnabled ? "Lines it up next. Cut with Return." : "")
+        .accessibilityHint(row.isEnabled ? "Lines it up next. Stage it with Return." : "")
         .accessibilityAddTraits(.isButton)
         .accessibilityAddTraits(onAir ? .isSelected : [])
         .accessibilityAction { if let id = row.tileID { model.actions.pickTile(id) } }
-        .accessibilityAction(named: "Cut to this scene") { if let id = row.tileID { model.actions.hotCutTile(id) } }
+        .accessibilityAction(named: "Stage this scene") { if let id = row.tileID { model.actions.hotCutTile(id) } }
         .accessibilityAction(named: "Edit scene") { if let id = row.tileID { model.actions.editShot(id) } }
         .contextMenu {
             if hasCorner(row) {
@@ -931,7 +931,7 @@ struct RecordingPanelView: View {
             }
             HomeTileToggleRow(title: "Fade between speakers",
                               isOn: Binding(get: { s.fades }, set: { model.actions.setFades($0) }),
-                              help: "Active speaker fades for 0.3 s when the person changes. Cut and Fade always do what they say.")
+                              help: "Active speaker fades for 0.3 s when the person changes. Stage this and Fade always do what they say.")
         }
     }
 }

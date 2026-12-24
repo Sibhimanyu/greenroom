@@ -214,7 +214,7 @@ enum SwitcherRules {
             out.next = shot
             out.nextNames = sharer.map { [$0: name] } ?? [:]
             out.nextCameras = []
-            out.notice = SwitcherNotice(kind: .sharing, text: "\(name) started sharing \u{00B7} \u{23CE} to cut",
+            out.notice = SwitcherNotice(kind: .sharing, text: "\(name) started sharing \u{00B7} \u{23CE} to stage it",
                                         until: now + noticeSeconds)
         } else {
             out.notice = SwitcherNotice(kind: .sharing, text: "\(name) started sharing \u{00B7} S to line it up",
@@ -293,10 +293,10 @@ enum SwitcherRules {
 
     // MARK: The wording the panel and VoiceOver share (R35.12)
 
-    /// "Cut ⏎": the button's label, and what the cut button tells VoiceOver.
+    /// "Stage this ⏎" (owner, 2026-12-24; it was "Cut"): the button's label, and what the cut button tells VoiceOver.
     static func cutHint(nextLabel: String?) -> String {
-        guard let nextLabel else { return "Line up a scene to cut" }
-        return "Cut to \(nextLabel)"
+        guard let nextLabel else { return "Stage this, line up a scene first" }
+        return "Stage this: \(nextLabel)"
     }
 
     /// What VoiceOver says about a tile: "Shot 4, Ana's screen plus Ana, recording now", "..., next",

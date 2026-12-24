@@ -30,7 +30,7 @@ final class StudioStartRulesTests: XCTestCase {
     // R24.6: the read-only line lists every key, in order.
     func testKeysLineListsEveryShotKey() {
         let line = StudioSettingsRules.keysLine
-        for part in ["1 Active speaker", "2 One person", "3 Share + camera", "4 Side by side", "5 Everyone", "6 Me", "S cuts to the person sharing"] {
+        for part in ["1 Active speaker", "2 One person", "3 Share + camera", "4 Side by side", "5 Everyone", "6 Me", "S lines up the person sharing"] {
             XCTAssertTrue(line.contains(part), part)
         }
         XCTAssertFalse(line.lowercased().contains("class"))

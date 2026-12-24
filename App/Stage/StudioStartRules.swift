@@ -56,7 +56,7 @@ enum StudioSettingsRules {
     static let cameraLookCaption = "How your camera looks in the picture the recording takes. The meeting always gets your plain camera."
 
     static let shotsCaption = "Scenes are made of boxes that name roles, never people, so each one works in any meeting. A scene on the recording changes when you press Save."
-    static let startingShotCaption = "The scene a recording starts on. You can cut to another in the Recording panel at any time."
+    static let startingShotCaption = "The scene a recording starts on. You can switch to another in the Recording panel at any time."
     static let footer = "These set how each meeting starts. Everything can still be changed during the meeting, in the Recording panel."
 
     /// R24.6: read-only, built from the shots themselves so it cannot drift from the keys.
@@ -65,7 +65,7 @@ enum StudioSettingsRules {
                                                                            widthFraction: DirectorRules.defaultWidthFraction),
                              .sideBySide(0, 0), .everyone, .myStage]
         let keys = shots.enumerated().map { "\($0.offset + 1) \($0.element.label)" }.joined(separator: ", ")
-        return "In the Recording panel, scenes have keys \(keys). S cuts to the person sharing. Scenes you make take the next keys."
+        return "In the Recording panel, scenes have keys \(keys). S lines up the person sharing. Scenes you make take the next keys."
     }
 }
 

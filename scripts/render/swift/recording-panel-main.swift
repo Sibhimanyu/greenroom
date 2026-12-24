@@ -172,7 +172,7 @@ narrow.canGoBack = true
 saveColumn(narrow, width: 360, height: 1000, "side-narrow-stacked")
 // 5. Someone started sharing: banner, their shot lined up (the share is not live).
 var banner = state(live: .activeSpeaker, queued: shareShot, recording: true)
-banner.notice = SwitcherNotice(kind: .sharing, text: "Cy Tran started sharing \u{00B7} \u{23CE} to cut", until: 8)
+banner.notice = SwitcherNotice(kind: .sharing, text: "Cy Tran started sharing \u{00B7} \u{23CE} to stage it", until: 8)
 banner.auto = .on
 saveColumn(banner, width: 400, height: 760, "side-someone-started-sharing")
 // 6. Key map overlay.

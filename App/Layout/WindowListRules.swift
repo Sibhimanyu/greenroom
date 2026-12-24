@@ -10,7 +10,7 @@ import Foundation
 
 enum WindowListRules {
     static let recordingPanelTitle = "Recording panel"
-    static let recordingPanelBlurb = "What is recorded, the scenes, Cut"
+    static let recordingPanelBlurb = "What is recorded, the scenes, Stage this"
     /// The Home Recording tile's symbol (HomeTilePanelRules, tab "studio").
     static let recordingPanelSymbol = "film"
     /// The Greenroom Browser piece's symbol: Greenroom's own window, drawn like the other Greenroom-owned

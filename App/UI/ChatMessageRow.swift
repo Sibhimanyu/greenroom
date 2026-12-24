@@ -23,6 +23,8 @@ struct ChatMessageRow<Extra: View>: View {
     @State private var hovering = false
 
     static var avatarSize: CGFloat { 28 }
+    /// The words themselves, here and in the box you type in: read at a glance while teaching (owner, 2026-12-24).
+    static var textSize: CGFloat { ChatMessageField.font.pointSize }
 
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
@@ -50,19 +52,19 @@ struct ChatMessageRow<Extra: View>: View {
     private var header: some View {
         HStack(spacing: 8) {
             Text(row.displayName)
-                .font(.system(size: 12, weight: .semibold))
+                .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
             if let label = row.privateLabel {
                 Label(label, systemImage: "lock.fill")
                     .labelStyle(.titleAndIcon)
-                    .font(.system(size: 10, weight: .semibold))
+                    .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(.tertiary)
                     .lineLimit(1)
             }
             if hovering, let onReply {
                 Button(action: onReply) {
-                    Image(systemName: "arrowshape.turn.up.left").font(.system(size: 10))
+                    Image(systemName: "arrowshape.turn.up.left").font(.system(size: 12))
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(.secondary)
@@ -71,10 +73,10 @@ struct ChatMessageRow<Extra: View>: View {
             }
             Spacer(minLength: 8)
             Text(row.line.timestamp, style: .time)
-                .font(.system(size: 11))
+                .font(.system(size: 12))
                 .foregroundStyle(.tertiary)
         }
-        .frame(height: 16)
+        .frame(height: 18)
     }
 
     private var bubble: some View {
@@ -84,7 +86,7 @@ struct ChatMessageRow<Extra: View>: View {
                 // Bare URLs become links through Text's markdown handling;
                 // selection stays on so a meeting code can be copied.
                 Text(.init(text))
-                    .font(.system(size: 13))
+                    .font(.system(size: Self.textSize))
                     .textSelection(.enabled)
             }
         }

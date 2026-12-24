@@ -85,7 +85,7 @@ struct ChatWindowView: View {
     @ViewBuilder private var transcript: some View {
         if chat.messages.isEmpty {
             Text("No messages yet. Say hello to the meeting.")
-                .font(.system(size: 13))
+                .font(.system(size: 16))
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 24)
@@ -151,10 +151,10 @@ struct ChatWindowView: View {
             Rectangle().fill(Brand.green).frame(width: 2)
             VStack(alignment: .leading, spacing: 1) {
                 Text(message.privateTo != nil ? "Replying privately to \(message.senderName)" : "Replying to \(message.senderName)")
-                    .font(.caption2.bold())
+                    .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(Brand.text)
                 Text(message.isFile ? (message.attachment?.name ?? "") : message.content)
-                    .font(.caption)
+                    .font(.system(size: 14))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
@@ -169,7 +169,7 @@ struct ChatWindowView: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 6)
-        .frame(height: 40)
+        .frame(height: 48)
     }
 
     // MARK: Composer
@@ -186,7 +186,7 @@ struct ChatWindowView: View {
     private var composer: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(ChatGrouping.audienceNote(privateTo: privateRecipient?.name))
-                .font(.system(size: 11))
+                .font(.system(size: 12))
                 .foregroundStyle(.tertiary)
                 .padding(.horizontal, 4)
             HStack(alignment: .bottom, spacing: 8) {
@@ -197,7 +197,7 @@ struct ChatWindowView: View {
                 .foregroundStyle(chat.fileTransferEnabled ? AnyShapeStyle(HierarchicalShapeStyle.secondary)
                                                           : AnyShapeStyle(HierarchicalShapeStyle.quaternary))
                 .disabled(!chat.fileTransferEnabled)
-                .frame(height: 28)
+                .frame(height: 33)
                 .help(chat.fileTransferEnabled
                       ? "Share a file with everyone\u{2026}"
                       : "File sharing is switched off for this meeting")
@@ -217,7 +217,7 @@ struct ChatWindowView: View {
                     Image(systemName: "arrow.up.circle.fill").font(.system(size: 24))
                 }
                 .buttonStyle(.plain)
-                .frame(height: 28)
+                .frame(height: 33)
                 .help("Send message")
                 .accessibilityLabel("Send message")
                 .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
@@ -341,8 +341,8 @@ private struct MessageRow: View {
         HStack(spacing: 8) {
             Rectangle().fill(Brand.green.opacity(0.7)).frame(width: 2)
             VStack(alignment: .leading, spacing: 1) {
-                Text(quote.sender).font(.caption2.bold()).foregroundStyle(.secondary)
-                Text(quote.snippet).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                Text(quote.sender).font(.system(size: 12, weight: .semibold)).foregroundStyle(.secondary)
+                Text(quote.snippet).font(.system(size: 14)).foregroundStyle(.secondary).lineLimit(2)
             }
         }
         .fixedSize(horizontal: false, vertical: true)
@@ -389,8 +389,8 @@ private struct AttachmentView: View {
                 Image(systemName: attachment.isImage ? "photo" : "doc")
                     .foregroundStyle(.secondary)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(attachment.name).font(.caption.bold()).lineLimit(1).truncationMode(.middle)
-                    Text(statusLine).font(.caption2).foregroundStyle(.secondary)
+                    Text(attachment.name).font(.system(size: 14, weight: .semibold)).lineLimit(1).truncationMode(.middle)
+                    Text(statusLine).font(.system(size: 12)).foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 4)
                 controls

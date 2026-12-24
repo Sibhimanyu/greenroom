@@ -20,9 +20,9 @@ struct ChatMessageField: NSViewRepresentable {
     let onSend: () -> Void
     var onPasteFiles: ([URL]) -> Void = { _ in }
 
-    static let font = NSFont.systemFont(ofSize: 13)
+    static let font = NSFont.systemFont(ofSize: 16)
     private static let inset = NSSize(width: 0, height: 3)
-    private static let maxHeight: CGFloat = 96
+    private static let maxHeight: CGFloat = 104
 
     func makeNSView(context: Context) -> NSScrollView {
         let textView = SendingTextView()

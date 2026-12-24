@@ -182,11 +182,17 @@ extension CoordinatorController {
         if wanted == .microphone {
             if !client.sharedSoundMicBusy {
                 // Until the microphone route is up the sound stays out of the meeting (the router holds it back; the recording still has it).
-                client.routeSharedSoundToMicrophone(micUID: micDeviceUID) { [weak self] ok in
-                    MainActor.assumeIsolated {
-                        guard let self else { return }
-                        if ok { self.refreshSoundRoutes() }
-                        else { self.log("My scene: your shared sound could not be put into your microphone, so it stays out of the meeting.") }
+                client.wantSharedSoundMicrophone(micUID: micDeviceUID) { [weak self] event in
+                    guard let self else { return }
+                    self.refreshSoundRoutes()
+                    switch event {
+                    case .on, .off: break
+                    case .failed:
+                        self.log("My scene: your shared sound could not be put into your microphone, so it stays out of the meeting.")
+                    case .noVoiceReachedZoom:
+                        self.log("My scene: your voice was not reaching the meeting, so Zoom\u{2019}s own microphone is back. Your computer\u{2019}s sound stays out of the meeting.")
+                        self.notify(title: "Your microphone was reset",
+                                    body: "Your voice wasn\u{2019}t reaching the meeting for a few seconds. People can\u{2019}t hear your computer\u{2019}s sound now. To share it, choose As a share.")
                     }
                 }
             }

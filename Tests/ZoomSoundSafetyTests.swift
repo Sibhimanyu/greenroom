@@ -162,6 +162,55 @@ final class MeetingAudioIntakeTests: XCTestCase {
     }
 }
 
+final class OwnSoundMicWatchTests: XCTestCase {
+    private typealias W = OwnSoundMicWatch
+
+    // Spec: studio-recording R105.5
+    func testZoomsMicrophoneIsNotTouchedBeforeTheOwnerIsInTheAudio() {
+        var w = W()
+        for t in 0..<60 { XCTAssertEqual(w.step(now: Double(t), inAudio: false, muted: false, route: .off, sentRecently: false), .none) }
+        XCTAssertEqual(w.step(now: 60, inAudio: true, muted: false, route: .off, sentRecently: false), .install)
+        XCTAssertEqual(w.step(now: 60.5, inAudio: true, muted: false, route: .starting, sentRecently: false), .none)
+    }
+
+    // Spec: studio-recording R105.5
+    func testNoVoiceReachingZoomGivesItsMicrophoneBackOnce() {
+        var w = W()
+        XCTAssertEqual(w.step(now: 0, inAudio: true, muted: false, route: .on, sentRecently: false), .none)
+        XCTAssertEqual(w.step(now: 2.5, inAudio: true, muted: false, route: .on, sentRecently: false), .none)
+        XCTAssertEqual(w.step(now: 3, inAudio: true, muted: false, route: .on, sentRecently: false), .giveUp)
+        XCTAssertEqual(w.step(now: 4, inAudio: true, muted: false, route: .off, sentRecently: false), .none, "no loop of tries")
+    }
+
+    // Spec: studio-recording R105.5
+    func testMutedOrSendingIsNotSilence() {
+        var w = W()
+        for t in 0..<60 { XCTAssertEqual(w.step(now: Double(t), inAudio: true, muted: true, route: .on, sentRecently: false), .none) }
+        XCTAssertEqual(w.step(now: 60, inAudio: true, muted: false, route: .on, sentRecently: false), .none, "the wait starts at the unmute")
+        XCTAssertEqual(w.step(now: 62, inAudio: true, muted: false, route: .on, sentRecently: true), .none)
+        XCTAssertEqual(w.step(now: 64, inAudio: true, muted: false, route: .on, sentRecently: false), .none, "sound got through: a new wait")
+        XCTAssertEqual(w.step(now: 67, inAudio: true, muted: false, route: .on, sentRecently: false), .giveUp)
+    }
+
+    // Spec: studio-recording R105.5
+    func testAReconnectTakesItOutAndPutsItInAfterTheNextJoin() {
+        var w = W()
+        XCTAssertEqual(w.step(now: 0, inAudio: false, muted: false, route: .on, sentRecently: false), .none, "a blink is not a reconnect")
+        XCTAssertEqual(w.step(now: 1, inAudio: true, muted: false, route: .on, sentRecently: true), .none)
+        XCTAssertEqual(w.step(now: 5, inAudio: false, muted: false, route: .on, sentRecently: false), .none)
+        XCTAssertEqual(w.step(now: 7, inAudio: false, muted: false, route: .on, sentRecently: false), .takeOut)
+        XCTAssertEqual(w.step(now: 8, inAudio: false, muted: false, route: .off, sentRecently: false), .none)
+        XCTAssertEqual(w.step(now: 9, inAudio: true, muted: false, route: .off, sentRecently: false), .install)
+    }
+
+    // Spec: studio-recording R105.5
+    func testAFailedStartIsNotTriedAgain() {
+        var w = W()
+        w.fail()
+        XCTAssertEqual(w.step(now: 0, inAudio: true, muted: false, route: .off, sentRecently: false), .none)
+    }
+}
+
 final class OwnSoundMicTests: XCTestCase {
     // Spec: studio-recording R105.3
     func testLifecycleGenerationsMakeOlderAnswersStale() {

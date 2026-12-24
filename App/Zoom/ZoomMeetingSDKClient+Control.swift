@@ -165,6 +165,12 @@ extension ZoomMeetingSDKClient {
     /// right for "make host" and wrong for the two buttons Zoom puts first.
     var myUserID: UInt32? { actionController?.getMyself()?.getUserID() }
 
+    /// In the meeting with its audio joined, muted or not.
+    var iAmInAudio: Bool {
+        guard isJoined, let me = actionController?.getMyself() else { return false }
+        return me.getAudioStatus() != ZoomSDKAudioStatus_None
+    }
+
     var iAmMuted: Bool {
         guard let me = actionController?.getMyself() else { return false }
         let status = me.getAudioStatus()

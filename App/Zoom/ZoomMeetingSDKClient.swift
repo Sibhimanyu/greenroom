@@ -72,6 +72,8 @@ final class ZoomMeetingSDKClient: NSObject, ObservableObject {
     /// R69.5: where that sound goes with "In my video" (no share): into the microphone sent to Zoom (ZoomOwnSoundRoute.swift).
     lazy var ownSound = ZoomOwnSoundRoute(shareAudio: shareAudio)
     var sharedSoundMicInstalled = false
+    var sharedSoundMicWatch: OwnSoundMicWatch?   // R105.6
+    var sharedSoundMicTimer: Timer?
     var shareChannelActive = false
     /// R90: every ask to Zoom to stop the owner's share is written here (`askZoomToStopOwnShare`), so "stopped" is read against who asked.
     var ownShareStops = OwnShareStopLedger()

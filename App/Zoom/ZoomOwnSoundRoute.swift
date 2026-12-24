@@ -6,8 +6,9 @@
 //  As a share: Zoom's share audio source (`ZoomShareAudioSource`). In my video there is no share, so the sound is mixed into
 //  the microphone sent to Zoom, once: this object is Zoom's external microphone (`ZoomSDKVirtualAudioMicDelegate`), reads
 //  the real microphone itself (`MicrophoneTap`, 48 kHz stereo Float), adds the shared sound (`ShareDeliveryRules.mix`) and
-//  sends the sum. Installing an external microphone replaces Zoom's own, so it is installed only after the tap runs and is
-//  removed again if the tap is lost (the owner is never left silent). `SoundRoutes` says which
+//  sends the sum. Installing an external microphone replaces Zoom's own, so it is installed only after the tap runs, only
+//  once the owner is in the meeting's audio, and removed again if the tap is lost or Zoom takes nothing (`OwnSoundMicWatch`,
+//  R105.6: the owner is never left silent). `SoundRoutes` says which
 //  way is on; the sound router (`SoundRouter`) decides and delivers through `ZoomSoundSink`.
 //  Zoom types stay in App/Zoom.
 //
@@ -25,6 +26,7 @@ final class ZoomOwnSoundRoute: NSObject, ZoomSDKVirtualAudioMicDelegate {
     private var sender: ZoomSDKAudioRawDataSender?
     private var tap: MicrophoneTap?
     private var failures = 0
+    private var lastSent: TimeInterval = -.infinity
     private var lostHandler: ((String) -> Void)?
 
     init(shareAudio: ZoomShareAudioSource) { self.shareAudio = shareAudio }
@@ -43,6 +45,12 @@ final class ZoomOwnSoundRoute: NSObject, ZoomSDKVirtualAudioMicDelegate {
     /// True from the moment a start is asked for until the tap answers (then `sharedSoundMicActive` takes over).
     var isStarting: Bool { core.phase == .starting }
 
+    /// Zoom took a block of our microphone within the last second (R105.6).
+    var sentRecently: Bool {
+        lock.lock(); defer { lock.unlock() }
+        return ProcessInfo.processInfo.systemUptime - lastSent < 1
+    }
+
     // MARK: The microphone (on the tap's queue)
 
     private func micBlock(_ buffer: CMSampleBuffer, generation: Int) {
@@ -55,7 +63,10 @@ final class ZoomOwnSoundRoute: NSObject, ZoomSDKVirtualAudioMicDelegate {
             guard let base = raw.baseAddress?.assumingMemoryBound(to: CChar.self) else { return ZoomSDKError_InvalidParameter }
             return current.send(base, dataLength: length, sampleRate: 48_000, channel: ZoomSDKAudioChannel_Stereo)
         }
-        guard result != ZoomSDKError_Success else { return }
+        guard result != ZoomSDKError_Success else {
+            lock.lock(); lastSent = ProcessInfo.processInfo.systemUptime; lock.unlock()
+            return
+        }
         lock.lock(); failures += 1; let first = failures == 1; lock.unlock()
         if first { Self.note("Zoom refused a block of the microphone (\(ZoomMeetingSDKClient.errorName(result)))") }
     }
@@ -102,7 +113,7 @@ final class ZoomOwnSoundRoute: NSObject, ZoomSDKVirtualAudioMicDelegate {
 
     func stopTap() {
         core.stop()   // anything in flight is stale from here
-        lock.lock(); let old = tap; tap = nil; sender = nil; lock.unlock()
+        lock.lock(); let old = tap; tap = nil; sender = nil; lastSent = -.infinity; lock.unlock()
         old?.stop()
     }
 

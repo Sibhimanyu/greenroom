@@ -165,7 +165,7 @@ final class MeetingAudioIntakeTests: XCTestCase {
 final class OwnSoundMicWatchTests: XCTestCase {
     private typealias W = OwnSoundMicWatch
 
-    // Spec: studio-recording R105.5
+    // Spec: studio-recording R105.6
     func testZoomsMicrophoneIsNotTouchedBeforeTheOwnerIsInTheAudio() {
         var w = W()
         for t in 0..<60 { XCTAssertEqual(w.step(now: Double(t), inAudio: false, muted: false, route: .off, sentRecently: false), .none) }
@@ -173,7 +173,7 @@ final class OwnSoundMicWatchTests: XCTestCase {
         XCTAssertEqual(w.step(now: 60.5, inAudio: true, muted: false, route: .starting, sentRecently: false), .none)
     }
 
-    // Spec: studio-recording R105.5
+    // Spec: studio-recording R105.6
     func testNoVoiceReachingZoomGivesItsMicrophoneBackOnce() {
         var w = W()
         XCTAssertEqual(w.step(now: 0, inAudio: true, muted: false, route: .on, sentRecently: false), .none)
@@ -182,7 +182,7 @@ final class OwnSoundMicWatchTests: XCTestCase {
         XCTAssertEqual(w.step(now: 4, inAudio: true, muted: false, route: .off, sentRecently: false), .none, "no loop of tries")
     }
 
-    // Spec: studio-recording R105.5
+    // Spec: studio-recording R105.6
     func testMutedOrSendingIsNotSilence() {
         var w = W()
         for t in 0..<60 { XCTAssertEqual(w.step(now: Double(t), inAudio: true, muted: true, route: .on, sentRecently: false), .none) }
@@ -192,7 +192,7 @@ final class OwnSoundMicWatchTests: XCTestCase {
         XCTAssertEqual(w.step(now: 67, inAudio: true, muted: false, route: .on, sentRecently: false), .giveUp)
     }
 
-    // Spec: studio-recording R105.5
+    // Spec: studio-recording R105.6
     func testAReconnectTakesItOutAndPutsItInAfterTheNextJoin() {
         var w = W()
         XCTAssertEqual(w.step(now: 0, inAudio: false, muted: false, route: .on, sentRecently: false), .none, "a blink is not a reconnect")
@@ -203,7 +203,7 @@ final class OwnSoundMicWatchTests: XCTestCase {
         XCTAssertEqual(w.step(now: 9, inAudio: true, muted: false, route: .off, sentRecently: false), .install)
     }
 
-    // Spec: studio-recording R105.5
+    // Spec: studio-recording R105.6
     func testAFailedStartIsNotTriedAgain() {
         var w = W()
         w.fail()

@@ -24,6 +24,28 @@ extension ZoomMeetingSDKClient {
     func wantSharedSoundMicrophone(micUID: String, event: @escaping (SharedSoundMicEvent) -> Void) {
         guard !sharedSoundMicBusy else { return }
         sharedSoundMicWatch = OwnSoundMicWatch()
+        ownSound.onTapLost = { [weak self] why in
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    guard let self, self.sharedSoundMicInstalled else { return }
+                    ZoomShareSender.log("Shared sound in the microphone: lost the microphone (\(why)); Zoom's own microphone is back.")
+                    self.sharedSoundMicWatch?.fail()
+                    self.takeOutSharedSoundMicrophone()
+                    event(.failed)
+                }
+            }
+        }
+        ownSound.onInputMoved = { [weak self] in
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    guard let self, self.sharedSoundMicInstalled else { return }
+                    // The next look puts it in again, reading the new microphone.
+                    ZoomShareSender.log("Shared sound in the microphone: the Mac's microphone changed; reading the new one.")
+                    self.takeOutSharedSoundMicrophone()
+                    event(.off)
+                }
+            }
+        }
         let timer = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.stepSharedSoundMicrophone(micUID: micUID, event: event) }
         }
@@ -62,15 +84,6 @@ extension ZoomMeetingSDKClient {
     /// before the tap answers cancels the start and `completion` is not called (R105.3).
     private func routeSharedSoundToMicrophone(micUID: String, completion: @escaping (Bool) -> Void) {
         guard !sharedSoundMicInstalled else { completion(true); return }
-        ownSound.onTapLost = { [weak self] why in
-            DispatchQueue.main.async {
-                MainActor.assumeIsolated {
-                    ZoomShareSender.log("Shared sound in the microphone: lost the microphone (\(why)); Zoom's own microphone is back.")
-                    self?.sharedSoundMicWatch?.fail()
-                    self?.takeOutSharedSoundMicrophone()
-                }
-            }
-        }
         ownSound.startTap(uid: micUID) { [weak self] ok in
             MainActor.assumeIsolated {
                 guard let self, ok else { completion(false); return }
@@ -108,11 +121,22 @@ extension ZoomMeetingSDKClient {
         ownSound.stopTap()
         guard sharedSoundMicInstalled else { return }
         sharedSoundMicInstalled = false
+        giveZoomItsMicrophone(attempt: 1)
+    }
+
+    /// Ours has stopped, so while Zoom still points at it nobody hears the owner: a refusal is asked again.
+    private func giveZoomItsMicrophone(attempt: Int) {
+        guard !sharedSoundMicInstalled else { return }   // ours went in again meanwhile
         var helper: ZoomSDKRawDataAudioSourceController?
+        var result = ZoomSDKError_Failed
         if let controller = ZoomSDK.shared().getRawDataController(),
            controller.getRawDataAudioSourceHelper(&helper) == ZoomSDKError_Success, let helper {
-            let result = helper.setExternalAudioSource(nil)
-            ZoomShareSender.log("Shared sound in the microphone: gave Zoom its own microphone back (\(Self.errorName(result))).")
+            result = helper.setExternalAudioSource(nil)
+        }
+        ZoomShareSender.log("Shared sound in the microphone: gave Zoom its own microphone back (\(Self.errorName(result))).")
+        guard result != ZoomSDKError_Success, isJoined, attempt < 5 else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+            MainActor.assumeIsolated { self?.giveZoomItsMicrophone(attempt: attempt + 1) }
         }
     }
 }

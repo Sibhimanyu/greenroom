@@ -28,6 +28,7 @@ final class ZoomOwnSoundRoute: NSObject, ZoomSDKVirtualAudioMicDelegate {
     private var failures = 0
     private var lastSent: TimeInterval = -.infinity
     private var lostHandler: ((String) -> Void)?
+    private var inputMovedHandler: (() -> Void)?
 
     init(shareAudio: ZoomShareAudioSource) { self.shareAudio = shareAudio }
 
@@ -84,9 +85,12 @@ final class ZoomOwnSoundRoute: NSObject, ZoomSDKVirtualAudioMicDelegate {
             // A tap that was stopped or replaced may still deliver a block or an event for a moment: it is ignored.
             made.onSamples = { [weak self] buffer in self?.micBlock(buffer, generation: generation) }
             made.onEvent = { [weak self] event in
-                guard let self, self.core.isCurrent(generation), case .deviceLost(let why) = event else { return }
-                self.lock.lock(); let handler = self.lostHandler; self.lock.unlock()
-                handler?(why)
+                guard let self, self.core.isCurrent(generation) else { return }
+                self.lock.lock(); let lost = self.lostHandler, moved = self.inputMovedHandler; self.lock.unlock()
+                switch event {
+                case .deviceLost(let why): lost?(why)
+                case .defaultInputChanged: if uid.isEmpty { moved?() }   // a picked microphone stays the picked one
+                }
             }
             lock.lock(); tap = made; lock.unlock()
             made.start(uid: uid) { [weak self] outcome in
@@ -109,6 +113,12 @@ final class ZoomOwnSoundRoute: NSObject, ZoomSDKVirtualAudioMicDelegate {
     var onTapLost: ((String) -> Void)? {
         get { lock.lock(); defer { lock.unlock() }; return lostHandler }
         set { lock.lock(); lostHandler = newValue; lock.unlock() }
+    }
+
+    /// The Mac's input moved to another device while we read "the system's": the route must read the new one (R105.6).
+    var onInputMoved: (() -> Void)? {
+        get { lock.lock(); defer { lock.unlock() }; return inputMovedHandler }
+        set { lock.lock(); inputMovedHandler = newValue; lock.unlock() }
     }
 
     func stopTap() {

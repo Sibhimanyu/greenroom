@@ -51,6 +51,11 @@ Owner request, 2026-12-13: in the Meeting window every panel opens as a side pan
 - R10.1. Notes in the side column or a window is the same notes as the floating bar: one is shown at a time. Opening the panel hides the bar; closing the panel leaves Notes closed (the bar does not come back by itself).
 - R10.2. The Meeting toolbar's Notes cell, the menu bar item and the Notes shortcut follow R1 and R2 by where the Meeting window is.
 
+### R12. Text size (owner, 2026-12-24)
+- R12.1. Chat, Participants, Hands up and Notes: click the panel, then Command-plus makes its text bigger, Command-minus smaller, Command-0 the normal size. Eight steps from 80% to 200%. Rows, buttons, pictures of people and the chat's typing box grow with the text.
+- R12.2. Each panel has its own size, the same in the Meeting window's side column and in a window of its own, and it is remembered.
+- R12.3. `App/UI/PanelTextSize.swift` (`.panelTextSize(kind)` on a panel's root, `.panelFont` and `.panelFrame` inside it), rules in `PanelTextSizeRules.swift`. The Recording panel, the Stage's Questions card and Cues are not in it.
+
 ### R11. Words and look
 - R11.1. UI words are "meeting" and "everyone". Popped-out windows use the app's normal window chrome (title bar, Show on my share, frost) and the Meeting window's dark look. Floating surfaces keep `.greenroomGlass`. Colours are tokens.
 

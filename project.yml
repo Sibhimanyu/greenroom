@@ -640,6 +640,7 @@ targets:
       - path: App/Zoom/VideoProbeRunner.swift
       - path: App/Zoom/RecentSpeakers.swift
       - path: App/Zoom/HandsUpOrdering.swift
+      - path: App/UI/PanelTextSizeRules.swift
       - path: App/Zoom/HandNoticeRules.swift
       - path: App/Zoom/ZoomUserAuthRules.swift
       - path: App/Zoom/ZoomRouteRules.swift

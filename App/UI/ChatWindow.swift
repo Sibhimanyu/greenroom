@@ -78,6 +78,7 @@ struct ChatWindowView: View {
             Rectangle().fill(MeetingTheme.hairline).frame(height: 1)
             composer
         }
+        .panelTextSize(.chat)
     }
 
     // MARK: Transcript
@@ -85,7 +86,7 @@ struct ChatWindowView: View {
     @ViewBuilder private var transcript: some View {
         if chat.messages.isEmpty {
             Text("No messages yet. Say hello to the meeting.")
-                .font(.system(size: 16))
+                .panelFont(16)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 24)
@@ -115,7 +116,7 @@ struct ChatWindowView: View {
                 .contentMargins(.top, 8, for: .scrollContent)
                 .mask(alignment: .top) {
                     VStack(spacing: 0) {
-                        LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: 14)
+                        LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).panelFrame(height: 14)
                         Color.black
                     }
                 }
@@ -135,7 +136,7 @@ struct ChatWindowView: View {
     private func errorBar(_ message: String) -> some View {
         HStack(spacing: 6) {
             Image(systemName: "exclamationmark.triangle.fill")
-            Text(message).font(.caption)
+            Text(message).panelFont(10)
             Spacer()
         }
         .foregroundStyle(Brand.netText)
@@ -151,10 +152,10 @@ struct ChatWindowView: View {
             Rectangle().fill(Brand.green).frame(width: 2)
             VStack(alignment: .leading, spacing: 1) {
                 Text(message.privateTo != nil ? "Replying privately to \(message.senderName)" : "Replying to \(message.senderName)")
-                    .font(.system(size: 12, weight: .semibold))
+                    .panelFont(12, weight: .semibold)
                     .foregroundStyle(Brand.text)
                 Text(message.isFile ? (message.attachment?.name ?? "") : message.content)
-                    .font(.system(size: 14))
+                    .panelFont(14)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
@@ -169,7 +170,7 @@ struct ChatWindowView: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 6)
-        .frame(height: 48)
+        .panelFrame(height: 48)
     }
 
     // MARK: Composer
@@ -186,18 +187,18 @@ struct ChatWindowView: View {
     private var composer: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(ChatGrouping.audienceNote(privateTo: privateRecipient?.name))
-                .font(.system(size: 12))
+                .panelFont(12)
                 .foregroundStyle(.tertiary)
                 .padding(.horizontal, 4)
             HStack(alignment: .bottom, spacing: 8) {
                 Button(action: pickFile) {
-                    Image(systemName: "paperclip").font(.system(size: 15))
+                    Image(systemName: "paperclip").panelFont(15)
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(chat.fileTransferEnabled ? AnyShapeStyle(HierarchicalShapeStyle.secondary)
                                                           : AnyShapeStyle(HierarchicalShapeStyle.quaternary))
                 .disabled(!chat.fileTransferEnabled)
-                .frame(height: 33)
+                .panelFrame(height: 33)
                 .help(chat.fileTransferEnabled
                       ? "Share a file with everyone\u{2026}"
                       : "File sharing is switched off for this meeting")
@@ -214,10 +215,10 @@ struct ChatWindowView: View {
                                 in: RoundedRectangle(cornerRadius: 10))
 
                 Button(action: send) {
-                    Image(systemName: "arrow.up.circle.fill").font(.system(size: 24))
+                    Image(systemName: "arrow.up.circle.fill").panelFont(24)
                 }
                 .buttonStyle(.plain)
-                .frame(height: 33)
+                .panelFrame(height: 33)
                 .help("Send message")
                 .accessibilityLabel("Send message")
                 .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
@@ -293,7 +294,7 @@ private struct DayDivider: View {
         HStack(spacing: 8) {
             Rectangle().fill(.quaternary).frame(height: 1)
             Text(label)
-                .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                .panelFont(10, weight: .semibold, design: .monospaced)
                 .foregroundStyle(.tertiary)
             Rectangle().fill(.quaternary).frame(height: 1)
         }
@@ -307,7 +308,7 @@ private struct UnreadDivider: View {
         HStack(spacing: 8) {
             Rectangle().fill(Brand.green.opacity(0.6)).frame(height: 1)
             Text("NEW")
-                .font(.system(size: 9, weight: .bold, design: .monospaced))
+                .panelFont(9, weight: .bold, design: .monospaced)
                 .foregroundStyle(Brand.text)
             Rectangle().fill(Brand.green.opacity(0.6)).frame(height: 1)
         }
@@ -341,8 +342,8 @@ private struct MessageRow: View {
         HStack(spacing: 8) {
             Rectangle().fill(Brand.green.opacity(0.7)).frame(width: 2)
             VStack(alignment: .leading, spacing: 1) {
-                Text(quote.sender).font(.system(size: 12, weight: .semibold)).foregroundStyle(.secondary)
-                Text(quote.snippet).font(.system(size: 14)).foregroundStyle(.secondary).lineLimit(2)
+                Text(quote.sender).panelFont(12, weight: .semibold).foregroundStyle(.secondary)
+                Text(quote.snippet).panelFont(14).foregroundStyle(.secondary).lineLimit(2)
             }
         }
         .fixedSize(horizontal: false, vertical: true)
@@ -379,7 +380,7 @@ private struct AttachmentView: View {
                                 .controlSize(.small)
                                 .frame(width: 120)
                             Text("Receiving photo\u{2026}")
-                                .font(.caption2)
+                                .panelFont(10)
                                 .foregroundStyle(.secondary)
                         }
                     }
@@ -389,8 +390,8 @@ private struct AttachmentView: View {
                 Image(systemName: attachment.isImage ? "photo" : "doc")
                     .foregroundStyle(.secondary)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(attachment.name).font(.system(size: 14, weight: .semibold)).lineLimit(1).truncationMode(.middle)
-                    Text(statusLine).font(.system(size: 12)).foregroundStyle(.secondary)
+                    Text(attachment.name).panelFont(14, weight: .semibold).lineLimit(1).truncationMode(.middle)
+                    Text(statusLine).panelFont(12).foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 4)
                 controls

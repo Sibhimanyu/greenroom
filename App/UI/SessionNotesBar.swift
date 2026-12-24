@@ -582,14 +582,14 @@ struct SessionNotesPanelView: View {
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
                     if notes.blockReason == nil {
                         Text(notes.stampLabel)
-                            .font(.system(size: 12, weight: .semibold, design: .monospaced))
+                            .panelFont(12, weight: .semibold, design: .monospaced)
                             .monospacedDigit()
                             .foregroundStyle(notes.draft.isEmpty ? AnyShapeStyle(.secondary) : AnyShapeStyle(Brand.text))
                             .help("Where this feedback lands in the recording. It is stamped at your first keystroke.")
                     }
                     TextField(notes.blockReason ?? "Type feedback, Return to save", text: $notes.draft)
                         .textFieldStyle(.plain)
-                        .font(.system(size: 14))
+                        .panelFont(14)
                         .disabled(notes.blockReason != nil)
                         .focused($focused)
                         .onSubmit { notes.commit() }
@@ -598,14 +598,14 @@ struct SessionNotesPanelView: View {
                 .padding(.horizontal, 12).padding(.vertical, 8)
                 .background(Color.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 Text(notes.blockReason ?? "Timed to the recording")
-                    .font(.system(size: 11))
+                    .panelFont(11)
                     .foregroundStyle(.secondary)
             }
             .padding(12)
             Divider()
             if notes.notes.isEmpty {
                 Text("No feedback yet. Type it above; it saves with the recording.")
-                    .font(.system(size: 13))
+                    .panelFont(13)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 24)
@@ -617,15 +617,15 @@ struct SessionNotesPanelView: View {
                             let line = NoteByline.line(for: note, live: true)
                             HStack(alignment: .firstTextBaseline, spacing: 10) {
                                 Text(ScreenroomAnalysisPane.stamp(note.atMs))
-                                    .font(.system(size: 11, weight: .medium, design: .monospaced))
+                                    .panelFont(11, weight: .medium, design: .monospaced)
                                     .foregroundStyle(.secondary)
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text(line.caption).font(.system(size: 11)).foregroundStyle(.secondary)
+                                    Text(line.caption).panelFont(11).foregroundStyle(.secondary)
                                     Text(line.words)
-                                        .font(.system(size: 13))
+                                        .panelFont(13)
                                         .textSelection(.enabled)
                                     if !line.reactions.isEmpty {
-                                        Text(line.reactions.map(\.label).joined(separator: "  ")).font(.system(size: 11)).foregroundStyle(.secondary)
+                                        Text(line.reactions.map(\.label).joined(separator: "  ")).panelFont(11).foregroundStyle(.secondary)
                                     }
                                 }
                                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -637,6 +637,7 @@ struct SessionNotesPanelView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .panelTextSize(.notes)
         .onAppear { focused = true }
     }
 }

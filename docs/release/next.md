@@ -1,3 +1,6 @@
+## New
+- **Make panel text bigger or smaller:** click Chat, Participants, Hands up or Notes, then press ⌘+ or ⌘−. ⌘0 goes back to normal. Each panel remembers its own size.
+
 ## Fixed
 - **Others can hear you again** when you start a meeting with your screen set to **My scene**. In 1.17 to 1.19.0, your microphone looked on but no sound reached the meeting.
 - If your voice isn't getting through while you're unmuted, Greenroom now switches back to Zoom's own microphone within a few seconds and tells you.

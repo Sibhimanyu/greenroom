@@ -87,7 +87,7 @@ struct MeetingParticipantsPanel: View {
                     ForEach(everyone) { row($0) }
                     if matches.isEmpty && !query.isEmpty {
                         Text("No one matches \u{201C}\(query)\u{201D}")
-                            .font(.system(size: 12)).foregroundStyle(MeetingTheme.secondaryText)
+                            .panelFont(12).foregroundStyle(MeetingTheme.secondaryText)
                             .padding(16)
                     }
                 }
@@ -98,6 +98,7 @@ struct MeetingParticipantsPanel: View {
         // The shared side-panel surface (MeetingSidePanelSurface): paints nothing; the window's
         // frost (or its solid sheet, while the class sees it) is the background.
         .meetingSidePanelSurface()
+        .panelTextSize(.people)
     }
 
     // MARK: Filtering
@@ -113,18 +114,18 @@ struct MeetingParticipantsPanel: View {
 
     private var search: some View {
         HStack(spacing: 6) {
-            Image(systemName: "magnifyingglass").font(.system(size: 12)).foregroundStyle(MeetingTheme.secondaryText)
+            Image(systemName: "magnifyingglass").panelFont(12).foregroundStyle(MeetingTheme.secondaryText)
             TextField("Search", text: $query)
                 .textFieldStyle(.plain)
-                .font(.system(size: 13))
+                .panelFont(13)
             if !query.isEmpty {
                 Button { query = "" } label: {
-                    Image(systemName: "xmark.circle.fill").font(.system(size: 12)).foregroundStyle(MeetingTheme.secondaryText)
+                    Image(systemName: "xmark.circle.fill").panelFont(12).foregroundStyle(MeetingTheme.secondaryText)
                 }.buttonStyle(.plain)
             }
         }
         .padding(.horizontal, 10)
-        .frame(height: 30)
+        .panelFrame(height: 30)
         .background(MeetingTheme.raised, in: RoundedRectangle(cornerRadius: MeetingTheme.controlRadius))
         .padding(.horizontal, 12)
         .padding(.top, 4)
@@ -133,11 +134,11 @@ struct MeetingParticipantsPanel: View {
 
     private func sectionHeader(_ title: String, trailing: (String, () -> Void)? = nil) -> some View {
         HStack {
-            Text(title).font(.system(size: 12, weight: .semibold)).foregroundStyle(MeetingTheme.secondaryText)
+            Text(title).panelFont(12, weight: .semibold).foregroundStyle(MeetingTheme.secondaryText)
             Spacer()
             if let trailing {
                 Button(trailing.0, action: trailing.1)
-                    .buttonStyle(.meetingControl).font(.system(size: 12)).foregroundStyle(.white)
+                    .buttonStyle(.meetingControl).panelFont(12).foregroundStyle(.white)
                     .padding(.horizontal, 6).padding(.trailing, -6)
             }
         }
@@ -156,8 +157,8 @@ struct MeetingParticipantsPanel: View {
 
     private func pill(_ title: String, fill: Color, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Text(title).font(.system(size: 12, weight: .medium)).foregroundStyle(.white)
-                .padding(.horizontal, 12).frame(height: 24)
+            Text(title).panelFont(12, weight: .medium).foregroundStyle(.white)
+                .padding(.horizontal, 12).panelFrame(height: 24)
                 .background(fill, in: RoundedRectangle(cornerRadius: MeetingTheme.controlRadius))
         }.buttonStyle(.meetingControl)
     }
@@ -174,8 +175,8 @@ struct MeetingParticipantsPanel: View {
                 if content.isHost {
                     footerButton("Mute All", action: actions.muteAll)
                     // Our own panel, not a SwiftUI Menu: an NSMenu shows nothing while Greenroom is inactive.
-                    Text("\u{2026}").font(.system(size: 14, weight: .semibold)).foregroundStyle(.white)
-                        .frame(width: 34, height: 28)
+                    Text("\u{2026}").panelFont(14, weight: .semibold).foregroundStyle(.white)
+                        .panelFrame(width: 34, height: 28)
                         .background(MeetingTheme.raised, in: RoundedRectangle(cornerRadius: MeetingTheme.controlRadius))
                         .overlay {
                             MenuPopUpOverlay(label: "More", entries: {
@@ -186,14 +187,14 @@ struct MeetingParticipantsPanel: View {
                 }
                 Spacer(minLength: 0)
             }
-            .padding(.horizontal, 12).frame(height: 48)
+            .padding(.horizontal, 12).panelFrame(height: 48)
         }
     }
 
     private func footerButton(_ title: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Text(title).font(.system(size: 13)).foregroundStyle(.white)
-                .padding(.horizontal, 14).frame(height: 28)
+            Text(title).panelFont(13).foregroundStyle(.white)
+                .padding(.horizontal, 14).panelFrame(height: 28)
                 .background(MeetingTheme.raised, in: RoundedRectangle(cornerRadius: MeetingTheme.controlRadius))
         }.buttonStyle(.meetingControl)
     }
@@ -203,11 +204,12 @@ struct MeetingParticipantsPanel: View {
 struct Avatar: View {
     let name: String
     var size: CGFloat = 32
+    @Environment(\.panelTextScale) private var scale
     var body: some View {
         Circle().fill(MeetingTheme.avatarColor(for: name))
-            .frame(width: size, height: size)
+            .frame(width: size * scale, height: size * scale)
             .overlay(Text(MeetingTheme.initials(name))
-                .font(.system(size: size * 0.38, weight: .semibold)).foregroundStyle(.white))
+                .font(.system(size: size * scale * 0.38, weight: .semibold)).foregroundStyle(.white))
             .accessibilityHidden(true)
     }
 }
@@ -219,10 +221,10 @@ struct Avatar: View {
 struct RecordingMark: View {
     var body: some View {
         Text("REC")
-            .font(.system(size: 9, weight: .bold))
+            .panelFont(9, weight: .bold)
             .tracking(0.4)
             .foregroundStyle(.white)
-            .padding(.horizontal, 5).frame(height: 14)
+            .padding(.horizontal, 5).panelFrame(height: 14)
             .background(MeetingTheme.red, in: Capsule())
             .fixedSize()
             .help("Recording this meeting on their computer")
@@ -254,11 +256,11 @@ struct MeetingParticipantRowView: View {
                     (Text(person.name).foregroundColor(.white)
                      + Text(person.tags.isEmpty ? "" : " (\(person.tags.joined(separator: ", ")))")
                         .foregroundColor(Color.white.opacity(0.62)))
-                        .font(.system(size: 13)).lineLimit(1)
+                        .panelFont(13).lineLimit(1)
                     if person.recording { RecordingMark() }
                 }
                 if !person.detail.isEmpty {
-                    Text(person.detail).font(.system(size: 11)).foregroundStyle(MeetingTheme.secondaryText)
+                    Text(person.detail).panelFont(11).foregroundStyle(MeetingTheme.secondaryText)
                 }
             }
             Spacer(minLength: 4)
@@ -270,7 +272,7 @@ struct MeetingParticipantRowView: View {
                 stateIcons
             }
         }
-        .padding(.horizontal, 16).frame(height: 46)
+        .padding(.horizontal, 16).panelFrame(height: 46)
         .background(person.selected || hovering ? MeetingTheme.hover : Color.clear)
         .contentShape(Rectangle())
         .onTapGesture { actions.select(person.id) }
@@ -291,16 +293,16 @@ struct MeetingParticipantRowView: View {
     @ViewBuilder private var stateIcons: some View {
         HStack(spacing: 10) {
             if person.handUp {
-                Image(systemName: "hand.raised.fill").font(.system(size: 13)).foregroundStyle(MeetingTheme.hand)
+                Image(systemName: "hand.raised.fill").panelFont(13).foregroundStyle(MeetingTheme.hand)
             }
             Image(systemName: person.hasAudio && !person.muted ? "mic" : "mic.slash")
-                .font(.system(size: 13))
+                .panelFont(13)
                 .foregroundStyle(person.hasAudio && !person.muted ? Color.white : (person.hasAudio ? MeetingTheme.red : MeetingTheme.secondaryText))
-                .frame(width: 18)
+                .panelFrame(width: 18)
             Image(systemName: (person.cameraOff ? VisibilitySymbol.cameraOff : VisibilitySymbol.cameraOn).name)
-                .font(.system(size: 13))
+                .panelFont(13)
                 .foregroundStyle(person.cameraOff ? MeetingTheme.red : Color.white)
-                .frame(width: 20)
+                .panelFrame(width: 20)
         }
     }
 
@@ -309,17 +311,17 @@ struct MeetingParticipantRowView: View {
         HStack(spacing: 6) {
             if let quick = person.quick {
                 Button { actions.quick(person.id) } label: {
-                    Text(quick).font(.system(size: 12, weight: .medium)).foregroundStyle(.white)
+                    Text(quick).panelFont(12, weight: .medium).foregroundStyle(.white)
                         .lineLimit(1).fixedSize()
-                        .padding(.horizontal, 10).frame(height: 24)
+                        .padding(.horizontal, 10).panelFrame(height: 24)
                         .background(MeetingTheme.raised, in: RoundedRectangle(cornerRadius: MeetingTheme.controlRadius))
                 }
                 .buttonStyle(.meetingControl)
                 .accessibilityLabel("\(quick) \(person.name)")
             }
             if person.hasMore {
-                let more = Text("\u{2026}").font(.system(size: 14, weight: .semibold)).foregroundStyle(.white)
-                    .frame(width: 30, height: 24)
+                let more = Text("\u{2026}").panelFont(14, weight: .semibold).foregroundStyle(.white)
+                    .panelFrame(width: 30, height: 24)
                     .background(MeetingTheme.raised, in: RoundedRectangle(cornerRadius: MeetingTheme.controlRadius))
                 if let menu = actions.personMenu {
                     // Our own panel, not a SwiftUI Menu: an NSMenu shows nothing while Greenroom is inactive.

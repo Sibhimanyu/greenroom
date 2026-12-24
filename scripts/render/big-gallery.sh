@@ -16,5 +16,5 @@ render big-gallery-render big-gallery-main.swift $LAYOUT_FILES "$STAGE/MeterStub
   App/UI/MeetingVideo/MeetingViewContent.swift App/UI/MeetingVideo/MeetingViewRules.swift \
   App/UI/MeetingVideo/GalleryPageRules.swift App/Zoom/VideoBudget.swift \
   App/UI/MeetingWindow/MeetingWindowLayout.swift App/UI/MeetingVideo/HandsUpPanel.swift App/Zoom/HandsUpOrdering.swift \
-  App/UI/MeetingSidePanelSurface.swift App/UI/ParticipantConsole/MeetingPeopleView.swift App/UI/ParticipantConsole/ParticipantActionRules.swift App/UI/PresentMenuSpec.swift App/UI/ParticipantConsole/WaitingRoomSection.swift App/UI/ParticipantConsole/WaitingAdmitRules.swift App/Zoom/MeetingRoomLedgers.swift
+  App/UI/MeetingSidePanelSurface.swift App/UI/PanelTextSize.swift App/UI/PanelTextSizeRules.swift App/UI/ParticipantConsole/MeetingPeopleView.swift App/UI/ParticipantConsole/ParticipantActionRules.swift App/UI/PresentMenuSpec.swift App/UI/ParticipantConsole/WaitingRoomSection.swift App/UI/ParticipantConsole/WaitingAdmitRules.swift App/Zoom/MeetingRoomLedgers.swift
 finish

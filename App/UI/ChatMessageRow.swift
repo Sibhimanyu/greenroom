@@ -21,6 +21,7 @@ struct ChatMessageRow<Extra: View>: View {
     @ViewBuilder var extra: () -> Extra
 
     @State private var hovering = false
+    @Environment(\.panelTextScale) private var scale
 
     static var avatarSize: CGFloat { 28 }
     /// The words themselves, here and in the box you type in: read at a glance while teaching (owner, 2026-12-24).
@@ -30,12 +31,12 @@ struct ChatMessageRow<Extra: View>: View {
         HStack(alignment: .top, spacing: 8) {
             Group {
                 if row.startsGroup {
-                    ParticipantAvatar(userID: userID, name: row.displayName, size: Self.avatarSize)
+                    ParticipantAvatar(userID: userID, name: row.displayName, size: Self.avatarSize * scale)
                 } else {
                     Color.clear
                 }
             }
-            .frame(width: Self.avatarSize, height: Self.avatarSize)
+            .panelFrame(width: Self.avatarSize, height: Self.avatarSize)
 
             VStack(alignment: .leading, spacing: 4) {
                 if row.startsGroup { header }
@@ -52,19 +53,19 @@ struct ChatMessageRow<Extra: View>: View {
     private var header: some View {
         HStack(spacing: 8) {
             Text(row.displayName)
-                .font(.system(size: 13, weight: .semibold))
+                .panelFont(13, weight: .semibold)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
             if let label = row.privateLabel {
                 Label(label, systemImage: "lock.fill")
                     .labelStyle(.titleAndIcon)
-                    .font(.system(size: 11, weight: .semibold))
+                    .panelFont(11, weight: .semibold)
                     .foregroundStyle(.tertiary)
                     .lineLimit(1)
             }
             if hovering, let onReply {
                 Button(action: onReply) {
-                    Image(systemName: "arrowshape.turn.up.left").font(.system(size: 12))
+                    Image(systemName: "arrowshape.turn.up.left").panelFont(12)
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(.secondary)
@@ -73,10 +74,10 @@ struct ChatMessageRow<Extra: View>: View {
             }
             Spacer(minLength: 8)
             Text(row.line.timestamp, style: .time)
-                .font(.system(size: 12))
+                .panelFont(12)
                 .foregroundStyle(.tertiary)
         }
-        .frame(height: 18)
+        .panelFrame(height: 18)
     }
 
     private var bubble: some View {
@@ -86,7 +87,7 @@ struct ChatMessageRow<Extra: View>: View {
                 // Bare URLs become links through Text's markdown handling;
                 // selection stays on so a meeting code can be copied.
                 Text(.init(text))
-                    .font(.system(size: Self.textSize))
+                    .panelFont(Self.textSize)
                     .textSelection(.enabled)
             }
         }

@@ -30,7 +30,7 @@ printf 'struct KeyCombo: Equatable {}\n' > "$STAGE/KeyStub.swift"
 render panel-glass-render panel-glass-main.swift "$STAGE/Brand.swift" "$STAGE/ChatBridgeStub.swift" "$STAGE/ChatWindow.swift" \
   "$STAGE/AvatarStub.swift" "$STAGE/PopStub.swift" "$STAGE/KeyStub.swift" \
   App/UI/ChatMessageRow.swift App/UI/ChatMessageField.swift App/UI/ChatGrouping.swift App/UI/ParticipantAvatar.swift \
-  App/UI/MeetingSidePanelSurface.swift \
+  App/UI/MeetingSidePanelSurface.swift App/UI/PanelTextSize.swift App/UI/PanelTextSizeRules.swift \
   App/UI/ParticipantConsole/MeetingPeopleView.swift App/UI/ParticipantConsole/ParticipantActionRules.swift \
   App/UI/MeetingMenuSpec.swift App/UI/MeetingTheme.swift App/UI/VisibilitySymbols.swift \
   App/UI/PresentMenuSpec.swift $HOME_RULES_FILES App/UI/ParticipantConsole/WaitingRoomSection.swift App/UI/ParticipantConsole/WaitingAdmitRules.swift App/Zoom/MeetingRoomLedgers.swift App/Zoom/MeetingShareRules.swift App/Stage/CameraState.swift

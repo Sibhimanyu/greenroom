@@ -21,12 +21,14 @@ struct ChatMessageField: NSViewRepresentable {
     var onPasteFiles: ([URL]) -> Void = { _ in }
 
     static let font = NSFont.systemFont(ofSize: 16)
+    @Environment(\.panelTextScale) private var scale
+    private var scaledFont: NSFont { NSFont.systemFont(ofSize: Self.font.pointSize * scale) }
     private static let inset = NSSize(width: 0, height: 3)
     private static let maxHeight: CGFloat = 104
 
     func makeNSView(context: Context) -> NSScrollView {
         let textView = SendingTextView()
-        textView.font = Self.font
+        textView.font = scaledFont
         textView.textColor = .labelColor
         textView.drawsBackground = false
         textView.isRichText = false
@@ -65,20 +67,22 @@ struct ChatMessageField: NSViewRepresentable {
             textView.setAccessibilityLabel(placeholder)
             textView.needsDisplay = true
         }
+        if textView.font != scaledFont { textView.font = scaledFont; textView.needsDisplay = true }
         if textView.string != text { textView.string = text }
     }
 
     /// The height the text needs at the width offered, within one to five lines.
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSScrollView, context: Context) -> CGSize? {
         let width = max(proposal.width ?? 200, 40)
-        let lineHeight = ceil(Self.font.ascender - Self.font.descender + Self.font.leading)
+        let font = scaledFont
+        let lineHeight = ceil(font.ascender - font.descender + font.leading)
         var measured = text
         if measured.hasSuffix("\n") || measured.isEmpty { measured += "\u{200B}" }
         let bounds = (measured as NSString).boundingRect(
             with: NSSize(width: width - 10, height: .greatestFiniteMagnitude),
             options: [.usesLineFragmentOrigin, .usesFontLeading],
-            attributes: [.font: Self.font])
-        let height = min(max(ceil(bounds.height), lineHeight) + Self.inset.height * 2, Self.maxHeight)
+            attributes: [.font: font])
+        let height = min(max(ceil(bounds.height), lineHeight) + Self.inset.height * 2, Self.maxHeight * scale)
         return CGSize(width: width, height: height)
     }
 
@@ -115,7 +119,7 @@ struct ChatMessageField: NSViewRepresentable {
             let origin = NSPoint(x: textContainerInset.width + (textContainer?.lineFragmentPadding ?? 5),
                                  y: textContainerInset.height)
             (placeholder as NSString).draw(at: origin, withAttributes: [
-                .font: ChatMessageField.font,
+                .font: font ?? ChatMessageField.font,
                 .foregroundColor: NSColor.placeholderTextColor,
             ])
         }

@@ -713,10 +713,25 @@ Protocol, puts `web/recorder.js` in every page and frame, and passes on what it 
 <- {"type":"web.event","test_id":"w1","e":{"t":48999000,"visit":"v3","tab":"t1","kind":"click", ...}}
 ```
 
-* `web.open` needs a session (`no_session`); `url` is http or https only (`invalid`). No Chrome: `failed`. `web.close`, the end of
-  the session and a lost helper close that Chrome and delete its profile.
+* `web.open` needs a session, not a preview (`no_session`), and the capability (`unsupported`); `url` is http or https only (`invalid`).
+  No Chrome, or none within 30 s: `failed`. A second test while one runs: `failed` for the new `test_id`. `web.close`, the end of
+  the session and a lost helper close that Chrome and delete its profile. When it ends by itself, `closed` carries a `reason`.
+* When a stopping session ends the test, the last `web.event`s and `web.state closed` come **before** `session.stopped`.
+  A host that connects again during a test is sent its `web.state`.
 * `t`: microseconds on the **agent clock**, taken in the page and mapped by the service (it measures the offset per page and corrects drift).
-* `visit`: one page being shown, from arriving to leaving; a route change without a load is a new visit. `tab`: one tab.
+  A page's first messages wait up to 0.5 s for a round trip of 10 ms or less (wrong by at most half of it); a later correction
+  backwards is applied gradually, so one page's times never run backwards.
+* `visit`: one page being shown, from arriving to leaving; a route change without a load is a new visit (when the address, cleaned,
+  changes: an `#anchor` or a rewrite of the same address is not one). A server's redirects are one visit; a page that sends
+  itself on (meta refresh, script) is two. `tab`: one tab.
+* **An address still being written** (search as you type): a change without a load of only a query (a route's included) or a fragment that is not a route (`#/a` to `#/b` is a path change: a new visit at once), within 1.5 s of
+  the previous such change or of a key press in a field, stays the same visit while it keeps changing. When it has not changed for
+  1.5 s (or something else happens first) the settled address starts one visit, stamped with its last change; what was seen since
+  then is that visit's. Back and forward are never held.
+* `visit.start` is sent once the page's title is there (at most 1.5 s), before the visit's other events; its `t` is when the page
+  arrived. `page` is left out when not yet known (the first `view` has it). `title` is empty when it is only the address.
+* A `view` without `box` is the tab's own page; a frame's window has none. `health request` leaves out the page's own status, which
+  `load` carries.
 * Page coordinates are CSS pixels from the page's top left. `kind` and its fields:
 
 | kind | fields |
@@ -737,7 +752,15 @@ Protocol, puts `web/recorder.js` in every page and frame, and passes on what it 
 * **Never sent:** what is typed or pasted, a field's value, selected text, cookies, headers, bodies, error messages. `name` of a field is its label
   or placeholder. Addresses keep host and path; user info goes, query values become 6 hex of SHA-256(`salt` + value), a path part that looks like
   a token too, and a fragment is kept only when it is a route (`#/...`), treated the same way.
-* A page that cannot be read (an internal Chrome page) still gives `visit.start` and `visit.end`.
+* **Masked words.** In `title`, and in `name` and `ctx` of every element print, email addresses and runs of 6 or more digits
+  (spaces, dashes and dots between them allowed, as in phone and card numbers) become `…`; dates, times, year ranges and amounts
+  (after a currency sign, or with decimals) stay. In `title`, so does every decoded query value of 3 or more characters of the
+  current or previous page address. **The recorder** must apply the same email and number masking to `name` and `ctx` **before**
+  it makes `key`, or one element gets a different key for every person.
+* A page that is not http or https (Chrome's own pages, local files) is not read: only `visit.start`, `visit.end` and `health`.
+* The recorder calls `labSend(<JSON>)` with one object or an array, in its isolated world: `k` (the kind), `t`
+  (`performance.timeOrigin + performance.now()`, ms) and the fields above; `answer.of` is the click's `t` as it sent it;
+  addresses raw. The service maps the times, adds `frame`, says `navigated` itself, and drops every field not listed here.
 
 Helper IPC: `{"type":"web.launch","test_id"}` to the helper, which answers `{"type":"web.launched","test_id","port","pid","version"}` or
 `{"type":"web.failed","test_id","reason"}`, and says `{"type":"web.exited","test_id"}` when that Chrome quits; `{"type":"web.quit","test_id"}` ends it

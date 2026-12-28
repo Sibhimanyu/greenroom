@@ -34,6 +34,7 @@ use crate::protocol::{EndReason, Message, StreamKind, PROTOCOL_VERSION};
 use crate::transport::{self, BindSpec};
 use crate::trust::{TrustStore, TrustedPeer};
 use crate::update::{self, UpdateEnv};
+use crate::web;
 
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
 const FIRST_MESSAGE_TIMEOUT: Duration = Duration::from_secs(5);
@@ -149,6 +150,22 @@ struct HelperLink {
     controls: Vec<String>,
 }
 
+/// The website test (6.23), from `web.open` until its Chrome is finished with.
+struct WebTest {
+    test_id: String,
+    url: String,
+    salt: String,
+    /// `opening` or `open`, for a host that connects again.
+    open: bool,
+    /// Present once the engine runs (the helper has said `web.launched`).
+    control: Option<mpsc::UnboundedSender<web::Control>>,
+    /// Sent after the last web event: `session.stopped` when the session ending is what closed it.
+    after: Arc<Mutex<Option<Message>>>,
+}
+
+/// How long the helper has to start Chrome.
+const WEB_LAUNCH_LIMIT: Duration = Duration::from_secs(30);
+
 struct Shared {
     cfg: AgentConfig,
     identity: Identity,
@@ -181,6 +198,7 @@ struct Shared {
     heard_ms: AtomicU64,
     /// The helper's latest `device.info`.
     info: Mutex<Option<SystemInfo>>,
+    web: Mutex<Option<WebTest>>,
     limiter: Mutex<CommandLimiter>,
     /// Take control is on (the helper said `control.started`).
     taken_control: AtomicBool,
@@ -496,14 +514,45 @@ impl Shared {
 
     /// Ends the running session: capture off, media connections closed. Returns its id.
     fn end_session(&self, reason: EndReason) -> Option<String> {
-        let id = self.stop_session()?;
-        self.send_to_host(Message::SessionStopped { session_id: id.clone(), reason });
+        // A website test still has things to say: `session.stopped` follows them.
+        let after = self.web.lock().unwrap().as_ref().filter(|w| w.control.is_some()).map(|w| w.after.clone());
+        let id = self.session.lock().unwrap().as_ref()?.id.clone();
+        let stopped = Message::SessionStopped { session_id: id.clone(), reason };
+        if let Some(slot) = &after {
+            *slot.lock().unwrap() = Some(stopped.clone());
+        }
+        self.stop_session()?;
+        if after.is_none() {
+            self.send_to_host(stopped);
+        }
         Some(id)
+    }
+
+    fn web_state(&self, test_id: &str, state: &str, reason: Option<&str>) -> Message {
+        Message::WebState { test_id: test_id.into(), state: state.into(), reason: reason.map(|r| r.chars().take(200).collect()) }
+    }
+
+    /// Ends the website test. A running one says its last events and `closed` itself; one still starting is told here.
+    fn close_web(&self, how: web::Control) {
+        let mut slot = self.web.lock().unwrap();
+        let Some(w) = slot.take() else { return };
+        match &w.control {
+            // The forwarder sends the rest and then tells the helper to quit that Chrome.
+            Some(c) => {
+                let _ = c.send(how);
+            }
+            None => {
+                drop(slot);
+                self.send_to_helper(&ToHelper::WebQuit { test_id: w.test_id.clone() });
+                self.send_to_host(self.web_state(&w.test_id, "closed", None));
+            }
+        }
     }
 
     /// `end_session` without telling the host.
     fn stop_session(&self) -> Option<String> {
         let sess = self.session.lock().unwrap().take()?;
+        self.close_web(web::Control::End);
         self.watch.lock().unwrap().session_ended();
         self.taken_control.store(false, Ordering::SeqCst);
         self.send_to_helper(&ToHelper::CaptureStop {});
@@ -625,6 +674,7 @@ pub async fn start(cfg: AgentConfig) -> Result<RunningAgent> {
         net_requests: Mutex::new(None),
         heard_ms: AtomicU64::new(0),
         info: Mutex::new(None),
+        web: Mutex::new(None),
         limiter: Mutex::new(CommandLimiter::default()),
         taken_control: AtomicBool::new(false),
         media,
@@ -1301,6 +1351,10 @@ async fn handle_control(shared: Arc<Shared>, stream: Tls, fp: String, host_name:
     if let (true, Some(report)) = (result.is_ok(), report) {
         result = send_msg(&mut wr, &report).await.map_err(Into::into);
     }
+    let web = shared.web.lock().unwrap().as_ref().map(|w| shared.web_state(&w.test_id, if w.open { "open" } else { "opening" }, None));
+    if let (true, Some(web)) = (result.is_ok(), web) {
+        result = send_msg(&mut wr, &web).await.map_err(Into::into);
+    }
     let mut last_rx_ms = shared.now_ms();
     let mut silent = false;
     let mut watchdog = tokio::time::interval(Duration::from_millis(250));
@@ -1430,6 +1484,16 @@ fn on_control_text(shared: &Arc<Shared>, text: &str, t2: u64) -> Vec<Message> {
             }
         }
         Message::AgentUpdate { version, url, sha256 } => start_update(shared, update::Request { version, url, sha256 }),
+        Message::WebOpen { test_id, url, salt } => open_web(shared, test_id, url, salt),
+        Message::WebClose { test_id } => {
+            let running = shared.web.lock().unwrap().as_ref().is_some_and(|w| w.test_id == test_id);
+            if running {
+                shared.close_web(web::Control::End);
+                vec![]
+            } else {
+                vec![shared.web_state(&test_id, "closed", None)]
+            }
+        }
         Message::ControlEnd { .. } => {
             shared.set_taken_control(false);
             forward_to_helper(shared, msg)
@@ -1570,6 +1634,107 @@ fn forward_to_helper(shared: &Arc<Shared>, m: Message) -> Vec<Message> {
         return vec![Message::error("helper_unavailable", "the session helper is not running on this device", false)];
     }
     vec![]
+}
+
+fn open_web(shared: &Arc<Shared>, test_id: String, url: String, salt: String) -> Vec<Message> {
+    if !shared.real_session() {
+        return vec![Message::error("no_session", "start a session first", false)];
+    }
+    if !shared.capabilities().iter().any(|c| c == "web") {
+        return vec![Message::error("unsupported", "this device cannot test a website", false)];
+    }
+    {
+        let mut slot = shared.web.lock().unwrap();
+        if let Some(w) = slot.as_ref() {
+            return vec![if w.test_id == test_id {
+                shared.web_state(&test_id, if w.open { "open" } else { "opening" }, None)
+            } else {
+                shared.web_state(&test_id, "failed", Some("Another website test is already running on this computer."))
+            }];
+        }
+        *slot = Some(WebTest { test_id: test_id.clone(), url, salt, open: false, control: None, after: Arc::default() });
+    }
+    if !shared.send_to_helper(&ToHelper::WebLaunch { test_id: test_id.clone() }) {
+        shared.web.lock().unwrap().take();
+        return vec![shared.web_state(&test_id, "failed", Some("The session helper is not running on this computer."))];
+    }
+    let (watched, id) = (shared.clone(), test_id.clone());
+    tokio::spawn(async move {
+        tokio::time::sleep(WEB_LAUNCH_LIMIT).await;
+        web_failed(&watched, &id, "Chrome did not start in time.");
+    });
+    vec![shared.web_state(&test_id, "opening", None)]
+}
+
+/// The test never got as far as running.
+fn web_failed(shared: &Shared, test_id: &str, reason: &str) {
+    {
+        let mut slot = shared.web.lock().unwrap();
+        if !slot.as_ref().is_some_and(|w| w.test_id == test_id && w.control.is_none()) {
+            return;
+        }
+        slot.take();
+    }
+    shared.send_to_helper(&ToHelper::WebQuit { test_id: test_id.into() });
+    shared.send_to_host(shared.web_state(test_id, "failed", Some(reason)));
+}
+
+/// The helper's Chrome is up: drive it, and pass on what happens until it is over.
+fn web_launched(shared: &Arc<Shared>, test_id: String, port: u16) {
+    let (options, control_rx, after) = {
+        let mut slot = shared.web.lock().unwrap();
+        // A helper asked twice answers twice.
+        if slot.as_ref().is_some_and(|w| w.test_id == test_id && w.control.is_some()) {
+            return;
+        }
+        let Some(w) = slot.as_mut().filter(|w| w.test_id == test_id) else {
+            // Nobody wants it any more.
+            drop(slot);
+            shared.send_to_helper(&ToHelper::WebQuit { test_id });
+            return;
+        };
+        let (tx, rx) = mpsc::unbounded_channel();
+        w.control = Some(tx);
+        let options = web::Options { url: w.url.clone(), salt: w.salt.clone(), clock: shared.clock, recorder: web::RECORDER.to_string() };
+        (options, rx, w.after.clone())
+    };
+    let (out_tx, mut out) = mpsc::unbounded_channel();
+    tokio::spawn(web::run(port, options, control_rx, out_tx));
+    let shared = shared.clone();
+    tokio::spawn(async move {
+        while let Some(o) = out.recv().await {
+            let (state, reason) = match o {
+                web::Out::Event(e) => {
+                    shared.send_to_host(Message::WebEvent { test_id: test_id.clone(), e });
+                    continue;
+                }
+                web::Out::Open => {
+                    if let Some(w) = shared.web.lock().unwrap().as_mut().filter(|w| w.test_id == test_id) {
+                        w.open = true;
+                    }
+                    ("open", None)
+                }
+                web::Out::Closed(reason) => ("closed", reason),
+                web::Out::Failed(reason) => ("failed", Some(reason)),
+            };
+            let over = state != "open";
+            if over {
+                let mut slot = shared.web.lock().unwrap();
+                if slot.as_ref().is_some_and(|w| w.test_id == test_id) {
+                    slot.take();
+                }
+                drop(slot);
+                shared.send_to_helper(&ToHelper::WebQuit { test_id: test_id.clone() });
+            }
+            shared.send_to_host(shared.web_state(&test_id, state, reason.as_deref()));
+            if over {
+                if let Some(m) = after.lock().unwrap().take() {
+                    shared.send_to_host(m);
+                }
+                break;
+            }
+        }
+    });
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1811,6 +1976,8 @@ async fn handle_helper(shared: Arc<Shared>, sock: LocalStream) -> Result<()> {
     });
     // A newer helper replaces the old one; remember which one this is so a late exit does not unregister its successor.
     let my_tx = tx.clone();
+    // A helper that comes back knows nothing of its predecessor's Chrome.
+    shared.close_web(web::Control::HelperLost);
     *shared.helper.lock().unwrap() = Some(HelperLink { tx, capabilities: Capabilities::default(), permissions: None, controls: Vec::new() });
     shared.info.lock().unwrap().take();
     shared.taken_control.store(false, Ordering::SeqCst);
@@ -1855,6 +2022,7 @@ async fn handle_helper(shared: Arc<Shared>, sock: LocalStream) -> Result<()> {
     if h.as_ref().map(|l| l.tx.same_channel(&my_tx)).unwrap_or(false) {
         *h = None;
         drop(h);
+        shared.close_web(web::Control::HelperLost);
         // Nothing can be set any more: a host that showed levels is told there are none.
         if shared.levels.lock().unwrap().take().is_some() {
             shared.send_to_host(Message::DeviceLevels { volume: None, muted: None, brightness: None, bluetooth: None });
@@ -1900,6 +2068,24 @@ fn on_helper_message(shared: &Arc<Shared>, m: FromHelper) {
             }
         }
         FromHelper::Rename { name } => shared.rename(&name),
+        FromHelper::WebLaunched { test_id, port, .. } => web_launched(shared, test_id, port),
+        FromHelper::WebFailed { test_id, reason } => web_failed(shared, &test_id, &reason),
+        FromHelper::WebExited { test_id } => {
+            let control = shared.web.lock().unwrap().as_ref().filter(|w| w.test_id == test_id).map(|w| w.control.clone());
+            match control {
+                Some(Some(c)) => {
+                    let _ = c.send(web::Control::BrowserGone);
+                }
+                Some(None) => web_failed(shared, &test_id, "Chrome quit before the test began."),
+                None => {}
+            }
+        }
+        FromHelper::Relay { message: Message::ActivityEvent(mut a) } => {
+            // Only during a test session: never in a preview, whatever the helper does.
+            if shared.real_session() && a.trim() {
+                shared.send_to_host(Message::ActivityEvent(a));
+            }
+        }
         FromHelper::PermissionReset { permission } => reset_permission(shared, permission),
         FromHelper::Relay { message: message @ Message::DeviceLevels { .. } } => match message.validate() {
             Ok(()) => {

@@ -172,6 +172,12 @@ pub enum ToHelper {
     /// This Mac's name and whether a host is paired with it, after `service.hello` and on change.
     #[serde(rename = "device.state")]
     DeviceState { name: String, paired: bool },
+    /// Start a Chrome of its own, with a new empty profile and a debugging port, for a website test (6.23).
+    #[serde(rename = "web.launch")]
+    WebLaunch { test_id: String },
+    /// End that Chrome and delete its profile.
+    #[serde(rename = "web.quit")]
+    WebQuit { test_id: String },
     /// The answer to `permission.reset`: `ok` false when the service did not or could not clear the entry, and the
     /// helper then tries itself.
     #[serde(rename = "permission.reset_done")]
@@ -217,7 +223,15 @@ pub enum FromHelper {
     /// A `config` / `audio` / `audioOff` text message for a media stream, sent before frames and after any encoder restart.
     #[serde(rename = "stream.text")]
     StreamText { stream: StreamKind, text: MediaText },
-    /// A message for the host, passed through: `input.event`, `control.started`, `control.denied`.
+    /// The website test's Chrome is up, listening on 127.0.0.1:`port`.
+    #[serde(rename = "web.launched")]
+    WebLaunched { test_id: String, port: u16, pid: u32, version: String },
+    #[serde(rename = "web.failed")]
+    WebFailed { test_id: String, reason: String },
+    /// That Chrome quit.
+    #[serde(rename = "web.exited")]
+    WebExited { test_id: String },
+    /// A message for the host, passed through: `input.event`, `control.started`, `control.denied`, `activity.event`.
     #[serde(rename = "relay")]
     Relay { message: Message },
     /// Which macOS permissions are allowed: sent after `helper.hello` and on every change.

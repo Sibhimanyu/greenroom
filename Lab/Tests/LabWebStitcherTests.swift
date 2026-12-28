@@ -263,7 +263,11 @@ struct LabWebPictureScore: CustomStringConvertible {
                 let i = (y * w + x) * 4
                 guard pixels[i + 3] != 0 else { continue }
                 rows[y] = true
-                if pixels[i] > 180, pixels[i + 1] < 90, pixels[i + 2] > 180 { typed += 1 }
+                // The typed colour where the page itself has no such colour (some of its blocks are near it).
+                if pixels[i] > 180, pixels[i + 1] < 90, pixels[i + 2] > 180 {
+                    let t = truth(x, y)
+                    if !(t.0 > 170 && t.1 < 100 && t.2 > 170) { typed += 1 }
+                }
                 if skip(x, y) { continue }
                 let t = truth(x, y)
                 sum += Double(abs(Int(pixels[i]) - t.0) + abs(Int(pixels[i + 1]) - t.1) + abs(Int(pixels[i + 2]) - t.2)) / 3
@@ -343,6 +347,22 @@ final class LabWebStitcherTests: XCTestCase {
             XCTAssertLessThan(score.invented, 0.02)
             XCTAssertEqual(score.secret, 0)
         }
+    }
+
+    /// The check above can see typed text: with no word of the field, what was typed is in the picture.
+    func testTypedTextIsCountedWhenNothingCoversIt() async throws {
+        let film = LabWebFilm(seed: 2, offset: 0, smooth: false)
+        var take = film.take
+        take.web.events.removeAll { $0.kind == "field" }
+        take.web.events = take.web.events.map { e in
+            var e = e
+            e.els?.removeAll { $0.el.tag == "INPUT" }
+            return e
+        }
+        let url = folder.appendingPathComponent("uncovered.mp4")
+        try await film.write(to: url)
+        let picture = try await LabWebStitcher.picture(screen: url, take: take, visits: ["v1"])
+        XCTAssertGreaterThan(LabWebPictureScore(picture, film).secret, 1_000)
     }
 
     func testScrollsTheLogLostAreCaught() async throws {

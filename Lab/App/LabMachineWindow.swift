@@ -32,7 +32,7 @@ struct LabMachineWindow: View {
 }
 
 private enum LabMachineMode: String, CaseIterable { case view, control }
-private enum LabMachineSheet: String, Identifiable { case typeText, openApp, openURL; var id: String { rawValue } }
+private enum LabMachineSheet: String, Identifiable { case typeText, openApp, openURL, openWebsite, closeWebsite; var id: String { rawValue } }
 
 private struct LabMachineContent: View {
     @ObservedObject var model: LabModel
@@ -109,6 +109,8 @@ private struct LabMachineContent: View {
                 case .openApp: LabOpenAppSheet(machine: tile.label, apps: controls.apps, mac: LabPlatformCopy.isMacLike(hub.family(for: tile.id)),
                                                open: { controls.send(.openApp(bundleID: $0)) }, done: { sheet = nil })
                 case .openURL: LabOpenURLSheet(machine: tile.label, open: { controls.send(.openURL($0)) }, done: { sheet = nil })
+                case .openWebsite, .closeWebsite:
+                    LabWebSheet(web: fleet.web, fleet: fleet, ids: [tile.id], closing: which == .closeWebsite, done: { sheet = nil })
                 }
             }
             .sheet(item: $controls.confirm) { ask in
@@ -364,7 +366,7 @@ private struct LabMachineContent: View {
         case .recording, .starting: other = tile.silentSeconds == nil ? nil : (tile.isConnected ? "Not responding" : "Reconnecting")
         default: other = state.word
         }
-        return [take, other, tile.roundTripMs.map { "\($0) ms" }].compactMap { $0 }.joined(separator: " \u{00B7} ")
+        return [take, other, fleet.web.line(tile.id), tile.roundTripMs.map { "\($0) ms" }].compactMap { $0 }.joined(separator: " \u{00B7} ")
     }
 
     /// A menu, or a faded button with the reason when this machine can do none of it.
@@ -399,7 +401,9 @@ private struct LabMachineContent: View {
         }
     }
 
-    private var appItems: some View {
+    @ViewBuilder private var appItems: some View {
+        LabWebMenuItems(web: fleet.web, ids: [tile.id]) { sheet = $0 ? .closeWebsite : .openWebsite }
+        Divider()
         LabAppMenuItems(target: controls.target, apps: controls.apps, openApp: { sheet = .openApp },
                         openURL: { sheet = .openURL }, refresh: { Task { await controls.refreshApps() } })
     }

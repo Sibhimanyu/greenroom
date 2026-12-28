@@ -108,6 +108,8 @@ final class LabRealAgent: LabAgentConnection, LabCommanding, @unchecked Sendable
     private var askedMode = ""
     private var startPending = false
     private var sessionRunning = false
+    /// The `web.open` not answered yet.
+    private var pendingWeb: String?
     private var activeStreams: [String] = []
     private var media: [String: LabTLSChannel] = [:]
     private var mediaReady: Set<String> = []
@@ -206,7 +208,7 @@ final class LabRealAgent: LabAgentConnection, LabCommanding, @unchecked Sendable
                 hello = nil
                 updateSnapshot { $0.linked = false; $0.silentSince = nil }
             }
-            sessionID = nil; sessionRunning = false; startPending = false; talking = false; controlID = nil; controlActive = false
+            sessionID = nil; sessionRunning = false; startPending = false; talking = false; controlID = nil; controlActive = false; pendingWeb = nil
             markWire.reset()
             feed?.reset(); feed = nil
             sink = nil
@@ -366,6 +368,18 @@ final class LabRealAgent: LabAgentConnection, LabCommanding, @unchecked Sendable
             // Hiding still goes, so no dot is left behind when the link recovers.
             if quiet, message != .pointerHide { return }
             sendPointer(message)
+        case let .webOpen(testID, url, salt):
+            let why: String?
+            if !linkedNow { why = "\(deviceName) is not connected." }
+            else if hello?.capabilities.names.contains(LabWebCapability.web) != true { why = LabWebWords.tooOld(deviceName) }
+            else if !sessionRunning || sentPreview { why = LabWebWords.noSession(deviceName) }
+            else { why = nil }
+            if let why { sink?.labWeb(.state(testID: testID, state: "failed", reason: why), device: deviceID); return }
+            pendingWeb = testID
+            control?.send(text: LabWire.webOpen(testID: testID, url: url, salt: salt))
+        case .webClose(let testID):
+            guard linkedNow, hello?.capabilities.names.contains(LabWebCapability.web) == true else { return }
+            control?.send(text: LabWire.webClose(testID: testID))
         case .talk(let on):
             talking = on
             if !on {
@@ -508,7 +522,7 @@ final class LabRealAgent: LabAgentConnection, LabCommanding, @unchecked Sendable
         helloTimeout?.cancel(); helloTimeout = nil
         hello = nil
         teardownLink()
-        sessionRunning = false; startPending = false; controlActive = false; controlID = nil
+        sessionRunning = false; startPending = false; controlActive = false; controlID = nil; pendingWeb = nil
         updateSnapshot { $0.linked = false }
         let reason: String
         if let fatal = lastFatal { reason = LabAgentWords.error(code: fatal.code, message: fatal.message, name: deviceName) }
@@ -579,6 +593,14 @@ final class LabRealAgent: LabAgentConnection, LabCommanding, @unchecked Sendable
                 onUpdate?(.failed("Its agent is too old to update itself. Run the install command on it once."))
                 return
             }
+            // A refused `web.open` is answered with an error that names no test (6.23): it is the one still waiting.
+            if let testID = pendingWeb, ["no_session", "unsupported", "invalid"].contains(code) {
+                pendingWeb = nil
+                let why = code == "no_session" ? LabWebWords.noSession(deviceName) : text
+                sink?.labWeb(.state(testID: testID, state: "failed", reason: why), device: deviceID)
+                control?.send(text: LabWire.webClose(testID: testID))
+                if code != "no_session" { return }
+            }
             startPending = false
             // Our stop for a session it had already ended: nothing is left over, so ours may start.
             if code == "no_session", hello?.sessionID != nil, hello?.sessionID != sessionID { hello?.sessionID = nil; reconcileSession() }
@@ -601,7 +623,10 @@ final class LabRealAgent: LabAgentConnection, LabCommanding, @unchecked Sendable
             for (_, ch) in media { ch.close() }
             media = [:]; mediaReady = []
             feed?.reset()
-            if wantsSession, reason != "host_stopped", reason != "replaced" { sink?.labSignal(.problem("\(name) ended the session (\(reason))."), device: deviceID) }
+            if wantsSession, reason != "host_stopped", reason != "replaced" {
+                sink?.labWeb(.sessionLost, device: deviceID)
+                sink?.labSignal(.problem("\(name) ended the session (\(reason))."), device: deviceID)
+            }
         case .relayed(let host): handleRelayed(host)
         case .network(let report):
             // A refused switch leaves the link up; only one that moves the machine drops it.
@@ -612,6 +637,16 @@ final class LabRealAgent: LabAgentConnection, LabCommanding, @unchecked Sendable
             if LabResumeRules.networkKinds.contains(kind) { sink?.labSignal(.networkRestored(detail: detail, offSeconds: offSeconds), device: deviceID) }
         case .updateProgress(let step): if let step = LabUpdateStep(rawValue: step) { onUpdate?(.progress(step)) }
         case .updateFailed(let reason): onUpdate?(.failed(reason))
+        case let .webState(testID, state, reason):
+            if pendingWeb == testID { pendingWeb = nil }
+            sink?.labWeb(.state(testID: testID, state: state, reason: reason), device: deviceID)
+        case let .webEvent(testID, event):
+            let host = clock.hostSeconds(forAgentUs: UInt64(max(0, event.t))) ?? LabTakeClock.hostNow()
+            let answered = event.of.flatMap { clock.hostSeconds(forAgentUs: UInt64(max(0, $0))) }
+            sink?.labWeb(.event(testID: testID, event: event, host: host, answeredHost: answered), device: deviceID)
+        case .activity(let event):
+            let host = clock.hostSeconds(forAgentUs: UInt64(max(0, event.t))) ?? LabTakeClock.hostNow()
+            sink?.labWeb(.activity(event: event, host: host), device: deviceID)
         case .pairSpake, .pairConfirm, .pairPaired, .pairFailed, .pairWaiting, .unknown: break
         }
     }
@@ -643,7 +678,7 @@ final class LabRealAgent: LabAgentConnection, LabCommanding, @unchecked Sendable
         if let running = h.sessionID {
             if running == sessionID, wantsSession, askedMode == sessionMode {
                 // The agent kept our session through the gap: take it up again.
-                sessionStarted(streams: activeStreams.isEmpty ? ["screen", "camera", "mic", "talk"] : activeStreams)
+                sessionStarted(streams: activeStreams.isEmpty ? ["screen", "camera", "mic", "talk"] : activeStreams, fresh: false)
             } else {
                 control?.send(text: LabWire.sessionStop(id: running))
                 // Ours, but no longer the kind wanted: the next one has a new id and waits for `session.stopped`, so the
@@ -692,7 +727,7 @@ final class LabRealAgent: LabAgentConnection, LabCommanding, @unchecked Sendable
         sessionID = nil
     }
 
-    private func sessionStarted(streams: [String]) {
+    private func sessionStarted(streams: [String], fresh: Bool = true) {
         sessionRunning = true; startPending = false
         activeStreams = streams
         feed?.reset()
@@ -700,6 +735,7 @@ final class LabRealAgent: LabAgentConnection, LabCommanding, @unchecked Sendable
         if !sentPreview { for m in markWire.resync() { sendHost(m) } }
         if talking { log("talk.on sent with the new session"); sendHost(.talkOn) }
         sink?.labSignal(.streaming(preview: previewSession), device: deviceID)
+        if !sentPreview, let has = hello?.capabilities.names, has.contains(LabWebCapability.web) || has.contains(LabWebCapability.activity) { sink?.labWeb(.ready(fresh: fresh), device: deviceID) }
     }
 
     private func startPinging() {

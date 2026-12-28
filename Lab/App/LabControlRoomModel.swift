@@ -34,6 +34,9 @@ final class LabMediaRouter: LabMediaSink, @unchecked Sendable {
     var onSignal: ((LabDeviceSignal, String) -> Void)?
     /// A click on a tester's screen (0 to 1), on the main queue: the live feed's recent clicks.
     var onClick: ((Double, Double, String) -> Void)?
+    /// What a website test and the app in front leave (`LabWebLog`), and what the model hears of the test, on the main queue.
+    let webLog = LabWebLog()
+    var onWeb: ((LabWebMessage, String) -> Void)?
 
     /// The session's "Record camera" option: off, the camera is shown but not written to the take.
     var recordCamera: Bool {
@@ -160,6 +163,18 @@ final class LabMediaRouter: LabMediaSink, @unchecked Sendable {
 
     func labSignal(_ signal: LabDeviceSignal, device: String) {
         DispatchQueue.main.async { [weak self] in self?.onSignal?(signal, device) }
+    }
+
+    func labWeb(_ message: LabWebMessage, device: String) {
+        switch message {
+        case let .event(testID, event, host, answered): webLog.event(testID: testID, event, host: host, answeredHost: answered, device: device)
+        case let .activity(event, host): webLog.activity(event, host: host, device: device)
+        case .ready(let fresh):
+            // Here, in order: the new session's first app event is right behind.
+            if fresh { webLog.sessionBegan(device: device) }
+            DispatchQueue.main.async { [weak self] in self?.onWeb?(message, device) }
+        case .state, .sessionLost: DispatchQueue.main.async { [weak self] in self?.onWeb?(message, device) }
+        }
     }
 }
 
@@ -350,6 +365,9 @@ final class LabControlRoomModel: ObservableObject {
     private var madeSessionForStart = false
     /// Where the pictures arrive (tests feed it).
     var mediaSink: LabMediaSink { router }
+    /// Website tests (`LabWebSession`).
+    private(set) lazy var web = LabWebSession(fleet: self, log: router.webLog,
+                                              capabilities: { [weak hub] in hub?.capabilities(for: $0) ?? [] })
     /// The observer's pointer in the running take (`LabObserverPointer.swift`).
     var pointerLog: LabObserverPointerLog?
     private var timer: Timer?
@@ -385,6 +403,7 @@ final class LabControlRoomModel: ObservableObject {
         self.file = Self.emptyFile
         router.onClick = { [weak self] x, y, device in self?.clicked(x, y, device: device) }
         router.onSignal = { [weak self] signal, device in self?.handle(signal, device: device) }
+        router.onWeb = { [weak self] message, device in self?.web.handle(message, device: device) }
         let router = router
         talk.onVoice = { samples, start in
             router.noteTalkLevel(samples)
@@ -450,6 +469,7 @@ final class LabControlRoomModel: ObservableObject {
             fullScreen.close(tile: gone.id)
             release(gone)
             dropGaze(gone.id)
+            web.forget(gone.id)
             connected[gone.id] = nil; requested[gone.id] = nil; openWindows.remove(gone.id)
         }
         if next.map(\.id) != tiles.map(\.id) { tiles = next }
@@ -505,6 +525,7 @@ final class LabControlRoomModel: ObservableObject {
         i.talking = tile.talking
         i.gridVisible = gridVisible
         i.gaze = tile.gaze.isActive
+        i.website = web.holds(tile.id)
         i.suspended = hub.isUpdating(tile.id) || (suspended[tile.id].map { $0 > Date() } ?? false)
         return LabStreamRules.level(i)
     }
@@ -515,7 +536,7 @@ final class LabControlRoomModel: ObservableObject {
         for tile in tiles {
             let want = streamLevel(for: tile)
             // Only a recording or a take control blocks an update; a preview or Listen is paused by `suspend` instead.
-            if tile.recorded || tile.inControl || tile.controlPending { busy.insert(tile.id) }
+            if tile.recorded || tile.inControl || tile.controlPending || web.holds(tile.id) { busy.insert(tile.id) }
             guard connected[tile.id] != nil, let conn = connection(of: tile), requested[tile.id] != want else { continue }
             requested[tile.id] = want
             forgetResuming(tile)
@@ -551,9 +572,31 @@ final class LabControlRoomModel: ObservableObject {
             let names = LabTakeFiles.folderNames(for: written.devices.map(\.name))
             for t in recording { if let n = written.devices.firstIndex(where: { $0.id == t.id }) { t.folderName = names[n] } }
             session = summary
+            web.sessionCreated()
             return true
         case .failure(.blocked(let why)): notice = why; return false
         case .failure(.disk): notice = "Could not save the session folder in Documents/\(LabIdentity.folderName)."; return false
+        }
+    }
+
+    // MARK: Website tests
+
+    /// A test was opened or ended: the machines it holds keep their full session.
+    func websiteChanged() {
+        applyStreams()
+        objectWillChange.send()
+    }
+
+    /// The salt kept with the recording session (`lab-session.json`), nil outside one.
+    var sessionSalt: String? {
+        get { session == nil ? nil : file.webSalt }
+        set {
+            guard let session, file.webSalt != newValue else { return }
+            file.webSalt = newValue
+            // Read again first: the file may have been written since (a take's view choices).
+            var kept = store.file(in: session.folderName) ?? file
+            kept.webSalt = newValue
+            store.save(kept, in: session.folderName)
         }
     }
 
@@ -635,6 +678,7 @@ final class LabControlRoomModel: ObservableObject {
                 if state.isRunning, !tile.linkIsDown { log(LabEventRules.device(connected: true, reason: "link opened", at: nowMs(), device: tile.id)) }
             } else if !wants, connected[tile.id] != nil {
                 linkGone(tile)
+                web.linkLost(tile.id)
                 connected[tile.id] = nil
                 requested[tile.id] = nil
                 connection(of: tile)?.disconnect()
@@ -841,6 +885,7 @@ final class LabControlRoomModel: ObservableObject {
             tile.problem = reason
             tile.stream = nil
             linkGone(tile)
+            web.linkLost(tile.id)
             linkDown(tile, reason: reason)
         case .problem(let text): tile.problem = text
         case let .interrupted(name, code):
@@ -1101,6 +1146,7 @@ final class LabControlRoomModel: ObservableObject {
         // The last picture of a silent machine is old: it must not be recorded as if it were live.
         for tile in away { router.forget(tile.id) }
         recorder.start { router.attach(recorder) }
+        router.webLog.begin(take: recorder.takeURL, clock: clock, folders: Dictionary(uniqueKeysWithValues: recording.map { ($0.id, $0.folderName) }))
         pointerLog = LabObserverPointerLog(take: recorder.takeURL, folderNames: Dictionary(uniqueKeysWithValues: recording.map { ($0.id, $0.folderName) }))
         stayAwake.begin()
         state = .recording
@@ -1276,6 +1322,7 @@ final class LabControlRoomModel: ObservableObject {
         let host = LabTakeClock.hostNow()
         if state == .paused {
             clock.resume(at: host); state = .recording
+            router.webLog.resumed()
             log(LabEventRules.simple(.recordingResume, at: nowMs()))
         } else {
             clock.pause(at: host); state = .paused
@@ -1294,6 +1341,7 @@ final class LabControlRoomModel: ObservableObject {
         for tile in tiles where tile.recorded && (tile.inControl || tile.controlPending) { setControl(false, on: tile) }
         log(LabEventRules.simple(.recordingStop, at: nowMs(), reason: reason))
         lastMark = nil
+        router.webLog.stop(at: host)
         pointerLog?.finish()
         pointerLog = nil
         state = .saving
@@ -1313,7 +1361,13 @@ final class LabControlRoomModel: ObservableObject {
         Task { [weak self] in
             // The take's pauses stop counting here: later samples belong to no take.
             self?.router.recorder = nil
-            let result = await recorder.stop(at: host)
+            var result = await recorder.stop(at: host)
+            // While the clock still runs: late events are placed by it.
+            if let router = self?.router {
+                result.notes += await router.webLog.finish()
+                let taken = Array(folderNames.values)
+                Task.detached(priority: .utility) { LabWebCheck.report(take: recorder.takeURL, folders: taken) }
+            }
             clock.end()
             await LabSpeechAnalyzer.analyse(take: recorder.takeURL, micFiles: micFiles)
             // Experimental: the gaze collected live (R44). A device calibrated during the take but with none collected is read
@@ -1576,6 +1630,7 @@ final class LabControlRoomModel: ObservableObject {
     /// Why a new Quality waits for this machine's next session: restarting now would cut a recording or control.
     func qualityNote(for tile: LabTile) -> String? {
         if tile.recorded { return "Applies after the recording." }
+        if web.holds(tile.id) { return "Applies after the website is closed." }
         if tile.inControl || tile.controlPending { return "Applies after control ends." }
         return nil
     }

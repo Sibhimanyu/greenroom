@@ -174,7 +174,7 @@ final class LabRealAgentLoopbackTests: XCTestCase {
     }
 
     /// A real agent and helper, paired with this "control room" the way a person does it.
-    private func pairedLab(agentBin: URL, helperBin: URL) async throws -> Lab {
+    private func pairedLab(agentBin: URL, helperBin: URL, between: ((String) throws -> String)? = nil) async throws -> Lab {
         // Unix socket paths are short: keep the state directory out of the long DerivedData path.
         dir = URL(fileURLWithPath: "/private/tmp/labe2e-\(UUID().uuidString.prefix(6))")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -188,7 +188,7 @@ final class LabRealAgentLoopbackTests: XCTestCase {
         // Port 0: the system picks a free one, so two test runs on this Mac cannot collide.
         guard let port = firstMatch(#"listening on [^\s,]*:(\d+)"#, in: agentTail.all).flatMap({ UInt16($0) }) else { throw Failed("no port in: \(agentTail.all)") }
 
-        let (_, helperOut) = try run(helperBin, ["--selftest", "--socket", helperSocket])
+        let (_, helperOut) = try run(helperBin, ["--selftest", "--socket", try between?(helperSocket) ?? helperSocket])
         let helperTail = Tail(helperOut)
 
         // The host: own identity in a temp folder, memory secrets, memory trust store.
@@ -221,6 +221,119 @@ final class LabRealAgentLoopbackTests: XCTestCase {
         XCTAssertTrue(trust.save(ok.agent))
 
         return Lab(state: state, host: host, trust: trust, endpoint: endpoint, paired: ok, helper: helperTail, agent: agentTail)
+    }
+
+    // MARK: A website test, to the files
+
+    /// `web.open` to a stored `.web.json`, through the real agent, the real helper (--selftest) and the real recorder
+    /// script. The selftest helper only says a Chrome is up, on a port where nothing listens, so what it says goes through
+    /// a relay that names the port of a headless Chrome started here: no window, a new empty profile, only this Mac.
+    @MainActor
+    func testAWebsiteTestIsStoredWithItsTake() async throws {
+        let agentBin = try binary(env: "GRLAB_BIN", relative: ["Agent/target/debug/grlab"])
+        let helperBin = try binary(env: "LABHELPER_BIN", relative: [
+            "../.build/LabHelperDerivedData/Build/Products/Debug/GreenroomLabHelper.app/Contents/MacOS/GreenroomLabHelper",
+            "Agent/helper/.build/Build/Products/Debug/GreenroomLabHelper.app/Contents/MacOS/GreenroomLabHelper",
+        ])
+        let chromeBin = URL(fileURLWithPath: "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
+        guard FileManager.default.isExecutableFile(atPath: chromeBin.path) else { throw XCTSkip("Google Chrome is not installed here") }
+
+        let site = try LabTestSite()
+        defer { site.stop() }
+        await waitUntil(10, "the local site") { site.port != nil }
+        let address = "http://127.0.0.1:\(try XCTUnwrap(site.port))/shop"
+
+        var relay: LabHelperRelay?
+        defer { relay?.stop() }
+        var chromePort = 0
+        let lab = try await pairedLab(agentBin: agentBin, helperBin: helperBin) { socket in
+            let profile = self.dir.appendingPathComponent("chrome")
+            let chrome = Process()
+            chrome.executableURL = chromeBin
+            chrome.arguments = ["--headless=new", "--remote-debugging-port=0", "--no-first-run", "--no-default-browser-check",
+                                "--use-mock-keychain", "--password-store=basic", "--disable-background-networking",
+                                "--disable-component-update", "--disable-sync", "--no-proxy-server", "--window-size=1200,800",
+                                "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1", "--user-data-dir=\(profile.path)", "about:blank"]
+            chrome.standardOutput = FileHandle.nullDevice; chrome.standardError = FileHandle.nullDevice
+            try chrome.run()
+            self.processes.append(chrome)
+            let file = profile.appendingPathComponent("DevToolsActivePort")
+            let end = Date().addingTimeInterval(30)
+            while chromePort == 0, Date() < end {
+                chromePort = (try? String(contentsOf: file, encoding: .utf8))?.split(separator: "\n").first.flatMap { Int($0) } ?? 0
+                Thread.sleep(forTimeInterval: 0.05)
+            }
+            guard chromePort != 0 else { throw Failed("Chrome did not open a debugging port") }
+            let made = try LabHelperRelay(listen: self.dir.appendingPathComponent("r.sock").path, to: socket, chromePort: chromePort)
+            relay = made
+            return made.path
+        }
+
+        let id = lab.paired.agent.deviceID
+        let devices = LabDeviceStore(directory: dir.appendingPathComponent("support"))
+        devices.save([LabPairedDevice(id: id, name: "Loop Mac", pairedAt: 0)])
+        let host = lab.host
+        let hub = LabDeviceHub(store: devices, trust: lab.trust, network: false, identity: { host })
+        let fleet = LabControlRoomModel(hub: hub, store: LabSessionStore(root: dir.appendingPathComponent("sessions")),
+                                        talkMic: HummingMic(), freeBytes: { 100_000_000_000 })
+        fleet.open()
+        defer { fleet.close() }
+        hub.locate(id, at: lab.endpoint)
+        let tile = try XCTUnwrap(fleet.tiles.first)
+        await waitUntil(15, "the link") { tile.isConnected }
+        fleet.setGridVisible(true)
+        await waitUntil(20, "a preview picture") { tile.hasScreen }
+        fleet.startTimeout = 60
+        fleet.record([id])
+        await waitUntil(60, "the take to begin") { fleet.state == .recording }
+        let folder = try XCTUnwrap(fleet.folder)
+
+        await waitUntil(10, "the agent to offer the website test") { fleet.web.openBlockReason(id) == nil }
+        XCTAssertEqual(fleet.web.open(address, on: [id]), [])
+        await waitUntil(40, "the page to be open") { fleet.web.tests[id]?.state == .open }
+        XCTAssertEqual(fleet.web.tests[id]?.state, .open, fleet.notice ?? "")
+        // The page settles (its layout is sent), then the tester presses the button.
+        try await Task.sleep(nanoseconds: 2_500_000_000)
+        try await click(port: chromePort, x: 60, y: 40)
+        try await Task.sleep(nanoseconds: 2_000_000_000)
+        fleet.web.close([id])
+        try await Task.sleep(nanoseconds: 2_000_000_000)
+        fleet.stop()
+        await waitUntil(60, "the take to be saved") { fleet.state == .idle }
+
+        let take = LabTakeFiles.takeURL(name: "Take 1", in: folder)
+        let web = try XCTUnwrap(LabWebStore.load(device: tile.folderName, for: take), lab.agent.all)
+        XCTAssertEqual(web.url, address)
+        let kinds = web.events.map(\.kind)
+        for kind in ["visit.start", "view", "layout", "click", "answer", "visit.end"] { XCTAssertTrue(kinds.contains(kind), "\(kind) in \(kinds)") }
+        XCTAssertEqual(web.events.map(\.t), web.events.map(\.t).sorted())
+        XCTAssertEqual(web.events.first { $0.kind == "visit.start" }?.url, address)
+        let press = try XCTUnwrap(web.events.first { $0.kind == "click" })
+        XCTAssertEqual(press.el?.name, "Buy")
+        XCTAssertFalse(press.el?.path?.isEmpty ?? true, "the recorder's path is kept")
+        XCTAssertEqual(web.events.first { $0.kind == "answer" }?.of, press.t, "the answer names its click on the take's clock")
+        XCTAssertGreaterThan(press.t, 2000)
+        XCTAssertTrue(web.events.contains { $0.kind == "layout" && $0.els?.contains { $0.el.name == "Buy" } == true })
+        let activity = try XCTUnwrap(LabWebStore.loadActivity(device: tile.folderName, for: take))
+        XCTAssertTrue(activity.events.contains { $0.kind == "app" && $0.app == "Synthetic App" }, "\(activity.events)")
+        for url in [LabTakeFiles.webURL(device: tile.folderName, for: take, live: true),
+                    LabTakeFiles.activityURL(device: tile.folderName, for: take, live: true)] {
+            XCTAssertFalse(FileManager.default.fileExists(atPath: url.path), url.lastPathComponent)
+        }
+    }
+
+    /// Stands for the tester's mouse, over a second DevTools connection to the page.
+    private func click(port: Int, x: Int, y: Int) async throws {
+        let (data, _) = try await URLSession.shared.data(from: try XCTUnwrap(URL(string: "http://127.0.0.1:\(port)/json/list")))
+        let targets = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [[String: Any]])
+        let page = try XCTUnwrap(targets.first { $0["type"] as? String == "page" }?["webSocketDebuggerUrl"] as? String)
+        let socket = URLSession.shared.webSocketTask(with: try XCTUnwrap(URL(string: page)))
+        socket.resume()
+        defer { socket.cancel(with: .normalClosure, reason: nil) }
+        for (n, type) in ["mousePressed", "mouseReleased"].enumerated() {
+            try await socket.send(.string(#"{"id":\#(n + 1),"method":"Input.dispatchMouseEvent","params":{"type":"\#(type)","x":\#(x),"y":\#(y),"button":"left","clickCount":1}}"#))
+            _ = try await socket.receive()
+        }
     }
 
     // MARK: A paired, linked agent and helper
@@ -285,6 +398,14 @@ final class LabRealAgentLoopbackTests: XCTestCase {
                 sink.read { $0.web.contains { if case .state("w1", "failed", let why) = $0 { return why?.contains("needs an update") == true }; return false } }
             }
             XCTAssertFalse(sink.read { $0.web.contains { if case .ready = $0 { return true }; return false } })
+        }
+        // A refused `web.open` is answered with an error that names no test: it is given to the one waiting.
+        else {
+            agent.send(.webOpen(testID: "w2", url: "ftp://example.com/", salt: "s"))
+            await waitUntil(10, "the refusal of a bad address") {
+                sink.read { $0.web.contains { if case .state("w2", "failed", let why) = $0 { return why?.isEmpty == false }; return false } }
+            }
+            XCTAssertFalse(sink.read { $0.signals.contains { if case .problem = $0 { return true }; return false } }, "it is the test's to say")
         }
 
         // What arrived goes into the playback path (the mix is turned down: the selftest tone is not for this room).
@@ -827,6 +948,129 @@ final class LabRealAgentLoopbackTests: XCTestCase {
             XCTAssertEqual(b.composition.tracks(withMediaType: .video).count, showCamera ? 2 : 1)
             XCTAssertEqual(b.composition.tracks(withMediaType: .audio).count, 3)
             XCTAssertNotNil(b.video)
+        }
+    }
+}
+
+/// One page with one button, served to this Mac only.
+private final class LabTestSite: @unchecked Sendable {
+    private let listener: NWListener
+    private let queue = DispatchQueue(label: "lab.test.site")
+    private let lock = NSLock()
+    private var ready: UInt16?
+    var port: UInt16? { lock.lock(); defer { lock.unlock() }; return ready }
+
+    init() throws {
+        let parameters = NWParameters.tcp
+        parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
+        listener = try NWListener(using: parameters)
+        let page = "<!doctype html><title>Shop</title><body style=margin:0><h1 style=position:absolute;top:100px>Things</h1>"
+            + "<button style=width:200px;height:80px onclick=\"this.textContent='Bought'\">Buy</button></body>"
+        let answer = "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: \(page.utf8.count)\r\nConnection: close\r\n\r\n\(page)"
+        let queue = queue
+        listener.newConnectionHandler = { c in
+            c.start(queue: queue)
+            c.receive(minimumIncompleteLength: 1, maximumLength: 16_384) { _, _, _, _ in
+                c.send(content: Data(answer.utf8), isComplete: true, completion: .contentProcessed { _ in c.cancel() })
+            }
+        }
+        listener.stateUpdateHandler = { [weak self] state in
+            guard case .ready = state, let self else { return }
+            self.lock.lock(); self.ready = self.listener.port?.rawValue; self.lock.unlock()
+        }
+        listener.start(queue: queue)
+    }
+
+    func stop() { listener.cancel() }
+}
+
+/// Between the helper and the agent's helper socket: passes every frame on, and in `web.launched` puts the port of the
+/// test's own Chrome (PROTOCOL.md 6.23, helper IPC; framing as `HelperFraming`).
+private final class LabHelperRelay: @unchecked Sendable {
+    let path: String
+    private let server: Int32
+    private let lock = NSLock()
+    private var sockets: [Int32] = []
+
+    init(listen path: String, to target: String, chromePort: Int) throws {
+        self.path = path
+        server = socket(AF_UNIX, SOCK_STREAM, 0)
+        unlink(path)
+        guard Self.with(path, { bind(server, $0, $1) }) == 0, Darwin.listen(server, 4) == 0 else { throw POSIXError(.EADDRINUSE) }
+        sockets = [server]
+        let server = server
+        Thread.detachNewThread { [weak self] in
+            while true {
+                let helper = accept(server, nil, nil)
+                guard helper >= 0, let self else { return }
+                let agent = socket(AF_UNIX, SOCK_STREAM, 0)
+                guard Self.with(target, { Darwin.connect(agent, $0, $1) }) == 0 else { close(helper); close(agent); continue }
+                var on: Int32 = 1
+                for fd in [helper, agent] { setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout<Int32>.size)) }
+                self.lock.lock(); self.sockets += [helper, agent]; self.lock.unlock()
+                Thread.detachNewThread { Self.copy(from: agent, to: helper) }
+                Thread.detachNewThread { Self.frames(from: helper, to: agent, chromePort: chromePort) }
+            }
+        }
+    }
+
+    /// Shutting a socket down ends the thread reading it.
+    func stop() {
+        lock.lock(); defer { lock.unlock() }
+        for fd in sockets { shutdown(fd, SHUT_RDWR); close(fd) }
+        sockets = []
+        unlink(path)
+    }
+
+    private static func with(_ path: String, _ body: (UnsafePointer<sockaddr>, socklen_t) -> Int32) -> Int32 {
+        var address = sockaddr_un()
+        address.sun_family = sa_family_t(AF_UNIX)
+        withUnsafeMutableBytes(of: &address.sun_path) { $0.copyBytes(from: path.utf8.prefix($0.count - 1)) }
+        return withUnsafePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { body($0, socklen_t(MemoryLayout<sockaddr_un>.size)) }
+        }
+    }
+
+    private static func read(_ fd: Int32, _ count: Int) -> Data? {
+        var data = Data(count: count), have = 0
+        while have < count {
+            let n = data.withUnsafeMutableBytes { Darwin.read(fd, $0.baseAddress! + have, count - have) }
+            if n <= 0 { return nil }
+            have += n
+        }
+        return data
+    }
+
+    private static func write(_ fd: Int32, _ data: Data) -> Bool {
+        var sent = 0
+        while sent < data.count {
+            let n = data.withUnsafeBytes { Darwin.write(fd, $0.baseAddress! + sent, data.count - sent) }
+            if n <= 0 { return false }
+            sent += n
+        }
+        return true
+    }
+
+    private static func copy(from: Int32, to: Int32) {
+        var buffer = [UInt8](repeating: 0, count: 65_536)
+        while true {
+            let n = Darwin.read(from, &buffer, buffer.count)
+            if n <= 0 || !write(to, Data(buffer[0..<n])) { return }
+        }
+    }
+
+    private static func frames(from: Int32, to: Int32, chromePort: Int) {
+        while let head = read(from, 4) {
+            let length = head.reduce(0) { $0 << 8 | Int($1) }
+            guard length > 0, length <= 8 * 1024 * 1024, var body = read(from, length) else { return }
+            if body.first == 1, var o = (try? JSONSerialization.jsonObject(with: body.dropFirst())) as? [String: Any],
+               o["type"] as? String == "web.launched" {
+                o["port"] = chromePort
+                if let text = try? JSONSerialization.data(withJSONObject: o) { body = Data([1]) + text }
+            }
+            let n = UInt32(body.count)
+            let prefix = Data([24, 16, 8, 0].map { UInt8(truncatingIfNeeded: n >> $0) })
+            if !write(to, prefix + body) { return }
         }
     }
 }

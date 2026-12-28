@@ -181,7 +181,7 @@ final class LabGazeRulesTests: XCTestCase {
                                    calibrationErrorPercent: 6.5, calibrationFrames: 80)
         let file = LabGazeRules.file(result)
         XCTAssertTrue(file.experimental)
-        XCTAssertEqual(file.calibration, LabGazeRules.File.Calibration(errorPercent: 6.5, frames: 80))
+        XCTAssertEqual(file.calibration, LabGazeRules.File.Calibration(errorPercent: 6.5, frames: 80, honestErrorPercent: 6.5))
         let decoded = try JSONDecoder().decode(LabGazeRules.File.self, from: JSONEncoder().encode(file))
         XCTAssertEqual(decoded, file)
         XCTAssertEqual(LabGazeRules.samples(decoded), [.init(t: 100, x: 0.25, y: 0.75), .init(t: 200, x: 0.3, y: 0.7)])

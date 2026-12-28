@@ -324,6 +324,14 @@ final class LabPlayerModel: ObservableObject {
         }
     }
 
+    /// The gaze file was written again (`LabGazeQueue`): read it, and redraw the map.
+    func reloadGaze() {
+        guard heatData != nil, !selected.isEmpty else { return }
+        heatData?.gaze = LabGazeAnalyzer.existing(device: selected, for: takeURL)
+        forgetScreenCaches()
+        objectWillChange.send()
+    }
+
     // MARK: Hiding a layer (playback and export only; nothing is deleted)
 
     var cameraHidden: Bool { view.hideCamera }
@@ -415,7 +423,10 @@ final class LabPlayerModel: ObservableObject {
 
     var gazeNote: LabHeatmapRules.Note? {
         guard heatSource == .gaze, let data = heatData else { return nil }
-        return LabHeatmapRules.gazeNote(calibrationErrorPercent: data.gaze?.calibration?.errorPercent, hasGaze: data.gaze != nil)
+        let gaze = data.gaze
+        return LabHeatmapRules.gazeNote(calibrationErrorPercent: gaze?.calibration?.errorPercent, hasGaze: gaze != nil,
+                                        honest: gaze?.calibration?.honestErrorPercent != nil,
+                                        basic: gaze?.method == LabGazeMethod.vision.rawValue)
     }
 
     var canExportHeatmap: Bool { heatMode != .off && !heatPoints(heatSource).isEmpty }

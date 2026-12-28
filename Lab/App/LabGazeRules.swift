@@ -9,11 +9,11 @@
 //       first 400 ms, while the eyes are still travelling) pair features with a screen position.
 //    3. `LabRidgeModel.fit`: ridge regression from features to 0..1 screen position (two outputs), pure Swift.
 //    4. `estimate`: predict every frame, drop frames with no face or low confidence, smooth (median, then exponential), and
-//       report the calibration error in percent of the screen's width.
+//       report the leave-one-dot-out error in percent of the screen's width.
 //
-//  It is a few centimetres out at best on a laptop, and worse with head movement or poor light. The calibration error is
-//  measured on the calibration points themselves, so it flatters the rest of the screen. Foundation only; tested in
-//  Lab/Tests/LabGazeRulesTests.swift.
+//  This is the BASIC method, used when the appearance models are not installed (`LabGazeNet.swift`,
+//  `LabGazeCalibration.swift`): it is many centimetres out. Also here: the dots, the calibration events and the file both
+//  methods write. Foundation only; tested in Lab/Tests/LabGazeRulesTests.swift.
 //
 import Foundation
 
@@ -138,23 +138,19 @@ enum LabGazeRules {
         return LabGazeResult(samples: smoothed, calibrationErrorPercent: fit.errorPercent, calibrationFrames: fit.frames)
     }
 
-    /// A calibration's model and how well it fits its own frames.
+    /// A calibration's model and its leave-one-dot-out error.
     struct Fit: Equatable {
         var model: LabRidgeModel
         var errorPercent: Double
         var frames: Int
     }
 
-    /// Nil when too few frames saw the face at too few dots.
+    /// Nil when too few frames saw the face at too few dots (`LabGazeCheck.minimumDots`).
     static func fit(frames: [LabGazeFrame], dots: [LabGazeDot], aspect: Double, lambda: Double = defaultLambda) -> Fit? {
-        let rows = trainingRows(frames: frames, dots: dots)
-        guard rows.count >= minimumTrainingRows, Set(rows.map(\.dot)).count >= 4,
-              let model = LabRidgeModel.fit(features: rows.map(\.features), targets: rows.map { [$0.x, $0.y] }, lambda: lambda) else { return nil }
-        let error = rows.map { r -> Double in
-            let p = model.predict(r.features)
-            return errorInWidths(dx: p[0] - r.x, dy: p[1] - r.y, aspect: aspect)
-        }.reduce(0, +) / Double(rows.count)
-        return Fit(model: model, errorPercent: error * 100, frames: rows.count)
+        let observations = frames.map { LabGazeObservation(t: $0.t, confidence: $0.confidence, features: $0.features) }
+        guard let made = LabGazeCalibration.basic(observations, dots: dots, aspect: aspect, lambda: lambda),
+              case .ridge(let model) = made.model else { return nil }
+        return Fit(model: model, errorPercent: made.errorPercent, frames: made.frames)
     }
 
     /// Where a frame's eyes point, unsmoothed; nil with no face or a guess far off the screen.
@@ -209,6 +205,9 @@ enum LabGazeRules {
         struct Calibration: Codable, Equatable {
             var errorPercent: Double
             var frames: Int
+            /// The leave-one-dot-out error (the same figure as `errorPercent`). Absent in files written before it, whose
+            /// `errorPercent` was measured on the calibration points themselves.
+            var honestErrorPercent: Double? = nil
         }
         var v = 1
         var experimental = true
@@ -217,12 +216,28 @@ enum LabGazeRules {
         var x: [Double]
         var y: [Double]
         var c: [Double]
+        /// Added later, absent in older files: `LabGazeMethod`, the model's name, and the camera's estimated delay (already
+        /// taken out of `t`) with the share it lowered the calibration error by.
+        var method: String? = nil
+        var model: String? = nil
+        var delayMs: Int? = nil
+        var delayGain: Double? = nil
+    }
+
+    /// `samples` in take time, filtered. `calibration` nil when the take could not be calibrated.
+    static func file(_ samples: [LabGazeSample], calibration: LabGazeCalibration?, model: String? = nil) -> File {
+        File(calibration: calibration.map { .init(errorPercent: $0.errorPercent, frames: $0.frames, honestErrorPercent: $0.errorPercent) },
+             t: samples.map(\.t), x: samples.map { LabPointerRules.rounded($0.x) },
+             y: samples.map { LabPointerRules.rounded($0.y) }, c: samples.map { (($0.confidence * 100).rounded()) / 100 },
+             method: calibration?.method.rawValue, model: model,
+             delayMs: calibration?.delayMs, delayGain: calibration.map { LabPointerRules.rounded($0.delay.gain) })
     }
 
     static func file(_ result: LabGazeResult) -> File {
-        File(calibration: result.calibrationErrorPercent.map { .init(errorPercent: $0, frames: result.calibrationFrames) },
+        File(calibration: result.calibrationErrorPercent.map { .init(errorPercent: $0, frames: result.calibrationFrames, honestErrorPercent: $0) },
              t: result.samples.map(\.t), x: result.samples.map { LabPointerRules.rounded($0.x) },
-             y: result.samples.map { LabPointerRules.rounded($0.y) }, c: result.samples.map { (($0.confidence * 100).rounded()) / 100 })
+             y: result.samples.map { LabPointerRules.rounded($0.y) }, c: result.samples.map { (($0.confidence * 100).rounded()) / 100 },
+             method: LabGazeMethod.vision.rawValue)
     }
 
     static func samples(_ file: File) -> [LabHeatmapRules.Sample] {

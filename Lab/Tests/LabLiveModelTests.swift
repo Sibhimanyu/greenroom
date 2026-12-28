@@ -251,7 +251,9 @@ final class LabLiveModelTests: XCTestCase {
         // Vision's stand-in: the features say where the eyes point, which the test moves with the dot.
         let eyes = GazeEyes()
         var tap: LabLiveGaze?
-        fleet.makeLiveGaze = { let made = LabLiveGaze(analyse: { _, t in eyes.frame(t) }); tap = made; return made }
+        // No model here: the basic method, so the test needs no weights whatever this Mac has installed.
+        fleet.makeLiveGaze = { let made = LabLiveGaze(see: { _, t in LabGazeSeen(frame: eyes.frame(t)) }, net: { nil }, settle: 0); tap = made; return made }
+        fleet.gazeModelAfterTake = { false }
         let tile = fleet.tiles[0]
         tile.link = .connected
         fleet.calibrateGaze(on: tile)

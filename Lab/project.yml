@@ -260,6 +260,12 @@ targets:
       - path: App/LabHeatmapRules.swift
       - path: App/LabGazeRules.swift
       - path: App/LabGazeSessionRules.swift
+      - path: App/LabGazeGeometry.swift
+      - path: App/LabGazeFit.swift
+      - path: App/LabGazeNet.swift
+      - path: App/LabCoreMLGuard.m
+      - path: App/LabGazeCalibration.swift
+      - path: App/LabGazeQueue.swift
       - path: App/LabHeatLiveRules.swift
       - path: App/LabHeatDataRules.swift
       # Heatmaps per screen and trouble spots (R51)

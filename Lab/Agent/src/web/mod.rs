@@ -8,4 +8,4 @@ mod engine;
 pub mod pageclock;
 mod ws;
 
-pub use engine::{run, Control, Options, Out, RECORDER, WORLD};
+pub use engine::{run, Control, Options, Out, Timing, RECORDER, WORLD};

@@ -3,6 +3,8 @@
 //! clock measurements run on their own, and the only answers waited for come from the browser process.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
 use std::time::Duration;
 
 use serde_json::{json, Map, Value};
@@ -11,7 +13,7 @@ use tokio::time::Instant;
 
 use super::cdp::{Cdp, Event};
 use super::clean;
-use super::pageclock::{self, PageClock, Sample};
+use super::pageclock::{PageClock, Sample, GOOD_RTT_US};
 use crate::clock::MonotonicClock;
 
 /// The recorder put into every page.
@@ -19,6 +21,11 @@ pub const RECORDER: &str = include_str!("../../web/recorder.js");
 /// The isolated world it lives in: the page cannot see it, call it or break it.
 pub const WORLD: &str = "greenroom-lab";
 const BINDING: &str = "labSend";
+/// The service's own listener: that a key was pressed in a field, never which.
+const KEY_BINDING: &str = "labKey";
+const KEYS: &str = "(()=>{if(window.__labKeys)return;window.__labKeys=1;addEventListener('keydown',e=>{const t=e.composedPath()[0];if(t&&(t.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)))labKey('')},true)})()";
+/// A query or fragment that changes again this soon (or this soon after typing) is still being written.
+const SETTLE_ADDRESS: Duration = Duration::from_millis(1500);
 
 /// Waited for after a new page: its title and first view.
 const SETTLE_LOAD: Duration = Duration::from_millis(1500);
@@ -31,9 +38,13 @@ const CLICK_NAVIGATES_US: u64 = 2_000_000;
 /// A tab that closed waits this long, to know whether the whole browser is closing.
 const CLOSE_HOLD: Duration = Duration::from_millis(600);
 /// The first page is measured (so: fully set up) before the link is opened in it, but no longer than this.
-const SET_UP_LIMIT: Duration = Duration::from_secs(3);
+const SET_UP_LIMIT: Duration = Duration::from_secs(8);
 /// How often each page's clock is measured again.
 const CLOCK_EVERY: Duration = Duration::from_secs(2);
+/// A new page's messages wait this long for a measurement good enough to time them with.
+const FIRST_OFFSET_LIMIT: Duration = Duration::from_millis(500);
+/// Exchanges tried in a row while none is good.
+const FIRST_TRIES: u32 = 10;
 const HEALTH_PER_VISIT: u32 = 60;
 const BROWSER_CALL: Duration = Duration::from_secs(1);
 
@@ -43,6 +54,16 @@ pub struct Options {
     pub salt: String,
     pub clock: MonotonicClock,
     pub recorder: String,
+    pub timing: Arc<Timing>,
+}
+
+/// How far the page times of a test can be out, for whoever wants to know.
+#[derive(Debug, Default)]
+pub struct Timing {
+    /// The largest uncertainty (half the best round trip) any message was mapped with.
+    pub worst_uncertainty_us: AtomicU64,
+    /// Messages mapped before their page had any measurement.
+    pub unmeasured: AtomicU64,
 }
 
 /// Why the test is over, told from outside.
@@ -123,7 +144,7 @@ pub async fn run(port: u16, opts: Options, mut control: UnboundedReceiver<Contro
                     }
                 }
             }
-            Some((session, context, sample)) = samples.recv() => engine.sampled(&session, context, sample),
+            Some((session, context, sample, last)) = samples.recv() => engine.sampled(&session, context, sample, last),
             _ = tick.tick() => engine.tick().await,
         }
     };
@@ -137,6 +158,18 @@ struct Ctx {
     ours: bool,
     clock: PageClock,
     measuring: bool,
+    /// Messages waiting for the first good measurement, and until when. `ready` once that has been decided.
+    waiting: Vec<Recorded>,
+    until: Option<Instant>,
+    ready: bool,
+}
+
+/// One message from the recorder, not yet timed.
+struct Recorded {
+    kind: String,
+    page_ms: f64,
+    arrived: u64,
+    body: Map<String, Value>,
 }
 
 /// One attached page or cross-site frame.
@@ -201,6 +234,28 @@ struct Tab {
     /// A page that did not load, said once its error page is the visit.
     failed: Option<Value>,
     page_size: Option<Value>,
+    /// The last finished visit's address, for the next title's sake.
+    last_url: Option<String>,
+    settling: Option<Settling>,
+    /// The last change of only the query or fragment, and the last key press in a field.
+    address_us: Option<u64>,
+    key_us: Option<u64>,
+}
+
+/// An address still being written (search as you type): no visit until it stops changing.
+struct Settling {
+    url: String,
+    /// When it last changed: where the new visit begins.
+    changed_us: u64,
+    due: Instant,
+    /// What the visit saw since that change: the new one's, unless the address changes again.
+    held: Vec<Value>,
+}
+
+/// Whether only the query or the fragment differs.
+fn same_page(a: &str, b: &str) -> bool {
+    let page = |u: &str| u.split(['?', '#']).next().unwrap_or("").to_string();
+    page(a) == page(b)
 }
 
 struct History {
@@ -215,7 +270,8 @@ struct Engine {
     cdp: Cdp,
     opts: Options,
     out: UnboundedSender<Out>,
-    samples: UnboundedSender<(String, i64, Option<Sample>)>,
+    /// Session, context, the measurement, and whether it is the last of its run.
+    samples: UnboundedSender<(String, i64, Option<Sample>, bool)>,
     sessions: HashMap<String, Session>,
     /// By target id, which is also the top frame's id.
     tabs: HashMap<String, Tab>,
@@ -253,6 +309,13 @@ impl Engine {
         let Some(t) = self.tabs.get_mut(tab) else { return };
         e["tab"] = json!(t.id);
         e["visit"] = json!(visit);
+        if let Some(s) = t.settling.as_mut().filter(|_| t.visit.as_ref().is_some_and(|v| v.id == visit)) {
+            // An answer goes where its click went.
+            if e.get("of").unwrap_or(&e["t"]).as_u64().is_some_and(|at| at >= s.changed_us) {
+                s.held.push(e);
+                return;
+            }
+        }
         if let Some(p) = t.visit.as_mut().filter(|v| v.id == visit).and_then(|v| v.pending.as_mut()) {
             p.held.push(e);
             return;
@@ -268,6 +331,8 @@ impl Engine {
         self.cdp.send(s, "Runtime.enable", json!({}));
         self.cdp.send(s, "Runtime.addBinding", json!({"name": BINDING, "executionContextName": WORLD}));
         self.cdp.send(s, "Page.addScriptToEvaluateOnNewDocument", json!({"source": self.opts.recorder, "worldName": WORLD, "runImmediately": true}));
+        self.cdp.send(s, "Runtime.addBinding", json!({"name": KEY_BINDING, "executionContextName": WORLD}));
+        self.cdp.send(s, "Page.addScriptToEvaluateOnNewDocument", json!({"source": KEYS, "worldName": WORLD, "runImmediately": true}));
         self.cdp.send(s, "Network.enable", json!({"maxTotalBufferSize": 0, "maxResourceBufferSize": 0, "maxPostDataSize": 0}));
         self.cdp.send(s, "Inspector.enable", json!({}));
         self.cdp.send(s, "Target.setAutoAttach", json!({"autoAttach": true, "waitForDebuggerOnStart": true, "flatten": true}));
@@ -307,6 +372,10 @@ impl Engine {
                             document: None,
                             failed: None,
                             page_size: None,
+                            last_url: None,
+                            settling: None,
+                            address_us: None,
+                            key_us: None,
                         },
                     );
                 }
@@ -362,6 +431,7 @@ impl Engine {
         if url == "about:blank" && !had_visit {
             return;
         }
+        self.deliver_tab(&tab);
         let history = self.history(session).await;
         let Some(t) = self.tabs.get_mut(&tab) else { return };
         let traversed = history.as_ref().filter(|h| h.entry != t.entry && t.known.contains(&h.entry)).map(|h| if h.index < t.index { "back" } else { "forward" });
@@ -389,32 +459,61 @@ impl Engine {
             (t.index, t.entry) = (h.index, h.entry);
         }
         if same_document {
-            // An anchor or a rewrite of the same address is not another page.
             let salt = &self.opts.salt;
-            match t.visit.as_mut() {
-                Some(v) if clean::url(&v.url, salt) == clean::url(&url, salt) => {
-                    if v.url != url {
-                        v.url = url;
-                        self.navigating(&tab, false);
+            let Some(v) = t.visit.as_mut() else { return };
+            let latest = t.settling.as_ref().map_or(&v.url, |s| &s.url).clone();
+            // An anchor or a rewrite of the same address is not another page.
+            if clean::url(&latest, salt) == clean::url(&url, salt) {
+                if latest != url {
+                    match t.settling.as_mut() {
+                        Some(s) => s.url = url,
+                        None => v.url = url,
                     }
-                    return;
+                    self.navigating(&tab, false);
                 }
-                Some(_) => {}
-                None => return,
+                return;
+            }
+            // Back and forward are deliberate; a query or fragment rewritten in quick succession, or while typing, is not yet a place.
+            let minor = traversed.is_none() && same_page(&latest, &url);
+            let soon = |at: Option<u64>| at.is_some_and(|at| now.saturating_sub(at) <= SETTLE_ADDRESS.as_micros() as u64);
+            let wait = minor && (t.settling.is_some() || soon(t.address_us) || soon(t.key_us));
+            if minor {
+                t.address_us = Some(now);
+            }
+            if wait {
+                let held = t.settling.take().map(|s| s.held).unwrap_or_default();
+                t.settling = Some(Settling { url, changed_us: now, due: Instant::now() + SETTLE_ADDRESS, held: Vec::new() });
+                self.release(&tab, held);
+                self.navigating(&tab, false);
+                return;
             }
         } else {
-            (t.navigation_type, t.requested) = (None, None);
+            (t.navigation_type, t.requested, t.address_us, t.key_us) = (None, None, None, None);
         }
         self.navigating(&tab, false);
         self.end_visit(&tab, via, Some(&url), now).await;
+        self.begin_visit(&tab, url, via, same_document, restored, now);
+    }
+
+    /// Events that waited for an address to settle stay with the visit they were seen in.
+    fn release(&mut self, tab: &str, held: Vec<Value>) {
+        for e in held {
+            match self.tabs.get_mut(tab).and_then(|t| t.visit.as_mut()).filter(|v| e["visit"] == v.id.as_str()).and_then(|v| v.pending.as_mut()) {
+                Some(p) => p.held.push(e),
+                None => self.send(e),
+            }
+        }
+    }
+
+    fn begin_visit(&mut self, tab: &str, url: String, via: &'static str, same_document: bool, restored: bool, start_us: u64) {
         self.visits += 1;
-        let Some(t) = self.tabs.get_mut(&tab) else { return };
+        let Some(t) = self.tabs.get_mut(tab) else { return };
         let settle = if same_document || restored { SETTLE_ROUTE } else { SETTLE_LOAD };
         let failed = if same_document { None } else { t.failed.take() };
         t.visit = Some(Visit {
             id: format!("v{}", self.visits),
             url,
-            start_us: now,
+            start_us,
             same_document,
             previous: t.last_visit.clone(),
             pending: Some(Pending { due: Instant::now() + settle, via, from: t.last_visit.clone().or_else(|| t.opener_visit.clone()), held: Vec::new() }),
@@ -422,7 +521,31 @@ impl Engine {
         });
         t.had_visit = true;
         if let Some(f) = failed {
-            self.health(&tab, f);
+            self.health(tab, f);
+        }
+    }
+
+    /// The address has stopped changing (or something else is about to happen): it is the next visit, from when it
+    /// last changed.
+    async fn settle(&mut self, tab: &str) {
+        let Some(t) = self.tabs.get_mut(tab) else { return };
+        let Some(s) = t.settling.take() else { return };
+        let Some(old) = t.visit.as_ref().map(|v| (v.id.clone(), v.url.clone())) else { return };
+        // Back where it started (the text was erased): still the same visit.
+        if clean::url(&old.1, &self.opts.salt) == clean::url(&s.url, &self.opts.salt) {
+            return self.release(tab, s.held);
+        }
+        let (mut moved, kept): (Vec<Click>, Vec<Click>) = std::mem::take(&mut t.clicks).into_iter().partition(|c| c.visit == old.0 && c.t >= s.changed_us);
+        t.clicks = kept;
+        self.close_visit(tab, "route", Some(&s.url), s.changed_us).await;
+        self.begin_visit(tab, s.url, "route", true, false, s.changed_us);
+        let Some(id) = self.tabs.get(tab).and_then(|t| t.visit.as_ref()).map(|v| v.id.clone()) else { return };
+        moved.iter_mut().for_each(|c| c.visit = id.clone());
+        if let Some(t) = self.tabs.get_mut(tab) {
+            t.clicks.append(&mut moved);
+        }
+        for e in s.held {
+            self.emit(tab, &id, e);
         }
     }
 
@@ -442,6 +565,9 @@ impl Engine {
         if let Some(from) = p.from {
             e["from"] = json!(from);
         }
+        if let Some(previous) = &t.last_url {
+            e["_previous"] = json!(previous);
+        }
         let seen = p.held.iter().find(|h| h["kind"] == "view" && h.get("box").is_none()).map(|h| h["page"].clone());
         if let Some(page) = seen.or_else(|| t.page_size.clone().filter(|_| v.same_document)) {
             e["page"] = page;
@@ -451,11 +577,18 @@ impl Engine {
     }
 
     async fn end_visit(&mut self, tab: &str, how: &str, to: Option<&str>, t_us: u64) {
+        self.deliver_tab(tab);
+        self.settle(tab).await;
+        self.close_visit(tab, how, to, t_us).await;
+    }
+
+    async fn close_visit(&mut self, tab: &str, how: &str, to: Option<&str>, t_us: u64) {
         self.start_visit(tab).await;
         self.answers(tab, None);
         let Some(t) = self.tabs.get_mut(tab) else { return };
         let Some(v) = t.visit.take() else { return };
         t.last_visit = Some(v.id.clone());
+        t.last_url = Some(v.url.clone());
         let mut e = json!({"t": t_us, "tab": t.id, "visit": v.id, "kind": "visit.end", "how": how});
         if let Some(to) = to {
             e["to"] = json!(to);
@@ -465,6 +598,7 @@ impl Engine {
 
     /// Something in the tab is going somewhere (or opened something): the click just made is what did it.
     fn navigating(&mut self, tab: &str, download: bool) {
+        self.deliver_tab(tab);
         let now = self.now();
         let Some(t) = self.tabs.get_mut(tab) else { return };
         if let Some(c) = t.clicks.last_mut().filter(|c| !c.done && c.navigated_ms.is_none() && now.saturating_sub(c.t) <= CLICK_NAVIGATES_US) {
@@ -537,15 +671,50 @@ impl Engine {
             if !allowed {
                 continue;
             }
-            self.recorded_one(session, context, kind, page_ms, arrived, m);
+            let Some(c) = self.sessions.get_mut(session).and_then(|s| s.contexts.get_mut(&context)) else { return };
+            c.waiting.push(Recorded { kind, page_ms, arrived, body: m });
+            if c.ready || c.clock.good() || c.waiting.len() > 4000 {
+                self.deliver(session, context);
+            } else {
+                c.until.get_or_insert(Instant::now() + FIRST_OFFSET_LIMIT);
+            }
         }
     }
 
-    fn recorded_one(&mut self, session: &str, context: i64, kind: String, page_ms: f64, arrived: u64, mut m: Map<String, Value>) {
-        let Some(s) = self.sessions.get(session) else { return };
-        let Some(c) = s.contexts.get(&context) else { return };
+    /// Times and passes on what a page said, in the order it said it.
+    fn deliver(&mut self, session: &str, context: i64) {
+        let Some(c) = self.sessions.get_mut(session).and_then(|s| s.contexts.get_mut(&context)) else { return };
+        if c.waiting.is_empty() {
+            return;
+        }
+        (c.ready, c.until) = (true, None);
+        for r in std::mem::take(&mut c.waiting) {
+            self.recorded_one(session, context, r);
+        }
+    }
+
+    /// Everything waiting in a tab goes now, with the best there is: what comes next must come after it.
+    fn deliver_tab(&mut self, tab: &str) {
+        let waiting: Vec<(String, i64)> = self
+            .sessions
+            .iter()
+            .filter(|(_, s)| s.tab == tab)
+            .flat_map(|(id, s)| s.contexts.iter().filter(|(_, c)| !c.waiting.is_empty()).map(|(c, _)| (id.clone(), *c)))
+            .collect();
+        waiting.into_iter().for_each(|(s, c)| self.deliver(&s, c));
+    }
+
+    fn recorded_one(&mut self, session: &str, context: i64, r: Recorded) {
+        let Recorded { kind, page_ms, arrived, body: mut m } = r;
+        let Some(s) = self.sessions.get_mut(session) else { return };
+        let Some(c) = s.contexts.get_mut(&context) else { return };
+        match c.clock.uncertainty_us() {
+            Some(u) => self.opts.timing.worst_uncertainty_us.fetch_max(u, Ordering::Relaxed),
+            None => self.opts.timing.unmeasured.fetch_add(1, Ordering::Relaxed),
+        };
         let tab = s.tab.clone();
-        let mapped = pageclock::map(&c.clock, self.offset, page_ms, arrived);
+        let mapped = c.clock.map(self.offset, page_ms, arrived);
+        let c = &s.contexts[&context];
         if kind == "answer" {
             let Some(of) = m.get("of").and_then(Value::as_f64) else { return };
             let what = m.get("what").and_then(Value::as_str).unwrap_or("").to_string();
@@ -601,7 +770,8 @@ impl Engine {
         self.emit(&tab, &visit, Value::Object(m));
     }
 
-    fn measure(&mut self, session: &str, context: i64, times: u32) {
+    /// Asks a page for its time, again and again (up to `tries`) until one exchange is quick enough.
+    fn measure(&mut self, session: &str, context: i64, tries: u32) {
         let Some(c) = self.sessions.get_mut(session).and_then(|s| s.contexts.get_mut(&context)) else { return };
         if c.measuring {
             return;
@@ -609,36 +779,40 @@ impl Engine {
         c.measuring = true;
         let (cdp, clock, tx, session) = (self.cdp.clone(), self.opts.clock, self.samples.clone(), session.to_string());
         tokio::spawn(async move {
-            for n in (0..times).rev() {
+            for n in 1..=tries {
                 let sent = clock.now_us();
                 let ask = json!({"expression": "performance.timeOrigin+performance.now()", "contextId": context, "returnByValue": true});
                 let r = cdp.call(Some(&session), "Runtime.evaluate", ask, Duration::from_secs(2)).await;
                 let received = clock.now_us();
                 let sample = r.ok().and_then(|r| r["result"]["value"].as_f64()).map(|page| Sample::new(sent, received, page));
-                if sample.is_none() || n == 0 {
-                    let _ = tx.send((session.clone(), context, sample));
+                // At least three, so the first is rarely the one kept.
+                let last = n == tries || sample.is_none_or(|s| n >= 3 && s.rtt_us <= GOOD_RTT_US);
+                if tx.send((session.clone(), context, sample, last)).is_err() || last {
                     break;
                 }
-                // Not the last one: the engine keeps measuring this page marked as busy until it is.
-                let _ = tx.send((session.clone(), -context - 1, sample));
             }
         });
     }
 
-    fn sampled(&mut self, session: &str, context: i64, sample: Option<Sample>) {
-        // A negative id is one of several in a row, with more to come.
-        let (context, last) = if context < 0 { (-context - 1, false) } else { (context, true) };
+    fn sampled(&mut self, session: &str, context: i64, sample: Option<Sample>, last: bool) {
         let Some(c) = self.sessions.get_mut(session).and_then(|s| s.contexts.get_mut(&context)) else { return };
         if last {
             c.measuring = false;
         }
-        if let Some(s) = sample {
-            c.clock.add(s);
-            self.offset = c.clock.best().map(|s| s.offset_us);
-            if self.first_page.as_ref().is_some_and(|f| f.0 == session) {
-                self.open_link();
-            }
+        let Some(sample) = sample else { return };
+        c.clock.add(sample);
+        let good = c.clock.good();
+        // Any answer shows the first page is set up.
+        if self.first_page.as_ref().is_some_and(|f| f.0 == session) {
+            self.open_link();
         }
+        if !good {
+            return;
+        }
+        let Some(c) = self.sessions.get(session).and_then(|s| s.contexts.get(&context)) else { return };
+        // Only a good one is worth lending to another page.
+        self.offset = c.clock.best().map(|s| s.offset_us);
+        self.deliver(session, context);
     }
 
     async fn event(&mut self, e: Event) {
@@ -666,21 +840,35 @@ impl Engine {
                     self.recorded(&session, context, str_of(&p["payload"]));
                 }
             }
+            "Runtime.bindingCalled" if p["name"] == KEY_BINDING => {
+                let now = self.now();
+                if let Some(t) = self.tabs.get_mut(&tab) {
+                    t.key_us = Some(now);
+                }
+            }
             "Runtime.executionContextCreated" => {
                 let c = &p["context"];
                 let (Some(id), Some(frame)) = (c["id"].as_i64(), c["auxData"]["frameId"].as_str()) else { return };
                 let ours = c["name"] == WORLD;
-                s.contexts.insert(id, Ctx { frame: frame.to_string(), ours, clock: PageClock::default(), measuring: false });
+                s.contexts.insert(id, Ctx { frame: frame.to_string(), ours, clock: PageClock::default(), measuring: false, waiting: Vec::new(), until: None, ready: false });
                 if ours {
-                    self.measure(&session, id, 3);
+                    self.measure(&session, id, FIRST_TRIES);
                 }
             }
             "Runtime.executionContextDestroyed" => {
                 if let Some(id) = p["executionContextId"].as_i64() {
-                    s.contexts.remove(&id);
+                    self.deliver(&session, id);
+                    if let Some(s) = self.sessions.get_mut(&session) {
+                        s.contexts.remove(&id);
+                    }
                 }
             }
-            "Runtime.executionContextsCleared" => s.contexts.clear(),
+            "Runtime.executionContextsCleared" => {
+                self.deliver_tab(&tab);
+                if let Some(s) = self.sessions.get_mut(&session) {
+                    s.contexts.clear();
+                }
+            }
             "Page.frameNavigated" => {
                 let f = &p["frame"];
                 let id = str_of(&f["id"]).to_string();
@@ -797,7 +985,10 @@ impl Engine {
                 self.health(&tab, h);
             }
             "Inspector.targetCrashed" => {
-                s.contexts.clear();
+                self.deliver_tab(&tab);
+                if let Some(s) = self.sessions.get_mut(&session) {
+                    s.contexts.clear();
+                }
                 if page {
                     let now = self.now();
                     self.end_visit(&tab, "crashed", None, now).await;
@@ -832,9 +1023,17 @@ impl Engine {
         if self.first_page.as_ref().is_some_and(|f| now - f.1 > SET_UP_LIMIT) {
             self.open_link();
         }
-        let due: Vec<String> = self.tabs.iter().filter(|(_, t)| t.visit.as_ref().and_then(|v| v.pending.as_ref()).is_some_and(|p| p.due <= now)).map(|(id, _)| id.clone()).collect();
+        // A visit whose first messages are still being timed waits for them: its page size is among them.
+        let timing: HashSet<&str> = self.sessions.values().filter(|s| s.contexts.values().any(|c| !c.waiting.is_empty())).map(|s| s.tab.as_str()).collect();
+        let due: Vec<String> = self.tabs.iter().filter(|(id, t)| !timing.contains(id.as_str()) && t.visit.as_ref().and_then(|v| v.pending.as_ref()).is_some_and(|p| p.due <= now)).map(|(id, _)| id.clone()).collect();
         for tab in due {
             self.start_visit(&tab).await;
+        }
+        let overdue: Vec<(String, i64)> = self.sessions.iter().flat_map(|(s, v)| v.contexts.iter().filter(|(_, c)| c.until.is_some_and(|u| u <= now)).map(|(id, _)| (s.clone(), *id))).collect();
+        overdue.into_iter().for_each(|(s, c)| self.deliver(&s, c));
+        let settled: Vec<String> = self.tabs.iter().filter(|(_, t)| t.settling.as_ref().is_some_and(|s| s.due <= now)).map(|(id, _)| id.clone()).collect();
+        for tab in settled {
+            self.settle(&tab).await;
         }
         let tabs: Vec<String> = self.tabs.keys().cloned().collect();
         tabs.iter().for_each(|t| self.answers(t, Some(now)));
@@ -846,7 +1045,11 @@ impl Engine {
         if now - self.measured >= CLOCK_EVERY {
             self.measured = now;
             let pages: Vec<(String, i64)> = self.sessions.iter().flat_map(|(s, v)| v.contexts.iter().filter(|(_, c)| c.ours).map(|(id, _)| (s.clone(), *id))).collect();
-            pages.into_iter().for_each(|(s, c)| self.measure(&s, c, 1));
+            // One each, more while a page has no good one.
+            pages.into_iter().for_each(|(s, c)| {
+                let good = self.sessions.get(&s).and_then(|v| v.contexts.get(&c)).is_some_and(|c| c.clock.good());
+                self.measure(&s, c, if good { 1 } else { FIRST_TRIES });
+            });
         }
     }
 
@@ -861,5 +1064,18 @@ impl Engine {
         }
         self.tabs.clear();
         self.closing.clear();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::same_page;
+
+    #[test]
+    fn only_a_query_or_fragment_change_waits_to_settle() {
+        assert!(same_page("http://x.test/s", "http://x.test/s?q=a"));
+        assert!(same_page("http://x.test/s?q=a#/one", "http://x.test/s?q=ab#/two"));
+        assert!(!same_page("http://x.test/s?q=a", "http://x.test/t?q=a"));
+        assert!(!same_page("http://x.test/s", "http://y.test/s"));
     }
 }

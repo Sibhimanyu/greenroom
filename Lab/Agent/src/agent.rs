@@ -1695,7 +1695,7 @@ fn web_launched(shared: &Arc<Shared>, test_id: String, port: u16) {
         };
         let (tx, rx) = mpsc::unbounded_channel();
         w.control = Some(tx);
-        let options = web::Options { url: w.url.clone(), salt: w.salt.clone(), clock: shared.clock, recorder: web::RECORDER.to_string() };
+        let options = web::Options { url: w.url.clone(), salt: w.salt.clone(), clock: shared.clock, recorder: web::RECORDER.to_string(), timing: Default::default() };
         (options, rx, w.after.clone())
     };
     let (out_tx, mut out) = mpsc::unbounded_channel();

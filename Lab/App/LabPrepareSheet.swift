@@ -34,8 +34,9 @@ struct LabPrepareSheet: View {
             }
             HStack(alignment: .top, spacing: 20) {
                 VStack(alignment: .leading, spacing: 8) {
-                    Picker("Preset", selection: $chosen) {
-                        ForEach(store.presets) { Text($0.name).tag($0.id) }
+                    HStack(spacing: 8) {
+                        Text("Preset").accessibilityHidden(true)
+                        LabPickButton(title: "Preset", selection: $chosen, options: store.presets.map { ($0.id, $0.name) })
                     }
                     .disabled(running)
                     let machines = ids.map(actions.platform)
@@ -165,9 +166,11 @@ struct LabPresetEditor: View {
             Toggle("Hide desktop icons", isOn: $draft.preset.hideDesktopIcons)
             Toggle("Keep awake", isOn: $draft.preset.keepAwake)
             Toggle("Move Downloads into a dated folder", isOn: $draft.preset.emptyDownloads)
-            Picker("Open app", selection: $draft.preset.openApp) {
-                Text("None").tag(String?.none)
-                ForEach(LabKnownApps.all, id: \.bundleID) { Text($0.name).tag(String?.some($0.bundleID)) }
+            HStack {
+                Text("Open app").accessibilityHidden(true)
+                Spacer()
+                LabPickButton(title: "Open app", selection: $draft.preset.openApp,
+                              options: [(String?.none, "None")] + LabKnownApps.all.map { (String?.some($0.bundleID), $0.name) })
             }
             TextField("Open address, like example.com (optional)", text: $url).textFieldStyle(.lab).accessibilityLabel("Address to open")
             if let failure { Text(failure).font(.lab(.small)).foregroundStyle(LabColor.amber) }

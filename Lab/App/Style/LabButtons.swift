@@ -2,7 +2,7 @@
 //  LabButtons.swift
 //
 //  The one button: a pill. Sand at rest (white on a sand card), deep green for the main action, red for Stop and
-//  anything that destroys, soft lime for a tool that is on. Menus wear the same pill (`labPillMenu`).
+//  anything that destroys, soft lime for a tool that is on. A menu button wears the same pill.
 //
 
 import SwiftUI
@@ -88,13 +88,6 @@ extension ButtonStyle where Self == LabPillStyle {
     static func labPill(_ kind: LabPillStyle.Kind = .quiet, _ size: LabPillStyle.Size = .large,
                         round: Bool = false, fullWidth: Bool = false) -> LabPillStyle {
         LabPillStyle(kind: kind, size: size, round: round, fullWidth: fullWidth)
-    }
-}
-
-extension View {
-    /// A native menu (same items, same keys) drawn as a pill. Put it on the `Menu`.
-    func labPillMenu(_ kind: LabPillStyle.Kind = .quiet, _ size: LabPillStyle.Size = .small, round: Bool = false) -> some View {
-        menuStyle(.button).buttonStyle(LabPillStyle(kind: kind, size: size, round: round)).menuIndicator(.hidden).fixedSize()
     }
 }
 

@@ -117,21 +117,26 @@ struct LabWatchPanel: View {
     }
 
     private var typesMenu: some View {
-        Menu {
-            ForEach(player.categories, id: \.self) { c in
-                Toggle(c.title, isOn: Binding(get: { !player.hiddenCategories.contains(c) },
-                                             set: { if $0 { player.hiddenCategories.remove(c) } else { player.hiddenCategories.insert(c) } }))
-            }
-            Divider()
-            Button("Show all") { player.hiddenCategories = [] }
-        } label: {
+        LabMenuButton(name: "Filter moments by type", rows: typeRows) {
             HStack(spacing: 4) {
                 Image(systemName: "line.3.horizontal.decrease.circle")
                 Text(player.hiddenCategories.isEmpty ? "All types" : "\(player.hiddenCategories.count) types hidden")
             }
             .font(.lab(.caption, .semibold)).foregroundStyle(LabColor.ink2).contentShape(Rectangle())
         }
-        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().accessibilityLabel("Filter moments by type")
+        .buttonStyle(.plain).fixedSize().accessibilityLabel("Filter moments by type")
+    }
+
+    private func typeRows() -> [LabMenuRow] {
+        let player = player
+        let types = player.categories.map { c in
+            LabMenuRow.toggle(c.title, id: "type-\(c.title)", isOn: !player.hiddenCategories.contains(c)) { on in
+                if on { player.hiddenCategories.remove(c) } else { player.hiddenCategories.insert(c) }
+            }
+        }
+        var all = LabMenuRow("Show all") { player.hiddenCategories = [] }
+        all.isStaying = true
+        return LabMenuRules.groups([types, [all]])
     }
 
     private var momentRows: some View {
@@ -341,13 +346,13 @@ private struct LabMomentRow: View {
             }
         }
         .onHover { hovering = $0 }
-        .contextMenu {
-            Button("Jump Here", action: jump)
-            Button("Save Clip\u{2026}", action: clip).disabled(clipWhy != nil)
-            Button("Copy") {
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString("\(ChatLogRules.clock(ms: item.ms))  \(item.text)" + (suggested ? " (suggested)" : ""), forType: .string)
-            }
+        .labContextMenu(name: "Moment") {
+            [LabMenuRow("Jump Here", action: jump),
+             LabMenuRow("Save Clip\u{2026}", unavailable: clipWhy, action: clip),
+             LabMenuRow("Copy") {
+                 NSPasteboard.general.clearContents()
+                 NSPasteboard.general.setString("\(ChatLogRules.clock(ms: item.ms))  \(item.text)" + (suggested ? " (suggested)" : ""), forType: .string)
+             }]
         }
         .help(suggested ? "A suggestion of where to look, not a finding" : "")
         .accessibilityHint("Jumps to this moment")

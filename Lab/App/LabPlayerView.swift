@@ -183,18 +183,17 @@ struct LabWatchView: View {
         .accessibilityLabel(title)
     }
 
-    private func chipMenu<C: View>(_ title: String?, _ symbol: String, help: String, @ViewBuilder content: () -> C) -> some View {
-        Menu(content: content) { LabChipLabel(title: title, symbol: symbol) }
-            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+    private func chipMenu(_ title: String?, _ symbol: String, help: String, rows: @escaping () -> [LabMenuRow]) -> some View {
+        LabMenuButton(name: help, above: true, rows: rows) { LabChipLabel(title: title, symbol: symbol) }
+            .buttonStyle(.plain).fixedSize()
             .help(help).accessibilityLabel(help)
     }
 
     private var speedMenu: some View {
-        chipMenu(LabLaneRules.speedTitle(player.rate), "speedometer", help: "Playback speed") {
-            Picker("Speed", selection: $player.rate) {
-                ForEach(LabLaneRules.speeds, id: \.self) { Text(LabLaneRules.speedTitle($0)).tag($0) }
-            }
-            .pickerStyle(.inline)
+        chipMenu(LabLaneRules.speedTitle(player.rate), "speedometer", help: "Playback speed") { [player] in
+            LabMenuRules.groups([(heading: "Speed", rows: LabLaneRules.speeds.map { speed in
+                .choice(LabLaneRules.speedTitle(speed), chosen: player.rate == speed) { player.rate = speed }
+            })])
         }
     }
 
@@ -203,30 +202,38 @@ struct LabWatchView: View {
     private func soundMenu(_ compact: Bool) -> some View {
         let allOff = !player.hearTester && !player.hearMacSound && !player.hearControlRoom
         return chipMenu(compact ? nil : "Sound", allOff ? "speaker.slash" : "speaker.wave.2", help: "Which sounds you hear") {
-            soundToggle("Tester\u{2019}s voice", $player.hearTester, missing: device?.micFile == nil)
-            soundToggle(LabPlatformCopy.soundToggle(player.selectedFamily), $player.hearMacSound, missing: device?.soundFile == nil)
-            soundToggle("Control room", $player.hearControlRoom, missing: player.contents.controlRoomVoice == nil)
+            [soundToggle("Tester\u{2019}s voice", id: "tester", \.hearTester, missing: device?.micFile == nil),
+             soundToggle(LabPlatformCopy.soundToggle(player.selectedFamily), id: "mac", \.hearMacSound, missing: device?.soundFile == nil),
+             soundToggle("Control room", id: "control", \.hearControlRoom, missing: player.contents.controlRoomVoice == nil)]
         }
     }
 
-    private func soundToggle(_ title: String, _ on: Binding<Bool>, missing: Bool) -> some View {
-        Toggle(missing ? "\(title) (not recorded)" : title, isOn: on).disabled(missing)
+    private func soundToggle(_ title: String, id: String, _ key: ReferenceWritableKeyPath<LabPlayerModel, Bool>,
+                             missing: Bool) -> LabMenuRow {
+        let player = player
+        var row = LabMenuRow.toggle(missing ? "\(title) (not recorded)" : title, id: id, isOn: player[keyPath: key]) { player[keyPath: key] = $0 }
+        row.off = missing
+        return row
     }
 
     /// What the picture is made of. Turning one off leaves the files alone.
     private func showMenu(_ compact: Bool) -> some View {
         let hidden = !screenShown || player.cameraHidden
         return chipMenu(compact ? nil : hidden ? "Show (some off)" : "Show", hidden ? "eye.slash" : "eye", help: "What the picture shows") {
+            var layers: [LabMenuRow] = []
             if player.deviceChoices.count > 1 {
-                Toggle("Screen", isOn: Binding(get: { screenShown }, set: { player.setScreenHidden(!$0) }))
+                layers.append(.toggle("Screen", isOn: screenShown) { player.setScreenHidden(!$0) })
             }
             let noCamera = device?.cameraFile == nil
-            Toggle(noCamera ? "Camera (not recorded)" : "Camera", isOn: Binding(get: { !player.cameraHidden }, set: { player.setCameraHidden(!$0) }))
-                .disabled(noCamera)
-            Toggle(player.observerPointer.isEmpty ? "Your pointer (not used)" : "Your pointer", isOn: $player.showObserverPointer)
-                .disabled(player.observerPointer.isEmpty)
-            Divider()
-            Text("A hidden screen or camera is also left out of the zip.")
+            var camera = LabMenuRow.toggle(noCamera ? "Camera (not recorded)" : "Camera", id: "camera", isOn: !player.cameraHidden) {
+                player.setCameraHidden(!$0)
+            }
+            camera.off = noCamera
+            var pointer = LabMenuRow.toggle(player.observerPointer.isEmpty ? "Your pointer (not used)" : "Your pointer", id: "pointer",
+                                            isOn: player.showObserverPointer) { player.showObserverPointer = $0 }
+            pointer.off = player.observerPointer.isEmpty
+            layers += [camera, pointer]
+            return LabMenuRules.groups([layers, [.note("A hidden screen or camera is also left out of the zip.")]])
         }
         .overlay(alignment: .bottomTrailing) {
             if let error = player.viewError { Text(error).font(.lab(.caption)).foregroundStyle(LabColor.amber).fixedSize().offset(y: 18) }

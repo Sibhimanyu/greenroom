@@ -48,6 +48,8 @@ The host app's structure is described in [lab-machines.md](lab-machines.md). Whe
 
 - The Machines grid shows one card per paired machine, with a one-word state (lab-machines.md, "The Machines grid").
 - Each card has a ⋯ menu and a right-click menu with Remove (under Agent), with a confirmation (wording from `WifiDeviceRules`). Remove forgets the device here.
+- Menus and cards inside Lab's windows are Lab's own white cards, never macOS menus or popovers (the menu bar, text fields' own menus and system file panels stay macOS's). One is open at a time; a press outside only closes it; arrows, Return, Escape and a first letter work; while one is open nothing typed, clicked or scrolled reaches a tester's computer.
+- The ⋯ menu of a machine that is not connected says so once at the top and lists only what works then (Open, Stop Recording, Wake, rename, room, agent, Remove). For a connected machine a row that cannot run says why under its title.
 - Lab does not use `WifiDeviceBook`: that is a one-live-socket machine for phones, and Lab holds several live devices at once.
 - Status: built (`LabMachinesView`, `LabMachineRules`). The M1 Devices screen is gone.
 
@@ -335,7 +337,7 @@ Taken out for now, kept in git history:
 
 - **Volume** and **Brightness** in the machine window's toolbar (also a card's ⋯ menu under Sound and Display, and the selection bar for several): a volume slider, Mute, and a brightness slider, showing what the device reports (`device.levels`; agent 0.1.3). A value the Mac cannot set (an output without volume, an external display) is off with the reason. With an older agent they are off.
 - The host sends `device.set_volume` and `device.set_brightness` (PROTOCOL.md). During a take each committed change is logged (`device.volume`, `device.brightness`).
-- **Bluetooth** on or off (`device.set_bluetooth`), only for a machine that lists the `bluetooth` capability and reports its state: a switch in the Sound popover, a card's ⋯ menu, and Turn on / Turn off in the selection bar for several. It says that turning it off also disconnects the tester's Bluetooth keyboard, mouse and headphones. Logged as `device.bluetooth`. A preset can leave it, turn it off or turn it on (default: leave); After test does not put it back.
+- **Bluetooth** on or off (`device.set_bluetooth`), only for a machine that lists the `bluetooth` capability and reports its state: a switch in the Sound card, a card's ⋯ menu, and Turn on / Turn off in the selection bar for several. It says that turning it off also disconnects the tester's Bluetooth keyboard, mouse and headphones. Logged as `device.bluetooth`. A preset can leave it, turn it off or turn it on (default: leave); After test does not put it back.
 
 ### R51. Heatmaps per screen, and trouble spots
 

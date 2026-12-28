@@ -205,7 +205,7 @@ struct LabKeyCatcher: NSViewRepresentable {
         }
 
         private func take(_ event: NSEvent) -> Bool {
-            guard let window, event.window === window, window.attachedSheet == nil, !(window.firstResponder is NSText),
+            guard let window, event.window === window, window.attachedSheet == nil, !(window.firstResponder is NSText), !LabMenus.shared.isOpen(in: window),
                   let key = LabSeekRules.key(code: event.keyCode, characters: event.charactersIgnoringModifiers ?? "",
                                              shift: event.modifierFlags.contains(.shift),
                                              commandOrControlOrOption: !event.modifierFlags.isDisjoint(with: [.command, .control, .option]),

@@ -4,7 +4,8 @@
 //  `.unavailable(because:)`: a button that cannot run now says why. nil leaves it as drawn; a reason fades it, stops
 //  its action, and a press (click, Return, Space or its shortcut) opens a note with the reason, which goes by itself.
 //  The reason is also the tooltip and the VoiceOver hint. The reason must come from the function that guards the
-//  action, never a second copy of the condition. Menu items cannot use this; give them `.help(reason)`.
+//  action, never a second copy of the condition. A menu row takes it as
+//  `LabMenuRow.unavailable` and shows it under the title.
 //
 
 import SwiftUI
@@ -54,7 +55,7 @@ private struct LabUnavailableModifier: ViewModifier {
             }
             .accessibilityHint(reason ?? "")
             .accessibilityAction(.default) { if let reason { show(reason) } }
-            .popover(isPresented: $showing, arrowEdge: .bottom) { LabUnavailableNote(reason: reason ?? "") }
+            .labCardPopover(isPresented: $showing) { LabUnavailableNote(reason: reason ?? "") }
             .onChange(of: reason) { _, new in if new == nil { hide() } }
             .onDisappear { hide() }
     }

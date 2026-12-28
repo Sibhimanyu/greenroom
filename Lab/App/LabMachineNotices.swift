@@ -49,30 +49,24 @@ struct LabNoticeStrip: View {
     }
 }
 
-struct LabPictureMenuItems: View {
-    @Binding var actualPixels: Bool
-    @Binding var quality: LabStreamQuality
-    /// Why a new Quality waits for the next session, nil when it applies now.
-    let qualityNote: String?
-    let displays: [LabDisplayInfo]
-    @Binding var display: UInt32?
-
-    var body: some View {
-        Picker("Picture", selection: $actualPixels) {
-            Text("Fit").tag(false)
-            Text("Actual pixels").tag(true)
+/// The picture menu's rows: how it is shown, the quality and, with several, the display.
+enum LabPictureMenu {
+    /// `qualityNote`: why a new Quality waits for the next session, nil when it applies now.
+    static func rows(actualPixels: Binding<Bool>, quality: Binding<LabStreamQuality>, qualityNote: String?,
+                     displays: [LabDisplayInfo], display: Binding<UInt32?>) -> [LabMenuRow] {
+        let fit = [false, true].map { actual in
+            LabMenuRow.choice(actual ? "Actual pixels" : "Fit", chosen: actualPixels.wrappedValue == actual) { actualPixels.wrappedValue = actual }
         }
-        .pickerStyle(.inline)
-        Picker("Quality", selection: $quality) {
-            ForEach(LabStreamQuality.allCases) { Text($0.title).tag($0) }
+        var qualities = LabStreamQuality.allCases.map { q in
+            LabMenuRow.choice(q.title, id: "quality-\(q.title)", chosen: quality.wrappedValue == q) { quality.wrappedValue = q }
         }
-        .pickerStyle(.inline)
-        if let qualityNote { Text(qualityNote) }
-        if LabDisplayRules.showsPicker(displays) {
-            Picker("Display", selection: Binding(get: { LabDisplayRules.selected(display, in: displays) }, set: { display = $0 })) {
-                ForEach(displays) { Text($0.menuTitle).tag(Optional($0.id)) }
+        if let qualityNote { qualities.append(.note(qualityNote, id: "quality-note")) }
+        let screens = !LabDisplayRules.showsPicker(displays) ? [] : displays.map { d in
+            LabMenuRow.choice(d.menuTitle, id: "display-\(d.id)", chosen: LabDisplayRules.selected(display.wrappedValue, in: displays) == d.id) {
+                display.wrappedValue = d.id
             }
-            .pickerStyle(.inline)
         }
+        return LabMenuRules.groups([(heading: "Picture", rows: fit), (heading: "Quality", rows: qualities),
+                                    (heading: "Display", rows: screens)])
     }
 }

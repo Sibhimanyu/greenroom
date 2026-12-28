@@ -1,7 +1,8 @@
 //
 //  LabNetworkViews.swift
 //
-//  The machine's Wi-Fi as views: the inspector's section, the card's ⋯ menu items and the switch confirm sheet. Words and
+//  The machine's Wi-Fi as views: the inspector's section and the switch confirm sheet (the ⋯ menu's rows are in
+//  LabMenuItems.swift). Words and
 //  what is offered come from `LabNetworkRules`.
 //
 import SwiftUI
@@ -38,35 +39,13 @@ struct LabWifiSection: View {
             if choices.isEmpty {
                 Text("No other saved networks.").font(.lab(.small)).foregroundStyle(LabColor.muted)
             } else {
-                Menu {
-                    ForEach(choices, id: \.self) { ssid in Button(ssid) { pick(ssid) } }
-                } label: { LabMenuLabel(title: "Switch to") }
-                .labPillMenu().unavailable(because: blocked)
+                LabMenuButton(name: "Switch to", rows: { choices.map { ssid in LabMenuRow(ssid) { pick(ssid) } } }) {
+                    LabMenuLabel(title: "Switch to")
+                }
+                .buttonStyle(.labPill(.quiet, .small)).fixedSize().unavailable(because: blocked)
                 .help(blocked ?? "Saved networks on \(machine)")
             }
         }
-    }
-}
-
-/// The card's ⋯ > Wi-Fi.
-struct LabWifiMenuItems: View {
-    let report: LabNetworkReport
-    var now = Date()
-    let send: (LabNetworkRequest) -> Void
-    let pick: (String) -> Void
-
-    var body: some View {
-        Text("On \(LabNetworkRules.current(report))")
-        Text(LabNetworkRules.lockLine(report, now: now))
-        Divider()
-        if let ask = LabNetworkRules.lockRequest(report, now: now) {
-            Button(ask.title) { send(ask.request) }
-        }
-        let choices = LabNetworkRules.choices(report)
-        Menu("Switch to") {
-            ForEach(choices, id: \.self) { ssid in Button(ssid) { pick(ssid) } }
-        }
-        .disabled(choices.isEmpty)
     }
 }
 

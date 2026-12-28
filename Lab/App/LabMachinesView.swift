@@ -135,18 +135,15 @@ struct LabMachinesView: View {
             Text("\(fleet.tiles.count) paired" + (recording > 0 ? ", \(recording) recording" : ""))
                 .foregroundStyle(LabColor.muted).lineLimit(1).padding(.leading, 2).padding(.top, 6)
             Spacer()
-            headerMenu("Group: \(model.arrangement.groupByRoom ? "Room" : "None")") {
-                Picker("Group", selection: $model.arrangement.groupByRoom) {
-                    Text("None").tag(false)
-                    Text("Room").tag(true)
+            headerMenu("Group: \(model.arrangement.groupByRoom ? "Room" : "None")", name: "Group") {
+                [false, true].map { room in
+                    .choice(room ? "Room" : "None", chosen: model.arrangement.groupByRoom == room) { model.arrangement.groupByRoom = room }
                 }
-                .pickerStyle(.inline)
             }
-            headerMenu("Sort: \(model.arrangement.sort.title)") {
-                Picker("Sort", selection: $model.arrangement.sort) {
-                    ForEach(LabSort.allCases) { Text($0.title).tag($0) }
+            headerMenu("Sort: \(model.arrangement.sort.title)", name: "Sort") {
+                LabSort.allCases.map { sort in
+                    .choice(sort.title, chosen: model.arrangement.sort == sort) { model.arrangement.sort = sort }
                 }
-                .pickerStyle(.inline)
             }
             LabSegmented("Card size", selection: $model.arrangement.size, options: LabCardSize.allCases, size: .mini) { Text($0.letter) }
                 .fixedSize()
@@ -155,8 +152,9 @@ struct LabMachinesView: View {
     }
 
     /// Neutral words with a chevron: the system's borderless menu takes the accent and reads as a link.
-    private func headerMenu<C: View>(_ title: String, @ViewBuilder content: () -> C) -> some View {
-        Menu(content: content) { LabMenuLabel(title: title) }.labPillMenu()
+    private func headerMenu(_ title: String, name: String, rows: @escaping () -> [LabMenuRow]) -> some View {
+        LabMenuButton(name: name, rows: { LabMenuRules.groups([(heading: name, rows: rows())]) }) { LabMenuLabel(title: title) }
+            .buttonStyle(.labPill(.quiet, .small)).fixedSize()
     }
 
     /// Strips between the header and the grid, on the grid's own margins: a message, a machine to pair, nobody reachable.
@@ -426,6 +424,7 @@ struct LabMachineCard: View {
     var selectedByClick: () -> Void = {}
     @Environment(\.openWindow) private var openWindow
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var menuUp = false
     @State private var hovering = false
     @State private var thumbnail: CGImage?
 
@@ -453,7 +452,7 @@ struct LabMachineCard: View {
         .overlay(RoundedRectangle(cornerRadius: LabRadius.card, style: .continuous)
             .strokeBorder(ring(state).0, lineWidth: ring(state).1).allowsHitTesting(false))
         .onHover { hovering = $0; if $0 { actions.refreshLists(tile.id) } }
-        .contextMenu { menu }
+        .labContextMenu(name: "More for \(tile.label)", rows: menuRows)
         .task(id: tile.id) { thumbnail = LabThumbnailStore.shared.image(for: tile.id) }
         .accessibilityElement(children: .contain)
         .accessibilityAddTraits(selected ? .isSelected : [])
@@ -547,11 +546,12 @@ struct LabMachineCard: View {
             .allowsHitTesting(false)
         }
         .overlay(alignment: .topTrailing) {
-            if hovering {
-                Menu { menu } label: {
+            // Kept while its own menu is up, so the card does not lose the button under it.
+            if hovering || menuUp {
+                LabMenuButton(name: "More for \(tile.label)", opened: { menuUp = $0 }, rows: menuRows) {
                     Image(systemName: "ellipsis").labIcon(13, .bold)
                 }
-                .labPillMenu(.white, .mini, round: true)
+                .buttonStyle(.labPill(.white, .mini, round: true)).fixedSize()
                 .shadow(color: LabColor.shadow, radius: 6, y: 3)
                 .padding(6)
                 .help("More for \(tile.label)")
@@ -562,8 +562,79 @@ struct LabMachineCard: View {
         .overlay(alignment: .bottom) { if hovering, showsPicture(state) { quickActions.padding(6) } }
     }
 
-    private var menu: LabMachineMenu {
-        LabMachineMenu(model: model, fleet: fleet, actions: actions, tile: tile, rename: rename, remove: remove, tagRoom: tagRoom)
+    /// The ⋯ menu's rows, read each time the menu draws them.
+    private var menuRows: () -> [LabMenuRow] {
+        let model = model, fleet = fleet, actions = actions, tile = tile, openWindow = openWindow
+        let rename = rename, remove = remove, tagRoom = tagRoom
+        return {
+            let id = tile.id, hub = model.hub
+            actions.refreshLists(id)
+            let info = hub.info(for: id)
+            let target = actions.target(id)
+            var facts = LabMachineMenuFacts(name: tile.label, target: target, update: hub.updateDisplay(for: id),
+                                            setupTitle: LabDeviceRules.showSetupTitle(name: tile.label))
+            facts.away = tile.isConnected ? nil : hub.blockReason(.lock, on: id) ?? "\(tile.label) is not connected."
+            facts.recorded = tile.recorded
+            facts.recordWhy = fleet.recordBlockReason([id])
+            facts.gazeWhy = fleet.gazeBlockReason(for: tile)
+            facts.gazeReady = tile.gaze.isReady
+            facts.gazeActive = tile.gaze.isActive
+            facts.levels = tile.levels
+            facts.levelsWhy = LabLevelRules.blockReason(name: tile.label, connected: tile.isConnected, levels: tile.levels)
+            facts.outputs = actions.outputs[id] ?? []
+            facts.inputVolume = info?.inputVolume
+            facts.bluetooth = fleet.bluetooth(of: tile)
+            facts.focusSupported = hub.capabilities(for: id).has(.focusDND)
+            facts.nightShift = info?.nightShift == true
+            facts.nightName = LabPlatformCopy.nightShiftTitle(hub.family(for: id))
+            facts.dark = info?.appearance == "dark"
+            facts.keepAwake = info?.keepAwake == true
+            facts.wifi = hub.network(for: id)
+            facts.wakeWhy = actions.wakeBlockReason(id)
+            facts.websiteWhy = fleet.web.openBlockReason([id])
+            facts.websiteClosable = fleet.web.closeBlockReason([id]) == nil
+            facts.websiteLine = fleet.web.line(id)
+            facts.apps = actions.apps[id] ?? []
+            facts.agentVersion = hub.paired.first { $0.id == id }?.agentVersion
+            facts.setupWhy = fleet.showSetupBlockReason(for: tile)
+            facts.prepareWhy = actions.blockReason(.prepare(LabPreset()), on: [id])
+            facts.afterWhy = actions.blockReason(.finish(LabAfterTest()), on: [id])
+            return LabMachineMenu.rows(facts) { choice in
+                switch choice {
+                case .open: openWindow.machine(id, model: model)
+                case .control: openWindow.machine(id, control: true, model: model)
+                case .record: model.record([id])
+                case .stopRecording: fleet.stop()
+                case .calibrateGaze: fleet.calibrateGaze(on: tile)
+                case .gazeOff: fleet.stopGaze(on: tile)
+                case let .volume(v, commit): fleet.setVolume(v, muted: false, on: tile, commit: commit)
+                case .mute(let muted): fleet.setVolume(tile.levels?.volume ?? 0, muted: muted, on: tile, commit: true)
+                case let .brightness(v, commit): fleet.setBrightness(v, on: tile, commit: commit)
+                case .bluetooth(let on): fleet.setBluetooth(on, on: tile)
+                case .network(let request): hub.requestNetwork(request, on: id)
+                case .switchNetwork(let ssid): actions.sheet = .switchNetwork(id, ssid: ssid)
+                case .wake: actions.wake(id)
+                case .website(let closing): actions.sheet = .website([id], close: closing)
+                case .openApp: actions.sheet = .openApp(id)
+                case .openURL: actions.sheet = .openURL(id)
+                case .refreshApps: actions.reloadLists(id)
+                case .typeText: actions.sheet = .typeText(id)
+                case .sendClipboard:
+                    let text = NSPasteboard.general.string(forType: .string)
+                    if let why = LabSendRules.clipboardBlockReason(text) { actions.show(LabToast(text: why, failed: true)) }
+                    else { actions.send(.setClipboard(text ?? ""), on: [id]) }
+                case .identify: fleet.identify(tile)
+                case .rename: rename(tile)
+                case .room: tagRoom(tile)
+                case .update: fleet.update(tile)
+                case .checkForUpdates: hub.checkForUpdates(force: true)
+                case .showSetup: fleet.showSetup(on: tile)
+                case .remove: remove(tile)
+                case .prepare: actions.openPrepare([id])
+                case .finishTest: actions.finishTest(id)
+                }
+            }
+        }
     }
 
     private func showsPicture(_ state: LabMachineState) -> Bool {
@@ -594,11 +665,10 @@ struct LabMachineCard: View {
             if canAsk {
                 HStack(spacing: 4) {
                     LabAskMenu(machine: tile.label, missing: missing) { actions.send(.askPermission($0), on: [tile.id]) }
-                    Menu {
-                        Button(setupTitle) { fleet.showSetup(on: tile) }.disabled(why != nil)
-                        if let why { Text(why) }
-                    } label: { LabCardButtonLabel(symbol: "ellipsis") }
-                        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+                    LabMenuButton(name: "Set up", rows: {
+                        [LabMenuRow(setupTitle, unavailable: fleet.showSetupBlockReason(for: tile)) { fleet.showSetup(on: tile) }]
+                    }) { LabCardButtonLabel(symbol: "ellipsis") }
+                        .buttonStyle(.plain).fixedSize()
                         .accessibilityLabel("More ways to set up \(tile.label)")
                 }
             } else {
@@ -826,169 +896,6 @@ struct LabRecPill: View {
     }
 }
 
-// MARK: The ⋯ menu
-
-struct LabMachineMenu: View {
-    @ObservedObject var model: LabModel
-    let fleet: LabControlRoomModel
-    let actions: LabActions
-    let tile: LabTile
-    var rename: (LabTile) -> Void
-    var remove: (LabTile) -> Void
-    var tagRoom: (LabTile) -> Void
-    @Environment(\.openWindow) private var openWindow
-
-    private static let steps = [0.0, 0.25, 0.5, 0.75, 1]
-    private var id: String { tile.id }
-    private var info: LabDeviceInfo? { model.hub.info(for: tile.id) }
-
-    var body: some View {
-        let hub = model.hub
-        let away = tile.isConnected ? nil : "\(tile.label) is not connected."
-        Button("Open") { openWindow.machine(tile.id, model: model) }
-        Button("Control") { openWindow.machine(tile.id, control: true, model: model) }.disabled(away != nil)
-        if tile.recorded {
-            Button("Stop Recording") { fleet.stop() }
-        } else {
-            let why = fleet.recordBlockReason([tile.id])
-            Button("Record") { model.record([tile.id]) }.disabled(why != nil).help(why ?? "Record this machine")
-        }
-        let gazeWhy = fleet.gazeBlockReason(for: tile)
-        Button(tile.gaze.isReady ? "Recalibrate Gaze (Experimental)" : "Calibrate Gaze (Experimental)") { fleet.calibrateGaze(on: tile) }
-            .disabled(gazeWhy != nil).help(gazeWhy ?? "The tester follows nine dots, about 15 seconds")
-        if tile.gaze.isActive { Button("Turn Gaze Off") { fleet.stopGaze(on: tile) } }
-        Divider()
-        Menu("Sound") { sound }
-        Menu("Display") { display }
-        if let on = fleet.bluetooth(of: tile) {
-            Button(on ? "Turn Bluetooth Off" : "Turn Bluetooth On") { fleet.setBluetooth(!on, on: tile) }.help(on ? LabBluetoothRules.caution : "")
-        }
-        if !actions.target(id).hidden(.doNotDisturb(true)) { Menu("Focus") { focus } }
-        if let report = hub.network(for: id) {
-            Menu("Wi-Fi") {
-                LabWifiMenuItems(report: report, send: { hub.requestNetwork($0, on: id) }, pick: { actions.sheet = .switchNetwork(id, ssid: $0) })
-            }
-        }
-        Menu("Power") { LabPowerMenuItems(target: actions.target(id), keepAwake: info?.keepAwake == true) }
-        Menu("Wake") {
-            let why = actions.wakeBlockReason(id)
-            Button("Wake") { actions.wake(id) }.disabled(why != nil)
-            if let why { Text(why) }
-        }
-        LabWebMenuItems(web: fleet.web, ids: [id]) { actions.sheet = .website([id], close: $0) }
-        Menu("Apps") {
-            LabAppMenuItems(target: actions.target(id), apps: actions.apps[id] ?? [], openApp: { actions.sheet = .openApp(id) },
-                            openURL: { actions.sheet = .openURL(id) }, refresh: { actions.reloadLists(id) })
-        }
-        Menu("Input") {
-            LabInputMenuItems(target: actions.target(id), typeText: { actions.sheet = .typeText(id) }, sendClipboard: {
-                let text = NSPasteboard.general.string(forType: .string)
-                if let why = LabSendRules.clipboardBlockReason(text) { actions.show(LabToast(text: why, failed: true)) }
-                else { actions.send(.setClipboard(text ?? ""), on: [id]) }
-            })
-            Text("Send keys is in the machine\u{2019}s window")
-        }
-        Divider()
-        Menu("Identity") {
-            Button("Identify") { fleet.identify(tile) }.disabled(away != nil)
-            Button("Rename\u{2026}") { rename(tile) }
-            Button("Room\u{2026}") { tagRoom(tile) }
-        }
-        Menu("Agent") {
-            switch hub.updateDisplay(for: tile.id) {
-            case let .available(_, version, why):
-                Button(LabUpdateRules.buttonTitle(version: version)) { fleet.update(tile) }.disabled(why != nil).help(why ?? "Installs the new agent on this machine")
-            case let .failed(_, why):
-                Button("Try the Update Again") { fleet.update(tile) }.disabled(why != nil).help(why ?? "")
-            default:
-                Text("Agent \(hub.paired.first { $0.id == tile.id }?.agentVersion ?? "version unknown")")
-                Button("Check for Updates") { hub.checkForUpdates(force: true) }.help("Asks for the newest agent now")
-            }
-            let setup = fleet.showSetupBlockReason(for: tile)
-            Button(LabDeviceRules.showSetupTitle(name: tile.label)) { fleet.showSetup(on: tile) }.disabled(setup != nil).help(setup ?? "")
-            Divider()
-            Button("Remove\u{2026}", role: .destructive) { remove(tile) }.disabled(tile.recorded)
-        }
-        Divider()
-        let prepare = actions.blockReason(.prepare(LabPreset()), on: [id])
-        Button("Prepare for test\u{2026}") { actions.openPrepare([id]) }.disabled(prepare != nil).help(prepare ?? "")
-        let after = actions.blockReason(.finish(LabAfterTest()), on: [id])
-        Button("After test: turn things back") { actions.finishTest(id) }.disabled(after != nil).help(after ?? "")
-        if let why = prepare ?? after { Text(why) }
-    }
-
-    // MARK: Groups
-
-    private func item(_ title: String, _ command: LabCommand) -> some View {
-        LabCommandButton(title: title, command: command, target: actions.target(id))
-    }
-
-    /// The first reason in a group, under its items (a menu item's tooltip is easy to miss).
-    @ViewBuilder private func why(_ commands: [LabCommand]) -> some View {
-        if let reason = commands.lazy.filter({ !actions.target(id).hidden($0) }).compactMap({ actions.blockReason($0, on: [id]) }).first {
-            Divider()
-            Text(reason)
-        }
-    }
-
-    @ViewBuilder private var sound: some View {
-        let levels = tile.levels
-        let reason = LabLevelRules.blockReason(name: tile.label, connected: tile.isConnected, levels: levels)
-        Menu("Output volume") {
-            ForEach(Self.steps, id: \.self) { v in
-                Button(LabLevelRules.percent(v)) { fleet.setVolume(v, muted: false, on: tile, commit: true) }
-            }
-        }
-        .disabled(levels?.volume == nil).help(reason ?? "")
-        Button(levels?.muted == true ? "Unmute" : "Mute") { fleet.setVolume(levels?.volume ?? 0, muted: levels?.muted != true, on: tile, commit: true) }
-            .disabled(levels?.volume == nil)
-        let devices = actions.outputs[id] ?? []
-        if !actions.target(id).hidden(.listAudioOutputs) {
-            Menu("Output device") {
-                ForEach(devices, id: \.id) { d in
-                    Toggle(d.name, isOn: Binding(get: { d.current }, set: { _ in actions.send(.setAudioOutput(id: d.id), on: [id]) }))
-                }
-            }
-            .disabled(devices.isEmpty)
-        }
-        if !actions.target(id).hidden(.setInputVolume(0)) {
-            Menu("Input volume") {
-                ForEach(Self.steps, id: \.self) { v in
-                    item(LabLevelRules.percent(v), .setInputVolume(v))
-                }
-            }
-            .disabled(actions.blockReason(.setInputVolume(0), on: [id]) != nil)
-        }
-        if let reason { Divider(); Text(reason) }
-    }
-
-    @ViewBuilder private var display: some View {
-        Menu("Brightness") {
-            ForEach(Self.steps.dropFirst(), id: \.self) { v in
-                Button(LabLevelRules.percent(v)) { fleet.setBrightness(v, on: tile, commit: true) }
-            }
-        }
-        .disabled(tile.levels?.brightness == nil)
-        let night = info?.nightShift == true
-        let nightName = LabPlatformCopy.nightShiftTitle(model.hub.family(for: id))
-        item(night ? "Turn \(nightName) off" : "Turn \(nightName) on", .nightShift(!night))
-        let dark = info?.appearance == "dark"
-        item(dark ? "Light appearance" : "Dark appearance", .appearance(dark ? .light : .dark))
-        why([.nightShift(true), .appearance(.dark)])
-    }
-
-    @ViewBuilder private var focus: some View {
-        item("Do Not Disturb on", .doNotDisturb(true))
-        item("Do Not Disturb off", .doNotDisturb(false))
-        if tile.isConnected, !model.hub.capabilities(for: id).has(.focusDND) {
-            Divider()
-            Text(LabToastRules.focusHelp(name: tile.label))
-        } else {
-            why([.doNotDisturb(true)])
-        }
-    }
-}
-
 /// A quiet highlight under the pointer.
 private struct LabBarButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View { Cell(configuration: configuration) }
@@ -1040,17 +947,20 @@ struct LabSelectionBar: View {
                 fleet.calibrateGaze(on: ids)
             }
             item("Volume", "speaker.wave.2", reason: connected.contains { $0.levels?.volume != nil } ? nil : LabLevelRules.noVolume) { showing = .volume }
-                .popover(isPresented: Binding(get: { showing == .volume }, set: { if !$0 { showing = nil } })) { slider(.volume) }
+                .labCardPopover(isPresented: Binding(get: { showing == .volume }, set: { if !$0 { showing = nil } }), name: "Volume", above: true) { slider(.volume) }
             item("Brightness", "sun.max", reason: connected.contains { $0.levels?.brightness != nil } ? nil : LabLevelRules.noBrightness) { showing = .brightness }
-                .popover(isPresented: Binding(get: { showing == .brightness }, set: { if !$0 { showing = nil } })) { slider(.brightness) }
+                .labCardPopover(isPresented: Binding(get: { showing == .brightness }, set: { if !$0 { showing = nil } }), name: "Brightness", above: true) { slider(.brightness) }
             if !switchable.isEmpty {
                 item("Bluetooth", "dot.radiowaves.left.and.right", reason: nil) { showing = .bluetooth }
-                    .popover(isPresented: Binding(get: { showing == .bluetooth }, set: { if !$0 { showing = nil } })) {
+                    .labCardPopover(isPresented: Binding(get: { showing == .bluetooth }, set: { if !$0 { showing = nil } }), name: "Bluetooth", above: true) {
                         LabManyBluetooth(fleet: fleet, tiles: switchable)
                     }
             }
-            Menu { LabWebMenuItems(web: fleet.web, ids: ids) { actions.sheet = .website(ids, close: $0) } } label: { label("Website", "globe") }
-                .menuStyle(.button).buttonStyle(LabBarButtonStyle()).menuIndicator(.hidden).fixedSize()
+            LabMenuButton(name: "Website", above: true, rows: {
+                LabMenuItems.website(openWhy: fleet.web.openBlockReason(ids), closable: fleet.web.closeBlockReason(ids) == nil,
+                                     line: ids.count == 1 ? fleet.web.line(ids[0]) : nil) { actions.sheet = .website(ids, close: $0) }
+            }) { label("Website", "globe") }
+                .buttonStyle(LabBarButtonStyle()).fixedSize()
             item("Prepare", "checklist", help: "Prepare for test", reason: actions.blockReason(.prepare(LabPreset()), on: ids)) { actions.openPrepare(ids) }
             item("Lock", "lock", reason: actions.blockReason(.lock, on: ids)) { actions.send(.lock, on: ids) }
             item("Restart", "arrow.clockwise", reason: actions.blockReason(.restart, on: ids)) {
@@ -1248,7 +1158,7 @@ struct LabNoteField: View {
         .unavailable(because: why)
         .help(why ?? "Mark this moment (1 to 4, or 0)")
         .accessibilityLabel("Tag this moment")
-        .popover(isPresented: $choosing, arrowEdge: .top) { LabTagList(who: who ?? "", choose: choose) }
+        .labCardPopover(isPresented: $choosing, name: "Tag", above: true) { LabTagList(who: who ?? "", choose: choose) }
     }
 
     private func choose(_ tag: LabTag) {
@@ -1258,7 +1168,7 @@ struct LabNoteField: View {
         guard receipt != nil else { return }
         if words.isEmpty {
             wordsFor = receipt
-            // After the popover has closed, or the field cannot take the cursor.
+            // After the card has closed, or the field cannot take the cursor.
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { focused = true }
         } else { draft = "" }
     }

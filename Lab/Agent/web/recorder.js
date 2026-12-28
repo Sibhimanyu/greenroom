@@ -1078,6 +1078,8 @@ function sendLayout() {
   const sig = hash(JSON.stringify(els.map(x => [x.el.key, x.el.name, x.rect.map(Math.round), x.fixed])));
   if (sig === lastLayout) return;
   lastLayout = sig;
+  // The many empty frames of a page (ads, trackers) have nothing to place.
+  if (!isTop && !els.length) return;
   emit('layout', { els });
 }
 

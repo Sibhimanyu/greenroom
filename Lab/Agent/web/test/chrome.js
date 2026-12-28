@@ -15,7 +15,7 @@ async function launch({ extra = [], seconds = 240 } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'labrec-'));
   const child = spawn(CHROME, ['--headless=new', '--remote-debugging-port=0', '--user-data-dir=' + dir, '--no-first-run', '--no-default-browser-check',
     '--site-per-process', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows', '--disable-background-timer-throttling',
-    '--mute-audio', ...extra, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
+    '--mute-audio', '--use-mock-keychain', '--password-store=basic', ...extra, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
   let closed = false;
   const cleanup = () => {
     if (closed) return;

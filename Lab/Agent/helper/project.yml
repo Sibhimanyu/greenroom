@@ -75,6 +75,8 @@ targets:
       - path: Sources/IPC
       - path: Sources/Rules
       - path: Sources/Media
+      - path: Sources/Web
+      - path: Sources/Activity
       - path: Sources/Platform/HelperPlatform.swift
       - path: Sources/Platform/SyntheticPlatform.swift
       - path: Sources/Platform/HelperMachine.swift

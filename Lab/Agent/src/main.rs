@@ -1,6 +1,6 @@
 //! `grlab` command line. See README.md.
 
-use std::io::Write;
+use std::io::{IsTerminal, Write};
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -142,6 +142,51 @@ const COMPUTER: &str = "Mac";
 #[cfg(windows)]
 const COMPUTER: &str = "PC";
 
+/// What a person at a terminal sees on top of the plain words: the check mark, and green. Piped or captured output
+/// (install.sh, the tests) is the plain words alone.
+#[derive(Clone, Copy)]
+struct Look {
+    terminal: bool,
+    colour: bool,
+}
+
+impl Look {
+    fn stdout() -> Look {
+        let terminal = std::io::stdout().is_terminal();
+        Look::new(terminal, std::env::var_os("NO_COLOR").is_some_and(|v| !v.is_empty()), std::env::var_os("TERM").is_some_and(|v| v == "dumb"))
+    }
+
+    fn new(terminal: bool, no_color: bool, dumb: bool) -> Look {
+        // The older Windows console does not read ANSI colour.
+        Look { terminal, colour: terminal && !no_color && !dumb && cfg!(unix) }
+    }
+
+    fn green(&self, text: &str) -> String {
+        if self.colour { format!("\x1b[32m{text}\x1b[0m") } else { text.to_string() }
+    }
+
+    /// A line that says something worked.
+    fn ok(&self, text: &str) -> String {
+        if self.terminal { format!("{} {text}", self.green("\u{2713}")) } else { text.to_string() }
+    }
+
+    /// One line of the permission list.
+    fn permission(&self, line: &str) -> String {
+        match (self.terminal, line.contains("NOT allowed")) {
+            (false, _) => format!("  {line}"),
+            (true, false) => format!("  {} {line}", self.green("\u{2713}")),
+            (true, true) => format!("  \u{2013} {line}"),
+        }
+    }
+
+    /// An empty line, to give a person's eye some room.
+    fn gap(&self) {
+        if self.terminal {
+            println!();
+        }
+    }
+}
+
 #[tokio::main]
 async fn main() {
     if let Err(e) = real_main().await {
@@ -180,7 +225,7 @@ async fn real_main() -> Result<()> {
             }
             let req = env.resolve(version.as_deref()).map_err(|e| anyhow!(e))?;
             if version.is_none() && labagent::update::parse_version(&req.version) <= labagent::update::parse_version(&env.current_version) {
-                println!("grlab {} is up to date (newest release: {}).", env.current_version, req.version);
+                println!("{}", Look::stdout().ok(&format!("grlab {} is up to date (newest release: {}).", env.current_version, req.version)));
                 return Ok(());
             }
             env.check(&req).map_err(|e| anyhow!(e))?;
@@ -206,7 +251,7 @@ async fn real_main() -> Result<()> {
                 env.apply(&req, &mut |step| println!("{} ...", step.wire()), &idle).map(|()| req.version)
             })
             .await?
-            .map(|v| println!("Updated to {v}. It confirms itself within {} s, or the old version is put back.", labagent::update::WATCH_WINDOW.as_secs()))
+            .map(|v| println!("{}", Look::stdout().ok(&format!("Updated to {v}. It confirms itself within {} s, or the old version is put back.", labagent::update::WATCH_WINDOW.as_secs()))))
             .map_err(|e| anyhow!(e))
         }
         #[cfg(windows)]
@@ -229,14 +274,18 @@ async fn real_main() -> Result<()> {
         Cmd::Pair => {
             let r = agent::admin_request(&t.admin_socket, "pair.open", None).await?;
             let d = ok_data(r)?;
-            println!("Pairing code for {}: {}", d["name"].as_str().unwrap_or("this device"), d["code"].as_str().unwrap_or("?"));
+            let look = Look::stdout();
+            look.gap();
+            // The code stays the last word of this line (the tests read it there).
+            println!("Pairing code for {}: {}", d["name"].as_str().unwrap_or("this device"), look.green(d["code"].as_str().unwrap_or("?")));
+            look.gap();
             println!("In Greenroom Lab, press + Add machine, then Pair next to this {COMPUTER}, and type the code within {} minutes. Three wrong tries close the window.", d["expires_in_s"].as_u64().unwrap_or(300) / 60);
             let before = hosts(&ok_data(agent::admin_request(&t.admin_socket, "status", None).await?)?);
             loop {
                 tokio::time::sleep(Duration::from_secs(1)).await;
                 let s = ok_data(agent::admin_request(&t.admin_socket, "status", None).await?)?;
                 if hosts(&s) > before {
-                    println!("Paired.");
+                    println!("{}", look.ok("Paired."));
                     return Ok(());
                 }
                 if !s["pairing"]["open"].as_bool().unwrap_or(false) {
@@ -257,7 +306,7 @@ async fn real_main() -> Result<()> {
                     let d = ok_data(r)?;
                     let allowed = serde_json::from_value::<Permissions>(d["permissions"].clone()).ok();
                     if allowed.is_some_and(|p| p.summary().iter().all(|l| l.ends_with(" allowed") && !l.contains("NOT"))) {
-                        println!("Everything is already allowed.");
+                        println!("{}", Look::stdout().ok("Everything is already allowed."));
                     } else {
                         println!("The setup window is open on this Mac's screen.");
                     }
@@ -300,7 +349,7 @@ async fn real_main() -> Result<()> {
         }
         Cmd::Unpair { host } => {
             let d = ok_data(agent::admin_request(&t.admin_socket, "unpair", Some(host)).await?)?;
-            println!("Unpaired: {}", d["removed"]);
+            println!("{}", Look::stdout().ok(&format!("Unpaired: {}", d["removed"])));
             Ok(())
         }
         Cmd::Logs { n } => {
@@ -383,26 +432,33 @@ fn run_steps(steps: &[service::Step], dry_run: bool) -> Result<()> {
         bail!("this needs root: run it with sudo (or add --dry-run to see what it would do)");
     }
     let mut runner: Box<dyn CommandRunner> = Box::new(SystemRunner);
+    let look = Look::stdout();
+    let indent = if look.terminal { "  " } else { "" };
     for s in steps {
-        println!("{}", s.display().lines().next().unwrap_or(""));
+        println!("{indent}{}", s.display().lines().next().unwrap_or(""));
     }
     service::execute(steps, runner.as_mut())?;
-    println!("done");
+    println!("{}", look.ok("done"));
     Ok(())
 }
 
 fn print_status(s: &serde_json::Value) {
-    println!("Device     {} ({})", s["name"].as_str().unwrap_or("?"), s["device_id"].as_str().unwrap_or("?"));
-    println!("Version    {}", s["version"].as_str().unwrap_or("?"));
-    println!("Fingerprint {}", s["fingerprint"].as_str().unwrap_or("?"));
-    println!("Helper     {}", if s["helper_connected"].as_bool().unwrap_or(false) { "connected" } else { "not running" });
-    println!("Host       {}", if s["host_connected"].as_bool().unwrap_or(false) { "connected" } else { "none connected" });
-    println!("Session    {}", s["session"].as_str().unwrap_or("none"));
+    let look = Look::stdout();
+    // One column for every value.
+    let row = |label: &str, value: &str| println!("{label:<13}{value}");
+    row("Device", &format!("{} ({})", s["name"].as_str().unwrap_or("?"), s["device_id"].as_str().unwrap_or("?")));
+    row("Version", s["version"].as_str().unwrap_or("?"));
+    row("Fingerprint", s["fingerprint"].as_str().unwrap_or("?"));
+    row("Helper", if s["helper_connected"].as_bool().unwrap_or(false) { "connected" } else { "not running" });
+    row("Host", if s["host_connected"].as_bool().unwrap_or(false) { "connected" } else { "none connected" });
+    row("Session", s["session"].as_str().unwrap_or("none"));
+    look.gap();
+    // install.sh reads "Permissions:", "NOT allowed (required)" and "Paired hosts: none": keep those words.
     match serde_json::from_value::<Permissions>(s["permissions"].clone()) {
         Ok(p) => {
             println!("Permissions:");
             for line in p.summary() {
-                println!("  {line}");
+                println!("{}", look.permission(&line));
             }
             if !p.required_allowed() {
                 if cfg!(windows) {
@@ -414,11 +470,12 @@ fn print_status(s: &serde_json::Value) {
         }
         Err(_) => println!("Permissions unknown (the helper has not reported yet)"),
     }
+    look.gap();
     let p = &s["pairing"];
     if p["open"].as_bool().unwrap_or(false) {
-        println!("Pairing    open, {} s left", p["remaining_s"]);
+        row("Pairing", &format!("open, {} s left", p["remaining_s"]));
     } else {
-        println!("Pairing    closed");
+        row("Pairing", "closed");
     }
     match s["paired_hosts"].as_array() {
         Some(a) if !a.is_empty() => {
@@ -428,5 +485,31 @@ fn print_status(s: &serde_json::Value) {
             }
         }
         _ => println!("Paired hosts: none"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn piped_output_is_the_plain_words() {
+        let piped = Look::new(false, false, false);
+        assert_eq!(piped.ok("Paired."), "Paired.");
+        assert_eq!(piped.green("482913"), "482913");
+        assert_eq!(piped.permission("Camera            NOT allowed (required)"), "  Camera            NOT allowed (required)");
+    }
+
+    #[test]
+    fn no_color_keeps_the_mark_and_drops_the_colour() {
+        let plain = Look::new(true, true, false);
+        assert_eq!(plain.ok("Paired."), "\u{2713} Paired.");
+        assert!(!plain.permission("Camera            allowed").contains('\x1b'));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_terminal_gets_green() {
+        assert_eq!(Look::new(true, false, false).ok("done"), "\x1b[32m\u{2713}\x1b[0m done");
     }
 }

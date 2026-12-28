@@ -194,6 +194,8 @@ function rawName(e, visible) {
   if (t === 'iframe') return squash(attr(e, 'title') || attr(e, 'aria-label'));
   if ((t === 'body' || t === 'html') && !e.isContentEditable) return '';
   if (isList(e)) return aria(); // what it offers follows what was typed
+  // A box that scrolls is not named after what happens to be in it.
+  if (isPane(e)) return aria();
   if (editable(e)) return aria() || labelOf(e, visible) || squash(attr(e, 'data-placeholder') || attr(e, 'placeholder'));
   const own = aria() || textIn(e, visible);
   if (own) return own;
@@ -747,7 +749,9 @@ function openLists() {
     const root = rootOf(field), n = id && root.getElementById && root.getElementById(id);
     if (n) out.push(n);
   }
-  for (const n of offered) {
+  // A wrapper with no size of its own holds the list that has one.
+  const seen = offered.flatMap(n => (rectOf(n).height > 4 ? [n] : [...kidsOf(n)]));
+  for (const n of seen) {
     if (!n.isConnected || out.includes(n) || containsNode(n, field) || !kidsOf(n).length) continue;
     const r = rectOf(n);
     if (r.height > 4 && r.top >= f.top && r.top <= f.bottom + 40 && r.left < f.right && r.right > f.left) out.push(n);
@@ -1067,6 +1071,8 @@ const onWheel = () => { lastUserScroll = performance.now(); };
 // ---------------------------------------------------------------- layout
 const LAYOUT = 'a[href],button,input:not([type=hidden]),select,textarea,summary,[role=button],[role=link],[role=tab],[role=menuitem],[role=checkbox],[role=radio],[role=switch],[role=heading],h1,h2,h3,h4,h5,h6,section,iframe,'
   + '[role=textbox],[role=searchbox],[role=combobox],[role=listbox],[contenteditable]:not([contenteditable=false]),' + EDITORS;
+const PANES = /^(div|section|article|main|aside|nav|ul|ol|table|tbody)$/;
+const isPane = e => PANES.test(tagOf(e)) && !/^(button|link|tab|menuitem|option|row|listitem)$/.test(attr(e, 'role') || '') && scrolls(e, new Map());
 /** Holds more than it shows, and can be scrolled to it. */
 function scrolls(e, clips) {
   if (e.scrollHeight <= e.clientHeight + 4 && e.scrollWidth <= e.clientWidth + 4 || !e.clientHeight || !e.clientWidth) return false;

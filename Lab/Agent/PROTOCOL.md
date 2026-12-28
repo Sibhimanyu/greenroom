@@ -738,9 +738,9 @@ Protocol, puts `web/recorder.js` in every page and frame, and passes on what it 
 |---|---|
 | `visit.start` | `url`, `title`, `via`: `open link back forward reload route typed new_tab`, `from` (visit), `page` [w, h] |
 | `visit.end` | `how`: `link back forward reload route typed closed_tab closed_browser crashed ended`, `to` (url, if known) |
-| `view` | `rect` [x, y, w, h] of the page now visible, `page` [w, h], `screen` [x, y, w, h] where that sits on the display (0 to 1), `on` (tab visible and window in front), `box` (an element print) when an inner scrolling box moved, then `rect` is in that box |
-| `layout` | `els`: up to 400 of `{"el":print,"rect":[x,y,w,h],"fixed":bool}`: links, buttons, fields, headings, sections. When the page settles and when it has changed |
-| `click` | `el`, `at` [u, v] 0 to 1 inside the element, `xy` [x, y] on the page, `button`, `n` (1, 2, ...), `active` (the element can be clicked), `rect` |
+| `view` | `rect` [x, y, w, h] of the page now visible, `page` [w, h], `screen` [x, y, w, h] where that sits on the display (0 to 1), `on` (tab visible and window in front). With `box` (an element print), `rect` is [scrollLeft, scrollTop, visible width, visible height] of that scrolling box: sent when it moves, and for every scrolling box at each `layout`, so what it hides does not count as seen |
+| `layout` | `els`: up to 400 of `{"el":print,"rect":[x,y,w,h],"fixed":bool,"scroll":true}`: links, buttons, fields, headings, sections, frames, open suggestion lists, scrolling boxes. `rect` is in page coordinates as things stand at that moment, a fixed or sticky element's (`fixed`) too. `scroll` (only when true): a box that scrolls inside itself; its `rect` is the part that scrolls, its `path` starts the `path` of everything in it, and what it has scrolled out of sight is listed where it would be. Editable areas and rich editors have `role` `textbox`, an open suggestion list `listbox`. When the page settles and when it has changed |
+| `click` | `el`, `at` [u, v] 0 to 1 inside the element, `xy` [x, y] on the page (`rect` too is in page coordinates), `button` (`left middle right`, or `key` for one made with the keyboard; `at` is then [0.5, 0.5]; which key is never said), `n` (1, 2, ...), `active` (the element can be clicked), `rect` |
 | `answer` | `of` (the click's `t`), `what`: `navigated changed focused nothing`, `ms` |
 | `hover` | `el`, `ms` (over 400 ms, on something clickable, without a click) |
 | `field` | `el`, `what`: `enter leave`, on leave `ms`, `edits`, `erased`, `filled` (bool) |

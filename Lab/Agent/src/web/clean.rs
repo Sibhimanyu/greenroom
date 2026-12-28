@@ -431,6 +431,7 @@ pub fn event(e: &Value, salt: &str) -> Option<Value> {
                     take(x, &mut one, "el", print);
                     take(x, &mut one, "rect", numbers(4));
                     take(x, &mut one, "fixed", flag);
+                    take(x, &mut one, "scroll", flag);
                     (one.contains_key("el") && one.contains_key("rect")).then_some(Value::Object(one))
                 });
                 Some(Value::Array(els.collect()))
@@ -440,7 +441,7 @@ pub fn event(e: &Value, salt: &str) -> Option<Value> {
             take(e, &mut o, "el", print);
             take(e, &mut o, "at", numbers(2));
             take(e, &mut o, "xy", numbers(2));
-            take(e, &mut o, "button", |v| number(v).or_else(|| one_of(v, &["left", "middle", "right"])));
+            take(e, &mut o, "button", |v| number(v).or_else(|| one_of(v, &["left", "middle", "right", "key"])));
             take(e, &mut o, "n", int);
             take(e, &mut o, "active", flag);
             take(e, &mut o, "rect", numbers(4));
@@ -530,6 +531,15 @@ mod tests {
         assert!(event(&json!({"kind": "click"}), "s").is_none(), "no time, no event");
         let health = event(&json!({"t": 1, "kind": "health", "what": "script", "name": "TypeError", "message": "secret", "host": "a@b.test"}), "s").unwrap();
         assert_eq!(health, json!({"t": 1, "kind": "health", "what": "script", "name": "TypeError", "host": "b.test"}));
+    }
+
+    #[test]
+    fn a_scrolling_box_and_a_keyboard_click_keep_their_marks() {
+        let layout = event(&json!({"t": 1, "kind": "layout", "els": [{"el": {"key": "k"}, "rect": [0, 0, 1, 1], "fixed": false, "scroll": true, "top": 9}]}), "s").unwrap();
+        assert_eq!(layout["els"][0], json!({"el": {"key": "k"}, "rect": [0, 0, 1, 1], "fixed": false, "scroll": true}));
+        let click = |b: &str| event(&json!({"t": 1, "kind": "click", "button": b}), "s").unwrap()["button"].clone();
+        assert_eq!(click("key"), "key");
+        assert!(click("Enter").is_null(), "which key was pressed stays out");
     }
 
     #[test]

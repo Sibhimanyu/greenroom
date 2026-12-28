@@ -3,6 +3,7 @@
 //   node checks.js view         view rect, screen rect and dwell time
 //   node checks.js input        clicks by mouse, keyboard, touch and label; hover; fields; nothing typed is sent
 //   node checks.js page         routes, frames, long tasks, no effect on the page, CPU and very large pages
+//   node checks.js reading      what the analysis reads: boxes, fixed elements, click places, editors, suggestion lists
 //   (--held with answers: the held-out sites)
 'use strict';
 const { launch, wait } = require('./chrome');
@@ -434,7 +435,103 @@ async function page_() {
   server.stop();
 }
 
+// ---------------------------------------------------------------- what the analysis reads
+const readingRaw = {
+  read: () => `<!doctype html><meta name=viewport content="width=device-width"><style>body{margin:0;width:900px}
+header{position:fixed;top:0;left:0;right:0;height:50px;background:#eee}
+#box{margin:120px 20px;width:400px;height:200px;overflow:auto;border:5px solid}#box button{display:block;height:40px;width:200px}
+#clip{height:30px;overflow:hidden}#side{width:300px;height:100px;overflow:auto}#side p{height:60px}
+#drop{position:absolute;background:#fff;border:1px solid;width:260px}
+.ProseMirror,.monaco-editor,#note{border:1px solid;width:300px;min-height:40px}</style>
+<header><button id=menu>Menu</button></header>
+<div id=box data-testid=results>${Array.from({ length: 30 }, (_, i) => `<button data-testid="row-${i}">Row ${i}</button>`).join('')}</div>
+<div id=clip><button>Shown</button><br><br><button>Cut away</button></div>
+<div id=side><p>Only words, far more than fit.</p><p>More words.</p><p>Last words.</p></div>
+<div id=note contenteditable=true aria-label="Note"><p><br></p></div>
+<div class=ProseMirror contenteditable=true><p><br></p></div>
+<div class=monaco-editor id=code><div class=view-lines><span></span></div><textarea aria-label="Code" style="width:1px;height:1px;opacity:0"></textarea></div>
+<p><label>City <input id=city aria-controls=cities autocomplete=off></label></p><ul id=cities role=listbox hidden></ul>
+<p><label>Street <input id=street autocomplete=off></label></p><div id=holder></div>
+<script>
+city.oninput = () => { cities.hidden = false; cities.innerHTML = '<li role=option>' + city.value + ' North</li><li role=option>' + city.value + ' South</li>'; };
+street.oninput = () => { const r = street.getBoundingClientRect(); holder.innerHTML = '<div id=drop style="left:' + (r.left + scrollX) + 'px;top:' + (r.bottom + scrollY) + 'px"><div>' + street.value + ' Lane</div><div>' + street.value + ' Road</div></div>'; };
+code.querySelector('textarea').oninput = e => { code.querySelector('span').textContent = e.target.value; };
+</script>${'<p style="height:200px">row</p>'.repeat(20)}`,
+};
+
+async function reading() {
+  const server = await serve({}, {}, readingRaw);
+  const chrome = await launch();
+  const page = await chrome.open(`${server.origins.main}/raw/read`, { width: 1000, height: 800 });
+  await wait(1200);
+  const lay = () => of(chrome, page, 'layout').at(-1).els;
+  const boxViews = () => of(chrome, page, 'view').filter(v => v.box);
+  const under = (a, b) => a.length > b.length && b.every((x, i) => a[i] === x);
+  const geom = sel => page.run(`(() => { const e = document.querySelector(${JSON.stringify(sel)}), r = e.getBoundingClientRect(); return { x: r.left + scrollX, y: r.top + scrollY, w: r.width, h: r.height, cw: e.clientWidth, ch: e.clientHeight, l: e.clientLeft, t: e.clientTop }; })()`);
+  const near = (a, b) => a.every((v, i) => Math.abs(v - b[i]) <= 1);
+
+  const box = lay().find(e => e.el.tid === 'results' || e.el.key && e.scroll && e.el.tag === 'div' && e.rect[2] === 400);
+  const g = await geom('#box');
+  check('a scrolling box is in layout with scroll:true, the part that scrolls', !!box && box.scroll === true && near(box.rect, [g.x + g.l, g.y + g.t, g.cw, g.ch]), box && { rect: box.rect, want: [g.x + g.l, g.y + g.t, g.cw, g.ch] });
+  const rows = lay().filter(e => /^Row /.test(e.el.name));
+  check('rows hidden in the box are listed, and the box path starts theirs', rows.length === 30 && rows.every(r => under(r.el.path, box.el.path)) && !rows.some(r => r.scroll), { rows: rows.length, box: box?.el.path, row: rows[29]?.el.path });
+  const first = boxViews().filter(v => v.box.key === box?.el.key);
+  check('a box nobody scrolled sends a box view with the layout', first.length >= 1 && near(first[0].rect, [0, 0, g.cw, g.ch]) && boxViews().every(v => lay().some(e => e.scroll && e.el.key === v.box.key)), { views: boxViews().length, rect: first[0]?.rect, boxes: lay().filter(e => e.scroll).length });
+  const side = lay().find(e => e.scroll && e.rect[2] === 300);
+  check('a box of plain words is one too', !!side && boxViews().some(v => v.box.key === side.el.key), side?.rect);
+  check('what a box only clips away is still left out', !lay().some(e => e.el.name === 'Cut away'), lay().filter(e => /Shown|Cut away/.test(e.el.name)).map(e => e.el.name));
+
+  let from = chrome.messages.length;
+  await page.run('document.querySelector("#box").scrollTop = 300');
+  await wait(600);
+  const moved = of(chrome, page, 'view', from).filter(v => v.box?.key === box?.el.key).at(-1);
+  check('scrolling the box: its view says [scrollLeft, scrollTop, width, height]', !!moved && near(moved.rect, [0, 300, g.cw, g.ch]), moved?.rect);
+
+  await page.run('scrollTo(0, 260)');
+  await wait(500);
+  await page.run('document.body.appendChild(document.createElement("p")).textContent = "more"');
+  await wait(900);
+  const menu = lay().find(e => e.el.name === 'Menu'), m = await geom('#menu');
+  check('a fixed element: page coordinates at the moment of the layout, fixed:true', !!menu && menu.fixed === true && near(menu.rect, [m.x, m.y, m.w, m.h]) && menu.rect[1] >= 260, menu && { rect: menu.rect, want: [m.x, m.y] });
+
+  from = chrome.messages.length;
+  const at = await page.run('(() => { const r = document.querySelector("#street").getBoundingClientRect(); return [r.left + 10, r.top + 5, scrollX, scrollY]; })()');
+  await wait(100);
+  await page.click(at[0], at[1]);
+  await wait(300);
+  const c = of(chrome, page, 'click', from)[0], sg = await geom('#street');
+  check('a click: rect and xy in page coordinates', !!c && near(c.xy, [at[0] + at[2], at[1] + at[3]]) && near(c.rect, [sg.x, sg.y, sg.w, sg.h]), c && { xy: c.xy, rect: c.rect, scroll: [at[2], at[3]] });
+
+  await page.type('Qqsecretlane');
+  await wait(900);
+  const drop = lay().find(e => e.el.role === 'listbox'), d = await geom('#drop');
+  check('an open suggestion list without roles is marked listbox', !!drop && near(drop.rect, [d.x, d.y, d.w, d.h]) && drop.el.name === '', drop && { rect: drop.rect, name: drop.el.name });
+  await clickOn(page, '#city');
+  await page.type('Qqsecretcity');
+  await wait(900);
+  const list = lay().filter(e => e.el.role === 'listbox');
+  check('a listbox the field controls is in layout while open', list.length >= 1 && list.every(e => e.el.name === ''), list.map(e => e.rect));
+
+  for (const [sel, what] of [['#note', 'an editable area'], ['.ProseMirror', 'a rich editor'], ['#code', 'a code editor that draws its own text']]) {
+    from = chrome.messages.length;
+    await clickOn(page, sel);
+    await page.type('Qqsecrettext');
+    await wait(900);
+    const k = of(chrome, page, 'click', from)[0];
+    const item = lay().find(e => e.el.key === k?.el.key);
+    check(`${what}: role textbox in click and layout`, !!k && k.el.role === 'textbox' && !!item && item.el.role === 'textbox', k && { role: k.el.role, name: k.el.name, inLayout: !!item });
+  }
+  await clickOn(page, 'header button');
+  await wait(600);
+  const leaks = chrome.messages.filter(x => /qqsecret/i.test(x.raw));
+  check('nothing typed there is in any message', leaks.length === 0, leaks.slice(0, 3).map(x => x.raw.slice(Math.max(0, x.raw.search(/qqsecret/i) - 120), x.raw.search(/qqsecret/i) + 60)));
+  const errs = chrome.errors.filter(e => /recorder|__lab/.test(JSON.stringify(e)));
+  check('no errors from the recorder', errs.length === 0, errs.slice(0, 3));
+  await chrome.close();
+  server.stop();
+}
+
 const what = process.argv[2];
-const run = { answers, view, input, page: page_ }[what];
+const run = { answers, view, input, page: page_, reading }[what];
 if (!run) { console.log('node checks.js answers|view|input|page'); process.exit(1); }
 run().then(() => { if (failures) console.log(failures, 'failed'); process.exit(failures ? 1 : 0); }).catch(e => { console.error(e.stack); process.exit(1); });

@@ -45,7 +45,8 @@ struct LabWebSheet: View {
         let left = problems + ids.compactMap(web.openBlockReason) + (text.isEmpty ? [] : [check.reason].compactMap { $0 })
         return LabDialog(title: ids.count == 1 ? "Open a website on \(name(ids[0]))" : "Open a website on \(able.count) of \(ids.count) machines",
                          message: "It opens in a new, empty browser, and what is clicked there is logged. Typed text is never logged.") {
-            TextField("https://example.com", text: $text).textFieldStyle(.lab).accessibilityLabel("Web address")
+            // verbatim: a literal address would be drawn as a link.
+            TextField("Web address", text: $text, prompt: Text(verbatim: "https://example.com")).textFieldStyle(.lab).accessibilityLabel("Web address")
             ForEach(left, id: \.self) { line in
                 Text(line).font(.lab(.small)).foregroundStyle(LabColor.muted).fixedSize(horizontal: false, vertical: true)
             }

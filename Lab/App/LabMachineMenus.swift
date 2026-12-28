@@ -318,7 +318,7 @@ struct LabOpenURLSheet: View {
     var body: some View {
         let url = LabSendRules.url(text)
         LabDialog(title: "Open a page on \(machine)", width: 460) {
-            TextField("https://example.com", text: $text).textFieldStyle(.lab(height: 44)).accessibilityLabel("Web address")
+            TextField("Web address", text: $text, prompt: Text(verbatim: "https://example.com")).textFieldStyle(.lab(height: 44)).accessibilityLabel("Web address")
         } buttons: {
             Spacer()
             Button("Cancel", action: done).buttonStyle(.labPill()).keyboardShortcut(.cancelAction)

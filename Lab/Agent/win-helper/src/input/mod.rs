@@ -86,10 +86,13 @@ impl Control {
     }
 }
 
-pub fn spawn(out: crate::Outbox) -> InputHandle {
+/// `activity` is told of the tester's own mouse and keys (never the control room's).
+pub fn spawn(out: crate::Outbox, activity: crate::activity::Activity) -> InputHandle {
     let (tx, rx) = std::sync::mpsc::channel();
     #[cfg(windows)]
-    windows_thread::start(rx, out);
+    windows_thread::start(rx, out, activity);
+    #[cfg(not(windows))]
+    let _ = activity;
     #[cfg(not(windows))]
     std::thread::spawn(move || {
         // Nothing is injected or hooked off Windows; the messages still answer.
@@ -164,13 +167,14 @@ mod windows_thread {
 
     use super::log::{hooks::Hooks, ignored, LogRules, Raw};
     use super::{inject, keys, send, Control, InputCmd, CONTROL_ACTIVE};
+    use crate::activity::Activity;
     use crate::ui::{link, relay};
     use crate::Outbox;
 
-    pub fn start(rx: Receiver<InputCmd>, out: Outbox) {
+    pub fn start(rx: Receiver<InputCmd>, out: Outbox, activity: Activity) {
         let (inner_tx, inner_rx) = std::sync::mpsc::channel();
         let (id_tx, id_rx) = std::sync::mpsc::channel();
-        std::thread::spawn(move || run(inner_rx, out, id_tx));
+        std::thread::spawn(move || run(inner_rx, out, activity, id_tx));
         std::thread::spawn(move || {
             let Ok(thread) = id_rx.recv() else { return };
             while let Ok(cmd) = rx.recv() {
@@ -183,7 +187,7 @@ mod windows_thread {
         });
     }
 
-    fn install(out: Outbox) -> windows::core::Result<Hooks> {
+    fn install(out: Outbox, activity: Activity) -> windows::core::Result<Hooks> {
         let mut rules = LogRules::default();
         let started = Instant::now();
         let (display, _) = super::areas();
@@ -195,13 +199,17 @@ mod windows_thread {
                 link::escape_pressed();
             }
             let Some(t) = crate::clock::agent_now_us() else { return };
+            activity.input(t);
+            if let Raw::Button { x, y, .. } = raw {
+                activity.click(x, y, crate::activity::windows::front_window(), t);
+            }
             if let Some(event) = rules.event(raw, t as i64, started.elapsed().as_secs_f64(), display) {
                 send(&out, relay(event));
             }
         }))
     }
 
-    fn run(rx: Receiver<InputCmd>, out: Outbox, ready: std::sync::mpsc::Sender<u32>) {
+    fn run(rx: Receiver<InputCmd>, out: Outbox, activity: Activity, ready: std::sync::mpsc::Sender<u32>) {
         let mut message = MSG::default();
         // SAFETY: makes this thread's message queue before anyone posts to it.
         unsafe {
@@ -224,7 +232,7 @@ mod windows_thread {
                     Ok(InputCmd::LogStart { .. }) => {
                         link::session_changed();
                         hooks = None;
-                        match install(out.clone()) {
+                        match install(out.clone(), activity.clone()) {
                             Ok(h) => {
                                 hooks = Some(h);
                                 send(&out, state("running"));
@@ -236,6 +244,7 @@ mod windows_thread {
                             }
                         }
                         link::set_escape_available(hooks.is_some());
+                        activity.watching(hooks.is_some(), crate::clock::agent_now_us().unwrap_or(0));
                     }
                     Ok(InputCmd::LogStop) => {
                         inject::send(&control.end(None));
@@ -243,6 +252,7 @@ mod windows_thread {
                             send(&out, state("stopped"));
                         }
                         link::set_escape_available(false);
+                        activity.watching(false, 0);
                         link::session_changed();
                     }
                     Err(TryRecvError::Empty) => break,

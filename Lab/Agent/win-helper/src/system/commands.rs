@@ -39,7 +39,7 @@ const COMMANDS: &[&str] = &[
     "permissions.ask",
 ];
 /// Capabilities that are not commands.
-const FEATURES: &[&str] = &["preview", "system_audio", "pointer"];
+const FEATURES: &[&str] = &["preview", "system_audio", "pointer", "activity"];
 
 pub fn controls(input_volume: bool, bluetooth: bool) -> Vec<String> {
     let mut out: Vec<String> = COMMANDS.iter().chain(FEATURES).map(|s| s.to_string()).collect();

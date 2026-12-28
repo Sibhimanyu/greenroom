@@ -1,8 +1,10 @@
 //! `grlab-helper --selftest`: the real controller, media engine, framing, converters and Opus against a fake service
 //! in this process, with synthetic devices and recorders in place of the overlay, input and system threads. No pipe
-//! and no Windows API. Prints `SELFTEST {json}` lines; exits non-zero when something does not arrive.
+//! and no Windows API (the test browser and the screen are pretend too; the last line but one says what this PC itself
+//! has, by name only). Prints `SELFTEST {json}` lines; exits non-zero when something does not arrive.
 
 use std::sync::mpsc::{channel, Sender};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -11,12 +13,14 @@ use serde_json::{json, Value};
 use tokio::io::{AsyncWriteExt, DuplexStream};
 use tokio::sync::mpsc::unbounded_channel;
 
+use crate::activity::{self, synthetic::OneButton};
 use crate::controller::{Controller, Host};
 use crate::input::InputCmd;
 use crate::ipc::{encode, read_frame, Frame, Permissions};
 use crate::media::{self, audio::OpusOut, synthetic::Synthetic, wire};
 use crate::selftest_line;
 use crate::ui::UiCmd;
+use crate::web;
 
 type Seen = Arc<Mutex<Vec<String>>>;
 type Matches = Box<dyn Fn(&Frame) -> bool + Send>;
@@ -103,12 +107,24 @@ pub async fn run() -> Result<()> {
     let (outbox, mut queued) = unbounded_channel();
     let media = media::spawn(outbox.clone(), Box::new(Synthetic));
     let host = Host { display: (2880, 1800), uid: 0, permissions: || Permissions { screen: true, camera: true, mic: true, accessibility: true, input: true } };
-    let mut controller = Controller::new(outbox, media, recorder::<UiCmd>("ui", seen.clone()), recorder::<InputCmd>("input", seen.clone()), recorder::<Value>("system", seen.clone()), host);
+    let profiles = std::env::temp_dir().join(format!("grlab-selftest-{}", std::process::id()));
+    let open: Arc<AtomicBool> = Arc::default();
+    let browser = web::spawn(outbox.clone(), Box::new(web::synthetic::Fake { root: profiles.clone(), open: open.clone() }));
+    let activity = activity::spawn(outbox.clone(), Arc::new(|| Box::new(OneButton)));
+    let tester = activity.clone();
+    let mut controller = Controller::new(outbox, media, recorder::<UiCmd>("ui", seen.clone()), recorder::<InputCmd>("input", seen.clone()), recorder::<Value>("system", seen.clone()), browser, activity, host);
     let (near, far) = tokio::io::duplex(1 << 16);
     let helper = tokio::spawn(async move { controller.serve(near, &mut queued).await });
     let mut service = Service { link: far };
 
     script(&mut service).await?;
+    web_and_activity(&mut service, &tester, &open).await?;
+    let left = std::fs::read_dir(&profiles).map(|d| d.count()).unwrap_or(0);
+    let _ = std::fs::remove_dir_all(&profiles);
+    if left != 0 {
+        bail!("a test profile was left behind");
+    }
+    this_pc();
 
     drop(service);
     tokio::time::timeout(Duration::from_secs(5), helper).await??;
@@ -127,6 +143,43 @@ pub async fn run() -> Result<()> {
         bail!("the set-up window opened during a session");
     }
     Ok(())
+}
+
+/// What this PC itself has: names only, nothing on its screen is read.
+fn this_pc() {
+    let browser = web::real_launcher().browser().map(|b| b.kind.name);
+    #[cfg(windows)]
+    let automation = activity::windows::automation_works();
+    #[cfg(not(windows))]
+    let automation = false;
+    selftest_line(json!({"event": "this_pc", "browser": browser, "ui_automation": automation}));
+}
+
+fn relayed(wanted: Value) -> Matches {
+    text(json!({"type": "relay", "message": wanted}))
+}
+
+async fn web_and_activity(service: &mut Service, tester: &activity::Activity, open: &AtomicBool) -> Result<()> {
+    service.send(json!({"type": "capture.start", "session_id": "s2", "screen": false, "camera": false, "mic": false, "fps": 30, "max_dimension": null, "agent_clock_us": 48_300_000u64})).await?;
+    service.expect("app", vec![("activity app", relayed(json!({"type": "activity.event", "kind": "app", "id": "pretend.exe"})))]).await?;
+    tester.click(100, 100, 1, 48_400_000);
+    service.expect("element", vec![("activity element", relayed(json!({"type": "activity.event", "kind": "element", "role": "button", "t": 48_400_000u64})))]).await?;
+
+    service.send(json!({"type": "web.launch", "test_id": "w1"})).await?;
+    service.expect("launch", vec![("web launched", text(json!({"type": "web.launched", "test_id": "w1", "port": 51234})))]).await?;
+    open.store(false, Ordering::SeqCst);
+    service.expect("closed", vec![("web exited", text(json!({"type": "web.exited", "test_id": "w1"})))]).await?;
+    service.send(json!({"type": "web.launch", "test_id": "w2"})).await?;
+    service.expect("launch", vec![("web launched again", text(json!({"type": "web.launched", "test_id": "w2"})))]).await?;
+    service.send(json!({"type": "web.quit", "test_id": "w2"})).await?;
+    service.send(json!({"type": "capture.stop"})).await?;
+    for _ in 0..100 {
+        if !open.load(Ordering::SeqCst) {
+            return Ok(());
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    bail!("web.quit did not end the browser")
 }
 
 async fn script(service: &mut Service) -> Result<()> {

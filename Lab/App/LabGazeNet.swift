@@ -125,7 +125,7 @@ final class LabGazeCoreNet: LabGazeNet, @unchecked Sendable {
     init(kind: LabGazeModelKind, compiled: URL, computeUnits: MLComputeUnits? = nil) throws {
         let configuration = MLModelConfiguration()
         configuration.computeUnits = computeUnits ?? kind.computeUnits
-        model = try MLModel(contentsOf: compiled, configuration: configuration)
+        model = try LabCoreMLGuard.loadModel(at: compiled, configuration: configuration)
         guard let input = model.modelDescription.inputDescriptionsByName.keys.first,
               let output = model.modelDescription.outputDescriptionsByName.keys.first else { throw CocoaError(.fileReadCorruptFile) }
         self.input = input; self.output = output
@@ -149,7 +149,7 @@ final class LabGazeCoreNet: LabGazeNet, @unchecked Sendable {
                         }
                     }
                 }
-                let answer = try model.prediction(from: MLDictionaryFeatureProvider(dictionary: [input: array]))
+                let answer = try LabCoreMLGuard.predict(model, input: MLDictionaryFeatureProvider(dictionary: [input: array]))
                 guard let values = answer.featureValue(for: output)?.multiArrayValue, values.count == 2 else { throw CocoaError(.coderValueNotFound) }
                 let result = SIMD2(values[0].doubleValue, values[1].doubleValue)
                 guard result.x.isFinite, result.y.isFinite else { throw CocoaError(.coderInvalidValue) }

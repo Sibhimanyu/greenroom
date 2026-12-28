@@ -35,49 +35,37 @@ struct LabWebSheet: View {
     private func name(_ id: String) -> String { fleet.tile(id)?.label ?? "That machine" }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            if closing { close } else { open }
-        }
-        .padding(22).frame(width: 440)
+        if closing { close } else { open }
     }
 
-    @ViewBuilder private var open: some View {
+    private var open: some View {
         let able = ids.filter { web.openBlockReason($0) == nil }
         let check = LabWebLink.check(text)
         let why = web.openBlockReason(ids) ?? check.reason
-        Text(ids.count == 1 ? "Open a website on \(name(ids[0]))" : "Open a website on \(able.count) of \(ids.count) machines")
-            .font(.system(size: 17, weight: .bold))
-        Text("It opens in a new, empty browser, and what is clicked there is logged. Typed text is never logged.")
-            .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-        TextField("https://example.com", text: $text).textFieldStyle(.greenroom).accessibilityLabel("Web address")
         let left = problems + ids.compactMap(web.openBlockReason) + (text.isEmpty ? [] : [check.reason].compactMap { $0 })
-        ForEach(left, id: \.self) { line in
-            Text(line).font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-        }
-        HStack {
+        return LabDialog(title: ids.count == 1 ? "Open a website on \(name(ids[0]))" : "Open a website on \(able.count) of \(ids.count) machines",
+                         message: "It opens in a new, empty browser, and what is clicked there is logged. Typed text is never logged.") {
+            TextField("https://example.com", text: $text).textFieldStyle(.lab).accessibilityLabel("Web address")
+            ForEach(left, id: \.self) { line in
+                Text(line).font(.lab(.small)).foregroundStyle(LabColor.muted).fixedSize(horizontal: false, vertical: true)
+            }
+        } buttons: {
             Spacer()
-            Button("Cancel", action: done).keyboardShortcut(.cancelAction)
+            Button("Cancel", action: done).buttonStyle(.labPill()).keyboardShortcut(.cancelAction)
             Button("Open") {
                 problems = web.open(text, on: able)
                 if problems.isEmpty { done() }
             }
-            .buttonStyle(.borderedProminent).tint(Brand.buttonFill).keyboardShortcut(.defaultAction).unavailable(because: why)
+            .buttonStyle(.labPill(.main)).keyboardShortcut(.defaultAction).unavailable(because: why)
         }
     }
 
-    @ViewBuilder private var close: some View {
+    private var close: some View {
         let open = ids.filter { web.tests[$0] != nil }
-        Text(open.count == 1 ? "Close the website on \(name(open[0]))?" : "Close the website on \(open.count) machines?")
-            .font(.system(size: 17, weight: .bold))
-        ForEach(open, id: \.self) { id in
-            Text("\(name(id)): \(web.line(id) ?? "")").font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-        }
-        Text("The browser of the test closes and what was in it is deleted there. What was recorded here stays.")
-            .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-        HStack {
-            Spacer()
-            Button("Cancel", action: done).keyboardShortcut(.cancelAction)
-            Button("Close Website", role: .destructive) { web.close(open); done() }.buttonStyle(.borderedProminent).tint(.red)
-        }
+        let states = open.map { "\(name($0)): \(web.line($0) ?? "")" }
+        let after = "The browser of the test closes and what was in it is deleted there. What was recorded here stays."
+        return LabAskDialog(title: open.count == 1 ? "Close the website on \(name(open[0]))?" : "Close the website on \(open.count) machines?",
+                            message: (states + [after]).joined(separator: "\n"), confirm: "Close Website", destructive: true,
+                            cancel: done) { web.close(open); done() }
     }
 }

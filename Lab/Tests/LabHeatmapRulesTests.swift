@@ -74,7 +74,7 @@ final class LabHeatmapRulesTests: XCTestCase {
         XCTAssertTrue(LabHeatmapRules.gazeNote(calibrationErrorPercent: 3, hasGaze: false).isWarning)
         let ok = LabHeatmapRules.gazeNote(calibrationErrorPercent: 7.4, hasGaze: true)
         XCTAssertFalse(ok.isWarning)
-        XCTAssertTrue(ok.text.hasPrefix("Calibration error about 7% of the screen"))
+        XCTAssertTrue(ok.text.hasPrefix("Gaze error about 7% of the screen\u{2019}s width"))
         XCTAssertTrue(LabHeatmapRules.gazeNote(calibrationErrorPercent: 15.1, hasGaze: true).isWarning)
         XCTAssertFalse(LabHeatmapRules.gazeNote(calibrationErrorPercent: 15, hasGaze: true).isWarning)
     }

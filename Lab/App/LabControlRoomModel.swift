@@ -297,7 +297,11 @@ final class LabControlRoomModel: ObservableObject {
     /// One per paired machine, in pairing order.
     @Published private(set) var tiles: [LabTile] = []
     @Published private(set) var state: LabTakeState = .idle {
-        didSet { if let words = LabAnnounce.recording(from: oldValue, to: state) { announce(words) } }
+        didSet {
+            // Heavy reading waits while a take records or saves.
+            gazeQueue.setRecording(state != .idle)
+            if let words = LabAnnounce.recording(from: oldValue, to: state) { announce(words) }
+        }
     }
     /// What VoiceOver is told. Tests listen here.
     var announce: (String) -> Void = { LabAnnounce.post($0) }
@@ -382,12 +386,17 @@ final class LabControlRoomModel: ObservableObject {
     /// Per calibrated (or calibrating) machine: its camera watcher and what it last saw.
     private var liveGaze: [String: LabLiveGaze] = [:]
     private var gazeSeen: [String: (frame: Int?, face: Int?, readySince: Int)] = [:]
-    private var gazeFits: [String: LabGazeRules.Fit] = [:]
+    private var gazeFits: [String: LabGazeCalibration] = [:]
+    /// What each calibration saw, for the pass with the larger model after a take.
+    private var gazeCaptures: [String: LabGazeCapture] = [:]
     /// The running take's gaze, on the take clock, and when the take began (host ms).
     private var takeGaze: [String: [LabGazeSample]] = [:]
     private var takeStartHostMs: Int?
     /// Tests replace Vision with this.
     var makeLiveGaze: () -> LabLiveGaze = { LabLiveGaze() }
+    /// The after-take gaze pass, and whether there is a model it can improve on the live gaze with.
+    var gazeQueue = LabGazeQueue.shared
+    var gazeModelAfterTake: () -> Bool = { LabGazeModels.installed(.h14) }
 
     init(hub: LabDeviceHub, store: LabSessionStore = LabSessionStore(), preview: Bool = false,
          options: @escaping () -> LabSessionOptions = { LabSessionOptions() },
@@ -946,11 +955,12 @@ final class LabControlRoomModel: ObservableObject {
             feedGaze(.dots(completed: completed), tile)
             guard completed, let tap = liveGaze[device] else { return }
             let shown = dots.map { LabGazeDot(x: $0.x, y: $0.y, startMs: Int(($0.startHost * 1000).rounded()), endMs: Int(($0.endHost * 1000).rounded())) }
-            tap.finishCalibration(dots: shown, aspect: Double(tile.screenAspect)) { [weak self, weak tile, weak tap] fit in
+            tap.finishCalibration(dots: shown, aspect: Double(tile.screenAspect)) { [weak self, weak tile, weak tap] fit, capture in
                 MainActor.assumeIsolated {
                     // A newer calibration, or gaze turned off, makes this answer stale.
                     guard let self, let tile, let tap, self.liveGaze[device] === tap, tile.gaze == .fitting else { return }
                     self.gazeFits[device] = fit
+                    self.gazeCaptures[device] = fit == nil ? nil : capture
                     self.feedGaze(.fitted(errorPercent: fit?.errorPercent), tile)
                 }
             }
@@ -1224,6 +1234,7 @@ final class LabControlRoomModel: ObservableObject {
         }
         liveGaze[id] = tap
         gazeFits[id] = nil
+        gazeCaptures[id] = nil
         tile.gazeLost = false
         tile.gazePoint = nil
         router.setGaze(tap, device: id)
@@ -1243,7 +1254,7 @@ final class LabControlRoomModel: ObservableObject {
 
     private func dropGaze(_ id: String) {
         router.setGaze(nil, device: id)
-        liveGaze[id] = nil; gazeSeen[id] = nil; gazeFits[id] = nil; gazeRuns[id] = nil
+        liveGaze[id] = nil; gazeSeen[id] = nil; gazeFits[id] = nil; gazeCaptures[id] = nil; gazeRuns[id] = nil
     }
 
     /// Moves a tile's gaze on (`LabGazeFlow`), logs how it ended, and changes what the machine sends when that changes.
@@ -1353,8 +1364,11 @@ final class LabControlRoomModel: ObservableObject {
         // Gaze collected live during this take, for each calibrated machine.
         let gazeFiles = takeGaze.compactMap { id, samples -> (folderName: String, id: String, file: LabGazeRules.File)? in
             guard let name = folderNames[id], let fit = gazeFits[id], !samples.isEmpty else { return nil }
-            return (name, id, LabGazeRules.file(LabGazeResult(samples: samples.sorted { $0.t < $1.t }, calibrationErrorPercent: fit.errorPercent, calibrationFrames: fit.frames)))
+            let ordered = LabGazeAnalyzer.shifted(samples.sorted { $0.t < $1.t }, byMs: fit.delayMs)
+            let model = fit.method == .vision ? nil : LabGazeModelKind.allCases.first { $0.method == fit.method }?.modelName
+            return (name, id, LabGazeRules.file(ordered, calibration: fit, model: model))
         }
+        let captures = gazeCaptures.filter { recordedIDs.contains($0.key) }
         takeGaze = [:]; takeStartHostMs = nil
         let micFiles = Dictionary(uniqueKeysWithValues: tiles.filter { recordedIDs.contains($0.id) }
             .map { ($0.id, LabTakeFiles.micVoiceFile(device: $0.folderName)) })
@@ -1370,18 +1384,24 @@ final class LabControlRoomModel: ObservableObject {
             }
             clock.end()
             await LabSpeechAnalyzer.analyse(take: recorder.takeURL, micFiles: micFiles)
-            // Experimental: the gaze collected live (R44). A device calibrated during the take but with none collected is read
-            // from its camera file instead.
+            // Experimental: the gaze collected live (R44). The camera files are read again in the background afterwards
+            // (`LabGazeQueue`), so saving never waits for it.
             for g in gazeFiles { LabGazeAnalyzer.write(g.file, device: g.folderName, for: recorder.takeURL) }
             let contents = LabTakeLoader.load(takeName: taken, in: sessionFolder, deviceFolders: Array(folderNames.values))
-            var cameras: [String: (folderName: String, url: URL)] = [:]
-            for (id, name) in folderNames where !gazeFiles.contains(where: { $0.id == id }) { if let url = contents.devices.first(where: { $0.folderName == name })?.cameraFile { cameras[id] = (name, url) } }
-            await LabGazeAnalyzer.analyse(take: recorder.takeURL, cameraFiles: cameras, aspects: aspects)
+            let dotted = Set(LabEventStore.load(for: recorder.takeURL).filter { $0.kind == .gazeCalibration }.compactMap(\.device))
+            var jobs: [LabGazeJob] = []
+            for (id, name) in folderNames where captures[id] != nil || dotted.contains(id) {
+                guard let camera = contents.devices.first(where: { $0.folderName == name })?.cameraFile else { continue }
+                jobs.append(LabGazeJob(take: recorder.takeURL, device: id, folderName: name, camera: camera,
+                                       aspect: aspects[id] ?? 16.0 / 9, capture: captures[id]))
+            }
             await MainActor.run {
                 guard let self else { return }
                 self.state = .idle
                 self.stayAwake.end()
                 self.clock = nil; self.recorder = nil; self.recordedIDs = []
+                let live = Set(gazeFiles.map(\.id))
+                for job in jobs where self.gazeModelAfterTake() || !live.contains(job.device) { self.gazeQueue.enqueue(job) }
                 var line = "\(taken) saved: \(LabConsoleRules.clock(ms: Int(result.seconds * 1000)))"
                 if let first = result.notes.first { line += ". \(first)" }
                 self.notice = line

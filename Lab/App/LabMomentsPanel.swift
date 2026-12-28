@@ -11,6 +11,7 @@ struct LabWatchPanel: View {
     @ObservedObject var player: LabPlayerModel
     @Binding var tab: LabWatchTab
     @ObservedObject private var transcripts = LabTranscriptQueue.shared
+    @ObservedObject private var gazeQueue = LabGazeQueue.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -166,6 +167,39 @@ struct LabWatchPanel: View {
         }
     }
 
+    private var gazeBusy: Bool {
+        switch gazeQueue.state(for: player.takeURL) {
+        case .waiting, .running: return true
+        default: return false
+        }
+    }
+
+    /// The pass over the camera recording with the larger gaze model (R44), the way the transcript shows its own.
+    @ViewBuilder private var gazeProgress: some View {
+        switch gazeQueue.state(for: player.takeURL) {
+        case .idle: EmptyView()
+        case .failed(let why):
+            Label(why, systemImage: "exclamationmark.triangle")
+                .font(.lab(.small)).foregroundStyle(LabColor.amber).fixedSize(horizontal: false, vertical: true)
+        case .waiting: gazeRunning(value: nil)
+        case .running(let value): gazeRunning(value: value)
+        }
+    }
+
+    private func gazeRunning(value: Double?) -> some View {
+        let words = gazeQueue.isHeld ? "Gaze waits until the recording stops"
+            : value.map { "Reading gaze\u{2026} \(Int($0 * 100))%" } ?? "Gaze is waiting its turn"
+        return VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text(words).font(.lab(.small, .semibold)).monospacedDigit()
+                Spacer(minLength: 8)
+                Button("Cancel") { gazeQueue.cancel(take: player.takeURL) }.buttonStyle(.labPill(.white, .mini))
+                    .help("Stops reading gaze from this take. What is there now stays.")
+            }
+            if let value { ProgressView(value: value).controlSize(.small) }
+        }
+    }
+
     private var momentsEmpty: some View {
         let nothing = player.deviceItems.isEmpty
         let words = nothing ? "Clicks, talk, notes, tags and lost contact show up here."
@@ -185,6 +219,7 @@ struct LabWatchPanel: View {
                     Text(mode.title)
                 }
                 .fullWidth()
+                gazeProgress
                 if player.heatMode == .off {
                     Text("Live builds the map as the video plays. Whole take shows everything at once. Both are drawn over the video.")
                         .font(.lab(.small)).foregroundStyle(LabColor.muted).fixedSize(horizontal: false, vertical: true)
@@ -203,7 +238,8 @@ struct LabWatchPanel: View {
                             .fullWidth()
                     }
                     if player.heatSource.isExperimental { ExperimentalTag() }
-                    if let why = player.heatNoData {
+                    // While the recording is still being read, "no gaze" would not be true.
+                    if let why = player.heatNoData, !(player.heatSource == .gaze && gazeBusy) {
                         Label(why, systemImage: "exclamationmark.triangle")
                             .font(.lab(.small)).foregroundStyle(LabColor.amber).fixedSize(horizontal: false, vertical: true)
                     } else if player.heatData != nil {
@@ -222,6 +258,7 @@ struct LabWatchPanel: View {
                 }
                 LabScreenStrip(player: player)
             }
+            .onReceive(gazeQueue.$written.dropFirst()) { _ in player.reloadGaze() }
             .padding(16).frame(maxWidth: .infinity, alignment: .leading)
         }
     }

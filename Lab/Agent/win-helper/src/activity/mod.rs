@@ -43,10 +43,14 @@ pub trait Screen {
     /// The window in front, without asking whose.
     fn front_window(&mut self) -> u64;
     fn under(&mut self, x: i32, y: i32) -> Option<Hit>;
-    /// The element at the point, then its parents (up to `rules::CLIMB`).
+    /// The element at the point, then its parents (up to `rules::CLIMB`; up to `rules::MENU_DEPTH` from a menu item).
     fn elements(&mut self, x: i32, y: i32) -> Vec<Node>;
     /// The name of one of the elements last returned.
     fn name(&mut self, index: usize) -> Option<String>;
+    /// Whether that tab has a button of its own inside it (to close it). Not knowing is yes.
+    fn closable(&mut self, index: usize) -> bool;
+    /// The titles of all windows of the program that owns this one. Only compared with, never sent.
+    fn titles(&mut self, window: u64) -> Vec<String>;
     /// The captured display.
     fn display(&mut self) -> Area;
 }
@@ -202,10 +206,28 @@ fn element_at(click: Click, screen: &mut dyn Screen) -> Option<Value> {
     let hit = screen.under(click.x, click.y).filter(|h| !h.skip)?;
     let chain = screen.elements(click.x, click.y);
     let index = rules::choose(&chain, click.x, click.y)?;
-    let name = if rules::wants_name(&chain[index], &hit.class) { screen.name(index) } else { None };
-    let event = rules::element(click.t, &hit.app, &chain[index], name.as_deref(), &hit.class, &hit.title, click.x, click.y, screen.display())?;
+    let words = words(&hit, &chain, index, screen);
+    let event = rules::element(click.t, &hit.app, &chain[index], &words, &hit.class, click.x, click.y, screen.display())?;
     let (front, under) = (screen.front_window(), screen.under(click.x, click.y)?.window);
     (rules::still_there(click.front, front, hit.window, under) && click.at.elapsed().as_millis() <= rules::ELEMENT_LIMIT_MS).then_some(event)
+}
+
+/// The names around element `index`, read only when its own may be sent.
+fn words(hit: &Hit, chain: &[Node], index: usize, screen: &mut dyn Screen) -> rules::Words {
+    let node = &chain[index];
+    if !rules::wants_name(node, &hit.class) {
+        return rules::Words::default();
+    }
+    let role = rules::role(node.control_type);
+    let name = screen.name(index);
+    let menus = if role == "menuitem" { rules::menus_above(chain, index).into_iter().map(|i| screen.name(i)).collect() } else { Some(Vec::new()) };
+    let mut titles = vec![hit.title.clone()];
+    // A menu is a window without a title, and a menu item or a tab may be named after another window.
+    if hit.title.is_empty() || matches!(role, "menuitem" | "tab") {
+        titles.extend(screen.titles(hit.window));
+    }
+    let closable = role == "tab" && screen.closable(index);
+    rules::Words { name, menus, titles, closable }
 }
 
 fn look(activity: Activity, mut screen: Box<dyn Screen>) {
@@ -264,6 +286,12 @@ pub mod synthetic {
         fn name(&mut self, _: usize) -> Option<String> {
             None
         }
+        fn closable(&mut self, _: usize) -> bool {
+            false
+        }
+        fn titles(&mut self, _: u64) -> Vec<String> {
+            Vec::new()
+        }
         fn display(&mut self) -> Area {
             Area { left: 0, top: 0, width: 0, height: 0 }
         }
@@ -289,6 +317,12 @@ pub mod synthetic {
         fn name(&mut self, _: usize) -> Option<String> {
             Some("Go".into())
         }
+        fn closable(&mut self, _: usize) -> bool {
+            false
+        }
+        fn titles(&mut self, _: u64) -> Vec<String> {
+            vec!["A title".into()]
+        }
         fn display(&mut self) -> Area {
             Area { left: 0, top: 0, width: 1000, height: 500 }
         }
@@ -301,6 +335,51 @@ mod tests {
 
     fn click(x: i32, front: u64) -> Click {
         Click { x, y: 10, t: 5, front, at: Instant::now(), session: 1 }
+    }
+
+    /// One element of a control type under a menu, in a program whose other window may be titled after it.
+    struct Named(i32, &'static str);
+
+    impl Screen for Named {
+        fn front(&mut self) -> Option<(u64, App)> {
+            synthetic::OneButton.front()
+        }
+        fn front_window(&mut self) -> u64 {
+            1
+        }
+        fn under(&mut self, x: i32, y: i32) -> Option<Hit> {
+            synthetic::OneButton.under(x, y)
+        }
+        fn elements(&mut self, _: i32, _: i32) -> Vec<Node> {
+            let node = |control_type| Node { control_type, password: false, enabled: true, invokable: true, rect: (0, 0, 500, 500) };
+            vec![node(self.0), node(50009)]
+        }
+        fn name(&mut self, index: usize) -> Option<String> {
+            Some(if index == 0 { "Page" } else { self.1 }.into())
+        }
+        fn closable(&mut self, _: usize) -> bool {
+            self.1 == "closable"
+        }
+        fn titles(&mut self, _: u64) -> Vec<String> {
+            vec![if self.1 == "titled" { "Page - Browser".into() } else { String::new() }]
+        }
+        fn display(&mut self) -> Area {
+            synthetic::OneButton.display()
+        }
+    }
+
+    #[test]
+    fn menus_close_buttons_and_every_window_title_are_looked_at() {
+        let said = |control_type, around| {
+            let e = element_at(click(10, 1), &mut Named(control_type, around)).unwrap();
+            (e["name"].as_str().unwrap().to_string(), e["ctx"].as_str().unwrap().to_string())
+        };
+        assert_eq!(said(50011, "Edit"), ("Page".into(), "Edit".into()));
+        assert_eq!(said(50011, "History"), (String::new(), "History".into()));
+        assert_eq!(said(50011, "titled").0, "");
+        assert_eq!(said(50019, "plain").0, "Page");
+        assert_eq!(said(50019, "closable").0, "");
+        assert_eq!(said(50019, "titled").0, "");
     }
 
     #[test]

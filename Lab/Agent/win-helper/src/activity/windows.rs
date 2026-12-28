@@ -11,16 +11,16 @@ use windows::Win32::Foundation::{HWND, LPARAM, POINT};
 use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED};
 use windows::Win32::UI::Accessibility::{
     CUIAutomation8, IUIAutomation, IUIAutomation2, IUIAutomationCacheRequest, IUIAutomationElement, IUIAutomationTreeWalker, SetWinEventHook,
-    UIA_BoundingRectanglePropertyId, UIA_ControlTypePropertyId, UIA_IsEnabledPropertyId, UIA_IsExpandCollapsePatternAvailablePropertyId,
+    UIA_BoundingRectanglePropertyId, UIA_ButtonControlTypeId, UIA_ControlTypePropertyId, UIA_IsEnabledPropertyId, UIA_IsExpandCollapsePatternAvailablePropertyId,
     UIA_IsInvokePatternAvailablePropertyId, UIA_IsPasswordPropertyId, UIA_IsSelectionItemPatternAvailablePropertyId,
     UIA_IsTogglePatternAvailablePropertyId, UIA_PROPERTY_ID, HWINEVENTHOOK,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    DispatchMessageW, EnumChildWindows, GetAncestor, GetClassNameW, GetForegroundWindow, GetMessageW, GetWindowTextW,
+    DispatchMessageW, EnumChildWindows, EnumWindows, GetAncestor, GetClassNameW, GetForegroundWindow, GetMessageW, GetWindowTextW,
     GetWindowThreadProcessId, TranslateMessage, WindowFromPoint, EVENT_SYSTEM_FOREGROUND, GA_ROOT, MSG, WINEVENT_OUTOFCONTEXT,
 };
 
-use super::rules::{App, Node, CLIMB, ELEMENT_LIMIT_MS};
+use super::rules::{App, Node, CLIMB, ELEMENT_LIMIT_MS, MENU_DEPTH};
 use super::{Activity, Hit, Screen};
 use crate::input::inject::Area;
 use crate::system::commands::bundle_id_from;
@@ -94,6 +94,26 @@ unsafe extern "system" fn child(window: HWND, data: LPARAM) -> BOOL {
     if pid != 0 && pid != other.host {
         other.found = pid;
         return false.into();
+    }
+    true.into()
+}
+
+struct Titles {
+    pid: u32,
+    found: Vec<String>,
+}
+
+fn caption(window: HWND) -> String {
+    let mut title = [0u16; 512];
+    // SAFETY: the buffer's length is passed with it. For another process's window this reads the caption Windows keeps.
+    let length = unsafe { GetWindowTextW(window, &mut title) }.max(0) as usize;
+    String::from_utf16_lossy(&title[..length])
+}
+
+unsafe extern "system" fn titled(window: HWND, data: LPARAM) -> BOOL {
+    let titles = &mut *(data.0 as *mut Titles);
+    if process_of(window) == titles.pid {
+        titles.found.push(caption(window));
     }
     true.into()
 }
@@ -209,19 +229,17 @@ impl Screen for WindowsScreen {
 
     fn under(&mut self, x: i32, y: i32) -> Option<Hit> {
         // SAFETY: window queries; the buffers' lengths are passed with them.
-        let (window, class, title) = unsafe {
+        let (window, class) = unsafe {
             let at = WindowFromPoint(POINT { x, y });
             if at.is_invalid() {
                 return None;
             }
             let window = GetAncestor(at, GA_ROOT);
             let mut class = [0u16; 128];
-            let mut title = [0u16; 512];
             let c = GetClassNameW(window, &mut class).max(0) as usize;
-            // For another process's window this reads the caption Windows keeps; no message is sent to the app.
-            let t = GetWindowTextW(window, &mut title).max(0) as usize;
-            (window, String::from_utf16_lossy(&class[..c]), String::from_utf16_lossy(&title[..t]))
+            (window, String::from_utf16_lossy(&class[..c]))
         };
+        let title = caption(window);
         let (pid, path) = owner(window)?;
         let skip = pid == std::process::id() || crate::web::windows::owns(process_of(window));
         Some(Hit { window: window.0 as u64, skip, class, title, app: self.app(&path) })
@@ -241,7 +259,8 @@ impl Screen for WindowsScreen {
             let Some(read) = node(&current) else { break };
             chain.push(read);
             self.found.push(current.clone());
-            if chain.len() > CLIMB || started.elapsed().as_millis() > ELEMENT_LIMIT_MS {
+            let in_menu = chain.iter().any(|n| n.control_type == 50011);
+            if chain.len() > if in_menu { MENU_DEPTH } else { CLIMB } || started.elapsed().as_millis() > ELEMENT_LIMIT_MS {
                 break;
             }
             element = unsafe { automation.parents.GetParentElementBuildCache(&current, &automation.cache) }.ok();
@@ -252,6 +271,35 @@ impl Screen for WindowsScreen {
     fn name(&mut self, index: usize) -> Option<String> {
         // SAFETY: an element from the last `elements`.
         unsafe { self.found.get(index)?.CurrentName() }.ok().map(|n| n.to_string())
+    }
+
+    fn closable(&mut self, index: usize) -> bool {
+        let (Some(automation), Some(tab)) = (&self.automation, self.found.get(index)) else { return true };
+        let Some(outer) = node(tab).map(|n| n.rect) else { return true };
+        // SAFETY: live UI Automation objects on the thread that made them.
+        let mut next = unsafe { automation.parents.GetFirstChildElementBuildCache(tab, &automation.cache) };
+        for _ in 0..8 {
+            let child = match next {
+                Ok(child) => child,
+                // No (more) children comes as an "error" that is a success.
+                Err(e) => return e.code().is_err(),
+            };
+            let Some(read) = node(&child) else { return true };
+            let (l, t, r, b) = read.rect;
+            // Only one inside the tab itself: some frameworks put the page's contents below the tab too.
+            if read.control_type == UIA_ButtonControlTypeId.0 && l >= outer.0 && t >= outer.1 && r <= outer.2 && b <= outer.3 && r > l {
+                return true;
+            }
+            next = unsafe { automation.parents.GetNextSiblingElementBuildCache(&child, &automation.cache) };
+        }
+        false
+    }
+
+    fn titles(&mut self, window: u64) -> Vec<String> {
+        let mut titles = Titles { pid: process_of(HWND(window as *mut std::ffi::c_void)), found: Vec::new() };
+        // SAFETY: the callback only runs during this call, with this value.
+        let _ = unsafe { EnumWindows(Some(titled), LPARAM(&mut titles as *mut Titles as isize)) };
+        titles.found
     }
 
     fn display(&mut self) -> Area {

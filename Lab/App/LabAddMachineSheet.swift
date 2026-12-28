@@ -20,34 +20,35 @@ struct LabAddMachineSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("Add a machine").font(.system(size: 20, weight: .heavy)).tracking(-0.3).accessibilityAddTraits(.isHeader)
-            Text(system.intro).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Text("Add a machine").labHeading(.sheet).accessibilityAddTraits(.isHeader)
+            Text(system.intro).foregroundStyle(LabColor.muted).fixedSize(horizontal: false, vertical: true)
             LabInstallSwitch(system: $system)
             eyebrow("01 \u{00B7} \(system.runTitle)")
             LabMonoField(text: system.command, copyHelp: "Copy the \(system == .windows ? "Windows" : "Mac") install command")
             if let note = system.note {
-                Text(note).font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Text(note).font(.lab(.small)).foregroundStyle(LabColor.muted).fixedSize(horizontal: false, vertical: true)
             }
             eyebrow("02 \u{00B7} Nearby machines")
             // Four rows fit; a room full of new laptops scrolls.
             if hub.pairable.count > 4 {
-                ScrollView { VStack(spacing: 8) { nearby } }.frame(height: 232)
+                ScrollView { VStack(spacing: 8) { nearby } }.frame(height: 264)
             } else {
                 nearby
             }
             HStack(spacing: 8) {
                 ProgressView().controlSize(.small)
-                Text("Looking on this network\u{2026}").font(.system(size: 12)).foregroundStyle(.secondary)
+                Text("Looking on this network\u{2026}").font(.lab(.small)).foregroundStyle(LabColor.muted)
             }
             HStack {
                 Link(destination: LabSetupGuide.instructions) {
-                    Text("Open the instructions page \u{2197}").font(.callout).foregroundStyle(Brand.link)
+                    Text("Open the instructions page \u{2197}").labLink(.small)
                 }
                 Spacer()
-                Button("Done", action: done).buttonStyle(.borderedProminent).tint(Brand.buttonFill).keyboardShortcut(.defaultAction)
+                Button("Done", action: done).buttonStyle(.labPill(.main)).keyboardShortcut(.defaultAction)
             }
         }
-        .padding(22).frame(width: 560)
+        .padding(28).frame(width: 560)
+        .labPopover()
         .onAppear { hub.devicesOpened() }
         .sheet(item: $pairing) { device in LabPairSheet(hub: hub, device: device) { pairing = nil } }
     }
@@ -55,24 +56,24 @@ struct LabAddMachineSheet: View {
     private var nearby: some View {
         ForEach(hub.pairable) { device in
             HStack(spacing: 12) {
-                Image(systemName: "laptopcomputer").font(.system(size: 17)).foregroundStyle(.secondary).frame(width: 26)
+                Image(systemName: "laptopcomputer").labIcon(18, .regular).foregroundStyle(LabColor.muted).frame(width: 26)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(device.name).font(.system(size: 13, weight: .semibold))
-                    Text(LabDeviceRules.nearbyDetail(settingUp: device.settingUp)).font(.system(size: 11))
-                        .foregroundStyle(device.settingUp ? AnyShapeStyle(Color.labAmberText) : AnyShapeStyle(.secondary))
+                    Text(device.name).font(.lab(.body, .semibold)).lineLimit(1)
+                    Text(LabDeviceRules.nearbyDetail(settingUp: device.settingUp)).font(.lab(.caption))
+                        .foregroundStyle(device.settingUp ? LabColor.amber : LabColor.muted)
                 }
                 Spacer(minLength: 8)
-                Button("Pair") { pairing = device }.buttonStyle(.borderedProminent).tint(Brand.buttonFill)
+                Button("Pair") { pairing = device }.buttonStyle(.labPill(.main, .small))
                     .accessibilityLabel("Pair \(device.name)")
                     .accessibilityHint("Shows a code on that laptop's screen to type here")
             }
             .padding(.leading, 14).padding(.trailing, 10).padding(.vertical, 9)
-            .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .labCard(corner: LabRadius.field)
             .accessibilityElement(children: .contain)
         }
     }
 
     private func eyebrow(_ text: String) -> some View {
-        Text(text.uppercased()).font(.system(size: 11, weight: .semibold, design: .monospaced)).tracking(0.88).foregroundStyle(Brand.text)
+        Text(text).font(.lab(.small, .semibold))
     }
 }

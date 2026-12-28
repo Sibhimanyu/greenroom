@@ -15,8 +15,9 @@ struct LabWatchPanel: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            GreenroomUnderlineTabs("Panel", selection: $tab, options: LabWatchTab.allCases) { Text($0.rawValue) }
-                .padding(.horizontal, 16).padding(.top, 12)
+            LabSegmented("Panel", selection: $tab, options: LabWatchTab.allCases, size: .small, track: LabColor.quietDeep) { Text($0.rawValue) }
+                .fullWidth()
+                .padding(.horizontal, 16).padding(.top, 18).padding(.bottom, 4)
             switch tab {
             case .moments: moments
             case .transcript: LabTranscriptPanel(player: player)
@@ -36,7 +37,7 @@ struct LabWatchPanel: View {
                     chips
                     if player.deviceItems.contains(where: { $0.mark != nil }) { tagChips }
                     HStack {
-                        Text(countWords).font(.system(size: 11)).foregroundStyle(.secondary)
+                        Text(countWords).font(.lab(.caption)).foregroundStyle(LabColor.muted)
                         Spacer()
                         typesMenu
                     }
@@ -45,9 +46,10 @@ struct LabWatchPanel: View {
             }
             momentRows
             if !player.deviceItems.isEmpty {
-                Divider()
+                Rectangle().fill(LabColor.line).frame(height: 1).padding(.horizontal, 16)
                 Text("\u{2190} \u{2192} jump between moments \u{00B7} J K L skip and play")
-                    .font(.system(size: 11)).foregroundStyle(.secondary).padding(.vertical, 8)
+                    .font(.lab(.caption)).foregroundStyle(LabColor.muted).padding(.top, 8).padding(.bottom, 14).padding(.horizontal, 12)
+                    .multilineTextAlignment(.center)
             }
         }
     }
@@ -57,7 +59,7 @@ struct LabWatchPanel: View {
     }
 
     private var chips: some View {
-        LabFlowRow(spacing: 4) {
+        LabFlowRow(spacing: 6) {
             chip("All", group: nil)
             ForEach([LabMomentGroup.note, .trouble, .control, .talk, .problem], id: \.self) { g in
                 if player.deviceItems.contains(where: { $0.matches(g) }) { chip(g.title, group: g) }
@@ -71,13 +73,14 @@ struct LabWatchPanel: View {
         let count = group.map { g in player.deviceItems.filter { $0.matches(g) }.count }
         return Button { player.focus = on ? nil : group } label: {
             HStack(spacing: 4) {
-                if group == .tag { Image(systemName: "tag.fill").font(.system(size: 8)).foregroundStyle(.secondary) }
-                else if group == .trouble { Circle().strokeBorder(Color.primary.opacity(0.65), lineWidth: 1).frame(width: 7, height: 7) }
-                else if let group { Circle().fill(group.color).frame(width: 6, height: 6) }
-                Text(title).font(.system(size: 11, weight: on ? .semibold : .medium)).lineLimit(1).fixedSize()
+                if group == .tag { Image(systemName: "tag.fill").labIcon(9).foregroundStyle(on ? LabColor.onAct : LabColor.muted) }
+                else if group == .trouble { Circle().strokeBorder(on ? LabColor.onAct : LabColor.ink.opacity(0.65), lineWidth: 1).frame(width: 8, height: 8) }
+                else if let group { Circle().fill(on ? LabColor.onAct : group.color).frame(width: 7, height: 7) }
+                Text(title).font(.lab(.caption, .semibold)).lineLimit(1).fixedSize()
             }
-            .padding(.horizontal, 8).frame(height: 22)
-            .background(Capsule().fill(Color.primary.opacity(on ? 0.20 : 0.05)))
+            .foregroundStyle(on ? LabColor.onAct : LabColor.ink)
+            .padding(.horizontal, 11).frame(height: 28)
+            .background(Capsule().fill(on ? LabColor.act : LabColor.surface))
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
@@ -89,20 +92,20 @@ struct LabWatchPanel: View {
     private var tagChips: some View {
         let marks = player.deviceItems.compactMap(\.mark)
         let present = LabTag.allCases.compactMap { tag in marks.last { $0.tag == tag } }
-        return LabFlowRow(spacing: 4) {
+        return LabFlowRow(spacing: 6) {
             chip(LabMomentGroup.tag.title, group: .tag)
             ForEach(player.focus == .tag ? present : [], id: \.tag) { mark in
                 let on = player.tagFocus == mark.tag
                 let count = marks.filter { $0.tag == mark.tag }.count
                 Button { player.tagFocus = on ? nil : mark.tag } label: {
                     HStack(spacing: 4) {
-                        Image(systemName: mark.tag.symbol).font(.system(size: 10)).foregroundStyle(mark.tag.color)
-                        Text(mark.name).font(.system(size: 11, weight: on ? .semibold : .medium)).lineLimit(1)
-                        Text("\(count)").font(.system(size: 11)).monospacedDigit().foregroundStyle(.secondary)
+                        Image(systemName: mark.tag.symbol).labIcon(11).foregroundStyle(on ? LabColor.onAct : mark.tag.color)
+                        Text(mark.name).font(.lab(.caption, .semibold)).lineLimit(1)
+                        Text("\(count)").font(.lab(.caption)).monospacedDigit().foregroundStyle(on ? LabColor.onAct : LabColor.muted)
                     }
-                    .padding(.horizontal, 8).frame(height: 22)
-                    .background(Capsule().fill(Color.primary.opacity(on ? 0.20 : 0)))
-                    .overlay(Capsule().strokeBorder(Color.primary.opacity(on ? 0 : 0.14), lineWidth: 1))
+                    .foregroundStyle(on ? LabColor.onAct : LabColor.ink)
+                    .padding(.horizontal, 11).frame(height: 28)
+                    .background(Capsule().fill(on ? LabColor.act : LabColor.surface))
                     .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
@@ -125,7 +128,7 @@ struct LabWatchPanel: View {
                 Image(systemName: "line.3.horizontal.decrease.circle")
                 Text(player.hiddenCategories.isEmpty ? "All types" : "\(player.hiddenCategories.count) types hidden")
             }
-            .font(.system(size: 11)).foregroundStyle(.secondary).contentShape(Rectangle())
+            .font(.lab(.caption, .semibold)).foregroundStyle(LabColor.ink2).contentShape(Rectangle())
         }
         .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().accessibilityLabel("Filter moments by type")
     }
@@ -146,7 +149,7 @@ struct LabWatchPanel: View {
                             .id(item.id)
                     }
                     if !said.isEmpty {
-                        Text("In the transcript").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
+                        Text("In the transcript").font(.lab(.caption, .semibold)).foregroundStyle(LabColor.muted)
                             .padding(.horizontal, 8).padding(.top, 12).padding(.bottom, 4)
                         ForEach(Array(said.enumerated()), id: \.offset) { _, line in
                             LabTranscriptRow(player: player, line: line, current: false)
@@ -169,7 +172,7 @@ struct LabWatchPanel: View {
             : player.search.isEmpty ? "No moment of this kind for this tester." : "No moment matches \u{201C}\(player.search)\u{201D}."
         return VStack(spacing: 8) {
             LabPanelEmpty(symbol: nothing ? "clock" : "magnifyingglass", title: nothing ? "Nothing was logged" : "Nothing to show", words: words)
-            if !nothing { Button("Show all moments") { player.clearFilters() }.controlSize(.small) }
+            if !nothing { Button("Show all moments") { player.clearFilters() }.buttonStyle(.labPill(.white, .small)) }
         }
     }
 
@@ -178,31 +181,42 @@ struct LabWatchPanel: View {
     private var heatmaps: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                GreenroomSegmented("Heatmap", selection: $player.heatMode, options: LabPlayerHeatMode.allCases) { mode in
+                LabSegmented("Heatmap", selection: $player.heatMode, options: LabPlayerHeatMode.allCases, size: .small, track: LabColor.quietDeep) { mode in
                     Text(mode.title)
                 }
+                .fullWidth()
                 if player.heatMode == .off {
                     Text("Live builds the map as the video plays. Whole take shows everything at once. Both are drawn over the video.")
-                        .font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        .font(.lab(.small)).foregroundStyle(LabColor.muted).fixedSize(horizontal: false, vertical: true)
                 } else {
-                    GreenroomSegmented("Show", selection: $player.heatSource, options: [LabHeatmapMode.clicks, .pointer, .gaze]) { Text($0.title) }
+                    HStack(spacing: 8) {
+                        ForEach([LabHeatmapMode.clicks, .pointer, .gaze], id: \.self) { source in
+                            Button(source.title) { player.heatSource = source }
+                                .buttonStyle(.labPill(player.heatSource == source ? .main : .white, .small))
+                                .accessibilityAddTraits(player.heatSource == source ? .isSelected : [])
+                        }
+                    }
+                    .accessibilityElement(children: .contain)
+                    .accessibilityLabel("Show")
                     if player.screenFile != nil {
-                        GreenroomSegmented("Screens", selection: $player.heatScope, options: LabHeatScope.allCases) { Text($0.title) }
+                        LabSegmented("Screens", selection: $player.heatScope, options: LabHeatScope.allCases, size: .small, track: LabColor.quietDeep) { Text($0.title) }
+                            .fullWidth()
                     }
                     if player.heatSource.isExperimental { ExperimentalTag() }
                     if let why = player.heatNoData {
                         Label(why, systemImage: "exclamationmark.triangle")
-                            .font(.system(size: 12)).foregroundStyle(Color.labAmberText).fixedSize(horizontal: false, vertical: true)
+                            .font(.lab(.small)).foregroundStyle(LabColor.amber).fixedSize(horizontal: false, vertical: true)
                     } else if player.heatData != nil {
-                        Text(player.heatBadge).font(.system(size: 12)).monospacedDigit().foregroundStyle(.secondary)
+                        Text(player.heatBadge).font(.lab(.small)).monospacedDigit().foregroundStyle(LabColor.muted)
                     }
                     if let note = player.gazeNote, player.heatNoData == nil {
                         Label(note.text, systemImage: note.isWarning ? "exclamationmark.triangle" : "info.circle")
-                            .font(.system(size: 12)).foregroundStyle(note.isWarning ? Color.labAmberText : Color.secondary)
+                            .font(.lab(.small)).foregroundStyle(note.isWarning ? LabColor.amber : LabColor.muted)
                             .fixedSize(horizontal: false, vertical: true)
                     }
-                    if let error = player.heatmapError { Text(error).font(.system(size: 12)).foregroundStyle(Color.labAmberText) }
+                    if let error = player.heatmapError { Text(error).font(.lab(.small)).foregroundStyle(LabColor.amber) }
                     Button("Export PNG\u{2026}") { player.exportHeatmap() }
+                        .buttonStyle(.labPill(.white, .small))
                         .unavailable(because: player.canExportHeatmap ? nil : "There is no map to save yet.")
                         .help(player.heatSource.isExperimental ? "Saves the picture with \"Experimental\" in its name and caption" : "Saves the picture as a PNG")
                 }
@@ -246,9 +260,9 @@ struct LabPanelEmpty: View {
 
     var body: some View {
         VStack(spacing: 6) {
-            Image(systemName: symbol).font(.system(size: 22)).foregroundStyle(.tertiary)
-            Text(title).font(.system(size: 13, weight: .bold))
-            Text(words).font(.system(size: 12)).foregroundStyle(.secondary).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+            Image(systemName: symbol).labIcon(24, .regular).foregroundStyle(LabColor.muted)
+            Text(title).font(.lab(.heading, .semibold))
+            Text(words).font(.lab(.small)).foregroundStyle(LabColor.muted).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity).padding(.horizontal, 16).padding(.top, 32)
     }
@@ -267,26 +281,26 @@ private struct LabMomentRow: View {
     var body: some View {
         Button(action: jump) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(ChatLogRules.clock(ms: item.ms)).font(.system(size: 11, design: .monospaced)).foregroundStyle(.secondary).frame(width: 40, alignment: .leading)
-                Image(systemName: item.symbol).font(.system(size: 11, weight: .semibold)).foregroundStyle(item.color).frame(width: 16)
+                Text(ChatLogRules.clock(ms: item.ms)).font(.lab(.caption)).monospacedDigit().foregroundStyle(LabColor.muted).frame(width: 40, alignment: .leading)
+                Image(systemName: item.symbol).labIcon(12, .semibold).foregroundStyle(item.color).frame(width: 16)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(item.text).font(.system(size: 12, weight: item.isNote ? .semibold : .regular)).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
-                    if suggested { Text("Suggested").font(.system(size: 10, weight: .medium)).foregroundStyle(.secondary) }
+                    Text(item.text).font(.lab(.small, item.isNote ? .semibold : .regular)).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                    if suggested { Text("Suggested").font(.lab(.caption)).foregroundStyle(LabColor.muted) }
                 }
                 Spacer(minLength: 0)
             }
-            .padding(.leading, 8).padding(.trailing, 28).padding(.vertical, 6)
-            .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color.primary.opacity(current ? 0.10 : hovering ? 0.05 : 0)))
+            .padding(.leading, 10).padding(.trailing, 30).padding(.vertical, 8)
+            .background(RoundedRectangle(cornerRadius: LabRadius.note, style: .continuous).fill(LabColor.surface.opacity(current ? 1 : hovering ? 0.6 : 0)))
             .overlay(alignment: .leading) {
-                if current { Capsule().fill(Brand.green).frame(width: 3).padding(.vertical, 4) }
+                if current { Capsule().fill(LabColor.live).frame(width: 3).padding(.vertical, 8) }
             }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .overlay(alignment: .trailing) {
             if hovering {
-                Button(action: clip) { Image(systemName: "scissors").font(.system(size: 11)).frame(width: 24, height: 24).contentShape(Rectangle()) }
-                    .buttonStyle(.plain).unavailable(because: clipWhy).help(clipWhy ?? "Save a clip of this moment").accessibilityLabel("Save a clip")
+                Button(action: clip) { Image(systemName: "scissors").labIcon(12) }
+                    .buttonStyle(.labPill(.quiet, .mini, round: true)).padding(.trailing, 4).unavailable(because: clipWhy).help(clipWhy ?? "Save a clip of this moment").accessibilityLabel("Save a clip")
             }
         }
         .onHover { hovering = $0 }

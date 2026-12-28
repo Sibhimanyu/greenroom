@@ -9,7 +9,7 @@ struct LabSpeakingBars: View {
     let speaking: Bool
     let reduceMotion: Bool
     /// White on a filled control.
-    var color = Brand.green
+    var color = LabColor.live
 
     var body: some View {
         if speaking {

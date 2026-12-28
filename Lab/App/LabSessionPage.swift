@@ -3,7 +3,7 @@
 //
 //  One session, as the watch page (docs/specs/lab-ux.md, "The session page"; docs/specs/lab.md R30): the newest take plays
 //  in `LabWatchView` (switcher, picture, transport, timeline, panel). A session with several takes gets a take menu in the
-//  toolbar. The toolbar also searches the moments, renames the session or take, shows it in Finder, exports (report, zip, log or a
+//  top bar. The top bar also searches the moments, renames the session or take, shows it in Finder, exports (report, zip, log or a
 //  clip) and deletes (to the Trash, with Undo on the Sessions page). A session with no take says so.
 //
 import AppKit
@@ -24,54 +24,13 @@ struct LabSessionPage: View {
     @State private var renaming: Renaming?
     @State private var typedName = ""
 
-    private enum Renaming { case session, take }
+    private enum Renaming: String, Identifiable { case session, take; var id: String { rawValue } }
 
     var body: some View {
-        Group {
+        VStack(spacing: 0) {
+            topBar
             if let player { LabWatchView(player: player, tab: $tab, back: close) }
             else { empty }
-        }
-        .toolbar {
-            ToolbarItem(placement: .navigation) {
-                Button(action: close) { Label("Sessions", systemImage: "chevron.left") }
-                    .keyboardShortcut(LabShortcuts.backToSessions.keyboard)
-                    .help("Back to all sessions (Esc)").accessibilityLabel("Back to Sessions")
-            }
-            if takes.count > 1 {
-                ToolbarItem(placement: .primaryAction) {
-                    Menu {
-                        ForEach(takes, id: \.self) { name in
-                            Button { take = name } label: { if name == take { Label(takeTitle(name), systemImage: "checkmark") } else { Text(takeTitle(name)) } }
-                        }
-                    } label: { Label(take.map(takeTitle) ?? "Take", systemImage: "film.stack").labelStyle(.titleAndIcon) }
-                        .help("Which take to watch").accessibilityLabel("Take")
-                }
-            }
-            if writingReport {
-                ToolbarItem(placement: .primaryAction) {
-                    ProgressView().controlSize(.small).help("Writing the report").accessibilityLabel("Writing the report")
-                }
-            }
-            ToolbarItemGroup(placement: .primaryAction) {
-                Menu {
-                    Button("Rename Session\u{2026}") { typedName = session.title; renaming = .session }
-                    Button("Rename Take\u{2026}") { typedName = take.map(takeTitle) ?? ""; renaming = .take }.disabled(take == nil)
-                } label: { Label("Rename", systemImage: "pencil") }
-                    .help("Rename the session or this take")
-                Button { model.showInFinder(session) } label: { Label("Show in Finder", systemImage: "folder") }.help("Show in Finder")
-                Menu {
-                    Button("Clip of This Moment\u{2026}") { player.map { $0.saveClip(aroundMs: $0.currentMs) } }.disabled(player?.clipBlockReason != nil || player == nil)
-                    Button("Event Log (CSV or JSON)\u{2026}") { exportLog() }
-                    Button("Whole Session (zip)\u{2026}") { export() }
-                    Divider()
-                    Button("Report\u{2026}") { exportReport() }.disabled(writingReport)
-                } label: { Label("Export", systemImage: "square.and.arrow.up") }
-                    .help("Save a report, a clip, the log or the whole session")
-                Button { player?.player.pause(); model.trash(session) } label: { Label("Delete", systemImage: "trash") }
-                    .help("Move this session to the Trash. You can undo it.")
-            }
-            if #available(macOS 26, *) { ToolbarSpacer(.fixed, placement: .primaryAction) }
-            ToolbarItem(placement: .primaryAction) { LabToolbarSearch(text: $query, prompt: "Search moments and words", label: "Search moments and words") }
         }
         .onChange(of: query) { _, new in
             player?.search = new
@@ -81,13 +40,68 @@ struct LabSessionPage: View {
         .onAppear(perform: reload)
         .onChange(of: take) { _, _ in if model.previewPlayer == nil { openTake() } }
         .onDisappear { player?.player.pause(); player?.screens.close() }
-        .alert("Export", isPresented: Binding(get: { exportMessage != nil }, set: { if !$0 { exportMessage = nil } })) {
-            Button("OK") { exportMessage = nil }
-        } message: { Text(exportMessage ?? "") }
-        .alert(renaming == .take ? "Rename take" : "Rename session", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
-            TextField("Name", text: $typedName)
-            Button("Rename", action: rename)
-            Button("Cancel", role: .cancel) { renaming = nil }
+        .sheet(isPresented: Binding(get: { exportMessage != nil }, set: { if !$0 { exportMessage = nil } })) {
+            LabMessageDialog(title: "Export", message: exportMessage ?? "") { exportMessage = nil }
+        }
+        .sheet(item: $renaming) { which in
+            LabDialog(title: which == .take ? "Rename take" : "Rename session") {
+                TextField("Name", text: $typedName).textFieldStyle(.lab(height: 44)).onSubmit(rename).accessibilityLabel("Name")
+            } buttons: {
+                Spacer()
+                Button("Cancel") { renaming = nil }.buttonStyle(.labPill()).keyboardShortcut(.cancelAction)
+                Button("Rename", action: rename).buttonStyle(.labPill(.main)).keyboardShortcut(.defaultAction)
+            }
+        }
+    }
+
+    /// Back and the session's name, Machines | Sessions (with the recording, while one runs), then what can be done with
+    /// this session.
+    private var topBar: some View {
+        LabTopBar {
+            Button(action: close) { Label("Sessions", systemImage: "chevron.left").labelStyle(.iconOnly).labIcon(15, .semibold) }
+                .buttonStyle(.labPill(.quiet, .large, round: true))
+                .keyboardShortcut(LabShortcuts.backToSessions.keyboard)
+                .help("Back to all sessions (Esc)").accessibilityLabel("Back to Sessions")
+            VStack(alignment: .leading, spacing: 0) {
+                Text(session.title).font(.lab(.title, .semibold)).lineLimit(1).accessibilityAddTraits(.isHeader)
+                if let take { Text(takeTitle(take)).font(.lab(.caption)).foregroundStyle(LabColor.muted).lineLimit(1) }
+            }
+            .help(session.title)
+        } center: {
+            LabPageSwitcher(model: model)
+        } trailing: {
+            LabRecordingControls(model: model, fleet: model.fleet)
+            if takes.count > 1 {
+                Menu {
+                    ForEach(takes, id: \.self) { name in
+                        Button { take = name } label: { if name == take { Label(takeTitle(name), systemImage: "checkmark") } else { Text(takeTitle(name)) } }
+                    }
+                } label: { LabMenuLabel(title: take.map(takeTitle) ?? "Take", symbol: "film.stack") }
+                    .labPillMenu(.quiet, .large).help("Which take to watch").accessibilityLabel("Take")
+            }
+            if writingReport {
+                ProgressView().controlSize(.small).help("Writing the report").accessibilityLabel("Writing the report")
+            }
+            HStack(spacing: 0) {
+                Menu {
+                    Button("Rename Session\u{2026}") { typedName = session.title; renaming = .session }
+                    Button("Rename Take\u{2026}") { typedName = take.map(takeTitle) ?? ""; renaming = .take }.disabled(take == nil)
+                } label: { LabToolLabel("Rename", "pencil") }
+                    .help("Rename the session or this take")
+                Button { model.showInFinder(session) } label: { LabToolLabel("Show in Finder", "folder") }.help("Show in Finder")
+                Button { player?.player.pause(); model.trash(session) } label: { LabToolLabel("Delete", "trash") }
+                    .help("Move this session to the Trash. You can undo it.")
+            }
+            .labToolGroup()
+            Menu {
+                Button("Clip of This Moment\u{2026}") { player.map { $0.saveClip(aroundMs: $0.currentMs) } }.disabled(player?.clipBlockReason != nil || player == nil)
+                Button("Event Log (CSV or JSON)\u{2026}") { exportLog() }
+                Button("Whole Session (zip)\u{2026}") { export() }
+                Divider()
+                Button("Report\u{2026}") { exportReport() }.disabled(writingReport)
+            } label: { LabMenuLabel(title: "Export", symbol: "square.and.arrow.up") }
+                .labPillMenu(.main, .large).help("Save a report, a clip, the log or the whole session")
+            LabToolbarSearch(text: $query, prompt: "Search moments and words", label: "Search moments and words")
         }
     }
 
@@ -106,9 +120,9 @@ struct LabSessionPage: View {
 
     private var empty: some View {
         VStack(spacing: 10) {
-            Image(systemName: "film").font(.system(size: 30)).foregroundStyle(.tertiary)
-            Text("No takes").font(.system(size: 15, weight: .bold))
-            Text("Nothing was recorded in this session.").font(.callout).foregroundStyle(.secondary)
+            Image(systemName: "film").labIcon(30, .regular).foregroundStyle(LabColor.muted)
+            Text("No takes").labHeading(.section)
+            Text("Nothing was recorded in this session.").foregroundStyle(LabColor.muted)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }

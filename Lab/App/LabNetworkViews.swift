@@ -19,29 +19,29 @@ struct LabWifiSection: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline) {
-                Text("Network").foregroundStyle(.secondary)
+                Text("Network").foregroundStyle(LabColor.muted)
                 Spacer(minLength: 8)
-                Text(LabNetworkRules.current(report)).multilineTextAlignment(.trailing)
+                Text(LabNetworkRules.current(report)).font(.lab(.small, .semibold)).multilineTextAlignment(.trailing)
             }
-            .font(.system(size: 12))
+            .font(.lab(.small))
             .accessibilityElement(children: .combine)
             HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Image(systemName: LabNetworkRules.lockSymbol(report, now: now)).font(.system(size: 11))
-                    .foregroundStyle(LabNetworkRules.isAllowed(report, now: now) ? Color.labAmber : Color.secondary)
+                Image(systemName: LabNetworkRules.lockSymbol(report, now: now)).labIcon(12)
+                    .foregroundStyle(LabNetworkRules.isAllowed(report, now: now) ? LabColor.amber : LabColor.muted)
                     .accessibilityHidden(true)
-                Text(LabNetworkRules.lockLine(report, now: now)).font(.system(size: 12)).fixedSize(horizontal: false, vertical: true)
+                Text(LabNetworkRules.lockLine(report, now: now)).font(.lab(.small)).fixedSize(horizontal: false, vertical: true)
             }
             if let ask = LabNetworkRules.lockRequest(report, now: now) {
-                Button(ask.title) { send(ask.request) }.controlSize(.small).unavailable(because: blocked).help(blocked ?? ask.title)
+                Button(ask.title) { send(ask.request) }.buttonStyle(.labPill(.quiet, .small)).unavailable(because: blocked).help(blocked ?? ask.title)
             }
             let choices = LabNetworkRules.choices(report)
             if choices.isEmpty {
-                Text("No other saved networks.").font(.system(size: 12)).foregroundStyle(.secondary)
+                Text("No other saved networks.").font(.lab(.small)).foregroundStyle(LabColor.muted)
             } else {
-                Menu("Switch to") {
+                Menu {
                     ForEach(choices, id: \.self) { ssid in Button(ssid) { pick(ssid) } }
-                }
-                .controlSize(.small).fixedSize().unavailable(because: blocked)
+                } label: { LabMenuLabel(title: "Switch to") }
+                .labPillMenu().unavailable(because: blocked)
                 .help(blocked ?? "Saved networks on \(machine)")
             }
         }
@@ -83,18 +83,11 @@ struct LabSwitchSheet: View {
     let confirm: () -> Void
 
     var body: some View {
-        VStack(spacing: 12) {
-            Text(LabNetworkRules.switchTitle(machine: machine, ssid: ssid))
-                .font(.system(size: 17, weight: .bold)).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
-            Text(LabNetworkRules.switchMessage)
-                .font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
-            HStack {
-                Button("Cancel", action: cancel).keyboardShortcut(.cancelAction)
-                Button(LabNetworkRules.switchButton, action: confirm).buttonStyle(.borderedProminent).tint(Brand.buttonFill)
-                    .keyboardShortcut(.defaultAction)
-            }
-            .padding(.top, 4)
+        LabDialog(title: LabNetworkRules.switchTitle(machine: machine, ssid: ssid), message: LabNetworkRules.switchMessage) {
+        } buttons: {
+            Spacer()
+            Button("Cancel", action: cancel).buttonStyle(.labPill()).keyboardShortcut(.cancelAction)
+            Button(LabNetworkRules.switchButton, action: confirm).buttonStyle(.labPill(.main)).keyboardShortcut(.defaultAction)
         }
-        .padding(22).frame(width: 420)
     }
 }

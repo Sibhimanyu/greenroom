@@ -19,13 +19,13 @@ struct LabLevelsView: View {
     var body: some View {
         let levels = tile.levels ?? LabDeviceLevels()
         VStack(alignment: .leading, spacing: 10) {
-            Text(tile.device.name).font(.system(size: 13, weight: .semibold))
+            Text(tile.device.name).font(.lab(.heading, .semibold))
             if parts.contains(.volume) {
                 row("Volume", symbol: "speaker.wave.2", value: volume ?? levels.volume, reason: levels.volume == nil ? LabLevelRules.noVolume : nil,
                     changed: { v, commit in volume = commit ? nil : v; send(commit) { model.setVolume(v, muted: false, on: tile, commit: commit) } })
                 Toggle("Mute", isOn: Binding(get: { tile.levels?.muted ?? false },
                                              set: { model.setVolume(tile.levels?.volume ?? 0, muted: $0, on: tile, commit: true) }))
-                    .toggleStyle(.switch).controlSize(.small).disabled(levels.volume == nil)
+                    .toggleStyle(.labSwitch).font(.lab(.small)).disabled(levels.volume == nil)
             }
             if parts.contains(.brightness) {
                 row("Brightness", symbol: "sun.max", value: brightness ?? levels.brightness,
@@ -38,15 +38,15 @@ struct LabLevelsView: View {
                         Label("Bluetooth", systemImage: "dot.radiowaves.left.and.right")
                         Spacer()
                         Toggle("Bluetooth on \(tile.device.name)", isOn: Binding(get: { on }, set: { model.setBluetooth($0, on: tile) }))
-                            .toggleStyle(.switch).controlSize(.small).labelsHidden()
+                            .toggleStyle(.switch).labelsHidden()
                     }
-                    .font(.system(size: 12))
-                    Text(LabBluetoothRules.caution).font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    .font(.lab(.small))
+                    Text(LabBluetoothRules.caution).font(.lab(.caption)).foregroundStyle(LabColor.muted).fixedSize(horizontal: false, vertical: true)
                 }
             }
         }
-        .tint(Brand.green)
-        .padding(14).frame(width: 260, alignment: .leading)
+        .padding(16).frame(width: 290, alignment: .leading)
+        .labPopover()
     }
 
     private func send(_ commit: Bool, _ action: () -> Void) {
@@ -61,11 +61,11 @@ struct LabLevelsView: View {
             HStack {
                 Label(title, systemImage: symbol)
                 Spacer()
-                Text(value.map(LabLevelRules.percent) ?? "").font(.system(size: 11, design: .monospaced)).foregroundStyle(.secondary)
+                Text(value.map(LabLevelRules.percent) ?? "").font(.lab(.caption)).monospacedDigit().foregroundStyle(LabColor.muted)
             }
-            .font(.system(size: 12))
+            .font(.lab(.small))
             LabLevelSlider(value: value ?? 0, changed: changed).disabled(reason != nil).accessibilityLabel("\(title) of \(tile.device.name)")
-            if let reason { Text(reason).font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+            if let reason { Text(reason).font(.lab(.caption)).foregroundStyle(LabColor.muted).fixedSize(horizontal: false, vertical: true) }
         }
     }
 }

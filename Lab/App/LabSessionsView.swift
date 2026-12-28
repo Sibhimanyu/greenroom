@@ -43,11 +43,11 @@ struct LabSessionsPage: View {
 
     private var header: some View {
         HStack(spacing: 14) {
-            Text("Sessions").font(.system(size: 20, weight: .heavy)).tracking(-0.3).accessibilityAddTraits(.isHeader)
-            Text("\(recorded) recorded").font(.system(size: 12)).foregroundStyle(.secondary)
+            Text("Sessions").labHeading(.page).accessibilityAddTraits(.isHeader)
+            Text("\(recorded) recorded").foregroundStyle(LabColor.muted).padding(.top, 6)
             Spacer()
         }
-        .padding(.horizontal, 20).padding(.top, 14).padding(.bottom, 4)
+        .padding(.horizontal, LabSpace.page).padding(.top, 12).padding(.bottom, 2)
     }
 
     private var grid: some View {
@@ -55,16 +55,17 @@ struct LabSessionsPage: View {
             if tiles.isEmpty {
                 empty.frame(maxWidth: .infinity).padding(.top, 80)
             } else {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 260, maximum: 380), spacing: 16, alignment: .top)], alignment: .leading, spacing: 16) {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 270, maximum: 390), spacing: LabSpace.gap, alignment: .top)], alignment: .leading, spacing: LabSpace.gap) {
                     ForEach(tiles) { tile in
                         if renaming == tile.id {
                             LabSessionTileView(tile: tile, rename: { name in
                                 if let name { rename(tile.id, name) }
                                 if renaming == tile.id { renaming = nil }
                             })
+                            .labCard()
                         } else {
                             Button { open(tile.id) } label: { LabSessionTileView(tile: tile) }
-                                .greenroomTile(role: .browse, radius: 14)
+                                .labCardButton()
                                 .contextMenu {
                                     Button("Open") { open(tile.id) }
                                     Button("Rename") { renaming = tile.id }
@@ -77,7 +78,7 @@ struct LabSessionsPage: View {
                         }
                     }
                 }
-                .padding(.horizontal, 12).padding(.vertical, 12)
+                .padding(.horizontal, LabSpace.page).padding(.vertical, 16)
             }
         }
     }
@@ -85,17 +86,17 @@ struct LabSessionsPage: View {
     @ViewBuilder private var empty: some View {
         if query.isEmpty {
             VStack(spacing: 10) {
-                Image(systemName: "rectangle.stack").font(.system(size: 30)).foregroundStyle(.tertiary)
-                Text("No sessions yet").font(.system(size: 15, weight: .bold))
+                Image(systemName: "rectangle.stack").labIcon(30, .regular).foregroundStyle(LabColor.muted)
+                Text("No sessions yet").labHeading(.section)
                 Text("A session is what you record from your machines. Press Record on a machine, or Record all.")
-                    .font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: 360)
-                Button("Show Machines", action: showMachines).buttonStyle(.borderedProminent).tint(Brand.buttonFill)
+                    .foregroundStyle(LabColor.muted).multilineTextAlignment(.center).frame(maxWidth: 360)
+                Button("Show Machines", action: showMachines).buttonStyle(.labPill(.main))
             }
         } else {
             VStack(spacing: 10) {
-                Image(systemName: "magnifyingglass").font(.system(size: 30)).foregroundStyle(.tertiary)
-                Text(LabSessionBrowseRules.noResults(query: query)).font(.callout).foregroundStyle(.secondary)
-                Text("Search looks in session names, testers and notes.").font(.system(size: 12)).foregroundStyle(.tertiary)
+                Image(systemName: "magnifyingglass").labIcon(30, .regular).foregroundStyle(LabColor.muted)
+                Text(LabSessionBrowseRules.noResults(query: query)).labHeading(.section)
+                Text("Search looks in session names, testers and notes.").font(.lab(.small)).foregroundStyle(LabColor.muted)
             }
         }
     }
@@ -113,11 +114,11 @@ struct LabSessionTileView: View {
         VStack(alignment: .leading, spacing: 0) {
             LabMosaic(images: tile.images, count: LabSessionBrowseRules.mosaicCount(devices: tile.deviceCount), loaded: tile.loaded)
                 .aspectRatio(16.0 / 9.0, contentMode: .fit)
-                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                .padding(8)
+                .clipShape(RoundedRectangle(cornerRadius: LabRadius.thumb, style: .continuous))
+                .padding(10)
             VStack(alignment: .leading, spacing: 2) {
                 if let rename {
-                    TextField("Name", text: $typed).textFieldStyle(GreenroomFieldStyle())
+                    TextField("Name", text: $typed).textFieldStyle(.lab(fill: LabColor.surface, height: 34))
                         .focused($focused)
                         .onAppear { typed = tile.title; focused = true }
                         .onSubmit { finish(typed, rename) }
@@ -125,15 +126,15 @@ struct LabSessionTileView: View {
                         .onChange(of: focused) { _, on in if !on { finish(typed, rename) } }
                         .accessibilityLabel("Session name")
                 } else {
-                    Text(tile.title).font(.system(size: 14, weight: .bold)).foregroundStyle(.primary).lineLimit(2).truncationMode(.tail)
+                    Text(tile.title).font(.lab(.heading, .semibold)).lineLimit(2).truncationMode(.tail)
                         .multilineTextAlignment(.leading)
                 }
-                Text(tile.subtitle).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1)
+                Text(tile.subtitle).font(.lab(.small)).foregroundStyle(LabColor.muted).lineLimit(1)
                 if !tile.testers.isEmpty {
-                    Text(tile.testers).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1)
+                    Text(tile.testers).font(.lab(.small)).foregroundStyle(LabColor.muted).lineLimit(1)
                 }
             }
-            .padding(.horizontal, 12).padding(.bottom, 12).padding(.top, 2)
+            .padding(.horizontal, 16).padding(.bottom, 14)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .contentShape(Rectangle())
@@ -156,7 +157,7 @@ struct LabMosaic: View {
             if images.isEmpty { placeholder(loaded ? "No picture" : "Loading\u{2026}", symbol: loaded ? "film" : "clock") }
             else { screens }
         }
-        .background(Color.primary.opacity(0.05))
+        .background(LabColor.quietDeep)
         .accessibilityHidden(true)
     }
 
@@ -181,14 +182,14 @@ struct LabMosaic: View {
                 .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
         } else {
             placeholder(nil, symbol: "display")
-                .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Color.primary.opacity(0.05)))
+                .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(LabColor.quiet))
         }
     }
 
     private func placeholder(_ words: String?, symbol: String) -> some View {
         VStack(spacing: 6) {
-            Image(systemName: symbol).font(.system(size: words == nil ? 14 : 22)).foregroundStyle(.tertiary)
-            if let words { Text(words).font(.system(size: 11)).foregroundStyle(.secondary) }
+            Image(systemName: symbol).labIcon(words == nil ? 14 : 22, .regular).foregroundStyle(LabColor.muted)
+            if let words { Text(words).font(.lab(.caption)).foregroundStyle(LabColor.muted) }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }

@@ -28,7 +28,7 @@ struct LabMenuBarIcon: View {
                 return true
             }
             tinted.draw(in: NSRect(origin: .zero, size: symbol.size))
-            NSColor.systemRed.setFill()
+            NSColor(LabColor.timeDot).setFill()
             NSBezierPath(ovalIn: NSRect(x: size.width - 7, y: size.height - 7, width: 7, height: 7)).fill()
             return true
         }
@@ -45,13 +45,14 @@ struct LabMenuBarView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
-                Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 20, height: 20).accessibilityHidden(true)
-                Text("Greenroom Lab").font(.system(size: 13, weight: .bold))
+                LabBrandMark(height: 20)
+                Text("Greenroom Lab").font(.lab(.heading, .semibold)).tracking(-0.4)
                 Spacer()
                 if fleet.state.canStop { LabRecPill(ms: fleet.clockMs, paused: fleet.state == .paused, starting: fleet.state == .starting) }
             }
-            Divider()
-            if fleet.tiles.isEmpty { Text("No machine is paired.").font(.system(size: 12)).foregroundStyle(.secondary) }
+            .frame(minHeight: 30)
+            Rectangle().fill(LabColor.line).frame(height: 1).padding(.vertical, 4)
+            if fleet.tiles.isEmpty { Text("No machine is paired.").font(.lab(.small)).foregroundStyle(LabColor.muted) }
             ScrollView {
                 VStack(spacing: 2) {
                     ForEach(model.sections().flatMap(\.tiles)) { LabMenuBarRow(model: model, fleet: fleet, tile: $0) }
@@ -59,7 +60,7 @@ struct LabMenuBarView: View {
             }
             .frame(maxHeight: 360)
             .scrollBounceBehavior(.basedOnSize)
-            Divider()
+            Rectangle().fill(LabColor.line).frame(height: 1).padding(.vertical, 4)
             if fleet.state.canStop {
                 entry("Stop recording", "stop.fill") { fleet.stop() }
             } else {
@@ -68,8 +69,9 @@ struct LabMenuBarView: View {
             entry("Add machine\u{2026}", "plus") { showMain(); model.showingAddMachine = true }
             entry("Open Greenroom Lab", "macwindow") { showMain() }
         }
-        .padding(12)
-        .frame(width: 360)
+        .padding(14)
+        .frame(width: 370)
+        .labPopover()
     }
 
     private func showMain() {
@@ -79,9 +81,9 @@ struct LabMenuBarView: View {
 
     private func entry(_ title: String, _ symbol: String, reason: String? = nil, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Label(title, systemImage: symbol).font(.system(size: 13)).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+            Label(title, systemImage: symbol).frame(maxWidth: .infinity, alignment: .leading)
         }
-        .buttonStyle(.plain).padding(.vertical, 3).unavailable(because: reason)
+        .buttonStyle(.labPill(.plain, .small, fullWidth: true)).unavailable(because: reason)
     }
 }
 
@@ -96,8 +98,8 @@ private struct LabMenuBarRow: View {
         HStack(spacing: 8) {
             LabStateDot(dot: state.dot)
             VStack(alignment: .leading, spacing: 0) {
-                Text(tile.label).font(.system(size: 12.5)).lineLimit(1)
-                Text(word(state)).font(.system(size: 10.5)).foregroundStyle(.secondary).lineLimit(1)
+                Text(tile.label).font(.lab(.small, .semibold)).lineLimit(1)
+                Text(word(state)).font(.lab(.caption)).foregroundStyle(LabColor.muted).lineLimit(1)
             }
             Spacer(minLength: 6)
             if case .settingUp = state {
@@ -109,7 +111,7 @@ private struct LabMenuBarRow: View {
                 else { Button("Record") { model.record([tile.id]) }.unavailable(because: fleet.recordBlockReason([tile.id])) }
             }
         }
-        .controlSize(.small)
+        .buttonStyle(.labPill(.quiet, .mini))
         .padding(.vertical, 3)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("\(tile.label), \(state.word)")

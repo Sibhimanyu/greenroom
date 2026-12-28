@@ -15,16 +15,16 @@ struct LabStatusWord: View {
     let word: String
 
     var body: some View {
-        Text(word).font(.system(size: 11, weight: .medium)).monospacedDigit().lineLimit(1).help(word)
+        Text(word).font(.lab(.small, dot == .recording ? .semibold : .regular)).monospacedDigit().lineLimit(1).help(word)
             .foregroundStyle(style)
     }
 
-    private var style: AnyShapeStyle {
+    private var style: Color {
         switch dot {
-        case .warning: return AnyShapeStyle(Color.labAmberText)
-        case .recording: return AnyShapeStyle(Color.red)
-        case .ring: return AnyShapeStyle(Brand.text)
-        case .running, .lock, .sleep, .offline, .waiting: return AnyShapeStyle(.secondary)
+        case .warning: return LabColor.amber
+        case .recording: return LabColor.red
+        case .ring: return LabColor.liveText
+        case .running, .lock, .sleep, .offline, .waiting: return LabColor.muted
         }
     }
 }
@@ -50,13 +50,13 @@ struct LabOSGlyph: View {
                 }
             }
         }
-        .frame(width: 12, height: 12)
+        .frame(width: 13, height: 13)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(family.name)
         .help(family.name)
     }
 
-    private func symbol(_ name: String) -> some View { Image(systemName: name).font(.system(size: 10, weight: .medium)) }
+    private func symbol(_ name: String) -> some View { Image(systemName: name).labIcon(11) }
 }
 
 // MARK: Permissions on the device
@@ -70,10 +70,10 @@ struct LabSetupNotice: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(notice).font(.system(size: 11)).foregroundStyle(Color.labAmberText)
+            Text(notice).font(.lab(.caption)).foregroundStyle(LabColor.amber)
                 .fixedSize(horizontal: false, vertical: true)
             Button(LabDeviceRules.showSetupTitle(name: deviceName), action: show)
-                .buttonStyle(.bordered).controlSize(.small).lineLimit(1)
+                .buttonStyle(.labPill(.quiet, .small))
                 .unavailable(because: reason)
                 .help(reason ?? "Opens the set-up window on \(deviceName)")
         }
@@ -95,15 +95,15 @@ struct LabUpdateRow: View {
         switch display {
         case .none: EmptyView()
         case let .available(words, _, why):
-            line { text(words, .secondary); button("Update", why) }
+            line { text(words, LabColor.muted); button("Update", why) }
         case let .updating(words):
-            line { ProgressView().controlSize(.small).scaleEffect(compact ? 0.7 : 1); text(words, .secondary) }
+            line { ProgressView().controlSize(.small).scaleEffect(compact ? 0.7 : 1); text(words, LabColor.muted) }
         case let .updated(words):
-            line { Image(systemName: "checkmark.circle").font(.system(size: 11)).foregroundStyle(Brand.text); text(words, .secondary) }
+            line { Image(systemName: "checkmark.circle").labIcon(12).foregroundStyle(LabColor.liveText); text(words, LabColor.muted) }
         case let .failed(reason, why):
             line {
-                Image(systemName: "exclamationmark.triangle").font(.system(size: 11)).foregroundStyle(Color.labAmber)
-                text(reason, Color.labAmberText).help(reason)
+                Image(systemName: "exclamationmark.triangle").labIcon(12).foregroundStyle(LabColor.amber)
+                text(reason, LabColor.amber).help(reason)
                 button("Try again", why)
             }
         }
@@ -114,14 +114,14 @@ struct LabUpdateRow: View {
     }
 
     private func text(_ words: String, _ color: Color) -> some View {
-        Text(words).font(.system(size: 11)).foregroundStyle(color).lineLimit(compact ? 1 : 3).fixedSize(horizontal: false, vertical: true)
+        Text(words).font(.lab(.caption)).foregroundStyle(color).lineLimit(compact ? 1 : 3).fixedSize(horizontal: false, vertical: true)
     }
 
     @ViewBuilder private func button(_ title: String, _ why: String?) -> some View {
         let label = Button(title, action: update)
         Group {
-            if compact { label.buttonStyle(.plain).font(.system(size: 11, weight: .semibold)).foregroundStyle(Brand.link) }
-            else { label.buttonStyle(.bordered).controlSize(.small) }
+            if compact { label.buttonStyle(.plain).labLink(.caption) }
+            else { label.buttonStyle(.labPill(.quiet, .small)) }
         }
         .fixedSize()
         .unavailable(because: why)
@@ -144,12 +144,12 @@ struct LabSetupGuide: View {
         VStack(alignment: .leading, spacing: 20) {
             VStack(alignment: .leading, spacing: 4) {
                 if showsTitle {
-                    Text("Set up your lab laptops").font(.system(size: 20, weight: .heavy)).tracking(-0.3)
+                    Text("Set up your lab laptops").labHeading(.sheet)
                         .accessibilityAddTraits(.isHeader)
                 }
                 HStack(spacing: 6) {
-                    Text("Three steps, once per laptop.").font(.callout).foregroundStyle(.secondary)
-                    Link("Full instructions", destination: Self.instructions).font(.callout).foregroundStyle(Brand.link)
+                    Text("Three steps, once per laptop.").foregroundStyle(LabColor.muted)
+                    Link("Full instructions", destination: Self.instructions).labLink(.body)
                 }
             }
             step(1, "Install on each lab laptop") {
@@ -168,16 +168,16 @@ struct LabSetupGuide: View {
     }
 
     private func body_(_ text: String) -> some View {
-        Text(text).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        Text(text).foregroundStyle(LabColor.muted).fixedSize(horizontal: false, vertical: true)
     }
 
     private func step<Content: View>(_ n: Int, _ title: String, @ViewBuilder content: () -> Content) -> some View {
         HStack(alignment: .top, spacing: 12) {
-            Text("\(n)").font(.system(size: 13, weight: .bold)).foregroundStyle(.white)
-                .frame(width: 24, height: 24).background(Circle().fill(Brand.buttonFill))
+            Text("\(n)").font(.lab(.small, .semibold)).foregroundStyle(LabColor.onAct)
+                .frame(width: 26, height: 26).background(Circle().fill(LabColor.act))
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 8) {
-                Text(title).font(.system(size: 14, weight: .semibold))
+                Text(title).font(.lab(.heading, .semibold))
                 content()
             }
         }
@@ -191,7 +191,7 @@ struct LabInstallSwitch: View {
     @Binding var system: LabInstallSystem
 
     var body: some View {
-        GreenroomSegmented("Tester computer", selection: $system, options: LabInstallSystem.allCases) { Text($0.title) }
+        LabSegmented("Tester computer", selection: $system, options: LabInstallSystem.allCases, size: .small) { Text($0.title) }
             .fixedSize()
     }
 }
@@ -200,30 +200,30 @@ struct LabInstallSwitch: View {
 struct LabTesterPreview: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("What the tester sees").font(.system(size: 10.5, weight: .semibold)).foregroundStyle(.secondary)
+            Text("What the tester sees").font(.lab(.caption, .semibold)).foregroundStyle(LabColor.muted)
             VStack(spacing: 7) {
-                Text(SetupRules.allowTitle).font(.system(size: 12, weight: .bold))
+                Text(SetupRules.allowTitle).font(.lab(.small, .semibold))
                 VStack(spacing: 4) {
                     ForEach(SetupPermission.allCases.filter(\.required), id: \.self) { permission in
                         HStack(spacing: 8) {
-                            Image(systemName: permission.symbol).font(.system(size: 11)).foregroundStyle(.secondary).frame(width: 16)
-                            Text(permission.name).font(.system(size: 11))
+                            Image(systemName: permission.symbol).labIcon(12).foregroundStyle(LabColor.muted).frame(width: 16)
+                            Text(permission.name).font(.lab(.caption))
                             Spacer()
                             if permission == .screen {
-                                Text("Allow").font(.system(size: 10, weight: .semibold)).padding(.horizontal, 7).padding(.vertical, 1)
-                                    .background(Capsule().fill(Color.primary.opacity(0.09)))
+                                Text("Allow").font(.lab(.tiny, .semibold)).padding(.horizontal, 8).padding(.vertical, 2)
+                                    .background(Capsule().fill(LabColor.surface))
                             } else {
-                                Text("\u{2713} Allowed").font(.system(size: 10, weight: .semibold)).foregroundStyle(Brand.text)
+                                Text("\u{2713} Allowed").font(.lab(.tiny, .semibold)).foregroundStyle(LabColor.liveText)
                             }
                         }
                     }
                 }
-                Text(SetupRules.allowAll).font(.system(size: 10.5, weight: .semibold)).foregroundStyle(.white)
-                    .padding(.horizontal, 16).padding(.vertical, 3)
-                    .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Brand.buttonFill))
+                Text(SetupRules.allowAll).font(.lab(.caption, .semibold)).foregroundStyle(LabColor.onAct)
+                    .padding(.horizontal, 16).padding(.vertical, 4)
+                    .background(Capsule().fill(LabColor.act))
             }
-            .padding(10).frame(width: 280)
-            .background(.quinary, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .padding(14).frame(width: 290)
+            .labCard(corner: LabRadius.field)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("The tester sees a window titled \(SetupRules.allowTitle), with an \(SetupRules.allowAll) button.")
@@ -247,21 +247,16 @@ struct LabRenameSheet: View {
     private var reason: String? { LabDeviceViewRules.renameBlockReason(name, others: others) }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("Rename machine").font(.system(size: 17, weight: .bold))
-            Text("This is the name on its card and in recordings. The laptop keeps its own name.")
-                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            TextField("Name", text: $name).textFieldStyle(.greenroom).onSubmit(rename)
+        LabDialog(title: "Rename machine", message: "This is the name on its card and in recordings. The laptop keeps its own name.") {
+            TextField("Name", text: $name).textFieldStyle(.lab(height: 44)).onSubmit(rename)
                 .accessibilityLabel("Machine name")
-            if let failure { Text(failure).font(.callout).foregroundStyle(Color.labAmberText) }
-            HStack {
-                Spacer()
-                Button("Cancel", action: done).keyboardShortcut(.cancelAction)
-                Button("Rename", action: rename).buttonStyle(.borderedProminent).tint(Brand.buttonFill)
-                    .keyboardShortcut(.defaultAction).unavailable(because: reason)
-            }
+            if let failure { Text(failure).font(.lab(.small)).foregroundStyle(LabColor.amber) }
+        } buttons: {
+            Spacer()
+            Button("Cancel", action: done).buttonStyle(.labPill()).keyboardShortcut(.cancelAction)
+            Button("Rename", action: rename).buttonStyle(.labPill(.main))
+                .keyboardShortcut(.defaultAction).unavailable(because: reason)
         }
-        .padding(22).frame(width: 400)
     }
 
     private func rename() {

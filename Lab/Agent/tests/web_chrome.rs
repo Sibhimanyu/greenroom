@@ -4,6 +4,7 @@
 mod support;
 
 use std::collections::HashMap;
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -21,7 +22,7 @@ const now = () => performance.timeOrigin + performance.now();
 const send = o => labSend(JSON.stringify(o));
 const el = e => ({key: e.id || e.tagName, tag: e.tagName, role: '', name: (e.textContent || '').trim().slice(0, 60), ctx: '', id: e.id, href: e.getAttribute('href') || '', path: [e.tagName + '1'], value: 'NEVER'});
 addEventListener('pointerdown', ev => { const t = now(), e = ev.composedPath()[0];
-  send({k: 'click', t, el: {...el(e), ctx: String(t)}, at: [0.5, 0.5], xy: [ev.clientX, ev.clientY], button: 'left', n: 1, active: true, rect: [0, 0, 1, 1], secret: 'NEVER'});
+  send({k: 'click', t, el: {...el(e), tag: String(t)}, at: [0.5, 0.5], xy: [ev.clientX, ev.clientY], button: 'left', n: 1, active: true, rect: [0, 0, 1, 1], secret: 'NEVER'});
   let changed = false; const seen = new MutationObserver(() => changed = true); seen.observe(document, {subtree: true, childList: true, attributes: true, characterData: true});
   setTimeout(() => { seen.disconnect(); send({k: 'answer', t: now(), of: t, what: changed ? 'changed' : e.tagName === 'INPUT' ? 'focused' : 'nothing', ms: 400}) }, 400);
 }, true);
@@ -42,6 +43,7 @@ struct Test {
     control: mpsc::UnboundedSender<Control>,
     driver: Cdp,
     clock: MonotonicClock,
+    timing: Arc<web::Timing>,
 }
 
 impl Test {
@@ -50,7 +52,8 @@ impl Test {
         let clock = MonotonicClock::new();
         let (control, control_rx) = mpsc::unbounded_channel();
         let (out, mut out_rx) = mpsc::unbounded_channel();
-        let options = Options { url: url.into(), salt: SALT.into(), clock, recorder: RECORDER.into() };
+        let timing = Arc::new(web::Timing::default());
+        let options = Options { url: url.into(), salt: SALT.into(), clock, recorder: RECORDER.into(), timing: timing.clone() };
         tokio::spawn(web::run(chrome.port, options, control_rx, out));
         let (events, states) = (Arc::new(Mutex::new(Vec::new())), Arc::new(Mutex::new(Vec::new())));
         let (e, s) = (events.clone(), states.clone());
@@ -64,7 +67,7 @@ impl Test {
         });
         let (driver, mut ignored) = Cdp::connect(chrome.port).await.unwrap();
         tokio::spawn(async move { while ignored.recv().await.is_some() {} });
-        Some(Test { chrome, events, states, control, driver, clock })
+        Some(Test { chrome, events, states, control, driver, clock, timing })
     }
 
     fn all(&self) -> Vec<Value> {
@@ -370,7 +373,14 @@ async fn frames_of_both_kinds_on_a_page_that_fights_back() {
     let (fx, fy) = t.middle(&page.1, "#other").await;
     let (x, y) = t.middle(&inner.1, "#deep").await;
     let corner = (fx - 200.0, fy - 75.0);
-    t.click_at(&page.0, &page.1, (corner.0 + x, corner.1 + y)).await;
+    // On a busy machine Chrome may not yet route a click into the other process: the tester clicks again.
+    for _ in 0..10 {
+        t.click_at(&page.0, &page.1, (corner.0 + x, corner.1 + y)).await;
+        sleep(Duration::from_millis(500)).await;
+        if t.all().iter().any(|e| e["kind"] == "click" && e["el"]["id"] == "deep") {
+            break;
+        }
+    }
     let deep = t.nth("click in the other site's frame", 0, |e| e["kind"] == "click" && e["el"]["id"] == "deep").await;
     let frame = deep["el"]["frame"].as_str().unwrap();
     assert!(frame.starts_with(&format!("http://localhost:{other}/inner?k=")) && !frame.contains("SECRET"), "{frame}");
@@ -409,7 +419,10 @@ console.log('SECRET log'); fetch('/api?card=SECRETcard')</script>"#;
     let order: Vec<u64> = all.iter().filter(|e| e["kind"] == "hover").map(|e| e["ms"].as_u64().unwrap()).collect();
     assert_eq!(order, (1..=1000).collect::<Vec<u64>>(), "all of them, in order");
     let times: Vec<u64> = all.iter().filter(|e| e["kind"] == "hover").map(|e| e["t"].as_u64().unwrap()).collect();
-    assert!(times.windows(2).all(|w| w[1] + 10_000 >= w[0]), "times run forward");
+    let back = times.windows(2).map(|w| w[0].saturating_sub(w[1])).max().unwrap();
+    eprintln!("largest step back in mapped time: {back} us, at {:?}", times.windows(2).position(|w| w[0].saturating_sub(w[1]) == back));
+    assert_eq!(back, 0, "a page's times never run backwards");
+    eprintln!("flood: worst clock uncertainty {} us, unmeasured messages {}", t.timing.worst_uncertainty_us.load(Ordering::Relaxed), t.timing.unmeasured.load(Ordering::Relaxed));
     let span = (times[999] - times[0]) as f64 / 1e6;
     eprintln!("1000 events in {span:.2} s of page time");
     assert!(span < 8.0);
@@ -448,7 +461,7 @@ async fn page_time_is_on_the_agent_clock() {
             let before = t.all().iter().filter(|e| e["kind"] == "click").count();
             t.click(&page, "#quiet").await;
             let click = t.nth("click", before, |e| e["kind"] == "click").await;
-            let page_ms: f64 = click["el"]["ctx"].as_str().unwrap().parse().unwrap();
+            let page_ms: f64 = click["el"]["tag"].as_str().unwrap().parse().unwrap();
             errors.push(click["t"].as_i64().unwrap() - ((page_ms * 1000.0) as i64 + best.1));
         }
         if round < 2 {
@@ -458,6 +471,7 @@ async fn page_time_is_on_the_agent_clock() {
     }
     let worst = errors.iter().map(|e| e.abs()).max().unwrap();
     let mean = errors.iter().map(|e| e.abs()).sum::<i64>() / errors.len() as i64;
+    eprintln!("worst clock uncertainty {} us", t.timing.worst_uncertainty_us.load(std::sync::atomic::Ordering::Relaxed));
     eprintln!("page clock error over {} clicks on 3 documents: mean {mean} us, worst {worst} us", errors.len());
     assert!(worst < 10_000, "{errors:?}");
 }
@@ -511,7 +525,7 @@ async fn a_stuck_page_holds_nothing_up_and_a_killed_chrome_ends_the_test() {
 async fn nothing_listening_is_a_failure_not_a_hang() {
     let (_control, control_rx) = mpsc::unbounded_channel();
     let (out, mut out_rx) = mpsc::unbounded_channel();
-    let options = Options { url: "http://127.0.0.1/".into(), salt: SALT.into(), clock: MonotonicClock::new(), recorder: web::RECORDER.into() };
+    let options = Options { url: "http://127.0.0.1/".into(), salt: SALT.into(), clock: MonotonicClock::new(), recorder: web::RECORDER.into(), timing: Default::default() };
     web::run(1, options, control_rx, out).await;
     assert_eq!(out_rx.recv().await, Some(Out::Failed("Chrome could not be reached.".into())));
 }
@@ -526,4 +540,43 @@ async fn a_chrome_closed_because_the_test_ended_is_ended_not_closed() {
     t.chrome.kill();
     assert_eq!(t.end_of(&open).await["how"], "ended");
     assert_eq!(t.closed().await, None);
+}
+
+const SEARCH: &str = r#"<title>Search</title><input id=q autocomplete=off><button id=quiet>quiet</button>
+<script>q.addEventListener('input', () => { history.replaceState({}, '', q.value ? '/?q=' + q.value : '/'); document.title = 'Results for ' + q.value })</script>"#;
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn typing_in_a_search_box_is_one_visit_to_what_was_typed() {
+    let base = format!("http://127.0.0.1:{}", serve(HashMap::from([("/", html(SEARCH))])).await);
+    let Some(t) = Test::start(&format!("{base}/")).await else { return };
+    let open = t.visit("open", "/").await;
+    let page = t.attach("page", &base).await;
+    t.loaded(&open).await;
+    t.click(&page, "#q").await;
+    let mut last = 0;
+    for letter in ["s", "h", "o", "e", "s"] {
+        last = t.clock.now_us();
+        t.call(Some(&page.1), "Input.dispatchKeyEvent", json!({"type": "keyDown", "key": letter, "text": letter})).await;
+        t.call(Some(&page.1), "Input.dispatchKeyEvent", json!({"type": "keyUp", "key": letter})).await;
+        sleep(Duration::from_millis(150)).await;
+    }
+    // A click before it has settled is a click on what was typed.
+    t.click(&page, "#quiet").await;
+    let found = t.visit("route", "/?q=").await;
+    // Stamped with the last change, not 1.5 s later when it was known to have settled.
+    let at = found["t"].as_u64().unwrap();
+    assert!(at >= last && at - last < 1_000_000, "{at} after the last key at {last}");
+    assert_eq!(found["title"], "Results for …");
+    let click = t.nth("the click after typing", 0, |e| e["kind"] == "click" && e["el"]["id"] == "quiet").await;
+    assert_eq!(click["visit"], found["visit"]);
+    let of = click["t"].clone();
+    let answer = t.nth("its answer", 0, move |e| e["kind"] == "answer" && e["of"] == of).await;
+    assert_eq!(answer["visit"], found["visit"]);
+    let all = t.all();
+    assert_eq!(all.iter().filter(|e| e["kind"] == "visit.start").count(), 2, "{all:?}");
+    let end = t.end_of(&open).await;
+    assert_eq!((end["how"].as_str(), &end["to"], &end["t"]), (Some("route"), &found["url"], &found["t"]));
+    let started = all.iter().position(|e| *e == found).unwrap();
+    assert!(all[..started].iter().all(|e| e["visit"] == open["visit"]), "nothing of the new visit before its start");
+    assert!(!serde_json::to_string(&all).unwrap().contains("shoes"));
 }

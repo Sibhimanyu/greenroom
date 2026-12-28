@@ -126,13 +126,12 @@ struct LabInputMenuItems: View {
 private struct LabPopoverHeading: View {
     let title: String
     var body: some View {
-        Text(title.uppercased()).font(.system(size: 10.5, weight: .semibold, design: .monospaced)).tracking(0.8)
-            .foregroundStyle(Brand.text)
+        Text(title).font(.lab(.small, .semibold)).accessibilityAddTraits(.isHeader)
     }
 }
 
 private func quietLine(_ text: String) -> some View {
-    Text(text).font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+    Text(text).font(.lab(.caption)).foregroundStyle(LabColor.muted).fixedSize(horizontal: false, vertical: true)
 }
 
 /// Output volume and mute, Bluetooth, the output device, input volume and Do Not Disturb.
@@ -160,7 +159,7 @@ struct LabSoundPopover: View {
                         ForEach(controls.outputs, id: \.id) { output in
                             let why = target.blocked(.setAudioOutput(id: output.id))
                             Button { target.send(.setAudioOutput(id: output.id)) } label: {
-                                Label(output.name, systemImage: output.current ? "checkmark.circle.fill" : "circle").font(.system(size: 12))
+                                Label(output.name, systemImage: output.current ? "checkmark.circle.fill" : "circle").font(.lab(.small))
                                     .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
                             }
                             .buttonStyle(.plain).unavailable(because: why).accessibilityAddTraits(output.current ? .isSelected : [])
@@ -180,17 +179,17 @@ struct LabSoundPopover: View {
                         LabPopoverHeading(title: "Focus").padding(.top, 4)
                         let focusWhy = target.blocked(.doNotDisturb(true))
                         Toggle("Do Not Disturb", isOn: Binding(get: { controls.doNotDisturb }, set: { target.send(.doNotDisturb($0)) }))
-                            .toggleStyle(.switch).controlSize(.small).disabled(focusWhy != nil)
+                            .toggleStyle(.labSwitch).font(.lab(.small)).disabled(focusWhy != nil)
                         if let focusWhy {
                             quietLine(tile.isConnected ? "Needs two Shortcuts on \(tile.label): Greenroom Lab Focus On / Off" : focusWhy)
                         }
                     }
                 }
-                .padding(14)
+                .padding(16)
             }
         }
-        .tint(Brand.green)
-        .frame(width: 260, alignment: .leading)
+        .frame(width: 290, alignment: .leading)
+        .labPopover()
         .task { await controls.loadOutputs() }
     }
 }
@@ -218,16 +217,15 @@ struct LabDisplayPopover: View {
                     if night {
                         Toggle(LabPlatformCopy.nightShiftTitle(controls.hub.family(for: tile.id)),
                                isOn: Binding(get: { controls.nightShift ?? info?.nightShift ?? false }, set: { target.send(.nightShift($0)) }))
-                            .toggleStyle(.switch).controlSize(.small).disabled(nightWhy != nil)
+                            .toggleStyle(.labSwitch).disabled(nightWhy != nil)
                     }
                     if appearance {
-                        Picker("Appearance", selection: Binding(
+                        LabSegmented("Appearance", selection: Binding(
                             get: { controls.appearance ?? info?.appearance.flatMap(LabAppearance.init(rawValue:)) ?? .light },
-                            set: { target.send(.appearance($0)) })) {
-                                Text("Light").tag(LabAppearance.light)
-                                Text("Dark").tag(LabAppearance.dark)
+                            set: { target.send(.appearance($0)) }), options: [LabAppearance.light, .dark], size: .small) {
+                                Text($0 == .light ? "Light" : "Dark")
                             }
-                            .pickerStyle(.segmented).disabled(appearanceWhy != nil)
+                            .fullWidth().disabled(appearanceWhy != nil).opacity(appearanceWhy == nil ? 1 : 0.45)
                     }
                     if let why = nightWhy ?? appearanceWhy { quietLine(why) }
                     if picks {
@@ -242,12 +240,12 @@ struct LabDisplayPopover: View {
                         if let why { quietLine(why) }
                     }
                 }
-                .font(.system(size: 12))
-                .padding(14)
+                .font(.lab(.small))
+                .padding(16)
             }
         }
-        .tint(Brand.green)
-        .frame(width: 260, alignment: .leading)
+        .frame(width: 290, alignment: .leading)
+        .labPopover()
     }
 }
 
@@ -260,26 +258,22 @@ struct LabConfirmSheet: View {
     @State private var stopRecording = false
 
     var body: some View {
-        VStack(spacing: 12) {
-            Text(ask.title).font(.system(size: 17, weight: .bold)).multilineTextAlignment(.center)
-            Text(ask.message).font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
+        LabDialog(title: ask.title, message: ask.message) {
             if let warning = ask.recordingWarning {
                 HStack(alignment: .top, spacing: 8) {
-                    Image(systemName: "exclamationmark.triangle").foregroundStyle(Color.labAmber).accessibilityHidden(true)
-                    Text(warning).foregroundStyle(Color.labAmberText).fixedSize(horizontal: false, vertical: true)
+                    Image(systemName: "exclamationmark.triangle").foregroundStyle(LabColor.amber).accessibilityHidden(true)
+                    Text(warning).foregroundStyle(LabColor.amber).fixedSize(horizontal: false, vertical: true)
                 }
-                .font(.system(size: 12.5)).padding(10).frame(maxWidth: .infinity, alignment: .leading)
-                .background(.quinary, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                Toggle(ask.recordingBox ?? "Stop the recording", isOn: $stopRecording).toggleStyle(.checkbox)
+                .font(.lab(.small)).padding(12).frame(maxWidth: .infinity, alignment: .leading)
+                .background(LabColor.amberSoft, in: RoundedRectangle(cornerRadius: LabRadius.note, style: .continuous))
+                Toggle(ask.recordingBox ?? "Stop the recording", isOn: $stopRecording).toggleStyle(.labCheck)
             }
-            HStack {
-                Button("Cancel", action: cancel).keyboardShortcut(.cancelAction)
-                Button(ask.button, role: .destructive, action: confirm).buttonStyle(.borderedProminent).tint(.red)
-                    .unavailable(because: ask.recordingWarning != nil && !stopRecording ? "Tick the box above first." : nil)
-            }
-            .padding(.top, 4)
+        } buttons: {
+            Spacer()
+            Button("Cancel", action: cancel).buttonStyle(.labPill()).keyboardShortcut(.cancelAction)
+            Button(ask.button, role: .destructive, action: confirm).buttonStyle(.labPill(.stop))
+                .unavailable(because: ask.recordingWarning != nil && !stopRecording ? "Tick the box above first." : nil)
         }
-        .padding(22).frame(width: 420)
     }
 }
 
@@ -295,26 +289,23 @@ struct LabOpenAppSheet: View {
     var body: some View {
         let id = bundleID.trimmingCharacters(in: .whitespacesAndNewlines)
         let why = id.isEmpty ? (mac ? "Type a bundle identifier, or pick a running app." : "Type an app id, or pick a running app.") : nil
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Open an app on \(machine)").font(.system(size: 17, weight: .bold))
-            Text(mac ? "By its bundle identifier, for example com.apple.Safari." : "Pick a running app, or type its app id.").font(.callout).foregroundStyle(.secondary)
+        LabDialog(title: "Open an app on \(machine)",
+                  message: mac ? "By its bundle identifier, for example com.apple.Safari." : "Pick a running app, or type its app id.", width: 460) {
             HStack {
-                TextField(mac ? "Bundle identifier" : "App id", text: $bundleID).textFieldStyle(.greenroom).accessibilityLabel(mac ? "Bundle identifier" : "App id")
-                Menu("Running") {
+                TextField(mac ? "Bundle identifier" : "App id", text: $bundleID).textFieldStyle(.lab(height: 44)).accessibilityLabel(mac ? "Bundle identifier" : "App id")
+                Menu {
                     ForEach(apps.filter { $0.bundleID != nil }, id: \.pid) { app in
                         Button(app.name) { bundleID = app.bundleID ?? "" }
                     }
-                }
-                .fixedSize().disabled(apps.isEmpty)
+                } label: { LabMenuLabel(title: "Running") }
+                .labPillMenu(.quiet, .large).disabled(apps.isEmpty)
             }
-            HStack {
-                Spacer()
-                Button("Cancel", action: done).keyboardShortcut(.cancelAction)
-                Button("Open") { open(id); done() }.buttonStyle(.borderedProminent).tint(Brand.buttonFill)
-                    .keyboardShortcut(.defaultAction).unavailable(because: why)
-            }
+        } buttons: {
+            Spacer()
+            Button("Cancel", action: done).buttonStyle(.labPill()).keyboardShortcut(.cancelAction)
+            Button("Open") { open(id); done() }.buttonStyle(.labPill(.main))
+                .keyboardShortcut(.defaultAction).unavailable(because: why)
         }
-        .padding(22).frame(width: 440)
     }
 }
 
@@ -326,17 +317,14 @@ struct LabOpenURLSheet: View {
 
     var body: some View {
         let url = LabSendRules.url(text)
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Open a page on \(machine)").font(.system(size: 17, weight: .bold))
-            TextField("https://example.com", text: $text).textFieldStyle(.greenroom).accessibilityLabel("Web address")
-            HStack {
-                Spacer()
-                Button("Cancel", action: done).keyboardShortcut(.cancelAction)
-                Button("Open") { if let url { open(url); done() } }.buttonStyle(.borderedProminent).tint(Brand.buttonFill)
-                    .keyboardShortcut(.defaultAction).unavailable(because: url == nil ? "Type a web address (http or https)." : nil)
-            }
+        LabDialog(title: "Open a page on \(machine)", width: 460) {
+            TextField("https://example.com", text: $text).textFieldStyle(.lab(height: 44)).accessibilityLabel("Web address")
+        } buttons: {
+            Spacer()
+            Button("Cancel", action: done).buttonStyle(.labPill()).keyboardShortcut(.cancelAction)
+            Button("Open") { if let url { open(url); done() } }.buttonStyle(.labPill(.main))
+                .keyboardShortcut(.defaultAction).unavailable(because: url == nil ? "Type a web address (http or https)." : nil)
         }
-        .padding(22).frame(width: 440)
     }
 }
 
@@ -353,7 +341,7 @@ struct LabToastView: View {
                 LabAskButton(machine: offer.machine, permission: offer.permission, why: nil) { ask(offer) }
             }
         }
-        .labPill(interactive: toast.ask != nil)
+        .labPill()
     }
 
     private var message: some View {
@@ -361,7 +349,7 @@ struct LabToastView: View {
             Text(toast.text).lineLimit(3).fixedSize(horizontal: false, vertical: true)
         } icon: {
             Image(systemName: toast.failed ? "exclamationmark.triangle" : "checkmark.circle")
-                .foregroundStyle(toast.failed ? Color.labAmber : Brand.text)
+                .foregroundStyle(toast.failed ? LabColor.amber : LabColor.liveText)
         }
     }
 }

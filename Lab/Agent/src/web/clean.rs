@@ -200,6 +200,162 @@ fn take(from: &Value, to: &mut Map<String, Value>, key: &str, check: impl Fn(&Va
     }
 }
 
+const MASK: &str = "…";
+
+/// Words a page shows may name a person: email addresses, and runs of six or more digits (phone, card and account
+/// numbers, spaces, dashes and dots between them allowed), become `…`. Dates, times, year ranges and amounts stay.
+pub fn mask(s: &str) -> String {
+    mask_numbers(&mask_emails(s))
+}
+
+fn mask_emails(s: &str) -> String {
+    let c: Vec<char> = s.chars().collect();
+    let local = |x: char| x.is_alphanumeric() || "._%+-".contains(x);
+    let domain = |x: char| x.is_alphanumeric() || ".-".contains(x);
+    let (mut out, mut copied) = (String::new(), 0);
+    for at in 0..c.len() {
+        if c[at] != '@' || at < copied || !c.get(at + 1).is_some_and(|x| x.is_alphanumeric()) {
+            continue;
+        }
+        let mut start = at;
+        while start > copied && local(c[start - 1]) {
+            start -= 1;
+        }
+        if start == at {
+            continue;
+        }
+        let mut end = at + 1;
+        while end < c.len() && domain(c[end]) {
+            end += 1;
+        }
+        while c[end - 1] == '.' {
+            end -= 1;
+        }
+        out.extend(&c[copied..start]);
+        out.push_str(MASK);
+        copied = end;
+    }
+    out.extend(&c[copied..]);
+    out
+}
+
+/// Digits together: where they are in the text.
+type Group = (usize, usize);
+
+fn separator(x: char) -> bool {
+    x.is_whitespace() || "-.\u{2010}\u{2011}\u{2012}\u{2013}".contains(x)
+}
+
+/// Whether three groups joined by one dash or dot read as a date.
+fn date(c: &[char], g: &[Group]) -> bool {
+    let joint = |a: Group, b: Group| (b.0 == a.1 + 1 && "-.\u{2013}".contains(c[a.1])).then(|| c[a.1]);
+    let (Some(x), Some(y)) = (joint(g[0], g[1]), joint(g[1], g[2])) else { return false };
+    let n = |g: Group| c[g.0..g.1].iter().collect::<String>().parse::<u32>().unwrap_or(u32::MAX);
+    let len = |g: Group| g.1 - g.0;
+    let year = |g: Group| len(g) == 4 && (1900..=2100).contains(&n(g));
+    let part = |g: Group, max: u32| len(g) <= 2 && (1..=max).contains(&n(g));
+    x == y
+        && ((year(g[0]) && part(g[1], 12) && part(g[2], 31))
+            || (year(g[2]) && ((part(g[0], 31) && part(g[1], 12)) || (part(g[0], 12) && part(g[1], 31)))))
+}
+
+/// An amount of money: after a currency sign or word, or with one or two decimals.
+fn amount(c: &[char], groups: &[Group]) -> bool {
+    let before: String = c[..groups[0].0].iter().rev().skip_while(|x| x.is_whitespace()).take(3).collect::<Vec<_>>().into_iter().rev().collect();
+    let currency = before.ends_with(['₹', '$', '€', '£', '¥']) || ["Rs", "Rs.", "INR", "USD", "EUR", "GBP"].iter().any(|w| before.ends_with(w));
+    let decimal = groups.len() == 2 && groups[1].0 == groups[0].1 + 1 && c[groups[0].1] == '.' && groups[1].1 - groups[1].0 <= 2;
+    currency || decimal
+}
+
+fn mask_numbers(s: &str) -> String {
+    let c: Vec<char> = s.chars().collect();
+    // Runs: groups of digits with nothing but separators between them.
+    let mut runs: Vec<Vec<Group>> = Vec::new();
+    let mut i = 0;
+    while i < c.len() {
+        if !c[i].is_ascii_digit() {
+            i += 1;
+            continue;
+        }
+        let start = i;
+        while i < c.len() && c[i].is_ascii_digit() {
+            i += 1;
+        }
+        match runs.last_mut() {
+            Some(run) if c[run[run.len() - 1].1..start].iter().all(|x| separator(*x)) => run.push((start, i)),
+            _ => runs.push(vec![(start, i)]),
+        }
+    }
+    let mut hidden: Vec<Group> = Vec::new();
+    for run in runs {
+        // Dates and year ranges inside a run are kept; what lies between them is counted on its own.
+        let mut pieces: Vec<Vec<Group>> = vec![Vec::new()];
+        let mut k = 0;
+        while k < run.len() {
+            let year = |g: Group| g.1 - g.0 == 4 && (c[g.0] == '2' && c[g.0 + 1] == '0' || c[g.0] == '1' && c[g.0 + 1] == '9');
+            let kept = if k + 3 <= run.len() && date(&c, &run[k..k + 3]) {
+                3
+            } else if k + 2 <= run.len() && year(run[k]) && year(run[k + 1]) {
+                2
+            } else {
+                0
+            };
+            if kept > 0 {
+                pieces.push(Vec::new());
+                k += kept;
+            } else {
+                pieces.last_mut().unwrap().push(run[k]);
+                k += 1;
+            }
+        }
+        for p in pieces {
+            if p.iter().map(|g| g.1 - g.0).sum::<usize>() >= 6 && !amount(&c, &p) {
+                hidden.push((p[0].0, p[p.len() - 1].1));
+            }
+        }
+    }
+    let (mut out, mut copied) = (String::new(), 0);
+    for (a, b) in hidden {
+        out.extend(&c[copied..a]);
+        out.push_str(MASK);
+        copied = b;
+    }
+    out.extend(&c[copied..]);
+    out
+}
+
+/// The decoded query values (three characters or more) of an address, its route's included.
+fn query_values(url: &str) -> Vec<String> {
+    url.split('?')
+        .skip(1)
+        .flat_map(|q| q.split('#').next().unwrap_or("").split('&'))
+        .filter_map(|p| p.split_once('=').map(|(_, v)| percent_decode(&v.replace('+', " "))))
+        .filter(|v| v.trim().chars().count() >= 3)
+        .collect()
+}
+
+/// Replaces every occurrence, whatever the case.
+fn hide(text: &str, value: &str) -> String {
+    let lower = |c: char| c.to_lowercase().next().unwrap_or(c);
+    let (t, v): (Vec<char>, Vec<char>) = (text.chars().collect(), value.trim().chars().map(lower).collect());
+    let (mut out, mut i) = (String::new(), 0);
+    while i < t.len() {
+        if t.len() - i >= v.len() && t[i..i + v.len()].iter().map(|c| lower(*c)).eq(v.iter().copied()) {
+            out.push_str(MASK);
+            i += v.len();
+        } else {
+            out.push(t[i]);
+            i += 1;
+        }
+    }
+    out
+}
+
+/// A label or heading: masked before it is cut, so a cut cannot leave half an address standing.
+fn label(v: &Value) -> Option<Value> {
+    text(&Value::String(mask(v.as_str()?)), 60)
+}
+
 /// An element print. `href` and `frame` come raw and are cleaned here.
 fn print(v: &Value, salt: &str) -> Option<Value> {
     v.as_object()?;
@@ -208,8 +364,8 @@ fn print(v: &Value, salt: &str) -> Option<Value> {
     take(v, &mut o, "key", |v| text(v, 64));
     take(v, &mut o, "tag", |v| text(v, 40));
     take(v, &mut o, "role", |v| text(v, 40));
-    take(v, &mut o, "name", |v| text(v, 60));
-    take(v, &mut o, "ctx", |v| text(v, 60));
+    take(v, &mut o, "name", label);
+    take(v, &mut o, "ctx", label);
     take(v, &mut o, "id", |v| text(v, 80));
     take(v, &mut o, "href", address);
     take(v, &mut o, "path", |v| match v {
@@ -220,13 +376,17 @@ fn print(v: &Value, salt: &str) -> Option<Value> {
     Some(Value::Object(o))
 }
 
-/// A page's title, unless it is only the address again (Chrome shows the address for a page with no title).
-fn title(t: &str, raw_url: &str) -> String {
+/// A page's title, unless it is only the address again (Chrome shows the address for a page with no title). What
+/// the current or previous address asked for is taken out, then anything that names a person.
+fn title(t: &str, raw_url: &str, previous: &str) -> String {
     let looks_like_address = t.contains("://") || (t.contains(['/', '?']) && (raw_url.contains(t) || percent_decode(raw_url).contains(t)));
     if looks_like_address {
         return String::new();
     }
-    t.chars().filter(|c| !c.is_control()).take(200).collect()
+    let mut values = [query_values(raw_url), query_values(previous)].concat();
+    values.sort_by_key(|v| std::cmp::Reverse(v.len()));
+    let t = values.iter().fold(t.to_string(), |t, v| hide(&t, v));
+    mask(&t).chars().filter(|c| !c.is_control()).take(200).collect()
 }
 
 /// The event as it may be sent, or nothing when it is not one the contract knows.
@@ -246,7 +406,9 @@ pub fn event(e: &Value, salt: &str) -> Option<Value> {
         "visit.start" => {
             take(e, &mut o, "url", address);
             let raw = e.get("url").and_then(Value::as_str).unwrap_or("");
-            take(e, &mut o, "title", |v| v.as_str().map(|t| Value::String(title(t, raw))));
+            // `_previous` is read here and, like anything unnamed, never sent.
+            let previous = e.get("_previous").and_then(Value::as_str).unwrap_or("");
+            take(e, &mut o, "title", |v| v.as_str().map(|t| Value::String(title(t, raw, previous))));
             take(e, &mut o, "via", |v| one_of(v, VIA));
             take(e, &mut o, "from", word);
             take(e, &mut o, "page", numbers(2));
@@ -368,6 +530,36 @@ mod tests {
         assert!(event(&json!({"kind": "click"}), "s").is_none(), "no time, no event");
         let health = event(&json!({"t": 1, "kind": "health", "what": "script", "name": "TypeError", "message": "secret", "host": "a@b.test"}), "s").unwrap();
         assert_eq!(health, json!({"t": 1, "kind": "health", "what": "script", "name": "TypeError", "host": "b.test"}));
+    }
+
+    #[test]
+    fn people_are_masked_and_prices_dates_and_counts_stay() {
+        for (from, to) in [
+            ("Signed in as ana.b+x@example.co.in.", "Signed in as …."),
+            ("ana@exampl", "…"),
+            ("Call +91 98765 43210 now", "Call +… now"),
+            ("Card 4111-1111-1111-1111", "Card …"),
+            ("Account 123456", "Account …"),
+            ("(555) 123.4567", "(555) …"),
+            ("28-12-2026 98765 43210", "28-12-2026 …"),
+        ] {
+            assert_eq!(mask(from), to);
+        }
+        for kept in ["Rs 1,24,999.00", "₹124999", "124999.00", "28 December 2026", "28-12-2026 12:30", "2026-12-28", "28.12.2026", "2024 - 2026", "12:30", "3 of 5", "Order 12345", "3 @ Rs 5", "@greenroom", "v1.2.3"] {
+            assert_eq!(mask(kept), kept);
+        }
+    }
+
+    #[test]
+    fn element_words_are_masked_before_they_are_cut_and_titles_lose_what_was_asked_for() {
+        let name = format!("{} ana@example.com", "x".repeat(50));
+        let e = event(&json!({"t": 1, "kind": "hover", "el": {"name": name, "ctx": "Ticket 9876543"}}), "s").unwrap();
+        assert_eq!(e["el"], json!({"name": format!("{} …", "x".repeat(50)), "ctx": "Ticket …"}));
+        let start = json!({"t": 1, "kind": "visit.start", "url": "http://x.test/s?q=Red+Shoes&p=2", "_previous": "http://x.test/#/s?q=blue%20hat",
+            "title": "red shoes, Blue Hat, page 2"});
+        let c = event(&start, "s").unwrap();
+        assert_eq!(c["title"], "…, …, page 2");
+        assert!(c.get("_previous").is_none());
     }
 
     #[test]

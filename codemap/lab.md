@@ -9,6 +9,19 @@ A second macOS app in the same repo, separate from Greenroom: the host (control 
 - The shared files are listed in `Lab/project.yml`, grouped by area, as `../App/...` paths (compiled in place, never copied). To add one: add its path under the right group, build with `Lab/scripts/check.sh`, and if it drags in Zoom, WebRTC, Sparkle or the coordinator, write a shim instead.
 - Not compiled into Lab: `App/Zoom`, `App/Presentation`, `App/Questions`, `App/Cues` (except `Transcriber.swift`, `ModelAssets.swift` and `MicStream.swift`, for the transcript), `CoordinatorController`, `GreenroomApp`, `SessionRecorder`.
 
+## Look
+
+Lab's own kit, `Lab/App/Style/`, in the Greenroom Rooms design system (copied and renamed `Lab…`, nothing shared with Rooms). Light only (`LabAppDelegate` sets aqua); full screen and the area around a tester's screen are dark. No hex colour outside `LabTokens.swift` (tag, heatmap and annotation data aside); lime is a fill, never text.
+
+| File (`Lab/App/Style/`) | Role |
+|---|---|
+| `LabTokens.swift`, `LabType.swift`, `Resources/` | colours, radii, spacing; Mona Sans (bundled, OFL licence beside it) with its sizes, headings and `labLink` |
+| `LabButtons.swift`, `LabSegmented.swift`, `LabFields.swift` | pill buttons and pill menus; the one segmented control; fields, switch, tick box |
+| `LabSurfaces.swift`, `LabUnavailable.swift` | cards, floating things, dialogs, toasts; `.unavailable(because:)` and its popover |
+| `LabTopBar.swift`, `LabBrandMark.swift` | the 68 pt bar that replaces the system toolbar (scenes use `.hiddenTitleBar`; `labWindowChrome()` places the traffic lights), the mark |
+
+`GreenroomLabTests` compiles `App/Style` too, because its views use it.
+
 ## Files (`Lab/App/`)
 
 | File | Role |
@@ -21,17 +34,17 @@ A second macOS app in the same repo, separate from Greenroom: the host (control 
 | `LabMachinesView.swift` | the Machines grid: cards with live preview, state and hover actions, ⋯ menu, group/sort/size/drag order, ⌘-click, drag box and ⌘A with the bottom action bar, arrows / Return / Space quick look, strips under the header (ready to pair, nobody reachable), empty grid, fleet note while recording |
 | `LabActions.swift`, `LabActionRules.swift` | what the ⋯ menu and action bar run (`hub.run`): confirm questions, result toast, Wake, Ready for test, Prepare runs, app and output lists; `LabModel.actions`; rules tested |
 | `LabPresets.swift`, `LabPrepareSheet.swift` | Prepare for test presets (`presets.json` in Lab's support folder, `LabPresetStore.shared`), the Prepare and Type text sheets, the preset editor |
-| `LabMachineWindow.swift` | one machine: toolbar (title and state subtitle, View/Control, then groups: Talk/Listen, Pointer/Draw, Record/Gaze, Apps or Keys/Sound/Display/Power, Full screen/Inspector; under 1000 pt the third-to-last group is one Machine menu; `LabToolLabel` fills an item that is on), screen with Fit / Actual pixels and edge states, the bottom view controls (picture menu, heatmap), the dismissible key hint (`LabWindowHint`), Type text sheet |
+| `LabMachineWindow.swift` | one machine: top bar (title and state subtitle, View/Control, then groups: Talk/Listen, Pointer/Draw, Record/Gaze, Apps or Keys/Sound/Display/Power, Full screen/Inspector; under 1100 pt the third-to-last group is one Machine menu; `LabToolLabel` fills an item that is on), screen with Fit / Actual pixels and edge states, the bottom view controls (picture menu, heatmap), the dismissible key hint (`LabWindowHint`), Type text sheet. The inspector is Lab's own resizable side panel |
 | `LabOverlayRules.swift` | what may lie on a tester's picture: when the machine window's floating controls show (`LabOverlayVisibility`, 3 s idle), how often the key hint is offered, and the recording words used in the window title and card footer in place of a pill |
 | `LabMachineInfoInspector.swift` | the inspector (⌥⌘I) and the recent-clicks map; unreported facts are left out; an older agent is one card with Update (`LabInspectorRules`) |
-| `LabBarParts.swift` | the one floating pill style (`LabPill`, `labPill()`, `labPillBar()`: 36 pt, 12 pt medium; notices, toasts, hints, bars), the button label and divider of a floating bar, the chip label of the player's controls row, the toolbar glyph |
+| `LabBarParts.swift` | what floats and what sits in the bars: `LabPill` / `labPill()` / `labPillBar()` (white capsule; notices, toasts, hints, bars), the floating bar's button label and divider, the player's chip label, the top bar's tool glyph and group |
 | `LabMachineControls.swift`, `LabMachineMenus.swift`, `LabMachineControlRules.swift` | the window's machine controls: send, confirm, apps and outputs, toast; the Power / Apps / Input menu items (take a `LabCommandTarget`, shared with the grid), Sound and Display popovers, confirm and Open app / URL sheets; pure confirm, `device.info` wording, display and send rules |
 | `LabNetworkRules.swift`, `LabNetworkViews.swift` | the observer and a machine's Wi-Fi (PROTOCOL.md 6.22): report, requests and words; the inspector section, ⋯ > Wi-Fi items and the switch confirm |
 | `LabResumeRules.swift` | words for a capture the tester's Mac is starting again, and a Wi-Fi it turned back on or switched back (notice and take log) |
 | `LabMachineNotices.swift`, `LabMachineNoticeRules.swift`, `LabStreamQuality.swift` | the notices strip over the picture (Wake, Stop control) and when Reconnecting replaces it; Picture menu items; Quality Auto / Sharp / Smooth per machine (sent as fps and size of a full session) and the tester's displays |
 | `LabMenuBar.swift` | menu bar extra: machines with Open, Control, Record; red dot while recording |
 | `LabMachineActions.swift`, `LabMachineParts.swift`, `LabWindowReader.swift`, `LabSpeakingBars.swift` | shared by grid, window and menu (state of a machine, open a window, faded item); the status word (`LabStatusWord`), setup and update notices, setup guide, rename sheet; the hosting `NSWindow`; meter bars |
-| `LabUXComponents.swift`, `LabThumbnailStore.swift`, `LabSessionDetails.swift` | status dot/chip, mono field with Copy, floating bar, amber colours; cached last screens for machine cards; first frames and length for Sessions cards |
+| `LabUXComponents.swift`, `LabThumbnailStore.swift`, `LabSessionDetails.swift` | status dot/chip, mono field with Copy, floating bar; cached last screens for machine cards; first frames and length for Sessions cards |
 | `LabAddMachineSheet.swift`, `LabPairSheet.swift` | Add machine (install command, found machines with Pair), the Pair sheet (asks for a code, then "Type the code shown on <machine>'s screen") |
 | `LabSessionsView.swift` | Sessions page: heading with count, card grid (mosaic of whole screens, search, rename in place) |
 | `LabMachineRules.swift`, `LabControlModeRules.swift` | pure rules: card state, preview/full stream level, sort, group, order, selection, arrow keys (`LabGridKeyRules`), record limit; keyboard capture and release, full-screen choice, Send keys chords, Type text key presses |
@@ -52,7 +65,7 @@ A second macOS app in the same repo, separate from Greenroom: the host (control 
 | `LabTalkKey.swift` | the press rules (a click under 0.3 s latches, a hold is push to talk) and the right ⌥ monitor: each window registers whom it talks to; it talks only after being held alone for 400 ms (`LabTalkHold`), never while a text field or a captured tester has the keyboard, any other key makes it an ordinary chord, and nothing is swallowed |
 | `LabLog.swift` | diagnostics: `~/Library/Application Support/Greenroom Lab/lab.log` (1 MB, one old file): talk, Listen, sessions, media streams, device notices; `LabTally` writes packet counts once a second |
 | `LabAnnotationCanvas.swift`, `LabDrawBar.swift`, `LabDrawRules.swift` | hosts Greenroom's pen canvas over a tile with Lab's own draw bar (no whiteboard); turning Draw off, closing the window or losing the link clears the marks on both screens. Draw works in Control too (toolbar, full-screen bar, ⇧⌘D): the session stays, nothing is sent while it is on (`LabDrawControlRules`), and taking or ending control leaves it on |
-| `LabSessionPage.swift` (watch page + toolbar: search, rename, export), `LabPlayerView.swift` (`LabWatchView`: picture, transport), `LabTimelineView.swift` (ruler, lanes, the keys), `LabMomentsPanel.swift` (Moments, Transcript, Heatmaps panel), `LabLaneRules.swift` (speech bars, moment groups, seeking, keys, clip range; tested), `LabPlayerModel.swift`, `LabPlayerComposition.swift` (the AVPlayer composition; holds a late first picture from time zero; leaves hidden layers out; `LabClipExport` saves a stretch as .mp4), `LabTakeLoader.swift`, `LabSpeechAnalyzer.swift` | session page, multi-track player, take reader, post-take speech |
+| `LabSessionPage.swift` (watch page + its top bar: search, rename, export), `LabPlayerView.swift` (`LabWatchView`: picture, transport), `LabTimelineView.swift` (ruler, lanes, the keys), `LabMomentsPanel.swift` (Moments, Transcript, Heatmaps panel), `LabLaneRules.swift` (speech bars, moment groups, seeking, keys, clip range; tested), `LabPlayerModel.swift`, `LabPlayerComposition.swift` (the AVPlayer composition; holds a late first picture from time zero; leaves hidden layers out; `LabClipExport` saves a stretch as .mp4), `LabTakeLoader.swift`, `LabSpeechAnalyzer.swift` | session page, multi-track player, take reader, post-take speech |
 | `LabEventRules.swift`, `LabEventStore.swift`, `LabTakeFiles.swift`, `LabMarkRules.swift`, `LabConsoleRules.swift`, `LabSpeechRules.swift`, `LabTimelineRules.swift` | M2 pure rules, tested
 | `LabReportRules.swift`, `LabReportHTML.swift`, `LabReportCollect.swift` | Export → Report: one self-contained HTML file (summary, notes with screen stills, click and pointer maps, moments, transcript if `Take N.transcript.json` exists). Values, counts and the transcript reader; the escaped HTML with site tokens and A4 print CSS; reading the session folder (never `events.json` keys; hidden screens stay out). Menu and save panel in `LabSessionPage.swift`; `Tests/LabReportTests.swift` (`TEST_RUNNER_LAB_REPORT_SAMPLE=<dir>` keeps a sample) |
 | `LabActionLog.swift` | every action in the take's log: `LabCommand` to event (never typed or clipboard text, only an address's host), categories for the Moments filter, command words |
@@ -219,7 +232,7 @@ Before calling any shared code that names a Greenroom path, check `docs/specs/la
 
 ## Reuse (copied structure, with the source named in each file)
 
-The three words from `WifiLink`; sessions card from `App/UI/SessionsRow.swift`; pairing sheet shape from `App/UI/PhonePairingSheet.swift`. Compiled in directly: `Fields.swift`, `Tiles.swift`, `Glass.swift`, `Unavailable.swift`, `GreenroomPopover.swift`.
+The three words from `WifiLink`; sessions card from `App/UI/SessionsRow.swift`; pairing sheet shape from `App/UI/PhonePairingSheet.swift`. Compiled in directly: `Glass.swift` and `AnnotationToolbar.swift` (the shared screen annotation draws with them); Lab's own look is `App/Style/`.
 
 
 ## Off-screen renders (UX5)

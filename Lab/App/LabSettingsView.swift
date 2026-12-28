@@ -14,94 +14,99 @@ struct LabSettingsView: View {
     @State private var editing: LabNamedPreset?
 
     var body: some View {
-        Form {
-            Section("Control") {
-                LabeledContent {
-                    GreenroomSegmented("Taking control opens",
-                                       selection: Binding(get: { LabControlOpens(rawValue: opens) ?? .fullScreen }, set: { opens = $0.rawValue }),
-                                       options: LabControlOpens.allCases) { Text($0.title) }
+        VStack(alignment: .leading, spacing: 18) {
+            section("Control") {
+                row("Taking control opens", "Hold \u{2325} to do the other one this time.") {
+                    LabSegmented("Taking control opens",
+                                 selection: Binding(get: { LabControlOpens(rawValue: opens) ?? .fullScreen }, set: { opens = $0.rawValue }),
+                                 options: LabControlOpens.allCases, size: .small, track: LabColor.quietDeep) { Text($0.title) }
                         .fixedSize()
-                } label: {
-                    Text("Taking control opens")
-                    help("Hold \u{2325} to do the other one this time.")
                 }
-                LabeledContent {
-                    Text("\u{2303}\u{2325}").font(.system(size: 13, design: .monospaced)).accessibilityLabel("Control and Option")
-                } label: {
-                    Text("Give the keyboard back")
-                    help("Press and release, or click outside the screen.")
+                row("Give the keyboard back", "Press and release, or click outside the screen.") {
+                    Text("\u{2303}\u{2325}").font(.system(size: 15, design: .monospaced)).accessibilityLabel("Control and Option")
                 }
             }
-            Section("Picture") {
-                LabeledContent {
-                    GreenroomSegmented("Preview quality",
-                                       selection: Binding(get: { LabPreviewQuality(rawValue: quality) ?? .auto }, set: { quality = $0.rawValue }),
-                                       options: LabPreviewQuality.allCases) { Text($0.title) }
+            section("Picture") {
+                row("Preview quality", "Grid previews stop when the window is hidden.") {
+                    LabSegmented("Preview quality",
+                                 selection: Binding(get: { LabPreviewQuality(rawValue: quality) ?? .auto }, set: { quality = $0.rawValue }),
+                                 options: LabPreviewQuality.allCases, size: .small, track: LabColor.quietDeep) { Text($0.title) }
                         .fixedSize()
-                } label: {
-                    Text("Preview quality")
-                    help("Grid previews stop when the window is hidden.")
                 }
             }
-            Section("Presets") {
+            section("Presets") {
                 ForEach(presets.presets) { p in
-                    LabeledContent {
+                    row(p.name, LabPresetRules.summary(p.preset)) {
                         HStack(spacing: 8) {
-                            secondary(Button("Edit") { editing = p }).accessibilityLabel("Edit \(p.name)")
-                            Button { presets.delete(p.id) } label: { Image(systemName: "trash") }
-                                .buttonStyle(.borderless).foregroundStyle(.primary).unavailable(because: presets.deleteBlockReason)
+                            Button("Edit") { editing = p }.buttonStyle(.labPill(.white, .small)).accessibilityLabel("Edit \(p.name)")
+                            Button { presets.delete(p.id) } label: { Image(systemName: "trash").labIcon(13) }
+                                .buttonStyle(.labPill(.plain, .small, round: true)).unavailable(because: presets.deleteBlockReason)
                                 .help(presets.deleteBlockReason ?? "Delete \(p.name)").accessibilityLabel("Delete \(p.name)")
                         }
-                    } label: {
-                        Text(p.name)
-                        help(LabPresetRules.summary(p.preset))
                     }
                 }
-                secondary(Button("New preset\u{2026}") { editing = LabNamedPreset(name: "", preset: LabNamedPreset.standard.preset) })
+                Button("New preset\u{2026}") { editing = LabNamedPreset(name: "", preset: LabNamedPreset.standard.preset) }
+                    .buttonStyle(.labPill(.white, .small))
             }
-            Section("Moment tags") {
+            section("Moment tags") {
                 ForEach(LabTag.named, id: \.self) { tag in
-                    LabeledContent {
-                        TextField(tag.defaultName, text: Binding(get: { tags.stored[tag.rawValue] ?? tag.defaultName }, set: { tags.set($0, for: tag) }))
-                            .labelsHidden().textFieldStyle(.greenroom).multilineTextAlignment(.leading).frame(width: 240)
-                            .accessibilityLabel("Name of tag \(tag.keyLabel)")
-                    } label: {
+                    HStack(spacing: 10) {
                         // The symbols differ in width: a fixed slot keeps every "Key" on one edge.
-                        Label {
-                            Text("Key \(tag.keyLabel)")
-                        } icon: {
-                            Image(systemName: tag.symbol).foregroundStyle(tag.color).frame(width: 16)
-                        }
+                        Image(systemName: tag.symbol).labIcon(14).foregroundStyle(tag.color).frame(width: 18)
+                        Text("Key \(tag.keyLabel)")
+                        Spacer(minLength: 12)
+                        TextField(tag.defaultName, text: Binding(get: { tags.stored[tag.rawValue] ?? tag.defaultName }, set: { tags.set($0, for: tag) }))
+                            .labelsHidden().textFieldStyle(.lab(fill: LabColor.surface, height: 34)).frame(width: 240)
+                            .accessibilityLabel("Name of tag \(tag.keyLabel)")
                     }
                 }
-                LabeledContent {
-                    // Never faded: with the default names already in place a press simply changes nothing.
-                    secondary(Button("Use the default names") { tags.reset() })
-                } label: {
+                HStack {
                     help("0 marks a moment with no tag.")
+                    Spacer()
+                    // Never faded: with the default names already in place a press simply changes nothing.
+                    Button("Use the default names") { tags.reset() }.buttonStyle(.labPill(.white, .small))
                 }
             }
-            Section("Recording") {
+            section("Recording") {
                 Toggle(isOn: $recordCamera) {
-                    Text("Record the camera")
-                    help("Keeps each tester's camera with the recording.")
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("Record the camera").font(.lab(.body, .semibold))
+                        help("Keeps each tester's camera with the recording.")
+                    }
                 }
+                .toggleStyle(.labSwitch)
             }
         }
-        .formStyle(.grouped)
-        .tint(Brand.green)
+        .padding(24)
         .frame(width: 680)
         .fixedSize(horizontal: false, vertical: true)
+        .labPopover()
         .sheet(item: $editing) { p in LabPresetEditor(store: presets, preset: p) { editing = nil } }
     }
 
-    /// The line under a row's name. The system's secondary grey is under 4:1 on a light form box.
-    private func help(_ text: String) -> some View {
-        Text(text).foregroundStyle(Color.primary.opacity(0.65))
+    private func section<C: View>(_ title: String, @ViewBuilder content: () -> C) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title).labHeading(.heading).padding(.leading, 4).accessibilityAddTraits(.isHeader)
+            VStack(alignment: .leading, spacing: 10) { content() }
+                .padding(.horizontal, 16).padding(.vertical, 12).frame(maxWidth: .infinity, alignment: .leading)
+                .labCard(corner: LabRadius.field)
+        }
     }
 
-    /// Every plain button here: bordered, untinted, so its words are in the text colour (green words fail on light).
-    private func secondary(_ button: some View) -> some View {
-        button.buttonStyle(.bordered).tint(nil).foregroundStyle(.primary)
+    private func row<C: View>(_ title: String, _ detail: String, @ViewBuilder control: () -> C) -> some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title).font(.lab(.body, .semibold))
+                help(detail)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 8)
+            control()
+        }
+    }
+
+    /// The line under a row's name.
+    private func help(_ text: String) -> some View {
+        Text(text).font(.lab(.small)).foregroundStyle(LabColor.muted)
     }
 }

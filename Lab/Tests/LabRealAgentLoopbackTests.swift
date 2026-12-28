@@ -199,7 +199,7 @@ final class LabRealAgentLoopbackTests: XCTestCase {
         let endpoint = NWEndpoint.hostPort(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: port)!)
 
         // Press Pair: the agent has the helper show a code on the tester's screen. (Wait for the helper to be up first.)
-        await waitUntil(15, "the helper to connect to the agent") { self.agentStatus(agentBin, state).contains("Helper     connected") }
+        await waitUntil(15, "the helper to connect to the agent") { self.agentStatus(agentBin, state).range(of: #"Helper +connected"#, options: .regularExpression) != nil }
         let requested = await LabPairRequestClient(endpoint: endpoint, host: host, hostName: "Control room").request()
         guard case let .success(window) = requested else { throw Failed("pair.request failed: \(requested); agent said: \(agentTail.all)") }
         XCTAssertEqual(window, 300, "the window is five minutes")

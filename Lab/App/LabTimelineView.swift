@@ -11,13 +11,13 @@ import SwiftUI
 extension LabMomentGroup {
     var color: Color {
         switch self {
-        case .note: return Brand.text
-        case .tag: return Color.secondary   // each tag has its own (`LabTimelineItem.color`)
-        case .control: return Color(nsColor: .systemBlue)
-        case .talk: return Color(nsColor: .systemPurple)
-        case .problem: return Color.labAmber
-        case .other: return Color.secondary
-        case .trouble: return Color.secondary
+        case .note: return LabColor.liveText
+        case .tag: return LabColor.muted   // each tag has its own (`LabTimelineItem.color`)
+        case .control: return LabColor.trackControl
+        case .talk: return LabColor.trackTalk
+        case .problem: return LabColor.amber
+        case .other: return LabColor.muted
+        case .trouble: return LabColor.muted
         }
     }
 }
@@ -32,9 +32,9 @@ struct LabTimelineView: View {
 
     private enum Lane: String { case moments = "Moments", clicks = "Clicks", speech = "Speech", sound = "Mac sound", pointer = "Pointer" }
 
-    private static let labelWidth: CGFloat = 64
-    private static let gap: CGFloat = 8
-    private static let rulerHeight: CGFloat = 20
+    private static let labelWidth: CGFloat = 76
+    private static let gap: CGFloat = 10
+    private static let rulerHeight: CGFloat = 22
     private static let laneHeight: CGFloat = 22
     private static let spacing: CGFloat = 4
 
@@ -54,7 +54,7 @@ struct LabTimelineView: View {
             VStack(alignment: .trailing, spacing: Self.spacing) {
                 Color.clear.frame(height: Self.rulerHeight)
                 ForEach(lanes, id: \.self) { lane in
-                    Text(lane == .sound ? LabPlatformCopy.soundLane(player.selectedFamily) : lane.rawValue).font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary).lineLimit(1)
+                    Text(lane == .sound ? LabPlatformCopy.soundLane(player.selectedFamily) : lane.rawValue).font(.lab(.small)).foregroundStyle(LabColor.muted).lineLimit(1)
                         .frame(height: Self.laneHeight)
                 }
             }
@@ -63,8 +63,8 @@ struct LabTimelineView: View {
             GeometryReader { g in track(width: g.size.width) }
         }
         .frame(height: height)
-        .padding(10)
-        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(.quinary))
+        .padding(.horizontal, 16).padding(.vertical, 12)
+        .labCard()
     }
 
     private func x(_ ms: Int, _ width: CGFloat) -> CGFloat { width * LabLaneRules.fraction(ms: ms, totalMs: player.totalMs) }
@@ -77,16 +77,16 @@ struct LabTimelineView: View {
                 ruler(width)
                 ForEach(lanes, id: \.self) { lane in
                     ZStack(alignment: .leading) {
-                        RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Color.primary.opacity(0.06))
+                        RoundedRectangle(cornerRadius: 8, style: .continuous).fill(LabColor.surface)
                         marks(lane, width)
                     }
                     .frame(width: width, height: Self.laneHeight)
                 }
             }
             // The playhead, over every lane.
-            Rectangle().fill(Color.primary).frame(width: 1.5, height: height - 16)
-                .offset(x: min(width - 1.5, x(player.currentMs, width)), y: 16)
-            Circle().fill(Color.primary).frame(width: 7, height: 7).offset(x: x(player.currentMs, width) - 2.75, y: 12)
+            Rectangle().fill(LabColor.ink).frame(width: 2, height: height - 18)
+                .offset(x: min(width - 2, x(player.currentMs, width)), y: 18)
+            Circle().fill(LabColor.ink).frame(width: 9, height: 9).offset(x: x(player.currentMs, width) - 3.5, y: 12)
         }
         .contentShape(Rectangle())
         .gesture(DragGesture(minimumDistance: 0).onChanged { player.seek(toMs: ms(at: $0.location.x, width)) })
@@ -105,7 +105,7 @@ struct LabTimelineView: View {
         let marks = Array(stride(from: 0, through: player.totalMs / 1000, by: step))
         return ZStack(alignment: .topLeading) {
             ForEach(marks, id: \.self) { s in
-                Text(ChatLogRules.clock(ms: s * 1000)).font(.system(size: 10, design: .monospaced)).foregroundStyle(.secondary)
+                Text(ChatLogRules.clock(ms: s * 1000)).font(.lab(.caption)).monospacedDigit().foregroundStyle(LabColor.muted)
                     .fixedSize().offset(x: x(s * 1000, width))
                     .opacity(x(s * 1000, width) > width - 30 ? 0 : 1)
             }
@@ -119,7 +119,7 @@ struct LabTimelineView: View {
             ForEach(player.timelineItems) { item in
                 if item.group == .trouble {
                     // Hollow: a suggestion, not something that was logged.
-                    Capsule().strokeBorder(Color.primary.opacity(0.65), lineWidth: 1).frame(width: 6, height: 18)
+                    Capsule().strokeBorder(LabColor.ink.opacity(0.65), lineWidth: 1).frame(width: 6, height: 18)
                         .offset(x: min(width - 6, max(0, x(item.ms, width) - 3)))
                 } else {
                     let big = item.group == .note || item.group == .tag || item.group == .problem
@@ -131,20 +131,20 @@ struct LabTimelineView: View {
             // One path, not a view per click: a long take has thousands.
             Canvas { context, size in
                 for t in player.testerClicks {
-                    context.fill(Path(CGRect(x: x(t, size.width), y: 5, width: 1.5, height: size.height - 10)), with: .color(.primary.opacity(0.45)))
+                    context.fill(Path(CGRect(x: x(t, size.width), y: 5, width: 1.5, height: size.height - 10)), with: .color(LabColor.ink.opacity(0.45)))
                 }
             }
         case .speech:
             ForEach(player.speechBars) { b in
-                Capsule().fill(b.source == .tester ? AnyShapeStyle(Brand.green) : AnyShapeStyle(Color.secondary.opacity(0.8)))
+                Capsule().fill(b.source == .tester ? LabColor.live : LabColor.muted.opacity(0.8))
                     .frame(width: max(2, x(b.endMs, width) - x(b.startMs, width)), height: 6).offset(x: x(b.startMs, width), y: b.source == .tester ? -4 : 4)
             }
-        case .sound: spans(player.soundSpans, width, AnyShapeStyle(Color.secondary.opacity(0.7)))
-        case .pointer: spans(player.observerPointerSpans, width, AnyShapeStyle(Brand.green.opacity(0.8)))
+        case .sound: spans(player.soundSpans, width, LabColor.muted.opacity(0.7))
+        case .pointer: spans(player.observerPointerSpans, width, LabColor.live.opacity(0.8))
         }
     }
 
-    private func spans(_ list: [(start: Int, end: Int)], _ width: CGFloat, _ style: AnyShapeStyle) -> some View {
+    private func spans(_ list: [(start: Int, end: Int)], _ width: CGFloat, _ style: Color) -> some View {
         ForEach(list, id: \.start) { span in
             Capsule().fill(style).frame(width: max(2, x(span.end, width) - x(span.start, width)), height: 6).offset(x: x(span.start, width))
         }
@@ -156,9 +156,9 @@ struct LabTimelineView: View {
             let row = Int((hover.y - Self.rulerHeight - Self.spacing) / (Self.laneHeight + Self.spacing))
             let lane = hover.y > Self.rulerHeight && lanes.indices.contains(row) ? lanes[row] : nil
             let at = ms(at: hover.x, width)
-            Text(words(lane, at: at, width: width)).font(.system(size: 11)).lineLimit(1)
-                .padding(.horizontal, 8).padding(.vertical, 4)
-                .greenroomGlass(in: Capsule())
+            Text(words(lane, at: at, width: width)).font(.lab(.caption)).lineLimit(1)
+                .padding(.horizontal, 10).padding(.vertical, 5)
+                .labFloating()
                 .fixedSize()
                 .offset(x: min(max(0, hover.x - 30), max(0, width - 220)), y: (lane == nil ? 0 : CGFloat(row) * (Self.laneHeight + Self.spacing) + Self.rulerHeight) - 24)
                 .allowsHitTesting(false)

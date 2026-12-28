@@ -18,9 +18,10 @@ struct LabShortcutsView: View {
             column([.everywhere, .recording, .grid, .fullScreen])
             column([.machine, .drawing, .player])
         }
-        .padding(24)
+        .padding(28)
         .frame(width: Self.width)
         .fixedSize(horizontal: false, vertical: true)
+        .labPopover()
         .onExitCommand { dismissWindow(id: Self.windowID) }
     }
 
@@ -33,11 +34,11 @@ struct LabShortcutsView: View {
 
     private func section(_ group: LabShortcutGroup) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(group.rawValue).font(.system(size: 13, weight: .semibold))
+            Text(group.rawValue).labHeading(.heading)
                 .accessibilityAddTraits(.isHeader)
                 .padding(.bottom, group.note == nil ? 4 : 2)
             if let note = group.note {
-                Text(note).font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true).padding(.bottom, 4)
+                Text(note).font(.lab(.caption)).foregroundStyle(LabColor.muted).fixedSize(horizontal: false, vertical: true).padding(.bottom, 4)
             }
             ForEach(LabShortcuts.rows(group)) { row($0) }
         }
@@ -46,7 +47,7 @@ struct LabShortcutsView: View {
     private func row(_ shortcut: LabShortcut) -> some View {
         let title = title(shortcut)
         return HStack(spacing: 12) {
-            Text(title).font(.system(size: 12)).fixedSize(horizontal: false, vertical: true)
+            Text(title).font(.lab(.small)).fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
             caps(shortcut)
         }
@@ -78,13 +79,12 @@ struct LabShortcutsView: View {
         .fixedSize()
     }
 
-    private func word(_ text: String) -> some View { Text(text).font(.system(size: 11)).foregroundStyle(.secondary) }
+    private func word(_ text: String) -> some View { Text(text).font(.lab(.caption)).foregroundStyle(LabColor.muted) }
 
     private func cap(_ text: String) -> some View {
-        Text(text).font(.system(size: 11, weight: .medium, design: .rounded))
-            .padding(.horizontal, 6)
-            .frame(minWidth: 22, minHeight: 20)
-            .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color.primary.opacity(0.07)))
-            .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(Color.primary.opacity(0.1), lineWidth: 0.5))
+        Text(text).font(.lab(.caption, .semibold))
+            .padding(.horizontal, 7)
+            .frame(minWidth: 24, minHeight: 22)
+            .background(RoundedRectangle(cornerRadius: LabRadius.tag, style: .continuous).fill(LabColor.quiet))
     }
 }

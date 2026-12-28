@@ -23,13 +23,13 @@ struct LabPrepareSheet: View {
         VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 4) {
                 Text(ids.count == 1 ? "Prepare \(names[0]) for test" : "Prepare \(ids.count) machines for test")
-                    .font(.system(size: 17, weight: .bold)).accessibilityAddTraits(.isHeader)
-                if ids.count > 1 { Text(LabConfirmRules.list(names)).font(.callout).foregroundStyle(.secondary) }
+                    .labHeading(.sheet).accessibilityAddTraits(.isHeader)
+                if ids.count > 1 { Text(LabConfirmRules.list(names)).foregroundStyle(LabColor.muted) }
                 let recorded = fleet.recordedTiles.filter { ids.contains($0.id) }.map(\.label)
                 if !recorded.isEmpty {
                     Label("\(LabConfirmRules.list(recorded)) \(recorded.count == 1 ? "is" : "are") being recorded. Preparing changes what is on screen.",
                           systemImage: "exclamationmark.triangle")
-                        .font(.callout).foregroundStyle(Color.labAmberText)
+                        .font(.lab(.small)).foregroundStyle(LabColor.amber)
                 }
             }
             HStack(alignment: .top, spacing: 20) {
@@ -42,12 +42,12 @@ struct LabPrepareSheet: View {
                     ForEach(LabPresetRules.checklist(preset.preset).filter { LabPlatformCopy.showsPresetLine($0.id, for: machines) }) { line in
                         HStack(spacing: 8) {
                             Image(systemName: line.on ? "checkmark.circle.fill" : "circle")
-                                .foregroundStyle(line.on ? AnyShapeStyle(Brand.green) : AnyShapeStyle(.tertiary))
-                            Text(line.title).foregroundStyle(line.on ? .primary : .secondary)
+                                .foregroundStyle(line.on ? LabColor.act : LabColor.controlLine)
+                            Text(line.title).foregroundStyle(line.on ? LabColor.ink : LabColor.muted)
                             Spacer(minLength: 6)
-                            Text(line.on ? line.detail : line.offWord).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                            Text(line.on ? line.detail : line.offWord).foregroundStyle(LabColor.muted).lineLimit(1).truncationMode(.middle)
                         }
-                        .font(.system(size: 12))
+                        .font(.lab(.small))
                         .accessibilityElement(children: .combine)
                         .accessibilityValue(line.on ? "included" : line.offWord)
                     }
@@ -59,18 +59,19 @@ struct LabPrepareSheet: View {
                 .frame(width: 340, height: 320)
             }
             HStack {
-                SettingsLink { Text("Edit presets\u{2026}") }.buttonStyle(.plain).foregroundStyle(Brand.link)
+                SettingsLink { Text("Edit presets\u{2026}") }.buttonStyle(.plain).font(.lab(.small, .semibold)).foregroundStyle(LabColor.act).underline()
                 Spacer()
-                Button(started && !running ? "Done" : "Close", action: done).keyboardShortcut(.cancelAction)
+                Button(started && !running ? "Done" : "Close", action: done).buttonStyle(.labPill()).keyboardShortcut(.cancelAction)
                     .help(running ? "The run carries on." : "")
                 Button(running ? "Preparing\u{2026}" : "Run on \(ids.count == 1 ? names[0] : "\(ids.count) machines")") {
                     actions.prepare(ids, preset: preset.preset)
                 }
-                .buttonStyle(.borderedProminent).tint(Brand.buttonFill).keyboardShortcut(.defaultAction)
+                .buttonStyle(.labPill(.main)).keyboardShortcut(.defaultAction)
                 .unavailable(because: running ? "A run is going on." : actions.blockReason(.prepare(preset.preset), on: ids))
             }
         }
-        .padding(22).frame(width: 694)
+        .padding(28).frame(width: 706)
+        .labPopover()
     }
 
     private func row(_ id: String) -> some View {
@@ -78,25 +79,25 @@ struct LabPrepareSheet: View {
         let why = fleet.tile(id) == nil ? nil : actions.blockReason(.prepare(preset.preset), on: [id])
         return VStack(alignment: .leading, spacing: 5) {
             HStack {
-                Text(actions.name(id)).font(.system(size: 12.5, weight: .semibold))
+                Text(actions.name(id)).font(.lab(.small, .semibold)).lineLimit(1)
                 Spacer()
                 if let run {
                     if run.done {
-                        Text(run.ok ? "Ready for test" : "Not ready").font(.system(size: 11, weight: .medium))
-                            .foregroundStyle(run.ok ? Brand.text : Color.labAmberText)
+                        Text(run.ok ? "Ready for test" : "Not ready").font(.lab(.caption, .semibold))
+                            .foregroundStyle(run.ok ? LabColor.liveText : LabColor.amber)
                     } else { ProgressView().controlSize(.small).scaleEffect(0.7) }
                 }
             }
-            ProgressView(value: run?.fraction ?? 0).tint(Brand.green).accessibilityLabel("\(actions.name(id)) progress")
-            Text(run?.line ?? why ?? "Waiting to run").font(.system(size: 11)).foregroundStyle(.secondary)
+            ProgressView(value: run?.fraction ?? 0).accessibilityLabel("\(actions.name(id)) progress")
+            Text(run?.line ?? why ?? "Waiting to run").font(.lab(.caption)).foregroundStyle(LabColor.muted)
                 .fixedSize(horizontal: false, vertical: true)
             ForEach(Array((run?.warnings ?? []).enumerated()), id: \.offset) { _, warning in
-                Label(warning, systemImage: "exclamationmark.triangle").font(.system(size: 11)).foregroundStyle(Color.labAmberText)
+                Label(warning, systemImage: "exclamationmark.triangle").font(.lab(.caption)).foregroundStyle(LabColor.amber)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .padding(10)
-        .background(.quinary, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .padding(12)
+        .labCard(corner: LabRadius.note)
         .accessibilityElement(children: .contain)
     }
 }
@@ -110,20 +111,18 @@ struct LabCardTypeSheet: View {
     @FocusState private var focused: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("Type text on \(machine)").font(.system(size: 17, weight: .bold))
-            Text("Typed into whatever has the cursor there. Control is taken for the moment and given back.")
-                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            TextEditor(text: $text).font(.system(size: 12, design: .monospaced)).frame(height: 90).focused($focused)
+        LabDialog(title: "Type text on \(machine)", message: "Typed into whatever has the cursor there. Control is taken for the moment and given back.") {
+            TextEditor(text: $text).font(.system(size: 13, design: .monospaced)).focused($focused)
+                .scrollContentBackground(.hidden)
+                .frame(height: 90).padding(10)
+                .labCard(corner: LabRadius.note)
                 .accessibilityLabel("Text to type")
-            HStack {
-                Spacer()
-                Button("Cancel", action: done).keyboardShortcut(.cancelAction)
-                Button("Type", action: send).buttonStyle(.borderedProminent).tint(Brand.buttonFill)
-                    .keyboardShortcut(.defaultAction).unavailable(because: LabSendRules.typeBlockReason(text))
-            }
+        } buttons: {
+            Spacer()
+            Button("Cancel", action: done).buttonStyle(.labPill()).keyboardShortcut(.cancelAction)
+            Button("Type", action: send).buttonStyle(.labPill(.main))
+                .keyboardShortcut(.defaultAction).unavailable(because: LabSendRules.typeBlockReason(text))
         }
-        .padding(22).frame(width: 420)
         .onAppear { focused = true }
     }
 
@@ -149,15 +148,19 @@ struct LabPresetEditor: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(store.preset(draft.id) == nil ? "New preset" : "Edit preset").font(.system(size: 17, weight: .bold))
-            TextField("Name", text: $draft.name).textFieldStyle(.greenroom).accessibilityLabel("Preset name")
+            Text(store.preset(draft.id) == nil ? "New preset" : "Edit preset").labHeading(.sheet).accessibilityAddTraits(.isHeader)
+            TextField("Name", text: $draft.name).textFieldStyle(.lab).accessibilityLabel("Preset name")
             Toggle("Quit all apps (apps with unsaved work are skipped)", isOn: $draft.preset.quitApps)
             level("Set volume", $draft.preset.volume, start: 0.5)
             level("Set brightness", $draft.preset.brightness, start: 0.8)
-            Picker("Bluetooth", selection: $draft.preset.bluetooth) {
-                ForEach([Bool?.none, false, true], id: \.self) { Text(LabPresetRules.bluetoothWord($0).capitalized).tag($0) }
+            HStack {
+                Text("Bluetooth")
+                Spacer()
+                LabSegmented("Bluetooth", selection: $draft.preset.bluetooth, options: [Bool?.none, false, true], size: .small) {
+                    Text(LabPresetRules.bluetoothWord($0).capitalized)
+                }
+                .fixedSize()
             }
-            .pickerStyle(.segmented)
             Toggle("Do Not Disturb on", isOn: $draft.preset.dnd)
             Toggle("Hide desktop icons", isOn: $draft.preset.hideDesktopIcons)
             Toggle("Keep awake", isOn: $draft.preset.keepAwake)
@@ -166,16 +169,17 @@ struct LabPresetEditor: View {
                 Text("None").tag(String?.none)
                 ForEach(LabKnownApps.all, id: \.bundleID) { Text($0.name).tag(String?.some($0.bundleID)) }
             }
-            TextField("Open address, like example.com (optional)", text: $url).textFieldStyle(.greenroom).accessibilityLabel("Address to open")
-            if let failure { Text(failure).font(.callout).foregroundStyle(Color.labAmberText) }
+            TextField("Open address, like example.com (optional)", text: $url).textFieldStyle(.lab).accessibilityLabel("Address to open")
+            if let failure { Text(failure).font(.lab(.small)).foregroundStyle(LabColor.amber) }
             HStack {
                 Spacer()
-                Button("Cancel", action: done).keyboardShortcut(.cancelAction)
-                Button("Save", action: save).buttonStyle(.borderedProminent).tint(Brand.buttonFill).keyboardShortcut(.defaultAction)
+                Button("Cancel", action: done).buttonStyle(.labPill()).keyboardShortcut(.cancelAction)
+                Button("Save", action: save).buttonStyle(.labPill(.main)).keyboardShortcut(.defaultAction)
             }
         }
-        .tint(Brand.green)
-        .padding(22).frame(width: 420)
+        .toggleStyle(.labCheck)
+        .padding(28).frame(width: 460)
+        .labPopover()
     }
 
     private func level(_ title: String, _ value: Binding<Double?>, start: Double) -> some View {
@@ -184,7 +188,7 @@ struct LabPresetEditor: View {
             Spacer()
             if let v = value.wrappedValue {
                 Slider(value: Binding(get: { v }, set: { value.wrappedValue = $0 }), in: 0...1).frame(width: 140).accessibilityLabel(title)
-                Text(LabLevelRules.percent(v)).font(.system(size: 11, design: .monospaced)).frame(width: 38, alignment: .trailing)
+                Text(LabLevelRules.percent(v)).font(.lab(.caption)).monospacedDigit().frame(width: 42, alignment: .trailing)
             }
         }
     }

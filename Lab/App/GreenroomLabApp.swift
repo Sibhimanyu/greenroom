@@ -8,6 +8,8 @@
 import SwiftUI
 
 final class LabAppDelegate: NSObject, NSApplicationDelegate {
+    /// Lab is light only; the dark places are drawn dark by name.
+    func applicationWillFinishLaunching(_ notification: Notification) { NSApp.appearance = NSAppearance(named: .aqua) }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 }
 
@@ -19,14 +21,13 @@ struct GreenroomLabApp: App {
     var body: some Scene {
         Window("Greenroom Lab", id: LabModel.mainWindowID) {
             LabRootView(model: model, fleet: model.fleet)
-                .tint(Brand.green)
-                .onAppear { FieldFocusRelease.install(); LabTalkKey.shared.install(model.fleet) }
+                .onAppear { LabFieldFocusRelease.install(); LabTalkKey.shared.install(model.fleet) }
         }
         .defaultSize(width: 1200, height: 760)
         .commands { LabCommands(model: model, fleet: model.fleet) }
 
         WindowGroup(id: LabModel.machineWindowID, for: String.self) { $id in
-            LabMachineWindow(model: model, deviceID: id).tint(Brand.green)
+            LabMachineWindow(model: model, deviceID: id)
         }
         .defaultSize(width: 1180, height: 740)
 
@@ -37,7 +38,7 @@ struct GreenroomLabApp: App {
             .commandsRemoved()
 
         MenuBarExtra {
-            LabMenuBarView(model: model, fleet: model.fleet).tint(Brand.green)
+            LabMenuBarView(model: model, fleet: model.fleet)
         } label: {
             LabMenuBarIcon(fleet: model.fleet)
         }

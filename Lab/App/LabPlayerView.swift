@@ -20,13 +20,14 @@ struct LabWatchView: View {
     @Binding var tab: LabWatchTab
     var back: () -> Void = {}
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var width: CGFloat = 1200
 
     var body: some View {
-        HStack(spacing: 0) {
+        HStack(spacing: LabSpace.gap) {
             VStack(spacing: 12) {
                 if player.deviceChoices.count > 1 {
-                    GreenroomSegmented("Tester", selection: Binding(get: { player.selected }, set: { id in Task { await player.select(id) } }),
-                                       options: player.deviceChoices.map(\.folderName)) { Text(player.testerLabels[$0] ?? $0) }
+                    LabSegmented("Tester", selection: Binding(get: { player.selected }, set: { id in Task { await player.select(id) } }),
+                                 options: player.deviceChoices.map(\.folderName), size: .small) { Text(player.testerLabels[$0] ?? $0) }
                         .segmentHelp { testerHelp($0) }
                         .frame(maxWidth: .infinity, alignment: .center)
                 }
@@ -34,14 +35,20 @@ struct LabWatchView: View {
                 transport
                 LabTimelineView(player: player)
             }
-            .padding(16)
-            Divider()
-            LabWatchPanel(player: player, tab: $tab).frame(width: 320)
+            LabWatchPanel(player: player, tab: $tab).frame(width: width < 1150 ? 320 : 368)
+                .labCard(corner: LabRadius.panel)
         }
+        .padding(.horizontal, LabSpace.page).padding(.top, 8).padding(.bottom, 20)
+        .background {
+            GeometryReader { geo in
+                Color.clear.onAppear { width = geo.size.width }.onChange(of: geo.size.width) { _, new in width = new }
+            }
+        }
+        .background(LabColor.surface)
         .background(LabKeyCatcher(handle: handle))
-        .alert("Clip", isPresented: Binding(get: { player.clipError != nil }, set: { if !$0 { player.clipError = nil } })) {
-            Button("OK") { player.clipError = nil }
-        } message: { Text(player.clipError ?? "") }
+        .sheet(isPresented: Binding(get: { player.clipError != nil }, set: { if !$0 { player.clipError = nil } })) {
+            LabMessageDialog(title: "Clip", message: player.clipError ?? "") { player.clipError = nil }
+        }
     }
 
     private func testerHelp(_ folderName: String) -> String {
@@ -71,9 +78,9 @@ struct LabWatchView: View {
         GeometryReader { proxy in
             let fit = LabGeometryRules.fit(aspect: player.screenAspect, in: proxy.size)
             ZStack(alignment: .topLeading) {
-                Color.black
+                LabColor.black
                 if let message = player.message {
-                    Text(message).foregroundStyle(.white.opacity(0.8)).frame(maxWidth: .infinity, maxHeight: .infinity)
+                    Text(message).foregroundStyle(LabColor.onAct.opacity(0.85)).frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
                     Group {
                         if let still = player.stillImage { Image(decorative: still, scale: 1).resizable().aspectRatio(contentMode: .fill) }
@@ -82,12 +89,12 @@ struct LabWatchView: View {
                     .frame(width: fit.width, height: fit.height).clipped().offset(x: fit.minX, y: fit.minY)
                     if screenShown, let words = LabPlayerRules.screenStartsNote(currentMs: player.currentMs, screenStartMs: player.screenStartMs) {
                         Text(words)
-                            .labPill().environment(\.colorScheme, .dark)
+                            .labPill()
                             .padding(.top, 10).frame(width: fit.width, height: fit.height, alignment: .top).offset(x: fit.minX, y: fit.minY)
                             .allowsHitTesting(false)
                     }
                     if !screenShown, player.cameraHidden {
-                        Text("Screen and camera are hidden. The sound still plays.").font(.system(size: 12)).foregroundStyle(.white.opacity(0.8))
+                        Text("Screen and camera are hidden. The sound still plays.").font(.lab(.small)).foregroundStyle(LabColor.onAct.opacity(0.85))
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
                     if screenShown, player.heatMode != .off {
@@ -130,21 +137,20 @@ struct LabWatchView: View {
         HStack(spacing: 4) {
             transportButton("gobackward.5", "Back 5 seconds", "J") { player.skip(seconds: -5) }
             Button { player.togglePlay() } label: {
-                Image(systemName: player.isPlaying ? "pause.fill" : "play.fill").font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(.white).frame(width: 32, height: 32).background(Brand.buttonFill, in: Circle()).contentShape(Circle())
+                Image(systemName: player.isPlaying ? "pause.fill" : "play.fill").labIcon(15, .semibold)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.labPill(.main, .large, round: true))
             .help(player.isPlaying ? "Pause (Space or K)" : "Play (Space or K)").accessibilityLabel(player.isPlaying ? "Pause" : "Play")
             transportButton("goforward.5", "Forward 5 seconds", "L") { player.skip(seconds: 5) }
-            Divider().frame(height: 16).padding(.horizontal, 4)
+            Rectangle().fill(LabColor.line).frame(width: 1, height: 22).padding(.horizontal, 3)
             transportButton("backward.end.fill", "Previous moment", "\u{2190}", why: player.neighbourTarget(forward: false) == nil ? "There is no earlier moment." : nil) {
                 player.jumpMoment(forward: false)
             }
             transportButton("forward.end.fill", "Next moment", "\u{2192}", why: player.neighbourTarget(forward: true) == nil ? "There is no later moment." : nil) {
                 player.jumpMoment(forward: true)
             }
-            Text(player.timeLabel).font(.system(size: 12, design: .monospaced)).monospacedDigit().foregroundStyle(.secondary)
-                .lineLimit(1).fixedSize().padding(.leading, 8)
+            Text(player.timeLabel).font(.lab(.small, .semibold)).monospacedDigit()
+                .lineLimit(1).fixedSize().padding(.leading, 6)
             Spacer(minLength: 8)
             speedMenu
             soundMenu(compact)
@@ -152,15 +158,25 @@ struct LabWatchView: View {
             if player.message == nil, screenShown {
                 LabPlayerHeatControl(player: player, compact: compact)
             }
-            transportButton("scissors", "Save a clip of this moment", nil, why: player.clipBlockReason) { player.saveClip(aroundMs: player.currentMs) }
+            clipButton(compact)
         }
+    }
+
+    private func clipButton(_ compact: Bool) -> some View {
+        Button { player.saveClip(aroundMs: player.currentMs) } label: {
+            if compact { Image(systemName: "scissors").labIcon(13, .semibold) } else { LabIconLabel(title: "Clip", symbol: "scissors", iconSize: 12) }
+        }
+        .buttonStyle(.labPill(.quiet, .small, round: compact))
+        .unavailable(because: player.clipBlockReason)
+        .help(player.clipBlockReason ?? "Save a clip of this moment")
+        .accessibilityLabel("Save a clip of this moment")
     }
 
     private func transportButton(_ symbol: String, _ title: String, _ key: String?, why: String? = nil, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: symbol).font(.system(size: 14)).frame(width: 28, height: 28).contentShape(Rectangle())
+            Image(systemName: symbol).labIcon(14)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.labPill(.plain, .small, round: true))
         .unavailable(because: why)
         .help(why ?? (key.map { "\(title) (\($0))" } ?? title))
         .accessibilityLabel(title)
@@ -212,7 +228,7 @@ struct LabWatchView: View {
             Text("A hidden screen or camera is also left out of the zip.")
         }
         .overlay(alignment: .bottomTrailing) {
-            if let error = player.viewError { Text(error).font(.system(size: 11)).foregroundStyle(Color.labAmberText).fixedSize().offset(y: 14) }
+            if let error = player.viewError { Text(error).font(.lab(.caption)).foregroundStyle(LabColor.amber).fixedSize().offset(y: 18) }
         }
     }
 
@@ -286,14 +302,14 @@ struct LabPlayerHeatWords: View {
         Group {
             if let why = player.heatNoData {
                 Text(why)
-                    .font(.system(size: 13, weight: .medium)).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
-                    .foregroundStyle(.white)
+                    .font(.lab(.small, .semibold)).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                    .foregroundStyle(LabColor.onAct)
                     .padding(16).frame(maxWidth: 360)
-                    .background(Color.black.opacity(0.82), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .background(LabColor.tagScrim, in: RoundedRectangle(cornerRadius: LabRadius.field, style: .continuous))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if player.heatData != nil {
                 Text(player.heatBadge).monospacedDigit()
-                    .labPill().environment(\.colorScheme, .dark)
+                    .labPill()
             }
         }
         // The "screen starts at" note has the top line to itself.

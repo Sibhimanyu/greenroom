@@ -46,7 +46,7 @@ struct LabStage: View {
             }
             .frame(width: r.width, height: r.height)
             .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(.white.opacity(0.75), lineWidth: 1))
+            .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(LabColor.onAct.opacity(0.75), lineWidth: 1))
             .offset(x: r.minX + dragOffset.width, y: r.minY + dragOffset.height)
             .gesture(DragGesture()
                 .onChanged { dragOffset = $0.translation }
@@ -66,7 +66,6 @@ struct LabStage: View {
     private func drawBar(width: CGFloat) -> some View {
         VStack(spacing: 6) {
             LabDrawBar(model: tile.annotation, onDone: { fleet.closeDrawing(on: tile) })
-                .tint(Brand.green)
                 .scaleEffect(min(1, width / 580), anchor: .top)
             if LabDrawControlRules.paused(inControl: tile.inControl, drawing: tile.drawing) { LabDrawPausedChip().allowsHitTesting(false) }
         }
@@ -79,7 +78,7 @@ struct LabStage: View {
 struct LabDrawPausedChip: View {
     var body: some View {
         HStack(spacing: 6) {
-            Image(systemName: "pause.fill").font(.system(size: 10)).foregroundStyle(.secondary).accessibilityHidden(true)
+            Image(systemName: "pause.fill").labIcon(11).foregroundStyle(LabColor.muted).accessibilityHidden(true)
             Text(LabDrawControlRules.pausedWords)
         }
         .labPill()

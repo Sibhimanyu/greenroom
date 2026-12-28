@@ -76,12 +76,12 @@ struct LabStateDot: View {
     var body: some View {
         Group {
             switch dot {
-            case .running: Circle().fill(Brand.green)
-            case .ring: Circle().strokeBorder(Brand.green, lineWidth: 2)
-            case .recording: Circle().fill(Color.red)
-            case .lock, .sleep, .waiting: Circle().fill(Color.secondary.opacity(0.6))
-            case .warning: Circle().fill(Color.labAmber)
-            case .offline: Circle().strokeBorder(Color.secondary.opacity(0.7), lineWidth: 1.25)
+            case .running: Circle().fill(LabColor.live)
+            case .ring: Circle().strokeBorder(LabColor.live, lineWidth: 2)
+            case .recording: Circle().fill(LabColor.timeDot)
+            case .lock, .sleep, .waiting: Circle().fill(LabColor.muted.opacity(0.6))
+            case .warning: Circle().fill(LabColor.amber)
+            case .offline: Circle().strokeBorder(LabColor.muted, lineWidth: 1.25)
             }
         }
         .frame(width: size, height: size)

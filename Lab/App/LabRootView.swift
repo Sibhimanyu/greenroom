@@ -1,7 +1,7 @@
 //
 //  LabRootView.swift
 //
-//  The main window (docs/specs/lab-machines.md, "Structure"): no sidebar. The window toolbar (Machines | Sessions, search,
+//  The main window (docs/specs/lab-machines.md, "Structure"): no sidebar. The top bar (Machines | Sessions, search,
 //  Record all and Add machine on Machines) over the Machines grid or the Sessions grid. The Trash's Undo floats at the bottom.
 //
 import SwiftUI
@@ -13,7 +13,9 @@ struct LabRootView: View {
     @State private var window: NSWindow?
 
     var body: some View {
-        Group {
+        VStack(spacing: 0) {
+            // A session being watched draws its own bar.
+            if model.tab == .machines || model.openSession == nil { topBar }
             switch model.tab {
             case .machines: LabMachinesView(model: model, fleet: fleet, hub: model.hub, actions: model.actions)
             case .sessions:
@@ -21,20 +23,23 @@ struct LabRootView: View {
                 else { LabSessionsView(model: model) }
             }
         }
+        .background(LabColor.surface)
         .overlay(alignment: .bottom) { undoBar }
-        .overlay(alignment: .top) { VStack(spacing: 6) { LabTalkPill(fleet: fleet); if model.tab != .machines { LabMarkPill(fleet: fleet) } }.padding(.top, 8) }
+        .overlay(alignment: .top) { VStack(spacing: 6) { LabTalkPill(fleet: fleet); if model.tab != .machines { LabMarkPill(fleet: fleet) } }.padding(.top, LabSpace.topBar) }
         .onChange(of: window) { _, new in registerTalkKey(new); registerMarkKeys(new) }
         .frame(minWidth: 960, minHeight: 620)
-        .toolbar { toolbar }
         .navigationTitle("Greenroom Lab")
         .background(LabWindowReader(window: $window, visibility: { model.setMainWindowVisible($0) }))
+        .labBase()
+        .labWindowChrome()
         .sheet(isPresented: $model.showingAddMachine) { LabAddMachineSheet(hub: model.hub) { model.showingAddMachine = false } }
         .sheet(isPresented: $model.showingGuide) {
             VStack(spacing: 0) {
-                LabSetupGuide().padding([.horizontal, .top], 24)
-                HStack { Spacer(); Button("Done") { model.showingGuide = false }.keyboardShortcut(.defaultAction) }.padding(16)
+                LabSetupGuide().padding([.horizontal, .top], 28)
+                HStack { Spacer(); Button("Done") { model.showingGuide = false }.buttonStyle(.labPill(.main)).keyboardShortcut(.defaultAction) }.padding(20)
             }
-            .frame(width: 520)
+            .frame(width: 540)
+            .labPopover()
         }
     }
 
@@ -57,56 +62,73 @@ struct LabRootView: View {
         }
     }
 
-    /// Standard toolbar items; the system gives them their size, padding and glass.
-    @ToolbarContentBuilder private var toolbar: some ToolbarContent {
-        // The switcher and the recording pill draw their own capsules, so the system's background is hidden on macOS 26.
-        if #available(macOS 26, *) {
-            ToolbarItem(placement: .principal) { pageSwitcher }.sharedBackgroundVisibility(.hidden)
-        } else {
-            ToolbarItem(placement: .principal) { pageSwitcher }
-        }
-        // While something records, its clock, Pause and Stop are one group; otherwise Record all.
-        if fleet.state != .idle {
-            ToolbarItemGroup(placement: .primaryAction) {
-                inputWarning
-                recPill
-                Button { fleet.pauseOrResume() } label: { Label(fleet.state == .paused ? "Resume" : "Pause", systemImage: fleet.state == .paused ? "play.fill" : "pause.fill") }
-                    .unavailable(because: fleet.state.isRunning ? nil : fleet.state == .starting ? "The recording is starting." : "The recording is being saved.")
-                    .help("Pause or resume the recording (\u{2318}P)")
-                Button { fleet.stop() } label: { Label("Stop", systemImage: "stop.fill") }
-                    .unavailable(because: fleet.state.canStop ? nil : "The recording is being saved.")
-                    .help("Stop the recording (\u{2318}.)")
+    private var topBar: some View {
+        LabTopBar {
+            LabBrandMark()
+            Text("Greenroom Lab").font(.lab(.title, .semibold)).tracking(-0.5).lineLimit(1)
+        } center: {
+            LabPageSwitcher(model: model)
+        } trailing: {
+            LabRecordingControls(model: model, fleet: fleet)
+            if model.tab == .machines {
+                Button { model.showingAddMachine = true } label: { LabIconLabel(title: "Add machine", symbol: "plus") }
+                    .buttonStyle(.labPill()).help("Add a machine (\u{2318}N)")
             }
-        } else if model.tab == .machines, !fleet.tiles.isEmpty {
-            ToolbarItem(placement: .primaryAction) {
-                let why = fleet.recordAllBlockReason
-                Button { model.record(fleet.tiles.map(\.id)) } label: {
-                    Label { Text("Record all") } icon: { Image(systemName: "record.circle").foregroundStyle(Color.red) }
-                        .labelStyle(.titleAndIcon)
-                }
-                .unavailable(because: why).help(why ?? "Record every connected machine (\u{2318}R)")
-            }
-        }
-        // Machines' own actions; the Sessions pages have theirs (the menus and ⌘R, ⌘N still work there).
-        if model.tab == .machines {
-            // A capsule of its own, not one shared with the recording controls.
-            if #available(macOS 26, *) { ToolbarSpacer(.fixed, placement: .primaryAction) }
-            ToolbarItem(placement: .primaryAction) {
-                Button { model.showingAddMachine = true } label: { Label("Add machine", systemImage: "plus").labelStyle(.titleAndIcon) }
-                    .buttonStyle(.borderedProminent).tint(Brand.buttonFill).help("Add a machine (\u{2318}N)")
-            }
-        }
-        // The search field belongs to the two grids, not to a session being watched.
-        if model.tab == .machines || model.openSession == nil {
-            if #available(macOS 26, *) { ToolbarSpacer(.fixed, placement: .primaryAction) }
-            ToolbarItem(placement: .primaryAction) {
-                LabToolbarSearch(text: $model.search, prompt: "Search", label: model.tab == .machines ? "Search machines" : "Search sessions")
-            }
+            // The search field belongs to the two grids, not to a session being watched.
+            LabToolbarSearch(text: $model.search, prompt: "Search", label: model.tab == .machines ? "Search machines" : "Search sessions")
         }
     }
 
-    private var pageSwitcher: some View {
-        GreenroomSegmented("Page", selection: $model.tab, options: LabTab.allCases, toolbar: true) { Text($0.title) }
+    @ViewBuilder private var undoBar: some View {
+        if let t = model.trashed {
+            LabFloatingBar(text: "\u{201C}\(t.session.title)\u{201D} moved to the Trash", actionTitle: "Undo",
+                           action: { model.undoTrash() }, dismiss: { model.dismissTrashBar() })
+                .padding(.bottom, 16)
+                .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+        }
+    }
+}
+
+/// Machines | Sessions.
+struct LabPageSwitcher: View {
+    @ObservedObject var model: LabModel
+
+    var body: some View {
+        LabSegmented("Page", selection: $model.tab, options: LabTab.allCases) { Text($0.title) }
+    }
+}
+
+/// While something records: its clock, Pause and Stop. Otherwise, over the machines, Record all.
+struct LabRecordingControls: View {
+    @ObservedObject var model: LabModel
+    @ObservedObject var fleet: LabControlRoomModel
+
+    var body: some View {
+        if fleet.state != .idle {
+            inputWarning
+            LabRecPill(ms: fleet.clockMs, paused: fleet.state == .paused, starting: fleet.state == .starting, plain: true)
+            Button { fleet.pauseOrResume() } label: {
+                Label(fleet.state == .paused ? "Resume" : "Pause", systemImage: fleet.state == .paused ? "play.fill" : "pause.fill")
+                    .labelStyle(.iconOnly).labIcon(14, .semibold)
+            }
+            .buttonStyle(.labPill(.quiet, .large, round: true))
+            .unavailable(because: fleet.state.isRunning ? nil : fleet.state == .starting ? "The recording is starting." : "The recording is being saved.")
+            .help("Pause or resume the recording (\u{2318}P)")
+            Button { fleet.stop() } label: { Text("Stop") }
+                .buttonStyle(.labPill(.stop))
+                .unavailable(because: fleet.state.canStop ? nil : "The recording is being saved.")
+                .help("Stop the recording (\u{2318}.)")
+        } else if model.tab == .machines, !fleet.tiles.isEmpty {
+            let why = fleet.recordAllBlockReason
+            Button { model.record(fleet.tiles.map(\.id)) } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "record.circle").labIcon(15, .semibold).foregroundStyle(LabColor.red)
+                    Text("Record all")
+                }
+            }
+            .buttonStyle(.labPill())
+            .unavailable(because: why).help(why ?? "Record every connected machine (\u{2318}R)")
+        }
     }
 
     /// A recorded machine that sends no clicks or pointer: said now, while it can still be fixed.
@@ -119,18 +141,8 @@ struct LabRootView: View {
             } label: {
                 LabInputWarningLabel(names: names)
             }
+            .buttonStyle(.plain)
             .help("\(names): clicks and pointer are not being recorded. Click to ask there for Input Monitoring.")
-        }
-    }
-
-    private var recPill: some View { LabRecPill(ms: fleet.clockMs, paused: fleet.state == .paused, starting: fleet.state == .starting, plain: true) }
-
-    @ViewBuilder private var undoBar: some View {
-        if let t = model.trashed {
-            LabFloatingBar(text: "\u{201C}\(t.session.title)\u{201D} moved to the Trash", actionTitle: "Undo",
-                           action: { model.undoTrash() }, dismiss: { model.dismissTrashBar() })
-                .padding(.bottom, 16)
-                .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
         }
     }
 }
@@ -140,12 +152,15 @@ struct LabInputWarningLabel: View {
     let names: String
 
     var body: some View {
-        HStack(spacing: 4) {
-            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Color.labAmber)
-            Text("No clicks from \(names)").foregroundStyle(Color.labAmberText).lineLimit(1)
+        HStack(spacing: 6) {
+            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(LabColor.amber)
+            Text("No clicks from \(names)").foregroundStyle(LabColor.amber).lineLimit(1)
         }
-        .font(.system(size: 12, weight: .medium))
-        .padding(.horizontal, 8)
+        .font(.lab(.small, .semibold))
+        .padding(.horizontal, 12).frame(height: 36)
+        .background(LabColor.amberSoft, in: Capsule())
+        // Gives way first when the bar is full.
+        .frame(maxWidth: 210)
     }
 }
 
@@ -160,24 +175,27 @@ struct LabToolbarSearch: View {
 
     var body: some View {
         if open || !text.isEmpty {
-            HStack(spacing: 6) {
-                Image(systemName: "magnifyingglass").foregroundStyle(.secondary).accessibilityHidden(true)
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass").foregroundStyle(LabColor.muted).accessibilityHidden(true)
                 TextField(prompt, text: $text)
                     .textFieldStyle(.plain)
                     .focused($focused)
                     .onExitCommand(perform: close)
                     .accessibilityLabel(label)
-                Button(action: close) { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
+                Button(action: close) { Image(systemName: "xmark.circle.fill").foregroundStyle(LabColor.muted) }
                     .buttonStyle(.plain).accessibilityLabel("Clear and close search")
             }
-            .padding(.horizontal, 8)
-            .frame(width: 180)
+            .padding(.horizontal, 14)
+            .frame(width: 210, height: 44)
+            .background(LabColor.quiet, in: Capsule())
+            .overlay { if focused { Capsule().strokeBorder(LabColor.act, lineWidth: 2) } }
             // ⌘F again, with the field open but not typed into.
             .background { Button("") { focused = true }.keyboardShortcut(LabShortcuts.search.keyboard).opacity(0).accessibilityHidden(true) }
             .onAppear { focused = true }
             .onChange(of: focused) { _, now in if !now, text.isEmpty { open = false } }
         } else {
-            Button { open = true } label: { Label(label, systemImage: "magnifyingglass") }
+            Button { open = true } label: { Label(label, systemImage: "magnifyingglass").labelStyle(.iconOnly).labIcon(15, .semibold) }
+                .buttonStyle(.labPill(.quiet, .large, round: true))
                 .keyboardShortcut(LabShortcuts.search.keyboard).help("\(label) (\(LabShortcuts.search.keys))")
         }
     }

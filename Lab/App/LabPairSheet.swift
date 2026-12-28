@@ -115,43 +115,44 @@ struct LabPairSheetBody: View {
         VStack(spacing: 18) {
             LabPairIllustration(success: model.paired).frame(width: 150, height: 96)
             if model.paired {
-                Text(LabPairLineRules.successWords(deviceName: model.deviceName)).font(.system(size: 20, weight: .bold)).multilineTextAlignment(.center)
+                Text(LabPairLineRules.successWords(deviceName: model.deviceName)).labHeading(.sheet).multilineTextAlignment(.center)
                     .accessibilityAddTraits(.isHeader)
             } else {
                 Text(LabPairLineRules.title(deviceName: model.deviceName, onScreen: model.onScreen || !model.typing))
-                    .font(.system(size: 20, weight: .bold)).tracking(-0.3).multilineTextAlignment(.center)
+                    .labHeading(.sheet).multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
                 if model.onScreen {
                     // The words over the code on the tester's Mac, so the two people can tell they are on the same step.
-                    Text(LabPlatformCopy.typeTheCode(model.family)).font(.callout).foregroundStyle(.secondary)
+                    Text(LabPlatformCopy.typeTheCode(model.family)).foregroundStyle(LabColor.muted)
                         .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
                 }
                 content
             }
             footer
         }
-        .padding(.horizontal, 28).padding(.top, 24).padding(.bottom, 20)
+        .padding(.horizontal, 28).padding(.top, 28).padding(.bottom, 24)
         .frame(width: 440)
+        .labPopover()
         .animation(reduceMotion ? .easeOut(duration: 0.15) : .snappy(duration: 0.25), value: model.paired)
     }
 
     @ViewBuilder private var content: some View {
         if let words = model.stoppedWords {
-            Text(words).font(.callout).foregroundStyle(Color.labAmberText).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+            Text(words).foregroundStyle(LabColor.amber).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
         } else if model.stage == .asking {
-            HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Asking \(model.deviceName) to show a code\u{2026}").font(.callout).foregroundStyle(.secondary) }
+            HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Asking \(model.deviceName) to show a code\u{2026}").foregroundStyle(LabColor.muted) }
         } else {
             if !model.onScreen {
                 VStack(spacing: 8) {
-                    Text(LabPairLineRules.noDisplayWords(deviceName: model.deviceName)).font(.callout).foregroundStyle(.secondary)
+                    Text(LabPairLineRules.noDisplayWords(deviceName: model.deviceName)).foregroundStyle(LabColor.muted)
                         .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
                     LabMonoField(text: LabPairLineRules.noDisplayCommand, copyHelp: "Copy the command")
                 }
             }
             digitBoxes
             if model.onScreen || model.message != nil || model.closed != nil {
-                Text(line.text).font(.system(size: 12.5))
-                    .foregroundStyle(amber ? AnyShapeStyle(Color.labAmberText) : AnyShapeStyle(.secondary))
+                Text(line.text).font(.lab(.small))
+                    .foregroundStyle(amber ? LabColor.amber : LabColor.muted)
                     .monospacedDigit().multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
                     .accessibilityAddTraits(amber ? [] : .updatesFrequently)
             }
@@ -166,10 +167,10 @@ struct LabPairSheetBody: View {
                 ForEach(0..<LabDigitBoxRules.count, id: \.self) { i in
                     if LabDigitBoxRules.hasGap(before: i) { Spacer().frame(width: 12) }
                     ZStack {
-                        RoundedRectangle(cornerRadius: 10, style: .continuous).fill(.quinary)
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .strokeBorder(boxStroke(index: i, active: active), lineWidth: focused && i == active && model.canTypeCode ? 1.5 : 0.75)
-                        Text(slots[i]).font(.system(size: 28, weight: .semibold, design: .monospaced))
+                        RoundedRectangle(cornerRadius: LabRadius.thumb, style: .continuous).fill(LabColor.quiet)
+                        RoundedRectangle(cornerRadius: LabRadius.thumb, style: .continuous)
+                            .strokeBorder(boxStroke(index: i, active: active), lineWidth: focused && i == active && model.canTypeCode ? 2 : 1)
+                        Text(slots[i]).font(.lab(size: 30, .semibold)).monospacedDigit()
                     }
                     .frame(width: 46, height: 58)
                 }
@@ -191,10 +192,10 @@ struct LabPairSheetBody: View {
         .onChange(of: model.busy) { _, busy in if !busy, model.canTypeCode { focused = true } }
     }
 
-    private func boxStroke(index: Int, active: Int) -> AnyShapeStyle {
-        if amber && model.canTypeCode { return AnyShapeStyle(Color.labAmber) }
-        if focused && index == active && model.canTypeCode { return AnyShapeStyle(Brand.green) }
-        return AnyShapeStyle(Color(nsColor: .separatorColor))
+    private func boxStroke(index: Int, active: Int) -> Color {
+        if amber && model.canTypeCode { return LabColor.amber }
+        if focused && index == active && model.canTypeCode { return LabColor.act }
+        return .clear
     }
 
     private var footer: some View {
@@ -202,9 +203,9 @@ struct LabPairSheetBody: View {
             if model.busy { ProgressView().controlSize(.small) }
             Spacer()
             if !model.paired {
-                Button("Cancel", action: cancel).keyboardShortcut(.cancelAction)
+                Button("Cancel", action: cancel).buttonStyle(.labPill()).keyboardShortcut(.cancelAction)
                 if model.closed != nil || model.stoppedWords != nil {
-                    Button("Pair", action: pairAgain).buttonStyle(.borderedProminent).tint(Brand.buttonFill).keyboardShortcut(.defaultAction)
+                    Button("Pair", action: pairAgain).buttonStyle(.labPill(.main)).keyboardShortcut(.defaultAction)
                         .accessibilityHint("Asks the laptop for a new code")
                 }
             }
@@ -220,23 +221,23 @@ struct LabPairIllustration: View {
     var body: some View {
         ZStack {
             VStack(spacing: 0) {
-                RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color(nsColor: .controlBackgroundColor))
-                    .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.secondary.opacity(0.55), lineWidth: 2))
+                RoundedRectangle(cornerRadius: 8, style: .continuous).fill(LabColor.quiet)
+                    .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(LabColor.controlLine, lineWidth: 2))
                     .frame(width: 118, height: 74)
                     .overlay {
                         if success {
-                            Image(systemName: "checkmark.circle.fill").font(.system(size: 34)).foregroundStyle(Brand.green)
+                            Image(systemName: "checkmark.circle.fill").labIcon(34).foregroundStyle(LabColor.live)
                                 .transition(reduceMotion ? .opacity : .scale.combined(with: .opacity))
                         } else {
-                            RoundedRectangle(cornerRadius: 6, style: .continuous).fill(.quaternary)
+                            RoundedRectangle(cornerRadius: 6, style: .continuous).fill(LabColor.quietDeep)
                                 .overlay(VStack(spacing: 4) {
-                                    HStack(spacing: 3) { ForEach(0..<3, id: \.self) { _ in Capsule().fill(Color.primary.opacity(0.6)).frame(width: 7, height: 10) } }
-                                    HStack(spacing: 3) { ForEach(0..<3, id: \.self) { _ in Capsule().fill(Color.primary.opacity(0.6)).frame(width: 7, height: 10) } }
+                                    HStack(spacing: 3) { ForEach(0..<3, id: \.self) { _ in Capsule().fill(LabColor.act.opacity(0.7)).frame(width: 7, height: 10) } }
+                                    HStack(spacing: 3) { ForEach(0..<3, id: \.self) { _ in Capsule().fill(LabColor.act.opacity(0.7)).frame(width: 7, height: 10) } }
                                 })
                                 .frame(width: 58, height: 38)
                         }
                     }
-                RoundedRectangle(cornerRadius: 3, style: .continuous).fill(Color.secondary.opacity(0.55)).frame(width: 140, height: 6)
+                RoundedRectangle(cornerRadius: 3, style: .continuous).fill(LabColor.controlLine).frame(width: 140, height: 6)
             }
         }
         .accessibilityHidden(true)

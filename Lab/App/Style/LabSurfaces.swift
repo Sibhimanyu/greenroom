@@ -120,3 +120,38 @@ struct LabTagChip: View {
             .background(fill, in: RoundedRectangle(cornerRadius: LabRadius.tag, style: .continuous))
     }
 }
+
+/// "Are you sure": the words, Cancel (Escape) and the one action.
+struct LabAskDialog: View {
+    let title: String
+    var message: String? = nil
+    let confirm: String
+    var destructive = false
+    let cancel: () -> Void
+    let action: () -> Void
+
+    var body: some View {
+        LabDialog(title: title, message: message) {
+        } buttons: {
+            Spacer()
+            Button("Cancel", action: cancel).buttonStyle(.labPill()).keyboardShortcut(.cancelAction)
+            Button(confirm, action: action).buttonStyle(.labPill(destructive ? .stop : .main))
+        }
+    }
+}
+
+/// Words to read and one OK (Return or Escape).
+struct LabMessageDialog: View {
+    let title: String
+    let message: String
+    let done: () -> Void
+
+    var body: some View {
+        LabDialog(title: title, message: message) {
+        } buttons: {
+            Spacer()
+            Button("OK", action: done).buttonStyle(.labPill(.main)).keyboardShortcut(.defaultAction)
+                .background { Button("", action: done).keyboardShortcut(.cancelAction).opacity(0).accessibilityHidden(true) }
+        }
+    }
+}

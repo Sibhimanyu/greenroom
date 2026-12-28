@@ -29,8 +29,8 @@ struct LabInspector: View {
                 if needsUpdate { updateCard }
                 section("System") {
                     HStack(spacing: 4) {
-                        LabOSGlyph(family: device.family).foregroundStyle(.secondary)
-                        Text(device.short).font(.system(size: 12, weight: .semibold)).fixedSize(horizontal: false, vertical: true)
+                        LabOSGlyph(family: device.family).foregroundStyle(LabColor.muted)
+                        Text(device.short).font(.lab(.small, .semibold)).fixedSize(horizontal: false, vertical: true)
                     }
                     rows([
                         Fact("Model", facts.model ?? stored?.modelName),
@@ -66,13 +66,15 @@ struct LabInspector: View {
                     if notes.isEmpty && !tile.recorded { quiet("Record this machine to write notes about it.") }
                     ForEach(notes) { n in
                         HStack(alignment: .firstTextBaseline, spacing: 8) {
-                            Text(n.offsetLabel).font(.system(size: 11, design: .monospaced)).foregroundStyle(.secondary)
+                            Text(n.offsetLabel).font(.lab(.small)).monospacedDigit().foregroundStyle(LabColor.muted)
                             if let mark = fleet.takeMarks[n.id] {
-                                Image(systemName: mark.tag.symbol).font(.system(size: 11, weight: .semibold)).foregroundStyle(mark.tag.color)
+                                Image(systemName: mark.tag.symbol).labIcon(11, .semibold).foregroundStyle(mark.tag.color)
                                     .accessibilityHidden(true)
                             }
-                            Text(fleet.takeMarks[n.id]?.line(n.text) ?? n.text).font(.system(size: 12))
+                            Text(fleet.takeMarks[n.id]?.line(n.text) ?? n.text).font(.lab(.small))
                         }
+                        .padding(.horizontal, 12).padding(.vertical, 9).frame(maxWidth: .infinity, alignment: .leading)
+                        .labCard(corner: LabRadius.note)
                     }
                 }
                 section("Recent clicks") {
@@ -82,8 +84,8 @@ struct LabInspector: View {
                     quiet(LabGazeText.status(tile.gaze, machine: tile.label) ?? "Not calibrated.")
                     HStack(spacing: 8) {
                         Button(tile.gaze.isReady ? "Recalibrate" : "Calibrate gaze") { fleet.calibrateGaze(on: tile) }
-                            .controlSize(.small).unavailable(because: fleet.gazeBlockReason(for: tile))
-                        if tile.gaze.isActive { Button("Turn off") { fleet.stopGaze(on: tile) }.controlSize(.small) }
+                            .buttonStyle(.labPill(.quiet, .small)).unavailable(because: fleet.gazeBlockReason(for: tile))
+                        if tile.gaze.isActive { Button("Turn off") { fleet.stopGaze(on: tile) }.buttonStyle(.labPill(.quiet, .small)) }
                     }
                 }
                 if !tile.annotation.marks.isEmpty {
@@ -93,8 +95,9 @@ struct LabInspector: View {
                     }
                 }
             }
-            .padding(16).frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 22).padding(.vertical, 20).frame(maxWidth: .infinity, alignment: .leading)
         }
+        .background(LabColor.surface)
         .accessibilityLabel("Inspector for \(tile.label)")
         .sheet(item: $pick) { picked in
             LabSwitchSheet(machine: tile.label, ssid: picked.ssid, cancel: { pick = nil }, confirm: {
@@ -113,15 +116,14 @@ struct LabInspector: View {
         return VStack(alignment: .leading, spacing: 8) {
             Label(display == .none ? "Some controls are missing" : "Update the agent to see more",
                   systemImage: display == .none ? "info.circle" : "arrow.down.circle")
-                .font(.system(size: 12, weight: .semibold))
+                .font(.lab(.small, .semibold))
             quiet(LabInspectorRules.updateWords(machine: tile.label, canUpdate: display != .none))
             LabUpdateRow(display: display, deviceName: tile.label) { fleet.update(tile) }
             // Why Update cannot run now, said here rather than only on a press of a faded button.
             if case let .available(_, _, why?) = display { quiet(why) }
         }
-        .padding(12).frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.secondary.opacity(0.2), lineWidth: 1))
+        .padding(14).frame(maxWidth: .infinity, alignment: .leading)
+        .labCard(corner: LabRadius.note)
     }
 
     // MARK: Permissions
@@ -133,15 +135,15 @@ struct LabInspector: View {
             let missing = model.hub.missingPermissions(for: tile.id)
             if missing.isEmpty {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Image(systemName: "checkmark.circle.fill").font(.system(size: 11)).foregroundStyle(Brand.text).accessibilityHidden(true)
-                    Text("All allowed").font(.system(size: 12))
+                    Image(systemName: "checkmark.circle.fill").labIcon(12).foregroundStyle(LabColor.liveText).accessibilityHidden(true)
+                    Text("All allowed").font(.lab(.small))
                 }
                 .help(LabPlatformCopy.permissions(family).map(\.name).joined(separator: ", "))
             } else {
                 ForEach(missing, id: \.self) { permission in
                     HStack(spacing: 8) {
-                        Image(systemName: "exclamationmark.triangle").font(.system(size: 11)).foregroundStyle(Color.labAmber).accessibilityHidden(true)
-                        Text(LabPlatformCopy.off(permission, family)).font(.system(size: 12)).fixedSize(horizontal: false, vertical: true)
+                        Image(systemName: "exclamationmark.triangle").labIcon(12).foregroundStyle(LabColor.amber).accessibilityHidden(true)
+                        Text(LabPlatformCopy.off(permission, family)).font(.lab(.small)).fixedSize(horizontal: false, vertical: true)
                         Spacer(minLength: 0)
                     }
                     // Only an agent that can ask gets the button; the rest use the set-up window.
@@ -151,7 +153,7 @@ struct LabInspector: View {
                 }
                 let why = fleet.showSetupBlockReason(for: tile)
                 Button(LabDeviceRules.showSetupTitle(name: tile.label)) { fleet.showSetup(on: tile) }
-                    .controlSize(.small).unavailable(because: why).help(why ?? "Opens the set-up window on \(tile.label)")
+                    .buttonStyle(.labPill(.quiet, .small)).unavailable(because: why).help(why ?? "Opens the set-up window on \(tile.label)")
             }
         } else { quiet("Not reported yet.") }
     }
@@ -166,9 +168,9 @@ struct LabInspector: View {
                 let id = app.bundleID ?? ""
                 let why = app.bundleID == nil ? "\(app.name) cannot be asked to quit." : controls.blocked(.quitApp(bundleID: id))
                 HStack(spacing: 8) {
-                    Text(app.name).font(.system(size: 12)).lineLimit(1)
+                    Text(app.name).font(.lab(.small)).lineLimit(1)
                     Spacer(minLength: 0)
-                    Button("Quit") { controls.send(.quitApp(bundleID: id)) }.controlSize(.small).unavailable(because: why)
+                    Button("Quit") { controls.send(.quitApp(bundleID: id)) }.buttonStyle(.labPill(.quiet, .mini)).unavailable(because: why)
                 }
                 .contextMenu {
                     LabCommandButton(title: "Force quit\u{2026}", command: .forceQuitApp(bundleID: id), target: controls.target)
@@ -198,26 +200,25 @@ struct LabInspector: View {
 
     private func row(_ title: String, _ value: String, mono: Bool = false) -> some View {
         HStack(alignment: .firstTextBaseline) {
-            Text(title).foregroundStyle(.secondary)
+            Text(title).foregroundStyle(LabColor.muted)
             Spacer(minLength: 8)
-            Text(value).multilineTextAlignment(.trailing).font(.system(size: mono ? 11 : 12, design: mono ? .monospaced : .default))
-                .foregroundStyle(.primary)
+            Text(value).multilineTextAlignment(.trailing).font(.lab(.small, .semibold)).monospacedDigit()
         }
-        .font(.system(size: 12))
+        .font(.lab(.small))
         .accessibilityElement(children: .combine)
     }
 
     private func link(_ title: String, _ action: @escaping () -> Void) -> some View {
-        Button(title, action: action).buttonStyle(.plain).font(.system(size: 11, weight: .semibold)).foregroundStyle(Brand.link)
+        Button(title, action: action).buttonStyle(.plain).font(.lab(.small, .semibold)).foregroundStyle(LabColor.act).underline()
     }
 
     private func quiet(_ text: String) -> some View {
-        Text(text).font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        Text(text).font(.lab(.small)).foregroundStyle(LabColor.muted).fixedSize(horizontal: false, vertical: true)
     }
 
     private func section<C: View>(_ title: String, @ViewBuilder _ content: () -> C) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(title.uppercased()).font(.system(size: 11, weight: .semibold, design: .monospaced)).tracking(0.88).foregroundStyle(Brand.text)
+            Text(title).labHeading(.heading)
                 .accessibilityAddTraits(.isHeader)
             content()
         }
@@ -233,23 +234,22 @@ struct LabClickMap: View {
         let recent = Array(clicks.suffix(12))
         GeometryReader { g in
             ZStack(alignment: .topLeading) {
-                Color(white: 0.09)
+                LabColor.stageDark
                 // The menu bar, so the box reads as a screen.
-                Color.white.opacity(0.08).frame(height: 8)
+                LabColor.onAct.opacity(0.1).frame(height: 8)
                 ForEach(Array(recent.enumerated()), id: \.element.id) { i, c in
                     let newest = i == recent.count - 1
-                    Circle().fill(Brand.green.opacity(0.4 + 0.6 * Double(i + 1) / Double(recent.count)))
+                    Circle().fill(LabColor.live.opacity(0.4 + 0.6 * Double(i + 1) / Double(recent.count)))
                         .frame(width: 8, height: 8)
-                        .overlay { if newest { Circle().strokeBorder(.white.opacity(0.9), lineWidth: 1.5).frame(width: 14, height: 14) } }
+                        .overlay { if newest { Circle().strokeBorder(LabColor.onAct.opacity(0.9), lineWidth: 1.5).frame(width: 14, height: 14) } }
                         .position(x: c.x * g.size.width, y: c.y * g.size.height)
                 }
                 if recent.isEmpty {
-                    Text("No clicks yet").font(.system(size: 11)).foregroundStyle(.white.opacity(0.6))
+                    Text("No clicks yet").font(.lab(.caption)).foregroundStyle(LabColor.onAct.opacity(0.7))
                         .frame(width: g.size.width, height: g.size.height)
                 }
             }
-            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color(nsColor: .separatorColor), lineWidth: 1))
+            .clipShape(RoundedRectangle(cornerRadius: LabRadius.thumb, style: .continuous))
         }
         .aspectRatio(aspect > 0 ? aspect : 16.0 / 9, contentMode: .fit)
         .accessibilityElement(children: .ignore)

@@ -307,6 +307,11 @@ targets:
       - path: App/LabControlViews.swift
       - path: App/LabFullScreen.swift
       - path: App/LabGazeAnalyzer.swift
+      - path: App/LabScreenTypes.swift
+      - path: App/LabScreenRules.swift
+      - path: App/LabClickRules.swift
+      - path: App/LabScreenAnalyzer.swift
+      - path: App/LabTroubleRules.swift
       - path: App/LabSpeechAnalyzer.swift
       - path: App/LabNoteTagRules.swift
       - path: App/LabTagRules.swift

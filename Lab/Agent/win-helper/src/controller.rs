@@ -5,7 +5,8 @@
 //! answers `control.started` / `control.denied`, sends `input.event` and reports `capture.state` device `input`; ui
 //! answers `gaze.*`; system sends `device.levels`, `helper.controls`, `device.info`, `command.result` and
 //! `test.progress` (it is also handed `service.hello`, `capture.stop` and `host.gone`, to send its levels and
-//! controls on every connection and to let go of keep-awake).
+//! controls on every connection and to let go of keep-awake); web sends `web.launched|failed|exited` and
+//! activity sends `activity.event`.
 
 use std::sync::mpsc::Sender;
 use std::time::Duration;
@@ -14,11 +15,13 @@ use serde_json::{json, Value};
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver};
 
+use crate::activity::{self, Activity};
 use crate::clock::{self, AgentClockMap};
 use crate::input::InputCmd;
 use crate::ipc::{self, Capabilities, Frame, FromHelper, LinkWriter, Permissions, Sent, ToHelper, IPC_VERSION};
 use crate::media::{self, rules, Device, MediaCmd, MediaHandle, StartCapture};
 use crate::ui::UiCmd;
+use crate::web::{self, WebCmd};
 use crate::{Outbox, Outgoing, HELPER_VERSION};
 
 const PERMISSION_POLL: Duration = Duration::from_secs(2);
@@ -37,6 +40,8 @@ pub struct Controller {
     pub ui: Sender<UiCmd>,
     pub input: Sender<InputCmd>,
     pub system: Sender<Value>,
+    pub web: Sender<WebCmd>,
+    pub activity: Activity,
     pub host: Host,
     /// Some(preview) while capturing.
     session: Option<bool>,
@@ -45,8 +50,9 @@ pub struct Controller {
 }
 
 impl Controller {
-    pub fn new(outbox: Outbox, media: MediaHandle, ui: Sender<UiCmd>, input: Sender<InputCmd>, system: Sender<Value>, host: Host) -> Controller {
-        Controller { outbox, media, ui, input, system, host, session: None, control: None, permissions: None }
+    #[allow(clippy::too_many_arguments)]
+    pub fn new(outbox: Outbox, media: MediaHandle, ui: Sender<UiCmd>, input: Sender<InputCmd>, system: Sender<Value>, web: Sender<WebCmd>, activity: Activity, host: Host) -> Controller {
+        Controller { outbox, media, ui, input, system, web, activity, host, session: None, control: None, permissions: None }
     }
 
     fn send(&self, message: FromHelper) {
@@ -99,11 +105,14 @@ impl Controller {
                 }));
                 if !preview {
                     clock::set_session(Some(map));
+                    self.activity.start();
                     let _ = self.input.send(InputCmd::LogStart { agent_clock_us: map.agent_micros(clock::now_seconds()) as i64 });
                 }
             }
             ToHelper::CaptureStop {} => {
                 self.end_session(true);
+                // A website test ends with its session.
+                let _ = self.web.send(WebCmd::QuitAll);
                 let _ = self.system.send(json!({"type": "capture.stop"}));
             }
             ToHelper::Keyframe { stream } => {
@@ -135,6 +144,12 @@ impl Controller {
                 }
             }
             ToHelper::PermissionResetDone { .. } => {}
+            ToHelper::WebLaunch { test_id } => {
+                let _ = self.web.send(WebCmd::Launch { test_id });
+            }
+            ToHelper::WebQuit { test_id } => {
+                let _ = self.web.send(WebCmd::Quit { test_id });
+            }
             ToHelper::HostGone {} => {
                 let _ = self.system.send(json!({"type": "host.gone"}));
             }
@@ -192,6 +207,7 @@ impl Controller {
         let Some(preview) = self.session.take() else { return };
         clock::set_session(None);
         if !preview {
+            self.activity.stop();
             let _ = self.input.send(InputCmd::LogStop);
             let _ = self.ui.send(UiCmd::Host(json!({"type": "mark.clear"})));
             let _ = self.ui.send(UiCmd::Host(json!({"type": "pointer.hide"})));
@@ -210,6 +226,7 @@ impl Controller {
     /// The pipe closed: nobody is listening, so nothing keeps running.
     pub fn link_closed(&mut self) {
         self.end_session(false);
+        let _ = self.web.send(WebCmd::QuitAll);
         let _ = self.ui.send(UiCmd::PairingHide);
         self.permissions = None;
     }
@@ -290,9 +307,13 @@ pub async fn run(pipe: String) -> anyhow::Result<()> {
     let (outbox, mut queued) = unbounded_channel();
     let media = media::spawn(outbox.clone(), media::real_backend());
     let ui = crate::ui::spawn(outbox.clone());
-    let input = crate::input::spawn(outbox.clone());
+    let activity = activity::spawn(outbox.clone(), activity::real_screen());
+    #[cfg(windows)]
+    activity::windows::watch_foreground(activity.clone());
+    let input = crate::input::spawn(outbox.clone(), activity.clone());
     let system = crate::system::spawn(outbox.clone());
-    let mut controller = Controller::new(outbox, media, ui.tx.clone(), input.tx.clone(), system.tx.clone(), host());
+    let web = web::spawn(outbox.clone(), web::real_launcher());
+    let mut controller = Controller::new(outbox, media, ui.tx.clone(), input.tx.clone(), system.tx.clone(), web, activity, host());
     loop {
         // Only the service (session 0) may answer on the service's own pipe name.
         let link = ipc::connect(&pipe, pipe == ipc::DEFAULT_PIPE).await;

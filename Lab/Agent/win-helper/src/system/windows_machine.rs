@@ -62,7 +62,7 @@ fn failed(what: &str) -> impl Fn(windows::core::Error) -> Failure + '_ {
     move |e| Failure::new("failed", format!("{what} ({e})"))
 }
 
-fn registry_string(root: HKEY, path: &str, name: &str) -> Option<String> {
+pub(crate) fn registry_string(root: HKEY, path: &str, name: &str) -> Option<String> {
     let mut buffer = [0u16; 512];
     let mut size = std::mem::size_of_val(&buffer) as u32;
     // SAFETY: the buffer and its size in bytes.
@@ -264,7 +264,7 @@ fn windows_on_screen() -> Vec<Window> {
     found
 }
 
-fn program(pid: u32) -> Option<PathBuf> {
+pub(crate) fn program(pid: u32) -> Option<PathBuf> {
     // SAFETY: the handle is closed; the buffer's length is passed in and out.
     unsafe {
         let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;

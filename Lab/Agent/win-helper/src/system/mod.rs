@@ -11,7 +11,7 @@ pub mod commands;
 pub mod info;
 pub mod levels;
 #[cfg(windows)]
-mod windows_machine;
+pub(crate) mod windows_machine;
 
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::sync::Arc;
@@ -113,7 +113,11 @@ fn run(machine: Arc<dyn Machine>, rx: Receiver<Value>, out: crate::Outbox) {
                     "command" => runner.command(&message),
                     "service.hello" => {
                         // Not a relay: the service reads it itself.
-                        let controls = serde_json::json!({"type":"helper.controls","controls":commands::controls(machine.has_input_volume(), machine.levels().bluetooth.is_some())});
+                        let mut names = commands::controls(machine.has_input_volume(), machine.levels().bluetooth.is_some());
+                        if crate::web::available() {
+                            names.push("web".into());
+                        }
+                        let controls = serde_json::json!({"type":"helper.controls","controls":names});
                         let _ = out.send(crate::Outgoing::Text(controls));
                         sent_levels = None;
                         sent_info = None;

@@ -31,6 +31,8 @@ final class LabPlayerModel: ObservableObject {
     @Published private(set) var contents: LabTakeContents
     @Published var selected: String
     @Published private(set) var items: [LabTimelineItem] = []
+    /// What may be trouble for this tester (R51). Suggestions, read from the take and never part of its log.
+    @Published var troubleItems: [LabTimelineItem] = []
     @Published private(set) var currentMs = 0
     /// The moment last jumped to, until the playhead is moved some other way.
     @Published private var anchor: LabMomentAnchor?
@@ -75,14 +77,22 @@ final class LabPlayerModel: ObservableObject {
     @Published var heatRange: LabHeatRange = .soFar
     @Published private(set) var heatData: LabHeatmapData?
     @Published private(set) var heatmapError: String?
-    private var heatTimelines: [LabHeatmapMode: LabHeatTimeline] = [:]
+    /// The map of the screen under the playhead, or of all of them (R51).
+    @Published var heatScope = LabHeatScope.thisScreen
+    /// The screens of the tester being watched.
+    let screens: LabScreensModel
+    private var screensBag: AnyCancellable?
+    var heatTimelines: [LabHeatKey: LabHeatTimeline] = [:]
+    var cardPointCache: [LabHeatKey: [LabHeatPoint]] = [:]
+    var cachedCards: [LabScreenCard]?
+    private(set) var keysMs: [Int] = []
     /// Playback speed (0.5, 1, 1.5, 2).
     @Published var rate = 1.0 { didSet { if isPlaying { player.rate = Float(rate) } } }
     /// A picture to show instead of the video (off-screen renders only).
     @Published var stillImage: CGImage?
 
     let player = AVPlayer()
-    private var events: [LabEvent] = []
+    private(set) var events: [LabEvent] = []
     private var observer: Any?
     private var mix: [AVMutableAudioMixInputParameters] = []
     private var micTrackID: CMPersistentTrackID?
@@ -93,7 +103,8 @@ final class LabPlayerModel: ObservableObject {
     /// The take's stem in its session folder (`LabTakeFiles.takeURL`).
     var takeURL: URL { LabTakeFiles.takeURL(name: takeName, in: folder) }
 
-    init(session: LabSessionSummary, file: LabSessionFile, folder: URL, takeName: String) {
+    init(session: LabSessionSummary, file: LabSessionFile, folder: URL, takeName: String, screens: LabScreensModel? = nil) {
+        self.screens = screens ?? LabScreensModel()
         self.session = session
         self.takeName = takeName
         self.folder = folder
@@ -118,12 +129,22 @@ final class LabPlayerModel: ObservableObject {
         NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.isPlaying = false }
         }
+        watchScreens()
         Task { await select(selected) }
+    }
+
+    private func watchScreens() {
+        screensBag = screens.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
+        screens.changed = { [weak self] in
+            self?.forgetScreenCaches()
+            self?.findTrouble()
+        }
     }
 
     /// Off-screen renders: a player that holds what it is given and opens nothing.
     init(preview session: LabSessionSummary, takeName: String, devices: [LabSessionDevice], labels: [String], events: [LabEvent], notes: [ScreenroomNote],
          totalMs: Int, currentMs: Int, aspect: CGFloat = 16.0 / 9, marks: [UUID: LabNoteMark] = [:]) {
+        self.screens = LabScreensModel(still: { _, _ in nil })
         self.session = session
         self.takeName = takeName
         self.folder = URL(fileURLWithPath: "/dev/null")
@@ -141,13 +162,14 @@ final class LabPlayerModel: ObservableObject {
         self.currentMs = currentMs
         self.screenAspect = aspect
         self.speech = []
+        watchScreens()
     }
 
     /// Off-screen renders: the picture, the tester's data and the playhead, set by hand.
     func applyPreview(heat: LabHeatmapData?, mode: LabPlayerHeatMode = .off, source: LabHeatmapMode = .clicks, still: CGImage?,
                       testerClicks: [Int] = [], sound: [(start: Int, end: Int)] = []) {
         self.heatData = heat
-        self.heatTimelines = [:]
+        forgetScreenCaches()
         self.heatMode = mode
         self.heatSource = source   // after the mode, which picks one by itself
         self.testerClicks = testerClicks
@@ -173,8 +195,8 @@ final class LabPlayerModel: ObservableObject {
 
     var selectedDeviceID: String? { deviceIDs[selected] }
 
-    /// Everything logged for this tester and for everybody.
-    var deviceItems: [LabTimelineItem] { LabTimelineRules.filtered(items, device: selectedDeviceID) }
+    /// Everything logged for this tester and for everybody, with this tester's trouble spots among them.
+    var deviceItems: [LabTimelineItem] { LabScreenShowRules.merged(LabTimelineRules.filtered(items, device: selectedDeviceID), troubleItems) }
 
     /// The list beside the video: the tester's lines, narrowed by the chip, the types menu and the search.
     var visibleItems: [LabTimelineItem] {
@@ -261,7 +283,9 @@ final class LabPlayerModel: ObservableObject {
     func select(_ folderName: String, keepingMs: Int? = nil) async {
         selected = folderName
         player.pause(); isPlaying = false
-        heatData = nil; heatmapError = nil; heatTimelines = [:]; testerClicks = []
+        if screens.device != folderName { screens.close() }
+        heatData = nil; heatmapError = nil; testerClicks = []; troubleItems = []; keysMs = []
+        forgetScreenCaches()
         guard let device = contents.devices.first(where: { $0.folderName == folderName }) else { player.replaceCurrentItem(with: nil); return }
         guard LabPlayerRules.isPlayable(device) || device.micFile != nil || device.soundFile != nil else {
             message = "\(folderName) has nothing to play in this take."; player.replaceCurrentItem(with: nil); return
@@ -289,6 +313,9 @@ final class LabPlayerModel: ObservableObject {
                                        aspect: Double(screenAspect), totalMs: totalMs)
         testerClicks = heatData?.pointer?.clicks.map(\.t) ?? []
         if heatMode != .off { pickHeatSource() }
+        keysMs = Self.keyTimes(take: takeURL, device: folderName)
+        openScreens(device: device)
+        findTrouble()
         await loadSpeech(device: device)
         soundSpans = []
         if let url = device.soundFile {
@@ -355,19 +382,12 @@ final class LabPlayerModel: ObservableObject {
         if data.has(.clicks) { heatSource = .clicks } else if data.has(.pointer) { heatSource = .pointer }
     }
 
-    private func timeline(_ source: LabHeatmapMode) -> LabHeatTimeline {
-        if let t = heatTimelines[source] { return t }
-        let t = heatData?.timeline(source) ?? LabHeatTimeline()
-        if heatData != nil { heatTimelines[source] = t }
-        return t
-    }
-
     /// What the map draws of `source`: up to the playhead in Live, everything in Whole take.
     func heatPoints(_ source: LabHeatmapMode) -> [LabHeatPoint] {
         switch heatMode {
         case .off: return []
-        case .live: return timeline(source).points(heatRange, nowMs: currentMs)
-        case .whole: return timeline(source).points(fromMs: 0, nowMs: Int.max / 2)
+        case .live: return heatTimeline(source, screen: heatScreen).points(heatRange, nowMs: currentMs)
+        case .whole: return heatTimeline(source, screen: heatScreen).points(fromMs: 0, nowMs: Int.max / 2)
         }
     }
 
@@ -384,8 +404,13 @@ final class LabPlayerModel: ObservableObject {
 
     /// The line over the picture while a map is on.
     var heatBadge: String {
-        LabHeatWords.badge(source: heatSource, mode: heatMode, shown: heatPoints(heatSource).count, clicks: heatClicks().count,
-                           firstMs: heatData?.firstMs(heatSource))
+        let shown = heatPoints(heatSource).count, clicks = heatClicks().count
+        // Before the screens are known the map is the whole take's, and says what it always did.
+        guard screenFile != nil else {
+            return LabHeatWords.badge(source: heatSource, mode: heatMode, shown: shown, clicks: clicks, firstMs: heatData?.firstMs(heatSource))
+        }
+        return LabScreenShowRules.badge(source: heatSource, mode: heatMode, scope: heatScope, shown: shown, clicks: clicks,
+                                        firstMs: heatTimeline(heatSource, screen: heatScreen).firstMs)
     }
 
     var gazeNote: LabHeatmapRules.Note? {
@@ -399,15 +424,19 @@ final class LabPlayerModel: ObservableObject {
     func exportHeatmap() {
         guard canExportHeatmap, let data = heatData else { return }
         let mode = heatSource, points = heatPoints(heatSource), clicks = heatClicks()
-        let stillMs = max(screenStartMs, heatMode == .live ? currentMs : 0)
+        // Of one screen, the picture is that screen's own.
+        let screen = heatScreen
+        let still = screen.flatMap { id in screenFile?.screens.first { $0.id == id }?.stillMs }
+        let stillMs = still ?? max(screenStartMs, heatMode == .live ? currentMs : 0)
+        let place = screenFile == nil ? nil : LabScreenShowRules.exportPlace(scope: heatScope, screen: screen, cards: screenCards)
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.png]
-        panel.nameFieldStringValue = LabHeatmapRules.exportName(take: takeName, device: selected, mode: mode)
+        panel.nameFieldStringValue = LabHeatmapRules.exportName(take: takeName, device: selected, mode: mode, place: place)
         panel.canCreateDirectories = true
         guard panel.runModal() == .OK, let url = panel.url else { return }
         let takeLabel = takeName, device = selected
         Task { [weak self] in
-            guard let image = await data.exportImage(mode: mode, points: points, clicks: clicks, stillMs: stillMs, take: takeLabel, device: device),
+            guard let image = await data.exportImage(mode: mode, points: points, clicks: clicks, stillMs: stillMs, take: takeLabel, device: device, place: place),
                   let png = LabHeatmapRender.png(image) else {
                 self?.heatmapError = "The heatmap could not be saved."; return
             }

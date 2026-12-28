@@ -59,6 +59,9 @@ struct LabHeatTimeline: Equatable {
 
     var isEmpty: Bool { seconds.isEmpty }
 
+    /// When the first thing happened.
+    var firstMs: Int? { seconds.first { !$0.isEmpty }?.map(\.t).min() }
+
     /// Events between `fromMs` and `nowMs` (both ends in), weighed as of `nowMs`.
     func points(fromMs: Int, nowMs: Int) -> [LabHeatPoint] {
         guard !seconds.isEmpty, nowMs >= 0, nowMs >= fromMs else { return [] }

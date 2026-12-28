@@ -65,6 +65,8 @@ A second macOS app in the same repo, separate from Greenroom: the host (control 
 | `LabGazeSessionRules.swift`, `LabLiveGaze.swift` | one-click gaze: the per-machine state machine (`LabGazeFlow`), quality words, card chip, camera/face loss, live smoothing; Vision on the live camera (fit, then predict) |
 | `LabHeatLiveRules.swift`, `LabHeatOverlay.swift` | heatmaps that move: per-second buckets (player Live "So far" / "Last N s", and Whole take), the live buffer (recording or last 5 min), the overlay, the live window's menu and the player's (Off, Live, Whole take; Clicks, Pointer, Gaze) |
 | `LabHeatDataRules.swift` | whether clicks and pointer can be read (Input Monitoring), the take's `input.state`, why a map is empty, the line over the picture, point placement; tested in `Tests/LabHeatDataRulesTests.swift` (also: recorder writes a fake device's input, player at several playhead times) |
+| `LabScreenTypes.swift`, `LabScreensModel.swift`, `LabScreenShowRules.swift`, `LabPlayerScreens.swift`, `LabScreenStrip.swift` | screens and trouble spots in the player (R51): the saved file or a background analysis (one at a time, never while recording, dropped when the tester or page changes); map of the screen under the playhead (events cut at visit ends, cached per screen) or all screens; the strip of cards in the Heatmaps tab; trouble spots as timeline lines (never events). Tests: `LabScreenShowTests`, `LabScreensModelTests` |
+| `LabScreenEngineStub.swift` | TEMPORARY stand-ins for `LabScreenAnalyzer`, `LabScreenStore`, `LabTroubleRules`; delete (also from `project.yml`) when the engine branch is merged |
 | `LabModel.swift`, `LabDeviceHub.swift` | app state (tab, selection, arrangement, the fleet); every agent, paired machines, pairing |
 | `LabStores.swift` | `devices.json` and the session folders on disk |
 | `LabIdentity.swift` | names and folders (R4) |
@@ -159,6 +161,10 @@ Tester's screen (helper): `HelperController` → `CardPresenter` (one glass card
 Gaze (experimental): eye button / card menu / selection bar → `LabControlRoomModel.calibrateGaze` → `feedGaze` (`LabGazeFlow`; an active gaze makes `LabStreamRules` ask for a full session) → `lookAtGaze` waits for the camera → `LabHostCommand.gazeCalibrate` → agent → helper (`HelperController.startGaze`) → `gaze.calibrated` → `LabLiveGaze.finishCalibration` → ready. Every camera frame then → `gazeFrame` → gaze dot, live heat buffer, and the running take's samples → `Take N.<Device>.gaze.json` at Stop. `LabGazeAnalyzer` reads the camera file only for a take with dots and no live samples. Gate checks: `Tests/LabLiveModelTests` (`makeLiveGaze` stands in for Vision).
 
 Live heat: `LabMediaRouter.labInput` (tester clicks and moves) and `noteGaze` → `LabLiveHeat` per device → `LabLiveHeatLayer`. Paused takes leave events out of both. Player: `LabHeatmapData.timeline` → `LabPlayerModel.heatPoints`. Observer-only; nothing is sent to the tester.
+
+## Data flow (screens and trouble spots, R51)
+
+`LabPlayerModel.select` → `openScreens` → `LabScreensModel.open` (`LabScreenStore.load`, else `LabScreenAnalyzer.analyze` through `LabScreenGate`, then `save`); `LabModel.playerModel` hands it the fleet's recording state, `LabSessionPage` closes it. The model's changes redraw the player; a new file clears the map caches and re-runs `findTrouble` (`LabTroubleRules.find` over the pointer track, `events.json` keys, `tester.speech`, events) into `troubleItems`, which `deviceItems` merges in. Export PNG of This screen draws over that screen's still and names it.
 
 ## Data flow (the take's log of actions)
 

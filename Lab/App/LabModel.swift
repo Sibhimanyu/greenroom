@@ -213,7 +213,10 @@ final class LabModel: ObservableObject {
     func dismissTrashBar() { trashed = nil }
 
     func playerModel(session: LabSessionSummary, file: LabSessionFile, take: String) -> LabPlayerModel? {
-        LabPlayerModel(session: session, file: file, folder: sessionStore.folder(session.folderName), takeName: take)
+        let player = LabPlayerModel(session: session, file: file, folder: sessionStore.folder(session.folderName), takeName: take)
+        // Before its first tester is opened: screens are never looked for while a recording runs.
+        player.screens.follow(recording: fleet.$state.map { $0 != .idle })
+        return player
     }
 
     func reloadSessions() {

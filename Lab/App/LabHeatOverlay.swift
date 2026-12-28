@@ -109,6 +109,12 @@ struct LabPlayerHeatControl: View {
                 }
                 .pickerStyle(.inline)
             }
+            if on, player.screenFile != nil {
+                Picker("Screens", selection: $player.heatScope) {
+                    ForEach(LabHeatScope.allCases) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.inline)
+            }
             if player.heatMode == .live {
                 Picker("Time", selection: $player.heatRange) {
                     ForEach(LabHeatRange.choices, id: \.self) { Text($0.title).tag($0) }

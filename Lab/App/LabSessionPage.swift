@@ -80,7 +80,7 @@ struct LabSessionPage: View {
         .navigationSubtitle(session.title + (take.map { " \u{00B7} \(takeTitle($0))" } ?? ""))
         .onAppear(perform: reload)
         .onChange(of: take) { _, _ in if model.previewPlayer == nil { openTake() } }
-        .onDisappear { player?.player.pause() }
+        .onDisappear { player?.player.pause(); player?.screens.close() }
         .alert("Export", isPresented: Binding(get: { exportMessage != nil }, set: { if !$0 { exportMessage = nil } })) {
             Button("OK") { exportMessage = nil }
         } message: { Text(exportMessage ?? "") }
@@ -124,6 +124,7 @@ struct LabSessionPage: View {
     private func openTake() {
         guard let take, let file else { player = nil; return }
         player?.player.pause()
+        player?.screens.close()
         player = model.playerModel(session: session, file: file, take: take)
         player?.search = query
     }

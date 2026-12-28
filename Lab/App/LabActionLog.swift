@@ -9,6 +9,8 @@ import Foundation
 
 enum LabEventCategory: String, CaseIterable, Hashable {
     case note, talk, listen, control, keyboard, pointer, draw, display, power, apps, test, device, permission, recording, speech, gaze
+    /// Not an event's: the trouble spots beside the moments.
+    case trouble
 
     var title: String {
         switch self {
@@ -28,6 +30,7 @@ enum LabEventCategory: String, CaseIterable, Hashable {
         case .recording: return "Recording"
         case .speech: return "Speech"
         case .gaze: return "Gaze"
+        case .trouble: return "Trouble spots"
         }
     }
 }

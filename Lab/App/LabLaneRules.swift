@@ -73,6 +73,8 @@ enum LabLaneRules {
 /// What a moment is about: the colour of its tick on the timeline and the chips above the Moments list.
 enum LabMomentGroup: String, CaseIterable, Hashable {
     case note, tag, control, talk, problem, other
+    /// Suggestions found when a take is read (`LabTroubleRules`), never from an event. `problem` is technical.
+    case trouble
 
     var title: String {
         switch self {
@@ -82,6 +84,7 @@ enum LabMomentGroup: String, CaseIterable, Hashable {
         case .talk: return "Talk"
         case .problem: return "Problems"
         case .other: return "Other"
+        case .trouble: return "Trouble spots"
         }
     }
 

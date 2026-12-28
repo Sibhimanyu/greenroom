@@ -321,6 +321,8 @@ targets:
       - path: App/LabWebJourneyRules.swift
       - path: App/LabWebJourneyReachRules.swift
       - path: App/LabWebJourneyClickRules.swift
+      - path: App/LabWebStitchRules.swift
+      - path: App/LabWebStitcher.swift
       - path: App/LabTroubleRules.swift
       - path: App/LabSpeechAnalyzer.swift
       - path: App/LabNoteTagRules.swift

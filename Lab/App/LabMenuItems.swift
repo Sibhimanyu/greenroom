@@ -226,10 +226,10 @@ enum LabMachineMenu {
         var out = LabMenuRow.level("Output volume", value: volume, unavailable: volume == nil && f.levelsWhy == nil ? LabLevelRules.noVolume : nil) {
             choose(.volume($0, commit: $1))
         }
-        out.off = f.levelsWhy != nil
+        out.off = f.away != nil || f.levelsWhy != nil
         let muted = f.levels?.muted == true
         var mute = LabMenuRow(muted ? "Unmute" : "Mute", id: "mute") { choose(.mute(!muted)) }
-        mute.off = volume == nil
+        mute.off = volume == nil || f.away != nil
         var rows = [out, mute]
         if !f.target.hidden(.listAudioOutputs) {
             var device = LabMenuRow.page("Output device", unavailable: f.target.blocked(.listAudioOutputs)) {
@@ -251,9 +251,10 @@ enum LabMachineMenu {
 
     private static func display(_ f: LabMachineMenuFacts, _ choose: @escaping (LabMachineMenuChoice) -> Void) -> [LabMenuRow] {
         let value = f.levels?.brightness
-        let level = LabMenuRow.level("Brightness", value: value, unavailable: value == nil ? f.levelsWhy ?? LabLevelRules.noBrightness : nil) {
+        var level = LabMenuRow.level("Brightness", value: value, unavailable: value == nil ? f.levelsWhy ?? LabLevelRules.noBrightness : nil) {
             choose(.brightness($0, commit: $1))
         }
+        level.off = f.away != nil
         let looks = f.target.row(f.nightShift ? "Turn \(f.nightName) off" : "Turn \(f.nightName) on", .nightShift(!f.nightShift))
             + f.target.row(f.dark ? "Light appearance" : "Dark appearance", .appearance(f.dark ? .light : .dark))
         return LabMenuRules.reasonOnce(LabMenuRules.groups([[level], looks]))

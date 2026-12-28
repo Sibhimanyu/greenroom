@@ -22,7 +22,8 @@ final class LabMenuItemsTests: XCTestCase {
         f.prepareWhy = why
         f.afterWhy = why
         f.levelsWhy = why
-        f.levels = connected ? LabDeviceLevels(volume: 0.5, muted: false, brightness: 0.8) : nil
+        // What it last reported stays after it drops.
+        f.levels = LabDeviceLevels(volume: 0.5, muted: false, brightness: 0.8)
         f.bluetooth = connected ? true : nil
         f.outputs = []
         f.apps = []

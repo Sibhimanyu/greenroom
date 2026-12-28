@@ -16,6 +16,8 @@ final class HelperControllerTests: XCTestCase {
         var capturedDisplayID: UInt32 { inner.capturedDisplayID }
         var machine: MachineControls { inner.machine }
         var displayPixels: CGSize { inner.displayPixels }
+        var web: WebBrowsing { inner.web }
+        func makeActivityProbe() -> ActivityProbe { inner.makeActivityProbe() }
         var capabilities: HelperCapabilities { inner.capabilities }
         var helperVersion: String { "test" }
         func makeScreen(excludingWindow: @escaping () -> UInt32?) -> PictureSource { excluded = excludingWindow(); return inner.makeScreen(excludingWindow: excludingWindow) }
@@ -69,6 +71,7 @@ final class HelperControllerTests: XCTestCase {
         private let inner = SyntheticPlatform().makeInputLogger()      // the scripted click and moves
         func start(display: CGRect, onEvent: @escaping (LoggedInput) -> Void) -> Bool { started ? inner.start(display: display, onEvent: onEvent) : false }
         func stop() { inner.stop() }
+        func watchInput(_ h: ((Double) -> Void)?) {}
         func listenForEscape(_ h: (() -> Void)?) { lock.lock(); handler = h; lock.unlock() }
         var listening: Bool { lock.lock(); defer { lock.unlock() }; return handler != nil }
         func pressEscape() { lock.lock(); let h = handler; lock.unlock(); h?() }

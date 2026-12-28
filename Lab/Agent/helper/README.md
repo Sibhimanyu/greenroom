@@ -18,6 +18,25 @@ GreenroomLabHelper --socket PATH [--selftest]     # --selftest: synthetic device
 Own XcodeGen project (`project.yml`, generated `LabAgentHelper.xcodeproj` is gitignored), own derived data
 `.build/LabHelperDerivedData`. It does not touch Greenroom's project, the Lab project or any file under `App/`.
 
+## The website test and what was clicked (PROTOCOL.md 6.23, 6.24)
+
+**Test Chrome** (`Web/HelperWebBrowser.swift`, `Rules/HelperWebRules.swift`, capability `web`): Google Chrome, else Chromium, as a new
+instance through LaunchServices on a new profile under `~/Library/Application Support/Greenroom Lab Helper/web/` (0700) with
+`--remote-debugging-port=0`. The new profile turns off sign-in, password saving and translate offers; nothing turns off Chrome's own
+protections. Only a process whose arguments name one of these profiles is ever ended, and only a folder with the helper's marker file is
+deleted (also what a crashed helper left, at the next start). The tests run the installed Chrome headless with a mock keychain.
+
+**Activity** (`Activity/HelperActivityRecorder.swift`, `Rules/HelperActivityRules.swift`, `Platform/HelperActivityProbe.swift`, capability
+`activity`): the app in front (NSWorkspace), `idle` (the event tap's own events, the control room's marked ones excluded) and the element
+under a tester's click (Accessibility, already granted for take control; never asked for here). Without Accessibility there is no
+`element`; without Input Monitoring there is neither `element` nor `idle`. Names are left out for content, secure fields, anything that is
+part of a window title, tabs of browsers and documents, and History, Bookmarks, Window, Tab and Open Recent menu items (those menu names
+are matched in English only). `AXManualAccessibility` / `AXEnhancedUserInterface` are not set, so an Electron or Chromium app whose tree
+is off answers with its window or a group and no name.
+
+NOT tested on a real screen: the LaunchServices launch (in front, apart from the tester's Chrome), and everything the Accessibility API
+and window list say about real apps.
+
 ## Reuse map: feature to Greenroom file
 
 "In place" means the file under `App/` is compiled into this project as it is (listed in `project.yml` with `../../../App/...`);
@@ -51,8 +70,9 @@ Sources/IPC/                       HelperMessages (JSON twin of helper_ipc.rs), 
 Sources/Rules/                     pure: card, identify and calibration rules (HelperCardRules, HelperGazeRules timeline), pairing card (words, grouping, countdown, layout), marks board and mapping, input and key rules, clock, media (avcC, 20 ms blocker, size fit), audio route
 Sources/Media/                     H264Encoder (VideoToolbox), OpusEncoder (AVAudioConverter)
 Sources/Capture/                   ScreenCaptureKit, camera, microphone
+Sources/Web/, Sources/Activity/    the test Chrome, and activity.event (below)
 Sources/Platform/                  the tester cards (HelperCardViews glass card via App/UI/Glass.swift compiled in place, HelperCardPresenter, HelperCalibrationPainter, HelperCardRender), the protocols between controller and machine; RealPlatform, SyntheticPlatform, overlay, input, speaker
-Tests/                             99 XCTests
+Tests/                             209 XCTests
 ```
 
 Everything the controller needs from the machine is a protocol (`HelperPlatform.swift`); `SyntheticPlatform` implements all of it
@@ -90,7 +110,7 @@ the AVFoundation interruption notices, and the card after a permission is taken 
 
 ## What is tested, and how
 
-* **Unit tests** (`xcodebuild test`, 54): IPC messages (every message in `../tests/fixtures/helper_ipc.json` round-trips), framing,
+* **Unit tests** (`xcodebuild test`, 209): IPC messages (every message in `../tests/fixtures/helper_ipc.json` round-trips), framing,
   media tag, mark board and mapping (against `MarkProjection`, and painted by Greenroom's own `AnnotationMarksRenderer`), eraser,
   key names, privacy rule, display coordinates, move throttle, `CGEvent` plans (click, scroll direction, keys), control gate,
   size fit, `avcC` (parsed by `WifiCamWire.parseAVCC`), codec string, the 20 ms Opus blocker, agent-clock mapping, audio route,

@@ -282,6 +282,7 @@ final class HelperSetupCoordinator: NSObject, PermissionSetup, PermissionSystem,
                                 backing: .buffered, defer: false)
             panel.title = SetupRules.windowTitle
             panel.contentView = host
+            HelperLook.dress(panel)
             panel.isReleasedWhenClosed = false
             panel.hidesOnDeactivate = false
             panel.becomesKeyOnlyIfNeeded = true
@@ -376,6 +377,7 @@ final class HelperSetupCoordinator: NSObject, PermissionSetup, PermissionSystem,
                              backing: .buffered, defer: false)
             w.title = SetupRules.windowTitle
             w.contentView = host
+            HelperLook.dress(w)
             w.isReleasedWhenClosed = false
             w.delegate = self
             w.center()
@@ -537,8 +539,8 @@ final class HelperSetupCoordinator: NSObject, PermissionSetup, PermissionSystem,
             let panel = NSPanel(contentRect: CGRect(origin: .zero, size: host.fittingSize), styleMask: [.titled, .closable, .nonactivatingPanel],
                                 backing: .buffered, defer: false)
             panel.title = SetupRules.windowTitle
-            panel.appearance = NSAppearance(named: .darkAqua)
             panel.contentView = host
+            HelperLook.dress(panel)
             panel.isReleasedWhenClosed = false
             panel.hidesOnDeactivate = false
             panel.becomesKeyOnlyIfNeeded = true

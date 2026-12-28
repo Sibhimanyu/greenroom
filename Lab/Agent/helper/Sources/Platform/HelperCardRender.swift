@@ -5,14 +5,13 @@
 //
 //      GreenroomLabHelper --render-cards <dir>
 //
-//  draws each state over a sample desktop (a wallpaper, a menu bar, an app window), light and dark, at 1440x900 and at
-//  3024x1964 (a 14-inch MacBook Pro), as `<name>-<size>-<light|dark>.png`. The card's content is the real `TesterCardView`
-//  (ImageRenderer), the dot, pointer and marks are the real painters, the dim is the real 70 % black; only the glass is an approximation (a blurred copy of what is behind the card, a dark tint
-//  and a hairline), because Liquid Glass is drawn by the window server and has nothing to show in an image. No window
-//  is created, no focus is taken. The off-screen render pattern is the Screenroom and Webcam ones (.context/rr, .context/wr).
+//  draws each state over a sample desktop (a wallpaper, a menu bar, an app window), a light one and a dark one, at
+//  1440x900 (1x) and at 3024x1964 (2x, a 14-inch MacBook Pro), as `<name>-<size>-<light|dark>.png`. "light" and "dark"
+//  name the desktop behind: the cards are light whatever the Mac is. The card is the real `TesterCardView`
+//  (ImageRenderer), the dot, pointer and marks are the real painters, the dim is the real 70 % black. No window is
+//  created, no focus is taken. The off-screen render pattern is the Screenroom and Webcam ones (.context/rr, .context/wr).
 //
 import AppKit
-import CoreImage
 import SwiftUI
 
 @MainActor
@@ -46,6 +45,9 @@ enum CardRender {
         return .pairing(card)
     }
 
+    /// As long as a name may be (60 characters).
+    static let longName = "Usability Lab Meeting Room MacBook Pro by the Window, Desk 4"
+
     static var shots: [Shot] {
         [
             Shot(name: "tester-pairing", card: pairing()),
@@ -59,6 +61,9 @@ enum CardRender {
                  scene: CalibrationScene(dot: GazeDisplay(x: 0.5, y: 0.5, progress: 0, leadIn: true, index: 0, total: 9), total: 9, canSkip: true)),
             Shot(name: "tester-calibration-done", card: .calibrationDone, scene: CalibrationScene(dot: nil, total: 9, canSkip: false)),
             Shot(name: "tester-identify", card: .identify(IdentifyRules.card(deviceName: "Lab-04", testerLabel: "Tester 2"))),
+            Shot(name: "tester-identify-long", card: .identify(IdentifyRules.card(deviceName: longName, testerLabel: "Tester 2, the second group of the afternoon session"))),
+            Shot(name: "tester-pairing-long", card: pairing { $0.hostName = longName; $0.triesLeft = 1; $0.shakes = 1 }),
+            Shot(name: "tester-pairing-paired-long", card: pairing { $0.hostName = longName; $0.phase = .paired }),
             Shot(name: "tester-pointer-and-marks", card: nil, pointer: samplePointer, marks: true),
         ]
     }
@@ -127,7 +132,7 @@ enum CardRender {
             CGRect(origin: .zero, size: displaySize).fill()
             CalibrationPainter.draw(scene, in: displaySize)
         }
-        if let card = shot.card { drawCard(card, on: screen, backdrop: cg.makeImage(), in: cg, context: gc) }
+        if let card = shot.card { drawCard(card, on: screen, in: cg, context: gc) }
         return rep.representation(using: .png, properties: [:])
     }
 
@@ -158,37 +163,19 @@ enum CardRender {
 
     // MARK: Card
 
-    private static func drawCard(_ card: TesterCard, on screen: Screen, backdrop: CGImage?, in cg: CGContext, context: NSGraphicsContext) {
+    private static func drawCard(_ card: TesterCard, on screen: Screen, in cg: CGContext, context: NSGraphicsContext) {
         let displaySize = screen.points, scale = screen.scale
         let width = CardRules.width(display: displaySize)
         let renderer = ImageRenderer(content: TesterCardView(card: card, width: width, clock: .fixed(now)))
         renderer.scale = scale
-        renderer.proposedSize = ProposedViewSize(width: width, height: nil)
+        renderer.proposedSize = ProposedViewSize(width: width + HelperLook.shadowMargin * 2, height: nil)
         guard let content = renderer.cgImage else {
             FileHandle.standardError.write(Data("render-cards: the card content did not render\n".utf8))
             return
         }
         let size = CGSize(width: CGFloat(content.width) / scale, height: CGFloat(content.height) / scale)
-        let frame = CardRules.frame(display: displaySize, size: size)
         NSGraphicsContext.current = context      // the renderer leaves its own context current
-        let shape = NSBezierPath(roundedRect: frame, xRadius: CardRules.cornerRadius, yRadius: CardRules.cornerRadius)
-
-        // The shadow under the glass.
-        cg.saveGState()
-        cg.setShadow(offset: CGSize(width: 0, height: 14), blur: 34, color: NSColor.black.withAlphaComponent(0.45).cgColor)
-        NSColor.black.setFill(); shape.fill()
-        cg.restoreGState()
-
-        // The glass: a blurred copy of what is behind, a dark tint, a hairline.
-        cg.saveGState()
-        shape.addClip()
-        if let backdrop, let blurred = blurred(backdrop, crop: frame, scale: scale) { draw(blurred, in: frame, cg: cg) }
-        CalibrationPainter.colour(0x3A3D44, alpha: 0.5).setFill(); frame.fill()      // the card adds its own dark wash
-        cg.restoreGState()
-        CalibrationPainter.colour(0xFFFFFF, alpha: 0.18).setStroke()
-        shape.lineWidth = 1; shape.stroke()
-
-        draw(content, in: frame, cg: cg)
+        draw(content, in: CardRules.frame(display: displaySize, size: size), cg: cg)
     }
 
     /// Draws an image upright into a top-left-origin context.
@@ -198,16 +185,5 @@ enum CardRender {
         cg.scaleBy(x: 1, y: -1)
         cg.draw(image, in: CGRect(origin: .zero, size: rect.size))
         cg.restoreGState()
-    }
-
-    private static func blurred(_ image: CGImage, crop frame: CGRect, scale: CGFloat) -> CGImage? {
-        let ci = CIImage(cgImage: image)
-        // CIImage has a bottom-left origin and the card's frame is top-left, in points.
-        let px = CGRect(x: frame.minX * scale, y: CGFloat(image.height) - frame.maxY * scale, width: frame.width * scale, height: frame.height * scale)
-        guard let filter = CIFilter(name: "CIGaussianBlur") else { return nil }
-        filter.setValue(ci.clampedToExtent(), forKey: kCIInputImageKey)
-        filter.setValue(28 * scale, forKey: kCIInputRadiusKey)
-        guard let out = filter.outputImage?.cropped(to: px) else { return nil }
-        return CIContext().createCGImage(out, from: px)
     }
 }

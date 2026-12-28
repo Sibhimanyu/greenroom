@@ -216,8 +216,10 @@ const FRAMEWORK = /^[:«]|:r[0-9a-z]*:|«|^(ember|radix-|react-|mui-|headlessui-
 function generatedId(v) {
   if (!v || v.length > 80 || FRAMEWORK.test(v)) return true;
   if (/[0-9a-f]{8}-[0-9a-f]{4}-/i.test(v) || /\d{4,}/.test(v)) return true;
-  // Letters and digits mixed ("a8f3k2") are a machine's.
-  return v.split(/[-_:.]+/).some(p => p.length >= 6 && (/^[0-9a-f]+$/i.test(p) && /\d/.test(p) && /[a-f]/i.test(p) || /[a-z]\d+[a-z]/i.test(p)));
+  // A styling library's mark, wherever it sits: what follows it is made up, digits or not.
+  if (/(^|[-_:])(css|sc|jsx|emotion)[-_]/i.test(v)) return true;
+  // Letters and digits mixed ("a8f3k2", "1xqwer") are a machine's; a word with a number after it ("step2") is not.
+  return v.split(/[-_:.]+/).some(p => p.length >= 5 && /\d/.test(p) && /[a-z]/i.test(p) && !/^[a-z]+\d{1,3}$/i.test(p));
 }
 const stableId = e => { const v = attr(e, 'id'); return v && !generatedId(v) ? v : ''; };
 const TEST_ATTRS = ['data-testid', 'data-test-id', 'data-test', 'data-qa', 'data-cy', 'data-automation-id', 'data-automationid'];

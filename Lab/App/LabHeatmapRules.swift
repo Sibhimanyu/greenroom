@@ -197,15 +197,16 @@ enum LabHeatmapRules {
     // MARK: Words
 
     /// "Take 2 Pixel Clicks heatmap.png", "Take 2 Pixel Gaze (Experimental) heatmap.png".
-    static func exportName(take: String, device: String, mode: LabHeatmapMode) -> String {
-        let raw = [take, device, mode.title + (mode.isExperimental ? " (Experimental)" : ""), "heatmap"].joined(separator: " ")
+    static func exportName(take: String, device: String, mode: LabHeatmapMode, place: String? = nil) -> String {
+        let raw = [take, device, mode.title + (mode.isExperimental ? " (Experimental)" : ""), "heatmap", place].compactMap { $0 }.joined(separator: " ")
         let safe = raw.unicodeScalars.map { "/:\\".unicodeScalars.contains($0) || CharacterSet.controlCharacters.contains($0) ? "-" : Character($0) }
         return String(safe) + ".png"
     }
 
     /// The line printed on an exported picture.
-    static func caption(take: String, device: String, mode: LabHeatmapMode) -> String {
+    static func caption(take: String, device: String, mode: LabHeatmapMode, place: String? = nil) -> String {
         var line = "\(take) \u{00B7} \(device) \u{00B7} \(mode.title) heatmap"
+        if let place { line += " \u{00B7} \(place)" }
         if mode.isExperimental { line += " \u{00B7} Experimental" }
         return line
     }

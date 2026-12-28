@@ -67,6 +67,7 @@ A second macOS app in the same repo, separate from Greenroom: the host (control 
 | `LabHeatDataRules.swift` | whether clicks and pointer can be read (Input Monitoring), the take's `input.state`, why a map is empty, the line over the picture, point placement; tested in `Tests/LabHeatDataRulesTests.swift` (also: recorder writes a fake device's input, player at several playhead times) |
 | `LabScreenTypes.swift`, `LabScreenRules.swift`, `LabClickRules.swift`, `LabScreenAnalyzer.swift` | screens per take (R51): the `screens.json` types; pure cutting into screens and visits (`LabScreenBuilder`: tile compare, settling, scroll shift and `scrollOf`, videos left out, moving screen, cap) and whether a click changed anything (`LabClickWatcher`); the AVAssetReader pass (`analyze`, cancellable, low priority) and `LabScreenStore` |
 | `LabTroubleRules.swift` | trouble spots (R51), derived when read: repeated and unanswered clicks, long pauses, back and forth between pages, what control and talk-back leave out, and their words |
+| `LabScreensModel.swift`, `LabScreenShowRules.swift`, `LabPlayerScreens.swift`, `LabScreenStrip.swift` | screens and trouble spots in the player (R51): the saved file or a background analysis (one at a time, never while recording, dropped when the tester or page changes); map of the screen under the playhead (events cut at visit ends, cached per screen) or all screens; the strip of cards in the Heatmaps tab; trouble spots as timeline lines (never events). Tests: `LabScreenShowTests`, `LabScreensModelTests` |
 | `LabModel.swift`, `LabDeviceHub.swift` | app state (tab, selection, arrangement, the fleet); every agent, paired machines, pairing |
 | `LabStores.swift` | `devices.json` and the session folders on disk |
 | `LabIdentity.swift` | names and folders (R4) |
@@ -163,6 +164,9 @@ Gaze (experimental): eye button / card menu / selection bar → `LabControlRoomM
 Live heat: `LabMediaRouter.labInput` (tester clicks and moves) and `noteGaze` → `LabLiveHeat` per device → `LabLiveHeatLayer`. Paused takes leave events out of both. Player: `LabHeatmapData.timeline` → `LabPlayerModel.heatPoints`. Observer-only; nothing is sent to the tester.
 
 Screens (R51): `Take N layers/<Device>/screen.mp4` and the `LabPointerTrack` → `LabScreenAnalyzer.analyze` (a small picture every 200 ms, every 66 ms around clicks, to `LabScreenBuilder` and `LabClickWatcher`) → `LabScreenStore` → `Take N.<Device>.screens.json` → heatmaps per screen, and with keys, speech and events `LabTroubleRules.find`. Thresholds are constants at the top of the two rules files; tests use made-up pictures (`LabTestPage` in `LabScreenRulesTests`).
+## Data flow (screens and trouble spots, R51)
+
+`LabPlayerModel.select` → `openScreens` → `LabScreensModel.open` (`LabScreenStore.load`, else `LabScreenAnalyzer.analyze` through `LabScreenGate`, then `save`); `LabModel.playerModel` hands it the fleet's recording state, `LabSessionPage` closes it. The model's changes redraw the player; a new file clears the map caches and re-runs `findTrouble` (`LabTroubleRules.find` over the pointer track, `events.json` keys, `tester.speech`, events) into `troubleItems`, which `deviceItems` merges in. Export PNG of This screen draws over that screen's still and names it.
 
 ## Data flow (the take's log of actions)
 

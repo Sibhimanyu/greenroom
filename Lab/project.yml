@@ -265,6 +265,11 @@ targets:
       - path: App/LabGazeSessionRules.swift
       - path: App/LabHeatLiveRules.swift
       - path: App/LabHeatDataRules.swift
+      # Heatmaps per screen and trouble spots (R51)
+      - path: App/LabScreenTypes.swift
+      - path: App/LabScreenShowRules.swift
+      - path: App/LabScreensModel.swift
+      - path: App/LabPlayerScreens.swift
       - path: App/LabLiveGaze.swift
       # UX: pure rules of the redesigned host (digit boxes, grid arithmetic, shortcuts, lanes, ...)
       - path: App/LabDigitBoxRules.swift
@@ -307,7 +312,6 @@ targets:
       - path: App/LabControlViews.swift
       - path: App/LabFullScreen.swift
       - path: App/LabGazeAnalyzer.swift
-      - path: App/LabScreenTypes.swift
       - path: App/LabScreenRules.swift
       - path: App/LabClickRules.swift
       - path: App/LabScreenAnalyzer.swift

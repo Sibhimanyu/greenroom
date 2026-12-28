@@ -53,15 +53,13 @@ struct LabWatchPanel: View {
     }
 
     private var countWords: String {
-        let n = player.visibleItems.count, all = player.deviceItems.count
-        if player.isFiltered { return "\(n) of \(all) shown" }
-        return n == 1 ? "1 moment" : "\(n) moments"
+        LabScreenShowRules.countWords(shown: player.visibleItems, all: player.deviceItems, filtered: player.isFiltered)
     }
 
     private var chips: some View {
         LabFlowRow(spacing: 4) {
             chip("All", group: nil)
-            ForEach([LabMomentGroup.note, .control, .talk, .problem], id: \.self) { g in
+            ForEach([LabMomentGroup.note, .trouble, .control, .talk, .problem], id: \.self) { g in
                 if player.deviceItems.contains(where: { $0.matches(g) }) { chip(g.title, group: g) }
             }
         }
@@ -74,6 +72,7 @@ struct LabWatchPanel: View {
         return Button { player.focus = on ? nil : group } label: {
             HStack(spacing: 4) {
                 if group == .tag { Image(systemName: "tag.fill").font(.system(size: 8)).foregroundStyle(.secondary) }
+                else if group == .trouble { Circle().strokeBorder(Color.primary.opacity(0.65), lineWidth: 1).frame(width: 7, height: 7) }
                 else if let group { Circle().fill(group.color).frame(width: 6, height: 6) }
                 Text(title).font(.system(size: 11, weight: on ? .semibold : .medium)).lineLimit(1).fixedSize()
             }
@@ -82,7 +81,7 @@ struct LabWatchPanel: View {
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
-        .help(count.map { "Show only \(title.lowercased()) (\($0))" } ?? "Show every moment")
+        .help(count.map { "Show only \(title.lowercased()) (\($0))" + (group == .trouble ? ". Suggestions of where to look." : "") } ?? "Show every moment")
         .accessibilityAddTraits(on ? .isSelected : [])
     }
 
@@ -187,6 +186,9 @@ struct LabWatchPanel: View {
                         .font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 } else {
                     GreenroomSegmented("Show", selection: $player.heatSource, options: [LabHeatmapMode.clicks, .pointer, .gaze]) { Text($0.title) }
+                    if player.screenFile != nil {
+                        GreenroomSegmented("Screens", selection: $player.heatScope, options: LabHeatScope.allCases) { Text($0.title) }
+                    }
                     if player.heatSource.isExperimental { ExperimentalTag() }
                     if let why = player.heatNoData {
                         Label(why, systemImage: "exclamationmark.triangle")
@@ -204,6 +206,7 @@ struct LabWatchPanel: View {
                         .unavailable(because: player.canExportHeatmap ? nil : "There is no map to save yet.")
                         .help(player.heatSource.isExperimental ? "Saves the picture with \"Experimental\" in its name and caption" : "Saves the picture as a PNG")
                 }
+                LabScreenStrip(player: player)
             }
             .padding(16).frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -259,12 +262,17 @@ private struct LabMomentRow: View {
     let clipWhy: String?
     @State private var hovering = false
 
+    private var suggested: Bool { item.group == .trouble }
+
     var body: some View {
         Button(action: jump) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(ChatLogRules.clock(ms: item.ms)).font(.system(size: 11, design: .monospaced)).foregroundStyle(.secondary).frame(width: 40, alignment: .leading)
                 Image(systemName: item.symbol).font(.system(size: 11, weight: .semibold)).foregroundStyle(item.color).frame(width: 16)
-                Text(item.text).font(.system(size: 12, weight: item.isNote ? .semibold : .regular)).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(item.text).font(.system(size: 12, weight: item.isNote ? .semibold : .regular)).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                    if suggested { Text("Suggested").font(.system(size: 10, weight: .medium)).foregroundStyle(.secondary) }
+                }
                 Spacer(minLength: 0)
             }
             .padding(.leading, 8).padding(.trailing, 28).padding(.vertical, 6)
@@ -287,9 +295,10 @@ private struct LabMomentRow: View {
             Button("Save Clip\u{2026}", action: clip).disabled(clipWhy != nil)
             Button("Copy") {
                 NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString("\(ChatLogRules.clock(ms: item.ms))  \(item.text)", forType: .string)
+                NSPasteboard.general.setString("\(ChatLogRules.clock(ms: item.ms))  \(item.text)" + (suggested ? " (suggested)" : ""), forType: .string)
             }
         }
+        .help(suggested ? "A suggestion of where to look, not a finding" : "")
         .accessibilityHint("Jumps to this moment")
         .accessibilityAddTraits(current ? .isSelected : [])
     }

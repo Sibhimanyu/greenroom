@@ -17,6 +17,7 @@ extension LabMomentGroup {
         case .talk: return Color(nsColor: .systemPurple)
         case .problem: return Color.labAmber
         case .other: return Color.secondary
+        case .trouble: return Color.secondary
         }
     }
 }
@@ -116,9 +117,15 @@ struct LabTimelineView: View {
         switch lane {
         case .moments:
             ForEach(player.timelineItems) { item in
-                let big = item.group == .note || item.group == .tag || item.group == .problem
-                Capsule().fill(item.color).frame(width: big ? 4 : 2.5, height: big ? 18 : 12)
-                    .offset(x: min(width - 4, max(0, x(item.ms, width) - (big ? 2 : 1.25))))
+                if item.group == .trouble {
+                    // Hollow: a suggestion, not something that was logged.
+                    Capsule().strokeBorder(Color.primary.opacity(0.65), lineWidth: 1).frame(width: 6, height: 18)
+                        .offset(x: min(width - 6, max(0, x(item.ms, width) - 3)))
+                } else {
+                    let big = item.group == .note || item.group == .tag || item.group == .problem
+                    Capsule().fill(item.color).frame(width: big ? 4 : 2.5, height: big ? 18 : 12)
+                        .offset(x: min(width - 4, max(0, x(item.ms, width) - (big ? 2 : 1.25))))
+                }
             }
         case .clicks:
             // One path, not a view per click: a long take has thousands.
@@ -164,7 +171,7 @@ struct LabTimelineView: View {
         switch lane {
         case .moments:
             if let item = player.timelineItems.min(by: { abs($0.ms - at) < abs($1.ms - at) }), abs(item.ms - at) <= slack {
-                return ChatLogRules.clock(ms: item.ms) + "  " + item.text
+                return ChatLogRules.clock(ms: item.ms) + "  " + item.text + (item.group == .trouble ? " (suggested)" : "")
             }
         case .clicks:
             let n = player.testerClicks.filter { abs($0 - at) <= 5000 }.count

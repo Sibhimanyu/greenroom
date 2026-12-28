@@ -713,10 +713,19 @@ Protocol, puts `web/recorder.js` in every page and frame, and passes on what it 
 <- {"type":"web.event","test_id":"w1","e":{"t":48999000,"visit":"v3","tab":"t1","kind":"click", ...}}
 ```
 
-* `web.open` needs a session (`no_session`); `url` is http or https only (`invalid`). No Chrome: `failed`. `web.close`, the end of
-  the session and a lost helper close that Chrome and delete its profile.
+* `web.open` needs a session, not a preview (`no_session`), and the capability (`unsupported`); `url` is http or https only (`invalid`).
+  No Chrome, or none within 30 s: `failed`. A second test while one runs: `failed` for the new `test_id`. `web.close`, the end of
+  the session and a lost helper close that Chrome and delete its profile. When it ends by itself, `closed` carries a `reason`.
+* When a stopping session ends the test, the last `web.event`s and `web.state closed` come **before** `session.stopped`.
+  A host that connects again during a test is sent its `web.state`.
 * `t`: microseconds on the **agent clock**, taken in the page and mapped by the service (it measures the offset per page and corrects drift).
-* `visit`: one page being shown, from arriving to leaving; a route change without a load is a new visit. `tab`: one tab.
+* `visit`: one page being shown, from arriving to leaving; a route change without a load is a new visit (when the address, cleaned,
+  changes: an `#anchor` or a rewrite of the same address is not one). A server's redirects are one visit; a page that sends
+  itself on (meta refresh, script) is two. `tab`: one tab.
+* `visit.start` is sent once the page's title is there (at most 1.5 s), before the visit's other events; its `t` is when the page
+  arrived. `page` is left out when not yet known (the first `view` has it). `title` is empty when it is only the address.
+* A `view` without `box` is the tab's own page; a frame's window has none. `health request` leaves out the page's own status, which
+  `load` carries.
 * Page coordinates are CSS pixels from the page's top left. `kind` and its fields:
 
 | kind | fields |
@@ -737,7 +746,10 @@ Protocol, puts `web/recorder.js` in every page and frame, and passes on what it 
 * **Never sent:** what is typed or pasted, a field's value, selected text, cookies, headers, bodies, error messages. `name` of a field is its label
   or placeholder. Addresses keep host and path; user info goes, query values become 6 hex of SHA-256(`salt` + value), a path part that looks like
   a token too, and a fragment is kept only when it is a route (`#/...`), treated the same way.
-* A page that cannot be read (an internal Chrome page) still gives `visit.start` and `visit.end`.
+* A page that is not http or https (Chrome's own pages, local files) is not read: only `visit.start`, `visit.end` and `health`.
+* The recorder calls `labSend(<JSON>)` with one object or an array, in its isolated world: `k` (the kind), `t`
+  (`performance.timeOrigin + performance.now()`, ms) and the fields above; `answer.of` is the click's `t` as it sent it;
+  addresses raw. The service maps the times, adds `frame`, says `navigated` itself, and drops every field not listed here.
 
 Helper IPC: `{"type":"web.launch","test_id"}` to the helper, which answers `{"type":"web.launched","test_id","port","pid","version"}` or
 `{"type":"web.failed","test_id","reason"}`, and says `{"type":"web.exited","test_id"}` when that Chrome quits; `{"type":"web.quit","test_id"}` ends it
@@ -755,7 +767,9 @@ and deletes the profile. The helper starts Chrome on `about:blank`, reads the po
 * `element`: after a tester's click outside the web test's Chrome, asked of the accessibility tree (macOS) or UI Automation (Windows), off the input
   path, given up after 250 ms. `box` and `click` are 0 to 1 on the display. `name` only for things one presses or opens (buttons, links, menu items,
   tabs, checkboxes) and for a field its label. Never text content, values, window titles or anything in a secure field.
-* `idle`: no mouse or key for 10 s, then `on:false` at the first one, with the time it happened.
+* `idle`: no mouse or key for 10 s (`t` is the last input + 10 s), then `on:false` at the first one, with the time it happened.
+* `role` is one of `button link menuitem tab checkbox radio textbox combobox slider listitem treeitem image text document other`. `ctx` may be empty.
+  A `name` is left empty when it is the window's title or part of it, has several lines or is over 120 characters; otherwise it is cut to 60.
 
 ## 7. Safety: a host that goes quiet
 

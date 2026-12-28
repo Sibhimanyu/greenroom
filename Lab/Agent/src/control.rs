@@ -43,8 +43,9 @@ pub const COMMANDS: &[&str] = &[
 /// What `permissions.ask` may name: the fields of `permissions` in `hello` and `status`.
 pub const PERMISSION_NAMES: &[&str] = &["screen", "camera", "mic", "accessibility", "input"];
 
-/// Capability names that are not commands: `preview` (6.3), `system_audio` (6.3) and `pointer` (the laser pointer, 6.18) and `bluetooth` (6.13).
-pub const FEATURES: &[&str] = &["preview", "system_audio", "pointer", "capture.autoresume", "bluetooth"];
+/// Capability names that are not commands: `preview` (6.3), `system_audio` (6.3) and `pointer` (the laser pointer, 6.18) `bluetooth` (6.13), `web` (a website test, 6.23)
+/// and `activity` (6.24).
+pub const FEATURES: &[&str] = &["preview", "system_audio", "pointer", "capture.autoresume", "bluetooth", "web", "activity"];
 /// Offered by the service itself while it keeps Wi-Fi on (6.21).
 pub const NETWORK_KEEPALIVE: &str = "network.keepalive";
 /// Offered while the device is locked to the lab's network (6.21).

@@ -124,6 +124,11 @@ pub enum ToHelper {
     /// macOS only (6.19); Windows never asks for it.
     #[serde(rename = "permission.reset_done")]
     PermissionResetDone { permission: String, ok: bool },
+    /// 6.23: start the website test's browser.
+    #[serde(rename = "web.launch")]
+    WebLaunch { test_id: String },
+    #[serde(rename = "web.quit")]
+    WebQuit { test_id: String },
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Default)]
@@ -204,6 +209,13 @@ pub enum FromHelper {
     /// macOS only (6.19); this helper never sends it.
     #[serde(rename = "permission.reset")]
     PermissionReset { permission: String },
+    #[serde(rename = "web.launched")]
+    WebLaunched { test_id: String, port: u16, pid: u32, version: String },
+    #[serde(rename = "web.failed")]
+    WebFailed { test_id: String, reason: String },
+    /// That browser was closed (by the tester, or it crashed).
+    #[serde(rename = "web.exited")]
+    WebExited { test_id: String },
 }
 
 impl FromHelper {

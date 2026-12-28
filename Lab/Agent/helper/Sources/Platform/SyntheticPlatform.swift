@@ -60,6 +60,10 @@ final class SyntheticPlatform: HelperPlatform {
     var selectedDisplayID: UInt32?
     var capturedDisplayID: UInt32 { selectedDisplayID ?? 1 }
     var displayFrame: CGRect { selectedDisplayID == 2 ? CGRect(x: 1440, y: 0, width: 1920, height: 1080) : CGRect(x: 0, y: 0, width: 1440, height: 900) }
+    let syntheticWeb = SyntheticWeb()
+    var web: WebBrowsing { syntheticWeb }
+    let activityProbe = SyntheticActivityProbe()
+    func makeActivityProbe() -> ActivityProbe { activityProbe }
     var displayPixels = CGSize(width: 2880, height: 1800)
     var helperVersion: String { "0.1.0-selftest" }
     var capabilities: HelperCapabilities {
@@ -223,6 +227,7 @@ private final class SyntheticOverlay: OverlayPresenting {
 
 private final class SyntheticInputLogger: InputLogging {
     func listenForEscape(_ handler: (() -> Void)?) {}
+    func watchInput(_ handler: ((Double) -> Void)?) {}
     func start(display: CGRect, onEvent: @escaping (LoggedInput) -> Void) -> Bool {
         DispatchQueue.global().asyncAfter(deadline: .now() + 0.3) {
             onEvent(LoggedInput(kind: .click, x: 0.4, y: 0.6, button: .left, hostSeconds: CMClockGetTime(CMClockGetHostTimeClock()).seconds))
@@ -275,4 +280,51 @@ private final class SyntheticSystemAudio: SystemAudioSource {
         onState(.running, "synthetic tone")
     }
     func stop() { timer?.cancel(); timer = nil }
+}
+
+/// Starts nothing: it says a Chrome is up, and remembers what it was asked.
+final class SyntheticWeb: WebBrowsing {
+    private let lock = NSLock()
+    private var test: (id: String, exited: () -> Void)?
+    private(set) var asked: [String] = []
+    var isAvailable = true
+    var pid: Int32? { lock.lock(); defer { lock.unlock() }; return test == nil ? nil : 4343 }
+
+    func launch(testID: String, done: @escaping (Result<WebLaunch, WebFailure>) -> Void, exited: @escaping () -> Void) {
+        lock.lock(); asked.append("launch \(testID)"); if isAvailable { test = (testID, exited) }; lock.unlock()
+        SelftestReport.emit(["event": "web.launch"])
+        // Port 1: nothing listens there, and no real Chrome is reached by accident.
+        done(isAvailable ? .success(WebLaunch(port: 1, pid: 4343, version: "synthetic")) : .failure(WebFailure(reason: WebRules.noChrome)))
+    }
+
+    func quit(testID: String?, wait: Bool) {
+        lock.lock(); defer { lock.unlock() }
+        guard let test, testID == nil || testID == test.id else { return }
+        asked.append("quit \(test.id)")
+        self.test = nil
+        SelftestReport.emit(["event": "web.quit"])
+    }
+
+    /// A test's stand for the tester quitting Chrome.
+    func crash() {
+        lock.lock(); let gone = test; test = nil; lock.unlock()
+        gone?.exited()
+    }
+}
+
+/// One made-up app with one made-up button under every click.
+final class SyntheticActivityProbe: ActivityProbe {
+    let ownPID: Int32 = 1
+    var canAsk = true
+    private let app = FrontApp(pid: 101, name: "Synthetic App", bundleID: "com.example.synthetic")
+
+    func frontApp() -> FrontApp? { app }
+    func watchFrontApp(_ handler: ((FrontApp) -> Void)?) {}
+    func snapshot() -> WindowSnapshot {
+        WindowSnapshot(front: app.pid, windows: [ScreenWindow(id: 1, pid: app.pid, layer: 0, bounds: CGRect(x: 0, y: 0, width: 4000, height: 3000))])
+    }
+    func element(at point: CGPoint, in snapshot: WindowSnapshot, seconds: Double) -> ElementAnswer? {
+        ElementAnswer(app: app, element: ElementDescription(role: "button", name: "Synthetic button", ctx: "", active: true,
+                                                            frame: CGRect(x: point.x - 40, y: point.y - 12, width: 80, height: 24)))
+    }
 }

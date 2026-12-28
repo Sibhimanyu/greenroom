@@ -30,5 +30,6 @@ pub mod tcc;
 pub mod transport;
 pub mod trust;
 pub mod update;
+pub mod web;
 #[cfg(windows)]
 pub mod win;

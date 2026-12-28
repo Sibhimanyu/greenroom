@@ -3,6 +3,8 @@
 //! marks, streams media and takes control through a fake session helper. No root, no pf, no network
 //! rules: shaping runs in dry-run mode.
 
+mod support;
+
 use std::net::SocketAddr;
 use std::time::Duration;
 
@@ -1261,4 +1263,82 @@ async fn a_host_that_comes_back_on_a_new_link_starts_fresh_and_its_old_media_is_
     assert_eq!(first, Message::SessionStopped { session_id: "s1".into(), reason: EndReason::Replaced });
     new.recv_until(|m| matches!(m, Message::SessionStarted { session_id, .. } if session_id == "s2").then_some(())).await.unwrap();
     l.agent.shutdown().await;
+}
+
+/// A website test's whole path through the service: the host asks, the (stand-in) helper starts Chrome, events come
+/// back, and stopping the session ends the test before `session.stopped`.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_website_test_runs_from_web_open_to_the_end_of_the_session() {
+    let l = lab().await;
+    let h = host("Control room W");
+    let peer = pair_host(&l, &h).await;
+    let mut c = control(&l, &h, &peer.fingerprint).await;
+    let mut helper = FakeHelper::connect(&l).await;
+    let open = |id: &str, url: &str| Message::WebOpen { test_id: id.into(), url: url.into(), salt: "s".into() };
+
+    // The host pings while it waits, as a real one does, or the agent drops the link as silent.
+    async fn next(c: &mut Connection, want: impl Fn(&Message) -> bool) -> Message {
+        for _ in 0..40 {
+            c.send(&Message::ClockPing { id: 0, t1: 0 }).await.unwrap();
+            let until = tokio::time::Instant::now() + Duration::from_millis(500);
+            while let Ok(m) = tokio::time::timeout_at(until, c.recv()).await {
+                let m = m.unwrap().expect("closed");
+                if want(&m) {
+                    return m;
+                }
+            }
+        }
+        panic!("no answer");
+    }
+    let is_error = |code: &'static str| move |m: &Message| matches!(m, Message::Error { code: c, .. } if c == code);
+
+    c.send(&open("w1", "https://example.invalid/")).await.unwrap();
+    next(&mut c, is_error("no_session")).await;
+    c.send(&start("s1", false)).await.unwrap();
+    c.send(&open("w1", "https://example.invalid/")).await.unwrap();
+    next(&mut c, is_error("unsupported")).await;
+    helper.send(Frame::Text(FromHelper::Controls { controls: vec!["web".into(), "activity".into()] }.to_json())).await;
+    next(&mut c, |m| matches!(m, Message::Status { capabilities, .. } if capabilities.iter().any(|c| c == "web") && capabilities.iter().any(|c| c == "activity"))).await;
+    c.send(&open("w1", "file:///etc/passwd")).await.unwrap();
+    next(&mut c, is_error("invalid")).await;
+
+    // What is in front passes through, cut down to the contract.
+    let activity = r#"{"type":"relay","message":{"type":"activity.event","t":5,"kind":"element","app":"Notes","role":"AXSecretThing","name":"New Note","value":"SECRET"}}"#;
+    helper.send(Frame::Text(activity.into())).await;
+    let m = next(&mut c, |m| matches!(m, Message::ActivityEvent(_))).await;
+    assert_eq!(m.to_json(), r#"{"type":"activity.event","t":5,"kind":"element","app":"Notes","role":"other","name":"New Note"}"#);
+
+    // Chrome that will not start.
+    c.send(&open("w0", "https://example.invalid/")).await.unwrap();
+    helper.next_text_matching("web.launch").await;
+    helper.send(Frame::Text(FromHelper::WebFailed { test_id: "w0".into(), reason: "Google Chrome is not installed.".into() }.to_json())).await;
+    next(&mut c, |m| matches!(m, Message::WebState { state, reason: Some(r), .. } if state == "failed" && r.contains("not installed"))).await;
+
+    let Some(chrome) = support::Chrome::launch().await else { return };
+    let site = support::serve(std::collections::HashMap::from([("/", support::html("<title>Here</title>hello"))])).await;
+    c.send(&open("w1", &format!("http://127.0.0.1:{site}/?q=SECRET"))).await.unwrap();
+    next(&mut c, |m| matches!(m, Message::WebState { state, .. } if state == "opening")).await;
+    helper.next_text_matching("web.launch").await;
+    let launched = FromHelper::WebLaunched { test_id: "w1".into(), port: chrome.port, pid: 1, version: "Chrome 1".into() }.to_json();
+    helper.send(Frame::Text(launched.clone())).await;
+    helper.send(Frame::Text(launched)).await; // asked twice, answered twice: still one test
+    next(&mut c, |m| matches!(m, Message::WebState { state, .. } if state == "open")).await;
+    let m = next(&mut c, |m| matches!(m, Message::WebEvent { .. })).await;
+    let Message::WebEvent { test_id, e } = m else { unreachable!() };
+    assert_eq!((test_id.as_str(), e["kind"].as_str(), e["via"].as_str(), e["title"].as_str()), ("w1", Some("visit.start"), Some("open"), Some("Here")));
+    assert!(!e.to_string().contains("SECRET"), "{e}");
+
+    c.send(&Message::SessionStop { session_id: "s1".into() }).await.unwrap();
+    let mut seen = Vec::new();
+    loop {
+        let m = next(&mut c, |m| matches!(m, Message::WebEvent { .. } | Message::WebState { .. } | Message::SessionStopped { .. })).await;
+        let done = matches!(m, Message::SessionStopped { .. });
+        seen.push(m.to_json());
+        if done {
+            break;
+        }
+    }
+    assert!(seen.iter().any(|m| m.contains("visit.end") && m.contains(r#""how":"ended""#)), "{seen:?}");
+    assert!(seen[seen.len() - 2].contains(r#""state":"closed""#), "{seen:?}");
+    helper.next_text_matching("web.quit").await;
 }

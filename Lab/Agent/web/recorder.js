@@ -127,7 +127,13 @@ const clip = s => squash(s).slice(0, 60);
 // ---------------------------------------------------------------- text of an element
 const SILENT = new Set(['script', 'style', 'noscript', 'template', 'textarea', 'select', 'input', 'iframe', 'object']);
 const NUMBER = /^[\s\d.,+%()[\]]*\d[\s\d.,+%()[\]]*$/;
-const editable = e => e.isContentEditable === true || attr(e, 'role') === 'textbox';
+// Rich editors that draw what is typed in elements of their own.
+const EDITORS = '.monaco-editor,.CodeMirror,.ace_editor';
+const editable = e => e.isContentEditable === true || attr(e, 'role') === 'textbox' || matches(e, EDITORS);
+/** The outermost editing area `e` is part of, or null. */
+const editorOf = e => { let found = null; for (let n = e; n && tagOf(n) !== 'html'; n = up(n)) if (editable(n)) found = n; return found; };
+const suggestions = new WeakSet(); // lists that opened under a field being typed in
+const isList = e => suggestions.has(e) || attr(e, 'role') === 'listbox';
 /** `visible`: only what is shown. `counters`: false leaves out parts that are only a number (badges). */
 function gather(e, visible, counters, out, budget) {
   for (const n of nodesOf(e)) {
@@ -186,7 +192,8 @@ function rawName(e, visible) {
   }
   if (t === 'img' || t === 'area') return aria() || squash(attr(e, 'alt') || attr(e, 'title'));
   if (t === 'iframe') return squash(attr(e, 'title') || attr(e, 'aria-label'));
-  if (t === 'body' || t === 'html') return '';
+  if ((t === 'body' || t === 'html') && !e.isContentEditable) return '';
+  if (isList(e)) return aria(); // what it offers follows what was typed
   if (editable(e)) return aria() || labelOf(e, visible) || squash(attr(e, 'data-placeholder') || attr(e, 'placeholder'));
   const own = aria() || textIn(e, visible);
   if (own) return own;
@@ -270,6 +277,9 @@ function strong(e) {
 }
 const roleOf = e => {
   const r = attr(e, 'role');
+  if (/^(textbox|searchbox|combobox)$/.test(r || '')) return r;
+  if (editable(e) && !fieldTags.has(tagOf(e))) return 'textbox';
+  if (suggestions.has(e)) return 'listbox';
   if (r) return r;
   const t = tagOf(e);
   if (t === 'a') return hrefOf(e) ? 'link' : '';
@@ -428,6 +438,7 @@ const frameIdentity = (() => {
 })();
 const textKey = (e, pass) => memo(pass.text, e, () => {
   if (fieldTags.has(tagOf(e))) return redact(rawName(e, false));
+  if (isList(e)) return '';
   const own = squash(attr(e, 'aria-label'));
   let s = own || textIn(e, false, false) || rawName(e, false);
   // A count at the end of a menu entry or tab ("Inbox 12").
@@ -587,9 +598,10 @@ const MAYBE = '[onclick],[tabindex="0"]';
 const chainOf = ev => ev.composedPath().filter(n => n && n.nodeType === 1);
 /** The element a press on `chain[0]` acts on, and whether it can be acted on at all. */
 function target(chain) {
-  let raw = chain[0];
+  const raw = chain[0];
   if (!raw) return null;
-  if (raw.isContentEditable) { while (P(raw) && P(raw).isContentEditable) raw = P(raw); return { el: raw, active: true }; }
+  const editor = editorOf(raw);
+  if (editor) return { el: editor, active: true };
   let found = null;
   for (const n of chain) {
     const t = tagOf(n);
@@ -719,7 +731,33 @@ function onMutations(records) {
     }
   }
 }
+let typingIn = null, offered = [];
+/** Something that changed while a field was typed in, to be looked at again: it may be its list of suggestions. */
+function offer(n) {
+  if (!typingIn || !n || n.nodeType !== 1 || offered.includes(n) || /^(html|body)$/.test(tagOf(n))) return;
+  offered.push(n);
+  if (offered.length > 12) offered.shift();
+}
+/** The open suggestion lists: what the focused field says it controls, and what changed and sits right under it. */
+function openLists() {
+  const field = deepActive();
+  if (!field || !isField(field)) return [];
+  const f = rectOf(field), out = [];
+  for (const id of ((attr(field, 'aria-controls') || '') + ' ' + (attr(field, 'aria-owns') || '')).split(/\s+/)) {
+    const root = rootOf(field), n = id && root.getElementById && root.getElementById(id);
+    if (n) out.push(n);
+  }
+  for (const n of offered) {
+    if (!n.isConnected || out.includes(n) || containsNode(n, field) || !kidsOf(n).length) continue;
+    const r = rectOf(n);
+    if (r.height > 4 && r.top >= f.top && r.top <= f.bottom + 40 && r.left < f.right && r.right > f.left) out.push(n);
+  }
+  out.forEach(n => suggestions.add(n));
+  return out;
+}
 function markFresh(rec) {
+  if (typingIn && rec.type === 'childList' && rec.addedNodes.length) offer(rec.target);
+  if (typingIn && rec.type === 'attributes' && /^(style|class|hidden)$/.test(rec.attributeName)) offer(rec.target);
   const lift = n => { for (let a = n, i = 0; a && i < 4; a = up(a), i++) freshUp.add(a); };
   if (rec.type === 'characterData') { const p = P(rec.target); if (p) { fresh.add(p); lift(p); } }
   else if (rec.type === 'childList') for (const n of rec.addedNodes) { const e = n.nodeType === 1 ? n : rec.target; if (e.nodeType === 1) { fresh.add(e); lift(e); } }
@@ -875,7 +913,7 @@ function onPointerOut(ev) { if (!ev.relatedTarget) endHover(); }
 
 // ---------------------------------------------------------------- fields
 let field = null;
-const isField = e => e.isContentEditable || tagOf(e) === 'textarea' || tagOf(e) === 'select' || tagOf(e) === 'input' && !/^(button|submit|reset|image|hidden)$/i.test(attr(e, 'type') || '');
+const isField = e => editable(e) || tagOf(e) === 'textarea' || tagOf(e) === 'select' || tagOf(e) === 'input' && !/^(button|submit|reset|image|hidden)$/i.test(attr(e, 'type') || '');
 const deepActive = () => { let a = document.activeElement; while (a && shadowOf(a) && shadowOf(a).activeElement) a = shadowOf(a).activeElement; return a; };
 function filled(e) {
   if (e.isContentEditable) return /\S/.test(textOf(e) || '');
@@ -894,8 +932,9 @@ function leaveField() {
 function onFocusIn(ev) {
   let e = chainOf(ev)[0];
   if (!e) return;
+  typingIn = e;
   if (pending && e !== pending.el && !containsNode(e, pending.el) && !containsNode(pending.el, e)) pending.focused = true;
-  if (e.isContentEditable) while (P(e) && P(e).isContentEditable) e = P(e);
+  e = editorOf(e) || e;
   if (pending && isField(e) && (e === pending.el || containsNode(pending.el, e) || tagOf(pending.el) === 'label')) pending.focused = true;
   if (field && field.el === e) return;
   leaveField();
@@ -904,6 +943,8 @@ function onFocusIn(ev) {
   emit('field', { el: field.print, what: 'enter' }, stamp(ev));
 }
 function onFocusOut() {
+  offered = [];
+  layoutDirty();
   if (!field) return;
   const f = field;
   // Leaving the window keeps the field focused: not leaving the field.
@@ -980,28 +1021,31 @@ function throttle(run) {
   };
 }
 const viewSoon = throttle(sendView);
-const boxes = new WeakMap();
+let boxes = new WeakMap();
 function boxState(e) {
   let b = boxes.get(e);
   if (b) return b;
-  b = { last: '', print: null, printed: 0, sent: -1e9, soon: null };
+  b = { last: '', print: null, sent: -1e9, soon: null };
   b.soon = throttle(t => sendBox(e, b, t));
   boxes.set(e, b);
   return b;
 }
-function sendBox(e, b, t) {
+/** `told`: part of a layout, which says where every box stands even if nobody moved it. */
+function sendBox(e, b, t, told) {
   if (!e.isConnected) return;
   // A box that moves by itself is not worth ten lines a second.
-  if (performance.now() - lastInput > 2500 && performance.now() - lastUserScroll > 2500 && performance.now() - b.sent < 1000) return;
+  if (!told && performance.now() - lastInput > 2500 && performance.now() - lastUserScroll > 2500 && performance.now() - b.sent < 1000) return;
   const root = e === (document.scrollingElement || document.documentElement);
   const r = root ? { left: 0, top: 0, right: innerWidth, bottom: innerHeight } : rectOf(e);
   const left = Math.max(0, r.left), top = Math.max(0, r.top), right = Math.min(innerWidth, r.right), bottom = Math.min(innerHeight, r.bottom);
-  if (right <= left || bottom <= top) return;
-  if (!b.print || performance.now() - b.printed > 2000) { const s = performance.now(); b.print = printOf(e); b.printed = performance.now(); ourTime(s); }
+  const inSight = right > left && bottom > top;
+  if (!inSight && !told) return;
+  // One print for as long as the box lives: its views and the layout must name it alike.
+  if (!b.print) { const s = performance.now(); b.print = printOf(e); ourTime(s); }
   const fields = { box: b.print, rect: [r1(e.scrollLeft), r1(e.scrollTop), e.clientWidth, e.clientHeight], page: pageSize(), on: onTop() };
-  if (isTop) fields.screen = onScreen(left - visualViewport.offsetLeft, top - visualViewport.offsetTop, right - left, bottom - top);
+  if (isTop && inSight) fields.screen = onScreen(left - visualViewport.offsetLeft, top - visualViewport.offsetTop, right - left, bottom - top);
   const sig = JSON.stringify([fields.rect, fields.screen]);
-  if (sig === b.last) return;
+  if (sig === b.last && !told) return;
   b.last = sig;
   b.sent = performance.now();
   emit('view', fields, t);
@@ -1021,7 +1065,19 @@ function onScroll(ev) {
 const onWheel = () => { lastUserScroll = performance.now(); };
 
 // ---------------------------------------------------------------- layout
-const LAYOUT = 'a[href],button,input:not([type=hidden]),select,textarea,summary,[role=button],[role=link],[role=tab],[role=menuitem],[role=checkbox],[role=radio],[role=switch],[role=heading],h1,h2,h3,h4,h5,h6,section,iframe';
+const LAYOUT = 'a[href],button,input:not([type=hidden]),select,textarea,summary,[role=button],[role=link],[role=tab],[role=menuitem],[role=checkbox],[role=radio],[role=switch],[role=heading],h1,h2,h3,h4,h5,h6,section,iframe,'
+  + '[role=textbox],[role=searchbox],[role=combobox],[role=listbox],[contenteditable]:not([contenteditable=false]),' + EDITORS;
+/** Holds more than it shows, and can be scrolled to it. */
+function scrolls(e, clips) {
+  if (e.scrollHeight <= e.clientHeight + 4 && e.scrollWidth <= e.clientWidth + 4 || !e.clientHeight || !e.clientWidth) return false;
+  if (e === document.documentElement || e === document.scrollingElement || fieldTags.has(tagOf(e)) || editorOf(e)) return false;
+  const c = styleOf(e, clips);
+  return c.scroller || c.clip && (e.scrollTop > 0 || e.scrollLeft > 0);
+}
+const styleOf = (n, clips) => memo(clips, n, () => {
+  const s = style(n);
+  return { fixed: s.position === 'fixed' || s.position === 'sticky', clip: s.overflowX !== 'visible' || s.overflowY !== 'visible', scroller: /auto|scroll/.test(s.overflowX + s.overflowY) };
+});
 let layoutTimer = 0, layoutDue = 0, dirtySince = 0, lastPass = -1e9, passCost = 0, lastLayout = '';
 function layoutDirty() {
   const t = performance.now();
@@ -1046,15 +1102,18 @@ function sendLayout() {
   const found = [];
   const vh = innerHeight, vw = innerWidth;
   const clips = new Map();
+  const lists = new Set(openLists());
   for (const e of everyElement()) {
-    if (!matches(e, LAYOUT)) continue;
+    const box = scrolls(e, clips);
+    if (!box && !matches(e, LAYOUT) && !lists.has(e)) continue;
     const r = rectOf(e);
     if (r.width < 2 || r.height < 2 || r.right + scrollX <= 0 || r.bottom + scrollY <= 0) continue;
     const far = r.bottom < 0 ? -r.bottom : r.top > vh ? r.top - vh : r.right < 0 || r.left > vw ? vh : 0;
-    found.push({ e, r, far, order: found.length });
+    found.push({ e, r, far: box || lists.has(e) || editable(e) ? -1 : far, order: found.length, box });
   }
+  // Boxes and what is typed into first, then what is in view.
   found.sort((a, b) => a.far - b.far || a.order - b.order);
-  const els = [];
+  const els = [], told = [];
   for (const f of found) {
     if (els.length >= 400) break;
     const e = f.e, r = f.r;
@@ -1063,14 +1122,24 @@ function sendLayout() {
     // Cut away by a box it sits in, or held in place on screen.
     let fixed = false, gone = false;
     for (let n = e; n && tagOf(n) !== 'body' && tagOf(n) !== 'html'; n = up(n)) {
-      const c = memo(clips, n, () => { const s = style(n); return { fixed: s.position === 'fixed' || s.position === 'sticky', clip: s.overflowX !== 'visible' || s.overflowY !== 'visible' }; });
+      const c = styleOf(n, clips);
       if (c.fixed) fixed = true;
-      if (c.clip && n !== e) { const q = c.rect || (c.rect = rectOf(n)); if (r.right <= q.left + 1 || r.left >= q.right - 1 || r.bottom <= q.top + 1 || r.top >= q.bottom - 1) { gone = true; break; } }
+      // Rows a box can be scrolled to are listed: the box's view says whether they were seen.
+      if (c.clip && !c.scroller && n !== e) { const q = c.rect || (c.rect = rectOf(n)); if (r.right <= q.left + 1 || r.left >= q.right - 1 || r.bottom <= q.top + 1 || r.top >= q.bottom - 1) { gone = true; break; } }
     }
     if (gone) continue;
-    const el = printOf(e, pass);
+    let el, x = r.left, y = r.top, w = r.width, h = r.height;
+    if (f.box) {
+      const b = boxState(e);
+      el = b.print || (b.print = printOf(e, pass));
+      // The part that scrolls, inside the border: the measure its view uses.
+      x += e.clientLeft; y += e.clientTop; w = e.clientWidth; h = e.clientHeight;
+      told.push([e, b]);
+    } else el = printOf(e, pass);
     if (tagOf(e) === 'iframe') el.href = attr(e, 'src') || '';
-    els.push({ el, rect: [r1(r.left + scrollX), r1(r.top + scrollY), r1(r.width), r1(r.height)], fixed });
+    const item = { el, rect: [r1(x + scrollX), r1(y + scrollY), r1(w), r1(h)], fixed };
+    if (f.box) item.scroll = true;
+    els.push(item);
     if (performance.now() - began > 250) break; // a very large page: what is in view came first
   }
   passCost = performance.now() - began;
@@ -1080,7 +1149,9 @@ function sendLayout() {
   lastLayout = sig;
   // The many empty frames of a page (ads, trackers) have nothing to place.
   if (!isTop && !els.length) return;
-  emit('layout', { els });
+  const t = now();
+  for (const [e, b] of told) sendBox(e, b, t, true);
+  emit('layout', { els }, t);
 }
 
 // ---------------------------------------------------------------- long tasks
@@ -1136,7 +1207,7 @@ function moved() {
   evidence();
   endHover();
   // A new visit: its view and layout are sent again, after the service has heard of it.
-  setTimeout(() => { lastView = ''; lastLayout = ''; last = null; sendView(); layoutDirty(); }, 150);
+  setTimeout(() => { lastView = ''; lastLayout = ''; last = null; boxes = new WeakMap(); sendView(); layoutDirty(); }, 150);
 }
 if (window.navigation) {
   listen(window.navigation, 'navigate', () => evidence());

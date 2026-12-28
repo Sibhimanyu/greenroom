@@ -77,16 +77,10 @@ struct LabTranscriptPanel: View {
                     Button { copy(transcript) } label: { Label(copied ? "Copied" : "Copy all", systemImage: copied ? "checkmark" : "doc.on.doc") }
                         .help("Copy every line, with times and names")
                         .disabled(transcript.segments.isEmpty)
-                    Menu {
-                        Button("Text File (.txt)\u{2026}") { export(transcript, subtitles: false) }.disabled(transcript.segments.isEmpty)
-                        Button("Subtitles (.srt)\u{2026}") { export(transcript, subtitles: true) }.disabled(transcript.segments.isEmpty)
-                        Divider()
-                        Button("Transcribe Again") { start() }.disabled(player.transcriptTracks.isEmpty)
-                        if #available(macOS 26.0, *), !languages.isEmpty {
-                            Picker("Language", selection: $language) { LabTranscriptLanguages(languages: languages) }.pickerStyle(.menu)
-                        }
-                    } label: { Label("Export", systemImage: "square.and.arrow.up") }
-                        .menuStyle(.button).menuIndicator(.hidden).fixedSize()
+                    LabMenuButton(name: "Export", rows: { exportRows(transcript) }) {
+                        Label("Export", systemImage: "square.and.arrow.up")
+                    }
+                    .fixedSize()
                 }
                 .buttonStyle(.plain).font(.lab(.caption, .semibold)).foregroundStyle(LabColor.ink2)
                 if !transcript.missed.isEmpty {
@@ -201,6 +195,25 @@ struct LabTranscriptPanel: View {
 
     // MARK: Actions
 
+    private func exportRows(_ transcript: LabTranscript) -> [LabMenuRow] {
+        let none = transcript.segments.isEmpty
+        var files = [LabMenuRow("Text File (.txt)\u{2026}") { export(transcript, subtitles: false) },
+                     LabMenuRow("Subtitles (.srt)\u{2026}") { export(transcript, subtitles: true) }]
+        files[0].off = none
+        files[1].off = none
+        var again = LabMenuRow("Transcribe Again") { start() }
+        again.off = player.transcriptTracks.isEmpty
+        var more = [again]
+        if #available(macOS 26.0, *), !languages.isEmpty {
+            more.append(.page("Language") {
+                labLanguageOptions(languages).map { option in
+                    .choice(option.title, id: "language-" + option.value, chosen: language == option.value) { language = option.value }
+                }
+            })
+        }
+        return LabMenuRules.groups([files, more])
+    }
+
     private func start() { queue.enqueue(take: player.takeURL, tracks: player.transcriptTracks) }
 
     private func copy(_ transcript: LabTranscript) {
@@ -223,6 +236,12 @@ struct LabTranscriptPanel: View {
             saveError = "The file could not be saved. \(error.localizedDescription)"
         }
     }
+}
+
+/// The languages a take can be written down in, this Mac's own first.
+@available(macOS 26.0, *)
+@MainActor private func labLanguageOptions(_ languages: [Locale]) -> [(value: String, title: String)] {
+    [("", "This Mac\u{2019}s language")] + languages.map { ($0.identifier, ModelAssets.displayName($0)) }
 }
 
 /// The empty tab's offer: transcribe, or first get Apple's speech model, and the language.
@@ -265,21 +284,13 @@ private struct LabTranscriptOffer: View {
             } else {
                 Button("Transcribe", action: start).buttonStyle(.labPill(.main))
             }
-            if !languages.isEmpty {
-                Picker("Language", selection: $language) { LabTranscriptLanguages(languages: languages) }
-                .controlSize(.small).font(.lab(.caption)).fixedSize()
+            if !languages.isEmpty, #available(macOS 26.0, *) {
+                HStack(spacing: 6) {
+                    Text("Language").font(.lab(.caption)).accessibilityHidden(true)
+                    LabPickButton(title: "Language", selection: $language, options: labLanguageOptions(languages), size: .mini)
+                }
             }
         }
-    }
-}
-
-@available(macOS 26.0, *)
-private struct LabTranscriptLanguages: View {
-    let languages: [Locale]
-
-    var body: some View {
-        Text("This Mac\u{2019}s language").tag("")
-        ForEach(languages, id: \.identifier) { Text(ModelAssets.displayName($0)).tag($0.identifier) }
     }
 }
 
@@ -316,12 +327,12 @@ struct LabTranscriptRow: View {
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
-        .contextMenu {
-            Button("Jump Here") { jump() }
-            Button("Copy") {
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString("\(ChatLogRules.clock(ms: line.startMs))  \(name): \(line.text)", forType: .string)
-            }
+        .labContextMenu(name: "Line") {
+            [LabMenuRow("Jump Here") { jump() },
+             LabMenuRow("Copy") {
+                 NSPasteboard.general.clearContents()
+                 NSPasteboard.general.setString("\(ChatLogRules.clock(ms: line.startMs))  \(name): \(line.text)", forType: .string)
+             }]
         }
         .accessibilityHint("Plays from here")
         .accessibilityAddTraits(current ? .isSelected : [])

@@ -305,6 +305,7 @@ targets:
       - path: App/LabDrawBar.swift
       - path: App/Style            # the views below are drawn with Lab's own kit
       - path: App/LabBarParts.swift
+      - path: App/LabMenuItems.swift
       - path: App/LabHeatOverlay.swift
       - path: App/LabHeatmapRender.swift
       - path: App/LabControlViews.swift

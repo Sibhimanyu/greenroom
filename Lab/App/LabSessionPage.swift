@@ -72,35 +72,38 @@ struct LabSessionPage: View {
         } trailing: {
             LabRecordingControls(model: model, fleet: model.fleet)
             if takes.count > 1 {
-                Menu {
-                    ForEach(takes, id: \.self) { name in
-                        Button { take = name } label: { if name == take { Label(takeTitle(name), systemImage: "checkmark") } else { Text(takeTitle(name)) } }
-                    }
-                } label: { LabMenuLabel(title: take.map(takeTitle) ?? "Take", symbol: "film.stack") }
-                    .labPillMenu(.quiet, .large).help("Which take to watch").accessibilityLabel("Take")
+                LabMenuButton(name: "Take", rows: {
+                    takes.map { name in .choice(takeTitle(name), id: name, chosen: name == take) { take = name } }
+                }) { LabMenuLabel(title: take.map(takeTitle) ?? "Take", symbol: "film.stack") }
+                    .buttonStyle(.labPill(.quiet, .large)).fixedSize().help("Which take to watch").accessibilityLabel("Take")
             }
             if writingReport {
                 ProgressView().controlSize(.small).help("Writing the report").accessibilityLabel("Writing the report")
             }
             HStack(spacing: 0) {
-                Menu {
-                    Button("Rename Session\u{2026}") { typedName = session.title; renaming = .session }
-                    Button("Rename Take\u{2026}") { typedName = take.map(takeTitle) ?? ""; renaming = .take }.disabled(take == nil)
-                } label: { LabToolLabel("Rename", "pencil") }
+                LabMenuButton(name: "Rename", rows: {
+                    var rows = [LabMenuRow("Rename Session\u{2026}") { typedName = session.title; renaming = .session },
+                                LabMenuRow("Rename Take\u{2026}") { typedName = take.map(takeTitle) ?? ""; renaming = .take }]
+                    rows[1].off = take == nil
+                    return rows
+                }) { LabToolLabel("Rename", "pencil") }
                     .help("Rename the session or this take")
                 Button { model.showInFinder(session) } label: { LabToolLabel("Show in Finder", "folder") }.help("Show in Finder")
                 Button { player?.player.pause(); model.trash(session) } label: { LabToolLabel("Delete", "trash") }
                     .help("Move this session to the Trash. You can undo it.")
             }
             .labToolGroup()
-            Menu {
-                Button("Clip of This Moment\u{2026}") { player.map { $0.saveClip(aroundMs: $0.currentMs) } }.disabled(player?.clipBlockReason != nil || player == nil)
-                Button("Event Log (CSV or JSON)\u{2026}") { exportLog() }
-                Button("Whole Session (zip)\u{2026}") { export() }
-                Divider()
-                Button("Report\u{2026}") { exportReport() }.disabled(writingReport)
-            } label: { LabMenuLabel(title: "Export", symbol: "square.and.arrow.up") }
-                .labPillMenu(.main, .large).help("Save a report, a clip, the log or the whole session")
+            LabMenuButton(name: "Export", rows: {
+                var clip = LabMenuRow("Clip of This Moment\u{2026}", unavailable: player?.clipBlockReason) {
+                    player.map { $0.saveClip(aroundMs: $0.currentMs) }
+                }
+                clip.off = player == nil
+                var report = LabMenuRow("Report\u{2026}") { exportReport() }
+                report.off = writingReport
+                return LabMenuRules.groups([[clip, LabMenuRow("Event Log (CSV or JSON)\u{2026}") { exportLog() },
+                                             LabMenuRow("Whole Session (zip)\u{2026}") { export() }], [report]])
+            }) { LabMenuLabel(title: "Export", symbol: "square.and.arrow.up") }
+                .buttonStyle(.labPill(.main, .large)).fixedSize().help("Save a report, a clip, the log or the whole session")
             LabToolbarSearch(text: $query, prompt: "Search moments and words", label: "Search moments and words")
         }
     }

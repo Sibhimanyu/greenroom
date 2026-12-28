@@ -151,7 +151,7 @@ struct LabToolStyle: ButtonStyle {
 extension View {
     /// Tools that belong together, on one sand capsule.
     func labToolGroup() -> some View {
-        buttonStyle(LabToolStyle()).menuStyle(.button).menuIndicator(.hidden)
+        buttonStyle(LabToolStyle())
             .padding(3).background(LabColor.quiet, in: Capsule()).fixedSize()
     }
 }

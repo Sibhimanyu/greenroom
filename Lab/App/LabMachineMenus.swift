@@ -1,127 +1,12 @@
 //
 //  LabMachineMenus.swift
 //
-//  The machine controls as views: the items of the Power, Apps and Input menus (they take a `LabCommandTarget`, so the grid
-//  can use them for one machine or many), the Sound and Display popovers, the confirm sheet, the Open app and Open URL
-//  sheets, the toast and the toolbar's icon-over-word label.
+//  The machine controls as views: the Sound and Display cards, the confirm sheet, the Open app and Open URL sheets and
+//  the toast. The menu rows are in LabMenuItems.swift.
 //
 import SwiftUI
 
-/// Where a menu's choices go: why one cannot run now (nil: it can), and running it.
-struct LabCommandTarget {
-    var blocked: (LabCommand) -> String?
-    var send: (LabCommand) -> Void
-    /// Left out altogether: this machine's system has no such thing.
-    var hidden: (LabCommand) -> Bool = { _ in false }
-
-    /// The reason to fade a whole menu with, nil while any of these can run.
-    func allBlocked(_ commands: [LabCommand]) -> String? {
-        let shown = commands.filter { !hidden($0) }
-        if shown.isEmpty, !commands.isEmpty { return "Not available on this machine." }
-        let reasons = shown.map(blocked)
-        return reasons.contains(nil) ? nil : reasons.first ?? nil
-    }
-}
-
-struct LabCommandButton: View {
-    let title: String
-    var symbol: String?
-    let command: LabCommand
-    let target: LabCommandTarget
-
-    var body: some View {
-        let why = target.blocked(command)
-        if !target.hidden(command) {
-            Button { target.send(command) } label: {
-                if let symbol { Label(title, systemImage: symbol) } else { Text(title) }
-            }
-            .disabled(why != nil).help(why ?? title)
-        }
-    }
-}
-
-/// Under a menu with faded items: what they are waiting for, once.
-private struct LabBlockedFooter: View {
-    let commands: [LabCommand]
-    let target: LabCommandTarget
-
-    var body: some View {
-        if let why = commands.lazy.filter({ !target.hidden($0) }).compactMap(target.blocked).first { Text(why) }
-    }
-}
-
-// MARK: Power
-
-struct LabPowerMenuItems: View {
-    static let commands: [LabCommand] = [.lock, .displaySleep, .sleep, .restart, .logOut, .shutDown, .keepAwake(true)]
-    let target: LabCommandTarget
-    let keepAwake: Bool
-
-    var body: some View {
-        LabCommandButton(title: "Lock screen", symbol: "lock", command: .lock, target: target)
-        LabCommandButton(title: "Sleep display", symbol: "display", command: .displaySleep, target: target)
-        LabCommandButton(title: "Sleep", symbol: "moon", command: .sleep, target: target)
-        Divider()
-        LabCommandButton(title: "Restart\u{2026}", symbol: "arrow.clockwise", command: .restart, target: target)
-        LabCommandButton(title: "Log out\u{2026}", symbol: "rectangle.portrait.and.arrow.right", command: .logOut, target: target)
-        LabCommandButton(title: "Shut down\u{2026}", symbol: "power", command: .shutDown, target: target)
-        Divider()
-        if !target.hidden(.keepAwake(true)) {
-            Toggle("Keep awake during session", isOn: Binding(get: { keepAwake }, set: { target.send(.keepAwake($0)) }))
-                .disabled(target.blocked(.keepAwake(true)) != nil)
-        }
-        LabBlockedFooter(commands: Self.commands, target: target)
-    }
-}
-
-// MARK: Apps
-
-struct LabAppMenuItems: View {
-    static let commands: [LabCommand] = [.openApp(bundleID: ""), .openURL(""), .hideOtherApps(), .listApps, .quitApp(bundleID: ""),
-                                         .forceQuitApp(bundleID: "")]
-    let target: LabCommandTarget
-    let apps: [LabAppInfo]
-    let openApp: () -> Void
-    let openURL: () -> Void
-    let refresh: () -> Void
-
-    var body: some View {
-        if !target.hidden(.openApp(bundleID: "")) {
-            Button("Open app\u{2026}", action: openApp).disabled(target.blocked(.openApp(bundleID: "")) != nil)
-        }
-        if !target.hidden(.openURL("")) {
-            Button("Open URL\u{2026}", action: openURL).disabled(target.blocked(.openURL("")) != nil)
-        }
-        LabCommandButton(title: "Hide other apps", command: .hideOtherApps(), target: target)
-        Divider()
-        ForEach(apps.filter { $0.bundleID != nil }, id: \.pid) { app in
-            Menu(app.name) {
-                LabCommandButton(title: "Quit", command: .quitApp(bundleID: app.bundleID ?? ""), target: target)
-                LabCommandButton(title: "Force quit\u{2026}", command: .forceQuitApp(bundleID: app.bundleID ?? ""), target: target)
-            }
-        }
-        if !target.hidden(.listApps) { Button("Refresh list", action: refresh).disabled(target.blocked(.listApps) != nil) }
-        LabBlockedFooter(commands: Self.commands, target: target)
-    }
-}
-
-/// Type text and the clipboard, under the Send keys menu's chords.
-struct LabInputMenuItems: View {
-    let target: LabCommandTarget
-    let typeText: () -> Void
-    let sendClipboard: () -> Void
-
-    var body: some View {
-        if !target.hidden(.typeText("")) { Button("Type text\u{2026}", action: typeText) }
-        if !target.hidden(.setClipboard("")) {
-            Button("Send clipboard", action: sendClipboard).disabled(target.blocked(.setClipboard("")) != nil)
-        }
-        LabCommandButton(title: "Get clipboard", command: .getClipboard, target: target)
-        LabBlockedFooter(commands: [.setClipboard(""), .getClipboard], target: target)
-    }
-}
-
-// MARK: Popovers
+// MARK: Cards
 
 private struct LabPopoverHeading: View {
     let title: String
@@ -230,13 +115,15 @@ struct LabDisplayPopover: View {
                     if let why = nightWhy ?? appearanceWhy { quietLine(why) }
                     if picks {
                         let why = target.blocked(.selectDisplay(id: 0))
+                        let shown = LabDisplayRules.selected(fleet.chosenDisplays[tile.id] ?? info?.capturedDisplay, in: displays) ?? 0
                         Text("Display")
-                        Picker("Display", selection: Binding(
-                            get: { LabDisplayRules.selected(fleet.chosenDisplays[tile.id] ?? info?.capturedDisplay, in: displays) ?? 0 },
-                            set: { target.send(.selectDisplay(id: $0)) })) {
-                                ForEach(displays) { Text($0.menuTitle).tag($0.id) }
+                        ForEach(displays) { display in
+                            Button { target.send(.selectDisplay(id: display.id)) } label: {
+                                Label(display.menuTitle, systemImage: display.id == shown ? "checkmark.circle.fill" : "circle")
+                                    .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
                             }
-                            .labelsHidden().disabled(why != nil)
+                            .buttonStyle(.plain).unavailable(because: why).accessibilityAddTraits(display.id == shown ? .isSelected : [])
+                        }
                         if let why { quietLine(why) }
                     }
                 }
@@ -293,12 +180,12 @@ struct LabOpenAppSheet: View {
                   message: mac ? "By its bundle identifier, for example com.apple.Safari." : "Pick a running app, or type its app id.", width: 460) {
             HStack {
                 TextField(mac ? "Bundle identifier" : "App id", text: $bundleID).textFieldStyle(.lab(height: 44)).accessibilityLabel(mac ? "Bundle identifier" : "App id")
-                Menu {
-                    ForEach(apps.filter { $0.bundleID != nil }, id: \.pid) { app in
-                        Button(app.name) { bundleID = app.bundleID ?? "" }
+                LabMenuButton(name: "Running", rows: {
+                    apps.filter { $0.bundleID != nil }.map { app in
+                        LabMenuRow(app.name, id: "app-\(app.pid)") { bundleID = app.bundleID ?? "" }
                     }
-                } label: { LabMenuLabel(title: "Running") }
-                .labPillMenu(.quiet, .large).disabled(apps.isEmpty)
+                }) { LabMenuLabel(title: "Running") }
+                .buttonStyle(.labPill(.quiet, .large)).fixedSize().disabled(apps.isEmpty)
             }
         } buttons: {
             Spacer()

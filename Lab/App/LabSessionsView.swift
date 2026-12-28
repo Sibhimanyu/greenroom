@@ -66,12 +66,12 @@ struct LabSessionsPage: View {
                         } else {
                             Button { open(tile.id) } label: { LabSessionTileView(tile: tile) }
                                 .labCardButton()
-                                .contextMenu {
-                                    Button("Open") { open(tile.id) }
-                                    Button("Rename") { renaming = tile.id }
-                                    Button("Show in Finder") { showInFinder(tile.id) }
-                                    Divider()
-                                    Button("Move to Trash", role: .destructive) { trash(tile.id) }
+                                .labContextMenu(name: tile.title) {
+                                    var bin = LabMenuRow("Move to Trash") { trash(tile.id) }
+                                    bin.destructive = true
+                                    return LabMenuRules.groups([[LabMenuRow("Open") { open(tile.id) },
+                                                                 LabMenuRow("Rename") { renaming = tile.id },
+                                                                 LabMenuRow("Show in Finder") { showInFinder(tile.id) }], [bin]])
                                 }
                                 .accessibilityLabel("\(tile.title), \(tile.subtitle)")
                                 .accessibilityHint("Opens the session to watch it")

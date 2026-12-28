@@ -38,7 +38,7 @@ struct LabControlCapture: NSViewRepresentable {
     static func dismantleNSView(_ nsView: LabControlCaptureView, coordinator: ()) { nsView.tearDown() }
 }
 
-final class LabControlCaptureView: NSView {
+final class LabControlCaptureView: NSView, LabControlKeyboard {
     var onInput: ((LabControlInput) -> Void)?
     var onCaptureChange: ((Bool) -> Void)?
     var onFullScreen: (() -> Void)?
@@ -81,6 +81,9 @@ final class LabControlCaptureView: NSView {
     private var resignObserver: NSObjectProtocol?
 
     var isCaptured: Bool { capture.captured }
+    var hasTesterKeyboard: Bool { capture.captured }
+    /// A menu that had the keyboard has closed.
+    func takeKeyboardBack() { if let window, isKey(window) { startCapture() } }
 
     func connectDrawing(tile: LabTile, model: LabControlRoomModel) {
         onDrawChord = { [weak model, weak tile] in MainActor.assumeIsolated { if let model, let tile { model.setDrawing(!tile.drawing, on: tile) } } }

@@ -88,7 +88,7 @@ final class LabMarkKeys {
 
     private func take(_ event: NSEvent) -> Bool {
         guard let window = event.window, let entry = entries[ObjectIdentifier(window)], entry.window === window,
-              window.attachedSheet == nil, let fleet = entry.fleet() else { return false }
+              window.attachedSheet == nil, !LabMenus.shared.isOpen(in: window), let fleet = entry.fleet() else { return false }
         if entry.captured() || (window.firstResponder as? LabControlCaptureView)?.isCaptured == true { return false }
         let flags = event.modifierFlags.intersection([.command, .control, .option, .shift])
         guard let tag = LabTagRules.key(characters: event.charactersIgnoringModifiers ?? "", command: flags.contains(.command),

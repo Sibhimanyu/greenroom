@@ -33,12 +33,10 @@ struct LabAskMenu: View {
                 .buttonStyle(.plain).help("Shows a prompt for \(missing[0].name) on \(machine)")
                 .accessibilityLabel("Ask on \(machine) for \(missing[0].name)")
         } else if missing.count > 1 {
-            Menu {
-                ForEach(missing, id: \.self) { p in Button(p.name) { ask(p) } }
-            } label: {
+            LabMenuButton(name: LabAskRules.title(machine: machine), rows: { missing.map { p in LabMenuRow(p.name) { ask(p) } } }) {
                 LabCardButtonLabel(title: "\(LabAskRules.title(machine: machine)) \u{25BE}", prominent: true)
             }
-            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+            .buttonStyle(.plain).fixedSize()
             .help("Shows a prompt on \(machine)")
         }
     }

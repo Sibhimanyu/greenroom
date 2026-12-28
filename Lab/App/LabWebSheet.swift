@@ -1,27 +1,10 @@
 //
 //  LabWebSheet.swift
 //
-//  The views of a website test (docs/specs/lab.md R52): the menu items "Open Website…" and "Close Website" for one machine
-//  or a selection, with each test's state, and the sheet that asks for the link or confirms the close.
+//  The sheet of a website test (docs/specs/lab.md R52): asks for the link, or confirms the close. The menu rows that
+//  open it are in LabMenuItems.swift.
 //
 import SwiftUI
-
-struct LabWebMenuItems: View {
-    @ObservedObject var web: LabWebSession
-    let ids: [String]
-    /// true: the close sheet.
-    let show: (Bool) -> Void
-
-    var body: some View {
-        let why = web.openBlockReason(ids)
-        Button("Open Website\u{2026}") { show(false) }.disabled(why != nil).help(why ?? "Opens a link in a new browser there")
-        if web.closeBlockReason(ids) == nil {
-            Button("Close Website") { show(true) }
-        }
-        if ids.count == 1, let line = web.line(ids[0]) { Text(line) }
-        if let why { Text(why) }
-    }
-}
 
 struct LabWebSheet: View {
     @ObservedObject var web: LabWebSession

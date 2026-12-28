@@ -3,7 +3,7 @@
 //
 //  Runs what the card menus and the action bar ask (LabDeviceHub's machine controls API) and keeps what the grid shows of
 //  it: the confirm questions, the sheets, the result toast, machines that are waking or ready for test, each Prepare run,
-//  and the app and sound output lists the submenus are made of. The decisions are in LabActionRules and LabPresets.
+//  and the app and sound output lists the menu pages are made of. The decisions are in LabActionRules and LabPresets.
 //
 import AppKit
 import Combine
@@ -84,10 +84,10 @@ final class LabActions: ObservableObject {
         return reasons.contains(where: { $0 == nil }) ? nil : reasons.compactMap { $0 }.first
     }
 
-    /// Where one machine's shared menu items (LabMachineMenus) go.
     /// What a machine runs and can do, for the prepare sheet's checklist and the sheets' words.
     func platform(_ id: String) -> (family: LabOSFamily, capabilities: LabCapabilities) { (hub.family(for: id), hub.capabilities(for: id)) }
 
+    /// Where one machine's shared menu rows (LabMenuItems) go.
     func target(_ id: String) -> LabCommandTarget {
         LabCommandTarget(blocked: { [weak self] in self?.blockReason($0, on: [id]) }, send: { [weak self] in self?.send($0, on: [id]) },
                          hidden: { [weak self] in self?.hub.hides($0, on: id) ?? false })

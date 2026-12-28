@@ -65,28 +65,30 @@ struct LabLiveHeatLayer: View {
 }
 
 /// Which map over a live machine's picture.
-struct LabHeatControl<Extra: View>: View {
+struct LabHeatControl: View {
     @Binding var mode: LabHeatmapMode
-    @ViewBuilder var extra: () -> Extra
+    /// The window's own rows under the modes, in groups.
+    var extra: () -> [(heading: String?, rows: [LabMenuRow])] = { [] }
 
     var body: some View {
         HStack(spacing: 6) {
             if mode.isExperimental { ExperimentalTag() }
-            Menu {
-                Picker("Heatmap", selection: $mode) {
-                    ForEach(LabHeatmapMode.allCases) { m in Text(m.isExperimental ? "\(m.title) (Experimental)" : m.title).tag(m) }
-                }
-                .pickerStyle(.inline)
-                extra()
-            } label: {
+            LabMenuButton(name: "Heatmap", above: true, rows: rows) {
                 LabBarLabel("Heatmap: " + mode.title, symbol: "square.stack.3d.down.right", menu: true)
             }
-            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+            .buttonStyle(.plain).fixedSize()
             .accessibilityLabel("Heatmap: " + mode.title)
             .help("Heatmap over the picture: " + mode.title)
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Heatmap over the picture")
+    }
+
+    private func rows() -> [LabMenuRow] {
+        let modes = LabHeatmapMode.allCases.map { m in
+            LabMenuRow.choice(m.isExperimental ? "\(m.title) (Experimental)" : m.title, id: "mode-\(m.title)", chosen: mode == m) { mode = m }
+        }
+        return LabMenuRules.groups([(heading: "Heatmap", rows: modes)] + extra())
     }
 }
 
@@ -98,34 +100,30 @@ struct LabPlayerHeatControl: View {
 
     var body: some View {
         let on = player.heatMode != .off
-        Menu {
-            Picker("Heatmap", selection: $player.heatMode) {
-                ForEach(LabPlayerHeatMode.allCases) { Text($0.menuTitle).tag($0) }
-            }
-            .pickerStyle(.inline)
-            if on {
-                Picker("Show", selection: $player.heatSource) {
-                    ForEach([LabHeatmapMode.clicks, .pointer, .gaze]) { m in Text(m.isExperimental ? "\(m.title) (Experimental)" : m.title).tag(m) }
-                }
-                .pickerStyle(.inline)
-            }
-            if on, player.screenFile != nil {
-                Picker("Screens", selection: $player.heatScope) {
-                    ForEach(LabHeatScope.allCases) { Text($0.title).tag($0) }
-                }
-                .pickerStyle(.inline)
-            }
-            if player.heatMode == .live {
-                Picker("Time", selection: $player.heatRange) {
-                    ForEach(LabHeatRange.choices, id: \.self) { Text($0.title).tag($0) }
-                }
-                .pickerStyle(.inline)
-            }
-        } label: {
+        LabMenuButton(name: "Heatmap", above: true, rows: rows) {
             LabChipLabel(title: compact ? nil : on ? "Heatmap: \(player.heatMode.title)" : "Heatmap", symbol: "square.stack.3d.down.right")
         }
-        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+        .buttonStyle(.plain).fixedSize()
         .accessibilityLabel("Heatmap: " + player.heatMode.title)
         .help("Heatmap over the video")
+    }
+
+    private func rows() -> [LabMenuRow] {
+        let player = player, on = player.heatMode != .off
+        let modes = LabPlayerHeatMode.allCases.map { m in
+            LabMenuRow.choice(m.menuTitle, id: "mode-\(m.menuTitle)", chosen: player.heatMode == m) { player.heatMode = m }
+        }
+        let sources = !on ? [] : [LabHeatmapMode.clicks, .pointer, .gaze].map { m in
+            LabMenuRow.choice(m.isExperimental ? "\(m.title) (Experimental)" : m.title, id: "source-\(m.title)",
+                              chosen: player.heatSource == m) { player.heatSource = m }
+        }
+        let scopes = !on || player.screenFile == nil ? [] : LabHeatScope.allCases.map { scope in
+            LabMenuRow.choice(scope.title, id: "scope-\(scope.title)", chosen: player.heatScope == scope) { player.heatScope = scope }
+        }
+        let times = player.heatMode != .live ? [] : LabHeatRange.choices.map { range in
+            LabMenuRow.choice(range.title, id: "time-\(range.title)", chosen: player.heatRange == range) { player.heatRange = range }
+        }
+        return LabMenuRules.groups([(heading: "Heatmap", rows: modes), (heading: "Show", rows: sources),
+                                    (heading: "Screens", rows: scopes), (heading: "Time", rows: times)])
     }
 }

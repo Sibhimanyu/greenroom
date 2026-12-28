@@ -244,10 +244,10 @@ private struct LabMachineContent: View {
                     commands
                     Button { showVolume = true } label: { LabToolLabel("Sound", "speaker.wave.2", on: showVolume) }
                         .unavailable(because: soundWhy).help(soundWhy ?? "Sound: \(soundWords)\(fleet.bluetooth(of: tile) == nil ? "" : ", Bluetooth")")
-                        .popover(isPresented: $showVolume, arrowEdge: .bottom) { soundPopover }
+                        .labCardPopover(isPresented: $showVolume, name: "Sound") { soundPopover }
                     Button { showBrightness = true } label: { LabToolLabel("Display", "sun.max", on: showBrightness) }
                         .unavailable(because: screenWhy).help(screenWhy ?? "Display: brightness\(nightWords), light or dark")
-                        .popover(isPresented: $showBrightness, arrowEdge: .bottom) { displayPopover }
+                        .labCardPopover(isPresented: $showBrightness, name: "Display") { displayPopover }
                     power
                 }
             }
@@ -312,29 +312,36 @@ private struct LabMachineContent: View {
 
     /// The narrow window's one menu for the machine itself.
     private var machineMenu: some View {
-        Menu {
-            Button("Sound\u{2026}") { showVolume = true }.disabled(soundWhy != nil).help(soundWhy ?? soundWords.capitalizedFirst)
-            Button("Display\u{2026}") { showBrightness = true }.disabled(screenWhy != nil).help(screenWhy ?? "Brightness\(nightWords), light or dark")
-            Divider()
-            if tile.inControl {
-                Menu("Keys and text") { keyItems }
-            }
-            Menu("Apps") { appItems }
-            Menu("Power") {
-                LabPowerMenuItems(target: controls.target, keepAwake: controls.keepAwake ?? hub.info(for: tile.id)?.keepAwake ?? false)
-            }
-        } label: { LabToolLabel("Machine", "slider.horizontal.3") }
+        LabMenuButton(name: "Machine", rows: machineRows) { LabToolLabel("Machine", "slider.horizontal.3") }
             .help("Sound, display, apps and power")
-            .popover(isPresented: $showVolume, arrowEdge: .bottom) { soundPopover }
-            .background { Color.clear.popover(isPresented: $showBrightness, arrowEdge: .bottom) { displayPopover } }
+            .labCardPopover(isPresented: $showVolume, name: "Sound") { soundPopover }
+            .background { Color.clear.labCardPopover(isPresented: $showBrightness, name: "Display") { displayPopover } }
     }
 
-    @ViewBuilder private var keyItems: some View {
-        ForEach(LabSendKey.keys(for: hub.family(for: tile.id))) { key in
-            Button("\(key.title)  \(key.symbols)") { fleet.sendKey(key, to: tile) }
+    private func machineRows() -> [LabMenuRow] {
+        let cards = [
+            LabMenuRow("Sound\u{2026}", unavailable: soundWhy, help: soundWords.capitalizedFirst) { showVolume = true },
+            LabMenuRow("Display\u{2026}", unavailable: screenWhy, help: "Brightness\(nightWords), light or dark") { showBrightness = true },
+        ]
+        var more: [LabMenuRow] = []
+        if tile.inControl { more.append(.page("Keys and text") { keyRows() }) }
+        more.append(.page("Apps") { appRows() })
+        more.append(.page("Power") { powerRows() })
+        return LabMenuRules.groups([cards, more])
+    }
+
+    private func powerRows() -> [LabMenuRow] {
+        LabMenuItems.power(controls.target, keepAwake: controls.keepAwake ?? hub.info(for: tile.id)?.keepAwake ?? false)
+    }
+
+    private func keyRows() -> [LabMenuRow] {
+        let chords = LabSendKey.keys(for: hub.family(for: tile.id)).map { key in
+            var row = LabMenuRow(key.title, id: "key-\(key.title)") { fleet.sendKey(key, to: tile) }
+            row.keys = key.symbols
+            return row
         }
-        Divider()
-        LabInputMenuItems(target: controls.target, typeText: { sheet = .typeText }, sendClipboard: controls.sendClipboard)
+        return LabMenuRules.groups([chords, LabMenuItems.input(controls.target, typeText: { sheet = .typeText },
+                                                               sendClipboard: controls.sendClipboard)])
     }
 
     /// A faded item's words start with its name, so an icon-only button still says what it is.
@@ -371,14 +378,11 @@ private struct LabMachineContent: View {
 
     /// A menu, or a faded button with the reason when this machine can do none of it.
     @ViewBuilder private var power: some View {
-        if let why = controls.target.allBlocked(LabPowerMenuItems.commands) {
+        if let why = controls.target.allBlocked(LabMenuItems.powerCommands) {
             let words = named("Power", why) ?? why
             Button {} label: { LabToolLabel("Power", "power") }.unavailable(because: words).help(words)
         } else {
-            Menu {
-                LabPowerMenuItems(target: controls.target,
-                                  keepAwake: controls.keepAwake ?? hub.info(for: tile.id)?.keepAwake ?? false)
-            } label: { LabToolLabel("Power", "power") }
+            LabMenuButton(name: "Power", rows: powerRows) { LabToolLabel("Power", "power") }
                 .help("Power: lock, sleep, restart, shut down")
         }
     }
@@ -386,26 +390,25 @@ private struct LabMachineContent: View {
     /// One menu for what is sent to the machine: its apps and, in control, the keys macOS keeps for itself and the clipboard.
     @ViewBuilder private var commands: some View {
         if tile.inControl {
-            Menu {
-                keyItems
-                Divider()
-                Menu("Apps") { appItems }
-            } label: { LabToolLabel("Keys and apps", "keyboard") }
+            LabMenuButton(name: "Keys and apps", rows: {
+                LabMenuRules.groups([keyRows(), [.page("Apps") { appRows() }]])
+            }) { LabToolLabel("Keys and apps", "keyboard") }
                 .help("Send keys, type text, share the clipboard, open apps")
-        } else if let why = controls.target.allBlocked(LabAppMenuItems.commands) {
+        } else if let why = controls.target.allBlocked(LabMenuItems.appCommands) {
             let words = named("Apps", why) ?? why
             Button {} label: { LabToolLabel("Apps", "square.grid.2x2") }.unavailable(because: words).help(words)
         } else {
-            Menu { appItems } label: { LabToolLabel("Apps", "square.grid.2x2") }
+            LabMenuButton(name: "Apps", rows: appRows) { LabToolLabel("Apps", "square.grid.2x2") }
                 .help("Apps: open a page or an app, quit and hide")
         }
     }
 
-    @ViewBuilder private var appItems: some View {
-        LabWebMenuItems(web: fleet.web, ids: [tile.id]) { sheet = $0 ? .closeWebsite : .openWebsite }
-        Divider()
-        LabAppMenuItems(target: controls.target, apps: controls.apps, openApp: { sheet = .openApp },
-                        openURL: { sheet = .openURL }, refresh: { Task { await controls.refreshApps() } })
+    private func appRows() -> [LabMenuRow] {
+        let web = LabMenuItems.website(openWhy: fleet.web.openBlockReason([tile.id]), closable: fleet.web.closeBlockReason([tile.id]) == nil,
+                                       line: fleet.web.line(tile.id)) { sheet = $0 ? .closeWebsite : .openWebsite }
+        let apps = LabMenuItems.apps(controls.target, apps: controls.apps, openApp: { sheet = .openApp },
+                                     openURL: { sheet = .openURL }, refresh: { Task { await controls.refreshApps() } })
+        return LabMenuRules.groups([web, apps])
     }
 
     private var gazeButton: some View {
@@ -463,13 +466,13 @@ struct LabMachineScreen: View {
     /// The controls over the picture come and go (`LabOverlayRules`).
     @StateObject private var overlay = LabOverlayVisibility()
     @State private var overControls = false
-    @State private var menuOpen = false
+    @ObservedObject private var menus = LabMenus.shared
     @State private var lastPointer: CGPoint?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
 
     private var controlsShown: Bool {
-        LabOverlayRules.showsControls(awake: overlay.awake, hovering: overControls, menuOpen: menuOpen,
+        LabOverlayRules.showsControls(awake: overlay.awake, hovering: overControls, menuOpen: menus.open != nil,
                                       captured: tile.captured, voiceOver: voiceOver)
     }
     private var windowHintEligible: Bool { tile.isConnected && tile.hasScreen && !tile.inControl && !tile.controlPending }
@@ -514,9 +517,8 @@ struct LabMachineScreen: View {
         .onChange(of: saying) { old, new in if !Set(new).subtracting(old).isEmpty { overlay.poke() } }
         .onChange(of: tile.inControl) { _, _ in overlay.poke() }
         .onChange(of: tile.captured) { _, captured in if !captured { overlay.poke() } }
-        // A menu from the controls holds them; the notice is app-wide, which only ever keeps them a little longer.
-        .onReceive(NotificationCenter.default.publisher(for: NSMenu.didBeginTrackingNotification)) { _ in menuOpen = true }
-        .onReceive(NotificationCenter.default.publisher(for: NSMenu.didEndTrackingNotification)) { _ in menuOpen = false; overlay.poke() }
+        // A menu from the controls holds them; it is one for the whole app, which only ever keeps them a little longer.
+        .onChange(of: menus.open != nil) { _, open in if !open { overlay.poke() } }
         .task(id: windowHintEligible) {
             guard windowHintEligible, !windowHintOffered,
                   LabOverlayRules.offersHint(dismissed: windowHintDismissed, seen: windowHintSeen) else { return }
@@ -695,17 +697,7 @@ struct LabMachineScreen: View {
             pictureMenu
             if tile.hasScreen || tile.stillImage != nil {
                 LabBarDivider()
-                LabHeatControl(mode: $tile.heatMode) {
-                    if fleet.inputUnavailable(tile) {
-                        Divider()
-                        Text(LabPlatformCopy.isMacLike(controls.hub.family(for: tile.id)) ? "Input Monitoring is off on \(tile.label)" : "\(tile.label) cannot read clicks and keys")
-                        if LabPlatformCopy.isMacLike(controls.hub.family(for: tile.id)) {
-                            Button("Ask on \(tile.label)") { controls.send(.askPermission(.inputMonitoring)) }
-                        }
-                    }
-                    Divider()
-                    Toggle("Gaze dot (Experimental)", isOn: $tile.showGazeDot).disabled(!tile.gaze.isReady)
-                }
+                LabHeatControl(mode: $tile.heatMode) { heatExtraRows() }
             }
         }
         .labPillBar()
@@ -713,15 +705,27 @@ struct LabMachineScreen: View {
         .fixedSize()
     }
 
+    private func heatExtraRows() -> [(heading: String?, rows: [LabMenuRow])] {
+        var input: [LabMenuRow] = []
+        if fleet.inputUnavailable(tile) {
+            let mac = LabPlatformCopy.isMacLike(controls.hub.family(for: tile.id))
+            input.append(.note(mac ? "Input Monitoring is off on \(tile.label)" : "\(tile.label) cannot read clicks and keys", id: "input-off"))
+            if mac { input.append(LabMenuRow("Ask on \(tile.label)") { controls.send(.askPermission(.inputMonitoring)) }) }
+        }
+        var dot = LabMenuRow.toggle("Gaze dot (Experimental)", isOn: tile.showGazeDot) { tile.showGazeDot = $0 }
+        dot.off = !tile.gaze.isReady
+        return [(nil, input), (nil, [dot])]
+    }
+
     private var pictureMenu: some View {
-        Menu {
-            LabPictureMenuItems(actualPixels: $actualPixels, quality: $quality, qualityNote: fleet.qualityNote(for: tile),
+        LabMenuButton(name: "Picture", above: true, rows: {
+            LabPictureMenu.rows(actualPixels: $actualPixels, quality: $quality, qualityNote: fleet.qualityNote(for: tile),
                                 displays: displays, display: $display)
-        } label: {
+        }) {
             LabBarLabel((tile.inControl ? "In control" : "Watching only") + " \u{00B7} " + (actualPixels ? "Actual pixels" : "Fit"),
                         symbol: "aspectratio", menu: true)
         }
-        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+        .buttonStyle(.plain).fixedSize()
         .help("Picture: fit or actual pixels, quality, display")
         .accessibilityLabel("Picture")
     }

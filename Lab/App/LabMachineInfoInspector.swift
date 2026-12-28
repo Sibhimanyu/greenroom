@@ -172,9 +172,7 @@ struct LabInspector: View {
                     Spacer(minLength: 0)
                     Button("Quit") { controls.send(.quitApp(bundleID: id)) }.buttonStyle(.labPill(.quiet, .mini)).unavailable(because: why)
                 }
-                .contextMenu {
-                    LabCommandButton(title: "Force quit\u{2026}", command: .forceQuitApp(bundleID: id), target: controls.target)
-                }
+                .labContextMenu(name: app.name) { controls.target.row("Force quit\u{2026}", .forceQuitApp(bundleID: id)) }
             }
             link("Refresh") { Task { await controls.refreshApps() } }
         }

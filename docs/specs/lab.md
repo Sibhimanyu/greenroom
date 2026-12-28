@@ -335,3 +335,12 @@ Taken out for now, kept in git history:
 - In the player, **Live** and **Whole take** draw only what happened on the screen under the playhead, so clicks from other screens never land on this picture. **All screens** brings the old map back. A strip of screens in the Heatmaps tab shows each with its picture, clicks and time; choosing one goes there.
 - **Trouble spots** (`LabTroubleRules`) are suggestions: quick repeated clicks in one place, a click nothing answered, a long pause, going back and forth between two pages. They are in Moments under their own chip and on the timeline, each with a jump and a clip, always worded as what was seen, not why. They are derived when read, never written to the event log.
 - Left out: anything while the control room had control or was talking, and everything about clicks and pauses when the machine's input was not being read.
+
+### R52. Accurate data about a website test
+
+- The observer has only a link: nothing may be needed from the site's owner. Lab opens it in its own Chrome on the tester's machine (PROTOCOL.md 6.23) and logs the app in front and native clicks (6.24).
+- A click belongs to an element and a place in it, not to a spot on the display. Scrolling, inner boxes, fixed headers, another window size and other content above must not move it to another element. When it cannot be told which element it was, say so; never guess.
+- Files: `Take N.<Device>.web.json` and `.activity.json`, written live as `.jsonl` and finished like the pointer log (the live file goes only after the final one is written; recovery finishes a crashed one).
+- The page's picture is put together on the host from the screen recording and the `view` events (`rect` is what was seen, `screen` is where), so nothing flickers for the tester; parts nobody scrolled to stay blank.
+- Leaving is kept by kind: back, a link, another site, another app, closed, ended by the observer. The end of a session is not a tester leaving. Counts are people ("3 of 5"), never percentages of a handful.
+- What is typed, values, selected text, message bodies and window titles are never logged.

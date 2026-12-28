@@ -700,6 +700,63 @@ Handled by the root service; none of it reaches the session helper. Only network
   outright is `network_switch_failed` at once. The allowed time and a switch in progress are kept in `network-lock.json`, so
   a restart of the agent does not lose the way back. A host should wait a few seconds (8) before it reconnects.
 
+### 6.23 A website under test (capability `web`)
+
+The observer gives a link; nothing is asked of the site's owner. The helper opens Chrome in the tester's session with a **new,
+empty profile** (never the tester's own) and a debugging port on 127.0.0.1; the service drives it over the Chrome DevTools
+Protocol, puts `web/recorder.js` in every page and frame, and passes on what it says. One test at a time.
+
+```json
+-> {"type":"web.open","test_id":"w1","url":"https://example.com/","salt":"5f0c..."}
+<- {"type":"web.state","test_id":"w1","state":"opening"}      then "open", later "closed" or "failed" (with "reason", a sentence)
+-> {"type":"web.close","test_id":"w1"}
+<- {"type":"web.event","test_id":"w1","e":{"t":48999000,"visit":"v3","tab":"t1","kind":"click", ...}}
+```
+
+* `web.open` needs a session (`no_session`); `url` is http or https only (`invalid`). No Chrome: `failed`. `web.close`, the end of
+  the session and a lost helper close that Chrome and delete its profile.
+* `t`: microseconds on the **agent clock**, taken in the page and mapped by the service (it measures the offset per page and corrects drift).
+* `visit`: one page being shown, from arriving to leaving; a route change without a load is a new visit. `tab`: one tab.
+* Page coordinates are CSS pixels from the page's top left. `kind` and its fields:
+
+| kind | fields |
+|---|---|
+| `visit.start` | `url`, `title`, `via`: `open link back forward reload route typed new_tab`, `from` (visit), `page` [w, h] |
+| `visit.end` | `how`: `link back forward reload route typed closed_tab closed_browser crashed ended`, `to` (url, if known) |
+| `view` | `rect` [x, y, w, h] of the page now visible, `page` [w, h], `screen` [x, y, w, h] where that sits on the display (0 to 1), `on` (tab visible and window in front), `box` (an element print) when an inner scrolling box moved, then `rect` is in that box |
+| `layout` | `els`: up to 400 of `{"el":print,"rect":[x,y,w,h],"fixed":bool}`: links, buttons, fields, headings, sections. When the page settles and when it has changed |
+| `click` | `el`, `at` [u, v] 0 to 1 inside the element, `xy` [x, y] on the page, `button`, `n` (1, 2, ...), `active` (the element can be clicked), `rect` |
+| `answer` | `of` (the click's `t`), `what`: `navigated changed focused nothing`, `ms` |
+| `hover` | `el`, `ms` (over 400 ms, on something clickable, without a click) |
+| `field` | `el`, `what`: `enter leave`, on leave `ms`, `edits`, `erased`, `filled` (bool) |
+| `health` | `what`: `load` (`ms`, `status`), `request` (`status` or `error`, `host`, `res` type), `script` (`name` of the error, `host`), `slow` (`ms` a long task blocked the page) |
+
+* **Element print** (`el`): `{"key","tag","role","name","ctx","id","href","path","frame"}`. `name`: visible label, at most 60 characters.
+  `ctx`: the nearest heading above it. `path`: tag and place, outermost first. `frame`: the embedded page's address, if any. `key`: a short hash of
+  the parts that stay the same between testers and layouts. Two different elements of one page never share a key.
+* **Never sent:** what is typed or pasted, a field's value, selected text, cookies, headers, bodies, error messages. `name` of a field is its label
+  or placeholder. Addresses keep host and path; user info goes, query values become 6 hex of SHA-256(`salt` + value), a path part that looks like
+  a token too, and a fragment is kept only when it is a route (`#/...`), treated the same way.
+* A page that cannot be read (an internal Chrome page) still gives `visit.start` and `visit.end`.
+
+Helper IPC: `{"type":"web.launch","test_id"}` to the helper, which answers `{"type":"web.launched","test_id","port","pid","version"}` or
+`{"type":"web.failed","test_id","reason"}`, and says `{"type":"web.exited","test_id"}` when that Chrome quits; `{"type":"web.quit","test_id"}` ends it
+and deletes the profile. The helper starts Chrome on `about:blank`, reads the port from `DevToolsActivePort`, and never touches another Chrome.
+
+### 6.24 Which app is in front, and what was clicked in it (capability `activity`)
+
+```json
+<- {"type":"activity.event","t":48999000,"kind":"app","app":"Safari","id":"com.apple.Safari"}
+<- {"type":"activity.event","t":48999000,"kind":"element","app":"Notes","id":"com.apple.Notes","role":"button","name":"New Note","ctx":"","box":[0.1,0.2,0.05,0.03],"click":[0.12,0.21],"active":true}
+<- {"type":"activity.event","t":48999000,"kind":"idle","on":true}
+```
+
+* Only during a session, never in a preview, and never for clicks the observer makes. `app` on every change and once at the start.
+* `element`: after a tester's click outside the web test's Chrome, asked of the accessibility tree (macOS) or UI Automation (Windows), off the input
+  path, given up after 250 ms. `box` and `click` are 0 to 1 on the display. `name` only for things one presses or opens (buttons, links, menu items,
+  tabs, checkboxes) and for a field its label. Never text content, values, window titles or anything in a secure field.
+* `idle`: no mouse or key for 10 s, then `on:false` at the first one, with the time it happened.
+
 ## 7. Safety: a host that goes quiet
 
 **Coming back (0.1.6+).** When the same host opens a new control connection, or its control connection goes silent, the agent
@@ -837,7 +894,7 @@ Helper to service:
 * `capture.state.status`: `running|stopped|denied|unavailable`; the service turns these into `device.connected` / `device.lost`, passing `code` and `resuming` (6.20) through.
 * `stream.text.text` is any section-8 text message (`config`, `audio`, `audioOff`); the service keeps the latest per stream and
   sends it to hosts as they connect.
-* `relay.message` is passed to the host: only `input.event`, `gaze.calibrated`, `gaze.skipped`, `control.started`, `control.denied`, `device.connected`, `device.lost`, `device.levels`, `device.info`, `command.result`, `test.progress`.
+* `relay.message` is passed to the host: only `input.event`, `gaze.calibrated`, `gaze.skipped`, `control.started`, `control.denied`, `device.connected`, `device.lost`, `device.levels`, `device.info`, `command.result`, `test.progress`, `activity.event`.
 * `helper.controls`: after `helper.hello`, the capabilities this Mac has. The service keeps only names it knows and adds its own power commands.
 * The Swift helper (`helper/`) implements this section; `tests/fixtures/helper_ipc.json` holds one example of every message
   (and two media frames), and both `tests/helper_fixture.rs` and `helper/Tests/HelperMessagesTests.swift` parse each and write it

@@ -76,14 +76,51 @@ function cut(s, word) {
   while ((i = s.toLowerCase().indexOf(word)) >= 0) s = s.slice(0, i) + '…' + s.slice(i + word.length);
   return s;
 }
-/** Takes typed text, addresses and long numbers out of a label. `el` is where the label was read. */
-function scrub(s, el, heading) {
+// Email addresses and runs of six or more digits in labels become "…": the same rule as the service's `mask`
+// (Agent/src/web/clean.rs, PROTOCOL.md 6.23), applied here before the key is made, so that a personal part never
+// splits one element between testers. Dates, times, year ranges and amounts stay. Keep the two alike.
+const EMAIL = /[\p{L}\p{N}._%+-]+@[\p{L}\p{N}](?:[\p{L}\p{N}.-]*[\p{L}\p{N}-])?/gu;
+const SEPARATORS = /^[\s\-.\u2010-\u2013]*$/;
+function maskNumbers(c) {
+  const runs = [];
+  for (const m of c.matchAll(/[0-9]+/g)) {
+    const g = [m.index, m.index + m[0].length], run = runs[runs.length - 1];
+    if (run && SEPARATORS.test(c.slice(run[run.length - 1][1], g[0]))) run.push(g); else runs.push([g]);
+  }
+  const len = g => g[1] - g[0], num = g => Number(c.slice(g[0], g[1]));
+  const joint = (a, b) => b[0] === a[1] + 1 && '-.\u2013'.includes(c[a[1]]) ? c[a[1]] : null;
+  const year = g => len(g) === 4 && num(g) >= 1900 && num(g) <= 2100;
+  const part = (g, max) => len(g) <= 2 && num(g) >= 1 && num(g) <= max;
+  const date = (x, y, z) => joint(x, y) !== null && joint(x, y) === joint(y, z) &&
+    (year(x) && part(y, 12) && part(z, 31) || year(z) && (part(x, 31) && part(y, 12) || part(x, 12) && part(y, 31)));
+  const century = g => len(g) === 4 && /^(19|20)/.test(c.slice(g[0], g[1]));
+  const amount = groups => /(?:[₹$€£¥]|Rs|Rs\.|INR|USD|EUR|GBP)$/.test(c.slice(0, groups[0][0]).replace(/\s+$/, '')) ||
+    groups.length === 2 && groups[1][0] === groups[0][1] + 1 && c[groups[0][1]] === '.' && len(groups[1]) <= 2;
+  let out = '', copied = 0;
+  for (const run of runs) {
+    const pieces = [[]];
+    for (let k = 0; k < run.length;) {
+      const kept = k + 3 <= run.length && date(run[k], run[k + 1], run[k + 2]) ? 3 : k + 2 <= run.length && century(run[k]) && century(run[k + 1]) ? 2 : 0;
+      if (kept) { pieces.push([]); k += kept; } else pieces[pieces.length - 1].push(run[k++]);
+    }
+    for (const p of pieces) {
+      if (p.reduce((n, g) => n + len(g), 0) < 6 || amount(p)) continue;
+      out += c.slice(copied, p[0][0]) + '…';
+      copied = p[p.length - 1][1];
+    }
+  }
+  return out + c.slice(copied);
+}
+const redact = s => maskNumbers(s.replace(EMAIL, '…'));
+/** Takes what was typed on this page out of a string. `el` is where it was read. */
+function untype(s, el, heading) {
   if (!s) return '';
-  s = s.replace(/[^\s@<>()]+@[^\s@<>()]+\.[^\s@<>()]+/g, '…@…').replace(/\d(?:[ -]?\d){8,}/g, '…');
   if (secrets.size && el && isFresh(el)) for (const w of secrets) s = cut(s, w);
   if (heading) for (const w of urlWords()) s = cut(s, w);
   return s;
 }
+/** A label or heading as it may be said, and as keys are made from it. */
+const scrub = (s, el, heading) => s ? untype(redact(s), el, heading) : '';
 const squash = s => (s || '').replace(/\s+/g, ' ').trim();
 const clip = s => squash(s).slice(0, 60);
 
@@ -114,7 +151,7 @@ function textIn(e, visible, counters = true) {
   if (editable(e) || SILENT.has(tagOf(e))) return '';
   const out = [];
   gather(e, visible, counters, out, 80);
-  return squash(out.join('')).slice(0, 160);
+  return squash(out.join('')).slice(0, 400);
 }
 const byIds = (e, list) => {
   const root = rootOf(e);
@@ -184,6 +221,8 @@ const hrefCache = new Map();
 function normHref(h) {
   if (!h || h === '#' || /^\s*(javascript|data|blob):/i.test(h)) return '';
   if (h[0] === '#') return h; // within this page, whatever its address carries
+  const person = /^\s*(mailto|tel|sms):/i.exec(h);
+  if (person) return person[1].toLowerCase() + ':';
   const key = location.href + ' ' + h;
   let out = hrefCache.get(key);
   if (out !== undefined) return out;
@@ -271,8 +310,8 @@ function itemValue(n, type) {
     case 'id': return stableId(n);
     case 'href': { const a = tagOf(n) === 'a' ? n : query(n, 'a[href]:not([href="#"])'); return a ? normHref(attr(a, 'href')) : ''; }
     case 'img': { const i = query(n, 'img[src]'); const s = i ? (attr(i, 'src') || '') : ''; return s.startsWith('data:') ? '' : s.split(/[?#]/)[0].split('/').pop(); }
-    case 'head': { const h = query(n, 'h1,h2,h3,h4,h5,h6,[role=heading],th,caption,legend,dt'); return h ? maskText(textIn(h, false)) : ''; }
-    default: { const c = query(n, 'td,span,p,strong,b,div'); return maskText(textIn(c || n, false, false)).slice(0, 80); }
+    case 'head': { const h = query(n, 'h1,h2,h3,h4,h5,h6,[role=heading],th,caption,legend,dt'); return h ? maskText(redact(textIn(h, false))) : ''; }
+    default: { const c = query(n, 'td,span,p,strong,b,div'); return maskText(redact(textIn(c || n, false, false))).slice(0, 80); }
   }
 }
 const looksRepeated = (n, parent, pass) => {
@@ -388,7 +427,7 @@ const frameIdentity = (() => {
   };
 })();
 const textKey = (e, pass) => memo(pass.text, e, () => {
-  if (fieldTags.has(tagOf(e))) return rawName(e, false);
+  if (fieldTags.has(tagOf(e))) return redact(rawName(e, false));
   const own = squash(attr(e, 'aria-label'));
   let s = own || textIn(e, false, false) || rawName(e, false);
   // A count at the end of a menu entry or tab ("Inbox 12").
@@ -447,9 +486,8 @@ function keyOf(e, pass) {
     const many = manyOf(e, pass) > 3000;
     const text = (control || leaf) && !/^(body|html)$/.test(tagOf(e)) ? textKey(e, pass) : '';
     if (text && text.length <= 80 && !many) {
-      const exact = textOf(e);
       const peers = control ? group(e, pass, 'text', x => strong(x) ? '' : textKey(x, pass))
-        : group(e, pass, 'leaf', x => !kidsOf(x).length && textOf(x).length < 200 ? textOf(x) : '').filter(x => textOf(x) === exact);
+        : group(e, pass, 'leaf', x => !kidsOf(x).length && textOf(x).length < 200 ? textKey(x, pass) : '');
       const parts = [...where, text, place(e)];
       return settle('n', parts, peers.filter(x => place(x) === parts[parts.length - 1]), [label, x => headText(context(x, pass)), shape, outer]);
     }
@@ -480,7 +518,7 @@ function placed(parts, e, pass) {
   const path = uniquePath(e, pass);
   return (path.includes('{') ? 'i' : 'p') + hash(JSON.stringify([parts, path]));
 }
-const headText = h => h ? maskText(textIn(h, false)) : '';
+const headText = h => h ? maskText(redact(textIn(h, false))) : '';
 
 function printOf(e, pass = newPass()) {
   const secret = isPassword(e);
@@ -492,8 +530,8 @@ function printOf(e, pass = newPass()) {
     role: roleOf(e),
     name: secret ? 'password' : clip(scrub(rawName(e, true), e, /^h[1-6]$/.test(tagOf(e)))),
     ctx: head ? clip(scrub(textIn(head, true), head, true)) : '',
-    id: secret ? '' : scrub(stableId(e), e),
-    href: href.length > 2000 ? href.slice(0, 2000) : scrub(href, e),
+    id: secret ? '' : untype(stableId(e), e),
+    href: untype(href.slice(0, 2000), e),
     path: pathOf(e, pass),
     frame: frameAddress(),
   };
@@ -595,16 +633,19 @@ function noted(node, sig) {
   let m = noise.get(node);
   if (!m) noise.set(node, m = new Map());
   let v = m.get(sig);
-  if (!v) { if (m.size > 30) return; m.set(sig, v = { n: 0, t: 0 }); }
   const t = performance.now();
+  if (!v) { if (m.size > 30) return; m.set(sig, v = { n: 0, t: 0, first: t }); }
   if (t - v.t > 50) v.n++;
   v.t = t;
 }
 const restless = (node, sig) => { const m = noise.get(node), v = m && m.get(sig); return !!v && (v.n >= 2 || performance.now() - v.t < 6000); };
+/** A clock or ticker: several times, closer together than a second and a half. */
+const ticking = (node, sig) => { const m = noise.get(node), v = m && m.get(sig); return !!v && v.n >= 3 && (v.t - v.first) / (v.n - 1) < 1500; };
 function signatures(rec) {
   const t = rec.target.nodeType === 1 ? rec.target : P(rec.target);
   if (!t) return [];
-  const desc = n => n.nodeType === 1 ? tagOf(n) + '.' + (attr(n, 'class') || '').split(' ')[0] : '#';
+  // By kind, not class (a carousel's classes change as it turns); in the body, where unrelated things land, both.
+  const desc = n => n.nodeType !== 1 ? '#' : /^(body|html)$/.test(tagOf(t)) ? tagOf(n) + '.' + (attr(n, 'class') || '').split(' ')[0] : tagOf(n);
   if (rec.type === 'childList') return [[t, '+' + desc(rec.addedNodes[0] || rec.removedNodes[0] || t)]];
   const s = rec.type === 'attributes' ? '@' + rec.attributeName : '#';
   return P(t) && !/^(body|html)$/.test(tagOf(P(t))) ? [[t, s], [P(t), desc(t) + s]] : [[t, s]];
@@ -651,10 +692,15 @@ function isAnswer(rec, p) {
 }
 const same = (a, b) => a.nodeType === b.nodeType && (a.nodeType === 3 ? a.nodeValue === b.nodeValue : a.nodeType === 1 && (textOf(a) || '').length < 5000 && a.isEqualNode(b));
 
+let settledAt = Infinity;
+const settle = () => { settledAt = Math.min(settledAt, performance.now() + 300); };
+if (document.readyState === 'complete') settle(); else addEventListener('load', settle, { once: true, passive: true });
+setTimeout(settle, 8000);
 function onMutations(records) {
   layoutDirty();
   const t = performance.now();
-  const byItself = !pending && t - lastInput > 1500 && t - lastPointerChange > 200;
+  // A page being read in is not a page changing by itself.
+  const byItself = !pending && t > settledAt && t - lastInput > 1500 && t - lastPointerChange > 200;
   let looked = 0;
   for (const rec of records) {
     if (typed) markFresh(rec);
@@ -663,7 +709,12 @@ function onMutations(records) {
     else if (pending && !pending.changed && looked < 400) {
       looked++;
       const at = rec.target.nodeType === 1 ? rec.target : P(rec.target);
-      if (signatures(rec).some(([n, sig]) => restless(n, sig)) && !(t - pending.start < 120 && at && near(pending.el, at))) continue;
+      // What changes by itself is no answer, unless it changes right at the press and beside it (a carousel's arrow).
+      const own = signatures(rec);
+      if (own.some(([n, sig]) => restless(n, sig))) {
+        const atPress = t - pending.start < 40 || pending.clickedAt && t - pending.clickedAt < 40;
+        if (!(atPress && at && near(pending.el, at) && !own.some(([n, sig]) => ticking(n, sig)))) continue;
+      }
       if (isAnswer(rec, pending)) changed();
     }
   }
@@ -708,6 +759,7 @@ function confirmClick() {
   if (!pending) return;
   const p = pending;
   p.clicked = true;
+  p.clickedAt = performance.now();
   catchUp();
   if (pending !== p) return;
   if (p.changed) conclude(); else p.timer = setTimeout(() => { catchUp(); if (pending === p) conclude(); }, Math.max(100, 1500 - (performance.now() - p.start)));
@@ -966,7 +1018,7 @@ function onScroll(ev) {
   else if (!user) noted(node, 'scroll');
   if (whole && isTop) viewSoon(t); else boxState(node).soon(t);
 }
-const onWheel = () => { lastUserScroll = performance.now(); if (pending && pending.clicked) pending.userScrolled = true; };
+const onWheel = () => { lastUserScroll = performance.now(); };
 
 // ---------------------------------------------------------------- layout
 const LAYOUT = 'a[href],button,input:not([type=hidden]),select,textarea,summary,[role=button],[role=link],[role=tab],[role=menuitem],[role=checkbox],[role=radio],[role=switch],[role=heading],h1,h2,h3,h4,h5,h6,section,iframe';

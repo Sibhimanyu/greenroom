@@ -147,7 +147,7 @@ ${c.shuffle(['Weather', 'Stocks', 'Calendar']).map(s => `<div class="card ${c.cl
 customElements.define('x-item',class extends HTMLElement{connectedCallback(){const s=this.dataset.n;const r=this.attachShadow({mode:'open'});const T={Cut:'${c.T('Cut')}',Copy:'${c.T('Copy')}',Paste:'${c.T('Paste')}'};r.innerHTML='<button data-truth="item-'+s+'" data-effect=change>'+T[s]+'</button>';r.firstChild.onclick=()=>r.appendChild(document.createTextNode('✓'))}});
 customElements.define('x-closed',class extends HTMLElement{connectedCallback(){const r=this.attachShadow({mode:'closed'});r.innerHTML='<button>A</button><button>B</button>'}});
 const g=cv.getContext('2d');g.fillStyle='#39c';g.fillRect(10,10,80,80);cv.onclick=e=>{g.fillStyle='#c33';g.fillRect(e.offsetX,e.offsetY,20,20)};
-document.getElementById("stop").addEventListener("click",e=>{e.target.textContent+="!";e.stopPropagation()});['pointerdown','pointerup','click','keydown','scroll'].forEach(t=>window.addEventListener(t,e=>{if(e.target.id==="stop")e.stopImmediatePropagation()},true));
+document.getElementById("stop").addEventListener("click",e=>{e.target.textContent+="!";e.stopPropagation()});['pointerdown','pointerup','keydown','scroll'].forEach(t=>window.addEventListener(t,e=>{if(e.target.id==="stop")e.stopImmediatePropagation()},true));
 Element.prototype.getAttribute=function(){return 'hijacked'};Element.prototype.getBoundingClientRect=function(){return new DOMRect(0,0,1,1)};window.JSON={stringify:()=>'x',parse:()=>({})};Element.prototype.closest=function(){return null};</script>`,
 };
 

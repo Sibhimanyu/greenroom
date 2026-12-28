@@ -1269,6 +1269,8 @@ async fn a_host_that_comes_back_on_a_new_link_starts_fresh_and_its_old_media_is_
 /// back, and stopping the session ends the test before `session.stopped`.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_website_test_runs_from_web_open_to_the_end_of_the_session() {
+    // Before the link: a cold Chrome can take longer to start than the agent lets a host stay silent.
+    let chrome = support::Chrome::launch().await;
     let l = lab().await;
     let h = host("Control room W");
     let peer = pair_host(&l, &h).await;
@@ -1314,7 +1316,7 @@ async fn a_website_test_runs_from_web_open_to_the_end_of_the_session() {
     helper.send(Frame::Text(FromHelper::WebFailed { test_id: "w0".into(), reason: "Google Chrome is not installed.".into() }.to_json())).await;
     next(&mut c, |m| matches!(m, Message::WebState { state, reason: Some(r), .. } if state == "failed" && r.contains("not installed"))).await;
 
-    let Some(chrome) = support::Chrome::launch().await else { return };
+    let Some(chrome) = chrome else { return };
     let site = support::serve(std::collections::HashMap::from([("/", support::html("<title>Here</title>hello"))])).await;
     c.send(&open("w1", &format!("http://127.0.0.1:{site}/?q=SECRET"))).await.unwrap();
     next(&mut c, |m| matches!(m, Message::WebState { state, .. } if state == "opening")).await;

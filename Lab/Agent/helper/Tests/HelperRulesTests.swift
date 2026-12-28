@@ -298,7 +298,7 @@ final class HelperPairingCardRulesTests: XCTestCase {
         XCTAssertEqual(PairingCardRules.codeGroups("004217").1, "217")
         XCTAssertNil(PairingCardRules.codeGroups("12345").1)
         XCTAssertEqual(PairingCardRules.groupedCode("004217"), "004 217")
-        XCTAssertEqual(PairingCardRules.codeFontSize, 72)
+        XCTAssertEqual(PairingCardRules.codeFontSize, 52)
     }
 
     func testCountdownTextAndRing() {
@@ -340,10 +340,10 @@ final class HelperPairingCardRulesTests: XCTestCase {
 
 final class HelperCardRulesTests: XCTestCase {
     func testTheCardIsFourteenRadiusThirtyTwoPaddingAtMost420AndCentred() {
-        XCTAssertEqual(CardRules.cornerRadius, 14)
+        XCTAssertEqual(CardRules.cornerRadius, 32)
         XCTAssertEqual(CardRules.padding, 32)
-        XCTAssertEqual(CardRules.iconSize, 20)
-        XCTAssertEqual(CardRules.width(display: CGSize(width: 2560, height: 1440)), 420)
+        XCTAssertEqual(CardRules.iconSize, 22)
+        XCTAssertEqual(CardRules.width(display: CGSize(width: 2560, height: 1440)), 480)
         XCTAssertEqual(CardRules.width(display: CGSize(width: 400, height: 700)), 352, "never closer than 24 to the edge")
         let f = CardRules.frame(display: CGSize(width: 1440, height: 900), size: CGSize(width: 420, height: 260))
         XCTAssertEqual(f.midX, 720, accuracy: 1)

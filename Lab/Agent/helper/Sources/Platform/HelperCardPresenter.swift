@@ -1,10 +1,9 @@
 //
 //  HelperCardPresenter.swift
 //
-//  Puts the tester-screen card on the overlay panel: Glass behind it (`GreenroomGlassAppKit.makeBacking`, compiled in
-//  place from App/UI/Glass.swift: NSGlassEffectView on macOS 26, the HUD NSVisualEffectView before), the SwiftUI content
-//  from `HelperCardViews` inside, centred on the display. It adds views to the overlay's own canvas, never a window of
-//  its own: the overlay panel is the one window the screen capture leaves out, so anything on it is left out too.
+//  Puts the tester-screen card on the overlay panel: the SwiftUI card from `HelperCardViews` (opaque white with its own
+//  shadow), centred on the display. It adds views to the overlay's own canvas, never a window of its own: the overlay
+//  panel is the one window the screen capture leaves out, so anything on it is left out too.
 //
 //  Motion (docs/specs/lab-ux.md): a card enters with a 200 ms fade and a rise from 98 % scale, and leaves with a 150 ms
 //  fade; a card of another kind crossfades over the old one; the same kind updates in place; a wrong code shakes the card
@@ -59,25 +58,24 @@ final class CardPresenter {
 
     private func makeSlot(_ card: TesterCard) -> Slot {
         let hosting = NSHostingView(rootView: TesterCardView(card: card, width: CardRules.width(display: displaySize())))
-        let backing = GreenroomGlassAppKit.makeBacking(cornerRadius: CardRules.cornerRadius, content: hosting)
         let slot = Slot(card: card, hosting: hosting)
         let wrapper = slot.wrapper
         wrapper.wantsLayer = true
-        wrapper.appearance = NSAppearance(named: .darkAqua)      // dark glass, white text, whatever the system is
-        backing.translatesAutoresizingMaskIntoConstraints = true
-        backing.autoresizingMask = [.width, .height]
-        wrapper.addSubview(backing)
+        wrapper.appearance = NSAppearance(named: .aqua)          // the white card, whatever the system is
+        hosting.autoresizingMask = [.width, .height]
+        wrapper.addSubview(hosting)
         return slot
     }
 
     private func size(of slot: Slot) -> CGSize {
         let fit = slot.hosting.fittingSize
-        let width = CardRules.width(display: displaySize())
+        let width = CardRules.width(display: displaySize()) + HelperLook.shadowMargin * 2
         return CGSize(width: width, height: fit.height > 0 ? fit.height : 200)
     }
 
     private func place(_ slot: Slot) {
         slot.wrapper.frame = CardRules.frame(display: displaySize(), size: size(of: slot))
+        slot.hosting.frame = slot.wrapper.bounds
     }
 
     private func update(_ slot: Slot, to card: TesterCard) {

@@ -2,42 +2,41 @@
 //  HelperDragTile.swift
 //
 //  The small card beside System Settings (the Rectangle / BetterTouchTool pattern): the helper's own app, to drag into
-//  the Accessibility, Screen Recording or Input Monitoring list, which adds it. Dark like the other tester cards, in a
+//  the Accessibility, Screen Recording or Input Monitoring list, which adds it. White like the other tester cards, in a
 //  panel that never takes focus. The drag is AppKit's: a file URL of the .app, which is what those lists accept.
 //
 import AppKit
 import SwiftUI
 
 struct DragTileView: View {
-    static let width: CGFloat = 264
+    static let width: CGFloat = 320
 
     var app: URL
 
-    private typealias P = CardRules.Palette
-
     var body: some View {
-        VStack(spacing: 16) {
+        VStack(spacing: 14) {
             DraggableAppIcon(app: app)
                 .frame(width: 72, height: 72)
-                .padding(12)
-                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .strokeBorder(Color.white.opacity(P.ringTrackAlpha), style: StrokeStyle(lineWidth: 1, dash: [4, 4])))
+                .padding(14)
+                .background(LabColor.quiet, in: RoundedRectangle(cornerRadius: LabRadius.card, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: LabRadius.card, style: .continuous)
+                    .strokeBorder(LabColor.controlLine, style: StrokeStyle(lineWidth: 1, dash: [4, 4])))
                 .accessibilityLabel("Greenroom Lab Helper. Drag into the list in System Settings.")
             Text(DragTileRules.line)
-                .font(.system(size: 13, weight: .medium)).foregroundStyle(.primary).multilineTextAlignment(.center)
+                .font(.lab(.body, .semibold)).multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
-            VStack(spacing: 8) {
+            VStack(spacing: 10) {
                 Text(DragTileRules.location(of: app))
-                    .font(.system(size: 11)).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                    .font(.lab(.caption)).foregroundStyle(LabColor.muted).multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
                 Button(DragTileRules.showInFinder) { NSWorkspace.shared.activateFileViewerSelecting([app]) }
-                    .buttonStyle(SetupButton(large: true))
+                    .buttonStyle(.labPill(.quiet, .medium))
             }
         }
         .padding(24)
         .frame(width: Self.width)
-        .background(Color(nsColor: .windowBackgroundColor))
-        .environment(\.colorScheme, .dark)
+        .background(LabColor.surface)
+        .labBase()
     }
 }
 

@@ -59,7 +59,8 @@ that is needed is rewritten here with a header comment naming the original.
 | Take control | none in Greenroom | new: `CGEvent.post` after Accessibility check | `HelperInput.swift`, `HelperInputRules.swift` (`InjectRules`, `ControlGate`) |
 | Device kind names | `App/WifiCam/WifiDeviceRules.swift`, `App/Stage/Camera2Rules.swift` | in place (`WifiCamWire` names `WifiDeviceKind`) | none |
 | Pairing | none (new) | `../pairing-ffi` for the maths (not part of the helper) | `HelperPairingCardRules.swift`, `HelperOverlay.swift`: the card that shows the code on the tester's screen (`pairing.show` / `pairing.hide`) |
-| Set-up window (permissions, pairing, ready) | none (new); `Lab/App/Shims/Brand.swift` for the colours | in place | `HelperSetupRules.swift` (also compiled into Greenroom Lab), `HelperSetupView.swift`, `HelperSetupCoordinator.swift`, `HelperSetupRender.swift` |
+| Set-up window (permissions, pairing, ready) | none (new) | new | `HelperSetupRules.swift` (also compiled into Greenroom Lab), `HelperSetupView.swift`, `HelperSetupCoordinator.swift`, `HelperSetupRender.swift` |
+| The look of every window and card | `Lab/App/Style` (tokens, Mona Sans and its licence, buttons, cards, fields, mark) | in place | `HelperKit.swift` |
 
 ## How it is laid out
 
@@ -71,22 +72,28 @@ Sources/Rules/                     pure: card, identify and calibration rules (H
 Sources/Media/                     H264Encoder (VideoToolbox), OpusEncoder (AVAudioConverter)
 Sources/Capture/                   ScreenCaptureKit, camera, microphone
 Sources/Web/, Sources/Activity/    the test Chrome, and activity.event (below)
-Sources/Platform/                  the tester cards (HelperCardViews glass card via App/UI/Glass.swift compiled in place, HelperCardPresenter, HelperCalibrationPainter, HelperCardRender), the protocols between controller and machine; RealPlatform, SyntheticPlatform, overlay, input, speaker
+Sources/Platform/                  the tester cards (HelperKit on Lab's kit; HelperCardViews, HelperCardPresenter, HelperCalibrationPainter, HelperCardRender), the protocols between controller and machine; RealPlatform, SyntheticPlatform, overlay, input, speaker
 Tests/                             209 XCTests
 ```
 
 Everything the controller needs from the machine is a protocol (`HelperPlatform.swift`); `SyntheticPlatform` implements all of it
 without a window server, which is what makes the rest testable.
 
+## Look
+
+The Lab app's own kit, compiled in place from `Lab/App/Style` (paths in `project.yml`), plus `Platform/HelperKit.swift` (brand row,
+the one check mark, the code boxes, the floating card). White and sand, Mona Sans (with its licence in the bundle's Resources), deep
+green pills, **light only**: every window and card sets aqua itself. A change to the kit changes the helper too; run `build.sh`.
+
 ## Tester cards (docs/specs/lab-ux.md, UX4)
 
-One panel holds everything (marks, the card, the calibration dim and dot), so the single capture exclusion covers all of it. Assets:
-`Resources/Assets.xcassets/LabIcon` (copy of `Lab/App/Assets.xcassets/AppIcon.appiconset/icon_64.png`). Esc during calibration is heard
-by the existing listen-only event tap. `GreenroomLabHelper --render-cards DIR` writes each card state to PNG over a sample desktop
-(faux glass; no window, no focus): `.context/lab-ux-renders/tester-*.png`.
+One panel holds everything (marks, the card, the calibration dim and dot), so the single capture exclusion covers all of it. The card
+is opaque white with a hairline and its own shadow, so it reads over any screen. Esc during calibration is heard by the existing
+listen-only event tap. `GreenroomLabHelper --render-cards DIR` writes each card state to PNG over a sample desktop, 1x and 2x, long
+names included (no window on screen, no focus).
 
-NOT tested: the real Liquid Glass look, the enter/leave/shake animations and Reduce Motion in a live panel, the capture exclusion of the
-card and dim, the Esc tap with Input Monitoring granted, multi-display placement.
+NOT tested: the enter/leave/shake animations and Reduce Motion in a live panel, the capture exclusion of the card and dim, the Esc tap
+with Input Monitoring granted, multi-display placement.
 
 ## Set-up window (docs/specs/lab-ux.md, "Setting up a tester Mac")
 
@@ -97,7 +104,7 @@ pairing code itself; otherwise the code is on the overlay card, which floats abo
 macOS does not tell a running process about some new grants (Screen Recording above all), so while the window is open a fresh child
 (`--permission-probe`) asks, and the helper restarts itself (`launchctl kickstart -k`, at most once in two minutes) when the child sees a
 grant it does not. A helper started by hand or by macOS's "Quit & Reopen" hands over to the LaunchAgent's job.
-`--render-cards DIR` also writes `tester-setup-*.png`.
+`--render-cards DIR` also writes `tester-setup-*.png`, `tester-ask-*.png` and `tester-drag-tile.png` (`-1x` for 1x).
 
 **Asking when something is missing** (0.1.5, `Rules/HelperPermissionAskRules.swift`, PROTOCOL.md 6.19): a session, take control or the
 host's `permissions.ask` raises macOS's prompt, or a one-permission card in a non-activating panel (`tester-ask-*.png`), also during

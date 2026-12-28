@@ -3,10 +3,9 @@
 //
 //  What is inside the set-up window: the three steps across the top (1 Allow, 2 Pair, 3 Ready) and the step's content.
 //  It only draws a `SetupSnapshot` and calls `SetupActions`, so `--render-cards` can draw every state off-screen
-//  (HelperSetupRender). Fonts, spacing and colour as DESIGN.md: system fonts, brand tokens from `Brand`, amber only for
-//  something that went wrong. Plain window background: glass is for floating controls, not for a page.
+//  (HelperSetupRender). The look is the Lab app's (Lab/App/Style, `HelperKit`): white and sand, Mona Sans, deep green
+//  pills, amber only for something that went wrong. Light only.
 //
-import AppKit
 import SwiftUI
 
 struct SetupSnapshot: Equatable {
@@ -32,18 +31,19 @@ struct SetupActions {
 }
 
 struct HelperSetupView: View {
-    static let width: CGFloat = 520
+    static let width: CGFloat = 560
 
     var snapshot: SetupSnapshot
     var actions = SetupActions()
     var clock: CardClock = .live
+    /// The off-screen render's: the name field open, as after "Edit".
+    var startsEditing = false
     @State private var editing = false
     @State private var draft = ""
 
     var body: some View {
         VStack(spacing: 0) {
-            steps.padding(.top, 18).padding(.bottom, 20)
-            Divider()
+            steps.padding(.top, 4)
             Group {
                 switch snapshot.step {
                 case .allow: allow
@@ -51,45 +51,56 @@ struct HelperSetupView: View {
                 case .ready: ready
                 }
             }
-            .padding(24)
+            .padding(.horizontal, 28).padding(.top, 18).padding(.bottom, 20)
         }
         .frame(width: Self.width)
-        .background(Color(nsColor: .windowBackgroundColor))
+        .background(LabColor.surface)
+        .labBase()
     }
 
     // MARK: Steps
 
+    /// The three steps as the Lab app's switcher: a sand track, the current one deep green.
     private var steps: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 14) {
+            LabBrandMark(height: 28)
+            switcher
+        }
+    }
+
+    private var switcher: some View {
+        HStack(spacing: 4) {
             ForEach(SetupStep.allCases, id: \.self) { step in
                 let done = step.rawValue < snapshot.step.rawValue || (step == .ready && snapshot.step == .ready)
                 let current = step == snapshot.step && !done
-                if step != .allow {
-                    Rectangle().fill(Color(nsColor: .separatorColor)).frame(width: 34, height: 1)
-                }
                 HStack(spacing: 7) {
-                    ZStack {
-                        Circle().fill(done || current ? Brand.buttonFill : Color.primary.opacity(0.08))
-                        if done { Image(systemName: "checkmark").font(.system(size: 10, weight: .bold)).foregroundStyle(.white) }
-                        else { Text("\(step.rawValue)").font(.system(size: 11, weight: .bold)).foregroundStyle(current ? Color.white : Color.secondary) }
+                    if done {
+                        HelperCheck(size: 18)
+                    } else {
+                        Text("\(step.rawValue)").font(.lab(.caption, .bold)).foregroundStyle(current ? LabColor.onAct : LabColor.muted)
                     }
-                    .frame(width: 20, height: 20)
-                    Text(step.title).font(.system(size: 12.5, weight: current ? .semibold : .regular))
-                        .foregroundStyle(current ? Color.primary : Color.secondary)
+                    Text(step.title).font(.lab(.small, .semibold))
+                        .foregroundStyle(current ? LabColor.onAct : done ? LabColor.ink : LabColor.muted)
                 }
+                .padding(.horizontal, 18)
+                .frame(height: 32)
+                .background(current ? LabColor.act : .clear, in: Capsule())
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("Step \(step.rawValue), \(step.title)\(done ? ", done" : current ? ", now" : "")")
             }
         }
+        .padding(4)
+        .background(LabColor.quiet, in: Capsule())
     }
 
     private func header(_ title: String, _ words: String) -> some View {
-        VStack(spacing: 6) {
-            Image("SetupIcon").resizable().interpolation(.high).frame(width: 56, height: 56).accessibilityHidden(true)
-            Text(title).font(.system(size: 19, weight: .bold)).tracking(-0.3).multilineTextAlignment(.center)
-                .accessibilityAddTraits(.isHeader)
-            Text(words).font(.system(size: 13)).foregroundStyle(.secondary).multilineTextAlignment(.center)
+        VStack(spacing: 8) {
+            Text(title).labHeading(.sheet).multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
+            Text(words).foregroundStyle(LabColor.muted).multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: 440)
         }
         .frame(maxWidth: .infinity)
     }
@@ -97,83 +108,86 @@ struct HelperSetupView: View {
     // MARK: 1 Allow
 
     private var allow: some View {
-        VStack(spacing: 16) {
+        VStack(spacing: 14) {
             header(SetupRules.allowTitle, SetupRules.allowWhy)
-            VStack(spacing: 0) {
-                ForEach(Array(SetupPermission.allCases.enumerated()), id: \.element) { index, permission in
-                    if index > 0 { Divider() }
-                    row(permission)
-                }
+            VStack(spacing: 6) {
+                ForEach(SetupPermission.allCases, id: \.self) { row($0) }
             }
-            .background(Color.secondary.opacity(0.06), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color(nsColor: .separatorColor), lineWidth: 1))
             allowFooter
         }
     }
 
     private func row(_ permission: SetupPermission) -> some View {
         let state = SetupRules.rowState(permission, snapshot.permissions, waiting: snapshot.waiting)
-        return VStack(alignment: .leading, spacing: 4) {
+        return VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 12) {
-                Image(systemName: permission.symbol).font(.system(size: 16)).foregroundStyle(.secondary).frame(width: 24)
+                Image(systemName: permission.symbol).labIcon(17).foregroundStyle(LabColor.act).frame(width: 26)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 1) {
-                    HStack(spacing: 6) {
-                        Text(permission.name).font(.system(size: 13, weight: .semibold))
-                        if !permission.required { Text("Optional").font(.system(size: 10.5)).foregroundStyle(.secondary) }
+                    HStack(spacing: 8) {
+                        Text(permission.name).font(.lab(.body, .semibold))
+                        if !permission.required { LabTagChip(text: "Optional", ink: LabColor.muted) }
                     }
-                    Text(permission.why).font(.system(size: 11.5)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    Text(permission.why).font(.lab(.caption)).foregroundStyle(LabColor.muted).fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 8)
                 switch state {
                 case .allowed:
-                    Label("Allowed", systemImage: "checkmark").font(.system(size: 12, weight: .semibold)).foregroundStyle(Brand.text)
+                    HStack(spacing: 7) {
+                        HelperCheck(size: 22)
+                        Text("Allowed").font(.lab(.small, .semibold)).foregroundStyle(LabColor.liveText)
+                    }
+                    .accessibilityElement(children: .combine)
                 case .needed:
-                    Button("Allow") { actions.allow(permission) }.buttonStyle(SetupButton())
+                    Button("Allow") { actions.allow(permission) }.buttonStyle(.labPill(.white, .small))
                         .accessibilityLabel("Allow \(permission.name)")
                 case .waiting:
-                    HStack(spacing: 6) {
+                    HStack(spacing: 7) {
                         SetupSpinner()
                         Text(permission.needsSwitch ? "Waiting for Settings\u{2026}" : "Waiting\u{2026}")
-                            .font(.system(size: 11.5)).foregroundStyle(.secondary)
+                            .font(.lab(.small)).foregroundStyle(LabColor.muted)
                     }
                 }
             }
             if state == .waiting, permission.needsSwitch {
-                HStack(spacing: 8) {
-                    Text(SetupRules.switchHint).font(.system(size: 11.5)).foregroundStyle(.primary).fixedSize(horizontal: false, vertical: true)
-                    Spacer(minLength: 4)
-                    Button("Open Settings") { actions.allow(permission) }.buttonStyle(SetupLink())
-                    if permission == .screen || permission == .inputMonitoring {
-                        Button(SetupRules.checkAgain) { actions.restart() }.buttonStyle(SetupLink())
-                            .help("Restarts Greenroom Lab. Use it if the switch is on and this row has not changed.")
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(SetupRules.switchHint).font(.lab(.small)).fixedSize(horizontal: false, vertical: true)
+                    HStack(spacing: 18) {
+                        Button { actions.allow(permission) } label: { Text("Open Settings").labLink() }
+                        if permission == .screen || permission == .inputMonitoring {
+                            Button { actions.restart() } label: { Text(SetupRules.checkAgain).labLink() }
+                                .help("Restarts Greenroom Lab. Use it if the switch is on and this row has not changed.")
+                        }
                     }
+                    .buttonStyle(.plain)
                 }
-                .padding(.leading, 36)
+                .padding(.leading, 38)
             }
         }
-        .padding(.horizontal, 12).padding(.vertical, 9)
+        .padding(.horizontal, 14).padding(.vertical, 8)
+        .labCard(corner: LabRadius.field)
         .accessibilityElement(children: .contain)
     }
 
     @ViewBuilder private var allowFooter: some View {
         let optionalOnly = SetupRules.requiredMissing(snapshot.permissions).isEmpty
-        VStack(spacing: 8) {
+        VStack(spacing: 10) {
             if snapshot.restarting {
-                HStack(spacing: 6) { SetupSpinner(); Text(SetupRules.restarting).font(.system(size: 12)).foregroundStyle(.secondary) }
+                HStack(spacing: 8) { SetupSpinner(); Text(SetupRules.restarting).font(.lab(.small)).foregroundStyle(LabColor.muted) }
+                    .frame(height: 44)
             } else {
                 HStack(spacing: 10) {
                     if optionalOnly {
-                        Button(SetupRules.skip, action: actions.skip).buttonStyle(SetupButton(large: true))
+                        Button(SetupRules.skip, action: actions.skip).buttonStyle(.labPill())
                     }
                     Button(snapshot.walking ? "Waiting for you\u{2026}" : SetupRules.allowAll, action: actions.allowAll)
-                        .buttonStyle(SetupButton(prominent: true, large: true))
+                        .buttonStyle(.labPill(snapshot.walking ? .quiet : .main))
                         .keyboardShortcut(.defaultAction)
                         .disabled(snapshot.walking)          // a moment of visible progress
                 }
             }
             Text(optionalOnly ? SetupRules.requiredDone : SetupRules.localNetworkHint)
-                .font(.system(size: 11)).foregroundStyle(.secondary)
+                .font(.lab(.caption)).foregroundStyle(LabColor.muted)
         }
     }
 
@@ -183,28 +197,35 @@ struct HelperSetupView: View {
         if let card = snapshot.pairing, card.phase != .closed {
             code(card)
         } else {
-            VStack(spacing: 16) {
+            VStack(spacing: 18) {
                 header(SetupRules.pairTitle, SetupRules.pairInstruction(deviceName: snapshot.deviceName))
                 PairIllustration(deviceName: snapshot.deviceName)
                 if snapshot.pairing?.phase == .closed {
-                    Label(SetupRules.expired, systemImage: "exclamationmark.triangle").font(.system(size: 12)).foregroundStyle(SetupColors.amberText)
-                        .fixedSize(horizontal: false, vertical: true)
+                    HStack(spacing: 8) {
+                        Image(systemName: "exclamationmark.triangle").labIcon(14)
+                        Text(SetupRules.expired).font(.lab(.small, .semibold)).fixedSize(horizontal: false, vertical: true)
+                    }
+                    .foregroundStyle(LabColor.amber)
                 }
                 nameField
-                HStack(spacing: 6) { SetupSpinner(); Text(SetupRules.waitingForObserver).font(.system(size: 12)).foregroundStyle(.secondary) }
+                HStack(spacing: 8) { SetupSpinner(); Text(SetupRules.waitingForObserver).font(.lab(.small)).foregroundStyle(LabColor.muted) }
             }
         }
     }
 
     private var nameField: some View {
-        HStack(spacing: 8) {
-            Text("This Mac appears as:").font(.system(size: 12.5)).foregroundStyle(.secondary)
-            if editing {
-                TextField("Name", text: $draft).textFieldStyle(.roundedBorder).frame(width: 200).onSubmit(save)
-                Button("Save", action: save).buttonStyle(SetupButton())
+        HStack(spacing: 10) {
+            Text("This Mac appears as:").font(.lab(.small)).foregroundStyle(LabColor.muted).fixedSize()
+            if editing || startsEditing {
+                TextField("Name", text: $draft).textFieldStyle(.lab(height: 34)).onSubmit(save)
+                    .frame(width: 220)
+                    .onAppear { if startsEditing { draft = snapshot.deviceName } }
+                Button("Save", action: save).buttonStyle(.labPill(.quiet, .small))
             } else {
-                Text(snapshot.deviceName).font(.system(size: 12.5, weight: .semibold)).lineLimit(1)
-                Button("Edit") { draft = snapshot.deviceName; editing = true }.buttonStyle(SetupLink())
+                Text(snapshot.deviceName).font(.lab(.small, .semibold)).lineLimit(2).truncationMode(.middle)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button { draft = snapshot.deviceName; editing = true } label: { Text("Edit").labLink() }
+                    .buttonStyle(.plain).fixedSize()
                     .accessibilityLabel("Edit this Mac's name")
             }
         }
@@ -216,28 +237,19 @@ struct HelperSetupView: View {
     }
 
     private func code(_ card: PairingCard) -> some View {
-        let groups = PairingCardRules.codeGroups(card.code)
-        return VStack(spacing: 14) {
+        VStack(spacing: 18) {
             header(card.phase == .paired ? PairingCardRules.pairedLine(hostName: card.hostName) : SetupRules.codeTitle,
                    card.phase == .paired ? "One moment\u{2026}" : "\(card.hostName.isEmpty ? "Your observer" : card.hostName) asked to pair with this Mac.")
             if card.phase == .paired {
-                Image(systemName: "checkmark.circle.fill").font(.system(size: 56)).foregroundStyle(Brand.text).accessibilityLabel("Paired")
-                    .frame(height: 96)
+                HelperCheck().frame(height: 88).accessibilityElement().accessibilityLabel("Paired")
             } else {
-                HStack(spacing: PairingCardRules.groupGap) {
-                    Text(groups.0)
-                    if let second = groups.1 { Text(second) }
-                }
-                .font(.system(size: 64, weight: .semibold, design: .monospaced)).tracking(4)
-                .frame(maxWidth: .infinity).frame(height: 96)
-                .background(Color.secondary.opacity(0.06), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("Pairing code \(card.code.map(String.init).joined(separator: " "))")
+                HelperCodeBoxes(code: card.code, box: CGSize(width: 66, height: 88))
                 if let tries = card.triesLeft {
-                    Text(PairingCardRules.wrongCodeLine(triesLeft: tries)).font(.system(size: 12.5)).foregroundStyle(SetupColors.amberText)
+                    Text(PairingCardRules.wrongCodeLine(triesLeft: tries)).font(.lab(.small, .semibold)).foregroundStyle(LabColor.amber)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 countdown(card)
-                Text(PairingCardRules.hint).font(.system(size: 12)).foregroundStyle(.secondary)
+                Text(PairingCardRules.hint).font(.lab(.caption)).foregroundStyle(LabColor.muted)
             }
         }
     }
@@ -251,71 +263,22 @@ struct HelperSetupView: View {
 
     private func expires(_ card: PairingCard, _ now: Date) -> some View {
         Text("Expires in \(PairingCardRules.countdown(secondsLeft: PairingCardRules.secondsLeft(expiresAt: card.expiresAt, now: now)))")
-            .font(.system(size: 12).monospacedDigit()).foregroundStyle(.secondary)
+            .font(.lab(.small)).monospacedDigit().foregroundStyle(LabColor.muted)
     }
 
     // MARK: 3 Ready
 
     private var ready: some View {
-        VStack(spacing: 14) {
+        VStack(spacing: 20) {
             header(SetupRules.readyTitle, SetupRules.readyBody)
-            Image(systemName: "checkmark.circle.fill").font(.system(size: 52)).foregroundStyle(Brand.text).accessibilityHidden(true)
-                .padding(.vertical, 6)
+            HelperCheck().padding(.vertical, 6)
         }
-    }
-}
-
-enum SetupColors {
-    /// `--net-text` on light, `--net` lifted on dark (DESIGN.md: amber text under 14 pt).
-    static let amberText = Color(nsColor: NSColor(name: nil) { appearance in
-        appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            ? NSColor(srgbRed: 0xF0 / 255, green: 0xB2 / 255, blue: 0x4A / 255, alpha: 1)
-            : NSColor(srgbRed: 0x96 / 255, green: 0x60 / 255, blue: 0x0A / 255, alpha: 1)
-    })
-}
-
-/// The window's buttons. Drawn here so the primary one stays green when the window is behind System Settings.
-struct SetupButton: ButtonStyle {
-    var prominent = false
-    var large = false
-    @Environment(\.isEnabled) private var isEnabled
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.system(size: large ? 13 : 12, weight: .semibold))
-            .foregroundStyle(prominent ? Color.white : Color.primary)
-            .padding(.horizontal, large ? 22 : 12).padding(.vertical, large ? 8 : 4)
-            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(prominent ? Brand.buttonFill : Color.primary.opacity(0.09)))
-            .opacity(isEnabled ? (configuration.isPressed ? 0.75 : 1) : 0.55)
-            .contentShape(Rectangle())
-    }
-}
-
-struct SetupLink: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label.font(.system(size: 11.5, weight: .semibold)).foregroundStyle(Brand.link)
-            .opacity(configuration.isPressed ? 0.6 : 1).contentShape(Rectangle()).fixedSize()
-    }
-}
-
-/// A still arc: an AppKit progress view draws nothing in the off-screen render, and waiting here is the person's turn.
-struct SetupSpinner: View {
-    @State private var turning = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    var body: some View {
-        Circle().trim(from: 0.1, to: 0.8).stroke(Color.secondary, style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
-            .frame(width: 11, height: 11)
-            .rotationEffect(.degrees(turning ? 360 : 0))
-            .animation(reduceMotion ? nil : .linear(duration: 0.9).repeatForever(autoreverses: false), value: turning)
-            .onAppear { turning = true }
-            .accessibilityHidden(true)
     }
 }
 
 /// One permission, when something in a test needs it and it is missing (`HelperSetupCoordinator`'s card panel).
 struct PermissionCardView: View {
-    static let width: CGFloat = 380
+    static let width: CGFloat = 420
 
     var permission: SetupPermission
     var restarting = false
@@ -326,36 +289,40 @@ struct PermissionCardView: View {
 
     var body: some View {
         VStack(spacing: 16) {
+            LabBrandMark(height: 36)          // the window's title and the heading already say the name
             VStack(spacing: 8) {
-                Image("SetupIcon").resizable().interpolation(.high).frame(width: 56, height: 56).accessibilityHidden(true)
-                Text(PermissionAskRules.cardTitle(permission)).font(.system(size: 15, weight: .bold)).multilineTextAlignment(.center)
+                Text(PermissionAskRules.cardTitle(permission)).labHeading(.sheet).multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
-                Text(PermissionAskRules.cardWhy(permission)).font(.system(size: 13)).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                Text(PermissionAskRules.cardWhy(permission)).foregroundStyle(LabColor.muted).multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
             }
             if done {
-                Label(PermissionAskRules.done, systemImage: "checkmark.circle.fill").font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Brand.green)
+                VStack(spacing: 8) {
+                    HelperCheck(size: 48)
+                    Text(PermissionAskRules.done).font(.lab(.body, .semibold)).foregroundStyle(LabColor.liveText)
+                }
+                .accessibilityElement(children: .combine)
             } else if restarting {
-                HStack(spacing: 8) { SetupSpinner(); Text(SetupRules.restarting).font(.system(size: 12)).foregroundStyle(.secondary) }
+                HStack(spacing: 8) { SetupSpinner(); Text(SetupRules.restarting).font(.lab(.small)).foregroundStyle(LabColor.muted) }
             } else {
-                Text(SetupRules.switchHint).font(.system(size: 12)).multilineTextAlignment(.center)
+                Text(SetupRules.switchHint).font(.lab(.small)).multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
-                    .padding(12).frame(maxWidth: .infinity)
-                    .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                HStack(spacing: 12) {
-                    Button(PermissionAskRules.notNow, action: later).buttonStyle(SetupButton(large: true))
-                    Button(PermissionAskRules.openSettings, action: open).buttonStyle(SetupButton(prominent: true, large: true))
+                    .padding(14).frame(maxWidth: .infinity)
+                    .labCard(corner: LabRadius.field)
+                HStack(spacing: 10) {
+                    Button(PermissionAskRules.notNow, action: later).buttonStyle(.labPill())
+                    Button(PermissionAskRules.openSettings, action: open).buttonStyle(.labPill(.main))
                 }
                 if permission == .screen || permission == .inputMonitoring {
-                    Button(SetupRules.checkAgain, action: restart).buttonStyle(SetupLink())
+                    Button(action: restart) { Text(SetupRules.checkAgain).labLink() }.buttonStyle(.plain)
                         .help("Restarts Greenroom Lab. Use it if the switch is on and this is still here.")
                 }
             }
         }
-        .padding(24)
+        .padding(28)
         .frame(width: Self.width)
-        .background(Color(nsColor: .windowBackgroundColor))
+        .background(LabColor.surface)
+        .labBase()
     }
 }
 
@@ -364,23 +331,24 @@ private struct PairIllustration: View {
     let deviceName: String
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(SetupRules.observerMac).font(.system(size: 10.5, weight: .semibold)).foregroundStyle(.secondary)
-            Text("Add a machine").font(.system(size: 13, weight: .bold))
+        VStack(alignment: .leading, spacing: 10) {
+            Text(SetupRules.observerMac).font(.lab(.caption, .semibold)).foregroundStyle(LabColor.muted)
+            Text("Add a machine").font(.lab(.heading, .semibold))
             HStack(spacing: 10) {
-                Image(systemName: "laptopcomputer").foregroundStyle(.secondary)
-                Text(deviceName).font(.system(size: 12, weight: .semibold)).lineLimit(1)
+                Image(systemName: "laptopcomputer").labIcon(15).foregroundStyle(LabColor.muted)
+                Text(deviceName).font(.lab(.small, .semibold)).lineLimit(3)
+                    .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 8)
-                Text("Pair").font(.system(size: 11.5, weight: .semibold)).foregroundStyle(.white)
-                    .padding(.horizontal, 14).padding(.vertical, 4)
-                    .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Brand.buttonFill))
+                Text("Pair").font(.lab(.caption, .semibold)).foregroundStyle(LabColor.onAct)
+                    .padding(.horizontal, 14).frame(height: 28)
+                    .background(LabColor.act, in: Capsule())
             }
-            .padding(.horizontal, 10).padding(.vertical, 8)
-            .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .padding(.leading, 14).padding(.trailing, 8).padding(.vertical, 8)
+            .background(LabColor.surface, in: RoundedRectangle(cornerRadius: LabRadius.note, style: .continuous))
         }
-        .padding(12)
-        .frame(width: 320, alignment: .leading)
-        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color(nsColor: .separatorColor), lineWidth: 1))
+        .padding(16)
+        .frame(width: 400, alignment: .leading)
+        .labCard()
         .accessibilityHidden(true)
     }
 }

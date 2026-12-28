@@ -2,26 +2,24 @@
 //  HelperCardRules.swift
 //
 //  The one card every tester-screen message uses (docs/specs/lab-ux.md "On the tester's screen"): pairing, the gaze
-//  calibration's intro and done cards, and Identify. The pure parts live here: the metrics (14 pt radius, 32 pt padding,
-//  420 pt at most, centred on the main display), the motion (200 ms fade in from 98 %, 150 ms fade out, Reduce Motion:
+//  calibration's intro and done cards, and Identify. The pure parts live here: the metrics (32 pt radius, 32 pt padding,
+//  480 pt at most, centred on the main display), the motion (200 ms fade in from 98 %, 150 ms fade out, Reduce Motion:
 //  fades only), the colours of the card, and the model of what a card says. `HelperCardViews` draws it (SwiftUI),
 //  `HelperCardPresenter` puts it on the overlay panel (Glass, AppKit), the controller decides which one is up.
 //
-//  Colours: the card is always dark glass with light text, as the approved mockup shows; a card that follows the system
-//  appearance would turn dark-on-dark over a dark wallpaper. The helper is a separate target without the app's `Brand`, so
-//  the DESIGN.md values it needs are written here with their token names: lime `#78C000` (`--accent-lime`, a FILL, never
-//  text), deep green `#00401C` (`--brand-deep`), amber `#F0B24A` (`--net-text` on dark), white text.
+//  The card is opaque white in the Lab app's look (Lab/App/Style, `HelperKit`), whatever the system appearance, so it
+//  reads over any screen.
 //
 import CoreGraphics
 import Foundation
 
 enum CardRules {
-    /// DESIGN.md radius `lg`.
-    static let cornerRadius: CGFloat = 14
+    /// `LabRadius.panel`.
+    static let cornerRadius: CGFloat = 32
     static let padding: CGFloat = 32
-    static let maxWidth: CGFloat = 420
-    /// The Greenroom Lab icon in the brand row.
-    static let iconSize: CGFloat = 20
+    static let maxWidth: CGFloat = 480
+    /// The height of the Greenroom mark in the brand row.
+    static let iconSize: CGFloat = 22
     static let brandName = "Greenroom Lab"
     /// Never closer than this to the display's edge.
     static let displayMargin: CGFloat = 24
@@ -31,14 +29,6 @@ enum CardRules {
     /// Centred on the display, top-left origin.
     static func frame(display: CGSize, size: CGSize) -> CGRect {
         CGRect(x: ((display.width - size.width) / 2).rounded(), y: ((display.height - size.height) / 2).rounded(), width: size.width, height: size.height)
-    }
-
-    /// Colours as 0xRRGGBB (alpha separate). Card text is white on dark glass.
-    enum Palette {
-        static let lime = 0x78C000, deep = 0x00401C, amber = 0xF0B24A, white = 0xFFFFFF
-        static let secondaryAlpha = 0.8, ringTrackAlpha = 0.18
-        /// A dark wash inside the glass, so white words stay readable over a white window behind.
-        static let scrimAlpha = 0.42
     }
 
     enum Motion {

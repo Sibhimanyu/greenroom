@@ -25,12 +25,15 @@ enum CalibrationPainter {
             colour(D.white).setFill(); circle(GazeRules.centreDiameter(progress: dot.progress) / 2).fill()
         }
         if let dot = scene.dot {
-            let style = NSMutableParagraphStyle()
-            style.alignment = .center
+            // The "4 of 9" line: ink on a white pill, so it reads on the dim over any screen.
             let text = NSAttributedString(string: GazeRules.counterLine(index: dot.index, total: dot.total, canSkip: scene.canSkip, leadIn: dot.leadIn), attributes: [
-                .font: NSFont.systemFont(ofSize: 15, weight: .medium), .foregroundColor: colour(CardRules.Palette.white, alpha: CardRules.Palette.secondaryAlpha), .paragraphStyle: style,
+                .font: LabFont.named(LabTextSize.body.rawValue, weight: LabFont.value(.semibold)), .foregroundColor: NSColor(LabColor.ink),
             ])
-            text.draw(in: NSRect(x: 0, y: size.height - 40, width: size.width, height: 22))
+            let words = text.size()
+            let pill = NSRect(x: ((size.width - words.width) / 2 - 18).rounded(), y: size.height - 58, width: (words.width + 36).rounded(.up), height: 38)
+            NSColor(LabColor.surface).setFill()
+            NSBezierPath(roundedRect: pill, xRadius: pill.height / 2, yRadius: pill.height / 2).fill()
+            text.draw(at: CGPoint(x: pill.minX + 18, y: pill.minY + ((pill.height - words.height) / 2).rounded()))
         }
     }
 }

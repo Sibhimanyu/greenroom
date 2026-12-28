@@ -6,7 +6,7 @@
 //  closed). These are the pure parts: the words, how the code is grouped, the countdown and its ring, and how each update
 //  changes the card. `HelperCardViews` draws it on the shared card (HelperCardRules).
 //
-//  The code is the hero, read aloud from a chair: mono, 72 pt semibold, 3 + 3 digits with a wide gap, primary colour. Never coloured, never dots.
+//  The code is the hero, read aloud from a chair: 52 pt semibold, a box a digit, 3 + 3 with a wide gap, ink. Never coloured, never dots.
 //
 import CoreGraphics
 import Foundation
@@ -32,9 +32,9 @@ enum PairingCardRules {
     /// How long "Paired with ..." and "Pairing closed" stay before the card leaves (long enough to read both lines).
     static let pairedLinger: TimeInterval = 2
     static let closedLinger: TimeInterval = 3
-    static let codeFontSize: CGFloat = 72
+    static let codeFontSize: CGFloat = 52
     /// The gap between the two groups of three.
-    static let groupGap: CGFloat = 28
+    static let groupGap: CGFloat = 24
 
     /// The host's name as shown: control characters out, trimmed, at most 60 characters.
     static func cleanHostName(_ raw: String) -> String { CardRules.clean(raw, limit: maxHostNameLength) }

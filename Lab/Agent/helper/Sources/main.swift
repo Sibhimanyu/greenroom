@@ -115,6 +115,7 @@ if options.selftest {
     let app = NSApplication.shared
     app.setActivationPolicy(.accessory)
     let platform = RealPlatform()
+    platform.webBrowser.sweep()     // a test Chrome and profile an earlier run left behind
     let runner = HelperRunner(options: options, platform: platform)
     runner.start()
     platform.permissionSetup.start()

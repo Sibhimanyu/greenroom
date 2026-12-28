@@ -37,6 +37,13 @@ final class HelperInputLogger: InputLogging {
         escapeLock.lock(); escapeHandler = handler; escapeLock.unlock()
     }
 
+    private let inputLock = NSLock()
+    private var inputHandler: ((Double) -> Void)?
+
+    func watchInput(_ handler: ((Double) -> Void)?) {
+        inputLock.lock(); inputHandler = handler; inputLock.unlock()
+    }
+
     /// Input Monitoring granted?
     static var isAllowed: Bool { CGPreflightListenEventAccess() }
 
@@ -79,6 +86,8 @@ final class HelperInputLogger: InputLogging {
         }
         guard let onEvent else { return }
         let now = CMClockGetTime(CMClockGetHostTimeClock()).seconds
+        inputLock.lock(); let seen = inputHandler; inputLock.unlock()
+        seen?(now)
         let at = HelperInputRules.unitPoint(global: event.location, display: display)
         let modifiers = HelperKeys.modifiers(from: event.flags)
         switch type {

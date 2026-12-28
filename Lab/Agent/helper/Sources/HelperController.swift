@@ -14,6 +14,7 @@
 //   * volume, brightness and Bluetooth need no session: `device.levels` after `service.hello` and on every change (polled once a
 //     second), and `forward` carries `device.set_volume` / `device.set_brightness` /
 //     `device.set_bluetooth`;
+//   * `web.launch` / `web.quit` open and end the test Chrome (6.23); a session also reports `activity.event` (6.24);
 //   * `pairing.show|update|hide` and `identify` put the one card on the tester's screen (it needs no session);
 //   * `capture.stop`, or the link closing, stops everything and ends control.
 //
@@ -112,6 +113,7 @@ final class HelperController {
         var soundOpus: OpusEncoder?
         var soundAnnounced = false
         var logger: InputLogging?
+        var activity: ActivityRecorder?
         /// Devices that reported `denied`; started again when the permission arrives.
         var refused: Set<String> = []
         /// The input tap is running, so Esc can be heard (and skips a calibration).
@@ -163,7 +165,7 @@ final class HelperController {
     }
 
     /// The socket closed: nobody is listening, so nothing keeps running.
-    func linkClosed() { q.sync { self.stopControls(); self.stopLevels(); self.stopEverything(announce: false); self.hidePairing(); self.clearTransient() } }
+    func linkClosed() { q.sync { self.platform.web.quit(testID: nil, wait: true); self.stopControls(); self.stopLevels(); self.stopEverything(announce: false); self.hidePairing(); self.clearTransient() } }
 
     // MARK: Messages (controller queue)
 
@@ -183,6 +185,7 @@ final class HelperController {
             // The end of a preview is not the end of a session: what was set up for a test stays.
             let wasSession = hasSession
             stopEverything(announce: true)
+            quitWeb(nil)
             if wasSession {
                 releaseKeepAwake()
                 if platform.selectedDisplayID != nil { selectDisplay(nil) }
@@ -203,6 +206,10 @@ final class HelperController {
             platform.setup.setDevice(name: name, paired: paired)
         case let .permissionResetDone(permission, ok):
             if let permission = SetupPermission(wireName: permission) { platform.setup.permissionResetDone(permission, ok: ok) }
+        case let .webLaunch(testID):
+            launchWeb(testID)
+        case let .webQuit(testID):
+            quitWeb(testID)
         case .setupShow:
             if !hasSession { platform.setup.show() }     // never during a session
         case .pairingHide:
@@ -294,6 +301,24 @@ final class HelperController {
         _ = send(.text(HelperJSON.encode(FromHelper.captureState(device: device, status: status, detail: detail))), false)
     }
 
+    // MARK: A website under test (PROTOCOL.md 6.23)
+
+    private func launchWeb(_ testID: String) {
+        platform.web.launch(testID: testID, done: { [weak self] result in
+            self?.q.async {
+                switch result {
+                case .success(let l): self?.sendText(.webLaunched(testID: testID, port: l.port, pid: l.pid, version: l.version))
+                case .failure(let f): self?.sendText(.webFailed(testID: testID, reason: f.reason))
+                }
+            }
+        }, exited: { [weak self] in
+            self?.q.async { self?.sendText(.webExited(testID: testID)) }
+        })
+    }
+
+    /// Not waited for: quitting takes as long as Chrome does.
+    private func quitWeb(_ testID: String?) { platform.web.quit(testID: testID, wait: false) }
+
     // MARK: Capture
 
     private func startCapture(id: String, screen: Bool, camera: Bool, mic: Bool, fps: Int?, maxDimension: Int?, agentClockUS: UInt64, preview: Bool, sound: Bool, resumeAfterUserStop: Bool) {
@@ -329,7 +354,9 @@ final class HelperController {
             else { report("mic", .unavailable, "This device cannot capture its microphone.") }
         }
         if sound && !preview { startSound(in: s) }
+        if !preview { s.activity = makeActivity(in: s) }
         if caps.inputLog && !preview { startInputLog(in: s) }
+        s.activity?.start(watchIdle: s.escapeWorks)     // the input tap is running
         startIdleTimer()
     }
 
@@ -458,9 +485,12 @@ final class HelperController {
     private func startInputLog(in s: Session) {
         let logger = platform.makeInputLogger()
         s.logger = logger
+        let activity = s.activity
+        logger.watchInput { activity?.input(at: $0) }
         let started = logger.start(display: platform.displayFrame) { [weak self] input in
             self?.q.async {
                 guard let self, self.session === s else { return }
+                if input.kind == .click, let x = input.x, let y = input.y { s.activity?.click(x: x, y: y, hostSeconds: input.hostSeconds) }
                 let t = s.clock.agentMicros(hostSeconds: input.hostSeconds)
                 self.sendText(.relay(.inputEvent(t: t, kind: input.kind, x: input.x, y: input.y, button: input.button, key: input.key, down: input.down, modifiers: input.modifiers)))
             }
@@ -468,6 +498,17 @@ final class HelperController {
         s.escapeWorks = started
         if !started { s.refused.insert("input") }
         report("input", started ? .running : .denied, started ? nil : "Input Monitoring is off for Greenroom Lab Helper (System Settings \u{2192} Privacy & Security \u{2192} Input Monitoring).")
+    }
+
+    private func makeActivity(in s: Session) -> ActivityRecorder {
+        let platform = platform
+        return ActivityRecorder(probe: platform.makeActivityProbe(), display: { platform.displayFrame }, webPID: { platform.web.pid },
+                                stamp: { s.clock.agentMicros(hostSeconds: $0) }, now: { CMClockGetTime(CMClockGetHostTimeClock()).seconds }) { [weak self, weak s] event in
+            self?.q.async {
+                guard let self, let s, self.session === s else { return }
+                self.sendText(.relay(.activity(event)))
+            }
+        }
     }
 
     /// Screens go quiet when nothing changes; a new viewer (or a key frame request) still needs a picture, and a
@@ -498,6 +539,7 @@ final class HelperController {
         endGaze(.cut)
         finishDone()
         if let s = session {
+            s.activity?.stop(); s.activity = nil
             for work in s.pending.values { work.cancel() }
             s.pending = [:]
             for (stream, pipe) in s.pictures {

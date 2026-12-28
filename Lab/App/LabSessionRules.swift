@@ -42,6 +42,8 @@ struct LabSessionFile: Codable, Equatable {
     var options: LabSessionOptions? = nil
     /// Per take name ("Take 1"); nil when everything is shown.
     var takeViews: [String: LabTakeView]? = nil
+    /// The salt of a website test's hashed query values (PROTOCOL.md 6.23); nil when none was opened.
+    var webSalt: String? = nil
 
     func view(take: String) -> LabTakeView { takeViews?[take] ?? LabTakeView() }
 

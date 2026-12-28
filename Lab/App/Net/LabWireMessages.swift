@@ -51,6 +51,10 @@ enum LabAgentMessage: Equatable {
     case notice(kind: String, detail: String, offSeconds: Int?)
     /// `device.network` (6.22).
     case network(LabNetworkReport)
+    /// `web.state`, `web.event` (6.23) and `activity.event` (6.24). Their times are the agent's clock, microseconds.
+    case webState(testID: String, state: String, reason: String?)
+    case webEvent(testID: String, event: LabWebEvent)
+    case activity(LabActivityEvent)
     case unknown(type: String)
 
     static func parse(_ text: String) -> LabAgentMessage? {
@@ -105,6 +109,15 @@ enum LabAgentMessage: Equatable {
         case "device.info":
             guard let info = try? JSONDecoder().decode(LabDeviceInfo.self, from: Data(text.utf8)) else { return nil }
             return .deviceInfo(info)
+        case "web.state":
+            guard let id = str("test_id"), let state = str("state") else { return nil }
+            return .webState(testID: id, state: state, reason: str("reason"))
+        case "web.event":
+            guard let id = str("test_id"), let e = obj["e"] as? [String: Any], let event = LabWebDecode.web(e) else { return nil }
+            return .webEvent(testID: id, event: event)
+        case "activity.event":
+            guard let event = LabWebDecode.activity(obj) else { return nil }
+            return .activity(event)
         default: return .unknown(type: type)
         }
     }
@@ -172,6 +185,13 @@ enum LabWire {
     }
 
     static func sessionStop(id: String) -> String { json(["type": "session.stop", "session_id": id]) }
+
+    /// Only for an agent that lists `web` (6.23).
+    static func webOpen(testID: String, url: String, salt: String) -> String {
+        json(["type": "web.open", "test_id": testID, "url": url, "salt": salt])
+    }
+
+    static func webClose(testID: String) -> String { json(["type": "web.close", "test_id": testID]) }
 
     /// A `HostMessage` (marks, talk, take control) as text.
     static func host(_ message: HostMessage) -> String { HelperJSON.encode(message) }

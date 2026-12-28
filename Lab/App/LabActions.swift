@@ -14,6 +14,7 @@ final class LabActions: ObservableObject {
     enum Sheet: Identifiable, Equatable {
         case openApp(String), openURL(String), typeText(String), prepare([String])
         case switchNetwork(String, ssid: String)
+        case website([String], close: Bool)
         var id: String {
             switch self {
             case .openApp(let id): return "app-" + id
@@ -21,6 +22,7 @@ final class LabActions: ObservableObject {
             case .typeText(let id): return "type-" + id
             case .prepare(let ids): return "prepare-" + ids.joined()
             case .switchNetwork(let id, let ssid): return "switch-" + id + ssid
+            case .website(let ids, let close): return "web-\(close)-" + ids.joined()
             }
         }
     }

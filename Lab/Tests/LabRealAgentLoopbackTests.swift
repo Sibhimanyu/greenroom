@@ -26,6 +26,8 @@ private final class RecordingSink: LabMediaSink, @unchecked Sendable {
 
     func labPicture(_ picture: LabPicture, track: LabVideoTrack, device: String) { lock.lock(); pictures[track, default: []].append(picture); lock.unlock() }
     func labAudio(_ block: LabAudioBlock, device: String) { lock.lock(); audio.append(block); lock.unlock() }
+    private(set) var web: [LabWebMessage] = []
+    func labWeb(_ message: LabWebMessage, device: String) { lock.lock(); web.append(message); lock.unlock() }
     private(set) var sound: [LabSoundBlock] = []
     func labSound(_ block: LabSoundBlock, device: String) { lock.lock(); sound.append(block); lock.unlock() }
     func labInput(_ event: LabInputEvent, device: String) { lock.lock(); inputs.append(event); lock.unlock() }
@@ -275,6 +277,15 @@ final class LabRealAgentLoopbackTests: XCTestCase {
         await waitUntil(20, "the full session") { sink.read { $0.signals.contains(.streaming(preview: false)) } }
         await waitUntil(20, "the streams") { agent.readyStreams().isSuperset(of: ["mic", "sound", "talk"]) }
         await waitUntil(20, "the tester's microphone") { sink.read { $0.audio.reduce(0) { $0 + $1.samples.count } >= 9_600 } }
+
+        // An agent that does not list `web` is never sent `web.open`: the host says why instead.
+        if !agent.status().capabilities.names.contains(LabWebCapability.web) {
+            agent.send(.webOpen(testID: "w1", url: "https://example.com/", salt: "s"))
+            await waitUntil(5, "the refusal") {
+                sink.read { $0.web.contains { if case .state("w1", "failed", let why) = $0 { return why?.contains("needs an update") == true }; return false } }
+            }
+            XCTAssertFalse(sink.read { $0.web.contains { if case .ready = $0 { return true }; return false } })
+        }
 
         // What arrived goes into the playback path (the mix is turned down: the selftest tone is not for this room).
         let router = LabMediaRouter()

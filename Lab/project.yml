@@ -258,6 +258,13 @@ targets:
       - path: App/LabPlayerComposition.swift
       - path: App/LabPlayerModel.swift
       - path: App/LabPointerRules.swift
+      # Website tests (R52)
+      - path: App/LabWebTypes.swift
+      - path: App/LabWebRules.swift
+      - path: App/LabWebLog.swift
+      - path: App/LabWebSession.swift
+      - path: App/LabWebCheck.swift
+      - path: App/LabCrashRecovery.swift
       - path: App/LabObserverPointerRules.swift
       - path: App/LabObserverPointer.swift
       - path: App/LabHeatmapRules.swift

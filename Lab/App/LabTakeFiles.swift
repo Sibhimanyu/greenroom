@@ -14,6 +14,8 @@
 //    Take 1.transcript.json                                        what was said, with times (LabTranscriptQueue)
 //    Take 1.<Device>.events.json                                   clicks and keys (RecordingEvents)
 //    Take 1.<Device>.pointer.jsonl -> .pointer.json                pointer positions at 10 Hz and clicks with their button (R42)
+//    Take 1.<Device>.web.jsonl -> .web.json                        the website under test (R52)
+//    Take 1.<Device>.activity.jsonl -> .activity.json              the app in front and native clicks (R52)
 //    Take 1.<Device>.gaze.json                                     estimated gaze, found after the take (R44, experimental)
 //    Take 1.<Device>.screens.json                                  which screen was up when, found after the take (R51)
 //    notes.jsonl, take-in-progress.json                            session level
@@ -48,6 +50,16 @@ enum LabTakeFiles {
     /// take runs the same data is appended to `.pointer.jsonl`; stop (or crash recovery) turns it into the final file.
     static func pointerURL(device folderName: String, for take: URL, live: Bool = false) -> URL {
         take.deletingPathExtension().appendingPathExtension(folderName).appendingPathExtension(live ? "pointer.jsonl" : "pointer.json")
+    }
+
+    /// `Take 1.<Device>.web.json`: the website test (`LabWebFile`, R52). Live as `.web.jsonl`, like the pointer log.
+    static func webURL(device folderName: String, for take: URL, live: Bool = false) -> URL {
+        take.deletingPathExtension().appendingPathExtension(folderName).appendingPathExtension(live ? "web.jsonl" : "web.json")
+    }
+
+    /// `Take 1.<Device>.activity.json`: the app in front and native clicks (`LabActivityFile`).
+    static func activityURL(device folderName: String, for take: URL, live: Bool = false) -> URL {
+        take.deletingPathExtension().appendingPathExtension(folderName).appendingPathExtension(live ? "activity.jsonl" : "activity.json")
     }
 
     /// `Take 1.<Device>.gaze.json`: the estimated gaze (experimental) and how well the calibration fit.
@@ -140,11 +152,16 @@ enum LabTakeRules {
     /// Devices whose pointer file was left as `Take N.<Device>.pointer.jsonl` with no final `.pointer.json` beside it (a take that
     /// never closed): the names to finish. `names` are the session folder's file names.
     static func pointerDevicesToFinish(takeName: String, inFolderNames names: [String]) -> [String] {
-        let prefix = "\(takeName)."
+        devicesToFinish("pointer", takeName: takeName, inFolderNames: names)
+    }
+
+    /// The same for any `<kind>.jsonl` (`web`, `activity`).
+    static func devicesToFinish(_ kind: String, takeName: String, inFolderNames names: [String]) -> [String] {
+        let prefix = "\(takeName).", live = ".\(kind).jsonl"
         var out: [String] = []
-        for name in names where name.hasPrefix(prefix) && name.hasSuffix(".pointer.jsonl") {
-            let device = String(name.dropFirst(prefix.count).dropLast(".pointer.jsonl".count))
-            if !device.isEmpty, !names.contains("\(prefix)\(device).pointer.json") { out.append(device) }
+        for name in names where name.hasPrefix(prefix) && name.hasSuffix(live) {
+            let device = String(name.dropFirst(prefix.count).dropLast(live.count))
+            if !device.isEmpty, !names.contains("\(prefix)\(device).\(kind).json") { out.append(device) }
         }
         return out.sorted()
     }

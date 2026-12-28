@@ -39,6 +39,8 @@ struct LabRecoveryFacts: Equatable {
     var voicesList = false
     /// Devices (names in file names) with a `.pointer.jsonl` and no final `.pointer.json`.
     var pointerToFinish: [String] = []
+    var webToFinish: [String] = []
+    var activityToFinish: [String] = []
 }
 
 enum LabRecoveryStep: Equatable {
@@ -46,6 +48,8 @@ enum LabRecoveryStep: Equatable {
     case rebuildLayers(device: String)
     case rebuildVoices
     case finishPointer(device: String)
+    case finishWeb(device: String)
+    case finishActivity(device: String)
 }
 
 enum LabRecoveryRules {
@@ -55,7 +59,7 @@ enum LabRecoveryRules {
             || (f.eventsLines && !f.eventsFinal)
             || !f.deviceLayersToRebuild.isEmpty
             || (f.voiceFiles && !f.voicesList)
-            || !f.pointerToFinish.isEmpty
+            || !f.pointerToFinish.isEmpty || !f.webToFinish.isEmpty || !f.activityToFinish.isEmpty
     }
 
     static func steps(_ f: LabRecoveryFacts) -> [LabRecoveryStep] {
@@ -65,6 +69,8 @@ enum LabRecoveryRules {
         for d in f.deviceLayersToRebuild { out.append(.rebuildLayers(device: d)) }
         if f.voiceFiles, !f.voicesList { out.append(.rebuildVoices) }
         for d in f.pointerToFinish { out.append(.finishPointer(device: d)) }
+        for d in f.webToFinish { out.append(.finishWeb(device: d)) }
+        for d in f.activityToFinish { out.append(.finishActivity(device: d)) }
         return out
     }
 }

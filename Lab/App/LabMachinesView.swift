@@ -90,6 +90,8 @@ struct LabMachinesView: View {
                 actions.show(LabToast(text: LabNetworkRules.switching(machine: actions.name(id), ssid: ssid), failed: false))
                 hub.requestNetwork(.switchTo(ssid), on: id)
             })
+        case let .website(ids, close):
+            LabWebSheet(web: fleet.web, fleet: fleet, ids: ids, closing: close, done: done)
         case .typeText(let id):
             LabCardTypeSheet(machine: actions.name(id), commit: { actions.send(.typeText($0), on: [id]) }, done: done)
         }
@@ -708,6 +710,7 @@ struct LabMachineCard: View {
                 if tile.talking { mark("Talking", "mic.fill") }
                 if !tile.muted { mark("Listening", "headphones") }
                 if tile.gaze.isReady && !tile.gazeLost { mark("Gaze ready (Experimental)", "eye") }
+                if fleet.web.holds(tile.id) { mark("Website open", "globe") }
                 Spacer(minLength: 4)
                 // A small card with marks by the name has room for the time alone; the red dot says it is a take.
                 if silentWord == nil, case .recording(let ms) = state, fleet.state != .paused {
@@ -869,6 +872,7 @@ struct LabMachineMenu: View {
             Button("Wake") { actions.wake(id) }.disabled(why != nil)
             if let why { Text(why) }
         }
+        LabWebMenuItems(web: fleet.web, ids: [id]) { actions.sheet = .website([id], close: $0) }
         Menu("Apps") {
             LabAppMenuItems(target: actions.target(id), apps: actions.apps[id] ?? [], openApp: { actions.sheet = .openApp(id) },
                             openURL: { actions.sheet = .openURL(id) }, refresh: { actions.reloadLists(id) })
@@ -1043,6 +1047,8 @@ struct LabSelectionBar: View {
                         LabManyBluetooth(fleet: fleet, tiles: switchable)
                     }
             }
+            Menu { LabWebMenuItems(web: fleet.web, ids: ids) { actions.sheet = .website(ids, close: $0) } } label: { label("Website", "globe") }
+                .menuStyle(.button).buttonStyle(LabBarButtonStyle()).menuIndicator(.hidden).fixedSize()
             item("Prepare", "checklist", help: "Prepare for test", reason: actions.blockReason(.prepare(LabPreset()), on: ids)) { actions.openPrepare(ids) }
             item("Lock", "lock", reason: actions.blockReason(.lock, on: ids)) { actions.send(.lock, on: ids) }
             item("Restart", "arrow.clockwise", reason: actions.blockReason(.restart, on: ids)) {

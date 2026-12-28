@@ -1683,7 +1683,11 @@ fn web_failed(shared: &Shared, test_id: &str, reason: &str) {
 fn web_launched(shared: &Arc<Shared>, test_id: String, port: u16) {
     let (options, control_rx, after) = {
         let mut slot = shared.web.lock().unwrap();
-        let Some(w) = slot.as_mut().filter(|w| w.test_id == test_id && w.control.is_none()) else {
+        // A helper asked twice answers twice.
+        if slot.as_ref().is_some_and(|w| w.test_id == test_id && w.control.is_some()) {
+            return;
+        }
+        let Some(w) = slot.as_mut().filter(|w| w.test_id == test_id) else {
             // Nobody wants it any more.
             drop(slot);
             shared.send_to_helper(&ToHelper::WebQuit { test_id });

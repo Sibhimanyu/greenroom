@@ -541,12 +541,18 @@ pub struct Activity {
 }
 
 impl Activity {
+    /// The words `role` may be (6.24); anything else is `other`.
+    const ROLES: &'static [&'static str] = &["button", "link", "menuitem", "tab", "checkbox", "radio", "textbox", "combobox", "slider", "listitem", "treeitem", "image", "text", "document", "other"];
+
     /// Cuts the words to the lengths the contract allows. `false`: not a kind the contract knows.
     pub fn trim(&mut self) -> bool {
-        for (field, max) in [(&mut self.app, 100), (&mut self.id, 200), (&mut self.role, 40), (&mut self.name, 60), (&mut self.ctx, 60)] {
+        for (field, max) in [(&mut self.app, 100), (&mut self.id, 200), (&mut self.role, 20), (&mut self.name, 60), (&mut self.ctx, 60)] {
             if let Some(s) = field {
                 *s = s.chars().filter(|c| !c.is_control()).take(max).collect();
             }
+        }
+        if self.role.as_deref().is_some_and(|r| !Self::ROLES.contains(&r)) {
+            self.role = Some("other".into());
         }
         matches!(self.kind.as_str(), "app" | "element" | "idle")
     }
@@ -874,6 +880,18 @@ impl Message {
             }
             Message::SessionStart { session_id, .. } | Message::SessionStop { session_id } => id(session_id),
             Message::ControlStart { control_id } => id(control_id),
+            Message::WebOpen { test_id, url, salt } => {
+                id(test_id)?;
+                if salt.len() > 128 {
+                    return Err("salt must be at most 128 characters".into());
+                }
+                let lower = url.to_ascii_lowercase();
+                if url.len() > 2000 || !(lower.starts_with("http://") || lower.starts_with("https://")) {
+                    return Err("url must be an http or https address".into());
+                }
+                Ok(())
+            }
+            Message::WebClose { test_id } => id(test_id),
             Message::GazeCalibrate { calibration_id, points, dwell_ms } => {
                 id(calibration_id)?;
                 if points.is_empty() || points.len() > GAZE_MAX_POINTS {

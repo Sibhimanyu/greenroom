@@ -30,6 +30,8 @@ const ANSWER_HOLD: Duration = Duration::from_millis(300);
 const CLICK_NAVIGATES_US: u64 = 2_000_000;
 /// A tab that closed waits this long, to know whether the whole browser is closing.
 const CLOSE_HOLD: Duration = Duration::from_millis(600);
+/// The first page is measured (so: fully set up) before the link is opened in it, but no longer than this.
+const SET_UP_LIMIT: Duration = Duration::from_secs(3);
 /// How often each page's clock is measured again.
 const CLOCK_EVERY: Duration = Duration::from_secs(2);
 const HEALTH_PER_VISIT: u32 = 60;
@@ -86,6 +88,7 @@ pub async fn run(port: u16, opts: Options, mut control: UnboundedReceiver<Contro
         visits: 0,
         tab_count: 0,
         opened: false,
+        first_page: None,
         started: Instant::now(),
         asked_for_tab: false,
         closing: Vec::new(),
@@ -98,7 +101,11 @@ pub async fn run(port: u16, opts: Options, mut control: UnboundedReceiver<Contro
         tokio::select! {
             e = events.recv() => match e {
                 Some(e) => engine.event(e).await,
-                None => break ("closed_browser", Some("Chrome was closed.")),
+                // The helper closes Chrome when a session stops: that the test was ended is already waiting here.
+                None => match control.try_recv() {
+                    Ok(Control::End | Control::HelperLost) => break ("ended", None),
+                    _ => break ("closed_browser", Some("Chrome was closed.")),
+                },
             },
             c = control.recv() => {
                 // What Chrome had already said is still part of the test.
@@ -215,6 +222,8 @@ struct Engine {
     visits: u32,
     tab_count: u32,
     opened: bool,
+    /// The first page's session while it is being set up, and since when.
+    first_page: Option<(String, Instant)>,
     started: Instant,
     asked_for_tab: bool,
     closing: Vec<(Instant, String, u64)>,
@@ -278,7 +287,7 @@ impl Engine {
                     first = !self.opened;
                     let opener = info["openerId"].as_str().and_then(|o| self.tabs.get(o)).and_then(|t| t.visit.as_ref().map(|v| v.id.clone()));
                     if let Some(o) = info["openerId"].as_str() {
-                        self.navigating(&o.to_string(), false);
+                        self.navigating(o, false);
                     }
                     self.tabs.insert(
                         target.clone(),
@@ -317,6 +326,12 @@ impl Engine {
         self.cdp.send(Some(&session), "Runtime.runIfWaitingForDebugger", json!({}));
         if first {
             self.opened = true;
+            self.first_page = Some((session, Instant::now()));
+        }
+    }
+
+    fn open_link(&mut self) {
+        if let Some((session, _)) = self.first_page.take() {
             self.cdp.send(Some(&session), "Page.navigate", json!({"url": self.opts.url, "transitionType": "typed"}));
             let _ = self.out.send(Out::Open);
         }
@@ -562,6 +577,11 @@ impl Engine {
         }
         let Some(t) = self.tabs.get_mut(&tab) else { return };
         let Some(v) = t.visit.as_ref() else { return };
+        // Chrome's own pages (history, passwords, settings) and local files are the tester's: only that they were
+        // there is said.
+        if !v.url.starts_with("http:") && !v.url.starts_with("https:") {
+            return;
+        }
         // Batched by the recorder before a route change and delivered after it: the visit it happened in.
         let visit = match &v.previous {
             Some(p) if v.same_document && mapped < v.start_us => p.clone(),
@@ -615,6 +635,9 @@ impl Engine {
         if let Some(s) = sample {
             c.clock.add(s);
             self.offset = c.clock.best().map(|s| s.offset_us);
+            if self.first_page.as_ref().is_some_and(|f| f.0 == session) {
+                self.open_link();
+            }
         }
     }
 
@@ -805,6 +828,9 @@ impl Engine {
         if !self.opened && !self.asked_for_tab && now - self.started > Duration::from_secs(2) {
             self.asked_for_tab = true;
             self.cdp.send(None, "Target.createTarget", json!({"url": "about:blank"}));
+        }
+        if self.first_page.as_ref().is_some_and(|f| now - f.1 > SET_UP_LIMIT) {
+            self.open_link();
         }
         let due: Vec<String> = self.tabs.iter().filter(|(_, t)| t.visit.as_ref().and_then(|v| v.pending.as_ref()).is_some_and(|p| p.due <= now)).map(|(id, _)| id.clone()).collect();
         for tab in due {

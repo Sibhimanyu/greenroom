@@ -100,35 +100,100 @@ pub fn wants_name(node: &Node, class: &str) -> bool {
     !node.password && may_be_named(role(node.control_type)) && !shows_window_titles(class)
 }
 
-/// The label as sent: one line, at most 60 characters, and nothing that is the window's title (a browser or editor tab
-/// is named after its page or file).
-pub fn label(raw: &str, role: &str, title: &str) -> String {
+const MENU: i32 = 50009;
+const MENU_ITEM: i32 = 50011;
+/// How far up a menu item's menus are looked for.
+pub const MENU_DEPTH: usize = 12;
+
+/// Every tab of a web browser is named after its page, the ones behind too.
+const BROWSERS: &[&str] = &[
+    "chrome.exe", "msedge.exe", "firefox.exe", "brave.exe", "vivaldi.exe", "opera.exe", "chromium.exe", "arc.exe", "iexplore.exe",
+    "waterfox.exe", "librewolf.exe", "thorium.exe",
+];
+
+/// Jump lists and notifications: documents and messages by name.
+const CONTENT_APPS: &[&str] = &["shellexperiencehost.exe"];
+
+/// What was read around the element. Window titles are only compared with, never sent.
+#[derive(Debug, Default)]
+pub struct Words {
+    /// Only read when `wants_name` said so.
+    pub name: Option<String>,
+    /// The names of the menus above a menu item, nearest first; `None` when one could not be read.
+    pub menus: Option<Vec<String>>,
+    pub titles: Vec<String>,
+    /// A tab with a close button of its own.
+    pub closable: bool,
+}
+
+/// The menus and parent menu items above element `index`, nearest first.
+pub fn menus_above(chain: &[Node], index: usize) -> Vec<usize> {
+    chain.iter().enumerate().skip(index + 1).filter(|(_, n)| matches!(n.control_type, MENU | MENU_ITEM)).map(|(i, _)| i).collect()
+}
+
+/// One line. Empty for what has several lines or is too long to be a name.
+fn clean(raw: &str) -> String {
     let raw = raw.trim();
     if raw.chars().count() > NAME_IS_TEXT || raw.contains(['\n', '\r']) {
         return String::new();
     }
-    let name = raw.split_whitespace().collect::<Vec<_>>().join(" ");
-    let (low, title) = (name.to_lowercase(), title.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase());
-    if !low.is_empty() && (low == title || (role == "tab" && title.contains(&low))) {
+    raw.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// The name is a window's title or part of it, whatever the case (as on the Mac, however short it is).
+fn in_a_title(name: &str, titles: &[String]) -> bool {
+    let name = name.to_lowercase();
+    !name.is_empty() && titles.iter().any(|t| t.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase().contains(&name))
+}
+
+/// A menu whose items are pages, documents and windows by name. English names only.
+fn lists_content(menu: &str) -> bool {
+    let menu = menu.replace('&', "").to_lowercase();
+    let menu = menu.trim_end_matches(['.', '\u{2026}', ' ']);
+    matches!(menu, "history" | "bookmarks" | "favorites" | "favourites" | "window" | "windows" | "tab" | "tabs")
+        || menu.starts_with("jump list")
+        || menu.split_whitespace().any(|w| w == "recent" || w == "recently")
+}
+
+/// The label as sent: at most 60 characters, and empty for anything that may be content or a title.
+pub fn label(role: &str, app: &str, words: &Words) -> String {
+    let name = clean(words.name.as_deref().unwrap_or_default());
+    let tab = role == "tab" && (words.closable || BROWSERS.contains(&app));
+    // A full path is a file, listed by name (a recent-files entry).
+    let path = name.contains(":\\") || name.starts_with("\\\\");
+    let listed = role == "menuitem" && words.menus.as_ref().is_none_or(|m| m.iter().any(|m| lists_content(m)));
+    if tab || path || listed || CONTENT_APPS.contains(&app) || in_a_title(&name, &words.titles) {
         return String::new();
     }
     name.chars().take(NAME_LIMIT).collect()
 }
 
-/// The `element` event. `name` is the raw name, only given when `wants_name` said so. `None`: the click or the element
-/// is not on the captured display.
+/// A menu item's top menu: the outermost one that has a name. A right-click menu has none worth saying.
+fn top_menu(words: &Words) -> String {
+    let Some(menus) = &words.menus else { return String::new() };
+    let top = menus.iter().rev().map(|m| clean(&m.replace('&', ""))).find(|m| !m.is_empty()).unwrap_or_default();
+    let context = matches!(top.to_lowercase().as_str(), "context" | "context menu");
+    let title = words.titles.iter().any(|t| t.to_lowercase() == top.to_lowercase());
+    if context || title {
+        return String::new();
+    }
+    top.chars().take(NAME_LIMIT).collect()
+}
+
+/// The `element` event. `None`: the click or the element is not on the captured display.
 #[allow(clippy::too_many_arguments)]
-pub fn element(t: u64, app: &App, node: &Node, name: Option<&str>, class: &str, title: &str, x: i32, y: i32, display: Area) -> Option<Value> {
+pub fn element(t: u64, app: &App, node: &Node, words: &Words, class: &str, x: i32, y: i32, display: Area) -> Option<Value> {
     let (cx, cy) = unit_point(x, y, display)?;
     let (l, top, r, b) = node.rect;
     let unit_x = |v: i32| (f64::from(v - display.left) / f64::from(display.width)).clamp(0.0, 1.0);
     let unit_y = |v: i32| (f64::from(v - display.top) / f64::from(display.height)).clamp(0.0, 1.0);
     let (bx, by) = (unit_x(l), unit_y(top));
     let role = role(node.control_type);
-    let name = name.filter(|_| wants_name(node, class)).map(|n| label(n, role, title)).unwrap_or_default();
+    let name = if wants_name(node, class) { label(role, &app.id, words) } else { String::new() };
+    let ctx = if role == "menuitem" && !node.password { top_menu(words) } else { String::new() };
     Some(json!({
         "type": "activity.event", "t": t, "kind": "element", "app": app.name, "id": app.id,
-        "role": role, "name": name, "ctx": "",
+        "role": role, "name": name, "ctx": ctx,
         "box": [bx, by, unit_x(r) - bx, unit_y(b) - by], "click": [cx, cy],
         "active": node.enabled && (pressable(role) || node.invokable),
     }))
@@ -204,9 +269,17 @@ mod tests {
 
     const D: Area = Area { left: 0, top: 0, width: 1000, height: 500 };
 
+    fn words(name: &str, titles: &[&str]) -> Words {
+        Words { name: Some(name.into()), menus: Some(vec![]), titles: titles.iter().map(|t| t.to_string()).collect(), closable: false }
+    }
+
+    fn under(menus: &[&str]) -> Words {
+        Words { menus: Some(menus.iter().map(|m| m.to_string()).collect()), ..words("Secret page", &[]) }
+    }
+
     #[test]
     fn a_button_is_named_with_its_place_as_unit_points() {
-        let e = element(9, &app(), &node(BUTTON, (100, 50, 200, 100)), Some("  New   Note "), "Notepad", "a.txt - Notepad", 150, 75, D).unwrap();
+        let e = element(9, &app(), &node(BUTTON, (100, 50, 200, 100)), &words("  New   Note ", &["a.txt - Notepad"]), "Notepad", 150, 75, D).unwrap();
         assert_eq!(
             e,
             json!({"type":"activity.event","t":9,"kind":"element","app":"Notepad","id":"notepad.exe","role":"button","name":"New Note","ctx":"",
@@ -220,19 +293,62 @@ mod tests {
         for control_type in [TEXT, PANE, 50007, 50029, 50024, 50030, 50032, 50037, 50006, 50015] {
             let n = node(control_type, (0, 0, 10, 10));
             assert!(!wants_name(&n, ""), "{control_type}");
-            assert_eq!(element(0, &app(), &n, Some(secret), "", "", 1, 1, D).unwrap()["name"], "", "{control_type}");
+            assert_eq!(element(0, &app(), &n, &words(secret, &[]), "", 1, 1, D).unwrap()["name"], "", "{control_type}");
         }
         let password = Node { password: true, ..node(EDIT, (0, 0, 10, 10)) };
         assert!(!wants_name(&password, ""));
-        assert_eq!(element(0, &app(), &password, Some(secret), "", "", 1, 1, D).unwrap()["name"], "");
-        assert_eq!(element(0, &app(), &node(EDIT, (0, 0, 10, 10)), Some("Email"), "", "", 1, 1, D).unwrap()["name"], "Email");
+        assert_eq!(element(0, &app(), &password, &words(secret, &[]), "", 1, 1, D).unwrap()["name"], "");
+        assert_eq!(element(0, &app(), &node(EDIT, (0, 0, 10, 10)), &words("Email", &[]), "", 1, 1, D).unwrap()["name"], "Email");
         assert!(!wants_name(&node(BUTTON, (0, 0, 1, 1)), "Shell_TrayWnd"));
-        assert_eq!(label("Report.docx - Word", "button", "report.docx  - word"), "");
-        assert_eq!(label("Bank statement", "tab", "Bank statement - Google Chrome"), "");
-        assert_eq!(label("Save", "button", "Save changes?"), "Save");
-        assert_eq!(label("two\nlines", "button", ""), "");
-        assert_eq!(label(&"x".repeat(121), "link", ""), "");
-        assert_eq!(label(&"é".repeat(90), "link", "").chars().count(), 60);
+        assert_eq!(label("button", "a.exe", &words("two\nlines", &[])), "");
+        assert_eq!(label("link", "a.exe", &words(&"x".repeat(121), &[])), "");
+        assert_eq!(label("link", "a.exe", &words(&"é".repeat(90), &[])).chars().count(), 60);
+    }
+
+    #[test]
+    fn nothing_that_is_part_of_a_window_title_whatever_its_role_or_length() {
+        for role in ["button", "link", "menuitem", "tab", "checkbox", "radio", "textbox", "combobox"] {
+            assert_eq!(label(role, "a.exe", &words("budget", &["Other", "BUDGET  2027 - Word"])), "", "{role}");
+        }
+        assert_eq!(label("button", "a.exe", &words("OK", &["Notebook"])), "", "short names too, as on the Mac");
+        assert_eq!(label("button", "a.exe", &words("Save changes", &["Save"])), "Save changes");
+        assert_eq!(label("button", "a.exe", &words("Save", &[""])), "Save");
+    }
+
+    #[test]
+    fn a_browsers_tabs_and_closable_tabs_have_no_name() {
+        let w = words("Network", &["Settings"]);
+        assert_eq!(label("tab", "control.exe", &w), "Network");
+        for browser in ["chrome.exe", "msedge.exe", "firefox.exe"] {
+            assert_eq!(label("tab", browser, &w), "", "{browser}");
+            assert_eq!(label("button", browser, &w), "Network");
+        }
+        let closable = Words { closable: true, ..words("Network", &[]) };
+        assert_eq!(label("tab", "code.exe", &closable), "");
+    }
+
+    #[test]
+    fn menu_items_that_are_pages_documents_or_windows_have_no_name() {
+        for menu in ["History", "&Bookmarks", "Favorites", "Favourites", "Window", "Tab", "Open &Recent", "Recently closed", "Recent files", "Jump List for Word"] {
+            assert_eq!(label("menuitem", "a.exe", &under(&[menu])), "", "{menu}");
+            assert_eq!(label("menuitem", "a.exe", &under(&["More", menu])), "", "{menu} further up");
+        }
+        assert_eq!(label("menuitem", "a.exe", &under(&["File"])), "Secret page");
+        assert_eq!(label("menuitem", "a.exe", &Words { menus: None, ..words("x", &[]) }), "", "a menu that could not be read");
+        assert_eq!(label("menuitem", "a.exe", &words(r"1 C:\Users\t\a.txt", &[])), "");
+        assert_eq!(label("button", "shellexperiencehost.exe", &words("Report.docx", &[])), "");
+    }
+
+    #[test]
+    fn a_menu_item_says_its_top_menu() {
+        let at = |t| node(t, (0, 0, 9, 9));
+        let chain = [at(MENU_ITEM), at(MENU), at(MENU_ITEM), at(PANE), at(MENU)];
+        assert_eq!(menus_above(&chain, 0), vec![1, 2, 4]);
+        let ctx = |menus: &[&str], t| element(0, &app(), &at(t), &under(menus), "", 1, 1, D).unwrap()["ctx"].clone();
+        assert_eq!(ctx(&["Export as", "Export as", "&File", ""], MENU_ITEM), "File");
+        assert_eq!(ctx(&[], MENU_ITEM), "", "a menu bar item");
+        assert_eq!(ctx(&["Context"], MENU_ITEM), "");
+        assert_eq!(ctx(&["File"], BUTTON), "");
     }
 
     #[test]
@@ -242,21 +358,21 @@ mod tests {
         assert_eq!(choose(&chain[..2], 15, 15), Some(0));
         assert_eq!(choose(&chain, 100, 100), None);
         assert_eq!(choose(&[], 1, 1), None);
-        let inactive = element(0, &app(), &chain[0], None, "", "", 15, 15, D).unwrap();
+        let inactive = element(0, &app(), &chain[0], &Words::default(), "", 15, 15, D).unwrap();
         assert_eq!((inactive["active"].as_bool(), inactive["role"].as_str()), (Some(false), Some("text")));
         let disabled = Node { enabled: false, ..node(BUTTON, (0, 0, 10, 10)) };
-        assert_eq!(element(0, &app(), &disabled, None, "", "", 1, 1, D).unwrap()["active"], false);
+        assert_eq!(element(0, &app(), &disabled, &Words::default(), "", 1, 1, D).unwrap()["active"], false);
     }
 
     #[test]
     fn other_displays_are_left_out_and_boxes_stay_on_this_one() {
         // A second display to the left has negative coordinates.
-        assert!(element(0, &app(), &node(BUTTON, (-300, 0, -200, 10)), None, "", "", -250, 5, D).is_none());
-        let e = element(0, &app(), &node(BUTTON, (-100, 450, 100, 600)), None, "", "", 50, 480, D).unwrap();
+        assert!(element(0, &app(), &node(BUTTON, (-300, 0, -200, 10)), &Words::default(), "", -250, 5, D).is_none());
+        let e = element(0, &app(), &node(BUTTON, (-100, 450, 100, 600)), &Words::default(), "", 50, 480, D).unwrap();
         assert_eq!(e["box"], json!([0.0, 0.9, 0.1, 0.09999999999999998]));
         // A 4K display at 200 %: physical pixels in, unit points out.
         let big = Area { left: 0, top: 0, width: 3840, height: 2160 };
-        assert_eq!(element(0, &app(), &node(BUTTON, (0, 0, 3840, 2160)), None, "", "", 1920, 540, big).unwrap()["click"], json!([0.5, 0.25]));
+        assert_eq!(element(0, &app(), &node(BUTTON, (0, 0, 3840, 2160)), &Words::default(), "", 1920, 540, big).unwrap()["click"], json!([0.5, 0.25]));
     }
 
     #[test]

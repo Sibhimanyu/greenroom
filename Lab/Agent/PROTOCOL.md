@@ -724,7 +724,7 @@ Protocol, puts `web/recorder.js` in every page and frame, and passes on what it 
 * `visit`: one page being shown, from arriving to leaving; a route change without a load is a new visit (when the address, cleaned,
   changes: an `#anchor` or a rewrite of the same address is not one). A server's redirects are one visit; a page that sends
   itself on (meta refresh, script) is two. `tab`: one tab.
-* **An address still being written** (search as you type): a change without a load of only the query or fragment, within 1.5 s of
+* **An address still being written** (search as you type): a change without a load of only a query (a route's included) or a fragment that is not a route (`#/a` to `#/b` is a path change: a new visit at once), within 1.5 s of
   the previous such change or of a key press in a field, stays the same visit while it keeps changing. When it has not changed for
   1.5 s (or something else happens first) the settled address starts one visit, stamped with its last change; what was seen since
   then is that visit's. Back and forward are never held.

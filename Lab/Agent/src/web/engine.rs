@@ -252,10 +252,14 @@ struct Settling {
     held: Vec<Value>,
 }
 
-/// Whether only the query or the fragment differs.
+/// Whether only a query (a route's included) or a fragment that is not a route differs. A route (`#/...`) is a path.
 fn same_page(a: &str, b: &str) -> bool {
-    let page = |u: &str| u.split(['?', '#']).next().unwrap_or("").to_string();
-    page(a) == page(b)
+    fn path(u: &str) -> (&str, Option<&str>) {
+        let (address, fragment) = u.split_once('#').unwrap_or((u, ""));
+        let before_query = |s| str::split(s, '?').next().unwrap_or("");
+        (before_query(address), fragment.starts_with('/').then(|| before_query(fragment)))
+    }
+    path(a) == path(b)
 }
 
 struct History {
@@ -1074,7 +1078,12 @@ mod tests {
     #[test]
     fn only_a_query_or_fragment_change_waits_to_settle() {
         assert!(same_page("http://x.test/s", "http://x.test/s?q=a"));
-        assert!(same_page("http://x.test/s?q=a#/one", "http://x.test/s?q=ab#/two"));
+        assert!(same_page("http://x.test/s?q=a#/one", "http://x.test/s?q=ab#/one"));
+        assert!(same_page("http://x.test/#/find?q=a", "http://x.test/#/find?q=ab"));
+        assert!(same_page("http://x.test/s#top", "http://x.test/s#end"));
+        assert!(!same_page("http://x.test/#/a", "http://x.test/#/b"));
+        assert!(!same_page("http://x.test/#/a?q=1", "http://x.test/#/b?q=1"));
+        assert!(!same_page("http://x.test/", "http://x.test/#/a"));
         assert!(!same_page("http://x.test/s?q=a", "http://x.test/t?q=a"));
         assert!(!same_page("http://x.test/s", "http://y.test/s"));
     }

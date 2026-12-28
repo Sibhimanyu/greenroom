@@ -389,6 +389,29 @@ pub enum Message {
     #[serde(rename = "gaze.skipped")]
     GazeSkipped { calibration_id: String },
 
+    // ---- a website under test (PROTOCOL.md 6.23); the service drives it, the helper only starts and ends Chrome ----
+    /// Host to agent: open this link in a Chrome of its own. `salt` goes into the hashes of query values.
+    #[serde(rename = "web.open")]
+    WebOpen { test_id: String, url: String, salt: String },
+    #[serde(rename = "web.close")]
+    WebClose { test_id: String },
+    /// Agent to host: `opening`, `open`, `closed` or `failed`.
+    #[serde(rename = "web.state")]
+    WebState {
+        test_id: String,
+        state: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        reason: Option<String>,
+    },
+    /// Agent to host: one thing that happened on the website. Built and cleaned by `web::clean`, the only source of `e`.
+    #[serde(rename = "web.event")]
+    WebEvent { test_id: String, e: serde_json::Value },
+
+    // ---- which app is in front (PROTOCOL.md 6.24) ----
+    /// Helper to agent to host, only during a session.
+    #[serde(rename = "activity.event")]
+    ActivityEvent(Box<Activity>),
+
     // ---- identify (PROTOCOL.md 6.10) ----
     /// Host to agent: show this device's name (and the tester's label) on its screen for a few seconds, to tell which laptop is which.
     /// Needs the session helper, not a session.
@@ -488,6 +511,45 @@ pub enum Message {
     /// Agent to host: what the device is and how it is doing. Every field is optional.
     #[serde(rename = "device.info")]
     DeviceInfo(Box<SystemInfo>),
+}
+
+/// The body of `activity.event` (6.24). Fields the contract does not name are dropped by being left out here.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Default)]
+pub struct Activity {
+    pub t: u64,
+    /// `app`, `element` or `idle`.
+    pub kind: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub app: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub role: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ctx: Option<String>,
+    /// The element's box, 0 to 1 on the display.
+    #[serde(default, rename = "box", skip_serializing_if = "Option::is_none")]
+    pub bounds: Option<[f64; 4]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub click: Option<[f64; 2]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub active: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub on: Option<bool>,
+}
+
+impl Activity {
+    /// Cuts the words to the lengths the contract allows. `false`: not a kind the contract knows.
+    pub fn trim(&mut self) -> bool {
+        for (field, max) in [(&mut self.app, 100), (&mut self.id, 200), (&mut self.role, 40), (&mut self.name, 60), (&mut self.ctx, 60)] {
+            if let Some(s) = field {
+                *s = s.chars().filter(|c| !c.is_control()).take(max).collect();
+            }
+        }
+        matches!(self.kind.as_str(), "app" | "element" | "idle")
+    }
 }
 
 /// The body of `command`. Only `request_id` and `name` are always there; `control::check_args` says what each name needs.

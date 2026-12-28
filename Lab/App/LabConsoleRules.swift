@@ -106,7 +106,7 @@ enum LabStorageRules {
     enum Watchdog: Equatable { case ok, low, stop }
 
     /// Under 4 GB is worth a warning (about one take; `SessionFolders.spaceLevel`), under 2 GB the take is stopped
-    /// by the console (the layers stop themselves there, `LayerRules.isLowDisk`).
+    /// by the console, which closes its files (`LabRecorder` keeps the layers' own check out of it: that one deletes them).
     static func watchdog(freeBytes: Int64?) -> Watchdog {
         guard let freeBytes else { return .ok }
         if LayerRules.isLowDisk(freeBytes: freeBytes) { return .stop }

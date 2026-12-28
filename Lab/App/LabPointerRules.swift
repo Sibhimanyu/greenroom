@@ -154,11 +154,12 @@ enum LabPointerStore {
     @discardableResult
     static func finish(_ track: LabPointerTrack?, device: String, for take: URL) -> LabPointerTrack {
         let live = LabTakeFiles.pointerURL(device: device, for: take, live: true)
-        defer { try? FileManager.default.removeItem(at: live) }
         var all = track ?? LabPointerTrack()
         if track == nil, let data = try? Data(contentsOf: live) { all = LabPointerRules.parseLines(data) }
-        guard !all.isEmpty, let data = LabPointerRules.encode(all) else { return LabPointerTrack() }
-        try? data.write(to: LabTakeFiles.pointerURL(device: device, for: take), options: .atomic)
+        guard !all.isEmpty else { try? FileManager.default.removeItem(at: live); return LabPointerTrack() }
+        // As in `LabEventStore.finish`: the live file goes only once the final one is on disk.
+        if let data = LabPointerRules.encode(all),
+           (try? data.write(to: LabTakeFiles.pointerURL(device: device, for: take), options: .atomic)) != nil { try? FileManager.default.removeItem(at: live) }
         return all
     }
 

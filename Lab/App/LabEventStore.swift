@@ -41,9 +41,10 @@ enum LabEventStore {
         let lines = LabTakeFiles.url(.eventsLines, for: take)
         var all = events
         if all.isEmpty, let data = try? Data(contentsOf: lines) { all = LabEventRules.parseLines(data) }
-        defer { try? fm.removeItem(at: lines) }
-        guard !all.isEmpty, let data = LabEventRules.encodeList(all) else { return [] }
-        try? data.write(to: LabTakeFiles.url(.eventsJSON, for: take), options: .atomic)
+        guard !all.isEmpty else { try? fm.removeItem(at: lines); return [] }
+        // The live file goes only once the final one is on disk: a full disk must not cost both. `load` reads either.
+        if let data = LabEventRules.encodeList(all),
+           (try? data.write(to: LabTakeFiles.url(.eventsJSON, for: take), options: .atomic)) != nil { try? fm.removeItem(at: lines) }
         return LabEventRules.sorted(all)
     }
 

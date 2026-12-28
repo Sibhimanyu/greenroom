@@ -158,8 +158,10 @@ final class LabRecorder {
         voices = v
         for d in devices {
             let folder = LabTakeFiles.layersFolder(device: d.folderName, for: takeURL)
+            // No disk check in the layers: at the limit they cancel their writers, which deletes the video. `checkDisk` asks
+            // for a normal stop at the same limit, and that closes the files.
             let layers = TakeLayers(folder: folder, takeName: "\(takeName) \u{00B7} \(d.name)", canvas: CGSize(width: 1920, height: 1080),
-                                    frameRate: Self.frameRate, freeBytes: freeBytes, log: { [weak self] in self?.note($0) })
+                                    frameRate: Self.frameRate, freeBytes: { nil }, log: { [weak self] in self?.note($0) })
             layers.setFirstFrame(first)
             states[d.id] = DeviceState(layers: layers)
         }

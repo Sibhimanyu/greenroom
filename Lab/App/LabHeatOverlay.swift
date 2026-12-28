@@ -27,8 +27,8 @@ struct LabHeatLayerView: View {
                     for p in mode == .clicks ? points : clicks {
                         let c = LabHeatPlace.point(x: p.x, y: p.y, in: CGRect(origin: .zero, size: size))
                         let dot = Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: r * 2, height: r * 2))
-                        context.fill(dot, with: .color(.white.opacity(0.95)))
-                        context.stroke(dot, with: .color(.black.opacity(0.7)), lineWidth: max(1, r * 0.3))
+                        context.fill(dot, with: .color(LabColor.surface.opacity(0.95)))
+                        context.stroke(dot, with: .color(LabColor.black.opacity(0.7)), lineWidth: max(1, r * 0.3))
                     }
                 }
             }
@@ -52,8 +52,8 @@ struct LabLiveHeatLayer: View {
                     }
                 }
                 if tile.showGazeDot, tile.gaze.isReady, let p = tile.gazePoint {
-                    Circle().strokeBorder(Color.white, lineWidth: 2).background(Circle().fill(Color.white.opacity(0.25)))
-                        .shadow(color: .black.opacity(0.6), radius: 3)
+                    Circle().strokeBorder(LabColor.surface, lineWidth: 2).background(Circle().fill(LabColor.surface.opacity(0.25)))
+                        .shadow(color: LabColor.black.opacity(0.6), radius: 3)
                         .frame(width: 28, height: 28)
                         .position(x: p.x * geo.size.width, y: p.y * geo.size.height)
                 }

@@ -164,18 +164,8 @@ targets:
       - path: ../App/Editor/FastExportEngine.swift
       - path: ../App/Editor/ExportScaler.swift
       - path: ../App/Editor/SaveSheetRules.swift
-      # UI helpers (glass, tiles, field style, the 'what is missing' popover)
+      # Glass: the shared screen-annotation toolbar is drawn with it. Lab's own look is in App/Style.
       - path: ../App/UI/Glass.swift
-      - path: ../App/UI/Unavailable.swift
-      - path: ../App/UI/GreenroomPopover.swift
-      - path: ../App/UI/PopoverPlacement.swift
-      - path: ../App/UI/Fields.swift
-      - path: ../App/UI/Tiles.swift
-      - path: ../App/UI/TileAppearance.swift
-      - path: ../App/UI/UnavailableNote.swift
-      # UX: the one segmented switcher and the watch page's underline tabs (and the arithmetic they use)
-      - path: ../App/UI/Segmented.swift
-      - path: ../App/UI/SegmentedMath.swift
       # Layout value type used by the Stage rules
       - path: ../App/Layout/UnitRect.swift
       # ---- M4: the session helper's own files, compiled in place (one copy of the host messages, framing, key names, Opus) ----
@@ -306,6 +296,7 @@ targets:
       - path: App/LabStage.swift
       - path: App/LabUXComponents.swift
       - path: App/LabDrawBar.swift
+      - path: App/Style            # the views below are drawn with Lab's own kit
       - path: App/LabBarParts.swift
       - path: App/LabHeatOverlay.swift
       - path: App/LabHeatmapRender.swift
@@ -455,13 +446,6 @@ targets:
       - path: ../App/Editor/ExportScaler.swift
       - path: ../App/Editor/SaveSheetRules.swift
       - path: ../App/UI/Glass.swift
-      - path: ../App/UI/Unavailable.swift
-      - path: ../App/UI/GreenroomPopover.swift
-      - path: ../App/UI/PopoverPlacement.swift
-      - path: ../App/UI/Fields.swift
-      - path: ../App/UI/Tiles.swift
-      - path: ../App/UI/TileAppearance.swift
-      - path: ../App/UI/UnavailableNote.swift
       - path: ../App/Layout/UnitRect.swift
     settings:
       base:

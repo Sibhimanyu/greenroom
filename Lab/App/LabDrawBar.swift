@@ -26,7 +26,7 @@ struct LabDrawBar: View {
                     if model.tool == .pointer { model.tool = .pen }
                 } label: {
                     Circle().fill(Color(nsColor: color)).frame(width: 18, height: 18)
-                        .overlay(Circle().stroke(Color.primary.opacity(selected ? 0.9 : 0.25), lineWidth: selected ? 2 : 1))
+                        .overlay(Circle().stroke(LabColor.ink.opacity(selected ? 0.9 : 0.25), lineWidth: selected ? 2 : 1))
                         .padding(5).contentShape(Circle())
                 }
                 .buttonStyle(PressScaleStyle(scale: 0.85))
@@ -39,7 +39,7 @@ struct LabDrawBar: View {
             button("arrow.uturn.backward", help: "Undo (\u{2318}Z)") { model.undo() }.disabled(!model.canUndo)
             button("trash", help: "Clear the marks") { model.clear() }.disabled(!model.canUndo)
             divider
-            Button("Done", action: onDone).buttonStyle(.borderedProminent).controlSize(.small)
+            Button("Done", action: onDone).buttonStyle(.labPill(.main, .small))
                 .help("Stop drawing and clear the marks (Esc)")
                 .labHandCursor()
         }
@@ -68,10 +68,11 @@ private struct LabDrawToolButton: View {
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: icon).font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(selected ? Color.white : Color.primary)
-                .frame(width: 28, height: 28)
-                .background(Circle().fill(selected ? Brand.buttonFill : Color.primary.opacity(hovering && enabled ? 0.18 : 0.08)))
+            Image(systemName: icon).labIcon(14, .semibold)
+                .foregroundStyle(selected ? LabColor.onAct : LabColor.ink)
+                .opacity(enabled ? 1 : 0.45)
+                .frame(width: 32, height: 32)
+                .background(Circle().fill(selected ? LabColor.act : hovering && enabled ? LabColor.quietDeep : LabColor.quiet))
                 .contentShape(Circle())
         }
         .buttonStyle(PressScaleStyle(scale: 0.9))

@@ -50,7 +50,7 @@ extension LabCursorKind {
     private static let blank = NSCursor(image: NSImage(size: NSSize(width: 16, height: 16), flipped: false) { _ in true }, hotSpot: NSPoint(x: 8, y: 8))
     private static let greenDot = NSCursor(image: NSImage(size: NSSize(width: 10, height: 10), flipped: false) { rect in
         let path = NSBezierPath(ovalIn: rect.insetBy(dx: 1, dy: 1))
-        NSColor(Brand.green).setFill(); path.fill()
+        NSColor(LabColor.live).setFill(); path.fill()
         NSColor.white.setStroke(); path.lineWidth = 1; path.stroke()
         return true
     }, hotSpot: NSPoint(x: 5, y: 5))

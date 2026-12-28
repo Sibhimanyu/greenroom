@@ -21,11 +21,12 @@ struct LabShortcutsView: View {
         .padding(24)
         .frame(width: Self.width)
         .fixedSize(horizontal: false, vertical: true)
+        .labPopover()
         .onExitCommand { dismissWindow(id: Self.windowID) }
     }
 
     private func column(_ groups: [LabShortcutGroup]) -> some View {
-        VStack(alignment: .leading, spacing: 20) {
+        VStack(alignment: .leading, spacing: 14) {
             ForEach(groups, id: \.self, content: section)
         }
         .frame(maxWidth: .infinity, alignment: .topLeading)
@@ -33,11 +34,11 @@ struct LabShortcutsView: View {
 
     private func section(_ group: LabShortcutGroup) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(group.rawValue).font(.system(size: 13, weight: .semibold))
+            Text(group.rawValue).labHeading(.heading)
                 .accessibilityAddTraits(.isHeader)
                 .padding(.bottom, group.note == nil ? 4 : 2)
             if let note = group.note {
-                Text(note).font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true).padding(.bottom, 4)
+                Text(note).font(.lab(.caption)).foregroundStyle(LabColor.muted).fixedSize(horizontal: false, vertical: true).padding(.bottom, 4)
             }
             ForEach(LabShortcuts.rows(group)) { row($0) }
         }
@@ -45,13 +46,16 @@ struct LabShortcutsView: View {
 
     private func row(_ shortcut: LabShortcut) -> some View {
         let title = title(shortcut)
-        return HStack(spacing: 12) {
-            Text(title).font(.system(size: 12)).fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 0)
+        // A long run of keys (one per machine) goes under its name: beside it, the name has no width left.
+        let long = shortcut.chords.count > 6
+        let layout = long ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(spacing: 12))
+        return layout {
+            Text(title).font(.lab(.caption)).fixedSize(horizontal: false, vertical: true)
+            if !long { Spacer(minLength: 0) }
             caps(shortcut)
         }
-        .padding(.vertical, 2)
-        .frame(minHeight: 24)
+        .padding(.vertical, 1)
+        .frame(minHeight: 23)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(title): \(shortcut.spokenKeys)")
     }
@@ -78,13 +82,12 @@ struct LabShortcutsView: View {
         .fixedSize()
     }
 
-    private func word(_ text: String) -> some View { Text(text).font(.system(size: 11)).foregroundStyle(.secondary) }
+    private func word(_ text: String) -> some View { Text(text).font(.lab(.caption)).foregroundStyle(LabColor.muted) }
 
     private func cap(_ text: String) -> some View {
-        Text(text).font(.system(size: 11, weight: .medium, design: .rounded))
-            .padding(.horizontal, 6)
-            .frame(minWidth: 22, minHeight: 20)
-            .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color.primary.opacity(0.07)))
-            .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(Color.primary.opacity(0.1), lineWidth: 0.5))
+        Text(text).font(.lab(.caption, .semibold))
+            .padding(.horizontal, 7)
+            .frame(minWidth: 23, minHeight: 20)
+            .background(RoundedRectangle(cornerRadius: LabRadius.tag, style: .continuous).fill(LabColor.quiet))
     }
 }

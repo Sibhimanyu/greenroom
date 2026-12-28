@@ -6,7 +6,7 @@
 //
 import SwiftUI
 
-/// One glass line per notice, at the top of the picture.
+/// One floating line per notice, at the top of the picture.
 struct LabNoticeStrip: View {
     private static func machine(_ notice: LabMachineNotice) -> String {
         if case let .noInput(m, _, _, _) = notice { return m }
@@ -25,23 +25,25 @@ struct LabNoticeStrip: View {
     var body: some View {
         ForEach(notices) { notice in
             HStack(spacing: 8) {
-                Image(systemName: notice.symbol).font(.system(size: 12))
-                    .foregroundStyle(notice.tone == .amber ? Color.labAmber : Color.secondary)
+                Image(systemName: notice.symbol).labIcon(13)
+                    .foregroundStyle(notice.tone == .amber ? LabColor.amber : LabColor.muted)
                     .accessibilityHidden(true)
-                Text(notice.text).lineLimit(1)
-                    .foregroundStyle(notice.tone == .amber ? Color.labAmberText : Color.primary)
+                Text(notice.text).lineLimit(1).font(.lab(.small, .semibold))
+                    .foregroundStyle(notice.tone == .amber ? LabColor.amber : LabColor.ink)
                     .help(notice.text)
                 ForEach(notice.actions, id: \.self) { action in
                     switch action {
                     // Never faded: without an address, pressing it says why.
-                    case .wake: Button("Wake", action: wake).controlSize(.small).help(wakeWhy ?? "Send a wake signal")
+                    case .wake: Button("Wake", action: wake).buttonStyle(.labPill(.quiet, .mini)).help(wakeWhy ?? "Send a wake signal")
                     // Only while there is control to stop.
-                    case .stopControl: if stopControlWhy == nil { Button("Stop control", action: stopControl).controlSize(.small) }
-                    case .askInput: Button("Ask on \(Self.machine(notice))", action: askInput).controlSize(.small).help("Show the permission prompt on their Mac")
+                    case .stopControl: if stopControlWhy == nil { Button("Stop control", action: stopControl).buttonStyle(.labPill(.quiet, .mini)) }
+                    case .askInput: Button("Ask on \(Self.machine(notice))", action: askInput).buttonStyle(.labPill(.quiet, .mini)).help("Show the permission prompt on their Mac")
                     }
                 }
             }
-            .labPill(interactive: !notice.actions.isEmpty)
+            .padding(.leading, 16).padding(.trailing, notice.actions.isEmpty ? 16 : 6)
+            .frame(minHeight: 40)
+            .labFloating()
             .accessibilityElement(children: .contain)
         }
     }

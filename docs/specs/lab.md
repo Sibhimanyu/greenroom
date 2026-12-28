@@ -111,7 +111,7 @@ The host app's structure is described in [lab-machines.md](lab-machines.md). Whe
 
 ### R23. Look and feel
 
-- Every Lab screen follows `DESIGN.md`: system fonts, the 4-point scale, the `md` and `lg` radii, brand green from `Brand.green` (Lab's own `AccentColor`, a copy of Greenroom's value) and `Brand.text` for green words, never a hardcoded green. Rows, tiles, the field style, glass and the "what is missing" popover are Greenroom's own files, compiled in.
+- Every Lab screen follows the Greenroom Rooms design system (`DESIGN.md`, "Greenroom Rooms") through Lab's own kit in `Lab/App/Style/`: Mona Sans, pill controls, sand cards, deep green actions, lime as a fill only, light only except full screen and the area around a tester's screen. Lab keeps its own layouts, commands and wording. Colours come from `LabTokens`, never a hex in a view.
 - A dimmed button that a person could press says what is missing (`.unavailable(because:)`), never a bare `.disabled(`.
 - Status: built (M1).
 

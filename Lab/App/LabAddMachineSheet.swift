@@ -41,7 +41,7 @@ struct LabAddMachineSheet: View {
             }
             HStack {
                 Link(destination: LabSetupGuide.instructions) {
-                    Text("Open the instructions page \u{2197}").font(.lab(.small, .semibold)).foregroundStyle(LabColor.act).underline()
+                    Text("Open the instructions page \u{2197}").labLink(.small)
                 }
                 Spacer()
                 Button("Done", action: done).buttonStyle(.labPill(.main)).keyboardShortcut(.defaultAction)

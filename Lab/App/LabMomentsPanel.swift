@@ -189,8 +189,15 @@ struct LabWatchPanel: View {
                     Text("Live builds the map as the video plays. Whole take shows everything at once. Both are drawn over the video.")
                         .font(.lab(.small)).foregroundStyle(LabColor.muted).fixedSize(horizontal: false, vertical: true)
                 } else {
-                    LabSegmented("Show", selection: $player.heatSource, options: [LabHeatmapMode.clicks, .pointer, .gaze], size: .small, track: LabColor.quietDeep) { Text($0.title) }
-                        .fullWidth()
+                    HStack(spacing: 8) {
+                        ForEach([LabHeatmapMode.clicks, .pointer, .gaze], id: \.self) { source in
+                            Button(source.title) { player.heatSource = source }
+                                .buttonStyle(.labPill(player.heatSource == source ? .main : .white, .small))
+                                .accessibilityAddTraits(player.heatSource == source ? .isSelected : [])
+                        }
+                    }
+                    .accessibilityElement(children: .contain)
+                    .accessibilityLabel("Show")
                     if player.screenFile != nil {
                         LabSegmented("Screens", selection: $player.heatScope, options: LabHeatScope.allCases, size: .small, track: LabColor.quietDeep) { Text($0.title) }
                             .fullWidth()

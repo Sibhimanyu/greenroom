@@ -59,7 +59,7 @@ struct LabPrepareSheet: View {
                 .frame(width: 340, height: 320)
             }
             HStack {
-                SettingsLink { Text("Edit presets\u{2026}") }.buttonStyle(.plain).font(.lab(.small, .semibold)).foregroundStyle(LabColor.act).underline()
+                SettingsLink { Text("Edit presets\u{2026}") }.buttonStyle(.plain).labLink(.small)
                 Spacer()
                 Button(started && !running ? "Done" : "Close", action: done).buttonStyle(.labPill()).keyboardShortcut(.cancelAction)
                     .help(running ? "The run carries on." : "")

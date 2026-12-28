@@ -209,7 +209,7 @@ struct LabInspector: View {
     }
 
     private func link(_ title: String, _ action: @escaping () -> Void) -> some View {
-        Button(title, action: action).buttonStyle(.plain).font(.lab(.small, .semibold)).foregroundStyle(LabColor.act).underline()
+        Button(title, action: action).buttonStyle(.plain).labLink(.small)
     }
 
     private func quiet(_ text: String) -> some View {

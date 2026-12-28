@@ -15,7 +15,7 @@ extension View {
     /// A white thing floating over a page or a picture, with the warm soft shadow.
     func labFloating(corner: CGFloat = 40) -> some View {
         background(LabColor.surface, in: RoundedRectangle(cornerRadius: corner, style: .continuous))
-            .shadow(color: LabColor.shadow.opacity(0.9), radius: 16, y: 8)
+            .shadow(color: LabColor.shadow.opacity(0.6), radius: 14, y: 7)
     }
 
     /// A popover's inside: the type and ink of the page, on white.

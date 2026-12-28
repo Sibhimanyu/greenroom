@@ -141,7 +141,7 @@ struct LabTagList: View {
             row(.moment, "Mark moment")
             HStack {
                 Spacer()
-                SettingsLink { Text("Rename tags\u{2026}") }.buttonStyle(.plain).font(.lab(.caption, .semibold)).foregroundStyle(LabColor.act).underline()
+                SettingsLink { Text("Rename tags\u{2026}") }.buttonStyle(.plain).labLink(.caption)
             }
             .padding(.horizontal, 8).padding(.top, 8)
         }

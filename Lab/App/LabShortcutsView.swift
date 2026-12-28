@@ -18,7 +18,7 @@ struct LabShortcutsView: View {
             column([.everywhere, .recording, .grid, .fullScreen])
             column([.machine, .drawing, .player])
         }
-        .padding(28)
+        .padding(24)
         .frame(width: Self.width)
         .fixedSize(horizontal: false, vertical: true)
         .labPopover()
@@ -26,7 +26,7 @@ struct LabShortcutsView: View {
     }
 
     private func column(_ groups: [LabShortcutGroup]) -> some View {
-        VStack(alignment: .leading, spacing: 20) {
+        VStack(alignment: .leading, spacing: 14) {
             ForEach(groups, id: \.self, content: section)
         }
         .frame(maxWidth: .infinity, alignment: .topLeading)
@@ -46,13 +46,16 @@ struct LabShortcutsView: View {
 
     private func row(_ shortcut: LabShortcut) -> some View {
         let title = title(shortcut)
-        return HStack(spacing: 12) {
-            Text(title).font(.lab(.small)).fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 0)
+        // A long run of keys (one per machine) goes under its name: beside it, the name has no width left.
+        let long = shortcut.chords.count > 6
+        let layout = long ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(spacing: 12))
+        return layout {
+            Text(title).font(.lab(.caption)).fixedSize(horizontal: false, vertical: true)
+            if !long { Spacer(minLength: 0) }
             caps(shortcut)
         }
-        .padding(.vertical, 2)
-        .frame(minHeight: 24)
+        .padding(.vertical, 1)
+        .frame(minHeight: 23)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(title): \(shortcut.spokenKeys)")
     }
@@ -84,7 +87,7 @@ struct LabShortcutsView: View {
     private func cap(_ text: String) -> some View {
         Text(text).font(.lab(.caption, .semibold))
             .padding(.horizontal, 7)
-            .frame(minWidth: 24, minHeight: 22)
+            .frame(minWidth: 23, minHeight: 20)
             .background(RoundedRectangle(cornerRadius: LabRadius.tag, style: .continuous).fill(LabColor.quiet))
     }
 }

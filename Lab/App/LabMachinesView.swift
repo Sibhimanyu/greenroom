@@ -149,7 +149,7 @@ struct LabMachinesView: View {
             LabSegmented("Card size", selection: $model.arrangement.size, options: LabCardSize.allCases, size: .mini) { Text($0.letter) }
                 .fixedSize()
         }
-        .padding(.horizontal, LabSpace.page).padding(.top, 12).padding(.bottom, 2)
+        .padding(.horizontal, LabSpace.page).padding(.top, 8)
     }
 
     /// Neutral words with a chevron: the system's borderless menu takes the accent and reads as a link.
@@ -716,7 +716,8 @@ struct LabMachineCard: View {
                         LabStatusWord(dot: dot, word: LabConsoleRules.clock(ms: ms)).fixedSize()
                     }
                 } else {
-                    LabStatusWord(dot: dot, word: word)
+                    // A long name shortens; the state is always read in full.
+                    LabStatusWord(dot: dot, word: word).fixedSize()
                 }
             }
             // The facts start under the name, not under the dot.

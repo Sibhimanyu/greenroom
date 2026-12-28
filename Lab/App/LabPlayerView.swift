@@ -37,6 +37,7 @@ struct LabWatchView: View {
             }
             LabWatchPanel(player: player, tab: $tab).frame(width: width < 1150 ? 320 : 368)
                 .labCard(corner: LabRadius.panel)
+                .clipShape(RoundedRectangle(cornerRadius: LabRadius.panel, style: .continuous))
         }
         .padding(.horizontal, LabSpace.page).padding(.top, 8).padding(.bottom, 20)
         .background {

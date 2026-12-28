@@ -23,12 +23,14 @@ struct GreenroomLabApp: App {
             LabRootView(model: model, fleet: model.fleet)
                 .onAppear { LabFieldFocusRelease.install(); LabTalkKey.shared.install(model.fleet) }
         }
+        .windowStyle(.hiddenTitleBar)   // the window draws its own bar (LabTopBar)
         .defaultSize(width: 1200, height: 760)
         .commands { LabCommands(model: model, fleet: model.fleet) }
 
         WindowGroup(id: LabModel.machineWindowID, for: String.self) { $id in
             LabMachineWindow(model: model, deviceID: id)
         }
+        .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1180, height: 740)
 
         Settings { LabSettingsView() }

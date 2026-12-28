@@ -209,7 +209,12 @@ private struct LabMachineContent: View {
         LabTopBar {
             VStack(alignment: .leading, spacing: 0) {
                 Text(tile.label).font(.lab(.heading, .semibold)).lineLimit(1).accessibilityAddTraits(.isHeader)
-                Text(subtitle).font(.lab(.caption)).foregroundStyle(LabColor.muted).monospacedDigit().lineLimit(1)
+                // Narrow: the state alone, whole, over state and round trip cut off (the tooltip has both).
+                ViewThatFits(in: .horizontal) {
+                    Text(subtitle).fixedSize()
+                    Text(subtitle.components(separatedBy: " \u{00B7} ").first ?? subtitle).lineLimit(1)
+                }
+                .font(.lab(.caption)).foregroundStyle(LabColor.muted).monospacedDigit()
             }
             .help("\(tile.label)\n\(subtitle)")
         } center: {

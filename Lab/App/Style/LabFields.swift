@@ -27,7 +27,7 @@ struct LabFieldStyle: TextFieldStyle {
         @Environment(\.isEnabled) private var enabled
 
         var body: some View {
-            let shape = RoundedRectangle(cornerRadius: LabRadius.field, style: .continuous)
+            let shape = RoundedRectangle(cornerRadius: LabRadius.field, style: .circular)   // continuous grows ears on a short field
             field
                 .textFieldStyle(.plain)
                 .font(.lab(height < 36 ? .small : .body))
@@ -90,9 +90,9 @@ struct LabSwitchStyle: ToggleStyle {
                 HStack(spacing: 10) {
                     configuration.label
                     Spacer(minLength: 8)
-                    Capsule()
+                    Capsule(style: .circular)
                         .fill(configuration.isOn ? LabColor.act : LabColor.surface)
-                        .overlay(Capsule().strokeBorder(configuration.isOn ? LabColor.act : LabColor.controlLine, lineWidth: 1.5))
+                        .overlay(Capsule(style: .circular).strokeBorder(configuration.isOn ? LabColor.act : LabColor.controlLine, lineWidth: 1.5))
                         .overlay(alignment: configuration.isOn ? .trailing : .leading) {
                             Circle().fill(configuration.isOn ? LabColor.onAct : LabColor.controlLine).padding(4)
                         }

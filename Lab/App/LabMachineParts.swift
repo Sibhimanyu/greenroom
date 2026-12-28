@@ -120,7 +120,7 @@ struct LabUpdateRow: View {
     @ViewBuilder private func button(_ title: String, _ why: String?) -> some View {
         let label = Button(title, action: update)
         Group {
-            if compact { label.buttonStyle(.plain).font(.lab(.caption, .semibold)).foregroundStyle(LabColor.act).underline() }
+            if compact { label.buttonStyle(.plain).labLink(.caption) }
             else { label.buttonStyle(.labPill(.quiet, .small)) }
         }
         .fixedSize()
@@ -149,7 +149,7 @@ struct LabSetupGuide: View {
                 }
                 HStack(spacing: 6) {
                     Text("Three steps, once per laptop.").foregroundStyle(LabColor.muted)
-                    Link("Full instructions", destination: Self.instructions).font(.lab(.body, .semibold)).foregroundStyle(LabColor.act).underline()
+                    Link("Full instructions", destination: Self.instructions).labLink(.body)
                 }
             }
             step(1, "Install on each lab laptop") {

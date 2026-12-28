@@ -64,8 +64,14 @@ struct LabRootView: View {
 
     private var topBar: some View {
         LabTopBar {
-            LabBrandMark()
-            Text("Greenroom Lab").font(.lab(.title, .semibold)).tracking(-0.5).lineLimit(1)
+            // In a narrow window the mark stands alone.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 14) {
+                    LabBrandMark()
+                    Text("Greenroom Lab").font(.lab(.title, .semibold)).tracking(-0.5).fixedSize()
+                }
+                LabBrandMark().accessibilityElement().accessibilityLabel("Greenroom Lab")
+            }
         } center: {
             LabPageSwitcher(model: model)
         } trailing: {

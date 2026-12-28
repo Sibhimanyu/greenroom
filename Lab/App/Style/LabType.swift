@@ -90,3 +90,11 @@ extension View {
         font(.system(size: size, weight: weight))
     }
 }
+
+extension View {
+    /// Words that go somewhere: the act colour over a fine rule. (`.underline()` draws far too heavy in Mona Sans.)
+    func labLink(_ size: LabTextSize = .small) -> some View {
+        font(.lab(size, .semibold)).foregroundStyle(LabColor.act)
+            .overlay(alignment: .bottom) { Rectangle().fill(LabColor.act).frame(height: 1).offset(y: 1) }
+    }
+}

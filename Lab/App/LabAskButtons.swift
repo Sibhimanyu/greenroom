@@ -14,7 +14,7 @@ struct LabAskButton: View {
 
     var body: some View {
         Button(LabAskRules.title(machine: machine), action: ask)
-            .buttonStyle(.labPill(.white, .mini)).lineLimit(1)
+            .buttonStyle(.labPill(.quiet, .mini)).lineLimit(1)
             .unavailable(because: why)
             .help(why ?? "Shows a prompt for \(permission.name) on \(machine)")
             .accessibilityLabel("Ask on \(machine) for \(permission.name)")

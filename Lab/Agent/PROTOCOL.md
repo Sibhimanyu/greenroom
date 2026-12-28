@@ -755,7 +755,9 @@ and deletes the profile. The helper starts Chrome on `about:blank`, reads the po
 * `element`: after a tester's click outside the web test's Chrome, asked of the accessibility tree (macOS) or UI Automation (Windows), off the input
   path, given up after 250 ms. `box` and `click` are 0 to 1 on the display. `name` only for things one presses or opens (buttons, links, menu items,
   tabs, checkboxes) and for a field its label. Never text content, values, window titles or anything in a secure field.
-* `idle`: no mouse or key for 10 s, then `on:false` at the first one, with the time it happened.
+* `idle`: no mouse or key for 10 s (`t` is the last input + 10 s), then `on:false` at the first one, with the time it happened.
+* `role` is one of `button link menuitem tab checkbox radio textbox combobox slider listitem treeitem image text document other`. `ctx` may be empty.
+  A `name` is left empty when it is the window's title or part of it, has several lines or is over 120 characters; otherwise it is cut to 60.
 
 ## 7. Safety: a host that goes quiet
 

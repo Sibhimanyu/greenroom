@@ -24,8 +24,8 @@ struct LabTalkButton<Content: View>: View {
     var body: some View {
         let talking = fleet.isTalking(toAnyOf: ids)
         label(talking)
-            .background { if talking, fills { RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Brand.buttonFill) } }
-            .foregroundStyle(talking ? AnyShapeStyle(Color.white) : AnyShapeStyle(.primary))
+            .background { if talking, fills { Capsule().fill(LabColor.liveSoft) } }
+            .foregroundStyle(talking ? LabColor.liveText : LabColor.ink)
             .overlay { if reason == nil { LabPressArea(down: { fleet.talkDown(ids, source: .pointer) }, up: { fleet.talkUp(.pointer, cancelled: $0) }) } }
             .unavailable(because: reason)
             .help(reason ?? (talking ? "Talking. Click to stop." : help ?? Self.hint))
@@ -95,13 +95,13 @@ struct LabTalkPill: View {
         if let words = fleet.talkingWords {
             Button { fleet.endTalk() } label: {
                 HStack(spacing: 8) {
-                    Image(systemName: "mic.fill").foregroundStyle(Brand.green)
+                    Image(systemName: "mic.fill").foregroundStyle(LabColor.liveText)
                     Text(words)
-                    Capsule().fill(.quaternary).frame(width: 54, height: 6)
-                        .overlay(alignment: .leading) { Capsule().fill(Brand.green).frame(width: max(6, 54 * fleet.talkLevel), height: 6) }
-                    Text("Stop").foregroundStyle(.secondary)
+                    Capsule().fill(LabColor.quietDeep).frame(width: 54, height: 6)
+                        .overlay(alignment: .leading) { Capsule().fill(LabColor.live).frame(width: max(6, 54 * fleet.talkLevel), height: 6) }
+                    Text("Stop").foregroundStyle(LabColor.muted)
                 }
-                .labPill(interactive: true)
+                .labPill()
                 .contentShape(Capsule())
             }
             .buttonStyle(.plain)

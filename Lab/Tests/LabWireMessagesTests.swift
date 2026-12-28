@@ -78,6 +78,8 @@ final class LabWireMessagesTests: XCTestCase {
             let text = String(decoding: try JSONSerialization.data(withJSONObject: original), as: UTF8.self)
             switch LabAgentMessage.parse(text) {
             case .relayed, .deviceInfo: break
+            // The app in front and what was clicked in it (6.24) has a case of its own.
+            case .activity where original["type"] as? String == "activity.event": break
             default: XCTFail("not read: \(text)")
             }
         }

@@ -196,13 +196,15 @@ enum LabStreamRules {
         var gaze = false
         /// Stopped for a moment so an update or the set-up window can run (the agent refuses both during a session).
         var suspended = false
+        /// A website test is open or opening there: it lives only as long as the session.
+        var website = false
     }
 
     /// nil: nothing streams (the link stays open, so the card still knows the machine's state).
     static func level(_ i: Input) -> LabStreamLevel? {
         if i.recording { return .full }
         if i.suspended { return nil }
-        if i.windowOpen || i.listening || i.gaze { return .full }
+        if i.windowOpen || i.listening || i.gaze || i.website { return .full }
         return i.gridVisible || i.talking ? .preview : nil
     }
 }

@@ -1,7 +1,7 @@
 //
 //  LabMachineWindow.swift
 //
-//  One machine in a window of its own (docs/specs/lab-machines.md, "The machine window"): the toolbar (View / Control,
+//  One machine in a window of its own (docs/specs/lab-machines.md, "The machine window"): the top bar (View / Control,
 //  Hold to talk, Listen, Draw, Record, Send keys, Volume, Brightness, Power, Full screen, Inspector), the screen filling
 //  the window, and the inspector (⌥⌘I). View mode only watches; in Control mode a click on the screen captures the keyboard
 //  and pointer and ⌃⌥ gives them back (`LabCaptureRules`, `LabControlViews.swift`). Notices and the Picture menu are
@@ -21,16 +21,18 @@ struct LabMachineWindow: View {
                 LabMachineContent(model: model, hub: model.hub, fleet: model.fleet, tile: tile)
                     .id(tile.id)
             } else {
-                Text("This machine is no longer paired.").font(.callout).foregroundStyle(.secondary)
+                Text("This machine is no longer paired.").foregroundStyle(LabColor.muted)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
         .frame(minWidth: 900, minHeight: 560)
+        .labBase()
+        .labWindowChrome()
     }
 }
 
 private enum LabMachineMode: String, CaseIterable { case view, control }
-private enum LabMachineSheet: String, Identifiable { case typeText, openApp, openURL; var id: String { rawValue } }
+private enum LabMachineSheet: String, Identifiable { case typeText, openApp, openURL, openWebsite, closeWebsite; var id: String { rawValue } }
 
 private struct LabMachineContent: View {
     @ObservedObject var model: LabModel
@@ -41,13 +43,15 @@ private struct LabMachineContent: View {
     @State private var quality = LabStreamQuality.auto
     @State private var window: NSWindow?
     @State private var showInspector = false
+    @State private var inspectorWidth: CGFloat = 304
+    @State private var inspectorDragStart: CGFloat?
     @State private var showVolume = false
     @State private var showBrightness = false
     @State private var sheet: LabMachineSheet?
     @State private var actualPixels = false
     /// Under this width the toolbar's apps, sound, display and power become one Machine menu, so nothing overflows.
     @State private var narrow = false
-    private static let fullToolbarWidth: CGFloat = 1000
+    private static let fullToolbarWidth: CGFloat = 1100
     @FocusState private var focused: Bool
 
     init(model: LabModel, hub: LabDeviceHub, fleet: LabControlRoomModel, tile: LabTile) {
@@ -74,15 +78,22 @@ private struct LabMachineContent: View {
     }
 
     var body: some View {
-        LabMachineScreen(model: model, fleet: fleet, tile: tile, controls: controls, actualPixels: $actualPixels,
-                         quality: $quality, displays: displays, display: display, facts: facts,
-                         signals: LabMachineSignals(secureInputActive: hub.info(for: tile.id)?.secureInput == true))
-            .focusable().focused($focused).focusEffectDisabled()
-            .onKeyPress(phases: [.down, .up]) { press in handle(press) }
-            .inspector(isPresented: $showInspector) {
-                LabInspector(model: model, fleet: fleet, tile: tile, controls: controls)
-                    .inspectorColumnWidth(min: 250, ideal: 280, max: 360)
+        VStack(spacing: 0) {
+            topBar
+            HStack(spacing: 0) {
+                LabMachineScreen(model: model, fleet: fleet, tile: tile, controls: controls, actualPixels: $actualPixels,
+                                 quality: $quality, displays: displays, display: display, facts: facts,
+                                 signals: LabMachineSignals(secureInputActive: hub.info(for: tile.id)?.secureInput == true))
+                    .focusable().focused($focused).focusEffectDisabled()
+                    .onKeyPress(phases: [.down, .up]) { press in handle(press) }
+                if showInspector {
+                    inspectorEdge
+                    LabInspector(model: model, fleet: fleet, tile: tile, controls: controls)
+                        .frame(width: inspectorWidth)
+                }
             }
+        }
+            .background(LabColor.surface)
             .background {
                 GeometryReader { geo in
                     Color.clear.onAppear { narrow = geo.size.width < Self.fullToolbarWidth }
@@ -91,7 +102,6 @@ private struct LabMachineContent: View {
             }
             .navigationTitle(tile.label)
             .navigationSubtitle(subtitle)
-            .toolbar { toolbar }
             .background(LabWindowReader(window: $window, willClose: { fleet.windowClosed(tile.id) }))
             .sheet(item: $sheet) { which in
                 switch which {
@@ -99,6 +109,8 @@ private struct LabMachineContent: View {
                 case .openApp: LabOpenAppSheet(machine: tile.label, apps: controls.apps, mac: LabPlatformCopy.isMacLike(hub.family(for: tile.id)),
                                                open: { controls.send(.openApp(bundleID: $0)) }, done: { sheet = nil })
                 case .openURL: LabOpenURLSheet(machine: tile.label, open: { controls.send(.openURL($0)) }, done: { sheet = nil })
+                case .openWebsite, .closeWebsite:
+                    LabWebSheet(web: fleet.web, fleet: fleet, ids: [tile.id], closing: which == .closeWebsite, done: { sheet = nil })
                 }
             }
             .sheet(item: $controls.confirm) { ask in
@@ -181,7 +193,7 @@ private struct LabMachineContent: View {
         return .handled
     }
 
-    // MARK: Toolbar
+    // MARK: Top bar
 
     private var mode: Binding<LabMachineMode> {
         Binding(get: { tile.inControl || tile.controlPending ? .control : .view }, set: { new in
@@ -193,76 +205,88 @@ private struct LabMachineContent: View {
         })
     }
 
-    /// Icon-only items grouped by intent: talk, mark, keep, run the machine, this window. An item that is on is filled;
-    /// one that cannot run is faded and says why (tooltip and press). All fit at 900 pt, so there is no overflow menu.
-    @ToolbarContentBuilder private var toolbar: some ToolbarContent {
-        // The switcher draws its own capsule (Segmented.swift), so the system's background is hidden on macOS 26.
-        if #available(macOS 26, *) {
-            ToolbarItem(placement: .principal) { modeSwitcher }.sharedBackgroundVisibility(.hidden)
-        } else {
-            ToolbarItem(placement: .principal) { modeSwitcher }
+    /// The name and state, View | Control, then icon tools grouped by intent: the person, the machine, this window. A tool
+    /// that is on is lit; one that cannot run is faded and says why (tooltip and press). All fit at 900 pt.
+    private var topBar: some View {
+        LabTopBar {
+            VStack(alignment: .leading, spacing: 0) {
+                Text(tile.label).font(.lab(.heading, .semibold)).lineLimit(1).accessibilityAddTraits(.isHeader)
+                // Narrow: the state alone, whole, over state and round trip cut off (the tooltip has both).
+                ViewThatFits(in: .horizontal) {
+                    Text(subtitle).fixedSize()
+                    Text(subtitle.components(separatedBy: " \u{00B7} ").first ?? subtitle).lineLimit(1)
+                }
+                .font(.lab(.caption)).foregroundStyle(LabColor.muted).monospacedDigit()
+            }
+            .help("\(tile.label)\n\(subtitle)")
+        } center: {
+            modeSwitcher
+        } trailing: {
+            record
+            HStack(spacing: 0) {
+                talk
+                Button { fleet.setMuted(!tile.muted, on: tile) } label: { LabToolLabel("Listen", "headphones", on: !tile.muted) }
+                    .unavailable(because: named("Listen", away))
+                    .help(named("Listen", away) ?? (tile.muted ? "Listen to \(tile.label) (M)" : "Stop listening. It is still recorded. (M)"))
+                    .accessibilityAddTraits(tile.muted ? [] : .isSelected)
+                LabPointerButton(fleet: fleet, tile: tile)
+                let drawWhy = named("Draw", tile.hasScreen ? nil : "There is no picture to draw on yet.")
+                Button { fleet.setDrawing(!tile.drawing, on: tile) } label: { LabToolLabel("Draw", "pencil.tip", on: tile.drawing) }
+                    .unavailable(because: drawWhy).help(drawWhy ?? drawHelp)
+                    .accessibilityAddTraits(tile.drawing ? .isSelected : [])
+                gazeButton
+            }
+            .labToolGroup()
+            HStack(spacing: 0) {
+                if narrow {
+                    machineMenu
+                } else {
+                    commands
+                    Button { showVolume = true } label: { LabToolLabel("Sound", "speaker.wave.2", on: showVolume) }
+                        .unavailable(because: soundWhy).help(soundWhy ?? "Sound: \(soundWords)\(fleet.bluetooth(of: tile) == nil ? "" : ", Bluetooth")")
+                        .popover(isPresented: $showVolume, arrowEdge: .bottom) { soundPopover }
+                    Button { showBrightness = true } label: { LabToolLabel("Display", "sun.max", on: showBrightness) }
+                        .unavailable(because: screenWhy).help(screenWhy ?? "Display: brightness\(nightWords), light or dark")
+                        .popover(isPresented: $showBrightness, arrowEdge: .bottom) { displayPopover }
+                    power
+                }
+            }
+            .labToolGroup()
+            HStack(spacing: 0) {
+                let fullWhy = named("Full screen", LabFullScreenRules.openBlockReason(name: tile.label, connected: tile.isConnected, hasScreen: tile.hasScreen, inControl: tile.inControl))
+                Button { fleet.toggleFullScreen(tile, on: window?.screen) } label: { LabToolLabel("Full screen", "arrow.up.left.and.arrow.down.right") }
+                    .unavailable(because: fullWhy).help(fullWhy ?? "Full screen (\u{2303}\u{2318}F)")
+                    .keyboardShortcut(LabShortcuts.fullScreen.keyboard)
+                Button { showInspector.toggle() } label: { LabToolLabel("Inspector", "sidebar.right", on: showInspector) }
+                    .keyboardShortcut(LabShortcuts.inspector.keyboard)
+                    .help(showInspector ? "Hide the inspector (\u{2325}\u{2318}I)" : "Show the inspector: details, permissions, notes (\u{2325}\u{2318}I)")
+            }
+            .labToolGroup()
         }
-        personItems
-        machineItems
     }
 
-    /// The person at the machine: talk and listen, point and draw, record and gaze.
-    @ToolbarContentBuilder private var personItems: some ToolbarContent {
-        ToolbarItemGroup(placement: .primaryAction) {
-            talk
-            Button { fleet.setMuted(!tile.muted, on: tile) } label: { LabToolLabel("Listen", "headphones", on: !tile.muted) }
-                .unavailable(because: named("Listen", away))
-                .help(named("Listen", away) ?? (tile.muted ? "Listen to \(tile.label) (M)" : "Stop listening. It is still recorded. (M)"))
-                .accessibilityAddTraits(tile.muted ? [] : .isSelected)
-        }
-        if #available(macOS 26, *) { ToolbarSpacer(.fixed, placement: .primaryAction) }
-        ToolbarItemGroup(placement: .primaryAction) {
-            LabPointerButton(fleet: fleet, tile: tile)
-            let drawWhy = named("Draw", tile.hasScreen ? nil : "There is no picture to draw on yet.")
-            Button { fleet.setDrawing(!tile.drawing, on: tile) } label: { LabToolLabel("Draw", "pencil.tip", on: tile.drawing) }
-                .unavailable(because: drawWhy).help(drawWhy ?? drawHelp)
-                .accessibilityAddTraits(tile.drawing ? .isSelected : [])
-        }
-        if #available(macOS 26, *) { ToolbarSpacer(.fixed, placement: .primaryAction) }
-        ToolbarItemGroup(placement: .primaryAction) {
-            record
-            gazeButton
-        }
+    /// The inspector's edge can be dragged, from 250 to 360 wide.
+    private var inspectorEdge: some View {
+        Rectangle().fill(LabColor.line).frame(width: 1)
+            .overlay {
+                Color.clear.frame(width: 9).contentShape(Rectangle())
+                    .onHover { if $0 { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() } }
+                    .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global)
+                        .onChanged { value in
+                            let start = inspectorDragStart ?? inspectorWidth
+                            inspectorDragStart = start
+                            inspectorWidth = min(360, max(250, start - value.translation.width))
+                        }
+                        .onEnded { _ in inspectorDragStart = nil })
+            }
+            .zIndex(1)
+            .accessibilityHidden(true)
     }
 
     private var drawHelp: String {
         let keys = tile.inControl ? LabShortcuts.drawInControl.keys : LabShortcuts.draw.keys
         if tile.drawing { return "Stop drawing and clear the marks (\(keys))" }
         return tile.inControl ? "Draw on its screen. Control pauses while you draw. (\(keys))" : "Draw on its screen (\(keys))"
-    }
-
-    /// The machine itself, then this window.
-    @ToolbarContentBuilder private var machineItems: some ToolbarContent {
-        if #available(macOS 26, *) { ToolbarSpacer(.fixed, placement: .primaryAction) }
-        ToolbarItemGroup(placement: .primaryAction) {
-            if narrow {
-                machineMenu
-            } else {
-                commands
-                Button { showVolume = true } label: { LabToolLabel("Sound", "speaker.wave.2", on: showVolume) }
-                    .unavailable(because: soundWhy).help(soundWhy ?? "Sound: \(soundWords)\(fleet.bluetooth(of: tile) == nil ? "" : ", Bluetooth")")
-                    .popover(isPresented: $showVolume, arrowEdge: .bottom) { soundPopover }
-                Button { showBrightness = true } label: { LabToolLabel("Display", "sun.max", on: showBrightness) }
-                    .unavailable(because: screenWhy).help(screenWhy ?? "Display: brightness\(nightWords), light or dark")
-                    .popover(isPresented: $showBrightness, arrowEdge: .bottom) { displayPopover }
-                power
-            }
-        }
-        if #available(macOS 26, *) { ToolbarSpacer(.fixed, placement: .primaryAction) }
-        ToolbarItemGroup(placement: .primaryAction) {
-            let fullWhy = named("Full screen", LabFullScreenRules.openBlockReason(name: tile.label, connected: tile.isConnected, hasScreen: tile.hasScreen, inControl: tile.inControl))
-            Button { fleet.toggleFullScreen(tile, on: window?.screen) } label: { LabToolLabel("Full screen", "arrow.up.left.and.arrow.down.right") }
-                .unavailable(because: fullWhy).help(fullWhy ?? "Full screen (\u{2303}\u{2318}F)")
-                .keyboardShortcut(LabShortcuts.fullScreen.keyboard)
-            Button { showInspector.toggle() } label: { LabToolLabel("Inspector", "sidebar.right") }
-                .keyboardShortcut(LabShortcuts.inspector.keyboard)
-                .help(showInspector ? "Hide the inspector (\u{2325}\u{2318}I)" : "Show the inspector: details, permissions, notes (\u{2325}\u{2318}I)")
-        }
     }
 
     private var soundWords: String {
@@ -300,7 +324,7 @@ private struct LabMachineContent: View {
                 LabPowerMenuItems(target: controls.target, keepAwake: controls.keepAwake ?? hub.info(for: tile.id)?.keepAwake ?? false)
             }
         } label: { LabToolLabel("Machine", "slider.horizontal.3") }
-            .menuIndicator(.hidden).help("Sound, display, apps and power")
+            .help("Sound, display, apps and power")
             .popover(isPresented: $showVolume, arrowEdge: .bottom) { soundPopover }
             .background { Color.clear.popover(isPresented: $showBrightness, arrowEdge: .bottom) { displayPopover } }
     }
@@ -317,7 +341,7 @@ private struct LabMachineContent: View {
     private func named(_ name: String, _ why: String?) -> String? { why.map { "\(name): \($0)" } }
 
     private var modeSwitcher: some View {
-        GreenroomSegmented("Mode", selection: mode, options: LabMachineMode.allCases, toolbar: true) { m in
+        LabSegmented("Mode", selection: mode, options: LabMachineMode.allCases) { m in
             Text(m == .view ? "View" : "Control")
         }
         .segmentsEnabled { $0 == .view || controlWhy == nil }
@@ -327,7 +351,9 @@ private struct LabMachineContent: View {
     /// Not a `Button`: it needs the mouse going down and up. The frame is a toolbar button's hit area.
     private var talk: some View {
         LabTalkButton(fleet: fleet, ids: [tile.id], reason: named("Talk", away)) { talking in
-            Image(systemName: talking ? "mic.fill" : "mic").font(.system(size: 14, weight: .medium)).frame(width: 26, height: 24)
+            Image(systemName: talking ? "mic.fill" : "mic").labIcon(15)
+                .foregroundStyle(talking ? LabColor.liveText : LabColor.ink).frame(width: 40, height: 38)
+                .background { if talking { Capsule().fill(LabColor.surface) } }
         }
     }
 
@@ -340,7 +366,7 @@ private struct LabMachineContent: View {
         case .recording, .starting: other = tile.silentSeconds == nil ? nil : (tile.isConnected ? "Not responding" : "Reconnecting")
         default: other = state.word
         }
-        return [take, other, tile.roundTripMs.map { "\($0) ms" }].compactMap { $0 }.joined(separator: " \u{00B7} ")
+        return [take, other, fleet.web.line(tile.id), tile.roundTripMs.map { "\($0) ms" }].compactMap { $0 }.joined(separator: " \u{00B7} ")
     }
 
     /// A menu, or a faded button with the reason when this machine can do none of it.
@@ -353,7 +379,7 @@ private struct LabMachineContent: View {
                 LabPowerMenuItems(target: controls.target,
                                   keepAwake: controls.keepAwake ?? hub.info(for: tile.id)?.keepAwake ?? false)
             } label: { LabToolLabel("Power", "power") }
-                .menuIndicator(.hidden).help("Power: lock, sleep, restart, shut down")
+                .help("Power: lock, sleep, restart, shut down")
         }
     }
 
@@ -365,17 +391,19 @@ private struct LabMachineContent: View {
                 Divider()
                 Menu("Apps") { appItems }
             } label: { LabToolLabel("Keys and apps", "keyboard") }
-                .menuIndicator(.hidden).help("Send keys, type text, share the clipboard, open apps")
+                .help("Send keys, type text, share the clipboard, open apps")
         } else if let why = controls.target.allBlocked(LabAppMenuItems.commands) {
             let words = named("Apps", why) ?? why
             Button {} label: { LabToolLabel("Apps", "square.grid.2x2") }.unavailable(because: words).help(words)
         } else {
             Menu { appItems } label: { LabToolLabel("Apps", "square.grid.2x2") }
-                .menuIndicator(.hidden).help("Apps: open a page or an app, quit and hide")
+                .help("Apps: open a page or an app, quit and hide")
         }
     }
 
-    private var appItems: some View {
+    @ViewBuilder private var appItems: some View {
+        LabWebMenuItems(web: fleet.web, ids: [tile.id]) { sheet = $0 ? .closeWebsite : .openWebsite }
+        Divider()
         LabAppMenuItems(target: controls.target, apps: controls.apps, openApp: { sheet = .openApp },
                         openURL: { sheet = .openURL }, refresh: { Task { await controls.refreshApps() } })
     }
@@ -393,13 +421,18 @@ private struct LabMachineContent: View {
 
     @ViewBuilder private var record: some View {
         if tile.recorded {
-            Button { fleet.stop() } label: { LabToolLabel("Stop recording", "stop.fill", on: true, fill: .red) }
+            Button { fleet.stop() } label: { LabIconLabel(title: "Stop", symbol: "stop.fill", iconSize: 11) }
+                .buttonStyle(.labPill(.stop, .large))
                 .help(fleet.state == .starting ? "Cancel: the recording has not started yet" : "Stop the recording")
+                .accessibilityLabel("Stop recording")
                 .accessibilityAddTraits(.isSelected)
         } else {
             let why = named("Record", fleet.recordBlockReason([tile.id]))
-            Button { model.record([tile.id]) } label: { LabToolLabel("Record", "record.circle") }
-                .unavailable(because: why).help(why ?? "Record this machine")
+            Button { model.record([tile.id]) } label: {
+                Label("Record", systemImage: "record.circle").labelStyle(.iconOnly).labIcon(17).foregroundStyle(LabColor.red)
+            }
+            .buttonStyle(.labPill(.quiet, .large, round: true))
+            .unavailable(because: why).help(why ?? "Record this machine")
         }
     }
 }
@@ -448,7 +481,7 @@ struct LabMachineScreen: View {
     var body: some View {
         GeometryReader { geo in
             ZStack {
-                Color.black
+                LabColor.stageDark
                 if actualPixels, let pixels = fleet.screenSize(of: tile) {
                     ScrollView([.horizontal, .vertical]) { LabStage(fleet: fleet, tile: tile, size: CGSize(width: pixels.width / displayScale, height: pixels.height / displayScale)) }
                 } else {
@@ -460,7 +493,7 @@ struct LabMachineScreen: View {
             .onAppear { area = geo.size }
             .onChange(of: geo.size) { _, size in area = size }
         }
-        .overlay { if tile.captured { Rectangle().strokeBorder(Brand.green, lineWidth: 2).allowsHitTesting(false) } }
+        .overlay { if tile.captured { Rectangle().strokeBorder(LabColor.live, lineWidth: 3).allowsHitTesting(false) } }
         .onContinuousHover { phase in
             // Only a pointer that moved: a view changing under a still one must not bring the controls back.
             guard case .active(let point) = phase, point != lastPointer else { return }
@@ -556,15 +589,15 @@ struct LabMachineScreen: View {
                 Text(tile.gazeLost ? "Gaze lost: the camera or face is not there" : words)
                 ExperimentalTag()
                 switch tile.gaze {
-                case .ready: Button("Recalibrate") { fleet.calibrateGaze(on: tile) }.controlSize(.small).unavailable(because: fleet.gazeBlockReason(for: tile))
+                case .ready: Button("Recalibrate") { fleet.calibrateGaze(on: tile) }.buttonStyle(.labPill(.quiet, .mini)).unavailable(because: fleet.gazeBlockReason(for: tile))
                 case .failed:
-                    Button("Try again") { fleet.calibrateGaze(on: tile) }.controlSize(.small).unavailable(because: fleet.gazeBlockReason(for: tile))
-                    Button("Dismiss") { fleet.stopGaze(on: tile) }.controlSize(.small)
-                case .waitingCamera, .waitingPermission: Button("Cancel") { fleet.stopGaze(on: tile) }.controlSize(.small)
+                    Button("Try again") { fleet.calibrateGaze(on: tile) }.buttonStyle(.labPill(.quiet, .mini)).unavailable(because: fleet.gazeBlockReason(for: tile))
+                    Button("Dismiss") { fleet.stopGaze(on: tile) }.buttonStyle(.labPill(.quiet, .mini))
+                case .waitingCamera, .waitingPermission: Button("Cancel") { fleet.stopGaze(on: tile) }.buttonStyle(.labPill(.quiet, .mini))
                 default: EmptyView()
                 }
             }
-            .labPill(interactive: true)
+            .labPill(trailing: 6)
         }
     }
 
@@ -584,7 +617,7 @@ struct LabMachineScreen: View {
                   "The picture is the last one received." + (tile.recorded ? " The recording marks the gap." : "")) { EmptyView() }
         } else if case .asleep = model.state(of: tile) {
             cover("moon", "\(tile.label) is asleep", "Wake may not work on this network.") {
-                Button(action: wake) { LabCardButtonLabel(title: "Wake") }.buttonStyle(.plain).padding(.top, 8).environment(\.colorScheme, .dark)
+                Button("Wake", action: wake).buttonStyle(.labPill(.white, .small)).padding(.top, 8)
             }
         } else if noticed.reconnecting {
             cover("wifi.exclamationmark", "Reconnecting\u{2026}",
@@ -600,19 +633,19 @@ struct LabMachineScreen: View {
         if case let .calibrating(step, total) = tile.gaze {
             VStack(spacing: 6) {
                 ProgressView(value: Double(step), total: Double(total)).progressViewStyle(.linear).frame(width: 160)
-                Text(LabGazeTileRules.progressWords(step: step, total: total)).font(.system(size: 12.5, weight: .medium))
+                Text(LabGazeTileRules.progressWords(step: step, total: total)).font(.lab(.small, .semibold))
             }
-            .padding(14).greenroomGlass(in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .padding(16).labFloating(corner: LabRadius.field)
         }
     }
 
     private func cover<C: View>(_ symbol: String, _ title: String, _ detail: String?, @ViewBuilder _ extra: () -> C) -> some View {
         ZStack {
-            Color.black.opacity(tile.hasScreen ? 0.6 : 0)
+            LabColor.night.opacity(tile.hasScreen ? 0.7 : 0)
             VStack(spacing: 8) {
-                Image(systemName: symbol).font(.system(size: 22)).foregroundStyle(.white.opacity(0.8))
-                Text(title).font(.system(size: 14, weight: .semibold)).foregroundStyle(.white).multilineTextAlignment(.center)
-                if let detail { Text(detail).font(.system(size: 12)).foregroundStyle(.white.opacity(0.75)).multilineTextAlignment(.center) }
+                Image(systemName: symbol).labIcon(26).foregroundStyle(LabColor.onAct.opacity(0.8))
+                Text(title).font(.lab(.section, .semibold)).foregroundStyle(LabColor.onAct).multilineTextAlignment(.center)
+                if let detail { Text(detail).font(.lab(.small)).foregroundStyle(LabColor.onAct.opacity(0.8)).multilineTextAlignment(.center) }
                 extra()
             }
             .padding(.horizontal, 30)
@@ -646,12 +679,12 @@ struct LabMachineScreen: View {
             HStack(spacing: 8) {
                 Text(LabWindowHint.words(canPoint: fleet.canPoint(tile)))
                 Button { windowHintDismissed = true } label: {
-                    Image(systemName: "xmark").font(.system(size: 10, weight: .semibold)).frame(width: 28, height: 28).contentShape(Circle())
+                    Image(systemName: "xmark").labIcon(11, .semibold)
                 }
-                .buttonStyle(.plain).foregroundStyle(.secondary).labHandCursor()
+                .buttonStyle(.labPill(.plain, .small, round: true)).labHandCursor()
                 .help("Do not show this again").accessibilityLabel("Dismiss the hint")
             }
-            .labPill(trailing: LabPill.inset, interactive: true)
+            .labPill(trailing: LabPill.inset)
             .labArrowCursor()
         }
     }
@@ -708,25 +741,23 @@ struct LabTypeTextSheet: View {
     private var typesCharacters: Bool { controls.blocked(.typeText("")) == nil }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Type text on \(tile.label)").font(.system(size: 17, weight: .bold))
-            Text(typesCharacters ? "Typed into whatever has the cursor there, in any keyboard layout."
-                                 : "Sent as key presses of a US keyboard, into whatever has the cursor there. Another layout may change some symbols.")
-                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            TextEditor(text: $text).font(.system(size: 12, design: .monospaced)).focused($focused)
-                .frame(height: 90).padding(4)
-                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color(nsColor: .separatorColor), lineWidth: 1))
+        LabDialog(title: "Type text on \(tile.label)",
+                  message: typesCharacters ? "Typed into whatever has the cursor there, in any keyboard layout."
+                                           : "Sent as key presses of a US keyboard, into whatever has the cursor there. Another layout may change some symbols.",
+                  width: 460) {
+            TextEditor(text: $text).font(.system(size: 13, design: .monospaced)).focused($focused)
+                .scrollContentBackground(.hidden)
+                .frame(height: 90).padding(10)
+                .labCard(corner: LabRadius.note)
                 .accessibilityLabel("Text to type")
-            HStack {
-                Spacer()
-                Button("Cancel", action: done).keyboardShortcut(.cancelAction)
-                let textWhy = typesCharacters ? LabSendRules.typeBlockReason(text) : LabTypeRules.blockReason(text)
-                Button("Type it", action: type)
-                    .buttonStyle(.borderedProminent).tint(Brand.buttonFill)
-                    .unavailable(because: tile.inControl ? textWhy : "Take control first.")
-            }
+        } buttons: {
+            Spacer()
+            Button("Cancel", action: done).buttonStyle(.labPill()).keyboardShortcut(.cancelAction)
+            let textWhy = typesCharacters ? LabSendRules.typeBlockReason(text) : LabTypeRules.blockReason(text)
+            Button("Type it", action: type)
+                .buttonStyle(.labPill(.main))
+                .unavailable(because: tile.inControl ? textWhy : "Take control first.")
         }
-        .padding(22).frame(width: 440)
         .onAppear { focused = true }
     }
 

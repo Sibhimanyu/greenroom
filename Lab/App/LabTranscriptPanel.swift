@@ -37,15 +37,15 @@ struct LabTranscriptPanel: View {
         VStack(spacing: 0) {
             header
             if let transcript { lines(transcript) } else { notYet }
-            Divider()
+            Rectangle().fill(LabColor.line).frame(height: 1).padding(.horizontal, 16)
             Label("Transcribed on this Mac. Nothing is uploaded.", systemImage: "lock")
-                .font(.system(size: 11)).foregroundStyle(.secondary).padding(.vertical, 8)
+                .font(.lab(.caption)).foregroundStyle(LabColor.muted).padding(.top, 8).padding(.bottom, 14)
         }
         .task { if #available(macOS 26.0, *) { languages = await ModelAssets.supportedLocales() } }
         .onChange(of: language) { _, _ in queue.clearProblem(take: player.takeURL) }
-        .alert("Transcript", isPresented: Binding(get: { saveError != nil }, set: { if !$0 { saveError = nil } })) {
-            Button("OK") { saveError = nil }
-        } message: { Text(saveError ?? "") }
+        .sheet(isPresented: Binding(get: { saveError != nil }, set: { if !$0 { saveError = nil } })) {
+            LabMessageDialog(title: "Transcript", message: saveError ?? "") { saveError = nil }
+        }
     }
 
     // MARK: Header
@@ -66,13 +66,13 @@ struct LabTranscriptPanel: View {
                             if ModelAssets.shared.status.isInstalled { start() }
                         }
                     }
-                    .controlSize(.small)
+                    .buttonStyle(.labPill(.main, .small))
                 }
             default: EmptyView()
             }
             if let transcript {
                 HStack(spacing: 8) {
-                    Text(countWords(transcript)).font(.system(size: 11)).foregroundStyle(.secondary)
+                    Text(countWords(transcript)).font(.lab(.caption)).foregroundStyle(LabColor.muted)
                     Spacer(minLength: 0)
                     Button { copy(transcript) } label: { Label(copied ? "Copied" : "Copy all", systemImage: copied ? "checkmark" : "doc.on.doc") }
                         .help("Copy every line, with times and names")
@@ -88,7 +88,7 @@ struct LabTranscriptPanel: View {
                     } label: { Label("Export", systemImage: "square.and.arrow.up") }
                         .menuStyle(.button).menuIndicator(.hidden).fixedSize()
                 }
-                .buttonStyle(.plain).font(.system(size: 11)).foregroundStyle(.secondary)
+                .buttonStyle(.plain).font(.lab(.caption, .semibold)).foregroundStyle(LabColor.ink2)
                 if !transcript.missed.isEmpty {
                     note("Not written down: \(transcript.missed.map(player.speakerName).joined(separator: ", ")).")
                 }
@@ -101,21 +101,21 @@ struct LabTranscriptPanel: View {
     private func progress(_ words: String, value: Double?) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack {
-                Text(words).font(.system(size: 12, weight: .medium)).monospacedDigit()
+                Text(words).font(.lab(.small, .semibold)).monospacedDigit()
                 Spacer(minLength: 8)
-                Button("Cancel") { queue.cancel(take: player.takeURL) }.controlSize(.small)
+                Button("Cancel") { queue.cancel(take: player.takeURL) }.buttonStyle(.labPill(.white, .mini))
             }
             if let value { ProgressView(value: value).controlSize(.small) }
         }
     }
 
     private func note(_ words: String) -> some View {
-        Text(words).font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        Text(words).font(.lab(.caption)).foregroundStyle(LabColor.muted).fixedSize(horizontal: false, vertical: true)
     }
 
     private func problemWords(_ problem: LabTranscriptQueue.Problem) -> some View {
         Label(problem.words, systemImage: "exclamationmark.triangle")
-            .font(.system(size: 12)).foregroundStyle(Color.labAmberText).fixedSize(horizontal: false, vertical: true)
+            .font(.lab(.small)).foregroundStyle(LabColor.amber).fixedSize(horizontal: false, vertical: true)
     }
 
     private func countWords(_ transcript: LabTranscript) -> String {
@@ -159,7 +159,7 @@ struct LabTranscriptPanel: View {
                 offer
                 let bars = player.speechBars
                 if !bars.isEmpty {
-                    Text("When each side spoke").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
+                    Text("When each side spoke").font(.lab(.caption, .semibold)).foregroundStyle(LabColor.muted)
                         .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 8).padding(.top, 16)
                     VStack(spacing: 2) { ForEach(bars) { bar in speakingRow(bar) } }
                 }
@@ -187,11 +187,11 @@ struct LabTranscriptPanel: View {
         let tester = bar.source == .tester
         return Button { player.seek(toMs: max(0, bar.startMs - 500)) } label: {
             HStack(spacing: 8) {
-                Text(ChatLogRules.clock(ms: bar.startMs)).font(.system(size: 11, design: .monospaced)).foregroundStyle(.secondary).frame(width: 40, alignment: .leading)
-                Circle().fill(tester ? Brand.green : Color.secondary).frame(width: 6, height: 6)
-                Text(tester ? player.speakerName(player.selected) : LabTakeFiles.controlRoomVoiceName).font(.system(size: 12, weight: .medium))
+                Text(ChatLogRules.clock(ms: bar.startMs)).font(.lab(.caption)).monospacedDigit().foregroundStyle(LabColor.muted).frame(width: 40, alignment: .leading)
+                Circle().fill(tester ? LabColor.live : LabColor.muted).frame(width: 7, height: 7)
+                Text(tester ? player.speakerName(player.selected) : LabTakeFiles.controlRoomVoiceName).font(.lab(.small, .semibold))
                 Spacer(minLength: 0)
-                Text("\(max(0, (bar.endMs - bar.startMs) / 1000)) s").font(.system(size: 11)).monospacedDigit().foregroundStyle(.secondary)
+                Text("\(max(0, (bar.endMs - bar.startMs) / 1000)) s").font(.lab(.caption)).monospacedDigit().foregroundStyle(LabColor.muted)
             }
             .padding(.horizontal, 8).padding(.vertical, 6).contentShape(Rectangle())
         }
@@ -243,11 +243,11 @@ private struct LabTranscriptOffer: View {
                           words: needsModel ? "\(LabTranscriptQueue.Problem.needsModel.words) It comes from Apple, once. Your recordings stay here."
                               : "Write down what the tester and the control room said.")
             if let problem, problem != .needsModel {
-                Text(problem.words).font(.system(size: 12)).foregroundStyle(Color.labAmberText).multilineTextAlignment(.center)
+                Text(problem.words).font(.lab(.small)).foregroundStyle(LabColor.amber).multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true).padding(.horizontal, 16)
             }
             if let fraction = downloading {
-                ProgressView(value: fraction) { Text("Downloading\u{2026} \(Int(fraction * 100))%").font(.system(size: 11)).monospacedDigit() }
+                ProgressView(value: fraction) { Text("Downloading\u{2026} \(Int(fraction * 100))%").font(.lab(.caption)).monospacedDigit() }
                     .padding(.horizontal, 32)
             } else if needsModel {
                 Button("Download and Transcribe") {
@@ -256,18 +256,18 @@ private struct LabTranscriptOffer: View {
                         if models.status.isInstalled { start() }
                     }
                 }
-                .buttonStyle(.borderedProminent).tint(Brand.buttonFill)
+                .buttonStyle(.labPill(.main))
                 if case .failed(let why) = models.status {
                     Text("The download did not finish. Check the internet connection and try again. \(why)")
-                        .font(.system(size: 11)).foregroundStyle(Color.labAmberText).multilineTextAlignment(.center)
+                        .font(.lab(.caption)).foregroundStyle(LabColor.amber).multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true).padding(.horizontal, 16)
                 }
             } else {
-                Button("Transcribe", action: start).buttonStyle(.borderedProminent).tint(Brand.buttonFill)
+                Button("Transcribe", action: start).buttonStyle(.labPill(.main))
             }
             if !languages.isEmpty {
                 Picker("Language", selection: $language) { LabTranscriptLanguages(languages: languages) }
-                .controlSize(.small).font(.system(size: 11)).fixedSize()
+                .controlSize(.small).font(.lab(.caption)).fixedSize()
             }
         }
     }
@@ -297,20 +297,20 @@ struct LabTranscriptRow: View {
     var body: some View {
         Button { jump() } label: {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(ChatLogRules.clock(ms: line.startMs)).font(.system(size: 11, design: .monospaced)).foregroundStyle(.secondary).frame(width: 40, alignment: .leading)
+                Text(ChatLogRules.clock(ms: line.startMs)).font(.lab(.caption)).monospacedDigit().foregroundStyle(LabColor.muted).frame(width: 40, alignment: .leading)
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 4) {
-                        Circle().fill(line.speaker == LabTakeFiles.controlRoomVoiceName ? Color.secondary : Brand.green).frame(width: 6, height: 6)
-                        Text(name).font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary).lineLimit(1)
+                        Circle().fill(line.speaker == LabTakeFiles.controlRoomVoiceName ? LabColor.muted : LabColor.live).frame(width: 7, height: 7)
+                        Text(name).font(.lab(.caption, .semibold)).foregroundStyle(LabColor.muted).lineLimit(1)
                     }
-                    Text(marked).font(.system(size: 12)).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                    Text(marked).font(.lab(.small)).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 0)
             }
-            .padding(.horizontal, 8).padding(.vertical, 6)
-            .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color.primary.opacity(current ? 0.10 : hovering ? 0.05 : 0)))
+            .padding(.horizontal, 10).padding(.vertical, 8)
+            .background(RoundedRectangle(cornerRadius: LabRadius.note, style: .continuous).fill(LabColor.surface.opacity(current ? 1 : hovering ? 0.6 : 0)))
             .overlay(alignment: .leading) {
-                if current { Capsule().fill(Brand.green).frame(width: 3).padding(.vertical, 4) }
+                if current { Capsule().fill(LabColor.live).frame(width: 3).padding(.vertical, 8) }
             }
             .contentShape(Rectangle())
         }
@@ -332,7 +332,7 @@ struct LabTranscriptRow: View {
     private var marked: AttributedString {
         var out = AttributedString(line.text)
         for range in LabTranscriptRules.highlights(in: line.text, query: player.search) {
-            if let marked = Range(range, in: out) { out[marked].backgroundColor = Brand.green.opacity(0.35) }
+            if let marked = Range(range, in: out) { out[marked].backgroundColor = LabColor.live.opacity(0.35) }
         }
         return out
     }

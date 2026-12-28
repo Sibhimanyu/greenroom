@@ -15,6 +15,9 @@ final class RealPlatform: HelperPlatform {
     var helperVersion: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.11" }
 
     let machine: MachineControls = RealMachine()
+    let webBrowser = HelperWebBrowser()
+    var web: WebBrowsing { webBrowser }
+    func makeActivityProbe() -> ActivityProbe { RealActivityProbe() }
     var selectedDisplayID: UInt32?
     var capturedDisplayID: UInt32 { selectedDisplayID ?? CGMainDisplayID() }
     var displayFrame: CGRect { CGDisplayBounds(capturedDisplayID) }

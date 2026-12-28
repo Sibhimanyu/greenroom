@@ -44,11 +44,13 @@ extension HelperController {
 
     func startControls() {
         let platform = platform, machine = platform.machine
+        let web = platform.web
         commandQueue.async { [weak self] in
             var supported = machine.supportedCommands()
+            if web.isAvailable { supported.append("web") }
             // Offered only when the controller's power can really be read here.
             if platform.readLevels().bluetooth != nil { supported.append("bluetooth") }
-            self?.q.async { self?.sendText(.controls(supported + ["preview", "system_audio", "permissions.ask", "pointer", "capture.autoresume"])) }
+            self?.q.async { self?.sendText(.controls(supported + ["preview", "system_audio", "permissions.ask", "pointer", "capture.autoresume", "activity"])) }
         }
         lastInfo = nil
         sendInfo()

@@ -5,21 +5,25 @@
 //!
 //! Threads: a tokio runtime owns the pipe and the controller; the UI (overlay window, cards, marks, pointer,
 //! calibration) runs its own Win32 message loop; input injection and the low-level input hooks run on their own
-//! thread; media capture and encoding run on their own threads. They talk through the channels in each module's
+//! thread; the test browser (`web`) and what was clicked (`activity`, UI Automation) have their own; media capture and encoding run on their own threads. They talk through the channels in each module's
 //! `mod.rs` and send everything outward through one `Outbox`.
 //!
 //!     grlab-helper [--pipe NAME]     serve the service
 //!     grlab-helper --selftest        synthetic devices and a fake service in-process, prints SELFTEST lines
 //!     grlab-helper --version
 
+mod activity;
 mod clock;
 mod controller;
+#[cfg(windows)]
+mod fileinfo;
 mod input;
 mod ipc;
 mod media;
 mod selftest;
 mod system;
 mod ui;
+mod web;
 
 /// What any part of the helper sends to the service.
 #[derive(Debug)]

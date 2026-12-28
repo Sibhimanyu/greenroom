@@ -71,6 +71,8 @@ final class HelperResumeControllerTests: XCTestCase {
         var capturedDisplayID: UInt32 { inner.capturedDisplayID }
         var machine: MachineControls { inner.machine }
         var displayPixels: CGSize { inner.displayPixels }
+        var web: WebBrowsing { inner.web }
+        func makeActivityProbe() -> ActivityProbe { inner.makeActivityProbe() }
         var capabilities: HelperCapabilities { inner.capabilities }
         var helperVersion: String { "test" }
         func makeScreen(excludingWindow: @escaping () -> UInt32?) -> PictureSource { make("screen") }

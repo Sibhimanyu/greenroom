@@ -113,7 +113,27 @@ enum HostMessage: Equatable {
     case commandResult(CommandOutcome)
     case testProgress(StepProgress)
     case deviceInfo(SystemDetails)
+    /// Helper to host (6.24): the app in front, a click in a native app, or the tester going quiet.
+    case activity(HostActivity)
     case other(type: String)
+}
+
+/// The body of `activity.event` (PROTOCOL.md 6.24). `kind`: `app`, `element` or `idle`; only that kind's fields are there.
+struct HostActivity: Codable, Equatable {
+    var t: UInt64
+    var kind: String
+    var app: String? = nil
+    var id: String? = nil
+    var role: String? = nil
+    var name: String? = nil
+    var ctx: String? = nil
+    /// x, y, width, height, 0 to 1 on the captured display.
+    var box: [Double]? = nil
+    /// x, y, 0 to 1 on the captured display.
+    var click: [Double]? = nil
+    var active: Bool? = nil
+    /// `idle` only.
+    var on: Bool? = nil
 }
 
 private struct DynamicKey: CodingKey {
@@ -189,6 +209,7 @@ extension HostMessage: Codable {
         case "command.result": self = .commandResult(try CommandOutcome(from: decoder))
         case "test.progress": self = .testProgress(try StepProgress(from: decoder))
         case "device.info": self = .deviceInfo(try SystemDetails(from: decoder))
+        case "activity.event": self = .activity(try HostActivity(from: decoder))
         default: self = .other(type: type)
         }
     }
@@ -243,6 +264,7 @@ extension HostMessage: Codable {
         case let .commandResult(r): try put("type", "command.result"); try r.encode(to: encoder)
         case let .testProgress(p): try put("type", "test.progress"); try p.encode(to: encoder)
         case let .deviceInfo(i): try put("type", "device.info"); try i.encode(to: encoder)
+        case let .activity(a): try put("type", "activity.event"); try a.encode(to: encoder)
         case let .other(type): try put("type", type)
         }
     }
@@ -283,6 +305,9 @@ enum ToHelper: Equatable {
     case deviceState(name: String, paired: Bool)
     /// The answer to `permission.reset`; not `ok`: the helper tries itself.
     case permissionResetDone(permission: String, ok: Bool)
+    /// A website under test (6.23): open the test Chrome, and end it and delete its profile.
+    case webLaunch(testID: String)
+    case webQuit(testID: String)
 }
 
 extension ToHelper: Codable {
@@ -311,6 +336,8 @@ extension ToHelper: Codable {
         case "permission.reset_done":
             self = .permissionResetDone(permission: try c.decode(String.self, forKey: key("permission")), ok: try c.decode(Bool.self, forKey: key("ok")))
         case "host.gone": self = .hostGone
+        case "web.launch": self = .webLaunch(testID: try c.decode(String.self, forKey: key("test_id")))
+        case "web.quit": self = .webQuit(testID: try c.decode(String.self, forKey: key("test_id")))
         case "device.state": self = .deviceState(name: try c.decode(String.self, forKey: key("name")), paired: try c.decode(Bool.self, forKey: key("paired")))
         case "identify":
             self = .identify(deviceName: try c.decode(String.self, forKey: key("device_name")), testerLabel: try c.decodeIfPresent(String.self, forKey: key("tester_label")) ?? "")
@@ -342,6 +369,8 @@ extension ToHelper: Codable {
         case .setupShow: try put("type", "setup.show")
         case let .permissionResetDone(permission, ok): try put("type", "permission.reset_done"); try put("permission", permission); try put("ok", ok)
         case .hostGone: try put("type", "host.gone")
+        case let .webLaunch(testID): try put("type", "web.launch"); try put("test_id", testID)
+        case let .webQuit(testID): try put("type", "web.quit"); try put("test_id", testID)
         case let .deviceState(name, paired): try put("type", "device.state"); try put("name", name); try put("paired", paired)
         case let .identify(deviceName, testerLabel):
             try put("type", "identify"); try put("device_name", deviceName); try put("tester_label", testerLabel)
@@ -403,6 +432,11 @@ enum FromHelper: Equatable {
     case controls([String])
     /// Clear this Mac's old privacy entry for the helper before it asks again.
     case permissionReset(permission: String)
+    /// The test Chrome is up, with its debugging port on 127.0.0.1 (6.23).
+    case webLaunched(testID: String, port: Int, pid: Int32, version: String)
+    case webFailed(testID: String, reason: String)
+    /// The test Chrome quit by itself (not after `web.quit`).
+    case webExited(testID: String)
 }
 
 extension FromHelper: Codable {
@@ -428,6 +462,11 @@ extension FromHelper: Codable {
         case "helper.controls": self = .controls(try c.decode([String].self, forKey: key("controls")))
         case "permission.reset": self = .permissionReset(permission: try c.decode(String.self, forKey: key("permission")))
         case "relay": self = .relay(try c.decode(HostMessage.self, forKey: key("message")))
+        case "web.launched":
+            self = .webLaunched(testID: try c.decode(String.self, forKey: key("test_id")), port: try c.decode(Int.self, forKey: key("port")),
+                                pid: try c.decode(Int32.self, forKey: key("pid")), version: try c.decode(String.self, forKey: key("version")))
+        case "web.failed": self = .webFailed(testID: try c.decode(String.self, forKey: key("test_id")), reason: try c.decode(String.self, forKey: key("reason")))
+        case "web.exited": self = .webExited(testID: try c.decode(String.self, forKey: key("test_id")))
         case let other:
             throw DecodingError.dataCorruptedError(forKey: key("type"), in: c, debugDescription: "unknown helper message \(other)")
         }
@@ -454,6 +493,10 @@ extension FromHelper: Codable {
         case let .rename(name): try put("type", "device.rename"); try put("name", name)
         case let .controls(list): try put("type", "helper.controls"); try put("controls", list)
         case let .permissionReset(permission): try put("type", "permission.reset"); try put("permission", permission)
+        case let .webLaunched(testID, port, pid, version):
+            try put("type", "web.launched"); try put("test_id", testID); try put("port", port); try put("pid", pid); try put("version", version)
+        case let .webFailed(testID, reason): try put("type", "web.failed"); try put("test_id", testID); try put("reason", reason)
+        case let .webExited(testID): try put("type", "web.exited"); try put("test_id", testID)
         }
     }
 }

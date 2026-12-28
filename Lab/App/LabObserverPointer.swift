@@ -179,16 +179,16 @@ struct LabObserverPointerOverlay: View {
                 func circle(_ c: CGPoint, _ r: CGFloat) -> Path { Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: 2 * r, height: 2 * r)) }
                 for (a, b) in zip(frame.trail, frame.trail.dropFirst()) {
                     var line = Path(); line.move(to: at(a.x, a.y)); line.addLine(to: at(b.x, b.y))
-                    context.stroke(line, with: .color(Brand.green.opacity(0.55 * a.alpha)), style: StrokeStyle(lineWidth: 2 + 5 * b.alpha, lineCap: .round))
+                    context.stroke(line, with: .color(LabColor.live.opacity(0.55 * a.alpha)), style: StrokeStyle(lineWidth: 2 + 5 * b.alpha, lineCap: .round))
                 }
                 for r in frame.ripples {
-                    context.stroke(circle(at(r.x, r.y), 7 + 22 * r.progress), with: .color(Brand.green.opacity(1 - r.progress)), lineWidth: 2)
+                    context.stroke(circle(at(r.x, r.y), 7 + 22 * r.progress), with: .color(LabColor.live.opacity(1 - r.progress)), lineWidth: 2)
                 }
                 if let head = frame.head {
                     let c = at(head.x, head.y)
-                    context.fill(circle(c, 12), with: .color(Brand.green.opacity(0.25 * head.alpha)))
-                    context.fill(circle(c, 6), with: .color(Brand.green.opacity(0.95 * head.alpha)))
-                    context.stroke(circle(c, 6), with: .color(.white.opacity(0.85 * head.alpha)), lineWidth: 1)
+                    context.fill(circle(c, 12), with: .color(LabColor.live.opacity(0.25 * head.alpha)))
+                    context.fill(circle(c, 6), with: .color(LabColor.live.opacity(0.95 * head.alpha)))
+                    context.stroke(circle(c, 6), with: .color(LabColor.surface.opacity(0.85 * head.alpha)), lineWidth: 1)
                 }
             }
         }

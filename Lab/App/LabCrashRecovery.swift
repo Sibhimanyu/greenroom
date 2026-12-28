@@ -57,6 +57,8 @@ enum LabCrashRecovery {
             facts.voiceFiles = !voiceNames.isEmpty
             facts.voicesList = fm.fileExists(atPath: VoiceStore.listURL(in: voicesFolder).path)
             facts.pointerToFinish = LabTakeRules.pointerDevicesToFinish(takeName: takeName, inFolderNames: names)
+            facts.webToFinish = LabTakeRules.devicesToFinish("web", takeName: takeName, inFolderNames: names)
+            facts.activityToFinish = LabTakeRules.devicesToFinish("activity", takeName: takeName, inFolderNames: names)
             let steps = LabRecoveryRules.steps(facts)
             guard !steps.isEmpty else { continue }
 
@@ -69,6 +71,8 @@ enum LabCrashRecovery {
                     if let seconds { longest = max(longest ?? 0, seconds) }
                 case .rebuildVoices: await rebuildVoices(in: voicesFolder, names: voiceNames)
                 case .finishPointer(let device): LabPointerStore.finish(nil, device: device, for: take)
+                case .finishWeb(let device): LabWebStore.finish(device: device, for: take, activity: false)
+                case .finishActivity(let device): LabWebStore.finish(device: device, for: take, activity: true)
                 }
             }
             var metadata = SessionMetadata.load(in: folder)

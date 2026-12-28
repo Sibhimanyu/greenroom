@@ -439,7 +439,7 @@ private struct LabFullScreenNotice: View {
     let text: String
 
     var body: some View {
-        Text(text).labPill().fixedSize()
+        Text(text).labPill().fixedSize().labBase()
     }
 }
 
@@ -447,7 +447,7 @@ private struct LabFullScreenDrawBar: View {
     @ObservedObject var model: ScreenAnnotationModel
     let done: () -> Void
 
-    var body: some View { LabDrawBar(model: model, onDone: done).tint(Brand.green) }
+    var body: some View { LabDrawBar(model: model, onDone: done) }
 }
 
 /// Which machine and what you are doing, the two tools, control, and the way out. Not private: the off-screen renders draw it.
@@ -460,13 +460,13 @@ struct LabFullScreenBar: View {
         HStack(spacing: 4) {
             HStack(spacing: 8) {
                 Group {
-                    if tile.inControl { Circle().fill(Brand.green) }
-                    else { Circle().strokeBorder(Color.secondary, lineWidth: 1.5) }
+                    if tile.inControl { Circle().fill(LabColor.live) }
+                    else { Circle().strokeBorder(LabColor.muted, lineWidth: 1.5) }
                 }
                 .frame(width: 8, height: 8).accessibilityHidden(true)
-                Text(tile.label).font(.system(size: 12, weight: .semibold))
+                Text(tile.label).font(.lab(.small, .semibold))
                 Text(tile.inControl ? "In control" : tile.controlPending ? "Asking for control\u{2026}" : "Viewing")
-                    .font(.system(size: 12, weight: .medium)).foregroundStyle(tile.inControl ? Brand.text : Color.secondary)
+                    .font(.lab(.small)).foregroundStyle(tile.inControl ? LabColor.liveText : LabColor.muted)
             }
             .padding(.horizontal, 8)
             .accessibilityElement(children: .combine)
@@ -485,7 +485,7 @@ struct LabFullScreenBar: View {
                       : tile.inControl ? "Draw on its screen. Control pauses while you draw. (\(drawKeys))" : "Draw on its screen (\(drawKeys))")
                 .accessibilityAddTraits(tile.drawing ? .isSelected : [])
             if tile.inControl {
-                Button { model.setControl(false, on: tile) } label: { LabBarLabel("End control", symbol: "xmark.circle") }
+                Button { model.setControl(false, on: tile) } label: { LabBarLabel("End control", symbol: "xmark.circle", main: true) }
                     .help("Give up its keyboard and mouse. Full screen stays.")
             } else if tile.controlPending {
                 Button { model.setControl(false, on: tile) } label: { LabBarLabel("Cancel request", symbol: "xmark.circle") }
@@ -502,10 +502,12 @@ struct LabFullScreenBar: View {
                 .help(tile.inControl ? "Leave full screen (\u{2303}\u{2318}F, or hold Esc). Control stays on." : "Leave full screen (\u{2303}\u{2318}F, or hold Esc)")
         }
         .buttonStyle(.plain)
-        .labPillBar()
+        // With the space above it, the height `LabFullScreenRules.barHeight` allows.
+        .padding(3).frame(height: 40).labFloating()
         .labArrowCursor()
-        .padding(.top, 6)
+        .padding(.top, 4)
         .fixedSize()
+        .labBase()
     }
 
     /// In control the keyboard is the tester's: the buttons are the only way, and their words say so.

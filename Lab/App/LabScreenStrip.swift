@@ -18,14 +18,14 @@ struct LabScreenStrip: View {
             case .finding(let done):
                 section {
                     let words = "Finding screens\u{2026} \(Int((done * 100).rounded()))%"
-                    Text(words).font(.system(size: 12)).monospacedDigit().foregroundStyle(.secondary)
+                    Text(words).font(.lab(.small)).monospacedDigit().foregroundStyle(LabColor.muted)
                     ProgressView(value: done).controlSize(.small).accessibilityLabel(words)
                 }
             case .failed(let why):
                 section {
                     Label(why, systemImage: "exclamationmark.triangle")
-                        .font(.system(size: 12)).foregroundStyle(Color.labAmberText).fixedSize(horizontal: false, vertical: true)
-                    Button("Try Again") { player.screens.retry() }.controlSize(.small)
+                        .font(.lab(.small)).foregroundStyle(LabColor.amber).fixedSize(horizontal: false, vertical: true)
+                    Button("Try Again") { player.screens.retry() }.buttonStyle(.labPill(.white, .small))
                 }
             case .ready:
                 section {
@@ -40,7 +40,7 @@ struct LabScreenStrip: View {
                                              load: { await player.screens.loadStill(screen: card.id, atMs: card.stillMs) })
                         }
                     }
-                    .padding(.horizontal, -8)
+                    .padding(.horizontal, -6)
                 }
             }
         }
@@ -48,14 +48,13 @@ struct LabScreenStrip: View {
 
     private func section<C: View>(@ViewBuilder _ content: () -> C) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Divider()
-            Text("Screens").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary).accessibilityAddTraits(.isHeader)
+            Text("Screens").labHeading(.section).accessibilityAddTraits(.isHeader).padding(.top, 4)
             content()
         }
     }
 
     private func note(_ words: String) -> some View {
-        Text(words).font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        Text(words).font(.lab(.small)).foregroundStyle(LabColor.muted).fixedSize(horizontal: false, vertical: true)
     }
 }
 
@@ -75,19 +74,18 @@ private struct LabScreenCardRow: View {
             HStack(spacing: 10) {
                 LabScreenThumb(still: still, mode: mode, points: points, aspect: aspect)
                     .equatable()
-                    .frame(width: 128, height: 128 / max(aspect, 1.2))
-                    .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .strokeBorder(current ? Brand.green : Color.primary.opacity(0.14), lineWidth: current ? 2 : 1))
+                    .frame(width: 104, height: 104 / max(aspect, 1.2))
+                    .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(card.title).font(.system(size: 12, weight: .semibold)).lineLimit(1)
-                    Text(card.countWords).font(.system(size: 11)).monospacedDigit()
-                    Text("\(card.timeWords) \u{00B7} \(card.visitWords)").font(.system(size: 11)).monospacedDigit().foregroundStyle(.secondary).lineLimit(1)
+                    Text(card.title).font(.lab(.small, .semibold)).lineLimit(1)
+                    Text(card.countWords).font(.lab(.caption)).monospacedDigit()
+                    Text("\(card.timeWords) \u{00B7} \(card.visitWords)").font(.lab(.caption)).monospacedDigit().foregroundStyle(LabColor.muted).lineLimit(1)
                 }
                 Spacer(minLength: 0)
             }
             .padding(8)
-            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.primary.opacity(current ? 0.10 : hovering ? 0.05 : 0)))
+            .background(RoundedRectangle(cornerRadius: LabRadius.field, style: .continuous).fill(LabColor.surface.opacity(current ? 1 : hovering ? 0.6 : 0)))
+            .overlay { if current { RoundedRectangle(cornerRadius: LabRadius.field, style: .continuous).strokeBorder(LabColor.act, lineWidth: 2) } }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -111,10 +109,10 @@ private struct LabScreenThumb: View, Equatable {
 
     var body: some View {
         ZStack {
-            Color.black
+            LabColor.black
             if let still { Image(decorative: still, scale: 1).resizable().interpolation(.medium) }
             // The same veil as an exported map, so a bright screen does not wash the heat out.
-            Color.black.opacity(points.isEmpty ? 0 : 0.28)
+            LabColor.black.opacity(points.isEmpty ? 0 : 0.28)
             LabHeatLayerView(mode: mode, points: points, aspect: aspect)
         }
         .accessibilityHidden(true)

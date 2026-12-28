@@ -74,6 +74,9 @@ protocol InputLogging: AnyObject {
     /// is skipped; the controller sets it only during a calibration and clears it after. Esc still reaches the app in front:
     /// the tap only listens.
     func listenForEscape(_ handler: (() -> Void)?)
+    /// Every mouse or key press or move of the tester's (never an injected one), with its host-clock time, before any
+    /// filtering and with nothing about what it was: only for telling that the tester is there. Nil stops.
+    func watchInput(_ handler: ((Double) -> Void)?)
 }
 
 protocol InputInjecting: AnyObject {
@@ -137,6 +140,9 @@ protocol HelperPlatform: AnyObject {
     /// The one being captured.
     var capturedDisplayID: UInt32 { get }
     var machine: MachineControls { get }
+    /// The test Chrome, one for the helper's whole life.
+    var web: WebBrowsing { get }
+    func makeActivityProbe() -> ActivityProbe
     var displayPixels: CGSize { get }
     var capabilities: HelperCapabilities { get }
     var helperVersion: String { get }

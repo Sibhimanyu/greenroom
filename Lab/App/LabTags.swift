@@ -11,22 +11,13 @@ extension LabTag {
     /// DESIGN.md tokens, for glyphs, dots and ticks. Words beside them stay in the text colour.
     var color: Color {
         switch self {
-        case .confused: return Color.labAmber
-        case .bug: return Color.labDanger
-        case .quote: return Color.primary
-        case .delight: return Brand.text
-        case .moment: return Color.secondary
+        case .confused: return LabColor.amber
+        case .bug: return LabColor.red
+        case .quote: return LabColor.ink
+        case .delight: return LabColor.liveText
+        case .moment: return LabColor.muted
         }
     }
-}
-
-extension Color {
-    /// `--danger`: #B42318 on light, #F97066 on dark.
-    static let labDanger = Color(nsColor: NSColor(name: nil) { appearance in
-        appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            ? NSColor(srgbRed: 0xF9 / 255, green: 0x70 / 255, blue: 0x66 / 255, alpha: 1)
-            : NSColor(srgbRed: 0xB4 / 255, green: 0x23 / 255, blue: 0x18 / 255, alpha: 1)
-    })
 }
 
 /// The observer's names for the four tags.
@@ -118,14 +109,13 @@ struct LabMarkPill: View {
     var body: some View {
         if let receipt = fleet.lastMark {
             HStack(spacing: 8) {
-                Image(systemName: receipt.mark.tag.symbol).font(.system(size: 12, weight: .semibold))
+                Image(systemName: receipt.mark.tag.symbol).labIcon(13, .semibold)
                     .foregroundStyle(receipt.mark.tag.color).accessibilityHidden(true)
                 Text(receipt.text).lineLimit(1).monospacedDigit()
                 Button("Undo") { fleet.undoMark() }
-                    .buttonStyle(.plain).font(.system(size: 12, weight: .semibold)).foregroundStyle(Brand.link)
-                    .padding(.horizontal, 10).frame(height: 28).contentShape(Capsule()).labHandCursor()
+                    .buttonStyle(.labPill(.quiet, .mini)).labHandCursor()
             }
-            .labPill(trailing: LabPill.inset, interactive: true)
+            .labPill(trailing: LabPill.inset)
             .fixedSize()
             .labArrowCursor()
             .accessibilityElement(children: .contain)
@@ -144,19 +134,20 @@ struct LabTagList: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text("Mark \(who)").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary).lineLimit(1)
+            Text("Mark \(who)").font(.lab(.caption, .semibold)).foregroundStyle(LabColor.muted).lineLimit(1)
                 .padding(.horizontal, 8).padding(.bottom, 4)
             ForEach(LabTag.named, id: \.self) { row($0, names.name($0)) }
-            Divider().padding(.vertical, 4)
+            Rectangle().fill(LabColor.line).frame(height: 1).padding(.vertical, 4)
             row(.moment, "Mark moment")
             HStack {
                 Spacer()
-                SettingsLink { Text("Rename tags\u{2026}") }.buttonStyle(.plain).font(.system(size: 11, weight: .semibold)).foregroundStyle(Brand.link)
+                SettingsLink { Text("Rename tags\u{2026}") }.buttonStyle(.plain).labLink(.caption)
             }
             .padding(.horizontal, 8).padding(.top, 8)
         }
         .padding(8)
-        .frame(width: 208)
+        .frame(width: 230)
+        .labPopover()
     }
 
     private func row(_ tag: LabTag, _ title: String) -> some View {
@@ -173,14 +164,14 @@ private struct LabTagRow: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 8) {
-                Image(systemName: tag.symbol).font(.system(size: 12, weight: .semibold)).foregroundStyle(tag.color).frame(width: 16)
+                Image(systemName: tag.symbol).labIcon(13, .semibold).foregroundStyle(tag.color).frame(width: 16)
                     .accessibilityHidden(true)
-                Text(title).font(.system(size: 13)).lineLimit(1)
+                Text(title).font(.lab(.small, .semibold)).lineLimit(1)
                 Spacer(minLength: 8)
-                Text(tag.keyLabel).font(.system(size: 11, design: .monospaced)).foregroundStyle(.secondary)
+                Text(tag.keyLabel).font(.system(size: 12, design: .monospaced)).foregroundStyle(LabColor.muted)
             }
-            .padding(.horizontal, 8).frame(height: 28)
-            .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color.primary.opacity(hovering ? 0.08 : 0)))
+            .padding(.horizontal, 10).frame(height: 32)
+            .background(Capsule().fill(hovering ? LabColor.quiet : .clear))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

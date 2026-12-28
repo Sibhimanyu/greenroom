@@ -85,10 +85,13 @@ protocol LabMediaSink: AnyObject {
     func labSound(_ block: LabSoundBlock, device: String)
     func labInput(_ event: LabInputEvent, device: String)
     func labSignal(_ signal: LabDeviceSignal, device: String)
+    /// A website test and the app in front (PROTOCOL.md 6.23, 6.24).
+    func labWeb(_ message: LabWebMessage, device: String)
 }
 
 extension LabMediaSink {
     func labSound(_ block: LabSoundBlock, device: String) {}
+    func labWeb(_ message: LabWebMessage, device: String) {}
 }
 
 enum LabHostCommand: Equatable {
@@ -100,6 +103,9 @@ enum LabHostCommand: Equatable {
     case marks(LabMarkRules.State)
     /// The observer's laser pointer: `.pointerMove`, `.pointerClick` or `.pointerHide` (PROTOCOL.md 6.18).
     case pointer(HostMessage)
+    /// A website under test (PROTOCOL.md 6.23). A device without the capability `web` is never sent these.
+    case webOpen(testID: String, url: String, salt: String)
+    case webClose(testID: String)
     case talk(on: Bool)
     /// One Opus packet of the control room's voice: 20 ms, 48 kHz, mono (the wire's kind 4; `LabOpusTalkEncoder` makes them).
     case talkAudio(Data)

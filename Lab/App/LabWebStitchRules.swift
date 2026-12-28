@@ -81,9 +81,7 @@ enum LabWebStitchRules {
         }
         var boxPaths: [String: [String]] = [:]
         for visit in visits {
-            for events in visit.boxViews.values {
-                if let box = events.first?.box, let path = box.path { boxPaths[box.key] = path }
-            }
+            boxPaths.merge(LabWebPageGeometry.boxPaths(visit)) { $1 }
         }
         var otherWidth = 0
         var noLayout = 0

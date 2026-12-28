@@ -74,7 +74,17 @@ struct LabWebPageGeometry {
         return Array(path.prefix(box.count)) == box
     }
 
-    /// `boxes`: every scrolling box anyone moved on this page, as key to path.
+    /// Every scrolling box of a visit, as key to path: those a layout marks, and those that said where they are.
+    static func boxPaths(_ visit: LabWebVisitLog) -> [String: [String]] {
+        var out: [String: [String]] = [:]
+        for layout in visit.layouts {
+            for b in layout.els ?? [] where b.scroll == true { if let path = b.el.path { out[b.el.key] = path } }
+        }
+        for events in visit.boxViews.values { if let box = events.first?.box, let path = box.path { out[box.key] = path } }
+        return out
+    }
+
+    /// `boxes`: every scrolling box known on this page, moved or not, as key to path.
     init(_ visit: LabWebVisitLog, boxes: [String: [String]]) {
         views = visit.views.compactMap { v in LabWebRect(v.rect).map { (v.t, $0, v.page?.count == 2 ? v.page?[1] : nil) } }
         boxViews = visit.boxViews.mapValues { list in list.compactMap { v in LabWebRect(v.rect).map { (v.t, $0) } } }
@@ -178,9 +188,7 @@ enum LabWebReachRules {
         for timeline in timelines {
             for visit in timeline.visits {
                 guard let page = pages.page(of: visit.id) else { continue }
-                for events in visit.boxViews.values {
-                    if let box = events.first?.box, let path = box.path { out[page, default: [:]][box.key] = path }
-                }
+                out[page, default: [:]].merge(LabWebPageGeometry.boxPaths(visit)) { $1 }
             }
         }
         return out

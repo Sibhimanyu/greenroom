@@ -24,6 +24,8 @@ struct LabWebBox: Codable, Equatable {
     /// x, y, width, height on the page, in CSS pixels.
     var rect: [Double]
     var fixed: Bool?
+    /// It scrolls inside itself: what it hides is listed where it would be.
+    var scroll: Bool?
 }
 
 /// One line of the log. Which fields are there depends on `kind` (PROTOCOL.md 6.23); an unknown kind is kept and ignored.

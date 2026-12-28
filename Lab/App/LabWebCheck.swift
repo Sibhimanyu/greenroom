@@ -25,13 +25,16 @@ enum LabWebCheck {
         /// Visits with events but no start, and answers to a click that is not there.
         var unstartedVisits = 0
         var strayAnswers = 0
+        /// Made with the mouse.
         var webClicks = 0
+        /// Made with the keyboard: the pointer log has none of these.
+        var keyClicks = 0
         var pointerClicks = 0
         /// Web clicks matching a pointer click in time and place.
         var agree = 0
         /// Matching in time only: the placing is wrong.
         var elsewhere = 0
-        /// No pointer click near in time (a press from the keyboard, or a lost log).
+        /// No pointer click near in time (a lost log).
         var unmatched = 0
         /// No view to place it by.
         var unplaced = 0
@@ -39,7 +42,7 @@ enum LabWebCheck {
         /// For the log: counts only, never content.
         var summary: String {
             "\(webEvents) web and \(activityEvents) activity events, \(outOfOrder) out of order, \(gaps.count) gaps, "
-                + "\(unstartedVisits) visits without a start, \(strayAnswers) stray answers; clicks \(webClicks) web, "
+                + "\(unstartedVisits) visits without a start, \(strayAnswers) stray answers; clicks \(webClicks) web (and \(keyClicks) by keyboard), "
                 + "\(pointerClicks) pointer: \(agree) agree, \(elsewhere) elsewhere, \(unmatched) unmatched, \(unplaced) unplaced"
         }
     }
@@ -83,6 +86,7 @@ enum LabWebCheck {
         for e in ordered {
             if e.kind == "view", e.box == nil { views[e.visit] = e }
             guard e.kind == "click" else { continue }
+            guard e.button != "key" else { out.keyClicks += 1; continue }
             out.webClicks += 1
             var spot: (x: Double, y: Double)?
             if let xy = e.xy, let view = views[e.visit], let rect = view.rect, let screen = view.screen {

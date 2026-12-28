@@ -66,6 +66,38 @@ final class LabWebJourneyRulesTests: XCTestCase {
         XCTAssertEqual(report.reach.part(page: 0, key: "item")!.testers["T"]!.dwellMs, 2000)
     }
 
+    func testWhatAnUnmovedBoxHidesIsNotSeen() {
+        let box = M.el("box", "div", path: ["D1"])
+        let marked = LabWebBox(el: box, rect: [0, 100, 500, 200], scroll: true)
+        let layout = M.layout(0, [marked, M.box(M.el("top", path: ["D1", "A1"]), [0, 100, 500, 50]),
+                                  M.box(M.el("hidden", path: ["D1", "A5"]), [0, 400, 500, 50])])
+        let reach = LabWebAnalysis.analyze([M.take("T", [M.start(0, url), M.view(0), layout], endMs: 3000)]).reach
+        XCTAssertEqual(reach.part(page: 0, key: "top")!.testers["T"]!.dwellMs, 3000)
+        XCTAssertEqual(reach.part(page: 0, key: "hidden")?.testers["T"]?.dwellMs ?? 0, 0)
+    }
+
+    func testAViewSentBecauseThePageChangedDoesNotEndThePause() {
+        let box = M.el("box", "div", path: ["D1"])
+        func still(_ t: Int, _ y: Double) -> LabWebEvent { M.event(t, "view") { $0.box = box; $0.rect = [0, y, 500, 200] } }
+        func pause(_ more: [LabWebEvent]) -> Int {
+            let events = [M.start(0, url), M.view(0), M.view(1000, y: 300), still(1000, 0)] + more
+                + [M.end(6000, "link", to: "https://elsewhere.example/")]
+            return LabWebAnalysis.analyze([M.take("T", events, endMs: 9000)]).exits[0].before.pauseMs
+        }
+        XCTAssertEqual(pause([M.view(4000, y: 300), still(4000, 0)]), 5000)
+        XCTAssertEqual(pause([still(4000, 50)]), 2000, "the box was scrolled")
+    }
+
+    func testAKeyboardClickHasNoPlaceAndIsNotComparedWithTheMouse() {
+        let key = M.event(1500, "click") { $0.el = M.el("buy", "button"); $0.at = [0.5, 0.5]; $0.xy = [10, 10]; $0.button = "key" }
+        let events = [M.start(0, url), M.view(0), M.layout(0, [M.box(M.el("buy", "button"), [0, 0, 100, 40])]), key]
+        let buy = LabWebAnalysis.analyze([M.take("T", events, endMs: 3000)]).clicks.element(page: 0, key: "buy")!
+        XCTAssertEqual(buy.clicks.count, 1)
+        XCTAssertNil(buy.clicks[0].at)
+        let check = LabWebCheck.run(web: LabWebFile(url: url, events: events), activity: nil, pointer: nil)
+        XCTAssertEqual([check.keyClicks, check.webClicks, check.unmatched], [1, 0, 0])
+    }
+
     func testAResizeWithoutANewLayoutIsUnknownNotGuessed() {
         let events = [M.start(0, url), M.view(0), M.layout(0, [M.box(M.el("a"), [0, 0, 100, 100])]), M.view(1000, width: 500)]
         let report = LabWebAnalysis.analyze([M.take("T", events, endMs: 3000)])

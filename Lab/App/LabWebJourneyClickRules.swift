@@ -115,7 +115,7 @@ enum LabWebClickRules {
                 for e in visit.clicks {
                     let el = e.el ?? LabWebElement(key: "", tag: "")
                     let click = LabWebClick(tester: timeline.tester, visit: visit.id, page: page, t: e.t, el: el,
-                                            at: e.at?.count == 2 ? e.at : nil, button: e.button ?? "left", active: e.active,
+                                            at: e.at?.count == 2 && e.button != "key" ? e.at : nil, button: e.button ?? "left", active: e.active,
                                             answer: answers[e.t]?.what, answerMs: answers[e.t]?.ms)
                     if el.key.isEmpty || bad[page]?.contains(el.key) == true {
                         unmatched.append(click)

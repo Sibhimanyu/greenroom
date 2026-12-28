@@ -180,11 +180,18 @@ enum LabWebJourneyRules {
         }
     }
 
+    /// When a view was somewhere else than the one before it, or came back to the front. The page also says where things are when only its layout
+    /// changed, and that is not the tester doing something.
+    private static func moved(_ views: [LabWebEvent]) -> [Int] {
+        zip(views, views.dropFirst())
+            .filter { $1.on != false && ($0.rect?.prefix(2) != $1.rect?.prefix(2) || $0.on == false) }.map(\.1.t)
+    }
+
     private static func before(_ visit: LabWebVisitLog, at t: Int, inView: [String]) -> LabWebBefore {
         let clicks = visit.clicks.filter { $0.t <= t && $0.t >= t - lastClicksMs }.suffix(lastClicks).compactMap(\.el)
         var acted = [visit.start]
         acted += visit.clicks.map(\.t) + visit.fields.map(\.t)
-        acted += visit.views.filter { $0.on != false }.map(\.t) + visit.boxViews.values.flatMap { $0.map(\.t) }
+        acted += moved(visit.views) + visit.boxViews.values.flatMap(moved)
         var error: String?
         var slow: Int?
         for h in visit.health where h.t <= t {

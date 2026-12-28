@@ -13,6 +13,7 @@ ROOT="$(cd ../../.. && pwd)"               # repo root
 DD="${DERIVED_DATA:-$ROOT/.build/LabHelperDerivedData}"
 LOG="$ROOT/.build/lab-helper-build.log"
 mkdir -p "$ROOT/.build"
+JOBS="${XCODEBUILD_JOBS:+-jobs $XCODEBUILD_JOBS}"      # for a Mac shared with other builds
 fail() { echo "HELPER BUILD FAILED: $1"; exit 1; }
 errors() { grep -E "^/.*: error:|^error:|Test Case .* failed|: error: -\[" "$LOG" | sort -u | head -40; }
 
@@ -22,12 +23,12 @@ fi
 
 xcodegen generate --spec project.yml >"$LOG" 2>&1 || { tail -20 "$LOG"; fail "xcodegen generate"; }
 
-xcodebuild build -project LabAgentHelper.xcodeproj -scheme grlab-helper -configuration Debug \
+xcodebuild build $JOBS -project LabAgentHelper.xcodeproj -scheme grlab-helper -configuration Debug \
   -destination 'platform=macOS' -derivedDataPath "$DD" >"$LOG" 2>&1
 if [ $? -ne 0 ]; then errors; fail "GreenroomLabHelper Debug build"; fi
 
 TEST_RUNNER_LABPAIRING_ORACLE="$AGENT/target/oracle/agent_oracle" \
-xcodebuild test -project LabAgentHelper.xcodeproj -scheme grlab-helperTests \
+xcodebuild test $JOBS -project LabAgentHelper.xcodeproj -scheme grlab-helperTests \
   -destination 'platform=macOS' -derivedDataPath "$DD" >"$LOG" 2>&1
 rc=$?
 errors

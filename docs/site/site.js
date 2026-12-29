@@ -216,7 +216,7 @@ document.querySelectorAll('.rx-main .mseg[role="tablist"]').forEach((list) => {
   size(); render();
 })();
 
-/* Footer copy buttons (Greenroom Lab agent install command) */
+/* Copy buttons (the commands on the Greenroom Lab page) */
 (function () {
   var btns = document.querySelectorAll('[data-copy]');
   for (var i = 0; i < btns.length; i++) (function (b) {

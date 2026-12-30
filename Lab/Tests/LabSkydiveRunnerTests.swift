@@ -127,6 +127,37 @@ final class LabSkydiveRunnerTests: XCTestCase {
         XCTAssertEqual(script.requests[1].pictures.count, 2)
     }
 
+    /// An Ollama model's second look is part of the run: its time counts, and Pause ends it before anything is clicked.
+    func testTheSecondLookIsActiveTimeAndCanBePaused() async throws {
+        let first = #"{"thought":"t","action":"click","target":"Save","x":500,"y":500,"expect":"e"}"#
+        let machine = machine!
+        var chats = 0
+        var hang = false
+        let session = LabSkydiveStub.session { _, _ in
+            chats += 1
+            if chats % 2 == 1 { return LabSkydiveModelTests.said(first) }
+            if hang { return .init(hang: true) }
+            DispatchQueue.main.sync { MainActor.assumeIsolated { machine.nowMs += 61_000 } }
+            return LabSkydiveModelTests.said(#"{"found":false}"#)
+        }
+        let e = LabSkydiveRunner(machine: machine, client: { _ in LabSkydiveOllama(model: "gemma4:latest", session: session) })
+        e.start(plan(maxMinutes: 1))
+        try await finished(e)
+        XCTAssertEqual(e.results.first?.outcome, .limit)
+        XCTAssertEqual(machine.performed.count, 1)
+
+        hang = true
+        machine.performed = []
+        e.start(plan())
+        try await wait("the second look") { chats == 4 }
+        e.pause()
+        XCTAssertFalse(machine.hasControl)
+        try await wait("cancelled") { LabSkydiveStub.stopped > 0 }
+        XCTAssertTrue(machine.performed.isEmpty)
+        XCTAssertTrue(e.steps.isEmpty)
+        e.stop()
+    }
+
     func testSeveralTasksEachStartAfresh() async throws {
         let script = LabSkydiveScript([click, done, .call("give_up", ["reason": "no"])])
         let e = engine(script)

@@ -60,6 +60,9 @@ final class LabThisMacHost: ObservableObject {
         /// How long it stays up after the last use, so closing a window and opening another does not restart it.
         var idle: TimeInterval = 5
         var poll: TimeInterval = 1
+        /// How long the helper may be away: it opens itself again after a permission is allowed, and so does macOS's
+        /// "Quit & Reopen". Only then is it taken for a crash.
+        var helperAway: TimeInterval = 10
         /// A run this long was a good one: the restarts are counted from zero again.
         var stable: TimeInterval = 60
         var restarts = 3
@@ -211,7 +214,9 @@ final class LabThisMacHost: ObservableObject {
     /// Returns when one of the two has gone.
     private func watch(_ mine: Int) async {
         let started = Date()
-        while mine == generation, agent?.isRunning == true, helper?.isRunning() == true {
+        var seen = Date()
+        while mine == generation, agent?.isRunning == true {
+            if helper?.isRunning() == true { seen = Date() } else if Date().timeIntervalSince(seen) >= timing.helperAway { break }
             try? await Task.sleep(nanoseconds: UInt64(timing.poll * 1e9))
             if Task.isCancelled { return }
         }
@@ -293,7 +298,14 @@ final class LabThisMacHost: ObservableObject {
         configuration.activates = false
         configuration.addsToRecentItems = false
         let running = try await NSWorkspace.shared.openApplication(at: app, configuration: configuration)
-        return LabHelperHandle(isRunning: { !running.isTerminated }, stop: { _ = running.terminate() })
+        // Not this one process: the helper starts itself again under another pid.
+        let instances: @MainActor () -> [NSRunningApplication] = {
+            guard let id = running.bundleIdentifier ?? Bundle(url: app)?.bundleIdentifier else { return running.isTerminated ? [] : [running] }
+            let here = app.resolvingSymlinksInPath().standardizedFileURL
+            return NSRunningApplication.runningApplications(withBundleIdentifier: id)
+                .filter { !$0.isTerminated && $0.bundleURL?.resolvingSymlinksInPath().standardizedFileURL == here }
+        }
+        return LabHelperHandle(isRunning: { !instances().isEmpty }, stop: { instances().forEach { $0.terminate() } })
     }
 }
 

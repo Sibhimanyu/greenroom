@@ -45,7 +45,7 @@ pub fn message_allowed(m: &Message) -> bool {
             | Message::GazeCalibrate { .. }
             | Message::WebOpen { .. }
             | Message::WebClose { .. }
-            // Only Skydive uses these (Lab offers no Control of This Mac).
+            // Only Newbie, the AI tester, uses these (Lab offers no Control of This Mac).
             | Message::ControlStart { .. }
             | Message::ControlEnd { .. }
             | Message::ControlClick { .. }

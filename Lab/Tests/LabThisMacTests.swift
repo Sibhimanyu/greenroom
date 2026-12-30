@@ -196,10 +196,26 @@ final class LabThisMacTests: XCTestCase {
     private func host(_ agent: URL?, helper: FakeHelper, timing: LabThisMacHost.Timing? = nil) throws -> LabThisMacHost {
         let identity = try testIdentity()
         var quick = LabThisMacHost.Timing()
-        quick.ready = 10; quick.pause = 0.05; quick.idle = 0.2; quick.poll = 0.05
+        quick.ready = 10; quick.pause = 0.05; quick.idle = 0.2; quick.poll = 0.05; quick.helperAway = 0.5
         return LabThisMacHost(programs: agent.map { .init(agent: $0, helper: dir.appendingPathComponent("Helper.app")) },
                               directory: dir.appendingPathComponent("this-mac"), identity: { identity }, hostName: "Control room",
                               timing: timing ?? quick, launchHelper: helper.launch)
+    }
+
+    /// It opens itself again after a permission is allowed: Lab leaves the agent up and does not start a second one.
+    @MainActor
+    func testAHelperThatStartsItselfAgainIsNotACrash() async throws {
+        let helper = FakeHelper()
+        let host = try host(goodAgent(), helper: helper)
+        host.setNeeded(true)
+        await wait("running") { host.state == .running }
+        helper.running = false
+        try await Task.sleep(nanoseconds: 200_000_000)
+        helper.running = true
+        try await Task.sleep(nanoseconds: 700_000_000)
+        XCTAssertEqual(host.state, .running)
+        XCTAssertEqual(helper.launches.count, 1)
+        host.stop()
     }
 
     @MainActor

@@ -1,0 +1,64 @@
+//
+//  TakeComposeSource.swift
+//  Greenroom
+//
+//  What "one drawer" (docs/specs/studio-recording.md R64.3) composes a take from: the layer files with their start offsets, the plan
+//  and the layout timeline, and the composition's track for each file. Plain values (Foundation and CoreMedia only), so the
+//  composition code that holds them compiles in the tests; the drawing itself is `TakeComposer`.
+//
+import AVFoundation
+import CoreImage
+import Foundation
+
+
+/// A take whose layers can be composed (`TakeComposeRules.decide` said so): the files, with the plan and the timeline.
+struct TakeComposeSource {
+    struct File {
+        /// `TakeLayerKind.rawValue`, or that plus ".mask" for a fallback mask movie.
+        var key: String
+        var url: URL
+        /// Seconds from the take's first picture to this file's first frame (added when the layer is laid in).
+        var offset: Double
+    }
+
+    var take: URL
+    var folder: URL
+    var plan: TakeComposePlan
+    var timeline: ProgramLayoutTimeline
+    /// `layers.json`: where the screen sits in its file at each moment (`plateRect`).
+    var document: LayerDocument
+    /// What was removed from the video (R63.4): left out of the chat and reactions drawn.
+    var removed: TimelineEdits
+    /// The files in the order their tracks are made.
+    var files: [File]
+
+    init(take: URL, plan: TakeComposePlan, timeline: ProgramLayoutTimeline, document: LayerDocument, removed: TimelineEdits) {
+        self.take = take
+        self.folder = LayerStore.folder(for: take)
+        self.plan = plan
+        self.timeline = timeline
+        self.document = document
+        self.removed = removed
+        var list: [File] = []
+        for entry in plan.entries {
+            list.append(File(key: entry.kind.rawValue, url: folder.appendingPathComponent(entry.file), offset: entry.startOffset))
+            if let mask = entry.maskFile {
+                list.append(File(key: entry.kind.rawValue + ".mask", url: folder.appendingPathComponent(mask), offset: entry.startOffset))
+            }
+        }
+        self.files = list
+    }
+}
+
+/// The composition's track for each file of a `TakeComposeSource`, by `File.key`.
+struct TakeTrackIDs {
+    var ids: [String: CMPersistentTrackID]
+    var source: TakeComposeSource
+
+    var all: [CMPersistentTrackID] { Array(ids.values) }
+}
+
+/// What the compositor needs from the drawer: one finished picture, in the program's 1920 x 1080 space, for a take's time.
+protocol TakeFrameDrawing: AnyObject {
+    func drawFrame(from request: AVAsynchronousVideoCompositionRequest, ids: TakeTrackIDs, at t: Double) -> CIImage
+}

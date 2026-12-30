@@ -18,6 +18,8 @@ The host app's structure is described in [lab-machines.md](lab-machines.md). Whe
 
 ### R2. No GreenroomCore package: Lab compiles Greenroom's files in place
 
+**Replaced 2026-12-30:** Greenroom Rooms became the main Greenroom app, so Lab now keeps its own copies in `Lab/Shared/` and builds from `Lab/` alone. The text below is the original decision.
+
 - There is no Swift package and no file moves. `Lab/project.yml` lists the `App/` files Lab shares by path (`../App/...`), grouped by area, the way `GreenroomTests` lists them. There is one copy of the recorder code.
 - Lab has its own XcodeGen project: `Lab/project.yml` generates `Lab/GreenroomLab.xcodeproj` (gitignored, like `Greenroom.xcodeproj`). Targets `GreenroomLab` (macOS 14, `com.sibhimanyu.greenroom.lab`, team `R5H6Z6H9Y7`) and `GreenroomLabTests`.
 - `Lab/scripts/check.sh` generates, builds and tests Lab.

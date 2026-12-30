@@ -6,7 +6,7 @@ A second macOS app in the same repo, separate from Greenroom: the host (control 
 
 - `Lab/project.yml` → generates `Lab/GreenroomLab.xcodeproj` (gitignored). Own targets `GreenroomLab` and `GreenroomLabTests`, bundle id `com.sibhimanyu.greenroom.lab`, no Swift packages.
 - `Lab/scripts/check.sh`: generate, build, test; derived data in `.build/LabDerivedData`. Greenroom's own check is `scripts/check.sh`.
-- The shared files are listed in `Lab/project.yml`, grouped by area, as `../App/...` paths (compiled in place, never copied). To add one: add its path under the right group, build with `Lab/scripts/check.sh`, and if it drags in Zoom, WebRTC, Sparkle or the coordinator, write a shim instead.
+- Lab builds from `Lab/` alone. The files that began in Greenroom are Lab's own copies in `Lab/Shared/` (same subfolders as `App/`), listed in `Lab/project.yml` as `Shared/...`; Greenroom's changes do not reach them. To add one: copy it there, add its path under the right group, build with `Lab/scripts/check.sh`, and if it drags in Zoom, WebRTC, Sparkle or the coordinator, write a shim instead.
 - Not compiled into Lab: `App/Zoom`, `App/Presentation`, `App/Questions`, `App/Cues` (except `Transcriber.swift`, `ModelAssets.swift` and `MicStream.swift`, for the transcript), `CoordinatorController`, `GreenroomApp`, `SessionRecorder`.
 
 ## Look
@@ -221,7 +221,7 @@ Agent (`LabAgentConnection`) → `LabMediaRouter` → machine pictures (`LabPict
 
 Before calling any shared code that names a Greenroom path, check `docs/specs/lab.md`, "M2 concerns".
 
-## Reuse map (feature → App/ file)
+## Reuse map (feature → file in `Lab/Shared/`, copied from Greenroom's `App/`)
 
 | Lab feature | Reuses | How |
 |---|---|---|

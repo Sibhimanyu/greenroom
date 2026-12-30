@@ -3,14 +3,14 @@ options:
   bundleIdPrefix: com.sibhimanyu.greenroom.lab
   deploymentTarget:
     macOS: "14.0"
-  createIntermediateGroups: true
+  createIntermediateGroups: false   # true makes XcodeGen list "Agent" in two groups, an invalid project
 
 # The Greenroom Lab session helper: the per-user program (a LaunchAgent) that the root grlab service talks to
 # over the Unix socket in ../PROTOCOL.md section 9. It is an .app bundle so macOS privacy permissions (Screen
 # Recording, Camera, Microphone, Accessibility, Input Monitoring) attach to it and show a name in System Settings.
 #
-# A SEPARATE project from Greenroom's and from Lab/project.yml. Greenroom's own source files are compiled IN PLACE
-# (paths below start with ../../../App) and are never edited; what could not be compiled in (it needs the
+# A SEPARATE project from Greenroom's and from Lab/project.yml. The files that began in Greenroom are Lab's own
+# copies in Lab/Shared (paths below start with ../../Shared); what could not be compiled in (it needs the
 # coordinator, Zoom or the take files) is copied into Sources/ with a comment naming the origin file.
 # The reuse map is in README.md. Generated: Lab/Agent/helper/LabAgentHelper.xcodeproj (gitignored).
 # Build: Lab/Agent/helper/build.sh
@@ -49,19 +49,19 @@ targets:
       - path: ../../App/Style/Resources/MonaSans-OFL.txt
         group: LabStyle
         buildPhase: resources
-      # ---- Greenroom, compiled in place from ../../../App ----
-      - path: ../../../App/WifiCam/WifiCamWire.swift          # the media frame format (header, avcC parsing)
-      - path: ../../../App/WifiCam/PhoneMicRules.swift        # PhoneMicRules.rate: 48 kHz mono blocks
-      - path: ../../../App/WifiCam/WifiDeviceRules.swift      # WifiDeviceKind (WifiCamWire names it)
-      - path: ../../../App/Stage/Camera2Rules.swift           # (WifiDeviceRules names it)
-      - path: ../../../App/Recording/ScreenAnnotation.swift   # ScreenAnnotationModel, AnnotationPainter, MarkProjection
-      - path: ../../../App/Recording/MicrophoneTap.swift      # the microphone, 48 kHz Float32
-      - path: ../../../App/Recording/MicRules.swift           # MicStartOutcome
-      - path: ../../../App/Recording/AudioMixer.swift         # AudioMixer.floats(from:)
-      - path: ../../../App/Recording/SoundGuards.swift
-      - path: ../../../App/Recording/StageEncoderRules.swift  # bitrate / rate-limit numbers for H.264
-      - path: ../../../App/Recording/RecordingSafety.swift    # (StageEncoderRules names its fragment length)
-      - path: ../../../App/WifiCam/WifiMicIngest.swift        # OpusPacketDecoder (talk-back playback)
+      # ---- Lab's own copies of Greenroom files, in Lab/Shared ----
+      - path: ../../Shared/WifiCam/WifiCamWire.swift          # the media frame format (header, avcC parsing)
+      - path: ../../Shared/WifiCam/PhoneMicRules.swift        # PhoneMicRules.rate: 48 kHz mono blocks
+      - path: ../../Shared/WifiCam/WifiDeviceRules.swift      # WifiDeviceKind (WifiCamWire names it)
+      - path: ../../Shared/Stage/Camera2Rules.swift           # (WifiDeviceRules names it)
+      - path: ../../Shared/Recording/ScreenAnnotation.swift   # ScreenAnnotationModel, AnnotationPainter, MarkProjection
+      - path: ../../Shared/Recording/MicrophoneTap.swift      # the microphone, 48 kHz Float32
+      - path: ../../Shared/Recording/MicRules.swift           # MicStartOutcome
+      - path: ../../Shared/Recording/AudioMixer.swift         # AudioMixer.floats(from:)
+      - path: ../../Shared/Recording/SoundGuards.swift
+      - path: ../../Shared/Recording/StageEncoderRules.swift  # bitrate / rate-limit numbers for H.264
+      - path: ../../Shared/Recording/RecordingSafety.swift    # (StageEncoderRules names its fragment length)
+      - path: ../../Shared/WifiCam/WifiMicIngest.swift        # OpusPacketDecoder (talk-back playback)
     settings:
       base:
         # service.rs DEFAULT_HELPER launches .../GreenroomLabHelper.app/Contents/MacOS/GreenroomLabHelper
@@ -114,14 +114,14 @@ targets:
         group: LabStyle
       - path: Sources/HelperController.swift
       - path: ../pairing-ffi/swift/LabPairingFFI.swift
-      - path: ../../../App/WifiCam/WifiMicIngest.swift
-      - path: ../../../App/WifiCam/WifiCamWire.swift
-      - path: ../../../App/WifiCam/PhoneMicRules.swift
-      - path: ../../../App/WifiCam/WifiDeviceRules.swift
-      - path: ../../../App/Stage/Camera2Rules.swift
-      - path: ../../../App/Recording/ScreenAnnotation.swift
-      - path: ../../../App/Recording/StageEncoderRules.swift
-      - path: ../../../App/Recording/RecordingSafety.swift
+      - path: ../../Shared/WifiCam/WifiMicIngest.swift
+      - path: ../../Shared/WifiCam/WifiCamWire.swift
+      - path: ../../Shared/WifiCam/PhoneMicRules.swift
+      - path: ../../Shared/WifiCam/WifiDeviceRules.swift
+      - path: ../../Shared/Stage/Camera2Rules.swift
+      - path: ../../Shared/Recording/ScreenAnnotation.swift
+      - path: ../../Shared/Recording/StageEncoderRules.swift
+      - path: ../../Shared/Recording/RecordingSafety.swift
     settings:
       base:
         PRODUCT_NAME: grlab-helperTests

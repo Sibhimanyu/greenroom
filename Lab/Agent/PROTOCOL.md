@@ -581,6 +581,7 @@ A missing permission is asked for on the tester's Mac, not only reported to the 
 macOS shows a "Currently Sharing" item in the menu bar with a "Stop Sharing" button. The agent does not hide or alter it. When a
 screen or system-sound stream is stopped there, or a capture source fails, the helper says so and, for as long as the session or
 preview is wanted, starts it again with a new source (a fresh `SCShareableContent` and filter).
+The same goes for a screen or system-sound stream that cannot start because the display is off: it is tried until the display wakes.
 
 ```json
 <- {"type":"device.lost","device":"screen","reason":"The screen capture stopped: The user stopped the stream","code":"user_stopped","resuming":true}

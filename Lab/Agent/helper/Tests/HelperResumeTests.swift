@@ -142,6 +142,24 @@ final class HelperResumeControllerTests: XCTestCase {
         XCTAssertTrue(changes.contains("sound unavailable user_stopped true"))
     }
 
+    /// The display was off when the session began: there is no screen to capture until it wakes.
+    func testAScreenThatWasOffAtTheStartIsTriedAgain() {
+        platform.answers = ["screen": [.unavailable, .unavailable], "sound": [.unavailable]]
+        start(sound: true)
+        wait("both back") { changes.contains("screen running resumed false") && changes.contains("sound running resumed false") }
+        XCTAssertTrue(changes.contains("screen unavailable failed true"))
+        XCTAssertEqual(platform.sources("screen").count, 3)
+        XCTAssertEqual(platform.sources("sound").count, 2)
+    }
+
+    /// A Mac without a camera has none to wait for.
+    func testACameraThatIsNotThereIsNotTriedAgain() {
+        platform.answers = ["camera": [.unavailable]]
+        start(camera: true)
+        settle()
+        XCTAssertEqual(platform.sources("camera").count, 1)
+    }
+
     func testTheSentenceIsKeptForPeople() {
         start()
         interrupt("screen", .userStopped, "The screen capture stopped: The user stopped the stream")

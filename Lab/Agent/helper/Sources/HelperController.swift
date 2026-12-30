@@ -617,11 +617,19 @@ final class HelperController {
         }
     }
 
-    /// What a source says. False: a failed attempt to start again, already dealt with.
+    /// What a source says. False: a failed attempt to start, already dealt with.
     @discardableResult
     private func sourceState(_ device: String, _ status: HelperCaptureStatus, _ detail: String?, in s: Session) -> Bool {
         if status == .denied { s.refused.insert(device) }
-        guard s.lost.contains(device) else { report(device, status, detail); return true }
+        guard s.lost.contains(device) else {
+            // Started while the display was off: there is no screen until it wakes, so this is tried again too.
+            if status == .unavailable, device == "screen" || device == "sound" {
+                interrupted(device, .failed, detail ?? "The \(device) could not be captured.", in: s)
+                return false
+            }
+            report(device, status, detail)
+            return true
+        }
         switch status {
         case .running:
             s.lost.remove(device)

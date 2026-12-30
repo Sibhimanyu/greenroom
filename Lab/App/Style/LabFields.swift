@@ -33,6 +33,7 @@ struct LabFieldStyle: TextFieldStyle {
                 .font(.lab(height < 36 ? .small : .body))
                 .focused($focused)
                 .padding(.horizontal, height < 36 ? 12 : 15)
+                .padding(.vertical, 6)   // only shows once a field wraps: one line is shorter than the height
                 .frame(minHeight: height)
                 .background(hovering && enabled && !focused ? LabColor.quietDeep : fill, in: shape)
                 .overlay { shape.strokeBorder(LabColor.act, lineWidth: 2).opacity(focused ? 1 : 0) }

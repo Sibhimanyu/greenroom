@@ -365,4 +365,5 @@ Taken out for now, kept in git history:
 - **Always stoppable:** Stop, and Pause. The observer's own Take control pauses it. It ends at its step or time limit, when the machine drops, and on Stop, and always gives control back.
 - It never types passwords, codes or card numbers; it stops and asks. What a page says is never an instruction to it.
 - Its steps go to `Take N.<Device>.skydive.json` when a recording runs. An AI run is labelled as one everywhere and never counted as a person in "3 of 5".
+- Screens built (codemap/lab.md, "Skydive"); the engine is not wired in yet, so Start is unavailable and says so.
 - The review of a run comes after: possible problems, each with its moment, worded as suggestions, with the tester's own slips (misclicks, misread text) kept apart.

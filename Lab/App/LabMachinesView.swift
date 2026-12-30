@@ -76,6 +76,12 @@ struct LabMachinesView: View {
         }
     }
 
+    /// Why Skydive cannot be set up on this machine now.
+    @MainActor static func skydiveWhy(_ tile: LabTile, hub: LabDeviceHub) -> String? {
+        let facts = LabMachineInfoRules.facts(tile.facts, info: hub.info(for: tile.id), holder: hub.holder(for: tile.id))
+        return LabSkydive.shared.openBlockReason(on: tile.id, name: tile.label, connected: tile.isConnected, controlledBy: facts.controlledBy)
+    }
+
     @ViewBuilder private func actionSheet(_ sheet: LabActions.Sheet) -> some View {
         let done = { actions.sheet = nil }
         switch sheet {
@@ -94,6 +100,11 @@ struct LabMachinesView: View {
             })
         case let .website(ids, close):
             LabWebSheet(web: fleet.web, fleet: fleet, ids: ids, closing: close, done: done)
+        case .skydive(let id):
+            if let tile = fleet.tile(id) {
+                LabSkydiveSheetContainer(machineID: id, machine: tile.label, machineWhy: LabMachinesView.skydiveWhy(tile, hub: hub),
+                                         done: done, started: { openWindow.machine(id, model: model) })
+            }
         case .typeText(let id):
             LabCardTypeSheet(machine: actions.name(id), commit: { actions.send(.typeText($0), on: [id]) }, done: done)
         }
@@ -579,6 +590,7 @@ struct LabMachineCard: View {
             facts.gazeWhy = fleet.gazeBlockReason(for: tile)
             facts.gazeReady = tile.gaze.isReady
             facts.gazeActive = tile.gaze.isActive
+            facts.skydiveWhy = LabMachinesView.skydiveWhy(tile, hub: hub)
             facts.levels = tile.levels
             facts.levelsWhy = LabLevelRules.blockReason(name: tile.label, connected: tile.isConnected, levels: tile.levels)
             facts.outputs = actions.outputs[id] ?? []
@@ -607,6 +619,7 @@ struct LabMachineCard: View {
                 case .stopRecording: fleet.stop()
                 case .calibrateGaze: fleet.calibrateGaze(on: tile)
                 case .gazeOff: fleet.stopGaze(on: tile)
+                case .skydive: actions.sheet = .skydive(id)
                 case let .volume(v, commit): fleet.setVolume(v, muted: false, on: tile, commit: commit)
                 case .mute(let muted): fleet.setVolume(tile.levels?.volume ?? 0, muted: muted, on: tile, commit: true)
                 case let .brightness(v, commit): fleet.setBrightness(v, on: tile, commit: commit)

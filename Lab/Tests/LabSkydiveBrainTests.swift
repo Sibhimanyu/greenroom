@@ -61,6 +61,21 @@ final class LabSkydiveBrainTests: XCTestCase {
         XCTAssertEqual([small.width, small.height], [800, 600], "never enlarged")
     }
 
+    /// gemma4 points on a 0 to 1000 grid: it is asked in those terms and read back in them.
+    func testAModelThatPointsOnAGrid() throws {
+        XCTAssertEqual(LabSkydiveOllama(model: "gemma4:latest").positionGrid, 1000)
+        XCTAssertNil(LabSkydiveOllama(model: "llava").positionGrid)
+        XCTAssertNil(LabSkydiveAnthropic(key: { nil }).positionGrid)
+        let picture = LabSkydivePicture(jpeg: Data([1]), width: 1280, height: 800)
+        let history = [LabSkydiveMemory(action: .click(x: 0.5, y: 0.5, right: false, count: 1), expect: "", screenChanged: true, failed: false)]
+        let r = LabSkydiveBrain.request(brief: brief, history: history, pictures: [picture], grid: 1000)
+        XCTAssertTrue(r.system.contains("from 0 to 1000"), r.system)
+        XCTAssertTrue(r.text.contains("clicked at 500, 500"), r.text)
+        XCTAssertFalse(r.text.contains("1280"))
+        let body = String(decoding: try LabSkydiveOllama.body(r, model: "gemma4:latest"), as: UTF8.self)
+        XCTAssertTrue(body.contains("from 0 to 1000 across"), body)
+    }
+
     func testTheOtherTools() throws {
         XCTAssertEqual(try decode("type", ["text": "hello"]).action, .type("hello"))
         XCTAssertEqual(try decode("key", ["name": "Cmd+Shift+T"]).action, .key("command+shift+t"))

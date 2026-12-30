@@ -334,8 +334,7 @@ targets:
       - path: App/LabWebStitchRules.swift
       - path: App/LabWebStitcher.swift
       - path: App/LabTroubleRules.swift
-      # Skydive, the AI tester (R53)
-      - path: App/LabSkydiveTypes.swift
+      # Skydive's engine (R53)
       - path: App/LabSkydiveBrain.swift
       - path: App/LabSkydiveModels.swift
       - path: App/LabSkydiveKey.swift

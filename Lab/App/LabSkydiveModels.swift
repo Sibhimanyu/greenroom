@@ -10,6 +10,12 @@ import Foundation
 protocol LabSkydiveModelClient: Sendable {
     /// Exactly one tool call, or a `LabSkydiveModelError`.
     func reply(to request: LabSkydiveRequest) async throws -> LabSkydiveToolCall
+    /// Set for a model that points on a 0...n grid rather than in pixels.
+    var positionGrid: Int? { get }
+}
+
+extension LabSkydiveModelClient {
+    var positionGrid: Int? { nil }
 }
 
 enum LabSkydiveModelError: Error, Equatable, LocalizedError {
@@ -141,8 +147,14 @@ struct LabSkydiveOllama: LabSkydiveModelClient {
     var model: String
     var session: URLSession = .shared
 
+    /// Gemma and Qwen point on a 0...1000 grid whatever they are told (gemma4 did, asked for pixels): ask in their terms.
+    var positionGrid: Int? {
+        let name = model.lowercased()
+        return name.contains("gemma") || name.contains("qwen") ? 1000 : nil
+    }
+
     static func body(_ request: LabSkydiveRequest, model: String) throws -> Data {
-        let tools = LabSkydiveBrain.tools.map {
+        let tools = LabSkydiveBrain.tools(grid: request.grid).map {
             ["type": "function", "function": ["name": $0.name, "description": $0.description, "parameters": $0.schema] as [String: Any]] as [String: Any]
         }
         return try JSONSerialization.data(withJSONObject: [

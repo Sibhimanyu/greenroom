@@ -203,11 +203,11 @@ final class LabSkydiveRunner: ObservableObject {
 
             // Think.
             phase = .thinking
-            let ask = LabSkydiveBrain.request(brief: brief, history: history, pictures: [previous, picture].compactMap { $0 }, retry: retry)
+            let ask = LabSkydiveBrain.request(brief: brief, history: history, pictures: [previous, picture].compactMap { $0 }, retry: retry, grid: model.positionGrid)
             let move: LabSkydiveMove
             do {
                 let call = try await answer(model, ask)
-                move = try LabSkydiveBrain.decode(call, width: picture.width, height: picture.height)
+                move = try LabSkydiveBrain.decode(call, width: model.positionGrid ?? picture.width, height: model.positionGrid ?? picture.height)
             } catch {
                 guard live(id) else { return nil }
                 if paused != pauses || error is CancellationError { continue }

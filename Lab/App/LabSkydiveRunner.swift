@@ -203,7 +203,9 @@ final class LabSkydiveRunner: ObservableObject {
 
             // Think.
             phase = .thinking
-            let ask = LabSkydiveBrain.request(brief: brief, history: history, pictures: [previous, picture].compactMap { $0 }, retry: retry, grid: model.positionGrid)
+            var ask = LabSkydiveBrain.request(brief: brief, history: history, pictures: [previous, picture].compactMap { $0 }, retry: retry,
+                                              grid: model.positionGrid, json: model.answersInJSON)
+            ask.screen = seen
             let move: LabSkydiveMove
             do {
                 let call = try await answer(model, ask)

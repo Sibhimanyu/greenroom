@@ -4,6 +4,7 @@
 //  Both model clients against a stub of the network: what is sent, what comes back, plain errors, cancelling, and the
 //  key staying out of everything (R53). Nothing leaves this Mac.
 //
+import ImageIO
 import XCTest
 
 final class LabSkydiveStub: URLProtocol {
@@ -108,36 +109,134 @@ final class LabSkydiveModelTests: XCTestCase {
         XCTAssertLessThan(Date().timeIntervalSince(start), 2)
     }
 
-    func testTheOllamaRequestAndAnswer() async throws {
-        let body = #"{"message":{"tool_calls":[{"function":{"name":"click","arguments":{"x":3,"y":4}}}]},"done_reason":"stop"}"#
-        let client = LabSkydiveOllama(model: "gemma4:latest", session: LabSkydiveStub.session { _, _ in .init(body: body) })
-        let call = try await client.reply(to: ask)
-        XCTAssertEqual(call.name, "click")
-        XCTAssertEqual(object(call.input)["y"] as? Int, 4)
+    /// What Ollama answers a chat with: `content` is the model's words.
+    static func said(_ content: String, done: String = "stop") -> LabSkydiveStub.Answer {
+        let body = try! JSONSerialization.data(withJSONObject: ["message": ["content": content], "done_reason": done])
+        return .init(body: String(decoding: body, as: UTF8.self))
+    }
+
+    /// An Ollama client whose chats are answered in turn; the last answer repeats.
+    private func ollama(_ answers: [LabSkydiveStub.Answer], model: String = "gemma4:latest") -> LabSkydiveOllama {
+        var left = answers
+        return LabSkydiveOllama(model: model, session: LabSkydiveStub.session { _, _ in left.count > 1 ? left.removeFirst() : left[0] })
+    }
+
+    /// A click request with a full-size screen to look at again, and canaries that must not reach the second look.
+    private func clickAsk() -> LabSkydiveRequest {
+        let screen = LabSkydiveTestPictures.image(width: 2400, height: 1500)
+        var ask = LabSkydiveBrain.request(brief: LabSkydiveBrief(persona: "PERSONA-CANARY", task: "TASK-CANARY"), history: [],
+                                          pictures: [LabSkydiveScreen.picture(screen)!], grid: 1000, json: true)
+        ask.screen = screen
+        return ask
+    }
+
+    private let firstClick = #"{"thought":"THOUGHT-CANARY","action":"click","target":"Save button","x":500,"y":900,"expect":"EXPECT-CANARY"}"#
+
+    private func point(_ call: LabSkydiveToolCall) throws -> CGPoint {
+        guard case let .click(x, y, _, _) = try LabSkydiveBrain.decode(call, width: 1000, height: 1000).action else { throw LabSkydiveBadAnswer(why: "not a click") }
+        return CGPoint(x: x, y: y)
+    }
+
+    func testTheOllamaRequestIsASchemaNotTools() async throws {
+        let client = ollama([Self.said(#"{"thought":"t","action":"wait","seconds":1,"expect":"e"}"#)])
+        let call = try await client.reply(to: clickAsk())
+        XCTAssertEqual(call.name, "wait")
+        XCTAssertNil(object(call.input)["action"])
+        XCTAssertEqual(LabSkydiveStub.seen.count, 1, "only a click is looked at again")
         let sent = try XCTUnwrap(LabSkydiveStub.seen.first)
         XCTAssertEqual(sent.request.url?.absoluteString, "http://127.0.0.1:11434/api/chat")
         let json = object(sent.body)
         XCTAssertEqual(json["model"] as? String, "gemma4:latest")
-        XCTAssertEqual((json["tools"] as? [Any])?.count, 7)
+        XCTAssertNil(json["tools"])
+        XCTAssertEqual(json["think"] as? Bool, false)
+        XCTAssertEqual((json["options"] as? [String: Any])?["temperature"] as? Int, 0)
         XCTAssertEqual(((json["messages"] as? [[String: Any]])?.last?["images"] as? [String])?.count, 1)
+        let branches = try XCTUnwrap((json["format"] as? [String: Any])?["anyOf"] as? [[String: Any]])
+        let names = branches.map { (($0["properties"] as? [String: Any])?["action"] as? [String: Any])?["enum"] as? [String] }
+        XCTAssertEqual(names, LabSkydiveBrain.tools.map { [$0.name] })
+        XCTAssertEqual(branches[0]["required"] as? [String], ["thought", "action", "target", "x", "y", "expect"])
+        XCTAssertEqual(branches[1]["required"] as? [String], ["thought", "action", "text", "expect"])
+        // The model writes in the schema's order: the thought first, the numbers after the target.
+        let schema = LabSkydiveOllama.schema(grid: 1000)
+        XCTAssertTrue(schema.hasPrefix(#"{"anyOf":[{"type":"object","properties":{"thought":"#), schema)
+        XCTAssertTrue(String(decoding: sent.body, as: UTF8.self).contains(schema))
+        let system = try XCTUnwrap((json["messages"] as? [[String: Any]])?.first?["content"] as? String)
+        XCTAssertTrue(system.contains("answer with one JSON object"), system)
+        XCTAssertFalse(system.contains("tool"), system)
+    }
+
+    func testAClickIsLookedAtAgainCarryingOnlyItsTarget() async throws {
+        let client = ollama([Self.said(firstClick), Self.said(#"{"found":true,"thought":"low","x":800,"y":200}"#)])
+        let call = try await client.reply(to: clickAsk())
+        // The crop is a third of 2400 by 1500 around 1200, 1350, kept inside: from (800, 1000), 800 by 500.
+        let p = try point(call)
+        XCTAssertEqual(p.x, (800 + 0.8 * 800) / 2400, accuracy: 0.001)
+        XCTAssertEqual(p.y, (1000 + 0.2 * 500) / 1500, accuracy: 0.001)
+        XCTAssertEqual(object(call.input)["thought"] as? String, "THOUGHT-CANARY", "the first thought is the one shown")
+        XCTAssertEqual(LabSkydiveStub.seen.count, 2)
+        let second = LabSkydiveStub.seen[1].body
+        let words = String(decoding: second, as: UTF8.self)
+        XCTAssertTrue(words.contains("Save button"))
+        for canary in ["PERSONA-CANARY", "TASK-CANARY", "THOUGHT-CANARY", "EXPECT-CANARY"] { XCTAssertFalse(words.contains(canary), canary) }
+        let image = try XCTUnwrap(((object(second)["messages"] as? [[String: Any]])?.last?["images"] as? [String])?.first)
+        let source = try XCTUnwrap(CGImageSourceCreateWithData(try XCTUnwrap(Data(base64Encoded: image)) as CFData, nil))
+        let crop = try XCTUnwrap(CGImageSourceCreateImageAtIndex(source, 0, nil))
+        XCTAssertEqual([crop.width, crop.height], [1280, 800], "800 by 500 of the full screen, enlarged")
+    }
+
+    func testTheFirstGuessStandsWhenTheSecondLookFails() async throws {
+        let seconds: [LabSkydiveStub.Answer] = [
+            Self.said(#"{"found":false}"#), Self.said(#"{"found":true,"x":1500,"y":2}"#), Self.said(#"{"found":true}"#),
+            Self.said("somewhere"), Self.said(#"{"found":true,"x":1,"y":2}"#, done: "length"), .init(status: 500), .init(error: .timedOut),
+        ]
+        for second in seconds {
+            let call = try await ollama([Self.said(firstClick), second]).reply(to: clickAsk())
+            XCTAssertEqual(try point(call), CGPoint(x: 0.5, y: 0.9), second.body)
+            XCTAssertEqual(LabSkydiveStub.seen.count, 2)
+        }
+    }
+
+    func testOnlyAGoodClickIsLookedAtAgain() async throws {
+        for first in [#"{"thought":"t","action":"scroll","x":1,"y":1,"direction":"down","amount":3,"expect":"e"}"#,
+                      #"{"thought":"t","action":"click","target":"Save","x":4000,"y":1,"expect":"e"}"#,
+                      #"{"thought":"t","action":"click","x":5,"y":1,"expect":"e"}"#] {
+            _ = try await ollama([Self.said(first)]).reply(to: clickAsk())
+            XCTAssertEqual(LabSkydiveStub.seen.count, 1, first)
+        }
+    }
+
+    func testCancellingStopsTheSecondLookAtOnce() async throws {
+        let client = ollama([Self.said(firstClick), .init(hang: true)])
+        let ask = clickAsk()
+        let task = Task { try await client.reply(to: ask) }
+        for _ in 0..<500 where LabSkydiveStub.seen.count < 2 { try await Task.sleep(nanoseconds: 10_000_000) }
+        XCTAssertEqual(LabSkydiveStub.seen.count, 2)
+        task.cancel()
+        do { _ = try await task.value; XCTFail("the first guess must not be returned once cancelled") }
+        catch { XCTAssertTrue(error is CancellationError, "\(error)") }
     }
 
     func testOllamaFailuresInPlainWords() async {
-        func client(_ answer: LabSkydiveStub.Answer) -> LabSkydiveOllama {
-            LabSkydiveOllama(model: "m", session: LabSkydiveStub.session { _, _ in answer })
-        }
-        var e = await failure(client(.init(error: .cannotConnectToHost)));  XCTAssertEqual(e, .ollamaNotRunning)
-        e = await failure(client(.init(status: 404)));  XCTAssertEqual(e, .modelMissing("m"))
-        e = await failure(client(.init(body: #"{"message":{"content":"hello"}}"#)));  XCTAssertEqual(e, .badAnswer("it made no tool call"))
+        var e = await failure(ollama([.init(error: .cannotConnectToHost)]));  XCTAssertEqual(e, .ollamaNotRunning)
+        e = await failure(ollama([.init(status: 404)], model: "m"));  XCTAssertEqual(e, .modelMissing("m"))
+        e = await failure(ollama([Self.said("hello")]));  XCTAssertEqual(e, .badAnswer("it was not a JSON object"))
+        e = await failure(ollama([Self.said(#"{"thought":"t"}"#)]));  XCTAssertEqual(e, .badAnswer("it named no action"))
+        e = await failure(ollama([Self.said("{}", done: "length")]));  XCTAssertEqual(e, .badAnswer("it was cut off"))
     }
 
-    func testOnlyModelsThatSeeAndCallToolsAreListed() async throws {
+    func testAMissingFieldIsStillABadAnswerWithItsReason() async throws {
+        let call = try await ollama([Self.said(#"{"thought":"t","action":"click","target":"Save","expect":"e"}"#)]).reply(to: clickAsk())
+        XCTAssertThrowsError(try point(call)) { XCTAssertEqual($0 as? LabSkydiveBadAnswer, LabSkydiveBadAnswer(why: "click needs the number `x`")) }
+    }
+
+    func testOnlyModelsThatSeeAndChatAreListed() async throws {
         let session = LabSkydiveStub.session { request, body in
-            if request.url?.path == "/api/tags" { return .init(body: #"{"models":[{"name":"sees"},{"name":"blind"},{"name":"looks"}]}"#) }
+            if request.url?.path == "/api/tags" { return .init(body: #"{"models":[{"name":"sees"},{"name":"blind"},{"name":"decides"}]}"#) }
             let name = String(decoding: body, as: UTF8.self)
-            if name.contains("sees") { return .init(body: #"{"capabilities":["completion","vision","tools"]}"#) }
+            if name.contains("sees") { return .init(body: #"{"capabilities":["completion","vision"]}"#) }
             if name.contains("blind") { return .init(body: #"{"capabilities":["completion","tools"]}"#) }
-            return .init(body: #"{"capabilities":["vision"]}"#)
+            // What clef-flash says of itself.
+            return .init(body: #"{"capabilities":["decision","vision"]}"#)
         }
         let models = try await LabSkydiveOllama.visionModels(session: session)
         XCTAssertEqual(models, ["sees"])

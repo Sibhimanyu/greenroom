@@ -76,6 +76,41 @@ final class LabSkydiveBrainTests: XCTestCase {
         XCTAssertTrue(body.contains("from 0 to 1000 across"), body)
     }
 
+    /// Facts only: a repeated action says so, and nothing about what to do instead.
+    func testARepeatedActionSaysSo() {
+        func memory(_ action: LabSkydiveAction) -> LabSkydiveMemory { LabSkydiveMemory(action: action, expect: "", screenChanged: true, failed: false) }
+        let history = [memory(.click(x: 0.5, y: 0.5, right: false, count: 1)), memory(.type("Ann")),
+                       memory(.click(x: 0.508, y: 0.495, right: false, count: 1)), memory(.click(x: 0.52, y: 0.5, right: false, count: 1)),
+                       memory(.type("Ann")), memory(.type("Bo")), memory(.click(x: 0.5, y: 0.5, right: false, count: 1))]
+        let text = LabSkydiveBrain.request(brief: brief, history: history, pictures: []).text
+        let lines = text.split(separator: "\n").filter { $0.first?.isNumber == true }.map(String.init)
+        XCTAssertEqual(lines.map { $0.contains("you have now done this") }, [false, false, true, false, true, false, true], text)
+        XCTAssertTrue(lines[2].hasSuffix("[you have now done this 2 times]"), lines[2])
+        XCTAssertTrue(lines[6].hasSuffix("[you have now done this 3 times]"), lines[6])
+    }
+
+    func testTheZoomedPartStaysInsideTheScreen() throws {
+        let image = LabSkydiveTestPictures.image(width: 3000, height: 1800)
+        let middle = try XCTUnwrap(LabSkydiveScreen.zoom(image, around: CGPoint(x: 0.5, y: 0.5)))
+        XCTAssertEqual(middle.part.minX, 1.0 / 3, accuracy: 0.001)
+        XCTAssertEqual(middle.part.width, 1.0 / 3, accuracy: 0.001)
+        XCTAssertEqual([middle.picture.width, middle.picture.height], [1280, 768])
+        let corner = try XCTUnwrap(LabSkydiveScreen.zoom(image, around: CGPoint(x: 1, y: 0)))
+        XCTAssertEqual(corner.part.maxX, 1, accuracy: 0.001)
+        XCTAssertEqual(corner.part.minY, 0, accuracy: 0.001)
+    }
+
+    func testOnlyAJSONModelIsToldToAnswerInJSON() {
+        let tool = LabSkydiveBrain.system(brief)
+        XCTAssertTrue(tool.contains("call exactly one tool"))
+        XCTAssertFalse(tool.contains("JSON"))
+        let json = LabSkydiveBrain.system(brief, json: true)
+        for spec in LabSkydiveBrain.tools { XCTAssertTrue(json.contains("  - \(spec.name): "), spec.name) }
+        XCTAssertTrue(json.contains("target (the exact words"))
+        let retried = LabSkydiveBrain.request(brief: brief, history: [], pictures: [], retry: "it named no action", json: true)
+        XCTAssertTrue(retried.text.contains("Answer with one JSON object."), retried.text)
+    }
+
     func testTheOtherTools() throws {
         XCTAssertEqual(try decode("type", ["text": "hello"]).action, .type("hello"))
         XCTAssertEqual(try decode("key", ["name": "Cmd+Shift+T"]).action, .key("command+shift+t"))

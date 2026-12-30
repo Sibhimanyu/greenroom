@@ -61,7 +61,9 @@ enum LabMenuItems {
             open.append(LabMenuRow("Open URL\u{2026}", unavailable: target.blocked(.openURL("")), action: openURL))
         }
         open += target.row("Hide other apps", .hideOtherApps())
-        let running: [LabMenuRow] = apps.compactMap { app in
+        // A machine whose apps cannot be quit has no list of what runs.
+        let quits = !target.hidden(.quitApp(bundleID: "")) || !target.hidden(.forceQuitApp(bundleID: ""))
+        let running: [LabMenuRow] = !quits ? [] : apps.compactMap { app in
             guard let bundleID = app.bundleID else { return nil }
             var row = LabMenuRow.page(app.name) {
                 LabMenuRules.reasonOnce(target.row("Quit", .quitApp(bundleID: bundleID))
@@ -70,7 +72,7 @@ enum LabMenuItems {
             row.id = "app-\(app.pid)"
             return row
         }
-        let again: [LabMenuRow] = target.hidden(.listApps) ? [] : [
+        let again: [LabMenuRow] = target.hidden(.listApps) || !quits ? [] : [
             LabMenuRow("Refresh list", unavailable: target.blocked(.listApps), action: refresh),
         ]
         // "Refresh" presses and stays, so the new list is read in place.
@@ -154,6 +156,14 @@ struct LabMachineMenuFacts {
     var setupWhy: String? = nil
     var prepareWhy: String? = nil
     var afterWhy: String? = nil
+    /// This Mac's menu (R54) is its own, shorter one. nil for any other machine.
+    var thisMac: LabThisMacMenuState? = nil
+}
+
+struct LabThisMacMenuState: Equatable {
+    var state: LabThisMacState
+    /// Its card's Start was pressed, so there is something to turn off.
+    var previewing = false
 }
 
 enum LabMachineMenuChoice {
@@ -162,10 +172,12 @@ enum LabMachineMenuChoice {
     case network(LabNetworkRequest), switchNetwork(String)
     case wake, website(closing: Bool), openApp, openURL, refreshApps, typeText, sendClipboard
     case identify, rename, room, update, checkForUpdates, showSetup, remove, prepare, finishTest
+    case startThisMac, stopThisMac
 }
 
 enum LabMachineMenu {
     static func rows(_ f: LabMachineMenuFacts, choose: @escaping (LabMachineMenuChoice) -> Void) -> [LabMenuRow] {
+        if let thisMac = f.thisMac { return rows(f, thisMac: thisMac, choose: choose) }
         var top = [LabMenuRow("Open") { choose(.open) },
                    LabMenuRow("Control", unavailable: f.away) { choose(.control) }]
         if f.recorded {
@@ -223,6 +235,42 @@ enum LabMachineMenu {
         guard let away = f.away else { return LabMenuRules.reasonOnce(all) }
         // Away: the reason once, then only what works.
         return LabMenuRules.groups([[.note(away, id: "away")], LabMenuRules.working(all)])
+    }
+
+    /// Only what This Mac can do; what it cannot is not there, with one line saying why.
+    private static func rows(_ f: LabMachineMenuFacts, thisMac: LabThisMacMenuState,
+                             choose: @escaping (LabMachineMenuChoice) -> Void) -> [LabMenuRow] {
+        let why = LabMenuRow.note(LabThisMac.why, id: "this-mac-why")
+        var top: [LabMenuRow] = []
+        switch thisMac.state {
+        case .notIncluded:
+            return [.note(LabThisMac.notIncluded, id: "not-included")]
+        case .off:
+            top.append(LabMenuRow("Start") { choose(.startThisMac) })
+        case .failed:
+            top.append(LabMenuRow("Try again") { choose(.startThisMac) })
+        case .starting, .running:
+            if thisMac.previewing, !f.recorded { top.append(LabMenuRow("Turn off") { choose(.stopThisMac) }) }
+        }
+        top.append(LabMenuRow("Open") { choose(.open) })
+        guard thisMac.state == .running else { return LabMenuRules.groups([top, [why]]) }
+        if f.recorded {
+            top.append(LabMenuRow("Stop Recording") { choose(.stopRecording) })
+        } else {
+            top.append(LabMenuRow("Record", unavailable: f.recordWhy, help: "Record this Mac") { choose(.record) })
+        }
+        top.append(LabMenuRow(f.gazeReady ? "Recalibrate Gaze (Experimental)" : "Calibrate Gaze (Experimental)", id: "gaze",
+                              unavailable: f.gazeWhy, help: "Follow nine dots, about 15 seconds") { choose(.calibrateGaze) })
+        if f.gazeActive { top.append(LabMenuRow("Turn Gaze Off") { choose(.gazeOff) }) }
+        var controls = LabMenuItems.website(openWhy: f.websiteWhy, closable: f.websiteClosable, line: f.websiteLine) {
+            choose(.website(closing: $0))
+        }
+        controls.append(.page("Apps") {
+            LabMenuItems.apps(f.target, apps: f.apps, openApp: { choose(.openApp) }, openURL: { choose(.openURL) },
+                              refresh: { choose(.refreshApps) })
+        })
+        let setup = [LabMenuRow(f.setupTitle, id: "setup", unavailable: f.setupWhy) { choose(.showSetup) }]
+        return LabMenuRules.reasonOnce(LabMenuRules.groups([top, controls, setup, [why]]))
     }
 
     private static func sound(_ f: LabMachineMenuFacts, _ choose: @escaping (LabMachineMenuChoice) -> Void) -> [LabMenuRow] {

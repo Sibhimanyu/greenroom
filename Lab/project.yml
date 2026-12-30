@@ -201,6 +201,30 @@ targets:
         CODE_SIGN_ENTITLEMENTS: App/Lab.entitlements
         MARKETING_VERSION: "0.1.0"
         CURRENT_PROJECT_VERSION: "1"
+        # The copy phase below reads .build/this-mac, outside what a sandboxed script phase may see.
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
+    postBuildScripts:
+      # This Mac's two programs (R54), made and signed by Lab/scripts/build-this-mac.sh. `ditto` keeps their signatures.
+      # Without them Lab still builds, and This Mac says it is not included.
+      - name: Put This Mac's programs in the app
+        basedOnDependencyAnalysis: false
+        # Declared so that Xcode signs the app again after they change, also in an incremental build.
+        outputFiles:
+          - $(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Helpers/grlab
+          - $(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Helpers/GreenroomLabHelper.app
+        shell: /bin/sh
+        script: |
+          set -e
+          from="$SRCROOT/../.build/this-mac"
+          to="$BUILT_PRODUCTS_DIR/$CONTENTS_FOLDER_PATH/Helpers"
+          rm -rf "$to/grlab" "$to/GreenroomLabHelper.app"
+          if [ -x "$from/grlab" ] && [ -d "$from/GreenroomLabHelper.app" ]; then
+            mkdir -p "$to"
+            ditto "$from/grlab" "$to/grlab"
+            ditto "$from/GreenroomLabHelper.app" "$to/GreenroomLabHelper.app"
+          else
+            echo "note: This Mac is not included: run Lab/scripts/build-this-mac.sh first."
+          fi
 
   GreenroomLabTests:
     type: bundle.unit-test
@@ -219,6 +243,9 @@ targets:
       - path: App/LabPairingRules.swift
       - path: App/LabDeviceRules.swift
       - path: App/LabSessionRules.swift
+      # This Mac (R54): its rules and the launcher of its two programs.
+      - path: App/LabThisMac.swift
+      - path: App/LabThisMacHost.swift
       - path: App/LabStores.swift
       # Shared files those rules use (same files GreenroomTests compiles).
       - path: ../App/WifiCam/WifiDeviceRules.swift

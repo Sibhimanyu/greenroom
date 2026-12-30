@@ -23,6 +23,7 @@
 //
 //  Ask the person before `.restart`, `.shutDown` and `.logOut`: `run` makes the confirm token and sends at once.
 //
+import Combine
 import Foundation
 import Network
 import SwiftUI
@@ -57,21 +58,67 @@ final class LabDeviceHub: ObservableObject {
     private let hostIdentity: () throws -> LabHostIdentity
     private let trust: LabTrustStore
     private var agents: [LabRealAgent] = []
+    /// This Mac (R54): its launcher, and its own trust, which is never written anywhere.
+    let thisMac: LabThisMacHost?
+    private let thisMacTrust = LabTrustStore(keychain: LabMemoryKeychain())
+    private var thisMacWatch: AnyCancellable?
     private let discovery = LabDiscovery()
 
     /// `network: false` leaves Bonjour and the release check off (tests, previews).
     init(store: LabDeviceStore = LabDeviceStore(), trust: LabTrustStore = LabTrustStore(), network: Bool = true,
-         releases: LabReleaseCheck? = nil, identity: @escaping () throws -> LabHostIdentity = { try LabHostIdentity.loadShared() }) {
+         releases: LabReleaseCheck? = nil, identity: @escaping () throws -> LabHostIdentity = { try LabHostIdentity.loadShared() },
+         thisMac: LabThisMacHost? = nil) {
+        self.thisMac = thisMac
         self.hostIdentity = identity
         self.releases = releases ?? (network ? LabReleaseCheck() : nil)
         self.latestRelease = self.releases?.cached
         self.store = store
         self.trust = trust
         self.paired = store.load()
-        agents = paired.map(makeAgent)
+        agents = paired.map { makeAgent($0) }
+        startThisMacEntry()
         refreshStatuses()
         if network { startNetworking() }
         checkForUpdates()
+    }
+
+    // MARK: This Mac
+
+    /// Every machine of the list, This Mac first. `paired` alone is what is saved and matched against the network.
+    var machines: [LabPairedDevice] { machines(paired) }
+    func machines(_ paired: [LabPairedDevice]) -> [LabPairedDevice] { (thisMac == nil ? [] : [LabThisMac.device]) + paired }
+
+    private func device(_ id: String) -> LabPairedDevice? { machines.first { $0.id == id } }
+
+    /// Whether the machine has this at all (`LabThisMac`): a screen leaves out what it does not.
+    func offers(_ feature: LabMachineFeature, on id: String) -> Bool { LabThisMac.offers(feature, id, capabilities: capabilities(for: id)) }
+
+    private func isThisMac(_ id: String) -> Bool { LabThisMac.isThisMac(id, capabilities: capabilities(for: id)) }
+
+    /// Whether this command may be sent there at all. On several machines, one that does not take it is left out.
+    func takes(_ command: LabCommand, on id: String) -> Bool { !isThisMac(id) || LabThisMac.allows(command) }
+
+    private func startThisMacEntry() {
+        guard let thisMac else { return }
+        let agent = makeAgent(LabThisMac.device, trust: thisMacTrust)
+        agents.append(agent)
+        thisMac.onReady = { [weak self, weak agent] ready in
+            guard let self, let agent, let port = NWEndpoint.Port(rawValue: ready.port) else { return }
+            _ = self.thisMacTrust.save(LabTrustedAgent(deviceID: LabThisMac.id, name: LabThisMac.name, fingerprint: ready.fingerprint,
+                                                       pairedAt: Date().timeIntervalSince1970))
+            agent.setEndpoint(.hostPort(host: "127.0.0.1", port: port))
+            agent.refreshVersion()
+            self.refreshStatuses()
+        }
+        thisMac.onDown = { [weak self, weak agent] in
+            guard let self, let agent else { return }
+            agent.setEndpoint(nil)
+            agent.disconnect()
+            self.thisMacTrust.remove(LabThisMac.id)
+            self.refreshStatuses()
+        }
+        // The card shows where its start is.
+        thisMacWatch = thisMac.$state.dropFirst().sink { [weak self] _ in DispatchQueue.main.async { self?.objectWillChange.send() } }
     }
 
     var rows: [LabDeviceRow] { LabDeviceRules.rows(devices: paired, statuses: statuses) }
@@ -130,7 +177,7 @@ final class LabDeviceHub: ObservableObject {
 
     /// The OS glyph and short label of a paired machine: what it says now, else what it last said.
     func deviceLabel(for id: String, model: String? = nil) -> LabDeviceLabel {
-        let status = statuses[id], device = paired.first { $0.id == id }
+        let status = statuses[id], device = device(id)
         let system = status?.system ?? ""
         return LabDeviceLabelRules.label(os: system.isEmpty ? device?.os : system,
                                          modelName: status?.info?.modelName ?? model ?? device?.modelName,
@@ -176,10 +223,13 @@ final class LabDeviceHub: ObservableObject {
     func missingPermissions(for id: String) -> [SetupPermission] { LabPlatformCopy.missing(statuses[id]?.permissions, family(for: id)) }
 
     /// Whether the menus leave this command out for the machine (`LabPlatformCopy.hides`).
-    func hides(_ command: LabCommand, on id: String) -> Bool { LabPlatformCopy.hides(command, family(for: id), capabilities(for: id)) }
+    func hides(_ command: LabCommand, on id: String) -> Bool {
+        if isThisMac(id), !LabThisMac.allows(command) { return true }
+        return LabPlatformCopy.hides(command, family(for: id), capabilities(for: id))
+    }
 
     func showSetupBlockReason(for id: String) -> String? {
-        LabDeviceRules.showSetupBlockReason(name: paired.first { $0.id == id }?.name ?? "That device",
+        LabDeviceRules.showSetupBlockReason(name: device(id)?.name ?? "That device",
                                             link: LabDeviceRules.link(for: statuses[id]), inSession: sessionDevices.contains(id))
     }
 
@@ -199,7 +249,9 @@ final class LabDeviceHub: ObservableObject {
     }
 
     func updateDisplay(for id: String) -> LabUpdateDisplay {
-        LabUpdateRules.display(installed: paired.first { $0.id == id }?.agentVersion, latest: latestRelease?.version,
+        // Its agent is the one inside this Lab.
+        guard offers(.update, on: id) else { return .none }
+        return LabUpdateRules.display(installed: paired.first { $0.id == id }?.agentVersion, latest: latestRelease?.version,
                                phase: updatePhases[id], blockReason: updateBlockReason(for: id))
     }
 
@@ -208,7 +260,7 @@ final class LabDeviceHub: ObservableObject {
 
     /// The Update (and Try again) button.
     func update(id: String) {
-        guard let release = latestRelease, updateBlockReason(for: id) == nil, let agent = agents.first(where: { $0.deviceID == id }) else { return }
+        guard offers(.update, on: id), let release = latestRelease, updateBlockReason(for: id) == nil, let agent = agents.first(where: { $0.deviceID == id }) else { return }
         if case .updating = updatePhases[id] { return }
         updatePhases[id] = .updating(.downloading, target: release.version)
         arm(id, step: .downloading)
@@ -243,8 +295,9 @@ final class LabDeviceHub: ObservableObject {
     /// Renames a device here (the name on its tile, in New Session and in recordings). The laptop keeps its own name.
     @discardableResult
     func rename(id: String, to name: String) -> String? {
+        guard offers(.rename, on: id) else { return LabThisMac.why }
         let clean = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        let others = paired.filter { $0.id != id }.map(\.name)
+        let others = machines.filter { $0.id != id }.map(\.name)
         if let why = LabDeviceViewRules.renameBlockReason(clean, others: others) { return why }
         guard let i = paired.firstIndex(where: { $0.id == id }) else { return "That device is no longer paired." }
         paired[i].name = clean
@@ -257,7 +310,7 @@ final class LabDeviceHub: ObservableObject {
     /// laptop it is. The one place the Identify buttons (Devices tile menu, control room More menu) go through.
     @discardableResult
     func identify(id: String, testerLabel: String = "") -> Bool {
-        guard let agent = connection(for: id) as? LabIdentifying else { return false }
+        guard offers(.identify, on: id), let agent = connection(for: id) as? LabIdentifying else { return false }
         agent.identify(testerLabel: testerLabel)
         return true
     }
@@ -279,7 +332,8 @@ final class LabDeviceHub: ObservableObject {
     func holder(for id: String) -> String? { statuses[id]?.holder }
 
     func blockReason(_ command: LabCommand, on id: String) -> String? {
-        let name = paired.first { $0.id == id }?.name ?? "That device"
+        if isThisMac(id), !LabThisMac.allows(command) { return LabThisMac.why }
+        let name = device(id)?.name ?? "That device"
         if statuses[id]?.linked != true {
             return holder(for: id).map { "\(name) is in use by \($0)." } ?? "\(name) is not connected."
         }
@@ -288,6 +342,8 @@ final class LabDeviceHub: ObservableObject {
 
     func run(_ command: LabCommand, on id: String, progress: (@MainActor (LabTestProgress) -> Void)? = nil) async -> LabCommandResult {
         let command = LabPlatformCopy.adapted(command, family(for: id), capabilities(for: id))
+        // Its agent refuses these too; Lab does not send them.
+        if isThisMac(id), !LabThisMac.allows(command) { return .failure(command.name, code: "this_mac", reason: LabThisMac.why) }
         let answered = commandLog?(command, id)
         guard let device = commandingOverride?(id) ?? (connection(for: id) as? LabCommanding) else {
             let result = LabCommandResult.failure(command.name, code: "not_connected", reason: "That device is no longer paired.")
@@ -331,7 +387,8 @@ final class LabDeviceHub: ObservableObject {
     func network(for id: String) -> LabNetworkReport? { statuses[id]?.network }
 
     func networkBlockReason(for id: String) -> String? {
-        let name = paired.first { $0.id == id }?.name ?? "That device"
+        guard offers(.wifi, on: id) else { return LabThisMac.why }
+        let name = device(id)?.name ?? "That device"
         if statuses[id]?.linked != true {
             return holder(for: id).map { "\(name) is in use by \($0)." } ?? "\(name) is not connected."
         }
@@ -356,7 +413,7 @@ final class LabDeviceHub: ObservableObject {
     private func discoveryChanged(_ results: [LabDiscovery.Found]) {
         found = results.map { LabFoundDevice(id: $0.device.id, name: $0.device.name, endpoint: $0.endpoint, settingUp: $0.device.settingUp) }
         // Tell each agent where it is now (or that it is gone); one that has just appeared is asked its version.
-        for agent in agents {
+        for agent in agents where agent.deviceID != LabThisMac.id {
             agent.setEndpoint(found.first { $0.id == agent.deviceID }?.endpoint)
             if statuses[agent.deviceID]?.reachable != true { agent.refreshVersion() }
         }
@@ -369,8 +426,8 @@ final class LabDeviceHub: ObservableObject {
         refreshStatuses()
     }
 
-    private func makeAgent(_ device: LabPairedDevice) -> LabRealAgent {
-        let env = LabAgentEnvironment(identity: hostIdentity, trust: trust)
+    private func makeAgent(_ device: LabPairedDevice, trust own: LabTrustStore? = nil) -> LabRealAgent {
+        let env = LabAgentEnvironment(identity: hostIdentity, trust: own ?? trust)
         let agent = LabRealAgent(deviceID: device.id, name: device.name, env: env)
         agent.onChange = { [weak self] in Task { @MainActor in self?.refreshStatuses() } }
         let id = device.id
@@ -383,7 +440,7 @@ final class LabDeviceHub: ObservableObject {
     // MARK: Pairing
 
     /// Devices Bonjour sees that are not paired yet: each gets a Pair button.
-    var pairable: [LabFoundDevice] { found.filter { f in !paired.contains { $0.id == f.id } } }
+    var pairable: [LabFoundDevice] { found.filter { f in f.id != LabThisMac.id && !paired.contains { $0.id == f.id } } }
 
     private func identity() async -> LabHostIdentity? {
         try? await Task.detached(priority: .userInitiated) { try LabHostIdentity.loadShared() }.value
@@ -439,6 +496,7 @@ final class LabDeviceHub: ObservableObject {
 
     /// Forgets a device: its fingerprint leaves the trust store, so a connection to it can no longer pass the pin.
     func remove(id: String) {
+        guard offers(.remove, on: id) else { return }
         if let agent = agents.first(where: { $0.deviceID == id }) {
             agent.endUpdate(now: true)
             agent.disconnect()

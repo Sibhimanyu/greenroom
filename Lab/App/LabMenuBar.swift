@@ -64,7 +64,7 @@ struct LabMenuBarView: View {
             if fleet.state.canStop {
                 entry("Stop recording", "stop.fill") { fleet.stop() }
             } else {
-                entry("Record all", "record.circle", reason: fleet.recordAllBlockReason) { model.record(fleet.tiles.map(\.id)) }
+                entry("Record all", "record.circle", reason: fleet.recordAllBlockReason) { model.record(fleet.recordAllIDs) }
             }
             entry("Add machine\u{2026}", "plus") { showMain(); model.showingAddMachine = true }
             entry("Open Greenroom Lab", "macwindow") { showMain() }
@@ -104,9 +104,11 @@ private struct LabMenuBarRow: View {
             Spacer(minLength: 6)
             if case .settingUp = state {
                 Button("Show setup") { fleet.showSetup(on: tile) }.unavailable(because: fleet.showSetupBlockReason(for: tile))
+            } else if state == .notStarted {
+                Button("Start") { fleet.startThisMac() }.help(LabThisMac.askLine)
             } else if tile.isConnected {
                 Button("Open") { openWindow.machine(tile.id, model: model) }
-                Button("Control") { openWindow.machine(tile.id, control: true, model: model) }
+                if model.hub.offers(.control, on: tile.id) { Button("Control") { openWindow.machine(tile.id, control: true, model: model) } }
                 if tile.recorded { Button("Stop") { fleet.stop() } }
                 else { Button("Record") { model.record([tile.id]) }.unavailable(because: fleet.recordBlockReason([tile.id])) }
             }

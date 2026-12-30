@@ -56,7 +56,7 @@ final class LabModel: ObservableObject {
     private static let arrangementKey = "labMachinesArrangement"
 
     init(hub: LabDeviceHub? = nil, sessionStore: LabSessionStore = LabSessionStore()) {
-        let hub = hub ?? LabDeviceHub()
+        let hub = hub ?? LabDeviceHub(thisMac: .bundled())
         self.hub = hub
         self.sessionStore = sessionStore
         self.fleet = LabControlRoomModel(hub: hub, store: sessionStore, options: { LabRecordingPrefs.options() })

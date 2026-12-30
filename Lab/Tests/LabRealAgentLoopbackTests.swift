@@ -849,6 +849,59 @@ final class LabRealAgentLoopbackTests: XCTestCase {
         return (first.seconds, range.end.seconds, frames)
     }
 
+    /// This Mac (R54): the launcher against the real `grlab run --this-mac` and the selftest helper. The helper is started
+    /// here as a child (Lab opens it through NSWorkspace), with the arguments the launcher gave.
+    @MainActor
+    func testThisMacRunsFromTheLauncher() async throws {
+        let agentBin = try binary(env: "GRLAB_BIN", relative: ["Agent/target/debug/grlab"])
+        let helperBin = try binary(env: "LABHELPER_BIN", relative: [
+            "../.build/LabHelperDerivedData/Build/Products/Debug/GreenroomLabHelper.app/Contents/MacOS/GreenroomLabHelper",
+            "Agent/helper/.build/Build/Products/Debug/GreenroomLabHelper.app/Contents/MacOS/GreenroomLabHelper",
+        ])
+        let (help, helpOut) = try run(agentBin, ["run", "--help"])
+        let text = String(decoding: helpOut.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        help.waitUntilExit()
+        guard text.contains("--this-mac") else { throw XCTSkip("\(agentBin.path) has no `run --this-mac` yet: skipping") }
+
+        dir = URL(fileURLWithPath: "/private/tmp/labe2e-\(UUID().uuidString.prefix(6))")
+        let identityDir = dir.appendingPathComponent("host")
+        try FileManager.default.createDirectory(at: identityDir, withIntermediateDirectories: true)
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "labe2e-\(UUID().uuidString)"))
+        let identity = try LabHostIdentity.load(directory: identityDir, secrets: .memory(), defaults: defaults)
+
+        let mac = LabThisMacHost(programs: .init(agent: agentBin, helper: helperBin), directory: dir.appendingPathComponent("this-mac"),
+                                 identity: { identity }, launchHelper: { app, arguments in
+            let (process, out) = try self.run(app, ["--selftest"] + arguments)
+            _ = Tail(out)
+            return LabHelperHandle(isRunning: { process.isRunning }, stop: { process.terminate() })
+        })
+        let devices = LabDeviceStore(directory: dir.appendingPathComponent("support"))
+        let hub = LabDeviceHub(store: devices, trust: LabTrustStore(keychain: LabMemoryKeychain()), network: false,
+                               identity: { identity }, thisMac: mac)
+        let fleet = LabControlRoomModel(hub: hub, store: LabSessionStore(root: dir.appendingPathComponent("sessions")),
+                                        talkMic: HummingMic(), freeBytes: { 100_000_000_000 })
+        fleet.open()
+        defer { fleet.close(); mac.stop() }
+        let tile = try XCTUnwrap(fleet.tile(LabThisMac.id))
+        fleet.startThisMac()
+        await waitUntil(30, "This Mac's link") { tile.isConnected }
+        await waitUntil(15, "its capability") { hub.capabilities(for: tile.id).names.contains(LabThisMac.capability) }
+        fleet.setGridVisible(true)
+        await waitUntil(30, "a preview picture") { tile.hasScreen }
+
+        // What the real agent does not advertise, Lab never sends: the client answers for it. (The agent's own `this_mac`
+        // refusal of a host that sends one anyway is tested with the agent.)
+        let channel = try XCTUnwrap(hub.connection(for: tile.id) as? LabCommanding)
+        let refused = await channel.run(.lock, progress: nil)
+        XCTAssertEqual(refused.code, "unsupported")
+        XCTAssertFalse(hub.capabilities(for: tile.id).has(.powerLock), "and does not advertise it")
+        XCTAssertEqual(devices.load(), [], "nothing about it is saved")
+
+        fleet.stopThisMac()
+        fleet.setGridVisible(false)
+        await waitUntil(20, "off") { mac.state == .off }
+    }
+
     @MainActor
     func testARecordedTakeIsWholeOnDisk() async throws {
         let agentBin = try binary(env: "GRLAB_BIN", relative: ["Agent/target/debug/grlab"])

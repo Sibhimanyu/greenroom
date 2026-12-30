@@ -65,6 +65,8 @@ final class LabMonitorMix {
     static func soundKey(_ device: String) -> String { device + "#sound" }
 
     func play(_ samples: [Float], device: String) {
+        // This Mac's microphone and sound are in the same room as these speakers (R54).
+        if LabThisMac.isOwnAudio(device) { return }
         lock.lock()
         if muted[device] ?? true { lock.unlock(); return }
         let player = playerLocked(for: device)

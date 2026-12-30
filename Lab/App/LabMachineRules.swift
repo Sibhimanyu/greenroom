@@ -64,6 +64,10 @@ enum LabMachineState: Equatable {
     case updateAvailable
     case offline
     case running
+    /// This Mac only (R54): not turned on yet, its programs starting, or a Lab built without them.
+    case notStarted
+    case turningOn
+    case notIncluded
 
     enum Dot: Equatable { case running, ring, recording, lock, sleep, warning, offline, waiting }
 
@@ -85,6 +89,9 @@ enum LabMachineState: Equatable {
         case .updateAvailable: return "Update available"
         case .offline: return "Offline"
         case .running: return "Running"
+        case .notStarted: return "Not started"
+        case .turningOn: return "Starting"
+        case .notIncluded: return "Not included"
         }
     }
 
@@ -99,7 +106,8 @@ enum LabMachineState: Equatable {
         case .heldByOther: return .lock
         case .settingUp, .problem, .notResponding, .reconnecting: return .warning
         case .offline: return .offline
-        case .connecting: return .waiting
+        case .connecting, .turningOn: return .waiting
+        case .notStarted, .notIncluded: return .offline
         case .running, .updateAvailable, .ready: return .running
         }
     }
@@ -120,6 +128,8 @@ enum LabMachineState: Equatable {
         case .waking: return 10
         case .asleep: return 11
         case .offline: return 12
+        case .turningOn: return 5
+        case .notStarted, .notIncluded: return 12
         }
     }
 
@@ -137,12 +147,23 @@ enum LabMachineState: Equatable {
         var waking = false
         var silentSeconds: Int?
         var ready = false
+        /// This Mac's launcher, nil for any other machine.
+        var thisMac: LabThisMacState?
     }
 
     /// One state per card, first match wins. A recording stays "Recording" through a lost link: the take is still running.
     static func resolve(_ i: Input) -> LabMachineState {
         if i.starting { return .starting }
         if let ms = i.recordingMs { return .recording(ms: ms) }
+        switch i.thisMac {
+        case .notIncluded: return .notIncluded
+        case .off: return .notStarted
+        case .starting: return .turningOn
+        case .failed(let why): return .problem(why)
+        // Up, and the link is on its way.
+        case .running where !i.reachable: return .connecting
+        case .running, nil: break
+        }
         if i.waking, !i.reachable { return .waking }
         if i.facts.asleep { return .asleep }
         if !i.reachable { return .offline }

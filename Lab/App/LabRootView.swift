@@ -27,9 +27,11 @@ struct LabRootView: View {
         .overlay(alignment: .bottom) { undoBar }
         .overlay(alignment: .top) { VStack(spacing: 6) { LabTalkPill(fleet: fleet); if model.tab != .machines { LabMarkPill(fleet: fleet) } }.padding(.top, LabSpace.topBar) }
         .onChange(of: window) { _, new in registerTalkKey(new); registerMarkKeys(new) }
+        // Leaving the machines ends what its card's Start began.
+        .onChange(of: model.tab) { _, tab in if tab != .machines { fleet.stopThisMac() } }
         .frame(minWidth: 960, minHeight: 620)
         .navigationTitle("Greenroom Lab")
-        .background(LabWindowReader(window: $window, visibility: { model.setMainWindowVisible($0) }))
+        .background(LabWindowReader(window: $window, visibility: { model.setMainWindowVisible($0) }, willClose: { fleet.stopThisMac() }))
         .labBase()
         .labWindowChrome()
         .sheet(isPresented: $model.showingAddMachine) { LabAddMachineSheet(hub: model.hub) { model.showingAddMachine = false } }
@@ -124,9 +126,9 @@ struct LabRecordingControls: View {
                 .buttonStyle(.labPill(.stop))
                 .unavailable(because: fleet.state.canStop ? nil : "The recording is being saved.")
                 .help("Stop the recording (\u{2318}.)")
-        } else if model.tab == .machines, !fleet.tiles.isEmpty {
+        } else if model.tab == .machines, !fleet.recordAllIDs.isEmpty {
             let why = fleet.recordAllBlockReason
-            Button { model.record(fleet.tiles.map(\.id)) } label: {
+            Button { model.record(fleet.recordAllIDs) } label: {
                 HStack(spacing: 8) {
                     Image(systemName: "record.circle").labIcon(15, .semibold).foregroundStyle(LabColor.red)
                     Text("Record all")

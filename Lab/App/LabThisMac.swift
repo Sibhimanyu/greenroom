@@ -23,7 +23,7 @@ enum LabThisMac {
     /// What its agent says in `hello` and `status`.
     static let capability = "this_mac"
 
-    static let why = "This Mac can't be controlled or talked to: you are sitting at it."
+    static let why = "This Mac can\u{2019}t be controlled or talked to: you are sitting at it."
     static let tryTitle = "Try Lab on this Mac"
     static let askLine = "macOS will ask to allow the screen, camera and microphone."
     static let recordingNote = "While it records, Lab\u{2019}s windows are not in the picture."

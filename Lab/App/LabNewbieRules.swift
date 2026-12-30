@@ -1,15 +1,15 @@
 //
-//  LabSkydiveRules.swift
+//  LabNewbieRules.swift
 //
-//  The pure parts of Skydive's screens (docs/specs/lab.md R53): the words, why it cannot start, what the set-up sheet
+//  The pure parts of Newbie's screens (docs/specs/lab.md R53): the words, why it cannot start, what the set-up sheet
 //  holds, where the thinking card goes so it never covers the point about to be clicked, and where the ring's label sits.
-//  Tested in Lab/Tests/LabSkydiveRulesTests.swift.
+//  Tested in Lab/Tests/LabNewbieRulesTests.swift.
 //
 import CoreGraphics
 import Foundation
 
 /// What the set-up sheet holds. Kept while Lab runs, so Cancel loses nothing. Never the key.
-struct LabSkydiveDraft: Equatable {
+struct LabNewbieDraft: Equatable {
     static let personas = ["New to this, not good with computers",
                            "In a hurry, knows similar apps",
                            "Reads everything carefully"]
@@ -22,7 +22,7 @@ struct LabSkydiveDraft: Equatable {
     var preset: Int? = 0
     var ownWords = ""
     var tasks = [""]
-    var model = LabSkydiveModel.haiku
+    var model = LabNewbieModel.haiku
     var maxSteps = 40
     var maxMinutes = 10
 
@@ -31,32 +31,32 @@ struct LabSkydiveDraft: Equatable {
         return ownWords.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    var plan: LabSkydivePlan {
-        LabSkydivePlan(persona: persona, tasks: tasks.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) },
+    var plan: LabNewbiePlan {
+        LabNewbiePlan(persona: persona, tasks: tasks.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) },
                        model: model, maxSteps: maxSteps, maxMinutes: maxMinutes)
     }
 }
 
-enum LabSkydiveRules {
+enum LabNewbieRules {
     /// Why the set-up cannot be opened for a machine, nil when it can.
     static func openBlockReason(name: String, connected: Bool, controlledBy: String?, running: Bool) -> String? {
         if !connected { return "\(name) is not connected." }
         if let host = controlledBy, !host.isEmpty { return "Controlled by \(host). You can watch." }
-        if running { return "Skydive is already running on \(name)." }
+        if running { return "Newbie is already running on \(name)." }
         return nil
     }
 
     /// Why Start cannot run, nil when it can. `ready`: an engine is connected. `machine`: `openBlockReason`.
-    static func startBlockReason(_ draft: LabSkydiveDraft, ready: Bool, machine: String?, keySaved: Bool, newKey: String,
+    static func startBlockReason(_ draft: LabNewbieDraft, ready: Bool, machine: String?, keySaved: Bool, newKey: String,
                                  ollama: [String]) -> String? {
-        if !ready { return "Skydive is not ready in this version of Lab." }
+        if !ready { return "Newbie is not ready in this version of Lab." }
         if let machine { return machine }
         if draft.persona.isEmpty { return "Say who the tester is." }
         let plan = draft.plan
         if plan.tasks.isEmpty { return "Add a task." }
         for (index, task) in plan.tasks.enumerated() {
             if task.isEmpty { return plan.tasks.count == 1 ? "Write what it should do." : "Write task \(index + 1), or remove it." }
-            if task.count > LabSkydiveDraft.maxTaskLength { return "Make task \(index + 1) one short sentence." }
+            if task.count > LabNewbieDraft.maxTaskLength { return "Make task \(index + 1) one short sentence." }
         }
         switch draft.model {
         case .haiku:
@@ -69,31 +69,31 @@ enum LabSkydiveRules {
         return nil
     }
 
-    /// The task being worked on, counted from 0 (`LabSkydiveStep.task`).
-    static func currentTask(steps: [LabSkydiveStep], results: [LabSkydiveTaskResult], count: Int) -> Int {
+    /// The task being worked on, counted from 0 (`LabNewbieStep.task`).
+    static func currentTask(steps: [LabNewbieStep], results: [LabNewbieTaskResult], count: Int) -> Int {
         let next = (results.map(\.task).max().map { $0 + 1 }) ?? 0
         return max(0, min(count - 1, max(steps.last?.task ?? 0, next)))
     }
 
     /// The newest step of `task`.
-    static func currentStep(_ steps: [LabSkydiveStep], task: Int) -> LabSkydiveStep? { steps.last { $0.task == task } }
+    static func currentStep(_ steps: [LabNewbieStep], task: Int) -> LabNewbieStep? { steps.last { $0.task == task } }
 
-    static func steps(_ steps: [LabSkydiveStep], task: Int) -> [LabSkydiveStep] { steps.filter { $0.task == task } }
+    static func steps(_ steps: [LabNewbieStep], task: Int) -> [LabNewbieStep] { steps.filter { $0.task == task } }
 }
 
-enum LabSkydiveWords {
+enum LabNewbieWords {
     static let notAPerson = "This was an AI, not a person. Do not count it as a tester."
     static let warning = "It really clicks and types on this machine. Use a test account and test data."
     static let about = "An AI tries your tasks like a new tester. It only sees the screen, who it is and the task."
 
-    static func modelName(_ model: LabSkydiveModel) -> String {
+    static func modelName(_ model: LabNewbieModel) -> String {
         switch model {
         case .haiku: return "Claude Haiku 5.5"
         case .ollama(let name): return name
         }
     }
 
-    static func modelLine(_ model: LabSkydiveModel) -> String {
+    static func modelLine(_ model: LabNewbieModel) -> String {
         model == .haiku ? "Pictures of the screen go to Anthropic." : "Stays on this Mac."
     }
 
@@ -109,7 +109,7 @@ enum LabSkydiveWords {
     }
 
     /// What a step did, in the past tense.
-    static func did(_ action: LabSkydiveAction?) -> String {
+    static func did(_ action: LabNewbieAction?) -> String {
         switch action {
         case nil: return "Did nothing"
         case let .click(_, _, right, count):
@@ -127,7 +127,7 @@ enum LabSkydiveWords {
     }
 
     /// The phase, in a word or two.
-    static func phase(_ phase: LabSkydivePhase, action: LabSkydiveAction?) -> String {
+    static func phase(_ phase: LabNewbiePhase, action: LabNewbieAction?) -> String {
         switch phase {
         case .idle: return "Not running"
         case .looking: return "Looking"
@@ -148,7 +148,7 @@ enum LabSkydiveWords {
         }
     }
 
-    static func symbol(_ phase: LabSkydivePhase) -> String {
+    static func symbol(_ phase: LabNewbiePhase) -> String {
         switch phase {
         case .idle: return "circle"
         case .looking: return "eye"
@@ -160,7 +160,7 @@ enum LabSkydiveWords {
     }
 
     /// The short word beside the ring.
-    static func aimLabel(_ action: LabSkydiveAction?) -> String {
+    static func aimLabel(_ action: LabNewbieAction?) -> String {
         switch action {
         case let .click(_, _, right, count): return right ? "Right-clicking here" : count == 2 ? "Double-clicking here" : "Clicking here"
         case .type: return "Typing here"
@@ -178,7 +178,7 @@ enum LabSkydiveWords {
     static func stepCount(_ done: Int, of max: Int) -> String { "Step \(done) of \(max) for this task" }
 
     /// `used`: the steps the task took. Under its limit, a `limit` result was the time running out.
-    static func outcome(_ outcome: LabSkydiveOutcome?, used: Int, maxSteps: Int) -> String {
+    static func outcome(_ outcome: LabNewbieOutcome?, used: Int, maxSteps: Int) -> String {
         switch outcome {
         case .done: return "Done"
         case .gaveUp: return "Gave up"
@@ -190,20 +190,20 @@ enum LabSkydiveWords {
     }
 
     /// What VoiceOver is told: the newest thought, a pause, the end. nil: nothing new.
-    static func announcement(phase: LabSkydivePhase, step: LabSkydiveStep?) -> String? {
+    static func announcement(phase: LabNewbiePhase, step: LabNewbieStep?) -> String? {
         switch phase {
         case .idle: return nil
-        case .paused(let why): return why.isEmpty ? "Skydive paused" : "Skydive paused. \(why)"
-        case .finished: return "Skydive finished. This was an AI, not a person."
+        case .paused(let why): return why.isEmpty ? "Newbie paused" : "Newbie paused. \(why)"
+        case .finished: return "Newbie finished. This was an AI, not a person."
         case .looking, .thinking, .acting:
-            return step.flatMap { $0.thought.isEmpty ? nil : "Skydive thinks: \($0.thought)" }
+            return step.flatMap { $0.thought.isEmpty ? nil : "Newbie thinks: \($0.thought)" }
         }
     }
 }
 
 /// Where the thinking card goes. Beside the picture while there is room (it covers nothing); else over the picture, on
 /// the side away from the point about to be clicked. Collapsed, a narrow rail beside the picture.
-enum LabSkydiveLayout {
+enum LabNewbieLayout {
     static let column: CGFloat = 320
     static let rail: CGFloat = 60
     /// The narrowest picture the card may leave beside itself.

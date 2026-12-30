@@ -1,7 +1,7 @@
 //
-//  LabSkydiveLab.swift
+//  LabNewbieLab.swift
 //
-//  Skydive on a real machine (R53): the newest full screen picture from the control room, and the same Take control the
+//  Newbie on a real machine (R53): the newest full screen picture from the control room, and the same Take control the
 //  observer uses (PROTOCOL.md 6.7). The observer's own click or key in the live picture pauses the run, is not sent,
 //  and the control is given back; their Take control pauses it and the control is theirs.
 //
@@ -11,12 +11,12 @@ import Foundation
 import VideoToolbox
 
 @MainActor
-final class LabSkydiveTileMachine: LabSkydiveMachine {
+final class LabNewbieTileMachine: LabNewbieMachine {
     private let fleet: LabControlRoomModel
     private let tile: LabTile
     /// The control is the run's to give back.
     private var took = false {
-        didSet { if took { fleet.skydiveHolding.insert(tile.id) } else { fleet.skydiveHolding.remove(tile.id) } }
+        didSet { if took { fleet.newbieHolding.insert(tile.id) } else { fleet.newbieHolding.remove(tile.id) } }
     }
     private var observer: AnyCancellable?
     var onObserver: (() -> Void)?
@@ -39,9 +39,9 @@ final class LabSkydiveTileMachine: LabSkydiveMachine {
     var inputPaused: Bool { tile.silentSeconds != nil }
     var hasControl: Bool { tile.inControl }
     var nowMs: Int { Int(ProcessInfo.processInfo.systemUptime * 1000) }
-    var take: LabSkydiveTake? {
+    var take: LabNewbieTake? {
         guard tile.recorded, let running = fleet.runningTake else { return nil }
-        return LabSkydiveTake(takeURL: running.url, folderName: tile.folderName, ms: running.ms)
+        return LabNewbieTake(takeURL: running.url, folderName: tile.folderName, ms: running.ms)
     }
 
     func takeControl() async -> String? {
@@ -73,18 +73,18 @@ final class LabSkydiveTileMachine: LabSkydiveMachine {
         return image
     }
 
-    func perform(_ action: LabSkydiveAction) async -> String? {
+    func perform(_ action: LabNewbieAction) async -> String? {
         guard tile.inControl, !inputPaused else { return "Not done: the machine is not taking input." }
         switch action {
         case let .click(x, y, right, count):
             for i in 0..<count {
                 if i > 0 { try? await Task.sleep(nanoseconds: 80_000_000) }
-                fleet.skydiveInput(.button(x: x, y: y, button: right ? .right : .left, action: .click), on: tile)
+                fleet.newbieInput(.button(x: x, y: y, button: right ? .right : .left, action: .click), on: tile)
             }
         case let .scroll(x, y, dx, dy):
-            fleet.skydiveInput(.scroll(x: x, y: y, dx: dx, dy: dy), on: tile)
+            fleet.newbieInput(.scroll(x: x, y: y, dx: dx, dy: dy), on: tile)
         case .key(let name):
-            guard let stroke = LabSkydiveBrain.keyStroke(name) else { return "There is no key called \(name)." }
+            guard let stroke = LabNewbieBrain.keyStroke(name) else { return "There is no key called \(name)." }
             fleet.send([stroke], to: tile)
         case .type(let text):
             if fleet.typesCharacters(on: tile) {
@@ -103,34 +103,34 @@ final class LabSkydiveTileMachine: LabSkydiveMachine {
 }
 
 /// One run's published values, for the screens.
-struct LabSkydiveRunState: Equatable {
-    var phase = LabSkydivePhase.idle
-    var plan: LabSkydivePlan?
-    var steps: [LabSkydiveStep] = []
-    var results: [LabSkydiveTaskResult] = []
+struct LabNewbieRunState: Equatable {
+    var phase = LabNewbiePhase.idle
+    var plan: LabNewbiePlan?
+    var steps: [LabNewbieStep] = []
+    var results: [LabNewbieTaskResult] = []
     var aim: CGPoint?
 }
 
 /// Every machine's runs, one at a time per machine: what the screens ask for and what they are told.
 @MainActor
-final class LabSkydiveService: LabSkydiveEngine {
+final class LabNewbieService: LabNewbieEngine {
     private let fleet: LabControlRoomModel
-    private let key: LabSkydiveKey
-    private var runners: [String: LabSkydiveRunner] = [:]
+    private let key: LabNewbieKey
+    private var runners: [String: LabNewbieRunner] = [:]
     private var watches: [String: AnyCancellable] = [:]
-    var onState: (String, LabSkydiveRunState) -> Void = { _, _ in }
+    var onState: (String, LabNewbieRunState) -> Void = { _, _ in }
     /// The models on this Mac that can play, and whether a Haiku key is kept.
     var onModels: ([String], Bool) -> Void = { _, _ in }
 
-    init(fleet: LabControlRoomModel, key: LabSkydiveKey = LabSkydiveKey()) {
+    init(fleet: LabControlRoomModel, key: LabNewbieKey = LabNewbieKey()) {
         self.fleet = fleet
         self.key = key
     }
 
     /// Wires this to the screens. Called once at launch (`LabModel`).
-    func connect(to screens: LabSkydive) {
+    func connect(to screens: LabNewbie) {
         onState = { [weak screens] id, s in
-            screens?.publish(LabSkydiveViewState(phase: s.phase, plan: s.plan, steps: s.steps, results: s.results, aim: s.aim), on: id)
+            screens?.publish(LabNewbieViewState(phase: s.phase, plan: s.plan, steps: s.steps, results: s.results, aim: s.aim), on: id)
         }
         onModels = { [weak screens] in screens?.setModels(ollama: $0, haikuKeySaved: $1) }
         screens.connect(self)
@@ -139,7 +139,7 @@ final class LabSkydiveService: LabSkydiveEngine {
     func refreshModels() {
         Task { [weak self] in
             // No Ollama: an empty list, which the sheet says in words.
-            let models = (try? await LabSkydiveOllama.visionModels()) ?? []
+            let models = (try? await LabNewbieOllama.visionModels()) ?? []
             guard let self else { return }
             self.onModels(models, self.key.exists)
         }
@@ -149,15 +149,15 @@ final class LabSkydiveService: LabSkydiveEngine {
         if !key.save(new) { fleet.notice = "The key could not be saved in the Keychain." }
     }
 
-    func start(_ plan: LabSkydivePlan, on machineID: String) {
+    func start(_ plan: LabNewbiePlan, on machineID: String) {
         guard let tile = fleet.tile(machineID), runners[machineID]?.isRunning != true else { return }
-        let runner = LabSkydiveRunner(machine: LabSkydiveTileMachine(fleet: fleet, tile: tile))
+        let runner = LabNewbieRunner(machine: LabNewbieTileMachine(fleet: fleet, tile: tile))
         runners[machineID] = runner
         // The change has happened by the next turn of the main queue.
         watches[machineID] = runner.objectWillChange.receive(on: DispatchQueue.main).sink { [weak self, weak runner] _ in
             MainActor.assumeIsolated {
                 guard let self, let runner, self.runners[machineID] === runner else { return }
-                self.onState(machineID, LabSkydiveRunState(phase: runner.phase, plan: runner.plan, steps: runner.steps, results: runner.results, aim: runner.aim))
+                self.onState(machineID, LabNewbieRunState(phase: runner.phase, plan: runner.plan, steps: runner.steps, results: runner.results, aim: runner.aim))
             }
         }
         runner.start(plan)

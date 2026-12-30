@@ -24,7 +24,7 @@ enum LabAnnounce {
 
     static let markRemoved = "Mark removed"
 
-    /// `polite`: waits for what VoiceOver is saying (Skydive's thoughts, which come often).
+    /// `polite`: waits for what VoiceOver is saying (Newbie's thoughts, which come often).
     @MainActor static func post(_ text: String, polite: Bool = false) {
         guard let app = NSApp else { return }
         NSAccessibility.post(element: app.keyWindow ?? app.mainWindow ?? app as Any, notification: .announcementRequested,

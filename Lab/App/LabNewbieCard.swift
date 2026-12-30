@@ -1,36 +1,36 @@
 //
-//  LabSkydiveCard.swift
+//  LabNewbieCard.swift
 //
-//  What Skydive is thinking, shown in Lab only (never on the machine): the card beside or over the live picture, its
-//  collapsed rail, the finished results, and the ring where it is about to click. `LabSkydiveFrame` places them round the
-//  picture (`LabSkydiveLayout`). Values and closures only.
+//  What Newbie is thinking, shown in Lab only (never on the machine): the card beside or over the live picture, its
+//  collapsed rail, the finished results, and the ring where it is about to click. `LabNewbieFrame` places them round the
+//  picture (`LabNewbieLayout`). Values and closures only.
 //
 import SwiftUI
 
 /// The picture with the thinking card beside it (or over it when the window is narrow).
-struct LabSkydiveFrame<Picture: View>: View {
-    let state: LabSkydiveViewState
+struct LabNewbieFrame<Picture: View>: View {
+    let state: LabNewbieViewState
     let aspect: CGFloat
     var actualPixels = false
-    let actions: LabSkydiveActions
+    let actions: LabNewbieActions
     @Binding var collapsed: Bool
     @ViewBuilder let picture: () -> Picture
 
-    @State private var side = LabSkydiveLayout.Side.right
+    @State private var side = LabNewbieLayout.Side.right
 
     var body: some View {
         GeometryReader { geo in
             let shown = state.isShown
-            let docked = shown && (collapsed || LabSkydiveLayout.docked(width: geo.size.width, actualPixels: actualPixels))
-            let beside = !docked ? 0 : collapsed ? LabSkydiveLayout.rail : LabSkydiveLayout.column
+            let docked = shown && (collapsed || LabNewbieLayout.docked(width: geo.size.width, actualPixels: actualPixels))
+            let beside = !docked ? 0 : collapsed ? LabNewbieLayout.rail : LabNewbieLayout.column
             let area = CGSize(width: max(0, geo.size.width - beside), height: geo.size.height)
-            let point = state.isRunning ? state.aim.map { LabSkydiveLayout.point($0, aspect: aspect, in: area) } : nil
+            let point = state.isRunning ? state.aim.map { LabNewbieLayout.point($0, aspect: aspect, in: area) } : nil
             HStack(spacing: 0) {
                 picture()
                     .frame(width: area.width, height: area.height)
                     .overlay(alignment: .topLeading) {
                         if shown && !docked {
-                            let rect = LabSkydiveLayout.floating(side: LabSkydiveLayout.side(previous: side, point: point, in: area), in: area)
+                            let rect = LabNewbieLayout.floating(side: LabNewbieLayout.side(previous: side, point: point, in: area), in: area)
                             card
                                 .frame(width: rect.width, height: rect.height)
                                 .clipShape(RoundedRectangle(cornerRadius: LabRadius.card, style: .continuous))
@@ -40,7 +40,7 @@ struct LabSkydiveFrame<Picture: View>: View {
                     }
                 if docked {
                     Group {
-                        if collapsed { LabSkydiveRail(state: state, actions: actions) { collapsed = false } }
+                        if collapsed { LabNewbieRail(state: state, actions: actions) { collapsed = false } }
                         else { card }
                     }
                     .frame(width: beside, height: geo.size.height)
@@ -48,23 +48,23 @@ struct LabSkydiveFrame<Picture: View>: View {
                     .overlay(alignment: .leading) { Rectangle().fill(LabColor.line).frame(width: 1) }
                 }
             }
-            .onChange(of: point, initial: true) { _, point in side = LabSkydiveLayout.side(previous: side, point: point, in: area) }
+            .onChange(of: point, initial: true) { _, point in side = LabNewbieLayout.side(previous: side, point: point, in: area) }
         }
         .onChange(of: announcement) { _, words in if let words { LabAnnounce.post(words, polite: true) } }
     }
 
-    private var card: some View { LabSkydiveCard(state: state, actions: actions) { collapsed = true } }
+    private var card: some View { LabNewbieCard(state: state, actions: actions) { collapsed = true } }
 
     private var announcement: String? {
         guard let plan = state.plan else { return nil }
-        let task = LabSkydiveRules.currentTask(steps: state.steps, results: state.results, count: plan.tasks.count)
-        return LabSkydiveWords.announcement(phase: state.phase, step: LabSkydiveRules.currentStep(state.steps, task: task))
+        let task = LabNewbieRules.currentTask(steps: state.steps, results: state.results, count: plan.tasks.count)
+        return LabNewbieWords.announcement(phase: state.phase, step: LabNewbieRules.currentStep(state.steps, task: task))
     }
 }
 
-struct LabSkydiveCard: View {
-    let state: LabSkydiveViewState
-    let actions: LabSkydiveActions
+struct LabNewbieCard: View {
+    let state: LabNewbieViewState
+    let actions: LabNewbieActions
     let collapse: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -73,8 +73,8 @@ struct LabSkydiveCard: View {
     @State private var unfolded: Set<Int> = []
 
     private var tasks: [String] { state.plan?.tasks ?? [] }
-    private var task: Int { LabSkydiveRules.currentTask(steps: state.steps, results: state.results, count: tasks.count) }
-    private var step: LabSkydiveStep? { LabSkydiveRules.currentStep(state.steps, task: task) }
+    private var task: Int { LabNewbieRules.currentTask(steps: state.steps, results: state.results, count: tasks.count) }
+    private var step: LabNewbieStep? { LabNewbieRules.currentStep(state.steps, task: task) }
     private var finished: Bool { state.phase == .finished }
 
     var body: some View {
@@ -93,18 +93,18 @@ struct LabSkydiveCard: View {
         }
         .background(LabColor.surface)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel(finished ? "Skydive results" : "What the AI tester is thinking")
+        .accessibilityLabel(finished ? "Newbie results" : "What the AI tester is thinking")
     }
 
     private var header: some View {
         HStack(spacing: 8) {
-            Text(finished ? "Skydive finished" : "Skydive").font(.lab(.heading, .semibold)).lineLimit(1)
+            Text(finished ? "Newbie finished" : "Newbie").font(.lab(.heading, .semibold)).lineLimit(1)
                 .accessibilityAddTraits(.isHeader)
             ExperimentalTag()
             Spacer(minLength: 0)
             Button(action: collapse) { Image(systemName: "sidebar.right").labIcon(13) }
                 .buttonStyle(.labPill(.plain, .small, round: true))
-                .help("Make this card small").accessibilityLabel("Make the Skydive card small")
+                .help("Make this card small").accessibilityLabel("Make the Newbie card small")
         }
         .padding(.leading, 16).padding(.trailing, 8).padding(.vertical, 8)
     }
@@ -114,7 +114,7 @@ struct LabSkydiveCard: View {
     @ViewBuilder private var now: some View {
         if !tasks.isEmpty {
             VStack(alignment: .leading, spacing: 4) {
-                Text("AI tester \u{00B7} \(LabSkydiveWords.taskCount(task, of: tasks.count))")
+                Text("AI tester \u{00B7} \(LabNewbieWords.taskCount(task, of: tasks.count))")
                     .font(.lab(.caption, .semibold)).foregroundStyle(LabColor.muted)
                 Text(tasks[task]).font(.lab(.small, .semibold)).fixedSize(horizontal: false, vertical: true)
             }
@@ -131,8 +131,8 @@ struct LabSkydiveCard: View {
     private var phaseChip: some View {
         let paused: Bool = { if case .paused = state.phase { return true }; return false }()
         return HStack(spacing: 6) {
-            Image(systemName: LabSkydiveWords.symbol(state.phase)).labIcon(12, .semibold).accessibilityHidden(true)
-            Text(LabSkydiveWords.phase(state.phase, action: step?.action)).font(.lab(.small, .semibold))
+            Image(systemName: LabNewbieWords.symbol(state.phase)).labIcon(12, .semibold).accessibilityHidden(true)
+            Text(LabNewbieWords.phase(state.phase, action: step?.action)).font(.lab(.small, .semibold))
         }
         .foregroundStyle(paused ? LabColor.amber : LabColor.liveText)
         .padding(.horizontal, 11).padding(.vertical, 5)
@@ -153,7 +153,7 @@ struct LabSkydiveCard: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 if let step, step.screenChanged != nil {
-                    Text("\(LabSkydiveWords.did(step.action)). \(LabSkydiveWords.changed(step.screenChanged) ?? "").")
+                    Text("\(LabNewbieWords.did(step.action)). \(LabNewbieWords.changed(step.screenChanged) ?? "").")
                         .font(.lab(.small)).foregroundStyle(LabColor.muted).fixedSize(horizontal: false, vertical: true)
                 }
                 if let problem = step?.problem { problemLine(problem) }
@@ -190,12 +190,12 @@ struct LabSkydiveCard: View {
         }
     }
 
-    private func row(_ step: LabSkydiveStep) -> some View {
+    private func row(_ step: LabNewbieStep) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text("\(number(step))").font(.lab(.caption, .semibold)).monospacedDigit().foregroundStyle(LabColor.muted)
                 .frame(width: 22, alignment: .trailing)
             VStack(alignment: .leading, spacing: 2) {
-                Text([LabSkydiveWords.did(step.action), LabSkydiveWords.changed(step.screenChanged)]
+                Text([LabNewbieWords.did(step.action), LabNewbieWords.changed(step.screenChanged)]
                     .compactMap { $0 }.joined(separator: " \u{00B7} "))
                     .font(.lab(.caption, .semibold)).foregroundStyle(LabColor.ink2)
                 if !step.thought.isEmpty {
@@ -211,8 +211,8 @@ struct LabSkydiveCard: View {
     }
 
     /// The step's place within its task, from 1.
-    private func number(_ step: LabSkydiveStep) -> Int {
-        (LabSkydiveRules.steps(state.steps, task: step.task).firstIndex { $0.id == step.id } ?? 0) + 1
+    private func number(_ step: LabNewbieStep) -> Int {
+        (LabNewbieRules.steps(state.steps, task: step.task).firstIndex { $0.id == step.id } ?? 0) + 1
     }
 
     // MARK: Finished
@@ -220,7 +220,7 @@ struct LabSkydiveCard: View {
     @ViewBuilder private var results: some View {
         HStack(alignment: .top, spacing: 8) {
             Image(systemName: "cpu").labIcon(14).accessibilityHidden(true)
-            Text(LabSkydiveWords.notAPerson).font(.lab(.small, .semibold)).fixedSize(horizontal: false, vertical: true)
+            Text(LabNewbieWords.notAPerson).font(.lab(.small, .semibold)).fixedSize(horizontal: false, vertical: true)
         }
         .foregroundStyle(LabColor.amber)
         .padding(12)
@@ -228,7 +228,7 @@ struct LabSkydiveCard: View {
         .background(LabColor.amberSoft, in: RoundedRectangle(cornerRadius: LabRadius.note, style: .continuous))
         .accessibilityElement(children: .combine)
         if let plan = state.plan {
-            Text("\(plan.persona) \u{00B7} \(LabSkydiveWords.modelName(plan.model))")
+            Text("\(plan.persona) \u{00B7} \(LabNewbieWords.modelName(plan.model))")
                 .font(.lab(.caption)).foregroundStyle(LabColor.muted).fixedSize(horizontal: false, vertical: true)
         }
         ForEach(tasks.indices, id: \.self) { result($0) }
@@ -236,11 +236,11 @@ struct LabSkydiveCard: View {
 
     private func result(_ index: Int) -> some View {
         let result = state.results.first { $0.task == index }
-        let steps = LabSkydiveRules.steps(state.steps, task: index)
+        let steps = LabNewbieRules.steps(state.steps, task: index)
         let open = tasks.count == 1 || unfolded.contains(index)
         return VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
-                Text(LabSkydiveWords.taskCount(index, of: tasks.count)).font(.lab(.caption, .semibold)).foregroundStyle(LabColor.muted)
+                Text(LabNewbieWords.taskCount(index, of: tasks.count)).font(.lab(.caption, .semibold)).foregroundStyle(LabColor.muted)
                 Spacer(minLength: 4)
                 outcomeChip(result?.outcome, used: steps.count)
             }
@@ -269,8 +269,8 @@ struct LabSkydiveCard: View {
         .labCard(corner: LabRadius.note)
     }
 
-    private func outcomeChip(_ outcome: LabSkydiveOutcome?, used: Int) -> some View {
-        let words = LabSkydiveWords.outcome(outcome, used: used, maxSteps: state.plan?.maxSteps ?? 0)
+    private func outcomeChip(_ outcome: LabNewbieOutcome?, used: Int) -> some View {
+        let words = LabNewbieWords.outcome(outcome, used: used, maxSteps: state.plan?.maxSteps ?? 0)
         let colours: (Color, Color) = {
             switch outcome {
             case .done: return (LabColor.liveText, LabColor.liveSoft)
@@ -303,7 +303,7 @@ struct LabSkydiveCard: View {
                     }
                 }
             } else {
-                Text(LabSkydiveWords.stepCount(LabSkydiveRules.steps(state.steps, task: task).count, of: state.plan?.maxSteps ?? 0))
+                Text(LabNewbieWords.stepCount(LabNewbieRules.steps(state.steps, task: task).count, of: state.plan?.maxSteps ?? 0))
                     .font(.lab(.caption)).monospacedDigit().foregroundStyle(LabColor.muted)
                 HStack(spacing: 8) {
                     if case .paused = state.phase {
@@ -315,7 +315,7 @@ struct LabSkydiveCard: View {
                     }
                     Button(action: actions.stop) { LabIconLabel(title: "Stop", symbol: "stop.fill", iconSize: 11) }
                         .buttonStyle(.labPill(.stop, .small))
-                        .accessibilityLabel("Stop Skydive")
+                        .accessibilityLabel("Stop Newbie")
                 }
             }
         }
@@ -325,34 +325,34 @@ struct LabSkydiveCard: View {
 }
 
 /// The card made small: the phase, and Pause and Stop still at hand.
-struct LabSkydiveRail: View {
-    let state: LabSkydiveViewState
-    let actions: LabSkydiveActions
+struct LabNewbieRail: View {
+    let state: LabNewbieViewState
+    let actions: LabNewbieActions
     let expand: () -> Void
 
     var body: some View {
         VStack(spacing: 10) {
             Button(action: expand) { Image(systemName: "sidebar.right").labIcon(14) }
                 .buttonStyle(.labPill(.quiet, .medium, round: true))
-                .help("Show what the AI tester is thinking").accessibilityLabel("Show the Skydive card")
-            let word = LabSkydiveWords.phase(state.phase, action: nil)
-            Image(systemName: LabSkydiveWords.symbol(state.phase)).labIcon(15).foregroundStyle(LabColor.liveText)
-                .frame(height: 22).help("Skydive: \(word)").accessibilityLabel("Skydive: \(word)")
+                .help("Show what the AI tester is thinking").accessibilityLabel("Show the Newbie card")
+            let word = LabNewbieWords.phase(state.phase, action: nil)
+            Image(systemName: LabNewbieWords.symbol(state.phase)).labIcon(15).foregroundStyle(LabColor.liveText)
+                .frame(height: 22).help("Newbie: \(word)").accessibilityLabel("Newbie: \(word)")
             Text("AI").font(.lab(.caption, .semibold)).foregroundStyle(LabColor.muted)
             Spacer()
             if state.isRunning {
                 if case .paused = state.phase {
                     Button(action: actions.resume) { Image(systemName: "play.fill").labIcon(12) }
                         .buttonStyle(.labPill(.main, .medium, round: true))
-                        .help("Resume").accessibilityLabel("Resume Skydive")
+                        .help("Resume").accessibilityLabel("Resume Newbie")
                 } else {
                     Button(action: actions.pause) { Image(systemName: "pause.fill").labIcon(12) }
                         .buttonStyle(.labPill(.quiet, .medium, round: true))
-                        .help("Pause").accessibilityLabel("Pause Skydive")
+                        .help("Pause").accessibilityLabel("Pause Newbie")
                 }
                 Button(action: actions.stop) { Image(systemName: "stop.fill").labIcon(12) }
                     .buttonStyle(.labPill(.stop, .medium, round: true))
-                    .help("Stop").accessibilityLabel("Stop Skydive")
+                    .help("Stop").accessibilityLabel("Stop Newbie")
             }
         }
         .padding(.vertical, 12)
@@ -362,21 +362,21 @@ struct LabSkydiveRail: View {
 
 /// In full screen, where there is no card: the thought in two lines, Pause and Stop. A run can always be seen and
 /// stopped there.
-struct LabSkydiveStrip: View {
-    let state: LabSkydiveViewState
-    let actions: LabSkydiveActions
+struct LabNewbieStrip: View {
+    let state: LabNewbieViewState
+    let actions: LabNewbieActions
     static let width: CGFloat = 340
 
     var body: some View {
         let tasks = state.plan?.tasks.count ?? 0
-        let task = LabSkydiveRules.currentTask(steps: state.steps, results: state.results, count: tasks)
-        let step = LabSkydiveRules.currentStep(state.steps, task: task)
+        let task = LabNewbieRules.currentTask(steps: state.steps, results: state.results, count: tasks)
+        let step = LabNewbieRules.currentStep(state.steps, task: task)
         let paused: Bool = { if case .paused = state.phase { return true }; return false }()
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 7) {
-                Image(systemName: LabSkydiveWords.symbol(state.phase)).labIcon(12, .semibold)
+                Image(systemName: LabNewbieWords.symbol(state.phase)).labIcon(12, .semibold)
                     .foregroundStyle(paused ? LabColor.amber : LabColor.liveText).accessibilityHidden(true)
-                Text(state.isRunning ? "AI tester \u{00B7} \(LabSkydiveWords.phase(state.phase, action: step?.action))" : "Skydive finished")
+                Text(state.isRunning ? "AI tester \u{00B7} \(LabNewbieWords.phase(state.phase, action: step?.action))" : "Newbie finished")
                     .font(.lab(.small, .semibold))
                 Spacer(minLength: 4)
                 ExperimentalTag()
@@ -394,7 +394,7 @@ struct LabSkydiveStrip: View {
                     }
                     Button(action: actions.stop) { LabIconLabel(title: "Stop", symbol: "stop.fill", iconSize: 11) }
                         .buttonStyle(.labPill(.stop, .small))
-                        .accessibilityLabel("Stop Skydive")
+                        .accessibilityLabel("Stop Newbie")
                 }
             }
         }
@@ -406,7 +406,7 @@ struct LabSkydiveStrip: View {
         .labArrowCursor()
     }
 
-    private func words(_ step: LabSkydiveStep?) -> String {
+    private func words(_ step: LabNewbieStep?) -> String {
         if !state.isRunning { return "It was an AI, not a person. Leave full screen to see the results." }
         if case .paused(let why) = state.phase, !why.isEmpty { return why }
         return step?.thought.isEmpty == false ? step!.thought : "Looking at the screen for the first time."
@@ -415,8 +415,8 @@ struct LabSkydiveStrip: View {
 
 /// The ring on the live picture where it is about to click, drawn in Lab only. `size` is the picture's, the same
 /// letterboxed rect the pointer and the pens use.
-struct LabSkydiveAimLayer: View {
-    let aim: LabSkydiveAim
+struct LabNewbieAimLayer: View {
+    let aim: LabNewbieAim
     let size: CGSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var settled = false
@@ -442,7 +442,7 @@ struct LabSkydiveAimLayer: View {
                 .background(LabColor.night, in: Capsule(style: .circular))   // continuous grows ears on a short capsule
                 .overlay(Capsule(style: .circular).strokeBorder(LabColor.onAct.opacity(0.7), lineWidth: 1))
                 .onGeometryChange(for: CGSize.self, of: \.size) { label = $0 }
-                .position(LabSkydiveLayout.labelCentre(point: point, label: label, in: size))
+                .position(LabNewbieLayout.labelCentre(point: point, label: label, in: size))
         }
         .frame(width: size.width, height: size.height)
         .allowsHitTesting(false)

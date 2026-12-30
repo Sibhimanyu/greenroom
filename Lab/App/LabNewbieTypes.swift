@@ -1,35 +1,35 @@
 //
-//  LabSkydiveTypes.swift
+//  LabNewbieTypes.swift
 //
-//  Skydive: an AI tester that is dropped on a machine knowing only a persona and a task (docs/specs/lab.md R53).
+//  Newbie: an AI tester that is dropped on a machine knowing only a persona and a task (docs/specs/lab.md R53).
 //  The shapes the engine, the window and the review share. No logic here.
 //
 import CoreGraphics
 import Foundation
 
 /// Which model plays the tester. Keys are never in here.
-enum LabSkydiveModel: Codable, Hashable, Sendable {
+enum LabNewbieModel: Codable, Hashable, Sendable {
     case haiku
     /// A model Ollama has on this Mac, by its name ("gemma4:latest").
     case ollama(String)
 }
 
 /// Everything the tester is told, and nothing else.
-struct LabSkydiveBrief: Codable, Hashable, Sendable {
+struct LabNewbieBrief: Codable, Hashable, Sendable {
     var persona: String
     var task: String
 }
 
-struct LabSkydivePlan: Codable, Hashable, Sendable {
+struct LabNewbiePlan: Codable, Hashable, Sendable {
     var persona: String
     var tasks: [String]
-    var model: LabSkydiveModel
+    var model: LabNewbieModel
     var maxSteps = 40
     var maxMinutes = 10
 }
 
 /// Points are 0...1 of the screen picture, from the top left, as in `LabControlInput`.
-enum LabSkydiveAction: Codable, Hashable, Sendable {
+enum LabNewbieAction: Codable, Hashable, Sendable {
     case click(x: Double, y: Double, right: Bool, count: Int)
     case type(String)
     case key(String)
@@ -39,14 +39,14 @@ enum LabSkydiveAction: Codable, Hashable, Sendable {
     case giveUp(reason: String)
 }
 
-struct LabSkydiveStep: Codable, Hashable, Identifiable, Sendable {
+struct LabNewbieStep: Codable, Hashable, Identifiable, Sendable {
     var id: Int
     var task: Int
     /// On the take's clock when a recording runs, else since the start of the run.
     var atMs: Int
     /// Said for the person watching: what it looks for and where it thinks that is.
     var thought: String
-    var action: LabSkydiveAction?
+    var action: LabNewbieAction?
     /// What it thought would happen.
     var expect: String
     var screenChanged: Bool?
@@ -54,23 +54,23 @@ struct LabSkydiveStep: Codable, Hashable, Identifiable, Sendable {
     var problem: String?
 }
 
-enum LabSkydiveOutcome: String, Codable, Sendable { case done, gaveUp, limit, stopped, failed }
+enum LabNewbieOutcome: String, Codable, Sendable { case done, gaveUp, limit, stopped, failed }
 
-struct LabSkydiveTaskResult: Codable, Hashable, Sendable {
+struct LabNewbieTaskResult: Codable, Hashable, Sendable {
     var task: Int
-    var outcome: LabSkydiveOutcome
+    var outcome: LabNewbieOutcome
     var reason: String
 }
 
-/// `Take N.<Device>.skydive.json`. Always says it was an AI, so it is never counted as a person.
-struct LabSkydiveFile: Codable, Hashable, Sendable {
+/// `Take N.<Device>.newbie.json`. Always says it was an AI, so it is never counted as a person.
+struct LabNewbieFile: Codable, Hashable, Sendable {
     var version = 1
-    var plan: LabSkydivePlan
-    var steps: [LabSkydiveStep]
-    var results: [LabSkydiveTaskResult]
+    var plan: LabNewbiePlan
+    var steps: [LabNewbieStep]
+    var results: [LabNewbieTaskResult]
 }
 
-enum LabSkydivePhase: Equatable, Sendable {
+enum LabNewbiePhase: Equatable, Sendable {
     case idle, looking, thinking, acting
     case paused(why: String)
     case finished

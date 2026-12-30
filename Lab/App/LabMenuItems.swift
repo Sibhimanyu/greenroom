@@ -130,8 +130,8 @@ struct LabMachineMenuFacts {
     var gazeWhy: String? = nil
     var gazeReady = false
     var gazeActive = false
-    /// `LabSkydive.openBlockReason`.
-    var skydiveWhy: String? = nil
+    /// `LabNewbie.openBlockReason`.
+    var newbieWhy: String? = nil
     var levels: LabDeviceLevels? = nil
     /// `LabLevelRules.blockReason`.
     var levelsWhy: String? = nil
@@ -167,7 +167,7 @@ struct LabThisMacMenuState: Equatable {
 }
 
 enum LabMachineMenuChoice {
-    case open, control, record, stopRecording, calibrateGaze, gazeOff, skydive
+    case open, control, record, stopRecording, calibrateGaze, gazeOff, newbie
     case volume(Double, commit: Bool), mute(Bool), brightness(Double, commit: Bool), bluetooth(Bool)
     case network(LabNetworkRequest), switchNetwork(String)
     case wake, website(closing: Bool), openApp, openURL, refreshApps, typeText, sendClipboard
@@ -188,8 +188,8 @@ enum LabMachineMenu {
         top.append(LabMenuRow(f.gazeReady ? "Recalibrate Gaze (Experimental)" : "Calibrate Gaze (Experimental)", id: "gaze",
                               unavailable: f.gazeWhy, help: "The tester follows nine dots, about 15 seconds") { choose(.calibrateGaze) })
         if f.gazeActive { top.append(LabMenuRow("Turn Gaze Off") { choose(.gazeOff) }) }
-        top.append(LabMenuRow("Skydive\u{2026} (Experimental)", id: "skydive", unavailable: f.skydiveWhy,
-                              help: "An AI tester tries a task on this machine") { choose(.skydive) })
+        top.append(LabMenuRow("Newbie: AI tester\u{2026} (Experimental)", id: "newbie", unavailable: f.newbieWhy,
+                              help: "An AI tester tries a task on this machine") { choose(.newbie) })
 
         var controls = [LabMenuRow.page("Sound") { sound(f, choose) },
                         .page("Display") { display(f, choose) }]

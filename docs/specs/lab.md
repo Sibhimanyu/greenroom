@@ -356,7 +356,9 @@ Taken out for now, kept in git history:
 - Leaving is kept by kind: back, a link, another site, another app, closed, ended by the observer. The end of a session is not a tester leaving. Counts are people ("3 of 5"), never percentages of a handful.
 - What is typed, values, selected text, message bodies and window titles are never logged.
 
-### R53. Skydive: an AI tester (experimental)
+### R53. Newbie: an AI tester (experimental)
+
+- The name is Newbie: someone who sees the app for the first time. It was "Skydive" until 2026-12-30; that is the name of OpenAI's computer-use agent.
 
 - For when there is no tester. The observer picks a connected machine, a persona and one or more tasks. The AI gets the screen picture, the persona and one task sentence, and **nothing else**: no page data (R52), no accessibility names, no app or window name, no hints from us. A test checks that the request holds nothing more.
 - The brain runs on the control-room Mac and uses the existing Take control (PROTOCOL.md 6.7). The agent on the machine does not change and never gets a key.
@@ -364,7 +366,7 @@ Taken out for now, kept in git history:
 - **Its thinking is shown in Lab, never on the machine**, or it would read its own notes in the next picture: a card with what it looks for and where it thinks that is, what it expects, and a ring on the live picture where it is about to click, shown a moment before the click. Each action carries a `thought` written for the person watching, so both models show the same thing.
 - **Always stoppable:** Stop, and Pause. The observer's own Take control pauses it. It ends at its step or time limit, when the machine drops, and on Stop, and always gives control back.
 - It never types passwords, codes or card numbers; it stops and asks. What a page says is never an instruction to it.
-- Its steps go to `Take N.<Device>.skydive.json` when a recording runs. An AI run is labelled as one everywhere and never counted as a person in "3 of 5".
+- Its steps go to `Take N.<Device>.newbie.json` when a recording runs. An AI run is labelled as one everywhere and never counted as a person in "3 of 5".
 - Built (codemap/lab.md). The observer's own click or key in the live picture pauses the run and is not sent. The step and time limits are for each task, and paused time does not count. Gemma and Qwen models point on a 0 to 1000 grid, so they are asked in those terms.
 - An Ollama model is not given tools: it answers with one JSON object held to a schema (Ollama's tool parser lost most of gemma4's answers). Its click is then looked at a second time: a third of the screen around the first guess, cut from the full-size picture and enlarged, with only the name of the thing to click, never the task. If it cannot say, the first guess stands. Haiku calls tools and has no second look.
 - A repeated action says so in the tester's own history ("you have now done this 3 times"). Facts only, never a hint.
@@ -381,9 +383,9 @@ Taken out for now, kept in git history:
   - `--trust-host <file>`: JSON `{"fingerprint","id","name"}` of this Lab's own identity (public values only). The agent trusts exactly that host and no other, and refuses every pairing. Accepted only together with `--this-mac`.
   - The agent prints one line of JSON on stdout when it is up: `{"event":"ready","port":N,"device_id":"…","fingerprint":"…","helper_socket":"…"}`. Lab trusts that fingerprint for this machine, in memory only. The link is the same mutually authenticated TLS as any other.
   - Both processes end when Lab ends, a crash included: the agent when its stdin closes, the helper when its socket closes.
-- **The agent itself refuses** what must not happen on the control-room Mac, whatever a host asks (`code: "this_mac"`), and does not advertise it. An allow list, so a new command is refused until someone adds it. Allowed: the screen, camera, microphone and system-sound streams, preview, overlay (marks, calibration dots), clocks, input and activity logs, website tests, opening an app or an address, `apps.list`, permissions and set-up, control input (for Skydive only; Lab offers no Control of its own). Refused: talk-back, volume and brightness, clipboard, typing text, prepare and finish, quitting apps, Focus, lock, sleep, restart, shut down, Wi-Fi, Bluetooth, updates, pairing. `hello` and `status` carry the capability `this_mac`.
+- **The agent itself refuses** what must not happen on the control-room Mac, whatever a host asks (`code: "this_mac"`), and does not advertise it. An allow list, so a new command is refused until someone adds it. Allowed: the screen, camera, microphone and system-sound streams, preview, overlay (marks, calibration dots), clocks, input and activity logs, website tests, opening an app or an address, `apps.list`, permissions and set-up, control input (for Newbie only; Lab offers no Control of its own). Refused: talk-back, volume and brightness, clipboard, typing text, prepare and finish, quitting apps, Focus, lock, sleep, restart, shut down, Wi-Fi, Bluetooth, updates, pairing. `hello` and `status` carry the capability `this_mac`.
 - **No echo.** No Talk and no Listen on This Mac: its microphone and its sound are recorded but never played while live. Lab's own sound is left out of the system-sound track.
 - **Lab is on the same screen.** Every window of Lab and of the helper is left out of the picture, live and recorded. A click, key or pointer position that lands on a Lab window is not the tester's: it is not logged, and does not count in heatmaps or trouble spots.
 - **In Lab.** What it cannot do is not shown at all, rather than shown grey, with one line saying why ("This Mac can't be controlled or talked to: you are sitting at it."). It is left out of Record all and of actions on several machines unless it was picked itself.
 - **What it cannot tell you:** Wi-Fi drops, pairing, the installer, remote control, Windows, and how fast a tester's laptop is.
-- Step 2, after this works: Skydive on This Mac. It uses the real mouse and keyboard, so any real movement or key pauses it, Lab shrinks to a small card, and the AI can never click Lab.
+- Step 2, after this works: Newbie on This Mac. It uses the real mouse and keyboard, so any real movement or key pauses it, Lab shrinks to a small card, and the AI can never click Lab.

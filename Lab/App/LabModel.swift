@@ -74,7 +74,7 @@ final class LabModel: ObservableObject {
             DispatchQueue.main.async { self?.reloadSessions() }
         }.store(in: &bag)
         fleet.open()
-        LabSkydiveService(fleet: fleet).connect(to: .shared)   // Skydive's screens, and its engine (R53)
+        LabNewbieService(fleet: fleet).connect(to: .shared)   // Newbie's screens, and its engine (R53)
         // A take the app never got to end (a crash, a power cut) is finished at launch (R26).
         let root = sessionStore.root
         Task { [weak self] in

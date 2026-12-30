@@ -1,56 +1,56 @@
 //
-//  LabSkydiveSheet.swift
+//  LabNewbieSheet.swift
 //
-//  "Skydive on <machine>": who the tester is, its tasks, the model, the limits, and Start (docs/specs/lab.md R53).
-//  `LabSkydiveSetupSheet` takes values and closures only; `LabSkydiveSheetContainer` hands it `LabSkydive.shared`'s.
+//  "Newbie on <machine>": who the tester is, its tasks, the model, the limits, and Start (docs/specs/lab.md R53).
+//  `LabNewbieSetupSheet` takes values and closures only; `LabNewbieSheetContainer` hands it `LabNewbie.shared`'s.
 //
 import SwiftUI
 
-struct LabSkydiveSheetContainer: View {
+struct LabNewbieSheetContainer: View {
     let machineID: String
     let machine: String
-    /// Why it cannot run on this machine now (`LabSkydive.openBlockReason`).
+    /// Why it cannot run on this machine now (`LabNewbie.openBlockReason`).
     let machineWhy: String?
     let done: () -> Void
     var started: () -> Void = {}
-    @ObservedObject private var skydive = LabSkydive.shared
+    @ObservedObject private var newbie = LabNewbie.shared
 
     var body: some View {
-        LabSkydiveSetupSheet(machine: machine, ready: skydive.isReady, machineWhy: machineWhy, ollama: skydive.ollamaModels,
-                             keySaved: skydive.hasHaikuKey, draft: skydive.draft,
-                             keep: { skydive.draft = $0 },
-                             saveKey: { skydive.engine?.saveHaikuKey($0) },
+        LabNewbieSetupSheet(machine: machine, ready: newbie.isReady, machineWhy: machineWhy, ollama: newbie.ollamaModels,
+                             keySaved: newbie.hasHaikuKey, draft: newbie.draft,
+                             keep: { newbie.draft = $0 },
+                             saveKey: { newbie.engine?.saveHaikuKey($0) },
                              start: { plan in
-                                 skydive.engine?.start(plan, on: machineID)
+                                 newbie.engine?.start(plan, on: machineID)
                                  done()
                                  started()
                              },
                              cancel: done)
-            .onAppear { skydive.engine?.refreshModels() }
+            .onAppear { newbie.engine?.refreshModels() }
     }
 }
 
-struct LabSkydiveSetupSheet: View {
+struct LabNewbieSetupSheet: View {
     let machine: String
     let ready: Bool
     let machineWhy: String?
     let ollama: [String]
     let keySaved: Bool
-    let keep: (LabSkydiveDraft) -> Void
+    let keep: (LabNewbieDraft) -> Void
     let saveKey: (String) -> Void
-    let start: (LabSkydivePlan) -> Void
+    let start: (LabNewbiePlan) -> Void
     let cancel: () -> Void
 
-    @State private var draft: LabSkydiveDraft
+    @State private var draft: LabNewbieDraft
     @State private var key = ""
     /// The last removed task and where it was, for Undo.
     @State private var removed: (index: Int, text: String)?
     /// The scrolling part's height; the heading and buttons stay put.
     var bodyHeight: CGFloat = 380
 
-    init(machine: String, ready: Bool, machineWhy: String?, ollama: [String], keySaved: Bool, draft: LabSkydiveDraft,
-         keep: @escaping (LabSkydiveDraft) -> Void = { _ in }, saveKey: @escaping (String) -> Void = { _ in },
-         start: @escaping (LabSkydivePlan) -> Void, cancel: @escaping () -> Void, bodyHeight: CGFloat = 380) {
+    init(machine: String, ready: Bool, machineWhy: String?, ollama: [String], keySaved: Bool, draft: LabNewbieDraft,
+         keep: @escaping (LabNewbieDraft) -> Void = { _ in }, saveKey: @escaping (String) -> Void = { _ in },
+         start: @escaping (LabNewbiePlan) -> Void, cancel: @escaping () -> Void, bodyHeight: CGFloat = 380) {
         self.machine = machine; self.ready = ready; self.machineWhy = machineWhy; self.ollama = ollama
         self.keySaved = keySaved; self.keep = keep; self.saveKey = saveKey; self.start = start; self.cancel = cancel
         self.bodyHeight = bodyHeight
@@ -58,18 +58,18 @@ struct LabSkydiveSetupSheet: View {
     }
 
     private var why: String? {
-        LabSkydiveRules.startBlockReason(draft, ready: ready, machine: machineWhy, keySaved: keySaved, newKey: key, ollama: ollama)
+        LabNewbieRules.startBlockReason(draft, ready: ready, machine: machineWhy, keySaved: keySaved, newKey: key, ollama: ollama)
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    Text("Skydive on \(machine)").labHeading(.sheet).fixedSize(horizontal: false, vertical: true)
+                    Text("Newbie on \(machine)").labHeading(.sheet).fixedSize(horizontal: false, vertical: true)
                         .accessibilityAddTraits(.isHeader)
                     ExperimentalTag()
                 }
-                Text(LabSkydiveWords.about).font(.lab(.small)).foregroundStyle(LabColor.muted)
+                Text(LabNewbieWords.about).font(.lab(.small)).foregroundStyle(LabColor.muted)
                     .fixedSize(horizontal: false, vertical: true)
             }
             ScrollView {
@@ -109,7 +109,7 @@ struct LabSkydiveSetupSheet: View {
     private var warning: some View {
         HStack(alignment: .top, spacing: 10) {
             Image(systemName: "exclamationmark.triangle.fill").labIcon(15).accessibilityHidden(true)
-            Text(LabSkydiveWords.warning).font(.lab(.small, .semibold)).fixedSize(horizontal: false, vertical: true)
+            Text(LabNewbieWords.warning).font(.lab(.small, .semibold)).fixedSize(horizontal: false, vertical: true)
         }
         .foregroundStyle(LabColor.amber)
         .padding(12)
@@ -125,7 +125,7 @@ struct LabSkydiveSetupSheet: View {
     private var who: some View {
         VStack(alignment: .leading, spacing: 6) {
             heading("Who is the tester?")
-            ForEach(Array(LabSkydiveDraft.personas.enumerated()), id: \.offset) { index, words in
+            ForEach(Array(LabNewbieDraft.personas.enumerated()), id: \.offset) { index, words in
                 choice(words, chosen: draft.preset == index) { draft.preset = index }
             }
             choice("In my own words", chosen: draft.preset == nil) { draft.preset = nil }
@@ -184,7 +184,7 @@ struct LabSkydiveSetupSheet: View {
             HStack(spacing: 10) {
                 Button { draft.tasks.append(""); removed = nil } label: { LabIconLabel(title: "Add a task", symbol: "plus", iconSize: 11) }
                     .buttonStyle(.labPill(.quiet, .small))
-                    .unavailable(because: draft.tasks.count >= LabSkydiveDraft.maxTasks ? "\(LabSkydiveDraft.maxTasks) tasks at most." : nil)
+                    .unavailable(because: draft.tasks.count >= LabNewbieDraft.maxTasks ? "\(LabNewbieDraft.maxTasks) tasks at most." : nil)
                 if let removed {
                     Text("Task removed.").font(.lab(.small)).foregroundStyle(LabColor.muted)
                     Button("Undo") {
@@ -233,9 +233,9 @@ struct LabSkydiveSetupSheet: View {
         }
     }
 
-    private func modelRow(_ model: LabSkydiveModel) -> some View {
+    private func modelRow(_ model: LabNewbieModel) -> some View {
         let away = model == .haiku
-        return choice(LabSkydiveWords.modelName(model), detail: LabSkydiveWords.modelLine(model),
+        return choice(LabNewbieWords.modelName(model), detail: LabNewbieWords.modelLine(model),
                       symbol: away ? "arrow.up.right" : "desktopcomputer", tint: away ? LabColor.amber : LabColor.liveText,
                       chosen: draft.model == model) { draft.model = model }
     }
@@ -246,10 +246,10 @@ struct LabSkydiveSetupSheet: View {
             HStack(spacing: 8) {
                 Text("After").font(.lab(.small))
                 LabPickButton(title: "Step limit", selection: $draft.maxSteps,
-                              options: LabSkydiveDraft.stepChoices.map { ($0, "\($0) steps") })
+                              options: LabNewbieDraft.stepChoices.map { ($0, "\($0) steps") })
                 Text("or").font(.lab(.small))
                 LabPickButton(title: "Time limit", selection: $draft.maxMinutes,
-                              options: LabSkydiveDraft.minuteChoices.map { ($0, "\($0) minutes") })
+                              options: LabNewbieDraft.minuteChoices.map { ($0, "\($0) minutes") })
             }
             Text("You can stop it at any time.").font(.lab(.caption)).foregroundStyle(LabColor.muted)
         }

@@ -339,12 +339,12 @@ targets:
       - path: App/Style            # the views below are drawn with Lab's own kit
       - path: App/LabBarParts.swift
       - path: App/LabMenuItems.swift
-      # Skydive (R53): the pure parts, what the screens hold, and the screens
-      - path: App/LabSkydiveTypes.swift
-      - path: App/LabSkydiveRules.swift
-      - path: App/LabSkydiveViewState.swift
-      - path: App/LabSkydiveSheet.swift
-      - path: App/LabSkydiveCard.swift
+      # Newbie (R53): the pure parts, what the screens hold, and the screens
+      - path: App/LabNewbieTypes.swift
+      - path: App/LabNewbieRules.swift
+      - path: App/LabNewbieViewState.swift
+      - path: App/LabNewbieSheet.swift
+      - path: App/LabNewbieCard.swift
       - path: App/LabCloseGuard.swift
       - path: App/LabHeatOverlay.swift
       - path: App/LabHeatmapRender.swift
@@ -362,12 +362,12 @@ targets:
       - path: App/LabWebStitchRules.swift
       - path: App/LabWebStitcher.swift
       - path: App/LabTroubleRules.swift
-      # Skydive's engine (R53)
-      - path: App/LabSkydiveBrain.swift
-      - path: App/LabSkydiveModels.swift
-      - path: App/LabSkydiveKey.swift
-      - path: App/LabSkydiveRunner.swift
-      - path: App/LabSkydiveLab.swift
+      # Newbie's engine (R53)
+      - path: App/LabNewbieBrain.swift
+      - path: App/LabNewbieModels.swift
+      - path: App/LabNewbieKey.swift
+      - path: App/LabNewbieRunner.swift
+      - path: App/LabNewbieLab.swift
       - path: App/LabSpeechAnalyzer.swift
       - path: App/LabNoteTagRules.swift
       - path: App/LabTagRules.swift

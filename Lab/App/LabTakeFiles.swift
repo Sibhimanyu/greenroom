@@ -17,7 +17,7 @@
 //    Take 1.<Device>.web.jsonl -> .web.json                        the website under test (R52)
 //    Take 1.<Device>.activity.jsonl -> .activity.json              the app in front and native clicks (R52)
 //    Take 1.<Device>.gaze.json                                     estimated gaze, found after the take (R44, experimental)
-//    Take 1.<Device>.skydive.json                                  an AI tester's steps (R53), rewritten whole at each one
+//    Take 1.<Device>.newbie.json                                  an AI tester's steps (R53), rewritten whole at each one
 //    Take 1.<Device>.screens.json                                  which screen was up when, found after the take (R51)
 //    notes.jsonl, take-in-progress.json                            session level
 //
@@ -73,11 +73,11 @@ enum LabTakeFiles {
         take.deletingPathExtension().appendingPathExtension(folderName).appendingPathExtension("screens.json")
     }
 
-    /// `Take 1.<Device>.skydive.json`: what an AI tester did (`LabSkydiveFile`).
-    static func skydiveURL(device folderName: String, for take: URL) -> URL {
+    /// `Take 1.<Device>.newbie.json`: what an AI tester did (`LabNewbieFile`).
+    static func newbieURL(device folderName: String, for take: URL) -> URL {
         // Built as a string: `appendingPathExtension` can drop a name with a space in it without a word.
         let stem = take.deletingPathExtension().lastPathComponent
-        return take.deletingLastPathComponent().appendingPathComponent("\(stem).\(folderName).skydive.json")
+        return take.deletingLastPathComponent().appendingPathComponent("\(stem).\(folderName).newbie.json")
     }
 
     /// `Take 1.transcript.json`: what was said, written down on this Mac after the take.

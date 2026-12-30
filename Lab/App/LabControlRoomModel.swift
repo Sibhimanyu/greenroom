@@ -101,7 +101,7 @@ final class LabMediaRouter: LabMediaSink, @unchecked Sendable {
         return sizes[device]?[track]
     }
 
-    /// The newest full screen picture (Skydive).
+    /// The newest full screen picture (Newbie).
     func screenPicture(of device: String) -> LabPicture? {
         lock.lock(); defer { lock.unlock() }
         return latest[device]?[.screen]
@@ -1842,10 +1842,10 @@ final class LabControlRoomModel: ObservableObject {
         guard LabDrawControlRules.forwardsInput(inControl: tile.inControl, drawing: tile.drawing) else { return }
         // While an AI tester drives, nothing of the observer's reaches the machine: a press, a key or the wheel pauses the
         // run instead, and a passing pointer is dropped.
-        if skydiveHolding.contains(tile.id) {
+        if newbieHolding.contains(tile.id) {
             switch input {
-            case .button(_, _, _, let action) where action != .up: _ = skydiveStepIn(on: tile)
-            case .key(_, true, _), .scroll: _ = skydiveStepIn(on: tile)
+            case .button(_, _, _, let action) where action != .up: _ = newbieStepIn(on: tile)
+            case .key(_, true, _), .scroll: _ = newbieStepIn(on: tile)
             default: break
             }
             return
@@ -1853,22 +1853,22 @@ final class LabControlRoomModel: ObservableObject {
         forward(input, on: tile)
     }
 
-    // MARK: Skydive (LabSkydiveLab)
+    // MARK: Newbie (LabNewbieLab)
 
     /// The observer acted on a machine. `takesControl`: the control is theirs now (their Control button or a menu);
     /// else they only pressed on the live picture, and the control is given back.
     let observerInput = PassthroughSubject<(id: String, takesControl: Bool), Never>()
     /// The machines whose control an AI tester's run holds now.
-    var skydiveHolding = Set<String>()
+    var newbieHolding = Set<String>()
     /// True when a run held this machine: it is paused.
-    func skydiveStepIn(on tile: LabTile) -> Bool {
-        guard skydiveHolding.contains(tile.id) else { return false }
+    func newbieStepIn(on tile: LabTile) -> Bool {
+        guard newbieHolding.contains(tile.id) else { return false }
         observerInput.send((tile.id, false))
         return true
     }
     func screenPicture(of tile: LabTile) -> LabPicture? { router.screenPicture(of: tile.id) }
-    /// Skydive's own clicks and scrolls: they are not the observer stepping in.
-    func skydiveInput(_ input: LabControlInput, on tile: LabTile) {
+    /// Newbie's own clicks and scrolls: they are not the observer stepping in.
+    func newbieInput(_ input: LabControlInput, on tile: LabTile) {
         guard tile.inControl else { return }
         forward(input, on: tile)
     }

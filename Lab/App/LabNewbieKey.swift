@@ -1,14 +1,14 @@
 //
-//  LabSkydiveKey.swift
+//  LabNewbieKey.swift
 //
-//  The Anthropic key for Skydive (R53), in the login Keychain under Skydive's own service. Never written anywhere
+//  The Anthropic key for Newbie (R53), in the login Keychain under Newbie's own service. Never written anywhere
 //  else and never logged.
 //
 import Foundation
 import Security
 
-struct LabSkydiveKey {
-    var service = "com.sibhimanyu.greenroom.lab.skydive"
+struct LabNewbieKey {
+    var service = "com.sibhimanyu.greenroom.lab.newbie"
     private let account = "anthropic"
 
     private var query: [String: Any] {

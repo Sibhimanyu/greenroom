@@ -10,7 +10,7 @@ import Foundation
 /// What a screen may offer on a machine and This Mac does not: left out, never faded.
 enum LabMachineFeature: CaseIterable {
     case control, talk, listen, pointer, draw, typeText, clipboard, power, wake, wifi, bluetooth, sound, display, focus
-    case prepare, quitApps, hideApps, skydive, identify, rename, remove, update
+    case prepare, quitApps, hideApps, newbie, identify, rename, remove, update
 }
 
 /// Where This Mac's two programs are.

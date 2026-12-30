@@ -1,5 +1,5 @@
 //
-//  LabSkydiveRunnerTests.swift
+//  LabNewbieRunnerTests.swift
 //
 //  A run on a pretend machine with a scripted model: every way it can end, pausing, control always given back, the
 //  file beside the take, and nothing about the machine reaching the model (R53).
@@ -7,17 +7,17 @@
 import XCTest
 
 @MainActor
-final class LabSkydiveFakeMachine: LabSkydiveMachine {
+final class LabNewbieFakeMachine: LabNewbieMachine {
     static let canary = "CANARY-Elvis-iMac.local-Safari"
     var isConnected = true
     var inputPaused = false
     var hasControl = false
     var onObserver: (() -> Void)?
     var nowMs = 0
-    var take: LabSkydiveTake?
+    var take: LabNewbieTake?
     var refuseControl: String?
     var problem: String?
-    var performed: [LabSkydiveAction] = []
+    var performed: [LabNewbieAction] = []
     var given = 0
     var boxes = 0
     var aimSeen: [Int] = []
@@ -30,68 +30,68 @@ final class LabSkydiveFakeMachine: LabSkydiveMachine {
     }
     func giveBackControl() { if hasControl { given += 1 }; hasControl = false }
     func picture() async -> CGImage? {
-        LabSkydiveTestPictures.image(width: 640, height: 400, box: boxes == 0 ? nil : CGRect(x: 20 * boxes, y: 20, width: 40, height: 40))
+        LabNewbieTestPictures.image(width: 640, height: 400, box: boxes == 0 ? nil : CGRect(x: 20 * boxes, y: 20, width: 40, height: 40))
     }
-    func perform(_ action: LabSkydiveAction) async -> String? {
+    func perform(_ action: LabNewbieAction) async -> String? {
         performed.append(action)
         if problem == nil { boxes += 1 }
         return problem
     }
     func sleep(ms: Int) async throws {
         nowMs += ms
-        if ms == LabSkydiveRunner.aimMs { sleptAimMs += ms }
+        if ms == LabNewbieRunner.aimMs { sleptAimMs += ms }
         try await Task.sleep(nanoseconds: 50_000)
     }
 }
 
-final class LabSkydiveScript: LabSkydiveModelClient, @unchecked Sendable {
-    enum Turn { case call(String, [String: Any]), fail(LabSkydiveModelError), hang }
+final class LabNewbieScript: LabNewbieModelClient, @unchecked Sendable {
+    enum Turn { case call(String, [String: Any]), fail(LabNewbieModelError), hang }
     private let lock = NSLock()
     private var turns: [Turn]
-    private var _requests: [LabSkydiveRequest] = []
+    private var _requests: [LabNewbieRequest] = []
     private var _cancelled = 0
-    var requests: [LabSkydiveRequest] { lock.lock(); defer { lock.unlock() }; return _requests }
+    var requests: [LabNewbieRequest] { lock.lock(); defer { lock.unlock() }; return _requests }
     var cancelled: Int { lock.lock(); defer { lock.unlock() }; return _cancelled }
 
     init(_ turns: [Turn]) { self.turns = turns }
 
-    private func next(_ request: LabSkydiveRequest) -> Turn {
+    private func next(_ request: LabNewbieRequest) -> Turn {
         lock.lock(); defer { lock.unlock() }
         _requests.append(request)
         return turns.isEmpty ? .call("wait", ["seconds": 1]) : turns.removeFirst()
     }
 
-    func reply(to request: LabSkydiveRequest) async throws -> LabSkydiveToolCall {
+    func reply(to request: LabNewbieRequest) async throws -> LabNewbieToolCall {
         switch next(request) {
         case .fail(let error): throw error
         case .hang:
             do { try await Task.sleep(nanoseconds: 60_000_000_000) } catch { lock.withLock { _cancelled += 1 }; throw error }
-            throw LabSkydiveModelError.offline
+            throw LabNewbieModelError.offline
         case .call(let name, var input):
             input["thought"] = "thinking"; input["expect"] = "something"
-            return LabSkydiveToolCall(name: name, input: try JSONSerialization.data(withJSONObject: input))
+            return LabNewbieToolCall(name: name, input: try JSONSerialization.data(withJSONObject: input))
         }
     }
 }
 
 @MainActor
-final class LabSkydiveRunnerTests: XCTestCase {
-    private var machine: LabSkydiveFakeMachine!
+final class LabNewbieRunnerTests: XCTestCase {
+    private var machine: LabNewbieFakeMachine!
     private var dir: URL!
 
     override func setUp() async throws {
-        machine = LabSkydiveFakeMachine()
-        dir = FileManager.default.temporaryDirectory.appendingPathComponent("skydive-\(UUID().uuidString)")
+        machine = LabNewbieFakeMachine()
+        dir = FileManager.default.temporaryDirectory.appendingPathComponent("newbie-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
     }
 
     override func tearDown() async throws { try? FileManager.default.removeItem(at: dir) }
 
-    private func plan(_ tasks: [String] = ["Open the settings."], maxSteps: Int = 40, maxMinutes: Int = 10) -> LabSkydivePlan {
-        LabSkydivePlan(persona: "A teacher.", tasks: tasks, model: .haiku, maxSteps: maxSteps, maxMinutes: maxMinutes)
+    private func plan(_ tasks: [String] = ["Open the settings."], maxSteps: Int = 40, maxMinutes: Int = 10) -> LabNewbiePlan {
+        LabNewbiePlan(persona: "A teacher.", tasks: tasks, model: .haiku, maxSteps: maxSteps, maxMinutes: maxMinutes)
     }
 
-    private func engine(_ script: LabSkydiveScript) -> LabSkydiveRunner { LabSkydiveRunner(machine: machine, client: { _ in script }) }
+    private func engine(_ script: LabNewbieScript) -> LabNewbieRunner { LabNewbieRunner(machine: machine, client: { _ in script }) }
 
     private func wait(_ what: String = "", _ done: @escaping () -> Bool) async throws {
         let end = Date().addingTimeInterval(20)
@@ -99,30 +99,30 @@ final class LabSkydiveRunnerTests: XCTestCase {
         XCTAssertTrue(done(), what)
     }
 
-    private func finished(_ e: LabSkydiveRunner) async throws {
+    private func finished(_ e: LabNewbieRunner) async throws {
         try await wait("finished: \(e.phase) \(e.results)") { e.phase == .finished }
         XCTAssertFalse(machine.hasControl, "control is always given back")
         XCTAssertNil(e.aim)
     }
 
-    private let click = LabSkydiveScript.Turn.call("click", ["x": 320, "y": 100])
-    private let done = LabSkydiveScript.Turn.call("done", ["claim": "it is open"])
+    private let click = LabNewbieScript.Turn.call("click", ["x": 320, "y": 100])
+    private let done = LabNewbieScript.Turn.call("done", ["claim": "it is open"])
 
     func testAClickThenDone() async throws {
-        let script = LabSkydiveScript([click, done])
+        let script = LabNewbieScript([click, done])
         let e = engine(script)
         var aims: [CGPoint?] = []
         let watch = e.$aim.sink { aims.append($0) }
         e.start(plan())
         try await finished(e)
         watch.cancel()
-        XCTAssertEqual(e.results, [LabSkydiveTaskResult(task: 0, outcome: .done, reason: "it is open")])
+        XCTAssertEqual(e.results, [LabNewbieTaskResult(task: 0, outcome: .done, reason: "it is open")])
         XCTAssertEqual(e.steps.map(\.id), [1, 2])
         XCTAssertEqual(e.steps[0].screenChanged, true)
         XCTAssertEqual(e.steps[0].thought, "thinking")
         XCTAssertEqual(machine.performed, [.click(x: 0.5, y: 0.25, right: false, count: 1)])
         XCTAssertTrue(aims.contains(CGPoint(x: 0.5, y: 0.25)), "the ring shows")
-        XCTAssertEqual(machine.sleptAimMs, LabSkydiveRunner.aimMs, "before the click")
+        XCTAssertEqual(machine.sleptAimMs, LabNewbieRunner.aimMs, "before the click")
         XCTAssertEqual(machine.given, 1)
         XCTAssertEqual(script.requests[1].pictures.count, 2)
     }
@@ -133,14 +133,14 @@ final class LabSkydiveRunnerTests: XCTestCase {
         let machine = machine!
         var chats = 0
         var hang = false
-        let session = LabSkydiveStub.session { _, _ in
+        let session = LabNewbieStub.session { _, _ in
             chats += 1
-            if chats % 2 == 1 { return LabSkydiveModelTests.said(first) }
+            if chats % 2 == 1 { return LabNewbieModelTests.said(first) }
             if hang { return .init(hang: true) }
             DispatchQueue.main.sync { MainActor.assumeIsolated { machine.nowMs += 61_000 } }
-            return LabSkydiveModelTests.said(#"{"found":false}"#)
+            return LabNewbieModelTests.said(#"{"found":false}"#)
         }
-        let e = LabSkydiveRunner(machine: machine, client: { _ in LabSkydiveOllama(model: "gemma4:latest", session: session) })
+        let e = LabNewbieRunner(machine: machine, client: { _ in LabNewbieOllama(model: "gemma4:latest", session: session) })
         e.start(plan(maxMinutes: 1))
         try await finished(e)
         XCTAssertEqual(e.results.first?.outcome, .limit)
@@ -152,14 +152,14 @@ final class LabSkydiveRunnerTests: XCTestCase {
         try await wait("the second look") { chats == 4 }
         e.pause()
         XCTAssertFalse(machine.hasControl)
-        try await wait("cancelled") { LabSkydiveStub.stopped > 0 }
+        try await wait("cancelled") { LabNewbieStub.stopped > 0 }
         XCTAssertTrue(machine.performed.isEmpty)
         XCTAssertTrue(e.steps.isEmpty)
         e.stop()
     }
 
     func testSeveralTasksEachStartAfresh() async throws {
-        let script = LabSkydiveScript([click, done, .call("give_up", ["reason": "no"])])
+        let script = LabNewbieScript([click, done, .call("give_up", ["reason": "no"])])
         let e = engine(script)
         e.start(plan(["First.", "Second."]))
         try await finished(e)
@@ -172,10 +172,10 @@ final class LabSkydiveRunnerTests: XCTestCase {
 
     /// Only persona, task, own history and pictures reach the model, whatever the machine says about itself.
     func testNothingAboutTheMachineReachesTheModel() async throws {
-        machine.problem = "\(LabSkydiveFakeMachine.canary) refused the click"
-        let folder = LabSkydiveFakeMachine.canary
-        machine.take = LabSkydiveTake(takeURL: dir.appendingPathComponent("Take 1.mp4"), folderName: folder, ms: 5)
-        let script = LabSkydiveScript([click, .call("key", ["name": "Tab"]), done])
+        machine.problem = "\(LabNewbieFakeMachine.canary) refused the click"
+        let folder = LabNewbieFakeMachine.canary
+        machine.take = LabNewbieTake(takeURL: dir.appendingPathComponent("Take 1.mp4"), folderName: folder, ms: 5)
+        let script = LabNewbieScript([click, .call("key", ["name": "Tab"]), done])
         let e = engine(script)
         e.start(plan())
         try await finished(e)
@@ -188,7 +188,7 @@ final class LabSkydiveRunnerTests: XCTestCase {
     }
 
     func testTheStepLimit() async throws {
-        let e = engine(LabSkydiveScript([]))
+        let e = engine(LabNewbieScript([]))
         e.start(plan(maxSteps: 3))
         try await finished(e)
         XCTAssertEqual(e.results.map(\.outcome), [.limit])
@@ -196,7 +196,7 @@ final class LabSkydiveRunnerTests: XCTestCase {
     }
 
     func testTheTimeLimit() async throws {
-        let e = engine(LabSkydiveScript(Array(repeating: .call("wait", ["seconds": 10]), count: 20)))
+        let e = engine(LabNewbieScript(Array(repeating: .call("wait", ["seconds": 10]), count: 20)))
         e.start(plan(maxMinutes: 1))
         try await finished(e)
         XCTAssertEqual(e.results.map(\.outcome), [.limit])
@@ -204,7 +204,7 @@ final class LabSkydiveRunnerTests: XCTestCase {
     }
 
     func testStopDuringARequestCancelsItAndGivesControlBack() async throws {
-        let script = LabSkydiveScript([.hang])
+        let script = LabNewbieScript([.hang])
         let e = engine(script)
         e.start(plan(["a", "b"]))
         try await wait { script.requests.count == 1 }
@@ -219,7 +219,7 @@ final class LabSkydiveRunnerTests: XCTestCase {
     }
 
     func testPauseResumeAndPausedTimeDoesNotCount() async throws {
-        let script = LabSkydiveScript([.hang, done])
+        let script = LabNewbieScript([.hang, done])
         let e = engine(script)
         e.start(plan(maxMinutes: 1))
         try await wait { script.requests.count == 1 }
@@ -234,7 +234,7 @@ final class LabSkydiveRunnerTests: XCTestCase {
     }
 
     func testTheObserverPausesIt() async throws {
-        let script = LabSkydiveScript([.hang, done])
+        let script = LabNewbieScript([.hang, done])
         let e = engine(script)
         e.start(plan())
         try await wait { script.requests.count == 1 }
@@ -246,7 +246,7 @@ final class LabSkydiveRunnerTests: XCTestCase {
     }
 
     func testControlTakenAwayPausesIt() async throws {
-        let script = LabSkydiveScript([.hang])
+        let script = LabNewbieScript([.hang])
         let e = engine(script)
         e.start(plan())
         try await wait { script.requests.count == 1 }
@@ -259,7 +259,7 @@ final class LabSkydiveRunnerTests: XCTestCase {
     }
 
     func testAMachineThatDropsEndsEveryTask() async throws {
-        let e = engine(LabSkydiveScript([click]))
+        let e = engine(LabNewbieScript([click]))
         e.start(plan(["a", "b"]))
         try await wait { !self.machine.performed.isEmpty }
         machine.isConnected = false
@@ -270,15 +270,15 @@ final class LabSkydiveRunnerTests: XCTestCase {
 
     func testRefusedControlFails() async throws {
         machine.refuseControl = "Accessibility is off."
-        let e = engine(LabSkydiveScript([]))
+        let e = engine(LabNewbieScript([]))
         e.start(plan())
         try await finished(e)
-        XCTAssertEqual(e.results, [LabSkydiveTaskResult(task: 0, outcome: .failed, reason: "Accessibility is off.")])
+        XCTAssertEqual(e.results, [LabNewbieTaskResult(task: 0, outcome: .failed, reason: "Accessibility is off.")])
     }
 
     func testASilentMachineIsWaitedFor() async throws {
         machine.inputPaused = true
-        let script = LabSkydiveScript([done])
+        let script = LabNewbieScript([done])
         let e = engine(script)
         e.start(plan())
         try await wait { if case .paused = e.phase { return true }; return false }
@@ -289,7 +289,7 @@ final class LabSkydiveRunnerTests: XCTestCase {
     }
 
     func testOneBadAnswerIsAskedAgain() async throws {
-        let script = LabSkydiveScript([.call("click", ["x": 9999, "y": 1]), done])
+        let script = LabNewbieScript([.call("click", ["x": 9999, "y": 1]), done])
         let e = engine(script)
         e.start(plan())
         try await finished(e)
@@ -300,8 +300,8 @@ final class LabSkydiveRunnerTests: XCTestCase {
     }
 
     func testThreeBadAnswersInARowStopTheTaskAndTheNextOneRuns() async throws {
-        let bad = LabSkydiveScript.Turn.fail(.badAnswer("it made no tool call"))
-        let e = engine(LabSkydiveScript([bad, bad, bad, done]))
+        let bad = LabNewbieScript.Turn.fail(.badAnswer("it made no tool call"))
+        let e = engine(LabNewbieScript([bad, bad, bad, done]))
         e.start(plan(["a", "b"]))
         try await finished(e)
         XCTAssertEqual(e.results.map(\.outcome), [.failed, .done])
@@ -310,7 +310,7 @@ final class LabSkydiveRunnerTests: XCTestCase {
     }
 
     func testAWrongKeyEndsTheRun() async throws {
-        let script = LabSkydiveScript([.fail(.wrongKey)])
+        let script = LabNewbieScript([.fail(.wrongKey)])
         let e = engine(script)
         e.start(plan(["a", "b"]))
         try await finished(e)
@@ -320,27 +320,27 @@ final class LabSkydiveRunnerTests: XCTestCase {
 
     func testTheFileBesideTheTakeIsWrittenLive() async throws {
         let take = dir.appendingPathComponent("Take 1.mp4")
-        machine.take = LabSkydiveTake(takeURL: take, folderName: "Mac 1", ms: 4200)
-        let script = LabSkydiveScript([click, .hang])
+        machine.take = LabNewbieTake(takeURL: take, folderName: "Mac 1", ms: 4200)
+        let script = LabNewbieScript([click, .hang])
         let e = engine(script)
         e.start(plan())
-        let url = LabTakeFiles.skydiveURL(device: "Mac 1", for: take)
-        XCTAssertEqual(url.lastPathComponent, "Take 1.Mac 1.skydive.json")
+        let url = LabTakeFiles.newbieURL(device: "Mac 1", for: take)
+        XCTAssertEqual(url.lastPathComponent, "Take 1.Mac 1.newbie.json")
         try await wait { script.requests.count == 2 }
-        var file = try JSONDecoder().decode(LabSkydiveFile.self, from: Data(contentsOf: url))
+        var file = try JSONDecoder().decode(LabNewbieFile.self, from: Data(contentsOf: url))
         XCTAssertEqual(file.steps.map(\.atMs), [4200])
         XCTAssertEqual(file.plan.model, .haiku)
         XCTAssertTrue(file.results.isEmpty)
         // The take ends: what is in its file stays, and the result of the task still lands there.
         machine.take = nil
         e.stop()
-        file = try JSONDecoder().decode(LabSkydiveFile.self, from: Data(contentsOf: url))
+        file = try JSONDecoder().decode(LabNewbieFile.self, from: Data(contentsOf: url))
         XCTAssertEqual(file.results.map(\.outcome), [.stopped])
         XCTAssertEqual(file.steps.count, 1)
     }
 
     func testNoFileWithoutARecording() async throws {
-        let e = engine(LabSkydiveScript([done]))
+        let e = engine(LabNewbieScript([done]))
         e.start(plan())
         try await finished(e)
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: dir.path), [])
@@ -356,7 +356,7 @@ final class LabSkydiveRunnerTests: XCTestCase {
         let fleet = LabControlRoomModel(hub: hub, store: LabSessionStore(root: dir.appendingPathComponent("sessions")), freeBytes: { 100_000_000_000 })
         let tile = fleet.tiles[0]
         tile.link = .connected
-        let real = LabSkydiveTileMachine(fleet: fleet, tile: tile)
+        let real = LabNewbieTileMachine(fleet: fleet, tile: tile)
         var observed = 0
         real.onObserver = { observed += 1 }
         XCTAssertNil(real.take, "nothing records")
@@ -366,23 +366,23 @@ final class LabSkydiveRunnerTests: XCTestCase {
         // The observer's own control, with no run holding the machine: their input is theirs.
         tile.inControl = true
         fleet.controlInput(.key(name: "a", down: true, modifiers: []), on: tile)
-        XCTAssertFalse(fleet.skydiveStepIn(on: tile))
+        XCTAssertFalse(fleet.newbieStepIn(on: tile))
         XCTAssertEqual(observed, 0)
 
         let refused = await real.takeControl()
         XCTAssertNil(refused)
-        XCTAssertTrue(fleet.skydiveHolding.contains("d1"))
-        fleet.skydiveInput(.button(x: 0.5, y: 0.5, button: .left, action: .click), on: tile)
+        XCTAssertTrue(fleet.newbieHolding.contains("d1"))
+        fleet.newbieInput(.button(x: 0.5, y: 0.5, button: .left, action: .click), on: tile)
         fleet.controlInput(.move(x: 0.5, y: 0.5), on: tile)
         XCTAssertEqual(observed, 0, "the run's own click and a passing pointer")
         fleet.controlInput(.button(x: 0.5, y: 0.5, button: .left, action: .down), on: tile)
         fleet.controlInput(.key(name: "a", down: true, modifiers: []), on: tile)
         fleet.controlInput(.scroll(x: 0.5, y: 0.5, dx: 0, dy: 1), on: tile)
-        XCTAssertTrue(fleet.skydiveStepIn(on: tile), "a click that only takes the keyboard counts too")
+        XCTAssertTrue(fleet.newbieStepIn(on: tile), "a click that only takes the keyboard counts too")
         XCTAssertEqual(observed, 4)
         real.giveBackControl()
         XCTAssertFalse(tile.inControl, "only a press: the control is given back")
-        XCTAssertFalse(fleet.skydiveHolding.contains("d1"))
+        XCTAssertFalse(fleet.newbieHolding.contains("d1"))
 
         _ = await real.takeControl()
         tile.inControl = true
@@ -406,8 +406,8 @@ final class LabSkydiveRunnerTests: XCTestCase {
         devices.save([LabPairedDevice(id: "d1", name: "Mac 1", pairedAt: 0)])
         let hub = LabDeviceHub(store: devices, trust: LabTrustStore(keychain: LabMemoryKeychain()), network: false)
         let fleet = LabControlRoomModel(hub: hub, store: LabSessionStore(root: dir.appendingPathComponent("sessions")), freeBytes: { 100_000_000_000 })
-        let service = LabSkydiveService(fleet: fleet, key: LabSkydiveKey(service: "skydive-test-unused"))
-        var states: [(String, LabSkydiveRunState)] = []
+        let service = LabNewbieService(fleet: fleet, key: LabNewbieKey(service: "newbie-test-unused"))
+        var states: [(String, LabNewbieRunState)] = []
         service.onState = { states.append(($0, $1)) }
         service.start(plan(), on: "nobody")
         // Not connected: it ends at once, without a model being asked.
@@ -423,8 +423,8 @@ final class LabSkydiveRunnerTests: XCTestCase {
         devices.save([LabPairedDevice(id: "d1", name: "Mac 1", pairedAt: 0)])
         let hub = LabDeviceHub(store: devices, trust: LabTrustStore(keychain: LabMemoryKeychain()), network: false)
         let fleet = LabControlRoomModel(hub: hub, store: LabSessionStore(root: dir.appendingPathComponent("sessions")), freeBytes: { 100_000_000_000 })
-        let screens = LabSkydive()
-        LabSkydiveService(fleet: fleet, key: LabSkydiveKey(service: "skydive-test-unused")).connect(to: screens)
+        let screens = LabNewbie()
+        LabNewbieService(fleet: fleet, key: LabNewbieKey(service: "newbie-test-unused")).connect(to: screens)
         XCTAssertTrue(screens.isReady)
         screens.engine?.start(plan(), on: "d1")
         try await wait { screens.state(on: "d1").phase == .finished }
@@ -432,19 +432,19 @@ final class LabSkydiveRunnerTests: XCTestCase {
     }
 
     func testPauseRunOnlyAsksWhileOneIsGoing() {
-        final class Asked: LabSkydiveEngine {
+        final class Asked: LabNewbieEngine {
             var paused: [String] = []
             func refreshModels() {}
             func saveHaikuKey(_ key: String) {}
-            func start(_ plan: LabSkydivePlan, on machineID: String) {}
+            func start(_ plan: LabNewbiePlan, on machineID: String) {}
             func pause(_ machineID: String) { paused.append(machineID) }
             func resume(_ machineID: String) {}
             func stop(_ machineID: String) {}
         }
-        let screens = LabSkydive(), engine = Asked()
+        let screens = LabNewbie(), engine = Asked()
         screens.connect(engine)
-        screens.publish(LabSkydiveViewState(phase: .finished, plan: plan()), on: "done")
-        screens.publish(LabSkydiveViewState(phase: .thinking, plan: plan()), on: "d1")
+        screens.publish(LabNewbieViewState(phase: .finished, plan: plan()), on: "done")
+        screens.publish(LabNewbieViewState(phase: .thinking, plan: plan()), on: "d1")
         for id in ["done", "nobody", "d1"] { screens.pauseRun(on: id) }
         XCTAssertEqual(engine.paused, ["d1"])
     }

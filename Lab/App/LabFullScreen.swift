@@ -147,11 +147,11 @@ final class LabFullScreenView: NSView {
     private let notice = NSHostingView(rootView: LabFullScreenNotice(text: LabEscapeHold.hint))
     /// The height of the notch's strip on this screen, 0 without one.
     private let safeTop: CGFloat
-    /// Skydive: the ring over their picture and the strip with Pause and Stop.
+    /// Newbie: the ring over their picture and the strip with Pause and Stop.
     private let aim = LabPassThroughHost(rootView: AnyView(EmptyView()))
     private let strip = NSHostingView(rootView: AnyView(EmptyView()))
-    private var skydive = LabSkydiveViewState()
-    private var stripCorner = LabSkydiveLayout.Corner.topRight
+    private var newbie = LabNewbieViewState()
+    private var stripCorner = LabNewbieLayout.Corner.topRight
     private static let hintShownKey = "labFullScreenHintShown"
     private weak var tile: LabTile?
     private var aspectWatch: AnyCancellable?
@@ -199,7 +199,7 @@ final class LabFullScreenView: NSView {
         strip.safeAreaRegions = []
         let id = tile.id
         // After the value is set, but at once for what is already running.
-        LabSkydive.shared.$states.map { $0[id] ?? LabSkydiveViewState() }.removeDuplicates()
+        LabNewbie.shared.$states.map { $0[id] ?? LabNewbieViewState() }.removeDuplicates()
             .sink { [weak self] state in MainActor.assumeIsolated { self?.show(state, on: id) } }.store(in: &watches)
         // The bar and the pill change width with what is on; measured after the value is set.
         let remeasure: () -> Void = { [weak self] in DispatchQueue.main.async { MainActor.assumeIsolated { self?.needsLayout = true } } }
@@ -280,27 +280,27 @@ final class LabFullScreenView: NSView {
 
     required init?(coder: NSCoder) { nil }
 
-    private func show(_ state: LabSkydiveViewState, on id: String) {
-        skydive = state
+    private func show(_ state: LabNewbieViewState, on id: String) {
+        newbie = state
         strip.isHidden = !state.isShown
         strip.rootView = state.isShown
-            ? AnyView(LabSkydiveStrip(state: state, actions: LabSkydive.shared.actions(on: id)).padding(18).labBase())
+            ? AnyView(LabNewbieStrip(state: state, actions: LabNewbie.shared.actions(on: id)).padding(18).labBase())
             : AnyView(EmptyView())
         needsLayout = true
     }
 
     /// The ring goes in the letterboxed picture, the strip in a corner clear of it and under the top bar.
-    private func layoutSkydive() {
+    private func layoutNewbie() {
         let picture = pictureRect()
         aim.frame = picture
-        aim.isHidden = skydive.mark == nil
-        aim.rootView = skydive.mark.map { AnyView(LabSkydiveAimLayer(aim: $0, size: picture.size)) } ?? AnyView(EmptyView())
+        aim.isHidden = newbie.mark == nil
+        aim.rootView = newbie.mark.map { AnyView(LabNewbieAimLayer(aim: $0, size: picture.size)) } ?? AnyView(EmptyView())
         guard !strip.isHidden else { return }
         let size = strip.fittingSize
         let top = safeTop + LabFullScreenRules.barHeight
-        let point = skydive.mark.map { CGPoint(x: picture.minX + $0.point.x * picture.width, y: picture.minY + $0.point.y * picture.height) }
-        stripCorner = LabSkydiveLayout.stripCorner(previous: stripCorner, point: point, strip: size, in: bounds.size, top: top)
-        strip.frame = LabSkydiveLayout.stripRect(stripCorner, strip: size, in: bounds.size, top: top)
+        let point = newbie.mark.map { CGPoint(x: picture.minX + $0.point.x * picture.width, y: picture.minY + $0.point.y * picture.height) }
+        stripCorner = LabNewbieLayout.stripCorner(previous: stripCorner, point: point, strip: size, in: bounds.size, top: top)
+        strip.frame = LabNewbieLayout.stripRect(stripCorner, strip: size, in: bounds.size, top: top)
     }
 
     /// In the window now: takes the keyboard and follows the machine between viewing and control.
@@ -447,7 +447,7 @@ final class LabFullScreenView: NSView {
 
     override func layout() {
         super.layout()
-        layoutSkydive()
+        layoutNewbie()
         picture.frame = pictureRect()
         pen.reference = LabMarkRules.referenceSize(aspect: tile?.screenAspect ?? 16.0 / 9)
         pen.frame = pictureRect()

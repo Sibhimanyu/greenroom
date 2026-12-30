@@ -1,7 +1,7 @@
 //
-//  LabSkydiveBrain.swift
+//  LabNewbieBrain.swift
 //
-//  Skydive's rules (docs/specs/lab.md R53), pure: what the tester is told, the tools it has, what a tool call means,
+//  Newbie's rules (docs/specs/lab.md R53), pure: what the tester is told, the tools it has, what a tool call means,
 //  the names of keys, the limits and whether the screen changed. Nothing about the machine can reach a request: it is
 //  built from the brief (persona, one task), the tester's own steps and the screen pictures, and nothing else.
 //
@@ -10,19 +10,19 @@ import Foundation
 import ImageIO
 
 /// A screen picture as the model gets it.
-struct LabSkydivePicture: Sendable, Equatable {
+struct LabNewbiePicture: Sendable, Equatable {
     var jpeg: Data
     var width: Int
     var height: Int
 }
 
 /// One request to a model. Always a fresh conversation: the history is written into `text`.
-struct LabSkydiveRequest: Sendable {
+struct LabNewbieRequest: Sendable {
     var system: String
     var text: String
     /// Oldest first, each with the words that say which it is. The last one is the screen now.
     var captions: [String]
-    var pictures: [LabSkydivePicture]
+    var pictures: [LabNewbiePicture]
     /// Set: positions are asked for on a 0...`grid` scale in both directions, not in pixels.
     var grid: Int? = nil
     /// Asked to answer with a JSON object rather than a tool call.
@@ -32,31 +32,31 @@ struct LabSkydiveRequest: Sendable {
 }
 
 /// A tool call as a model made it; `input` is its arguments as JSON.
-struct LabSkydiveToolCall: Sendable, Equatable {
+struct LabNewbieToolCall: Sendable, Equatable {
     var name: String
     var input: Data
 }
 
 /// A tool call that made sense.
-struct LabSkydiveMove: Equatable, Sendable {
+struct LabNewbieMove: Equatable, Sendable {
     var thought: String
     var expect: String
-    var action: LabSkydiveAction
+    var action: LabNewbieAction
 }
 
-struct LabSkydiveBadAnswer: Error, Equatable {
+struct LabNewbieBadAnswer: Error, Equatable {
     var why: String
 }
 
 /// One past step, as the tester remembers it.
-struct LabSkydiveMemory: Equatable, Sendable {
-    var action: LabSkydiveAction?
+struct LabNewbieMemory: Equatable, Sendable {
+    var action: LabNewbieAction?
     var expect: String
     var screenChanged: Bool?
     var failed: Bool
 }
 
-struct LabSkydiveToolSpec {
+struct LabNewbieToolSpec {
     var name: String
     var description: String
     var properties: [String: [String: Any]]
@@ -67,7 +67,7 @@ struct LabSkydiveToolSpec {
     }
 }
 
-enum LabSkydiveBrain {
+enum LabNewbieBrain {
     static let historyLines = 30
     /// The long edge of the picture sent: within every model's limit, so no model resizes it behind our back.
     static let pictureEdge = 1280
@@ -78,7 +78,7 @@ enum LabSkydiveBrain {
 
     // MARK: The prompt
 
-    static func system(_ brief: LabSkydiveBrief, grid: Int? = nil, json: Bool = false) -> String {
+    static func system(_ brief: LabNewbieBrief, grid: Int? = nil, json: Bool = false) -> String {
         let choose = json ? "choose" : "call"
         let turn = json
             ? "- Each turn, answer with one JSON object, which is one action. Nothing else.\n" + actionList(grid: grid)
@@ -119,7 +119,7 @@ enum LabSkydiveBrain {
     }
 
     /// The single user message of a step. `pictures` is one or two, the screen now last.
-    static func request(brief: LabSkydiveBrief, history: [LabSkydiveMemory], pictures: [LabSkydivePicture], retry: String? = nil, grid: Int? = nil, json: Bool = false) -> LabSkydiveRequest {
+    static func request(brief: LabNewbieBrief, history: [LabNewbieMemory], pictures: [LabNewbiePicture], retry: String? = nil, grid: Int? = nil, json: Bool = false) -> LabNewbieRequest {
         let now = pictures.last
         var text = ""
         if history.isEmpty {
@@ -142,13 +142,13 @@ enum LabSkydiveBrain {
             : "\nThe picture that follows is the screen now.\(size)\n"
         if let retry { text += "\nYour last answer could not be used: \(retry). \(json ? "Answer with one JSON object." : "Call exactly one tool.")\n" }
         let captions = pictures.indices.map { $0 == pictures.count - 1 ? "The screen now:" : "The screen before your last step:" }
-        return LabSkydiveRequest(system: system(brief, grid: grid, json: json), text: text, captions: captions, pictures: pictures, grid: grid, json: json)
+        return LabNewbieRequest(system: system(brief, grid: grid, json: json), text: text, captions: captions, pictures: pictures, grid: grid, json: json)
     }
 
     /// Two clicks or scrolls this close (of the picture's width or height) are at the same spot.
     static let samePlace = 0.01
 
-    static func same(_ a: LabSkydiveAction, _ b: LabSkydiveAction) -> Bool {
+    static func same(_ a: LabNewbieAction, _ b: LabNewbieAction) -> Bool {
         func near(_ x: Double, _ y: Double, _ u: Double, _ v: Double) -> Bool { abs(x - u) <= samePlace && abs(y - v) <= samePlace }
         switch (a, b) {
         case let (.click(x, y, right, count), .click(u, v, r, c)): return right == r && count == c && near(x, y, u, v)
@@ -159,7 +159,7 @@ enum LabSkydiveBrain {
         }
     }
 
-    static func line(_ m: LabSkydiveMemory, width: Int, height: Int) -> String {
+    static func line(_ m: LabNewbieMemory, width: Int, height: Int) -> String {
         var s = m.action.map { describe($0, width: width, height: height) } ?? "gave an answer that could not be used"
         if !m.expect.isEmpty { s += " (you expected: \(m.expect))" }
         // Never the problem's own words: they can name the machine.
@@ -168,7 +168,7 @@ enum LabSkydiveBrain {
         return s
     }
 
-    static func describe(_ a: LabSkydiveAction, width: Int, height: Int) -> String {
+    static func describe(_ a: LabNewbieAction, width: Int, height: Int) -> String {
         func at(_ x: Double, _ y: Double) -> String { "\(Int((x * Double(width)).rounded())), \(Int((y * Double(height)).rounded()))" }
         switch a {
         case let .click(x, y, right, count):
@@ -184,7 +184,7 @@ enum LabSkydiveBrain {
         }
     }
 
-    static func shouldChangeScreen(_ a: LabSkydiveAction) -> Bool {
+    static func shouldChangeScreen(_ a: LabNewbieAction) -> Bool {
         switch a {
         case .click, .type, .key, .scroll: return true
         case .wait, .done, .giveUp: return false
@@ -193,9 +193,9 @@ enum LabSkydiveBrain {
 
     // MARK: Tools
 
-    static var tools: [LabSkydiveToolSpec] { tools(grid: nil) }
+    static var tools: [LabNewbieToolSpec] { tools(grid: nil) }
 
-    static func tools(grid: Int?) -> [LabSkydiveToolSpec] {
+    static func tools(grid: Int?) -> [LabNewbieToolSpec] {
         let coords = grid.map { "from 0 to \($0) across the latest picture, from its top-left corner" }
             ?? "in pixels of the latest picture, from its top-left corner"
         func int(_ text: String) -> [String: Any] { ["type": "integer", "description": text] }
@@ -204,11 +204,11 @@ enum LabSkydiveBrain {
             if let allowed { p["enum"] = allowed }
             return p
         }
-        func spec(_ name: String, _ description: String, _ fields: [String: [String: Any]], _ required: [String]) -> LabSkydiveToolSpec {
+        func spec(_ name: String, _ description: String, _ fields: [String: [String: Any]], _ required: [String]) -> LabNewbieToolSpec {
             var properties = fields
             properties["thought"] = string("One or two plain sentences for a person watching: what you look for and where you think it is.")
             properties["expect"] = string("What you think will happen.")
-            return LabSkydiveToolSpec(name: name, description: description, properties: properties, required: ["thought"] + required + ["expect"])
+            return LabNewbieToolSpec(name: name, description: description, properties: properties, required: ["thought"] + required + ["expect"])
         }
         return [
             spec("click", "Click at a point on the screen.",
@@ -232,13 +232,13 @@ enum LabSkydiveBrain {
     // MARK: Decoding
 
     /// `width` and `height` are of the picture the model saw.
-    static func decode(_ call: LabSkydiveToolCall, width: Int, height: Int) throws -> LabSkydiveMove {
-        guard tools.contains(where: { $0.name == call.name }) else { throw LabSkydiveBadAnswer(why: "there is no tool called \(call.name)") }
+    static func decode(_ call: LabNewbieToolCall, width: Int, height: Int) throws -> LabNewbieMove {
+        guard tools.contains(where: { $0.name == call.name }) else { throw LabNewbieBadAnswer(why: "there is no tool called \(call.name)") }
         guard width > 0, height > 0, let input = (try? JSONSerialization.jsonObject(with: call.input)) as? [String: Any] else {
-            throw LabSkydiveBadAnswer(why: "the arguments of \(call.name) could not be read")
+            throw LabNewbieBadAnswer(why: "the arguments of \(call.name) could not be read")
         }
         func text(_ key: String) throws -> String {
-            guard let s = input[key] as? String, !s.isEmpty else { throw LabSkydiveBadAnswer(why: "\(call.name) needs `\(key)`") }
+            guard let s = input[key] as? String, !s.isEmpty else { throw LabNewbieBadAnswer(why: "\(call.name) needs `\(key)`") }
             return s
         }
         // Small local models sometimes send numbers as strings.
@@ -247,28 +247,28 @@ enum LabSkydiveBrain {
             return (input[key] as? String).flatMap { Double($0.trimmingCharacters(in: .whitespaces)) }.flatMap { $0.isFinite ? $0 : nil }
         }
         func required(_ key: String) throws -> Double {
-            guard let n = number(key) else { throw LabSkydiveBadAnswer(why: "\(call.name) needs the number `\(key)`") }
+            guard let n = number(key) else { throw LabNewbieBadAnswer(why: "\(call.name) needs the number `\(key)`") }
             return n
         }
         func point() throws -> (Double, Double) {
             let x = try required("x"), y = try required("y")
             guard x >= 0, y >= 0, x <= Double(width), y <= Double(height) else {
-                throw LabSkydiveBadAnswer(why: "\(Int(x)), \(Int(y)) is outside the picture, which is \(width) by \(height)")
+                throw LabNewbieBadAnswer(why: "\(Int(x)), \(Int(y)) is outside the picture, which is \(width) by \(height)")
             }
             return (x / Double(width), y / Double(height))
         }
-        let action: LabSkydiveAction
+        let action: LabNewbieAction
         switch call.name {
         case "click":
             let (x, y) = try point()
             action = .click(x: x, y: y, right: (input["button"] as? String) == "right", count: (number("count") ?? 1) >= 2 ? 2 : 1)
         case "type":
             let t = try text("text")
-            guard t.count <= LabTypeRules.maxLength else { throw LabSkydiveBadAnswer(why: "that is too much text to type at once") }
+            guard t.count <= LabTypeRules.maxLength else { throw LabNewbieBadAnswer(why: "that is too much text to type at once") }
             action = looksLikeCardNumber(t) ? .giveUp(reason: "It was about to type what looks like a card number.") : .type(t)
         case "key":
             let name = try text("name")
-            guard let stroke = keyStroke(name) else { throw LabSkydiveBadAnswer(why: "there is no key called \(name)") }
+            guard let stroke = keyStroke(name) else { throw LabNewbieBadAnswer(why: "there is no key called \(name)") }
             action = .key(keyName(stroke))
         case "scroll":
             let (x, y) = try point()
@@ -278,14 +278,14 @@ enum LabSkydiveBrain {
             case "down": action = .scroll(x: x, y: y, dx: 0, dy: amount)
             case "left": action = .scroll(x: x, y: y, dx: -amount, dy: 0)
             case "right": action = .scroll(x: x, y: y, dx: amount, dy: 0)
-            default: throw LabSkydiveBadAnswer(why: "scroll needs `direction`: up, down, left or right")
+            default: throw LabNewbieBadAnswer(why: "scroll needs `direction`: up, down, left or right")
             }
         case "wait": action = .wait(seconds: min(maxWaitSeconds, max(0, try required("seconds"))))
         case "done": action = .done(claim: try text("claim"))
         default: action = .giveUp(reason: try text("reason"))
         }
         func said(_ key: String) -> String { String(((input[key] as? String) ?? "").prefix(maxThought)) }
-        return LabSkydiveMove(thought: said("thought"), expect: said("expect"), action: action)
+        return LabNewbieMove(thought: said("thought"), expect: said("expect"), action: action)
     }
 
     /// 13 to 19 digits (spaces and dashes aside) that pass the card checksum. A backstop for the rule in the prompt.
@@ -350,7 +350,7 @@ enum LabSkydiveBrain {
 
     // MARK: Limits
 
-    static func limitReason(steps: Int, activeMs: Int, plan: LabSkydivePlan) -> String? {
+    static func limitReason(steps: Int, activeMs: Int, plan: LabNewbiePlan) -> String? {
         if steps >= plan.maxSteps { return "It reached the limit of \(plan.maxSteps) steps." }
         if activeMs >= plan.maxMinutes * 60_000 { return "It reached the limit of \(plan.maxMinutes) minutes." }
         return nil
@@ -358,8 +358,8 @@ enum LabSkydiveBrain {
 }
 
 /// Pictures: making the one that is sent, and telling whether the screen changed.
-enum LabSkydiveScreen {
-    static func picture(_ image: CGImage, edge: Int = LabSkydiveBrain.pictureEdge) -> LabSkydivePicture? {
+enum LabNewbieScreen {
+    static func picture(_ image: CGImage, edge: Int = LabNewbieBrain.pictureEdge) -> LabNewbiePicture? {
         let long = max(image.width, image.height)
         guard long > 0 else { return nil }
         return picture(image, scale: long > edge ? Double(edge) / Double(long) : 1)
@@ -367,7 +367,7 @@ enum LabSkydiveScreen {
 
     /// A third of the width and height around `point` (0...1), kept inside the screen and enlarged, and where that part
     /// is on the screen (0...1).
-    static func zoom(_ image: CGImage, around point: CGPoint, edge: Int = LabSkydiveBrain.pictureEdge) -> (picture: LabSkydivePicture, part: CGRect)? {
+    static func zoom(_ image: CGImage, around point: CGPoint, edge: Int = LabNewbieBrain.pictureEdge) -> (picture: LabNewbiePicture, part: CGRect)? {
         let width = image.width, height = image.height, w = width / 3, h = height / 3
         guard w > 0, h > 0 else { return nil }
         let x = min(max(Int((point.x * Double(width)).rounded()) - w / 2, 0), width - w)
@@ -378,7 +378,7 @@ enum LabSkydiveScreen {
                                 width: Double(w) / Double(width), height: Double(h) / Double(height)))
     }
 
-    private static func picture(_ image: CGImage, scale k: Double) -> LabSkydivePicture? {
+    private static func picture(_ image: CGImage, scale k: Double) -> LabNewbiePicture? {
         let w = max(1, Int((Double(image.width) * k).rounded())), h = max(1, Int((Double(image.height) * k).rounded()))
         guard let context = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
                                       bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }
@@ -389,7 +389,7 @@ enum LabSkydiveScreen {
               let destination = CGImageDestinationCreateWithData(data, "public.jpeg" as CFString, 1, nil) else { return nil }
         CGImageDestinationAddImage(destination, small, [kCGImageDestinationLossyCompressionQuality: 0.8] as CFDictionary)
         guard CGImageDestinationFinalize(destination) else { return nil }
-        return LabSkydivePicture(jpeg: data as Data, width: w, height: h)
+        return LabNewbiePicture(jpeg: data as Data, width: w, height: h)
     }
 
     private static let compareWidth = 480

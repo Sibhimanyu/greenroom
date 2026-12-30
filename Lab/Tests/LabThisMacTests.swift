@@ -97,7 +97,7 @@ final class LabThisMacTests: XCTestCase {
             XCTAssertTrue(words.contains(wanted), "\(wanted) in \(words)")
         }
         for gone in ["Control", "Sound", "Display", "Power", "Wake", "Input", "Identity", "Agent", "Focus", "Wi-Fi",
-                     "Prepare for test\u{2026}", "Skydive\u{2026} (Experimental)"] {
+                     "Prepare for test\u{2026}", "Newbie: AI tester\u{2026} (Experimental)"] {
             XCTAssertFalse(words.contains(gone), "\(gone) in \(words)")
         }
         XCTAssertEqual(titles(menu(.off)), ["Start", "Open", LabThisMac.why])

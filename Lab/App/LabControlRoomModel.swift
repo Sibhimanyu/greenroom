@@ -101,6 +101,12 @@ final class LabMediaRouter: LabMediaSink, @unchecked Sendable {
         return sizes[device]?[track]
     }
 
+    /// The newest full screen picture (Skydive).
+    func screenPicture(of device: String) -> LabPicture? {
+        lock.lock(); defer { lock.unlock() }
+        return latest[device]?[.screen]
+    }
+
     func labPicture(_ picture: LabPicture, track: LabVideoTrack, device: String) {
         lock.lock()
         let port = ports[device].map { track == .screen ? $0.screen : $0.camera }
@@ -1689,6 +1695,7 @@ final class LabControlRoomModel: ObservableObject {
     /// The Control button, a card's Control or the menu bar's, once the machine's window is up.
     func takeControl(of tile: LabTile, fullScreen: Bool) {
         guard tile.isConnected else { return }
+        observerInput.send((tile.id, true))
         if tile.inControl { if fullScreen { tile.wantsFullScreen = false } ; return }
         tile.wantsFullScreen = fullScreen
         setControl(true, on: tile)
@@ -1777,7 +1784,44 @@ final class LabControlRoomModel: ObservableObject {
     /// Nothing goes while Draw is on: the mouse and keys are the pen's and this Mac's.
     func controlInput(_ input: LabControlInput, on tile: LabTile) {
         guard LabDrawControlRules.forwardsInput(inControl: tile.inControl, drawing: tile.drawing) else { return }
+        // While an AI tester drives, nothing of the observer's reaches the machine: a press, a key or the wheel pauses the
+        // run instead, and a passing pointer is dropped.
+        if skydiveHolding.contains(tile.id) {
+            switch input {
+            case .button(_, _, _, let action) where action != .up: _ = skydiveStepIn(on: tile)
+            case .key(_, true, _), .scroll: _ = skydiveStepIn(on: tile)
+            default: break
+            }
+            return
+        }
         forward(input, on: tile)
+    }
+
+    // MARK: Skydive (LabSkydiveLab)
+
+    /// The observer acted on a machine. `takesControl`: the control is theirs now (their Control button or a menu);
+    /// else they only pressed on the live picture, and the control is given back.
+    let observerInput = PassthroughSubject<(id: String, takesControl: Bool), Never>()
+    /// The machines whose control an AI tester's run holds now.
+    var skydiveHolding = Set<String>()
+    /// True when a run held this machine: it is paused.
+    func skydiveStepIn(on tile: LabTile) -> Bool {
+        guard skydiveHolding.contains(tile.id) else { return false }
+        observerInput.send((tile.id, false))
+        return true
+    }
+    func screenPicture(of tile: LabTile) -> LabPicture? { router.screenPicture(of: tile.id) }
+    /// Skydive's own clicks and scrolls: they are not the observer stepping in.
+    func skydiveInput(_ input: LabControlInput, on tile: LabTile) {
+        guard tile.inControl else { return }
+        forward(input, on: tile)
+    }
+    func typesCharacters(on tile: LabTile) -> Bool { hub.blockReason(.typeText(""), on: tile.id) == nil }
+    func refreshStreams() { applyStreams() }
+    /// The take being recorded and where its clock is.
+    var runningTake: (url: URL, ms: Int)? {
+        guard state.isRunning, let recorder else { return nil }
+        return (recorder.takeURL, nowMs())
     }
 
     private func forward(_ input: LabControlInput, on tile: LabTile) {
@@ -1792,6 +1836,7 @@ final class LabControlRoomModel: ObservableObject {
     /// A Send keys chord: logged by its name.
     func sendKey(_ key: LabSendKey, to tile: LabTile) {
         guard tile.inControl, !inputPaused(on: tile) else { return }
+        observerInput.send((tile.id, true))
         logMachine(.keysSent, on: tile.id, detail: "\(key.title) \(key.symbols)")
         send([key.stroke], to: tile)
     }
@@ -1799,6 +1844,7 @@ final class LabControlRoomModel: ObservableObject {
     /// Text typed as key presses (an agent without `input.type_text`): logged without the text.
     func sendTyped(_ strokes: [LabKeyStroke], to tile: LabTile) {
         guard tile.inControl, !inputPaused(on: tile) else { return }
+        observerInput.send((tile.id, true))
         logMachine(.keysTyped, on: tile.id)
         send(strokes, to: tile)
     }

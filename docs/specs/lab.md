@@ -370,3 +370,20 @@ Taken out for now, kept in git history:
 - A repeated action says so in the tester's own history ("you have now done this 3 times"). Facts only, never a hint.
 - Known limit: a double-click reaches a Mac as two single clicks (the agent sends a click count of 1).
 - The review of a run comes after: possible problems, each with its moment, worded as suggestions, with the tester's own slips (misclicks, misread text) kept apart.
+
+### R54. This Mac: the control-room Mac as a machine
+
+- One built-in machine, **This Mac**, for trying Lab without a second laptop. Always in the list, first, never paired, never removable; it starts only when it is used (opened, previewed or recorded) and ends with Lab. Nothing is installed: no LaunchDaemon, no LaunchAgent, no sudo, nothing listening on the network.
+- It is the **real agent and the real helper**, bundled in Lab (`Contents/Helpers/grlab` and `Contents/Helpers/GreenroomLabHelper.app`), so what is tested is what a tester's Mac runs. The old in-app demo device stays removed.
+- **How it runs.** Lab starts `grlab --state-dir <dir> run --this-mac --port 0 --name "This Mac" --trust-host <file>`, then the helper with `--socket <helper socket> --this-mac --leave-out-pid <Lab's pid>`.
+  - `--this-mac` is loopback only (127.0.0.1), no Bonjour, no power, updater or network keeper.
+  - `<dir>` is `~/Library/Application Support/Greenroom Lab/this-mac` (0700); socket paths must fit 104 bytes.
+  - `--trust-host <file>`: JSON `{"fingerprint","id","name"}` of this Lab's own identity (public values only). The agent trusts exactly that host and no other, and refuses every pairing. Accepted only together with `--this-mac`.
+  - The agent prints one line of JSON on stdout when it is up: `{"event":"ready","port":N,"device_id":"…","fingerprint":"…","helper_socket":"…"}`. Lab trusts that fingerprint for this machine, in memory only. The link is the same mutually authenticated TLS as any other.
+  - Both processes end when Lab ends, a crash included: the agent when its stdin closes, the helper when its socket closes.
+- **The agent itself refuses** what must not happen on the control-room Mac, whatever a host asks (`code: "this_mac"`), and does not advertise it. An allow list, so a new command is refused until someone adds it. Allowed: the screen, camera, microphone and system-sound streams, preview, overlay (marks, calibration dots), clocks, input and activity logs, website tests, opening an app or an address, `apps.list`, permissions and set-up, control input (for Skydive only; Lab offers no Control of its own). Refused: talk-back, volume and brightness, clipboard, typing text, prepare and finish, quitting apps, Focus, lock, sleep, restart, shut down, Wi-Fi, Bluetooth, updates, pairing. `hello` and `status` carry the capability `this_mac`.
+- **No echo.** No Talk and no Listen on This Mac: its microphone and its sound are recorded but never played while live. Lab's own sound is left out of the system-sound track.
+- **Lab is on the same screen.** Every window of Lab and of the helper is left out of the picture, live and recorded. A click, key or pointer position that lands on a Lab window is not the tester's: it is not logged, and does not count in heatmaps or trouble spots.
+- **In Lab.** What it cannot do is not shown at all, rather than shown grey, with one line saying why ("This Mac can't be controlled or talked to: you are sitting at it."). It is left out of Record all and of actions on several machines unless it was picked itself.
+- **What it cannot tell you:** Wi-Fi drops, pairing, the installer, remote control, Windows, and how fast a tester's laptop is.
+- Step 2, after this works: Skydive on This Mac. It uses the real mouse and keyboard, so any real movement or key pauses it, Lab shrinks to a small card, and the AI can never click Lab.

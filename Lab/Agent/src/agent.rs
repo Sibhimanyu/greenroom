@@ -31,6 +31,7 @@ use crate::netlock;
 use crate::network::{self, NetworkKeeper};
 use crate::pairing::{self, PairingWindow, RequestLimiter, Role, Spake, Transcript};
 use crate::protocol::{EndReason, Message, StreamKind, PROTOCOL_VERSION};
+use crate::this_mac;
 use crate::transport::{self, BindSpec};
 use crate::trust::{TrustStore, TrustedPeer};
 use crate::update::{self, UpdateEnv};
@@ -61,6 +62,8 @@ pub struct AgentConfig {
     pub power: Option<PowerRunner>,
     /// Keeps Wi-Fi on (`keep_network_on`). None (the default) means the device never touches its network.
     pub network: Option<NetworkKeeper>,
+    /// `run --this-mac`: the one host that is trusted. Every pairing is refused and only `this_mac`'s allow list runs.
+    pub this_mac: Option<TrustedPeer>,
 }
 
 impl AgentConfig {
@@ -78,6 +81,7 @@ impl AgentConfig {
             updater: None,
             power: None,
             network: None,
+            this_mac: None,
         }
     }
 }
@@ -148,6 +152,8 @@ struct HelperLink {
     permissions: Option<Permissions>,
     /// Command names it says it can carry out.
     controls: Vec<String>,
+    /// Hangs up on it (This Mac, when a newer helper takes its place).
+    hang_up: Arc<Notify>,
 }
 
 /// The website test (6.23), from `web.open` until its Chrome is finished with.
@@ -293,12 +299,17 @@ fn console_is_root() -> bool {
 }
 
 fn log(msg: impl AsRef<str>) {
-    eprintln!("[grlab] {}", msg.as_ref());
+    // Not `eprintln!`: that panics when whoever read us is gone.
+    let _ = std::io::Write::write_fmt(&mut std::io::stderr(), format_args!("[grlab] {}\n", msg.as_ref()));
 }
 
 impl Shared {
     fn now_ms(&self) -> u64 {
         self.started.elapsed().as_millis() as u64
+    }
+
+    fn this_mac(&self) -> bool {
+        self.cfg.this_mac.is_some()
     }
 
     fn helper_connected(&self) -> bool {
@@ -462,6 +473,10 @@ impl Shared {
         }
         if self.network_report.lock().unwrap().is_some() {
             all.push(control::NETWORK_CONTROL.to_string());
+        }
+        if self.this_mac() {
+            all.retain(|c| this_mac::capability_allowed(c));
+            all.push(this_mac::CAPABILITY.to_string());
         }
         all.sort();
         all.dedup();
@@ -641,11 +656,28 @@ fn unpair(shared: &Shared, query: &str) -> Vec<TrustedPeer> {
     gone
 }
 
-pub async fn start(cfg: AgentConfig) -> Result<RunningAgent> {
+pub async fn start(mut cfg: AgentConfig) -> Result<RunningAgent> {
     std::fs::create_dir_all(&cfg.state.root)?;
+    if cfg.this_mac.is_some() {
+        // Loopback only, whatever was asked for, and nothing that touches power, the software or the network.
+        cfg.bind.addr.set_ip(std::net::Ipv4Addr::LOCALHOST.into());
+        cfg.advertise = false;
+        cfg.updater = None;
+        cfg.power = None;
+        cfg.network = None;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&cfg.state.root, std::fs::Permissions::from_mode(0o700))?;
+        }
+    }
     let device = DeviceInfo::load_or_create(&cfg.state, cfg.device_name.as_deref())?;
     let identity = Identity::load_or_create(&cfg.state.root, "greenroom-lab-agent")?;
-    let trust = TrustStore::load(&cfg.state.trust_file())?;
+    let trust = match &cfg.this_mac {
+        // Exactly this host: whatever a trust file says is neither read nor written.
+        Some(host) => TrustStore::only(&cfg.state.trust_file(), host.clone()),
+        None => TrustStore::load(&cfg.state.trust_file())?,
+    };
 
     let (media, _) = broadcast::channel(MEDIA_QUEUE);
     let (bus, _) = broadcast::channel(64);
@@ -1042,10 +1074,21 @@ async fn handle_connection(shared: Arc<Shared>, tls: tokio_rustls::TlsAcceptor, 
         return Ok(());
     }
     if kind == StreamKind::Pair {
+        if shared.this_mac() {
+            // Its message is read first, so closing does not reset the connection under the answer.
+            let _ = recv_timeout(&mut stream, PAIR_STEP_TIMEOUT).await;
+            refuse_pair(&mut stream, this_mac::CODE).await;
+            return Ok(());
+        }
         return handle_pair(shared, stream, fp, peer_ip, host_id, host_name).await;
     }
     if !shared.trust.lock().unwrap().contains(&fp) {
         send_msg(&mut stream, &Message::error("not_paired", "this host is not paired with this device", true)).await.ok();
+        return Ok(());
+    }
+    if shared.this_mac() && !this_mac::stream_allowed(kind) {
+        send_msg(&mut stream, &Message::error(this_mac::CODE, this_mac::REASON, true)).await.ok();
+        stream.shutdown().await.ok();
         return Ok(());
     }
     match kind {
@@ -1438,6 +1481,9 @@ fn on_control_text(shared: &Arc<Shared>, text: &str, t2: u64) -> Vec<Message> {
             }];
         }
     };
+    if shared.this_mac() && !this_mac::message_allowed(&msg) {
+        return vec![Message::error(this_mac::CODE, this_mac::REASON, false)];
+    }
     // Commands answer with `command.result`, so the host can match a refusal to what it asked for.
     let msg = match msg {
         Message::Command(req) => return run_command(shared, *req),
@@ -1521,6 +1567,10 @@ fn run_command(shared: &Arc<Shared>, req: CommandRequest) -> Vec<Message> {
     }
     let name = req.name.as_str();
     let no = |code: &str, why: &str| vec![CommandOutcome::failed(&req, code, why)];
+    // Before anything else, so a command this agent has never heard of is refused the same way.
+    if shared.this_mac() && !this_mac::command_allowed(name) {
+        return no(this_mac::CODE, this_mac::REASON);
+    }
     if !control::COMMANDS.contains(&name) {
         return no("unsupported", "This agent does not know that command.");
     }
@@ -1813,7 +1863,9 @@ fn start_session(
     if sound {
         streams.push(StreamKind::Sound);
     }
-    streams.push(StreamKind::Talk);
+    if !shared.this_mac() {
+        streams.push(StreamKind::Talk);
+    }
 
     shared.watch.lock().unwrap().session_started(&host_fp);
     *session = Some(Session { id: id.clone(), host_fp, streams: streams.clone(), preview, conn });
@@ -1978,7 +2030,12 @@ async fn handle_helper(shared: Arc<Shared>, sock: LocalStream) -> Result<()> {
     let my_tx = tx.clone();
     // A helper that comes back knows nothing of its predecessor's Chrome.
     shared.close_web(web::Control::HelperLost);
-    *shared.helper.lock().unwrap() = Some(HelperLink { tx, capabilities: Capabilities::default(), permissions: None, controls: Vec::new() });
+    let hang_up = Arc::new(Notify::new());
+    let replaced = shared.helper.lock().unwrap().replace(HelperLink { tx, capabilities: Capabilities::default(), permissions: None, controls: Vec::new(), hang_up: hang_up.clone() });
+    // Nothing starts a second bundled helper on purpose, and one left behind would go on capturing.
+    if let (true, Some(old)) = (shared.this_mac(), replaced) {
+        old.hang_up.notify_one();
+    }
     shared.info.lock().unwrap().take();
     shared.taken_control.store(false, Ordering::SeqCst);
     shared.levels.lock().unwrap().take(); // the new helper says its own
@@ -1999,7 +2056,7 @@ async fn handle_helper(shared: Arc<Shared>, sock: LocalStream) -> Result<()> {
     }
     shared.send_device_state();
 
-    let result: Result<()> = async {
+    let reading = async {
         while let Some(frame) = read_frame(&mut rd).await? {
             match frame {
                 Frame::Text(t) => match FromHelper::from_json(&t) {
@@ -2013,9 +2070,12 @@ async fn handle_helper(shared: Arc<Shared>, sock: LocalStream) -> Result<()> {
                 }
             }
         }
-        Ok(())
-    }
-    .await;
+        Ok::<(), anyhow::Error>(())
+    };
+    let result: Result<()> = tokio::select! {
+        r = reading => r,
+        _ = hang_up.notified() => Ok(()),
+    };
 
     writer.abort();
     let mut h = shared.helper.lock().unwrap();
@@ -2067,6 +2127,8 @@ fn on_helper_message(shared: &Arc<Shared>, m: FromHelper) {
                 shared.advertise();
             }
         }
+        // This Mac keeps the name Lab gave it.
+        FromHelper::Rename { .. } if shared.this_mac() => {}
         FromHelper::Rename { name } => shared.rename(&name),
         FromHelper::WebLaunched { test_id, port, .. } => web_launched(shared, test_id, port),
         FromHelper::WebFailed { test_id, reason } => web_failed(shared, &test_id, &reason),
@@ -2086,7 +2148,13 @@ fn on_helper_message(shared: &Arc<Shared>, m: FromHelper) {
                 shared.send_to_host(Message::ActivityEvent(a));
             }
         }
+        // The bundled helper has its own bundle id: it clears its own entry. The installed one's is never touched.
+        FromHelper::PermissionReset { permission } if shared.this_mac() => {
+            shared.send_to_helper(&ToHelper::PermissionResetDone { permission, ok: false });
+        }
         FromHelper::PermissionReset { permission } => reset_permission(shared, permission),
+        // Volume and brightness are the person's own here.
+        FromHelper::Relay { message: Message::DeviceLevels { .. } } if shared.this_mac() => {}
         FromHelper::Relay { message: message @ Message::DeviceLevels { .. } } => match message.validate() {
             Ok(()) => {
                 *shared.levels.lock().unwrap() = Some(message.clone());
@@ -2191,6 +2259,7 @@ fn admin_command(shared: &Arc<Shared>, line: &str) -> AdminReply {
     let fail = |e: &str| AdminReply { ok: false, error: Some(e.into()), data: None };
     let ok = |d: serde_json::Value| AdminReply { ok: true, error: None, data: Some(d) };
     match req.cmd.as_str() {
+        "pair.open" | "unpair" if shared.this_mac() => fail("This Mac trusts one host and never pairs."),
         "pair.open" => {
             let code = shared.open_admin_window();
             ok(serde_json::json!({ "code": code, "expires_in_s": pairing::WINDOW_MS / 1000, "device_id": shared.device_id(), "name": shared.device_name() }))

@@ -29,6 +29,11 @@ final class HelperInputLogger: InputLogging {
     private var onEvent: ((LoggedInput) -> Void)?
     private var display = CGRect.zero
     private var throttle = HelperInputRules.MoveThrottle()
+    /// Greenroom Lab on This Mac: what lands on its windows is not the tester's.
+    private let leftOut: Int32?
+    private var windows: (at: Double, list: [ScreenWindow]) = (0, [])
+
+    init(leftOut: Int32? = nil) { self.leftOut = leftOut }
     private let escapeLock = NSLock()
     private var escapeHandler: (() -> Void)?
 
@@ -86,6 +91,7 @@ final class HelperInputLogger: InputLogging {
         }
         guard let onEvent else { return }
         let now = CMClockGetTime(CMClockGetHostTimeClock()).seconds
+        if let leftOut, isLabs(type: type, at: event.location, now: now, leftOut: leftOut) { return }
         inputLock.lock(); let seen = inputHandler; inputLock.unlock()
         seen?(now)
         let at = HelperInputRules.unitPoint(global: event.location, display: display)
@@ -107,6 +113,16 @@ final class HelperInputLogger: InputLogging {
             onEvent(LoggedInput(kind: .move, x: at.x, y: at.y, hostSeconds: now))
         default: break
         }
+    }
+
+    /// The window under the pointer decides for the mouse, the app in front for the keyboard. A click looks at the
+    /// windows as they are now; moves and scrolls, many a second, share a look for a tenth of a second.
+    private func isLabs(type: CGEventType, at point: CGPoint, now: Double, leftOut: Int32) -> Bool {
+        if type == .keyDown { return ThisMacRules.keyIsForLeftOut(front: NSWorkspace.shared.frontmostApplication?.processIdentifier, leftOut: leftOut) }
+        let click = type == .leftMouseDown || type == .rightMouseDown || type == .otherMouseDown
+        if click || now - windows.at > 0.1 { windows = (now, RealActivityProbe.windows()) }
+        return ThisMacRules.isOnLeftOut(point, windows: windows.list, leftOut: leftOut, own: getpid(), display: display,
+                                        cursorLayer: Int(CGWindowLevelForKey(.cursorWindow)))
     }
 }
 

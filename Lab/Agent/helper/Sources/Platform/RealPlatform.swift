@@ -10,7 +10,15 @@ import CoreAudio
 import Foundation
 
 final class RealPlatform: HelperPlatform {
-    let permissionSetup = HelperSetupCoordinator()
+    let permissionSetup: HelperSetupCoordinator
+    let thisMac: Bool
+    let leftOutPID: Int32?
+
+    init(thisMac launch: ThisMacLaunch? = nil) {
+        thisMac = launch != nil
+        leftOutPID = launch?.leaveOutPID
+        permissionSetup = HelperSetupCoordinator(thisMacArguments: launch?.arguments)
+    }
     var setup: PermissionSetup { permissionSetup }
     var helperVersion: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.12" }
 
@@ -28,16 +36,16 @@ final class RealPlatform: HelperPlatform {
         HelperCapabilities(screen: true, camera: true, mic: true, speaker: true, overlay: true, inputLog: true, inputInject: true)
     }
 
-    func makeScreen(excludingWindow: @escaping () -> UInt32?) -> PictureSource { HelperScreenCapture(displayID: selectedDisplayID, excludingWindow: excludingWindow) }
+    func makeScreen(excludingWindow: @escaping () -> UInt32?) -> PictureSource { HelperScreenCapture(displayID: selectedDisplayID, leftOut: leftOutPID, excludingWindow: excludingWindow) }
     func makeCamera() -> PictureSource { HelperCameraCapture() }
     func makeMic() -> MicSource { HelperMicCapture() }
-    func makeSystemAudio() -> SystemAudioSource { HelperSystemAudioCapture() }
+    func makeSystemAudio() -> SystemAudioSource { HelperSystemAudioCapture(leftOut: leftOutPID) }
     func makeOverlay() -> OverlayPresenting {
         let overlay = HelperOverlay()
         if selectedDisplayID != nil { overlay.setDisplay(selectedDisplayID) }
         return overlay
     }
-    func makeInputLogger() -> InputLogging { HelperInputLogger() }
+    func makeInputLogger() -> InputLogging { HelperInputLogger(leftOut: leftOutPID) }
     func makeInjector() -> InputInjecting { HelperInputInjector() }
     func makeSpeaker() -> TalkPlaying { HelperSpeaker() }
 

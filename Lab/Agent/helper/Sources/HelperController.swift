@@ -336,7 +336,8 @@ final class HelperController {
                                                           sound: sound, inputLog: caps.inputLog), explicit: false)
         }
 
-        if caps.overlay && !preview {
+        // On This Mac the (empty) overlay is up in a preview too: the capture leaves the helper out only once it has a window.
+        if caps.overlay && (!preview || platform.thisMac) {
             let o = overlay ?? platform.makeOverlay()
             overlay = o
             o.show()
@@ -503,7 +504,7 @@ final class HelperController {
     private func makeActivity(in s: Session) -> ActivityRecorder {
         let platform = platform
         return ActivityRecorder(probe: platform.makeActivityProbe(), display: { platform.displayFrame }, webPID: { platform.web.pid },
-                                stamp: { s.clock.agentMicros(hostSeconds: $0) }, now: { CMClockGetTime(CMClockGetHostTimeClock()).seconds }) { [weak self, weak s] event in
+                                stamp: { s.clock.agentMicros(hostSeconds: $0) }, now: { CMClockGetTime(CMClockGetHostTimeClock()).seconds }, leftOut: platform.leftOutPID) { [weak self, weak s] event in
             self?.q.async {
                 guard let self, let s, self.session === s else { return }
                 self.sendText(.relay(.activity(event)))
@@ -701,6 +702,7 @@ final class HelperController {
     /// The levels as soon as the link is up, then whenever they change (keys on this Mac, another app, a new output).
     private func startLevels() {
         stopLevels()
+        guard !platform.thisMac else { return }     // volume, brightness and Bluetooth are not offered on This Mac
         publishLevels()
         let t = DispatchSource.makeTimerSource(queue: q)
         t.schedule(deadline: .now() + levelPollSeconds, repeating: levelPollSeconds)

@@ -36,14 +36,18 @@ final class RealActivityProbe: ActivityProbe {
     }
 
     func snapshot() -> WindowSnapshot {
+        WindowSnapshot(front: NSWorkspace.shared.frontmostApplication?.processIdentifier, windows: Self.windows())
+    }
+
+    /// Front to back: numbers, owners and rectangles only.
+    static func windows() -> [ScreenWindow] {
         let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
-        let windows = list.compactMap { info -> ScreenWindow? in
+        return list.compactMap { info -> ScreenWindow? in
             guard let id = info[kCGWindowNumber as String] as? UInt32, let pid = info[kCGWindowOwnerPID as String] as? Int32,
                   let dictionary = info[kCGWindowBounds as String] as? NSDictionary, let bounds = CGRect(dictionaryRepresentation: dictionary),
                   (info[kCGWindowAlpha as String] as? Double ?? 1) > 0 else { return nil }
             return ScreenWindow(id: id, pid: pid, layer: info[kCGWindowLayer as String] as? Int ?? 0, bounds: bounds)
         }
-        return WindowSnapshot(front: NSWorkspace.shared.frontmostApplication?.processIdentifier, windows: windows)
     }
 
     func element(at point: CGPoint, in snapshot: WindowSnapshot, seconds: Double) -> ElementAnswer? {

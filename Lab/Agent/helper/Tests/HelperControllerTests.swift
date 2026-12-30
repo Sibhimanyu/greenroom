@@ -10,6 +10,8 @@ final class HelperControllerTests: XCTestCase {
         let injector = RecordingInjector()
         let logger = RecordingLogger()
         let fakeSetup = SyntheticSetup()
+        var thisMac = false
+        var leftOutPID: Int32?
         var setup: PermissionSetup { fakeSetup }
         var displayFrame: CGRect { inner.displayFrame }
         var selectedDisplayID: UInt32? { get { inner.selectedDisplayID } set { inner.selectedDisplayID = newValue } }

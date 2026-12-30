@@ -122,6 +122,7 @@ fn serve() -> Result<()> {
         updater: Some(Arc::new(UpdateEnv::system(0))),
         power: Some(PowerRunner::new(SystemRunner)),
         network: Some(NetworkKeeper::system()),
+        this_mac: None,
     };
     let runtime = tokio::runtime::Runtime::new()?;
     let running = runtime.block_on(agent::start(cfg))?;

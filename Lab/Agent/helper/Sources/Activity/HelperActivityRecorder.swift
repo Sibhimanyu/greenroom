@@ -36,6 +36,8 @@ final class ActivityRecorder {
     private let probe: ActivityProbe
     private let display: () -> CGRect
     private let webPID: () -> Int32?
+    /// Greenroom Lab on This Mac: never an app the tester went to.
+    private let leftOut: Int32?
     private let stamp: (Double) -> UInt64
     private let now: () -> Double
     private let emit: (HostActivity) -> Void
@@ -49,10 +51,11 @@ final class ActivityRecorder {
 
     /// `stamp` maps host-clock seconds to the agent clock; `webPID` is the website test's Chrome, whose clicks are the page's.
     init(probe: ActivityProbe, display: @escaping () -> CGRect, webPID: @escaping () -> Int32?, stamp: @escaping (Double) -> UInt64,
-         now: @escaping () -> Double, idleAfter: Double = ActivityRules.idleSeconds, emit: @escaping (HostActivity) -> Void) {
+         now: @escaping () -> Double, leftOut: Int32? = nil, idleAfter: Double = ActivityRules.idleSeconds, emit: @escaping (HostActivity) -> Void) {
         self.probe = probe
         self.display = display
         self.webPID = webPID
+        self.leftOut = leftOut
         self.stamp = stamp
         self.now = now
         self.emit = emit
@@ -107,7 +110,7 @@ final class ActivityRecorder {
     }
 
     private func front(_ app: FrontApp) {
-        guard running, app.pid != probe.ownPID, app.name != sentApp?.name || app.bundleID != sentApp?.bundleID else { return }
+        guard running, app.pid != probe.ownPID, app.pid != leftOut, app.name != sentApp?.name || app.bundleID != sentApp?.bundleID else { return }
         sentApp = app
         emit(HostActivity(t: stamp(now()), kind: "app", app: app.name, id: app.bundleID))
     }
@@ -123,7 +126,7 @@ final class ActivityRecorder {
 
     private func answered(_ click: Click, _ answer: ElementAnswer?) {
         defer { if let next = clicks.finished() { ask(next) } }
-        guard running, let answer, answer.app.pid != probe.ownPID, answer.app.pid != webPID(),
+        guard running, let answer, answer.app.pid != probe.ownPID, answer.app.pid != leftOut, answer.app.pid != webPID(),
               !ActivityRules.changed(from: click.before, to: probe.snapshot(), at: click.point, app: answer.app.pid),
               let event = ActivityRules.element(t: stamp(click.hostSeconds), app: answer.app, element: answer.element, click: click.point, display: display())
         else { return }

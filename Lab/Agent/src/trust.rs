@@ -44,6 +44,11 @@ impl TrustStore {
         Ok(TrustStore { path: path.to_path_buf(), peers })
     }
 
+    /// A store holding this one peer (`run --this-mac`): the file at `path` is never read.
+    pub fn only(path: &Path, peer: TrustedPeer) -> TrustStore {
+        TrustStore { path: path.to_path_buf(), peers: vec![peer] }
+    }
+
     pub fn save(&self) -> Result<()> {
         if let Some(dir) = self.path.parent() {
             fs::create_dir_all(dir)?;

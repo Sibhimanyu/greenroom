@@ -102,6 +102,13 @@ enum Cmd {
         /// Development: listen on 127.0.0.1, no Bonjour.
         #[arg(long)]
         loopback: bool,
+        /// Greenroom Lab's "This Mac" (macOS): loopback only, one trusted host, no pairing; prints a `ready` line of
+        /// JSON and ends when its input closes. Needs --state-dir and --trust-host.
+        #[arg(long, conflicts_with_all = ["service", "loopback"], requires = "trust_host")]
+        this_mac: bool,
+        /// With --this-mac: a JSON file `{"fingerprint","id","name"}` of the only host to trust.
+        #[arg(long, value_name = "FILE")]
+        trust_host: Option<PathBuf>,
         #[arg(long)]
         port: Option<u16>,
         #[arg(long)]
@@ -361,7 +368,12 @@ async fn real_main() -> Result<()> {
             }
             Ok(())
         }
-        Cmd::Run { service, loopback, port, name, console_uid } => {
+        Cmd::Run { this_mac: true, trust_host, port, name, .. } => run_this_mac(&cli, t, trust_host.as_deref(), *port, name.clone()).await,
+        Cmd::Run { service, loopback, port, name, console_uid, trust_host, .. } => {
+            // Not left to clap: a flag that is off still counts as given to its `requires`.
+            if trust_host.is_some() {
+                bail!("--trust-host is only for --this-mac");
+            }
             // The Windows service answers to the Service Control Manager, which runs the same agent from there.
             #[cfg(windows)]
             if *service {
@@ -381,6 +393,7 @@ async fn real_main() -> Result<()> {
                     // Only the root service may sleep or restart this Mac.
                     power: (labagent::helper_ipc::current_uid() == 0).then(|| PowerRunner::new(SystemRunner)),
                     network: (labagent::helper_ipc::current_uid() == 0).then(NetworkKeeper::system),
+                    this_mac: None,
                 }
             } else if *loopback {
                 let mut c = AgentConfig::loopback(t.state);
@@ -406,6 +419,53 @@ async fn real_main() -> Result<()> {
             Ok(())
         }
     }
+}
+
+/// `run --this-mac` (spec R54). The only line on stdout is the `ready` one. Ends when stdin does, so that it never
+/// outlives the Lab that started it, a crash included.
+async fn run_this_mac(cli: &Cli, t: Target, trust_host: Option<&std::path::Path>, port: Option<u16>, name: Option<String>) -> Result<()> {
+    if !cfg!(target_os = "macos") {
+        bail!("--this-mac is for macOS");
+    }
+    // Never the service's or a person's own folder by default.
+    if cli.state_dir.is_none() {
+        bail!("--this-mac needs --state-dir");
+    }
+    let trust_host = trust_host.ok_or_else(|| anyhow!("--this-mac needs --trust-host FILE"))?;
+    let text = std::fs::read_to_string(trust_host).map_err(|e| anyhow!("cannot read {}: {e}", trust_host.display()))?;
+    let host = labagent::this_mac::parse_trust_host(&text).map_err(|e| anyhow!("{}: {e}", trust_host.display()))?;
+    let mut cfg = AgentConfig::loopback(t.state);
+    cfg.bind.addr.set_port(port.unwrap_or(0));
+    cfg.helper_socket = t.helper_socket;
+    cfg.admin_socket = t.admin_socket;
+    cfg.device_name = name;
+    cfg.this_mac = Some(host);
+    let helper_socket = cfg.helper_socket.clone();
+    let running = agent::start(cfg).await?;
+    let ready = labagent::this_mac::ready_line(running.local_addr.port(), &running.device_id, &running.fingerprint, &helper_socket.to_string_lossy());
+    let mut out = std::io::stdout();
+    writeln!(out, "{ready}")?;
+    out.flush()?;
+    let (closed_tx, closed) = tokio::sync::oneshot::channel();
+    // A plain thread: a read that never returns must not hold up the runtime's shutdown.
+    std::thread::spawn(move || {
+        let mut buf = [0u8; 256];
+        let mut input = std::io::stdin().lock();
+        loop {
+            match std::io::Read::read(&mut input, &mut buf) {
+                Ok(0) => break,
+                Err(e) if e.kind() != std::io::ErrorKind::Interrupted => break,
+                _ => {}
+            }
+        }
+        let _ = closed_tx.send(());
+    });
+    tokio::select! {
+        _ = closed => {}
+        r = tokio::signal::ctrl_c() => r?,
+    }
+    running.shutdown().await;
+    Ok(())
 }
 
 fn ok_data(r: agent::AdminReply) -> Result<serde_json::Value> {

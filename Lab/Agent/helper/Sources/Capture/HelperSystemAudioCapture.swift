@@ -2,7 +2,7 @@
 //  HelperSystemAudioCapture.swift
 //
 //  Everything this Mac plays, through ScreenCaptureKit (settings in `HelperSoundRules`), apart from what this
-//  process plays itself. Its own SCStream, so choosing another display or restarting the picture never cuts the
+//  process plays itself (and, on This Mac, what Greenroom Lab plays). Its own SCStream, so choosing another display or restarting the picture never cuts the
 //  sound. Needs the Screen Recording permission the picture needs; a missing one is reported, never prompted.
 //
 //  Needs a window server and the permission: untested by the build.
@@ -19,6 +19,9 @@ final class HelperSystemAudioCapture: NSObject, SystemAudioSource, SCStreamOutpu
     private var wanted = false
     private var onSamples: (([Float], Double) -> Void)?
     private var onState: ((HelperCaptureStatus, String?) -> Void)?
+    private let leftOut: Int32?
+
+    init(leftOut: Int32? = nil) { self.leftOut = leftOut }
 
     func start(onSamples: @escaping ([Float], Double) -> Void, onState: @escaping (HelperCaptureStatus, String?) -> Void) {
         lock.lock(); wanted = true; self.onSamples = onSamples; self.onState = onState; lock.unlock()
@@ -33,7 +36,16 @@ final class HelperSystemAudioCapture: NSObject, SystemAudioSource, SCStreamOutpu
         guard let display = content.displays.first(where: { $0.displayID == CGMainDisplayID() }) ?? content.displays.first else {
             onState?(.unavailable, "No screen was found, so the sound cannot be captured."); return
         }
-        let stream = SCStream(filter: SCContentFilter(display: display, excludingWindows: []), configuration: HelperSoundRules.configuration(), delegate: self)
+        var filter = SCContentFilter(display: display, excludingWindows: [])
+        if let leftOut {
+            guard let apps = await HelperLeaveOut.applications(leftOut: leftOut, andOwn: false) else {
+                lock.lock(); let was = wanted; lock.unlock()
+                if was { onInterrupt?(.failed, ThisMacRules.soundWaiting) }
+                return
+            }
+            filter = SCContentFilter(display: display, excludingApplications: apps, exceptingWindows: [])
+        }
+        let stream = SCStream(filter: filter, configuration: HelperSoundRules.configuration(), delegate: self)
         do {
             try stream.addStreamOutput(self, type: .screen, sampleHandlerQueue: queue)     // taken and dropped
             try stream.addStreamOutput(self, type: .audio, sampleHandlerQueue: queue)

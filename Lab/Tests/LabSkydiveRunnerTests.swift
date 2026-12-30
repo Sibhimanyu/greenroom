@@ -399,4 +399,22 @@ final class LabSkydiveRunnerTests: XCTestCase {
         try await wait { screens.state(on: "d1").phase == .finished }
         XCTAssertEqual(screens.state(on: "d1").results.map(\.outcome), [.failed])
     }
+
+    func testPauseRunOnlyAsksWhileOneIsGoing() {
+        final class Asked: LabSkydiveEngine {
+            var paused: [String] = []
+            func refreshModels() {}
+            func saveHaikuKey(_ key: String) {}
+            func start(_ plan: LabSkydivePlan, on machineID: String) {}
+            func pause(_ machineID: String) { paused.append(machineID) }
+            func resume(_ machineID: String) {}
+            func stop(_ machineID: String) {}
+        }
+        let screens = LabSkydive(), engine = Asked()
+        screens.connect(engine)
+        screens.publish(LabSkydiveViewState(phase: .finished, plan: plan()), on: "done")
+        screens.publish(LabSkydiveViewState(phase: .thinking, plan: plan()), on: "d1")
+        for id in ["done", "nobody", "d1"] { screens.pauseRun(on: id) }
+        XCTAssertEqual(engine.paused, ["d1"])
+    }
 }

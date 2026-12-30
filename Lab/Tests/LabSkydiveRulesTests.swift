@@ -4,6 +4,7 @@
 //  Skydive's screens, the pure parts: the words, why it cannot start, the card never covering the point about to be
 //  clicked, the ring's label, and that the screens' asks reach the engine.
 //
+import AppKit
 import XCTest
 
 final class LabSkydiveRulesTests: XCTestCase {
@@ -123,6 +124,61 @@ final class LabSkydiveRulesTests: XCTestCase {
         XCTAssertEqual(LabSkydiveLayout.labelCentre(point: CGPoint(x: 200, y: 100), label: label, in: picture), CGPoint(x: 200, y: 139))
         XCTAssertEqual(LabSkydiveLayout.labelCentre(point: CGPoint(x: 2, y: 295), label: label, in: picture), CGPoint(x: 50, y: 256))
         XCTAssertEqual(LabSkydiveLayout.labelCentre(point: CGPoint(x: 399, y: 0), label: label, in: picture).x, 350)
+    }
+
+    func testTheRingsLabelSaysWhatIsHappening() {
+        XCTAssertEqual(LabSkydiveWords.aimLabel(.click(x: 0, y: 0, right: false, count: 1)), "Clicking here")
+        XCTAssertEqual(LabSkydiveWords.aimLabel(.click(x: 0, y: 0, right: false, count: 2)), "Double-clicking here")
+        XCTAssertEqual(LabSkydiveWords.aimLabel(.type("a")), "Typing here")
+        XCTAssertEqual(LabSkydiveWords.aimLabel(.scroll(x: 0, y: 0, dx: 0, dy: 1)), "Scrolling here")
+    }
+
+    func testTheFullScreenStripIsClearOfThePointAndTheBar() {
+        let area = CGSize(width: 1512, height: 982), strip = CGSize(width: 376, height: 180)
+        var corner = LabSkydiveLayout.Corner.topRight
+        for x in stride(from: CGFloat(0), through: area.width, by: 20) {
+            for y in stride(from: CGFloat(0), through: area.height, by: 20) {
+                corner = LabSkydiveLayout.stripCorner(previous: corner, point: CGPoint(x: x, y: y), strip: strip, in: area, top: 80)
+                let rect = LabSkydiveLayout.stripRect(corner, strip: strip, in: area, top: 80)
+                XCTAssertFalse(rect.insetBy(dx: -LabSkydiveLayout.stripClearance, dy: -LabSkydiveLayout.stripClearance)
+                    .contains(CGPoint(x: x, y: y)), "\(x) \(y)")
+                XCTAssertGreaterThanOrEqual(rect.minY, 80)
+            }
+        }
+    }
+
+    private final class OtherDelegate: NSObject, NSWindowDelegate {
+        var moved = 0
+        func windowDidMove(_ notification: Notification) { moved += 1 }
+    }
+
+    @MainActor func testCloseAsksWhileRunningAndKeepsTheWindowsOwnDelegate() {
+        _ = NSApplication.shared
+        let window = NSWindow(contentRect: .zero, styleMask: [.titled, .closable], backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        let other = OtherDelegate()
+        var running = true, asked = 0
+        let guarding = LabCloseGuardDelegate()
+        guarding.original = other
+        guarding.blocked = { running }
+        guarding.ask = { asked += 1 }
+        window.delegate = guarding
+        XCTAssertFalse(guarding.windowShouldClose(window))
+        XCTAssertEqual(asked, 1)
+        running = false
+        XCTAssertTrue(guarding.windowShouldClose(window))
+        NotificationCenter.default.post(name: NSWindow.didMoveNotification, object: window)
+        XCTAssertEqual(other.moved, 1)
+    }
+
+    @MainActor func testOnlyARunIsStopped() {
+        let skydive = LabSkydive()
+        let engine = Engine()
+        skydive.connect(engine)
+        skydive.stopRun(on: "d1")
+        skydive.publish(LabSkydiveViewState(phase: .paused(why: "")), on: "d1")
+        skydive.stopRun(on: "d1")
+        XCTAssertEqual(engine.asked, ["stop d1"])
     }
 
     func testTheRingShowsOnlyWhileRunning() {

@@ -318,6 +318,7 @@ targets:
       - path: App/LabSkydiveViewState.swift
       - path: App/LabSkydiveSheet.swift
       - path: App/LabSkydiveCard.swift
+      - path: App/LabCloseGuard.swift
       - path: App/LabHeatOverlay.swift
       - path: App/LabHeatmapRender.swift
       - path: App/LabControlViews.swift

@@ -162,8 +162,9 @@ enum LabSkydiveWords {
     /// The short word beside the ring.
     static func aimLabel(_ action: LabSkydiveAction?) -> String {
         switch action {
-        case let .click(_, _, right, count): return right ? "Right-click here" : count == 2 ? "Double-click here" : "Click here"
-        case .scroll: return "Scroll here"
+        case let .click(_, _, right, count): return right ? "Right-clicking here" : count == 2 ? "Double-clicking here" : "Clicking here"
+        case .type: return "Typing here"
+        case .scroll: return "Scrolling here"
         default: return "Here"
         }
     }
@@ -215,6 +216,10 @@ enum LabSkydiveLayout {
     static let floatingWidth: CGFloat = 300
 
     enum Side: Equatable { case left, right }
+    /// Tried in this order.
+    enum Corner: CaseIterable { case topRight, topLeft, bottomRight, bottomLeft }
+    /// Wider than `clearance`: the ring's label counts too.
+    static let stripClearance: CGFloat = 70
 
     /// At actual pixels the picture scrolls, so where the point is on screen is not known: the card goes beside.
     static func docked(width: CGFloat, actualPixels: Bool) -> Bool { actualPixels || width - column >= minPicture }
@@ -237,6 +242,23 @@ enum LabSkydiveLayout {
         guard let point else { return previous }
         let covers = floating(side: previous, in: area).insetBy(dx: -clearance, dy: -clearance).contains(point)
         return covers ? (previous == .left ? .right : .left) : previous
+    }
+
+    /// The full-screen strip's place: a corner under the top bar (`top`) that is clear of the point and its label.
+    /// Stays where it was while clear.
+    static func stripCorner(previous: Corner, point: CGPoint?, strip: CGSize, in area: CGSize, top: CGFloat) -> Corner {
+        guard let point else { return previous }
+        func clear(_ corner: Corner) -> Bool {
+            !stripRect(corner, strip: strip, in: area, top: top).insetBy(dx: -stripClearance, dy: -stripClearance).contains(point)
+        }
+        return ([previous] + Corner.allCases).first(where: clear) ?? previous
+    }
+
+    static func stripRect(_ corner: Corner, strip: CGSize, in area: CGSize, top: CGFloat) -> CGRect {
+        let right = corner == .topRight || corner == .bottomRight
+        let high = corner == .topRight || corner == .topLeft
+        return CGRect(x: right ? area.width - margin - strip.width : margin,
+                      y: high ? top : area.height - margin - strip.height, width: strip.width, height: strip.height)
     }
 
     /// The centre of the ring's label: under the ring, over it near the foot, kept inside the picture.

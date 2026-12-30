@@ -42,6 +42,8 @@ private struct LabMachineContent: View {
     @StateObject private var controls: LabMachineControls
     @ObservedObject private var skydive = LabSkydive.shared
     @State private var skydiveSmall = false
+    /// Close was pressed during a run.
+    @State private var askingClose = false
     @State private var quality = LabStreamQuality.auto
     @State private var window: NSWindow?
     @State private var showInspector = false
@@ -108,7 +110,21 @@ private struct LabMachineContent: View {
             }
             .navigationTitle(tile.label)
             .navigationSubtitle(subtitle)
-            .background(LabWindowReader(window: $window, willClose: { fleet.windowClosed(tile.id) }))
+            // A run is never left going with no Stop on show: Close asks first, and however it closes, the run stops.
+            .background(LabWindowReader(window: $window, willClose: { skydive.stopRun(on: tile.id); fleet.windowClosed(tile.id) }))
+            // Minimised, Stop is out of sight: the run waits.
+            .onReceive(NotificationCenter.default.publisher(for: NSWindow.didMiniaturizeNotification)) { note in
+                if let minimised = note.object as? NSWindow, minimised === window { skydive.pauseRun(on: tile.id) }
+            }
+            .background(LabCloseGuard(blocked: { skydive.state(on: tile.id).isRunning }, ask: { askingClose = true }))
+            .background(Color.clear.sheet(isPresented: $askingClose) {
+                LabSkydiveCloseDialog(machine: tile.label, cancel: { askingClose = false }) {
+                    askingClose = false
+                    skydive.stopRun(on: tile.id)
+                    // Not `performClose`: the question has been answered.
+                    DispatchQueue.main.async { window?.close() }
+                }
+            })
             .sheet(item: $sheet) { which in
                 switch which {
                 case .typeText: LabTypeTextSheet(fleet: fleet, tile: tile, controls: controls) { sheet = nil }

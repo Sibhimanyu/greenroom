@@ -74,7 +74,7 @@ enum SessionTimelineRules {
                                  title: ChatLogRules.who(c), detail: detail,
                                  isRemoved: edits.hidesChat(c.id))
         }
-        all += reactions.map {
+        all += ReactionLogRules.listed(reactions).map {
             TimelineEntry(id: "reaction-\($0.id)", time: Double($0.positionMs) / 1000, kind: .reaction,
                           title: $0.sender, detail: $0.glyph, isRemoved: edits.hidesReaction($0.id))
         }
@@ -199,6 +199,119 @@ struct ReactionLogEntry: Codable, Equatable, Identifiable {
     var time: Date
     /// Milliseconds from the take's first frame, minus pauses.
     var positionMs: Int
+    // Greenroom Rooms (day 28), absent in an everyday take: `plans/rooms/briefs/day-28-reactions-kept-types.md`.
+    var count: Int? = nil
+    /// `ReactionLogRules.call` or `.page`.
+    var source: String? = nil
+    /// `"up"` or `"down"`: a hand, not a reaction.
+    var hand: String? = nil
+    var paused: Bool? = nil
+    var estimated: Bool? = nil
+
+    var number: Int { max(1, count ?? 1) }
+}
+
+/// What a room keeps of its reactions and hands, and what of it is shown. Pure.
+enum ReactionLogRules {
+    static let call = "call", page = "page", handGlyph = "\u{270B}"
+    /// The service counts the questions page\u{2019}s taps in buckets this long (`reactions.js`).
+    static let bucketMs: Int64 = 10_000
+
+    /// What goes in a picture: no hands, nothing that came in a pause.
+    static func drawn(_ entries: [ReactionLogEntry]) -> [ReactionLogEntry] {
+        entries.filter { $0.hand == nil && $0.paused != true }
+    }
+
+    /// A Timeline\u{2019}s rows: people\u{2019}s reactions. No hands, no batches of the page\u{2019}s taps.
+    static func listed(_ entries: [ReactionLogEntry]) -> [ReactionLogEntry] {
+        entries.filter { $0.hand == nil && $0.source != page }
+    }
+
+    struct Step: Equatable {
+        /// Milliseconds into the take where the step begins.
+        var startMs: Int
+        var counts: [String: Int]
+    }
+
+    /// How many of each emoji in every `stepMs` of the take, for a graph. Every step up to the last reaction, the empty
+    /// ones too. Hands are not counted, nor what came in a pause.
+    static func counts(_ entries: [ReactionLogEntry], stepMs: Int) -> [Step] {
+        let kept = drawn(entries)
+        guard stepMs > 0, let last = kept.map(\.positionMs).max() else { return [] }
+        var steps = (0...(max(0, last) / stepMs)).map { Step(startMs: $0 * stepMs, counts: [:]) }
+        for entry in kept { steps[max(0, entry.positionMs) / stepMs].counts[entry.glyph, default: 0] += entry.number }
+        return steps
+    }
+
+    /// The graph\u{2019}s step, ms, on this Mac and on the web.
+    static let graphStepMs = 10_000
+
+    /// What the service is sent of a take after an upload (`plans/rooms/briefs/day-28-reactions-graph.md`): counts only,
+    /// no names, a hundred steps to a message. `rev` marks this upload, so it stands for the whole take. None: nothing to send.
+    static func graphBodies(_ entries: [ReactionLogEntry], takeNo: Int, rev: Int64) -> [Data] {
+        let steps = counts(entries, stepMs: graphStepMs).filter { !$0.counts.isEmpty }
+        // The take\u{2019}s start by the wall clock, near enough: the service files the counts with that visit.
+        guard let first = entries.min(by: { $0.time < $1.time }), !steps.isEmpty else { return [] }
+        let began = ms(first.time) - Int64(first.positionMs)
+        return stride(from: 0, to: steps.count, by: 100).enumerated().compactMap { part, from in
+            let slice = steps[from..<min(from + 100, steps.count)]
+            let data: [String: Any] = ["rev": rev, "part": part,
+                                       "steps": slice.map { [$0.startMs / 1000, $0.counts] as [Any] }]
+            return try? JSONSerialization.data(withJSONObject: ["cid": "rg-\(takeNo)-\(part)-\(rev)", "kind": "reactsum",
+                                                                "take_no": takeNo, "at": began, "data": data],
+                                               options: [.sortedKeys])
+        }
+    }
+
+    // MARK: Making the totals agree
+
+    /// One of the service\u{2019}s 10-second totals: `t` is its start, server milliseconds.
+    struct Total: Equatable {
+        var t: Int64
+        var counts: [String: Int]
+    }
+
+    static func ms(_ date: Date) -> Int64 { Int64((date.timeIntervalSince1970 * 1000).rounded()) }
+
+    /// The buckets that touch a take and no earlier one of this room (`used`), so that a tap is never counted for two.
+    static func buckets(_ all: [Total], from: Date, to: Date, used: Set<Int64>) -> [Total] {
+        all.filter { $0.t + bucketMs > ms(from) && $0.t < ms(to) && !used.contains($0.t) }.sorted { $0.t < $1.t }
+    }
+
+    /// The page\u{2019}s taps the live way missed: for each emoji, what the buckets have more than the take\u{2019}s page entries,
+    /// put where the shortfall is largest. Nothing when the take already has as many, so it is never added twice.
+    static func missing(_ entries: [ReactionLogEntry], buckets: [Total]) -> [(t: Int64, glyph: String, count: Int)] {
+        let taps = entries.filter { $0.source == page && $0.hand == nil }
+        var out: [(t: Int64, glyph: String, count: Int)] = []
+        for glyph in Set(buckets.flatMap { $0.counts.keys }).sorted() {
+            var owed = buckets.reduce(0) { $0 + ($1.counts[glyph] ?? 0) }
+                - taps.filter { $0.glyph == glyph }.reduce(0) { $0 + $1.number }
+            guard owed > 0 else { continue }
+            let short = buckets.map { bucket in
+                (t: bucket.t, by: (bucket.counts[glyph] ?? 0) - taps.filter {
+                    $0.glyph == glyph && ms($0.time) >= bucket.t && ms($0.time) < bucket.t + bucketMs
+                }.reduce(0) { $0 + $1.number })
+            }.filter { $0.by > 0 }.sorted { $0.by != $1.by ? $0.by > $1.by : $0.t < $1.t }
+            for place in short where owed > 0 {
+                out.append((place.t, glyph, min(owed, place.by)))
+                owed -= min(owed, place.by)
+            }
+        }
+        return out.sorted { $0.t != $1.t ? $0.t < $1.t : $0.glyph < $1.glyph }
+    }
+
+    // MARK: Leaving this Mac
+
+    /// A room\u{2019}s log as it may go into a share: no names, no hands. Nil for a file with nothing of a room\u{2019}s in it,
+    /// which goes as it is.
+    static func forSharing(_ entries: [ReactionLogEntry]) -> [ReactionLogEntry]? {
+        guard entries.contains(where: { $0.source != nil }) else { return nil }
+        return entries.filter { $0.hand == nil }.map { entry in
+            var kept = entry
+            kept.sender = ""
+            return kept
+        }
+    }
 }
 
 /// The take's reactions, beside its MP4, as the chat is: a crash-safe `.reactions.jsonl`, then a final `.reactions.json`.
@@ -284,7 +397,12 @@ struct TimelineEdits: Codable, Equatable {
     var hiddenChatIDs: Set<String> = []
     var hiddenReactionIDs: Set<String> = []
 
-    var isEmpty: Bool { hiddenChatIDs.isEmpty && hiddenReactionIDs.isEmpty }
+    /// Greenroom Rooms: a take\u{2019}s rising reactions, all or none; nil: as the room\u{2019}s switch stood when it was recorded.
+    var reactionsOn: Bool? = nil
+    /// Greenroom Rooms: which of them, chosen in the editor; nil: as the room had it.
+    var reactionsShown: RoomShownReactions? = nil
+
+    var isEmpty: Bool { hiddenChatIDs.isEmpty && hiddenReactionIDs.isEmpty && reactionsOn == nil && reactionsShown == nil }
     func hidesChat(_ id: String) -> Bool { hiddenChatIDs.contains(id) }
     func hidesReaction(_ id: String) -> Bool { hiddenReactionIDs.contains(id) }
 
@@ -308,7 +426,7 @@ struct TimelineEdits: Codable, Equatable {
         return false
     }
 
-    private enum CodingKeys: String, CodingKey { case version, hiddenChatIDs, hiddenReactionIDs }
+    private enum CodingKeys: String, CodingKey { case version, hiddenChatIDs, hiddenReactionIDs, reactionsOn, reactionsShown }
 
     init() {}
 
@@ -316,6 +434,8 @@ struct TimelineEdits: Codable, Equatable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         hiddenChatIDs = Set(try c.decodeIfPresent([String].self, forKey: .hiddenChatIDs) ?? [])
         hiddenReactionIDs = Set(try c.decodeIfPresent([String].self, forKey: .hiddenReactionIDs) ?? [])
+        reactionsOn = try c.decodeIfPresent(Bool.self, forKey: .reactionsOn)
+        reactionsShown = try c.decodeIfPresent(RoomShownReactions.self, forKey: .reactionsShown)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -323,6 +443,8 @@ struct TimelineEdits: Codable, Equatable {
         try c.encode(1, forKey: .version)
         try c.encode(hiddenChatIDs.sorted(), forKey: .hiddenChatIDs)
         try c.encode(hiddenReactionIDs.sorted(), forKey: .hiddenReactionIDs)
+        try c.encodeIfPresent(reactionsOn, forKey: .reactionsOn)
+        try c.encodeIfPresent(reactionsShown, forKey: .reactionsShown)
     }
 }
 

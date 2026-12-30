@@ -22,7 +22,7 @@ function parseReactions(v) {
 }
 
 // The account and library tables (accounts.md A8). A missing table or column becomes an error libstore.js knows how to absorb.
-const LIB_TABLES = ['DeviceLink', 'LibSession', 'LibAccess', 'WorkDriveLink', 'LibPackage', 'LibVersion', 'ConnectionVault', 'ConnectionToken', 'YouTubeJob', 'LibGrant', 'LibRender', 'CrewPlan', 'CrewInvite', 'LibSectionClip', 'OwnerNudge'];
+const LIB_TABLES = ['DeviceLink', 'LibSession', 'LibAccess', 'WorkDriveLink', 'LibPackage', 'LibVersion', 'ConnectionVault', 'ConnectionToken', 'YouTubeJob', 'LibGrant', 'LibRender', 'CrewPlan', 'CrewInvite', 'LibSectionClip', 'OwnerNudge', 'LibAnyLink', 'RoomCard', 'RoomShare', 'RoomName'];
 const LIB_SAFE = /^[A-Za-z0-9@._+:\-]{0,254}$/;   // ':' is there for a roomless session's key ('l:<key>'): a lookup by it used to throw, so the change feed never reached those rows
 function libError(e) { return isMissing(e) ? Object.assign(new Error(e && e.message ? e.message : 'table missing'), { missingTable: true }) : e; }
 
@@ -58,10 +58,15 @@ function makeStore(t) {
     // Never set (a session from before the setting, or the column not added yet): today's behaviour, everyone sees.
     reaction_set: r.reaction_set || '', reactions_on: col.bool(r.reactions_on, true),
     everyone_sees: col.bool(r.everyone_sees, true),
+    // A room that takes questions before anything records (core.js). Nothing is added for any other session.
+    ...(r.anytime ? { anytime: true, ...(r.anytime === 'off' ? { questionsOff: true } : {}) } : {}),
   });
   const question = (r) => ({
     id: col.rowid(r.ROWID), session_code: r.session_code, text: r.qbody || '', name: r.qname || '',
     votes: num(r.votes), status: r.status, device_id: r.device_id, created: num(r.created_ms), reply: r.reply || '',
+    // A text column, so that no default can mark a question: only 'no' is not kept. Empty is every question from before it, and every
+    // everyday one.
+    ...(r.kept === 'no' ? { kept: false } : {}),
   });
 
   return {
@@ -74,6 +79,28 @@ function makeStore(t) {
       const rows = await t.query(`SELECT * FROM QSession WHERE team_code = '${code}'`);
       return rows.length ? session(rows[0].QSession) : null;
     },
+    // A room's permanent address (guests.js). The id is checked to be 32 hex characters before it gets here.
+    async createGuestRoom(row) { await t.table('GuestRoom').insertRow(row); },
+    async getGuestRoom(id) {
+      const rows = await t.query(`SELECT * FROM GuestRoom WHERE room_id = '${id}'`);
+      const r = rows.length ? rows[0].GuestRoom : null;
+      return r && { id: r.ROWID, host_key_hash: r.host_key_hash, used_ms: Number(r.used_ms || r.created_ms || 0), retired: col.bool(r.retired, false) };
+    },
+    async touchGuestRoom(id, now) {
+      const found = await this.getGuestRoom(id);
+      if (found) await t.table('GuestRoom').updateRow({ ROWID: found.id, used_ms: now });
+    },
+    async retireGuestRoom(id) {
+      const found = await this.getGuestRoom(id);
+      if (found) await t.table('GuestRoom').updateRow({ ROWID: found.id, retired: true });
+    },
+    // For the cleanup job: [{id, room_id}] of rooms retired, or not opened since `before`.
+    async staleGuestRooms(before, max) {
+      const n = Math.max(1, Math.min(200, Number(max) || 0));
+      const rows = await t.query(`SELECT * FROM GuestRoom WHERE retired = true OR used_ms < ${Math.floor(Number(before) || 0)} LIMIT ${n}`);
+      return rows.map((r) => ({ id: r.GuestRoom.ROWID, room_id: r.GuestRoom.room_id }));
+    },
+    async deleteGuestRoom(rowId) { await t.table('GuestRoom').deleteRow(rowId); },
     async endSession(code, now) {
       const s = await this.getSession(code);
       if (s) await t.table('QSession').updateRow({ ROWID: s.id, expires_at: now });
@@ -120,9 +147,33 @@ function makeStore(t) {
       const s = await this.getSession(code);
       if (s) await t.table('QSession').updateRow({ ROWID: s.id, expires_at: expiresAt });
     },
-    async openSession(code, openedMs, expiresAt) {
+    // `anytime`: undefined (every everyday session: the column is not touched), 'on', 'off' (a room's Questions switched off) or '' (none).
+    async openSession(code, openedMs, expiresAt, anytime) {
       const s = await this.getSession(code);
-      if (s) await t.table('QSession').updateRow({ ROWID: s.id, is_open: true, opened_ms: openedMs, expires_at: expiresAt });
+      if (s) await t.table('QSession').updateRow({ ROWID: s.id, is_open: true, opened_ms: openedMs, expires_at: expiresAt, ...(anytime === undefined ? {} : { anytime }) });
+    },
+    // Both columns for questions asked before anything records are there (added by hand: QSession.anytime, Question.kept).
+    async keepsAnytime() {
+      return (await t.scan('QSession', null, { max: 1, select: 'anytime', as: 'QSession.anytime' })) !== null
+        && (await t.scan('Question', null, { max: 1, select: 'kept', as: 'Question.kept' })) !== null;
+    },
+    async setKept(id) {
+      await t.table('Question').updateRow({ ROWID: id, kept: 'yes' });
+    },
+    // The questions of a room that nothing recorded (kept = 'no'), with their votes. Nothing else is touched.
+    async deleteUnkept(code) {
+      const rows = (await t.scan('Question', `session_code = '${code}'`, { select: 'ROWID, kept', as: 'Question.kept', retry: true })) || [];
+      const gone = rows.filter((r) => r.kept === 'no');
+      for (const r of gone) {
+        await t.removeWhere('QVote', `question_id = '${col.rowid(r.ROWID)}'`, { retry: true });
+        await t.remove('Question', r.ROWID, { retry: true });
+      }
+      return gone.length;
+    },
+    // Rooms' sessions that expired after `since`: the sweep that deletes what they did not keep (server-app.js).
+    async listEndedAnytime(since, now) {
+      const rows = (await t.scan('QSession', `expires_at > ${Math.floor(since)} AND expires_at < ${Math.floor(now)}`, { select: 'code, anytime', as: 'QSession.anytime' })) || [];
+      return rows.filter((r) => r.anytime).map((r) => r.code);
     },
     async closeSession(code) {
       const s = await this.getSession(code);
@@ -154,6 +205,7 @@ function makeStore(t) {
       const row = await t.table('Question').insertRow({
         session_code: q.session_code, qbody: q.text, qname: q.name, votes: q.votes,
         status: q.status, device_id: q.device_id, created_ms: q.created,
+        ...(q.kept === undefined ? {} : { kept: q.kept ? 'yes' : 'no' }),
       });
       return col.rowid(row.ROWID);
     },
@@ -270,6 +322,12 @@ function makeStore(t) {
     async listSessionState(key) {
       const rows = (await t.scan('SessionState', `code = '${key}'`, { max: 100, retry: true })) || [];
       return rows.map((x) => ({ key: x.skey, value: LR.parseJson(x.value), seq: num(x.seq), updated: num(x.updated) }));
+    },
+    // A room's private messages written up to `until`: every version, five at a time. The rest of its ledger stays.
+    async deleteSessionMessages(key, until) {
+      const rows = ((await t.scan('SessionEvent', `code = '${key}' AND kind = 'message'`, { max: 100000, retry: true })) || []).filter((x) => num(x.at) <= until);
+      for (let i = 0; i < rows.length; i += 5) await Promise.all(rows.slice(i, i + 5).map((x) => t.remove('SessionEvent', col.rowid(x.ROWID), { retry: true })));
+      return rows.length;
     },
     async deleteSessionLedger(key) {
       for (const table of ['SessionEvent', 'SessionState']) await t.removeWhere(table, `code = '${key}'`, { retry: true });

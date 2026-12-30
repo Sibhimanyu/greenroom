@@ -139,6 +139,17 @@ enum TakeFolder {
         updateEdit(for: take) { $0.removals = removals }
     }
 
+    /// Everything written in a folder so far, in bytes.
+    static func bytes(in folder: URL, fileManager fm: FileManager = .default) -> Int64 {
+        guard let walker = fm.enumerator(at: folder, includingPropertiesForKeys: [.fileSizeKey, .isRegularFileKey]) else { return 0 }
+        var total: Int64 = 0
+        for case let url as URL in walker {
+            guard let v = try? url.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey]), v.isRegularFile == true else { continue }
+            total += Int64(v.fileSize ?? 0)
+        }
+        return total
+    }
+
     // MARK: Removing
 
     /// What the take owns on disk right now, apart from its MP4 (for Trash).

@@ -58,7 +58,11 @@ enum VersionRender {
     /// A player item showing the version: the export's composition with the export's drawing. Throws the reason it cannot be
     /// shown (the same one Export gives).
     static func playerItem(take: URL, edit: TakeEditDocument) async throws -> AVPlayerItem {
-        let recipe = try await recipe(take: take, edit: edit)
+        try await playerItem(recipe: try await recipe(take: take, edit: edit))
+    }
+
+    /// The same for a recipe that is already built (rooms changes its picture first).
+    static func playerItem(recipe: ExportRecipe) async throws -> AVPlayerItem {
         let built = try await EditComposition.build(
             urls: recipe.segmentURLs, pieces: recipe.pieces, speed: recipe.speedRanges, voices: recipe.voiceURLs,
             voicesBesideRecordingSound: recipe.voicesBesideRecordingSound, program: recipe.program)
@@ -72,7 +76,7 @@ enum VersionRender {
         item.audioMix = audio
 
         let overlays = FinishedVideo.overlays(forEditOf: recipe.segmentURLs, pieces: recipe.pieces, speed: recipe.speedRanges,
-                                              removals: recipe.removals)
+                                              removals: recipe.removals, joined: recipe.joinedRemovals)
         if let tracks = built.programTracks {
             item.videoComposition = FinishedVideo.composedEdit(
                 for: built, composer: TakeComposer(source: tracks.source, arrangement: recipe.arrangement),

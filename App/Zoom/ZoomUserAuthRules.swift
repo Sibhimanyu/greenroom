@@ -172,7 +172,9 @@ enum ZoomDeepLink {
     /// greenroom://zoom/callback (the website page's hand-off) and
     /// greenroom://zoom/connect (the Direct Landing page's button).
     static func route(_ url: URL) -> Route {
-        guard url.scheme?.lowercased() == "greenroom", url.host?.lowercased() == "zoom" else { return .unknown }
+        // Two addresses: macOS delivers this app's own, and the sign-in window catches the website's.
+        guard let scheme = url.scheme?.lowercased(), [AppIdentity.linkScheme, AppIdentity.webCallbackScheme].contains(scheme),
+              url.host?.lowercased() == "zoom" else { return .unknown }
         switch url.path {
         case "/callback": return .callback
         case "/connect": return .connect

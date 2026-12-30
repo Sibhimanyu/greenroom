@@ -77,7 +77,7 @@ enum RoomScreen {
     private static var observer: NSObjectProtocol?
     private static var occlusionObserver: NSObjectProtocol?
     private static var healthTimer: Timer?
-    private static let healthLog = Logger(subsystem: "com.sibhimanyu.greenroom", category: "RoomScreen")
+    private static let healthLog = Logger(subsystem: AppIdentity.bundleID, category: "RoomScreen")
 
     /// The program while a session runs; set when it is made and cleared when it is let go (the one lifecycle
     /// the Projector follows: it never reads settling inputs).
@@ -85,6 +85,23 @@ enum RoomScreen {
     private static var renderer: ProjectorRenderer?
 
     static var isOpen: Bool { window != nil }
+    /// A room is open and places the window itself: the watcher below never moves it.
+    static var placedByRoom = false {
+        didSet {
+            guard placedByRoom else { return }
+            if let observer { NotificationCenter.default.removeObserver(observer) }
+            observer = nil
+        }
+    }
+    /// What shows around the picture on a screen that is not 16 by 9, in a room: the page's own colour.
+    static func setEdge(_ color: CGColor) {
+        guard placedByRoom, let view = window?.contentView as? RoomScreenView else { return }
+        view.layer?.backgroundColor = color
+        view.displayLayer.backgroundColor = color
+    }
+    /// Where the window really is.
+    static var screen: NSScreen? { window?.screen }
+    static var isFullScreen: Bool { window?.styleMask.contains(.fullScreen) ?? false }
     /// S27 (E2): the audience screen is gone and the Projector waits for one. The window is closed (never moved onto the main
     /// screen); `roomScreenID` keeps the display it was on, so it goes back there, else to the first one that is not the main screen.
     private static var waitingForDisplay = false
@@ -199,19 +216,15 @@ enum RoomScreen {
     private static func makeWindow() -> NSWindow {
         // Titled so it is a real window: native full screen, drag, resize, ⌃⌘F. Not closable: the
         // layout opens and closes it with the meeting.
-        let panel = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 640, height: 360),
-                             styleMask: [.titled, .miniaturizable, .resizable, .fullSizeContentView],
-                             backing: .buffered, defer: false)
+        let panel = RoomsWindows.window(.audience, contentRect: NSRect(x: 0, y: 0, width: 640, height: 360),
+                                        styleMask: [.titled, .miniaturizable, .resizable, .fullSizeContentView])
         panel.title = RoomScreenRules.title
         panel.titleVisibility = .hidden
         panel.titlebarAppearsTransparent = true
         panel.isMovableByWindowBackground = true
-        panel.level = .normal
         panel.isOpaque = true
         panel.backgroundColor = .black
         panel.hidesOnDeactivate = false
-        panel.isReleasedWhenClosed = false
-        panel.collectionBehavior = [.fullScreenPrimary, .managed]
         let watch = RoomWindowWatcher()
         panel.delegate = watch
         watcher = watch
@@ -256,7 +269,7 @@ enum RoomScreen {
     /// The audience screen going away closes the window and the Projector waits for a display (S27, E2); one coming back puts it
     /// on the same display, else the first that is not the main screen. The presenter's share is never touched by either.
     private static func watchDisplays() {
-        guard observer == nil else { return }
+        guard observer == nil, !placedByRoom else { return }
         observer = NotificationCenter.default.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { _ in
             MainActor.assumeIsolated { displaysChanged() }

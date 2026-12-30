@@ -938,7 +938,7 @@
     if (!id || !/^m?[0-9]{1,24}$/.test(id)) { c.append(Sh.empty("link", "That session link is not complete", "Open the session from your list.", el("a", { class: "btn primary", href: "/app/sessions/" }, "Go to Sessions"))); return; }
     c.append(el("div", { class: "skeleton", role: "status", "aria-label": "Loading" }));
     const r = await S.api("/api/library/sessions/" + encodeURIComponent(id));
-    if (r.status === 401) { location.replace(S.signinUrl("/app/session/?id=" + encodeURIComponent(id))); return; }
+    if (r.status === 401) { location.replace(S.signinUrl("/app/session/?id=" + encodeURIComponent(id) + (/[?&]room=1(&|$)/.test(location.search) ? "&room=1" : ""))); return; }
     if (r.status === 404) { c.replaceChildren(Sh.empty("people", "That session isn’t shared with this account", "Ask the host to share it with " + (ctx.me.email || "your email address") + ", or sign in with the address they used.", el("a", { class: "btn primary", href: "/app/sessions/" }, "Go to Sessions"))); return; }
     if (r.status !== 200) { c.replaceChildren(Sh.empty("clock", "Couldn’t load the session", "Check your connection and reload.", el("button", { class: "btn", type: "button", id: "again" }, "Reload"))); document.getElementById("again").addEventListener("click", () => location.reload()); return; }
     full = r.body; take = R.pickTake(full, new URLSearchParams(location.search).get("take")); applyTake();

@@ -109,6 +109,8 @@ enum CrashRecovery {
         var files: [VoiceFileFact] = []
         for name in names { files.append(VoiceFileFact(file: name, seconds: await readableSeconds(folder.appendingPathComponent(name)))) }
         let entries = VoiceRecovery.entries(files: files, existing: [], live: VoiceStore.loadLive(in: folder))
-        if !entries.isEmpty, VoiceStore.save(entries, in: folder) { VoiceStore.removeLive(in: folder) }
+        // A room take nobody joined lists nothing: the empty list says it is handled, or every launch redoes it.
+        let nobodyJoined = VoiceStore.loadLive(in: folder).contains { $0.ifJoined == true }
+        if !entries.isEmpty || nobodyJoined, VoiceStore.save(entries, in: folder) { VoiceStore.removeLive(in: folder) }
     }
 }

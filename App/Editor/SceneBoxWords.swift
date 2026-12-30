@@ -50,6 +50,13 @@ enum SceneBoxWords {
         return out
     }
 
+    /// The same, and a room take\u{2019}s second camera by its own name (the last it had).
+    static func names(people: [TakeMeetingTrack], presence: MeetingPresence, timeline: ProgramLayoutTimeline) -> [UInt32: String] {
+        var out = names(people: people, presence: presence)
+        if let second = timeline.entries.compactMap({ $0.layout?.secondName }).last { out[RoomSecondTile.id] = second }
+        return out
+    }
+
     static func name(_ who: String, names: [UInt32: String]) -> String {
         if who == SceneWho.you { return you }
         return SceneWho.id(who).flatMap { names[$0] } ?? "A participant"

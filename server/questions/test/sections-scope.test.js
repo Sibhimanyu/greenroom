@@ -51,7 +51,7 @@ test('read path: whole viewers, the owner and the editor see every section; only
   const ed = await w.call(ED, 'GET', w.base); assert.equal(ed.body.sections[1].assignee.email, 'ben@x.org');
   const eva = await w.call(EVA, 'GET', w.base);
   assert.deepEqual(all(eva.body), [A, B]); assert.equal(eva.body.sections[1].assignee, undefined);
-  assert.equal(eva.body.notes.length, 2); assert.equal(eva.body.session.youtubeId, 'abcdefghijk');
+  assert.equal(eva.body.notes.length, 0, 'feedback is for the owner and the people who can edit'); assert.equal(ed.body.notes.length, 2); assert.equal(eva.body.session.youtubeId, 'abcdefghijk');
   assert.equal(eva.body.session.scoped, undefined);
 });
 test('read path: the list marks a scoped row, counts within scope and blanks the YouTube id in part mode', async () => {

@@ -26,6 +26,21 @@ enum CoHostRules {
     /// The server refuses a snapshot over 64 KB; this leaves room for the envelope.
     static let stateMaxBytes = 60 * 1024
     static let maxQuestions = 100
+    /// Newest first. In a room, when there are too many, those still open stay and the oldest dealt-with ones go.
+    static func questionsToSend(_ all: [AudienceQuestion], openFirst: Bool) -> [AudienceQuestion] {
+        let sorted = all.sorted { $0.created > $1.created }
+        guard openFirst, sorted.count > maxQuestions else { return Array(sorted.prefix(maxQuestions)) }
+        let isOpen = { (q: AudienceQuestion) in q.status != .answered && q.status != .hidden }
+        return (sorted.filter(isOpen) + sorted.filter { !isOpen($0) }).prefix(maxQuestions).sorted { $0.created > $1.created }
+    }
+
+    /// Who the web page says added a room team's own question; nil for the audience's.
+    static func addedOnWeb(_ q: AudienceQuestion, hostName: String?) -> Question.Added? {
+        guard let by = RoomTeamQuestionRules.addedBy(q) else { return nil }
+        let host = by == RoomTeamQuestionRules.you
+        return .init(id: host ? "host" : q.addedByID, name: host ? (hostName ?? "the host") : by, asker: q.name)
+    }
+
     static let maxThumbs = 48
     /// A change is published this long after it settles (the server accepts one a 50 ms).
     static let publishDelay: TimeInterval = 0.15
@@ -117,6 +132,12 @@ enum CoHostRules {
         var role: String = CoHostRules.roleOperator
         /// L11: the session owner's own console from the web (the same person as the host). An operator the 2-operator cap does not count.
         var isOwner = false
+        /// Came by the room\u{2019}s helper code: live control only, gone when the room leaves the web.
+        var isDoor = false
+        /// Their page can take a picture or video.
+        var takesFiles = false
+        /// Greenroom Rooms: their page is on their screen; nil from a page or service that does not say.
+        var inView: Bool? = nil
     }
 
     /// A co-host waiting at the door.
@@ -131,6 +152,7 @@ enum CoHostRules {
         var people: [Person] = []
         var requests: [Request] = []
         var watching = 0
+        var pictures: Set<String>? = nil
     }
 
     private static func int(_ any: Any?) -> Int? {
@@ -156,7 +178,8 @@ enum CoHostRules {
         return Person(id: id, name: name, kind: kind, label: (o["label"] as? String) ?? "\(name) \u{00B7} \(kind)",
                       connected: (o["connected"] as? Bool) ?? false,
                       role: (o["role"] as? String) == roleModerator ? roleModerator : roleOperator,
-                      isOwner: (o["owner"] as? Bool) == true)
+                      isOwner: (o["owner"] as? Bool) == true, isDoor: (o["door"] as? Bool) == true,
+                      takesFiles: (o["files"] as? Bool) == true, inView: o["inView"] as? Bool)
     }
 
     private static func request(_ any: Any?) -> Request? {
@@ -168,11 +191,22 @@ enum CoHostRules {
     }
 
     /// `GET /<code>/cohosts`.
+    /// Greenroom Rooms: co-host id to the address they signed in with, read apart from the listing, which keeps
+    /// none. The service tells the host alone. Only the room\u{2019}s pictures read it; never saved or drawn.
+    static func decodeAddresses(_ data: Data) -> [String: String] {
+        let o = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+        var out: [String: String] = [:]
+        for case let person as [String: Any] in o?["cohosts"] as? [Any] ?? [] {
+            if let id = person["id"] as? String, let email = text(person["email"], max: 200) { out[id] = email }
+        }
+        return out
+    }
+
     static func decodeListing(_ data: Data) -> Listing? {
         guard let o = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return nil }
         let people = ((o["cohosts"] as? [Any]) ?? []).compactMap(person)
         let requests = ((o["knocks"] as? [Any]) ?? []).compactMap(request)
-        return Listing(people: people, requests: requests, watching: int(o["watching"]) ?? 0)
+        return Listing(people: people, requests: requests, watching: int(o["watching"]) ?? 0, pictures: askedPictures(o["pictures"]))
     }
 
     /// The list after a `knock` or `knock-gone`: oldest first, a repeat changes nothing, at most five.
@@ -199,6 +233,8 @@ enum CoHostRules {
             case record
             /// A bucket of audience reactions closed (K9.4): the Mac pulls `reactions?after=`.
             case reactions
+            /// Taps on the questions page since the last one of these (day 28), at most one a second.
+            case taps([String: Int])
             /// The crew changed the five reactions or the switch (K9.4).
             case reactionSet(ReactionsRules.ChosenSet)
             /// Who put the question and the join card on the room screen, and the last things anyone did (a nudge: seq 0).
@@ -214,6 +250,8 @@ enum CoHostRules {
         /// `{type:"title", data:{title, by}}`: an operator renamed the session. The payload is `.other` so older switches keep
         /// compiling; `CrewLink.handleTitle` reads this.
         var title: TitleChange? = nil
+        /// `watching` of a Rooms room: which pictures somebody is looking at. Nil from an older service.
+        var pictures: Set<String>? = nil
     }
 
     struct TitleChange: Equatable {
@@ -249,12 +287,28 @@ enum CoHostRules {
         var fromName: String
         var type: String
         var decoded: Decoded
+        /// Which take a page\u{2019}s Stop is for (an older page says none).
+        var take: Int? = nil
+        /// Who sent it, and whether they are the person whose room it is.
+        var fromID = "", fromOwner = false
+        /// A Rooms room\u{2019}s own control; only an open room runs it, anywhere else the action stays unknown.
+        var room: RoomCommand? = nil
     }
 
     /// `{seq,type,data,at}`: the stream's `data:` line and each entry of the polling answer.
     static func decodeHostEvent(_ data: Data, fallbackSeq: Int? = nil) -> HostEvent? {
         guard let o = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return nil }
         return hostEvent(o, fallbackSeq: fallbackSeq)
+    }
+
+    /// `{recent:{emoji:n}}`: what does not read is left out.
+    private static func taps(_ d: [String: Any]) -> [String: Int] {
+        var out: [String: Int] = [:]
+        for (emoji, n) in (d["recent"] as? [String: Any]) ?? [:] {
+            guard out.count < 8, !emoji.isEmpty, emoji.utf16.count <= 8, let count = int(n), count > 0 else { continue }
+            out[emoji] = min(count, 100_000)
+        }
+        return out
     }
 
     private static func hostEvent(_ o: [String: Any], fallbackSeq: Int?) -> HostEvent? {
@@ -269,6 +323,7 @@ enum CoHostRules {
         case "watching": payload = .watching(max(0, int(d["count"]) ?? 0))
         case "record": payload = .record
         case "reactions": payload = .reactions
+        case "taps": payload = .taps(taps(d))
         case "invites": payload = .invites
         case "slot": payload = .slot(CoHostConcurrency.decodeSlot(d))
         case "reactionSet": payload = ReactionsRules.decodeSet(d).map { .reactionSet($0) } ?? .other
@@ -279,7 +334,9 @@ enum CoHostRules {
             var args = d
             for k in ["id", "rev", "type", "from", "at"] { args.removeValue(forKey: k) }
             payload = .action(Incoming(id: id, seq: seq, rev: int(d["rev"]) ?? 0, at: int64(d["at"]) ?? at, fromName: name, type: kind,
-                                       decoded: decode(type: kind, args: args)))
+                                       decoded: decode(type: kind, args: args), take: kind == "stopRecording" ? wholeNumber(args["take"]) : nil,
+                                       fromID: (from["id"] as? String) ?? "", fromOwner: flag(from["owner"]) == true,
+                                       room: RoomCommand.decode(type: kind, args: args)))
         case "title":
             payload = .other
             guard let raw = d["title"] as? String, let title = renamedTitle(raw) else { break }
@@ -288,7 +345,28 @@ enum CoHostRules {
             return HostEvent(seq: seq, at: at, payload: .other, title: TitleChange(title: title, by: name, byHost: who?["id"] as? String == "host"))
         default: payload = .other
         }
-        return HostEvent(seq: seq, at: at, payload: payload)
+        return HostEvent(seq: seq, at: at, payload: payload, pictures: type == "watching" ? askedPictures(d["pictures"]) : nil)
+    }
+
+    // MARK: The pictures a Rooms room\u{2019}s operator can look at
+
+    /// What the recording has, or would have. Never the host\u{2019}s own view.
+    static let recordingPicture = "recording"
+    /// What this Mac\u{2019}s audience screen has on it, the join card and the question included.
+    static let audiencePicture = "audience"
+
+    /// What a room offers: the audience screen only while this Mac draws it (never a presenter\u{2019}s laptop\u{2019}s).
+    static func previews(audienceDrawnHere: Bool) -> [String] {
+        audienceDrawnHere ? [recordingPicture, audiencePicture] : [recordingPicture]
+    }
+
+    /// What the service says is looked at; nil when it says nothing.
+    static func askedPictures(_ any: Any?) -> Set<String>? { (any as? [Any]).map { Set($0.compactMap { $0 as? String }) } }
+
+    /// The pictures to send now. `asked` nil (an older service): the recording\u{2019}s. Empty: nobody looks, so none.
+    static func picturesToSend(asked: Set<String>?, audienceDrawnHere: Bool) -> [String] {
+        guard let asked else { return [recordingPicture] }
+        return previews(audienceDrawnHere: audienceDrawnHere).filter(asked.contains)
     }
 
     /// `GET /<code>/host/actions`: `{events:[...], last}`.
@@ -481,7 +559,7 @@ enum CoHostRules {
         case "setMacSound": return some(flag(args["on"]).map { .setMacSound($0) })
         case "clip":
             // Only the lengths the Mac offers: anything else is refused here, as the server refuses it too.
-            guard let minutes = wholeNumber(args["minutes"]), ClipRules.isAllowed(minutes: minutes) else { return .refused(badArgumentsError) }
+            guard let minutes = wholeNumber(args["minutes"]), ClipRules.roomLengths.contains(minutes) else { return .refused(badArgumentsError) }
             return .command(.clip(minutes))
         case "toggleProjector": return .command(.toggleProjector)
         case "pickSlide": return some(ident(args, "slideId").map { .pickSlide($0) })
@@ -511,7 +589,10 @@ enum CoHostRules {
             let cards = s.slideCards.filter(\.isPresenter)
             let there = slot.flatMap { n in cards.count >= 2 ? cards.contains { $0.id == HotSwitchRules.role(slot: n) } : nil } ?? s.presenter.connected
             return there ? nil : "There is no presenter to remove."
-        case .clip: return s.clip.available ? nil : (s.clip.reason ?? ClipRules.bufferOffReason)
+        case .clip(let minutes):
+            // 3 and 4 minutes are a room's alone.
+            if s.room != true, !ClipRules.isAllowed(minutes: minutes) { return badArgumentsError }
+            return s.clip.available ? nil : (s.clip.reason ?? ClipRules.bufferOffReason)
         case .goToSlide(let to):
             guard let slide = s.presenter.slide else { return "There are no slides to move through." }
             return (0..<slide.count).contains(to) ? nil : "That slide does not exist."
@@ -570,7 +651,7 @@ enum CoHostRules {
 
     // MARK: The loop's watchdog and its log (K6.4)
 
-    /// The host stream's keep-alive comes every 20 s: no event, no byte and no phase change for this long means the loop is stuck
+    /// The host stream's keep-alive comes every 5 s: no event, no byte and no phase change for this long means the loop is stuck
     /// (a half-open connection that never delivers an error), so it is cancelled and started again.
     static let watchdogLimit: TimeInterval = 45
     static let watchdogTick: TimeInterval = 5
@@ -829,6 +910,10 @@ enum CoHostRules {
         var answeredTake: Double?
         /// Since when the question on screen has been up (ms).
         var shownAt: Int64?
+        /// A room team's own question: who added it (`id` "host" or the helper's), and the name typed for it. `name` above
+        /// stays as older pages read it.
+        struct Added: Codable, Equatable { var id: String; var name: String; var asker: String }
+        var added: Added?
     }
     struct Camera: Codable, Equatable { var id: String; var name: String; var symbol: String; var on: Bool; var detail: String }
     struct Microphone: Codable, Equatable { var id: String; var name: String }
@@ -882,6 +967,19 @@ enum CoHostRules {
         var notesSaved: Int
         var noteStamp: String
         var clip: Clip
+        /// Only from a room whose service takes questions before anything records; absent from every other snapshot.
+        var questionsAnytime: Bool? = nil
+        var questionsOff: Bool? = nil
+        /// Only from a Rooms room, with whether a laptop\u{2019}s screen is the shared one.
+        var room: Bool? = nil
+        var roomShown: Bool? = nil
+        /// The Mac keeps a microphone picked on the web to the room, so the page may offer the choice.
+        var roomMicSafe: Bool? = nil
+        /// Only from a room: whether the join card would show anything now (an audience screen is up and there is a code).
+        var joinCardCan: Bool? = nil
+        var joinCardBy: String? = nil
+        /// A room\u{2019}s web controls, written beside the rest; nil everywhere else.
+        var web: WebRoom? = nil
 
         /// Whether two snapshots show the same thing (the Mac's clock reading is not a change).
         func sameAs(_ other: Snapshot) -> Bool {
@@ -913,6 +1011,14 @@ enum CoHostRules {
             try c.encode(projector, forKey: .projector)
             try c.encode(notesSaved, forKey: .notesSaved); try c.encode(noteStamp, forKey: .noteStamp)
             try c.encode(clip, forKey: .clip)
+            try c.encodeIfPresent(questionsAnytime, forKey: .questionsAnytime)
+            try c.encodeIfPresent(questionsOff, forKey: .questionsOff)
+            try c.encodeIfPresent(room, forKey: .room)
+            try c.encodeIfPresent(roomShown, forKey: .roomShown)
+            try c.encodeIfPresent(roomMicSafe, forKey: .roomMicSafe)
+            try c.encodeIfPresent(joinCardCan, forKey: .joinCardCan)
+            try c.encodeIfPresent(joinCardBy, forKey: .joinCardBy)
+            try web?.encode(to: e)
         }
     }
 
@@ -949,6 +1055,30 @@ enum CoHostRules {
         var notesSaved = 0
         var noteStamp = "0:00"
         var clip = ClipRules.Availability.ready
+        var questionsAnytime: Bool?
+        var questionsOff: Bool?
+        var web: WebRoom?
+        /// A Greenroom Rooms room (`inRoom`). The two below say whether the laptop\u{2019}s screen is shared, and in the take.
+        var room = false, roomShown = false, roomInTake = false
+        var joinCardCan = false
+        var joinCardBy: String?
+    }
+
+    /// A run that has shown helpers a room says nothing more once the room is gone: the next thing they hear is that
+    /// it ended, never an everyday session in its place.
+    static func holdsBack(_ input: Input, roomTold: Bool) -> Bool { roomTold && !input.room }
+
+    /// A room\u{2019}s helper is offered only what does something in a room: a room draws its own picture (no layouts), has no
+    /// slides of its own, and one camera. `shown`: a laptop\u{2019}s screen is the shared screen. `inTake`: it is being recorded.
+    static func inRoom(_ i: Input, shown: Bool, inTake: Bool) -> Input {
+        var out = i
+        out.room = true
+        out.roomShown = shown
+        out.roomInTake = inTake
+        out.layoutCards = []
+        out.slideCards = i.slideCards.filter(\.isPresenter).map { var card = $0; card.onAir = card.onAir && shown; return card }
+        if let using = i.cameras.first(where: \.on) { out.cameras = [using] }
+        return out
     }
 
     struct EndAskInput {
@@ -983,7 +1113,7 @@ enum CoHostRules {
         let presenter = Presenter(
             phase: phaseName, text: who.text, tone: who.tone == .live ? "live" : "quiet", code: i.code, slide: slide,
             prevTarget: StageConsoleRules.slideTarget(i.phase, delta: -1), nextTarget: StageConsoleRules.slideTarget(i.phase, delta: 1),
-            knock: i.knock.map { KnockRef(id: $0.id, label: $0.label, browser: StageKnockRules.browserLine(label: $0.label, browser: $0.browser) ?? "") }, inRecording: i.presentation.isSource, tile: i.presentation.detail,
+            knock: i.knock.map { KnockRef(id: $0.id, label: $0.label, browser: StageKnockRules.browserLine(label: $0.label, browser: $0.browser) ?? "") }, inRecording: i.room ? i.roomInTake : i.presentation.isSource, tile: i.presentation.detail,
             connected: i.presenterConnected, stats: i.presenterStats)
 
         let layouts = i.layoutCards.map { card -> LayoutCard in
@@ -1002,10 +1132,11 @@ enum CoHostRules {
                              name: card.isPresenter ? card.person : nil, slot: card.slot)
         }
         // Newest first, at most 100: a long list must still fit one snapshot.
-        let questions = i.questions.sorted { $0.created > $1.created }.prefix(maxQuestions).map {
+        let questions = questionsToSend(i.questions, openFirst: RoomsSurface.isOn).map {
             Question(id: $0.id, text: $0.text, name: QuestionsRules.listName($0), votes: $0.votes, status: $0.status.rawValue, created: $0.created, reply: $0.reply,
                      answeredAt: i.moments.answered[$0.id].map { ms($0.at) }, answeredTake: i.moments.answered[$0.id]?.take,
-                     shownAt: i.moments.shownSince[$0.id].map(ms))
+                     shownAt: i.moments.shownSince[$0.id].map(ms),
+                     added: RoomsSurface.isOn ? addedOnWeb($0, hostName: i.hostName) : nil)
         }
         let ask = i.endAsk.map {
             EndAsk(kind: $0.stopsRecording ? "stopRecording" : "endSession", title: $0.title, keep: $0.keep, confirm: $0.confirm,
@@ -1025,7 +1156,12 @@ enum CoHostRules {
             macSound: i.macSound, recordsMacSound: i.recordsMacSound, phoneMic: i.phoneMic,
             projector: Projector(title: i.projector.title, compactTitle: i.projector.compactTitle, lit: i.projector.lit,
                                  enabled: i.projector.enabled, help: i.projector.help),
-            notesSaved: i.notesSaved, noteStamp: i.noteStamp, clip: Clip(available: i.clip.available, reason: i.clip.reason))
+            notesSaved: i.notesSaved, noteStamp: i.noteStamp, clip: Clip(available: i.clip.available, reason: i.clip.reason),
+            questionsAnytime: i.questionsAnytime, questionsOff: i.questionsOff,
+            room: i.room ? true : nil, roomShown: i.room ? i.roomShown : nil, roomMicSafe: i.room ? true : nil,
+            joinCardCan: i.room ? i.joinCardCan : nil,
+            joinCardBy: i.room && i.joinCardCan ? i.joinCardBy : nil,
+            web: i.room ? i.web : nil)
     }
 
     /// The JSON body of `POST /state` for a snapshot, under the server's 64 KB: the oldest questions go first when it is long.
@@ -1034,15 +1170,24 @@ enum CoHostRules {
         let encoder = JSONEncoder()
         while true {
             guard let state = try? encoder.encode(s) else { return nil }
-            if state.count <= stateMaxBytes || s.questions.isEmpty {
+            let chat = s.web?.chat?.count ?? 0
+            let drawn = s.web.map { $0 != $0.withoutDrawings } ?? false
+            if state.count <= stateMaxBytes || (s.questions.isEmpty && chat == 0 && !drawn) {
                 var body = Data("{\"rev\":\(rev),\"state\":".utf8)
                 body.append(state)
                 body.append(Data("}".utf8))
                 return state.count <= stateMaxBytes ? body : nil
             }
-            s.questions.removeLast(max(1, s.questions.count / 4))
+            // A room\u{2019}s oldest chat goes before any question, and the drawings only once both are short.
+            if chat > keptChat { s.web?.chat?.removeFirst(max(1, chat / 4)) }
+            else if drawn && s.questions.count > keptQuestions { s.questions.removeLast(max(1, s.questions.count / 4)) }
+            else if drawn { s.web = s.web?.withoutDrawings }
+            else if chat > 0 { s.web?.chat?.removeFirst(max(1, chat / 4)) }
+            else { s.questions.removeLast(max(1, s.questions.count / 4)) }
         }
     }
+
+    static let keptChat = 10, keptQuestions = 30
 
     // MARK: Levels (C3.2: 4 a second, only while someone watches)
 
@@ -1090,6 +1235,8 @@ enum CoHostRules {
     static func ownerControlAllowed(stored: Bool?) -> Bool { stored ?? true }
     /// The list once the Mac switched remote control off: every web console of the owner is gone (the service removes them too).
     static func withoutOwner(_ people: [Person]) -> [Person] { people.filter { !$0.isOwner } }
+    /// Who came with a room\u{2019}s helper code.
+    static func withoutDoor(_ people: [Person]) -> [Person] { people.filter { !$0.isDoor } }
 
     static let sectionTitle = "Crew"
     static let startingText = "Getting ready\u{2026}"
@@ -1115,5 +1262,325 @@ enum CoHostRules {
     static func problemText(status: Int, data: Data) -> String {
         if status == 409 || status == 429, let words = errorText(data), !words.isEmpty { return words }
         return didNotGoThrough
+    }
+}
+
+// MARK: - A room's controls from the web (plans/rooms/reports/d26-web-controls.md)
+
+extension CoHostRules {
+
+    /// The snapshot fields only a Rooms room sends. A field and its `can` word are there only while the thing can
+    /// be done. What fills it, and what a press does, is `RoomWebControls`.
+    struct WebRoom: Codable, Equatable {
+        struct Waiting: Codable, Equatable { var id: String; var name: String; var waiting: Bool? = nil }
+        struct Person: Codable, Equatable {
+            var id: String
+            var name: String
+            /// "operator", "moderator" or "".
+            var role = ""
+            var you: Bool? = nil
+            var micOn = false
+            var remove: Bool? = nil
+            var away: Bool? = nil
+            /// "mute" or "ask" (to unmute), "stop" or "ask" (to turn on their camera). An operator\u{2019}s: the service
+            /// takes them out of a moderator\u{2019}s.
+            var sound: String? = nil
+            var video: String? = nil
+            /// "team" (`RoomPerson.tier`); absent: a participant.
+            var tier: String? = nil
+            /// "camera": your second camera\u{2019}s row. "phone": a paired phone that is not it.
+            var device: String? = nil
+            /// The second camera can be stopped from here. An operator\u{2019}s: the service takes it out of a moderator\u{2019}s.
+            var stop: Bool? = nil
+            /// Day 28: their emoji while it is up; their place among the raised hands; it can be lowered from here.
+            var reaction: String? = nil
+            var hand: Int? = nil
+            var lowerHand: Bool? = nil
+        }
+        struct Crowd: Codable, Equatable { var emoji: String; var count: Int }
+        struct Share: Codable, Equatable { var id: String; var name: String; var on: Bool }
+        /// A rectangle of a small drawing, in parts of it. `k`: screen, you, person, chat, questions, auto, picture.
+        struct Tile: Codable, Equatable { var x, y, w, h: Double; var k: String; var r: String? = nil }
+        /// `group`: "main" the Recording panel\u{2019}s own tiles, "more" what one of them opens.
+        struct Layout: Codable, Equatable { var id: String; var title: String; var group: String? = nil; var tiles: [Tile]? = nil }
+        struct Shown: Codable, Equatable { var kind: String; var layout: String? = nil; var title: String; var tiles: [Tile] }
+        /// One display, or a presenter\u{2019}s laptop (`at`). `choices`: ids in `displayChoices`, which holds each once.
+        struct Display: Codable, Equatable { var id: String; var name: String; var at: String; var show: Shown; var choices: [String] }
+        struct Choice: Codable, Equatable { var id: String; var title: String; var kind: String; var tiles: [Tile] }
+        /// Something Share can start now. `kind`: screen, window (an app, by its name alone), whiteboard, laptop.
+        struct Shareable: Codable, Equatable { var id: String; var name: String; var kind: String; var on: Bool }
+        struct Countdown: Codable, Equatable { var seconds: Int; var choices: [Int] }
+        struct Named: Codable, Equatable { var id: String; var name: String; var on: Bool }
+        struct Part: Codable, Equatable { var id: String; var title: String; var on: Bool }
+        struct Audience: Codable, Equatable { var on: Bool; var parts: [Part] }
+        /// A line written to everyone. Nothing private ever becomes one of these.
+        /// A picture or video a line carries, held by the service.
+        struct FileRef: Codable, Equatable { var id: String; var kind: String; var name: String; var bytes: Int; var w: Int? = nil; var h: Int? = nil; var s: Double? = nil }
+        struct Line: Codable, Equatable { var id: String; var name: String; var text: String; var at: Int64; var mine: Bool; var file: FileRef? = nil }
+        struct Close: Codable, Equatable { var token: String; var title: String; var text: String; var button: String }
+        /// The card waiting for an answer on the Mac. `record`: recording waits for it.
+        struct Ask: Codable, Equatable {
+            struct Button: Codable, Equatable { var id: String; var title: String; var main: Bool? = nil }
+            var id: String
+            var title: String
+            var what: String
+            var note: String? = nil
+            var record = false
+            var buttons: [Button]
+        }
+        /// What became of the recording that just stopped.
+        struct Saved: Codable, Equatable { var id: String; var seconds: Int; var failed: Bool? = nil }
+
+        var can: [String] = []
+        var micOn: Bool? = nil
+        var door: [Waiting]? = nil
+        /// The Mac lets guests in by itself.
+        var straightIn: Bool? = nil
+        /// The questions page\u{2019}s emoji now up (day 28).
+        var crowd: [Crowd]? = nil
+        /// The two "Reactions" switches, while the Mac offers them.
+        var audienceReactions: Bool? = nil
+        var recordingReactions: Bool? = nil
+        /// Which of them those two draw, and what came since the room opened.
+        struct ShownReactions: Codable, Equatable {
+            struct Came: Codable, Equatable { var emoji: String; var count: Int }
+            var list: [String]
+            var everything: Bool
+            var came: [Came]
+        }
+        var shownReactions: ShownReactions? = nil
+        var people: [Person]? = nil
+        var share: Share? = nil
+        var layouts: [Layout]? = nil
+        var layout: String? = nil
+        var audience: Audience? = nil
+        var chat: [Line]? = nil
+        /// This Mac takes and passes on pictures and videos.
+        var files: Bool? = nil
+        /// The presenters who can be written to, each with the conversation the helpers share.
+        var presenters: [RoomPresenterTalk]? = nil
+        var close: Close? = nil
+        /// The room\u{2019}s one problem line.
+        var alert: String? = nil
+        var ask: Ask? = nil
+        var saved: Saved? = nil
+        /// "LG TV is back.", while the room offers Share again (`RoomShareAgain`).
+        var again: String? = nil
+        // An operator\u{2019}s (day 27, plans/rooms/reports/d27-operator-H.md). Microphones are the console\u{2019}s own list.
+        var displays: [Display]? = nil
+        var displayChoices: [Choice]? = nil
+        var shares: [Shareable]? = nil
+        var countdown: Countdown? = nil
+        var roomCameras: [Named]? = nil
+        var secondCameras: [Named]? = nil
+        var background: [Named]? = nil
+        /// The pictures an operator can look at (`CoHostRules.previews`). Its absence marks an older Mac, which sends
+        /// the host\u{2019}s own view.
+        var previews: [String]? = nil
+
+        /// The drawings are the first thing to go from a snapshot that is too long.
+        var withoutDrawings: WebRoom {
+            var out = self
+            out.layouts = layouts?.map { var l = $0; l.tiles = nil; return l }
+            out.displays = displays?.map { var d = $0; d.show.tiles = []; return d }
+            out.displayChoices = displayChoices?.map { var c = $0; c.tiles = []; return c }
+            return out
+        }
+    }
+
+    struct RoomSender: Equatable {
+        /// `operator` or `moderator`.
+        var role: String
+        var owner = false
+        /// Who pressed, as the crew list names them.
+        var name = ""
+    }
+
+    enum RoomOutcome: Equatable {
+        case done
+        case refused(String)
+        /// Answer first, then close the room: the answer must get out.
+        case close
+    }
+
+    enum RoomCommand: Equatable {
+        case mic(Bool)
+        case door(allow: Bool, ids: [String])
+        case muteEveryone
+        case remove(String)
+        /// One person\u{2019}s sound or camera: who, and "mute", "askUnmute", "stopVideo" or "askVideo".
+        case personMedia(String, String)
+        case shareStart(String), shareStop
+        case layout(String)
+        case audience(Bool)
+        case audiencePart(String, Bool)
+        case chat(String)
+        /// To a presenter's conversation, "present:<seat>", and the words.
+        case presenterChat(String, String)
+        case questions(Bool)
+        case cancelCountdown, mark
+        case close(String)
+        case shareAnswer(String, String)
+        /// The two answers to "… is back.", each with the line the page saw.
+        case shareAgain(String), shareAgainNotNow(String)
+        /// An operator\u{2019}s: a display and what it is to show, what to share, and the room\u{2019}s own menus.
+        case display(String, String)
+        case roomShare(String)
+        case countdown(Int)
+        case micPick(String), cameraPick(String), secondCamera(String), background(String)
+        case stopSecondCamera
+        case lowerHand(String)
+        case audienceReactions(Bool), recordingReactions(Bool)
+        case shownReactions([String], everything: Bool)
+
+        enum Who { case moderator, operatorRole, owner }
+
+        /// The `can` word it needs, and the lowest who may send it.
+        var needs: (can: String, who: Who) {
+            switch self {
+            case .mic: return ("mic", .operatorRole)
+            case .door: return ("door", .moderator)
+            case .muteEveryone: return ("muteEveryone", .operatorRole)
+            case .remove: return ("remove", .moderator)
+            case .personMedia: return ("personMedia", .operatorRole)
+            case .shareStart: return ("shareStart", .operatorRole)
+            case .shareStop: return ("shareStop", .operatorRole)
+            case .layout: return ("layout", .operatorRole)
+            case .audience: return ("audience", .operatorRole)
+            case .audiencePart: return ("audiencePart", .operatorRole)
+            case .chat: return ("chat", .moderator)
+            case .presenterChat: return ("presenterChat", .moderator)
+            case .questions: return ("questions", .operatorRole)
+            case .cancelCountdown: return ("cancelCountdown", .operatorRole)
+            case .mark: return ("mark", .operatorRole)
+            case .close: return ("close", .owner)
+            case .shareAnswer: return ("shareAsk", .operatorRole)
+            case .shareAgain, .shareAgainNotNow: return ("shareAgain", .operatorRole)
+            case .display: return ("display", .operatorRole)
+            case .roomShare: return ("sharePick", .operatorRole)
+            case .countdown: return ("countdown", .operatorRole)
+            case .micPick: return ("micPick", .operatorRole)
+            case .cameraPick: return ("cameraPick", .operatorRole)
+            case .secondCamera: return ("secondCamera", .operatorRole)
+            case .background: return ("background", .operatorRole)
+            case .stopSecondCamera: return ("stopSecondCamera", .operatorRole)
+            case .lowerHand: return ("lowerHand", .moderator)
+            case .audienceReactions: return ("audienceReactions", .operatorRole)
+            case .recordingReactions: return ("recordingReactions", .operatorRole)
+            case .shownReactions: return ("shownReactions", .operatorRole)
+            }
+        }
+
+        /// The session log's words; never what was written in chat.
+        var logName: String {
+            switch self {
+            case .mic(let on): return "microphone \(on ? "on" : "off")"
+            case .door(let allow, _): return allow ? "let in" : "not now"
+            case .muteEveryone: return "mute everyone"
+            case .remove: return "remove a person"
+            case .personMedia(_, let what): return "a person\u{2019}s sound or camera: \(what)"
+            case .shareStart: return "share the screen"
+            case .shareStop: return "stop sharing"
+            case .layout(let id): return "recording layout \(id)"
+            case .audience(let on): return "audience screen \(on ? "on" : "off")"
+            case .audiencePart(let part, let on): return "audience screen \(part) \(on ? "on" : "off")"
+            case .chat: return "write in chat"
+            case .presenterChat: return "write to a presenter"
+            case .questions(let on): return "questions \(on ? "on" : "off")"
+            case .cancelCountdown: return "cancel the countdown"
+            case .mark: return "mark this moment"
+            case .close: return "end the room"
+            case .shareAnswer(_, let choice): return "answer the share question: \(choice)"
+            // Never the line itself: it can hold a window\u{2019}s title.
+            case .shareAgain: return "share again"
+            case .shareAgainNotNow: return "share again: not now"
+            case .display: return "change what a display shows"
+            case .roomShare: return "share something"
+            case .countdown(let seconds): return "countdown \(seconds)"
+            case .micPick: return "choose the microphone"
+            case .cameraPick: return "choose the camera"
+            case .secondCamera: return "choose the second camera"
+            case .background: return "choose the background"
+            case .stopSecondCamera: return "stop using the second camera"
+            case .lowerHand: return "lower a hand"
+            case .audienceReactions(let on): return "audience screen reactions \(on ? "on" : "off")"
+            case .recordingReactions(let on): return "recording reactions \(on ? "on" : "off")"
+            case .shownReactions: return "which reactions are shown"
+            }
+        }
+
+        static let maxChatText = 500, maxAgain = 200
+
+        /// The service's `ROOM_ACTIONS`; nil for any other type, and for arguments it would not have sent.
+        static func decode(type: String, args: [String: Any]) -> RoomCommand? {
+            func id(_ key: String) -> String? { CoHostRules.ident(args, key) }
+            let on = CoHostRules.flag(args["on"])
+            switch type {
+            case "setRoomMic": return on.map { .mic($0) }
+            case "door":
+                guard let allow = CoHostRules.flag(args["allow"]), let ids = args["ids"] as? [String], !ids.isEmpty, ids.count <= 50,
+                      ids.allSatisfy({ CoHostRules.ident(["id": $0], "id") != nil }) else { return nil }
+                return .door(allow: allow, ids: ids)
+            case "muteEveryone": return .muteEveryone
+            case "lowerHand": return id("personId").map { .lowerHand($0) }
+            case "setAudienceReactions": return on.map { .audienceReactions($0) }
+            case "setRecordingReactions": return on.map { .recordingReactions($0) }
+            case "setShownReactions":
+                guard let list = args["list"] as? [String], list.count <= 24,
+                      list.allSatisfy({ $0.count == 1 && $0.utf16.count <= 16 }),
+                      let everything = CoHostRules.flag(args["everything"]) else { return nil }
+                return .shownReactions(list, everything: everything)
+            case "removePerson": return id("personId").map { .remove($0) }
+            case "personMedia":
+                guard let person = id("personId"), let what = args["what"] as? String,
+                      ["mute", "askUnmute", "stopVideo", "askVideo"].contains(what) else { return nil }
+                return .personMedia(person, what)
+            case "shareStart": return id("shareId").map { .shareStart($0) }
+            case "shareStop": return .shareStop
+            case "shareAnswer":
+                guard let ask = id("askId"), let choice = args["choice"] as? String,
+                      ["share", "start", "recordWithout", "notNow", "wholeScreen"].contains(choice) else { return nil }
+                return .shareAnswer(ask, choice)
+            case "shareAgain", "shareAgainNotNow":
+                guard let words = args["words"] as? String, !words.isEmpty, words.utf16.count <= maxAgain else { return nil }
+                return type == "shareAgain" ? .shareAgain(words) : .shareAgainNotNow(words)
+            case "setRoomLayout": return id("layout").map { .layout($0) }
+            case "setAudience": return on.map { .audience($0) }
+            case "setAudiencePart":
+                guard let part = id("part"), let on else { return nil }
+                return .audiencePart(part, on)
+            case "chatSend":
+                guard let text = args["text"] as? String else { return nil }
+                let clean = text.components(separatedBy: CharacterSet.controlCharacters.union(.newlines)).joined(separator: " ")
+                    .trimmingCharacters(in: .whitespaces)
+                return clean.isEmpty || clean.utf16.count > maxChatText ? nil : .chat(clean)
+            case "presenterChat":
+                guard let presenter = id("presenter"), let text = (args["text"] as? String).flatMap(StageChatRules.text) else { return nil }
+                return .presenterChat(presenter, text)
+            case "setQuestions": return on.map { .questions($0) }
+            case "cancelCountdown": return .cancelCountdown
+            case "roomMark": return .mark
+            case "closeRoom": return id("token").map { .close($0) }
+            case "roomDisplay":
+                guard let display = id("displayId"), let choice = id("choice") else { return nil }
+                return .display(display, choice)
+            case "roomShare": return id("targetId").map { .roomShare($0) }
+            case "roomCountdown":
+                guard let n = args["seconds"] as? NSNumber, CFGetTypeID(n) != CFBooleanGetTypeID(),
+                      n.doubleValue == n.doubleValue.rounded(), (0...60).contains(n.intValue) else { return nil }
+                return .countdown(n.intValue)
+            // "" is the Mac\u{2019}s own microphone, and no second camera. A device\u{2019}s own id is taken as it is.
+            case "roomMicPick":
+                guard let mic = args["micId"] as? String, mic.utf16.count <= 200 else { return nil }
+                return .micPick(mic)
+            case "roomCameraPick": return id("cameraId").map { .cameraPick($0) }
+            case "roomSecondCamera":
+                if args["cameraId"] as? String == "" { return .secondCamera("") }
+                return id("cameraId").map { .secondCamera($0) }
+            case "roomBackground": return id("background").map { .background($0) }
+            case "stopSecondCamera": return .stopSecondCamera
+            default: return nil
+            }
+        }
     }
 }

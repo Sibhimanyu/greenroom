@@ -4,7 +4,7 @@
 //
 //  Phone over wifi (R39.9): the HTTPS side needs a certificate. Greenroom makes a self-signed one the first time
 //  it is needed, with the Mac's own /usr/bin/openssl (LibreSSL ships with macOS, so no new dependency), packs it
-//  as a .p12 in Application Support/Greenroom/ and keeps the random .p12 password in the Keychain through
+//  as a .p12 in Application Support/Greenroom Rooms/ and keeps the random .p12 password in the Keychain through
 //  `SecretStore`. The phone's browser warns once ("not private"); the QR page tells the person how to go on.
 //  Later runs just import the kept file. The identity is imported to memory only, so nothing lands in the
 //  person's keychain list.
@@ -49,7 +49,7 @@ enum WifiCamIdentity {
     }
 
     private static var folder: URL {
-        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Greenroom", isDirectory: true)
+        AppIdentity.supportFolder
     }
     private static var p12URL: URL { folder.appendingPathComponent("wifi-camera.p12") }
 

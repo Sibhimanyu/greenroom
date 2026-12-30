@@ -221,7 +221,7 @@ extension MeetingRootView {
                                               y: (area.midY - size.height / 2).rounded()))
             }
         }
-        let response = alert.runModal()
+        let response = alert.runRoomsModal()
         if let savedLevel { panelWindow?.level = savedLevel }
         return response
     }
@@ -230,7 +230,8 @@ extension MeetingRootView {
         let alert = NSAlert()
         alert.messageText = title
         alert.informativeText = message
-        alert.addButton(withTitle: confirm)
+        // Its one user suspends what everyone is doing.
+        alert.addButton(withTitle: confirm).roomsKind = .destructive
         alert.addButton(withTitle: "Cancel")
         alert.alertStyle = .warning
         // Run modal rather than as a sheet: the host is a non-activating panel,

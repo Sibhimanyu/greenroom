@@ -169,4 +169,14 @@ final class CameraShapeRulesTests: XCTestCase {
         let mine = ShotDesignRules.resolve(design, DirectorSources(people: [], ownerCameraOn: true, ownerScreenOn: true, sharer: SpeakerDwell.owner))
         XCTAssertEqual(mine.boxes.map(\.sources), [[.ownerScreen], [.ownerCamera]])
     }
+
+    func testTheCutoutCostIsSaidNoSoonerThanAsked() {
+        var meter = SegmentationCostMeter()
+        XCTAssertTrue(meter.due(now: 10, every: 300))
+        XCTAssertFalse(meter.due(now: 14, every: 300))
+        XCTAssertTrue(meter.due(now: 310, every: 300))
+        meter.reset()
+        XCTAssertTrue(meter.due(now: 311, every: 300), "started again: the first average is said")
+        XCTAssertTrue(meter.due(now: 311, every: 0))
+    }
 }

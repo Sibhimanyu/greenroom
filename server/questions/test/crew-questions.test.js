@@ -324,3 +324,45 @@ test('an audience call cannot claim a crew author', async () => {
   assert.strictEqual(r.status, 201);
   assert.strictEqual((await hostList(c)).find((q) => q.id === r.body.id).author, undefined);
 });
+
+// ---------------------------------------------------------------- "Add a question" (day 29): a helper's own, with a name or none
+const roomState = (c) => c.call('POST', `/${c.code}/state`, { headers: c.host, body: { rev: 1, state: { room: true, recording: false } } });
+
+for (const role of ['operator', 'moderator']) {
+  test(`a room's ${role} adds a question with the asker's name, or none; a retry adds one`, async () => {
+    const c = await setup();
+    assert.ok((await roomState(c)).status < 300);
+    const who = await joined(c, 'Priya', role);
+    const named = await qcall(c, who, { cid: 'n1', action: 'add', text: 'Where do the clips go?', name: '  Ravi   K ' });
+    assert.strictEqual(named.status, 201);
+    assert.deepStrictEqual([c.store.qs[named.body.id].name, c.store.qs[named.body.id].status], ['Ravi K', 'new'], 'cleaned as the audience’s, and not on screen');
+    assert.strictEqual((await qcall(c, who, { cid: 'n1', action: 'add', text: 'Where do the clips go?', name: 'Ravi K' })).body.duplicate, true);
+    const none = await qcall(c, who, { cid: 'n2', action: 'add', text: 'Is each mic kept?' });
+    assert.strictEqual(c.store.qs[none.body.id].name, '', 'never the helper’s own name');
+    assert.strictEqual(Object.keys(c.store.qs).length, 2);
+    const list = await hostList(c);
+    assert.deepStrictEqual(list.map((q) => [q.team, q.name]).sort(), [['crew', ''], ['crew', 'Ravi K']]);
+    assert.strictEqual(list[0].author.name, 'Priya');
+    // Votes, show, answered and hide are every question's.
+    for (const action of ['show', 'answered', 'remove']) assert.strictEqual((await qcall(c, who, { action, questionId: none.body.id })).status, 200, action);
+  });
+}
+
+test('a name is checked as the audience’s; outside a room nothing marks the question', async () => {
+  const c = await setup();
+  const a = await joined(c, 'Ana');
+  assert.strictEqual((await qcall(c, a, { cid: 'x1', action: 'add', text: 'q', name: 'n'.repeat(41) })).status, 400);
+  assert.strictEqual((await qcall(c, a, { cid: 'x2', action: 'add', text: 'q', name: 7 })).status, 400);
+  assert.strictEqual((await qcall(c, a, { cid: 'x3', action: 'add', text: 'q' })).status, 201);
+  assert.strictEqual((await hostList(c))[0].team, undefined, 'an everyday session’s list is as it was');
+});
+
+test('the Mac’s own room question is marked as the team’s, and a phone’s never is', async () => {
+  const c = await setup();
+  const ask = (deviceId, text) => handle({ method: 'POST', path: `/api/questions/session/${c.aud}/question`, body: { text, name: '', deviceId }, store: c.store, now: 2500, headers: {} });
+  assert.strictEqual((await ask('room-host-0123456789', 'from the host')).status, 201);
+  assert.strictEqual((await ask('phone-0123456789', 'from a phone')).status, 201);
+  assert.deepStrictEqual((await hostList(c)).map((q) => [q.text, q.team]).sort(), [['from a phone', undefined], ['from the host', 'host']]);
+  const seen = await handle({ method: 'GET', path: `/api/questions/session/${c.aud}?device=room-host-0123456789`, store: c.store, now: 3000, headers: {} });
+  assert.ok((seen.body.questions || []).every((q) => q.team === undefined), 'the audience is never told');
+});

@@ -99,10 +99,7 @@ final class LibrarySync: ObservableObject {
 
     // MARK: Folders by library id
 
-    private var folders: [URL] {
-        let names = (try? FileManager.default.contentsOfDirectory(at: SessionFolders.recordingsDirectory, includingPropertiesForKeys: [.isDirectoryKey])) ?? []
-        return names.filter { (try? $0.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true }
-    }
+    private var folders: [URL] { SessionFolders.folders(in: SessionFolders.roots(rooms: RoomsSurface.isOn)) }
 
     private func folder(forID id: String) -> URL? { folders.first { SessionMetadata.load(in: $0).library?.id == id } }
 

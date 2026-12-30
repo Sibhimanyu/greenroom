@@ -25,14 +25,16 @@ STAGE="$TMP/greenroom-measure-layers-stage"
 rm -rf "$STAGE"; mkdir -p "$STAGE" "$OUT"
 cd "$ROOT"
 cp scripts/measure-layers/main.swift "$STAGE/main.swift"
-if ! swiftc -O -suppress-warnings -module-name MeasureLayers \
-  App/Stage/StageFrames.swift \
+if ! swiftc -O -import-objc-header App/Recording/ObjCCatch.h -suppress-warnings -module-name MeasureLayers \
+  App/AppIdentity.swift \
+  App/Editor/MeetingPictures.swift \
+  App/Stage/StageFrames.swift App/Stage/CameraPicture.swift \
   App/Stage/StageRenderer.swift \
   App/Stage/StageFrame.swift \
   App/Stage/StageLayout.swift \
   App/Stage/WebcamShape.swift \
   App/Stage/PresenceGeometry.swift \
-  App/Stage/CameraBackgroundChoice.swift \
+  App/Stage/CameraBackgroundChoice.swift App/UI/Rooms/RoomsSurface.swift \
   App/Stage/CameraEffects.swift \
   App/Stage/MainPersonSelector.swift \
   App/Stage/PictureKit.swift \
@@ -59,7 +61,7 @@ if ! swiftc -O -suppress-warnings -module-name MeasureLayers \
   App/Recording/LayerTimeline.swift \
   App/Recording/LayerCameraPixels.swift \
   App/Recording/LayerAlphaProbe.swift \
-  App/Recording/TakeLayers.swift \
+  App/Recording/TakeLayers.swift App/Recording/TakeLookCopy.swift \
   App/Recording/TakeLayerManifest.swift \
   App/Recording/PeopleLayerRules.swift \
   App/Recording/PictureLayerWriter.swift \
@@ -74,6 +76,7 @@ if ! swiftc -O -suppress-warnings -module-name MeasureLayers \
  App/Stage/RecordModeRules.swift App/Stage/StudioPageRules.swift \
  App/Stage/RecordArrangementRules.swift App/WifiCam/WifiCamWire.swift \
  App/WifiCam/WifiDeviceRules.swift \
+ App/WifiCam/PhoneLeavingRules.swift \
   "$STAGE/main.swift" -o "$STAGE/measure-layers" >"$STAGE/compile.log" 2>&1; then
   grep -E "error" "$STAGE/compile.log" | sort -u | head -30
   echo "measure-layers: compiling failed (full log: $STAGE/compile.log)" >&2

@@ -480,6 +480,49 @@ comfortably: angle readout beside switching controls, upload behavior beside
 visibility. Device selection belongs in a native dropdown rather than a grid of
 cards. Keep device names, disconnected selections and refresh actions available.
 
+## Greenroom Rooms (the new interface, `rooms.newInterface`)
+
+The web app's look (`server/short-link/site/app/app.css`), approved 2026-12-24 (`plans/rooms/look/`). It
+replaces `plans/rooms/mockups.html`; behaviour stays with `plans/rooms/PLAN.md`. Only the rooms window: the
+everyday interface keeps everything above. Where this section differs from the rest of this file, it wins here.
+
+- **Font:** Mona Sans everywhere (`Kit/RoomsAssets.swift`, licence in `App/UI/Rooms/Resources/`). Words 450,
+  medium 520, headings 600, tight (-0.03em). Sizes 52, 34, 30, 24, 22, 18, 16, 15.5, 14 (`RoomsTextSize`).
+- **Colour** (tokens in `enum Brand`, never in a view): white page; sand `#F5F2EC`; honey `#EBC183` for the one
+  inviting card; ink `#0E2416`, body `#2B3A2F`, faint `#5A6A5E`, line `#E8E1D5`; deep green `#00401C` for main
+  buttons and the chosen tab; `#2F6118` for green text; lime only as a fill; red `#B42318` for Stop.
+- **Light only**, also when macOS is dark. Controls on video are white and read on any picture.
+- **Shape:** cards 32 (hero, picture, panels) and 24 (room cards); pill buttons 44 high; a quiet button is sand,
+  white on a card. A 68-point top bar. No grey strips, no olive tint, no small framed boxes.
+- **Photos:** five, from the site. The opening uses the hall; each room keeps one, picked from its id.
+- **Motion:** at app start only, the photo fills the window, the greeting rises, and it settles into its card
+  while the rest rises (2.8 s; any click or key skips it). Back from a room: a short rise. Into a room: the
+  card's photo grows to the picture, blurs and clears into the camera (`Kit/RoomsOpening.swift`). Curves:
+  out `(.16,1,.3,1)`, in and out `(.7,0,.15,1)`. Reduce Motion: fades only.
+- **The room page** (2026-12-24, wins over the drawings): nothing of ours covers what is recorded. The control
+  pill keeps one place at the foot of the page; while recording the picture ends 12 points above it, so Stop
+  never moves. It does not fade. "Recording 5:12" and the other pills sit in the middle of the title bar (icons
+  only when there is no room for words). The picture keeps its 16 by 9 shape with its own corners, no dark
+  bands; only your camera alone, not recording, fills and crops. A problem or a short message is one compact
+  white pill above the picture, never a strip over it.
+- **Where the picture sits** (`RoomPictureFrame`): as large as fits, centred between the title bar and the
+  control pill. Anything but your camera alone ends above the pill, so no face or name is ever under it. Your
+  camera alone is never cropped beyond 4:3 or 2.2:1. The card keeps the full height. The countdown dims the
+  picture only.
+- **More** is one kind of row, icon and words, at most eight. Pause and Save a clip are on the recording card
+  and the Record menu. Every bar menu's arrow has its own thin space beside the icon.
+- **A button that must wait** keeps its colour, a little quieter, and says why in words ("Saving").
+- **The Everyone grid in a room** centres its last row, so three people leave no hole.
+
+- **Cards beside the picture:** one header (`Kit/RoomsCardHeader`): title or tabs on the left, close on the same
+  line, Back above. Words are left-aligned. A code to type is large on white with Copy (`Kit/RoomsCode`), and a
+  link on its way shows soft squares in the code's place. Faces are round.
+- **One dialog** (`RoomsDialog`) for every question, buttons together at the left.
+- **Sizes:** rows 15.5, second lines and small buttons 14, nothing under 13. Times read 2:31, 48:20, 1:10:10. No
+  fixed-width figures (their zero is slashed): a running clock uses `RoomsDigits.steady`.
+- **People:** a row says Guest, Helping you, This Mac or Phone, and what they do now ("Showing their screen").
+- **Settings:** with no picture, the room's sand placeholder; a room's picture fills the frame.
+
 ## Who-sees icons
 
 One language everywhere (title bars, the Layouts canvas, the bar, Home, menus), from `App/UI/VisibilitySymbols.swift`.
@@ -681,6 +724,7 @@ Ranked by user-visible impact. None of these block anything today.
 | 2026-12-17 | The four short-link pages (home, audience, co-host, presenter) follow the device's light or dark setting with their own dark design; the room-screen cards stay light | Owner: Safari's adaptive dark mode garbled the pages (the Continue button turned lime with blue-grey text, the logo mark turned mint) because they declared no colour scheme. Each stylesheet now sets `color-scheme: light dark` and a redesigned dark token set (see Colour > Dark mode), so Safari treats the page as dark-aware and leaves it alone. Lime stays a fill with dark text, green text uses the lighter `#8FD14F`, QR codes stay black on white. The question and join cards the room and recording see are unchanged. Supersedes "dark mode not planned" for the short-link site; the marketing site in `docs/` is still light only. |
 | 2026-12-18 | The app stops marking what leaves the Mac; sharing gets one modal and solid cards | Owner: the amber "Leaves this Mac" lines, tags and hosted-service badges were noise and unreadable on glass over a video. Removed everywhere in the app (Share chooser, Share modal, YouTube sheet, Stage console, Questions, Screenroom settings); the island's upload prompt is green. Amber remains for warnings and connection trouble. The Share chooser, Share modal and confirmations sit on solid window-background surfaces with full-contrast text, never glass over a picture. Supersedes the "amber = leaves your Mac" rule and the 2026-11-13 and 2026-09-18 rows that rely on it. | 
 | 2026-12-22 | Background progress lives in the toolbar's Activity button, in words ("Uploading 69%"); nothing floats over the page | The owner found the bottom bar blocking (it covered Move to Trash and Deselect) and the up-and-down arrows unclear; they are also our Sort icon |
+| 2026-12-24 | Greenroom Rooms takes the web app's look: Mona Sans, white and sand, one honey card, deep-green pills, photo cards, light only, with an opening that settles the hall photo into its card ("Greenroom Rooms") | The owner disliked the olive, small-boxed design and approved `plans/rooms/look/` |
 
 ### Web app redesign (approved mockups, 2026-12-21)
 

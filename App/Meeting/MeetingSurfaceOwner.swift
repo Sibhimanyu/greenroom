@@ -51,6 +51,8 @@ enum MeetingSurfaceOwner {
 
     /// Tells the model, then draws what it says.
     static func send(_ event: MeetingSurface.Event) {
+        // A room that is a call has no meeting window and no bar: the rooms window is the surface.
+        if coordinator?.roomIsOpen == true { return }
         let before = model
         model.apply(event, sharesNothing: coordinator?.shareTarget.sharesNothing ?? false)
         guard model != before else { return }
@@ -160,7 +162,7 @@ enum MeetingSurfaceOwner {
     }
 
     #if DEBUG
-    private static let logger = Logger(subsystem: "com.sibhimanyu.greenroom", category: "meeting-surface")
+    private static let logger = Logger(subsystem: AppIdentity.bundleID, category: "meeting-surface")
     static func debugLog(_ line: String) { logger.notice("\(line, privacy: .public)") }
     #endif
 }

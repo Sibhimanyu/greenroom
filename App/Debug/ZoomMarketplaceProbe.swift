@@ -8,7 +8,7 @@
 //  guided Zoom setup can be designed against facts. Debug UI never ships: this
 //  whole file, and every call to it, is inside #if DEBUG.
 //
-//  Log: ~/Library/Logs/Greenroom/zoom-marketplace-probe.jsonl, one JSON object
+//  Log: ~/Library/Logs/Greenroom Rooms/zoom-marketplace-probe.jsonl, one JSON object
 //  per line. It records structure and LENGTHS only: never the text of an input,
 //  nor of anything next to Account ID / Client ID / Client Secret / Secret Token
 //  / Verification Token.
@@ -27,8 +27,7 @@ final class ZoomMarketplaceProbe: NSObject, WKNavigationDelegate, WKUIDelegate, 
 
     static let startURL = URL(string: "https://marketplace.zoom.us/user/build")!
     static let safariUA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Safari/605.1.15"
-    static let logURL = FileManager.default.homeDirectoryForCurrentUser
-        .appendingPathComponent("Library/Logs/Greenroom/zoom-marketplace-probe.jsonl")
+    static let logURL = AppIdentity.logURL("zoom-marketplace-probe.jsonl")
 
     private var window: NSWindow?
     private var webView: WKWebView?

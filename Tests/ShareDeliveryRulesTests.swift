@@ -97,6 +97,10 @@ final class ShareDeliveryRulesTests: XCTestCase {
     func testSharedSoundGoesToTheShareChannelAsAShare() {
         XCTAssertEqual(Rules.soundDestination(state(.asShare), shareChannelRunning: true), .shareChannel)
         XCTAssertEqual(Rules.soundDestination(state(.asShare), shareChannelRunning: false), .none)
+        // Greenroom Rooms: a share's sound is never sent beside its picture.
+        var rooms = state(.asShare); rooms.soundInMicrophone = true
+        XCTAssertEqual(Rules.soundDestination(rooms, shareChannelRunning: true), .microphone)
+        XCTAssertEqual(Rules.soundDestination(rooms, shareChannelRunning: false), .none)
     }
 
     // Spec: studio-recording R69.5

@@ -6,7 +6,7 @@
 const DATA_MAX = 10000;                 // SessionEvent.data and SessionState.value are text(10000)
 const SECTION_KINDS = ['section.start', 'section.edit', 'section.assign'];   // sections.md SC2: versions of one eid, each with the full state
 const PAGE_KINDS = ['note', 'message', ...SECTION_KINDS]; // what the crew page's record stream and records answers carry
-const MAC_KINDS = ['chat', 'zreaction', 'clip'];   // Phase A (session-ledger.md L12): what the Mac sends beyond rec.*: public Zoom chat, Zoom reactions (counted per second), clips (every take)
+const MAC_KINDS = ['chat', 'zreaction', 'clip', 'reactsum'];   // Phase A (session-ledger.md L12): what the Mac sends beyond rec.*: public Zoom chat, Zoom reactions (counted per second), clips (every take), a room recording's reaction counts
 const PRODUCER_KINDS = ['rec.start', 'rec.pause', 'rec.resume', 'rec.stop', ...MAC_KINDS, ...SECTION_KINDS];   // what the Mac may send through POST /event
 const SECTION_EID_RE = /^s[0-9a-f]{8}$/;
 const SECTION_NAME_MAX = 60;
@@ -58,7 +58,7 @@ const seqNext = (s) => (BigInt(toSeq(s) || '0') + 1n).toString();
 // author rides in `data.author`.
 function eventFromRecord(rec, { ver = 1, cid = '', actor = null } = {}) {
   if (rec.kind === 'message') {
-    return { seq: String(rec.seq || 0), eid: rec.id, kind: 'message', ver, cid, by: { ...rec.from }, to: rec.to, at: rec.at, take_ms: null, end_ms: null, take_no: null, data: { text: rec.text }, deleted: false };
+    return { seq: String(rec.seq || 0), eid: rec.id, kind: 'message', ver, cid, by: { ...rec.from }, to: rec.to, at: rec.at, take_ms: null, end_ms: null, take_no: null, data: { text: rec.text, ...(rec.file ? { file: { ...rec.file } } : {}), ...(rec.inZoom ? { inZoom: true } : {}) }, deleted: false };
   }
   return {
     seq: String(rec.seq || 0), eid: rec.id, kind: 'note', ver, cid, by: { ...(actor || rec.by) }, to: '', at: rec.at,
@@ -69,7 +69,7 @@ function eventFromRecord(rec, { ver = 1, cid = '', actor = null } = {}) {
 function recordFromEvent(ev) {
   const d = ev.data || {};
   if (ev.kind === 'message') {
-    return { kind: 'message', seq: ev.seq, id: ev.eid, from: { ...ev.by }, to: ev.to, text: d.text || '', at: ev.at, cid: ev.cid || '' };
+    return { kind: 'message', seq: ev.seq, id: ev.eid, from: { ...ev.by }, to: ev.to, text: d.text || '', at: ev.at, cid: ev.cid || '', ...(d.file ? { file: { ...d.file } } : {}), ...(d.inZoom ? { inZoom: true } : {}) };
   }
   if (ev.kind === 'note') {
     return {
@@ -270,6 +270,22 @@ function validateMacEvent(body, take_ms, take_no) {
     if (!EMOJI_RE.test(emoji) || !sec || n < 1 || n > 100000) return { ok: false, error: 'bad reaction' };
     return { ...base, eid: 'z' + sec + '.' + emojiKey(emoji), at: sec * 1000, data: { emoji, n, sec, source: 'zoom' } };
   }
+  // reactsum: what a room take's reactions add up to, sent after an upload (timeline-rules.js reactionGraph). Counts only, no names.
+  // data {rev, part, steps: [[second into the take, {emoji: n}]]}; a later upload (a higher rev) stands for the whole take.
+  if (body.kind === 'reactsum') {
+    const rev = Number.isFinite(d.rev) && d.rev > 0 ? Math.floor(d.rev) : 0;
+    const part = Number.isInteger(d.part) && d.part >= 0 && d.part < 200 ? d.part : null;
+    if (!rev || part === null || take_no === null || !Array.isArray(d.steps) || d.steps.length > 100) return { ok: false, error: 'bad counts' };
+    const steps = [];
+    for (const x of d.steps) {
+      if (!Array.isArray(x) || !Number.isInteger(x[0]) || x[0] < 0 || x[0] > 86400 || !x[1] || typeof x[1] !== 'object') return { ok: false, error: 'bad counts' };
+      const counts = {};
+      for (const [emoji, n] of Object.entries(x[1])) if (EMOJI_RE.test(emoji) && Number.isInteger(n) && n > 0 && n <= 100000) counts[emoji] = n;
+      if (Object.keys(counts).length) steps.push([x[0], counts]);
+    }
+    if (JSON.stringify(steps).length > DATA_MAX - 100) return { ok: false, error: 'bad counts' };
+    return { ...base, eid: 'rg' + take_no + '.' + part, data: { rev, part, steps } };
+  }
   // clip
   const id = typeof d.id === 'string' && /^[A-Za-z0-9_-]{1,48}$/.test(d.id) ? d.id : '';
   const end_ms = Number.isFinite(body.end_ms) && body.end_ms >= 0 ? Math.floor(body.end_ms) : null;
@@ -280,7 +296,7 @@ function validateMacEvent(body, take_ms, take_no) {
 
 // The wall time of a Mac event: its own `at` when it is plausible (not in the future, not older than a day: an outbox replay), else the server's now.
 const macAt = (v, now) => (v.at && v.at <= now + 60000 && v.at >= now - 86400000 * 2 ? v.at : now);
-const MAC_KIND_CAP = { chat: 5000, zreaction: 20000, clip: 500 };
+const MAC_KIND_CAP = { chat: 5000, zreaction: 20000, clip: 500, reactsum: 2000 };
 
 // ---- POST /event (the Mac as a producer): {cid, kind, eid?, take_ms?, take_no?, data?}
 function validateProducerEvent(body) {

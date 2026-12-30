@@ -5,10 +5,14 @@ const crypto = require('node:crypto');
 const { SCHEMA } = require('./schema');
 const { isProduction } = require('./environment');
 
+// A table whose feature is switched off is not missing: nothing reads or writes it.
+const BEHIND = { GuestRoom: 'GUEST_ROOMS', LibAnyLink: 'ANYONE_LINK' };
+
 function makeSchemaCheck({ storeFor, env = process.env }) {
   async function run(lib) {
     const missingTables = [], missingColumns = {}, unchecked = [];
     for (const [table, want] of Object.entries(SCHEMA)) {
+      if (BEHIND[table] && env[BEHIND[table]] !== '1') continue;
       let have;
       try { have = await lib.columns(table); } catch (e) { console.error('schema check', table, e && e.message ? e.message : String(e)); unchecked.push(table); continue; }
       if (have === null) { missingTables.push(table); continue; }

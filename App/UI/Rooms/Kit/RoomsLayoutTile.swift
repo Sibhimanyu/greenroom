@@ -1,0 +1,281 @@
+//
+//  RoomsLayoutTile.swift
+//  Greenroom Rooms
+//
+//  The one tile of a choice that is a picture of something: a drawing over its name, the chosen one marked. The
+//  Recording panel's layouts, Room settings' layouts, what each screen shows and the backgrounds all use it.
+//
+
+import SwiftUI
+
+/// The tile as drawn. `width` fixes the drawing; nil fills what is offered, with two lines for the name.
+struct RoomsTileFace<Drawing: View>: View {
+    let title: String
+    let chosen: Bool
+    var width: CGFloat? = nil
+    /// A white tile of its own, deep green when chosen: the Recording panel\u{2019}s (day 28).
+    var card = false
+    /// The yellow edge: got ready, not yet on.
+    var next = false
+    @ViewBuilder var drawing: () -> Drawing
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: RoomsCorner.tile, style: .continuous)
+        VStack(spacing: RoomsSpace.x1) {
+            Color.clear
+                .aspectRatio(16.0 / 9, contentMode: .fit)
+                .frame(width: width, height: width.map { $0 * 9 / 16 })
+                .overlay { drawing() }
+                .clipShape(RoundedRectangle(cornerRadius: RoomsCorner.tag, style: .continuous))
+            Text(title).font(.rooms(.small, .semibold))
+                .multilineTextAlignment(.center)
+                // A third line only for a name that needs it ("Same as audience screen"): cut off, it said nothing.
+                // One long word ("Bookshelves") is drawn smaller, never broken across two lines.
+                .lineLimit(width == nil && title.contains(" ") ? 3 : 1)
+                .minimumScaleFactor(0.7)
+                .fixedSize(horizontal: false, vertical: width == nil)
+                // Clear of the chosen ring, for every label alike.
+                .padding(.horizontal, RoomsSpace.x1)
+                .frame(width: width, height: width == nil ? nil : 16)
+                .frame(minHeight: width == nil ? 34 : nil)
+                .frame(maxWidth: width == nil ? .infinity : nil)
+        }
+        .padding(card ? RoomsSpace.x2 : RoomsSpace.x1)
+        .foregroundStyle(card && chosen ? Brand.onAct : Brand.ink)
+        .background(chosen ? (card ? Brand.act : Brand.liveSoft) : card ? Brand.surface : Color.clear, in: shape)
+        .overlay { if chosen && !card { shape.strokeBorder(Brand.act, lineWidth: 2) } }
+        .overlay { if next { shape.strokeBorder(Brand.honey, lineWidth: 3) } }
+        .contentShape(shape)
+    }
+}
+
+extension RoomGround {
+    /// Its colour in the app's own drawings; nil for sand.
+    var color: Color? {
+        hex.map { Color(.sRGB, red: Double(($0 >> 16) & 0xFF) / 255, green: Double(($0 >> 8) & 0xFF) / 255, blue: Double($0 & 0xFF) / 255) }
+    }
+}
+
+/// A recording layout's small drawing.
+struct RoomsLayoutDrawing: View {
+    let tiles: [RoomRecordingViewRules.Tile]
+
+    /// The layout\u{2019}s own colour behind it; nil draws the schematic\u{2019}s dark one.
+    private var ground: Color? { RoomGround(word: tiles.first?.ground).color }
+
+    var body: some View {
+        GeometryReader { space in
+            ZStack(alignment: .topLeading) {
+                if tiles.first?.isAuto == true {
+                    Brand.honey
+                    Image(systemName: "a.circle").font(.system(size: space.size.height * 0.46, weight: .medium))
+                        .foregroundStyle(Brand.act)
+                        .frame(width: space.size.width, height: space.size.height)
+                } else {
+                    ground ?? Brand.stageDark
+                }
+                ForEach(Array(tiles.filter { !$0.isAuto }.enumerated()), id: \.offset) { _, tile in
+                    Group {
+                        if tile.isPanel { RoomPanelMark().clipShape(shape(tile)) }
+                        else { shape(tile).fill(tile.isScreen ? Brand.paper : tile.tint.color) }
+                    }
+                        // A screen is as white as a white ground: its edge is drawn.
+                        .overlay { if ground != nil && tile.isScreen { shape(tile).stroke(Brand.ink.opacity(0.25), lineWidth: 1) } }
+                        .frame(width: tile.rect.width * space.size.width, height: tile.rect.height * space.size.height)
+                        .offset(x: tile.rect.minX * space.size.width, y: tile.rect.minY * space.size.height)
+                }
+            }
+        }
+        // And a white drawing has an edge on a white card.
+        .overlay {
+            if ground != nil {
+                RoundedRectangle(cornerRadius: RoomsCorner.tag, style: .continuous).strokeBorder(Brand.ink.opacity(0.2), lineWidth: 1)
+            }
+        }
+        .accessibilityHidden(true)
+    }
+
+    private func shape(_ tile: RoomRecordingViewRules.Tile) -> AnyShape {
+        switch tile.shape {
+        case .circle: return AnyShape(Circle())
+        // A head and shoulders.
+        case .cutout: return AnyShape(UnevenRoundedRectangle(topLeadingRadius: 40, topTrailingRadius: 40))
+        case .rectangle: return AnyShape(Rectangle())
+        case .rounded: return AnyShape(RoundedRectangle(cornerRadius: 3, style: .continuous))
+        }
+    }
+}
+
+/// A symbol where there is nothing truer to draw.
+struct RoomsSymbolDrawing: View {
+    let icon: String
+
+    var body: some View {
+        ZStack {
+            Brand.quietDeep
+            Image(systemName: icon).font(.system(size: 17))
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+/// A picture file in small.
+struct RoomsPictureDrawing: View {
+    let url: URL?
+
+    var body: some View {
+        ZStack {
+            Brand.quiet
+            if let url, let image = RoomPictureThumbnails.image(url) {
+                RoomsFilledPicture(Image(decorative: image, scale: 1))
+            }
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+/// A background by its name in Room settings and Settings: a built-in picture as it looks, else a symbol.
+struct RoomsBackgroundDrawing: View {
+    let id: String
+
+    var body: some View {
+        if let preset = CameraBackgroundPreset(rawValue: id) {
+            // A render has no bundle: the file in the repo.
+            RoomsPictureDrawing(url: preset.url ?? RoomsResource.url(preset.fileName, "jpg", in: "App/Stage/Backgrounds"))
+        } else {
+            RoomsSymbolDrawing(icon: id == "normal" ? RoomsSymbol.person : id == "blur" ? "drop.halffull" : "photo")
+        }
+    }
+}
+
+/// One tile of a grid.
+struct RoomsTile: Identifiable {
+    var id: String
+    var title: String
+    var chosen = false
+    /// What VoiceOver says, where the title is not enough.
+    var spoken: String? = nil
+    var drawing: AnyView
+    var press: () -> Void
+    /// A picture of the room's own has its remove button.
+    var remove: (() -> Void)? = nil
+    /// The press opens these choices instead.
+    var menu: (() -> [RoomsMenuRow])? = nil
+    /// What a right click offers.
+    var context: (() -> [RoomsMenuRow])? = nil
+    var card = false
+    var next = false
+    /// What VoiceOver says it is now, such as "Next": never by its colour alone.
+    var state: String? = nil
+}
+
+/// For the render that checks a press moves nothing: told where each thing that can be pressed stands.
+struct RoomsFrameProbe: EnvironmentKey { static let defaultValue: ((String, CGRect) -> Void)? = nil }
+
+extension EnvironmentValues {
+    var roomsFrameProbe: ((String, CGRect) -> Void)? {
+        get { self[RoomsFrameProbe.self] }
+        set { self[RoomsFrameProbe.self] = newValue }
+    }
+}
+
+private struct RoomsProbed: ViewModifier {
+    let id: String
+    @Environment(\.roomsFrameProbe) private var probe
+
+    @ViewBuilder func body(content: Content) -> some View {
+        if let probe {
+            content.onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { probe(id, $0) }
+        } else {
+            content
+        }
+    }
+}
+
+extension View {
+    func roomsFrameProbe(_ id: String) -> some View { modifier(RoomsProbed(id: id)) }
+}
+
+/// Tiles in rows of three or four, all one size, a short last row centred.
+struct RoomsTileGrid: View {
+    let tiles: [RoomsTile]
+    var columns: Int? = nil
+
+    var body: some View {
+        RoomsTileRows(columns: columns ?? RoomsTileRules.columns(tiles.count)) {
+            ForEach(tiles) { tile in
+                pressed(tile)
+                .roomsFrameProbe(tile.id)
+                .accessibilityLabel(tile.spoken ?? tile.title)
+                .accessibilityValue(tile.state ?? "")
+                .accessibilityAddTraits(tile.chosen ? [.isButton, .isSelected] : .isButton)
+                .modifier(RoomsTileContext(name: tile.title, rows: tile.context))
+                .overlay(alignment: .topTrailing) {
+                    if let remove = tile.remove {
+                        Button(action: remove) {
+                            Image(systemName: "xmark.circle.fill").foregroundStyle(Brand.ink, Brand.surface)
+                                .padding(RoomsSpace.x2).contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .roomsTip("Remove")
+                        .accessibilityLabel("Remove \(tile.spoken ?? tile.title)")
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private func pressed(_ tile: RoomsTile) -> some View {
+        if let menu = tile.menu {
+            RoomsMenuButton(name: tile.spoken ?? tile.title, header: [tile.title], rows: menu) {
+                RoomsTileFace(title: tile.title, chosen: tile.chosen, card: tile.card, next: tile.next) { tile.drawing }
+            }
+        } else {
+            Button(action: tile.press) {
+                RoomsTileFace(title: tile.title, chosen: tile.chosen, card: tile.card, next: tile.next) { tile.drawing }
+            }
+            .buttonStyle(.plain)
+        }
+    }
+}
+
+private struct RoomsTileContext: ViewModifier {
+    let name: String
+    let rows: (() -> [RoomsMenuRow])?
+
+    @ViewBuilder func body(content: Content) -> some View {
+        if let rows { content.roomsContextMenu(name: name, rows: rows) } else { content }
+    }
+}
+
+struct RoomsTileRows: Layout {
+    var columns: Int
+    var gap: CGFloat = RoomsSpace.x1
+
+    private func cell(_ width: CGFloat) -> CGFloat { max(0, (width - gap * CGFloat(columns - 1)) / CGFloat(max(columns, 1))) }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.replacingUnspecifiedDimensions(by: CGSize(width: 320, height: 0)).width
+        let rows = RoomsTileRules.rows(subviews.count, columns: columns)
+        let cell = cell(width)
+        let heights = rows.map { row in row.map { subviews[$0].sizeThatFits(.init(width: cell, height: nil)).height }.max() ?? 0 }
+        return CGSize(width: width, height: heights.reduce(0, +) + gap * CGFloat(max(rows.count - 1, 0)))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let cell = cell(bounds.width)
+        var y = bounds.minY
+        for row in RoomsTileRules.rows(subviews.count, columns: columns) {
+            let used = cell * CGFloat(row.count) + gap * CGFloat(row.count - 1)
+            var x = bounds.minX + (bounds.width - used) / 2
+            var tallest: CGFloat = 0
+            for index in row {
+                let size = subviews[index].sizeThatFits(.init(width: cell, height: nil))
+                subviews[index].place(at: CGPoint(x: x, y: y), proposal: .init(width: cell, height: size.height))
+                tallest = max(tallest, size.height)
+                x += cell + gap
+            }
+            y += tallest + gap
+        }
+    }
+}

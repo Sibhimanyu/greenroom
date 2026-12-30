@@ -148,3 +148,40 @@ test('L12: an empty roomless session takes its row back; one with events, a room
   assert.equal(s.backend.tables.LibAccess.filter((a) => a.session === empty).length, 0);
   assert.equal((await s.call(ADA, 'POST', `/api/library/sessions/${empty}/discard`, { body: {} })).status, 404);
 });
+
+// ---- day 28: a room recording's reactions over time are its owner's alone
+const sum = (s, id, take, rev, part, steps, at = T0 + 1000) => s.send(ADA, id, { cid: `rg-${take}-${part}-${rev}`, kind: 'reactsum', take_no: take, at, data: { rev, part, steps } });
+
+test('the reactions graph: the owner of a room recording gets the counts, a later upload stands for the take, and only the owner', async () => {
+  const s = setup();
+  const { body: { id } } = await s.start(ADA);
+  s.backend.tables.LibSession[0].room_rec = 1;
+  const detail = async (who) => (await s.call(who, 'GET', '/api/library/sessions/' + id)).body;
+  assert.equal((await detail(ADA)).reactionGraph, undefined, 'none: no field');
+  assert.equal((await sum(s, id, 1, 5, 0, [[0, { '👏': 3 }]])).status, 201);
+  assert.equal((await sum(s, id, 1, 5, 1, [[720, { '❤️': 2 }]])).status, 201);
+  assert.deepEqual((await detail(ADA)).reactionGraph, { step: 10, total: 5, steps: [{ takeNo: 1, take: 0, counts: { '👏': 3 } }, { takeNo: 1, take: 720, counts: { '❤️': 2 } }] });
+  await sum(s, id, 1, 9, 0, [[10, { '👏': 4 }]]);
+  assert.deepEqual((await detail(ADA)).reactionGraph, { step: 10, total: 4, steps: [{ takeNo: 1, take: 10, counts: { '👏': 4 } }] });
+  assert.equal((await sum(s, id, 1, 9, 2, [[0, { 'not one': 1 }]])).status, 201);
+  assert.equal((await detail(ADA)).reactionGraph.total, 4, 'what is not an emoji is left out');
+  assert.equal((await s.send(ADA, id, { cid: 'x', kind: 'reactsum', data: { rev: 1, part: 0, steps: [] } })).status, 400, 'no take');
+});
+
+test('somebody a room recording was sent to is sent no reaction numbers at all', async () => {
+  const s = setup();
+  const { body: { id } } = await s.start(ADA);
+  s.backend.tables.LibSession[0].room_rec = 1;
+  await sum(s, id, 1, 5, 0, [[0, { '👏': 3 }]]);
+  await s.send(ADA, id, { cid: 'z1', kind: 'zreaction', take_no: 1, take_ms: 3000, data: { emoji: '👍', sec: Math.floor(T0 / 1000) + 3, n: 2 } });
+  assert.equal((await s.call(ADA, 'POST', `/api/library/sessions/${id}/share`, { body: { email: BO.email_id, role: 'view' } })).status, 200);
+  const theirs = await s.call(BO, 'GET', '/api/library/sessions/' + id);
+  assert.equal(theirs.status, 200);
+  assert.equal(theirs.body.reactionGraph, undefined);
+  assert.deepEqual(theirs.body.reactions, { total: 0, byEmoji: {}, buckets: [] });
+  assert.ok(!JSON.stringify(theirs.body).includes('👏'));
+  // A recording that is not a room's answers as it did.
+  s.backend.tables.LibSession[0].room_rec = 0;
+  assert.equal((await s.call(BO, 'GET', '/api/library/sessions/' + id)).body.reactions.total, 2);
+  assert.equal((await s.call(ADA, 'GET', '/api/library/sessions/' + id)).body.reactionGraph, undefined);
+});

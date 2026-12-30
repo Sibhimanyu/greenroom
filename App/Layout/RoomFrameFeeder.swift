@@ -95,7 +95,7 @@ private final class DeliveryStats {
     private let lock = NSLock()
     private var total = 0.0
     private var count = 0
-    private static let log = Logger(subsystem: "com.sibhimanyu.greenroom", category: "RoomScreen")
+    private static let log = Logger(subsystem: AppIdentity.bundleID, category: "RoomScreen")
 
     func record(frameTime: CMTime) {
         guard frameTime.isValid else { return }

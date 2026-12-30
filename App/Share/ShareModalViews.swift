@@ -728,9 +728,17 @@ struct ShareConfirmView: View {
                         .controlSize(.large)
                         .modifier(ConfirmChoiceStyle(destructive: c.destructive, isDefault: !c.destructive && c.id == spec.choices.first?.id && spec.choices.count > 1))
                 }
-                Button(action: cancel) { Text(spec.cancel).frame(maxWidth: .infinity) }
-                    .controlSize(.large)
-                    .keyboardShortcut(.cancelAction)
+                // With nothing to choose, the one button is the answer: filled, and Return presses it too.
+                if spec.choices.isEmpty {
+                    Button(action: cancel) { Text(spec.cancel).frame(maxWidth: .infinity) }
+                        .controlSize(.large)
+                        .buttonStyle(.borderedProminent).tint(Brand.labelFill).keyboardShortcut(.defaultAction)
+                        .onExitCommand(perform: cancel)
+                } else {
+                    Button(action: cancel) { Text(spec.cancel).frame(maxWidth: .infinity) }
+                        .controlSize(.large)
+                        .keyboardShortcut(.cancelAction)
+                }
             }
         }
         .padding(22)

@@ -51,11 +51,30 @@ final class HomeCameraLookRulesTests: XCTestCase {
 
     // Spec: studio-recording R68.4
     func testSlotsAndMissingPicture() {
-        XCTAssertEqual(R.slots(customChosen: false, customFileExists: false).count, CameraBackgroundPreset.allCases.count)
+        XCTAssertEqual(R.slots(customChosen: false, customFileExists: false).count, CameraBackgroundPreset.offered.count)
         XCTAssertEqual(R.slots(customChosen: false, customFileExists: true).last, .yours(exists: true))
         XCTAssertEqual(R.slots(customChosen: true, customFileExists: false).last, .yours(exists: false))
-        XCTAssertTrue(R.isSelected(.preset("ocean"), choice: "ocean"))
-        XCTAssertFalse(R.isSelected(.preset("ocean"), choice: "forest"))
+        let ocean = CameraBackgroundPreset.shown("ocean")
+        XCTAssertTrue(R.isSelected(.preset(ocean), choice: "ocean"))
+        XCTAssertFalse(R.isSelected(.preset(ocean), choice: "forest"))
         XCTAssertTrue(R.isSelected(.yours(exists: false), choice: "custom-1700000000"))
+    }
+
+    func testTheEverydayAppKeepsItsFiveAndRoomsHasNineOfItsOwn() {
+        XCTAssertEqual(CameraBackgroundPreset.offered(rooms: false).map(\.rawValue), ["studio", "sunset", "ocean", "forest", "slate"])
+        XCTAssertEqual(CameraBackgroundPreset.offered(rooms: false).map(\.fileName),
+                       ["bg-1-studio", "bg-2-sunset", "bg-3-ocean", "bg-4-forest", "bg-5-slate"])
+        XCTAssertEqual(CameraBackgroundPreset.offered(rooms: true).map(\.label),
+                       ["Green room", "Wood wall", "Bookshelves", "Brick wall", "Terracotta wall", "Garden window",
+                        "Plant wall", "Meeting room", "Blue room"])
+        XCTAssertEqual(CameraBackgroundPreset.offered(rooms: true).first?.fileName, "bg-greenroom")
+    }
+
+    func testRoomsShowsASavedEverydayPictureAsOneOfItsOwn() {
+        for (saved, shown) in [("studio", "bg-greenroom"), ("sunset", "bg-terracotta"), ("ocean", "bg-blue"), ("forest", "bg-plants"),
+                               ("slate", "bg-meeting"), ("bg-brick", "bg-brick"), ("custom-1", "custom-1")] {
+            XCTAssertEqual(CameraBackgroundPreset.shown(saved, rooms: true), shown)
+            XCTAssertEqual(CameraBackgroundPreset.shown(saved, rooms: false), saved)
+        }
     }
 }

@@ -79,8 +79,15 @@
     const t = $("toast"); t.textContent = text; t.className = "toast" + (isErr ? " err" : ""); t.hidden = false;
     clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, isErr ? 7000 : 2500);
   }
+  // A room: nothing asked over the page stays on top of the screen that says it is over.
+  function closeAsked() {
+    closeConfirm(); closeSheet(); closeAP();
+    const w = $("inviteW"); if (w) w.remove();
+    $("sheet").hidden = true; $("main").inert = false; recMenu = false; rxOpen = null;
+  }
   function endScreen(title, text, retry, link) {
     dead = true; stopAll();
+    if (inRoom()) closeAsked();
     $("endHead").textContent = title; $("endText").textContent = text; $("endAgain").hidden = !retry;
     { const l = $("endLink"); if (l) { l.hidden = !link; if (link) { l.href = link.href; l.textContent = link.text; } } }
     shownConsole = false; screen("endScreen");
@@ -90,8 +97,10 @@
   function sessionOver(body) {
     const es0 = $("endScreen"); if (dead && es0 && !es0.hidden) return;
     const v = R.endedView(body);
+    // Somebody else's room is not in this person's own list: it is under "Shared with me".
+    const helper = inRoom() && !ownerMe() && !(saved() || {}).owner;
     forget(); room = null;
-    endScreen(v.title, v.text, false, { href: v.link, text: v.linkText });
+    endScreen(v.title, v.text, false, helper ? { href: "/app/shared/", text: "Open shared with me" } : { href: v.link, text: v.linkText });
   }
 
   // ---------- talking to the server
@@ -113,8 +122,27 @@
 
   // ---------- joining: by invite, signed in (the crew gate below); a seat is kept here in sessionStorage
   function saved() { try { return JSON.parse(store.get(SAVED) || "null"); } catch (_) { return null; } }
-  function persist() { store.set(SAVED, JSON.stringify(Object.assign({ code, token, id: myId, role: joinRole }, inviteId ? { inv: inviteId } : {}, sessionId ? { sid: sessionId } : {}, ownerOpen ? { owner: true, lib: ownerLib } : {}))); }
+  function persist() { store.set(SAVED, JSON.stringify(Object.assign({ code, token, id: myId, role: joinRole }, inviteId ? { inv: inviteId } : {}, sessionId ? { sid: sessionId } : {}, ownerOpen ? { owner: true, lib: ownerLib } : {}, roomWords ? { room: 1 } : {}))); }
   function forget() { code = token = myId = inviteId = sessionId = null; ownerOpen = false; store.del(SAVED); }
+
+  // A Greenroom Rooms room (the invite said so, or the Mac's snapshot does): the page's fixed words become a room's.
+  let roomWords = false;
+  // Every change for a room hangs on this: the Mac's snapshot once it is here, the invite before that.
+  const inRoom = () => (state ? !!state.room : roomWords);
+  // This browser has helped in a room: with nothing listed, the gate cannot tell which app it is for, so its words are neutral.
+  const ROOM_SEEN = "gr.cohost.room";
+  const roomSeen = (set) => { try { if (set === false) localStorage.removeItem(ROOM_SEEN); else if (set) localStorage.setItem(ROOM_SEEN, "1"); return roomWords || !!localStorage.getItem(ROOM_SEEN); } catch (_) { return roomWords; } };
+  const pageName = (id, label) => (id === "stage" && inRoom() ? "Room" : label);
+  const noteKind = () => (inRoom() ? "feedback" : "note");
+  function useRoomWords() {
+    roomSeen(true);
+    if (roomWords) return;
+    roomWords = true;
+    const sc = document.createElement("script"); sc.src = "/shared/room-words.js?t=" + Date.now();
+    sc.onload = () => { window.RoomWords.use(document); };
+    document.body.appendChild(sc);
+  }
+  if ((saved() || {}).room) useRoomWords();
 
   // Demo mode (localhost /cohost/#demo only): a fake Mac in cohost/demo.js feeds the page and answers its actions. Never loaded elsewhere.
   function startDemo() {
@@ -216,7 +244,7 @@
     try { Si = GATE_DEMO ? null : await loadSignin(); me = await gateWho(); } catch (_) { if (gen === gateGen) { gateShow({ head: "Join the crew", lede: "Couldn\u2019t reach Greenroom. Check your connection." }); gateSay("", false); gateTimer = setTimeout(() => showGate(), GATE_POLL_MS); } return; }
     if (gen !== gateGen) return;
     if (!me || !me.signedIn) {
-      gateShow({ head: "Sign in to join the crew", lede: "Operators and moderators join by invite. Sign in with the email address the host invited.", signin: true });
+      gateShow({ head: roomSeen() ? "Sign in to help" : "Sign in to join the crew", lede: "Operators and moderators join by invite. Sign in with the email address the host invited.", signin: true });
       if (GATE_DEMO) { $("crewSignin").hidden = false; $("crewSignin").innerHTML = ""; return; }
       $("crewSignin").innerHTML = ""; gateSay("Loading sign-in\u2026");
       try { await Si.mount("crewSignin", "/cohost/"); gateSay(msg || "", !!msg); } catch (_) { gateSay("Couldn\u2019t load the sign-in form. Check your connection.", true); }
@@ -229,11 +257,19 @@
     const mine = R.crewInvites((r.body && r.body.invitedTo) || []);
     const email = me.email || "your email";
     if (!mine.live.length && !mine.soon.length) {
-      gateShow({ head: "You are not on a crew yet", lede: "Ask the host to add your email to their session as an operator or a moderator. Then come back to this page.", ask: email, present: mine.presenter });
+      const neutral = roomSeen();
+      if (neutral) document.title = "Greenroom";
+      gateShow({ head: neutral ? "Nobody has asked you to help yet" : "You are not on a crew yet", lede: neutral ? "Ask the host to invite your email as an Operator or a Moderator. Then come back to this page." : "Ask the host to add your email to their session as an operator or a moderator. Then come back to this page.", ask: email, present: mine.presenter });
       gateWatch = true; watchPlans();   // an invite added live shows up by itself (the change feed)
       return;
     }
-    gateShow({ head: mine.live.length ? "Join the crew" : "You are invited", lede: mine.live.length ? "Signed in as " + email + ". These sessions are live." : "Signed in as " + email + ". The Join button appears when the host starts the session.", items: mine.live.concat(mine.soon), present: mine.presenter });
+    // A listed room says it is one. All rooms: a room's words. None: as ever. Both: words that fit either.
+    const all = mine.live.concat(mine.soon), rooms = all.filter((x) => x.room).length, on = mine.live.length;
+    if (rooms === all.length) useRoomWords(); else if (!rooms) roomSeen(false);
+    const said = rooms === all.length ? { head: on ? "Help in a room" : "You are invited", lede: on ? (all.length === 1 ? "This room is open." : "These rooms are open.") : "The Join button appears when the host opens the room." }
+      : rooms ? { head: "You are invited", lede: on ? "Press Join on the one you are helping with." : "The Join button appears when the host is ready." }
+      : { head: on ? "Join the crew" : "You are invited", lede: on ? "These sessions are live." : "The Join button appears when the host starts the session." };
+    gateShow({ head: said.head, lede: "Signed in as " + email + ". " + said.lede, items: all, present: mine.presenter });
     drawGateList(mine.live.concat(mine.soon));
     gateTick = setInterval(() => { for (const n of document.querySelectorAll("#crewList .cd[data-at]")) n.textContent = window.PlanCountdown.short(Number(n.dataset.at), Date.now(), n.dataset.state); }, 30000);
     gateWatch = true; watchPlans();
@@ -260,7 +296,7 @@
     busy(btn, false);
     if (r.status === 200 && r.body && r.body.cohostToken) {
       code = String(r.body.code); token = r.body.cohostToken; myId = r.body.id; joinRole = r.body.role || null; inviteId = String(x.id); sessionId = String(r.body.session || x.session || "") || null;
-      knownSigned = typeof r.body.signedIn === "boolean" ? r.body.signedIn : true; persist();
+      knownSigned = typeof r.body.signedIn === "boolean" ? r.body.signedIn : true; if (x.room) useRoomWords(); persist();
       clearTimeout(gateTimer); clearInterval(gateTick); gateGen++; gateWatch = false;
       useOrigin(await Api.originFor(code));
       if (r.body.notice) toast(r.body.notice);
@@ -412,6 +448,7 @@
     if (!st || !r || dead) return;
     if (r === rev && state) return;
     rev = r; state = st; offset = R.clockOffset(st.macNow, Date.now());
+    if (st.room) useRoomWords(); else roomSeen(false);
     if (titleLocal != null && st.sessionName === titleLocal) titleLocal = null;
     if (gateSignin()) return;
     if (!shownConsole) { shownConsole = true; screen("console"); buildLayout(true); }
@@ -571,7 +608,7 @@
     const cur = outbox.find((x) => x.cid === it.cid); if (!cur) return r.status;   // taken out meanwhile
     if (r.status === 409 && r.body && r.body.error === "not_recording") {
       outboxDrop(it.cid); if (it.kind === "note") giveBack({ type: "note", args: { text: it.text } });
-      toast(R.gateText(R.gatePhase(room) || r.body.phase || "before", "note"), true); update(true); return r.status;
+      toast(R.gateText(R.gatePhase(room) || r.body.phase || "before", noteKind()), true); update(true); return r.status;
     }
     const res = R.outboxAfter(cur, { ok: r.ok, status: r.status, error: r.body && r.body.error, conflict: !!(r.body && r.body.conflict), current: r.body && r.body.current });
     if (res.act === "drop") { outboxDrop(it.cid); if (r.body && r.body.record) onRecord(r.body.record); else update(); }
@@ -639,7 +676,7 @@
   // ---------- sections (docs/specs/sections.md SC7): operators and the host start one by hand; the Mac starts them by itself when the presenter changes.
   let secDraft = "", secSlot = 0;
   function openSection() {
-    if (!R.canSection(myRole()) || !state || sheet) return;
+    if (!R.canSection(myRole()) || !state || sheet || inRoom()) return;
     if (!sectionOpen()) return toast(R.MAC_WAIT, true);
     secDraft = ""; secSlot = 0; recMenu = false; openSheet({ kind: "section" });
   }
@@ -1014,7 +1051,7 @@
     const rw = R.recordWords(st), mac = macUp();
     // No frame address and no running clock in the markup: the section's HTML stays the same from frame to frame, so a new picture
     // never rebuilds the page around it (paintLive() puts the picture and the clock in after every render).
-    return '<div class="shot"><img data-prog alt="Program picture"' + (previewSrc ? "" : " hidden") + '><div class="prognone"' + (previewSrc ? " hidden" : "") + ">The picture shows up here once the Mac sends it.</div>" +
+    return '<div class="shot"><img data-prog alt="' + (inRoom() ? "Recording" : "Program") + ' picture"' + (previewSrc ? "" : " hidden") + '><div class="prognone"' + (previewSrc ? " hidden" : "") + ">The picture shows up here once the Mac sends it.</div>" +
       '<span class="live pbadge' + (rw.on && !rw.paused && mac ? " rec" : "") + '"><i></i>' + (!mac ? "Offline" : rw.on ? esc(rw.text) + ' <span data-clock></span>' : "Live") + "</span>" +
       (mac ? "" : '<div class="paused-o">Preview paused.<br>Waiting for the Mac.</div>') + "</div>";
   };
@@ -1063,7 +1100,7 @@
       const role = myRole(), un = R.dmUnreadTotal(dm), nq = (st.questions || []).filter((q) => q.status === "new").length;
       const cnt = (id) => id === "questions" ? (nq ? '<span class="count new">' + nq + '<span class="lbl"> new</span></span>' : '<span class="count">' + openQs(st).length + "</span>")
         : id === "notes" ? '<span class="count">' + R.noteRows(notesNow(), null).length + "</span>" : id === "messages" ? (un ? '<span class="count new">' + un + "</span>" : "") : id === "crew" ? '<span class="count">' + crewHere() + "</span>" : "";
-      const nav = R.navItems(role).map((i) => '<button type="button" class="ni' + (page === i.id ? " on" : "") + '" data-local="page" data-val="' + i.id + '" title="' + i.label + '"' + (page === i.id ? ' aria-current="page"' : "") + ">" + ic(i.icon) + '<span class="lbl">' + i.label + "</span>" + cnt(i.id) + "</button>").join("");
+      const nav = R.navItems(role).map((i) => '<button type="button" class="ni' + (page === i.id ? " on" : "") + '" data-local="page" data-val="' + i.id + '" title="' + pageName(i.id, i.label) + '"' + (page === i.id ? ' aria-current="page"' : "") + ">" + ic(i.icon) + '<span class="lbl">' + pageName(i.id, i.label) + "</span>" + cnt(i.id) + "</button>").join("");
       const dms = peers().map((p) => '<button type="button" class="dm' + (page === "messages" && dmPeer === p.id ? " on" : "") + (p.left ? " left" : "") + '" data-local="dmopen" data-val="' + esc(p.id) + '" title="' + esc(p.name) + '">' + av(p.name, p.role, "sm") + '<span class="lbl">' + esc(p.name) + "</span>" + (p.left ? "<small>Left</small>" : p.unread ? '<i class="udot" title="Unread"></i>' : "") + "</button>").join("");
       return '<div class="side-in"><div class="sess"><picture><img class="logo-m" src="/mark.svg" alt="Greenroom" width="24" height="25"></picture><div class="tname">' + titleHtml(st, "side") + '<span class="code">' + esc(R.groupCode(code)) + "</span></div></div>" +
         '<nav class="nav" aria-label="Sections">' + nav + '</nav><div class="side-label"><span>Direct messages</span></div><div class="dms">' + dms + "</div>" +
@@ -1072,7 +1109,7 @@
     },
     top(st) {
       const role = myRole(), peer = dmPeer && peers().find((x) => x.id === dmPeer);
-      const title = page === "messages" && dmPeer && layout === "phone" && peer ? peer.name : TITLES[page];
+      const title = page === "messages" && dmPeer && layout === "phone" && peer ? peer.name : pageName(page, TITLES[page]);
       const back = page === "messages" && dmPeer && layout === "phone" ? '<button type="button" class="ibtn" data-local="dmback" aria-label="Back to messages">' + ic("chevL") + "</button>" : "";
       const pipBtn = R.pipShows(role, page, layout, false) ? '<button type="button" class="ibtn' + (pipHidden ? "" : " on") + '" data-local="piptoggle" title="' + (pipHidden ? "Show" : "Hide") + ' live preview" aria-label="' + (pipHidden ? "Show" : "Hide") + ' live preview">' + ic(pipHidden ? "eyeoff" : "eye") + "</button>" : "";
       const up = macUp();
@@ -1095,7 +1132,7 @@
       const main = '<button type="button" class="seg" ' + (act === "record" ? 'data-local="confirm" data-val="record" ' : act ? 'data-act="' + act + '" ' + (act === "setPaused" ? 'data-args="' + esc(JSON.stringify(actArgs)) + '" ' : "") : "") + (dis || off ? "disabled " : "") + (busy ? 'aria-busy="true" ' : "") + (why ? 'title="' + esc(why) + '"' : "") + ">" + ic(icn, "sm" + (icn === "rec" ? " fill" : "")) + '<span class="act-l">' + esc(label) + "</span></button>";
       const chev = '<button type="button" class="seg chev" data-local="recmenu" aria-label="More recording actions" aria-haspopup="menu" aria-expanded="' + recMenu + '"' + (off ? ' disabled title="' + R.MAC_WAIT + '"' : "") + ">" + ic("chevD", "sm") + "</button>";
       const cl = R.clipState(state);
-      const menu = recMenu ? '<div class="recmenu" role="menu"><button type="button" role="menuitem" data-local="sectionopen"' + (off ? " disabled" : "") + ">" + ic("plus", "sm") + "<span>"+ R.SECTION_BUTTON +"</span></button>" +
+      const menu = recMenu ? '<div class="recmenu" role="menu">' + (inRoom() ? "" : '<button type="button" role="menuitem" data-local="sectionopen"' + (off ? " disabled" : "") + ">" + ic("plus", "sm") + "<span>"+ R.SECTION_BUTTON +"</span></button>") +
         (R.can(myRole(), "clip") ? '<button type="button" role="menuitem" data-act="clip" data-args=\'{"minutes":2}\'' + (cl.available && macUp() ? "" : ' disabled title="' + esc(macUp() ? cl.reason : R.MAC_WAIT) + '"') + ">" + ic("scissors", "sm") + "<span>Clip last 2 min</span></button>" : "") + "</div>" : "";
       // Idle: one plain "Start recording" button (no "Not recording" next to an unlabelled dot). Recording: the clock, Pause, and Stop as
       // its own button (it opens the hold-to-confirm); the chevron keeps only Start new section and Clip.
@@ -1106,12 +1143,12 @@
     // Sections (docs/specs/sections.md SC7, SC8): "Now: <name>", or the held name until the recording starts.
     secnow(st) {
       const rw = R.recordWords(st), n = R.sectionNow(recs, recMsNow(), rolling());
-      if (!n) return "";
+      if (!n || inRoom()) return "";
       return '<span class="secnow' + (n.held ? " held" : "") + '" role="status" title="' + esc(n.held ? R.SECTION_HELD : "The section the recording is in") + '"><span class="k">' + (n.held ? "Next" : "Now") + ':</span> <b>' + esc(n.name) + "</b></span>";
     },
     // The Sections block in the Program card: heading, one plain line, the button (live only while recording), and where the recording is now.
     secbtn(st) {
-      if (!R.canSection(myRole())) return "";
+      if (!R.canSection(myRole()) || inRoom()) return "";
       const rw = R.recordWords(st), on = rw.on && macUp(), p = R.sectionPanel(recs, recMsNow(), rolling(), sectionOpen());
       const off = macDown() || !p.enabled, why = macDown() ? R.MAC_WAIT : p.enabled ? "Start a new section (S)" : R.MAC_WAIT;
       return '<div class="secblock"><b class="sech">' + R.SECTIONS_TITLE + '</b><p class="secintro">' + esc(R.SECTIONS_INTRO) + '</p><div class="secrow"><button type="button" class="b sm" data-local="sectionopen" title="' + esc(why) + '"' + (off ? " disabled" : "") + ">" + ic("plus", "sm") + "<span>" + R.SECTION_BUTTON + '</span></button><span class="secline" role="status">' + esc(p.line) + "</span></div></div>";
@@ -1126,7 +1163,7 @@
       return R.tabItems(role).map((t) => {
         const on = page === t.id || (t.id === "more" && (page === "messages" || page === "crew"));
         const bd = t.id === "questions" ? nq : (t.id === "messages" || t.id === "more") ? un : 0;
-        return '<button type="button" class="' + (on ? "on" : "") + '" data-local="page" data-val="' + t.id + '"' + (on ? ' aria-current="page"' : "") + ">" + ic(t.icon) + "<span>" + t.label + "</span>" + (bd ? '<span class="bd">' + (bd > 99 ? "99+" : bd) + "</span>" : "") + "</button>";
+        return '<button type="button" class="' + (on ? "on" : "") + '" data-local="page" data-val="' + t.id + '"' + (on ? ' aria-current="page"' : "") + ">" + ic(t.icon) + "<span>" + pageName(t.id, t.label) + "</span>" + (bd ? '<span class="bd">' + (bd > 99 ? "99+" : bd) + "</span>" : "") + "</button>";
       }).join("");
     },
     // The host's "Are you sure?" with its countdown, and a presenter knocking: operators only.
@@ -1137,7 +1174,7 @@
       if (c.ask) {
         const left = R.askLeft(c.ask, offset, Date.now());
         h += '<div class="askb" role="alert"><div class="at">' + esc(c.ask.title || "Are you sure?") + '</div><div class="ad">' + esc(c.ask.detail || "") + (left != null ? ' <span data-askleft>' + left + "s</span>" : "") + "</div>" +
-          (c.askConfirmType ? '<div class="abtn">' + B(c.ask.keep || "Keep going", { act: "keepRecording" }) + B(c.ask.confirm || "Yes", { cls: "dng", act: c.askConfirmType, drain: R.askDrain(c.ask, offset, Date.now()) }) + "</div>" : '<div class="ad">The host is ending the session.</div>') + "</div>";
+          (c.askConfirmType ? '<div class="abtn">' + B(c.ask.keep || "Keep going", { act: "keepRecording" }) + B(c.ask.confirm || "Yes", { cls: "dng", act: c.askConfirmType, args: c.askConfirmType === "stopRecording" && room && room.takeNo ? { take: room.takeNo } : undefined, drain: R.askDrain(c.ask, offset, Date.now()) }) + "</div>" : '<div class="ad">The host is ending the session.</div>') + "</div>";
       }
       return h;
     },
@@ -1160,32 +1197,40 @@
         : '<button type="button" class="drop" data-local="addSlide"' + (macDown() ? ' disabled title="' + R.MAC_WAIT + '"' : "") + ">" + ic("plus") + 'Add slide<span style="font-weight:400;font-size:12px">Photo, PDF or paste</span></button>';
       const rw = R.recordWords(st);
       const sec = SEC.secbtn(st), lay = layoutTitle(st), on = (st.slideCards || []).find((c) => c.onAir);
-      return '<div class="in"><div class="card prog"><div class="prog-h"><b>Program</b>' + (rw.on && macUp() ? '<span class="badge live">' + esc(rw.text) + ' <span data-clock></span></span>' : "") + '<span class="sp"></span><span class="muted ago" data-ago></span></div>' + shotHtml(st) +
-        '<div class="prog-f">' + (lay ? "<span>Layout: " + esc(lay) + "</span>" : "") + (on ? "<span>Showing " + esc(on.title) + "</span>" : "") + "</div></div>" +
-        '<div class="trio">' + (sec ? '<div class="tc t-sage">' + sec + "</div>" : "") + '<div class="tc t-honey"><h3>Audience</h3>' + stripHtml() + '</div><div class="tc t-sand"><h3>Audience screen</h3>' + roomScreenHtml(st, true) + "</div></div>" +
-        '<div class="sec blk"><div class="sec-h"><h3>Layout</h3><span>Pick one</span></div><div class="lopts">' + cards + "</div></div>" +
-        '<div class="sec blk"><div class="sec-h"><h3>On screen</h3><span>What fills the picture</span></div><div class="thumbs">' + thumbs + add + "</div></div></div>";
+      const inR = inRoom();
+      // A room: the heading says Recording, so the badge says only how far (or that it is paused). No sections, no reactions, and
+      // "Audience screen" is the settings' heading: this card is there only with something to say.
+      const badge = rw.on && macUp() ? '<span class="badge live">' + (inR ? (rw.paused ? "Paused " : "") : esc(rw.text) + " ") + "<span data-clock></span></span>" : "";
+      const aud = inR ? (st.showJoinCard || (st.questions || []).some((x) => x.status === "shown") || activityHtml() ? '<div class="tc t-sand"><h3>On screen now</h3>' + roomScreenHtml(st, true) + "</div>" : "")
+        : '<div class="tc t-honey"><h3>Audience</h3>' + stripHtml() + '</div><div class="tc t-sand"><h3>Audience screen</h3>' + roomScreenHtml(st, true) + "</div>";
+      const trio = (sec ? '<div class="tc t-sage">' + sec + "</div>" : "") + aud;
+      return '<div class="in"><div class="card prog"><div class="prog-h"><b>' + (inR ? "Recording" : "Program") + "</b>" + badge + '<span class="sp"></span><span class="muted ago" data-ago></span></div>' + shotHtml(st) +
+        '<div class="prog-f">' + (lay ? "<span>Layout: " + esc(lay) + "</span>" : "") + (on && (!st.room || st.roomShown) ? "<span>Showing " + esc(on.title) + "</span>" : "") + "</div></div>" +
+        (trio ? '<div class="trio">' + trio + "</div>" : "") +
+        (st.room ? "" : '<div class="sec blk"><div class="sec-h"><h3>Layout</h3><span>Pick one</span></div><div class="lopts">' + cards + "</div></div>") +
+        // A room has no layouts and no slides of its own: only the laptops that are connected (day 18).
+        (st.room && !thumbs ? "" : '<div class="sec blk"><div class="sec-h"><h3>' + (st.room ? "Laptops" : "On screen") + "</h3><span>" + (st.room ? "Whose screen to show" : "What fills the picture") + '</span></div><div class="thumbs">' + thumbs + (st.room ? "" : add) + "</div></div>") + "</div>";
     },
     stageRoom(st) {   // presenter invites (I44) sit in its Presenter section: `presenterInviteHtml`
       const p = st.presenter || {}, c = R.controls(st, macUp());
       const tiles = R.tiles(st, macUp()).tiles, T = (id) => tiles.find((x) => x.id === id);
       const pj = T("projector"), jc = T("joincard");
-      const pres = '<div class="pres"><div style="display:flex;gap:12px;align-items:center">' + av(p.text && p.connected ? String(p.text).split(" · ")[0] : "?", "", "lg") + "<div><b>" + esc(String(p.text || "No presenter").split(" · ")[0] || "No presenter") + '</b><div class="muted" style="font-size:13px">' + esc(p.connected ? (p.stats || "Presenting on the audience screen") : "Add someone to share their screen.") + "</div></div>" + (p.inRecording ? '<span class="badge live">In the recording</span>' : "") + "</div>" +
-        (c.usePresentationEnabled && !p.inRecording ? '<div class="btns">' + B("Put the screen in the recording", { act: "usePresentation", cls: "sm" }) + "</div>" : "") +
-        (p.connected ? '<div class="btns">' + B("Stop presenting", { act: "stopPresenting", two: true, sure: "Sure? Stop", disabled: !c.stopPresentingEnabled, cls: "sm" }) + (c.removePresenterEnabled ? H("Remove\u2026", "removePresenter", { inline: true }) : "") + "</div>" : "") + "</div>";
+      const pres = '<div class="pres"><div style="display:flex;gap:12px;align-items:center">' + av(p.text && p.connected ? String(p.text).split(" · ")[0] : "?", "", "lg") + "<div><b>" + esc(String(p.text || "No presenter").split(" · ")[0] || "No presenter") + '</b><div class="muted" style="font-size:13px">' + esc(p.connected ? (st.room ? (st.roomShown ? "Their screen is shared" : "Connected, not shared") : p.stats || "Presenting on the audience screen") : "Add someone to share their screen.") + "</div></div>" + (p.inRecording ? '<span class="badge live">In the recording</span>' : "") + "</div>" +
+        (c.usePresentationEnabled && !(st.room ? st.roomShown : p.inRecording) ? '<div class="btns">' + B(st.room ? "Show their screen" : "Put the screen in the recording", { act: "usePresentation", cls: "sm" }) + "</div>" : "") +
+        (p.connected ? '<div class="btns">' + (st.room && !st.roomShown ? "" : B(st.room ? "Stop sharing" : "Stop presenting", { act: "stopPresenting", two: true, sure: "Sure? Stop", disabled: !c.stopPresentingEnabled, cls: "sm" })) + (c.removePresenterEnabled ? H("Remove\u2026", "removePresenter", { inline: true }) : "") + "</div>" : "") + "</div>";
       const mics = st.microphones || [], hasDef = mics.some((m) => m.id === "");
       const opts = (hasDef ? "" : '<option value="">System default</option>') + mics.map((m) => '<option value="' + esc(m.id) + '"' + (m.id === st.micSelection ? " selected" : "") + ">" + esc(m.name || "System default") + "</option>").join("");
       const meter = (k, lab) => '<div class="meter" role="img" aria-label="' + esc(lab) + ' level" data-meter="' + k + '"><i></i></div>';
       const camIcon = (n) => /phone|iphone/i.test(n) ? "phone" : /mac|built|laptop/i.test(n) ? "laptop" : "cam";
       return (macUp() ? "" : '<p class="why">Waiting for the Mac</p>') +
         '<div class="rsec"><h3>Presenter</h3>' + knockHtml(c) + pres + '<button type="button" class="btn block" style="margin-top:12px" data-local="addPresenter">' + ic("qr", "sm") + "Add a presenter</button>" + presenterInviteHtml() + "</div>" +
-        '<div class="rsec"><h3>Audience screen</h3>' + (pj ? Srow("proj", pj.title, pj.on ? "On" : "Opens on the Mac’s second screen", pj.on, pj.act, pj.args) : "") + (jc ? Srow("qr", "Join card", joinCardSub(st), jc.on, jc.act, jc.args) : "") + "</div>" +
-        '<div class="rsec"><h3>Audience reactions</h3>' + audienceSettings() + "</div>" +
+        '<div class="rsec"><h3>Audience screen</h3>' + (pj ? Srow("proj", inRoom() ? pj.title.replace(/^Audience screen:\s*(.)/, (m, c) => c.toUpperCase()) : pj.title, pj.on ? "On" : "Opens on the Mac’s second screen", pj.on, pj.act, pj.args) : "") + (jc ? Srow("qr", "Join card", joinCardSub(st), jc.on, jc.act, jc.args) : "") + "</div>" +
+        (inRoom() ? "" : '<div class="rsec"><h3>Audience reactions</h3>' + audienceSettings() + "</div>") +
         '<div class="rsec"><h3>Cameras</h3>' + ((st.cameras || []).map((cm) => Srow(camIcon(cm.name), cm.name, cm.on ? "On" : "Off", cm.on, "setCamera", { cameraId: cm.id, on: !cm.on })).join("") || '<p class="muted" style="font-size:13px">No cameras yet.</p>') + (st.cameraNote ? '<p class="small warn">' + esc(st.cameraNote) + "</p>" : "") + "</div>" +
         '<div class="rsec"><h3>Sound</h3><div class="srow" style="display:block"><label for="micSel" style="font-weight:600;display:block;margin-bottom:8px">Microphone</label><select id="micSel" class="field" data-pick="pickMic"' + (macDown() ? " disabled" : "") + ">" + opts + "</select>" + meter("microphone", "Microphone") + "</div>" +
         Srow("vol", "Mac sound", st.recordsMacSound ? "Recorded with the video" : "Play the Mac’s audio in the room", st.macSound, "setMacSound", { on: !st.macSound }) + meter("macSound", "Mac sound") +
         (st.phoneMic ? '<div class="srow" style="display:block"><b>' + esc(st.phoneMic) + '</b><span class="muted" style="font-size:13px;display:block">Recorded on its own track</span>' + meter("phoneMic", st.phoneMic) + "</div>" : "") + "</div>" +
-        (R.can(myRole(), "clip") ? '<div class="rsec"><h3>Clip</h3><div class="muted" style="font-size:13px">Save the last few minutes. It is in Recordings after the session.</div><div class="clips">' + R.CLIP_MINUTES.map((m) => B(m + " min", { act: "clip", args: { minutes: m }, disabled: !R.clipState(st).available, title: R.clipState(st).available ? "" : R.clipState(st).reason })).join("") + "</div></div>" : "");
+        (R.can(myRole(), "clip") ? '<div class="rsec"><h3>Clip</h3><div class="muted" style="font-size:13px">Save the last few minutes. It is in Recordings after the session.</div><div class="clips">' + R.clipMinutes(st).map((m) => B(m + " min", { act: "clip", args: { minutes: m }, disabled: !R.clipState(st).available, title: R.clipState(st).available ? "" : R.clipState(st).reason })).join("") + "</div></div>" : "");
     },
 
     // ----- Overview (moderator): equal cards, no picture
@@ -1196,7 +1241,7 @@
       const go = (p, extra) => '<button type="button" class="more" data-local="page" data-val="' + p + '">Open ' + ic("chevR", "sm") + "</button>";
       const live = '<section class="card ocard"><div class="ocard-h"><h3>Live</h3><span class="sp"></span>' + (macUp() ? '<span class="badge live">Mac connected</span>' : '<span class="badge">Mac offline</span>') + "</div>" +
         '<div class="stat"><b>' + esc(macDown() ? "Status unknown" : rw.text) + "</b>" + (macUp() && rw.on ? '<span class="mono" data-clock></span>' : "") + "</div>" +
-        '<div class="lrow"><div class="tx"><b>Layout</b><span>' + esc(layoutTitle(st) || "None yet") + '</span></div></div><div class="lrow"><div class="tx"><b>Presenting</b><span>' + esc(ps.state === "live" ? ps.text + ", on the audience screen" : "Nobody is presenting") + "</span></div></div>" +
+        (st.room ? "" : '<div class="lrow"><div class="tx"><b>Layout</b><span>' + esc(layoutTitle(st) || "None yet") + "</span></div></div>") + '<div class="lrow"><div class="tx"><b>Presenting</b><span>' + esc(ps.state === "live" ? ps.text + (st.room ? (st.roomShown ? ", screen shared" : ", connected") : ", on the audience screen") : "Nobody is presenting") + "</span></div></div>" +
         '<div class="onscreen-mini"><span class="eyebrow">Question on screen</span><p>' + (oq.onScreen ? esc(oq.onScreen.text) : "No question on screen.") + "</p>" + (oq.onScreen ? shownByHtml(oq.onScreen.id) : "") + "</div>" + activityHtml() + '<div class="foot"><span class="muted" style="font-size:13px">' + ic("lock", "sm") + " The picture is for operators only.</span></div></section>";
       const nq = (st.questions || []).filter((q) => q.status === "new").length;
       const jcTile = R.can(myRole(), "joinCard") ? R.tiles(st, macUp()).tiles.find((x) => x.id === "joincard") : null;
@@ -1213,7 +1258,7 @@
       const crewList = R.invitedOnly(cohosts), ops = crewList.filter((c) => R.roleOf(c.role) === "operator").length, mods = crewList.length - ops;
       const cc = '<section class="card ocard"><div class="ocard-h"><h3>Crew</h3><span class="sp"></span>' + go("crew") + '</div><div class="stat"><b>' + crewHere() + '</b><span>here now</span></div><div class="muted" style="font-size:13px;margin-bottom:12px">Host ' + esc(st.hostName || "Host") + " · " + ops + " operator" + (ops === 1 ? "" : "s") + " · " + mods + " moderator" + (mods === 1 ? "" : "s") + '</div><div style="display:flex;gap:8px;flex-wrap:wrap">' +
         av(st.hostName || "Host", "host") + cohosts.slice(0, 9).map((c) => av(c.label || c.name || "Crew", R.roleOf(c.role))).join("") + "</div></section>";
-      const ac = '<section class="card ocard"><div class="ocard-h"><h3>Audience</h3></div><div class="aud-h"><b>Reactions right now</b></div>' + stripHtml() + '<div style="margin-top:12px">' + audienceSettings() + "</div></section>";
+      const ac = inRoom() ? "" : '<section class="card ocard"><div class="ocard-h"><h3>Audience</h3></div><div class="aud-h"><b>Reactions right now</b></div>' + stripHtml() + '<div style="margin-top:12px">' + audienceSettings() + "</div></section>";
       return '<div class="page-h"><div><h2>Overview</h2><p>' + esc(sessionName(st)) + ' · code <span class="mono">' + esc(R.groupCode(code)) + '</span></p></div></div><div class="grid">' + live + qc + nc + mc + cc + ac + "</div>";
     },
 
@@ -1268,7 +1313,7 @@
     // ----- Notes
     notesList(st) {
       const rows = R.noteRowsWith(notesNow(), outbox, { id: myId, role: myRole(), name: myName() }, {});
-      const clip = R.can(myRole(), "clip") ? '<span class="muted" style="font-size:13px">Clip last ' + R.CLIP_MINUTES.map((m) => '<button type="button" class="btn link" data-act="clip" data-args=\'{"minutes":' + m + "}\'" + (R.clipState(state).available && macUp() ? "" : ' disabled title="' + esc(macUp() ? R.clipState(state).reason : R.MAC_WAIT) + '"') + ">" + m + "</button>").join(" · ") + " min</span>" : "";
+      const clip = R.can(myRole(), "clip") ? '<span class="muted" style="font-size:13px">Clip last ' + R.clipMinutes(state).map((m) => '<button type="button" class="btn link" data-act="clip" data-args=\'{"minutes":' + m + "}\'" + (R.clipState(state).available && macUp() ? "" : ' disabled title="' + esc(macUp() ? R.clipState(state).reason : R.MAC_WAIT) + '"') + ">" + m + "</button>").join(" · ") + " min</span>" : "";
       let h = '<div class="feed-in"><div class="page-h" style="margin-bottom:0"><div><h2 style="font-size:20px">Feedback</h2><p style="font-size:13px">One thread for the host and the crew. Saved with the session.</p></div>' + clip + '</div><div class="sep">Today</div>';
       h += rows.map((r, i) => noteRow(r, rows[i - 1])).join("");
       if (!rows.length) h += '<div class="empty"><span class="eic">' + ic("notes") + "</span><b>No feedback yet</b><p>Everyone on the crew sees all of it.</p></div>";
@@ -1323,7 +1368,7 @@
     const run = prev && prev.name === r.name && prev.isMe === r.isMe && !prev.pending && !r.pending;
     const editing = nEdit === r.id;
     if (editing) return '<div class="nrow first">' + av(r.name, r.isHost ? "host" : "", "sm") + '<div class="body"><textarea class="field" id="nEditBox" rows="2" maxlength="' + (R.NOTE_MAX + 40) + '" aria-label="Edit the feedback">' + esc(nEditDraft) + '</textarea><div class="btnrow" style="margin-top:8px">' + B("Save", { local: "noteEditSave", cls: "pri sm" }) + B("Cancel", { local: "noteEditCancel", cls: "sm" }) + '<span class="faint" style="font-size:12px;align-self:center">Enter saves, Esc cancels</span></div></div></div>';
-    const tools = r.canEdit && !r.pending ? '<button type="button" class="ibtn more-p" data-local="notemore" data-val="' + esc(r.id) + '" aria-label="Feedback actions">' + ic("more") + '</button><div class="tools">' + (r.canEnd && macRolling() ? '<button type="button" class="ibtn txt" data-local="noteEnd" data-val="' + esc(r.id) + '" title="Make this feedback a section that ends now" aria-label="This feedback ends now">Ends now</button>' : r.ends ? '<button type="button" class="ibtn txt" data-local="noteEndClear" data-val="' + esc(r.id) + '" title="Make this a single moment again" aria-label="Take the end back">Open again</button>' : "") + '<button type="button" class="ibtn" data-local="noteEdit" data-val="' + esc(r.id) + '" title="Edit" aria-label="Edit feedback">' + ic("pencil", "sm") + '</button><button type="button" class="ibtn" data-local="noteDelete" data-val="' + esc(r.id) + '" title="Delete" aria-label="Delete feedback">' + ic("trash", "sm") + "</button></div>" : "";
+    const tools = r.canEdit && !r.pending ? '<button type="button" class="ibtn more-p" data-local="notemore" data-val="' + esc(r.id) + '" aria-label="Feedback actions">' + ic("more") + '</button><div class="tools">' + (r.canEnd && macRolling() && !inRoom() ? '<button type="button" class="ibtn txt" data-local="noteEnd" data-val="' + esc(r.id) + '" title="Make this feedback a section that ends now" aria-label="This feedback ends now">Ends now</button>' : r.ends ? '<button type="button" class="ibtn txt" data-local="noteEndClear" data-val="' + esc(r.id) + '" title="Make this a single moment again" aria-label="Take the end back">Open again</button>' : "") + '<button type="button" class="ibtn" data-local="noteEdit" data-val="' + esc(r.id) + '" title="Edit" aria-label="Edit feedback">' + ic("pencil", "sm") + '</button><button type="button" class="ibtn" data-local="noteDelete" data-val="' + esc(r.id) + '" title="Delete" aria-label="Delete feedback">' + ic("trash", "sm") + "</button></div>" : "";
     const head = run ? "" : '<div class="nhead"><b>' + esc(r.label === "You" ? r.name : r.label) + "</b>" + (r.isHost ? '<span class="badge host">Host</span>' : "") + (r.isMe ? '<span class="badge you">You</span>' : "") + '<span class="tm">' + esc(r.time) + "</span>" + (r.take ? '<span class="tchip" title="Time into the take">' + esc(r.takeText) + "</span>" : "") + (r.edited ? '<span class="edited">edited</span>' : "") + "</div>";
     return '<div class="nrow ' + (run ? "" : "first") + (r.pending ? " state" : "") + '" data-nid="' + esc(r.id) + '">' + (run ? '<span class="gut"><span>' + esc(r.time) + "</span></span>" : av(r.name, r.isHost ? "host" : "", "sm")) + '<div class="body">' + head + '<p class="ntext">' + esc(r.text) + (run && r.edited ? ' <span class="edited">edited</span>' : "") + "</p>" + (r.pending ? pendHtml(r) : reactionRow(r)) + "</div>" + tools + "</div>";
   }
@@ -1434,7 +1479,7 @@
       if (action === "remove") qUndo = null;
       if (r.status === 409 && r.body && r.body.conflict) { questionClash(action, args, r.body); update(true); return false; }
       if (r.status === 410 && r.body && r.body.ended) return sessionOver(r.body);
-      if (r.status === 409 && r.body && r.body.error === "not_recording") { toast(R.gateText(R.gatePhase(room) || r.body.phase || "before", "question"), true); update(true); return false; }
+      if (r.status === 409 && r.body && r.body.error === "not_recording") { toast(R.gateText(R.questionPhase(room, state) || r.body.phase || "before", "question"), true); update(true); return false; }
       if (r.status === 404 && r.body && /ended|session/i.test(String(r.body.error || ""))) return endScreen("The session ended", "The host closed this session.", false);
       toast((r.body && r.body.error) || (r.status === 0 ? "Couldn’t reach the server. Try again." : "That did not go through."), true); update(true); return false;
     }
@@ -1480,7 +1525,7 @@
   function submitNote() {
     const b = $("noteBox"), t = ((b && b.value) || "").trim();
     if (!t) return;
-    if (R.gatePhase(room)) return toast(R.gateText(R.gatePhase(room), "note"), true);
+    if (R.gatePhase(room)) return toast(R.gateText(R.gatePhase(room), noteKind()), true);
     if (!R.noteOk(t)) return toast("Keep it under " + R.NOTE_MAX + " characters.", true);
     noteDraft = ""; b.value = ""; grow(b); stickNext = true;
     queueOut("note", { text: t });
@@ -1488,7 +1533,7 @@
   function submitQuick() {
     const b = $("quickNote"), t = ((b && b.value) || "").trim();
     if (!t) return b && b.focus();
-    if (R.gatePhase(room)) return toast(R.gateText(R.gatePhase(room), "note"), true);
+    if (R.gatePhase(room)) return toast(R.gateText(R.gatePhase(room), noteKind()), true);
     if (!R.noteOk(t)) return toast("Keep it under " + R.NOTE_MAX + " characters.", true);
     qnDraft = ""; b.value = ""; queueOut("note", { text: t }); toast("Feedback added");
   }
@@ -1519,6 +1564,7 @@
   // Each section is replaced only when its html changed, and never while something inside it has focus (an open mic picker).
   function update(all) {
     if (!state || !layout) return;
+    if (hc && hc.cfg.over && !hc.closeAt && hc.st.phase !== "done" && hc.cfg.over()) { toast("That recording has already stopped."); return closeConfirm(); }
     claimSlides(); hcLive();
     dmMarkRead();
     { const hb = $("hostBanner"), lost = !!(room && room.host === "lost"); if (hb) { if (hb.hidden === lost) hb.hidden = !lost; if (lost && hb.textContent !== R.HOST_LOST_TEXT) hb.textContent = R.HOST_LOST_TEXT; } }
@@ -1552,10 +1598,11 @@
   }
   // Notes and questions open only while a take runs (live-truth.md C): the boxes are shut, with the words why, outside it.
   function paintGate() {
-    const ph = R.gatePhase(room);
+    const notes = R.gatePhase(room), questions = R.questionPhase(room, state);
     const shut = (el, what, ask) => {
       if (!el) return;
-      const text = R.gateText(ph, what);
+      const ph = what === "question" ? questions : notes;
+      const text = R.gateText(ph, what === "note" ? noteKind() : what);
       el.disabled = !!ph; el.title = text; el.placeholder = ph ? text : ask;
       const btn = el.parentElement && el.parentElement.querySelector("button"); if (btn) { btn.disabled = !!ph; btn.title = text; }
       const box = el.closest(".cbox"); if (box) box.classList.toggle("dis", !!ph);
@@ -1599,7 +1646,7 @@
     if (sheet.kind === "clip") {
       const c = R.clipState(state);
       if (!c.available) return { title: "Clip", html: '<p class="small">' + esc(c.reason) + "</p>" };
-      return { title: "Clip", html: '<p class="small">Saves the last few minutes. It never changes the room.</p>' + R.clipButtons().map((b) => B(b.label, { act: "clip", args: { minutes: b.minutes }, cls: "wide big" + (b.minutes === 2 ? " pri" : "") })).join("") };
+      return { title: "Clip", html: '<p class="small">Saves the last few minutes. It never changes the room.</p>' + R.clipButtons(state).map((b) => B(b.label, { act: "clip", args: { minutes: b.minutes }, cls: "wide big" + (b.minutes === 2 ? " pri" : "") })).join("") };
     }
     if (sheet.kind === "qmenu") {
       return { title: "Questions", html: Sw("Everyone sees all questions", !!state.everyoneSees, "question", { action: "everyoneSees", on: !state.everyoneSees }) + '<p class="small">Off: only you see them, newest first.</p>' +
@@ -1616,7 +1663,7 @@
     if (sheet.kind === "kbhelp") return { title: "Keyboard shortcuts", html: R.KEY_HELP.map((k) => '<div class="kbrow"><kbd>' + esc(k[0]) + "</kbd><span>" + esc(k[1]) + "</span></div>").join("") };
     if (sheet.kind === "note") {
       const n = notesNow().find((x) => x.id === sheet.id); if (!n) return null;
-      return { title: "Feedback", html: '<p class="sq">' + esc(n.text) + "</p>" + (n.canEnd && macRolling() ? B("This feedback ends now", { local: "noteEnd", val: n.id, cls: "wide big" }) : n.ends ? B("Make it a single moment again", { local: "noteEndClear", val: n.id, cls: "wide big" }) : "") + B("Edit", { local: "noteEdit", val: n.id, cls: "wide big" }) + B("Delete", { local: "noteDelete", val: n.id, cls: "wide big dangerlink" }) };
+      return { title: "Feedback", html: '<p class="sq">' + esc(n.text) + "</p>" + (n.canEnd && macRolling() && !inRoom() ? B("This feedback ends now", { local: "noteEnd", val: n.id, cls: "wide big" }) : n.ends ? B("Make it a single moment again", { local: "noteEndClear", val: n.id, cls: "wide big" }) : "") + B("Edit", { local: "noteEdit", val: n.id, cls: "wide big" }) + B("Delete", { local: "noteDelete", val: n.id, cls: "wide big dangerlink" }) };
     }
     if (sheet.kind === "slide") {
       const c = (state.slideCards || []).find((x) => x.id === sheet.id); if (!c) return null;
@@ -1910,7 +1957,12 @@
     const msg = (t) => '<p class="holdmsg">' + esc(t) + "</p>";
     if (kind === "record") return { title: "Start recording?", body: msg("The Mac starts recording this session."), verb: "start", done: "Starting", ms: R.HOLD_MS.switch, tone: "",
       run: () => { if (R.controls(state, macUp()).mode === "idle") send("record", {}); } };   // someone else may have started it while this was open
-    if (kind === "stop") return { title: "Stop recording?", body: msg("The recording stops and is saved."), verb: "stop", done: "Stopped", ms: R.HOLD_MS.danger, tone: "danger", run: () => send("stopRecording", {}) };
+    if (kind === "stop") {
+      // The sheet is about the take that was rolling when it opened, and Stop says which.
+      const take = R.takeNow(room, state), over = () => R.takeOver(take, room, state);
+      return { title: "Stop recording?", body: msg("The recording stops and is saved."), verb: "stop", done: "Stopped", ms: R.HOLD_MS.danger, tone: "danger", over,
+        run: () => { if (!over()) send("stopRecording", take.no != null ? { take: take.no } : {}); } };
+    }
     if (kind === "removePresenter") return { title: "Remove the presenter?", body: msg("They leave the audience screen and have to join again."), verb: "remove", done: "Removed", ms: R.HOLD_MS.danger, tone: "danger", run: () => send("removePresenter", {}) };
     if (kind === "startFresh") return { title: "Start fresh?", body: msg("This clears every question for everyone."), verb: "clear", done: "Cleared", ms: R.HOLD_MS.danger, tone: "danger", run: () => questionAct("startFresh", {}) };
     if ((kind === "layout" || kind === "screen") && state) {
@@ -2124,7 +2176,7 @@
   function submitAdd() {
     const i = $("qAddBox"), t = ((i && i.value) || "").trim();
     if (!t) return;
-    if (R.gatePhase(room)) return toast(R.gateText(R.gatePhase(room), "question"), true);
+    if (R.questionPhase(room, state)) return toast(R.gateText(R.questionPhase(room, state), "question"), true);
     if (!R.questionOk(t)) return toast("Keep it under " + R.QUESTION_MAX + " characters.", true);
     questionAct("add", { text: t });   // the box stays open for the next one
   }

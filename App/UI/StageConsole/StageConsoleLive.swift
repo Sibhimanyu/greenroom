@@ -97,8 +97,10 @@ final class StageConsoleFeed: ObservableObject {
         m.paused = coordinator.isRecordingPaused
         m.elapsed = { coordinator.recordingElapsed(at: $0) }
         m.takeBusy = coordinator.takeBusy
-        if coordinator.exitAsk == .stopTake || coordinator.exitAsk == .stopStageTake {
-            m.endAsk = .init(kind: coordinator.exitAsk == .stopStageTake ? .stopRecording : .endSession, title: coordinator.exitAskTitle, keep: coordinator.exitAskKeep, confirm: coordinator.exitAskConfirm,
+        let roomCall = coordinator.roomIsOpen && coordinator.roomIsCall
+        if coordinator.exitAsk == .stopTake || coordinator.exitAsk == .stopStageTake
+            || (roomCall && coordinator.exitAsk == .stopRecording) {
+            m.endAsk = .init(kind: coordinator.exitAsk == .stopTake ? .endSession : .stopRecording, title: coordinator.exitAskTitle, keep: coordinator.exitAskKeep, confirm: coordinator.exitAskConfirm,
                              detail: coordinator.exitAskDetail, startedAt: coordinator.exitAskStartedAt,
                              timeout: coordinator.exitAskTimeout)
         }
@@ -116,7 +118,7 @@ final class StageConsoleFeed: ObservableObject {
         m.projectorWindowOpen = RoomScreen.isOpen
         m.hopCode = questions.teamCode ?? questions.code
 
-        m.layoutCards = coordinator.stageLayoutCards   // S15.8, S17: layouts follow what is on stage
+        m.layoutCards = roomCall ? [] : coordinator.stageLayoutCards   // S15.8, S17: layouts follow what is on stage
         m.layoutEdited = coordinator.stageLayoutIsEdited
         m.screenOn = coordinator.stageLayoutState.screenOn
         m.arrangeItems = coordinator.stageArrangeItems()
@@ -193,7 +195,14 @@ final class StageConsoleFeed: ObservableObject {
         var a = StageConsoleActions()
         a.togglePause = { coordinator.togglePauseRecording() }
         a.end = { coordinator.requestEnd(.endSession, from: .stageConsole) }
-        a.record = { coordinator.startStageTake() }
+        a.record = {
+            // A room with guests records its call (Greenroom Rooms); the Stage takes its own.
+            if coordinator.roomIsOpen && coordinator.roomIsCall {
+                if !coordinator.isRecording { coordinator.toggleRecording(from: .stageConsole) }
+            } else {
+                coordinator.startStageTake()
+            }
+        }
         a.stopRecording = { coordinator.requestEnd(.stopRecording, from: .stageConsole) }
         a.keepRecording = { coordinator.disarmExit() }
         a.pickLayout = { coordinator.chooseStageLayout($0) }

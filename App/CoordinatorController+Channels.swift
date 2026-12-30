@@ -23,7 +23,8 @@ extension CoordinatorController {
     /// R69: what decides the video channel's source, the Zoom share and where the shared sound goes.
     var shareDeliveryState: ShareDeliveryRules.State {
         ShareDeliveryRules.State(delivery: shareDeliveryInUse, session: sessionMode,
-                                 sharesNothing: shareTarget.sharesNothing, cameraOff: cameraIsOff, inMeeting: phase.isInMeeting)
+                                 sharesNothing: shareTarget.sharesNothing, cameraOff: cameraIsOff, inMeeting: phase.isInMeeting,
+                                 showsScene: roomSendsSceneToGuests || roomPictureLingers, soundInMicrophone: RoomsSurface.isOn)
     }
 
     /// R114.3: the display choice as it is captured: a saved display that is not plugged in falls back to the main display
@@ -120,7 +121,7 @@ extension CoordinatorController {
                 made.onMeasure = { [weak self] line in DispatchQueue.main.async { MainActor.assumeIsolated { self?.log(line) } } }
                 cameraOnlyCompositor = made
                 // R36.2: the meeting camera arrangement (and Camera 2 for it) applies from the first picture.
-                made.setArrangement(cameraPicture.plan.arrangement)
+                made.setArrangement(meetingArrangement)
                 secondCamera.want(.meeting, target: made)   // R66.3
             }
             return cameraOnlyCompositor
@@ -156,6 +157,8 @@ extension CoordinatorController {
 
     /// The first program frame went out as the meeting's video: say so once, with the size Zoom takes (R69.4).
     private func noteProgramCarried() {
+        // The picture is on its way: a share that was held for it can stop now.
+        endRoomShareHold()
         guard !loggedInMyVideoSize else { return }
         loggedInMyVideoSize = true
         logInMyVideoSize(attempt: 0)
@@ -179,33 +182,83 @@ extension CoordinatorController {
         if case .running = shareChannelState { running = true } else { running = false }
         let wanted = ShareDeliveryRules.soundDestination(state, shareChannelRunning: running)
         let client = zoomChatClient
+        // A room turning back to a share: its microphone stays ours for the moment until the share is up.
+        if RoomsSurface.isOn,
+           ShareDeliveryRules.keepsSoundRoute(state, wanted: wanted, channelIdle: shareChannelState == .idle,
+                                              microphoneIsOurs: client.sharedSoundMicActive) {
+            return refreshSoundRoutes()
+        }
         if wanted == .microphone {
-            if !client.sharedSoundMicBusy {
+            if RoomsSurface.isOn {
+                client.onSharedSoundLost = { [weak self] in MainActor.assumeIsolated { self?.sharedSoundWentOut() } }
+                client.retakeSharedSoundMicrophoneIfStale()
+                client.keepSharedSoundMicrophone(micUID: micDeviceUID)
+            }
+            // While a room waits to try again, nothing else tries for it.
+            if !client.sharedSoundMicBusy, roomSoundRetryTask == nil {
                 // Until the microphone route is up the sound stays out of the meeting (the router holds it back; the recording still has it).
                 client.wantSharedSoundMicrophone(micUID: micDeviceUID) { [weak self] event in
                     guard let self else { return }
-                    self.refreshSoundRoutes()
                     switch event {
-                    case .on, .off: break
+                    case .on:
+                        self.roomSoundRetry.worked(at: ProcessInfo.processInfo.systemUptime)
+                    case .off: break
                     case .failed:
                         self.log("My scene: your shared sound could not be put into your microphone, so it stays out of the meeting.")
+                        // A room tries again after a wait, so the watch that gave up goes first.
+                        if RoomsSurface.isOn {
+                            self.zoomChatClient.releaseSharedSoundMicrophone()
+                            self.sharedSoundWentOut()
+                        }
                     case .noVoiceReachedZoom:
                         self.log("My scene: your voice was not reaching the meeting, so Zoom\u{2019}s own microphone is back. Your computer\u{2019}s sound stays out of the meeting.")
-                        self.notify(title: "Your microphone was reset",
-                                    body: "Your voice wasn\u{2019}t reaching the meeting for a few seconds. People can\u{2019}t hear your computer\u{2019}s sound now. To share it, choose As a share.")
+                        // A room says it in its own line (`noteSharedSoundOut`), and has no As a share to offer.
+                        if !RoomsSurface.isOn {
+                            self.notify(title: "Your microphone was reset",
+                                        body: "Your voice wasn\u{2019}t reaching the meeting for a few seconds. People can\u{2019}t hear your computer\u{2019}s sound now. To share it, choose As a share.")
+                        }
                     }
+                    self.noteSharedSoundOut()
+                    self.refreshSoundRoutes()
                 }
             }
-        } else if client.sharedSoundMicBusy {
-            client.releaseSharedSoundMicrophone()
+        } else {
+            roomSoundRetryTask?.cancel()
+            roomSoundRetryTask = nil
+            roomSoundRetry = RoomRetry()
+            if client.sharedSoundMicBusy { client.releaseSharedSoundMicrophone() }
         }
+        noteSharedSoundOut()
         refreshSoundRoutes()
+    }
+
+    /// A room: what was lost is tried again while the share is on, each time after a longer wait.
+    private func sharedSoundWentOut() {
+        guard RoomsSurface.isOn, roomSoundRetryTask == nil else { return }
+        let wait = roomSoundRetry.failed(at: ProcessInfo.processInfo.systemUptime)
+        roomSoundRetryTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
+            guard let self, !Task.isCancelled else { return }
+            self.roomSoundRetryTask = nil
+            self.syncSharedSound(self.shareDeliveryState)
+        }
+        noteSharedSoundOut()
+    }
+
+    /// The room's one line about it: tried and still out, or the call would not take ours while you are muted.
+    func noteSharedSoundOut() {
+        let out = roomSoundRetry.out || zoomChatClient.soundMute.distrusted || zoomChatClient.sharedSoundMicGaveUp
+        if out != roomSharedSoundOut { roomSharedSoundOut = out }
     }
 
     /// R98.1: the microphone changed while the owner's shared sound rides in it: the route reads the old device, so it is
     /// let go and made again on the new one (Zoom's own microphone is back in between, for a moment).
     func remakeSharedSoundMicrophone() {
         guard zoomChatClient.sharedSoundMicBusy else { return }
+        // A room: the call keeps ours, so the plain microphone is never back in between.
+        if RoomsSurface.isOn, zoomChatClient.sharedSoundMicActive {
+            return zoomChatClient.rereadSharedSoundMicrophone(micUID: micDeviceUID)
+        }
         zoomChatClient.releaseSharedSoundMicrophone()
         syncSharedSound(shareDeliveryState)
     }
@@ -216,17 +269,21 @@ extension CoordinatorController {
     func syncShareChannel(_ plan: ChannelRules.Plan) {
         let client = zoomChatClient
         guard plan.runsShareChannel else {
+            // Turning to One picture: no moment with neither on screen.
+            if roomHoldsShare { return }
             client.stopShareChannel()
             if case .running = shareChannelState { shareChannelState = .idle }
+            if shareDeliveryState.soundInMicrophone { syncSharedSound(shareDeliveryState) }
             return
         }
         // Zoom takes a share only once the meeting is up; `onJoined` calls again.
         guard client.isJoined, !client.shareChannelActive, let stage, let plate = channelCompositor(.sharePlate, for: stage) else { return }
-        client.startShareChannel(source: plate) { [weak self] key in
+        client.startShareChannel(source: plate, withSound: !shareDeliveryState.soundInMicrophone) { [weak self] key in
             DispatchQueue.main.async { MainActor.assumeIsolated { self?.shareChannelRefused(key) } }
         }
         if client.shareChannelActive {
             shareChannelState = .running
+            if shareDeliveryState.soundInMicrophone { syncSharedSound(shareDeliveryState) }
             #if DEBUG
             shadowBegin(.shareChannelStarted); shadowEnd()
             #endif
@@ -277,9 +334,11 @@ extension CoordinatorController {
         shareChannelState = .refused(key)
         if let sentence = channelPlan.refusalSentence {
             log(sentence)
-            ToastController.show(sentence, kind: .failure, dismissAfter: 8)
+            // A room says why in its own words (LiveRoomSharing).
+            if !roomIsOpen { ToastController.show(sentence, kind: .failure, dismissAfter: 8) }
         }
         applyMeetingFeed()
+        if shareDeliveryState.soundInMicrophone { syncSharedSound(shareDeliveryState) }
     }
 
     /// R19.11, R29.6: the Meeting window's "Your screen" tile is fed from the share plate whenever the share channel runs, that is whenever the person shares.

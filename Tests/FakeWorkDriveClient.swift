@@ -14,6 +14,7 @@ final class FakeWorkDriveClient: WorkDriveClient {
     private(set) var trashed: [String] = []
     var honoursRange = true
     var downloadFailure: ShareProblem?
+    var onDownload: (() -> Void)?
     private(set) var downloadResumes: [Int64] = []
 
     init() { nodes[myFolders] = Node(item: WDItem(id: myFolders, name: "My Folders", isFolder: true), data: nil) }
@@ -70,6 +71,7 @@ final class FakeWorkDriveClient: WorkDriveClient {
     func download(id: String, to destination: URL, resumeFrom: Int64, control: TransferControl,
                   progress: @escaping @Sendable (Int64) -> Void) async throws -> Int64 {
         if let f = downloadFailure { throw f }
+        onDownload?()
         guard let data = nodes[id]?.data else { throw ShareProblem.accessRemoved }
         downloadResumes.append(resumeFrom)
         if resumeFrom > 0, honoursRange {

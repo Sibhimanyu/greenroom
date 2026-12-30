@@ -147,6 +147,7 @@ final class ZoomMarketplaceWindow: NSObject, ObservableObject, WKNavigationDeleg
         win.contentMinSize = NSSize(width: 480, height: 500)
         win.contentView = NSHostingView(rootView: ZoomWindowView(window: self, web: web).tint(Brand.green))
         win.isReleasedWhenClosed = false
+        RoomsWindows.add(win, .everyday)
         win.delegate = self
         place(win, beside: guideWindow)
         window = win
@@ -403,11 +404,11 @@ final class ZoomMarketplaceWindow: NSObject, ObservableObject, WKNavigationDeleg
 
     // MARK: DEBUG log (never page text, never values)
 
-    /// DEBUG builds append "time, page kind, what" to ~/Library/Logs/Greenroom/zoom-window.log. Release builds do nothing.
+    /// DEBUG builds append "time, page kind, what" to ~/Library/Logs/Greenroom Rooms/zoom-window.log. Release builds do nothing.
     private func note(_ page: ZoomMarketplacePage?, _ what: String) {
         #if DEBUG
         let line = "\(ISO8601DateFormatter().string(from: Date())) \(page?.kindName ?? "other") \(what)\n"
-        let url = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/Greenroom/zoom-window.log")
+        let url = AppIdentity.logURL("zoom-window.log")
         let fm = FileManager.default
         try? fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         if !fm.fileExists(atPath: url.path) { fm.createFile(atPath: url.path, contents: nil) }

@@ -21,6 +21,18 @@ struct MeetingEnd: Equatable {
     var reason: Int
     /// The owner asked for it: End, Leave or quit called `leave()` first.
     var byOwner: Bool
+    /// What was left of the free time as it ended (`FreeCountdown`); nil with no countdown.
+    var freeLeft: TimeInterval? = nil
+}
+
+/// The SDK's count of a free meeting's time, one for each call.
+struct FreeCountdown: Equatable {
+    private(set) var ends: Date?
+    mutating func said(_ seconds: UInt32, now: Date) { ends = now.addingTimeInterval(TimeInterval(seconds)) }
+    /// A new call, or the SDK withdrew the count.
+    mutating func clear() { ends = nil }
+    /// The last number said, counted down since.
+    func left(now: Date) -> TimeInterval? { ends.map { $0.timeIntervalSince(now) } }
 }
 
 enum MeetingEndWords {

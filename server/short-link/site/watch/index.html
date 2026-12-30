@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex, nofollow">
+<meta name="color-scheme" content="light">
+<meta name="theme-color" content="#FAFAF7">
+<title>A recording · Greenroom</title>
+<link rel="icon" href="/favicon.svg?v=2" type="image/svg+xml">
+<link rel="stylesheet" href="/site.css">
+<link rel="stylesheet" href="/watch/watch.css">
+</head>
+<body>
+<header class="top"><img class="logo" src="/logo.svg" alt="Greenroom"></header>
+<main>
+  <h1 id="name">A recording</h1>
+  <p class="msg" id="line" role="status">Opening…</p>
+  <p class="error" id="problem" role="alert" hidden></p>
+  <video id="video" controls playsinline preload="auto" controlslist="nodownload" hidden></video>
+  <p><button class="btn" id="again" type="button" hidden>Try again</button></p>
+  <noscript><p class="error">This page needs JavaScript to play the recording.</p></noscript>
+</main>
+<script src="/watch/watch.js"></script>
+</body>
+</html>

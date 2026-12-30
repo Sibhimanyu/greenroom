@@ -160,22 +160,43 @@ final class SecretStoreTests: XCTestCase {
         XCTAssertTrue(defaults.bool(forKey: SecretVault.migratedFlagKey))
     }
 
-    // MARK: The old Zoom sign-in item folds into the one item
+    // MARK: The old Zoom sign-in item folds into the one item (Greenroom, not a development build)
+
+    private let oldService = AppIdentity.everyday.legacyZoomService!
+    private var oldItem: FakeKeychain.ID { FakeKeychain.ID(oldService, SecretVault.legacyZoomAccount) }
+
+    private func everydayVault() -> SecretVault {
+        SecretVault(keychain: keychain, defaults: defaults, legacyZoomService: oldService, log: { _ in })
+    }
 
     func testLegacyZoomItemMovesAndIsDeleted() {
-        keychain.items[FakeKeychain.ID(SecretVault.legacyZoomService, SecretVault.legacyZoomAccount)] = Data("zr".utf8)
-        XCTAssertTrue(vault().migrateIfNeeded())
+        keychain.items[oldItem] = Data("zr".utf8)
+        XCTAssertTrue(everydayVault().migrateIfNeeded())
         XCTAssertEqual(keychain.stored()["zoomUserRefreshToken"], "zr")
-        XCTAssertNil(keychain.items[FakeKeychain.ID(SecretVault.legacyZoomService, SecretVault.legacyZoomAccount)])
-        XCTAssertEqual(vault().get("zoomUserRefreshToken"), "zr")
+        XCTAssertNil(keychain.items[oldItem])
+        XCTAssertEqual(everydayVault().get("zoomUserRefreshToken"), "zr")
     }
 
     func testUnreadableLegacyZoomItemIsKeptAndRetried() {
-        keychain.items[FakeKeychain.ID(SecretVault.legacyZoomService, SecretVault.legacyZoomAccount)] = Data("zr".utf8)
-        keychain.failingReads = [SecretVault.legacyZoomService]
-        XCTAssertFalse(vault().migrateIfNeeded())
-        XCTAssertNotNil(keychain.items[FakeKeychain.ID(SecretVault.legacyZoomService, SecretVault.legacyZoomAccount)])
+        keychain.items[oldItem] = Data("zr".utf8)
+        keychain.failingReads = [oldService]
+        XCTAssertFalse(everydayVault().migrateIfNeeded())
+        XCTAssertNotNil(keychain.items[oldItem])
         XCTAssertFalse(defaults.bool(forKey: SecretVault.migratedFlagKey))
+    }
+
+    /// A development build never touches it: no read, write or delete, whether or not it is there.
+    func testADevelopmentBuildNeverAsksForTheEverydayZoomItem() {
+        keychain.items[oldItem] = Data("zr".utf8)
+        putLegacy("sdk", "zoomSDKClientSecret")
+        let v = vault()
+        XCTAssertTrue(v.migrateIfNeeded())
+        XCTAssertNil(v.get("zoomUserRefreshToken"))
+        v.set("abc", forKey: "youtubeClientSecret")
+        v.remove("youtubeClientSecret")
+        v.remove("zoomSDKClientSecret")
+        XCTAssertEqual(keychain.items[oldItem], Data("zr".utf8))
+        XCTAssertEqual(Set(keychain.services), [SecretVault.service])
     }
 
     // MARK: The real queries
@@ -183,7 +204,7 @@ final class SecretStoreTests: XCTestCase {
     func testQueriesNameOneGenericPasswordItem() {
         let q = SystemKeychain.query(service: SecretVault.service, account: SecretVault.account)
         XCTAssertEqual(q[kSecClass as String] as? String, kSecClassGenericPassword as String)
-        XCTAssertEqual(q[kSecAttrService as String] as? String, "com.sibhimanyu.greenroom.secrets")
+        XCTAssertEqual(q[kSecAttrService as String] as? String, "com.sibhimanyu.greenroom.rooms.secrets")
         XCTAssertEqual(q[kSecAttrAccount as String] as? String, SecretVault.account)
         // Not the data-protection keychain: it needs the keychain-access-groups
         // entitlement, which macOS only honours with a provisioning profile.
@@ -210,12 +231,15 @@ final class FakeKeychain: KeychainItems {
     var corruptWrites = false
     private(set) var readLog: [String] = []
     private(set) var writes = 0
+    /// The service of every call, reads, writes and deletes.
+    private(set) var services: [String] = []
     var totalReads: Int { readLog.count }
 
     func reads(of service: String) -> Int { readLog.filter { $0 == service }.count }
 
     func read(service: String, account: String) -> KeychainRead {
         readLog.append(service)
+        services.append(service)
         if readStatus != errSecSuccess || failingReads.contains(service) { return .failed(errSecAuthFailed) }
         guard let data = items[ID(service, account)] else { return .missing }
         return .found(data)
@@ -223,12 +247,14 @@ final class FakeKeychain: KeychainItems {
 
     func write(_ data: Data, service: String, account: String) -> OSStatus {
         writes += 1
+        services.append(service)
         guard writeStatus == errSecSuccess else { return writeStatus }
         items[ID(service, account)] = corruptWrites ? Data("{}".utf8) : data
         return errSecSuccess
     }
 
     func delete(service: String, account: String) -> OSStatus {
+        services.append(service)
         items[ID(service, account)] = nil
         return errSecSuccess
     }

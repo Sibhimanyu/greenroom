@@ -52,4 +52,9 @@ final class StartChoreographyTests: XCTestCase {
         XCTAssertLessThan(exit.midY, home.midY)
         XCTAssertGreaterThan(exit.midY, bar.midY)
     }
+
+    func testARoomLooksForItsFirstPictureSoonerAndGreenroomAsBefore() {
+        XCTAssertEqual(StartChoreography.pictureLook(rooms: true), 20_000_000)
+        XCTAssertEqual(StartChoreography.pictureLook(rooms: false), 100_000_000)
+    }
 }

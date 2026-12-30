@@ -6,10 +6,13 @@
 "use strict";
 (function (root) {
   const Rules = root.GreenroomRules;
+  const ROOMS_CLEAR_MS = 160, ROOMS_GONE_MS = 200;   // as on the Mac (RoomOverlay.clearMs, goneMs)
   const API = { timeScale: 1 };   // the preview's "slow motion" multiplies every duration and delay
   const mm = root.matchMedia ? root.matchMedia("(prefers-reduced-motion: reduce)") : null;
   const reduced = () => document.documentElement.classList.contains("sim-reduced") || !!(mm && mm.matches);
   const K = () => API.timeScale || 1;
+  // The stage may be in the audience window (audience.js) while this tab is hidden: frames and sizes are that window's.
+  const winOf = (node) => (node.ownerDocument && node.ownerDocument.defaultView) || root;
   const E = Rules.EASE_CSS;
 
   // One animation on a node. ms/delay are in rules.js time and scaled by the preview's slow motion. null when the browser has none.
@@ -31,15 +34,28 @@
     const nodes = { question: el.ovQuestion, join: el.ovJoin };
     const bar = el.ovQuestion.querySelector(".qbar"), qtext = el.ovQuestion.querySelector(".qtext");
     const jhead = el.ovJoin.querySelector(".jhead");
+    // A Rooms room's look (present.css [data-look="rooms"]): see `room` below.
+    let rooms = false, ground = "";
+    // Rooms: a question never dims the picture, only the join card alone does.
+    function layoutOf(up) { const L = Rules.cardLayout(up); if (rooms && up.question) L.scrim = 0; return L; }
+    // Rooms: sizes are shares of the picture area's middle 16 by 9, as the Mac draws them (--w is one hundredth of it). The area
+    // is the screen, or what chat beside the slides leaves of it (present.css --area).
+    const across = (x) => (rooms ? "calc(var(--area) / 2 + " + (x - 50) + " * var(--w))" : x + "vw");
+    const wide = (w) => (rooms ? "calc(" + w + " * var(--w))" : w + "vw");
+    function groundOn(on) {
+      if (!el.stage) return;
+      if (on && rooms) { el.stage.style.setProperty("--ground", ground); el.stage.setAttribute("data-ground", ""); }
+      else el.stage.removeAttribute("data-ground");
+    }
 
     // ---------- where the cards sit (rules.js cardLayout)
     function applyLayout(kind, lay) {
       const n = nodes[kind];
       if (!lay) return;
       if (kind === "question") {
-        n.style.left = lay.x + "vw"; n.style.width = lay.w + "vw"; n.style.top = lay.top + "vh"; n.style.bottom = "auto";
+        n.style.left = across(lay.x); n.style.width = wide(lay.w); n.style.top = lay.top + "vh"; n.style.bottom = "auto";
       } else {
-        n.style.left = lay.x + "vw"; n.style.setProperty("--u", lay.scale + "vw");
+        n.style.left = across(lay.x); n.style.setProperty("--u", wide(lay.scale));
         if (lay.anchor === "center") { n.style.top = "50%"; n.style.bottom = "auto"; n.style.translate = "0 -50%"; }
         else { n.style.top = "auto"; n.style.bottom = lay.bottom + "vh"; n.style.translate = "none"; }
       }
@@ -79,10 +95,10 @@
       });
       if (!on) done(SL.a[0] || null, function () { if (SL.gen === gen) cancelAll(SL.a); });
     }
-    const cardFrac = () => el.ovQuestion.offsetHeight / (root.innerHeight || 1);
+    const cardFrac = () => el.ovQuestion.offsetHeight / (winOf(el.ovQuestion).innerHeight || 1);
 
     // ---------- the question: words in spans, so lines can be measured and revealed one by one
-    function setWords(text, name) {
+    function setWords(text, name, noName) {
       const p = el.qText; p.textContent = "";
       const sr = document.createElement("span"); sr.className = "sr"; sr.textContent = text;   // the full text, for assistive tech
       const box = document.createElement("span"); box.className = "qwords"; box.setAttribute("aria-hidden", "true");
@@ -93,7 +109,7 @@
         const w = document.createElement("span"); w.className = "w"; w.textContent = tok; box.appendChild(w); words.push(w);
       });
       p.appendChild(sr); p.appendChild(box);
-      el.qName.textContent = name;
+      el.qName.textContent = noName ? "" : rooms ? (name || "Someone") + " asks" : name;
       return words;
     }
     // The words grouped by the line they wrapped onto (the card must be showing to measure), then rebuilt as one block per line
@@ -127,8 +143,16 @@
     // Set the question's text for the card's present width, whole (no animation).
     function relayoutText() {
       if (!Q.card) return;
-      toLines(setWords(String(Q.card.text || ""), String(Q.card.name || "")));
+      toLines(setWords(String(Q.card.text || ""), String(Q.card.name || ""), Q.card.noName));
     }
+    // A room's font arrives after the first card may have been measured in the fallback: the lines are then wrapped again.
+    const fonts = typeof document !== "undefined" ? document.fonts : null;
+    if (fonts && fonts.addEventListener) fonts.addEventListener("loadingdone", function () {
+      if (!el.ovJoin.hidden) fitLine(el.jAddr);   // the address is measured again in the room's font
+      if (!rooms || !Q.card || el.ovQuestion.hidden) return;
+      cancelAll(Q.content_a); relayoutText();
+      roomTo(true, cardFrac(), { ms: Rules.CARD_MOTION.room.inMs, delay: 0, easing: E.soft });
+    });
     function wipeBar(plan) {
       if (plan.bar) play(bar, [{ transform: "scaleY(0)", transformOrigin: "50% 0" }, { transform: "scaleY(1)", transformOrigin: "50% 0" }], plan.bar, Q.content_a);
     }
@@ -144,7 +168,8 @@
       const n = el.ovQuestion, op = opacityOf(n), red = reduced(); ++Q.gen;
       cancelAll(Q.card_a); cancelAll(Q.content_a);
       applyLayout("question", nextLayout.question);
-      const words = setWords(String(card.text || ""), String(card.name || ""));
+      groundOn(true);
+      const words = setWords(String(card.text || ""), String(card.name || ""), card.noName);
       n.hidden = false; n.classList.add("show");
       const rows = toLines(words), plan = Rules.questionPlan("in", rows.length, red, extra);
       roomTo(true, cardFrac(), { ms: Rules.CARD_MOTION.room.inMs, delay: plan.card.delay, easing: E.soft });
@@ -163,6 +188,7 @@
       done(a, function () {
         if (Q.gen !== gen) return;
         n.classList.remove("show"); n.hidden = true; cancelAll(Q.card_a);
+        groundOn(false);
       });
     }
     // Another question while one is up: the card stays. Old words fade up and out, the card's height follows to the new text,
@@ -178,7 +204,7 @@
         if (Q.gen !== gen) return;
         const h0 = n.offsetHeight;
         cancelAll(Q.content_a);
-        const words = setWords(String(card.text || ""), String(card.name || ""));
+        const words = setWords(String(card.text || ""), String(card.name || ""), card.noName);
         const lines = toLines(words), h1 = n.offsetHeight, plan = Rules.questionPlan("switchIn", lines.length, red);
         roomTo(true, cardFrac(), { ms: Rules.CARD_MOTION.room.heightMs, easing: E.inOut });
         if (plan.fade) play(qtext, [{ opacity: 0 }, { opacity: 1 }], { ms: plan.fade.ms }, Q.content_a);
@@ -210,12 +236,12 @@
     }
     // One run of the entrance. Every frame is Rules.qrFrame / digitFrame of the elapsed time (the same pure functions the Mac will
     // play); this only paints them on a canvas laid over the real image, snapped to device pixels, and swaps the image back in.
-    const PALE = "rgb(227,231,236)";   // the pale back of a tile (neutral grey, not a brand colour)
+    const PALE = "rgb(227,231,236)", ROOMS_PALE = "rgb(228,233,229)";   // the pale back of a tile (neutral grey, not a brand colour)
     function entrance(gen, plan, startedAt, grouped, seed, digits) {
-      const img = el.jQr, card = el.ovJoin, dpr = Math.max(1, root.devicePixelRatio || 1);
+      const img = el.jQr, card = el.ovJoin, dpr = Math.max(1, winOf(el.ovJoin).devicePixelRatio || 1);
       let cv = null, g = null, grid = null, buf = null, raf = 0, last = -1;
       const finish = function () {
-        cancelAnimationFrame(raf); if (cv) cv.remove(); cv = null; img.style.visibility = "";
+        winOf(card).cancelAnimationFrame(raf); if (cv) cv.remove(); cv = null; img.style.visibility = "";
         digits.forEach(function (d) { d.style.opacity = ""; d.style.transform = ""; d.textContent = d._ch; });
         if (J.stopQr === finish) J.stopQr = null;
       };
@@ -252,7 +278,7 @@
           });
           if (g && grid) paint(t);
         }
-        raf = requestAnimationFrame(frame);
+        raf = winOf(card).requestAnimationFrame(frame);
       };
       const paint = function (t) {
         const f = Rules.qrFrame(grid.matrix, seed, t, plan.qr, buf), n = grid.n, k = cv.width / grid.w, m = grid.m;
@@ -261,7 +287,7 @@
         for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
           const i = y * n + x, a = f.a[i];
           if (a <= .002) continue;
-          g.globalAlpha = a; g.fillStyle = f.face[i] ? (f.on[i] ? grid.color : "#fff") : PALE;
+          g.globalAlpha = a; g.fillStyle = f.face[i] ? (f.on[i] ? grid.color : "#fff") : rooms ? ROOMS_PALE : PALE;
           const sx = f.sx[i], sy = f.sy[i];
           let l, tp, w, h;
           if (sx === 1 && sy === 1) { l = ex(x); tp = ey(y); w = ex(x + 1) - l; h = ey(y + 1) - tp; }
@@ -288,7 +314,7 @@
     root.addEventListener("resize", function () { if (!el.ovJoin.hidden) fitLine(el.jAddr); });
     function setJoinContent(card) {
       el.jAddr.textContent = String(card.address || "");
-      const grouped = Rules.groupCode(card.code || "");
+      const grouped = rooms ? String(card.code || "") : Rules.groupCode(card.code || "");   // a room's Mac draws it unbroken
       const p = el.jCode; p.textContent = "";
       const sr = document.createElement("span"); sr.className = "sr"; sr.textContent = grouped;
       const box = document.createElement("span"); box.setAttribute("aria-hidden", "true");
@@ -348,7 +374,7 @@
       if (kind === "join" && J.stopQr) { /* the QR keeps assembling inside the card; it scales with it */ }
       return { kind, n, S, first, first_h, ghost, textGhost };
     }
-    function glideAfter(G) {
+    function glideAfter(G, delay) {
       const plan = Rules.glidePlan(reduced()), n = G.n;
       if (G.kind === "question") { cancelAll(Q.content_a); relayoutText(); }   // the lines wrap for the new width
       const last = n.getBoundingClientRect();
@@ -361,7 +387,7 @@
       if (G.kind === "join") {
         const s = G.first.width / last.width, dx = G.first.left - last.left, dy = G.first.top - last.top;
         const a = play(n, [{ transformOrigin: "0 0", transform: "translate(" + dx + "px," + dy + "px) scale(" + s + ")" }, { transformOrigin: "0 0", transform: "none" }],
-          { ms: plan.ms, easing: E.inOut }, G.S.card_a);
+          { ms: plan.ms, delay: delay, easing: E.inOut }, G.S.card_a);
         done(a, function () { if (a) a.cancel(); });
         return;
       }
@@ -379,14 +405,14 @@
       const S = kind === "question" ? Q : J, key = Rules.cardKey(kind, card), tr = Rules.cardTransition(S.key, key);
       if (tr === "none") return;
       const before = up(), after = Object.assign({}, before); after[kind] = key !== null;
-      const prevL = Rules.cardLayout(before), nextL = Rules.cardLayout(after);
+      const prevL = layoutOf(before), nextL = layoutOf(after);
       const other = kind === "question" ? "join" : "question";
       const glide = before[other] && Rules.layoutMoved(prevL[other], nextL[other]) ? glideBefore(other) : null;
       S.key = key; S.card = card;
       if (glide) applyLayout(other, nextL[other]);
       scrimTo(nextL.scrim);
       if (kind === "question") {
-        if (tr === "in") questionIn(card, nextL, after.join ? Rules.CARD_MOTION.glide.questionDelay : 0);
+        if (tr === "in") questionIn(card, nextL, after.join ? (rooms ? ROOMS_CLEAR_MS : Rules.CARD_MOTION.glide.questionDelay) : 0);
         else if (tr === "switch") questionSwitch(card);
         else questionOut();
       } else {
@@ -397,7 +423,8 @@
           fitLine(el.jAddr);
         } else joinOut();
       }
-      if (glide) glideAfter(glide);
+      // Rooms: the join card comes back only after the question has left.
+      if (glide) glideAfter(glide, rooms && kind === "question" && tr === "out" ? ROOMS_GONE_MS : 0);
     }
 
     // The generic card: a title and a body, a plain fade (CSS).
@@ -414,7 +441,20 @@
       if (card) { el.ovTitle.textContent = String(card.title || ""); el.ovTitle.hidden = !card.title; el.ovBody.textContent = String(card.body || ""); }
       setShown(el.ovCard, !!card);
     }
-    return { set, clear: function () { set("card", null); set("question", null); set("join", null); }, up };
+    // A room's cards (rules.js roomCards): both as they should now be. A question going goes first; otherwise the join card,
+    // so the question can wait for it to make way.
+    function room(cards) {
+      rooms = true; ground = cards.ground;
+      if (fonts && fonts.load) fonts.load('600 16px "Mona Sans"').catch(function () {});   // asked for before the first question
+      if (el.stage) el.stage.setAttribute("data-look", "rooms");
+      if (!cards.question) { set("question", null); set("join", cards.join); }
+      else { set("join", cards.join); set("question", cards.question); if (Q.key !== null) groundOn(true); }
+    }
+    function everyday() {
+      rooms = false;
+      if (el.stage) { el.stage.removeAttribute("data-look"); el.stage.removeAttribute("data-ground"); }
+    }
+    return { set, room, everyday, clear: function () { set("card", null); set("question", null); set("join", null); }, up };
   }
 
   API.create = create;

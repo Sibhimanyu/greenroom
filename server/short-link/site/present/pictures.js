@@ -15,15 +15,21 @@ const PICS = {
   browser: ["browser"], extend: ["extend-out", "extend-in"], allow: ["allow-a", "allow-b"], share: ["share-a", "share-b"],
   go: ["go-a", "go-b"], confirm: ["confirm"], lost: ["lost"], live: ["live"],
   // the share flow (the Mac's Projector draws the room screen; S27) reuses the share and live pictures
-  pshare: ["share-a", "share-b"], plive: ["live"],
+  pshare: ["share-a", "share-b"], plive: ["live"], hidden: ["live"],
 };
+// The guide shown when the host asks for the audience screen on this laptop (rules.js bigMoment); plans/rooms/briefs/day-14.
+export const PICS_BIG = {
+  plug: ["extend-out", "extend-in"], "keys-mac": ["keys-mac"], "keys-win": ["keys-win"], ready: ["go-a"], asking: ["allow-zoom"],
+  blocked: ["allow-zoom"], reshare: ["share-b"], live: ["live"], left: ["lost"], browser: ["browser"], hidden: ["live"],
+};
+const ICON = { x: 0.321, y: 0.258 };   // the address bar's site icon in allow-zoom.webp
 const FIX = {
   mac: { frames: ["fix-1", "fix-2", "fix-3"], caps: ["1  Click Control Center", "2  Screen Mirroring", "3  Use As Separate Display (or Display Settings… › Extended)"] },
   windows: { frames: ["fix-win"], caps: ["Press Win + P, then choose Extend"] },
 };
 const PORT = { x: 0.4958, y: 0.6462 };   // the HDMI port in lost.webp, from the top left (printed by render.mjs)
 
-export function createPictures(host) {
+export function createPictures(host, map = PICS) {
   const q = location.search, pose = (/[?&]pose=(a|b|1|2|3)(&|$)/.exec(q) || [])[1] || "";
   const plat = /[?&]platform=windows/.test(q) || (!/[?&]platform=/.test(q) && /Windows/.test(navigator.userAgent)) ? "windows" : "mac";
   const root = document.createElement("div");
@@ -44,7 +50,7 @@ export function createPictures(host) {
     const wrap = document.createElement("div"); wrap.className = "ss-set"; wrap.dataset.step = step; wrap.hidden = true;
     if (step === "zoom") {
       wrap.className = "ss-set ss-zoom"; wrap.dataset.pair = "0"; wrap.appendChild(picture("allow-zoom", "ss-b"));
-      const caps = document.createElement("div"); caps.className = "ss-caps ss-zcaps"; const p = document.createElement("p"); p.className = "ss-zc"; p.textContent = "Click Allow in Chrome\u2019s box, at the top left of this window."; caps.appendChild(p);
+      const caps = document.createElement("div"); caps.className = "ss-caps ss-zcaps"; const p = document.createElement("p"); p.className = "ss-zc"; p.textContent = "Click Allow in your browser\u2019s box, at the top left of this window."; caps.appendChild(p);
       slot.appendChild(wrap); slot.appendChild(caps); wrap._caps = caps; sets[step] = wrap; return wrap;
     }
     if (step === "fix") {
@@ -54,17 +60,22 @@ export function createPictures(host) {
       f.caps.forEach((t, i) => { const p = document.createElement("p"); p.className = "ss-c ss-c" + (i + 1); p.textContent = t; caps.appendChild(p); });
       slot.appendChild(wrap); slot.appendChild(caps); wrap._caps = caps; sets[step] = wrap; return wrap;
     }
-    const list = PICS[step];
+    const list = map[step];
     list.forEach((name, i) => wrap.appendChild(picture(name, list.length > 1 && i === 0 ? "ss-a" : "ss-b")));
     wrap.dataset.pair = list.length > 1 ? "1" : "0";
-    if (step === "lost") { const dot = document.createElement("i"); dot.className = "ss-dot"; dot.style.left = PORT.x * 100 + "%"; dot.style.top = PORT.y * 100 + "%"; wrap.appendChild(dot); }
+    const at = step === "lost" || step === "left" ? PORT : step === "blocked" ? ICON : null;
+    if (at) { const dot = document.createElement("i"); dot.className = "ss-dot"; dot.style.left = at.x * 100 + "%"; dot.style.top = at.y * 100 + "%"; wrap.appendChild(dot); }
+    if (step === "hidden") {   // "Hide my screen": the drawn audience display shows the logo, as the real one does
+      const card = document.createElement("div"), logo = document.createElement("img");
+      card.className = "ss-logo"; logo.src = "/logo.svg"; logo.alt = ""; card.appendChild(logo); wrap.appendChild(card);
+    }
     slot.appendChild(wrap); return (sets[step] = wrap);
   };
   let step = "";
   const fixOn = () => step === "extend" && (host.dataset.fix === "1" || /[?&]fix=1(&|$)/.test(q));
   const zoomOn = () => step === "allow" && (host.dataset.asking === "1" || /[?&]zoom=1(&|$)/.test(q));
   const refresh = () => {
-    const has = !!PICS[step], fix = fixOn(), zoom = zoomOn();
+    const has = !!map[step], fix = fixOn(), zoom = zoomOn();
     root.hidden = !has; root.dataset.step = step; root.dataset.fix = fix ? "1" : "0"; root.dataset.zoom = zoom ? "1" : "0";
     if (!has) return;
     const cur = build(fix ? "fix" : step), zs = step === "allow" ? build("zoom") : null;
@@ -72,7 +83,7 @@ export function createPictures(host) {
   };
   new MutationObserver(refresh).observe(host, { attributes: true, attributeFilter: ["data-fix", "data-asking"] });
   // the rest load quietly once the page is idle, so a step never waits for its picture
-  (window.requestIdleCallback || ((f) => setTimeout(f, 1500)))(() => { Object.keys(PICS).forEach(build); build("zoom"); });
+  (window.requestIdleCallback || ((f) => setTimeout(f, 1500)))(() => { Object.keys(map).forEach(build); if (map === PICS) build("zoom"); });
   return {
     setState(s) { step = s; refresh(); },
     destroy() { root.remove(); },

@@ -1,0 +1,14 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Laptop audience screen: trial</title>
+<style>
+  html, body { margin: 0; width: 1920px; height: 1080px; overflow: hidden; background: #fff; }
+  video { position: fixed; left: 0; top: 0; width: 320px; height: 180px; z-index: 0; }
+  canvas#out { position: fixed; left: 0; top: 0; width: 1920px; height: 1080px; z-index: 1; }
+  body.today canvas#out { display: none; }
+  body.today video#local { width: 1920px; height: 1080px; object-fit: contain; z-index: 2; }
+</style>
+<video id="mac" muted autoplay playsinline></video>
+<video id="local" muted autoplay playsinline></video>
+<canvas id="out" width="1920" height="1080"></canvas>
+<script src="page.js"></script>

@@ -147,6 +147,13 @@ struct VoiceEntry: Codable, Equatable, Identifiable {
     /// R122: nil for a person's voice. True for the Wi-Fi phone's microphone: its sound is not in the recording's mix, so the
     /// editor plays it beside the recording's own sound (muted until turned on) instead of replacing it.
     var beside: Bool? = nil
+    /// A room's microphones beside the Main one (extra ones and phones) are in the recording's mix too, so their files
+    /// are never played on top of it, and are part of the sound when the voices replace it.
+    var inMix: Bool? = nil
+    /// In the live list of a room take only, for recovery: your own file, kept only if somebody else's voice is.
+    var ifJoined: Bool? = nil
+    /// In the live list only: somebody else's voice.
+    var guest: Bool? = nil
 
     var id: String { file }
 }

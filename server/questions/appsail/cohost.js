@@ -12,7 +12,7 @@
 //   POST /api/cohost/<code>/owner-control {allow}                  -> {ok, allow}   (L11: "Allow owner remote control", default on; off removes the owner's web consoles and refuses new ones)
 //   POST /api/cohost/<code>/state         {rev, state}             -> {ok, watching}
 //   POST /api/cohost/<code>/levels        {levels}                 -> {ok, watching}
-//   POST /api/cohost/<code>/preview       raw JPEG <= 150 KB       -> {n, watching}
+//   POST /api/cohost/<code>/preview       raw JPEG <= 150 KB       -> {n, watching}   (a room's audience screen: ?pic=audience; `pictures` says which are looked at)
 //   POST /api/cohost/<code>/thumb/<key>   raw JPEG <= 20 KB        -> {ok, rev}
 //   GET  /api/cohost/<code>/host/stream?after=   SSE, event "host"   |   GET .../host/actions?after= polling
 //   POST /api/cohost/<code>/ack           {id, ok, error?, message?} -> {ok}
@@ -20,6 +20,7 @@
 //   host GET .../records?after=  every note and message {records, last}; host POST .../note, .../note/<id>, .../message: as the crew's, `by`/`from` is the host
 //   (the host stream also carries event `record` {record}, SSE id = seq, replayed after ?records=<seq>; built locally, not deployed: docs/specs/crew-catalyst-sync.md)
 //   GET  /api/cohost/<code>/reactions?after=<bucket_ms>   closed audience-reaction buckets {buckets:[{t,take,counts}], last, more, open}   (host key; the Mac saves them)
+//   host stream and host/actions also carry {type:"taps", data:{recent:{emoji:n}}}: questions-page taps since the last one, at most 1/s
 //   host stream also nudges (seq 0, no SSE id): {type:"reactions"} at most every 5 s, {type:"reactionSet", data:{enabled, emoji}}, {type:"title", data:{title, by}}
 //   GET  /api/cohost/<code>/upload/<id>   the uploaded file (raw)  |   POST .../upload/<id>/delete
 //  co-host (browser: ?t=<cohostToken>, or header X-Cohost-Token)
@@ -37,6 +38,7 @@
 //   POST /api/cohost/<code>/note/<id>     {cid, text} | {cid, deleted}  -> {record}   (author or host only)
 //   POST /api/cohost/<code>/note/<id>/react {cid, reaction, on}  -> {record}   (reaction: +1|done|on-it|important; one entry per person per reaction; a new version of the note; 404 on a deleted note)
 //   POST /api/cohost/<code>/message       {cid, to, text}          -> 201 {record}   (to = a crew id or "host"; private to the two)
+//   POST /api/cohost/<code>/view          {shown}                  -> {ok}           (the page is on screen or not: crew-view.js)
 //   GET  /api/cohost/<code>/records?after=<seq>  -> {records, last}   (all notes, only this person's messages)
 //   the crew stream also carries `record` {record} (SSE id = seq, replayed after ?records=<seq>) and `mac` {online, seenAt} (K5)
 //   POST /api/cohost/<code>/upload        {name, size, type}  -> {uploadId, chunkBytes, chunks}
@@ -49,13 +51,15 @@ const R = require('./rules');
 const C = require('./cohost-rules');
 const { findTeamSession } = require('./team');
 const S = require('./stage-rules');
-const { hashKey, sameHash, handle: coreHandle } = require('./core');
+const { hashKey, sameHash, handle: coreHandle, keepOnScreen } = require('./core');
 const L = require('./ledger-rules');
 const SR = require('./section-rules');
 const LV = require('./live-rules');   // live-truth.md: host liveness, room state, the gate, take stamps   // sections.md: section events on the ledger
 const { makeLedger } = require('./ledger');
 const { makeLocalFanout } = require('./fanout');
 const { makeMemoryFiles, keys: LK } = require('./live-files');
+const { makeChatFiles } = require('./chat-files');
+const { makeCrewView } = require('./crew-view');
 const { makeMemoryCache } = require('./live-cache');
 const { makeRoomStore } = require('./room-store');
 const { makeCrewStore, toRecord, fromRecord } = require('./crew-store');
@@ -78,9 +82,9 @@ function limitsFor(method, path) {
   const p = String(path || '');
   if (/\/preview\/?$/.test(p)) return { raw: C.MAX_PREVIEW_BYTES };
   if (/\/thumb\/[^/]+\/?$/.test(p)) return { raw: C.MAX_THUMB_BYTES };
-  if (/\/upload\/[^/]+\/chunk\/?$/.test(p)) return { raw: C.CHUNK_BYTES };
+  if (/\/(upload|file)\/[^/]+\/chunk\/?$/.test(p)) return { raw: C.CHUNK_BYTES };
   if (/\/state\/?$/.test(p)) return { json: C.MAX_STATE_JSON + 1024 };
-  if (/\/(note|message)(\/[^/]+)?\/?$/.test(p)) return { json: 16000 };
+  if (/\/(note|message)(\/[^/]+)?\/?$/.test(p) || /\/file\/[^/]+\/finish\/?$/.test(p)) return { json: 16000 };
   return { json: 10000 };
 }
 
@@ -89,7 +93,7 @@ function limitsFor(method, path) {
 // the person as a moderator for every gate and answers an operator-only call with NEEDS_SIGNIN. app.js turns it on; tests opt in.
 // `fanout` carries what happened to every stream that cares (fanout.js: in this process, or relayed between AppSail instances); `onLive(audienceCode, key, publicValue, at, states)` is
 // the audience's side of a live value (app.js pushes it to the ask pages at once); `ledger` is injectable for tests.
-function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = setInterval, sseHeartbeatMs = LV.BEAT_MS, startSeq = Date.now(), clock = Date.now, requireSignIn = false, fanout = makeLocalFanout(), onLive = null, onRemoved = null, onRoomState = null, onRoom = null, onEnded = null, onCrewJoined = null, changes = null, liveTruth = false, ledger: injected = null, refreshMs, legacyKnock = false, liveCache = null, files = null, claimSettleMs = 300, crewSettleMs = 0, mailSettleMs = 300, instanceId: INSTANCE = instanceId } = {}) {
+function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = setInterval, sseHeartbeatMs = LV.BEAT_MS, startSeq = Date.now(), clock = Date.now, requireSignIn = false, fanout = makeLocalFanout(), onLive = null, onRemoved = null, beforeRemove = null, doorOpen = async () => false, doorQuiet = async () => false, doorOff = async () => false, onLeft = null, onAway = null, onRole = null, onRoomState = null, onRoom = null, onEnded = null, onCrewJoined = null, changes = null, liveTruth = false, ledger: injected = null, refreshMs, legacyKnock = false, liveCache = null, files = null, claimSettleMs = 300, crewSettleMs = 0, mailSettleMs = 300, instanceId: INSTANCE = instanceId } = {}) {
   // Phase 3 (resilient-cloud-design.md): the live bytes (upload chunks, thumbnails, the preview) go to `files` (Stratus: live-files.js), their small facts to `liveCache`
   // (get/put/del, never throw; phase 1's live-cache.js). Both default to this process, which is right while AppSail runs one instance.
   const lcache = liveCache || makeMemoryCache({ clock });
@@ -223,11 +227,28 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
   const localWatchers = (room) => [...room.streams].filter((e) => roleNow(e.cohost) !== 'moderator').map((e) => e.cohost.id);
   // Operators connected anywhere: this instance's streams, plus what the others wrote in rk:<sk> within 15 s (room.remoteWatch, kept fresh by the poller).
   const WATCH_FRESH_MS = 15000;
-  const watching = (room) => {
+  const watcherIds = (room) => {
     const ids = new Set(localWatchers(room));
     if (shared && room.remoteWatch) { const t = clock(); for (const [inst, v] of Object.entries(room.remoteWatch)) if (inst !== INSTANCE && v && v.at >= t - WATCH_FRESH_MS) for (const id of v.ids || []) ids.add(id); }
-    return ids.size;
+    return ids;
   };
+  const watching = (room) => watcherIds(room).size;
+  // A Rooms room has two live pictures (day 29): what the recording has, and what the audience screen has. Each page says which it
+  // shows (crew-view.js; one that never says shows the recording), so the Mac sends only what somebody is looking at.
+  const PICS = ['recording', 'audience'];
+  const picOf = (v) => (v === 'audience' ? 'audience' : 'recording');
+  const HELD = { recording: ['preview', 'previewAt', 'rp:'], audience: ['previewA', 'previewAAt', 'rpa:'] };
+  const lookedAt = (room) => {
+    const set = new Set();
+    for (const id of watcherIds(room)) {
+      const k = room.cohosts.get(id);
+      if (!k || views.inView(k) !== false) set.add(picOf(k && k.view && k.view.pic));
+    }
+    return PICS.filter((p) => set.has(p));
+  };
+  // What the Mac is told about who watches; outside a room, the count alone as before.
+  const forMac = (room) => (room.ofRooms ? { pictures: lookedAt(room) } : {});
+  const watched = (room) => ({ count: watching(room), ...forMac(room) });
   // This instance's entry in rk:<sk> (on change, and every 10 s while it has streams); the others read it on the `watch` hint.
   async function shareWatching(room, now = clock()) {
     if (!shared || !room.key) return;
@@ -237,25 +258,32 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
   }
   async function readWatching(room) {
     const m = await lcache.get('rk:' + sk(room));
-    if (m && typeof m === 'object') { room.remoteWatch = m; const n = watching(room); if (n !== room.lastWatching) { room.lastWatching = n; hostPush(room, 'watching', { count: n }, clock()); } }
+    if (m && typeof m === 'object') { room.remoteWatch = m; const n = watching(room); if (n !== room.lastWatching) { room.lastWatching = n; hostPush(room, 'watching', watched(room), clock()); } }
   }
   // The role a person may act as right now: an operator without a signed-in user acts as a moderator (accounts.md A1).
-  const needsSignIn = (c) => requireSignIn && (c.role || C.DEFAULT_ROLE) === 'operator' && !c.user;
+  // A guest at a room's door is exempt: the host's yes is what lets them in (day-27-helpers-again).
+  const needsSignIn = (c) => requireSignIn && (c.role || C.DEFAULT_ROLE) === 'operator' && !c.user && !c.guest;
   const roleNow = (c) => (needsSignIn(c) ? 'moderator' : (c.role || C.DEFAULT_ROLE));
   // The refusal for an operator-only call: the sign-in words (with a code the page acts on) for an operator who has not signed in.
   const noOperator = (c) => (needsSignIn(c) ? out(403, { error: C.NEEDS_SIGNIN, code: C.SIGNIN_CODE }) : err(403, C.NEEDS_OPERATOR));
+  // A room's Moderator has no switches. Only in a room: an everyday crew moderator keeps what they have.
+  async function noSwitches(room, c) {
+    if (roleNow(c) !== 'moderator') return false;
+    if (shared) await syncState(room, false);
+    return !!(room.state && room.state.state && room.state.state.room === true);
+  }
   // The crew browsers learn only whether someone is signed in; the Mac (host key) also gets the user id and email.
   const userPart = (c, forHost) => ({ signedIn: !!c.user, needsSignIn: needsSignIn(c), ...(forHost && c.user ? { userId: c.user.id, email: c.user.email } : {}) });
   const publicList = (room, forHost = false) => {
     const on = connectedIds(room);
-    return allowed(room).map((c) => ({ id: c.id, name: c.name, kind: c.kind, label: c.label, joinedAt: c.joinedAt, connected: on.has(c.id), role: c.role || C.DEFAULT_ROLE, ...(c.owner ? { owner: true } : {}), ...userPart(c, forHost) }));
+    return allowed(room).map((c) => ({ id: c.id, name: c.name, kind: c.kind, label: c.label, joinedAt: c.joinedAt, connected: on.has(c.id), role: c.role || C.DEFAULT_ROLE, ...(c.owner ? { owner: true } : {}), ...(c.files ? { files: true } : {}), ...(c.door && forHost ? { door: true } : {}), ...(forHost && c.view ? { inView: views.inView(c) } : {}), ...userPart(c, forHost) }));
   };
   // Binds a crew session to the signed-in user, then tells everybody (the watching count can change) and the Mac.
   function bindUser(room, k, user, now) {
     k.user = { id: user.userId, email: user.email, name: user.name };
     announce(room, now);
     hostPush(room, 'user', { id: k.id, userId: k.user.id, email: k.user.email, name: k.user.name }, now);
-    if (room.preview && roleNow(k) !== 'moderator') send(room, 'preview', { n: room.preview.n }, { only: k.id });
+    if (roleNow(k) !== 'moderator') for (const pic of PICS) { const had = room[HELD[pic][0]]; if (had) send(room, 'preview', { n: had.n, pic }, { only: k.id }); }
   }
 
   function send(room, event, data, { id = null, only = null, filter = null } = {}) {
@@ -265,6 +293,79 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
       if (filter && !filter(e)) continue;
       try { e.res.write(text); } catch (_) { /* gone */ }
     }
+  }
+  // ---- A room's helper who goes (Leave, or a tab shut for good) is taken off the list. Not a removal: nothing is barred.
+  const AWAY_SEAT_MS = 2 * 60000;
+  const roomSeat = (room, k) => !k.owner && !!(k.door || (room.state && room.state.state && room.state.state.room === true));
+  // When somebody was last heard from, on any instance (their stream may be on another one).
+  const seenKey = (room, id) => 'sn:' + sk(room) + ':' + id;
+  const seen = (room, k) => {
+    const t = clock();
+    if (!shared || t - (k.seenPut || 0) < 30000) return;
+    k.seenPut = t;
+    lcache.put(seenKey(room, k.id), { at: t }, { ttlHours: 1 }).catch(() => {});
+  };
+  // Whether each page is on its screen: kept with the seat, and the Mac reads the list again when it changes.
+  const views = makeCrewView({ cache: lcache, shared, clock, key: (room, id) => 'vw:' + sk(room) + ':' + id, told: (room) => hostPush(room, 'watching', watched(room), clock()) });
+  // Who the seat's person is to whoever remembers the host's yes (rooms-helpers): their account, their browser.
+  async function tellHelpers(fn, room, k, more) {
+    for (const who of fn ? [k.user, k.guest ? { id: k.guest } : null].filter(Boolean) : []) await fn({ key: room.key, user: who, ...more }).catch((e) => console.error('seat not remembered', e && e.message ? e.message : String(e)));
+  }
+  // `away`: freed for being gone, which frees the place and no more. A Leave also spends the yes.
+  async function seatLeft(room, k, now, away = false) {
+    await tellHelpers(away ? onAway : onLeft, room, k);
+    if (!room.cohosts.has(k.id)) return;
+    endCohostStreams(room, k.id, null);
+    dropUploads(room, k.id);
+    room.cohosts.delete(k.id);
+    if (k.rev) { await cs.update(sk(room), k.id, (m) => ({ ...m, left: true })); await cs.remove(sk(room), k.id); }
+    crewHint(room);
+    announce(room, now);
+    hostPush(room, 'watching', watched(room), now);   // the Mac reads the list again on this, a Moderator's going included
+  }
+  async function freeAway(room) {
+    const now = clock();
+    for (const k of [...room.cohosts.values()]) {
+      if ([...room.streams].some((e) => e.cohost.id === k.id)) { seen(room, k); continue; }
+      if (!k.droppedAt || now - k.droppedAt < AWAY_SEAT_MS || !roomSeat(room, k)) continue;
+      const last = shared ? await lcache.get(seenKey(room, k.id)) : null;
+      if (last && now - last.at < AWAY_SEAT_MS) continue;
+      await seatLeft(room, k, now, true);
+    }
+  }
+
+  // Is this door seat's person gone right now? Their page was here and its stream shut, with nothing heard since; or, on an
+  // instance that never had it, unheard of for as long as frees a seat. A seat that never opened a stream has only just arrived.
+  async function seatGone(key, crewId) {
+    const room = await ensureKey(key);
+    if (!room) return false;
+    await syncCrew(room);
+    const k = room.cohosts.get(crewId);
+    if (!k || [...room.streams].some((e) => e.cohost.id === crewId)) return false;
+    const last = shared ? await lcache.get(seenKey(room, crewId)) : null;
+    if (k.droppedAt) return !last || last.at <= k.droppedAt;
+    return !!last && clock() - last.at >= AWAY_SEAT_MS;
+  }
+
+  // A room's waiting card and its "… is back." line (what would be shared, and its answer) are the owner's and the operators' alone.
+  const OPERATORS_ONLY = ['ask', 'again', 'displays', 'displayChoices', 'shares', 'countdown', 'roomCameras', 'secondCameras', 'background', 'audienceReactions', 'recordingReactions', 'shownReactions'];
+  const stateFor = (state, moderator) => {
+    if (!moderator || !state.state || state.state.room !== true) return state;
+    const people = Array.isArray(state.state.people) ? state.state.people : [];
+    const acts = people.some((p) => p && (p.sound || p.video || p.stop));
+    if (!acts && !OPERATORS_ONLY.some((k) => state.state[k] !== undefined)) return state;
+    const rest = { ...state.state };
+    for (const k of OPERATORS_ONLY) delete rest[k];
+    // What can be done to a person's sound and camera, and stopping the second camera, is an operator's too.
+    if (acts) rest.people = people.map((p) => { if (!p) return p; const { sound, video, stop, ...who } = p; return who; });
+    return { rev: state.rev, state: rest };
+  };
+  function sendState(room) {
+    const trimmed = stateFor(room.state, true);
+    if (trimmed === room.state) return send(room, 'state', room.state);
+    const moderator = (e) => roleNow(e.cohost) === 'moderator';
+    send(room, 'state', room.state, { filter: (e) => !moderator(e) });
+    send(room, 'state', trimmed, { filter: moderator });
   }
   function endCohostStreams(room, cohostId, bye) {
     for (const e of [...room.streams]) {
@@ -277,7 +378,7 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
   function announce(room, now) {
     const n = watching(room);
     send(room, 'cohosts', { cohosts: publicList(room) });
-    if (n !== room.lastWatching) { room.lastWatching = n; hostPush(room, 'watching', { count: n }, now); }
+    if (n !== room.lastWatching) { room.lastWatching = n; hostPush(room, 'watching', watched(room), now); }
     if (shared) shareWatching(room, now).catch(() => {});
   }
 
@@ -286,7 +387,8 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
   // onCrewJoined({code, sessionKey, email, userId, name, role}): once per signed-in crew person (operator or moderator; presenters never come through here). The mark is
   // `accessSeeded` on the member's shared record, written with a compare-and-set update, so a rejoin, a second tab or another instance does not fire it again.
   async function crewJoined(room, k) {
-    if (!onCrewJoined || !k || !k.user || !k.user.id || !k.rev) return;
+    // A seat given at the door (a helper code) is live control only: it never writes who may open the saved session.
+    if (!onCrewJoined || !k || !k.user || !k.user.id || !k.rev || k.door) return;
     if (!C.isRole(k.role || C.DEFAULT_ROLE)) return;
     const cur = await cs.get(sk(room), k.id);
     if (!cur || cur.accessSeeded || cur.removed || !cur.userId) return;
@@ -294,7 +396,7 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
     if (!(await lcache.claim('cs:' + sk(room) + ':' + k.id, INSTANCE + ':' + hex(4), { ttlHours: cs.HOURS, settleMs: claimSettleMs }))) return;
     const w = await cs.update(sk(room), k.id, (m) => ({ ...m, accessSeeded: true }));
     if (w) { k.rev = w.rev; k.vAt = clock(); }
-    try { await onCrewJoined({ code: room.code, sessionKey: room.key, email: k.user.email || '', userId: String(k.user.id), name: k.user.name || k.name || '', role: (w && w.role) || k.role || C.DEFAULT_ROLE }); } catch (_) { /* the End-time seedCrew pass still covers it */ }
+    try { await onCrewJoined({ code: room.code, sessionKey: room.key, email: k.user.email || '', userId: String(k.user.id), name: k.user.name || k.name || '', role: k.keeps || (w && w.role) || k.role || C.DEFAULT_ROLE }); } catch (_) { /* the End-time seedCrew pass still covers it */ }
   }
   const persist = async (room, k) => { const r = await cs.create(sk(room), toRecord(k, 0)); k.rev = r.rev; k.vAt = clock(); return k; };
   // Folds records from the store into the room's copy: new people, newer records, removals. What this instance did not do itself, it tells its own streams and the Mac.
@@ -303,18 +405,22 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
     for (const rec of recs) {
       const had = room.cohosts.get(rec.id);
       if (rec.removed) {
-        if (had && had.state === 'allowed') { endCohostStreams(room, had.id, 'removed'); dropUploads(room, had.id); room.cohosts.delete(had.id); changed = true; }
+        if (had && had.state === 'allowed') { endCohostStreams(room, had.id, rec.left ? null : 'removed'); dropUploads(room, had.id); room.cohosts.delete(had.id); changed = true; }
         continue;
       }
       if (rec.state !== 'allowed') continue;
       if (!had) {
         const k = fromRecord(rec, newCohostRate); k.vAt = clock(); room.cohosts.set(k.id, k); changed = true;
-        hostPush(room, 'joined', { id: k.id, name: k.name, kind: k.kind, label: k.label, role: k.role || C.DEFAULT_ROLE, ...(k.owner ? { owner: true } : {}), ...userPart(k, true) }, now);
+        hostPush(room, 'joined', { id: k.id, name: k.name, kind: k.kind, label: k.label, role: k.role || C.DEFAULT_ROLE, ...(k.owner ? { owner: true } : {}), ...(k.door ? { door: true } : {}), ...userPart(k, true) }, now);
       } else if ((rec.rev || 0) > (had.rev || 0)) {
         const roleChanged = had.role !== rec.role, userChanged = (had.user && had.user.id) !== (rec.userId || undefined);
         const n = fromRecord(rec, () => had.rate);
         Object.assign(had, { name: n.name, label: n.label, role: n.role, user: n.user, moreHashes: n.moreHashes, tokenHash: had.tokenHash || n.tokenHash, rev: n.rev, vAt: clock() });
         if (!n.user) delete had.user;
+        if (n.door) had.door = n.door; else delete had.door;
+        if (n.keeps !== undefined) had.keeps = n.keeps;
+        if (n.said) had.said = n.said;
+        if (n.files) had.files = true;
         for (const h of [n.tokenHash, ...n.moreHashes]) if (h && h !== had.tokenHash && !had.moreHashes.includes(h)) had.moreHashes.push(h);
         changed = true;
         if (roleChanged) hostPush(room, 'role', { id: had.id, role: had.role, ...userPart(had, true) }, now);
@@ -333,6 +439,14 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
   }
   // A member of this room by token: this process's copy, else the shared roster (ct -> cm). No state filter. A copy not read for CREW_FRESH_MS is read again.
   async function findCohost(room, token) {
+    const c = await seatOf(room, token);
+    return c && c.door && !(await doorOpen(c.door)) ? null : c;
+  }
+  // A door seat whose Mac says nothing at all, neither here nor to its room, and never said the room closed: out of reach, not
+  // over. Its calls are still refused, but with a 503 that says so, and its stream stays to hear what happens next.
+  const unreached = async (room, c) => !!(c && c.door && liveTruth && LV.hostPhase(room.hostSeenAt, clock()) !== 'live' && (await doorQuiet(c.door)));
+  const AWAY = () => out(503, { error: 'Can\u2019t reach the host. Try again in a moment.', away: true });
+  async function seatOf(room, token) {
     if (typeof token !== 'string' || !token) return null;
     let c = cohostByToken(room, token);
     if (c) {
@@ -350,6 +464,16 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
     const h = hashKey(token);
     applyRecords(room, [{ ...r, tokenHashes: [...(r.tokenHashes || []).filter((x) => x !== h), h] }]);
     return room.cohosts.get(r.id) || null;
+  }
+  // The room a door seat was given in has closed: the seat goes. Not a removal by the host, so no invite is touched.
+  // `why` 'removed': the host took the person's link back (rooms-picks.js).
+  async function dropDoorSeat(key, crewId, now = clock(), why = 'closed') {
+    const rec = await cs.get(key, crewId);
+    if (!rec || rec.removed || !rec.door) return;
+    const room = await ensureKey(key);
+    if (room) { endCohostStreams(room, crewId, why); dropUploads(room, crewId); room.cohosts.delete(crewId); }
+    await cs.remove(key, crewId);
+    if (room) { crewHint(room); announce(room, now); hostPush(room, 'watching', watched(room), now); }
   }
   // The same member found again after the seat check demoted it: the copy follows the store.
   async function seatCheck(room, k) {
@@ -526,6 +650,7 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
       if (remote) {
         if (msg.part === 'stage') return;   // the Stage's own hint (stage.js)
         if (msg.part === 'mail') { drainMail(room).catch(() => {}); return; }
+        if (msg.part === 'taps') { sendTaps(room); return; }
         if (msg.part === 'snap') { syncState(room, true).catch(() => {}); return; }
         if (msg.part === '*') { drainMail(room).catch(() => {}); readWatching(room).catch(() => {}); syncState(room, true).catch(() => {}); }
         ledger.refresh(key, room.store, { force: true }).catch(() => {});
@@ -538,7 +663,7 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
     deliverTo(room, msg);
   });
   const hostActor = (room) => ({ id: 'host', role: 'host', name: (room.state && room.state.state && typeof room.state.state.hostName === 'string' && room.state.state.hostName) || 'Host' });
-  const crewActor = (c) => ({ id: c.id, role: c.role || C.DEFAULT_ROLE, name: c.name });
+  const crewActor = (c) => ({ id: c.id, role: c.role || C.DEFAULT_ROLE, name: c.name, ...(c.owner ? { owner: true } : {}) });
   const whoOf = (a) => ({ id: a.id, name: a.name, role: a.role });
 
   // ---- Two people at once: who put the question on screen and the join card there, the last few things anyone did, and who is editing.
@@ -565,7 +690,9 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
   }
   // The same change as a live value of the ledger (L7): pushed with its value at once, saved after.
   function liveSlot(room, which, value, by, now, text = '') {
-    if (which === 'slot') ledger.setState(room.key, room.store, 'question', { id: value == null ? null : value, text, by, at: now }, now);
+    // A room that takes questions any time: words nothing has recorded stay out of the history, which only learns which one is up.
+    const unrecorded = !!(room.state && room.state.state && room.state.state.questionsAnytime) && !LV.takeState(ledger.recEvents(room.key)).open;
+    if (which === 'slot') ledger.setState(room.key, room.store, 'question', { id: value == null ? null : value, text: unrecorded ? '' : text, by, at: now }, now);
     else ledger.setState(room.key, room.store, 'joinCard', { on: value === true, by, at: now }, now);
   }
   // The Mac's own snapshot: a change nobody on the crew made was made at the Mac.
@@ -586,7 +713,8 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
     const v = await lcache.get('rs:' + sk(room));
     if (!v || typeof v !== 'object' || !Number.isFinite(v.rev) || (room.state && room.state.rev >= v.rev)) return false;
     room.state = { rev: v.rev, state: v.state };
-    if (tell) send(room, 'state', room.state);
+    if (v.state && v.state.room === true) room.ofRooms = true;
+    if (tell) sendState(room);
     return true;
   }
   const presenceFrame = (room, questionId, now) => ({ questionId, editors: C.presenceActive(room.presence, questionId, now) });
@@ -596,13 +724,28 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
     room.qchain = run.catch(() => {});
     return run;
   }
+  // Pictures and videos in the chat (chat-files.js). Its line in the records is written as any message is.
+  const chatFiles = makeChatFiles({
+    bytes, cache: lcache, clock, hex: (n) => hex(n),
+    canReceive: async (room, id) => { if (!room.cohosts.has(id)) await syncCrew(room); const k = room.cohosts.get(id); return !!(k && k.state === 'allowed' && k.files); },
+    everyCrew: (room) => allowed(room).map((c) => c.id),
+    write: (room, store, actor, body, file, now) => writeRecord(room, store, actor, [], 'message', null, body, now, file),
+  });
+  const FILES_LOOK_MS = 15000;
+  // A page that can take files says so on its stream or its polls; the others are told.
+  async function takesFiles(room, k, query) {
+    if (query.files !== '1' || k.files) return;
+    k.files = true;
+    if (k.rev) { const w = await cs.update(sk(room), k.id, (m) => ({ ...m, files: true })); if (w) { k.rev = w.rev; k.vAt = clock(); } crewHint(room); }
+    announce(room, clock());
+  }
   const SAVE_FAILED = 'That could not be saved. Try again.';
   // Every record write: POST /note, /note/<id>, /message (crew or host). One at a time per session in this process, so what is checked stays true until it is stored.
-  function writeRecord(room, store, actor, rate, kind, noteId, body, now) {
+  function writeRecord(room, store, actor, rate, kind, noteId, body, now, file = null) {
     return serial(room, async () => {
       try { await loadRecords(room, store); await ledger.refresh(room.key, store); } catch (_) { return err(503, SAVE_FAILED); }
       const key = room.key;
-      const v = kind === 'react' ? C.validateReaction(body) : kind === 'message' ? C.validateMessage(body) : noteId ? C.validateNoteChange(body) : C.validateNoteCreate(body);
+      const v = kind === 'react' ? C.validateReaction(body) : kind === 'message' ? (file ? C.validateFileMessage(body) : C.validateMessage(body)) : noteId ? C.validateNoteChange(body) : C.validateNoteCreate(body);
       if (!v.ok) return err(400, v.error);
       const dupEv = ledger.duplicate(key, actor.id, v.cid);
       if (dupEv) return out(200, { record: { ...L.recordFromEvent(dupEv), cid: v.cid }, duplicate: true });
@@ -624,7 +767,8 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
       }
       if (kind === 'message') {
         if (v.to === actor.id) return err(400, 'You cannot message yourself.');
-        if (v.to !== 'host') { const k = room.cohosts.get(v.to); if (!k || k.state !== 'allowed') return err(404, 'That person is not in the session.'); }
+        if (file && v.to === 'all') { /* Everyone, for the Mac to pass on */ }
+        else if (v.to !== 'host') { const k = room.cohosts.get(v.to); if (!k || k.state !== 'allowed') return err(404, 'That person is not in the session.'); }
         else if (actor.id === 'host') return err(400, 'You cannot message yourself.');
         if (ledger.count(key, 'message') >= C.MAX_MESSAGES_PER_SESSION) return err(413, 'This session has reached 2000 messages.');
       } else if (!noteId && ledger.count(key, 'note') >= C.MAX_NOTES_PER_SESSION) return err(413, 'This session has reached 600 notes.');
@@ -636,7 +780,7 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
         if (v.on) list.push({ id: actor.id, name: actor.name });
         if (list.length) reactions[v.reaction] = list; else delete reactions[v.reaction];
         rec = { ...prev, seq: 0, reactions };
-      } else if (kind === 'message') rec = { kind: 'message', seq: 0, id: 'm' + hex(6), from: whoOf(actor), to: v.to, text: v.text, at: now };
+      } else if (kind === 'message') rec = { kind: 'message', seq: 0, id: 'm' + hex(6), from: whoOf(actor), to: v.to, text: v.text, at: now, ...(file ? { file } : {}), ...(v.inZoom && actor.id === 'host' ? { inZoom: true } : {}) };
       else if (!noteId) {
         // LT10, LT11: a note only while a take runs; its place is the ledger's take number and time (ms).
         const g = gateOf(room, key);
@@ -769,7 +913,7 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
   }
   // Who was on the crew when a room ended, kept a day so the Mac's library save (A4) can still ask after Stage closed the room.
   const ended = new Map();   // code -> {at, crew}
-  const crewList = (room) => allowed(room).filter((c) => !c.owner).map((c) => ({ id: c.id, name: c.name, role: c.role || C.DEFAULT_ROLE, ...(c.user ? { userId: c.user.id, email: c.user.email } : {}) }));
+  const crewList = (room) => allowed(room).filter((c) => !c.owner).map((c) => ({ id: c.id, name: c.name, role: c.role || C.DEFAULT_ROLE, ...(c.door ? { door: true } : {}), ...(c.keeps ? { keeps: c.keeps } : {}), ...(c.user ? { userId: c.user.id, email: c.user.email } : {}) }));
   function destroy(room, now, reason) {
     if (changes) changes.forKey(room.key, 'sessions');
     const crew = crewList(room);
@@ -783,6 +927,7 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
       const codes = [...room.codes, room.code, room.audienceCode];
       sharedTail = sharedTail.then(() => rs.putEnded(codes, { at: now, crew, state: room.endedState || null })).then(() => rs.delRoom(sk(room), codes)).then(() => cs.purge(sk(room))).catch(() => {});
     }
+    if (!room.noShare) chatFiles.endRoom(room).catch(() => {});
     bytes.delPrefix(LK.room(sk(room))).catch(() => {});   // every live byte of the room goes with it
     if (shared) { if (room.drainTimer) { clearTimeout(room.drainTimer); room.drainTimer = null; } if (room.mailTimer) { clearInterval(room.mailTimer); room.mailTimer = null; } if (room.noShare) ms.forget(sk(room)); else sharedTail = sharedTail.then(() => Promise.all([ms.purge(sk(room)), lcache.del('rs:' + sk(room)), lcache.del('rk:' + sk(room)), lcache.del('rd:' + sk(room))])).catch(() => {}); }
     endCohostStreams(room, null, reason);
@@ -803,8 +948,12 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
       const t = u.ready ? u.readyAt + C.UPLOAD_READY_TTL_MS : u.at + C.UPLOAD_OPEN_TTL_MS;
       if (now >= t) removeUpload(room, id);
     }
+    if (room.ofRooms && clock() - (room.filesLookedAt || 0) >= FILES_LOOK_MS) {
+      room.filesLookedAt = clock();
+      chatFiles.sweep(room, clock()).catch((e) => console.error('chat files not swept', e && e.message ? e.message : String(e)));
+    }
     // The preview picture is held here for a second at most (then a read goes to Stratus); its number stays.
-    if (room.preview && room.preview.buf && now - room.preview.at > PREVIEW_LOCAL_MS) room.preview.buf = null;
+    for (const [at] of Object.values(HELD)) if (room[at] && room[at].buf && now - room[at].at > PREVIEW_LOCAL_MS) room[at].buf = null;
   }
   // The room lives as long as the stored session does, and the stored session lives while the host is heard from: a host call or
   // a host stream still open pushes the room's expiry forward (it was copied once, at open, and would end mid-session).
@@ -826,7 +975,7 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
     r.sharedAt = now;
     if (r.shell && r.hostStreams.size === 0 && r.streams.size === 0 && r.cohosts.size === 0 && now - (r.lastUse || 0) > SHELL_IDLE_MS) { dropLocal(r); return; }
     const e = await rs.ended(r.code);
-    if (e && e.state && rooms.get(r.code) === r) { r.noShare = true; r.endedState = e.state; await endRoom(r, now, { reason: 'closed', endedBy: (e.state && e.state.endedBy) || '', unexpected: false }); return; }
+    if (e && e.state && rooms.get(r.code) === r) { r.noShare = true; r.endedState = e.state; await endRoom(r, now, { reason: (e.state && e.state.reason) || 'closed', endedBy: (e.state && e.state.endedBy) || '', unexpected: false }); return; }
   }
   const SHELL_IDLE_MS = 2 * 60 * 1000;
   function dropLocal(room) {
@@ -839,15 +988,30 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
     await refreshHost(r);
     if (liveTruth && r.store && !ledger.isLoaded(r.key)) { try { await loadRecords(r, r.store); publishRoom(r, now); } catch (_) { /* still unknown */ } }
     macCheck(r, now);
+    // A door seat whose room closed (or whose Mac vanished) stops hearing: its calls are refused already (findCohost).
+    for (const c of new Set([...r.streams].map((e) => e.cohost))) if (c.door && !(await doorOpen(c.door)) && !(await unreached(r, c))) endCohostStreams(r, c.id, (await doorOff(c.door)) ? 'web_off' : 'closed');
     if (shared) { drainMail(r).catch(() => {}); if (r.streams.size && now - (r.watchAt || 0) >= 10000) shareWatching(r, now).catch(() => {}); }
     await liveCheck(r, now);
+    await views.check(r);
+    await freeAway(r);
   }
   const metaOf = (room, now) => ({ key: room.key, code: room.code, codes: [...room.codes], audienceCode: room.audienceCode, hostHash: room.hostHash, expiresAt: room.expiresAt, ownerControl: room.ownerControl !== false, epoch: room.epoch || now });
   function putMeta(room, now = clock()) { room.metaAt = now; return rs.putMeta(sk(room), metaOf(room, now)).catch(() => false); }
   // reason 'rotated' when the host made a new code, else 'closed' (Stage left). Every co-host hears `bye` with it.
   // Any close but a rotation is the end of the session for everybody: every side hears the ended room state first, at once, then `bye`.
+  // Greenroom Rooms: private messages last as long as the room is open. A second look takes one another instance was still writing; only what was
+  // written before the end goes, so a room opened again keeps its new ones. An everyday session keeps its messages.
+  const LATE_MESSAGE_MS = 10000;
+  function dropPrivate(room) {
+    if (!room.ofRooms || room.noShare) return;
+    const until = clock();
+    const drop = () => ledger.dropMessages(room.key, room.store, until).catch((e) => console.error('private messages not removed (' + (e && e.message ? e.message : String(e)) + ')'));
+    sharedTail = sharedTail.then(drop);
+    const again = setTimeout(drop, LATE_MESSAGE_MS);
+    if (again.unref) again.unref();
+  }
   async function endRoom(room, now, { reason = 'closed', endedBy = '', at = now, unexpected = false } = {}) {
-    const st = { ...(roomStateOf(room, now) || LV.emptyRoom(now)), ended: true, endedBy: String(endedBy || hostActor(room).name || '').slice(0, 80) };
+    const st = { ...(roomStateOf(room, now) || LV.emptyRoom(now)), ended: true, ...(reason === 'web_off' ? { reason } : {}), endedBy: String(endedBy || hostActor(room).name || '').slice(0, 80) };
     room.endedState = st; room.lastRoom = st;
     if (changes) changes.forKey(room.key, 'sessions');
     send(room, 'room', st);
@@ -855,13 +1019,14 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
     if (onRoom) { try { onRoom(room.audienceCode, LV.publicRoom(st)); } catch (_) { /* nobody listening */ } }
     const info = { key: room.key, code: room.code, audienceCode: room.audienceCode, at, unexpected, endedBy: st.endedBy };
     destroy(room, now, reason);
+    dropPrivate(room);
     if (onEnded && unexpected) { try { await onEnded(info); } catch (e) { console.error('live: session not ended (' + (e && e.message ? e.message : String(e)) + ')'); } }
   }
   function closeRoom(code, now = Date.now(), reason = 'closed', opts = {}) {
     const r = rooms.get(R.normalizeCode(code));
     if (!r) return;
     if (reason === 'rotated') destroy(r, now, 'rotated');
-    else endRoom(r, now, { reason: 'closed', endedBy: opts && opts.endedBy }).catch(() => {});
+    else endRoom(r, now, { reason: reason === 'web_off' ? reason : 'closed', endedBy: opts && opts.endedBy }).catch(() => {});
   }
   // 410 for a code whose room just ended (kept a day): the pages show the ended screen, not "not found".
   const endedFor = (code) => { if (!liveTruth) return null; const e = ended.get(R.normalizeCode(code)); return e && e.state ? e : null; };
@@ -873,7 +1038,7 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
     const x = c ? await rs.ended(c) : null;
     return x && x.state ? x : null;
   }
-  const endedAnswer = (e) => out(410, { error: 'ended', ended: true, ...(e.state && e.state.endedBy ? { endedBy: e.state.endedBy } : {}) });
+  const endedAnswer = (e) => out(410, { error: 'ended', ended: true, ...(e.state && e.state.endedBy ? { endedBy: e.state.endedBy } : {}), ...(e.state && e.state.reason ? { reason: e.state.reason } : {}) });
 
   // "New code": the same room under a new way in. The old code still reaches whoever is already let in (by their token) but
   // no longer takes a new knock.
@@ -953,7 +1118,7 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
   function newRoom({ meta, store, now, seenAt = now, lost = false }) {
     return {
       code: meta.code, codes: new Set([...(meta.codes || []), meta.code]), hostHash: meta.hostHash, expiresAt: Number(meta.expiresAt), box: { ...S.newMailbox(), seq: startSeq },
-      hostStreams: new Set(), streams: new Set(), cohosts: new Map(), state: null, stateAt: 0, preview: null, previewAt: 0,
+      hostStreams: new Set(), streams: new Set(), cohosts: new Map(), state: null, stateAt: 0, preview: null, previewAt: 0, previewA: null, previewAAt: 0,
       thumbs: new Map(), uploads: new Map(), owners: new Map(), acks: [], ackSeq: 0, levelsAt: 0, lastWatching: 0,
       recs: newRecs(), storeCode: meta.code, key: meta.key, audienceCode: meta.audienceCode, qcids: new Map(), store, hostSeenAt: seenAt, hostLost: lost, lastRoom: null, macOn: false, hostRate: [],
       slot: { value: null, by: null, at: 0 }, joinCard: { value: false, by: null, at: 0 }, activity: [], presence: {}, qchain: Promise.resolve(), hostAct: { actions: [] }, ownerControl: meta.ownerControl !== false, epoch: meta.epoch || now, lastUse: now,
@@ -975,7 +1140,7 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
     const c = await findCohost(room, headers['x-cohost-token'] || query.t);
     return c && c.state === 'allowed' ? c : null;
   };
-  const newCohostRate = () => ({ actions: [], chunks: [], polls: [], uploads: [], records: [], titles: [], sets: [] });
+  const newCohostRate = () => ({ actions: [], chunks: [], views: [], polls: [], uploads: [], records: [], titles: [], sets: [] });
 
   // ---- Audience reactions and the session's name: fan-out to the crew stream and a nudge to the Mac (reactions.js calls these hooks).
   const roomOfAudience = (code) => { for (const r of rooms.values()) if (r.audienceCode === code) return r; return null; };
@@ -1008,6 +1173,26 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
   }
   const reactionsEvent = (code, payload) => { const r = roomOfAudience(code); if (r) send(r, 'reactions', payload); };
   const reactionsNudge = (code) => { const r = roomOfAudience(code); if (r) hostNudge(r, 'reactions', {}, clock()); };
+  // The questions page's taps, to the Mac as they come (`taps`, a new type an older Mac leaves alone; the buckets stay as they were).
+  // `tapsSince` is reactions.js's: it sums every instance, so the one holding the Mac's stream is only told that there is something.
+  let tapsSince = null;
+  const tapsFrom = (fn) => { tapsSince = fn; };
+  const tapsOf = (room) => room.taps || (room.taps = { sent: new Map(), at: 0, timer: null, chain: Promise.resolve() });
+  const newTaps = (room) => { const t = tapsOf(room), p = t.chain.then(() => tapsSince(room.audienceCode, t.sent)).catch(() => ({})); t.chain = p; return p; };
+  function sendTaps(room) {
+    const t = tapsOf(room);
+    if (!tapsSince || t.timer || !room.hostStreams.size) return;
+    const wait = t.at + 1000 - clock();
+    if (wait > 0) { t.timer = setTimeout(() => { t.timer = null; t.at = 0; sendTaps(room); }, Math.min(wait, 1000)); if (t.timer.unref) t.timer.unref(); return; }
+    t.at = clock();
+    newTaps(room).then((recent) => { if (Object.keys(recent).length) hostNudge(room, 'taps', { recent }, clock()); });
+  }
+  function reactionsTapped(code) {
+    const r = roomOfAudience(code);
+    if (!r) return;
+    sendTaps(r);
+    if (shared && r.key) fanout.publish(r.key, { type: 'hint', part: 'taps', at: clock() });
+  }
 
   // ---- Questions on the ledger (session-ledger.md phase 2). core.js calls this where the action happens (the audience asking, the Mac or the crew changing a
   // status), on any instance: the session is found by its row, the ledger is read from the store, and the take time is stamped from the recording clock (L4):
@@ -1034,6 +1219,7 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
     if (!v.ok) return err(400, v.error);
     const call = v.call;
     if (!C.can(roleNow(me), C.questionCap(call.action))) return noOperator(me);
+    if (call.action === 'everyoneSees' && await noSwitches(room, me)) return noOperator(me);
     if (!C.rateOk(me.rate.actions, now, C.RATE.actionsPerMinute)) return err(429, 'Slow down a little, then try again.');
     const aud = room.audienceCode;
     const run = (method, path, b) => coreHandle({ method, path: '/api/questions' + path, body: b, store, now, cache, notify, trusted: true, headers: {}, limits: null, ip: 'crew', onQuestion: recordQuestionEvent, gate: questionGate, actor: { id: me.id, name: me.name, role: me.role || 'host' }, qcid: call.cid ? me.id + '.' + call.cid : '' });
@@ -1044,7 +1230,9 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
       const key = me.id + ':' + call.cid;
       if (room.qcids.has(key)) return out(200, { ok: true, id: room.qcids.get(key), duplicate: true });
       if (shared) { const seen = await lcache.get('qc:' + sk(room) + ':' + key); if (seen) return out(200, { ok: true, id: seen, duplicate: true }); }
-      const r = await run('POST', `/session/${aud}/question`, { text: call.text, name: '', deviceId: 'crew-' + me.id, author: { id: me.id, name: me.name, role: me.role || C.DEFAULT_ROLE } });
+      // A room's marks the question as its team's own (core.js teamOf): no name line where no name was typed.
+      const own = room.state && room.state.state && room.state.state.room ? 'room-crew-' : 'crew-';
+      const r = await run('POST', `/session/${aud}/question`, { text: call.text, name: call.name || '', deviceId: own + me.id, author: { id: me.id, name: me.name, role: me.role || C.DEFAULT_ROLE } });
       if (r.status !== 201) return fail(r);
       room.qcids.set(key, r.body.id);
       if (shared) await lcache.put('qc:' + sk(room) + ':' + key, r.body.id, { ttlHours: 1 });
@@ -1238,6 +1426,16 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
         return writeRecord(room, store, actor, isHost ? room.hostRate : crew.rate.records, b === 'note' && rest[1] === 'react' ? 'react' : b, b === 'note' ? c : null, body, now);
       }
 
+      // ================= pictures and videos in the chat: the host (X-Host-Key) or a crew member (token)
+      if (b === 'file') {
+        const isHost = hostOk(room, headers);
+        const crew = isHost ? null : await authCohost(room, headers, query);
+        if (!isHost && !crew) return err(403, 'forbidden');
+        if (shared) await syncState(room, false);
+        const rate = isHost ? (room.hostFiles || (room.hostFiles = [])) : (crew.rate.files || (crew.rate.files = []));
+        return chatFiles.handle({ room, actor: isHost ? hostActor(room) : crewActor(crew), rate, method, rest, query, body, raw, store, now });
+      }
+
       // ================= a new section (sections.md SC7): the host or an operator. {cid, name?, slot?}
       if (b === 'section' && parts.length === 2) {
         if (method !== 'POST') return err(404, 'not found');
@@ -1265,6 +1463,7 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
         const row = reactions.known(room.audienceCode) || !store ? undefined : await store.getSession(room.audienceCode);
         if (b === 'reaction-set' && method === 'GET') return out(200, { ok: true, ...reactions.config(room.audienceCode, row) });
         if (method !== 'POST') return err(404, 'not found');
+        if (b === 'reaction-set' && crew && await noSwitches(room, crew)) return noOperator(crew);
         const by = isHost ? { id: 'host', name: hostActor(room).name } : { id: crew.id, name: crew.name };
         if (b === 'title') {
           if (crew && roleNow(crew) === 'moderator') return noOperator(crew);
@@ -1331,6 +1530,8 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
           if (!r.duplicate) {
             if (v.kind === 'rec.start') { if (!(await consumeQueuedSection(room, r.event.take_no, now))) await writeAutoSection(room, r.event.take_no, now); }
             if (v.kind === 'rec.stop') await closeSectionsAfterStop(room, now);
+            // A room's question already on screen is in this take (core.js, `anytime`). Never fails the rec event.
+            if (v.kind === 'rec.start' || v.kind === 'rec.resume') await keepOnScreen({ store, code: room.audienceCode, onQuestion: recordQuestionEvent, now }).catch((e) => console.error('question on screen not kept', e && e.message ? e.message : String(e)));
           }
           return answer;
         }
@@ -1353,8 +1554,9 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
 
         if (b === 'cohosts' && method === 'GET') {
           await syncCrew(room);
+          await views.read(room);
           const knocks = [...room.cohosts.values()].filter((k) => k.state === 'pending').map((k) => ({ id: k.id, label: k.label, name: k.name, kind: k.kind, at: k.at }));
-          return out(200, { cohosts: publicList(room, true), knocks, watching: watching(room) });
+          return out(200, { cohosts: publicList(room, true), knocks, watching: watching(room), ...forMac(room) });
         }
         if (b === 'admit' && method === 'POST') {
           const k = body && typeof body.id === 'string' ? room.cohosts.get(body.id) : null;
@@ -1388,6 +1590,7 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
             k.role = body.role;
             if (k.rev) { const w = await cs.update(sk(room), k.id, (m) => ({ ...m, role: body.role })); if (w) { k.rev = w.rev; k.vAt = clock(); } }
             if (await seatCheck(room, k)) { crewHint(room); announce(room, now); return err(409, 'Two operators are already in.'); }
+            if (k.door) await tellHelpers(onRole, room, k, { role: k.role });
             crewHint(room);
             hostPush(room, 'role', { id: k.id, role: k.role, ...userPart(k, true) }, now);
             announce(room, now);
@@ -1409,26 +1612,32 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
         }
         if (b === 'owner-control' && method === 'POST') {
           if (!body || typeof body.allow !== 'boolean') return err(400, 'Send allow as true or false.');
-          room.ownerControl = body.allow;
-          putMeta(room, now);
-          if (!body.allow) {
-            for (const k of [...room.cohosts.values()]) if (k.owner) { endCohostStreams(room, k.id, 'removed'); dropUploads(room, k.id); room.cohosts.delete(k.id); await cs.remove(sk(room), k.id); }
-            crewHint(room);
-            announce(room, now);
-          }
+          await setOwnerControl(room, body.allow, now);
           return out(200, { ok: true, allow: room.ownerControl });
         }
         if (b === 'remove' && method === 'POST') {
           if (body && typeof body.id === 'string' && !room.cohosts.has(body.id)) await syncCrew(room);
           const k = body && typeof body.id === 'string' ? room.cohosts.get(body.id) : null;
           if (!k || k.state !== 'allowed') return err(404, 'not found');
+          const kept = k.rev ? await cs.get(sk(room), k.id) : null;
+          const door = !!(kept ? kept.door : k.door);
+          const mark = await lcache.get(helperMark(room, k.id));
+          const byHelper = !!mark && now - mark.at < HELPER_REMOVE_MS && !!(k.user || k.guest) && !k.owner;
+          if (mark) await lcache.del(helperMark(room, k.id));
+          // Whom the removal is remembered for: the account, and for somebody who came without one, the door's id of them.
+          const gone = k.owner ? [] : [k.user, k.guest ? { id: k.guest, name: k.name, email: '' } : null].filter(Boolean);
+          if (byHelper) for (const who of gone) await lcache.put(barKey(room.key, who), { at: now }, { ttlHours: 12 });
+          // Told before the seat goes, so whoever remembers the removal knows it before the person's page asks again (rooms-helpers.js).
+          for (const who of beforeRemove ? gone : []) await beforeRemove({ key: room.key, user: who }).catch((e) => console.error('removal not remembered', e && e.message ? e.message : String(e)));
+          // Another Remove of the same person finished while this one waited: they are gone, and it is not said twice.
+          if (!room.cohosts.has(k.id)) return err(404, 'not found');
           endCohostStreams(room, k.id, 'removed');
           dropUploads(room, k.id);
           room.cohosts.delete(k.id);
           if (k.rev) await cs.remove(sk(room), k.id);
           crewHint(room);
           // crew-invites.md I33: a signed-in person the host removes cannot come back through their invite (plans.js marks it).
-          if (onRemoved && k.user && !k.owner) Promise.resolve().then(() => onRemoved({ key: room.key, user: k.user, now })).catch((e) => console.error('invite not closed', e && e.message ? e.message : String(e)));
+          if (onRemoved && k.user && !k.owner && !door && !byHelper) Promise.resolve().then(() => onRemoved({ key: room.key, user: k.user, now })).catch((e) => console.error('invite not closed', e && e.message ? e.message : String(e)));
           announce(room, now);
           return out(200, { ok: true });
         }
@@ -1437,43 +1646,46 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
           if (!v.ok) return err(400, v.error);
           if (Buffer.byteLength(JSON.stringify(v.state)) > C.MAX_STATE_JSON) return err(413, 'state too large');
           if (shared) await syncState(room, false);
+          if (v.state.room === true && v.state.chat !== undefined) v.state.chat = C.roomChat(v.state.chat);
           if (room.state && v.rev <= room.state.rev) return out(409, { error: 'stale', rev: room.state.rev });
           if (room.stateAt && now - room.stateAt < C.RATE.stateMinGapMs) return out(429, { error: 'slow down', retryMs: C.RATE.stateMinGapMs });
           room.state = { rev: v.rev, state: v.state }; room.stateAt = now;
+          if (v.state && v.state.room === true) room.ofRooms = true;   // stays: the last picture before closing no longer says so
           if (shared) { await lcache.putIfNewer('rs:' + sk(room), { rev: v.rev, state: v.state, at: now }, { ttlHours: 12 }); fanout.publish(room.key, { type: 'hint', part: 'snap', at: clock() }); }
-          send(room, 'state', room.state);
+          sendState(room);
           // The take clock and the session's name go out as live values (with their value, at once); nothing is sent when they said the same.
           const rv = L.recordingFromSnapshot(v.state, now);
           if (rv) ledger.setState(room.key, store, 'recording', rv, now);
           if (typeof v.state.sessionName === 'string' && v.state.sessionName) ledger.setState(room.key, store, 'title', { title: v.state.sessionName, by: { id: 'host', name: hostActor(room).name } }, now);
           reconcileFromState(room, v.state, now);
-          return out(200, { ok: true, watching: watching(room) });
+          return out(200, { ok: true, watching: watching(room), ...forMac(room) });
         }
         if (b === 'levels' && method === 'POST') {
           const n = watching(room);
           if (!n) return out(200, { ok: true, watching: 0 });
           const levels = C.validateLevels(body);
           if (!levels) return err(400, 'bad levels');
-          if (room.levelsAt && now - room.levelsAt < C.RATE.levelsMinGapMs) return out(200, { ok: true, dropped: true, watching: n });
+          if (room.levelsAt && now - room.levelsAt < C.RATE.levelsMinGapMs) return out(200, { ok: true, dropped: true, watching: n, ...forMac(room) });
           room.levelsAt = now;
           send(room, 'levels', { levels, t: now }, { filter: (e) => roleNow(e.cohost) !== 'moderator' });
-          return out(200, { ok: true, watching: n });
+          return out(200, { ok: true, watching: n, ...forMac(room) });
         }
         if (b === 'preview' && method === 'POST') {
           if (!raw) return err(413, 'preview too large');
           if (!C.isJpeg(raw)) return err(415, 'preview must be a JPEG');
-          if (room.previewAt && now - room.previewAt < C.RATE.previewMinGapMs) return out(429, { error: 'slow down', retryMs: C.RATE.previewMinGapMs });
+          const pic = picOf(query.pic), [at, sentAt, key] = HELD[pic];
+          if (room[sentAt] && now - room[sentAt] < C.RATE.previewMinGapMs) return out(429, { error: 'slow down', retryMs: C.RATE.previewMinGapMs });
           // The number comes from the room's last preview (this instance's, else the cache's: another instance may have received the earlier ones).
-          let last = room.preview ? room.preview.n : 0;
-          if (!last) { const m = await lcache.get('rp:' + sk(room)); last = m && Number.isInteger(m.n) ? m.n : 0; }
+          let last = room[at] ? room[at].n : 0;
+          if (!last) { const m = await lcache.get(key + sk(room)); last = m && Number.isInteger(m.n) ? m.n : 0; }
           const n = last + 1;
           try {
-            await bytes.put(LK.preview(sk(room)), raw, { contentType: 'image/jpeg' });
-            await lcache.put('rp:' + sk(room), { n, at: now }, { ttlHours: 1 });
+            await bytes.put(LK.preview(sk(room), pic), raw, { contentType: 'image/jpeg' });
+            await lcache.put(key + sk(room), { n, at: now }, { ttlHours: 1 });
           } catch (e) { console.error('preview not stored', e && e.message ? e.message : String(e)); return out(503, { error: 'try again', retryMs: 2000 }); }
-          room.preview = { n, buf: raw, at: now }; room.previewAt = now;
-          send(room, 'preview', { n }, { filter: (e) => roleNow(e.cohost) !== 'moderator' });
-          return out(200, { n, watching: watching(room) });
+          room[at] = { n, buf: raw, at: now }; room[sentAt] = now;
+          send(room, 'preview', { n, pic }, { filter: (e) => roleNow(e.cohost) !== 'moderator' });
+          return out(200, { n, watching: watching(room), ...forMac(room) });
         }
         if (b === 'thumb' && method === 'POST') {
           if (!c || !C.THUMB_KEY_RE.test(c)) return err(400, 'bad key');
@@ -1495,6 +1707,7 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
           let owner = typeof id === 'string' ? room.owners.get(id) : null;
           if (!owner && shared && typeof id === 'string' && id) { const o = await lcache.get('ao:' + sk(room) + ':' + id); owner = typeof o === 'string' && o ? o : null; }
           if (!owner) return err(404, 'unknown action');
+          if (body.received !== true && body.ok !== true) await pressFailed(room, id);
           if (shared) {
             // The sender's stream may be on another instance: the ack is a message to the sender, delivered by whichever instance holds the stream.
             if (body.received === true) await ms.send(sk(room), { to: owner, type: 'ack-received', data: { id } });
@@ -1525,13 +1738,16 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
           return { status: 200, body: null, stream: { kind: 'host', room, after, backlog, recordsAfter: recordsAfterOf(query) } };
         }
         if (b === 'host' && c === 'actions' && method === 'GET') {
+          // The taps ride the answer as the stream's own nudge does: seq 0, so `last` never moves for them.
+          const recent = tapsSince ? await newTaps(room) : {};
+          const taps = Object.keys(recent).length ? [{ seq: 0, type: 'taps', data: { recent }, at: now }] : [];
           if (shared) {
             const r = await ms.read(sk(room), { to: 'host', after: C.parseAfter(query, {}, ACK_CAP), settle: true });
-            return out(200, { events: r.items.map((i) => ({ seq: i.seq, type: i.type, data: i.data, at: i.at })), last: r.items.length ? r.items[r.items.length - 1].seq : C.parseAfter(query, {}, ACK_CAP) });
+            return out(200, { events: r.items.map((i) => ({ seq: i.seq, type: i.type, data: i.data, at: i.at })).concat(taps), last: r.items.length ? r.items[r.items.length - 1].seq : C.parseAfter(query, {}, ACK_CAP) });
           }
           S.pruneMailbox(room.box, now);
           const items = S.signalsAfter(room.box, 'host', C.parseAfter(query, {}, ACK_CAP), now).map((i) => ({ seq: i.seq, type: i.type, data: i.data, at: i.at }));
-          return out(200, { events: items, last: room.box.seq });
+          return out(200, { events: items.concat(taps), last: room.box.seq });
         }
         if (b === 'upload' && c && method === 'GET' && rest.length === 1) {
           const u = await lcache.get('ru:' + sk(room) + ':' + c);
@@ -1555,6 +1771,17 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
       }
 
       // ================= co-host calls
+      // Leave. Asked twice, or with a seat that is gone already, it is simply done. Allowed while the Mac is out of reach.
+      if (b === 'leave' && parts.length === 2 && method === 'POST') {
+        if (limits && !limits.allow('signal', ip, now)) return err(429, 'Slow down a little, then try again.');
+        const k = await seatOf(room, headers['x-cohost-token'] || query.t);
+        if (!k || k.state !== 'allowed') return out(200, { ok: true });
+        if (shared) await syncState(room, false);
+        if (!roomSeat(room, k)) return err(404, 'not found');
+        await seatLeft(room, k, now);
+        return out(200, { ok: true });
+      }
+      if (await unreached(room, await seatOf(room, headers['x-cohost-token'] || query.t))) return AWAY();
       if (b === 'knock' && method === 'GET') {
         if (limits && !limits.allow('signal', ip, now)) return err(429, 'Slow down a little, then try again.');
         const k = await findCohost(room, headers['x-cohost-token'] || query.t);
@@ -1574,8 +1801,15 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
       }
       const me = await authCohost(room, headers, query);
       if (!me) return err(403, 'forbidden');
+      me.droppedAt = me.droppedAt && clock(); seen(room, me);   // still there: a page on the slow way has no stream
+      if (b === 'view' && parts.length === 2 && method === 'POST') {
+        if (!C.rateOk(me.rate.views || (me.rate.views = []), now, 60)) return err(429, 'Slow down a little, then try again.');
+        await views.said(room, me, !!(body && body.shown === true), body && body.picture);
+        return out(200, { ok: true });
+      }
 
       if (b === 'stream' && method === 'GET') {
+        await takesFiles(room, me, query);
         try { await loadRecords(room, store); await ledger.refresh(room.key, store); } catch (_) { return err(503, 'Try again in a moment.'); }
         if (shared) await syncState(room, false);
         const ackAfter = C.parseAfter(query, headers, ACK_CAP);
@@ -1586,30 +1820,33 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
       if (b === 'poll' && method === 'GET') {
         if (limits && !limits.allow('signal', ip, now)) return err(429, 'Slow down a little, then try again.');
         if (!C.rateOk(me.rate.polls, now, C.RATE.pollsPerMinute)) return err(429, 'Slow down a little, then try again.');
+        await takesFiles(room, me, query);
         const rev = parseInt(query.rev, 10) || 0;
         const ack = parseInt(query.ack, 10) || 0;
         let sharedAcks = null;
         if (shared) { await syncState(room, false); sharedAcks = (await ms.read(sk(room), { to: me.id, after: ack, settle: false, types: ['ack'] })).items; }
         const res = {
           rev: room.state ? room.state.rev : 0, previewN: room.preview && roleNow(me) !== 'moderator' ? room.preview.n : 0,
+          previewPic: 'recording', audienceN: room.previewA && roleNow(me) !== 'moderator' ? room.previewA.n : 0,
           acks: shared ? sharedAcks.map((x) => ({ seq: x.seq, id: x.data.id, ok: x.data.ok, error: x.data.error, message: x.data.message })) : room.acks.filter((x) => x.to === me.id && x.seq > ack).map((x) => ({ seq: x.seq, id: x.id, ok: x.ok, error: x.error, message: x.message })),
           ...(roomStateOf(room, now) ? { room: roomStateOf(room, now) } : {}), slot: slotPayload(room), live: ledger.states(room.key), presence: C.presenceAll(room.presence, now),
           lastAck: shared ? (sharedAcks.length ? sharedAcks[sharedAcks.length - 1].seq : ack) : room.ackSeq, cohosts: publicList(room), you: userPart(me, false), mac: { online: macOnline(room, now), seenAt: room.hostSeenAt || null },
         };
-        if (room.state && room.state.rev > rev) res.state = room.state.state;
+        if (room.state && room.state.rev > rev) res.state = stateFor(room.state, roleNow(me) === 'moderator').state;
         return out(200, res);
       }
       if ((b === 'preview' || b === 'thumb') && method === 'GET' && roleNow(me) === 'moderator') return needsSignIn(me) ? noOperator(me) : err(403, C.OPERATORS_SEE_PICTURE);
       if (b === 'preview' && method === 'GET') {
         // A picture this instance got in the last second comes from memory; else the latest one is in Stratus (its number in the cache).
         const have = ETAG_N(headers['if-none-match']);
-        const local = room.preview && room.preview.buf && now - room.preview.at <= PREVIEW_LOCAL_MS ? room.preview : null;
+        const pic = picOf(query.pic), [at, , key] = HELD[pic];
+        const local = room[at] && room[at].buf && now - room[at].at <= PREVIEW_LOCAL_MS ? room[at] : null;
         let n = local ? local.n : 0;
-        if (!local) { const m = await lcache.get('rp:' + sk(room)); n = m && Number.isInteger(m.n) ? m.n : 0; }
+        if (!local) { const m = await lcache.get(key + sk(room)); n = m && Number.isInteger(m.n) ? m.n : 0; }
         if (!n) return err(404, 'no preview yet');
         const hd = { 'X-Preview-N': String(n), ETag: '"' + n + '"' };
         if (have !== undefined && Number(have) === n) return { status: 304, raw: Buffer.alloc(0), contentType: 'image/jpeg', headers: hd };
-        const buf = local ? local.buf : await bytes.get(LK.preview(sk(room)));
+        const buf = local ? local.buf : await bytes.get(LK.preview(sk(room), pic));
         if (!buf) return err(404, 'no preview yet');
         return { status: 200, raw: buf, contentType: 'image/jpeg', headers: hd };
       }
@@ -1631,17 +1868,35 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
 
       if (b === 'action' && method === 'POST') {
         if (!C.rateOk(me.rate.actions, now, C.RATE.actionsPerMinute)) return err(429, 'Slow down a little, then try again.');
-        const v = C.validateAction(body);
-        if (!v.ok) return err(400, v.error);
-        if (!C.actionAllowed(roleNow(me), v.action.type)) return noOperator(me);
+        // A room's own controls (cohost-rules ROOM_ACTIONS) are judged by what the Mac says it can do now. Outside a room they do not exist.
+        let v = null;
+        if (body && C.isRoomAction(body.type)) {
+          if (shared) await syncState(room, false);
+          const st = room.state && room.state.state;
+          if (st && st.room === true) {
+            v = C.validateRoomAction(body, st, { role: roleNow(me), owner: me.owner === true });
+            if (!v.ok) return v.error === C.NEEDS_OPERATOR ? noOperator(me) : err(v.status, v.error);
+            v.from = { id: me.id, name: me.name, ...(me.owner ? { owner: true } : {}) };
+          }
+        }
+        if (!v) {
+          v = C.validateAction(body);
+          if (!v.ok) return err(400, v.error);
+          if (!C.actionAllowed(roleNow(me), v.action.type)) return noOperator(me);
+          if (C.ROOM_SWITCHES.includes(v.action.type) && await noSwitches(room, me)) return noOperator(me);
+        }
+        const from = v.from || { id: me.id, name: me.name };
+        if (v.from) await notePress(room, me, v.action, now);
+        // Stop names the take it was asked about. Refused only while a later-numbered one records, else it goes to the Mac.
+        if (v.action.type === 'stopRecording' && v.action.take && LV.takeState(ledger.recEvents(room.key)).takeNo > v.action.take) return err(409, 'That recording has already stopped.');
         if (room.owners.has(v.action.id) || (shared && await lcache.get('ao:' + sk(room) + ':' + v.action.id))) {
-          if (body.again === true) await repeatAction(room, me, { ...v.action, from: { id: me.id, name: me.name }, at: now }, now);
+          if (body.again === true) await repeatAction(room, me, { ...v.action, from, at: now }, now);
           return out(200, { ok: true, duplicate: true });
         }
         room.owners.set(v.action.id, me.id);
         while (room.owners.size > 400) room.owners.delete(room.owners.keys().next().value);
         if (shared) await lcache.put('ao:' + sk(room) + ':' + v.action.id, me.id, { ttlHours: 1 });
-        const it = hostPush(room, 'action', { ...v.action, from: { id: me.id, name: me.name }, at: now }, now);
+        const it = hostPush(room, 'action', { ...v.action, from, at: now }, now);
         if (it.stored) await it.stored;
         // The join card is on or off by whoever pressed last; say who (the Mac's next snapshot confirms it).
         if (v.action.type === 'setJoinCard' && room.joinCard.value !== v.action.on) setSlot(room, 'joinCard', v.action.on, me, now, v.action.on ? 'joinCard.on' : 'joinCard.off');
@@ -1750,8 +2005,15 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
       clearInterval(beat);
       if (!room.streams.delete(entry)) return;
       streamTotal--; const n = (perIp.get(ip) || 1) - 1; if (n > 0) perIp.set(ip, n); else perIp.delete(ip);
-      if (rooms.get(room.code) === room) announce(room, Date.now());
+      if (rooms.get(room.code) !== room) return;
+      announce(room, Date.now());
+      const k = room.cohosts.get(entry.cohost.id);
+      if (k && roomSeat(room, k) && ![...room.streams].some((e) => e.cohost.id === k.id)) {
+        k.droppedAt = clock();   // shut, or only reloading: freed if they stay away (freeAway)
+        hostPush(room, 'watching', watched(room), Date.now());
+      }
     };
+    stream.cohost.droppedAt = 0; seen(room, stream.cohost);
     room.streams.add(entry); streamTotal++; perIp.set(ip, (perIp.get(ip) || 0) + 1);
     // A crew stream on this instance: its room's `crew` hints are read at the crew tier while it is open (a removal on another instance ends it).
     const releaseCrew = fanout.watch && room.key ? fanout.watch(room.key, 'crew') : null;
@@ -1760,8 +2022,8 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
     // What this side has not seen yet: the latest state and preview, the list, and the acks after Last-Event-ID.
     const known = roomStateOf(room, now);
     if (known) res.write(C.frame('room', known));
-    if (room.state) res.write(C.frame('state', room.state));
-    if (room.preview && roleNow(stream.cohost) !== 'moderator') res.write(C.frame('preview', { n: room.preview.n }));
+    if (room.state) res.write(C.frame('state', stateFor(room.state, roleNow(stream.cohost) === 'moderator')));
+    if (roleNow(stream.cohost) !== 'moderator') for (const pic of PICS) { const had = room[HELD[pic][0]]; if (had) res.write(C.frame('preview', { n: had.n, pic })); }
     if (shared) { mailTimer(room); for (const it of stream.acksBack || []) { entry.sent.add(it.seq); res.write(ackFrame(it)); } }
     else for (const x of room.acks) if (x.to === stream.cohost.id && x.seq > stream.after) res.write(C.frame('ack', { seq: x.seq, id: x.id, ok: x.ok, error: x.error, message: x.message }, x.seq));
     macCheck(room, now);
@@ -1772,6 +2034,8 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
     for (const p of C.presenceAll(room.presence, now)) res.write(C.frame('presence', p));
     if (stream.recordsAfter !== null && stream.recordsAfter !== undefined) for (const rec of recordsFor(room, stream.cohost.id, false, stream.recordsAfter, false)) res.write(C.frame('record', { record: rec }, rec.seq));
     announce(room, now);
+    // A Moderator arriving changes no count, and the Mac reads the list again only on this, as for their leaving.
+    if (roomSeat(room, stream.cohost) && !mine.length) hostPush(room, 'watching', watched(room), now);
     return true;
   }
 
@@ -1780,6 +2044,41 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
   // 2-operator cap does not count (cohost-rules seatFree). One seat per person: every tab and browser of the owner is the same crew member (one id, one
   // token per browser). The Mac may switch it off ("Allow owner remote control"); remove on the Mac kicks the console out, and the web can open it again.
   // -> {ok:true, code, id, cohostToken, role} | {ok:false, status, error}
+  // Rooms (review n2-V13). A Remove pressed on the web by a moderator or operator ends that person's seat and keeps them out of this
+  // session until the owner lets them in; only the owner's Remove revokes an email invite. The Mac removes either way, so the press is
+  // remembered here for the Mac's /remove that follows it.
+  const HELPER_REMOVE_MS = 2 * 60000;
+  const helperMark = (room, crewId) => 'hx:' + sk(room) + ':' + crewId;
+  const barKey = (key, user) => 'hv:' + key + ':' + crypto.createHash('sha1').update(String((user && (user.email || user.id || user.userId)) || '').toLowerCase()).digest('hex');
+  const unbar = (key, user) => lcache.del(barKey(key, user));
+  async function notePress(room, me, action, now) {
+    const crewId = action.type === 'removePerson' && /^crew:/.test(action.personId) ? action.personId.slice(5) : '';
+    if (!crewId) return;
+    if (me.owner) return lcache.del(helperMark(room, crewId));
+    await lcache.put(helperMark(room, crewId), { at: now }, { ttlHours: 1 });
+    await lcache.put('hy:' + sk(room) + ':' + action.id, { crewId }, { ttlHours: 1 });
+  }
+  // The Mac could not do it: the person is still in, and the next Remove is judged afresh.
+  async function pressFailed(room, actionId) {
+    const p = await lcache.get('hy:' + sk(room) + ':' + actionId);
+    if (p) await lcache.del(helperMark(room, p.crewId));
+  }
+  // The rooms web app lists no card for a session whose owner control is off (rooms-web.js).
+  async function ownerMayControl(key) {
+    const m = await rs.sure('rm:' + key).catch(() => null);
+    const room = roomByKey.get(key);
+    return m ? m.ownerControl !== false : !room || room.ownerControl !== false;
+  }
+  async function setOwnerControl(room, allow, now) {
+    room.ownerControl = allow;
+    putMeta(room, now);
+    if (!allow) {
+      for (const k of [...room.cohosts.values()]) if (k.owner) { endCohostStreams(room, k.id, 'removed'); dropUploads(room, k.id); room.cohosts.delete(k.id); await cs.remove(sk(room), k.id); }
+      crewHint(room);
+      announce(room, now);
+    }
+  }
+
   async function ownerJoin({ key, user, now = clock() }) {
     const room = roomByKey.get(key);
     if (!room || room.expiresAt <= now) return { ok: false, status: 409, error: 'This session is not open on the web yet. Check that Greenroom is running it.' };
@@ -1809,38 +2108,67 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
   // session key). The person is let in with the invite's role, no code and no knock, as a crew member whose session is already bound to their account (so an
   // operator needs no second sign-in). The 2-operator cap holds: an operator invite that finds both seats taken joins as a moderator (`notice`); a full room says so.
   // The same account again is the same crew member (one seat, one more token). -> {ok:true, code, id, cohostToken, role, signedIn, needsSignIn, notice?, requested?} | {ok:false, status, error}
-  async function joinInvited({ key, user, role, now = clock() }) {
+  // `door` ({u, room}): the seat is the host's yes to a helper code, good while that room is. Without it: an invite. An invite joined onto a door seat
+  // makes it an invite's seat, and `keeps` is what that invite gives the saved session, whatever the host chose at the door.
+  // `user.guest`: somebody who came with the helper code and no account. Their seat has no `user` and carries `guest`, the id the door knows them
+  // by. Only ever a door seat; its role is the host's pick.
+  async function joinInvited({ key, user, role, door = null, now = clock() }) {
     const room = roomByKey.get(key);
     if (!room || room.expiresAt <= now) return { ok: false, status: 409, error: 'This session is not open on the web yet. Check that Greenroom is running it.' };
     if (!user || !user.userId) return { ok: false, status: 401, error: 'Sign in first.' };
-    if (!C.isRole(role)) return { ok: false, status: 400, error: 'bad role' };
+    if (!C.isRole(role) || (user.guest && !door)) return { ok: false, status: 400, error: 'bad role' };
     const token = hex(32);
+    if (await lcache.get(barKey(key, user))) return { ok: false, status: 403, error: 'The host removed you from this room. Ask them to let you back in.' };
     await syncCrew(room);
-    let k = [...room.cohosts.values()].find((c) => c.state === 'allowed' && c.user && String(c.user.id) === String(user.userId));
+    let k = [...room.cohosts.values()].find((c) => c.state === 'allowed' && (user.guest ? c.guest === user.userId : c.user && String(c.user.id) === String(user.userId)));
     if (k) {
       k.moreHashes = [...(k.moreHashes || []), hashKey(token)].slice(-20);
       await cs.addToken(sk(room), k.id, hashKey(token));
+      let notice = '';
+      // An invite's seat and a yes at the door: the role the host picked there holds for this visit. The invite, and what it gives
+      // the saved session (`keeps`), stay. Once for each yes (`said`), so a later change of role by the host is not undone by a reload.
+      if (door && !k.door && k.said !== door.ask) {
+        const was = k.role || C.DEFAULT_ROLE;
+        let given = role;
+        if (given === 'operator' && was !== 'operator' && C.seatFree(allowed(room).filter((c) => c !== k), 'operator')) { given = was; notice = C.SEATS_FULL_NOTICE; }
+        if (k.keeps === undefined) k.keeps = was;
+        k.role = given; k.said = door.ask;
+        const w = await cs.update(sk(room), k.id, (m) => ({ ...m, role: given, keeps: k.keeps, said: k.said }));
+        if (w) { k.rev = w.rev; k.vAt = clock(); }
+        if (given !== was) {
+          if (given === 'operator' && await seatCheck(room, k)) { k.role = was; notice = C.SEATS_FULL_NOTICE; }
+          hostPush(room, 'role', { id: k.id, role: k.role, ...userPart(k, true) }, now);
+          announce(room, now);
+        }
+      }
+      if (k.door) {
+        const free = k.role === 'operator' || !C.seatFree(allowed(room).filter((c) => c !== k), 'operator');
+        if (door) k.door = door;
+        else { k.keeps = role === 'operator' && free ? 'operator' : 'moderator'; delete k.door; }
+        const w = await cs.update(sk(room), k.id, (m) => { const n = { ...m, ...(door ? { door } : { keeps: k.keeps }) }; if (!door) delete n.door; return n; });
+        if (w) { k.rev = w.rev; k.vAt = clock(); }
+      }
       crewHint(room);
       await crewJoined(room, k);
-      return { ok: true, code: room.code, id: k.id, cohostToken: token, role: k.role || C.DEFAULT_ROLE, signedIn: true, needsSignIn: false };
+      return { ok: true, code: room.code, id: k.id, cohostToken: token, role: k.role || C.DEFAULT_ROLE, ...(user.guest ? userPart(k, false) : { signedIn: true, needsSignIn: false }), ...(notice ? { notice } : {}), ...(k.keeps ? { keeps: k.keeps } : {}) };
     }
     let given = role, notice = '';
     if (role === 'operator' && C.seatFree(allowed(room), 'operator')) { given = 'moderator'; notice = C.SEATS_FULL_NOTICE; }
     const full = C.seatFree(allowed(room), given);
     if (full) return { ok: false, status: 409, error: full };
     const name = C.cleanName(user.name) || C.cleanName(user.email) || 'Crew';
-    k = { id: hex(8), name, kind: 'desktop', label: C.label(name, 'desktop'), tokenHash: hashKey(token), state: 'allowed', at: now, joinedAt: now, rate: newCohostRate(), role: given, user: { id: user.userId, email: user.email, name: user.name } };
+    k = { id: hex(8), name, kind: 'desktop', label: C.label(name, 'desktop'), tokenHash: hashKey(token), state: 'allowed', at: now, joinedAt: now, rate: newCohostRate(), role: given, ...(user.guest ? { guest: user.userId } : { user: { id: user.userId, email: user.email, name: user.name } }), ...(door ? { door } : {}) };
     room.cohosts.set(k.id, k);
     await persist(room, k);
     // Two operator joins at once on two instances: each reads the roster back, and the later joiner demotes itself.
     if (given === 'operator' && await seatCheck(room, k)) { given = 'moderator'; notice = C.SEATS_FULL_NOTICE; }
-    hostPush(room, 'joined', { id: k.id, name: k.name, kind: k.kind, label: k.label, role: given, ...userPart(k, true) }, now);
+    hostPush(room, 'joined', { id: k.id, name: k.name, kind: k.kind, label: k.label, role: given, ...(door ? { door: true } : {}), ...userPart(k, true) }, now);
     announce(room, now);
     crewHint(room);
     k.role = given;
     await crewJoined(room, k);
     if (changes) changes.forKey(key, 'sessions');   // crew counts changed
-    return { ok: true, code: room.code, id: k.id, cohostToken: token, role: given, signedIn: true, needsSignIn: false, ...(notice ? { notice, requested: role } : {}) };
+    return { ok: true, code: room.code, id: k.id, cohostToken: token, role: given, signedIn: !user.guest, needsSignIn: false, ...(notice ? { notice, requested: role } : {}) };
   }
   // The room's code for a normal knock, when this session key is open here ('' when not).
   // LT24: 'live' | 'lost' | '' (no room of this key in memory): what a library row's Live is judged by.
@@ -1872,6 +2200,14 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
   async function liveOfShared(key) { await primeLive([key]); return liveOf(key); }
   // I46: plans.js says an invite was made, sent again, withdrawn or joined: every crew stream and the Mac's host stream (any instance) read the list again.
   function invitesChanged(key) { if (key) fanout.publish(key, { type: 'invites', at: clock() }); }
+  // A Greenroom Rooms room? The Mac's own snapshot says so: this instance's copy, else the shared one. Nothing is stored for it.
+  async function saysRoom(key) {
+    if (!key) return false;
+    const here = roomByKey.get(key);
+    if (here && here.state) return here.state.state.room === true;
+    const v = await lcache.get('rs:' + key);
+    return !!(v && v.state && v.state.room === true);
+  }
   function codeOfKey(key) {
     const room = roomByKey.get(key);
     if (room) return room.expiresAt > clock() ? room.code : '';
@@ -1933,7 +2269,7 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
     else if (c) rs.byCode(c).then((f) => (f ? rs.seen(f.sk, now) : null)).catch(() => {});   // a call that reached the stage side of another instance still counts
   }
   function hostUpdate(code, blocked) { const room = rooms.get(R.normalizeCode(code)); const st = room && roomStateOf(room); if (room && (st || blocked)) send(room, 'room', { ...(st || {}), hostUpdateRequired: blocked }); }
-  return { handle, subscribe, sweep, tick, closeRoom, hostCall, hostUpdate, roomPublicFor, roomStateFor, warm, questionGate, gateFor, rotate, crewOf, crewOfShared, ensureKey, primeLive, liveOfShared, codeOfKeyShared, roomStore: rs, crewStore: cs, ownerJoin, joinInvited, codeOfKey, invitesChanged, liveOf, liveFor, refreshAll, recordQuestionEvent, appendSectionEvent, ledger, takeFor, reactionsEvent, reactionsNudge, hasKey: (key) => roomByKey.has(key), stats: () => ({ rooms: rooms.size, streams: streamTotal }) };
+  return { handle, subscribe, sweep, tick, closeRoom, hostCall, hostUpdate, roomPublicFor, roomStateFor, warm, questionGate, gateFor, rotate, crewOf, crewOfShared, ensureKey, primeLive, liveOfShared, codeOfKeyShared, roomStore: rs, crewStore: cs, ownerJoin, joinInvited, dropDoorSeat, seatGone, unbar, ownerMayControl, ownerControlOff: async (key, store, now = clock()) => { await ensureKey(key, store); const room = roomByKey.get(key); if (room) await setOwnerControl(room, false, now); }, codeOfKey, invitesChanged, liveOf, saysRoom, liveFor, refreshAll, recordQuestionEvent, appendSectionEvent, ledger, takeFor, reactionsEvent, reactionsNudge, reactionsTapped, tapsFrom, hasKey: (key) => roomByKey.has(key), stats: () => ({ rooms: rooms.size, streams: streamTotal }) };
 }
 
 module.exports = { makeCohost, limitsFor };

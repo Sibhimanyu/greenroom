@@ -104,7 +104,7 @@ enum ExportRules {
     static func missingVoices(listed: [VoiceEntry], saved: VoiceMixSettings?, exists: (VoiceEntry) -> Bool) -> [String] {
         guard saved?.useSeparate ?? true else { return [] }
         return listed.filter { entry in
-            guard !exists(entry) else { return false }
+            guard !exists(entry), !VoiceLaneOrder.isDoubled(entry, among: listed) else { return false }
             if let lane = saved?.lanes[entry.file] { return !lane.mute }
             return !VoiceLaneOrder.startsMuted(entry)
         }.map(\.file)

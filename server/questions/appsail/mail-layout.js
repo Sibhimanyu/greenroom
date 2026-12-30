@@ -53,7 +53,7 @@ function whenText(ms, tz) {
 const FONT = "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, Helvetica, Arial, sans-serif";
 const C = { ink: '#101828', body: '#475467', line: '#EBE4D8', page: '#F7F2EA', soft: '#FBF9F5', white: '#FFFFFF', deep: '#00401C', green: '#2F6118' };
 
-function layout({ origin = '', preheader = '', heading, intro = '', title = '', details = [], note = '', button, after, footer }) {
+function layout({ origin = '', preheader = '', heading, intro = '', title = '', details = [], note = '', button, after, footer, titleLabel = 'Session' }) {
   const logo = origin ? origin.replace(/\/+$/, '') + '/mail/greenroom-mark-light.png' : '';
   const href = safeHref(button && button.link);
   const btnText = button ? button.text : '';
@@ -118,7 +118,7 @@ function layout({ origin = '', preheader = '', heading, intro = '', title = '', 
       '</table>' +
     '</td></tr></table></body></html>';
 
-  const text = [heading, '', intro, intro ? '' : null, title ? 'Session: ' + title : null, ...details.map(([l, v, s]) => l + ': ' + v + (s ? '\n' + s : '')), (title || details.length) ? '' : null,
+  const text = [heading, '', intro, intro ? '' : null, title ? titleLabel + ': ' + title : null, ...details.map(([l, v, s]) => l + ': ' + v + (s ? '\n' + s : '')), (title || details.length) ? '' : null,
     note, note ? '' : null, button && button.link ? btnText + ':' : null, button && button.link ? oneLine(button.link, 2000) : null, button && button.link ? '' : null, afterHref ? after.text + ' ' + after.linkText + ': ' + afterHref : null, afterHref ? '' : null, footer].filter((x) => x !== null).join('\n');
   return { html, text };
 }

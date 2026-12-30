@@ -36,10 +36,15 @@ final class RecordRequestNotice {
             return
         }
         guard head.id != shownRequest || queue.moreCount != shownMore else { return }
+        // A room is never called a meeting.
+        func said(_ words: String) -> String {
+            RoomQuiet.roomIsOpen ? words.replacingOccurrences(of: " the meeting", with: " this room")
+                .replacingOccurrences(of: "this meeting", with: "this room") : words
+        }
         let prompt = IslandPrompt(
-            title: RecordRequestWords.title(name: head.name),
+            title: said(RecordRequestWords.title(name: head.name)),
             detail: RecordRequestWords.detail(moreCount: queue.moreCount),
-            help: "Allow lets them save a recording of this meeting on their own computer. Deny, or no answer for a minute, says no.",
+            help: said("Allow lets them save a recording of this meeting on their own computer. Deny, or no answer for a minute, says no."),
             uploadTitle: "Allow",
             // Never longer than the minute that runs from the request's arrival.
             timeout: max(1, queue.secondsLeft(head, now: Date())),

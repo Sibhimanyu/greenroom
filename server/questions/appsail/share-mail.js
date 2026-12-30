@@ -12,12 +12,28 @@ const oneLine = ML.oneLine;
 // When the row was made (the Data Store's own CREATEDTIME, or a `created` number): ms, or 0 when unknown. The share answer is not stored on the row (no column for it).
 const invitedAtOf = (row) => { const t = row && (row.created || (row.CREATEDTIME ? Date.parse(row.CREATEDTIME) : 0)); return Number.isFinite(Number(t)) && Number(t) > 0 ? Number(t) : 0; };
 
-const sessionLink = (origin, id) => String(origin || '').replace(/\/+$/, '') + '/app/session/?id=' + encodeURIComponent(String(id));
+// `room` on the link: the sign-in page reads it and says who to sign in as.
+const sessionLink = (origin, id, room) => String(origin || '').replace(/\/+$/, '') + '/app/session/?id=' + encodeURIComponent(String(id)) + (room ? '&room=1' : '');
 
-function mailFor({ ownerName, title, mode, link }) {
+function mailFor({ ownerName, title, mode, link, room }) {
   const owner = oneLine(ownerName, 80) || 'Someone';
   const name = oneLine(title, 120) || 'a session';
   const edit = mode === 'edit';
+  if (room === true) {   // Greenroom Rooms: a recording, sent
+    const r = ML.layout({
+      origin: ML.originOf(link),
+      preheader: name + '. Sign in with the address this was sent to.',
+      heading: owner + ' sent you a recording',
+      intro: 'Sign in with the address this was sent to, to watch it.',
+      title: name,
+      titleLabel: 'Recording',
+      details: [['Your access', edit ? 'Can edit' : 'Can view', edit ? 'Change it in the Mac editor and send it on.' : 'You can watch it.']],
+      note: 'The link opens only for people it was sent to.',
+      button: { text: 'Watch the recording', link },
+      footer: 'Sent by Greenroom on behalf of ' + owner + '. If you were not expecting this, you can ignore it.',
+    });
+    return { subject: owner + ' sent you a recording: ' + name, text: r.text, html: r.html };
+  }
   const m = ML.layout({
     origin: ML.originOf(link),
     preheader: name + '. ' + (edit ? 'You can edit it.' : 'You can view it.'),

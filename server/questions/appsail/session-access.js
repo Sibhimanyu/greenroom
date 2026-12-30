@@ -14,6 +14,10 @@
 //   access.seedCrew(sessionId, ownerEmail, crew, byUserId)  End session: owner row + every signed-in crew member
 //        (operator -> 'editor', moderator -> 'crew'; an existing 'crew' row upgrades to 'editor' for an operator; nobody twice).
 //   access.crewJoined(row, user, role) -> the LibAccess role written ('' = none: presenters, signed out, already has it)   S24, S25
+// A Greenroom Rooms room (`room_rec`, the live room's `room: true`, or the Mac saving its recording) gives its Moderators and Operators NOTHING that
+// lasts: only the owner's Send does. Joining writes a passing row, 'helper' or 'helper-edit', which counts as 'crew' / 'editor' (never canShare) while
+// the session is open and as nothing once it ends; it is in no list of people, gives no WorkDrive permission, and also marks the session as a room's,
+// so End session (seedCrew) writes the owner alone even when the live state is gone. Callers that look at LibAccess themselves skip `isPassing` rows.
 //   access.planner(row, byUserId)  the planner's `editor` row once someone else owns the running session   S15
 //   grantFor also answers a manager grant (planner 'editor', named host 'crew', canShare, not owner) on a scheduled or open row   S23
 //   access.share(row, grant, email, 'view'|'edit') / access.unshare(row, grant, email) -> {status, body}
@@ -28,7 +32,7 @@
 //   access.revoke(row, email)                    take someone off: access row, open invites, WorkDrive permission and change signal (every removal goes through it)
 //   access.editFor(row, grant) -> {state, message}   what the reader can do (W162): owner 'active'; Can edit = the grant's state (grants.js) with its words; everyone else 'view'
 //   access.people rows also carry edit:{state, message} (the owner's wording); access.pendingRemovals(row) -> [{email, message}] (removed from Greenroom, WorkDrive access still going)
-//   makeSessionAccess({ lib, onChange }): onChange(sessionId, email|null) is awaited after share, unshare, a role change and seedCrew (grants.js checks WorkDrive; it never throws)
+//   makeSessionAccess({ lib, onChange, saysRoom }): saysRoom(sessionKey) is the live room's word. onChange(sessionId, email|null) is awaited after share, unshare, a role change and seedCrew (grants.js checks WorkDrive; it never throws)
 const GR = require('./grant-rules');
 const { invitedAtOf } = require('./share-mail');
 const SR = require('./section-rules');   // the share scope (sections.md SC12 to SC14, SC23)
@@ -45,6 +49,9 @@ const roleOf = (r) => (r === 'operator' ? 'operator' : 'moderator');
 // 'view' | 'edit' (default view) -> the LibAccess role.
 const accessRole = (r) => (r === 'edit' ? 'editor' : 'invited');
 const canEditRole = (role) => role === 'owner' || role === 'editor';
+// A room helper's passing row -> what it counts as while the session is open.
+const PASSING = { helper: 'crew', 'helper-edit': 'editor' };
+const isPassing = (a) => !!a && Object.prototype.hasOwnProperty.call(PASSING, a.role);
 
 // A row that has not ended and was not cancelled: scheduled (started 0) or running.
 const openRow = (row) => !(Number(row.ended) > 0) && !(Number(row.cancelled) > 0);
@@ -56,16 +63,19 @@ function manageRole(row, who, email) {
   return null;
 }
 
-function makeSessionAccess({ lib, onChange = null }) {
+function makeSessionAccess({ lib, onChange = null, saysRoom = null }) {
+  // Can't be told (no mark, no live room, nothing from the Mac): an everyday session, which is what it always was.
+  const isRoom = async (row, rows) => Number(row.room_rec) === 1 || rows.some(isPassing) || !!(saysRoom && row.session_key && await saysRoom(row.session_key));
   const notify = async (sessionId, email) => { if (onChange) { try { await onChange(String(sessionId), email || null); } catch (_) { /* a WorkDrive hiccup never fails the share */ } } };
   async function grantFor(row, who) {
-    let role = null, a_ = null;
+    let role = null, a_ = null, passing = false;
     if (String(row.owner_id) === String(who.userId)) role = 'owner';
     else {
       if (LS.isTrashed(row)) return null;   // L13: in Recently deleted, only the owner can see it
       const email = normEmail(who.email);
       if (!email) return null;
-      const a = (await lib.select('LibAccess', { session: row.id, email }))[0];
+      let a = (await lib.select('LibAccess', { session: row.id, email }))[0];
+      if (isPassing(a)) { if (openRow(row)) { passing = true; a = { ...a, role: PASSING[a.role] }; } else a = null; }
       if (a) { role = a.role; a_ = a; }
       else {
         // S23: the planner and the named host manage a scheduled or live session even with no LibAccess row (before the session runs they have none).
@@ -77,7 +87,7 @@ function makeSessionAccess({ lib, onChange = null }) {
     const isOwner = role === 'owner';
     const scope = role === 'invited' ? SR.scopeOfRow(a_) : SR.WHOLE;
     return {
-      scope, scoped: SR.isScoped(scope), userId: who.userId, email: normEmail(who.email), role, isOwner, canEdit: canEditRole(role), canShare: isOwner || role === 'editor',   // LibAccess is the only source of rights: the row's old crew list grants nothing
+      scope, scoped: SR.isScoped(scope), userId: who.userId, email: normEmail(who.email), role, isOwner, canEdit: canEditRole(role), canShare: isOwner || (role === 'editor' && !passing), ...(passing ? { passing } : {}),   // LibAccess is the only source of rights: the row's old crew list grants nothing
       canRemove: isOwner, canSetVideo: isOwner, canManagePackage: isOwner,
     };
   }
@@ -106,9 +116,10 @@ function makeSessionAccess({ lib, onChange = null }) {
     if (failed) throw failed;
   }
 
-  async function seedCrew(sessionId, ownerEmail, crew, byUserId) {
-    const wanted = [[ownerEmail, 'owner'], ...crew.filter((c) => c.email).map((c) => [c.email, c.role === 'operator' ? 'editor' : 'crew'])].filter(([e]) => e);
+  async function seedCrew(sessionId, ownerEmail, crew, byUserId, { room = false } = {}) {
     const existing = await lib.select('LibAccess', { session: sessionId });
+    const helpers = room || existing.some(isPassing) ? [] : crew;   // a room: the owner alone
+    const wanted = [[ownerEmail, 'owner'], ...helpers.filter((c) => c.email).map((c) => [c.email, c.role === 'operator' ? 'editor' : 'crew'])].filter(([e]) => e);
     for (const [email, role] of wanted) {
       const was = existing.find((a) => a.email === email);
       if (!was && role !== 'owner' && await wasRemoved(sessionId, email)) continue;   // removed while the session ran: End session never puts them back
@@ -124,11 +135,13 @@ function makeSessionAccess({ lib, onChange = null }) {
     if (!row || !user || (role !== 'operator' && role !== 'moderator')) return '';
     const email = normEmail(user.email);
     if (!email || email === normEmail(row.owner_email)) return '';
-    const want = role === 'operator' ? 'editor' : 'crew';
-    const was = (await lib.select('LibAccess', { session: String(row.id), email }))[0];
+    const rows = await lib.select('LibAccess', { session: String(row.id) });
+    const room = await isRoom(row, rows);
+    const want = room ? (role === 'operator' ? 'helper-edit' : 'helper') : role === 'operator' ? 'editor' : 'crew';
+    const was = rows.find((a) => a.email === email);
     if (!was) await lib.insert('LibAccess', { session: String(row.id), email, role: want, invited_by: String(user.userId || user.id || '') });
-    else if (was.role === 'crew' && want === 'editor') await lib.update('LibAccess', was.id, { role: want });
-    else return '';
+    else if ((was.role === 'crew' && want === 'editor') || (was.role === 'helper' && want === 'helper-edit')) await lib.update('LibAccess', was.id, { role: want });
+    else return '';   // a room never raises what somebody was given on purpose
     await notify(row.id, email);
     return want;
   }
@@ -150,7 +163,9 @@ function makeSessionAccess({ lib, onChange = null }) {
     const wantsScope = SR.isScoped(scope);
     if (wantsScope && role !== 'invited') return err(400, 'Section sharing is for Can view.');
     const people = await lib.select('LibAccess', { session: row.id });
-    const have = people.find((a) => a.email === email);
+    let have = people.find((a) => a.email === email);
+    // Shared on purpose with a room's helper: the passing row goes and a real one is made.
+    if (isPassing(have)) { await lib.remove('LibAccess', have.id); have = null; }
     if (wantsScope && have && have.role !== 'invited' && have.role !== 'editor') return err(400, 'Section sharing is for Can view.');
     if (!have) {
       if (people.length >= MAX_PEOPLE) return err(409, 'This session is shared with the most people it can be (' + MAX_PEOPLE + ').');
@@ -202,15 +217,16 @@ function makeSessionAccess({ lib, onChange = null }) {
   }
 
   async function editOf(row, role, email, who) {
+    if (role === 'passing') return { state: 'view', message: '' };
     if (role === 'owner') return { state: 'active', message: '' };
     if (role !== 'editor') return { state: 'view', message: '' };
     const g = (await lib.select('LibGrant', { session: String(row.id), email }))[0];
     const state = g ? g.state : 'applying';
     return { state, message: GR.message(state, { owner: row.owner_name, code: g ? g.code : '', email, who }) };
   }
-  const editFor = (row, grant) => editOf(row, grant.role, normEmail(grant.email || ''), 'self');
+  const editFor = (row, grant) => editOf(row, grant.passing ? 'passing' : grant.role, normEmail(grant.email || ''), 'self');
   const people = async (row, me) => {
-    const rows = await lib.select('LibAccess', { session: row.id });
+    const rows = (await lib.select('LibAccess', { session: row.id })).filter((a) => !isPassing(a));
     const out = [];
     for (const a of rows) out.push({ email: a.email, role: a.role, canEdit: canEditRole(a.role), mine: String(a.invited_by) === me.userId, invitedAt: invitedAtOf(a), scope: a.role === 'invited' ? SR.scopeOfRow(a) : SR.WHOLE, edit: await editOf(row, a.role, a.email, 'owner') });
     return out;
@@ -222,12 +238,19 @@ function makeSessionAccess({ lib, onChange = null }) {
 
   async function sharedCount(sessionId, me) {
     const own = normEmail(me.email);
-    return (await lib.select('LibAccess', { session: String(sessionId) })).filter((a) => a.role !== 'owner' && a.email !== own).length;
+    return (await lib.select('LibAccess', { session: String(sessionId) })).filter((a) => a.role !== 'owner' && !isPassing(a) && a.email !== own).length;
   }
 
   async function grantedTo(me) {
     const email = normEmail(me.email);
-    return email ? (await lib.select('LibAccess', { email })).map((g) => ({ session: g.session, role: g.role, ...(g.role === 'invited' && SR.isScoped(SR.scopeOfRow(g)) ? { scope: SR.scopeOfRow(g) } : {}) })) : [];
+    const found = [];
+    for (const g of email ? await lib.select('LibAccess', { email }) : []) {
+      if (isPassing(g)) {
+        const row = (await lib.select('LibSession', { id: String(g.session) }))[0];
+        if (row && openRow(row)) found.push({ session: g.session, role: PASSING[g.role] });
+      } else found.push({ session: g.session, role: g.role, ...(g.role === 'invited' && SR.isScoped(SR.scopeOfRow(g)) ? { scope: SR.scopeOfRow(g) } : {}) });
+    }
+    return found;
   }
 
   async function revokeAll(sessionId) {
@@ -237,4 +260,4 @@ function makeSessionAccess({ lib, onChange = null }) {
   return { grantFor, seedCrew, crewJoined, planner, share, unshare, revoke, people, sharedCount, grantedTo, revokeAll, editFor, pendingRemovals };
 }
 
-module.exports = { makeSessionAccess, normEmail, EMAIL_RE, parseCrew, roleOf, accessRole, canEditRole, MAX_PEOPLE };
+module.exports = { makeSessionAccess, isPassing, normEmail, EMAIL_RE, parseCrew, roleOf, accessRole, canEditRole, MAX_PEOPLE };

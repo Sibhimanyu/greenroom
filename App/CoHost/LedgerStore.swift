@@ -12,6 +12,13 @@ import Foundation
 final class LedgerStore {
     private(set) var folder: URL?
     private var seen = Set<String>()
+    /// Greenroom Rooms: a room has a folder per recording, and what is not sent at the next one still goes now.
+    var rooms = RoomsSurface.isOn
+    /// Rooms only: the earlier recording whose own file holds a waiting event, by `cid`.
+    private var earlier: [String: URL] = [:]
+
+    /// The recording an event belongs to.
+    func folder(of item: LedgerRules.OutboxItem) -> URL? { earlier[item.cid] ?? folder }
     /// Events waiting to reach the service, oldest first. Kept in memory even before a folder is known, written when there is one.
     private(set) var outbox: [LedgerRules.OutboxItem] = []
     /// Takes started so far in this session (mirrored starts plus the ones waiting): the next start is the next number.
@@ -21,7 +28,9 @@ final class LedgerStore {
     /// launch recovery sends it) and memory starts clean. Items made before any folder was known go to the first one, if they are this room's.
     func use(folder new: URL?) {
         guard let new, new != folder else { return }
-        if folder != nil { outbox = [] }
+        if let old = folder {
+            if rooms { for item in outbox where earlier[item.cid] == nil { earlier[item.cid] = old } } else { outbox = [] }
+        }
         folder = new
         let mirror = (try? String(contentsOf: new.appendingPathComponent(LedgerRules.mirrorFileName), encoding: .utf8)) ?? ""
         seen = LedgerRules.seenKeys(in: mirror)
@@ -31,7 +40,8 @@ final class LedgerStore {
         for k in stored.indices where stored[k].room == nil { stored[k].room = beside?.tag }
         let known = Set(outbox.map(\.cid))
         outbox = LedgerRules.belonging(outbox + stored.filter { !known.contains($0.cid) }, to: room?.tag)
-        takes = LedgerRules.startCount(in: mirror) + outbox.filter { $0.kind == "rec.start" }.count
+        let counted = LedgerRules.startCount(in: mirror) + outbox.filter { $0.kind == "rec.start" }.count
+        takes = rooms ? max(takes, counted) : counted
         // Nothing of this room to write: another room's file in this folder is left as it is.
         if !outbox.isEmpty { saveOutbox() }
     }
@@ -46,14 +56,14 @@ final class LedgerStore {
     /// The room is over: memory starts clean. What had no folder yet stays, marked with its room.
     func leave() {
         if folder != nil { outbox = [] }
-        folder = nil; seen = []; takes = 0; room = nil
+        folder = nil; seen = []; takes = 0; room = nil; earlier = [:]
     }
 
     /// Appends the rows of a `records` answer that the mirror does not have yet. Returns how many were written.
     @discardableResult
     func mirror(_ answer: Data) -> Int {
         guard let folder else { return 0 }
-        let lines = LedgerRules.mirrorLines(from: answer, seen: seen)
+        let lines = LedgerRules.mirrorLines(from: answer, seen: seen, messages: !rooms)
         guard !lines.isEmpty else { return 0 }
         let url = folder.appendingPathComponent(LedgerRules.mirrorFileName)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -102,11 +112,20 @@ final class LedgerStore {
 
     private func saveOutbox() {
         guard let folder else { return }
+        // An earlier recording's file is kept up to date too; a recording deleted since is not made again.
+        for past in Set(earlier.values) where past != folder && FileManager.default.fileExists(atPath: past.path) {
+            write(outbox.filter { earlier[$0.cid] == past }, to: past)
+        }
+        write(outbox.filter { (earlier[$0.cid] ?? folder) == folder }, to: folder)
+        earlier = earlier.filter { cid, _ in outbox.contains { $0.cid == cid } }
+    }
+
+    private func write(_ items: [LedgerRules.OutboxItem], to folder: URL) {
         let url = folder.appendingPathComponent(LedgerRules.outboxFileName)
         let roomURL = folder.appendingPathComponent(LiveTruthRules.roomFileName)
-        if outbox.isEmpty { try? FileManager.default.removeItem(at: url); try? FileManager.default.removeItem(at: roomURL); return }
+        if items.isEmpty { try? FileManager.default.removeItem(at: url); try? FileManager.default.removeItem(at: roomURL); return }
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         if let room, let d = try? JSONEncoder().encode(room) { try? d.write(to: roomURL, options: .atomic) }
-        try? Data(LedgerRules.encodeOutbox(outbox).utf8).write(to: url, options: .atomic)
+        try? Data(LedgerRules.encodeOutbox(items).utf8).write(to: url, options: .atomic)
     }
 }

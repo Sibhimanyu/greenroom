@@ -110,6 +110,15 @@
         ],
         "createdAt": "2026-12-15T13:37:18.704Z",
         "reason": "triage: mono eyebrow is DESIGN.md's section label style, 3 words, not an all-caps run"
+      },
+      {
+        "rule": "broken-image",
+        "value": "*",
+        "files": [
+          "server/questions/test/rooms-named.test.js"
+        ],
+        "createdAt": "2026-12-27T22:22:58.230Z",
+        "reason": "Lead agent: the match is a regular expression in a test that checks img tags have width and height, not an image"
       }
     ]
   }

@@ -93,5 +93,6 @@ for dark in [false, true] {
     save(Chooser(choices: ShareOptionRules.choices(youtube: .available, cloud: cloud, busy: false, sharedWith: 0)), NSSize(width: 380, height: 300), dark, "chooser-2-uploading-\(s)")
     save(Chooser(choices: ShareOptionRules.choices(youtube: .uploaded, cloud: saved, busy: false, sharedWith: 2)), NSSize(width: 380, height: 300), dark, "chooser-3-saved-\(s)")
     save(ShareConfirmView(spec: ShareConfirmRules.stopSharing(title: "Intro to cells, week 3")), NSSize(width: 420, height: 330), dark, "confirm-stop-\(s)")
+    save(ShareConfirmView(spec: ShareConfirmRules.removeFromMac(title: "Monday morning", editedOnly: true)), NSSize(width: 420, height: 240), dark, "confirm-remove-edited-\(s)")
     save(ShareConfirmView(spec: ShareConfirmRules.deleteEverywhere(title: "Intro to cells, week 3", onThisMac: true, sharedWith: 2)), NSSize(width: 420, height: 300), dark, "confirm-delete-\(s)")
 }

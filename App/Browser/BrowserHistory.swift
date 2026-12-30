@@ -33,8 +33,7 @@ final class BrowserHistory: ObservableObject {
     private var saveTask: Task<Void, Never>?
 
     init() {
-        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("Greenroom", isDirectory: true)
+        let support = AppIdentity.supportFolder
         try? FileManager.default.createDirectory(at: support, withIntermediateDirectories: true)
         fileURL = support.appendingPathComponent("browser-history.json")
         load()

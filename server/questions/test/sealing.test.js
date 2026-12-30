@@ -65,7 +65,7 @@ test('box: round trip; aad must match; tampering, wrong key, junk and no key all
   assert.equal(b.open(bound, 'u1|zoom'), 'x');
   assert.equal(b.open(bound, 'u2|zoom'), null);
   assert.equal(b.open(bound), null);
-  const parts = blob.split('.'); parts[3] = parts[3].slice(0, -2) + 'AA';
+  const parts = blob.split('.'); parts[3] = (parts[3][0] === 'A' ? 'B' : 'A') + parts[3].slice(1);   // always a real change
   assert.equal(b.open(parts.join('.')), null);
   assert.equal(b.open('v2.a.b.c'), null);
   assert.equal(b.open(null), null);

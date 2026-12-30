@@ -76,6 +76,23 @@ struct RenderUploadJob: Codable, Equatable {
     var jobID: String { "render-up:" + file }
 }
 
+extension DirectVersionJob {
+    /// From the start, with no id of anything in a package folder: the folder it was going into is not used again.
+    func restarted() -> DirectVersionJob {
+        var job = DirectVersionJob(sessionID: sessionID, folder: folder, path: path)
+        job.ownerID = ownerID; job.ownerEmail = ownerEmail
+        return job
+    }
+}
+
+extension RenderUploadJob {
+    func restarted() -> RenderUploadJob {
+        var job = self
+        job.renderID = nil; job.fileID = nil; job.stage = .start
+        return job
+    }
+}
+
 /// The job cannot go yet because the person's edit access is not active.
 struct DirectNotActive: Error, Equatable { var grant: EditGrant? }
 

@@ -108,7 +108,7 @@
       const demo = R.demoMode(location.hostname, location.hash, sessionStorage.getItem("gr.app.demo"));
       if (demo) { try { sessionStorage.setItem("gr.app.demo", "1"); } catch (_) {} await script("/app/demo.js"); }
     } catch (_) { /* no demo */ }
-    const me = await S.me();
+    const me = await S.sure(() => S.me(), (a) => !a.signedIn && !a.error);
     if (me.error) { root.replaceChildren(el("div", { class: "gate solo" }, el("div", { class: "form" }, el("div", { class: "box" }, el("h1", null, "Can’t reach Greenroom"), el("p", { class: "lede" }, "Check your connection and reload."), el("button", { class: "btn primary", type: "button", id: "reload" }, "Reload"))))); document.getElementById("reload").addEventListener("click", () => location.reload()); return new Promise(() => {}); }
     if (!me.signedIn) { location.replace(S.signinUrl(o.page === "home" ? (S.takeNext(location.search) || S.HOME) : location.pathname + location.search)); return new Promise(() => {}); }
     if (o.page === "home") { const next = S.takeNext(location.search); if (next && next !== S.HOME) { location.replace(next); return new Promise(() => {}); } }

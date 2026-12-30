@@ -13,9 +13,9 @@ import Foundation
 final class SessionLibrary: ObservableObject {
     static let shared = SessionLibrary()
 
-    /// `Application Support/Greenroom`.
+    /// `Application Support/Greenroom Rooms`.
     nonisolated static var supportFolder: URL {
-        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Greenroom", isDirectory: true)
+        let base = AppIdentity.supportFolder
         try? FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
         return base
     }
@@ -117,9 +117,16 @@ final class SessionLibrary: ObservableObject {
     }
 
     /// The session is over and its folder kept something: the row gets its end (the same call, the same row). Not for an empty session.
-    func sessionEnded(folder: URL) {
+    /// `closesRow`: a Stage session with no questions session (a room) has nothing else to end its row.
+    func sessionEnded(folder: URL, closesRow: Bool = false) {
         let ended = Date()
-        let meta = SessionMetadata.load(in: folder)
+        var meta = SessionMetadata.load(in: folder)
+        // Only a room closes its own row; a recording in its folder marks it as a room's.
+        if closesRow, meta.roomRecording != true, RoomRecordingFolder.holdsRecording(folder) {
+            meta.roomRecording = true
+            meta.save(in: folder)
+        }
+        let room = meta.roomRecording == true
         let m = SessionLibraryRules.Mode.of(mode: meta.mode, kind: meta.kind)
         let started = self.folder == folder ? startedAt : ((try? folder.resourceValues(forKeys: [.creationDateKey]))?.creationDate ?? ended)
         let heading = meta.title ?? title
@@ -128,12 +135,12 @@ final class SessionLibrary: ObservableObject {
         if self.folder == folder { self.folder = nil }
         flush(folder)
         // A room's End session is saved with the room (`QuestionsService.closeSession`); one that never got its row is queued like the rest.
-        if m == .stage, meta.library != nil { return }
+        if m == .stage, meta.library != nil, !closesRow { return }
         Task {
             if meta.library != nil {
                 // Another account signed in during the session: its row is closed when the owner is back (closeOrphans).
                 if AccountRules.waits(owner: owner, current: AccountStore.shared.owner?.id) { return }
-                _ = await LibraryClient.shared.makeRow(key: CarrierRules.packageKey(folderName: folder.lastPathComponent), title: heading, started: started, ended: ended, mode: m, session: session, zoomMeetingId: zoom)
+                _ = await LibraryClient.shared.makeRow(key: CarrierRules.packageKey(folderName: folder.lastPathComponent), title: heading, started: started, ended: ended, mode: m, session: session, zoomMeetingId: zoom, roomRecording: room)
             } else if meta.localOnly != true {
                 pending = SessionLibraryRules.queueAdding(pending, .init(path: folder.path, key: CarrierRules.packageKey(folderName: folder.lastPathComponent), title: heading, started: started, ended: ended, mode: m.rawValue, session: session, zoomMeetingId: zoom, owner: owner))
                 saveQueue()
@@ -254,9 +261,7 @@ final class SessionLibrary: ObservableObject {
     /// folder's last take (live-truth.md LT25). Runs at launch and at sign-in, after the lists are fresh.
     func closeOrphans() async {
         guard AccountStore.shared.isSignedIn, LibraryClient.shared.loaded else { return }
-        let root = SessionFolders.recordingsDirectory
-        let dirs = ((try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: [.isDirectoryKey])) ?? [])
-            .filter { (try? $0.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true }
+        let dirs = SessionFolders.folders(in: SessionFolders.roots(rooms: RoomsSurface.isOn))
         let facts = dirs.map { SessionLibraryRules.FolderFacts(path: $0.path, linkID: SessionMetadata.load(in: $0).library?.id, lastTakeEnd: Self.lastTakeEnd(in: $0)) }
         let running = CoordinatorController.shared?.isRunning ?? false
         let list = SessionLibraryRules.orphans(rows: LibraryClient.shared.rows, folders: facts, runningPaths: folder.map { [$0.path] } ?? [], sessionRunning: running || folder != nil)
@@ -273,9 +278,7 @@ final class SessionLibrary: ObservableObject {
     }
 
     private func resumeOutboxes() {
-        let root = SessionFolders.recordingsDirectory
-        guard let names = try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil) else { return }
-        for f in names where FileManager.default.fileExists(atPath: f.appendingPathComponent(Self.outboxName).path) { flush(f) }
+        for f in SessionFolders.folders(in: SessionFolders.roots(rooms: RoomsSurface.isOn)) where FileManager.default.fileExists(atPath: f.appendingPathComponent(Self.outboxName).path) { flush(f) }
     }
 
     /// The sheet's answer: ticked sessions get their rows, unticked are marked local-only for good.
@@ -291,7 +294,7 @@ final class SessionLibrary: ObservableObject {
             for p in parts.add {
                 let f = URL(fileURLWithPath: p.path)
                 let m = SessionLibraryRules.Mode(rawValue: p.mode) ?? .meeting
-                if case .made(let id) = await LibraryClient.shared.makeRow(key: p.key, title: p.title, started: p.started, ended: p.ended, mode: m, session: p.session, zoomMeetingId: p.zoomMeetingId) {
+                if case .made(let id) = await LibraryClient.shared.makeRow(key: p.key, title: p.title, started: p.started, ended: p.ended, mode: m, session: p.session, zoomMeetingId: p.zoomMeetingId, roomRecording: m == .record && SessionMetadata.load(in: f).roomRecording == true) {
                     link(folder: f, id: id, key: p.key); flush(f)
                 }
             }

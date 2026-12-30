@@ -23,8 +23,14 @@ struct Room: Equatable {
     /// My own screen is on: `ownShareStatus.screenIsChosen` (R114.3), even while someone else's share is the one shown in `share`.
     var ownScreenChosen = false
     var recentSpeakers: [UInt32] = []
+    /// Greenroom Rooms: whom the meeting says are muted (or not on its audio). Empty outside a room.
+    var muted: Set<UInt32> = []
     /// R141: left out of Everyone boxes, for this meeting only.
     var hidden: Set<UInt32> = []
+    /// A room's call (Greenroom Rooms): a guest with the camera off keeps a place in Everyone, as a name.
+    var showsCameraOff = false
+    /// Greenroom Rooms: how someone with the camera off is drawn, alone or not. Nil outside a room.
+    var faces: RoomFaces?
     var corner: Corner = DirectorRules.defaultCorner
     var widthFraction: Double = DirectorRules.defaultWidthFraction
     /// R133: NOT the switches. The meeting has a chat (and reactions), so a scene's Chat box resolves; what
@@ -39,11 +45,26 @@ struct Room: Equatable {
     }
 }
 
+/// The colours a room's camera-off tiles are drawn in, and whose initials are yours.
+struct RoomFaces: Equatable {
+    var ownerName: String
+    var you, guest, ink: FaceTile.Colour
+    /// Each guest’s own colour by name, the one their tile has everywhere; `guest` for a name not in it.
+    var named: [String: FaceTile.Colour] = [:]
+    /// The sand around the tiles and the deeper sand of an empty one (the app hands in its own).
+    var ground = RoomFaces.sand
+    static let sand = FaceTile.Colour(red: 0.961, green: 0.949, blue: 0.925)
+    var deep = FaceTile.Colour(red: 0.910, green: 0.882, blue: 0.835)
+    /// The green that says who is talking.
+    var talking = FaceTile.Colour(red: 0.373, green: 0.659, blue: 0.235)
+}
+
 struct RoomMember: Equatable {
     var id: UInt32
     var name: String
     var videoOn: Bool
     var isMyself: Bool
+    var muted = false
 }
 
 struct RoomRemoteShare: Equatable {
@@ -74,6 +95,11 @@ struct RoomFacts: Equatable {
     var sharePictureArrived = false
     /// R141: the people the owner hid from Everyone boxes.
     var hidden: Set<UInt32> = []
+    /// Greenroom Rooms: guests who came in directly, and the screen one of them shares. Empty everywhere else.
+    var directGuests: [RoomMember] = []
+    var directShare: RoomRemoteShare?
+    /// Greenroom Rooms only.
+    var faces: RoomFaces?
 }
 
 /// What Zoom said at the last tick, kept as plain values: a source that answers from memory, so a setting change can rebuild
@@ -99,6 +125,7 @@ enum RoomRules {
         let record = facts.mode.takesTheRecordPath
         var room = Room()
         room.recentSpeakers = facts.recentSpeakers
+        room.faces = facts.faces
         room.hidden = facts.hidden
         room.ownScreenChosen = facts.ownScreenChosen
         room.corner = facts.corner
@@ -114,8 +141,11 @@ enum RoomRules {
             members = source.roomMembers()
             theirs = source.remoteShare()
         }
-        room.rosterKnown = !members.isEmpty
-        room.others = members.filter { !$0.isMyself }.map { PanelPerson(id: $0.id, name: $0.name, cameraOn: $0.videoOn) }
+        room.rosterKnown = !members.isEmpty || !facts.directGuests.isEmpty
+        room.others = (members.filter { !$0.isMyself } + facts.directGuests)
+            .map { PanelPerson(id: $0.id, name: $0.name, cameraOn: $0.videoOn) }
+        theirs = facts.directShare ?? theirs   // one put up over the call\u{2019}s
+        if facts.faces != nil { room.muted = Set(members.filter { $0.muted && !$0.isMyself }.map(\.id)) }
         room.owner = PanelPerson(id: SpeakerDwell.owner, name: members.first(where: \.isMyself)?.name ?? "You", cameraOn: facts.ownerCameraOn)
         if let theirs {
             room.share = ShotTileRules.Share(sharerID: theirs.userID, waiting: !facts.sharePictureArrived)

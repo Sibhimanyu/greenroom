@@ -53,6 +53,7 @@ final class MeetingSheetWindowController: NSObject, NSWindowDelegate {
         made.titleVisibility = .hidden // the panel's own header carries the name
         made.titlebarAppearsTransparent = true
         made.isReleasedWhenClosed = false
+        RoomsWindows.add(made, .everyday)
         made.delegate = self
         WindowFrost.install(in: made, solid: .windowBackgroundColor)
         window = made

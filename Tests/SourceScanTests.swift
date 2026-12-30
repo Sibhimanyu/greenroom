@@ -48,6 +48,9 @@ final class SourceScanTests: XCTestCase {
                       "stopwords dropped from transcripts when suggesting a title; never shown"),
             Allowance("App/UI/Tiles.swift", #"ForEach(["Class", "Talk"]"#,
                       "sample labels in the #Preview canvas; not in the app"),
+            Allowance("App/UI/Rooms/Store/RoomWordRules.swift", "\"", "words a person may type; never shown"),
+            Allowance("App/UI/Rooms/Store/RoomHearing.swift", "\"", "words a person may type; never shown"),
+            Allowance("App/UI/Rooms/Store/RoomSituations.swift", "\"", "words a person may type; never shown"),
         ]
         try check(under: "App/UI", rule: rule, allowed: allowed, what: "\"class\" in a UI string; say meeting or everyone") { $0.literals }
     }
@@ -243,6 +246,16 @@ final class SourceScanTests: XCTestCase {
     func testADisabledButtonIsEitherUnavailableOrExplained() throws {
         let rule = try NSRegularExpression(pattern: #"\.disabled\("#)
         let allowed: [Allowance] = [
+            Allowance("App/UI/Rooms/Kit/RoomsBehind.swift", ".disabled(covered)",
+                      "not a button: the whole page under a question or a sheet, which covers it and says why itself"),
+            Allowance("App/UI/Rooms/Kit/RoomsCardHeader.swift", ".disabled(out)",
+                      "not seen: only its place is kept while the sheet over the window draws the same buttons"),
+            Allowance("App/UI/Rooms/Edit/RoomEditPage.swift", ".disabled(!state.canChange)",
+                      "a switch, not a button: for the moment until the take has been read"),
+            Allowance("App/UI/Rooms/Recording/RoomRecordingPanel.swift", ".disabled(!separate)",
+                      "not seen: only its place is kept while your own view is recorded, so the tiles never move"),
+            Allowance("App/UI/Rooms/Chat/ChatView.swift", ".disabled(left)",
+                      "a text field, not a button: its placeholder says the person has left (RoomChatRules.leftBoxWords)"),
             Allowance("App/UI/SessionNotesBar.swift", ".disabled(blockReason != nil)",
                       "a text field, not a button: its placeholder and the line under it are the reason (NotesRules)"),
             Allowance("App/UI/SessionNotesBar.swift", ".disabled(notes.blockReason != nil)",

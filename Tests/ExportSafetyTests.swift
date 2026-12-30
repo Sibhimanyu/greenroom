@@ -42,10 +42,17 @@ final class ExportSafetyTests: XCTestCase {
         XCTAssertTrue(writer.startWriting())
         writer.startSession(atSourceTime: .zero)
         for frame in 0..<Int(seconds * 30) {
-            while !input.isReadyForMoreMediaData { try await Task.sleep(nanoseconds: 2_000_000) }
+            while !input.isReadyForMoreMediaData {
+                guard writer.status == .writing else { break }
+                try await Task.sleep(nanoseconds: 2_000_000)
+            }
+            _ = try XCTUnwrap(writer.status == .writing ? writer : nil, "the writer stopped: \(String(describing: writer.error))")
+            // A buffer of its own, never the writer's pool: that pool once went away under a frame and ended the
+            // whole test process (segfault in CVPixelBufferPoolCreatePixelBuffer, 2026-12-24).
             var buffer: CVPixelBuffer?
-            CVPixelBufferPoolCreatePixelBuffer(nil, adaptor.pixelBufferPool!, &buffer)
-            let pixels = buffer!
+            CVPixelBufferCreate(nil, Int(size.width), Int(size.height), kCVPixelFormatType_32BGRA,
+                                [kCVPixelBufferIOSurfacePropertiesKey: [:]] as CFDictionary, &buffer)
+            let pixels = try XCTUnwrap(buffer)
             CVPixelBufferLockBaseAddress(pixels, [])
             memset(CVPixelBufferGetBaseAddress(pixels), 60, CVPixelBufferGetDataSize(pixels))
             CVPixelBufferUnlockBaseAddress(pixels, [])
@@ -426,6 +433,181 @@ final class ExportSafetyTests: XCTestCase {
         let after = try await drawn(output, at: 4)
         XCTAssertLessThan(before, 20)
         XCTAssertGreaterThan(after, 150, "the joined take's own message is drawn over it")
+    }
+
+    // MARK: A save that stops moving
+
+    /// Stands in for the read that hangs inside AVFoundation: it returns only once its reader is cancelled.
+    private final class Hang: @unchecked Sendable {
+        private let lock = NSLock()
+        private var readers: [AVAssetReader] = []
+        private var reads = 0
+        /// Which frame reads hang, counting across both tries.
+        private let at: (Int) -> Bool
+        var onHang: (Int) -> Void = { _ in }
+        private(set) var hangs = 0
+
+        init(at: @escaping (Int) -> Bool) { self.at = at }
+        var opened: Int { lock.lock(); defer { lock.unlock() }; return readers.count }
+        func open(_ reader: AVAssetReader) { lock.lock(); readers.append(reader); lock.unlock() }
+
+        func read(_ output: AVAssetReaderOutput) -> CMSampleBuffer? {
+            guard output is AVAssetReaderVideoCompositionOutput else { return output.copyNextSampleBuffer() }
+            lock.lock()
+            reads += 1
+            let hangs = at(reads)
+            if hangs { self.hangs += 1 }
+            let (number, reader) = (self.hangs, readers.last)
+            lock.unlock()
+            guard hangs else { return output.copyNextSampleBuffer() }
+            onHang(number)
+            while reader?.status == .reading { usleep(5_000) }
+            return nil
+        }
+    }
+
+    /// Seconds 0-1, 2-3 and 4-5.5 of a recording, with sound: two jumps, so three stretches.
+    private func cutUp(_ kept: [(Double, Double)] = [(0.0, 1.0), (2.0, 3.0), (4.0, 5.5)])
+        async throws -> (asset: AVMutableComposition, video: AVVideoComposition, take: URL) {
+        let take = try await makeVideo("Take.mp4", seconds: 6)
+        let tone = directory.appendingPathComponent("Tone.caf")
+        let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 2))
+        let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 6 * 48_000))
+        buffer.frameLength = buffer.frameCapacity
+        // In a pool of its own: the file is complete only once it is closed.
+        try autoreleasepool { try AVAudioFile(forWriting: tone, settings: format.settings).write(from: buffer) }
+
+        let composition = AVMutableComposition()
+        for (url, type) in [(take, AVMediaType.video), (tone, .audio)] {
+            let asset = AVURLAsset(url: url)   // held: its track is no use once it has gone
+            let found = try await asset.loadTracks(withMediaType: type)
+            let source = try XCTUnwrap(found.first)
+            let track = try XCTUnwrap(composition.addMutableTrack(withMediaType: type, preferredTrackID: kCMPersistentTrackID_Invalid))
+            var at = CMTime.zero
+            for (from, to) in kept {
+                let range = CMTimeRange(start: CMTime(seconds: from, preferredTimescale: 600),
+                                        end: CMTime(seconds: to, preferredTimescale: 600))
+                try track.insertTimeRange(range, of: source, at: at)
+                at = at + range.duration
+            }
+            withExtendedLifetime(asset) {}
+        }
+        let video = try await AVMutableVideoComposition.videoComposition(withPropertiesOf: composition)
+        return (composition, video, take)
+    }
+
+    private func save(_ made: (asset: AVMutableComposition, video: AVVideoComposition, take: URL), to out: URL, hang: Hang,
+                      stallLimit: TimeInterval = 30, onProgress: @escaping (Double) -> Void = { _ in }) async throws {
+        try await FastExportEngine.render(asset: made.asset, videoComposition: made.video, audioMix: nil, to: out,
+                                          fileType: .mp4, hevc: false, stallLimit: stallLimit, firstStallLimit: 1,
+                                          read: { hang.read($0) }, opened: { hang.open($0) }, onProgress: onProgress)
+    }
+
+    private func frames(_ url: URL) async throws -> [Double] {
+        let asset = AVURLAsset(url: url)
+        let tracks = try await asset.loadTracks(withMediaType: .video)
+        let reader = try AVAssetReader(asset: asset)
+        let output = AVAssetReaderTrackOutput(track: try XCTUnwrap(tracks.first), outputSettings: nil)
+        reader.add(output)
+        XCTAssertTrue(reader.startReading())
+        var times: [Double] = []
+        while let sample = output.copyNextSampleBuffer() {
+            if CMSampleBufferGetNumSamples(sample) > 0 { times.append(CMSampleBufferGetPresentationTimeStamp(sample).seconds) }
+        }
+        return times.sorted()
+    }
+
+    func testASaveThatStopsMovingIsMadeAgainAndComesOutWhole() async throws {
+        let made = try await cutUp()
+        let before = try Data(contentsOf: made.take)
+        let clean = directory.appendingPathComponent("Clean.mp4")
+        try await save(made, to: clean, hang: Hang { _ in false })
+        let hang = Hang { $0 == 40 }   // in the second stretch of the first try
+        let out = directory.appendingPathComponent("Out.mp4")
+        let lock = NSLock()
+        var progress: [Double] = []
+        try await save(made, to: out, hang: hang) { value in lock.lock(); progress.append(value); lock.unlock() }
+
+        XCTAssertEqual(hang.hangs, 1)
+        XCTAssertEqual(hang.opened, 4, "the sound's and two stretches', then one for everything")
+        XCTAssertEqual(progress, progress.sorted(), "progress never goes back")
+        XCTAssertGreaterThan(progress.last ?? 0, 0.9)
+        let (got, wanted) = (try await frames(out), try await frames(clean))
+        XCTAssertEqual(got, wanted)
+        let length = try await AVURLAsset(url: out).load(.duration).seconds
+        XCTAssertEqual(length, 3.5, accuracy: 0.1)
+        XCTAssertEqual(try Data(contentsOf: made.take), before)
+        XCTAssertEqual(names(), ["Take.mp4", "Tone.caf", "Clean.mp4", "Out.mp4"])
+    }
+
+    /// Read by stretches or by one reader (the second try), the same frames at the same times, cuts between frames too.
+    func testReadingByStretchesGivesTheFramesOfOneReader() async throws {
+        var made = try await cutUp([(0.0, 1.013), (2.0217, 2.9871), (4.5111, 5.5)])
+        let video = try XCTUnwrap(made.video.mutableCopy() as? AVMutableVideoComposition)
+        video.sourceTrackIDForFrameTiming = kCMPersistentTrackID_Invalid   // frames on a grid, as a composed take's are
+        video.frameDuration = CMTime(value: 1, timescale: 60)
+        made.video = video
+        let split = directory.appendingPathComponent("Split.mp4"), one = directory.appendingPathComponent("One.mp4")
+        try await save(made, to: split, hang: Hang { _ in false })
+        let hang = Hang { $0 == 1 }
+        try await save(made, to: one, hang: hang)
+        XCTAssertEqual(hang.hangs, 1)
+        let (got, wanted) = (try await frames(split), try await frames(one))
+        XCTAssertEqual(got, wanted)
+    }
+
+    func testASaveThatStopsMovingTwiceEndsWithThePlainMessage() async throws {
+        let made = try await cutUp()
+        let before = try Data(contentsOf: made.take)
+        let hang = Hang { _ in true }
+        await assertThrows({
+            try await self.save(made, to: self.directory.appendingPathComponent("Out.mp4"), hang: hang, stallLimit: 1)
+        }) { XCTAssertEqual($0.localizedDescription, "Saving stopped moving, so it was ended. Try again.") }
+        XCTAssertEqual(hang.hangs, 2, "two tries and no third")
+        XCTAssertEqual(try Data(contentsOf: made.take), before)
+        XCTAssertEqual(names(), ["Take.mp4", "Tone.caf"])
+    }
+
+    func testCancelInTheSecondTryEndsTheSave() async throws {
+        let made = try await cutUp()
+        let hang = Hang { _ in true }
+        let out = directory.appendingPathComponent("Out.mp4")
+        var job: Task<Void, Error>?
+        hang.onHang = { if $0 == 2 { job?.cancel() } }
+        job = Task { try await self.save(made, to: out, hang: hang) }
+        await assertThrows({ try await job!.value }) { XCTAssertTrue($0 is CancellationError, "\($0)") }
+        XCTAssertEqual(hang.hangs, 2)
+        XCTAssertEqual(names(), ["Take.mp4", "Tone.caf"])
+    }
+
+    func testAJumpStartsAStretchAndASpeedChangeDoesNot() async throws {
+        let made = try await cutUp()
+        let track = try XCTUnwrap(made.asset.tracks(withMediaType: .video).first)
+        func starts() -> [Double] { ExportVideoSource.stretches(of: [track.segments]).map { $0.start.seconds } }
+        XCTAssertEqual(starts(), [0, 1, 2])
+        track.scaleTimeRange(CMTimeRange(start: CMTime(seconds: 2.25, preferredTimescale: 600),
+                                         duration: CMTime(seconds: 1, preferredTimescale: 600)),
+                             toDuration: CMTime(seconds: 0.5, preferredTimescale: 600))
+        XCTAssertEqual(starts(), [0, 1, 2])
+    }
+
+    /// A layer whose file ends early holds its last picture: a reader that starts inside that hold hangs for good, so no
+    /// stretch begins at the layer's own seams or inside the hold.
+    func testAHeldLastPictureStartsNoStretch() async throws {
+        let made = try await cutUp()
+        let picture = try XCTUnwrap(made.asset.tracks(withMediaType: .video).first)
+        let asset = AVURLAsset(url: made.take)
+        let found = try await asset.loadTracks(withMediaType: .video)
+        let source = try XCTUnwrap(found.first)
+        let layer = try XCTUnwrap(made.asset.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid))
+        func time(_ seconds: Double) -> CMTime { CMTime(seconds: seconds, preferredTimescale: 600) }
+        // The file, then its last thirtieth held from 0.6 s to 2.5 s: across the picture's jump at 1 s and 2 s.
+        try layer.insertTimeRange(CMTimeRange(start: .zero, duration: time(0.6)), of: source, at: .zero)
+        try layer.insertTimeRange(CMTimeRange(start: time(5), duration: time(1.0 / 30)), of: source, at: time(0.6))
+        layer.scaleTimeRange(CMTimeRange(start: time(0.6), duration: time(1.0 / 30)), toDuration: time(1.9))
+        XCTAssertEqual(ExportVideoSource.stretches(of: [picture.segments, layer.segments]).map { $0.start.seconds }, [0])
+        XCTAssertEqual(ExportVideoSource.stretches(of: [picture.segments]).map { $0.start.seconds }, [0, 1, 2])
+        withExtendedLifetime(asset) {}
     }
 
     // MARK: EX9

@@ -3,7 +3,7 @@
 //  Greenroom
 //
 //  The host's own slides for Stage mode (docs/specs/stage-mode.md S15): pictures and PDFs added from the console, kept in
-//  Application Support/Greenroom/OwnSlides (a copy of each picture, one PNG per PDF page, and `index.json`), so they do not
+//  Application Support/Greenroom Rooms/OwnSlides (a copy of each picture, one PNG per PDF page, and `index.json`), so they do not
 //  depend on the presenter's laptop and need no network. Each is decoded ONCE (when added or loaded) to a CGImage and a
 //  CIImage, so putting one on air only hands the compositor a ready picture (`PresentationFeed.setOwnSlide`). The decisions
 //  (names, which is on air, remove) are `OwnSlideRules`; the coordinator (`CoordinatorController+OwnSlides`) ties the
@@ -27,8 +27,7 @@ final class OwnSlides: ObservableObject {
     private var loaded = false
 
     nonisolated private static var folder: URL {
-        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("Greenroom", isDirectory: true).appendingPathComponent("OwnSlides", isDirectory: true)
+        AppIdentity.supportFolder.appendingPathComponent("OwnSlides", isDirectory: true)
     }
     nonisolated private static var indexURL: URL { folder.appendingPathComponent("index.json") }
 

@@ -75,8 +75,13 @@ final class MeetingTakeLayers {
         latest = mapped
         names.merge(pictures.names) { $1.isEmpty ? $0 : $1 }
         var refused = false
-        for id in frames.keys.sorted() where stopReason == nil && !people.contains(where: { $0.id == id }) {
-            if people.count >= PeopleLayerRules.maxFiles { refused = true; continue }
+        let limit = PeopleLayerRules.thisMacsFileLimit
+        let mp4Lost = mp4Drops()
+        for id in PeopleLayerRules.fileOrder(Array(frames.keys), onAir: pictures.onAir)
+        where stopReason == nil && !people.contains(where: { $0.id == id }) {
+            if people.count >= limit { refused = true; continue }
+            // Not this tick: asked again at the next, while they have a picture.
+            guard shedding.mayOpen(open: people.count, limit: limit, at: t, mp4Dropped: mp4Lost) else { continue }
             let writer = PictureLayerWriter(label: "person \(people.count + 1)", folder: folder,
                                             profile: LayerEncoderRules.person(id),
                                             size: CGSize(width: MeetingLayerEvents.personSize.width,
@@ -114,7 +119,7 @@ final class MeetingTakeLayers {
         let dropped = handOffDrops + all.reduce(0) { $0 + $1.writer.stats.dropped } + (share?.stats.dropped ?? 0)
         let candidates = all.enumerated().filter { !$0.element.stopped && $0.element.writer.stats.failure == nil }
             .map { PeopleShedding.Candidate(id: $0.element.id, onAir: $0.element.onAir, lastOnAir: $0.element.lastOnAir, order: $0.offset) }
-        let shed = shedding.step(at: t, mp4Dropped: mp4Drops(), peopleDropped: dropped, candidates: candidates)
+        let shed = shedding.step(at: t, mp4Dropped: mp4Lost, peopleDropped: dropped, candidates: candidates)
         var shedWriter: PictureLayerWriter?
         var sayShed = false
         if let shed, let i = people.firstIndex(where: { $0.id == shed }) {
@@ -127,9 +132,10 @@ final class MeetingTakeLayers {
         lock.unlock()
 
         for event in events { note(event.type, event.fields, t) }
-        if sayFull { log("\(PeopleLayerRules.maxFiles) people's files are open, so later arrivals are not saved for editing; the recording carries on.") }
+        if sayFull { log("\(limit) people's files are open, so later arrivals are not saved for editing; the recording carries on.") }
         shedWriter?.stopShort(reason: "this Mac was behind")
         if sayShed { log(LayerRules.peopleShedSentence); onShed() }
+        if shedWriter != nil { log("Stopped saving one person's video, so the recording is not held up.") }
         for person in all where !person.stopped { person.writer.offer(frames[person.id], mapped: mapped, first: first) }
         shareWriter?.offer(pictures.share, mapped: mapped, first: first)
     }
@@ -159,7 +165,11 @@ final class MeetingTakeLayers {
         lock.unlock()
         let all = writers
         await withTaskGroup(of: Void.self) { group in
-            for writer in all { group.addTask { await writer.finish(end: end) } }
+            for writer in all {
+                group.addTask {
+                    if !(await StageEncoder.within(StageEncoder.sideTimeout + 1) { await writer.finish(end: end) }) { writer.giveUp() }
+                }
+            }
         }
         all.forEach { $0.removeFileIfEmpty() }
         let (entries, shared): ([Person], PictureLayerWriter?) = lock.withLock { (people, share) }

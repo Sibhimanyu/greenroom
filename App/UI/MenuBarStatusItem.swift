@@ -18,7 +18,7 @@
 //  it needs, turns the items into MenuEntry rows when the icon is clicked and
 //  runs the actions. The shortcut hints are only hints: the hotkeys are global
 //  (ShortcutRuntime) and swallow the key first. Clicks and Space changes are
-//  logged to ~/Library/Logs/Greenroom-menubar.log.
+//  logged to ~/Library/Logs/Greenroom Rooms/menubar.log.
 //
 import AppKit
 import AVFoundation
@@ -45,7 +45,9 @@ struct MenuBarActionBridge: Commands {
     var body: some Commands {
         let _ = capture()
         CommandGroup(after: .appInfo) {
-            Button("Check for Updates\u{2026}") { checkForUpdates() }
+            if AppIdentity.updatesEnabled {
+                Button("Check for Updates\u{2026}") { checkForUpdates() }
+            }
         }
     }
 
@@ -224,6 +226,15 @@ final class MenuBarStatusItem: NSObject {
             MenuBarLog.write("Panel failed: the status item has no button")
             return
         }
+        if RoomsSurface.isOn {
+            RoomsStatusPanel.toggle(below: button,
+                                    rows: RoomsStatusRules.rows(recording: coordinator.recordingPhase,
+                                                                updates: AppIdentity.updatesEnabled,
+                                                                share: RoomShareMenu.words)) { [weak self] row in
+                self?.runRooms(row)
+            }
+            return
+        }
         let entries = menuEntries()
         if MeetingMenuPanel.show(entries, belowStatusButton: button) {
             MenuBarLog.write("Panel shown or toggled (\(entries.count) entries)")
@@ -231,6 +242,20 @@ final class MenuBarStatusItem: NSObject {
             MenuBarLog.write("Panel failed: the button has no window")
         }
         loadLastSession()
+    }
+
+    private func runRooms(_ row: RoomsStatusRules.Row) {
+        switch row {
+        case .open: run(.showGreenroom)
+        case .share:
+            coordinator.showRooms()
+            LiveRoomStore.shared(coordinator).actions.showRoom()
+        case .pause, .resume: run(.togglePause)
+        case .stop: run(.toggleRecording)
+        case .settings: openSettings()
+        case .updates: run(.checkForUpdates)
+        case .quit: run(.quit)
+        }
     }
 
     // MARK: Items as entries
@@ -283,6 +308,7 @@ final class MenuBarStatusItem: NSObject {
     }
 
     private func openSettings() {
+        if RoomsSurface.isOn { return RoomsSettingsDoor.open() }
         NSApp.activate(ignoringOtherApps: true)
         if let open = SwiftUIActions.openSettings {
             open()
@@ -298,6 +324,16 @@ final class MenuBarStatusItem: NSObject {
     }
 
     private func run(_ action: MenuBarAction) {
+        // The rooms window has no Home: what would start something, or go there, shows Rooms (`sendStartToRooms`).
+        if RoomsSurface.isOn {
+            switch action {
+            case .newMeeting, .joinMeeting, .record, .stage, .startPlan, .openGreenroomWindow:
+                coordinator.showRooms()
+                return
+            default:
+                break
+            }
+        }
         switch action {
         case .newMeeting:
             // The same click as Home's button in New mode. Without credentials
@@ -349,12 +385,11 @@ final class MenuBarStatusItem: NSObject {
     }
 }
 
-/// ~/Library/Logs/Greenroom-menubar.log, one ISO-time line per event, appended.
+/// ~/Library/Logs/Greenroom Rooms/menubar.log, one ISO-time line per event, appended.
 enum MenuBarLog {
     static func write(_ line: String) {
         AppLog.mirror(line, to: .menubar)
-        let url = FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent("Library/Logs/Greenroom-menubar.log")
+        let url = AppIdentity.logURL("menubar.log")
         let text = "\(ISO8601DateFormatter().string(from: Date())) \(line)\n"
         guard let data = text.data(using: .utf8) else { return }
         if let handle = try? FileHandle(forWritingTo: url) {

@@ -50,6 +50,8 @@ enum SoundRoutes {
         var recording = false
         /// The take is paused: its own files take nothing (the mix drops paused time downstream).
         var paused = false
+        /// A room keeps its last minutes: the mix is made while nothing records.
+        var buffering = false
         /// Record mode: no meeting, no other people.
         var recordOnly = false
         var recordsMacSound = false
@@ -120,6 +122,7 @@ enum SoundRoutes {
             case .microphone: ownShare.append(.zoomMicrophone)
             case .none: break
             }
+            if f.buffering, !f.recording, plan.shareSoundMix { ownShare.append(.mixShare) }
             if f.recording {
                 if plan.shareSoundMix { ownShare.append(.mixShare) }
                 if plan.ownShareTrack, !f.voicesDropped, !f.paused { ownShare.append(.trackOwnShare) }
@@ -127,12 +130,13 @@ enum SoundRoutes {
         }
         table[.ownShare] = ownShare
 
-        let taking = f.recording && feedUp
-        table[.meeting] = taking && plan.meetingAudio ? [.mixMeeting] : []
+        // A room's buffer of the last minutes takes the mix a recording would, and no track of anybody.
+        let mixing = f.recording || f.buffering
+        table[.meeting] = mixing && feedUp && plan.meetingAudio ? [.mixMeeting] : []
         table[.voice] = f.recording && voicesUp && !f.paused ? [.trackVoice] : []
         var others: [Sink] = []
+        if mixing, SharedSoundRules.wantsMix(meetingAudioWanted: plan.meetingAudio, permissionAllowsFeeds: feedUp) { others.append(.mixShare) }
         if f.recording {
-            if SharedSoundRules.wantsMix(meetingAudioWanted: plan.meetingAudio, permissionAllowsFeeds: feedUp) { others.append(.mixShare) }
             if SharedSoundRules.wantsTrack(voicesWanted: plan.voices && !f.voicesDropped, permissionAllowsFeeds: feedUp), !f.paused {
                 others.append(.trackSharedSound)
             }

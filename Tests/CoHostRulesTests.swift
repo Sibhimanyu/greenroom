@@ -123,7 +123,7 @@ final class CoHostRulesTests: XCTestCase {
 
     func testClipTakesOneTwoOrFiveMinutesAndNothingElse() {
         for m in [1, 2, 5] { XCTAssertEqual(R.decode(type: "clip", args: ["minutes": m]), .command(.clip(m))) }
-        for bad: Any in [0, 3, 10, -1, "2", 2.5, true] { XCTAssertEqual(R.decode(type: "clip", args: ["minutes": bad]), .refused(R.badArgumentsError), "\(bad)") }
+        for bad: Any in [0, 6, 10, -1, "2", 2.5, true] { XCTAssertEqual(R.decode(type: "clip", args: ["minutes": bad]), .refused(R.badArgumentsError), "\(bad)") }
         XCTAssertEqual(R.decode(type: "clip", args: [:]), .refused(R.badArgumentsError))
         // Straight from JSON: `true` is not 1 minute.
         let json = try? JSONSerialization.jsonObject(with: Data(#"{"minutes":true}"#.utf8)) as? [String: Any]
@@ -330,9 +330,48 @@ final class CoHostRulesTests: XCTestCase {
         XCTAssertEqual(cards[0]["isPresenter"] as? Bool, true)
         XCTAssertNil(cards[1]["name"], "a slide has no person")
     }
+
+    /// Closing a room: helpers must never be shown the same run without the room before they hear it ended.
+    func testARunThatShowedARoomSaysNothingOnceTheRoomIsGone() {
+        var input = CoHostRules.Input()
+        XCTAssertFalse(CoHostRules.holdsBack(input, roomTold: false), "an everyday session is told as ever")
+        XCTAssertTrue(CoHostRules.holdsBack(input, roomTold: true))
+        input.room = true
+        XCTAssertFalse(CoHostRules.holdsBack(input, roomTold: true))
+    }
 }
 
 /// Live safety LS4: one ack per action, retried; a repeated id runs nothing.
+/// Day 29 (plans/rooms/briefs/day-29-operator-picture.md): a room\u{2019}s operators look at the recording\u{2019}s picture or the
+/// audience screen\u{2019}s, and the Mac sends only what somebody looks at.
+final class CoHostPictureTests: XCTestCase {
+    private typealias R = CoHostRules
+
+    func testTheAudienceScreenIsOfferedOnlyWhileThisMacDrawsIt() {
+        XCTAssertEqual(R.previews(audienceDrawnHere: false), ["recording"])
+        XCTAssertEqual(R.previews(audienceDrawnHere: true), ["recording", "audience"])
+    }
+
+    func testOnlyWhatSomebodyLooksAtIsSent() {
+        XCTAssertEqual(R.picturesToSend(asked: nil, audienceDrawnHere: true), ["recording"], "an older service")
+        XCTAssertEqual(R.picturesToSend(asked: [], audienceDrawnHere: true), [])
+        XCTAssertEqual(R.picturesToSend(asked: ["audience"], audienceDrawnHere: true), ["audience"])
+        XCTAssertEqual(R.picturesToSend(asked: ["audience", "recording"], audienceDrawnHere: true), ["recording", "audience"])
+        XCTAssertEqual(R.picturesToSend(asked: ["audience"], audienceDrawnHere: false), [], "the screen went, or a laptop has it")
+        XCTAssertEqual(R.picturesToSend(asked: ["mine"], audienceDrawnHere: true), [])
+    }
+
+    func testTheServiceSaysWhatIsLookedAt() throws {
+        let watching = try XCTUnwrap(R.decodeHostEvent(Data(#"{"seq":6,"type":"watching","data":{"count":2,"pictures":["audience"]},"at":1}"#.utf8)))
+        XCTAssertEqual(watching.payload, .watching(2))
+        XCTAssertEqual(watching.pictures, ["audience"])
+        let older = try XCTUnwrap(R.decodeHostEvent(Data(#"{"seq":7,"type":"watching","data":{"count":1},"at":1}"#.utf8)))
+        XCTAssertNil(older.pictures)
+        XCTAssertEqual(R.decodeListing(Data(#"{"watching":1,"pictures":[]}"#.utf8))?.pictures, [])
+        XCTAssertNil(R.decodeListing(Data(#"{"watching":1}"#.utf8))?.pictures)
+    }
+}
+
 final class CoHostAckTests: XCTestCase {
     private typealias R = CoHostRules
 

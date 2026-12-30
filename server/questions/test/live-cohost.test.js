@@ -181,6 +181,23 @@ test('LT15: End session: every side is told the room ended and by whom at once, 
   // not a rotation: a rotation keeps the room's people and says nothing about ending
 });
 
+test('Control from the web off (Rooms): the close says why, so a page does not say the meeting ended; a plain close says nothing', async () => {
+  for (const reason of ['web_off', 'closed']) {
+    T = 100000;
+    const c = await setup();
+    const a = await joined(c, 'Ana');
+    const res = fakeRes();
+    const s = await c.call('GET', `/${c.code}/stream`, { query: a.q });
+    c.cohost.subscribe(res, s.stream, { ip: '1.1.1.1', now: T });
+    c.cohost.closeRoom(c.code, T + 10, reason);
+    const why = reason === 'web_off' ? reason : undefined;
+    assert.strictEqual(c.cohost.roomStateFor(c.code).reason, why);
+    assert.match(res.text(), new RegExp(`event: bye\\ndata: \\{"reason":"${reason}"`));
+    const after = await c.call('GET', `/${c.code}/knock`, { query: a.q });
+    assert.deepStrictEqual([after.status, after.body.reason], [410, why]);
+  }
+});
+
 test('LT10: notes, questions and chat are refused (a section is queued, SC26) with 409 not_recording unless a take is open and the host is there', async () => {
   T = 100000;
   const c = await setup();

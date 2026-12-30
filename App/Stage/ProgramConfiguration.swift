@@ -31,6 +31,8 @@ struct ProgramConfiguration: Equatable {
     var room = Room()
     /// R83.2: the second camera's own name, for its card when it sends no picture.
     var camera2Name: String?
+    /// Greenroom Rooms: the second camera is a tile of its own, not part of "My camera" (`RoomSecondTile`).
+    var secondTile = false
 
     /// The owner's name and the others': names, who is on camera, who shares (`SpeakerDwell.owner` for the owner's own share).
     var ownerName: String { room.owner.name }
@@ -38,7 +40,7 @@ struct ProgramConfiguration: Equatable {
     var onCamera: [UInt32] { room.others.filter(\.cameraOn).map(\.id) }
     var sharer: UInt32? { room.share?.sharerID }
 
-    var wantsSecondCamera: Bool { arrangement != nil }
+    var wantsSecondCamera: Bool { arrangement != nil || secondTile }
 }
 
 enum ProgramConfigurationRules {
@@ -59,6 +61,7 @@ enum ProgramConfigurationRules {
         var onlyHomePreviewWatches = false
         var camera2Name: String?
         var room = Room()
+        var secondTile = false
     }
 
     static func make(_ i: Inputs) -> ProgramConfiguration {
@@ -72,7 +75,8 @@ enum ProgramConfigurationRules {
             speakerFades: i.speakerFades,
             recordMode: i.mode.takesTheRecordPath,
             room: i.room,
-            camera2Name: i.camera2Name)
+            camera2Name: i.camera2Name,
+            secondTile: i.secondTile)
     }
 
     /// R62.4: sample chat only where there is no meeting, no take and no Record or Stage session (`mode == .meeting` leaves

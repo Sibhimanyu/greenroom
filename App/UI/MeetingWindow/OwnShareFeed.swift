@@ -22,6 +22,11 @@ final class OwnShareView: NSView {
     }
     required init?(coder: NSCoder) { nil }
     override var isFlipped: Bool { false }
+    var moved: () -> Void = {}
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        moved()
+    }
 
     func show(_ picture: NSImage) {
         layer?.contents = picture.cgImage(forProposedRect: nil, context: nil, hints: nil)
@@ -37,6 +42,8 @@ final class OwnShareFeed {
     private(set) var isRunning = false
     /// The one picture view; the Meeting window parents it in a tile or on the stage.
     let view = OwnShareView(frame: .zero)
+    /// The sink is on the source: see `ShownShareRules.takesFrames`.
+    private var taking = false
     /// Further views of the same frames (the Shared screen window's, R93): one view can have one parent only.
     private let extraViews = NSHashTable<OwnShareView>.weakObjects()
     private var lastPicture: NSImage?
@@ -52,6 +59,7 @@ final class OwnShareFeed {
         let v = OwnShareView(frame: .zero)
         if let lastPicture { v.show(lastPicture) }
         extraViews.add(v)
+        v.moved = { [weak self] in MainActor.assumeIsolated { self?.follow() } }
         return v
     }
 
@@ -59,6 +67,7 @@ final class OwnShareFeed {
     private weak var source: StageFrameSource?
 
     private init() {
+        view.moved = { [weak self] in MainActor.assumeIsolated { self?.follow() } }
         sink.onPicture = { [weak self] picture, _ in
             guard let self else { return }
             self.lastPicture = picture
@@ -71,13 +80,21 @@ final class OwnShareFeed {
         guard !isRunning else { return }
         isRunning = true
         self.source = source
-        source.addSink(sink)
+        follow()
+    }
+
+    private func follow() {
+        let wanted = ShownShareRules.takesFrames(running: isRunning, roomsSurface: RoomsSurface.isOn,
+                                                 viewInAWindow: view.window != nil || extraViews.allObjects.contains { $0.window != nil })
+        guard wanted != taking else { return }
+        taking = wanted
+        if wanted { source?.addSink(sink) } else { source?.removeSink(sink) }
     }
 
     func stop() {
         guard isRunning else { return }
         isRunning = false
-        source?.removeSink(sink)
+        follow()
         source = nil
         lastPicture = nil
         view.layer?.contents = nil

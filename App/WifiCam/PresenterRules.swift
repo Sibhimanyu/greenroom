@@ -150,7 +150,10 @@ enum PresenterRules {
         return String(decoding: d, as: UTF8.self)
     }
 
-    static func questionCard(_ q: StageCards.Question) -> [String: String] { ["text": q.text, "name": q.name] }
+    static func questionCard(_ q: StageCards.Question) -> [String: String] {
+        // `noName`: a room team's own question, which the page draws with no name line.
+        ["text": q.text, "name": q.name].merging(q.noAskerLine ? ["noName": "1"] : [:]) { a, _ in a }
+    }
 
     static func joinCard(_ j: StageCards.Join) -> [String: String] {
         var c = ["address": j.address, "code": j.code]

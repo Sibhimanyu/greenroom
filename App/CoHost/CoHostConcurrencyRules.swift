@@ -95,8 +95,25 @@ enum CoHostConcurrency {
 
     static let notRecording = "Not recording."
 
+    static let takeStopped = "That recording has already stopped."
+
+    /// The rolling recording, numbered as the service numbers it. The Mac\u{2019}s own count can run ahead of the
+    /// service\u{2019}s when events are lost, so nothing is refused until the service has numbered this very recording.
+    struct RoomTakes: Equatable {
+        private var take = 0
+        private var start: String?
+
+        mutating func began(cid: String?) { take = 0; start = cid }
+        mutating func ended() { take = 0; start = nil }
+        /// The service\u{2019}s number for a `rec.start`: only the running recording\u{2019}s counts.
+        mutating func numbered(_ n: Int, cid: String) { if cid == start { take = n } }
+        /// 0 while there is no number for what is running (a countdown has none yet): then a Stop stops.
+        func current(countingDown: Bool) -> Int { countingDown ? 0 : take }
+    }
+
     /// Whether a command on the recording should run against `facts`. Everything that is not a recording command runs.
-    static func verdict(_ command: CoHostRules.Command, facts f: Facts, last: LastChange?) -> Verdict {
+    /// `stopFor`: the take a page means by Stop (an older page says none), against `take`, the one rolling.
+    static func verdict(_ command: CoHostRules.Command, facts f: Facts, last: LastChange?, stopFor: Int? = nil, take: Int = 0) -> Verdict {
         switch command {
         case .record:
             return f.recording || f.countingDown ? .alreadyDone(alreadyWords(.started, last: last)) : .perform
@@ -106,7 +123,10 @@ enum CoHostConcurrency {
             return f.paused ? .perform : .alreadyDone(alreadyWords(.resumed, last: last))
         case .stopRecording:
             // The first press asks "Stop recording?", the second confirms: both are a recording that is still there.
-            if f.recording || f.countingDown { return .perform }
+            if f.recording || f.countingDown {
+                if let stopFor, stopFor < take { return .refuse(takeStopped) }
+                return .perform
+            }
             return .alreadyDone(alreadyWords(.stopped, last: last))
         default:
             return .perform

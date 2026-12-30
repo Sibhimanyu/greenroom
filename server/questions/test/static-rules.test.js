@@ -86,3 +86,19 @@ test('serving: files, headers, HEAD, 304, 404, 405', () => withServer(async (get
   assert.equal((await get('/a.js', 'POST')).status, 405);
   assert.equal((await get('/../package.json')).status, 404);
 }));
+
+// A publish may leave a file's size and date as they were: a room page's script is judged by what is in it.
+test('serving: a room script is a 304 until its words change, whatever its size and date say', () => withServer(async (get, root) => {
+  fs.mkdirSync(path.join(root, 'rooms'));
+  const file = path.join(root, 'rooms', 'a.js'), at = new Date(0);
+  const write = (words) => { fs.writeFileSync(file, words); fs.utimesSync(file, at, at); };
+  write('x=1');
+  const first = await get('/rooms/a.js');
+  assert.equal(first.headers['cache-control'], 'no-cache');
+  const same = await get('/rooms/a.js', 'GET', { 'If-None-Match': first.headers.etag });
+  assert.deepEqual([same.status, same.body], [304, '']);
+  assert.equal((await get('/rooms/a.js', 'GET', { 'If-None-Match': 'W/' + first.headers.etag })).status, 304);
+  write('x=2');
+  const changed = await get('/rooms/a.js', 'GET', { 'If-None-Match': first.headers.etag });
+  assert.deepEqual([changed.status, changed.body], [200, 'x=2']);
+}));

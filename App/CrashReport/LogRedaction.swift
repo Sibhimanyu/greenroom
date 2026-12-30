@@ -42,7 +42,7 @@ enum LogRedaction {
         Rule(#"\beyJ[A-Za-z0-9_\-]{5,}\.[A-Za-z0-9_\-]{5,}\.?[A-Za-z0-9_\-]*"#, "[token]"),
         // Where things are: the Mac user and the session folder (named for the meeting).
         Rule(#"/Users/[^/\s]+"#, "/Users/[user]"),
-        Rule(#"Documents/Greenroom/[^/]+/"#, "Documents/Greenroom/[session folder]/"),
+        Rule(#"(Documents/Greenroom(?: Rooms)?/)[^/]+/"#, "$1[session folder]/"),
         Rule(#"(Moved to Trash: )[^/]+/"#, "$1[session folder]/"),
         // People and windows, by the sentences the app writes them in.
         Rule(#"^((?:[A-Za-z ]{1,24}: )?)(.+?) is waiting to join"#, "$1[name] is waiting to join"),

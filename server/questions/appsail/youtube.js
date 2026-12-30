@@ -19,6 +19,7 @@ const WD = require('./workdrive-rules');
 const { tail, cardOf, shellOf } = require('./workdrive');
 const CR = require('./connect-rules');
 const CC = require('./connect-confirm');
+const Rooms = require('./connected-page');
 const { makeMemoryCache } = require('./live-cache');
 const { fromOurPage } = require('./auth');
 
@@ -115,7 +116,7 @@ function makeYouTube({ auth, libFor, fetch = globalThis.fetch, env = process.env
     if (!userId) return page('That link ran out', 'Go back to Greenroom and press Connect YouTube again.', false);
     const lib = libFor(req);
     const client = await clientOf(lib, userId);
-    if (!client) return page('YouTube is not set up', NOT_SET_UP, false, ctx);
+    if (!client) return page('YouTube is not set up', NOT_SET_UP, false, { ...ctx, retry: false });
     if (q.error) return page('Not connected', q.error === 'access_denied' ? 'You chose not to connect YouTube. Go back to Greenroom and try again when you are ready.' : 'Google could not finish connecting. Go back to Greenroom and try again.', false, ctx);
     if (typeof q.code !== 'string' || !q.code || q.code.length > 600) return page('Not connected', 'Google sent no sign-in code. Go back to Greenroom and try again.', false, ctx);
     const origin = WD.originOf(headers, env);
@@ -140,12 +141,12 @@ function makeYouTube({ auth, libFor, fetch = globalThis.fetch, env = process.env
         return askPage(CC.question('YouTube channel', who), confirm.seal(userId, d));
       }
       const stored = await storeChannel(lib, d);
-      if (!stored) return page('Not connected', NOT_READY, false, ctx);
+      if (!stored) return page('Not connected', NOT_READY, false, { ...ctx, retry: false });
     } catch (e) { console.error('youtube store error', e && e.message ? e.message : String(e)); return page('Not connected', 'Greenroom could not save the connection. Try again.', false, ctx); }
     return page('YouTube is connected', connectedWords(channel), true, ctx);
   }
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
-  const connectedWords = (channel) => `Greenroom can now upload to ${esc(channel.name)}.`;
+  const connectedWords = (channel) => Rooms.isOn() ? Rooms.uploadsTo(esc(channel.name)) : `Greenroom can now upload to ${esc(channel.name)}.`;
   // The approved grant becomes the person's channel. False: the table is missing and nothing was kept.
   async function storeChannel(lib, d) {
     const { u: userId, rt: refreshToken, channel } = d, now = clock();
@@ -171,7 +172,7 @@ function makeYouTube({ auth, libFor, fetch = globalThis.fetch, env = process.env
       await confirm.release(value);
       return err(503, 'Greenroom could not save the connection. Try again.', 'unavailable');
     }
-    if (!stored) return settled('Not connected', NOT_READY, false, ctx);
+    if (!stored) return settled('Not connected', NOT_READY, false, { ...ctx, retry: false });
     return settled('YouTube is connected', connectedWords(d.channel), true, ctx);
   }
 
@@ -195,7 +196,7 @@ function makeYouTube({ auth, libFor, fetch = globalThis.fetch, env = process.env
           who = { name: me.name, email: me.email };
         }
         const client = await clientOf(libFor(req), userId);
-        if (!client) return page('YouTube is not set up', NOT_SET_UP, false, ctx);
+        if (!client) return page('YouTube is not set up', NOT_SET_UP, false, { ...ctx, retry: false });
         const bad = await problemOf(client);
         if (bad) return page('Not connected', R.PROBLEM_REFUSALS[bad].message, false, ctx);
         const origin = WD.originOf(headers, env);

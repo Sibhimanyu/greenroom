@@ -67,6 +67,7 @@ struct ScreenroomNote: Codable, Identifiable, Hashable {
     /// already on disk still decodes, and a reader that has never heard of it
     /// skips it like any unknown key.
     var timedFrom: String? = nil
+    static let timedFromSession = "session"
 
     /// Who wrote it, when it was not the host typing on this Mac (a crew member's note: docs/specs/crew-catalyst-sync.md K7.1).
     /// Absent for the host's own notes and for every line written before crew notes had an author field; those older crew

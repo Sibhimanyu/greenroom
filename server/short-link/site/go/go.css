@@ -1,0 +1,27 @@
+/* A room's own link: one photo the height of the window, the words and one button on it. Plain enough for an old phone. */
+@font-face { font-family: "Mona Sans"; src: url("/app/fonts/mona-sans.woff2") format("woff2"); font-weight: 200 900; font-display: swap; }
+html { -webkit-text-size-adjust: 100%; background: #fff; }
+body { margin: 0; color: #fff; font: 16px/1.5 "Mona Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+@media (prefers-color-scheme: dark) { html { background: #0B140E; } }
+[hidden] { display: none !important; }
+.visually { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+main .grload { position: absolute; top: 0; right: 0; bottom: 0; left: 0; --gr-room: #fff; }
+main .grload.leaving { position: fixed; }
+main { box-sizing: border-box; position: relative; display: flex; flex-direction: column; justify-content: flex-end; align-items: flex-start; min-height: calc(100vh - 20px); margin: 10px; padding: 24px; border-radius: 28px; overflow: hidden; background: #12291B; }
+main::after { content: ""; position: absolute; top: 0; right: 0; bottom: 0; left: 0; background: linear-gradient(180deg, rgba(6, 24, 13, .08) 20%, rgba(6, 24, 13, .8)); }
+main > * { position: relative; z-index: 1; }
+#pic { position: absolute; z-index: 0; top: 0; left: 0; width: 100%; height: 100%; object-fit: cover; }
+.brand { position: absolute; z-index: 1; top: 20px; left: 20px; display: flex; align-items: center; min-height: 44px; padding: 0 14px; border-radius: 99px; background: #fff; }
+.brand img { display: block; height: 24px; width: auto; }
+h1 { margin: 0 0 12px; max-width: 12em; font-size: 42px; font-weight: 560; line-height: 1.05; letter-spacing: -.025em; word-wrap: break-word; }
+p { margin: 0 0 8px; max-width: 32em; font-size: 18px; }
+p:empty { display: none; }
+button { display: block; width: 100%; max-width: 360px; min-height: 58px; margin-top: 18px; padding: 0 24px; border: 0; border-radius: 99px; background: #fff; color: #0E2417; font: inherit; font-size: 18px; font-weight: 700; cursor: pointer; }
+button:disabled { opacity: .6; }
+button:focus { outline: 3px solid #B5DC8E; outline-offset: 2px; }
+#problem { margin-top: 14px; padding: 8px 14px; border-radius: 14px; background: #7A1A10; font-size: 15px; font-weight: 600; }
+#problem:empty { display: none; }
+@media (min-width: 761px) {
+  main { min-height: calc(100vh - 32px); margin: 16px; padding: 48px; border-radius: 34px; }
+  h1 { font-size: 60px; }
+}

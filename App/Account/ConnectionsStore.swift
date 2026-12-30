@@ -57,7 +57,7 @@ final class ConnectionsStore: ObservableObject {
         alert.messageText = ConnectionsRules.keySharingQuestion(s)
         alert.addButton(withTitle: "Save to account")
         alert.addButton(withTitle: "Keep on this Mac only")
-        let answer = alert.runModal()
+        let answer = alert.runRoomsModal()
         setKeySharing(answer == .alertFirstButtonReturn ? .account : .macOnly, for: s)
     }
     private var pushTask: Task<Void, Never>?

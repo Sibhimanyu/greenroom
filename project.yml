@@ -64,10 +64,13 @@ targets:
       Release: Config/Greenroom.xcconfig
     settings:
       base:
-        PRODUCT_NAME: Greenroom
-        PRODUCT_BUNDLE_IDENTIFIER: com.sibhimanyu.greenroom
+        # RTCAudioDevice for macOS (App/GuestLink/RTCAudioDeviceMac.h): the framework has it, its headers do not.
+        SWIFT_OBJC_BRIDGING_HEADER: App/GuestLink/Greenroom-Bridging-Header.h
+        # Release is Greenroom; Debug is Greenroom Rooms (settings.configs below, and App/AppIdentity.swift).
+        # The module keeps its name in both, so the code does too.
+        PRODUCT_MODULE_NAME: Greenroom
         # Bump alongside each GitHub release tag (vX.Y.Z).
-        MARKETING_VERSION: "1.19.1"
+        MARKETING_VERSION: "2.0.0"
         CURRENT_PROJECT_VERSION: "72"
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_FILE: App/Info.plist
@@ -89,6 +92,17 @@ targets:
         # instead of being individually declared here.
         FRAMEWORK_SEARCH_PATHS: ["$(inherited)", "$(SRCROOT)/Vendor/ZoomSDK"]
         LD_RUNPATH_SEARCH_PATHS: ["$(inherited)", "@executable_path/../Frameworks"]
+      configs:
+        # Who the build is: its own name, id and links, so a development build's settings, permissions and
+        # links are its own. Tests/AppIdentityTests.swift holds these against App/AppIdentity.swift.
+        Release:
+          PRODUCT_NAME: Greenroom
+          PRODUCT_BUNDLE_IDENTIFIER: com.sibhimanyu.greenroom
+          GREENROOM_LINK_SCHEME: greenroom
+        Debug:
+          PRODUCT_NAME: Greenroom Rooms
+          PRODUCT_BUNDLE_IDENTIFIER: com.sibhimanyu.greenroom.rooms
+          GREENROOM_LINK_SCHEME: greenroom-rooms
     dependencies:
       - framework: Vendor/ZoomSDK/ZoomSDK.framework
         embed: true
@@ -165,6 +179,18 @@ targets:
           PLIST="${TARGET_BUILD_DIR}/${INFOPLIST_PATH}"
           /usr/libexec/PlistBuddy -c "Delete :GreenroomDebugBuild" "$PLIST" 2>/dev/null || true
           /usr/libexec/PlistBuddy -c "Add :GreenroomDebugBuild string ${BRANCH} @ ${SHA}" "$PLIST"
+      # App/Info.plist carries Greenroom's update feed. A development build has none and never checks
+      # (AppIdentity.development). Runs before Xcode signs.
+      - name: No updates in a Debug build
+        basedOnDependencyAnalysis: false
+        # Named as an input, so Xcode writes the plist before this step and never after it.
+        inputFiles:
+          - $(TARGET_BUILD_DIR)/$(INFOPLIST_PATH)
+        script: |
+          [ "${CONFIGURATION}" = "Debug" ] || exit 0
+          PLIST="${TARGET_BUILD_DIR}/${INFOPLIST_PATH}"
+          /usr/libexec/PlistBuddy -c "Delete :SUFeedURL" "$PLIST" 2>/dev/null || true
+          /usr/bin/plutil -replace SUEnableAutomaticChecks -bool NO "$PLIST"
       - name: Embed remaining ZoomSDK support binaries
         script: |
           set -eu
@@ -194,6 +220,9 @@ targets:
           EXCLUDES=""
           for name in $XCODE_EMBEDS; do EXCLUDES="$EXCLUDES --exclude $name"; done
           rsync -a --delete $EXCLUDES "$SRC/" "$DEST/"
+          # A link inside Vendor/ZoomSDK back to itself (left by linking the SDK into a worktree twice) would be
+          # copied in and fail `codesign --verify --deep --strict`, release.sh's own check.
+          if [ -L "$DEST/ZoomSDK" ]; then rm "$DEST/ZoomSDK"; fi
           # Sparkle is excluded from this re-sign: Xcode already signs it correctly, and a --deep re-sign flattens
           # the nested signatures on Sparkle's XPC services/helpers, which
           # breaks updates.
@@ -251,8 +280,305 @@ targets:
     platform: macOS
     sources:
       - path: Tests
+      - path: App/AppIdentity.swift
+      - path: App/Migration/RoomsImport.swift
+      - path: App/UI/Rooms/RoomsSurface.swift
+      - path: App/UI/Rooms/Store/RoomValues.swift
+      - path: App/UI/Rooms/Store/RoomScreenRoles.swift
+      - path: App/UI/Rooms/Store/RoomDisplaysRules+Screens.swift
+      - path: App/UI/Rooms/Store/RoomScreensValues.swift
+      - path: App/UI/Rooms/Store/RoomScreensRules+Roles.swift
+      - path: App/UI/Rooms/Store/RoomPersonal.swift
+      - path: App/UI/Rooms/Store/RoomArtRules.swift
+      - path: App/UI/Rooms/Store/RoomsSetupFlow.swift
+      - path: App/UI/Rooms/Store/RoomListToast.swift
+      - path: App/UI/Rooms/Store/RoomUploadRules.swift
+      - path: App/UI/Rooms/Store/RoomClipRules.swift
+      - path: App/UI/Rooms/Store/RoomHabitRules.swift
+      - path: App/UI/Rooms/Store/RoomGoneRules.swift
+      - path: App/UI/Rooms/Store/RoomGuestLinkValue.swift
+      - path: App/UI/Rooms/Store/RoomModel.swift
+      - path: App/UI/Rooms/Store/RoomReactions.swift
+      - path: App/UI/Rooms/Store/RoomShownReactions.swift
+      - path: App/UI/Rooms/Store/RoomReactionFeed.swift
+      - path: App/UI/Rooms/Store/RoomWatchReactionRules.swift
+      - path: App/UI/Rooms/Store/RoomsListValues.swift
+      - path: App/UI/Rooms/Store/RoomPeopleValues.swift
+      - path: App/UI/Rooms/Store/RoomPickRules.swift
+      - path: App/UI/Rooms/Store/RoomScreenValues.swift
+      - path: App/UI/Rooms/Store/RoomFaceRules.swift
+      - path: App/Stage/RoomFaceShelf.swift
+      - path: App/UI/Rooms/Store/RoomAskBoxRules.swift
+      - path: App/UI/Rooms/Store/RoomPastQuestions.swift
+      - path: App/UI/Rooms/Live/RoomPastPresses.swift
+      - path: App/UI/Rooms/Store/RoomModelPanels.swift
+      - path: App/UI/Rooms/Store/RoomModelToolbar.swift
+      - path: App/UI/Rooms/Store/RoomRecordingValues.swift
+      - path: App/UI/Rooms/Store/RoomLetAll.swift
+      - path: App/UI/Rooms/Live/RoomStraightIn.swift
+      - path: App/UI/Rooms/Store/RoomSignOut.swift
+      - path: App/UI/Rooms/Store/RoomAskFirstRules.swift
+      - path: App/UI/Rooms/Store/RoomPrompts.swift
+      - path: App/UI/Rooms/Store/RoomAskingRules.swift
+      - path: App/UI/Rooms/Store/RoomShownRules.swift
+      - path: App/UI/Rooms/Store/RoomRecordingViewRules.swift
+      - path: App/UI/Rooms/Store/RoomRecordingNext.swift
+      - path: App/UI/Rooms/Store/RoomLayoutEditRules.swift
+      - path: App/UI/Rooms/Store/RoomLayoutShape.swift
+      - path: App/UI/Rooms/Store/RoomPartShape.swift
+      - path: App/UI/Rooms/Store/RoomLayoutTidyTall.swift
+      - path: App/UI/Rooms/Store/RoomLayoutTidy.swift
+      - path: App/UI/Rooms/Store/RoomLayoutTidyReading.swift
+      - path: App/UI/Rooms/Store/RoomLayoutDoor.swift
+      - path: App/UI/Rooms/Store/RoomPictureWidth.swift
+      - path: App/UI/Rooms/Store/RoomActions.swift
+      - path: App/UI/Rooms/Store/RoomStore.swift
+      - path: App/UI/Rooms/Store/SampleState.swift
+      - path: App/UI/Rooms/Store/SampleData.swift
+      - path: App/UI/Rooms/Store/SampleRoomStore.swift
+      - path: App/UI/Rooms/Store/SampleRoomStore+Picture.swift
+      - path: App/UI/Rooms/Store/RoomAudienceRules.swift
+      - path: App/UI/Rooms/Store/RoomAudienceLayouts.swift
+      - path: App/UI/Rooms/Store/RoomAudienceFollow.swift
+      - path: App/UI/Rooms/Store/RoomSetupRules.swift
+      - path: App/UI/Rooms/Store/RoomSecondCameraRules.swift
+      - path: App/UI/Rooms/Store/RoomBarMenuRules.swift
+      - path: App/UI/Rooms/Store/RoomPictureMenu.swift
+      - path: App/UI/Rooms/Store/RoomChange.swift
+      - path: App/UI/Rooms/Store/RoomChangeRules.swift
+      - path: App/UI/Rooms/Store/RoomLayoutWish.swift
+      - path: App/UI/Rooms/Store/RoomChangeWords.swift
+      - path: App/UI/Rooms/Store/RoomBuilder.swift
+      - path: App/UI/Rooms/Store/RoomSituations.swift
+      - path: App/UI/Rooms/Store/RoomPreset.swift
+      - path: App/UI/Rooms/Store/RoomCard.swift
+      - path: App/UI/Rooms/Store/RoomCardSync.swift
+      - path: App/UI/Rooms/Live/RoomCardLink.swift
+      - path: App/UI/Rooms/Store/RoomLinkName.swift
+      - path: App/UI/Rooms/Live/RoomNameLink.swift
+      - path: App/UI/Rooms/Store/RoomLongText.swift
+      - path: App/UI/Rooms/Live/RoomBuilderPresses.swift
+      - path: App/UI/Rooms/Store/RoomHeard.swift
+      - path: App/UI/Rooms/Store/RoomWordRules.swift
+      - path: App/UI/Rooms/Store/RoomPartsRead.swift
+      - path: App/UI/Rooms/Store/RoomPartsRules.swift
+      - path: App/UI/Rooms/Store/RoomHearing.swift
+      - path: App/UI/Rooms/Store/RoomSpokenCommand.swift
+      - path: App/UI/Rooms/Store/RoomLiveMoves.swift
+      - path: App/UI/Rooms/Store/RoomNudgeWords.swift
+      - path: App/UI/Rooms/Store/RoomSpokenDraft.swift
+      - path: App/UI/Rooms/Store/RoomSpokenDraft+Sure.swift
+      - path: App/UI/Rooms/Store/RoomSpokenPicture.swift
+      - path: App/UI/Rooms/Store/RoomSpokenDraft+Screens.swift
+      - path: App/UI/Rooms/Store/RoomSpokenDisplays.swift
+      - path: App/UI/Rooms/Store/RoomSpokenDraft+Displays.swift
+      - path: App/UI/Rooms/Store/RoomSpokenDraft+Devices.swift
+      - path: App/UI/Rooms/Store/RoomAssistantRules.swift
+      - path: App/UI/Rooms/Store/RoomBuildStep.swift
+      - path: App/UI/Rooms/Store/RoomHeardWords.swift
+      - path: App/UI/Rooms/Store/RoomSpokenDraft+Steps.swift
+      - path: App/UI/Rooms/Store/RoomSpokenMerge.swift
+      - path: App/UI/Rooms/Store/RoomAssistantAnswer.swift
+      - path: App/UI/Rooms/Live/RoomAssistantRunning.swift
+      - path: App/UI/Rooms/Live/RoomAssistantProcess.swift
+      - path: App/UI/Rooms/Live/RoomAssistantLocal.swift
+      - path: App/RoomAssistantClaude.swift
+      - path: App/UI/Rooms/Describe/Live/RoomLiveScene.swift
+      - path: App/UI/Rooms/Describe/Live/RoomLiveLayout.swift
+      - path: App/UI/Rooms/Describe/Live/RoomLiveSources.swift
+      - path: App/UI/Rooms/Describe/Live/RoomLiveModel.swift
+      - path: App/UI/Rooms/Describe/Live/RoomLiveThinking.swift
+      - path: App/UI/Rooms/Describe/Live/RoomLiveModel+Page.swift
+      - path: App/UI/Rooms/Live/RoomLiveAway.swift
+      - path: App/UI/Rooms/Store/RoomCallPrep.swift
+      - path: App/UI/Rooms/Live/RoomRememberingService.swift
+      - path: App/UI/Rooms/Live/RoomChanger.swift
+      - path: App/UI/Rooms/Live/RoomSecondCameraPresses.swift
+      - path: App/UI/Rooms/Store/RoomPictureRules.swift
+      - path: App/UI/Rooms/Store/RoomPictureStore.swift
+      - path: App/UI/Rooms/Live/RoomPicturePresses.swift
+      - path: App/UI/Rooms/Store/RoomShareKeptRules.swift
+      - path: App/UI/Rooms/Store/RoomShareAgain.swift
+      - path: App/UI/Rooms/Store/RoomLaptopCableRules.swift
+      - path: App/UI/Rooms/Live/RoomLaptopCable.swift
+      - path: App/UI/Rooms/Store/RoomScreensRules.swift
+      - path: App/UI/Rooms/Store/RoomDisplayPlan.swift
+      - path: App/UI/Rooms/Store/RoomScreenFeed.swift
+      - path: App/UI/Rooms/Live/RoomAudienceScreens.swift
+      - path: App/UI/Rooms/Store/RoomAudienceLayout.swift
+      - path: App/Stage/RoomAudienceFeed.swift
+      - path: App/Stage/RoomOverlayRules.swift
+      - path: App/Stage/RoomOverlayArt.swift
+      - path: App/Stage/RoomOverlay.swift
+      - path: App/WifiCam/QRCodeImage.swift
+      - path: App/Stage/ProjectorRenderer.swift
+      - path: App/UI/Rooms/PeopleScreen/RoomRecordingTap.swift
+      - path: App/UI/Rooms/Store/RoomPeopleScreenRules.swift
+      - path: App/UI/Rooms/Store/RoomNamesRules.swift
+      - path: App/UI/Rooms/Store/RoomSecondDisplayLayout.swift
+      - path: App/UI/Rooms/Store/RoomRecordingRules.swift
+      - path: App/UI/Rooms/Store/RoomSharingRules.swift
+      - path: App/UI/Rooms/Store/RoomCallEndRules.swift
+      - path: App/UI/Rooms/Store/RoomCallStatus.swift
+      - path: App/UI/Rooms/Store/RoomSharingStand.swift
+      - path: App/UI/Rooms/Store/RoomScreenCoverRules.swift
+      - path: App/UI/Rooms/Store/RoomBarSize.swift
+      - path: App/UI/Rooms/Store/RoomWindowResizeRules.swift
+      - path: App/UI/Rooms/Store/RoomMorphRules.swift
+      - path: App/UI/Rooms/Store/RoomEndingRules.swift
+      - path: App/UI/Rooms/Store/RoomSeenRules.swift
+      - path: App/UI/Rooms/Store/RoomFacesRules.swift
+      - path: App/UI/Rooms/Store/RoomGalleryRules.swift
+      - path: App/UI/Rooms/Store/RoomWindowScreens.swift
+      - path: App/UI/Rooms/Store/RoomOpenChat.swift
+      - path: App/UI/Rooms/Store/RoomRunsOn.swift
+      - path: App/UI/Rooms/Live/RoomShareSeen.swift
+      - path: App/UI/Rooms/Live/RoomSeenFollow.swift
+      - path: App/UI/Rooms/Store/RoomDrawingRules.swift
+      - path: App/UI/Rooms/Store/RoomChatRules.swift
+      - path: App/UI/Rooms/Store/RoomChatReplies.swift
+      - path: App/UI/Rooms/Store/RoomChatMedia.swift
+      - path: App/UI/Rooms/Store/RoomVideoPlace.swift
+      - path: App/UI/Rooms/Live/RoomChatFiles.swift
+      - path: App/UI/Rooms/Live/RoomChatWays.swift
+      - path: App/UI/Rooms/Store/RoomFindRules.swift
+      - path: App/UI/Rooms/Store/RoomKeys.swift
+      - path: App/UI/Rooms/Store/RoomShortcutRules.swift
+      - path: App/UI/Rooms/Store/RoomTopMenuRules.swift
+      - path: App/UI/Rooms/Store/RoomEndRules.swift
+      - path: App/UI/Rooms/Live/RoomMenuBar.swift
+      - path: App/UI/Rooms/Live/RoomShortcuts.swift
+      - path: App/HotkeyManager.swift
+      - path: App/UI/Rooms/Store/RoomWindows.swift
+      - path: App/UI/Rooms/Store/RoomSlideShow.swift
+      - path: App/UI/Rooms/Live/RoomMarks.swift
+      - path: App/UI/Rooms/Store/RoomNewsRules.swift
+      - path: App/UI/Rooms/Store/RoomsFollow.swift
+      - path: App/UI/Rooms/Store/RoomHelperRules.swift
+      - path: App/UI/Rooms/Store/RoomHelperCodeRules.swift
+      - path: App/UI/Rooms/Live/RoomHelperCodeLink.swift
+      - path: App/UI/Rooms/Kit/RoomsPressPanel.swift
+      - path: App/UI/Rooms/Kit/RoomsLight.swift
+      - path: App/UI/Rooms/Bar/MicLevelBar.swift
+      - path: App/UI/Rooms/Bar/RoomOutsideClicks.swift
+      - path: App/UI/Rooms/Kit/RoomsCode.swift
+      - path: App/UI/Rooms/Live/RoomLibrary.swift
+      - path: App/UI/Rooms/Live/RoomLibraryPersonal.swift
+      - path: App/UI/Rooms/Live/RoomLibraryDeleted.swift
+      - path: App/UI/Rooms/Live/RoomLibraryList.swift
+      - path: App/UI/Rooms/Live/RoomPeopleRules.swift
+      - path: App/UI/Rooms/Live/RoomJoiningRules.swift
+      - path: App/UI/Rooms/Live/RoomTrouble.swift
+      - path: App/UI/Rooms/Live/RoomPromptTable.swift
+      - path: App/UI/Rooms/Live/RoomWebMachine.swift
+      - path: App/UI/Rooms/Live/RoomWebLink.swift
+      - path: App/UI/Rooms/Live/RoomWebPress.swift
+      - path: App/UI/Rooms/Live/RoomWebServiceClients.swift
+      - path: App/UI/Rooms/Live/RoomWebControls.swift
+      - path: App/UI/Rooms/Live/RoomWebControls+Room.swift
+      - path: App/UI/Rooms/Live/RoomWebControls+Reactions.swift
+      - path: App/UI/Rooms/Live/RoomWebOff.swift
+      - path: App/UI/Rooms/Live/RoomLife.swift
+      - path: App/UI/Rooms/Live/RoomVisit.swift
+      - path: App/UI/Rooms/Live/RoomBeat.swift
+      - path: App/UI/Rooms/Live/RoomWaits.swift
+      - path: App/UI/Rooms/Live/RoomStallWatch.swift
+      - path: App/UI/Rooms/Live/RoomEnergyLog.swift
+      - path: App/UI/Rooms/Live/RoomEnergyReading.swift
+      - path: App/UI/Rooms/Live/RoomServiceWake.swift
+      - path: App/UI/Rooms/Live/RoomHelperMail.swift
+      - path: App/UI/Rooms/Live/RoomHelperChat.swift
+      - path: App/UI/Rooms/Live/RoomServiceFiles.swift
+      - path: App/UI/Rooms/Live/RoomPresenterChat.swift
+      - path: App/UI/Rooms/Live/RoomPresenterFiles.swift
+      - path: App/UI/Rooms/Live/RoomPanels.swift
+      - path: App/UI/Rooms/Live/RoomClosing.swift
+      - path: App/UI/Rooms/Live/RoomScreenFacts.swift
+      - path: App/UI/Rooms/Live/RoomCallStatusMaking.swift
+      - path: App/UI/Rooms/Live/RoomModelMaking+People.swift
+      - path: App/UI/Rooms/Live/RoomModelMaking+Recording.swift
+      - path: App/UI/Rooms/Live/RoomEntrance.swift
+      - path: App/UI/Rooms/Live/RoomEntrance+StraightIn.swift
+      - path: App/UI/Rooms/Live/RoomEntranceEngine.swift
+      - path: App/UI/Rooms/Live/RoomLaptops.swift
+      - path: App/UI/Rooms/Live/RoomLinkPresses.swift
+      - path: App/UI/Rooms/Live/RoomTaking.swift
+      - path: App/UI/Rooms/Live/RoomListPresses.swift
+      - path: App/UI/Rooms/Live/RoomSetupPresses.swift
+      - path: App/UI/Rooms/Live/RoomBarPresses.swift
+      - path: App/UI/Rooms/Live/RoomShareKeptPresses.swift
+      - path: App/UI/Rooms/Live/RoomSaying.swift
+      - path: App/UI/Rooms/Live/RoomSystemSettings.swift
+      - path: App/UI/Rooms/Live/RoomQuestionPresses.swift
+      - path: App/UI/Rooms/Live/RoomWindowState.swift
+      - path: App/UI/Rooms/Live/RoomModelMaking.swift
+      - path: App/UI/Rooms/Live/RoomModelMaking+Screens.swift
+      - path: App/UI/Rooms/Live/RoomSessions.swift
+      - path: App/UI/Rooms/Live/RoomSessionsScan.swift
+      - path: App/UI/Rooms/Live/RoomSessionsHeld.swift
+      - path: App/UI/Rooms/Live/RoomSessionsList.swift
+      - path: App/UI/Rooms/Live/RoomSessionsDelete.swift
+      - path: App/UI/Rooms/Live/RoomClips.swift
+      - path: App/UI/Rooms/Live/RoomSessionsPlaces.swift
+      - path: App/UI/Rooms/Live/RoomSessionsSender.swift
+      - path: App/UI/Rooms/Live/RoomSessionsSendDoor.swift
+      - path: App/UI/Rooms/Live/RoomSessionsSendLook.swift
+      - path: App/UI/Rooms/Live/RoomSessionsSendMarks.swift
+      - path: App/UI/Rooms/Live/RoomSessionsSendHeld.swift
+      - path: App/UI/Rooms/Live/RoomSessionsSendAnyone.swift
+      - path: App/UI/Rooms/Live/RoomSessionsSendCard.swift
+      - path: App/UI/Rooms/Live/RoomSessionsSendPart.swift
+      - path: App/UI/Rooms/Live/RoomSessionsSendTeam.swift
+      - path: App/UI/Rooms/Store/RoomSendTeamRules.swift
+      - path: App/UI/Rooms/Store/RoomDisplaysRules.swift
+      - path: App/UI/Rooms/Store/RoomDisplayOptions.swift
+      - path: App/UI/Rooms/Store/RoomPlugRule.swift
+      - path: App/UI/Rooms/Live/RoomSessionsSaveCopy.swift
+      - path: App/UI/Rooms/Live/RoomShareEditedOnly.swift
+      - path: App/UI/Rooms/Live/RoomSessionsEditedLength.swift
+      - path: App/UI/Rooms/Edit/RoomEditDocument.swift
+      - path: App/UI/Rooms/Edit/RoomEditStore.swift
+      - path: App/UI/Rooms/Edit/RoomEditRules.swift
+      - path: App/UI/Rooms/Edit/RoomEditPicture.swift
+      - path: App/UI/Rooms/Edit/RoomEditState.swift
+      - path: App/UI/Rooms/Edit/RoomEditRender.swift
+      - path: App/UI/Rooms/Edit/RoomEditRender+Reactions.swift
+      - path: App/UI/Rooms/Edit/RoomEditSaid.swift
+      - path: App/UI/Rooms/Edit/RoomEditSources.swift
+      - path: App/UI/Rooms/Edit/RoomEditHiding.swift
+      - path: App/UI/Rooms/Edit/RoomEditModel.swift
+      - path: App/UI/Rooms/Edit/RoomEditModel+SendPart.swift
+      - path: App/UI/Rooms/Edit/RoomEditModel+Adding.swift
+      - path: App/UI/Rooms/Edit/RoomEditModel+Away.swift
+      - path: App/UI/Rooms/Edit/RoomEditModel+Reactions.swift
+      - path: App/UI/Rooms/Edit/RoomEditWords.swift
+      - path: App/UI/Rooms/Edit/RoomEditDrawn.swift
+      - path: App/UI/Rooms/Edit/RoomOldEdit.swift
+      - path: App/UI/Rooms/Edit/RoomEditPanels.swift
+      - path: App/UI/Rooms/Edit/RoomJoined.swift
+      - path: App/UI/Rooms/Edit/RoomEditWordsJob.swift
+      - path: App/Screenroom/ScreenroomTranscriber.swift
+      - path: App/Screenroom/ScreenroomWhisper.swift
+      - path: App/Screenroom/ScreenroomProcessReaper.swift
+      - path: App/Screenroom/ScreenroomAudio.swift
+      - path: App/UI/Rooms/Watch/RoomsEditorDoor.swift
+      - path: App/Audio/SpeechActivity.swift
+      - path: App/Screenroom/ScreenroomSpeechMetrics.swift
+      - path: App/UI/Rooms/Settings/RoomsSettingsModel.swift
+      - path: App/UI/Rooms/Settings/RoomsFolderRules.swift
+      - path: App/Recording/SessionMetadata.swift
+      - path: App/Recording/SessionFolders.swift
+      - path: App/Recording/SessionThumbnails.swift
+      - path: App/RoomSessionRules.swift
+      - path: App/GuestLink/GuestLinkRules.swift
+      - path: App/GuestLink/PhoneTiming.swift
+      - path: App/GuestLink/GuestFiles.swift
+      - path: App/GuestLink/GuestSound.swift
+      - path: App/GuestLink/VoiceHub.swift
+      - path: App/GuestLink/GuestArriving.swift
       - path: App/Zoom/MeetingAudioRules.swift
       - path: App/Zoom/ZoomSoundSafety.swift
+      - path: App/Recording/RoomSoundMute.swift
       - path: App/Zoom/ParticipantRecordingRules.swift
       - path: App/Zoom/RecordPermissionRules.swift
       - path: App/Zoom/PickedPeopleRules.swift
@@ -266,13 +592,18 @@ targets:
       - path: App/Stage/DirectorRules.swift
       - path: App/Stage/EveryoneSeats.swift
       - path: App/Stage/PeopleFeedRules.swift
+      - path: App/Stage/RoomPeopleScreenDemand.swift
+      - path: App/Stage/RoomFrameConverter.swift
       - path: App/Stage/MeSceneRules.swift
       - path: App/Stage/CameraShapeRules.swift
       - path: App/Stage/ShareDeliveryRules.swift
+      # Day 18: what the call is sent while the recording has its own layout (RoomGuestsPictureTests).
+      - path: App/Stage/MeetingVideoSwitch.swift
       - path: App/Stage/OwnShareStatus.swift
       - path: App/Audio/SoundRoutes.swift
       - path: App/Audio/SoundRouter.swift
       - path: App/Stage/ShareSurfaceRules.swift
+      - path: App/UI/Rooms/Kit/RoomsPressPanel.swift
       - path: App/Stage/GreenScreenRules.swift
       - path: App/Stage/GreenScreenKey.swift
       - path: App/Stage/ShotDesign.swift
@@ -289,6 +620,7 @@ targets:
       - path: App/Stage/FrameBlackness.swift
       - path: App/Stage/SecondCameraRules.swift
       - path: App/Stage/SecondCamera.swift
+      - path: App/Stage/SecondCameraCapture.swift
       - path: App/Stage/StudioPageRules.swift
       - path: App/Stage/RecordModeRules.swift
       - path: App/Stage/RecordTileRules.swift
@@ -298,6 +630,7 @@ targets:
       - path: App/WifiCam/WifiFeedRules.swift
       - path: App/WifiCam/WifiCamDecoder.swift
       - path: App/WifiCam/WifiDeviceRules.swift
+      - path: App/WifiCam/PhoneLeavingRules.swift
       - path: App/UI/ScanToJoinRules.swift
       - path: App/WifiCam/WifiCamHTTP.swift
       - path: App/WifiCam/WebSocketFraming.swift
@@ -336,6 +669,7 @@ targets:
       - path: App/Recording/NotesRules.swift
       - path: App/Recording/ClipRules.swift
       - path: App/Stage/ChatIntakeRules.swift
+      - path: App/Stage/ChatReplyRules.swift
       - path: App/UI/RecordingPanel/RecordingPanelRules.swift
       - path: App/Stage/ShotTileRules.swift
       - path: App/Stage/SwitcherRules.swift
@@ -343,6 +677,54 @@ targets:
       - path: App/RecordSelfViewRules.swift
       - path: App/Stage/ProgramDirector.swift
       - path: App/Stage/Room.swift
+      - path: App/Stage/RoomStageLook.swift
+      - path: App/Stage/RoomAutoRules.swift
+      - path: App/Stage/RoomViews.swift
+      # Day 12: a laptop's screen through the real Stage and program (RoomLaptopPictureTests).
+      - path: App/Stage/ProgramCompositor.swift
+      - path: App/Stage/StageCompositor.swift
+      - path: App/Stage/StageScreenCover.swift
+      - path: App/Presentation/PresentationFeed.swift
+      - path: App/Presentation/PresentationFeed+Overlay.swift
+      - path: App/Presentation/PresentationFeed+PDF.swift
+      - path: App/WifiCam/PresenterChannel.swift
+      - path: App/Presentation/StageCardDrawing.swift
+      - path: App/Presentation/StageCardPainter.swift
+      - path: App/Stage/StageScreenSource.swift
+      - path: App/Stage/PersonFindingTurn.swift
+      - path: App/Stage/CutoutPublisher.swift
+      - path: App/Stage/CameraPicture.swift
+      - path: App/Stage/CameraLookPreview.swift
+      - path: App/Layout/DisplayPlan.swift
+      - path: App/Stage/StageConfiguration.swift
+      - path: App/Stage/PhoneCameraFeed.swift
+      - path: App/Stage/LocalDeviceResolver.swift
+      - path: App/Layout/DisplayMonitor.swift
+      - path: App/Layout/RoomsWindows.swift
+      - path: App/Layout/RoomWindowKind.swift
+      - path: App/Recording/LayerCostLog.swift
+      - path: App/Stage/PreviewFpsLog.swift
+      - path: App/Stage/StagePreviewSink.swift
+      - path: App/Layout/DisplayResolver.swift
+      - path: App/Stage/ScreenAppMatch.swift
+      - path: App/Stage/RoomTalking.swift
+      - path: App/Stage/RoomRecordingMode.swift
+      - path: App/Stage/RoomOwnLayout.swift
+      - path: App/Stage/RoomPictureLayout.swift
+      - path: App/Stage/RoomPictureDraw.swift
+      - path: App/Stage/RoomLaptopPictureRules.swift
+      - path: App/Stage/RoomLaptopPictureDraw.swift
+      - path: App/Stage/RoomLaptopSend.swift
+      - path: App/Stage/RoomOwnPlaces.swift
+      - path: App/Stage/RoomNameList.swift
+      - path: App/Stage/RoomPanelArt.swift
+      - path: App/Stage/RoomPanelFeed.swift
+      - path: App/Stage/RoomExamples.swift
+      - path: App/Stage/RoomAudienceView.swift
+      - path: App/Stage/RoomPlaceholderRules.swift
+      - path: App/Stage/RoomPlaceholderArt.swift
+      - path: App/Stage/RoomChatMotion.swift
+      - path: App/Stage/RoomCodeCard.swift
       - path: App/Stage/ProgramInputs.swift
       - path: App/Stage/OwnerShareFollowRules.swift
       - path: App/UI/RecordingPanel/PanelListRules.swift
@@ -369,6 +751,7 @@ targets:
       - path: App/Recording/ProgramLayoutTimeline.swift
       - path: App/Recording/CrashRecoveryRules.swift
       - path: App/Recording/TakeFiles.swift
+      - path: App/Recording/TakeLookCopy.swift
       - path: App/Recording/TakeFolderRules.swift
       - path: App/Recording/TakeEditDocument.swift
       - path: App/Recording/TakeVersionRules.swift
@@ -376,6 +759,8 @@ targets:
       - path: App/Recording/TakeFolder.swift
       - path: App/Recording/FinishedVideoRules.swift
       - path: App/Recording/FinishedVideo.swift
+      - path: App/Recording/SessionClips.swift
+      - path: App/Recording/SessionClipExporter.swift
       - path: App/Recording/OverlayBurnIn.swift
       - path: App/Stage/OverlayDrawing.swift
       - path: App/Stage/ChatPictures.swift
@@ -415,6 +800,8 @@ targets:
       - path: App/Layout/DisplayChangeRules.swift
       - path: App/CrashReport/LogSeverityRules.swift
       - path: App/CrashReport/LogRedaction.swift
+      - path: App/CrashReport/SessionLogFile.swift
+      - path: App/CrashReport/StartSteps.swift
       - path: App/Layout/StrandedWindowRule.swift
       - path: App/UI/WindowStackRules.swift
       - path: App/Browser/BrowserChromeDrag.swift
@@ -480,6 +867,11 @@ targets:
       - path: App/Editor/ExportProbe.swift
       - path: App/Editor/TakeComposeSource.swift
       - path: App/Stage/CameraEffects.swift
+      - path: App/Stage/PersonMatte.swift
+      - path: App/Stage/PersonFinder.swift
+      - path: App/Stage/ScreenModel.swift
+      - path: App/Stage/MatteGPU.swift
+      - path: App/Stage/MatteKernels.swift
       - path: App/UI/PreviewFrameRules.swift
       - path: App/UI/HomePreviewRules.swift
       - path: App/UI/PreviewModeRules.swift
@@ -504,6 +896,7 @@ targets:
       - path: App/Layout/AppPickerRules.swift
       - path: App/Layout/WorkspaceLayout.swift
       - path: App/ShortcutModel.swift
+      - path: App/KeyCombo.swift
       - path: App/MeetingBarPlacement.swift
       - path: App/MeetingMorph.swift
       - path: App/MeetingShrinkRules.swift
@@ -546,16 +939,24 @@ targets:
       - path: App/Account/PhotoRules.swift
       - path: App/Account/LibraryClient.swift
       - path: App/Questions/QuestionsRules.swift
+      - path: App/Questions/RoomTeamQuestionRules.swift
       - path: App/Questions/QuestionsCardRules.swift
       - path: App/Questions/CardMotionRules.swift
       - path: App/Questions/QuestionPlacementRules.swift
       - path: App/Questions/SessionCodeLedger.swift
       - path: App/Questions/PendingCloseRules.swift
+      - path: App/Questions/RoomLeftoverRules.swift
+      - path: App/Questions/RoomLeftovers.swift
       - path: App/Presentation/StageRTCRules.swift
+      - path: App/Presentation/StageChatRules.swift
+      - path: App/Presentation/PresenterSoundRules.swift
+      - path: App/Presentation/PresenterSoundCore.swift
       - path: App/Presentation/StageRecoveryRules.swift
       - path: App/Network/NetworkChangeRules.swift
       - path: App/Network/KickGate.swift
       - path: App/CoHost/CoHostRules.swift
+      - path: App/CoHost/StreamReopenLog.swift
+      - path: App/CoHost/CoHostRoomSender.swift
       - path: App/CoHost/CoHostConcurrencyRules.swift
       - path: App/CoHost/CrewRules.swift
       - path: App/CoHost/CrewInviteRules.swift
@@ -566,6 +967,7 @@ targets:
       - path: App/CoHost/LedgerStore.swift
       - path: App/CoHost/LiveTruthRules.swift
       - path: App/CoHost/ReactionsRules.swift
+      - path: App/CoHost/CrewStore.swift
       - path: App/Screenroom/NoteByline.swift
       - path: App/UI/StageConsole/CrewMessagesRules.swift
       - path: App/Presentation/PresenterVideoRules.swift
@@ -675,7 +1077,9 @@ targets:
       - path: App/Stage/SoundLane.swift
       - path: App/Stage/LockedBox.swift
       - path: App/Recording/AudioMixer.swift
+      - path: App/Recording/RoomMute.swift
       - path: App/Recording/ScreenAnnotation.swift
+      - path: App/Recording/ScreenAnnotationController.swift
       - path: App/Recording/CameraWhiteboard.swift
       - path: App/Stage/SlideShowFollow.swift
       - path: App/UI/TileAppearance.swift
@@ -690,7 +1094,15 @@ targets:
       - path: App/Screenroom/ScreenroomNote.swift
       - path: App/UI/SegmentedMath.swift
       - path: App/UI/NotchStatusRules.swift
+      - path: App/UI/RoomsIslandRules.swift
       - path: App/Recording/SessionFolderRules.swift
+      - path: App/Recording/RoomRecordingFolder.swift
+      - path: App/Recording/ClipKeeping.swift
+      - path: App/Recording/ClipRing.swift
+      - path: App/Recording/MicrophoneTap.swift
+      - path: App/Recording/ExtraMicTaps.swift
+      - path: App/Recording/SessionRecorder.swift
+      - path: App/Recording/RoomCleanMic.swift
       - path: App/UI/MenuBarModel.swift
       - path: App/UI/SidebarRules.swift
       - path: App/Shelved.swift
@@ -708,6 +1120,7 @@ targets:
       - path: App/UI/PreviewSecondDisplayRules.swift
       - path: App/UI/ChatGrouping.swift
       - path: App/Zoom/NewMeetingRequest.swift
+      - path: App/Zoom/RoomGuestLink.swift
       - path: App/Zoom/ZoomScopes.swift
       - path: App/Zoom/ZoomMarketplaceGuide.swift
       - path: App/Zoom/ZoomServerToServerClient.swift
@@ -732,6 +1145,7 @@ targets:
         CODE_SIGN_STYLE: Automatic
         CODE_SIGN_IDENTITY: "-"
         ENABLE_HARDENED_RUNTIME: NO
+        SWIFT_OBJC_BRIDGING_HEADER: App/Recording/ObjCCatch.h
 
 schemes:
   Greenroom:

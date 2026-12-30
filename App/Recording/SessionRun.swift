@@ -26,6 +26,8 @@ struct TakeSettings {
     var recordsMeetingAudio = false
     var recordsShareSound = false
     var recordsVoices = false
+    /// A room: your own voice has its file from the first second, kept only if somebody else's is (TakeVoices).
+    var ownerVoiceFromStart = false
     var recordsOwnShareTrack = false
     /// R122: a Wi-Fi phone is paired, so the take opens a voice file for its microphone.
     var recordsPhoneMic = false
@@ -65,6 +67,8 @@ protocol SessionRunHost: AnyObject {
     func apply(_ event: SessionPhase.Event)
     func log(_ line: String)
     func notify(title: String, body: String)
+    /// "Recording saved", for this file.
+    func notifySaved(title: String, body: String, file: URL)
     /// "Recording started" where it can be seen (the body names the stop shortcut).
     func announceTakeStarted()
     /// Warns (never refuses) about low disk space before the tape rolls.
@@ -83,6 +87,20 @@ protocol SessionRunHost: AnyObject {
     func recordingFinished(path: String)
     /// A notification body with the take's sound note added.
     func savedBody(_ base: String) -> String
+    /// Before a take looks for its folder, with no file open: a room gives each take a new one.
+    func readyTakeFolder()
+    /// The recorder refused to start.
+    func takeDidNotStart()
+    /// A take's file is closed and everything it hands on has been handed on. `folder` is the one it was recorded in.
+    func takeClosed(in folder: URL)
+}
+
+extension SessionRunHost {
+    func notifySaved(title: String, body: String, file: URL) { notify(title: title, body: body) }
+    // The everyday app: a session keeps its folder for all its takes.
+    func readyTakeFolder() {}
+    func takeDidNotStart() {}
+    func takeClosed(in folder: URL) {}
 }
 
 @MainActor
@@ -104,6 +122,8 @@ final class SessionRun {
     private var closing: Task<String?, Never>?
     /// End Session took that close over: its caller hands the file off, so the close does not.
     private var closingHandedOver = false
+    /// Where the rolling take is being written.
+    private var takeFolder: URL?
 
     init(host: SessionRunHost) { self.host = host }
 
@@ -124,6 +144,7 @@ final class SessionRun {
                 NSLocalizedDescriptionKey: "The picture isn't running, so there is nothing to record."
             ])
         }
+        if !host.phase.isRecording && !host.phase.isSavingRecording { host.readyTakeFolder() }
         // A recording belongs in a session folder, always. With none (the session has ended) there is nothing to
         // record into: refuse rather than drop a loose file in the root of Documents/Greenroom.
         guard let folder = host.sessionFolder else {
@@ -133,7 +154,13 @@ final class SessionRun {
         guard !host.phase.isSavingRecording else { throw RecorderError.stillSaving }
         let settings = host.prepareTake()
         recorder.configure(settings)
-        try recorder.start(in: folder)
+        do {
+            try recorder.start(in: folder)
+        } catch {
+            host.takeDidNotStart()
+            throw error
+        }
+        takeFolder = folder
         host.takeIsRolling(wantsMeetingAudio: settings.recordsMeetingAudio)
         host.apply(.takeBegan)
         takeStartedAt = Date()
@@ -181,9 +208,11 @@ final class SessionRun {
         host.apply(.takeFinishing)
         host.stopMeetingAudio()
         host.stopLayerEvents()
+        let folder = takeFolder
         let url = await recorder?.stop()
         host.apply(.takeSaved)
         takeStartedAt = nil
+        defer { if let folder { host.takeClosed(in: folder) } }
         guard let url else {
             host.log(style == .meetingButton ? "Recording stopped."
                                              : "Recording stopped, but no picture was written \u{2014} nothing was saved.")
@@ -195,11 +224,13 @@ final class SessionRun {
         switch style {
         case .meetingButton:
             host.recordingFinished(path: path)
-            host.notify(title: "Recording saved",
-                        body: host.savedBody(SessionRunRules.savedBody(fileName: url.lastPathComponent, marks: marks)))
+            host.notifySaved(title: "Recording saved",
+                        body: host.savedBody(SessionRunRules.savedBody(fileName: url.lastPathComponent, marks: marks,
+                                                                        folder: SessionRunRules.folderWords(url))), file: url)
         case .recordTake:
-            host.notify(title: "Recording saved",
-                        body: host.savedBody(SessionRunRules.plainSavedBody(fileName: url.lastPathComponent)))
+            host.notifySaved(title: "Recording saved",
+                        body: host.savedBody(SessionRunRules.plainSavedBody(fileName: url.lastPathComponent,
+                                                                             folder: SessionRunRules.folderWords(url))), file: url)
         }
         return path
     }
@@ -215,6 +246,7 @@ final class SessionRun {
         host.stopMeetingAudio()
         host.stopLayerEvents()
         host.apply(.takeFinishingAtMeetingEnd)
+        let folder = takeFolder
         return Task { [weak self] in
             let url = await rec.stop()
             guard let self else { return url?.path }
@@ -224,13 +256,15 @@ final class SessionRun {
                 // ordinary way would strand them in pending-clips.json.
                 let marks = self.host.adoptPendingClips(recordedAt: url.path)
                 self.host.log(SessionRunRules.savedLine(path: url.path, marks: marks))
-                self.host.notify(title: "Recording saved",
-                                 body: self.host.savedBody(SessionRunRules.plainSavedBody(fileName: url.lastPathComponent)))
+                self.host.notifySaved(title: "Recording saved",
+                                 body: self.host.savedBody(SessionRunRules.plainSavedBody(fileName: url.lastPathComponent,
+                                                                             folder: SessionRunRules.folderWords(url))), file: url)
                 saved = url.path
             } else {
                 self.host.log("Recording stopped, but no picture was written \u{2014} nothing was saved.")
             }
             self.host.apply(.takeSaved)
+            if let folder { self.host.takeClosed(in: folder) }
             return saved
         }
     }
@@ -249,6 +283,7 @@ final class SessionRun {
         takeStartedAt = nil
         host.notify(title: "Recording stopped", body: message)
         closingHandedOver = false
+        let folder = takeFolder
         closing = Task { [weak self] in
             let url = await recorder.stop()
             guard let self else { return url?.path }
@@ -261,6 +296,7 @@ final class SessionRun {
             self.host.apply(.takeSaved)
             self.closing = nil
             if let saved, !self.closingHandedOver { self.host.recordingFinished(path: saved) }
+            if let folder { self.host.takeClosed(in: folder) }
             return saved
         }
     }

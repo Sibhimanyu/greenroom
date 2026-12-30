@@ -252,7 +252,7 @@ enum MenuBarModel {
         out.append(.separator)
         out.append(action(.showGreenroom, "Show Greenroom", "macwindow", key(.openGreenroom)))
         out.append(action(.settings, "Settings\u{2026}", "gearshape", settingsCombo))
-        out.append(action(.checkForUpdates, "Check for Updates\u{2026}", "arrow.triangle.2.circlepath"))
+        if AppIdentity.updatesEnabled { out.append(action(.checkForUpdates, "Check for Updates\u{2026}", "arrow.triangle.2.circlepath")) }
         out.append(action(.howItWorks, "How It Works & Privacy\u{2026}", "lock.shield"))
         out.append(.separator)
         out.append(action(.quit, "Quit Greenroom", "power"))

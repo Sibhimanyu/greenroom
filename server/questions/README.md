@@ -11,13 +11,13 @@ serves the JSON API AND the web pages (audience, presenter, co-host, chooser), a
   with `/ask/#<CODE>` or `/ask/?c=<CODE>`; the old links `GET /<CODE>` (and `/<CODE>/`) answer `302` to `/ask/#<CODE>`.
   Code: `appsail/static.js` (GET and HEAD, streams files from `appsail/public/`, ETag and `304`, `404.html` for unknown paths,
   `nosniff` and no-referrer headers) and pure `appsail/static-rules.js` (which file an address means, `301` for a folder without
-  its slash, traversal refused); tests in `test/static-rules.test.js`. Everything is sent with `Cache-Control: no-cache`.
+  its slash, traversal refused); tests in `test/static-rules.test.js`. Everything is sent with `Cache-Control: no-cache`, except as `static-rules.js` `extraHeaders` says (the rooms pages are `no-store`, their scripts and styles `no-cache` with a tag made from their words, their font a month).
 - `appsail/public/` is a copy, not in git: `scripts/appsail-site.sh` rsyncs `server/short-link/site/` into it. Run it before every deploy.
 - Cross-origin: the Mac app, and a page that asks the other app (production page, development code), call this API from another origin. The gateway answers CORS preflights without CORS headers, so
   the page sends POSTs as `text/plain;charset=UTF-8` with a JSON body and no custom headers; `appsail/body.js` reads the body as
   JSON whatever its type.
 - API base: `https://greenroom.catalystappsail.in/api/questions` (Production, used by the release app; Development is the same with `.development` before `.catalystappsail.in`, used by Debug builds). Production needs the three tables below and no env vars (only the platform's `X_ZOHO_CATALYST_LISTEN_PORT`); CORS is `*` (set in `app.js`; do not also turn on Catalyst Authorized Domains for this app, the header would be sent twice and browsers refuse it), nothing in the app names an environment.
-- Health: `/health`. Layout: `catalyst.json`, `appsail/{app.js, core.js, cohost.js, cohost-rules.js, rules.js, store.js, tables.js, bus.js, viewcache.js, body.js, static.js, static-rules.js, stage.js, stage-rules.js}`, `appsail/public/` (copy of the site, git-ignored), `functions/cleanup/` (the nightly Job function).
+- Health: `/health`. Layout: `catalyst.json`, `appsail/{app.js, core.js, cohost.js, cohost-rules.js, rules.js, store.js, tables.js, bus.js, viewcache.js, body.js, static.js, static-rules.js, stage.js, stage-rules.js, connected-page.js}`, `appsail/public/` (copy of the site, git-ignored), `functions/cleanup/` (the nightly Job function).
   Other Greenroom web features can live under other paths of the same app.
 
 ## Endpoints (JSON; host = header `X-Host-Key: <hostKey>`)
@@ -51,6 +51,7 @@ Visit filter (S12.8): every question list, count and vote uses only questions wi
 Tables (Development): `QSession` (code, team_code text: added for S9.14, create the column in the console; presenters and co-hosts use it, `getSessionByTeamCode`, host_key_hash, title, is_open, expires_at, opened_ms, everyone_sees boolean: added for S9.11, create the column in the console),
 `Question` (session_code, qbody, qname, votes, status, device_id, created_ms, reply text: added for S9.11),
 `QVote` (question_id, device_id, created_ms),
+Rooms (Greenroom Rooms) can take questions before anything records. Two more columns, both Var Char, both made in the console, no default: `QSession.anytime` ('on' or 'off', empty for every other session) and `Question.kept` ('no' for a question nothing has recorded, 'yes' once a take has had it, empty for every other). `POST .../open {anytime: true, questions}` answers `anytime: true` only when both are there; without them the service behaves as before. Questions that are `kept: 'no'` never reach the session history or a library, and are deleted with their votes when the room ends, by a 10-minute sweep of expired sessions, and by the nightly job.
 `QReaction` (code, bucket_ms bigint, take_s bigint (-1 = none), counts text JSON: one row per closed 10-second bucket of audience reactions). `QSession` also takes `reaction_set` (Long Text, JSON array of 5 emoji) and `reactions_on` (boolean); all optional, a missing one keeps the value in memory (stage-mode.md S9 "Audience reactions"). Created in the console/API, not by deploy.
 
 Crew tables (Development; `docs/specs/crew-catalyst-sync.md` K4): one row per VERSION of a note or message (an edit, delete, restore or reaction is another row with the same `rid` and a higher `seq`). All columns are text unless noted; create them in the console, then restart nothing (the server reads them on the next call):
@@ -269,7 +270,7 @@ npm test    # node --test, no dependencies
 
 ## Deploying
 
-**Environment variables and deploys:** for a linked app the CLI treats `appsail/app-config.json` as the only source of truth, so a deploy REPLACES variables set in the console. `scripts/appsail-deploy-dev.sh` therefore reads `scripts/appsail-dev.env` (gitignored; `NAME=value` lines: `ZOHO_CLIENT_ID`, `ZOHO_CLIENT_SECRET`, `WORKDRIVE_TOKEN_KEY`, optional `PUBLIC_ORIGIN`), merges them into `app-config.json` for the deploy only and restores the committed file afterwards; it refuses to deploy without that file. A production promote is a console step: set the same variables there.
+**Environment variables and deploys:** for a linked app the CLI treats `appsail/app-config.json` as the only source of truth, so a deploy REPLACES variables set in the console. `scripts/appsail-deploy-dev.sh` therefore reads `scripts/appsail-dev.env` (gitignored; `NAME=value` lines: `ZOHO_CLIENT_ID`, `ZOHO_CLIENT_SECRET`, `WORKDRIVE_TOKEN_KEY`, optional `PUBLIC_ORIGIN`), merges them into `app-config.json` for the deploy only and restores the committed file afterwards; it refuses to deploy without that file. `scripts/appsail-env-check.sh` lists the variable names the file lacks. While the tree has `appsail/guests.js`, it also refuses on any branch but `main` (the rooms branch borrows Development with `scripts/rooms-dev-swap.sh`, which keeps the way back). A production promote is a console step: set the same variables there.
 
 `scripts/appsail-deploy-dev.sh` copies the site into `appsail/public/`, runs `npm test`, then `catalyst deploy --only appsail:greenroom -ni`
 from `server/questions`. The CLI deploys to the Development environment only; production is a step in the Catalyst console.

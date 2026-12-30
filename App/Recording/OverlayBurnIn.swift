@@ -18,18 +18,25 @@ struct OverlayBurnIn: Equatable {
     let edits: TimelineEdits
     /// The take's chat pictures (R149.8); nil: every picture is a file row.
     var pictures: URL? = nil
+    /// Greenroom Rooms: the take\u{2019}s reactions, rising.
+    var floats = RoomFloats()
 
     static func forTake(_ recording: URL) -> OverlayBurnIn? {
-        make(timeline: TakeFolder.layout(of: recording), edits: TakeFolder.removals(of: recording), take: recording)
+        make(timeline: TakeFolder.layout(of: recording), edits: TakeFolder.removals(of: recording),
+             reactions: ReactionLogStore.load(for: recording), take: recording)
     }
 
-    /// Nil: the picture already has them (no marker), or there is nothing to draw.
-    static func make(timeline: ProgramLayoutTimeline?, edits: TimelineEdits, take: URL? = nil) -> OverlayBurnIn? {
-        guard let timeline, !timeline.overlaysBurnedIn,
-              // R133: chat and reactions are logged even when no scene showed them. R143: a chat panel shows with no message.
-              timeline.entries.contains(where: { $0.layout.map { !$0.settings.isOff } ?? false }),
-              timeline.entries.contains(where: { $0.chatShown != nil || $0.reaction != nil || $0.layout?.settings.chatPanel == true }) else { return nil }
-        return OverlayBurnIn(timeline: timeline, edits: edits, pictures: take.map(TakeFiles.chatFolder(for:)))
+    /// Nil: the picture already has them (no marker), or there is nothing to draw. `reactions`: the take\u{2019}s log.
+    static func make(timeline: ProgramLayoutTimeline?, edits: TimelineEdits, reactions: [ReactionLogEntry] = [],
+                     take: URL? = nil) -> OverlayBurnIn? {
+        guard let timeline, !timeline.overlaysBurnedIn else { return nil }
+        // R133: chat and reactions are logged even when no scene showed them. R143: a chat panel shows with no message.
+        let overlaid = timeline.entries.contains(where: { $0.layout.map { !$0.settings.isOff } ?? false })
+            && timeline.entries.contains(where: { $0.chatShown != nil || $0.reaction != nil || $0.layout?.settings.chatPanel == true })
+        let floats = RoomTakeReactions.floats(reactions, timeline: timeline, choice: edits.reactionsOn,
+                                              shown: edits.reactionsShown, hidden: edits.hidesReaction)
+        guard overlaid || !floats.risen.isEmpty else { return nil }
+        return OverlayBurnIn(timeline: timeline, edits: edits, pictures: take.map(TakeFiles.chatFolder(for:)), floats: floats)
     }
 
     /// A transparent picture of the overlays at `t`, `width` pixels wide (16:9), for the player to lay over the video; nil when
@@ -65,7 +72,7 @@ struct OverlayBurnIn: Equatable {
 
         init(_ burn: OverlayBurnIn, waits: Bool = true) {
             self.burn = burn
-            self.prepared = OverlayPlaybackRules.Prepared(burn.timeline)
+            self.prepared = OverlayPlaybackRules.Prepared(burn.timeline, floats: burn.floats)
             self.waits = waits
             guard let folder = burn.pictures else { return }
             let names = burn.timeline.pictureNames

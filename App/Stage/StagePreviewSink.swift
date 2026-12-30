@@ -34,7 +34,12 @@ final class StagePreviewSink: StageFrameSink {
     }
     private var live = false
     private let fixedRate: Double?
-    private let width: CGFloat
+    /// How wide the picture is made. Set from the main thread, read on the preview queue.
+    var width: CGFloat {
+        get { lock.lock(); defer { lock.unlock() }; return wide }
+        set { lock.lock(); wide = newValue; lock.unlock() }
+    }
+    private var wide: CGFloat
     private let queue = DispatchQueue(label: "greenroom.stage.preview", qos: .userInteractive)
     private let context = CIContext(options: [.cacheIntermediates: false])
     private let lock = NSLock()
@@ -44,14 +49,25 @@ final class StagePreviewSink: StageFrameSink {
     /// `framesPerSecond` nil: the rate follows `meetingLive`.
     init(framesPerSecond: Double? = nil, width: CGFloat = 960) {
         self.fixedRate = framesPerSecond
-        self.width = width
+        wide = width
+    }
+
+    /// The next frame would be taken: a picture made for this sink alone need not be made before. Any thread.
+    var isDue: Bool {
+        lock.lock(); defer { lock.unlock() }
+        return isDue(DispatchTime.now().uptimeNanoseconds)
+    }
+
+    /// Under `lock`.
+    private func isDue(_ now: UInt64) -> Bool {
+        let rate = fixedRate ?? PreviewRate.framesPerSecond(meetingLive: live)
+        return !busy && Double(now &- lastTaken) / 1e9 >= 1 / rate
     }
 
     func stageDidRender(_ frame: CVPixelBuffer, at time: CMTime) {
         let now = DispatchTime.now().uptimeNanoseconds
         lock.lock()
-        let rate = fixedRate ?? PreviewRate.framesPerSecond(meetingLive: live)
-        let due = !busy && Double(now &- lastTaken) / 1e9 >= 1 / rate
+        let due = isDue(now)
         if due { busy = true; lastTaken = now }
         lock.unlock()
         guard due else { return }
@@ -59,7 +75,7 @@ final class StagePreviewSink: StageFrameSink {
         queue.async { [self] in
             defer { lock.lock(); busy = false; lock.unlock() }
             let image = CIImage(cvPixelBuffer: frame)
-            let scale = width / image.extent.width
+            let scale = self.width / image.extent.width
             let small = image.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
             guard let cg = context.createCGImage(small, from: small.extent) else { return }
             let picture = NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
@@ -85,7 +101,7 @@ final class StagePreviewSink: StageFrameSink {
     }
 }
 
-final class StageFrameProbe: StageFrameSink {
+final class StageFrameProbe: StageClockSink {
     private let lock = NSLock()
     private var seen = false
     var hasFrame: Bool { lock.lock(); defer { lock.unlock() }; return seen }

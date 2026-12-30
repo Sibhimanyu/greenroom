@@ -54,7 +54,8 @@ final class TakeComposer: @unchecked Sendable, TakeFrameDrawing {
         self.wantsMask = wanted
         self.scenes = LayerSceneIndex(events: source.document.events)
         self.presence = MeetingPresence(events: source.plan.meeting ? source.document.events : [])
-        self.overlays = OverlayBurnIn.make(timeline: source.timeline, edits: source.removed, take: source.take)?.painter()
+        self.overlays = OverlayBurnIn.make(timeline: source.timeline, edits: source.removed,
+                                            reactions: ReactionLogStore.load(for: source.take), take: source.take)?.painter()
         if source.plan.meeting {
             let layouts = source.timeline.entries.filter { $0.layout != nil }.map(\.t)
             let edits = arrangement.edits.edits.flatMap { [$0.start, $0.end] }.filter { $0 < LayerEdit.untilTheEnd }
@@ -62,6 +63,15 @@ final class TakeComposer: @unchecked Sendable, TakeFrameDrawing {
             self.trackChanges = Set(layouts + edits + people).sorted()
         }
     }
+
+    /// The take's own copy of the picture it was made with; a take from before there was one uses today's. Draw queue.
+    private func lookPicture(_ key: String) -> CIImage? {
+        if let held = lookPictures[key] { return held }
+        let found = TakeLookCopy.image(key, in: LayerStore.folder(for: source.take)) ?? CameraBackgroundLibrary.image(for: key)
+        if let found { lookPictures[key] = found }
+        return found
+    }
+    private var lookPictures: [String: CIImage] = [:]
 
     // MARK: Decoding the layer frames
 
@@ -193,16 +203,14 @@ final class TakeComposer: @unchecked Sendable, TakeFrameDrawing {
             pictures[.share] = edits(Self.cut(image, to: span.rect), in: layout.boxes.first { $0.sources.contains("share") })
         }
         // The look, once, on the camera layer with its mask (R64.3).
-        var look: CIImage?
+        var finished: CameraPicture?
         if let raw = f.camera1 {
             let mode = TakeComposeRules.look(recorded: layout.look, override: arrangement.look,
                                              hasMask: source.plan.maskedCameras.contains(.camera1))
-            if mode != "Normal", let background = CameraBackground(rawValue: mode) {
-                let image = background == .image
-                    ? CameraBackgroundLibrary.image(for: arrangement.lookImage ?? layout.lookImage ?? "") : nil
-                look = CameraEffects.apply(Self.picture(raw), maskImage: f.mask1.map { CIImage(cvPixelBuffer: $0) },
-                                           mode: background, background: image)
-            }
+            let background = CameraBackground(rawValue: mode) ?? .normal
+            let image = background == .image ? lookPicture(arrangement.lookImage ?? layout.lookImage ?? "") : nil
+            finished = CameraPicture.finished(Self.picture(raw), maskImage: f.mask1.map { CIImage(cvPixelBuffer: $0) },
+                                              mode: background, background: image)
         }
         // Follow person: Camera 1 cropped to the person, in the shape of its box. The look was applied to the whole picture
         // first, so the crop is of the finished picture; the person mask is of the whole picture, so a Cutout falls back to
@@ -210,18 +218,25 @@ final class TakeComposer: @unchecked Sendable, TakeFrameDrawing {
         var personMask = f.mask1
         if let crop = edited.cameraCrops[.camera1], let raw = f.camera1,
            let box = layout.boxes.first(where: { LayerEditRules.layer(of: $0) == .camera1 }) {
-            let whole = look ?? Self.picture(raw)
-            look = FollowCropDrawing.apply(crop, to: whole, boxSize: CGSize(width: box.rect.width, height: box.rect.height),
-                                           circle: box.shape == LayerShape.circle.rawValue)
+            let whole = finished ?? CameraPicture.finished(Self.picture(raw), maskImage: nil, mode: .normal, background: nil)
+            finished = whole.changed {
+                FollowCropDrawing.apply(crop, to: $0, boxSize: CGSize(width: box.rect.width, height: box.rect.height),
+                                        circle: box.shape == LayerShape.circle.rawValue)
+            }
             personMask = nil
         }
-        let layers = StageLayerFrame(time: .zero, screen: screen, screenSeq: 0, marks: nil, camera: f.camera1, cameraPTS: nil,
-                                     mask: nil, scene: Self.neutralScene, cameraLook: look, personMask: personMask,
+        let layers = StageLayerFrame(time: .zero, screen: screen, screenSeq: 0, marks: nil, camera: f.camera1.map(CameraRaw.init), cameraPTS: nil,
+                                     mask: nil, scene: Self.neutralScene, picture: finished, personMask: personMask,
                                      camera2: f.camera2, camera2Mask: f.mask2)
         var names: [UInt32: String] = [:]
+        if let second = layout.secondName { names[RoomSecondTile.id] = second }
         for track in source.plan.people { if let id = track.id { names[id] = track.name } }
         for id in presence.namedPeople { names[id] = presence.name(of: id, at: t + LayerSceneIndex.frameSlack) }
-        let inputs = ShotDrawing.Inputs(sources: DirectorSources(), pictures: pictures, camera2: f.camera2,
+        // A room's take: its camera-off tiles and its look, as recorded.
+        var recorded = DirectorSources()
+        recorded.faces = layout.faceTiles
+        recorded.look = layout.lookTaken
+        let inputs = ShotDrawing.Inputs(sources: recorded, pictures: pictures, camera2: f.camera2,
                                         arrangement: layout.cameraArrangement.flatMap(CameraArrangement.init(rawValue:)),
                                         layers: layers,
                                         // Every shape is a box's own (`LayerEditRules`): where a camera sits changes nothing.
@@ -241,12 +256,18 @@ final class TakeComposer: @unchecked Sendable, TakeFrameDrawing {
             guard let index = Int(box.id.dropFirst()) else { return nil }
             let sources = layout.boxes[index].sources.compactMap(ShotBoxRules.source).filter { source in
                 switch source {
-                case .ownerCamera, .camera1: return camera
+                case .ownerCamera, .camera1: return camera || layout.faces?["\(SpeakerDwell.owner)"] != nil
                 case .ownerScreen: return screen
                 case .person, .share, .camera2, .stage: return true
                 }
             }
-            return sources.isEmpty ? nil : ShotDesignRules.resolved(box.clamped, showing: sources)
+            let more = layout.boxes[index].more ?? 0
+            let picture = layout.boxes[index].picture
+            guard !sources.isEmpty || more > 0 || picture != nil else { return nil }
+            var resolved = ShotDesignRules.resolved(box.clamped, showing: sources)
+            resolved.more = more
+            resolved.picture = picture
+            return resolved
         }
         // R148.10: boxes a person hid are gone, not replaced by the program's "Me" for an empty shot.
         if !fallback { return ResolvedShot(background: design.background, boxes: boxes, fellBackToStage: false) }
@@ -265,7 +286,8 @@ final class TakeComposer: @unchecked Sendable, TakeFrameDrawing {
                                              w: b.rect.width / size.width, h: b.rect.height / size.height),
                               radius: b.radius, border: b.border, fit: ShotFit(rawValue: b.fit), nameChip: b.nameChip)
             // R71: whatever the take recorded, it is redrawn in the one standard look; then the shape a person chose.
-            box = ShotStandard.normalized(box)
+            // A room's tiles keep the places, corners and names it gave them.
+            if layout.roomLook == nil { box = ShotStandard.normalized(box) }
             if let shape = b.shape.flatMap(LayerShape.init(rawValue:)) {
                 box.layerShape = shape
                 switch shape {

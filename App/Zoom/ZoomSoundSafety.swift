@@ -182,6 +182,7 @@ final class OwnSoundMicCore {
 
     var phase: SoundTapLifecycle.Phase { lock.lock(); defer { lock.unlock() }; return lifecycle.phase }
     var ringCount: Int { lock.lock(); defer { lock.unlock() }; return ring.count }
+    var isSending: Bool { lock.lock(); defer { lock.unlock() }; return sending }
 
     // The shared sound arrives from the router's queue.
     func push(_ samples: [Float]) { lock.lock(); ring.push(samples); lock.unlock() }
@@ -222,9 +223,14 @@ final class OwnSoundMicCore {
     func isCurrent(_ g: Int) -> Bool { lock.lock(); defer { lock.unlock() }; return lifecycle.isCurrent(g) }
 
     /// Anything in flight is stale; what waited is let go; nobody is told (the caller that stops knows).
-    func stop() {
+    /// The reading died: it is not kept (`isReading` turns false), and what the SDK asked of us stands.
+    func readerLost() { stop(keepSending: true) }
+
+    /// `keepSending`: only our reading is replaced; the SDK still has our microphone and will not ask for it again.
+    func stop(keepSending: Bool = false) {
         lock.lock()
-        lifecycle.stop(); ring.clear(); sending = false; waiters = []
+        lifecycle.stop(); ring.clear(); waiters = []
+        if !keepSending { sending = false }
         lock.unlock()
     }
 }

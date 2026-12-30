@@ -23,7 +23,7 @@ final class MenuBarModelTests: XCTestCase {
         XCTAssertEqual(items.first?.title, "Greenroom \u{00B7} Ready")
         XCTAssertFalse(items.first!.attention)
         XCTAssertEqual(actions(items), [.newMeeting, .joinMeeting, .record, .stage, .sessions, .showGreenroom,
-                                        .settings, .checkForUpdates, .howItWorks, .quit])
+                                        .settings, .howItWorks, .quit])
         XCTAssertTrue(items.contains { $0.kind == .layoutMenu && $0.title == "Workspace: Off" })
     }
 
@@ -211,7 +211,8 @@ final class MenuBarModelTests: XCTestCase {
     func testEveryExistingActionReachableWhereItApplies() {
         let idle = actions(build())
         let liveRec = actions(build(live { $0.recording = .recording; $0.canDraw = true }))
-        for a: MenuBarAction in [.showGreenroom, .checkForUpdates, .howItWorks, .quit] { XCTAssertTrue(idle.contains(a)) }
+        for a: MenuBarAction in [.showGreenroom, .howItWorks, .quit] { XCTAssertTrue(idle.contains(a)) }
+        XCTAssertFalse(idle.contains(.checkForUpdates), "updates are off in this app (AppIdentity)")
         for a: MenuBarAction in [.endSession, .toggleRecording, .togglePause, .toggleNotes, .snapBack,
                                  .toggleSpeakerTile, .toggleDrawing, .showGreenroom, .quit] {
             XCTAssertTrue(liveRec.contains(a))

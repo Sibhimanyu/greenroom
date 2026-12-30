@@ -318,3 +318,120 @@ final class OverlayRulesTests: XCTestCase {
 private extension Double {
     func rounded(toPlaces n: Int) -> Double { let m = pow(10.0, Double(n)); return (self * m).rounded() / m }
 }
+
+/// Day 28: a room\u{2019}s reactions on the audience screen and the recording.
+final class RoomFloatRulesTests: XCTestCase {
+    func testATapFromOutsideATakeIsNeverInIt() {
+        XCTAssertFalse(RoomFloatRules.inTake(came: 9, began: nil, paused: false), "nothing records")
+        XCTAssertFalse(RoomFloatRules.inTake(came: 9.9, began: 10, paused: false), "just before Record")
+        XCTAssertFalse(RoomFloatRules.inTake(came: 12, began: 10, paused: true), "in a pause")
+        XCTAssertTrue(RoomFloatRules.inTake(came: 12, began: 10, paused: false))
+        var floats = RoomFloats()
+        floats.add(id: "a", emoji: "👏", at: 9.9)
+        floats.add(id: "b", emoji: "👏", at: 10.4)
+        XCTAssertEqual(floats.since(10).map(\.id), ["b"], "one still rising from before is not drawn")
+        XCTAssertEqual(floats.risen.count, 2, "the screen keeps both")
+    }
+
+    func testThePreviewShowsAllWithNoTakeAndOnlyTheTakesInOne() {
+        var floats = RoomFloats()
+        floats.add(id: "a", emoji: "👏", at: 9.9)
+        floats.add(id: "b", emoji: "👏", at: 10.4)
+        XCTAssertEqual(floats.preview(began: nil, on: true).map(\.id), ["a", "b"], "no take, or stopped")
+        XCTAssertEqual(floats.preview(began: nil, on: false), [], "the switch off")
+        XCTAssertEqual(floats.preview(began: 10, on: true).map(\.id), ["b"], "Record clears what was up")
+        XCTAssertEqual(floats.preview(began: 11, on: true), [])
+    }
+
+    private let canvas = CGSize(width: 1920, height: 1080)
+    private var whole: CGRect { CGRect(origin: .zero, size: canvas) }
+
+    private func made(_ count: Int, at: Double = 0) -> RoomFloats {
+        var floats = RoomFloats()
+        for i in 0..<count { floats.add(id: "r\(i)", emoji: "👏", at: at) }
+        return floats
+    }
+
+    func testOneStartsEveryFifthOfASecondAndTheRestAreDropped() {
+        let floats = made(40)
+        XCTAssertEqual(floats.risen.count, 11)   // now, and ten that wait up to two seconds
+        for (a, b) in zip(floats.risen, floats.risen.dropFirst()) { XCTAssertEqual(b.t - a.t, 0.2, accuracy: 0.0001) }
+    }
+
+    func testAFloodHasAboutFourteenUp() {
+        var floats = RoomFloats()
+        for i in 0..<2000 { floats.add(id: "r\(i)", emoji: "👏", at: Double(i) / 200) }
+        XCTAssertEqual(RoomFloatRules.shown(floats.risen, at: 8, canvas: canvas, parts: .init()).count, 14)
+    }
+
+    func testPlacesComeFromTheIdAndStandApart() {
+        let a = made(11), b = made(11)
+        XCTAssertEqual(a, b)
+        for (x, y) in zip(a.risen, a.risen.dropFirst()) {
+            XCTAssertGreaterThanOrEqual(abs(x.u - y.u), RoomFloatRules.distance - 0.0001)
+        }
+        XCTAssertTrue(a.risen.allSatisfy { RoomFloatRules.places.contains($0.u) })
+        XCTAssertGreaterThan(Set(a.risen.map { Int($0.u * 10) }).count, 4)
+    }
+
+    func testItRisesFromTheBottomFadesAndGoes() throws {
+        let floats = made(1)
+        func at(_ t: Double) -> RoomFloatRules.Drawn? {
+            RoomFloatRules.shown(floats.risen, at: t, canvas: canvas, parts: .init()).first
+        }
+        let start = try XCTUnwrap(at(0.001)), middle = try XCTUnwrap(at(1)), late = try XCTUnwrap(at(2.7))
+        XCTAssertGreaterThan(start.centre.y + start.size / 2, 1040)
+        XCTAssertLessThan(start.opacity, 0.05)
+        XCTAssertEqual(try XCTUnwrap(at(0.5)).opacity, 0.9, accuracy: 0.001)
+        XCTAssertLessThan(late.opacity, 0.1)
+        XCTAssertLessThan(late.centre.y, middle.centre.y)
+        XCTAssertEqual(start.centre.y - late.centre.y, 0.45 * 1080, accuracy: 10)
+        XCTAssertNil(at(2.81))
+        XCTAssertTrue((0.058 * 0.85 * 1080...0.058 * 1.15 * 1080).contains(Double(start.size)))
+    }
+
+    private func assertClear(_ parts: RoomFloatParts, of taken: [CGRect], file: StaticString = #filePath, line: UInt = #line) {
+        var floats = RoomFloats()
+        for i in 0..<300 { floats.add(id: "x\(i)", emoji: "👏", at: Double(i) / 5) }
+        var seen = 0
+        for step in 0..<600 {
+            for one in RoomFloatRules.shown(floats.risen, at: Double(step) / 10, canvas: canvas, parts: parts) {
+                seen += 1
+                let box = CGRect(x: one.centre.x - one.size / 2, y: one.centre.y - one.size / 2, width: one.size, height: one.size)
+                XCTAssertFalse(taken.contains { $0.intersects(box) }, "over \(box)", file: file, line: line)
+            }
+        }
+        XCTAssertGreaterThan(seen, 100, file: file, line: line)
+    }
+
+    func testNeverOverYourCameraOrTheChat() {
+        let camera = CGRect(x: 1400, y: 700, width: 480, height: 320)
+        assertClear(.init(content: [whole], cameras: [camera]), of: [camera])
+        let share = CGRect(x: 24, y: 24, width: 1400, height: 1032), chat = CGRect(x: 1444, y: 24, width: 452, height: 1032)
+        assertClear(.init(content: [share], words: [chat]), of: [chat])
+        XCTAssertLessThanOrEqual(RoomFloatRules.lanes(canvas: canvas, parts: .init(content: [share], words: [chat])).free
+            .map(\.upperBound).max() ?? 9999, share.maxX)
+    }
+
+    func testOnlyCamerasUsesGapsElseTheSides() {
+        let two = [CGRect(x: 0, y: 270, width: 800, height: 540), CGRect(x: 1120, y: 270, width: 800, height: 540)]
+        assertClear(.init(cameras: two), of: two)
+        for parts in [RoomFloatParts(cameras: [whole]), RoomFloatParts(cameras: grid())] {
+            let lanes = RoomFloatRules.lanes(canvas: canvas, parts: parts)
+            XCTAssertEqual(lanes.free.count, 2)
+            XCTAssertTrue(lanes.free.allSatisfy { $0.upperBound <= 0.12 * 1920 + 20 || $0.lowerBound >= 0.88 * 1920 - 20 })
+        }
+    }
+
+    private func grid() -> [CGRect] {
+        (0..<9).map { CGRect(x: 12 + CGFloat($0 % 3) * 636, y: 12 + CGFloat($0 / 3) * 356, width: 624, height: 344) }
+    }
+
+    func testReduceMotionOnlyFades() {
+        let floats = made(1)
+        let a = RoomFloatRules.shown(floats.risen, at: 0.3, canvas: canvas, parts: .init(), still: true)
+        let b = RoomFloatRules.shown(floats.risen, at: 2, canvas: canvas, parts: .init(), still: true)
+        XCTAssertEqual(a.first?.centre, b.first?.centre)
+        XCTAssertNotEqual(a.first?.opacity, b.first?.opacity)
+    }
+}

@@ -257,6 +257,17 @@ final class QuestionsRulesTests: XCTestCase {
         XCTAssertEqual(create["teamCode"] as? Bool, true, "the service gives two codes only with this flag")
         XCTAssertEqual(create["title"] as? String, "Talk")
         XCTAssertEqual(QuestionsRules.addBody(text: "Hi", deviceId: id), ["text": "Hi", "name": "", "deviceId": id])
+        XCTAssertEqual(QuestionsRules.addBody(text: "Hi", deviceId: id, name: "Mira"), ["text": "Hi", "name": "Mira", "deviceId": id])
+        XCTAssertEqual(QuestionsRules.askerName("  Mira\n K  "), "Mira K")
+        XCTAssertEqual(QuestionsRules.askerName(String(repeating: "a", count: 60)).count, 40)
+        XCTAssertEqual(QuestionsRules.askerName(String(repeating: "\u{1F600}", count: 30)).utf16.count, 40, "whole characters, as the service counts")
+        for recording in [false, true] {
+            XCTAssertEqual(QuestionsRules.takesChatQuestion(sessionStarted: true, takesAnytime: false, asking: true, recording: recording), recording)
+            XCTAssertTrue(QuestionsRules.takesChatQuestion(sessionStarted: true, takesAnytime: true, asking: true, recording: recording), "before Record too")
+            XCTAssertFalse(QuestionsRules.takesChatQuestion(sessionStarted: false, takesAnytime: true, asking: true, recording: recording))
+        }
+        XCTAssertFalse(QuestionsRules.takesChatQuestion(sessionStarted: true, takesAnytime: true, asking: false, recording: false), "Questions off")
+        XCTAssertFalse(QuestionsRules.takesChatQuestion(sessionStarted: true, takesAnytime: false, asking: false, recording: true), "Questions off in a take")
         XCTAssertEqual(QuestionsRules.decodeCreatedId(Data(#"{"id":"123456"}"#.utf8)), "123456")
         XCTAssertNil(QuestionsRules.decodeCreatedId(Data("{}".utf8)))
         XCTAssertNil(QuestionsRules.addOutcome(status: 201))

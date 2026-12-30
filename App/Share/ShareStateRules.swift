@@ -52,9 +52,19 @@ struct ShareRecord: Codable, Equatable, Identifiable {
     /// The Greenroom account this upload belongs to (AM2). Nil: from before stamps.
     var ownerID: String?
     var ownerEmail: String?
+    /// Greenroom Rooms: "Upload again" after the video was deleted in WorkDrive. The upload goes into a folder of its
+    /// own, not the old one; cleared when it is done. Nil everywhere else.
+    var newCopy: Bool?
 }
 
 extension ShareRecord {
+    /// Everything this Mac believed about the cloud copy goes; the session and the people on it stay.
+    mutating func forgetCopy() {
+        remoteFolderID = nil; remoteFolders = [:]; uploaded = []; remoteFileIDs = [:]
+        lastUpdated = nil; created = ""; lastProblem = nil; stopped = false
+        jobOpen = true; newCopy = true
+    }
+
     /// The people side of `latest` (the record on disk) over this job's copy: a removal or a role change made while the upload ran stands.
     mutating func takePeople(from latest: ShareRecord) {
         recipients = latest.recipients; role = latest.role; personRoles = latest.personRoles; personScopes = latest.personScopes
@@ -63,6 +73,16 @@ extension ShareRecord {
 }
 
 enum ShareStatusRules {
+    /// The record of a session folder that was moved or renamed, under its new path. Nil when there is none at `old`,
+    /// or `new` has one of its own.
+    static func moved(_ records: [ShareRecord], from old: String, to new: String) -> [ShareRecord]? {
+        guard let i = records.firstIndex(where: { $0.folderPath == old }),
+              !records.contains(where: { $0.folderPath == new }) else { return nil }
+        var list = records
+        list[i].folderPath = new
+        return list
+    }
+
     /// "Shared with 2 people · Updated 3 min ago".
     static func line(_ record: ShareRecord, now: Date) -> String {
         var parts = ["Shared with \(ShareAgoRules.people(record.recipients.count))"]

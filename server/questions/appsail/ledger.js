@@ -208,6 +208,19 @@ function makeLedger({ clock = Date.now, onEvent = () => {}, onState = () => {}, 
     if (s) for (const [k, x] of s.states) out[k] = { value: x.value, at: x.updated };
     return out;
   }
+  // Forgets this session's private messages written up to `until`, in memory and in the store, after any write under way.
+  function dropMessages(key, store, until) {
+    return serial(key, async () => {
+      const s = sess(key);
+      for (const [eid, e] of s.byEid) {
+        if (e.kind !== 'message' || e.at > until) continue;
+        s.byEid.delete(eid); s.dups.delete(eid);
+        s.counts.set('message', Math.max(0, (s.counts.get('message') || 0) - 1));
+        for (const [k, c] of s.cids) if (c.eid === eid) s.cids.delete(k);
+      }
+      return store && typeof store.deleteSessionMessages === 'function' ? store.deleteSessionMessages(key, until) : 0;
+    });
+  }
   const flush = (key) => { const s = sessions.get(key); return s ? s.persist : Promise.resolve(); };
   const flushAll = () => Promise.all([...sessions.keys()].map(flush));   // the drain: every session's unsaved live states
   const forget = (key) => { sessions.delete(key); };
@@ -239,7 +252,7 @@ function makeLedger({ clock = Date.now, onEvent = () => {}, onState = () => {}, 
   const setMax = (n) => { max = n > 0 ? n : MAX_SESSIONS; if (sessions.size > max) trim(); };
   const isLoaded = (key) => { const s = sessions.get(key); return !!s && s.loaded; };
 
-  return { load, refresh, ingest, serial, commit, append, duplicate, latest, count, since, last, all, recEvents, setState, getState, states, flush, flushAll, forget, isLoaded, evict, sweepIdle, setMax, setPinned: (fn) => { pinned = typeof fn === 'function' ? fn : () => false; }, size: () => sessions.size, keys: () => [...sessions.keys()], OVERLAP };
+  return { load, refresh, ingest, serial, commit, append, duplicate, latest, count, since, last, all, recEvents, setState, getState, states, dropMessages, flush, flushAll, forget, isLoaded, evict, sweepIdle, setMax, setPinned: (fn) => { pinned = typeof fn === 'function' ? fn : () => false; }, size: () => sessions.size, keys: () => [...sessions.keys()], OVERLAP };
 }
 
 module.exports = { MAX_SESSIONS, SOFT_SESSIONS, IDLE_MS, makeLedger, OVERLAP };

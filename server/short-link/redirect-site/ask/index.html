@@ -35,8 +35,8 @@ function slateTarget(pathname, search, hash) {
   return ORIGIN + p + s + h;
 }
 var to = slateTarget(location.pathname, location.search, location.hash);
-document.getElementById("to").href = to;
-location.replace(to);
+function go(u) { document.getElementById("to").href = u; location.replace(u); }
+go(to);
 </script>
 </body>
 </html>

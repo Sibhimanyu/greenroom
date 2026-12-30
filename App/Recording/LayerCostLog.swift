@@ -14,7 +14,7 @@ import Foundation
 import os
 
 enum LayerCostLog {
-    private static let logger = Logger(subsystem: "com.sibhimanyu.greenroom", category: "layers-cost")
+    private static let logger = Logger(subsystem: AppIdentity.bundleID, category: "layers-cost")
     private static let lock = NSLock()
     private static var ticks: [Double] = []
     private static var active = false

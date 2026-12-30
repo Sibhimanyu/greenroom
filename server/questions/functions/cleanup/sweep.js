@@ -9,6 +9,36 @@ async function deleteAll(del, table, ids) {
   for (const part of R.chunk(ids)) await del(table, part);
 }
 
+// The questions of rooms' ended sessions that nothing recorded (kept = 'no'), with their votes: left behind only when the service
+// could not delete them itself. A column not made yet means there are none.
+async function sweepUnkept({ run, del, now, remainingMs }, done) {
+  for (let from = 0; R.shouldContinue(remainingMs()); from += R.BATCH) {
+    let sessions;
+    try { sessions = rowsOf(await run(R.endedSessionsQuery(now, R.BATCH, from)), 'QSession'); } catch (e) { if (R.isMissingTable(e)) return; throw e; }
+    for (const s of sessions) {
+      if (!s.anytime || !R.isCode(String(s.code))) continue;
+      const ids = [];
+      for (let at = 0; ; at += R.BATCH) {
+        let rows;
+        try { rows = rowsOf(await run(R.keptFlagQuery(String(s.code), R.BATCH, at)), 'Question'); } catch (e) { if (R.isMissingTable(e)) return; throw e; }
+        ids.push(...rows.filter((q) => q.kept === 'no').map((q) => String(q.ROWID)));
+        if (rows.length < R.BATCH) break;
+      }
+      if (!ids.length) continue;
+      for (const part of R.chunk(ids)) {
+        for (;;) {
+          const votes = rowsOf(await run(R.votesQuery(part)), 'QVote').map((v) => String(v.ROWID));
+          if (!votes.length) break;
+          await deleteAll(del, 'QVote', votes); done.votes += votes.length;
+        }
+      }
+      await deleteAll(del, 'Question', ids);
+      done.unkept = (done.unkept || 0) + ids.length;
+    }
+    if (sessions.length < R.BATCH) return;
+  }
+}
+
 // Returns { sessions, questions, votes, crewNotes, crewMessages, reactions, stopped }. `stopped` is true when time ran short (the rest is for the next run).
 // Sessions saved in a library are skipped (their rows stay, and the next page of the query starts after them).
 async function sweep({ run, del, now, remainingMs = () => Infinity }) {
@@ -23,6 +53,7 @@ async function sweep({ run, del, now, remainingMs = () => Infinity }) {
   };
   let offset = 0;
   const done = { sessions: 0, questions: 0, votes: 0, crewNotes: 0, crewMessages: 0, reactions: 0, stopped: false };
+  await sweepUnkept({ run, del, now, remainingMs }, done);
   for (;;) {
     if (!R.shouldContinue(remainingMs())) { done.stopped = true; return done; }
     const sessions = rowsOf(await run(R.expiredSessionsQuery(now, R.BATCH, offset)), 'QSession').filter((s) => R.isCode(String(s.code)));

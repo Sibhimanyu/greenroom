@@ -8,6 +8,7 @@ function makeFakeSegment({ clock = Date.now } = {}) {
     async _gate() { seg.calls += 1; if (seg.hang) return new Promise(() => {}); if (seg.delayMs) await new Promise((r) => setTimeout(r, seg.delayMs)); if (seg.failing) throw new Error('boom'); },
     async put(key, value, expiry) {
       await seg._gate();
+      if (String(key).length > 50) throw Object.assign(new Error('Length of the cache key reached its max length'), { code: 'LIMIT_REACHED' });   // as the real one does
       seg.puts.push({ key, expiry });
       m.set(key, { v: value, exp: clock() + (expiry || 48) * 3600000 });
       return { cache_name: key };

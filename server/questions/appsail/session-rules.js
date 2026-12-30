@@ -196,24 +196,32 @@ const ROLES_IN_WORDS = {
 const whenText = ML.whenText;
 const DOWNLOAD_URL = 'https://sibhimanyu.github.io/greenroom/index.html';   // the site's Download buttons (docs/index.html; docs/download-link.js keeps them on the newest DMG)
 
-function mailFor({ ownerName, title, plannedAt, role, link, tz }) {
+// `room` (Greenroom Rooms sends it): a room's words, never crew or session. The two roles are Moderator and Operator (day-23-roles.md).
+const ROOM_ROLES = {
+  operator: { name: 'Operator', says: 'You help the host run the room: record, the audience screen and questions.' },
+  moderator: { name: 'Moderator', says: 'You look after the questions and feedback while the host runs the room.' },
+};
+
+function mailFor({ ownerName, title, plannedAt, role, link, tz, room }) {
   const owner = ML.oneLine(ownerName, 80) || 'Someone';
   const name = ML.oneLine(title, 120) || 'a session';
-  const w = ROLES_IN_WORDS[role] || ROLES_IN_WORDS.moderator;
   const presenter = role === 'presenter';
-  const heading = owner + (presenter ? ' invited you to present in a session' : ' invited you to run a session');
+  const inRoom = room === true && !presenter;
+  const w = (inRoom ? ROOM_ROLES[role] || ROOM_ROLES.moderator : ROLES_IN_WORDS[role]) || ROLES_IN_WORDS.moderator;
+  const heading = owner + (inRoom ? ' asked you to help in a room' : presenter ? ' invited you to present in a session' : ' invited you to run a session');
   const m = ML.layout({
     origin: ML.originOf(link),
     preheader: name + '. ' + w.name + '. Sign in with this email address and you go straight in.',
     heading,
-    intro: 'Open the link when the session is live and sign in with this email address. You will go straight in, with no code to type.',
+    intro: 'Open the link when the ' + (inRoom ? 'room is open' : 'session is live') + ' and sign in with this email address. You will go straight in, with no code to type.',
     title: name,
+    ...(inRoom ? { titleLabel: 'Room' } : {}),
     details: [['When', whenText(plannedAt, tz)], ['Your role', w.name, w.says]],
-    note: 'The link works for you only, once the host has started the session.',
+    note: 'The link works for you only, once the host has ' + (inRoom ? 'opened the room.' : 'started the session.'),
     button: { text: 'Open your invite', link },
     footer: 'Sent by Greenroom on behalf of ' + owner + '. If you were not expecting this, you can ignore it.',
   });
-  return { subject: owner + (presenter ? ' invited you to present in ' : ' invited you to run ') + name, text: m.text, html: m.html };
+  return { subject: owner + (inRoom ? ' asked you to help with ' : presenter ? ' invited you to present in ' : ' invited you to run ') + name, text: m.text, html: m.html };
 }
 
 // I35: what the host is told. Plain words, an Open link to the Planned page, and a way in for someone with no Mac app yet.

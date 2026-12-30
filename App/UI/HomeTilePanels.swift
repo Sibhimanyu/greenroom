@@ -147,7 +147,7 @@ struct HomeSavedInSection: View {
         HomeTileSection(title: "Saved in") {
             HStack(spacing: 8) {
                 Image(systemName: "folder").font(.system(size: 13)).foregroundStyle(.secondary)
-                Text("Documents/Greenroom").font(.system(size: 12)).lineLimit(1)
+                Text("Documents/\(AppIdentity.recordingsFolderName)").font(.system(size: 12)).lineLimit(1)
                 Spacer(minLength: 8)
                 Button("Show in Finder", action: show)
                     .buttonStyle(.plain)

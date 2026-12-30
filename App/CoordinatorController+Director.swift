@@ -35,6 +35,7 @@ extension CoordinatorController {
         wireChannelEvents()
         wireOverlays(to: made)
         stage.onSharedWindowClosed = { [weak self] in self?.sharedWindowClosed() }
+        stage.onScreenStoppedByUser = { [weak self] in MainActor.assumeIsolated { self?.screenStoppedBySystem() == true } }
         // R65.2: every setting goes in, then the program starts: the director decides the first shot (R24.1, R36.3, R38.3)
         // and the first configuration is a hard cut onto it (R62.3).
         readRoom()
@@ -51,7 +52,11 @@ extension CoordinatorController {
                 MainActor.assumeIsolated {
                     guard let self, let program = self.program else { return }
                     let me = self.zoomChatClient.myUserID
-                    program.noteActiveSpeakers(ids.map { $0 == me ? SpeakerDwell.owner : $0 })
+                    let empty = program.noteActiveSpeakers(ids.map { $0 == me ? SpeakerDwell.owner : $0 })
+                    if empty, RoomsSurface.isOn, self.roomIsOpen {
+                        let lists = program.talkingLists
+                        self.log("Talking: an empty list arrived (\(lists.empty) empty of \(lists.all)).")
+                    }
                 }
             }
         }
@@ -67,6 +72,7 @@ extension CoordinatorController {
         RoomScreen.setProgram(nil)
         program?.stop()
         program = nil
+        PresentationFeed.shared.setRoomOwnsCards(roomIsOpen)   // the feed outlives a room
         syncProgramPreview()
         programInputs = ProgramInputs()
         roomReading = RoomReading()
@@ -103,7 +109,8 @@ extension CoordinatorController {
     /// R115.1: THE answer to "does the recording start by itself with the meeting". The notch's Recording step, the start
     /// plan and Home's tile and panel read it, whatever the Scenes switch says.
     var recordingStartsWithMeeting: Bool {
-        RecordingStartRules.startsWithMeeting(autoRecord: autoRecordOnStart, session: sessionMode)
+        // A room records when its own switch says so.
+        !roomIsOpen && RecordingStartRules.startsWithMeeting(autoRecord: autoRecordOnStart, session: sessionMode)
     }
 
     /// R115.3: THE answer to "where is the recording up to": every surface words it from this one value.
@@ -126,6 +133,7 @@ extension CoordinatorController {
     /// switcher's automatic parts); without it the last reading of Zoom is reused, so a setting change shows at once.
     func syncProgramInputs(tick: Bool = false) {
         guard program != nil else { applyProgramConfiguration(); return }
+        syncRoomCards()
         if tick { readRoom() }
         let inputs = makeProgramInputs()
         let changed = inputs != programInputs
@@ -217,9 +225,12 @@ extension CoordinatorController {
         facts.mode = sessionMode
         facts.ownScreenChosen = ownShareStatus.screenIsChosen
         facts.ownerCameraOn = !cameraIsOff
+        facts.faces = roomIsOpen ? roomFaces : nil
         facts.overlaySettings = overlaySettings
         facts.recentSpeakers = program?.recentSpeakerIDs ?? []
         facts.hidden = everyoneHidden
+        facts.directGuests = oneLinkMembers
+        facts.directShare = oneLinkShare
         facts.corner = choices.corner
         facts.widthFraction = choices.widthFraction
         facts.sharePictureArrived = program?.sharePictureArrived ?? false
@@ -231,9 +242,12 @@ extension CoordinatorController {
         inputs.library = shotLibrary
         inputs.arrangement = recordArrangement
         inputs.combo = recordCombo
-        inputs.stageLayout = sessionMode == .stage ? StageLayoutRules.design(stageLayoutShown) : nil
+        inputs.stageLayout = sessionMode == .stage ? StageLayoutRules.design(roomLayoutShown) : nil
         inputs.screenInMyVideo = screenInMyVideo
         inputs.room = RoomRules.make(roomReading, facts)
+        inputs.room.showsCameraOff = roomIsOpen && (roomIsCall || oneLinkGuestCount > 0)
+        // Direct guests with no call: the Stage's layout gives way to the people.
+        if inputs.stageLayout != nil, let people = oneLinkScene(screen: inputs.room.share != nil) { inputs.stageLayout = people }
         return inputs
     }
 
@@ -247,6 +261,7 @@ extension CoordinatorController {
     /// (`ChannelRules.plan`). The recorder always takes the program (`DirectorRules.recorderSource`), set when it is made.
     func applyMeetingFeed() {
         guard let stage else { return }
+        applyRoomFace(stage)
         // No camera-only picture (graphics refused) means no video, never the Stage in its place (R29.1). The sender holds one
         // switch that carries the plain camera, or the program with In my video (R69.4); swapping never touches the sender.
         let source = meetingVideoSource(for: stage)
@@ -285,7 +300,8 @@ extension CoordinatorController {
     /// Runs while the live shot, the open panel or the backup (not built yet) needs it.
     func syncDirectorFeed() {
         guard program != nil else { stopDirectorFeed(); refreshRecordPermission(); return }
-        let needed = DirectorRules.needsPeopleFeed(shot: shot, panelOpen: directorPanelOpen, backupOn: false)
+        let needed = RoomPeopleScreenDemand.wantsFeed
+            || DirectorRules.needsPeopleFeed(shot: shot, panelOpen: directorPanelOpen, backupOn: false)
         guard needed else { stopDirectorFeed(); refreshRecordPermission(); return }
         // R16.1, R16.3: as a participant the feed waits for the host; it starts when the rules allow.
         refreshRecordPermission()
@@ -325,10 +341,13 @@ extension CoordinatorController {
             directorFeedToken = feed.addListener(mine)
             peopleFeedPlanner = PeopleFeedPlanner()
         }
-        let plan = peopleFeedPlanner.plan(program.peopleDemand(next: director.state.switcher.next),
+        var plan = peopleFeedPlanner.plan(withoutDirectGuests(program.peopleDemand(next: director.state.switcher.next)),
                                           now: ProcessInfo.processInfo.systemUptime)
+        // The rooms people screen draws from the same feed: each person once, at the larger of the two sizes.
+        if RoomPeopleScreenDemand.isUp { plan = RoomPeopleScreenDemand.adding(to: plan, cameraOn: room.others.filter { $0.cameraOn && !GuestLinkRules.isDirect($0.id) }.map(\.id)) }
+        if !RoomPeopleScreenDemand.drawn.isEmpty { plan = RoomPeopleScreenDemand.addingFaces(to: plan, faces: RoomPeopleScreenDemand.drawn, cameraOn: Set(room.others.filter { $0.cameraOn && !GuestLinkRules.isDirect($0.id) }.map(\.id))) }
         feed.sync(plan: plan, shareSourceID: room.shareSourceID,
-                  cameraOn: Set(room.others.filter(\.cameraOn).map(\.id)),
+                  cameraOn: Set(room.others.filter { $0.cameraOn && !GuestLinkRules.isDirect($0.id) }.map(\.id)),
                   summary: PeopleFeedRules.summary(plan, windowUnits: windowVideoUnits, share: room.shareSourceID != nil))
     }
 

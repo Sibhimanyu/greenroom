@@ -18,6 +18,8 @@ final class SectionClipper {
 
     /// The take's own video: sessions name their files by date, the n-th non-clip video is take n.
     static func takeVideo(in folder: URL, takeNo: Int) -> URL? {
+        // Clips are cut from the recording, which may hold what a rooms edit removed.
+        if RoomShareEditedOnly.videos(in: folder) != nil || RoomShareEditedOnly.hold(in: folder) != nil { return nil }
         let fm = FileManager.default
         guard let files = try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.creationDateKey, .contentModificationDateKey],
                                                       options: [.skipsHiddenFiles]) else { return nil }

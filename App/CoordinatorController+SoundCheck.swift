@@ -142,7 +142,14 @@ extension CoordinatorController {
         let verdict = verdict ?? soundVerdict
         switch verdict {
         case .notAskedYet, .permissionOff, .notSendingSound:
-            openSetup(at: .microphone)
+            // Rooms never bring up the setup guide: macOS's own page for what is wrong.
+            if RoomsSurface.isOn {
+                Self.openSystemSettings(verdict == .notSendingSound
+                    ? "x-apple.systempreferences:com.apple.Sound-Settings.extension"
+                    : "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone")
+            } else {
+                openSetup(at: .microphone)
+            }
         case .noDevice, .failed, .silent, .ready:
             // Which input Greenroom's microphone follows is set in Settings; macOS's own input list is where a dead one shows.
             Self.openSystemSettings("x-apple.systempreferences:com.apple.Sound-Settings.extension")
@@ -251,6 +258,8 @@ extension CoordinatorController {
     /// when there is no recorder or the microphone is turned off in Settings (nothing to check).
     func startSoundProbe() -> Date? {
         guard let recorder, micDeviceUID != nil else { return nil }
+        // A room with the microphone refused says so on a line and records without it: there is nothing to check.
+        if roomIsOpen, AVCaptureDevice.authorizationStatus(for: .audio) != .authorized { return nil }
         recorder.microphoneUID = micDeviceUID
         recorder.setMicProbe(true)
         return Date()

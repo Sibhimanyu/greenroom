@@ -19,13 +19,18 @@ extension CoordinatorController {
         zoomChatClient.roomEvents.onReaction = { [weak self, weak program] userID, glyph in
             // Main actor: RoomEvents is.
             guard let self else { return }
-            let name = self.zoomChatClient.meetingRoster().first(where: { $0.id == userID })?.name ?? "Someone"
+            // Greenroom Rooms: no names anywhere, and the room\u{2019}s own switch says what rises (`RoomReactionsOut`).
+            let room = RoomsSurface.isOn && self.roomIsOpen
+            let name = room ? "Someone"
+                : self.zoomChatClient.meetingRoster().first(where: { $0.id == userID })?.name ?? "Someone"
             let id = UUID().uuidString
             SessionLibrary.shared.zoomReaction(emoji: glyph, from: name)
             // R63.3: kept for the take's Timeline whether or not the overlay is on; the recorder stamps the position.
-            if let recorder = self.recorder, recorder.isRecording, recorder.recordsReactions {
+            // A room\u{2019}s own log has the name and every one of them (`RoomReactionKeeper`).
+            if !room, let recorder = self.recorder, recorder.isRecording, recorder.recordsReactions {
                 recorder.appendReaction(ReactionLogEntry(id: id, sender: name, glyph: glyph, time: Date(), positionMs: 0))
             }
+            guard !room else { return }
             // R63.6, R133: the overlay is drawn later from the take, so a reaction that could be on the overlay (a switch, or
             // a Reactions box) is kept in its timeline; the layout entries say whether it shows.
             if let recorder = self.recorder, recorder.isRecording, recorder.overlaysSeparate,
@@ -41,13 +46,19 @@ extension CoordinatorController {
     /// chat overlay, nothing waits for anyone. The program keeps the list whatever the scene, so a Chat box added
     /// mid-take shows what was said.
     func noteOverlayChat(_ message: ChatMessage) {
-        guard let admitted = OverlayRules.admitted(content: message.content, isPrivate: message.isPrivateForRecording) else {
-            let why = ChatIntakeRules.rejection(content: message.content, isPrivate: message.isPrivateForRecording) ?? "not admitted"
-            log("Chat not on the overlay (\(why)): id \(message.id), sender \(message.senderUserID), \(message.content.count) characters.")
+        noteOverlayChat(id: message.id, sender: message.senderName, content: message.content,
+                        isPrivate: message.isPrivateForRecording)
+    }
+
+    /// A line from either kind of guest: a call's, or a direct one's.
+    func noteOverlayChat(id: String, sender: String, content: String, isPrivate: Bool) {
+        guard let admitted = OverlayRules.admitted(content: content, isPrivate: isPrivate) else {
+            let why = ChatIntakeRules.rejection(content: content, isPrivate: isPrivate) ?? "not admitted"
+            log("Chat not on the overlay (\(why)): id \(id), \(content.count) characters.")
             return
         }
-        log("Chat on the overlay: id \(message.id), sender \(message.senderUserID), \(admitted.text.count) characters.")
-        appendToOverlayChat(OverlayMessage(id: message.id, sender: message.senderName, text: admitted.text,
+        log("Chat on the overlay: id \(id), \(admitted.text.count) characters.")
+        appendToOverlayChat(OverlayMessage(id: id, sender: sender, text: admitted.text,
                                            arrival: ProcessInfo.processInfo.systemUptime, links: admitted.links))
     }
 

@@ -5,7 +5,7 @@
 //   POST   /api/library/sessions with {key, title, started, ended?, mode?: 'meeting'|'record'} and no code: a roomless session (Meeting or Record), key `l:<key>`, idempotent by key; the answer is the row id (L12)
 //   POST   /api/library/sessions/<id>/close         {ended?}   the owner's Mac ends its own open row when it runs no session (relaunched after a quit or crash; LT25)
 //   POST   /api/library/sessions/<id>/discard       {}   the owner's empty roomless session (nothing recorded, no events, not shared) takes its row back (L12)
-//   POST   /api/library/sessions/<id>/event          {cid, kind: chat|zreaction|clip, at?, take_ms?, take_no?, end_ms?, data}   the owner's Mac writes a ledger event of the session (L12; for a room session the same events also go through /api/cohost/<code>/event)
+//   POST   /api/library/sessions/<id>/event          {cid, kind: chat|zreaction|clip|reactsum, at?, take_ms?, take_no?, end_ms?, data}   the owner's Mac writes a ledger event of the session (L12; for a room session the same events also go through /api/cohost/<code>/event)
 //   GET    /api/library/sessions                     -> {sessions: [...]}   mine plus shared with my email (each with `mode`, `rev`); sessions in Recently deleted are not listed (L13)
 //   GET    /api/library/sessions?trashed=1           -> {sessions: [...]}   my own sessions in Recently deleted, newest first, each with `trashed` and `purgeAt` (L14)
 //   PATCH  /api/library/sessions/<id>                {title, baseRev, cid?}   rename, owner or can edit: 200 {id, title, rev}, or 409 {error: 'conflict', title, rev} when the title was renamed since baseRev (L15)
@@ -39,16 +39,18 @@ const { fromOurPage } = require('./auth');
 const SM = require('./share-mail');
 const { originOf } = require('./sessions');
 const SRL = require('./session-rules');   // invite words for the list's invites summary (S8)
-const { makeSessionAccess, normEmail, EMAIL_RE, parseCrew, roleOf, canEditRole } = require('./session-access');
+const { makeSessionAccess, isPassing, normEmail, EMAIL_RE, parseCrew, roleOf, canEditRole } = require('./session-access');
 const TL = require('./timeline-rules');
 const { makeCloudCopies } = require('./cloud-copies');
 const LR = require('./ledger-rules');
 const SR = require('./section-rules');
 const { seqCmp, sessionKey, isKey: isLedgerKey, QUESTION_KINDS: LEDGER_QUESTION_KINDS } = LR;
+const { makeSessionTeam } = require('./session-team');   // who helped run a room, and the end of one
 const { makeLibrarySections, ledgerKeyOf } = require('./library-sections');   // sections.md: scope cuts, the sections routes
 const LS = require('./library-sync-rules');   // L13 to L24: rev, trash, purge, merge plan, cid cache
 const { isMissing } = require('./tables');
 const { GRACE_MS, makeVisits, eventsOfVisit, eventsToPurge } = require('./visit-rules');   // which items are this visit's, and not the next one's
+const G = require('./gone-rules');
 const { isKey } = require('./packages-rules');   // a seq is a decimal string (a ROWID is past 2^53)
 
 const MAX_CREW = 30;
@@ -93,13 +95,13 @@ function summary(row, mine, role, now = 0, ctx = {}) {
     ...(mine && row.session_key ? { sessionKey: row.session_key } : {}),
     ...(st === 'live' && num(row.ended) === 0 ? { open: true } : st === 'unexpected' ? { endedUnexpectedly: true } : st === 'notEnded' ? { notEnded: true } : {}),
     ...(st === 'live' && num(row.ended) === 0 && mine && ROOM_KEY.test(row.session_key || '') ? { canConsole: true } : {}),   // L11: a live room can be opened from the web (not a roomless session: its key is 'l:...')
-    owner: { name: row.owner_name || row.owner_email || '' }, mine, role, youtubeId: row.youtube_id || '',
+    owner: { name: row.owner_name || row.owner_email || '' }, mine, role, youtubeId: row.youtube_id || '', ...(G.youtubeGone(row) ? { youtubeGone: true } : {}),
     crewCount: parseCrew(row.crew).length, crew: parseCrew(row.crew).slice(0, 6).map((c) => ({ name: clean(c && c.name, 40), role: roleOf(c && c.role) })).filter((c) => c.name),
   };
 }
 
 // libFor(req) -> lib (libstore.js); crewFor(code) -> [{id, name, role, userId?, email?}] (cohost.crewOf).
-function makeLibrary({ hostUpdateRequired = async () => false, deliver = null, mailFrom = () => process.env.MAIL_FROM || '', origin = originOf, ledger = null, auth, libFor, crewFor = () => [], ownerConsole = null, crewConsole = null, canConsole = null, packages = null, publisher = null, grants = null, appendSection = null, onSections = null, onStarted = null, roomLive = null, roomLiveShared = null, primeLive = null, clock = Date.now, lifecycle = null, onLifecycle = null, storeFor = null }) {
+function makeLibrary({ codeOfKey = () => '', saysRoom = null, hostUpdateRequired = async () => false, deliver = null, mailFrom = () => process.env.MAIL_FROM || '', origin = originOf, ledger = null, auth, libFor, crewFor = () => [], ownerConsole = null, crewConsole = null, canConsole = null, packages = null, publisher = null, grants = null, appendSection = null, onSections = null, onStarted = null, roomLive = null, roomLiveShared = null, primeLive = null, clock = Date.now, lifecycle = null, onLifecycle = null, storeFor = null, onGone = null }) {
   const life = lifecycle || makeLifecycle({ clock, roomLive, primeLive });   // the one lifecycle (lifecycle.js); the app passes the same one to plans
   const bootAt = life.bootAt;
   roomLive = roomLive || life.roomLive;
@@ -109,6 +111,14 @@ function makeLibrary({ hostUpdateRequired = async () => false, deliver = null, m
   // sends the same `code` + `started` again: that finds the same row and finishes it. A session with no room (a plain recording, or one made signed out and
   // added later) comes as `{key, title, started, ended?}` with no code: it needs the signed-in person only (it makes their own row), keyed by the Mac's own
   // key. The row's `session_key` (an optional column, written apart so a Data Store without it still saves) is the QSession's key for a room, `l:<key>` for none.
+  const teamFor = (lib, onChange = null) => makeSessionTeam({ lib, saysRoom, onChange, clock, crewNow: (row) => crewFor(codeOfKey(row.session_key), row.code) });
+  async function endOfRoom({ lib, req, id, room = false, also = [] }) {
+    try {
+      const [row] = await lib.select('LibSession', { id: String(id) });
+      const team = teamFor(lib, grants ? grants.changed(req) : null);
+      if (row && (room || await team.isRoomRow(row))) await team.endRoom(row, also);
+    } catch (e) { console.error('room end not tidied', e && e.message ? e.message : String(e)); }
+  }
   async function save({ lib, access, me, body, headers, store, req, now }) {
     const codeIn = typeof body.code === 'string' ? body.code.replace(/[\s-]/g, '') : '';
     const roomless = !codeIn;
@@ -130,7 +140,7 @@ function makeLibrary({ hostUpdateRequired = async () => false, deliver = null, m
     const yt = body.youtubeId ? youtubeId(String(body.youtubeId)) : '';
     // Who was on the crew: the service's own list knows who signed in (and their email); the Mac adds the names it saw.
     const known = roomless ? [] : (await crewFor(session.team_code || code, code)) || [];
-    const crew = known.slice(0, MAX_CREW).map((c) => ({ id: String(c.id || ''), name: clean(c.name, 40), role: roleOf(c.role), ...(c.email ? { email: normEmail(c.email), userId: String(c.userId || '') } : {}) }));
+    const crew = known.slice(0, MAX_CREW).map((c) => ({ id: String(c.id || ''), name: clean(c.name, 40), role: roleOf(c.keeps || c.role), ...(c.email && !c.door ? { email: normEmail(c.email), userId: String(c.userId || '') } : {}), ...(c.email && c.door ? { came: normEmail(c.email), cameId: String(c.userId || '') } : {}) }));   // a door seat (helper code) is named, never given the saved session: `came` is read by session-team.js alone
     for (const c of Array.isArray(body.crew) ? body.crew.slice(0, MAX_CREW) : []) {
       const name = clean(c && c.name, 40);
       if (name && crew.length < MAX_CREW && !crew.some((x) => x.name === name)) crew.push({ id: '', name, role: roleOf(c.role) });
@@ -193,10 +203,17 @@ function makeLibrary({ hostUpdateRequired = async () => false, deliver = null, m
       try { await onStarted({ lib, access, me, row: { ...attach, ...saved, id, session_key: skey, mode: wantMode }, early, req, now }); } catch (e) { console.error('start not announced', e && e.message ? e.message : String(e)); }
     }
     // Access: the owner and every signed-in crew member (session-access.js seedCrew).
-    await access.seedCrew(id, row.owner_email, crew, me.userId);
+    // A room gives its helpers nothing that lasts. What the Mac says and the row's mark stand when the live room is gone.
+    const room = body.roomRecording === true || Number((have || {}).room_rec) === 1 || !!(saysRoom && skey && await saysRoom(skey));
+    await access.seedCrew(id, row.owner_email, crew, me.userId, { room });
+    // The end of a room: rows made by joining, before the Mac had said it was one, stop giving anything.
+    if (!open) await endOfRoom({ lib, req, id, room, also: parseCrew((have || {}).crew) });
     // The recording's clips and question spans (T3): a separate write, so a Data Store without the `timeline` column never stops the save above.
     const rec = TL.cleanRecording(body.recording);
     if (rec) { try { await lib.update('LibSession', id, { timeline: JSON.stringify(rec) }); } catch (e) { console.error('library timeline not saved', e && e.message ? e.message : String(e)); } }
+    // A Greenroom Rooms recording (the Mac says so when a room's take is saved): the rooms web app lists these (rooms-web.js). An optional column.
+    // Written through a copy of the request: a Data Store without the column must not turn the whole save into "not ready" (store-trouble.js).
+    if (body.roomRecording === true) { try { await libFor({ headers: req.headers }).update('LibSession', id, { room_rec: 1 }); } catch (e) { console.error('library room_rec not saved', e && e.message ? e.message : String(e)); } }
     return out(200, { id, open, rev: have ? LS.revOf(have) : 0, ...(attach ? { scheduled: true } : {}), ...(stored === 'memory' ? { stored: 'memory' } : {}) });
   }
 
@@ -214,7 +231,7 @@ function makeLibrary({ hostUpdateRequired = async () => false, deliver = null, m
     const read = async (fn) => { try { return (await fn()) || []; } catch (e) { if (isMissing(e)) return []; throw e; } };
     const times = [];
     if (row.code) {
-      if (store.listQuestions) times.push(...(await read(() => store.listQuestions(row.code, null, from))).map((q) => q.created));
+      if (store.listQuestions) times.push(...(await read(() => store.listQuestions(row.code, null, from))).filter((q) => q.kept !== false).map((q) => q.created));
       if (store.listCrewRecords) times.push(...(await read(() => store.listCrewRecords(row.code))).map((x) => x && x.record && x.record.at));
       if (store.listReactionBuckets) times.push(...(await read(() => store.listReactionBuckets(row.code, from - 1))).map((b) => b.t));
     }
@@ -292,7 +309,7 @@ function makeLibrary({ hostUpdateRequired = async () => false, deliver = null, m
     if (!canConsole || String(row.owner_id) === String(me.userId) || num(row.ended) > 0 || !ROOM_KEY.test(row.session_key || '') || stateOf(row, now, ctx) !== 'live') return false;
     try { return await canConsole({ lib, row, me }); } catch (_) { return false; }   // no button rather than no page
   }
-  async function list({ lib, access, copies, me, store, now }) {
+  async function list({ lib, access, copies, me, store, now, req }) {
     const mine = (await lib.select('LibSession', { owner_id: me.userId })).filter((r) => !LS.isTrashed(r));
     await life.prime(mine.filter((r) => !(num(r.ended) > 0)).map((r) => r.session_key));
     const rows = mine.map((r) => summary(r, true, 'owner', now, ctx));
@@ -311,6 +328,7 @@ function makeLibrary({ hostUpdateRequired = async () => false, deliver = null, m
       if (v.cloud) r.cloud = v.cloud;
       if (r.mine) r.sharedCount = await access.sharedCount(r.id, me);
     }
+    if (packages && packages.recheckGone) await packages.recheckGone({ lib, req, entries: rows.map((r) => ({ out: r, row: () => raw.get(String(r.id)) })) });
     rows.sort((a, b) => (b.started || b.plannedAt || 0) - (a.started || a.plannedAt || 0));
     // Who was invited, in the words S8 derives: on every scheduled session, and on the newest others (an ad-hoc live session takes invites too, S16).
     for (const [n, r] of rows.entries()) {
@@ -326,8 +344,8 @@ function makeLibrary({ hostUpdateRequired = async () => false, deliver = null, m
       if (!row || !row.code || !store) continue;
       const { from, to } = await visitOf(row);
       try {
-        if (typeof store.listQuestions === 'function') r.questionCount = (await store.listQuestions(row.code, null, from)).filter((q) => q.created <= to && q.status !== 'hidden').length;
-        if (typeof store.listCrewRecords === 'function') r.noteCount = latest(await store.listCrewRecords(row.code)).filter((x) => x.kind === 'note' && !x.deleted && x.at >= from && x.at <= to).length;
+        if (typeof store.listQuestions === 'function') r.questionCount = (await store.listQuestions(row.code, null, from)).filter((q) => q.created <= to && q.status !== 'hidden' && q.kept !== false).length;
+        if (r.canEdit && typeof store.listCrewRecords === 'function') r.noteCount = latest(await store.listCrewRecords(row.code)).filter((x) => x.kind === 'note' && !x.deleted && x.at >= from && x.at <= to).length;
       } catch (_) { /* a count that cannot be had is left out */ }
     }
     if (scoped.size) await sec.decorateList({ lib, rows, raw, scoped, store, now });
@@ -363,7 +381,8 @@ function makeLibrary({ hostUpdateRequired = async () => false, deliver = null, m
     return [...by.values()].sort((a, b) => a.no - b.no);
   }
 
-  async function detail({ lib, access, copies, me, row, grant, store, now }) {
+  async function detail({ lib, access, copies, me, row, grant, store, now, req }) {
+    if (packages && packages.checkGone) await packages.checkGone({ lib, row, req });   // somebody opened it: is the video still there?
     const role = grant.role;
     const window = await makeVisits(lib, now)(row), { from, to } = window, code = row.code;
     const crew = parseCrew(row.crew);
@@ -376,10 +395,12 @@ function makeLibrary({ hostUpdateRequired = async () => false, deliver = null, m
     const noRoom = !code;   // a package-only session has no live room, so no questions, notes or reactions to look up
     const events = await ledgerEvents({ store, window });   // a roomless session (Meeting, Record) keeps its chat, Zoom reactions and clips here too
     const qEvent = new Map(events.filter((e) => e.kind === 'question' && e.data && e.data.qid != null).map((e) => [String(e.data.qid), e]));   // LT11: where in which take a question was asked
-    const questions = noRoom ? [] : (await safe(() => store.listQuestions(code, null, from), [])).filter((q) => q.created <= to && q.status !== 'hidden')
-      .sort((a, b) => a.created - b.created).map((q) => { const e = qEvent.get(String(q.id)); return { id: q.id, text: q.text, name: q.name, votes: q.votes, status: q.status, at: q.created, takeNo: e && e.take_no != null ? e.take_no : null, take: e && e.take_ms != null ? e.take_ms / 1000 : null }; });
+    const questions = noRoom ? [] : (await safe(() => store.listQuestions(code, null, from), [])).filter((q) => q.created <= to && q.status !== 'hidden' && q.kept !== false)
+      .sort((a, b) => a.created - b.created).map((q) => { const e = qEvent.get(String(q.id)); return { id: q.id, text: q.text, name: q.name, ...(/^room-/.test(q.device_id || '') ? { team: true } : {}), votes: q.votes, status: q.status, at: q.created, takeNo: e && e.take_no != null ? e.take_no : null, take: e && e.take_ms != null ? e.take_ms / 1000 : null }; });
     const recs = noRoom ? [] : latest(typeof store.listCrewRecords === 'function' ? await safe(() => store.listCrewRecords(code), []) : []).filter((r) => r.at >= from && r.at <= to);
-    const notes = recs.filter((r) => r.kind === 'note' && !r.deleted).map((r) => ({
+    // Feedback is read by the owner and the people who can edit, never by somebody the recording was only sent to. A share of chosen
+    // sections is the exception (sections.md): its reader is there for that section's feedback, and gets no other.
+    const notes = !(grant.canEdit || grant.scoped) ? [] : recs.filter((r) => r.kind === 'note' && !r.deleted).map((r) => ({
       id: r.id, by: r.by && r.by.name || '', role: r.by && r.by.role || '', text: r.text, at: r.at, take: r.take == null ? null : r.take, takeNo: r.takeNo == null ? null : r.takeNo, takeEnd: r.takeEnd == null ? null : r.takeEnd,
       reactions: Object.fromEntries(Object.entries(r.reactions || {}).map(([k, v]) => [k, Array.isArray(v) ? v.length : 0]).filter(([, n]) => n > 0)),
     }));
@@ -401,11 +422,15 @@ function makeLibrary({ hostUpdateRequired = async () => false, deliver = null, m
       for (const [k, n] of Object.entries(zr.byEmoji)) totals[k] = (totals[k] || 0) + n;
       series.push(...zr.buckets); series.sort((a, b) => a.t - b.t); series.splice(600);
     }
+    // A room recording's reactions are its owner's to see: nobody it was sent to is sent any number of them.
+    const ofRoom = Number(row.room_rec) === 1, ownRoom = ofRoom && grant.isOwner;
+    const graph = ownRoom ? TL.reactionGraph(events, buckets.filter((b) => b.t <= to)) : null;
     const canShare = grant.canShare, viaCrew = await crewCanConsole(lib, row, me, now);
     const takes = withLengths(TL.takesFromEvents(events), events);
     const body = {
       session: { ...summary(row, role === 'owner', role, now, ctx), ...(viaCrew ? { canConsole: true } : {}), crew: crew.map((c) => ({ name: c.name, role: c.role })), you: { role } },
-      notes, questions, messages, chat: TL.chatFromEvents(events), reactions: { total, byEmoji: totals, buckets: series }, canShare,
+      notes, questions, messages, chat: TL.chatFromEvents(events), reactions: ofRoom && !grant.isOwner ? { total: 0, byEmoji: {}, buckets: [] } : { total, byEmoji: totals, buckets: series }, canShare,
+      ...(graph ? { reactionGraph: graph } : {}),
       recording: TL.withLedgerQuestions(TL.parseRecording(row.timeline), events, num(row.started)),
       ...(takes.length ? { takes } : {}),
     };
@@ -464,7 +489,8 @@ function makeLibrary({ hostUpdateRequired = async () => false, deliver = null, m
     try {
       await ledger.load(key, store, null);
       if (ledger.count(key, v.kind) >= LR.MAC_KIND_CAP[v.kind]) return err(429, 'Too many of those in one session.');
-      const ev = { eid: v.eid || 'e' + crypto.randomBytes(6).toString('hex'), kind: v.kind, cid: v.cid, by: { id: 'mac', name: clean(me.name, 40) || 'Mac', role: 'host' }, to: '', at: LR.macAt(v, now), take_ms: v.take_ms, end_ms: v.end_ms == null ? null : v.end_ms, take_no: v.take_no, data: v.data, deleted: false };
+      // `reactsum` keeps its take's time however late the upload, so it stays with its visit.
+      const ev = { eid: v.eid || 'e' + crypto.randomBytes(6).toString('hex'), kind: v.kind, cid: v.cid, by: { id: 'mac', name: clean(me.name, 40) || 'Mac', role: 'host' }, to: '', at: v.kind === 'reactsum' ? Math.min(v.at || now, now) : LR.macAt(v, now), take_ms: v.take_ms, end_ms: v.end_ms == null ? null : v.end_ms, take_no: v.take_no, data: v.data, deleted: false };
       const done = await ledger.append(key, store, ev, null);
       return out(done.duplicate ? 200 : 201, { event: LR.recordFromEvent(done.event), ...(done.duplicate ? { duplicate: true } : {}), ...(done.memory ? { stored: 'memory' } : {}) });
     } catch (e) { console.error('ledger event not saved', e && e.message ? e.message : String(e)); return err(503, 'That did not work. Try again.'); }
@@ -512,6 +538,11 @@ function makeLibrary({ hostUpdateRequired = async () => false, deliver = null, m
 
   // The WorkDrive permissions follow: gone while it is in Recently deleted, back when it is restored. A hiccup is retried by the grants sweep.
   const grantsFollow = async (req, row) => { if (grants) { try { await grants.changed(req)(String(row.id), null); } catch (_) { /* the sweep tries again */ } } };
+  // What hangs off a session that is leaving (a link open to anyone). Never in the way of the delete itself.
+  async function gone(lib, row) {
+    try { if (onGone) await onGone(lib, row); } catch (e) { console.error('library: not everything of a session was removed', e && e.message ? e.message : String(e)); }
+  }
+
   async function trash({ lib, me, row, req, now }) {
     if (String(row.owner_id) !== String(me.userId)) return err(403, 'Only the owner can delete a session.');
     if (LS.isTrashed(row)) return out(200, { id: String(row.id), ...LS.trashedView(row), rev: LS.revOf(row) });
@@ -521,6 +552,7 @@ function makeLibrary({ hostUpdateRequired = async () => false, deliver = null, m
       if (LS.isTrashed(await rowOf(lib, row.id))) { stored = true; break; }
     }
     if (!stored) return NOT_READY();
+    await gone(lib, row);
     const rev = await bump(lib, row, now);
     await grantsFollow(req, row);
     const back = await rowOf(lib, row.id);
@@ -563,6 +595,7 @@ function makeLibrary({ hostUpdateRequired = async () => false, deliver = null, m
         }
       } catch (e) { console.error('library purge: ledger not removed', e && e.message ? e.message : String(e)); }
     }
+    await gone(lib, row);
     await lib.remove('LibSession', row.id);
     return null;
   }
@@ -647,14 +680,14 @@ function makeLibrary({ hostUpdateRequired = async () => false, deliver = null, m
     if (isPk) {
       if (!packages) return err(404, 'not found');
       if (method === 'POST') return await packages.create({ lib, me, body: body || {}, headers, now });
-      if (method === 'GET') { try { return await packages.mine({ lib, me, now }); } catch (e) { console.error('library error', e && e.message ? e.message : String(e)); return err(503, 'That did not work. Try again.'); } }
+      if (method === 'GET') { try { return await packages.mine({ lib, me, now, req }); } catch (e) { console.error('library error', e && e.message ? e.message : String(e)); return err(503, 'That did not work. Try again.'); } }
       return err(405, 'method not allowed');
     }
     const parts = (m[1] || '').split('/').filter(Boolean);
     try {
       if (parts.length === 0) {
         if (method === 'GET' && query && String(query.trashed) === '1') return await listTrashed({ lib, me, store, req, now });
-        if (method === 'GET') return await list({ lib, access, copies, me, store, now });
+        if (method === 'GET') return await list({ lib, access, copies, me, store, now, req });
         if (method === 'POST') { const g = await writeGate(me, headers); return g || await save({ lib, access, me, body: body || {}, headers, store, req, now }); }
         return err(405, 'method not allowed');
       }
@@ -665,7 +698,7 @@ function makeLibrary({ hostUpdateRequired = async () => false, deliver = null, m
       // A session the reader may not see is the same answer as one that is not there.
       if (!row || !grant) return err(404, 'not found');
       if (parts.length === 1) {
-        if (method === 'GET') return await detail({ lib, access, copies, me, row, grant, store, now });
+        if (method === 'GET') return await detail({ lib, access, copies, me, row, grant, store, now, req });
         if (method === 'PATCH' || method === 'DELETE') {
           const g = await writeGate(me, headers); if (g) return g;
           if (method === 'DELETE') return await purgeNow({ lib, me, row, store, req });
@@ -685,6 +718,10 @@ function makeLibrary({ hostUpdateRequired = async () => false, deliver = null, m
         const r = parts[1] === 'trash' ? await trash({ lib, me, row, req, now }) : await restore({ lib, me, row, req, now });
         if (cid) cids.set(ck, cid, r);
         return r;
+      }
+      if (parts[1] === 'team' && parts.length === 2) {
+        if (method !== 'GET') return err(405, 'method not allowed');
+        return grant.isOwner ? out(200, { team: await teamFor(lib).team(row) }) : err(404, 'not found');
       }
       if (parts[1] === 'preview' && parts.length === 2) return method === 'GET' && packages ? await packages.preview({ lib, me, row, grant, req, now, query }) : err(405, 'method not allowed');
       if (parts[1] === 'sections') {
@@ -706,7 +743,7 @@ function makeLibrary({ hostUpdateRequired = async () => false, deliver = null, m
         const sc = await sec.prepareScope({ lib, row, body: body || {}, store, now });
         if (sc.error) return sc.error;
         const email = normEmail((body || {}).email);
-        const had = !!email && (await lib.select('LibAccess', { session: row.id })).some((a) => a.email === email);
+        const had = !!email && (await lib.select('LibAccess', { session: row.id })).some((a) => a.email === email && !isPassing(a));
         // "Send again" is for people still on the list: it never adds back somebody who was removed meanwhile.
         if ((body || {}).resend === true && !had) return out(409, { error: 'That person no longer has access, so nothing was sent.', code: 'no_access' });
         const r = await access.share(row, grant, (body || {}).email, (body || {}).role, sc.scope);
@@ -714,7 +751,7 @@ function makeLibrary({ hostUpdateRequired = async () => false, deliver = null, m
         if (r.status === 200 && email && deliver && (!had || (body || {}).resend === true)) {
           const mode = (body || {}).role === 'edit' ? 'edit' : 'view';
           let sent = { mail: 'failed' };
-          try { sent = await deliver({ req, me, to: email, what: 'share', content: SM.mailFor({ ownerName: me.name || me.email, title: row.title || 'Untitled session', mode, link: SM.sessionLink(origin(req), row.id) }) }); } catch (e) { console.error('share mail not sent', e && e.message ? e.message : String(e)); }
+          try { sent = await deliver({ req, me, to: email, what: 'share', content: SM.mailFor({ ownerName: me.name || me.email, title: row.title || 'Untitled session', mode, link: SM.sessionLink(origin(req), row.id, (body || {}).room === true), room: (body || {}).room === true }) }); } catch (e) { console.error('share mail not sent', e && e.message ? e.message : String(e)); }
           return out(200, { ...r.body, delivery: SM.deliveryOf(email, sent, { from: mailFrom() }) });
         }
         return r;
@@ -722,7 +759,9 @@ function makeLibrary({ hostUpdateRequired = async () => false, deliver = null, m
       if (parts[1] === 'close' && parts.length === 2) {
         if (method !== 'POST') return err(405, 'method not allowed');
         const g = await writeGate(me, headers); if (g) return g;
-        return await closeRow({ lib, me, row, body: body || {}, now });
+        const closed = await closeRow({ lib, me, row, body: body || {}, now });
+        if (closed.status === 200) await endOfRoom({ lib, req, id: row.id });
+        return closed;
       }
       if (parts[1] === 'discard' && parts.length === 2) {
         if (method !== 'POST') return err(405, 'method not allowed');
@@ -757,7 +796,7 @@ function makeLibrary({ hostUpdateRequired = async () => false, deliver = null, m
       return err(503, 'That did not work. Try again.');
     }
   }
-  return { handle, sweep, sweepNow, sweepGone, endedByServer };
+  return { handle, sweep, sweepNow, sweepGone, endedByServer, teamFor };
 }
 
 module.exports = { makeLibrary, youtubeId, normEmail, EMAIL_RE };

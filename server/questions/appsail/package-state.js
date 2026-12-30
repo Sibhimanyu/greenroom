@@ -31,7 +31,11 @@ const stored = (row) => (STATES.includes(row.state) ? row.state : (row.folder_id
 // Is there a committed (live) copy people can open? Never inferred from folder_id for a row that has a state.
 const isLive = (row) => (STATES.includes(row.state) ? num(row.committed) > 0 : !!row.folder_id);
 
+// The video was found deleted from WorkDrive (gone.js).
+const isGone = (row) => num(row.up_done) < 0;
+
 function percentOf(row) {
+  if (isGone(row)) return null;   // how far a replacement has got is not kept
   const total = num(row.up_total);
   return total > 0 ? Math.max(0, Math.min(100, Math.floor((num(row.up_done) / total) * 100))) : null;
 }
@@ -56,13 +60,16 @@ function apply(row, event, now, data = {}) {
   if (!t || !t.from.includes(from)) return { ok: false, code: 'illegal_transition', from, event };
   if (event === 'cancel' && !isLive(row)) return { ok: true, to: 'canceled', remove: true, patch: {} };
   const patch = { state: t.to, up_at: now };
+  // A copy marked deleted (gone-rules.js) stays marked, and stays on its old folder, until the new one is committed: a stopped or
+  // abandoned upload shows nobody a part-filled copy, and a restore of the old folder still works.
+  const lost = isGone(row);
   if (event === 'begin') {
-    patch.up_done = 0; patch.up_total = Math.max(0, Math.floor(num(data.totalBytes)));
-    if (data.folderId) patch.folder_id = data.folderId;
+    patch.up_done = lost ? -1 : 0; patch.up_total = Math.max(0, Math.floor(num(data.totalBytes)));
+    if (data.folderId && !lost) patch.folder_id = data.folderId;
   }
   if (event === 'progress') {
     patch.up_total = Math.max(0, Math.floor(num(data.totalBytes)) || num(row.up_total));
-    patch.up_done = Math.max(0, Math.min(Math.floor(num(data.doneBytes)), patch.up_total || Infinity));
+    patch.up_done = lost ? -1 : Math.max(0, Math.min(Math.floor(num(data.doneBytes)), patch.up_total || Infinity));
   }
   if (event === 'commit') {
     patch.committed = now; patch.up_done = num(row.up_total); patch.updated = now;
@@ -77,6 +84,7 @@ function cloudView(row, now, mine, withFolder = mine) {
   return {
     key: mine ? String(row.pkg_key || '') : '', folderId: withFolder ? String(row.folder_id || '') : '', dc: withFolder ? String(row.dc || '') : '',
     ready: d.ready, state: d.state, percent: d.percent, updating: d.updating,
+    ...(isGone(row) ? { gone: true } : {}),
     size: num(row.size), lengthSeconds: num(row.length_s), updated: num(row.updated), committed: num(row.committed),
   };
 }
@@ -117,4 +125,4 @@ function verifyManifest(text, tree, ok) {
   return ok;
 }
 
-module.exports = { verifyManifest, STALE_MS, STATES, TRANSITIONS, MANIFEST_NAME, stored, isLive, derive, apply, cloudView, verifyCommit, percentOf };
+module.exports = { verifyManifest, STALE_MS, STATES, TRANSITIONS, MANIFEST_NAME, stored, isLive, isGone, derive, apply, cloudView, verifyCommit, percentOf };

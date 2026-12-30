@@ -68,9 +68,9 @@ final class SessionRunRulesTests: XCTestCase {
         XCTAssertEqual(R.savedLine(path: "/a.mp4", marks: 0), "Recording saved: /a.mp4")
         XCTAssertEqual(R.savedLine(path: "/a.mp4", marks: 1), "Recording saved: /a.mp4 (1 clip marked)")
         XCTAssertEqual(R.keptLine(path: "/a.mp4", marks: 3), "Recording kept: /a.mp4 (3 clips marked)")
-        XCTAssertEqual(R.savedBody(fileName: "a.mp4", marks: 2), "a.mp4 \u{2014} 2 clips marked.")
-        XCTAssertEqual(R.savedBody(fileName: "a.mp4", marks: 1), "a.mp4 \u{2014} 1 clip marked.")
-        XCTAssertEqual(R.savedBody(fileName: "a.mp4", marks: 0), "a.mp4 \u{2014} in Documents/Greenroom.")
-        XCTAssertEqual(R.plainSavedBody(fileName: "a.mp4"), "a.mp4 \u{2014} in Documents/Greenroom.")
+        XCTAssertEqual(R.savedBody(fileName: "a.mp4", marks: 2, folder: "Documents/Greenroom"), "a.mp4 \u{2014} 2 clips marked.")
+        XCTAssertEqual(R.savedBody(fileName: "a.mp4", marks: 1, folder: "Documents/Greenroom"), "a.mp4 \u{2014} 1 clip marked.")
+        XCTAssertEqual(R.savedBody(fileName: "a.mp4", marks: 0, folder: "Documents/Greenroom"), "a.mp4 \u{2014} in Documents/Greenroom.")
+        XCTAssertEqual(R.plainSavedBody(fileName: "a.mp4", folder: "Documents/Greenroom"), "a.mp4 \u{2014} in Documents/Greenroom.")
     }
 }

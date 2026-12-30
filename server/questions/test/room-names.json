@@ -1,0 +1,25 @@
+{
+  "about": "typed: what the field shows while typing. name: what is saved. why: null when the name can be asked for.",
+  "cases": [
+    { "text": "Book Reading", "typed": "book-reading", "name": "book-reading", "why": null },
+    { "text": "book ", "typed": "book-", "name": "book", "why": null },
+    { "text": "  Ada's  Class!! ", "typed": "adas-class-", "name": "adas-class", "why": null },
+    { "text": "Ada’s café", "typed": "adas-cafe", "name": "adas-cafe", "why": null },
+    { "text": "Crème Brûlée Ñ 7", "typed": "creme-brulee-n-7", "name": "creme-brulee-n-7", "why": null },
+    { "text": "--a__b--", "typed": "a-b-", "name": "a-b", "why": null },
+    { "text": "ＢＯＯＫ　２", "typed": "book-2", "name": "book-2", "why": null },
+    { "text": "straße", "typed": "stra-e", "name": "stra-e", "why": null },
+    { "text": "İstanbul", "typed": "istanbul", "name": "istanbul", "why": null },
+    { "text": "", "typed": "", "name": "", "why": "short" },
+    { "text": "ab", "typed": "ab", "name": "ab", "why": "short" },
+    { "text": "தமிழ்", "typed": "", "name": "", "why": "short" },
+    { "text": "2024", "typed": "2024", "name": "2024", "why": "letters" },
+    { "text": "abcdefghij abcdefghij abcdefghij abcdefg", "typed": "abcdefghij-abcdefghij-abcdefghij-abcdefg", "name": "abcdefghij-abcdefghij-abcdefghij-abcdefg", "why": null },
+    { "text": "abcdefghij abcdefghij abcdefghij abcdefgh", "typed": "abcdefghij-abcdefghij-abcdefghij-abcdefgh", "name": "abcdefghij-abcdefghij-abcdefghij-abcdefgh", "why": "long" },
+    { "text": "Admin", "typed": "admin", "name": "admin", "why": "reserved" },
+    { "text": "go", "typed": "go", "name": "go", "why": "short" },
+    { "text": "Zoom", "typed": "zoom", "name": "zoom", "why": "reserved" },
+    { "text": "rooms", "typed": "rooms", "name": "rooms", "why": "reserved" },
+    { "text": "my rooms", "typed": "my-rooms", "name": "my-rooms", "why": null }
+  ]
+}

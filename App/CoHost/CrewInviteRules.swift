@@ -564,7 +564,12 @@ enum CrewInviteRules {
         if let baseRev { o["baseRev"] = baseRev }
         return json(o)
     }
-    static func inviteBody(email: String, role: String) -> Data? { json(["email": email, "role": normalizedRole(role), "send": true]) }
+    /// `room`: sent from Greenroom Rooms, so the email and the pages use a room\u{2019}s words.
+    static func inviteBody(email: String, role: String, room: Bool = false) -> Data? {
+        var o: [String: Any] = ["email": email, "role": normalizedRole(role), "send": true]
+        if room { o["room"] = true }
+        return json(o)
+    }
 
     static let schedulePath = "/api/library/sessions/schedule"
     static func sessionPath(_ id: String, _ tail: String = "") -> String { "/api/library/sessions/\(escaped(id))" + (tail.isEmpty ? "" : "/" + tail) }

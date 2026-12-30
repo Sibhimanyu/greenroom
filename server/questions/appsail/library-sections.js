@@ -136,7 +136,7 @@ function makeLibrarySections({ appendSection = null, packages = null, clock = Da
       try {
         const data = await loadSectionData({ store, row, lib, now });
         const { from, to } = data.window;
-        const qs = typeof store.listQuestions === 'function' ? (await store.listQuestions(row.code, null, from)).filter((q) => q.created <= to && q.status !== 'hidden').map((q) => ({ id: q.id, at: q.created })) : [];
+        const qs = typeof store.listQuestions === 'function' ? (await store.listQuestions(row.code, null, from)).filter((q) => q.created <= to && q.status !== 'hidden' && q.kept !== false).map((q) => ({ id: q.id, at: q.created })) : [];
         const byId = new Map();
         if (typeof store.listCrewRecords === 'function') for (const it of await store.listCrewRecords(row.code)) { const x = it && it.record; if (x && (!byId.has(x.id) || L.seqCmp(byId.get(x.id).seq, x.seq) < 0)) byId.set(x.id, x); }
         const notes = [...byId.values()].filter((x) => x.kind === 'note' && !x.deleted && x.at >= from && x.at <= to).map((x) => ({ at: x.at, take: x.take == null ? null : x.take }));

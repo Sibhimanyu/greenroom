@@ -17,8 +17,8 @@ struct EveryoneSeats: Equatable {
     private(set) var order: [UInt32] = []
 
     /// R141: who can have a place: the others with a camera on who are not hidden, in the roster's order.
-    static func eligible(others: [PanelPerson], hidden: Set<UInt32>) -> [UInt32] {
-        others.filter { $0.cameraOn && !hidden.contains($0.id) }.map(\.id)
+    static func eligible(others: [PanelPerson], hidden: Set<UInt32>, cameraOffToo: Bool = false) -> [UInt32] {
+        others.filter { ($0.cameraOn || cameraOffToo) && !hidden.contains($0.id) }.map(\.id)
     }
 
     /// Brings the places up to date and gives them. `speaker` is the DWELLED speaker (`SpeakerDwell`), never the raw

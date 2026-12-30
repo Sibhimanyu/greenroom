@@ -17,8 +17,7 @@ final class SharedVideoUpdater {
 
     /// SV5: Greenroom's own files, never in the session folder or in Exports.
     nonisolated static var folder: URL {
-        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("Greenroom", isDirectory: true)
+        AppIdentity.supportFolder
             .appendingPathComponent(SharedVideoRules.folderName, isDirectory: true)
     }
 
@@ -122,7 +121,8 @@ final class SharedVideoUpdater {
 
     private func oweRecording(_ take: URL) {
         let removed = TakeFolder.removals(of: take)
-        let shows = FinishedVideoRules.overlaysShow(timeline: TakeFolder.layout(of: take), edits: removed, range: nil)
+        let shows = FinishedVideoRules.overlaysShow(timeline: TakeFolder.layout(of: take), edits: removed, range: nil,
+                                                    floats: OverlayBurnIn.forTake(take)?.floats ?? RoomFloats())
         guard SharedVideoRules.recordingNeedsVideo(overlaysShow: shows, hasSavedEdit: VersionRules.latest(TakeVersionStore.scan(take: take)) != nil,
                                                    stamp: SharedVideoRules.stamp(removed), sent: queue.recorded?[take.path]) else { return }
         saved(take: take, versionID: SharedVideoRules.recordingID)
@@ -177,7 +177,11 @@ final class SharedVideoUpdater {
     }
 
     private func step(_ owed: SharedVideoRules.Owed) -> SharedVideoRules.Step {
-        SharedVideoRules.step(settingOn: Self.settingOn(for: owed.versionID),
+        // A recording edited in rooms sends its own edited video; one made here would be of the recording without it.
+        if RoomShareEditedOnly.applies(to: owed.folder) || RoomShareEditedOnly.hold(in: URL(fileURLWithPath: owed.folder)) != nil {
+            return .drop
+        }
+        return SharedVideoRules.step(settingOn: Self.settingOn(for: owed.versionID),
                               offer: share.sharedVideoOffer(forFolder: owed.folder), busy: busy)
     }
 

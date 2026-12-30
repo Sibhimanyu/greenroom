@@ -440,7 +440,9 @@ struct CloudHooks: ViewModifier {
             .onChange(of: show) { opening = nil }
             .onChange(of: need) { opening = nil }
             .shareConfirm(isPresented: Binding(get: { removeFromMac != nil }, set: { if !$0 { removeFromMac = nil } }),
-                          spec: ShareConfirmRules.removeFromMac(title: removeFromMac.map(title) ?? "")) { _ in
+                          spec: ShareConfirmRules.removeFromMac(
+                            title: removeFromMac.map(title) ?? "",
+                            editedOnly: removeFromMac?.folder.map { RoomShareEditedOnly.applies(to: $0.path) } ?? false)) { _ in
                 if let s = removeFromMac, let folder = s.folder {
                     coordinator.mainPage = .sessions
                     share.removeFromThisMac(folder: folder)

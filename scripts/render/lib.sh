@@ -21,7 +21,7 @@ rm -rf "$STAGE"; mkdir -p "$STAGE"; touch "$STAGE/.start"
 cd "$ROOT"
 if [ -n "${RENDER_REF:-}" ]; then
   mkdir -p "$STAGE/src"
-  git archive "$RENDER_REF" App | tar -x -C "$STAGE/src"
+  git archive "$RENDER_REF" App scripts/render/swift | tar -x -C "$STAGE/src"
   cd "$STAGE/src"
 fi
 
@@ -63,9 +63,9 @@ stage_layouts() {
     App/UI/CameraLookControls.swift App/UI/SharePopout.swift App/Stage/ShareDeliveryRules.swift App/Stage/SessionMode.swift
     App/UI/MuteHintRules.swift App/UI/MenuPanelPlacement.swift App/UI/MeetingToolbarLayout.swift App/Layout/MeetingSetup.swift App/Layout/MeetingSetupStore.swift App/Layout/MeetingSetupLine.swift App/UI/HomeTilePanels.swift App/UI/HomeTilePanelRules.swift App/UI/HomeCalmRules.swift App/UI/DockHint.swift
     App/UI/MeetingBarContent.swift App/UI/HandCountBadge.swift App/Zoom/HandNoticeRules.swift App/UI/EndConfirmStrip.swift App/UI/MeetingBarModel.swift App/UI/MeetingMenuSpec.swift App/UI/StopVideoRules.swift
-    App/ShareVisibilityRules.swift App/MeetingCollapseRules.swift App/ShortcutStore.swift App/ShortcutModel.swift App/LiveExitRules.swift
+    App/ShareVisibilityRules.swift App/MeetingCollapseRules.swift App/ShortcutStore.swift App/ShortcutModel.swift App/KeyCombo.swift App/LiveExitRules.swift
     App/Stage/CameraState.swift App/Stage/WebcamShape.swift App/Stage/ShareTargetModel.swift App/Stage/PresenceGeometry.swift
-    App/Stage/CameraEffects.swift App/Stage/CameraBackgroundChoice.swift App/Stage/StageLayout.swift App/Stage/MainPersonSelector.swift App/Stage/StageFrame.swift
+    App/Stage/CameraEffects.swift App/Stage/CameraBackgroundChoice.swift App/UI/Rooms/RoomsSurface.swift App/Stage/StageLayout.swift App/Stage/MainPersonSelector.swift App/Stage/StageFrame.swift
     App/Zoom/MeetingShareRules.swift App/Stage/RecordTileRules.swift"
 }
 
@@ -82,6 +82,16 @@ stage_panels() {
     App/Stage/WebcamShape.swift App/Layout/LayoutCamera.swift App/Stage/PresenceGeometry.swift App/Stage/ShareTargetModel.swift App/Layout/UnitRect.swift"
 }
 
+# Adds $1 to render's `added`, unless it is compiled already or has a screen or an engine in it. The rest: the list.
+_also() {
+  local def="$1"; shift
+  [ -n "$def" ] || return 0
+  case " $* " in *" $def "*) return 0;; esac
+  case " ${added[*]-} " in *" $def "*) return 0;; esac
+  local pure='^import (Foundation|CoreGraphics|CoreImage|CoreImage\.CIFilterBuiltins|CoreVideo|ImageIO|Vision|Combine|Security|CryptoKit)$'
+  if [ -z "$(grep -E '^import ' "$def" | grep -vE "$pure")" ]; then added+=("$def"); fi
+}
+
 # render <tool-name> <main.swift under swift/> <sources...>: compile, then run into $OUT.
 # A compile failure stops the script (never runs a stale tool).
 render() {
@@ -92,22 +102,39 @@ render() {
   local uniq=() seen=" " f
   for f in "$@"; do case "$seen" in *" $f "*) ;; *) uniq+=("$f"); seen="$seen$f ";; esac; done
   set -- "${uniq[@]}"
-  # Pure rules files (Foundation / CoreGraphics only) that a source names but the script did not list are
-  # pulled in by symbol and the compile retried, so a rule file split off later does not break every render.
-  # Anything heavier (SwiftUI, AppKit, coordinators) still needs a listing or a stub in the script.
+  # Files without a screen or an engine (their imports are all in `pure` below) that a source names but the script
+  # did not list are pulled in by symbol and the compile retried, so a file split off later does not break every
+  # render: the file that declares a missing type, and every file that extends a type with a missing member.
+  # Anything heavier (SwiftUI, AppKit, coordinators) still needs a listing or a stub in the script. The one stand-in
+  # made here is the engine's log line, which the rooms' window register calls.
   local tries=0
-  while ! swiftc ${RENDER_OPT:--Onone} -suppress-warnings -module-name Render "$@" "$STAGE/main.swift" -o "$tool" >"$log" 2>&1; do
-    local added=() sym def
+  # The list as one module, on six threads: file by file and one at a time a big list took 7 minutes.
+  while ! swiftc -wmo -num-threads 6 ${RENDER_OPT:--Onone} -suppress-warnings -module-name Render "$@" "$STAGE/main.swift" -o "$tool" >"$log" 2>&1; do
+    local added=() sym def defs
     for sym in $(grep -oE "cannot find (type )?'[A-Za-z0-9_]+'" "$log" | sed "s/.*'\(.*\)'/\1/" | sort -u); do
-      def=$(grep -rlE "^(public |final |private |fileprivate )*(enum|struct|class|protocol|actor|typealias) $sym\b" App 2>/dev/null | head -1 || true)
-      [ -n "$def" ] || continue
-      case " $* " in *" $def "*) continue;; esac
-      case " ${added[*]-} " in *" $def "*) continue;; esac
-      if [ -z "$(grep -E '^import ' "$def" | grep -vE '^import (Foundation|CoreGraphics|Combine|Security)$')" ]; then added+=("$def"); fi
+      def=$(grep -rlE "^(@MainActor )?(public |final |private |fileprivate )*(enum|struct|class|protocol|actor|typealias) $sym\b" App 2>/dev/null | head -1 || true)
+      if [ "$sym" = CoordinatorController ]; then
+        def="$STAGE/EngineStub.swift"
+        printf '@MainActor enum CoordinatorController { static func sessionLog(_ line: String) {} }\n' > "$def"
+      fi
+      _also "$def" "$@"
     done
+    # "type 'X' has no member", "value of type 'X' has no member": X's extensions in files of their own.
+    for sym in $({ grep -oE "type '[A-Za-z0-9_]+' has no member" "$log" || true; } | sed "s/type '\(.*\)' has.*/\1/" | sort -u); do
+      defs=$(grep -rlE "^(@MainActor )?extension $sym\b" App 2>/dev/null || true)
+      for def in $defs; do _also "$def" "$@"; done
+    done
+    # A bare name no type declares (a member an extension elsewhere gives its own type): the file with that extension.
+    if [ ${#added[@]} -eq 0 ]; then
+      for sym in $({ grep -oE "cannot find '[a-z][A-Za-z0-9_]*' in scope" "$log" || true; } | sed "s/.*find '\(.*\)' in.*/\1/" | sort -u); do
+        for def in $(grep -rlE "^ +(static )?(func|var|let) $sym\b" App 2>/dev/null || true); do
+          grep -qE '^(@MainActor )?extension ' "$def" && _also "$def" "$@"
+        done
+      done
+    fi
     tries=$((tries+1))
-    if [ ${#added[@]} -eq 0 ] || [ $tries -gt 12 ]; then
-      grep -E "error" "$log" | sort -u | head -30
+    if [ ${#added[@]} -eq 0 ] || [ $tries -gt 40 ]; then
+      grep -E "error" "$log" | sort -u | head -30 || true   # a killed compiler leaves no line
       echo "render: compiling $main failed (full log: $log)" >&2
       exit 1
     fi
@@ -116,7 +143,7 @@ render() {
   done
   # RENDER_NO_RUN=1: compile only (a type-check of the real sources); nothing is run, no window is made.
   [ -n "${RENDER_NO_RUN:-}" ] && { echo "render: $1 compiled (not run)"; return 0; }
-  "$tool" "$OUT"
+  "$tool" "$OUT" || { local s=$?; echo "render: $main stopped with exit $s while drawing" >&2; exit "$s"; }
 }
 
 finish() {

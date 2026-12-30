@@ -31,13 +31,16 @@ final class WaitingNotice {
 
     /// Someone arrived; `waiting` is everyone waiting now, the newcomer included.
     func show(_ person: WaitingPerson, waiting: [WaitingPerson]) {
+        // The room or its bar asks, while on screen.
+        if RoomQuiet.onScreen() { return hide() }
         let words = WaitingRoomWords.joined(person.name, total: waiting.count)
         let several = waiting.count >= 2
+        let place = RoomQuiet.roomIsOpen ? "room" : "meeting"
         let prompt = IslandPrompt(
             title: words.title,
-            detail: several ? "\(waiting.count) people are waiting." : "Let them into the meeting.",
+            detail: several ? "\(waiting.count) people are waiting." : "Let them into the \(place).",
             help: several ? "Admit lets \(person.name.isEmpty ? "them" : person.name) in. Admit all lets everyone waiting in."
-                          : "Admit lets them into the meeting.",
+                          : "Admit lets them into the \(place).",
             uploadTitle: "Admit",
             timeout: 30,
             style: .waiting,
@@ -61,7 +64,7 @@ final class WaitingNotice {
     /// The people waiting now. Takes the notice away once its person is no longer at the door
     /// (admitted from a list, or gone), and re-counts nothing else.
     func sync(waiting ids: Set<UInt32>) {
-        guard let id = shownPrompt, let who = shownPerson, !ids.contains(who) else { return }
+        guard let id = shownPrompt, let who = shownPerson, !ids.contains(who) || RoomQuiet.onScreen() else { return }
         NotchStatusController.shared.removePrompt(id)
         forget()
     }

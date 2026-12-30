@@ -109,6 +109,23 @@ final class LibraryClient: ObservableObject {
         }
     }
 
+    /// Somebody opened this recording: the single answer makes the service look whether its videos are still there.
+    /// The list is read again only when the answer differs from its row. No answer changes nothing.
+    func checkGone(_ id: String) async {
+        guard isSignedIn(), case .ok(let data) = await service.call("/api/library/sessions/" + id),
+              let session = ((try? JSONSerialization.jsonObject(with: data)) as? [String: Any])?["session"] as? [String: Any],
+              let row = gridRows.first(where: { $0.id == id }) else { return }
+        let video = AccountRules.cloudInfo(session["cloud"])?.gone ?? false
+        let youtube = session["youtubeGone"] as? Bool ?? false
+        if video != (row.cloud?.gone ?? false) || youtube != row.youtubeGone { await refresh() }
+    }
+
+    /// A new copy has just been published: its row is not gone, ahead of the next list.
+    func noteCopied(id: String) {
+        for i in rows.indices where rows[i].id == id && rows[i].cloud?.gone == true { rows[i].cloud?.gone = false }
+        for i in cached.indices where cached[i].id == id && cached[i].cloud?.gone == true { cached[i].cloud?.gone = false }
+    }
+
     func detail(_ id: String) async -> AccountRules.Detail? {
         guard case .ok(let data) = await service.call("/api/library/sessions/" + id) else { return nil }
         return AccountRules.decodeDetail(data)
@@ -180,10 +197,10 @@ final class LibraryClient: ObservableObject {
     }
 
     /// A session with no room (Meeting, Record) has begun: its row is made now, idempotent by key. `ended` finishes it.
-    func makeRow(key: String, title: String, started: Date, ended: Date? = nil, mode: SessionLibraryRules.Mode, session: String? = nil, zoomMeetingId: String? = nil) async -> RowResult {
+    func makeRow(key: String, title: String, started: Date, ended: Date? = nil, mode: SessionLibraryRules.Mode, session: String? = nil, zoomMeetingId: String? = nil, roomRecording: Bool = false) async -> RowResult {
         guard isSignedIn() else { return .notNow }
         func body(_ session: String?) -> Data? {
-            ended.flatMap { SessionLibraryRules.endBody(key: key, title: title, started: started, ended: $0, mode: mode, session: session, zoomMeetingId: zoomMeetingId) }
+            ended.flatMap { SessionLibraryRules.endBody(key: key, title: title, started: started, ended: $0, mode: mode, session: session, zoomMeetingId: zoomMeetingId, roomRecording: roomRecording) }
                 ?? SessionLibraryRules.startBody(key: key, title: title, started: started, mode: mode, session: session, zoomMeetingId: zoomMeetingId)
         }
         return await post(named: session, body: body, hostKey: nil)

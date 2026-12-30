@@ -6,7 +6,7 @@
 //  here from `https://<photoHost>/file?t=user&ID=<zuid>&fs=thumb&nps=404` with the Zoho cookies of the person's own sign-in
 //  (ZohoPhotoSession), copied for that one host from WKWebsiteDataStore.default() into the request. Cookies are never logged or kept
 //  by us. No sign-in, a 404 or a tiny picture: no image, and the initials stay. Pictures are kept in memory and in
-//  Application Support/Greenroom/Photos (24 hours; a miss 1 hour). Rules are pure, in PhotoRules.
+//  Application Support/Greenroom Rooms/Photos (24 hours; a miss 1 hour). Rules are pure, in PhotoRules.
 //
 import AppKit
 import SwiftUI
@@ -36,8 +36,7 @@ final class ProfilePhotoStore: ObservableObject {
 
     init(directory: PeopleLookup? = nil, folder: URL? = nil) {
         self.directory = directory ?? DirectoryClient.shared
-        self.folder = folder ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("Greenroom/Photos", isDirectory: true)
+        self.folder = folder ?? AppIdentity.supportFolder.appendingPathComponent("Photos", isDirectory: true)
         let c = URLSessionConfiguration.ephemeral
         c.httpShouldSetCookies = false
         c.httpCookieStorage = nil

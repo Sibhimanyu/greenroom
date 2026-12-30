@@ -15,7 +15,11 @@
 .iu-div { flex: none; width: 1px; margin: 6px 4px; background: var(--line-strong); }
 .iu-help { margin: -6px 0 0; font-size: 13.5px; color: var(--body); min-height: 1.4em; }
 .iu-chk { display: flex; align-items: center; gap: 8px; color: var(--ink); font-size: 14.5px; font-weight: 600; }
-.iu-chk input { width: 18px; height: 18px; margin: 0; accent-color: var(--green-text); }
+/* Our own tick, over the real box. */
+.iu-chk input { appearance: none; -webkit-appearance: none; flex: none; display: grid; place-content: center; width: 18px; height: 18px; margin: 0; border: 1.5px solid var(--line-strong); border-radius: 5px; background: var(--soft); cursor: pointer; }
+.iu-chk input::before { content: ""; width: 9px; height: 5px; margin-top: -2px; border: solid #fff; border-width: 0 0 2px 2px; transform: rotate(-45deg); opacity: 0; }
+.iu-chk input:checked { background: var(--green-text); border-color: var(--green-text); }
+.iu-chk input:checked::before { opacity: 1; border-color: var(--soft); }
 .iu-msg { white-space: pre-line; margin: 0; font-size: 14px; color: var(--body); }
 .iu-msg:empty { display: none; }
 .iu-msg.ok { color: var(--green-text); }

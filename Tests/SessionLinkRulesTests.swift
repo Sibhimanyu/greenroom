@@ -1,13 +1,14 @@
 import XCTest
 
-/// `greenroom://session?id=` and who may share onward (workdrive-sharing.md W150, W155).
+/// `greenroom-rooms://session?id=` and who may share onward (workdrive-sharing.md W150, W155).
 final class SessionLinkRulesTests: XCTestCase {
     func testTheIdInALink() {
-        XCTAssertEqual(SessionLinkRules.sessionID(from: URL(string: "greenroom://session?id=123")!), "123")
-        XCTAssertEqual(SessionLinkRules.sessionID(from: URL(string: "greenroom://SESSION?id=m42")!), "m42")
-        XCTAssertNil(SessionLinkRules.sessionID(from: URL(string: "greenroom://session?id=../x")!))
-        XCTAssertNil(SessionLinkRules.sessionID(from: URL(string: "greenroom://session")!))
-        XCTAssertNil(SessionLinkRules.sessionID(from: URL(string: "greenroom://oauth/zoho?id=1")!))
+        XCTAssertEqual(SessionLinkRules.sessionID(from: URL(string: "greenroom-rooms://session?id=123")!), "123")
+        XCTAssertEqual(SessionLinkRules.sessionID(from: URL(string: "greenroom-rooms://SESSION?id=m42")!), "m42")
+        XCTAssertNil(SessionLinkRules.sessionID(from: URL(string: "greenroom-rooms://session?id=../x")!))
+        XCTAssertNil(SessionLinkRules.sessionID(from: URL(string: "greenroom-rooms://session")!))
+        XCTAssertNil(SessionLinkRules.sessionID(from: URL(string: "greenroom-rooms://oauth/zoho?id=1")!))
+        XCTAssertNil(SessionLinkRules.sessionID(from: URL(string: "greenroom://session?id=123")!), "the everyday app\u{2019}s address")
         XCTAssertNil(SessionLinkRules.sessionID(from: URL(string: "https://x.org/session?id=1")!))
     }
 

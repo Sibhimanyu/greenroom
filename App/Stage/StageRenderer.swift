@@ -20,11 +20,10 @@ import Metal
 /// One camera's latest picture. `cutout` is the same frame with the
 /// background removed (CutoutPublisher), present only while it was asked to.
 struct StageCameraInput {
-    var raw: CIImage
+    var raw: CameraRaw
     var cutout: CIImage?
-    /// The frame with Blur or an Image behind the person (CameraEffects);
-    /// nil while the background is Normal.
-    var background: CIImage? = nil
+    /// What may be shown of the camera; nil while its look is not ready.
+    var picture: CameraPicture?
 }
 
 struct StageScene {
@@ -48,6 +47,8 @@ final class StageRenderer {
     private var masks: [String: CIImage] = [:]
     /// R71: nothing to show is the one flat Ink card (`PictureKit.card`), the same as everywhere.
     private lazy var audioOnlyCard: CIImage = PictureKit.card(name: "Audio only", size: canvas)
+    /// A room\u{2019}s own tile instead of that card. Render queue.
+    var nothingCard: CIImage?
     private lazy var chromaKey: CIFilter? = GreenScreenKey.makeCube()
 
     /// Where the shared screen was drawn in the last composed frame, in canvas
@@ -100,6 +101,11 @@ final class StageRenderer {
 
     func render(_ image: CIImage, to buffer: CVPixelBuffer) {
         context.render(image, to: buffer, bounds: CGRect(origin: .zero, size: canvas), colorSpace: sRGB)
+    }
+
+    /// A camera\u{2019}s own picture, at its own size. Any thread.
+    func draw(_ image: CIImage, to buffer: CVPixelBuffer, size: CGSize) {
+        context.render(image, to: buffer, bounds: CGRect(origin: .zero, size: size), colorSpace: sRGB)
     }
 
     // MARK: Compose
@@ -170,7 +176,7 @@ final class StageRenderer {
         // picture, so it is a clean card instead of an empty backdrop.
         placementLock.lock(); cameraCoverage_ = coverage; cameraRect_ = liveRect; placementLock.unlock()
         if !layout.showsContent, !drewCamera {
-            out = audioOnlyCard.composited(over: out)
+            out = (nothingCard ?? audioOnlyCard).composited(over: out)
         }
         return out.cropped(to: CGRect(origin: .zero, size: canvas))
     }
@@ -182,10 +188,10 @@ final class StageRenderer {
     /// the look needs a cutout that has not arrived (one frame at most; an
     /// unremoved frame would flash the room).
     func pixels(of input: StageCameraInput, scene: StageScene) -> CIImage? {
-        guard scene.layout.shape.usesChromaKey else { return input.background ?? input.raw }
+        guard scene.layout.shape.usesChromaKey else { return input.picture?.image }
         switch scene.removal {
         case .automatic: return input.cutout
-        case .greenScreen: return keyed(input.raw)
+        case .greenScreen: return keyed(input.raw.forGreenScreenKey())
         }
     }
 

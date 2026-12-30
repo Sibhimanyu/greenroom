@@ -3,15 +3,12 @@
 //  Greenroom
 //
 //  Ported from Recorditor (ZRecorditor @7210322, native/MacRecorder/Recording/CameraCapture.swift):
-//  `CameraBackground`, `CameraEffects.apply`, `keepDominantRegion`,
-//  `smoothedMask` and `ComponentScratch`. Changes against upstream are listed
+//  `CameraBackground` and `CameraEffects.apply`. Changes against upstream are listed
 //  in docs/recorditor-integration/camera-port-log.md.
 //
 //  What this is: the camera behind you blurred, or swapped for a picture.
-//  CutoutPublisher already asks Vision where the person is, once per frame,
-//  for Cutout and Presenter. The same answer drives these two, so there is
-//  still exactly one segmentation pipeline in the app. This file only turns
-//  that answer into a picture.
+//  Where you are is `PersonMatte`'s to say (one per camera); this file only
+//  turns its mask into a picture, live and when a take is drawn again.
 //
 import CoreImage
 import CoreImage.CIFilterBuiltins
@@ -26,8 +23,7 @@ enum CameraBackgroundLibrary {
     /// Where the user's own picture is kept: a copy, so it still works after
     /// the original moves or is deleted.
     static var customFolder: URL {
-        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        return support.appendingPathComponent("Greenroom/CameraBackground", isDirectory: true)
+        return AppIdentity.supportFolder.appendingPathComponent("CameraBackground", isDirectory: true)
     }
 
     static func isCustom(_ key: String) -> Bool { CameraBackgroundPreset.isCustomPicture(key) }
@@ -38,9 +34,13 @@ enum CameraBackgroundLibrary {
         return files.first { $0.deletingPathExtension().lastPathComponent == "custom" }
     }
 
+    /// Greenroom Rooms only: a room's own picture by its key. Nil until a room sets it, so everyday finds as before.
+    static var roomPicture: ((String) -> URL?)?
+
     static func url(for key: String) -> URL? {
+        if let url = roomPicture?(key) { return url }
         if isCustom(key) { return customFileURL }
-        return CameraBackgroundPreset(rawValue: key)?.url
+        return CameraBackgroundPreset(rawValue: CameraBackgroundPreset.shown(key))?.url
     }
 
     /// Copies a chosen picture in and returns the new key, or nil when it
@@ -88,25 +88,21 @@ enum CameraEffects {
     /// first time a background is asked for, load it on a utility queue.
     /// Upstream warms it on the first camera frame instead.
     static func warmUp() {
-        warmLock.lock()
-        let already = warmed
-        warmed = true
-        warmLock.unlock()
-        guard !already else { return }
+        guard PersonFindingTurn.shared.beginWarmUp() else { return }
         DispatchQueue.global(qos: .utility).async {
-            var buffer: CVPixelBuffer?
-            CVPixelBufferCreate(kCFAllocatorDefault, 256, 256, kCVPixelFormatType_32BGRA, nil, &buffer)
-            guard let buffer else { return }
-            let request = VNGeneratePersonSegmentationRequest()
-            request.qualityLevel = .balanced
-            request.outputPixelFormat = kCVPixelFormatType_OneComponent8
-            try? VNImageRequestHandler(cvPixelBuffer: buffer, options: [:]).perform([request])
+            PersonFindingTurn.shared.warmUp {
+                var buffer: CVPixelBuffer?
+                CVPixelBufferCreate(kCFAllocatorDefault, 256, 256, kCVPixelFormatType_32BGRA, nil, &buffer)
+                guard let buffer else { return }
+                let request = VNGeneratePersonSegmentationRequest()
+                request.qualityLevel = .balanced
+                request.outputPixelFormat = kCVPixelFormatType_OneComponent8
+                try? VNImageRequestHandler(cvPixelBuffer: buffer, options: [:]).perform([request])
+            }
         }
     }
-    private static var warmed = false
-    private static let warmLock = NSLock()
 
-    /// `maskBuffer` is the refined person mask (see `MaskRefiner`). With no
+    /// `maskBuffer` is the person mask (see `PersonMatte`). With no
     /// mask (Vision failed on this frame) the whole frame counts as
     /// background: a frame is never passed through unblurred.
     static func apply(_ cam: CIImage, maskBuffer: CVPixelBuffer?,
@@ -198,107 +194,5 @@ enum CameraEffects {
             .cropped(to: smallExtent)
             .transformed(by: CGAffineTransform(scaleX: 1 / down, y: 1 / down))
             .cropped(to: extent)
-    }
-}
-
-// MARK: - The mask, tidied
-
-/// Keeps only the largest person region of Vision's mask, then smooths it over
-/// time. One per camera; used from that camera's capture queue only.
-///
-/// Vision marks EVERY person (and whatever clings to them): someone walking
-/// behind the subject would survive as a floating fragment. The largest
-/// connected region of the mask is the main subject. Blending each frame's mask
-/// with the previous one stops the edge flickering.
-final class MaskRefiner {
-
-    private let selector = MainPersonSelector()
-    private var smoothedMaskBuffer: CVPixelBuffer?
-    private var maskPool: CVPixelBufferPool?
-
-    /// One context for every camera: building one per frame is the classic
-    /// way to make a cheap thing expensive.
-    private static let context = CIContext(options: [.workingColorSpace: NSNull(), .outputColorSpace: NSNull()])
-
-    /// Nil in, nil out. Modifies `raw` in place (it is Vision's own result,
-    /// not used for anything else).
-    func refine(_ raw: CVPixelBuffer?) -> CVPixelBuffer? {
-        smoothedMask(from: keepMainPerson(raw))
-    }
-
-    /// Forget the previous frame (the effect was turned off).
-    func reset() {
-        smoothedMaskBuffer = nil
-        selector.reset()
-    }
-
-    /// Keeps only the main person in the low-res mask, in place (see
-    /// `MainPersonSelector`). Also used by the Cutout path.
-    func keepMainPerson(_ buffer: CVPixelBuffer?) -> CVPixelBuffer? {
-        guard let buffer else { return nil }
-        CVPixelBufferLockBaseAddress(buffer, [])
-        defer { CVPixelBufferUnlockBaseAddress(buffer, []) }
-        guard let base = CVPixelBufferGetBaseAddress(buffer) else { return buffer }
-        selector.select(base.assumingMemoryBound(to: UInt8.self),
-                        width: CVPixelBufferGetWidth(buffer),
-                        height: CVPixelBufferGetHeight(buffer),
-                        bytesPerRow: CVPixelBufferGetBytesPerRow(buffer))
-        return buffer
-    }
-
-    /// A moving average over masks that follows movement at once: a pixel takes 35% of the
-    /// new mask where it barely changed (a calm edge) and all of it where it changed a lot (somebody moved), so the mask
-    /// never trails behind a moving hand. Share = 0.35 + 2.6 x (change - 0.2), kept within 0.35...1. Rendered into a pooled buffer so the CI graph never grows.
-    private func smoothedMask(from raw: CVPixelBuffer?) -> CVPixelBuffer? {
-        guard let raw else {
-            smoothedMaskBuffer = nil
-            return nil
-        }
-        let width = CVPixelBufferGetWidth(raw)
-        let height = CVPixelBufferGetHeight(raw)
-        let plain: [CIImageOption: Any] = [.colorSpace: NSNull()]
-        let rawImage = CIImage(cvPixelBuffer: raw, options: plain)
-
-        var blended = rawImage
-        if let previous = smoothedMaskBuffer,
-           CVPixelBufferGetWidth(previous) == width,
-           CVPixelBufferGetHeight(previous) == height {
-            let before = CIImage(cvPixelBuffer: previous, options: plain)
-            // The share of the new mask, per pixel.
-            let share = rawImage.applyingFilter("CIDifferenceBlendMode", parameters: [kCIInputBackgroundImageKey: before])
-                .applyingFilter("CIColorMatrix", parameters: [
-                    "inputRVector": CIVector(x: 2.6, y: 0, z: 0, w: 0), "inputGVector": CIVector(x: 2.6, y: 0, z: 0, w: 0),
-                    "inputBVector": CIVector(x: 2.6, y: 0, z: 0, w: 0),
-                    "inputBiasVector": CIVector(x: -0.17, y: -0.17, z: -0.17, w: 0),
-                ])
-                .applyingFilter("CIColorClamp", parameters: [
-                    "inputMinComponents": CIVector(x: 0.35, y: 0.35, z: 0.35, w: 1),
-                    "inputMaxComponents": CIVector(x: 1, y: 1, z: 1, w: 1),
-                ])
-            let mix = CIFilter.blendWithRedMask()
-            mix.inputImage = rawImage
-            mix.backgroundImage = before
-            mix.maskImage = share
-            blended = (mix.outputImage ?? rawImage).cropped(to: rawImage.extent)
-        }
-
-        if maskPool == nil || smoothedMaskBuffer.map({ CVPixelBufferGetWidth($0) != width }) == true {
-            let attrs: [String: Any] = [
-                kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_OneComponent8,
-                kCVPixelBufferWidthKey as String: width,
-                kCVPixelBufferHeightKey as String: height,
-                kCVPixelBufferIOSurfacePropertiesKey as String: [:],
-            ]
-            var pool: CVPixelBufferPool?
-            CVPixelBufferPoolCreate(kCFAllocatorDefault, nil, attrs as CFDictionary, &pool)
-            maskPool = pool
-        }
-        guard let maskPool else { return raw }
-        var rendered: CVPixelBuffer?
-        CVPixelBufferPoolCreatePixelBuffer(kCFAllocatorDefault, maskPool, &rendered)
-        guard let rendered else { return raw }
-        Self.context.render(blended, to: rendered, bounds: rawImage.extent, colorSpace: nil)
-        smoothedMaskBuffer = rendered
-        return rendered
     }
 }

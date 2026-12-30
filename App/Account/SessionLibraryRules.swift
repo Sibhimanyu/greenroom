@@ -58,9 +58,11 @@ enum SessionLibraryRules {
     }
 
     /// The same call with the end, when the session ends.
-    static func endBody(key: String, title: String, started: Date, ended: Date, mode: Mode, session: String? = nil, zoomMeetingId: String? = nil) -> Data? {
-        body(["key": key, "title": String(title.prefix(80)), "started": ms(started), "ended": ms(max(ended, started.addingTimeInterval(0.001))), "mode": mode.rawValue],
-             session: session, zoomMeetingId: zoomMeetingId)
+    /// `roomRecording`: the folder holds a room\u{2019}s recording. Left out of every other save.
+    static func endBody(key: String, title: String, started: Date, ended: Date, mode: Mode, session: String? = nil, zoomMeetingId: String? = nil, roomRecording: Bool = false) -> Data? {
+        var o: [String: Any] = ["key": key, "title": String(title.prefix(80)), "started": ms(started), "ended": ms(max(ended, started.addingTimeInterval(0.001))), "mode": mode.rawValue]
+        if roomRecording { o["roomRecording"] = true }
+        return body(o, session: session, zoomMeetingId: zoomMeetingId)
     }
 
     private static func body(_ base: [String: Any], session: String?, zoomMeetingId: String?) -> Data? {
@@ -249,6 +251,7 @@ enum SessionLibraryRules {
         var hasPackage: Bool, canEdit: Bool, sharedCount: Int, isOpen: Bool, endedUnexpectedly: Bool, localKey: String, mode: String?
         var cloudKey: String?, cloudReady: Bool?, cloudLength: Double?, cloudVersions: Int?
         var rev: Int?, trashed: Double?, purgeAt: Double?
+        var cloudGone: Bool? = nil, youtubeGone: Bool? = nil
     }
 
     static func cache(_ rows: [AccountRules.Row]) -> Data? {
@@ -257,7 +260,8 @@ enum SessionLibraryRules {
                       mine: r.mine, youtubeID: r.youtubeID, hasPackage: r.hasPackage, canEdit: r.canEdit, sharedCount: r.sharedCount, isOpen: r.isOpen,
                       endedUnexpectedly: r.endedUnexpectedly, localKey: r.localKey, mode: r.mode?.rawValue, cloudKey: r.cloud?.key, cloudReady: r.cloud?.ready,
                       cloudLength: r.cloud?.lengthSeconds, cloudVersions: r.cloud?.versions,
-                      rev: r.rev, trashed: r.trashed?.timeIntervalSince1970, purgeAt: r.purgeAt?.timeIntervalSince1970)
+                      rev: r.rev, trashed: r.trashed?.timeIntervalSince1970, purgeAt: r.purgeAt?.timeIntervalSince1970,
+                      cloudGone: r.cloud?.gone == true ? true : nil, youtubeGone: r.youtubeGone ? true : nil)
         }
         return try? JSONEncoder().encode(list)
     }
@@ -270,10 +274,12 @@ enum SessionLibraryRules {
                                      ended: c.ended.map { Date(timeIntervalSince1970: $0) }, isOpen: c.isOpen, endedUnexpectedly: c.endedUnexpectedly, localKey: c.localKey)
             r.mode = c.mode.flatMap { Mode(rawValue: $0) }
             r.rev = c.rev ?? 0
+            r.youtubeGone = c.youtubeGone ?? false
             r.trashed = c.trashed.map { Date(timeIntervalSince1970: $0) }
             r.purgeAt = c.purgeAt.map { Date(timeIntervalSince1970: $0) }
             if let key = c.cloudKey {
                 r.cloud = CloudInfo(key: key, folderID: "", ready: c.cloudReady ?? false, size: 0, lengthSeconds: c.cloudLength, updated: nil, versions: c.cloudVersions ?? 0)
+                r.cloud?.gone = c.cloudGone ?? false
             }
             return r
         }

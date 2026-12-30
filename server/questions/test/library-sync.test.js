@@ -279,3 +279,17 @@ test('sweepNow (the scheduled purge): purges due rows even right after the hourl
   assert.deepEqual(s.backend.tables.LibSession.map((x) => x.id), [b], 'only the row trashed over 30 days ago is gone');
   assert.deepEqual(s.questionsGone, ['654321']);
 });
+
+test('a session trashed or purged says so to whatever hangs off it; a restore brings nothing back', async () => {
+  const s = setup();
+  const gone = [];
+  const library = makeLibrary({ auth: makeAuth({ lookup: async (req) => req.user || null, libFor: () => s.lib }), libFor: () => s.lib, crewFor: () => [], onGone: async (_lib, row) => { gone.push(String(row.id)); } });
+  const call = (method, path) => library.handle({ method, path, req: { user: ADA, headers: PAGE }, headers: PAGE, body: {}, query: {}, store: {}, now: T0 });
+  const id = (await start(s, ADA)).body.id;
+  await call('POST', S(id, '/trash'));
+  await call('POST', S(id, '/restore'));
+  assert.deepEqual(gone, [String(id)]);
+  await call('POST', S(id, '/trash'));
+  assert.equal((await call('DELETE', S(id))).status, 200);
+  assert.deepEqual(gone, [String(id), String(id), String(id)]);
+});

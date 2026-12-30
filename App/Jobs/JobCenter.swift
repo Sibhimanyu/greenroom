@@ -38,8 +38,7 @@ final class JobCenter: ObservableObject {
     private let historyURL: URL
 
     private init() {
-        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        historyURL = base.appendingPathComponent("Greenroom/Jobs/recent.json")
+        historyURL = AppIdentity.supportFolder.appendingPathComponent("Jobs/recent.json")
         if let d = try? Data(contentsOf: historyURL), let list = try? JSONDecoder().decode([JobHistoryEntry].self, from: d) {
             items = list.map(JobHistoryRules.item(from:))
         }
@@ -261,17 +260,17 @@ final class JobCenter: ObservableObject {
     // MARK: Quit
 
     /// Asks before quitting with jobs running. True: go on.
-    func confirmQuit(systemEnding: Bool) -> Bool {
+    func confirmQuit(systemEnding: Bool, also: String? = nil) -> Bool {
         let n = quitCount
         guard n > 0, !systemEnding else { return true }
         NSApp.activate(ignoringOtherApps: true)
         let alert = NSAlert()
         alert.messageText = JobQuitRules.title(running: n)
-        alert.informativeText = JobQuitRules.message(items)
+        alert.informativeText = JobQuitRules.message(items) + (also.map { " " + $0 } ?? "")
         alert.alertStyle = .warning
-        alert.addButton(withTitle: "Quit Anyway")
+        alert.addButton(withTitle: "Quit Anyway").roomsKind = .destructive
         alert.addButton(withTitle: "Keep Running")
-        return alert.runModal() == .alertFirstButtonReturn
+        return alert.runRoomsModal() == .alertFirstButtonReturn
     }
 }
 

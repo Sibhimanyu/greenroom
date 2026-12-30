@@ -37,13 +37,15 @@ final class RecordingChrome {
         lastRecording = recording; lastRecordOnly = recordOnly; lastSession = session
         // The countdown lives on the island; the end of a countdown that
         // reached go is announced by the coordinator itself.
-        NotchStatusController.shared.setCountdown(countdownValue) { [weak coordinator] in
+        // A room draws its own countdown on the picture: the island only when the room can't be seen.
+        NotchStatusController.shared.setCountdown(coordinator.roomPictureIsSeen ? nil : countdownValue) { [weak coordinator] in
             coordinator?.cancelRecordingCountdown()
         }
 
         // The border says "this is being recorded", so it is up only while the
         // file is growing: hidden while paused, back on resume.
-        if recording, !paused {
+        // Rooms outline their own picture, never the screen.
+        if recording, !paused, !coordinator.roomIsOpen {
             // Only while what is recorded is on this desktop: the outline is on
             // every Space, and a window on another one left it framing nothing.
             border.show(window: { [weak coordinator] in coordinator?.capturedWindowID }) { [weak coordinator] in

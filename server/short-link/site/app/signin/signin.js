@@ -5,6 +5,14 @@
   const S = window.GreenroomSignin;
   const msg = document.getElementById("msg");
   const next = S.safeNext(new URLSearchParams(location.search).get("next"));
+  // A link from Greenroom Rooms: a recording sent, or a helper invited. Say who to sign in as.
+  const words = S.words(next);
+  if (words) {
+    document.getElementById("title").textContent = words.title;
+    document.getElementById("lede").textContent = words.lede;
+    document.querySelector(".signin-photo p").textContent = words.photo;
+  }
+  if (/^\/join\//.test(next)) document.querySelector(".signin-header a").removeAttribute("href");
   function say(text, bad) { msg.textContent = text; msg.className = "msg" + (bad ? " err" : ""); }
   // Localhost demo only (/app/signin/#demo): the Catalyst form cannot load there, so draw what it looks like for review.
   function demoForm() {

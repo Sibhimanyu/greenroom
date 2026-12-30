@@ -38,6 +38,7 @@ final class SecondCameraTests: XCTestCase {
     final class Target: SecondCameraTarget {
         var frames = 0, clears = 0
         var masks: [Bool] = []
+        var takesSecondCameraMask = true
         func offerSecondCamera(_ buffer: CVPixelBuffer, mask: CVPixelBuffer?) { frames += 1; masks.append(mask != nil) }
         func clearSecondCamera() { clears += 1 }
     }
@@ -60,6 +61,38 @@ final class SecondCameraTests: XCTestCase {
         var b: CVPixelBuffer?
         CVPixelBufferCreate(nil, 4, 4, kCVPixelFormatType_32BGRA, nil, &b)
         return b!
+    }
+
+    // Greenroom Rooms tries a busy camera again every few seconds: those tries say nothing. Otherwise each failure is said.
+    func testAQuietTryOfACameraThatWillNotOpenSaysNothing() {
+        opener.failure = "busy"
+        let t = Target()
+        camera.update(plan: two, source: .device("cam-2"))
+        camera.want(.program, target: t)
+        XCTAssertEqual(lines, ["busy"])
+        camera.quietFailures = true
+        camera.update(plan: two, source: .device("cam-2"))
+        XCTAssertEqual(lines, ["busy"])
+        camera.quietFailures = false
+        camera.update(plan: two, source: .device("cam-2"))
+        XCTAssertEqual(lines, ["busy", "busy"])
+    }
+
+    // Greenroom Rooms: a phone in front of a green screen is not keyed while nobody would draw the mask.
+    func testAPhoneIsNotKeyedWhileNobodyWouldDrawTheMask() {
+        let key = FakePhoneKey(buffer())
+        opener.phoneKey = key
+        let t = Target()
+        camera.restsWhenUnseen = true
+        camera.setWantsPersonMask(true)
+        camera.update(plan: two, source: .phone)
+        camera.want(.program, target: t)
+        t.takesSecondCameraMask = false
+        camera.sendPhoneFrame(buffer())
+        t.takesSecondCameraMask = true
+        camera.sendPhoneFrame(buffer())
+        XCTAssertEqual(t.masks, [false, true])
+        XCTAssertEqual(key.resets, 0, "what it knows of the screen is kept")
     }
 
     // R66.1: opens while any consumer wants it and the plan needs it; closes when none does.

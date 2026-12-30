@@ -127,6 +127,21 @@ final class CarrierClient: ZohoTokenProviding, PackageService, PackageSource, Di
         _ = try await call("/api/library/sessions/\(Self.segment(sessionID))/package/commit", method: "POST", json: CarrierRules.commitBody(commit))
     }
 
+    /// Each take\u{2019}s reaction counts, no names (`ReactionLogRules.graphBodies`). A send that fails is left: the service
+    /// still has its own totals.
+    func sendReactionCounts(sessionID: String, folder: URL) async {
+        let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.creationDateKey],
+                                                                  options: [.skipsHiddenFiles])) ?? []
+        let made = { (url: URL) in (try? url.resourceValues(forKeys: [.creationDateKey]))?.creationDate ?? .distantPast }
+        let takes = files.filter(RoomShareEditedOnly.isRecording).sorted { made($0) < made($1) }
+        let rev = ReactionLogRules.ms(Date())
+        for (index, take) in takes.enumerated() {
+            for body in ReactionLogRules.graphBodies(ReactionLogStore.load(for: take), takeNo: index + 1, rev: rev) {
+                _ = try? await call("/api/library/sessions/\(Self.segment(sessionID))/event", method: "POST", json: body)
+            }
+        }
+    }
+
     func cancelUpload(sessionID: String) async throws -> Bool {
         let d = try await call("/api/library/sessions/\(Self.segment(sessionID))/package/cancel", method: "POST", json: Data("{}".utf8))
         return CarrierRules.decodeRemoved(d)
@@ -137,24 +152,24 @@ final class CarrierClient: ZohoTokenProviding, PackageService, PackageSource, Di
     }
 
     func share(sessionID: String, email: String, role: ShareRole) async throws {
-        _ = try await call("/api/library/sessions/\(Self.segment(sessionID))/share", method: "POST", json: CarrierRules.shareBody(email: email, role: role))
+        _ = try await call("/api/library/sessions/\(Self.segment(sessionID))/share", method: "POST", json: CarrierRules.shareBody(email: email, role: role, room: RoomsSurface.isOn))
     }
 
     func share(sessionID: String, email: String, role: ShareRole, scope: SharePersonScope?) async throws {
         _ = try await call("/api/library/sessions/\(Self.segment(sessionID))/share", method: "POST",
-                           json: CarrierRules.shareBody(email: email, role: role, scope: scope))
+                           json: CarrierRules.shareBody(email: email, role: role, scope: scope, room: RoomsSurface.isOn))
     }
 
     func shareReportingDelivery(sessionID: String, email: String, role: ShareRole, scope: SharePersonScope?, resend: Bool) async throws -> InviteDelivery? {
         let d = try await call("/api/library/sessions/\(Self.segment(sessionID))/share", method: "POST",
-                               json: CarrierRules.shareBody(email: email, role: role, scope: scope, resend: resend))
+                               json: CarrierRules.shareBody(email: email, role: role, scope: scope, resend: resend, room: RoomsSurface.isOn))
         return ShareConnectRules.decodeDelivery(d)
     }
 
     /// A deliberate change of what an existing person sees (nil: back to the whole session).
     func setScope(sessionID: String, email: String, role: ShareRole, scope: SharePersonScope?) async throws {
         _ = try await call("/api/library/sessions/\(Self.segment(sessionID))/share", method: "POST",
-                           json: CarrierRules.shareBody(email: email, role: role, scope: scope, wholeIfNone: true))
+                           json: CarrierRules.shareBody(email: email, role: role, scope: scope, wholeIfNone: true, room: RoomsSurface.isOn))
     }
 
     func unshare(sessionID: String, email: String) async throws {

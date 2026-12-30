@@ -33,6 +33,7 @@ final class MandatoryUpdateScreen {
         panel.title = "Greenroom"
         panel.level = .modalPanel
         panel.isReleasedWhenClosed = false
+        RoomsWindows.add(panel, .everyday)
         panel.contentView = NSHostingView(rootView: MandatoryUpdateView(update: { [weak self] in
             guard let self else { return }
             // Sparkle's own new windows remain usable while all existing app windows stay blocked.

@@ -11,6 +11,13 @@
 # Without the file the deploy refuses, because it would wipe the variables the server needs.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+# Off main, the rooms server code is only ever put up by rooms-dev-swap.sh, which writes down what to put back.
+if [ -f "$ROOT/server/questions/appsail/guests.js" ] && [ "${1:-}" != "--from-rooms-swap" ] \
+   && [ "$(git -C "$ROOT" branch --show-current 2>/dev/null)" != "main" ]; then
+  echo "error: this branch has the rooms server code and is not main, so it is not deployed from here: nothing would record what was up before." >&2
+  echo "Use scripts/rooms-dev-swap.sh put, and back when you have tested (plans/rooms/ONE-LINK-DEPLOY.md)." >&2
+  exit 1
+fi
 ENV_FILE="${APPSAIL_DEV_ENV:-$ROOT/scripts/appsail-dev.env}"
 CONFIG="$ROOT/server/questions/appsail/app-config.json"
 if [ ! -s "$ENV_FILE" ]; then

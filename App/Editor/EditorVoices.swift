@@ -71,7 +71,9 @@ final class EditorVoices: ObservableObject {
     func makeMain(_ file: String?) { settings = MainMicRules.choosing(file, in: settings, entries: entries) }
 
     /// One volume per active file (R2, R3.3).
-    var activeVolumes: [Float] { isActive ? settings.volumes(for: entries.map(\.file)) : [] }
+    var activeVolumes: [Float] {
+        isActive ? VoiceLaneOrder.playing(settings.volumes(for: entries.map(\.file)), of: entries) : []
+    }
 
     /// A take's voices as read from disk, before anything of the editor is changed.
     struct Loaded {

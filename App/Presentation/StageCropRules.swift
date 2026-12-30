@@ -6,6 +6,7 @@
 //  the capture, so the page finds the picture's rectangle and tells the Mac on `control`:
 //  `{"type":"crop","x":..,"y":..,"w":..,"h":..}` (fractions of the frame, origin top left). The Mac crops the presenter's
 //  picture to it before it is fitted into the slot, so the recording and the Projector match the big screen.
+//  Not in Greenroom Rooms (`AppIdentity.edgeRemovalEnabled`): its rooms show the screen whole and its Mac applies no crop.
 //  Foundation only; tested in Tests/StageCropRulesTests.swift.
 //
 import Foundation

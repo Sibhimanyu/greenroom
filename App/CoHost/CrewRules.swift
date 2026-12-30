@@ -71,6 +71,18 @@ enum CrewRules {
         var to: String
         var text: String
         var at: Int64
+        /// A picture or video that goes with it (Greenroom Rooms).
+        var file: FileRef? = nil
+        /// Greenroom Rooms: the host\u{2019}s line also went by the call\u{2019}s private chat.
+        var inZoom: Bool? = nil
+    }
+
+    /// A file on the service, named by its id only.
+    struct FileRef: Codable, Equatable {
+        var id: String
+        var kind: String
+        /// "present:<seat>": it is for that presenter\u{2019}s team chat.
+        var presenter: String? = nil
     }
 
     enum Record: Equatable {
@@ -140,7 +152,12 @@ enum CrewRules {
                               takeNo: whole(o["take_no"] ?? o["takeNo"]), takeMs: whole(o["take_ms"] ?? o["takeMs"])))
         case "message":
             guard let from = who(o["from"]), let to = o["to"] as? String, !to.isEmpty else { return nil }
-            return .message(Message(seq: seq, id: id, from: from, to: to, text: text, at: at))
+            let file = (o["file"] as? [String: Any]).flatMap { f -> FileRef? in
+                guard let id = f["id"] as? String, id.count == 32, id.allSatisfy(\.isHexDigit), let kind = f["kind"] as? String else { return nil }
+                return FileRef(id: id, kind: kind, presenter: f["presenter"] as? String)
+            }
+            return .message(Message(seq: seq, id: id, from: from, to: to, text: text, at: at, file: file,
+                                    inZoom: (o["inZoom"] as? Bool) == true ? true : nil))
         default: return nil
         }
     }
@@ -210,6 +227,12 @@ enum CrewRules {
         return try? JSONSerialization.data(withJSONObject: o, options: [.sortedKeys])
     }
 
+    /// New words for a note (`POST /note/<id>`), or its removal with nil. No `base`: the host's words win.
+    static func noteChangeBody(cid: String, text: String?) -> Data? {
+        let o: [String: Any] = text.map { ["cid": cid, "text": String($0.prefix(2000))] } ?? ["cid": cid, "deleted": true]
+        return try? JSONSerialization.data(withJSONObject: o, options: [.sortedKeys])
+    }
+
     /// The host reacting to a note, or taking the reaction back (`POST /note/<id>/react`).
     static func reactBody(cid: String, reaction: String, on: Bool) -> Data? {
         try? JSONSerialization.data(withJSONObject: ["cid": cid, "reaction": reaction, "on": on], options: [.sortedKeys])
@@ -220,8 +243,10 @@ enum CrewRules {
 
     /// A private message from the host at this Mac to a crew member (K3). `cid` makes a retry the same message (K2.3).
     /// Up to 1000 characters (K2.4).
-    static func messageBody(cid: String, to: String, text: String) -> Data? {
-        try? JSONSerialization.data(withJSONObject: ["cid": cid, "to": to, "text": String(text.prefix(1000))], options: [.sortedKeys])
+    static func messageBody(cid: String, to: String, text: String, inZoom: Bool = false) -> Data? {
+        var o: [String: Any] = ["cid": cid, "to": to, "text": String(text.prefix(1000))]
+        if inZoom { o["inZoom"] = true }
+        return try? JSONSerialization.data(withJSONObject: o, options: [.sortedKeys])
     }
 
     // MARK: Notes in the session folder (K7.1)
@@ -231,8 +256,8 @@ enum CrewRules {
     static func noteTiming(take: Double?, at: Int64, sessionStartMs: Int64?, takeMs: Int? = nil) -> (atMs: Int, timedFrom: String?) {
         if let takeMs { return (max(0, takeMs), nil) }
         if let take { return (max(0, Int((take * 1000).rounded())), nil) }
-        guard let start = sessionStartMs else { return (0, "session") }
-        return (max(0, Int(at - start)), "session")
+        guard let start = sessionStartMs else { return (0, ScreenroomNote.timedFromSession) }
+        return (max(0, Int(at - start)), ScreenroomNote.timedFromSession)
     }
 
     static func author(_ w: Who) -> NoteAuthor { NoteAuthor(id: w.id, name: w.name, role: w.role) }

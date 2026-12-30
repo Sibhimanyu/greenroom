@@ -31,39 +31,138 @@ final class SessionThumbnails: ObservableObject {
     /// (owner, 2026-11-24). A changed file is asked again.
     private var asked: [URL: String] = [:]
 
-    private static func signature(_ url: URL) -> String {
-        let values = try? url.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey])
-        return "\(values?.fileSize ?? -1)|\(values?.contentModificationDate?.timeIntervalSince1970 ?? 0)"
+    /// What came of looking at one file.
+    enum Made {
+        /// Still being written: no picture yet. `retry` looks again by itself.
+        case writing
+        /// As it was when last made.
+        case unchanged
+        case made(signature: String, image: NSImage?, duration: Double?)
+    }
+
+    typealias Look = @Sendable (URL, _ known: String?) async -> Made
+
+    private let atOnce: Int
+    private let keep: Int
+    private let idle: TimeInterval
+    private let retry: TimeInterval
+    private let look: Look
+    /// Waiting to be looked at: the last asked is taken first, being what is on screen now.
+    private var queue: [URL] = []
+    private var looking: Set<URL> = []
+    private var running = 0
+    private var askedAt: [URL: Date] = [:]
+    private var pressure: DispatchSourceMemoryPressure?
+
+    /// At most `keep` pictures are held, unless more than that are being asked for.
+    init(atOnce: Int = 3, keep: Int = 120, idle: TimeInterval = 5, retry: TimeInterval = 2, look: Look? = nil) {
+        self.atOnce = atOnce
+        self.keep = keep
+        self.idle = idle
+        self.retry = retry
+        self.look = look ?? { url, known in await Self.lookAt(url, known: known) }
+        let source = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: .main)
+        source.setEventHandler { [weak self] in MainActor.assumeIsolated { self?.letGo() } }
+        source.activate()
+        pressure = source
     }
 
     /// The picture for a recording, asking for it if it is not known yet.
     /// Nil until it arrives, and forever for a file nothing can decode - the
-    /// card draws its kind's glyph instead.
+    /// card draws its kind's glyph instead. Nothing on disk is touched here.
     func image(for url: URL) -> NSImage? {
-        if let image = images[url], asked[url] == Self.signature(url) { return image }
         request(url)
         return images[url]
     }
 
     func duration(for url: URL) -> Double? {
-        if let duration = durations[url], duration > 0 || asked[url] == Self.signature(url) { return duration }
         request(url)
         return durations[url].flatMap { $0 > 0 ? $0 : nil }
     }
 
+    /// Memory is short: every picture goes, and comes back from the small file on disk when asked again.
+    func letGo() {
+        for url in images.keys { asked[url] = nil }
+        askedAt = [:]
+        images = [:]
+    }
+
     private func request(_ url: URL) {
-        let signature = Self.signature(url)
-        guard asked[url] != signature else { return }
-        asked[url] = signature
-        Task.detached(priority: .utility) {
-            let made = await Self.make(url)
-            await MainActor.run {
-                if let image = made.image { self.images[url] = image }
-                // Zero, not nil, for a file that would not open: nil means
-                // "ask", and asking again would decode it on every redraw.
-                self.durations[url] = made.duration ?? 0
+        let now = Date()
+        // Asked on every redraw: the disk is looked at no more than once a second.
+        if let last = askedAt[url], now.timeIntervalSince(last) < 1 { return }
+        askedAt[url] = now
+        guard !looking.contains(url) else { return }
+        looking.insert(url)
+        queue.append(url)
+        pump()
+    }
+
+    private func pump() {
+        while running < atOnce, let url = queue.popLast() {
+            running += 1
+            let known = asked[url]
+            let look = look
+            Task.detached(priority: .utility) {
+                let made = await look(url, known)
+                await MainActor.run { self.take(made, for: url) }
             }
         }
+    }
+
+    private func take(_ made: Made, for url: URL) {
+        running -= 1
+        looking.remove(url)
+        switch made {
+        case .unchanged: break
+        case .writing:
+            let wait = retry
+            Task { [weak self] in
+                try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
+                self?.askedAt[url] = nil
+                self?.request(url)
+            }
+        case let .made(signature, image, duration):
+            asked[url] = signature
+            if let image {
+                images[url] = image
+                trim()
+            }
+            // Zero, not nil, for a file that would not open.
+            durations[url] = duration ?? 0
+        }
+        pump()
+    }
+
+    /// The pictures not asked for in a while go first.
+    private func trim() {
+        guard images.count > keep else { return }
+        let now = Date()
+        let old = images.keys.filter { now.timeIntervalSince(askedAt[$0] ?? .distantPast) >= idle }
+            .sorted { (askedAt[$0] ?? .distantPast) < (askedAt[$1] ?? .distantPast) }
+        for url in old.prefix(images.count - keep) {
+            images[url] = nil
+            asked[url] = nil
+        }
+    }
+
+    // MARK: Looking at a file (off the main thread)
+
+    private nonisolated static func lookAt(_ url: URL, known: String?) async -> Made {
+        var fresh = url
+        fresh.removeAllCachedResourceValues()
+        let values = try? fresh.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey])
+        let modified = values?.contentModificationDate
+        let signature = "\(values?.fileSize ?? -1)|\(modified?.timeIntervalSince1970 ?? 0)"
+        if signature == known { return .unchanged }
+        // This run is recording into it, or something wrote to it a moment ago.
+        if let marker = TakeMarkerStore.read(in: url.deletingLastPathComponent()),
+           marker.file == url.lastPathComponent, marker.pid == ProcessInfo.processInfo.processIdentifier {
+            return .writing
+        }
+        if let modified, abs(modified.timeIntervalSinceNow) < 1.5 { return .writing }
+        let made = await make(url)
+        return .made(signature: signature, image: made.image, duration: made.duration)
     }
 
     /// The picture that goes into a cloud package beside the recording (`poster.jpg`): the same frame the Sessions grid shows
@@ -112,7 +211,7 @@ final class SessionThumbnails: ObservableObject {
         let key = "\(url.path)|\(values.fileSize ?? 0)|\(values.contentModificationDate?.timeIntervalSince1970 ?? 0)"
         let digest = SHA256.hash(data: Data(key.utf8)).map { String(format: "%02x", $0) }.joined()
         return caches
-            .appendingPathComponent(Bundle.main.bundleIdentifier ?? "Greenroom")
+            .appendingPathComponent(Bundle.main.bundleIdentifier ?? AppIdentity.bundleID)
             .appendingPathComponent("SessionThumbnails")
             .appendingPathComponent(String(digest.prefix(32)) + ".jpg")
     }

@@ -72,6 +72,14 @@ enum CrashRecoveryRules {
     /// R10: the only files recovery ever removes, each after what it held is safe in its final file.
     static let removableAfterRecovery = [TakeMarkerStore.fileName, LayerStore.liveName, "chat.jsonl", "pending-clips.json"]
 
+    /// A drive plugged in after launch: which recordings folders are on it, to be finished as at launch. None while
+    /// something records, since a take of this app\u{2019}s own carries its number and reads as left behind.
+    static func roots(_ roots: [URL], cameBackWith volume: URL, recording: Bool) -> [URL] {
+        guard !recording else { return [] }
+        let drive = volume.standardizedFileURL.pathComponents
+        return roots.filter { $0.standardizedFileURL.pathComponents.starts(with: drive) }
+    }
+
     /// R2: a marker whose process is running belongs to a take being recorded right now. A process that started after
     /// the take did only has the recorder's old number (`startedAt` is kept to the second, hence the second of room).
     static func isOwnedByLiveProcess(markerPID: Int32, selfPID: Int32, startedAt: Date, isRunning: (Int32) -> Bool,
@@ -275,6 +283,11 @@ enum VoiceRecovery {
             let stem = (f.file as NSString).deletingPathExtension
             out.append(VoiceEntry(name: name(fromStem: stem), userID: 0, file: f.file, firstHeardMs: 0, secondsHeard: seconds))
         }
+        // A room take's own file is not listed when nobody else's is (the file stays on disk).
+        if !live.contains(where: { l in l.guest == true && out.contains { $0.file == l.file } }) {
+            out.removeAll { entry in live.contains { $0.file == entry.file && $0.ifJoined == true } }
+        }
+        out = out.map { var e = $0; e.ifJoined = nil; e.guest = nil; return e }
         return out.sorted {
             let a = isOwner($0.file), b = isOwner($1.file)
             if a != b { return a }

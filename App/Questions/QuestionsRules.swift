@@ -29,6 +29,9 @@ struct AudienceQuestion: Equatable, Identifiable {
     /// Set when someone on the crew added it from their page (K8): "Meera S · Moderator". The service tells (`author`); the Mac keeps
     /// it for the rest of the session. Empty for the audience and for the host's own. The lists read "Added by Meera S · Moderator".
     var addedBy: String = ""
+    /// A room's own team wrote it ("host" or "crew"), and that helper's id. The service says both (rooms only).
+    var team: String = ""
+    var addedByID: String = ""
     /// The private reply the host or a co-host sent to whoever asked (only the host's list has it; S9.11).
     var reply: String = ""
     /// Its words were changed by the host or a co-host while this Mac was watching (the service keeps no flag; see `QuestionsService`).
@@ -171,7 +174,9 @@ enum QuestionsRules {
             let votes = (r["votes"] as? Int) ?? Int((r["votes"] as? Double) ?? 0)
             return AudienceQuestion(id: id, text: text, name: (r["name"] as? String) ?? "", votes: max(votes, 0),
                                     status: (r["status"] as? String).flatMap(QuestionStatus.init(rawValue:)) ?? .new,
-                                    created: (r["created"] as? String) ?? "", addedBy: addedByLabel(r["author"]), reply: (r["reply"] as? String) ?? "")
+                                    created: (r["created"] as? String) ?? "", addedBy: addedByLabel(r["author"]),
+                                    team: (r["team"] as? String) ?? "", addedByID: (r["author"] as? [String: Any])?["id"] as? String ?? "",
+                                    reply: (r["reply"] as? String) ?? "")
         }
         return Listing(open: (o["open"] as? Bool) ?? true, questions: qs, everyoneSees: (o["everyoneSees"] as? Bool) ?? false)
     }
@@ -213,14 +218,34 @@ enum QuestionsRules {
     }
 
     /// The question's own device on the service: any valid id (8 to 64 letters, digits, `_`, `-`).
-    static func hostDeviceId(_ uuid: String) -> String { "host-" + uuid.lowercased() }
+    /// A room's says so: the service marks its questions as the team's own.
+    static func hostDeviceId(_ uuid: String, room: Bool = false) -> String { (room ? "room-host-" : "host-") + uuid.lowercased() }
 
     /// What goes to `POST /session`: `teamCode: true` asks the service for the second (team) code and private questions;
     /// without it a session has one code. New sessions start closed: Start Session opens them (`POST .../open`).
     static func createBody(title: String) -> [String: Any] { ["title": title, "teamCode": true] }
 
     /// What goes to `POST /session/:code/question`: the name stays empty so no card shows one.
-    static func addBody(text: String, deviceId: String) -> [String: String] { ["text": text, "name": "", "deviceId": deviceId] }
+    static func addBody(text: String, deviceId: String, name: String = "") -> [String: String] { ["text": text, "name": name, "deviceId": deviceId] }
+
+    /// A call guest's name as the service takes it: one line, at most 40 characters as it counts them (it refuses more).
+    static func askerName(_ raw: String) -> String {
+        var name = raw.components(separatedBy: CharacterSet.controlCharacters.union(.whitespacesAndNewlines))
+            .filter { !$0.isEmpty }.joined(separator: " ")
+        while name.utf16.count > 40 { name.removeLast() }
+        return name.trimmingCharacters(in: .whitespaces)
+    }
+
+    /// Whether a chat line can be made a question: questions are on, and a take runs or the service takes them any time.
+    static func takesChatQuestion(sessionStarted: Bool, takesAnytime: Bool, asking: Bool, recording: Bool) -> Bool {
+        sessionStarted && asking && (recording || takesAnytime)
+    }
+
+    /// What goes to `POST .../open`. A room asks to take questions whether or not anything records (`anytime`), and says
+    /// whether its Questions are on. Every other session sends nothing, as before.
+    static func openBody(room: Bool, asking: Bool) -> [String: Any] { room ? ["anytime": true, "questions": asking] : [:] }
+    /// The service said it will. An older one says nothing, and takes questions only while a take runs.
+    static func takesAnytime(_ data: Data) -> Bool { ((try? JSONSerialization.jsonObject(with: data)) as? [String: Any])?["anytime"] as? Bool == true }
 
     static func decodeCreatedId(_ data: Data) -> String? {
         guard let o = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return nil }
@@ -606,6 +631,8 @@ struct StageCards: Equatable {
     struct Question: Equatable {
         var text: String
         var name: String
+        /// A room team's question with no name: its card has no name line.
+        var noAskerLine = false
     }
     struct Join: Equatable {
         var address: String
@@ -689,5 +716,24 @@ enum StageCardLayout {
         let w = questionWidth * size.width
         let h = questionHeader * size.width + questionHeaderGap * size.width + contentHeight + 2 * questionPadY * size.width
         return CGRect(x: (size.width - w) / 2, y: size.height - questionTop * size.height - h, width: w, height: h)
+    }
+}
+
+/// What a room's recording may keep of the questions (day 16): what was asked with nothing recording is stored nowhere,
+/// unless the recording shows it.
+enum RoomQuestionStorage {
+    /// A take starts: what its log begins with, and the ids it must not hold.
+    static func begin(_ all: [AudienceQuestion], onScreen: String?, room: Bool)
+        -> (seeded: [AudienceQuestion], unstored: Set<String>) {
+        guard room else { return (all, []) }
+        return (all.filter { $0.id == onScreen }, Set(all.map(\.id).filter { $0 != onScreen }))
+    }
+
+    /// What happens to a waiting one is dropped until it is put on screen or answered; from then on it is logged.
+    static func keeping(_ events: [QuestionLogEvent], unstored: Set<String>)
+        -> (events: [QuestionLogEvent], unstored: Set<String>) {
+        let used = events.filter { $0.event == .shown || $0.event == .answered }.map(\.id)
+        let left = unstored.subtracting(used)
+        return (events.filter { !left.contains($0.id) }, left)
     }
 }

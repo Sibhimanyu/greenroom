@@ -7,9 +7,11 @@
 //  (toolbars, Liquid Glass, video) screen by screen. Debug UI never ships: this
 //  whole file is inside #if DEBUG and so is every call to it.
 //
-//  Listens on DistributedNotificationCenter for "com.greenroom.debug.tour".
+//  Listens on DistributedNotificationCenter for AppIdentity.debugTourName.
 //  userInfo is all strings: `cmd` plus its arguments.
 //    goto  page=home|sessions|detail|report|record|editor|settings|onboarding|chat [tab=...]
+//    goto  page=rooms|room [state=...]  the rooms list or a room on sample data (the rooms switch on); state is a
+//                 name of SampleState, such as room-hall-with-questions.
 //    appearance  mode=light|dark|system
 //    shot  name=... [dir=...]
 //    sessionWindowSize  w=... [h=...]
@@ -73,11 +75,13 @@ struct DebugTourBridge: View {
 extension Notification.Name {
     /// Posted in-process; object is the tab tag (see SettingsView.tabOrder).
     static let debugTourSettingsTab = Notification.Name("GreenroomDebugTourSettingsTab")
+    /// Posted in-process; object is a sample state's name (RoomsRoot listens).
+    static let debugTourRooms = Notification.Name("GreenroomDebugTourRooms")
 }
 
 @MainActor
 enum DebugTour {
-    static let name = Notification.Name("com.greenroom.debug.tour")
+    static let name = Notification.Name(AppIdentity.debugTourName)
     static let defaultDir = "/private/tmp/claude-502/-Users-sibhi-zstch1643-squeak-workspaces-greenroom-hong-kong/a8a46d29-7ec2-41d7-960b-ff6744402685/scratchpad/tour"
 
     static var editor: EditorViewModel?
@@ -134,7 +138,8 @@ enum DebugTour {
                     else { throw TourError("bad mode") }
                     withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) { c.meetingMode = m }
                 case "splash":
-                    // Plays the launch again over the main window.
+                    // Plays the launch again over the main window. Rooms has no logo launch.
+                    guard !RoomsSurface.isOn else { throw TourError("rooms has no launch mark") }
                     guard let window = MainWindow.current else { throw TourError("no main window") }
                     LaunchSplashCover.replay(over: window)
                 case "hintCards":
@@ -384,6 +389,11 @@ enum DebugTour {
             for _ in 0..<40 where c.isStopping {
                 try? await Task.sleep(nanoseconds: 100_000_000)
             }
+        case "rooms", "room":
+            guard RoomsSurface.isOn else { throw TourError("the rooms switch is off") }
+            let state = info["state"] ?? (page == "room" ? "room-on-your-own" : "open-a-few-rooms")
+            guard SampleState.named(state) != nil else { throw TourError("no sample state \(state)") }
+            NotificationCenter.default.post(name: .debugTourRooms, object: state)
         case "sessions":
             c.mainPage = .sessions
         case "detail":
@@ -723,9 +733,9 @@ enum DebugTour {
     }
 }
 extension Notification.Name {
-    static let debugTourHomePreview = Notification.Name("com.greenroom.debug.tour.homePreview")
-    static let debugTourHomeCard = Notification.Name("com.greenroom.debug.tour.homeCard")
-    static let debugTourPopup = Notification.Name("com.greenroom.debug.tour.popup")
+    static let debugTourHomePreview = Notification.Name(AppIdentity.debugTourName + ".homePreview")
+    static let debugTourHomeCard = Notification.Name(AppIdentity.debugTourName + ".homeCard")
+    static let debugTourPopup = Notification.Name(AppIdentity.debugTourName + ".popup")
 }
 
 

@@ -30,6 +30,11 @@ enum ExtraMicRules {
     /// Most extra microphones in a take: each is a live capture session and a file, so the list stays short.
     static let maxExtra = 6
 
+    /// Interleaved stereo as the one channel the take's mix takes from a room's extra microphone.
+    static func mono(_ stereo: [Float]) -> [Float] {
+        (0..<stereo.count / 2).map { (stereo[$0 * 2] + stereo[$0 * 2 + 1]) / 2 }
+    }
+
     /// The file / track name: "MacBook Pro Microphone mic" would read badly, so a name that already ends in "mic" or
     /// "microphone" stays as it is.
     static func voiceName(deviceName: String) -> String {
@@ -168,7 +173,8 @@ enum MainMicRules {
 
     /// Choices for the menu: the default Main first, then each extra. Empty when the take has no extra microphone.
     static func choices(_ entries: [VoiceEntry]) -> [MainMicChoice] {
-        let beside = extras(entries)
+        // A room's microphone that is already in the recording's sound can't be made Main over it.
+        let beside = extras(entries).filter { !VoiceLaneOrder.isDoubled($0, among: entries) }
         guard !beside.isEmpty else { return [] }
         var out: [MainMicChoice] = []
         if recordingSoundIsMain(entries) {
@@ -209,7 +215,7 @@ enum MainMicRules {
     static func recordingVolume(_ settings: VoiceMixSettings, entries: [VoiceEntry]) -> Float {
         guard recordingSoundIsMain(entries) else { return 1 }
         if current(settings, entries: entries) != nil { return 0 }
-        if entries.contains(where: { settings.lane($0.file).solo }) { return 0 }
+        if entries.contains(where: { !VoiceLaneOrder.isDoubled($0, among: entries) && settings.lane($0.file).solo }) { return 0 }
         return 1
     }
 }

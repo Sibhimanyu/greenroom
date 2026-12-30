@@ -41,13 +41,34 @@ final class PresenterVideoMonitor: ObservableObject {
 }
 
 final class PresenterPeer: NSObject, @unchecked Sendable {
-    enum Event { case connected, disconnected, failed, deckCountWanted }
+    enum Event {
+        case connected, disconnected, failed, deckCountWanted
+        /// Their screen's picture started arriving, or they stopped showing it (Greenroom Rooms puts it up by itself).
+        case picture(Bool)
+        /// Day 13: what their page can say about showing the audience screen itself.
+        case big(StageBigReport)
+        /// Day 29, a room: they hid their screen, or show it again.
+        case hidden(Bool)
+        /// Day 27: a word of the chat with the room. `.can(false)` too when the line to the page goes.
+        case chat(StageChatWord)
+        /// Day 28: a piece or a word on the chat's `files` channel.
+        case file(StageFileEvent)
+        /// Day 27: their computer sound started, stopped or ended (`PresenterSoundCore` has what was said).
+        case sound
+    }
 
     /// One factory for the process (it owns libwebrtc's threads).
     static let factory: RTCPeerConnectionFactory = {
         RTCInitializeSSL()
         return RTCPeerConnectionFactory()
     }()
+
+    /// Day 27, a room: this laptop's computer sound is taken. Such a connection has a factory of its own, whose sound device
+    /// is ours (nothing plays by itself); the video factories are the ones `factory` has.
+    let takesSound: Bool
+    private var soundDevice: PresenterSoundDevice?
+    private var soundFactory: RTCPeerConnectionFactory?
+    private var soundSaid = (has: false, on: false)   // queue: what the page said
 
     /// Which presenter slot this connection is (1 to 4, `HotSwitchRules`). With one presenter it is always 1.
     let slot: Int
@@ -58,6 +79,15 @@ final class PresenterPeer: NSObject, @unchecked Sendable {
     private let lastFrame = LockedBox<CIImage?>(nil)
     /// The page said its screen is gone (`screen` `none`) and has not said it is back: frames that still arrive are not kept or shown.
     private let screenGone = LockedBox<Bool>(false)
+    /// The page pressed Stop and has not said hello again.
+    private let stoppedSharing = LockedBox<Bool>(false)
+    private let pictured = LockedBox<Bool>(false)
+
+    private func setPictured(_ on: Bool) {
+        guard pictured.load() != on else { return }
+        pictured.store(on)
+        onEvent(.picture(on))
+    }
     private let queue = DispatchQueue(label: "greenroom.stage.rtc", qos: .userInitiated)
     private let work = DispatchQueue(label: "greenroom.stage.rtc.work", qos: .userInitiated)
     private let onSignal: (StageSignal.Payload) -> Void
@@ -101,10 +131,10 @@ final class PresenterPeer: NSObject, @unchecked Sendable {
     /// What the page said last (`pdf` or `stream`); only logged and kept for the tests of the harness.
     private(set) var mode: String?
 
-    static var folder: URL { FileManager.default.temporaryDirectory.appendingPathComponent("GreenroomPresenterRTC", isDirectory: true) }
+    static var folder: URL { AppIdentity.temporaryFolder("GreenroomPresenterRTC") }
 
-    init(slot: Int = 1, onAir startsOnAir: Bool = true, joinedAt: Double = ProcessInfo.processInfo.systemUptime, onSignal: @escaping (StageSignal.Payload) -> Void, onEvent: @escaping (Event) -> Void, log: @escaping (String) -> Void) {
-        self.slot = slot; self.onSignal = onSignal; self.onEvent = onEvent; self.log = log
+    init(slot: Int = 1, onAir startsOnAir: Bool = true, takesSound: Bool = false, joinedAt: Double = ProcessInfo.processInfo.systemUptime, onSignal: @escaping (StageSignal.Payload) -> Void, onEvent: @escaping (Event) -> Void, log: @escaping (String) -> Void) {
+        self.slot = slot; self.takesSound = takesSound; self.onSignal = onSignal; self.onEvent = onEvent; self.log = log
         self.firstPicture = LockedBox(FirstPictureClock(joinedAt: joinedAt))
         super.init()
         onAir.store(startsOnAir)
@@ -131,11 +161,13 @@ final class PresenterPeer: NSObject, @unchecked Sendable {
                         self?.queue.async {
                             guard let self, !self.closed else { return }
                             guard let answer, error == nil else { self.log("no answer: \(error?.localizedDescription ?? "?")"); self.onEvent(.failed); return }
-                            connection.setLocalDescription(answer) { [weak self] error in
+                            // Stereo is decoded only where the answer asks for it.
+                            let ours = self.takesSound ? RTCSessionDescription(type: .answer, sdp: PresenterSoundRules.stereo(sdp: answer.sdp)) : answer
+                            connection.setLocalDescription(ours) { [weak self] error in
                                 self?.queue.async {
                                     guard let self, !self.closed else { return }
                                     if let error { self.log("answer not set: \(error.localizedDescription)"); self.onEvent(.failed); return }
-                                    self.onSignal(.answer(sdp: answer.sdp))
+                                    self.onSignal(.answer(sdp: ours.sdp))
                                 }
                             }
                         }
@@ -157,6 +189,15 @@ final class PresenterPeer: NSObject, @unchecked Sendable {
     private var lastCaps: CapsSnapshot?                         // queue: what the last `caps` said (nil: none yet on this link)
     private var capsSeq = 0                                       // queue: numbers each caps on this link (S29)
     private var capsStandby: Bool?                                // queue: nil while one presenter is the rule
+    private var bigWish: StageBigWish?                            // queue: nil outside a room
+    private var bigReport: StageBigReport?                        // queue: nil until the page says (an older page never does)
+    private var laptopPicture: RoomLaptopSend?                    // queue: only while this laptop has the audience screen
+    private var laptopLinks = RoomLaptopLinks()
+    private var sentSide: [StageSideLine] = []                    // queue: the chat the page holds
+    private var sentCards: RoomOverlayRules.Show?                 // queue: the cards it holds (nil: told nothing)
+    private var pageChats = false                                 // queue: the page said `chat-can`
+    private var chatPage: String?                                 // queue: the id it said with it
+    private let filesChannel = LockedBox<RTCDataChannel?>(nil)    // day 28: pictures and videos of the chat
     private var projectorObserver: NSObjectProtocol?              // queue
 
     func close() {
@@ -178,10 +219,13 @@ final class PresenterPeer: NSObject, @unchecked Sendable {
             projectorObserver = nil
             for (_, ch) in channels { ch.delegate = nil; ch.close() }
             channels = [:]; handlers = [:]; control = nil; slides = nil; videoOut = nil
+            filesChannel.store(nil)
             decoder?.reset(); decoder = nil
+            stopPicture()
             pc?.delegate = nil
             pc?.close()
             pc = nil
+            soundDevice?.want(false); soundDevice = nil; soundFactory = nil   // `PresenterRTC.dropPeer` ends its sound
             abandonUpload()
         }
     }
@@ -193,6 +237,7 @@ final class PresenterPeer: NSObject, @unchecked Sendable {
     /// share and `stop` ends it, so each drops what came before.
     private var pendingFeed: [(key: FeedKey, run: () -> Void)] = []
     private var sharing = false          // queue: the page said hello and has not said stop since
+    private var pageHidden = false   // queue: a room\u{2019}s page hid its screen
     private var pageShowsSlide = false   // queue: the page can show the host's slide
     private var stillOpen = false        // queue
     private var lastConnection: (line: String?, verdict: ConnectionCheckRules.Verdict?) = (nil, nil)   // queue: the console's Connection fact once this one is on air
@@ -213,6 +258,7 @@ final class PresenterPeer: NSObject, @unchecked Sendable {
     fileprivate func deliver(_ frame: CIImage) {
         if screenGone.load() { return }   // a capture that froze when its display went away may still push its old picture
         lastFrame.store(frame)
+        if !stoppedSharing.load() { setPictured(true) }
         if onAir.load() { PresentationFeed.shared.offerFrame(frame) }
     }
 
@@ -251,6 +297,68 @@ final class PresenterPeer: NSObject, @unchecked Sendable {
     /// The caps word for this page: nil (one presenter, the laptop is the room screen), or whether it stands by.
     func setStandby(_ standby: Bool?) { queue.async { [self] in capsStandby = standby; if !closed { sendCaps() } } }
 
+    /// Day 13: what the room wants of this laptop's audience screen.
+    func setBig(_ wish: StageBigWish?) {
+        queue.async { [self] in
+            guard !closed, bigWish != wish else { return }
+            let roomChanged = (bigWish == nil) != (wish == nil)
+            bigWish = wish; sendCaps(); sendSide(); followPicture()
+            if roomChanged && pageChats { onEvent(.chat(.can(wish != nil, page: chatPage))) }
+        }
+    }
+
+    /// Day 29: the audience screen\u{2019}s picture goes to this page only while it really has that screen. Queue only.
+    private func followPicture() {
+        let step = laptopLinks.follow(wanted: bigWish?.want == true, report: bigReport, now: ProcessInfo.processInfo.systemUptime)
+        guard let box = control, step.up else {
+            return stopPicture(bigWish?.want == true ? "the page is not on the audience screen" : "not their audience screen any more")
+        }
+        if step.waiting { queue.asyncAfter(deadline: .now() + RoomLaptopLinks.grace + 0.05) { [weak self] in self?.followPicture() } }
+        if step.again { laptopPicture?.relink() }
+        guard laptopPicture == nil else { return }
+        let say: (String) -> Void = { box.send(text: $0) }
+        let made = RoomLaptopSend(make: { RoomLaptopRTC(say: say) }, say: say, log: { [log] in log("laptop picture: " + $0) })
+        laptopPicture = made
+        made.start()
+    }
+
+    private func stopPicture(_ why: String = "the connection ended") {
+        laptopPicture?.stop(why); laptopPicture = nil; laptopLinks = RoomLaptopLinks()
+    }
+
+    /// The reactions for this laptop\u{2019}s page to draw, on `control`.
+    func sendLaptop(_ words: String) { queue.async { [self] in if bigWish?.want == true { control?.send(text: words) } } }
+
+    /// A word of the chat with the room (`StageChatRules`), on `control`.
+    func sendChat(_ words: String) { queue.async { [self] in control?.send(text: words) } }
+
+    /// Day 28: the chat's `files` channel, written to by `RoomPresenterFiles`, which waits on what is buffered itself.
+    var takesFiles: Bool { filesChannel.load()?.readyState == .open }
+    var filesBuffered: Int { Int(filesChannel.load()?.bufferedAmount ?? 0) }
+    func sendFile(_ data: Data, binary: Bool) -> Bool {
+        guard let channel = filesChannel.load(), channel.readyState == .open else { return false }
+        return channel.sendData(RTCDataBuffer(data: data, isBinary: binary))
+    }
+
+    /// Chat beside their slides, to a page that knows the message. Queue only.
+    private func sendSide() {
+        guard bigReport != nil, let box = control else { return }
+        sendCards()
+        let lines = bigWish?.want == true ? bigWish?.chat ?? [] : []
+        guard lines != sentSide else { return }
+        sentSide = lines
+        box.send(text: StageControlWords.side(lines))
+    }
+
+    /// A room\u{2019}s join card and question, to a page that draws them. Nothing is said outside a room. Queue only.
+    private func sendCards() {
+        guard bigReport?.cards == true, let box = control, bigWish != nil || sentCards != nil else { return }
+        let cards = bigWish?.want == true ? bigWish?.cards ?? .init() : .init()
+        guard cards != sentCards else { return }
+        sentCards = cards
+        box.send(text: StageControlWords.cards(cards))
+    }
+
     /// The cards, the host's slide and the page's other lines to the Mac's feed: only the one on air has them.
     private func attachControlLinks() {
         guard onAir.load(), let box = control else { return }
@@ -281,8 +389,31 @@ final class PresenterPeer: NSObject, @unchecked Sendable {
         // mDNS (`xxxx.local`) host candidates from Chrome are resolved by libwebrtc through the system resolver
         // (getaddrinfo, which asks mDNSResponder); nothing to switch on. This Mac's own candidates stay plain addresses.
         let constraints = RTCMediaConstraints(mandatoryConstraints: nil, optionalConstraints: nil)
-        return Self.factory.peerConnection(with: config, constraints: constraints, delegate: self)
+        guard takesSound else { return Self.factory.peerConnection(with: config, constraints: constraints, delegate: self) }
+        _ = Self.factory   // libwebrtc is set up there
+        let slot = self.slot
+        let device = PresenterSoundDevice { PresenterSoundCore.shared.take(slot: slot, $0, at: $1) }
+        let made = RTCPeerConnectionFactory(encoderFactory: RTCDefaultVideoEncoderFactory(),
+                                            decoderFactory: RTCDefaultVideoDecoderFactory(), audioDevice: device)
+        soundDevice = device; soundFactory = made
+        return made.peerConnection(with: config, constraints: constraints, delegate: self)
     }
+
+    // MARK: Their computer sound (day 27, a room)
+
+    /// The page's word on its sound, or that it is over. Queue only.
+    private func soundHeard(has: Bool, on: Bool) {
+        guard takesSound, soundSaid != (has, on) else { return }
+        soundSaid = (has, on)
+        log("presenter's computer sound: \(has ? (on ? "on" : "switched off") : "none")")
+        followSound()
+        PresenterSoundCore.shared.said(slot: slot, has: has, on: on)
+        onEvent(.sound)
+    }
+
+    /// Pulled, and so decoded, only while this laptop has a sound line with something on it (switched off, it sends
+    /// silence). On air or not: left unpulled, the sound piles up and is then played fast. Queue only.
+    private func followSound() { soundDevice?.want(soundSaid.has) }
 
     // MARK: The channels
 
@@ -297,8 +428,11 @@ final class PresenterPeer: NSObject, @unchecked Sendable {
             control = Outbox(channel: channel, queue: queue)
             // Cards that were up before the presenter joined go to the page now, and stay in sync after.
             attachControlLinks()
-            lastCaps = nil   // a new control channel hears everything again
-            sendCaps()   // the page may use the steady data path (S15), and 60 fps while the audience screen is open (S18)
+            lastCaps = nil; sentSide = []; sentCards = nil   // a new control channel hears everything again
+            stopPicture()
+            pageChats = false
+            soundHeard(has: false, on: false)   // the page says it again, after `caps`
+            sendCaps(); sendSide()   // the page may use the steady data path (S15), and 60 fps while the audience screen is open (S18)
             watchProjector()
             if onAir.load() { onEvent(.deckCountWanted) }
         case "slides": slides = Outbox(channel: channel, queue: queue)
@@ -308,6 +442,7 @@ final class PresenterPeer: NSObject, @unchecked Sendable {
             if onAir.load() { attachStillHook() }
         case "probe": break
         case "upload": break
+        case "files": filesChannel.store(channel)
         default: log("ignored an unknown channel: \(label)")
         }
     }
@@ -325,6 +460,7 @@ final class PresenterPeer: NSObject, @unchecked Sendable {
             case "probe" where buffer.isBinary: probe.received(bytes: buffer.data.count, now: ProcessInfo.processInfo.systemUptime)
             case "probe": probeText(String(decoding: buffer.data, as: UTF8.self))
             case "upload": uploadMessage(buffer)
+            case "files": if bigWish != nil { onEvent(.file(.frame(buffer.data, binary: buffer.isBinary))) }   // a room only
             default: break
             }
         }
@@ -339,7 +475,12 @@ final class PresenterPeer: NSObject, @unchecked Sendable {
         queue.async { [self] in
             guard !closed else { return }
             if label == "upload" { abandonUpload() }
-            if label == "control" { PresenterChannel.shared.attachRTC(owner: self, nil); hostSlideDetach() }
+            if label == "files" { filesChannel.store(nil); onEvent(.file(.gone)) }
+            if label == "control" {
+                PresenterChannel.shared.attachRTC(owner: self, nil); hostSlideDetach(); stopPicture()
+                if pageChats { pageChats = false; onEvent(.chat(.can(false))) }
+                soundHeard(has: false, on: false)
+            }
             if label == "video", videoPath == .data { dataVideoEnded() }
         }
     }
@@ -348,28 +489,47 @@ final class PresenterPeer: NSObject, @unchecked Sendable {
 
     private func controlText(_ text: String) {
         switch StageControlMessage.parse(text) {
-        case .goTo(let n): if onAir.load() { work.async { PresentationFeed.shared.goTo(slide: n) } }
+        case .goTo(let n):
+            if mode == "pdf" { setPictured(true) }   // their slides are up, sent now or before a reconnect
+            if onAir.load() { work.async { PresentationFeed.shared.goTo(slide: n) } }
         case .hello(let said):
-            mode = said; screenGone.store(false); log("presenter says hello (\(said))")
+            mode = said; screenGone.store(false); stoppedSharing.store(false); log("presenter says hello (\(said))")
             firstPicture.withLock { $0.hello(now: ProcessInfo.processInfo.systemUptime) }
             feedEffect(.hello) { PresentationFeed.shared.presenterHello() }
+        case .big(let report):
+            bigReport = report; onEvent(.big(report)); sendCaps(); sendSide(); followPicture()
+        case .audience(let word): laptopPicture?.heard(word)
+        case .hidden(let on):
+            guard bigWish != nil else { return }   // outside a room nothing is heard
+            pageHidden = on; log("presenter \(on ? "hid" : "shows") their screen")
+            // Nothing of the real screen is kept, and a capture called quiet before is not.
+            if on { lastFrame.store(nil); feedEffect(.quiet) { PresentationFeed.shared.presenterQuiet(on: false) } }
+            onEvent(.hidden(on))
         case .capsPlease: sendCaps(force: true)   // S29: the page asks on every (re)connect: always answered, nothing is de-duplicated
-        case .stop: log("presenter pressed Stop"); feedEffect(.stop) { PresentationFeed.shared.presenterStopped() }
+        case .stop:
+            if pageHidden { pageHidden = false; onEvent(.hidden(false)) }   // the next share is a new choice
+            log("presenter pressed Stop"); soundHeard(has: false, on: false); stoppedSharing.store(true); setPictured(false); feedEffect(.stop) { PresentationFeed.shared.presenterStopped() }
         case .room(let lost): log("room screen \(lost ? "lost the slides" : "has the slides")"); feedEffect(.room) { PresentationFeed.shared.presenterRoom(lost: lost) }
+        case .quiet(let on) where on && pageHidden: break
         case .quiet(let on): log("presenter's capture is \(on ? "quiet" : "moving again")"); feedEffect(.quiet) { PresentationFeed.shared.presenterQuiet(on: on) }
+        case .screen(let live) where !live && pageHidden: break
         case .screen(let live):
             log("presenter's screen is \(live ? "back" : "gone: nothing showing")")
             screenGone.store(!live)
-            if !live { lastFrame.store(nil) }   // no stand-in for the tile, and none to replay when this one goes on air
+            if !live { lastFrame.store(nil); setPictured(false) }   // no stand-in for the tile, and none to replay when this one goes on air
             feedEffect(.screen) { PresentationFeed.shared.presenterScreen(live: live) }
         case .share(let kind): feedEffect(.share) { PresentationFeed.shared.presenterShares(kind) }
         case .stats(let stats): pageStats = stats
+        case .chat(let word):
+            if case .can(let on, let page) = word { pageChats = on; chatPage = page }
+            if bigWish != nil { onEvent(.chat(word)) }   // outside a room nothing is heard
         case .video(let path): setVideoPath(path)
         case .ping(let id): control?.send(text: ConnectionCheckRules.pong(id: id))
         case .check(let result): connectionChecked(result)
         case .timing(let timing): log(timing.logLine)
         case .crop(let rect): feedEffect(.crop) { PresentationFeed.shared.setPresenterCrop(rect) }
-        case .unknown: hostSlideText(text)
+        case .unknown:
+            if let said = PresenterSoundRules.parse(text) { soundHeard(has: said.has, on: said.on) } else { hostSlideText(text) }
         }
     }
 
@@ -607,17 +767,20 @@ final class PresenterPeer: NSObject, @unchecked Sendable {
     /// S29: `force` (the page asked) bypasses the de-dup: an explicit ask is always answered. Every caps carries the mode and a number.
     private func sendCaps(force: Bool = false, because: String? = nil) {
         let open = PresentationFeed.shared.isProjectorOpen
-        let facts = PresentationFeed.shared.capsFacts
-        let mode = PresentationFeed.shared.capsMode
+        var facts = PresentationFeed.shared.capsFacts
+        var mode = PresentationFeed.shared.capsMode
+        mode = StageCapsRules.mode(mode, wish: bigWish, report: bigReport)
+        if bigWish != nil && mode == .room { facts = (false, nil) }
         let fps = ProjectorPacing.targetFPS(projectorOpen: open, verdict: lastVerdict)
         let reason = facts.reason?.rawValue ?? ""
-        let now = CapsSnapshot(fps: fps, open: open, projector: facts.projector, reason: reason, standby: capsStandby, mode: mode)
+        let now = CapsSnapshot(fps: fps, open: open, projector: facts.projector, reason: reason, standby: capsStandby, mode: mode,
+                               bigWant: bigWish?.want, bigAsk: bigWish?.ask ?? 0, room: bigWish?.room)
         guard StageCapsRules.shouldSend(last: lastCaps, now: now, force: force) else { return }
         guard let box = control else { return }
         let why = because ?? StageCapsRules.why(last: lastCaps, now: now, force: force)
         lastCaps = now; capsSeq += 1
         log("asked the page for \(fps) fps, projector \(facts.projector ? "on" : "off")\(reason.isEmpty ? "" : " (\(reason))")\(capsStandby.map { $0 ? ", standing by" : ", on air" } ?? ""); mode \(mode.rawValue) #\(capsSeq) (\(why)).")
-        box.send(text: StageControlWords.capsAsking(fps: fps, projector: facts.projector, reason: facts.reason?.rawValue, standby: capsStandby, mode: mode.rawValue, seq: capsSeq))
+        box.send(text: StageControlWords.capsAsking(fps: fps, projector: facts.projector, reason: facts.reason?.rawValue, standby: capsStandby, mode: mode.rawValue, seq: capsSeq, big: bigWish, sound: takesSound))
     }
 
     private func watchProjector() {
@@ -691,6 +854,7 @@ final class PresenterPeer: NSObject, @unchecked Sendable {
                     if ok {
                         Self.keepPDF(file)
                         self.log("presenter upload done (pdf)")
+                        self.setPictured(true)   // slides are something to show, like a screen
                         if !self.closed { self.control?.send(text: StageControlWords.loaded(count: PresentationFeed.shared.slideCount)) }
                     } else {
                         try? FileManager.default.removeItem(at: file)
@@ -732,6 +896,12 @@ final class PresenterPeer: NSObject, @unchecked Sendable {
     /// later, without negotiating again). Answer it receive-only and take its track now, so the first frame of a later
     /// "Start presenting" lands without an offer in between. Runs after every offer (a renegotiation adds lines too).
     private func receiveVideo(on connection: RTCPeerConnection) {
+        // A sound line: taken in a room, shut anywhere else (libwebrtc would play it on the speakers by itself).
+        for transceiver in connection.transceivers where transceiver.mediaType == .audio {
+            var error: NSError?
+            let wanted: RTCRtpTransceiverDirection = takesSound ? .recvOnly : .inactive
+            if transceiver.direction != wanted { transceiver.setDirection(wanted, error: &error) }
+        }
         for transceiver in connection.transceivers where transceiver.mediaType == .video {
             var error: NSError?
             if transceiver.direction != .recvOnly { transceiver.setDirection(.recvOnly, error: &error) }

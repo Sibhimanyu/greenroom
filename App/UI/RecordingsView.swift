@@ -1503,7 +1503,9 @@ struct RecordingsView: View {
     }
 
     /// R63.6: what the player draws over the picture, and what exports draw in; nil when the picture already has them.
-    private var overlayBurn: OverlayBurnIn? { OverlayBurnIn.make(timeline: takeLayout, edits: timelineEdits, take: takeFile) }
+    private var overlayBurn: OverlayBurnIn? {
+        OverlayBurnIn.make(timeline: takeLayout, edits: timelineEdits, reactions: takeReactions, take: takeFile)
+    }
 
     /// Show in Finder for one voice file.
     private func showVoice(_ voice: VoiceEntry) {

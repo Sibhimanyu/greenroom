@@ -16,11 +16,21 @@
 // Circuit breaker: 5 consecutive failures or timeouts open it for 10 s; while open (and for writes that failed) an in-process Map serves the same
 // interface, then one trial call goes to the real cache (half-open) and a success closes it.
 
+const crypto = require('crypto');
+
 const MAX_BYTES = 5 * 1024 * 1024;
 const FAIL_LIMIT = 5;
 const OPEN_MS = 10000;
 const HOUR_MS = 3600000;
 const MAX_DIRTY = 2000;   // writes made while the cache was out that wait to be replayed into it
+
+// The Catalyst Cache refuses a longer key (LIMIT_REACHED), and a read of one looks like "not there". A longer key is stored under its kind and a hash.
+const MAX_KEY = 50;
+function slot(key) {
+  const k = String(key);
+  if (k.length <= MAX_KEY) return k;
+  return k.slice(0, Math.min(k.indexOf(':') + 1, 6)) + crypto.createHash('sha256').update(k).digest('base64url');
+}
 
 function hours(ttlHours) {
   const n = Math.ceil(Number(ttlHours));
@@ -133,8 +143,8 @@ function makeLiveCache({ segment, sdkFor, clock = Date.now, timeoutMs = 300, log
       for (const [key, v] of [...dirty]) {
         const s = seg();
         if (!s) return;
-        if (v.del) await withTimeout(s.delete(key).catch((e) => { if (!isMiss(e)) throw e; }));
-        else { const left = Math.ceil((v.exp - clock()) / HOUR_MS); if (left >= 1) await withTimeout(s.put(key, v.str, left)); }
+        if (v.del) await withTimeout(s.delete(slot(key)).catch((e) => { if (!isMiss(e)) throw e; }));
+        else { const left = Math.ceil((v.exp - clock()) / HOUR_MS); if (left >= 1) await withTimeout(s.put(slot(key), v.str, left)); }
         if (dirty.get(key) === v) { dirty.delete(key); await fallback.del(key); }
       }
     } catch (e) { onFail(e); }
@@ -161,13 +171,13 @@ function makeLiveCache({ segment, sdkFor, clock = Date.now, timeoutMs = 300, log
       onFail(e); return viaFallback();
     }
   }
-  const fetchKey = async (s, key) => { const r = await s.get(key); const v = r && typeof r === 'object' ? r.cache_value : r; return v === undefined || v === null || v === '' ? null : String(v); };
+  const fetchKey = async (s, key) => { const r = await s.get(slot(key)); const v = r && typeof r === 'object' ? r.cache_value : r; return v === undefined || v === null || v === '' ? null : String(v); };
   const be = {
     get: (key) => remote((s) => fetchKey(s, key), () => fallback.get(key)),
     // The fallback stands in only for what it holds: nothing there while the cache is out means "could not ask", not "not there".
     ask: (key) => remote((s) => fetchKey(s, key), async () => { const v = await fallback.get(key); if (v === null) throw new Error('cache unavailable'); return v; }),
-    put: (key, str, ttl) => remote(async (s) => { await s.put(key, str, ttl); }, () => { markDirty(key, { str, exp: clock() + ttl * HOUR_MS }); return fallback.put(key, str, ttl); }),
-    del: (key) => remote(async (s) => { await s.delete(key); await fallback.del(key); }, () => { markDirty(key, { del: true }); return fallback.del(key); }),
+    put: (key, str, ttl) => remote(async (s) => { await s.put(slot(key), str, ttl); }, () => { markDirty(key, { str, exp: clock() + ttl * HOUR_MS }); return fallback.put(key, str, ttl); }),
+    del: (key) => remote(async (s) => { await s.delete(slot(key)); await fallback.del(key); }, () => { markDirty(key, { del: true }); return fallback.del(key); }),
   };
   // One real round trip to the Catalyst Cache that never falls back to the in-process Map (the deep health check, /health/deep): true only when put, get and delete all worked.
   // A failure counts toward the breaker like any other call; a missing segment (no request yet) is false.
@@ -176,9 +186,9 @@ function makeLiveCache({ segment, sdkFor, clock = Date.now, timeoutMs = 300, log
     if (!s) return false;
     try {
       const v = JSON.stringify({ p: key });
-      await withTimeout(s.put(key, v, 1));
-      const r = await withTimeout(s.get(key));
-      await withTimeout(s.delete(key));
+      await withTimeout(s.put(slot(key), v, 1));
+      const r = await withTimeout(s.get(slot(key)));
+      await withTimeout(s.delete(slot(key)));
       onOk();
       return String(r && typeof r === 'object' ? r.cache_value : r) === v;
     } catch (e) { if (!isMiss(e)) onFail(e); return false; }
@@ -186,4 +196,4 @@ function makeLiveCache({ segment, sdkFor, clock = Date.now, timeoutMs = 300, log
   return { ...makeOps(be, { clock, log, healthy: () => !isOpen() && !!seg() }), kind: 'catalyst', probe, pending: () => dirty.size };
 }
 
-module.exports = { makeLiveCache, makeMemoryCache, hours, isMiss, MAX_BYTES, FAIL_LIMIT, OPEN_MS };
+module.exports = { makeLiveCache, makeMemoryCache, hours, isMiss, slot, MAX_KEY, MAX_BYTES, FAIL_LIMIT, OPEN_MS };

@@ -1,0 +1,11 @@
+{
+  "_": "The questions the Mac and the web both ask for one act. Each press is [words, kind], as drawn. rooms-web.test.js and Tests/RoomPromptTests.swift both read this.",
+  "stop": { "title": "Stop recording?", "text": "It is saved, and Record starts a new one.", "presses": [["Stop and save", "destructive"], ["Keep recording", "wayOut"]] },
+  "remove-person": { "title": "Remove Maya?", "text": "They are out right away. To come back, they have to ask you.", "presses": [["Remove", "destructive"], ["Cancel", "wayOut"]] },
+  "questions-off": { "title": "Turn questions off?", "text": "2 questions are waiting. They are cleared.", "presses": [["Turn off", "destructive"], ["Cancel", "wayOut"]] },
+  "hide-question": { "title": "Hide this question?", "text": "It leaves the list, and this room cannot bring it back.", "presses": [["Hide", "destructive"], ["Cancel", "wayOut"]] },
+  "close": { "title": "End the room?", "text": "The recording is saved first. Maya will be disconnected. The room keeps its setup for next time.", "presses": [["End", "destructive"], ["Cancel", "wayOut"]] },
+  "door": { "title": "Maya is here", "text": "", "presses": [["Let in", "main"], ["Not now", "wayOut"]] },
+  "door-helper": { "title": "Maya wants to help", "text": "", "presses": [["Moderator", "main"], ["Operator", "main"], ["Not now", "wayOut"]] },
+  "share-again": { "title": "LG TV is back.", "text": "", "presses": [["Share again", "main"], ["Not now", "wayOut"]] }
+}

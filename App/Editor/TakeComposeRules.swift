@@ -200,6 +200,8 @@ enum TakeComposeRules {
 
     private static let drawableSources: Set<String> = ["ownerScreen", "camera1", "camera2", "ownerCamera", "stage"]
     private static let overlayRoles: Set<String> = ["chat", "reactions"]
+    /// Greenroom Rooms: the second camera's own tile is drawn from its layer, though it is named like a person.
+    static let secondTileWord = "person(\(RoomSecondTile.id))"
 
     /// The camera piece a box draws, if it is one a person can move.
     static func piece(of box: ProgramLayoutSnapshot.Box) -> ComposePiece? {
@@ -215,14 +217,14 @@ enum TakeComposeRules {
     /// Zoom's share, in a take that saved neither).
     private static func layers(of box: ProgramLayoutSnapshot.Box, meeting: Bool) -> [TakeLayerKind]? {
         guard box.sources.allSatisfy({
-            drawableSources.contains($0) || (meeting && ($0 == "share" || TakeMeetingTrack.personID($0) != nil))
+            drawableSources.contains($0) || $0 == secondTileWord || (meeting && ($0 == "share" || TakeMeetingTrack.personID($0) != nil))
         }) else { return nil }
         var kinds: [TakeLayerKind] = []
         for s in box.sources {
             switch s {
             case "ownerScreen": kinds.append(.screen)
             case "camera1", "ownerCamera": kinds.append(.camera1)
-            case "camera2": kinds.append(.camera2)
+            case "camera2", secondTileWord: kinds.append(.camera2)
             default: break
             }
         }
@@ -258,7 +260,8 @@ enum TakeComposeRules {
         let twoInOne = snapshots.contains { $0.cameraArrangement != nil && drawsMyCamera($0) }
         if twoInOne {
             needs.insert(.camera2)
-        } else if manifest.entry(.camera2) != nil, boxes.contains(where: { $0.role == "myCamera" || $0.role == "myScreen" }) {
+        } else if manifest.entry(.camera2) != nil, !boxes.contains(where: { $0.sources.contains(secondTileWord) }),
+                  boxes.contains(where: { $0.role == "myCamera" || $0.role == "myScreen" }) {
             return .flatOnly(otherPeopleLine)
         }
         let pictures = meetingPictures(meeting, timeline: timeline)
@@ -281,13 +284,15 @@ enum TakeComposeRules {
         var movable: [ComposePiece] = []
         for p in ComposePiece.cameras where boxes.contains(where: { piece(of: $0) == p }) { movable.append(p) }
         var masked: Set<ComposePiece> = []
-        let cutout = snapshots.contains { $0.cameraShape == "cutout" }
+        // A room\u{2019}s own layout cuts a camera out on its box, whatever the recording\u{2019}s camera shape is.
+        func cuts(_ s: ProgramLayoutSnapshot) -> Bool { s.cameraShape == "cutout" || s.boxes.contains { $0.shape == "cutout" } }
+        let cutout = snapshots.contains(where: cuts)
         if let e = manifest.entry(.camera1), e.hasMask, movable.contains(.camera1), cutout || snapshots.contains(where: lookIsOn) { masked.insert(.camera1) }
         if let e = manifest.entry(.camera2), e.hasMask, movable.contains(.camera2) || twoInOne, cutout { masked.insert(.camera2) }
         // In a meeting "Me" is often all there is of your camera: its look must still be applied, or the composed picture
         // would differ from the recording (R148.9).
         if meeting.recorded || twoInOne, let e = manifest.entry(.camera1), e.hasMask, needs.contains(.camera1),
-           snapshots.contains(where: { drawsMyCamera($0) && (lookIsOn($0) || $0.cameraShape == "cutout") }) {
+           snapshots.contains(where: { drawsMyCamera($0) && (lookIsOn($0) || cuts($0)) }) {
             masked.insert(.camera1)
         }
         var spare: [TakeLayerEntry] = []

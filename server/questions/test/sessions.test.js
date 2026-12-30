@@ -42,7 +42,7 @@ const rnd = (len) => Buffer.alloc(len, 0).map((_, i) => (++n * 31 + i * 7) % 251
 const noTimers = () => ({ unref() {} });
 
 // A live room, the cohost module, the library with the start hook, and the sessions routes with a mail stub. `pcall` answers as server-app does: sessions.js first, else library.js.
-async function setup({ mailFrom = 'greenroom@x.org', mailThrows = false, own = null } = {}) {
+async function setup({ mailFrom = 'greenroom@x.org', mailThrows = false, own = null, room = false } = {}) {
   const store = fakeStore(), cache = makeViewCache();
   const made = await handle({ method: 'POST', path: '/api/questions/session', body: { title: 't', teamCode: true }, store, now: 1000, randomBytes: rnd });
   const { code: aud, teamCode: code, hostKey } = made.body;
@@ -61,7 +61,7 @@ async function setup({ mailFrom = 'greenroom@x.org', mailThrows = false, own = n
   const mails = [];
   const pushed = [];
   const mail = async (m) => { if (mailThrows) throw new Error('smtp down'); mails.push(m); };
-  const sessions = makeSessions({ auth, libFor: () => lib, joinInvited: (o) => cohost.joinInvited({ ...o, now: ROOM_NOW }), crewFor: (...k) => cohost.crewOf(...k), codeOfKey: (k) => cohost.codeOfKey(k), joinPresenter: (o) => stage.admitInvited({ ...o, now: ROOM_NOW }), presenterCodeOfKey: (k) => stage.codeOfKey(k, ROOM_NOW), mail, inviterMail: own ? async (m) => { own.calls.push(m); return own.answer(m); } : null, mailFrom: () => mailFrom, onInvitesChanged: (k) => pushed.push(k), origin: () => 'https://gr.test' });
+  const sessions = makeSessions({ saysRoom: async () => room, auth, libFor: () => lib, joinInvited: (o) => cohost.joinInvited({ ...o, now: ROOM_NOW }), crewFor: (...k) => cohost.crewOf(...k), codeOfKey: (k) => cohost.codeOfKey(k), joinPresenter: (o) => stage.admitInvited({ ...o, now: ROOM_NOW }), presenterCodeOfKey: (k) => stage.codeOfKey(k, ROOM_NOW), mail, inviterMail: own ? async (m) => { own.calls.push(m); return own.answer(m); } : null, mailFrom: () => mailFrom, onInvitesChanged: (k) => pushed.push(k), origin: () => 'https://gr.test' });
   removed = (o) => sessions.onRemoved({ ...o, lib });
   const library = makeLibrary({ auth, libFor: () => lib, crewFor: (...c) => cohost.crewOf(...c), onStarted: (o) => sessions.started(o) });
   const T = Date.now();
@@ -1096,6 +1096,20 @@ test('early start: earlyStartMin is on the view; the start mails each pending in
   await c.sessions.idle();
   assert.equal(early(c).length, 3, 'mailed once');
   assert.ok(!('earlyStartMin' in (await c.view(p.id)).session));
+});
+
+test('early start in a room: the link says room=1, with a bare & in the plain text and &amp; in the HTML', async () => {
+  const c = await setup({ room: true });
+  const { p } = await scheduledAhead(c, 60);
+  assert.equal((await startIt(c, p.id)).status, 200);
+  await c.sessions.idle();
+  const m = early(c).find((x) => x.to === 'maya@zoho.com');
+  const link = /https:\/\/gr\.test\/join\/#i=[0-9a-f]{64}&room=1(?![\w&=;])/;
+  assert.match(m.text, link);
+  assert.ok(!m.text.includes('&amp;'), 'plain text is not escaped');
+  const hrefs = [...m.html.matchAll(/href="([^"]*\/join\/#i=[^"]*)"/g)].map((x) => x[1]);
+  assert.ok(hrefs.length >= 2, 'the button and the written link');
+  for (const h of hrefs) assert.match(h, /#i=[0-9a-f]{64}&amp;room=1$/);
 });
 
 test('early start: 15 minutes or less early mails nobody', async () => {

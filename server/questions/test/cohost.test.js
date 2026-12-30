@@ -359,7 +359,55 @@ test('preview: latest only, JPEG only, at most 150 KB', async () => {
   assert.strictEqual(C.MAX_PREVIEW_BYTES, 150 * 1024);
   const res = fakeRes();
   c.cohost.subscribe(res, (await c.call('GET', `/${c.code}/stream`, { query: a.q })).stream, { ip: '1.1.1.1' });
-  assert.match(res.text(), /event: preview\ndata: {"n":2}/);
+  assert.match(res.text(), /event: preview\ndata: {"n":2,"pic":"recording"}/);
+});
+
+// A Rooms room has two pictures (day 29): each operator's page says which it looks at, the Mac is told, and each is kept under its own name.
+test('a room keeps two pictures, tells the Mac which are looked at, and gives each operator the one they ask for', async () => {
+  const c = await setup();
+  const a = await joined(c, 'Ada'), b = await joined(c, 'Bo'), m = await joined(c, 'Mo', { role: 'moderator' });
+  const open = async (co) => { const res = fakeRes(); c.cohost.subscribe(res, (await c.call('GET', `/${c.code}/stream`, { query: co.q })).stream, { ip: '1.1.1.1' }); return res; };
+  const state = (rev) => c.call('POST', `/${c.code}/state`, { headers: c.host, body: { rev, state: { room: true } } });
+  const view = (co, picture, shown = true) => c.call('POST', `/${c.code}/view`, { query: co.q, body: { shown, ...(picture ? { picture } : {}) } });
+  const put = (pic, len) => c.call('POST', `/${c.code}/preview`, { headers: c.host, raw: JPEG(len), query: pic ? { pic } : {} });
+  const get = (co, pic) => c.call('GET', `/${c.code}/preview`, { query: { ...co.q, ...(pic ? { pic } : {}) } });
+  assert.strictEqual((await state(1)).body.pictures.length, 0, 'nobody watching: none wanted');
+  const ra = await open(a), rb = await open(b), rm = await open(m);
+  assert.deepStrictEqual((await state(2)).body.pictures, ['recording'], 'a page that says nothing shows the recording');
+  await view(b, 'audience');
+  assert.deepStrictEqual((await state(3)).body.pictures, ['recording', 'audience']);
+  const told = async () => (await hostEvents(c)).filter((e) => e.type === 'watching').pop().data.pictures;
+  assert.deepStrictEqual(await told(), ['recording', 'audience'], 'the Mac is told at once');
+  assert.strictEqual((await put(null, 10)).body.n, 1);
+  assert.strictEqual((await put('audience', 20)).body.n, 1);
+  assert.strictEqual((await get(a)).raw.length, 14);
+  assert.strictEqual((await get(b, 'audience')).raw.length, 24, 'each under its own name');
+  assert.match(ra.text(), /"n":1,"pic":"recording"/);
+  assert.match(rb.text(), /"n":1,"pic":"audience"/);
+  assert.ok(!/event: preview/.test(rm.text()), 'a moderator has no picture');
+  assert.strictEqual((await get(m, 'audience')).status, 403);
+  const poll = (await c.call('GET', `/${c.code}/poll`, { query: b.q })).body;
+  assert.deepStrictEqual([poll.previewN, poll.previewPic, poll.audienceN], [1, 'recording', 1]);
+  // A page put away is nobody looking; a moderator's page never counts.
+  await view(a, 'recording', false);
+  await view(m, 'audience');
+  assert.deepStrictEqual(await told(), ['audience']);
+  await view(b, 'audience', false);
+  assert.deepStrictEqual(await told(), []);
+  await view(a, 'recording');
+  assert.deepStrictEqual(await told(), ['recording']);
+  ra.end(); rb.end(); rm.end();
+});
+
+test('outside a room the Mac is told only how many watch', async () => {
+  const c = await setup();
+  const a = await joined(c);
+  const res = fakeRes();
+  c.cohost.subscribe(res, (await c.call('GET', `/${c.code}/stream`, { query: a.q })).stream, { ip: '1.1.1.1' });
+  const r = await c.call('POST', `/${c.code}/preview`, { headers: c.host, raw: JPEG() });
+  assert.deepStrictEqual(r.body, { n: 1, watching: 1 });
+  assert.ok((await hostEvents(c)).every((e) => e.type !== 'watching' || e.data.pictures === undefined));
+  res.end();
 });
 
 test('thumbnails: host puts small JPEGs, co-hosts read them', async () => {

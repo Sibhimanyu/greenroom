@@ -6,7 +6,8 @@
 //  SDK asked for. No Zoom code in here, so it can be compiled and measured on
 //  its own (docs/drop-obs-plan.md, piece 2).
 //
-//  Everything is allocated once in `init`; `convert` allocates nothing.
+//  Everything is allocated once in `init`; `convert` allocates nothing, and a
+//  numbered frame already converted is handed back as it is.
 //  The picture keeps its shape: if the target is not the same shape as the
 //  source it is scaled to fit and centred, with black bars (never stretched,
 //  never cropped). Output is BT.601 video range, which is what
@@ -14,6 +15,7 @@
 //
 
 import Accelerate
+import CoreVideo
 import Foundation
 
 final class I420Converter {
@@ -32,6 +34,8 @@ final class I420Converter {
     private let yuv: UnsafeMutableRawPointer
     private var info = vImage_ARGBToYpCbCr()
     private var ready = false
+    /// The numbered frame whose I420 is in `yuv`, nil when it is none.
+    private var holds: UInt64?
 
     /// Output sizes are rounded down to even (I420 needs it).
     init(sourceWidth: Int, sourceHeight: Int, width: Int, height: Int) {
@@ -87,10 +91,22 @@ final class I420Converter {
         return (fw, fh, ((width - fw) / 2) & ~1, ((height - fh) / 2) & ~1)
     }
 
+    /// The same for a frame the caller numbers: asked again for the number it already holds, it converts nothing.
+    func convert(_ frame: CVPixelBuffer, sequence: UInt64) -> UnsafeMutableRawPointer? {
+        if holds == sequence { return yuv }
+        CVPixelBufferLockBaseAddress(frame, .readOnly)
+        defer { CVPixelBufferUnlockBaseAddress(frame, .readOnly) }
+        guard let base = CVPixelBufferGetBaseAddress(frame),
+              let out = convert(base, rowBytes: CVPixelBufferGetBytesPerRow(frame)) else { return nil }
+        holds = sequence
+        return out
+    }
+
     /// Converts one BGRA frame (row 0 is the top). Returns the I420 bytes,
     /// valid until the next call, or nil if the conversion failed.
     func convert(_ src: UnsafeRawPointer, rowBytes: Int) -> UnsafeMutableRawPointer? {
         guard ready else { return nil }
+        holds = nil
         var srcBuf: vImage_Buffer
         if let canvas {
             var s = vImage_Buffer(data: UnsafeMutableRawPointer(mutating: src), height: vImagePixelCount(sourceHeight), width: vImagePixelCount(sourceWidth), rowBytes: rowBytes)

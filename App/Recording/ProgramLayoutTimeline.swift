@@ -37,6 +37,10 @@ struct ProgramLayoutSnapshot: Codable, Equatable {
         var cast: UInt32? = nil
         /// Never written by a recording. The editor puts the box's `SceneBox` word here before it changes who is in it.
         var target: String? = nil
+        /// Greenroom Rooms: how many more people there were than had a tile.
+        var more: Int? = nil
+        /// Greenroom Rooms (additive): the room picture an own layout put here, by its key.
+        var picture: String? = nil
     }
     /// The shot's name, for people reading the file.
     var shot: String
@@ -71,6 +75,44 @@ struct ProgramLayoutSnapshot: Codable, Equatable {
     var reactionMotion: String? = nil
 
     static let risingMotion = "anywhere"
+    /// Greenroom Rooms (additive, absent in earlier files and outside a room: nil): who had the camera off here and was
+    /// drawn as initials on a colour, by participant id, so a take edited again draws the same tiles.
+    struct Face: Codable, Equatable {
+        var initials: String
+        /// Red, green, blue, 0 to 1.
+        var colour: [Double]
+        var ink: [Double]
+    }
+    var faces: [String: Face]? = nil
+    /// Greenroom Rooms (additive): the name on the second camera's own tile (`RoomSecondTile`).
+    var secondName: String? = nil
+    /// Greenroom Rooms (additive, absent in earlier files and outside a room: nil): the take was drawn with the room's look.
+    struct Room: Codable, Equatable {
+        /// Red, green, blue, 0 to 1.
+        var ground: [Double]
+        var deep: [Double]
+        var ink: [Double]
+        var owner: String
+    }
+    var roomLook: Room? = nil
+
+    /// Greenroom Rooms (additive): true while the room\u{2019}s recording "Reactions" switch was on.
+    var floats: Bool? = nil
+    /// Greenroom Rooms (additive): which reactions the room let show at this time (`RoomShownReactions`); nil: all.
+    var reactionsShown: RoomShownReactions? = nil
+
+    /// What the boxes show, for a room\u{2019}s rising reactions.
+    var floatParts: RoomFloatParts {
+        var parts = RoomFloatParts()
+        for box in boxes where box.role != "reactions" {
+            let rect = Self.rect(box.rect)
+            if box.role == "chat" || box.picture?.hasPrefix("panel:") == true { parts.words.append(rect) }
+            else if box.sources.isEmpty { if box.picture != nil { parts.content.append(rect) } }
+            else if box.sources.contains(where: { ["share", "ownerScreen", "stage"].contains($0) }) { parts.content.append(rect) }
+            else { parts.cameras.append(rect) }
+        }
+        return parts
+    }
 
     var regions: OverlayRegions {
         OverlayRegions(chat: chatRegion.map(Self.rect), reactions: reactionsRegion.map(Self.rect))
@@ -192,11 +234,14 @@ struct ProgramLayoutTimeline: Codable, Equatable {
 enum OverlayPlaybackRules {
     /// The overlay as the program would have drawn it at `t`, from the take's own timeline, leaving out what was removed
     /// (R63.4). Nil when nothing is on at `t`.
-    static func frame(at t: Double, timeline: ProgramLayoutTimeline, edits: TimelineEdits, pictures: [String: OverlayPicture] = [:])
+    /// `floats`: a room\u{2019}s rising reactions (`RoomTakeReactions`), which are never in the recorded picture.
+    static func frame(at t: Double, timeline: ProgramLayoutTimeline, edits: TimelineEdits,
+                      pictures: [String: OverlayPicture] = [:], floats: RoomFloats = RoomFloats())
         -> (frame: OverlayFrame, regions: OverlayRegions)? {
         guard let layout = timeline.layout(at: t) else { return nil }
         let settings = layout.settings
-        guard !settings.isOff else { return nil }
+        let rising = rising(floats, at: t, layout: layout)
+        guard !settings.isOff || !rising.isEmpty else { return nil }
         var messages: [OverlayMessage] = []
         if settings.showsChat {
             for w in timeline.chatWindows() where w.shown <= t && !edits.hidesChat(w.id) && !(w.hidden.map { $0 <= t } ?? false) {
@@ -213,9 +258,14 @@ enum OverlayPlaybackRules {
             }
             shown = Array(shown.suffix(RisingReactionRules.history))
         }
-        let frame = OverlayFrame(settings: settings, messages: messages, reactions: shown, now: t)
+        let frame = OverlayFrame(settings: settings, messages: messages, reactions: shown, now: t, rising: rising)
         guard OverlayRules.hasContent(frame) else { return nil }
         return (frame, layout.regions)
+    }
+
+    private static func rising(_ floats: RoomFloats, at t: Double, layout: ProgramLayoutSnapshot) -> [RoomFloatRules.Drawn] {
+        guard !floats.risen.isEmpty else { return [] }
+        return RoomFloatRules.shown(floats.risen, at: t, canvas: CGSize(width: 1920, height: 1080), parts: layout.floatParts)
     }
 
     /// The same answer as `frame(at:timeline:edits:)`, from a timeline read ONCE. `frame` reads every entry on every call (and
@@ -232,8 +282,10 @@ enum OverlayPlaybackRules {
         private let windowTimes: [Double]
         private let reactions: [OverlayReaction]
         private let reactionTimes: [Double]
+        private let floats: RoomFloats
 
-        init(_ timeline: ProgramLayoutTimeline) {
+        init(_ timeline: ProgramLayoutTimeline, floats: RoomFloats = RoomFloats()) {
+            self.floats = floats
             self.timeline = timeline
             var times: [Double] = [], snapshots: [ProgramLayoutSnapshot] = []
             var reactionList: [OverlayReaction] = []
@@ -265,11 +317,12 @@ enum OverlayPlaybackRules {
 
         func frame(at t: Double, edits: TimelineEdits, pictures: [String: OverlayPicture] = [:])
             -> (frame: OverlayFrame, regions: OverlayRegions)? {
-            guard ordered else { return OverlayPlaybackRules.frame(at: t, timeline: timeline, edits: edits, pictures: pictures) }
+            guard ordered else { return OverlayPlaybackRules.frame(at: t, timeline: timeline, edits: edits, pictures: pictures, floats: floats) }
             let upTo = Self.count(layoutTimes, through: t)
             guard let layout = upTo > 0 ? layouts[upTo - 1] : layouts.first else { return nil }
             let settings = layout.settings
-            guard !settings.isOff else { return nil }
+            let up = OverlayPlaybackRules.rising(floats, at: t, layout: layout)
+            guard !settings.isOff || !up.isEmpty else { return nil }
             var messages: [OverlayMessage] = []
             if settings.showsChat {
                 var i = Self.count(windowTimes, through: t) - 1
@@ -291,7 +344,7 @@ enum OverlayPlaybackRules {
                 }
                 shown.reverse()
             }
-            let frame = OverlayFrame(settings: settings, messages: messages, reactions: shown, now: t)
+            let frame = OverlayFrame(settings: settings, messages: messages, reactions: shown, now: t, rising: up)
             guard OverlayRules.hasContent(frame) else { return nil }
             return (frame, layout.regions)
         }
@@ -315,6 +368,50 @@ enum OverlayPlaybackRules {
         -> [(message: OverlayMessage, age: Double)] {
         shown = Set(messages.map(\.id))
         return messages.suffix(OverlayRules.feedHistory).map { ($0, max(0, now - $0.arrival)) }
+    }
+}
+
+// MARK: A room\u{2019}s reactions in a take
+
+/// A room\u{2019}s reactions are never in a take\u{2019}s MP4: they are drawn from the take\u{2019}s own log, with the limits the
+/// room had live. Only entries a room wrote count (they say where from), so an everyday take draws as before.
+enum RoomTakeReactions {
+    /// The most of one kind taken from one moment, as in the room: the rest could only be dropped.
+    static let most = 32
+
+    /// What could be drawn: not a hand, not one from a pause.
+    static func kept(_ entries: [ReactionLogEntry]) -> [ReactionLogEntry] {
+        ReactionLogRules.drawn(entries).filter { $0.source != nil }
+    }
+
+    /// The ones to draw. `choice` nil: as the room\u{2019}s switch stood at each one\u{2019}s time; true or false: all or none.
+    /// `shown`: the editor\u{2019}s own choice for the whole video; nil: as the room had it at each one\u{2019}s time. What is
+    /// not shown is left out before the limits on screen, so it takes no place.
+    static func floats(_ entries: [ReactionLogEntry], timeline: ProgramLayoutTimeline, choice: Bool?,
+                       shown: RoomShownReactions? = nil, hidden: (String) -> Bool) -> RoomFloats {
+        var floats = RoomFloats()
+        guard choice != false else { return floats }
+        let wanted = kept(entries).filter { entry in
+            let then = timeline.layout(at: Double(entry.positionMs) / 1000)
+            return !hidden(entry.id) && (choice == true || then?.floats == true)
+                && (shown ?? then?.reactionsShown)?.shows(entry.glyph) != false
+        }.enumerated().sorted { ($0.element.positionMs, $0.offset) < ($1.element.positionMs, $1.offset) }.map(\.element)
+        var i = 0
+        while i < wanted.count {
+            // One moment\u{2019}s, one of each in turn, as the room took them in.
+            var j = i
+            while j < wanted.count, wanted[j].positionMs == wanted[i].positionMs { j += 1 }
+            let moment = wanted[i..<j]
+            let rounds = moment.map { min($0.number, most) }.max() ?? 0
+            for round in 0..<rounds {
+                for entry in moment where round < min(entry.number, most) {
+                    floats.add(id: round == 0 ? entry.id : "\(entry.id)#\(round)", emoji: entry.glyph,
+                               at: Double(entry.positionMs) / 1000)
+                }
+            }
+            i = j
+        }
+        return floats
     }
 }
 

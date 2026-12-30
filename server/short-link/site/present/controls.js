@@ -12,7 +12,7 @@
   app.innerHTML =
     '<picture><source media="(prefers-color-scheme: dark)" srcset="/logo-dark.svg"><img class="logo" src="/logo.svg" alt="Greenroom" width="108" height="26"></picture>' +
     '<div class="body" role="status" aria-live="polite"><h1 id="t"></h1><p class="line" id="l"></p><p class="conn" id="c" data-dot="wait"><span class="dot"></span><span id="ct"></span></p>' +
-    '<div class="actions"><button class="btn stop" id="stop" type="button">Stop presenting</button>' +
+    '<div class="actions"><button class="btn" id="hide" type="button" hidden></button><button class="btn stop" id="stop" type="button">Stop presenting</button>' +
     '<button class="btn" id="back" type="button">Put it back on the audience screen</button>' +
     '<button class="btn" id="close" type="button">Close</button></div></div>' +
     '<p class="note" id="n">Audience questions show on the audience screen.</p>';
@@ -22,9 +22,10 @@
   function post(m) { try { if (ch) ch.postMessage(m); } catch (_) {} }
   function draw() {
     const v = R.controlsView(st, seenLive, closed);
-    const sig = JSON.stringify([v, stopping]); if (sig === shown) return; shown = sig;
+    const hidden = !!(st && st.hidden), sig = JSON.stringify([v, stopping, hidden, !!(st && st.canHide)]); if (sig === shown) return; shown = sig;
     document.title = (v.key === "live" ? "Live · " : "") + "Greenroom controls";
-    $("t").textContent = v.title; $("l").textContent = v.line;
+    $("t").textContent = hidden && v.stop ? R.BIG.hiddenTitle : v.title; $("l").textContent = hidden && v.stop ? R.BIG.hiddenLine : v.line;
+    $("hide").hidden = !(v.stop && st && st.live && (st.canHide || hidden)); $("hide").textContent = hidden ? R.HIDE.show : R.HIDE.hide;
     $("c").hidden = !v.conn; $("c").dataset.dot = v.dot; $("ct").textContent = v.conn;
     $("stop").hidden = !v.stop; $("stop").disabled = stopping; $("stop").textContent = stopping ? "Stopping…" : "Stop presenting";
     $("back").hidden = !v.back;
@@ -41,6 +42,7 @@
   }
   function tick() { closed = R.controlsClosed(lastSeen, Date.now()); draw(); }
 
+  $("hide").addEventListener("click", () => post({ t: st && st.hidden ? "show" : "hide" }));
   $("stop").addEventListener("click", () => { stopping = true; draw(); post({ t: "stop" }); });
   $("back").addEventListener("click", () => { try { if (window.opener) window.opener.focus(); } catch (_) {} post({ t: "back" }); });
   $("close").addEventListener("click", () => { try { window.close(); } catch (_) {} });

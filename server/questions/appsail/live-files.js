@@ -76,10 +76,12 @@ function makeLiveFilesFromEnv(env, sdkFor) {
 // Keys. `sk` is the session key (ledger-rules isKey), `id` an upload id, `n` a chunk number, `k` a thumbnail key (THUMB_KEY_RE).
 const keys = {
   room: (sk) => `live/${sk}/`,
-  preview: (sk) => `live/${sk}/preview.jpg`,
+  preview: (sk, pic) => `live/${sk}/preview${pic === 'audience' ? '-audience' : ''}.jpg`,
   thumb: (sk, k) => `live/${sk}/thumb/${k}.jpg`,
   upDir: (sk, id) => `live/${sk}/up/${id}/`,
   chunk: (sk, id, n) => `live/${sk}/up/${id}/${n}`,
+  fileDir: (sk, id) => `live/${sk}/file/${id}/`,            // a picture or video of the chat (chat-files.js)
+  fileChunk: (sk, id, n) => `live/${sk}/file/${id}/${n}`,
 };
 
 module.exports = { makeLiveFiles, makeMemoryFiles, makeLiveFilesFromEnv, keys, missing };

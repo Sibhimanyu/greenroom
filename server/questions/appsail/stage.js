@@ -11,7 +11,7 @@
 //   GET  /api/stage/<pc>/knock?t=<token>                             -> {state: pending|allowed|declined|expired, mode: 'share'|'room'|null}
 //   GET  /api/stage/<pc>/state                                         -> the room state {host, ended, endedBy?, recording, takeNo, takes, pausedTotalMs, startedAt, pausedAt, now} (live-truth.md; 404 for a code never known; ended:true for a day after the end)
 //   (presenter and hop streams also carry SSE event `room` with that object, on connect and on every change, and a named `ping` every 5 s)
-//   GET  /api/stage/<pc>/mode                                          -> {mode: 'share'|'room'|null}   (no token: the present page asks before its first click)
+//   GET  /api/stage/<pc>/mode                                          -> {mode: 'share'|'room'|null, room?: true (a Rooms room)}   (no token: the present page asks before its first click)
 //   POST /api/stage/<pc>/mode          X-Host-Key {mode:'share'|'room'} -> {ok}   (S29: the Mac's Room screen mode; the knock answer carries it so the page knows
 //                                      which flow to guide before it shows any step. Also taken by session {mode} and admit {mode}. Unknown/missing = null)
 //   POST /api/stage/<pc>/admit         X-Host-Key {id, allow, slot?:1..4, mode?} -> {ok}   (a presenter knock is let into slot `slot`, default 1; whoever held that slot hears `bye` `replaced`, the other slots are left alone; a bad slot is 400)
@@ -23,6 +23,8 @@
 //   GET  /api/stage/<pc>/stream?role=host|presenter|hop[&t=<token>][&after=<seq>]   SSE, event "signal"
 //   GET  /api/stage/<pc>/signals?role=...&after=<seq>                            polling fallback
 //   (an invited presenter is let in by plans.js through admitInvited() below: no knock; the token it returns works with join, knock and the streams like an allowed knock's)
+//   POST /api/stage/<pc>/handoff?t=<presenter token> {revoke?} -> {ticket}   (day 27: this presenter's place, for another browser; one at a time, once, 10 min)
+//                                      POST /join {presenterCode, handoff} takes the place over: a new token, the old one hears bye `moved`; 410 {error:'handoff_gone'} when it no longer works.
 //   POST /api/stage/link               410 {error:'gone'}: presenting links were removed (2026-12-16)
 //
 // handle() returns { status, body } or { stream: {...} } (app.js hands that to subscribe()).
@@ -35,6 +37,8 @@ const { findTeamSession } = require('./team');
 const { sessionKey } = require('./ledger-rules');
 const { makeMemoryCache } = require('./live-cache');
 const { makeMailStore } = require('./mail-store');
+const LV = require('./live-rules');
+const { makeStageHost } = require('./stage-host');
 
 const out = (status, body) => ({ status, body });
 const err = (status, error) => out(status, { error });
@@ -51,11 +55,12 @@ const err = (status, error) => out(status, { error });
 // Streams stay in the instance that holds them. What reaches them: a hint (part `stage`, fanout.js) says "read again"; each instance also reads on a 1 s timer while it has streams.
 // Dropping a presenter or the hop device is a change of `slots`/`hopHash` (with the reason in `drops`): the instance that holds that stream sees its token is no longer the slot's and says `bye`.
 // A new presenter does not delete old signals: `floors[role]` (a seq) hides what was queued before it. A reset or a close is a new `epoch` or `closed`.
-function makeStage({ randomBytes = crypto.randomBytes, setInterval: setIv = setInterval, sseHeartbeatMs = 5000, startSeq = Date.now(), roomState = () => undefined, onHostCall = null,
+function makeStage({ randomBytes = crypto.randomBytes, setInterval: setIv = setInterval, sseHeartbeatMs = 5000, startSeq = Date.now(), roomState = () => undefined, onHostCall = null, onRemoved = null, onHostGone = null, onHostPhase = null,
   fanout = null, liveCache = null, clock = Date.now, instanceId = 'i', mailSettleMs = 300, knockSettleMs = 150 } = {}) {
   const shared = !!(fanout && fanout.kind === 'poll');
   const lcache = liveCache || makeMemoryCache({ clock });
   const ms = shared ? makeMailStore({ chan: 'stage', cache: lcache, clock, instanceId, settleMs: mailSettleMs }) : null;
+  const hosts = makeStageHost({ cache: lcache, clock, instanceId });
   const stores = new Set();   // shared: the writes a request made, so its answer is said only once they are stored
   const sleep = (t) => new Promise((r) => setTimeout(r, t));
   const endedStates = new Map();   // code -> {at, state}: a room that ended, so GET /state still says so for a day
@@ -93,6 +98,7 @@ function makeStage({ randomBytes = crypto.randomBytes, setInterval: setIv = setI
     if (state.slots[role]) byToken.delete(state.slots[role]);
     state.slots[role] = null;
     if (state.slotUser) delete state.slotUser[role];
+    if (state.handoffs) delete state.handoffs[role];
     if (shared) (state.drops || (state.drops = {}))[role] = reason;
   }
   // The hop device (one per room): same shape as the presenter's slot, its own token.
@@ -141,6 +147,10 @@ function makeStage({ randomBytes = crypto.randomBytes, setInterval: setIv = setI
     const pendingKnock = (i) => i.type === 'knock' && state.knocks.get(i.data.id) && state.knocks.get(i.data.id).state === 'pending';
     state.box.items = state.box.items.filter((i) => pendingKnock(i) || !(i.to === role || (i.to === 'host' && S.fromOf(i) === role)));
   }
+  // What a `joined` says of the pass it came on: a short name, the same through a reload, so the Mac knows a presenter by it
+  // and not by their slot. `was`: the pass this one takes over (another browser, or the same account again). Old Macs ignore both.
+  const passOf = (hash) => String(hash || '').slice(0, 16);
+  const joinedData = (hash, was) => ({ pass: passOf(hash), ...(was ? { was: passOf(was) } : {}) });
   // The Mac left Stage: the room closes, so nobody stays allowed and no knock waits (S12.5).
   function closeRoom(code, now = Date.now(), reason = 'closed') {
     if (shared) return closeRoomS(code, now, reason);
@@ -169,7 +179,8 @@ function makeStage({ randomBytes = crypto.randomBytes, setInterval: setIv = setI
     }
     if (!state) return;
     if (shared) state.room = st;
-    for (const e of state.streams) if (e.role !== 'host') { try { e.res.write(roomFrame(st)); } catch (_) { /* gone */ } }
+    const said = st && !st.ended ? hostLostState(state, st, clock()) : st;
+    for (const e of state.streams) if (e.role !== 'host') { try { e.res.write(roomFrame(said)); } catch (_) { /* gone */ } }
   }
   function push(state, item, now) {
     if (shared) {
@@ -183,10 +194,63 @@ function makeStage({ randomBytes = crypto.randomBytes, setInterval: setIv = setI
     return it;
   }
 
+  // ---- A Rooms room whose Mac is quiet (stage-host.js): every page is told 'lost', and after ten minutes the room is over.
+  const hostLostState = (st, state, now) => (st.anytime && st.phase === 'lost' ? { ...(state || LV.emptyRoom(now)), host: 'lost' } : state);
+  // What the room is now, for /state and the `room` event; null while not known (LS8).
+  function truth(st, code, now) {
+    const known = (shared && st.room) || roomState(R.normalizeCode(code));
+    if (!st.anytime) return known;
+    if (st.phase === 'lost') return hostLostState(st, known, now);
+    return known ? { ...known, host: 'live' } : known === null ? null : LV.emptyRoom(now);
+  }
+  function tellRoom(st, now) {
+    const state = truth(st, st.sessionCode, now);
+    if (!state) return;
+    for (const e of st.streams) if (e.role !== 'host') { try { e.res.write(roomFrame(state)); } catch (_) { /* gone */ } }
+    if (onHostPhase) { try { onHostPhase({ audienceCode: st.audienceCode, state }); } catch (_) { /* nobody listening */ } }
+  }
+  // The room's host phase now; a change is told at once. 'gone' ends the room before this returns.
+  async function hostCheck(st, now) {
+    const { phase, last } = await hosts.look(st, now, hostConnected(st));
+    if (phase === 'gone') { await hostGone(st, now, last); return 'gone'; }
+    if (phase !== (st.phase || 'live')) { st.phase = phase; tellRoom(st, now); }
+    return phase;
+  }
+  function hostGone(st, now, last) {
+    if (!st.ending) st.ending = (async () => {
+      const code = st.sessionCode;
+      const state = { ...(truth(st, code, now) || LV.emptyRoom(now)), host: 'lost', ended: true };
+      const won = await hosts.claimEnd(st);
+      pushRoom(code, state);
+      if (won && onHostGone) { try { await onHostGone({ code, key: st.key, at: last, store: st.store }); } catch (e) { console.error('stage: room not ended', e && e.message ? e.message : String(e)); } }
+      await closeRoom(code, now, 'closed');
+    })();
+    return st.ending;
+  }
+  async function hostTick(now = clock()) {
+    for (const st of new Set(sessions.values())) {
+      try {
+        if (!(await hosts.isRoom(st, null, now))) continue;
+        await hostCheck(st, now);
+      } catch (_) { /* next time */ }
+    }
+  }
+  // For the audience's pages, on whichever instance they land: this code's room is read and judged before anything is said.
+  async function look(session, store, now = clock()) {
+    const code = session && session.anytime ? R.normalizeCode(session.team_code || session.code) : '';
+    if (!code) return;
+    const st = shared ? await hydrate(code).catch(() => null) : sessions.get(code);
+    if (!st) return;
+    st.anytime = true; st.audienceCode = session.code; st.store = store;
+    await hostCheck(st, now);
+  }
+  const hostAway = (audienceCode) => [...sessions.values()].some((st) => st.audienceCode === audienceCode && st.phase === 'lost');
+
   function live(code, now, hostKey) {
     const c = R.normalizeCode(code);
     const st = c && sessions.get(c);
     if (!st) return null;
+    if (hostKey !== undefined && hostOk(st, hostKey)) st.seenAt = Math.max(st.seenAt || 0, now);
     if (hostKey !== undefined && hostOk(st, hostKey) && onHostCall) { try { onHostCall(c, now); } catch (_) { /* never fails a call */ } }
     if (hostConnected(st) || (hostKey !== undefined && hostOk(st, hostKey))) extend(st, now);
     if (st.expiresAt <= now) { destroy(st, now); return null; }
@@ -200,7 +264,7 @@ function makeStage({ randomBytes = crypto.randomBytes, setInterval: setIv = setI
   const hint = (st) => { if (fanout && st && st.key) fanout.publish(st.key, { type: 'hint', part: 'stage', at: clock() }); };
   const recordOf = (st) => ({
     rev: st.rev, epoch: st.epoch, since: st.since || 0, sessionCode: st.sessionCode, presenterCode: st.presenterCode, codes: [...st.codes], hostHash: st.hostHash, expiresAt: st.expiresAt, key: st.key,
-    slots: { ...st.slots }, hopHash: st.hopHash || null, roomMode: st.roomMode || null, slotUser: { ...(st.slotUser || {}) }, knocks: Object.fromEntries(st.knocks), floors: { ...(st.floors || {}) }, drops: { ...(st.drops || {}) }, w: randomBytes(6).toString('hex'),
+    slots: { ...st.slots }, hopHash: st.hopHash || null, roomMode: st.roomMode || null, slotUser: { ...(st.slotUser || {}) }, knocks: Object.fromEntries(st.knocks), floors: { ...(st.floors || {}) }, drops: { ...(st.drops || {}) }, handoffs: { ...(st.handoffs || {}) }, w: randomBytes(6).toString('hex'),
   });
   // A seq just below everything made from now on (seq = ms * 1000 + a slot: the slots of other instances must not fall under it in the same millisecond).
   const mark = () => Math.floor(clock()) * 1000 - 1;
@@ -219,7 +283,7 @@ function makeStage({ randomBytes = crypto.randomBytes, setInterval: setIv = setI
     for (const c of rec.codes || []) { st.codes.add(c); sessions.set(c, st); }
     for (const r of S.PRESENTER_ROLES) st.slots[r] = (rec.slots && rec.slots[r]) || null;
     st.hopHash = rec.hopHash || null; st.roomMode = rec.roomMode || null; st.slotUser = { ...(rec.slotUser || {}) };
-    st.knocks = new Map(Object.entries(rec.knocks || {})); st.floors = { ...(rec.floors || {}) }; st.drops = { ...(rec.drops || {}) }; st.since = rec.since || 0;
+    st.knocks = new Map(Object.entries(rec.knocks || {})); st.floors = { ...(rec.floors || {}) }; st.drops = { ...(rec.drops || {}) }; st.handoffs = { ...(rec.handoffs || {}) }; st.since = rec.since || 0;
     st.hydratedAt = Date.now();
     reconcileStreams(st);
   }
@@ -324,7 +388,8 @@ function makeStage({ randomBytes = crypto.randomBytes, setInterval: setIv = setI
     const v = await lcache.get('sr:' + st.key);
     if (!v || typeof v !== 'object' || !v.state || !(v.at > (st.roomAt || 0))) return;
     st.roomAt = v.at; st.room = v.state;
-    for (const e of st.streams) if (e.role !== 'host') { try { e.res.write(roomFrame(v.state)); } catch (_) { /* gone */ } }
+    const said = v.state.ended ? v.state : hostLostState(st, v.state, clock());
+    for (const e of st.streams) if (e.role !== 'host') { try { e.res.write(roomFrame(said)); } catch (_) { /* gone */ } }
   }
   // What the signals for a role look like to a reader of this room: nothing from before the role's floor, no knock that has been answered (a still-waiting knock always shows).
   function visible(st, role, items) {
@@ -367,7 +432,11 @@ function makeStage({ randomBytes = crypto.randomBytes, setInterval: setIv = setI
     if (st.drainTimer.unref) st.drainTimer.unref();
   }
   // Every instance reads again on a timer while it has streams (a hint can be overwritten by another instance's before it is read).
-  async function tick() {
+  async function tick(now = clock()) {
+    await hostTick(now);
+    await readAll();
+  }
+  async function readAll() {
     if (!shared) return;
     for (const st of new Set(sessions.values())) {
       if (!st.streams.size) continue;
@@ -443,6 +512,8 @@ function makeStage({ randomBytes = crypto.randomBytes, setInterval: setIv = setI
       const mode0 = S.cleanMode(body && body.mode);
       if (old && body && body.resume === true) {
         extend(old, now);
+        old.ending = null;
+        if (await hosts.isRoom(old, store, now, { fresh: true })) { await hosts.heard(old, now); await hostCheck(old, now); }
         if (mode0 && old.roomMode !== mode0) { if (shared) await mutate(old, () => { old.roomMode = mode0; }); else old.roomMode = mode0; }
         return out(200, { presenterCode: old.presenterCode, existed: true });
       }
@@ -463,14 +534,19 @@ function makeStage({ randomBytes = crypto.randomBytes, setInterval: setIv = setI
       }
       sessions.set(code, state);
       endedStates.delete(code);
+      await hosts.isRoom(state, store, now, { fresh: true });
+      await hosts.heard(state, now);
       return out(200, { presenterCode: code, existed: false });
     }
 
     if (a === 'join' && parts.length === 1 && method === 'POST') {
       if (limits && !limits.allow('join', ip, now)) return err(429, 'Slow down a little, then try again.');
       if (guessed(limits, ip, now)) return err(429, 'Too many wrong codes. Wait a minute, then try again.');
-      const st = live(body && body.presenterCode, now);
+      let st = live(body && body.presenterCode, now);
+      if (st && (await hosts.isRoom(st, store, now)) && (await hostCheck(st, now)) === 'gone') st = null;
       if (!st) { if (!(await known(store, body && body.presenterCode))) missed(limits, ip, now); return err(404, 'That code is not valid. Check it in Greenroom (Stage, Presentation).'); }
+      // Another browser taking over this presenter's place (the link they copied): no name, no knock.
+      if (body && typeof body.handoff === 'string' && body.handoff) return takeOver(st, body, now);
       // A reload with the allowed token resumes without knocking (S12.14), even under a code that has since been replaced.
       const kind = S.cleanKind(body && body.kind);
       const had = body && body.presenterToken;
@@ -480,7 +556,7 @@ function makeStage({ randomBytes = crypto.randomBytes, setInterval: setIv = setI
       if (!resumes && st.presenterCode !== R.normalizeCode(body && body.presenterCode)) { missed(limits, ip, now); return err(404, 'That code is not valid. Check it in Greenroom (Stage, Presentation).'); }
       if (resumes) {
         if (shared) await mutate(st, () => clearMailbox(st, resumeRole)); else clearMailbox(st, resumeRole);
-        push(st, { to: 'host', type: 'joined', data: {}, from: resumeRole }, now);
+        push(st, { to: 'host', type: 'joined', data: joinedData(hashKey(had)), from: resumeRole }, now);
         return out(200, { presenterToken: had, mode: st.roomMode || null });
       }
       // A presenter must say who they are (S12.11a); the hop device is a screen, not a person, and may knock without one.
@@ -517,10 +593,17 @@ function makeStage({ randomBytes = crypto.randomBytes, setInterval: setIv = setI
       }
       if (!st) { if (!(await known(store, a))) missed(limits, ip, now); return err(404, 'not found'); }
       if (shared) await sweepKnocksS(st, now);
+      if (await hosts.isRoom(st, store, now, { fresh: b === 'mode' && method === 'GET' })) {
+        if (hk !== undefined && hostOk(st, hk)) await hosts.heard(st, now);
+        if ((await hostCheck(st, now)) === 'gone') {
+          const e = endedStates.get(R.normalizeCode(a));
+          return b === 'state' && method === 'GET' && e ? out(200, e.state) : err(404, 'not found');
+        }
+      }
 
       if (b === 'state' && method === 'GET') {
         if (limits && !limits.allow('signal', ip, now)) return err(429, 'Slow down a little, then try again.');
-        const known = (shared && st.room) || roomState(R.normalizeCode(a));
+        const known = truth(st, a, now);
         if (known === null) return err(503, 'Try again in a moment.');   // not known yet (live-truth LS8): the page keeps what it showed
         return out(200, known || { host: 'live', ended: false, recording: 'off', takeNo: null, takes: 0, pausedTotalMs: 0, startedAt: null, pausedAt: null, now });
       }
@@ -542,7 +625,10 @@ function makeStage({ randomBytes = crypto.randomBytes, setInterval: setIv = setI
       // The Room screen mode before any knock (the present page decides whether it needs a window of its own). Only "share" or "room".
       if (b === 'mode' && method === 'GET') {
         if (limits && !limits.allow('signal', ip, now)) return err(429, 'Slow down a little, then try again.');
-        return out(200, { mode: st.roomMode || null });
+        // `room: true` for a Rooms room (its questions session carries `anytime`): the page asks for the screen before it knocks.
+        // Additive: an everyday session's answer is as before, and a store that cannot say leaves the field out. A room also says
+        // whether its Mac is there, so a reload never asks to share with nobody to see it.
+        return out(200, { mode: st.roomMode || null, ...(st.anytime ? { room: true, host: st.phase === 'lost' ? 'lost' : 'live' } : {}) });
       }
 
       if (b === 'mode' && method === 'POST') {
@@ -588,7 +674,7 @@ function makeStage({ randomBytes = crypto.randomBytes, setInterval: setIv = setI
           return '';
         });
         if (from === null) return err(404, 'not found');
-        if (from) push(st, { to: 'host', type: 'joined', data: {}, from }, now);
+        if (from) push(st, { to: 'host', type: 'joined', data: from === 'hop' ? {} : joinedData(st.slots[from]), from }, now);
         return out(200, { ok: true });
       }
 
@@ -611,8 +697,10 @@ function makeStage({ randomBytes = crypto.randomBytes, setInterval: setIv = setI
         }
         const role = body && body.role !== undefined && body.role !== null ? body.role : 'presenter';
         if (!S.isPresenterRole(role)) return err(400, 'bad role');
+        let off = '';   // the account that was in the slot, when a signed-in presenter is taken off
         const had = await mutate(st, () => {
           const h = !!st.slots[role];
+          if (h) off = (st.slotUser && st.slotUser[role]) || '';
           if (h) {
             const dead = st.slots[role];
             dropPresenter(st, now, { reason, role });   // bye with the reason; token cleared, so the same token knocks again from scratch
@@ -621,7 +709,21 @@ function makeStage({ randomBytes = crypto.randomBytes, setInterval: setIv = setI
           }
           return h;
         });
+        if (had && off && reason === 'removed' && onRemoved) await onRemoved({ key: st.key, userId: off }).catch((e) => console.error('presenter removal not noted', e && e.message ? e.message : String(e)));
         return out(200, { ok: true, removed: had });
+      }
+
+      if (b === 'handoff' && method === 'POST') {
+        let role = authRole(st, headers, query, 'presenter');
+        if (!role && shared) { await hydrate(a, { force: true }); role = authRole(st, headers, query, 'presenter'); }
+        if (!role) return err(403, 'forbidden');
+        if (limits && !limits.allow('signal', ip, now)) return err(429, 'Slow down a little, then try again.');
+        const ticket = body && body.revoke === true ? '' : randomBytes(32).toString('hex');
+        await mutate(st, () => {
+          const all = st.handoffs || (st.handoffs = {});
+          if (ticket) all[role] = { hash: hashKey(ticket), at: now }; else delete all[role];
+        });
+        return out(200, ticket ? { ticket } : { ok: true });
       }
 
       if (b === 'signal' && method === 'POST') {
@@ -659,6 +761,33 @@ function makeStage({ randomBytes = crypto.randomBytes, setInterval: setIv = setI
     return err(404, 'not found');
   }
 
+  // The ticket's presenter moves here: their slot gets a new token, the old browser hears `bye` `moved`, and the Mac hears `joined` for the same slot.
+  async function takeOver(st, body, now) {
+    const gone = () => err(410, 'handoff_gone');
+    const h = hashKey(body.handoff);
+    const token = randomBytes(32).toString('hex');
+    if (shared) await hydrate(st.sessionCode, { force: true });
+    let was = '';
+    const role = await mutate(st, () => {
+      const r = S.PRESENTER_ROLES.find((x) => st.handoffs && st.handoffs[x] && sameHash(h, st.handoffs[x].hash));
+      if (!r || !st.slots[r] || now - st.handoffs[r].at >= S.HANDOFF_TTL_MS) return null;
+      const old = st.slots[r];
+      was = old;
+      endStreams(st, r, { say: frame(byeItem(st, now, 'moved', r)) });
+      byToken.delete(old);
+      st.slots[r] = hashKey(token); byToken.set(st.slots[r], st);
+      for (const k of st.knocks.values()) if (k.tokenHash === old) { k.tokenHash = st.slots[r]; k.canPresent = body.canPresent === true; k.browser = S.cleanBrowser(body.browser); }
+      delete st.handoffs[r];
+      if (shared) (st.drops || (st.drops = {}))[r] = 'moved';
+      clearMailbox(st, r);
+      return r;
+    }, { verify: true });
+    if (!role) return gone();
+    push(st, { to: 'host', type: 'joined', data: joinedData(st.slots[role], was), from: role }, now);
+    const k = [...st.knocks.values()].find((x) => x.tokenHash === st.slots[role]);
+    return out(200, { presenterToken: token, mode: st.roomMode || null, ...(k && k.label ? { name: k.label } : {}) });
+  }
+
   // Server-Sent Events for a role. Caps: 2 streams per role per session (a newer one replaces the oldest),
   // 8 per IP, 1000 in all. Returns false when refused.
   function subscribe(res, { state, role, after = 0, token = null }, { ip = 'unknown', now = Date.now() } = {}) {
@@ -669,7 +798,7 @@ function makeStage({ randomBytes = crypto.randomBytes, setInterval: setIv = setI
     // shared: this instance reads this room's hint at the Mac's tier (the Mac's stream) or the crew's (a presenter's)
     const release = shared && fanout.watch && state.key ? fanout.watch(state.key, role === 'host' ? 'host' : 'crew') : null;
     // A comment for every stream; a browser's EventSource never sees one, so the presenter and hop pages also get a named `ping` they watch.
-    const beat = setIv(() => { try { res.write(role === 'host' ? ': keep-alive\n\n' : ': keep-alive\n\nevent: ping\ndata: ' + JSON.stringify({ t: Date.now() }) + '\n\n'); } catch (_) { /* gone */ } }, sseHeartbeatMs);
+    const beat = setIv(() => { if (role === 'host') hosts.heard(state, clock()).catch(() => {}); try { res.write(role === 'host' ? ': keep-alive\n\n' : ': keep-alive\n\nevent: ping\ndata: ' + JSON.stringify({ t: Date.now() }) + '\n\n'); } catch (_) { /* gone */ } }, sseHeartbeatMs);
     if (beat.unref) beat.unref();
     entry.drop = () => {
       clearInterval(beat);
@@ -680,7 +809,8 @@ function makeStage({ randomBytes = crypto.randomBytes, setInterval: setIv = setI
     state.streams.add(entry); streamTotal++; perIp.set(ip, (perIp.get(ip) || 0) + 1);
     res.on('close', entry.drop);
     // What this side has not seen yet.
-    if (role !== 'host') { const rs = (shared && state.room) || roomState(state.sessionCode); if (rs) res.write(roomFrame(rs)); }
+    if (role === 'host') hosts.heard(state, now).then(() => (state.anytime ? hostCheck(state, now) : null)).catch(() => {});
+    if (role !== 'host') { const rs = truth(state, state.sessionCode, now); if (rs) res.write(roomFrame(rs)); }
     if (shared) { readRoom(state).catch(() => {}); drain(state).catch(() => {}); return true; }
     for (const it of S.signalsAfter(state.box, role, after, now)) res.write(frame(it));
     return true;
@@ -703,9 +833,11 @@ function makeStage({ randomBytes = crypto.randomBytes, setInterval: setIv = setI
     const token = randomBytes(32).toString('hex');
     const id = randomBytes(8).toString('hex');
     const tokenHash = hashKey(token);
+    let was = '';
     const role = await mutate(st, () => {
       const r = S.PRESENTER_ROLES.find((x) => st.slots[x] && st.slotUser && st.slotUser[x] === user.userId) || S.PRESENTER_ROLES.find((x) => !st.slots[x]) || null;
       if (!r) return null;
+      was = st.slots[r] && st.slotUser && st.slotUser[r] === user.userId ? st.slots[r] : '';
       if (st.slots[r]) dropPresenter(st, now, { role: r });
       st.slots[r] = tokenHash; byToken.set(tokenHash, st);
       (st.slotUser || (st.slotUser = {}))[r] = user.userId;
@@ -714,7 +846,7 @@ function makeStage({ randomBytes = crypto.randomBytes, setInterval: setIv = setI
       return r;
     });
     if (!role) return { ok: false, status: 409, error: 'The stage already has ' + S.MAX_PRESENTERS + ' presenters.' };
-    push(st, { to: 'host', type: 'joined', data: {}, from: role }, now);
+    push(st, { to: 'host', type: 'joined', data: joinedData(tokenHash, was), from: role }, now);
     await Promise.all([...stores]);
     return { ok: true, code: st.presenterCode, presenterCode: st.presenterCode, presenterToken: token, mode: st.roomMode || null, slot: S.slotNumber(role), role: 'presenter' };
   }
@@ -725,6 +857,7 @@ function makeStage({ randomBytes = crypto.randomBytes, setInterval: setIv = setI
     let role = S.PRESENTER_ROLES.find((r) => st.slots[r] && st.slotUser && st.slotUser[r] === user.userId) || null;
     if (!role) role = S.PRESENTER_ROLES.find((r) => !st.slots[r]) || null;
     if (!role) return { ok: false, status: 409, error: 'The stage already has ' + S.MAX_PRESENTERS + ' presenters.' };
+    const was = st.slots[role] && st.slotUser && st.slotUser[role] === user.userId ? st.slots[role] : '';
     if (st.slots[role]) dropPresenter(st, now, { role });
     const token = randomBytes(32).toString('hex');
     const id = randomBytes(8).toString('hex');
@@ -733,7 +866,7 @@ function makeStage({ randomBytes = crypto.randomBytes, setInterval: setIv = setI
     (st.slotUser || (st.slotUser = {}))[role] = user.userId;
     st.knocks.set(id, { id, label: S.knockLabel(user.name || user.email, ''), browser: '', canPresent: false, kind: 'presenter', tokenHash, at: now, state: 'allowed', role, invited: true });
     clearMailbox(st, role);
-    push(st, { to: 'host', type: 'joined', data: {}, from: role }, now);
+    push(st, { to: 'host', type: 'joined', data: joinedData(tokenHash, was), from: role }, now);
     return { ok: true, code: st.presenterCode, presenterCode: st.presenterCode, presenterToken: token, mode: st.roomMode || null, slot: S.slotNumber(role), role: 'presenter' };
   }
   // The code of the room with this session key, when it is open here ('' when not): the wrong-email answer offers a knock with it (presenter invites only).
@@ -743,8 +876,10 @@ function makeStage({ randomBytes = crypto.randomBytes, setInterval: setIv = setI
 
   const timer = setIv(() => sweep(Date.now()), 15000);
   if (timer.unref) timer.unref();
-  if (shared) { const reader = setIv(() => { tick().catch(() => {}); }, 1000); if (reader.unref) reader.unref(); }
-  return { handle, subscribe, sweep, tick, closeRoom, rotate, pushRoom, admitInvited, codeOfKey, stats: () => ({ sessions: sessions.size, streams: streamTotal }) };
+  if (shared) { const reader = setIv(() => { readAll().catch(() => {}); }, 1000); if (reader.unref) reader.unref(); }
+  const hostTimer = setIv(() => { hostTick().catch(() => {}); }, 2000);
+  if (hostTimer.unref) hostTimer.unref();
+  return { handle, subscribe, sweep, tick, closeRoom, rotate, pushRoom, look, hostAway, admitInvited, codeOfKey, stats: () => ({ sessions: sessions.size, streams: streamTotal }) };
 }
 
 module.exports = { makeStage };

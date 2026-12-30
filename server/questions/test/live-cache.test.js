@@ -191,3 +191,24 @@ test('makeApp exposes modules.liveCache: injected, memory by default', async () 
   assert.equal(await b.modules.liveCache.put('k', 1, { ttlHours: 1 }), true);
   b.stop();
 });
+
+test('a key longer than the Catalyst Cache takes is stored under a short one, and read back by another instance', async () => {
+  const { slot, MAX_KEY } = require('../appsail/live-cache');
+  const seg = makeFakeSegment();
+  const a = makeLiveCache({ segment: seg, log: () => {} }), b = makeLiveCache({ segment: seg, log: () => {} });
+  const room = 'rh:12345678901234567:0F0E0D0C-0B0A-4908-8706-050403020100', token = 'ct:' + 'a'.repeat(64);
+  for (const k of [room, token]) {
+    assert.equal(await a.put(k, { k }, { ttlHours: 1 }), true);
+    assert.deepEqual(await b.get(k), { k });
+    assert.deepEqual(await b.ask(k), { known: true, value: { k } });
+    assert.ok(slot(k).length <= MAX_KEY);
+  }
+  assert.equal(a.pending(), 0);
+  assert.ok(await a.mergeMap(room + ':x', 'p', { at: 1 }, { ttlHours: 1 }));
+  assert.ok((await b.get(room + ':x')).p);
+  await a.del(room);
+  assert.equal(await b.get(room), null);
+  assert.notEqual(slot(room), slot(room.replace(/0$/, '1')));
+  assert.equal(slot('cm:short:1'), 'cm:short:1');
+  assert.equal(slot('x'.repeat(MAX_KEY)), 'x'.repeat(MAX_KEY));
+});

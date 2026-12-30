@@ -268,6 +268,8 @@ enum SettingsTabs {
     /// The Share pop-out's "More screen settings…": Devices, which holds the camera and screen sources. Workspaces
     /// have no camera and no share (layouts-builder R50), so nothing here lands on them.
     static let shareID = "share"
+    /// The Studio tab, which "Show or hide Recording" asks for with no meeting.
+    static let studioID = "studio"
 
     /// Where a deep link lands. The Webcam tab is gone (R11): its old id, `cameraLookID` and `shareID` open
     /// Devices. Any other id is its own tab.

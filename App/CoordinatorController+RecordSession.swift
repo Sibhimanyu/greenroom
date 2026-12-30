@@ -24,7 +24,8 @@ extension CoordinatorController: RecordSessionHost {
 
     /// The session is up: the audience's questions open now (S14.7), not when Stage was entered.
     func sessionIsUp() {
-        guard sessionMode == .stage else { return }
+        // A room makes its folder at Record and opens no questions.
+        guard RoomSessionRules.opensSessionWhenUp(stage: sessionMode == .stage, roomIsOpen: roomIsOpen) else { return }
         // The folder is made now, not at the first recording, so the crew's notes and chat before it have somewhere to go.
         if sessionFolder == nil {
             let startedAt = Date()
@@ -42,6 +43,7 @@ extension CoordinatorController: RecordSessionHost {
             openStageConsole()
         }
         recordingChrome.refreshSurface(coordinator: self)
+        if roomIsOpen { scheduleRoomRestore() }   // a start that failed or was cancelled
     }
 
     /// End session: the questions room closes (the audience page goes back to waiting), then the presenter's run starts
@@ -50,6 +52,12 @@ extension CoordinatorController: RecordSessionHost {
         guard sessionMode == .stage else { return }
         closeStageConsole()
         clearEveryShare()
+        // A room made no presenter's room and opened no questions, so there is nothing to close on the server.
+        if roomIsOpen {
+            closeRoomServices()   // the take is saved by now
+            scheduleRoomRestore()
+            return
+        }
         Task { @MainActor in
             // Final snapshot, rec.stop and the ledger outbox reach the service first, then the crew's notes and messages are pulled to
             // this Mac (crew-catalyst-sync K7.3), and only then is the room closed (live-truth A).
@@ -72,7 +80,11 @@ extension CoordinatorController: RecordSessionHost {
         PresentationFeed.shared.presenterCleared()
     }
 
-    func letTheIslandOpen() async { await ReadinessHUDController.letItOpen() }
+    /// Greenroom Rooms show no island (`NotchStatusController.update`), so there is nothing to wait for.
+    func letTheIslandOpen() async {
+        if RoomsSurface.isOn { return }
+        await ReadinessHUDController.letItOpen()
+    }
 
     func markRecordStep(_ step: RecordStep, _ progress: RecordProgress) {
         setReadinessStep(step.rawValue, progress == .active ? .active : .done)
@@ -93,17 +105,26 @@ extension CoordinatorController: RecordSessionHost {
         case .ok, .recordAnyway:
             return .proceed
         case .fix(let verdict):
+            sayRoomTakeHasNoSound()
             fixMicrophone(for: verdict)
             log("Recording not started: the microphone sends no sound.")
             return .stopped
         case .cancelled:
+            sayRoomTakeHasNoSound()   // the question also times out with nobody there
             return .cancelled
         }
+    }
+
+    /// A room's take held back by the microphone check says why on the picture, with Try again.
+    private func sayRoomTakeHasNoSound() {
+        if roomIsOpen { roomTakeFailure = "The microphone sends no sound." }
     }
 
     func setTakeBusy(_ busy: Bool) { setTakeBusyFlag(busy) }
 
     func prepareTakeFolder() -> URL {
+        // A room: a folder for this recording alone.
+        if roomIsOpen { return roomRecordingFolder() }
         // A Stage session's folder was made when the session came up (`sessionIsUp`): its takes go into it.
         if sessionMode == .stage, let held = sessionFolder { return held }
         let startedAt = Date()
@@ -125,11 +146,16 @@ extension CoordinatorController: RecordSessionHost {
 
     func takeIsRolling(in folder: URL) {
         var metadata = SessionMetadata.load(in: folder)   // keeps the `library` link made at the session's start
-        metadata.kind = (sessionMode == .stage ? SessionMetadata.Kind.stage : SessionMetadata.Kind.recording).rawValue
-        metadata.mode = sessionMode == .stage ? "stage" : "record"
+        let stage = sessionMode == .stage && !roomIsOpen   // a room has recordings, nothing else
+        metadata.kind = (stage ? SessionMetadata.Kind.stage : SessionMetadata.Kind.recording).rawValue
+        metadata.mode = stage ? "stage" : "record"
         let typed = SessionFolders.sanitizedClassName(className)
         metadata.title = typed.isEmpty ? nil : typed
         metadata.save(in: folder)
+        if roomIsOpen {
+            roomTakeFolder = folder
+            openRoomQuestionsIfWanted(rolling: true)
+        }
         log("Recording into \u{201C}\(folder.lastPathComponent)\u{201D} in Documents/Greenroom.")
     }
 
@@ -139,9 +165,19 @@ extension CoordinatorController: RecordSessionHost {
 
     func finishReadiness(liveConfirmed: Bool) { finishStartReadiness(liveConfirmed: liveConfirmed) }
 
-    func failReadiness(_ message: String) { failStartReadiness(message) }
+    func failReadiness(_ message: String) {
+        // The island's Try again would start with the person's own settings, not the room's: the room says it instead.
+        if roomIsOpen {
+            roomStartFailure = RoomQuiet.names(message) ? "Something went wrong. Try again in a moment." : message
+            finishStartReadiness(liveConfirmed: false)
+            return
+        }
+        failStartReadiness(message)
+    }
 
     func notifyStartFailed(_ message: String) {
+        // A take inside a room that is up: the room says it on the picture.
+        if roomIsOpen && stageSessionUp { roomTakeFailure = message }
         Notifier.post(title: "Greenroom couldn\u{2019}t start recording", body: message)
     }
 

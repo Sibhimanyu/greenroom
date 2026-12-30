@@ -25,6 +25,8 @@ test('every state has words, none with an em dash', () => {
   assert.equal(J.plain('planned').title, 'Not started yet');
   assert.equal(J.plain('planned').wait, true);
   assert.equal(J.plain('ended').title, 'This session ended before you joined.');
+  assert.equal(J.plain('ended', { room: true }).title, 'This room has ended.');
+  assert.equal(J.plain('ended', { room: true }).lede, 'This invite is used up.', 'a room can end by itself: who did it is not said');
   assert.equal(J.plain('canceled').title, 'This session was cancelled');
 });
 

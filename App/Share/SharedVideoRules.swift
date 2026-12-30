@@ -70,7 +70,9 @@ enum SharedVideoRules {
 
     /// What was taken out of a take's chat and reactions, as one comparable line.
     static func stamp(_ removed: TimelineEdits) -> String {
-        (removed.hiddenChatIDs.sorted().map { "c:" + $0 } + removed.hiddenReactionIDs.sorted().map { "r:" + $0 }).joined(separator: "|")
+        (removed.hiddenChatIDs.sorted().map { "c:" + $0 } + removed.hiddenReactionIDs.sorted().map { "r:" + $0 }
+            + (removed.reactionsOn.map { [$0 ? "R:on" : "R:off"] } ?? [])
+            + (removed.reactionsShown.map { ["S:" + ($0.everything ? "all" : $0.list.sorted().joined())] } ?? [])).joined(separator: "|")
     }
 
     /// The take's file is clean (R63.6), so one that shows chat or reactions needs a finished video for the web. `sent`: the stamp

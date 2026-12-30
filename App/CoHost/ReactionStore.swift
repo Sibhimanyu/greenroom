@@ -17,8 +17,13 @@ final class ReactionStore {
     /// The session folder the reactions belong to. A new folder is a new session: its own `reactions.json` (or none) is read.
     func use(folder new: URL?) {
         guard let new, new != folder else { return }
+        // A room's next recording: only what arrives from now on is its own.
+        let after = RoomQuiet.roomIsOpen ? file.lastT : nil
+        let chosen = RoomQuiet.roomIsOpen ? file.set : nil
         folder = new
         file = ReactionsRules.decode(try? Data(contentsOf: new.appendingPathComponent(ReactionsRules.fileName)))
+        if let after { file.lastT = max(file.lastT, after) }
+        if let chosen { file.set = chosen }
     }
 
     func apply(_ buckets: [ReactionsRules.Bucket], last: Int64?, open: ReactionsRules.Bucket?) {

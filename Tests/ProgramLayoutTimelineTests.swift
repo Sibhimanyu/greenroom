@@ -244,3 +244,113 @@ final class ProgramLayoutTimelineTests: XCTestCase {
         XCTAssertFalse(FinishedVideoRules.overlaysShow(timeline: line, edits: TimelineEdits(), range: nil))
     }
 }
+
+/// Day 28: a room's reactions are not in the MP4; a take draws them from its log.
+final class RoomTakeReactionsTests: XCTestCase {
+    private func take(on: Bool, offAt: Double? = nil) -> ProgramLayoutTimeline {
+        var layout = ProgramLayoutSnapshot(shot: "My stage", cameraShape: "rounded", chatOn: false, reactionsOn: false,
+                                           chatRegion: nil, reactionsRegion: nil)
+        layout.floats = on ? true : nil
+        var t = ProgramLayoutTimeline()
+        t.entries = [ProgramLayoutEntry(t: 0, layout: layout)]
+        if let offAt { layout.floats = nil; t.entries.append(ProgramLayoutEntry(t: offAt, layout: layout)) }
+        return t
+    }
+
+    private func entry(_ id: String, _ ms: Int, count: Int? = nil, source: String? = "call", hand: String? = nil,
+                       paused: Bool? = nil) -> ReactionLogEntry {
+        ReactionLogEntry(id: id, sender: "A", glyph: "👏", time: Date(timeIntervalSince1970: 0), positionMs: ms,
+                         count: count, source: source, hand: hand, paused: paused)
+    }
+
+    private func ids(_ entries: [ReactionLogEntry], _ timeline: ProgramLayoutTimeline, _ choice: Bool? = nil,
+                     hidden: Set<String> = []) -> [String] {
+        RoomTakeReactions.floats(entries, timeline: timeline, choice: choice, hidden: hidden.contains).risen.map(\.id)
+    }
+
+    func testOnlyARoomsOwnEntriesNoHandsAndNothingFromAPause() {
+        let log = [entry("a", 1000), entry("old", 1500, source: nil), entry("hand", 2000, hand: "up"),
+                   entry("p", 3000, paused: true)]
+        XCTAssertEqual(ids(log, take(on: true)), ["a"])
+    }
+
+    func testTheRecordedSwitchIsOnlyTheStartingChoice() {
+        let log = [entry("a", 1000), entry("b", 9000)]
+        XCTAssertEqual(ids(log, take(on: false)), [])
+        XCTAssertEqual(ids(log, take(on: false), true), ["a", "b"], "turned on for a take recorded with it off")
+        XCTAssertEqual(ids(log, take(on: true), false), [])
+        XCTAssertEqual(ids(log, take(on: true, offAt: 5)), ["a"], "off from 5 s on, as in the room")
+        XCTAssertEqual(ids(log, take(on: true, offAt: 5), true), ["a", "b"], "the switch is for the whole video")
+        XCTAssertEqual(ids(log, take(on: true), hidden: ["a"]), ["b"])
+    }
+
+    func testABatchHasTheLimitsTheRoomHad() {
+        let batch = ids([entry("tap", 1000, count: 30)], take(on: true))
+        XCTAssertEqual(batch.count, 11, "one each fifth of a second, none waiting over two seconds")
+        XCTAssertEqual(Set(batch).count, batch.count)
+    }
+
+    func testTheyAreDrawnInEveryOutputOrNoneAtAll() {
+        let log = [entry("a", 1000)]
+        let burn = OverlayBurnIn.make(timeline: take(on: true), edits: TimelineEdits(), reactions: log)
+        XCTAssertNotNil(burn, "a take with no chat still needs drawing")
+        XCTAssertEqual(FinishedVideoRules.plan(timeline: burn?.timeline, edits: TimelineEdits(), range: 0...10,
+                                               floats: burn?.floats ?? RoomFloats()), .drawOverlays)
+        XCTAssertEqual(FinishedVideoRules.plan(timeline: burn?.timeline, edits: TimelineEdits(), range: 20...30,
+                                               floats: burn?.floats ?? RoomFloats()), .asRecorded)
+        XCTAssertEqual(OverlayPlaybackRules.Prepared(burn!.timeline, floats: burn!.floats)
+            .frame(at: 1.5, edits: TimelineEdits())?.frame.rising.map(\.id), ["a"])
+        var off = TimelineEdits()
+        off.reactionsOn = false
+        XCTAssertNil(OverlayBurnIn.make(timeline: take(on: true), edits: off, reactions: log))
+    }
+
+    func testTheSwitchIsKeptAndCountsForTheSharedVideo() throws {
+        var edits = TimelineEdits()
+        edits.reactionsOn = false
+        let read = try JSONDecoder().decode(TimelineEdits.self, from: JSONEncoder().encode(edits))
+        XCTAssertEqual(read.reactionsOn, false)
+        XCTAssertFalse(read.isEmpty)
+        XCTAssertNil(try JSONDecoder().decode(TimelineEdits.self, from: JSONEncoder().encode(TimelineEdits())).reactionsOn)
+        XCTAssertNotEqual(SharedVideoRules.stamp(edits), SharedVideoRules.stamp(TimelineEdits()))
+    }
+
+    func testTheEditorsSwitchIsUndone() {
+        var doc = RoomEditDocument()
+        doc.apply { $0.reactions = false }
+        XCTAssertFalse(doc.isEmpty)
+        XCTAssertTrue(doc.canUndo)
+        doc.undo()
+        XCTAssertNil(doc.reactions)
+        doc.redo()
+        XCTAssertEqual(doc.reactions, false)
+    }
+
+    func testOnlyWhatTheRoomLetShowIsDrawnAndAHiddenOneTakesNoPlace() {
+        func glyph(_ id: String, _ g: String, _ ms: Int, count: Int? = nil) -> ReactionLogEntry {
+            ReactionLogEntry(id: id, sender: "A", glyph: g, time: Date(timeIntervalSince1970: 0), positionMs: ms,
+                             count: count, source: "call")
+        }
+        var timeline = take(on: true)
+        timeline.entries[0].layout?.reactionsShown = .standard
+        var later = timeline.entries[0].layout!
+        later.reactionsShown = RoomShownReactions(list: ["🔥"])
+        timeline.entries.append(ProgramLayoutEntry(t: 5, layout: later))
+        let log = [glyph("flood", "🔥", 1000, count: 30), glyph("clap", "👏🏽", 1000), glyph("heart", "❤", 1000),
+                   glyph("fire", "🔥", 9000), glyph("late", "👏", 9000)]
+        XCTAssertEqual(ids(log, timeline), ["clap", "heart", "fire"], "as the room had it at each one\u{2019}s time")
+
+        var edits = TimelineEdits()
+        edits.reactionsShown = RoomShownReactions(list: ["👏"])
+        XCTAssertEqual(OverlayBurnIn.make(timeline: timeline, edits: edits, reactions: log)?.floats.risen.map(\.id),
+                       ["clap", "late"], "the editor\u{2019}s choice is for the whole video")
+        XCTAssertEqual(try? JSONDecoder().decode(TimelineEdits.self, from: JSONEncoder().encode(edits)), edits)
+        XCTAssertNotEqual(SharedVideoRules.stamp(edits), SharedVideoRules.stamp(TimelineEdits()))
+
+        var doc = RoomEditDocument()
+        doc.apply { $0.reactionsShown = edits.reactionsShown }
+        XCTAssertFalse(doc.isEmpty)
+        doc.undo()
+        XCTAssertNil(doc.reactionsShown)
+    }
+}

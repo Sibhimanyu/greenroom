@@ -77,7 +77,7 @@ struct FinishedVideo {
         let origin = fileStart(duration: fileDuration)
         let takeRange = range.map { ($0.lowerBound + origin)...($0.upperBound + origin) }
             ?? origin...(origin + fileDuration)
-        return FinishedVideoRules.plan(timeline: overlays.timeline, edits: overlays.edits, range: takeRange)
+        return FinishedVideoRules.plan(timeline: overlays.timeline, edits: overlays.edits, range: takeRange, floats: overlays.floats)
     }
 
     // MARK: A file (upload, Screenroom)
@@ -193,12 +193,13 @@ struct FinishedVideo {
     /// `removals` is what a saved version took out of the first take (EX7); nil, and for every joined take, what the take's
     /// own draft says now.
     static func overlays(forEditOf segmentURLs: [URL], pieces: [EditSequence.Piece], speed: [EditSpeedRange],
-                         removals: TimelineEdits? = nil) -> EditOverlays? {
+                         removals: TimelineEdits? = nil, joined: [URL: TimelineEdits] = [:]) -> EditOverlays? {
         var painters: [Int: OverlayBurnIn.Painter] = [:]
         for (index, url) in segmentURLs.enumerated() {
             let burnIn: OverlayBurnIn?
-            if let removals, url == segmentURLs.first {
-                burnIn = OverlayBurnIn.make(timeline: TakeFolder.layout(of: url), edits: removals, take: url)
+            if let removed = url == segmentURLs.first ? removals : joined[url] {
+                burnIn = OverlayBurnIn.make(timeline: TakeFolder.layout(of: url), edits: removed,
+                                            reactions: ReactionLogStore.load(for: url), take: url)
             } else {
                 burnIn = of(url).overlays
             }

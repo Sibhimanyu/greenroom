@@ -55,6 +55,75 @@ enum HotSwitchRules {
     static let fullTitle = "Four presenters are already in"
     static let fullReason = "Four presenters are already in. Remove one first."
 
+    /// How long an Allow keeps its place for somebody who has not joined.
+    static let allowHoldSeconds: TimeInterval = 60
+
+    /// The places taken: those joined, and those just given by an Allow.
+    static func taken(joined: Set<Int>, allowed: [(slot: Int, at: TimeInterval)], now: TimeInterval) -> Set<Int> {
+        joined.union(allowed.filter { now - $0.at < allowHoldSeconds }.map(\.slot))
+    }
+
+    /// A room\u{2019}s owner of who holds which place. Who somebody is, is the pass they were let in on, never their name or
+    /// slot: a reload says "left" and then "joined" with no knock, and is the same presenter.
+    struct Passes {
+        private struct Held {
+            var who: String
+            var pass: String?
+            var name: String
+            var hidden = false
+            /// Gone without saying goodbye, since when.
+            var left: TimeInterval?
+        }
+        private var held: [Int: Held] = [:]
+        /// How long a place is kept for one who left without a goodbye: nobody new is given it.
+        static let backSeconds: TimeInterval = 20
+
+        /// `allowed`: the name of a knock this Mac just let in there, who is therefore somebody new. `pass` and `was`
+        /// are the service\u{2019}s short names for the pass and the one it replaces; nil from a service that sends none.
+        mutating func joined(_ slot: Int, allowed: String?, pass: String?, was: String?) -> Presenter {
+            var one: Held
+            if allowed == nil, let kept = held[slot], pass == nil || kept.pass == nil || kept.pass == pass || kept.pass == was {
+                one = kept
+                // Another browser or laptop shares its screen as it is: a page there that is hidden says so itself.
+                if pass != kept.pass { one.hidden = false }
+                one.pass = pass ?? kept.pass
+                one.left = nil
+            } else {
+                one = Held(who: UUID().uuidString, pass: pass, name: allowed ?? "")
+            }
+            held[slot] = one
+            return Presenter(slot: slot, name: one.name, who: one.who, hidden: one.hidden)
+        }
+
+        /// "Hide my screen" is theirs, so it lasts through a reload (the same pass) until their page says otherwise.
+        mutating func hide(_ slot: Int, _ on: Bool) { held[slot]?.hidden = on }
+        mutating func left(_ slot: Int, at now: TimeInterval) { held[slot]?.left = now }
+        /// Removed by the host, or their own Leave.
+        mutating func forget(_ slot: Int) { held[slot] = nil }
+
+        /// The places kept for those who may be back any moment.
+        func reserved(now: TimeInterval) -> Set<Int> {
+            Set(held.filter { $0.value.left.map { now - $0 < Self.backSeconds } == true }.keys)
+        }
+    }
+
+    /// Who has left and may come back without asking: still the host's to remove. One for a slot, in slot order.
+    static func away(_ list: [Presenter], left: Presenter) -> [Presenter] {
+        (list.filter { $0.slot != left.slot } + [left]).sorted { $0.slot < $1.slot }
+    }
+
+    /// The presenter on air whose connection went and is not back.
+    struct Drop: Equatable {
+        private(set) var slot: Int?
+        private var wasUp: Set<Int> = []
+        mutating func up(_ slot: Int) { wasUp.insert(slot); back(slot) }
+        /// One that never connected has nothing to drop.
+        mutating func dropped(_ slot: Int) { if wasUp.contains(slot) { self.slot = slot } }
+        /// A new page in that place, somebody else put on air, or gone for good.
+        mutating func back(_ slot: Int) { if self.slot == slot { self.slot = nil } }
+        mutating func gone(_ slot: Int) { wasUp.remove(slot); back(slot) }
+    }
+
     // MARK: Who is on air
 
     /// Who is on air after `joined` came in (let in, or came back by reload): the first presenter goes on air by itself. A later one
@@ -78,7 +147,16 @@ enum HotSwitchRules {
 
     // MARK: The Screen row
 
-    struct Presenter: Equatable { var slot: Int; var name: String }
+    struct Presenter: Equatable {
+        var slot: Int
+        var name: String
+        /// A room only: the same through a reload (`Passes`). "" otherwise.
+        var who = ""
+        /// A room only: they hid their screen, and everyone gets the logo in its place.
+        var hidden = false
+        /// What tells two apart: `who`, or the name where there is none.
+        var key: String { who.isEmpty ? name : who }
+    }
 
     /// One presenter's card in the Screen row.
     struct Tile: Equatable {

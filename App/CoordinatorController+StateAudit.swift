@@ -30,6 +30,15 @@ extension CoordinatorController {
     /// restores the whole screen, since the window is gone. The recording follows R30.8 on the next tick (the director sees the share gone from the Room).
     func sharedWindowClosed() {
         guard shareTarget.kind == .window else { return }
+        // A slide show's window closing is the show ending: back to the first one.
+        if returnFromRoomShow() { return }
+        // A room says it in its own words and offers another window.
+        if roomIsOpen {
+            stopRoomShare()
+            log(SharedWindowRules.toast)
+            NotificationCenter.default.post(name: .roomSharedWindowClosed, object: nil)
+            return
+        }
         var target = SharePopoutRules.settingShared(false, in: shareTarget)
         target.kindBeforeOff = .display
         shareTarget = target

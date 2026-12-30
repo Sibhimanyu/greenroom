@@ -16,7 +16,8 @@ final class TakeFolderTests: XCTestCase {
         let names = TakeFiles.Sidecar.allCases.map { TakeFiles.url($0, for: take).lastPathComponent }
         XCTAssertEqual(Set(names), ["Morning.chat.txt", "Morning.chat.json", "Morning.chat.jsonl", "Morning.reactions.json",
                                     "Morning.reactions.jsonl", "Morning.questions.json", "Morning.questions.jsonl", "Morning.layout.json", "Morning.layout.jsonl", "Morning.arrange.json",
-                                    "Morning.timeline-edits.json", "Morning.edit.json", "Morning.clips.json", "Morning.events.json"])
+                                    "Morning.timeline-edits.json", "Morning.edit.json", "Morning.clips.json", "Morning.events.json",
+                                    "Morning.rooms-edit.json", "Morning.rooms-words.json"])
         XCTAssertEqual(TakeFiles.layersFolder(for: take).lastPathComponent, "Morning layers")
         XCTAssertEqual(TakeFiles.voicesFolder(for: take).lastPathComponent, "Morning voices")
         XCTAssertTrue(TakeFiles.isLayersFolder(name: "Morning layers"))

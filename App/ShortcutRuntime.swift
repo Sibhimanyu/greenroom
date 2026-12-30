@@ -73,7 +73,11 @@ final class ShortcutRuntime {
         let slots = ShortcutCatalog.slots(layouts: layouts)
         // Window-scoped rows are answered by their own window (MeetingControlPanel), never
         // registered system-wide.
-        let resolved = store.bindings.resolved(among: slots).filter { $0.slot.scope == .global }
+        // Rooms: Active speaker's default key is not claimed, as it opens a window of the old interface. A key the person
+        // set on it themselves still is.
+        let old = ShortcutSlot.action(.viewActiveSpeaker)
+        let skip = RoomsSurface.isOn && !store.bindings.isCustomised(old)
+        let resolved = store.bindings.resolved(among: slots).filter { $0.slot.scope == .global && !(skip && $0.slot == old) }
         let hotkeys = resolved.map { entry in
             HotkeyManager.Hotkey(id: entry.slot.id, keyCode: entry.combo.keyCode,
                                  modifiers: entry.combo.modifiers) {
@@ -140,6 +144,7 @@ final class ShortcutRuntime {
                 // Gated in the action: needs a placed Meeting piece in the layout.
                 c.toggleSpeakerTile()
             case .toggleMic:
+                if c.roomIsOpen { return c.setRoomMic(on: !c.roomMicIsOn) }
                 guard let controls = c.meetingControls, controls.inMeeting else { return }
                 controls.toggleMute()
                 ToastController.show(controls.muted ? "Microphone muted" : "Microphone on", kind: .success)

@@ -162,8 +162,8 @@
     {
       "type": "clip",
       "cap": "clip",
-      "valid": [{"args": {"minutes": 1}, "mac": ["clip", 1]}, {"args": {"minutes": 2}, "mac": ["clip", 2]}, {"args": {"minutes": 5}, "mac": ["clip", 5]}],
-      "invalid": [{}, {"minutes": 3}, {"minutes": "2"}, {"minutes": true}]
+      "valid": [{"args": {"minutes": 1}, "mac": ["clip", 1]}, {"args": {"minutes": 2}, "mac": ["clip", 2]}, {"args": {"minutes": 3}, "mac": ["clip", 3]}, {"args": {"minutes": 4}, "mac": ["clip", 4]}, {"args": {"minutes": 5}, "mac": ["clip", 5]}],
+      "invalid": [{}, {"minutes": 6}, {"minutes": "2"}, {"minutes": true}]
     },
     {
       "type": "pickSlide",

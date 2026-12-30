@@ -3,22 +3,18 @@
 //  Greenroom
 //
 //  One camera, opened by StageCompositor, with a Blur or an Image behind the person when the
-//  camera look wants one (R49). This opens the camera, asks Vision where the person is
-//  (VNGeneratePersonSegmentationRequest, on device) only while a background is on, and hands the
+//  camera look wants one (R49). This opens the camera, asks `PersonMatte` where the person is
+//  (on device) only while a background is on, and hands the
 //  compositor the untouched frame and, when asked, the frame with its background replaced.
 //  There are no Cutout or Presenter shapes any more (R54): the person's mask is only ever used
 //  for Blur and Image.
 //
-//  Measured before building (docs/stage-and-looks-plan.md, spike result):
-//  `.balanced` takes about 12 ms a 720p frame on an M5 Pro with clean edges
-//  and hair; `.fast` leaves jagged fringes, `.accurate` costs three times as
-//  much for nothing visible.
+//  How you are cut out, and what was measured to choose it, is in `PersonMatte` and `PersonFinder`.
 //
 import AVFoundation
 import CoreImage
 import Foundation
 import Metal
-import Vision
 
 //  Camera backgrounds (Blur, Image) and camera recovery, added in the
 //  Recorditor port (docs/recorditor-integration/camera-port-log.md):
@@ -36,11 +32,10 @@ final class CutoutPublisher: NSObject {
 
     /// One camera frame, handed straight to the compositor.
     struct Frame {
-        /// The camera's own picture, untouched.
-        let raw: CVPixelBuffer
-        /// The same frame with Blur or an Image behind the person. Nil
-        /// unless a background was asked for.
-        let background: CIImage?
+        /// The camera's own picture, untouched (a green screen's spill pulled off the person).
+        let raw: CameraRaw
+        /// What may be shown of it: with its look, when one is wanted. Nil: not ready, and nothing is shown.
+        let picture: CameraPicture?
         /// The mask the look used: the refined person mask for Blur and Image; nil when the look uses none or Vision found nobody. One component, 8 bits. The layer
         /// recorder writes it into the camera layer's alpha (docs/specs/recording-layers.md).
         var mask: CVPixelBuffer? = nil
@@ -54,6 +49,12 @@ final class CutoutPublisher: NSObject {
     /// Called on the capture queue for every frame. Must return quickly; keep
     /// the frame, hand it on.
     var onFrame: ((Frame) -> Void)?
+
+    /// Asked on the capture queue before finding the person: false while nobody takes this camera\u{2019}s pictures, and then
+    /// nothing is worked out. Nil: always wanted. Set before `start`.
+    var isWanted: (() -> Bool)?
+    /// A frame that was not worked on.
+    var onUnseenFrame: ((CameraRaw) -> Void)?
 
     let uid: String
     let slot: Int
@@ -88,10 +89,8 @@ final class CutoutPublisher: NSObject {
     }
     private var _wantsPersonMask = false
     private var costMeter = SegmentationCostMeter()   // capture queue only
-    /// R67: this camera's own green screen finder and key. Capture queue only.
-    private lazy var greenScreen = GreenScreenTracker(label: "Camera \(cameraNumber)", log: { StageScreenSource.log($0) })
-    /// The last person-finding mask (the guard while a green screen is keyed). Capture queue only.
-    private var lastGuard: CVPixelBuffer?
+    /// The one that cuts you out, green screen or person finding (`PersonMatte`). Capture queue only.
+    private lazy var personMatte = PersonMatte(label: "Camera \(cameraNumber)", cameraID: uid, log: { StageScreenSource.log($0) })
     /// "Camera N" in the log; the second camera says 2 (it is opened as slot 0 of its own).
     var cameraNumber: Int { get { lock.withLock { _cameraNumber ?? slot + 1 } } set { lock.withLock { _cameraNumber = newValue } } }
     private var _cameraNumber: Int?
@@ -118,9 +117,6 @@ final class CutoutPublisher: NSObject {
 
     private let session = AVCaptureSession()
     private let queue = DispatchQueue(label: "com.sibhimanyu.greenroom.cutout", qos: .userInteractive)
-    private let segmentation = VNGeneratePersonSegmentationRequest()
-    private let sequence = VNSequenceRequestHandler()
-    private let refiner = MaskRefiner()
     private var effectWasOn = false   // capture queue only
 
     // Recovery state. controlQueue only, except `lastFrameAt` (under `lock`).
@@ -129,7 +125,7 @@ final class CutoutPublisher: NSObject {
     private var allowsStandIn = false
     private var standingIn = false
     private var wantsRunning = false
-    private var lastRecoveryAt: CFAbsoluteTime = 0
+    private var lastRecoveryAt: TimeInterval = 0
     /// The chosen camera came back on its own and has 5 s to deliver a frame
     /// (a Continuity Camera iPhone in a pocket is "connected" but never
     /// streams), after which the stand-in returns.
@@ -147,9 +143,6 @@ final class CutoutPublisher: NSObject {
         self.slot = slot
         self.allowsStandIn = allowsStandIn
         super.init()
-
-        segmentation.qualityLevel = .balanced
-        segmentation.outputPixelFormat = kCVPixelFormatType_OneComponent8
 
         session.beginConfiguration()
         output.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA]
@@ -173,8 +166,6 @@ final class CutoutPublisher: NSObject {
         self.slot = slot
         self.isPhone = true
         super.init()
-        segmentation.qualityLevel = .balanced
-        segmentation.outputPixelFormat = kCVPixelFormatType_OneComponent8
     }
 
     private var isPhone = false
@@ -330,7 +321,8 @@ final class CutoutPublisher: NSObject {
         guard wantsRunning else { return }
         let attached = attachedVideoInputs
         let dead = Set(attached.filter { !$0.device.isConnected }.map(\.device.uniqueID))
-        let now = CFAbsoluteTimeGetCurrent()
+        // The Mac's own seconds: with the wall clock set back, "less than a second ago" would hold for as long.
+        let now = ProcessInfo.processInfo.systemUptime
         if dead.isEmpty, now - lastRecoveryAt < 1 { return }
         lastRecoveryAt = now
         StageScreenSource.log("Camera recovering (\(reason)): \(attached.count) video input(s), \(dead.count) dead.")
@@ -373,69 +365,53 @@ final class CutoutPublisher: NSObject {
         let wantsEffect = effect.mode != .normal
         let wantsMask = lock.withLock { _wantsPersonMask }
         let segmenting = wantsEffect || wantsMask
-        let now = CFAbsoluteTimeGetCurrent()
-        // R67.3: with a green screen in use, person finding is only a guard, about 5 a second; off when the screen fills the picture (R67.9).
-        let keyingNow = segmenting && greenScreen.isKeying
-        let findsPerson = segmenting && (!keyingNow || greenScreen.personFindingDue(now: now))
-        var found: CVPixelBuffer?
-        if findsPerson {
-            let began = CFAbsoluteTimeGetCurrent()
-            found = (try? sequence.perform([segmentation], on: frame)) != nil
-                ? segmentation.results?.first?.pixelBuffer : nil
-            // R60.6: the segmentation this camera runs only for the cutout, and what it costs.
-            if !keyingNow, CameraShapeRules.startsSegmentationForCutoutOnly(shape: .cutout, backgroundOn: wantsEffect) {
-                if !costWasLogged {
-                    costWasLogged = true
-                    StageScreenSource.log("Camera \(cameraNumber): finding the person for the Cutout shape (no Blur or Image behind you uses it).")
-                }
-                if let average = costMeter.add(CFAbsoluteTimeGetCurrent() - began) {
-                    StageScreenSource.log("Camera \(cameraNumber): the Cutout shape\u{2019}s person finding costs \(String(format: "%.1f", average)) ms a frame (average of \(SegmentationCostMeter.window)).")
-                }
-            } else if !segmenting { costMeter.reset(); costWasLogged = false }
-        } else if !segmenting { costMeter.reset(); costWasLogged = false }
-
-        var background: CIImage?
-        var usedMask: CVPixelBuffer?
-        var personMask: CVPixelBuffer?
-        var picture = frame
+        // Nobody takes it (a room\u{2019}s window out of sight, no call, no recording): no Vision, no look. What was built up
+        // over frames starts again, so nothing old is mixed into the next one that is wanted.
+        if segmenting, let isWanted, !isWanted() {
+            if effectWasOn { effectWasOn = false; personMatte.reset() }
+            notePerson(true)
+            onUnseenFrame?(CameraRaw(frame))
+            return
+        }
+        var mask: CVPixelBuffer?
+        var cleaned = frame
         if segmenting {
             effectWasOn = true
-            var refined: CVPixelBuffer?
-            if findsPerson {
-                if keyingNow {
-                    lastGuard = greenScreen.cleanedGuard(found)
-                } else {
-                    refined = refiner.refine(found)
-                    lastGuard = found
-                }
+            (mask, cleaned) = matte(frame, wantsEffect: wantsEffect)
+        } else {
+            costMeter.reset()
+            costWasLogged = false
+            if effectWasOn {
+                effectWasOn = false
+                personMatte.reset()
+                reportGreenScreen(false)
             }
-            // R67.1: about once a second, is there a green screen behind the person?
-            greenScreen.observe(frame, personMask: keyingNow ? lastGuard : (refined ?? lastGuard), now: now)
-            if greenScreen.isPlain { lastGuard = nil }   // R67.9: nobody is looked for; an old outline must not come back
-            reportGreenScreen(greenScreen.isKeying)
-            if greenScreen.isKeying {
-                // R67.2: the key's mask, united with the guard; the person's spill pulled off.
-                if let keyed = greenScreen.keyed(frame: frame, personGuard: lastGuard, guardIsNew: keyingNow && findsPerson) {
-                    refined = keyed.mask
-                    picture = keyed.picture
-                } else { refined = refined ?? lastGuard }
-            } else if refined == nil, !findsPerson { refined = lastGuard }   // the screen just went; the last person mask carries this frame
-            personMask = refined
-            if wantsEffect {
-                usedMask = refined
-                background = CameraEffects.apply(CIImage(cvPixelBuffer: picture), maskBuffer: refined,
-                                                 mode: effect.mode, background: effect.image)
-            }
-        } else if effectWasOn {
-            effectWasOn = false
-            refiner.reset()
-            greenScreen.pause()
-            reportGreenScreen(false)
-            lastGuard = nil
         }
 
         notePerson(true)
-        onFrame?(Frame(raw: picture, background: background, mask: usedMask, personMask: personMask, pts: pts))
+        onFrame?(Frame(raw: CameraRaw(cleaned),
+                       picture: CameraPicture.finished(cleaned, mask: mask, mode: effect.mode, background: effect.image),
+                       mask: wantsEffect ? mask : nil, personMask: mask, pts: pts))
+    }
+
+    /// Where the person is in this frame, and the frame cleaned of a green screen's spill. Everything about cutting you
+    /// out is `PersonMatte`'s; what comes back is plain. Capture queue only.
+    private func matte(_ frame: CVPixelBuffer, wantsEffect: Bool) -> (matte: CVPixelBuffer?, cleaned: CVPixelBuffer) {
+        let began = CFAbsoluteTimeGetCurrent()
+        let cut = personMatte.matte(frame)
+        reportGreenScreen(personMatte.greenScreenInUse)
+        // R60.6: what the person finding this camera runs only for the cutout costs.
+        if cut.way == .personFinding, CameraShapeRules.startsSegmentationForCutoutOnly(shape: .cutout, backgroundOn: wantsEffect) {
+            if !costWasLogged {
+                costWasLogged = true
+                StageScreenSource.log("Camera \(cameraNumber): finding the person for the Cutout shape (no Blur or Image behind you uses it).")
+            }
+            if let average = costMeter.add(CFAbsoluteTimeGetCurrent() - began),
+               costMeter.due(now: began, every: RoomsSurface.isOn ? 300 : 0) {
+                StageScreenSource.log("Camera \(cameraNumber): the Cutout shape\u{2019}s person finding costs \(String(format: "%.1f", average)) ms a frame (average of \(SegmentationCostMeter.window)).")
+            }
+        }
+        return (cut.mask, cut.picture)
     }
 
     private func reportGreenScreen(_ found: Bool) {

@@ -12,7 +12,13 @@
 //     whatever the newest frame is. The picture's rate and the SDK's rate are
 //     independent; nothing is queued. If the picture stalls, the last frame
 //     keeps going out (black before the first one), so the meeting tile never
-//     falls back to the SDK's placeholder.
+//     falls back to the SDK's placeholder. A frame that has not changed is
+//     not converted again.
+//   - Greenroom Rooms: this timer is also the camera picture's clock
+//     (`StagePacedSource`): each tick asks for a picture at the size being
+//     sent, then sends it. Nothing is drawn while Zoom takes nothing, and the source
+//     rests then (the camera is not worked on for it); the first ticks after send
+//     nothing until its new picture is here.
 //   - Which size to send is decided by `MeetingVideoSizeNegotiation` (pure,
 //     docs/specs/meeting-video-size.md). This class only turns the SDK's
 //     callbacks into its events, applies the answer, schedules its quiet
@@ -46,6 +52,7 @@ final class ZoomVideoSender: NSObject, StageFrameSink, ZoomSDKVirtualVideoSource
     private let frameLock = NSLock()
     private var latest: CVPixelBuffer?
     private var latestArrival: UInt64 = 0
+    private var latestSequence: UInt64 = 0
 
     // Everything below is touched only on `queue`.
     private let queue = DispatchQueue(label: "greenroom.zoomvideosender", qos: .userInteractive)
@@ -63,6 +70,8 @@ final class ZoomVideoSender: NSObject, StageFrameSink, ZoomSDKVirtualVideoSource
     private var statStart = DispatchTime.now().uptimeNanoseconds
 
     private weak var source: StageFrameSource?
+    /// On `queue`: the source this timer is the clock of (a room).
+    private weak var paced: StagePacedSource?
 
     /// Called on the main queue when the SDK lets go of this source (the
     /// meeting ended, or it was cleared). The client then knows the source is
@@ -93,9 +102,14 @@ final class ZoomVideoSender: NSObject, StageFrameSink, ZoomSDKVirtualVideoSource
         // The same picture again (a share started or stopped; the camera did not change): leave it be,
         // so the plain camera never restarts under a share (studio-recording R29.2).
         if let newSource, newSource === source { return }
+        (source as? StagePacedSource)?.setPaced(false)
         source?.removeSink(self)
         source = newSource
+        // Before the sink is added, so no timer is started only to be stopped.
+        let mine = RoomsSurface.isOn ? newSource as? StagePacedSource : nil
+        mine?.setPaced(true)
         newSource?.addSink(self)
+        queue.async { [self] in paced = mine }
     }
 
     func detach() { attach(nil) }
@@ -107,6 +121,7 @@ final class ZoomVideoSender: NSObject, StageFrameSink, ZoomSDKVirtualVideoSource
         frameLock.lock()
         latest = frame
         latestArrival = now
+        latestSequence &+= 1
         frameLock.unlock()
     }
 
@@ -153,6 +168,7 @@ final class ZoomVideoSender: NSObject, StageFrameSink, ZoomSDKVirtualVideoSource
             Self.log("stop sending.")
             sending = false
             timer?.cancel(); timer = nil
+            paced?.rest()
             feed(.stopSend)
         }
     }
@@ -170,6 +186,7 @@ final class ZoomVideoSender: NSObject, StageFrameSink, ZoomSDKVirtualVideoSource
             timer?.cancel(); timer = nil
             sender = nil
             converter = nil
+            paced?.rest()
             feed(.uninitialize)
         }
         DispatchQueue.main.async { [weak self] in MainActor.assumeIsolated { self?.onReleased?() } }
@@ -229,12 +246,21 @@ final class ZoomVideoSender: NSObject, StageFrameSink, ZoomSDKVirtualVideoSource
 
     private func tick() {
         guard let sender else { return }
+        // A room: the picture for this send is drawn now, at the size being sent, and is `latest` on return.
+        // Nothing kept (a new meeting): drawn though nothing changed, or a camera that is off would stay black. And the
+        // converter is let go of, so "black" is never the last meeting's picture.
+        if let paced {
+            frameLock.lock(); let bare = latest == nil; frameLock.unlock()
+            if bare { converter = nil }
+            // False: it is only just back and `latest` is from before the rest.
+            guard paced.drawNow(fitting: CGSize(width: chosen.width, height: chosen.height), again: bare) else { return }
+        }
         let t0 = DispatchTime.now().uptimeNanoseconds
         let uptime = ProcessInfo.processInfo.systemUptime
         if uptime - lastHealthLook >= 1 { lastHealthLook = uptime; feed(.healthTick) }
 
         frameLock.lock()
-        let frame = latest, arrival = latestArrival
+        let frame = latest, arrival = latestArrival, sequence = latestSequence
         frameLock.unlock()
 
         // Say so once when the picture stops and once when it comes back.
@@ -254,11 +280,7 @@ final class ZoomVideoSender: NSObject, StageFrameSink, ZoomSDKVirtualVideoSource
                 Self.log("converting \(sw)x\(sh) to \(c.width)x\(c.height): " + (c.isLetterboxed ? "picture \(c.fitWidth)x\(c.fitHeight) with black bars." : c.needsScale ? "scaled, no bars." : "no scaling needed."))
             }
             if let c = converter {
-                CVPixelBufferLockBaseAddress(frame, .readOnly)
-                if let base = CVPixelBufferGetBaseAddress(frame) {
-                    data = c.convert(base, rowBytes: CVPixelBufferGetBytesPerRow(frame))
-                }
-                CVPixelBufferUnlockBaseAddress(frame, .readOnly)
+                data = c.convert(frame, sequence: sequence)
                 w = c.width; h = c.height; length = c.byteCount
             }
         } else {

@@ -54,6 +54,14 @@ extension ShareTarget {
             return Resolved(kind: .app, windowID: nil, label: displayName, fallback: nil)
 
         case .window:
+            // A room: the chosen window by its own number, or nothing. Never a title match, another window or the display.
+            if let only = onlyWindowID {
+                guard let window = Self.exactWindow(only, bundleID: appBundleID, among: Self.windows()) else {
+                    return Resolved(kind: .nothing, windowID: nil, label: nil, fallback: nil)
+                }
+                let label = window.title.isEmpty ? window.appName : "\(window.appName) \u{2013} \(window.title)"
+                return Resolved(kind: .window, windowID: Int(window.id), label: label, fallback: nil)
+            }
             guard !appBundleID.isEmpty else { return fallBack("No window is picked to share") }
             guard let window = Self.bestWindow(for: self, among: Self.windows()) else {
                 return fallBack("\(displayName) has no window open")
@@ -149,6 +157,26 @@ extension ShareTarget {
             return exact
         }
         return own.first
+    }
+
+    static func exactWindow(_ id: CGWindowID, bundleID: String, among windows: [Window]) -> Window? {
+        windows.first { $0.id == id && $0.bundleID == bundleID }
+    }
+
+    /// What a room hands the compositor: the pinned window alone, and no following a slide show to a second one.
+    func pinned(to window: CGWindowID) -> ShareTarget {
+        guard kind == .window else { return self }
+        var target = self
+        target.onlyWindowID = window
+        target.followsSlideShow = false
+        return target
+    }
+
+    /// The last door before the picture: may a frame from this capture be drawn? `window` is the one window the
+    /// capture films, nil for a display or an app.
+    func admitsFrame(fromWindow window: CGWindowID?) -> Bool {
+        guard kind == .window, let only = onlyWindowID else { return true }
+        return only != 0 && window == only
     }
 
     /// Apps someone could share: running, with a Dock icon, not Greenroom.

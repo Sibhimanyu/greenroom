@@ -12,7 +12,7 @@ test('rules: a cancelled or stopped share is no error; only a real permission re
   assert.strictEqual(Rules.shareFailureText(e('AbortError', ''), 'x'), '');
   assert.strictEqual(Rules.shareFailureText(e('NotAllowedError', 'Permission denied by system'), 'x'), Rules.SCREEN_RECORDING_HELP);
   assert.strictEqual(Rules.shareFailureText(e('SecurityError', ''), 'x'), Rules.SCREEN_RECORDING_HELP);
-  assert.match(Rules.SCREEN_RECORDING_HELP, /Screen Recording, then try again\.$/);
+  assert.match(Rules.SCREEN_RECORDING_HELP, /Screen Recording, then quit and reopen your browser\.$/);
   assert.match(Rules.shareFailureText(e('NotFoundError', 'no source'), 'Try again.'), /^Could not share your screen: no source Try again\./);
 });
 
@@ -477,7 +477,7 @@ test('the one way to present: the page, the shell and the bootstrap carry no lin
   assert.strictEqual((js.match(/getDisplayMedia\(/g) || []).length, 1, 'one capture call, from the Share window click');
   assert.match(js, /el\.stepBtn\.addEventListener\("click"/);
   assert.ok(!/\.choice|\.linkform|\.steps2|\.gatebox/.test(css));
-  // index.html is a stable bootstrap that never changes: it still loads unzip.js, so that file stays (an empty one).
+  // index.html still loads unzip.js, so that file stays (an empty one).
   const boot = fs.readFileSync(path.join(dir, 'index.html'), 'utf8');
   for (const f of ['shell.html', 'present.css', 'rules.js', 'unzip.js', 'present.js']) { assert.ok(boot.includes('/present/' + f), f); assert.ok(fs.existsSync(path.join(dir, f)), f); }
   assert.ok(!fs.existsSync(path.join(dir, 'deck')), 'the deck service worker is gone');
@@ -487,6 +487,18 @@ test('the one way to present: the page, the shell and the bootstrap carry no lin
 // ---- the motion of the room-screen cards (rules.js "Motion of the room-screen cards")
 const { encode: qrEncode } = require('../../short-link/site/ask/qrencode.js');
 const qrMatrix = (text) => { const q = qrEncode(text); const dark = new Uint8Array(q.size * q.size); for (let y = 0; y < q.size; y++) for (let x = 0; x < q.size; x++) dark[y * q.size + x] = q.get(x, y) ? 1 : 0; return { n: q.size, dark }; };
+
+test('the page is never empty while it loads: the mark is in the first file, and every script is asked for at once', () => {
+  const fs = require('node:fs'), path = require('node:path');
+  const dir = path.join(__dirname, '..', '..', 'short-link', 'site', 'present');
+  const boot = fs.readFileSync(path.join(dir, 'index.html'), 'utf8'), js = fs.readFileSync(path.join(dir, 'present.js'), 'utf8');
+  assert.match(boot, /<div id="boot-load" class="grload"/);
+  const own = [...js.slice(0, js.indexOf('function main()')).matchAll(/"(\/(?:shared|present)\/[a-z-]+\.js)":/g)].map((m) => m[1]);
+  assert.ok(own.length >= 7);
+  const ahead = boot.slice(boot.indexOf('ahead("style"'), boot.indexOf('fetch("/present/shell.html"'));
+  for (const f of [...own, '/present/rules.js', '/present/present.js', '/present/present.css']) assert.ok(ahead.includes('"' + f + '"'), f + ' is fetched ahead');
+  assert.match(js, /which !== "hand"\) bootDone\(\)/);
+});
 
 test('motion: what a change needs is in, switch, out or none', () => {
   const k = (t) => Rules.cardKey('question', t === null ? null : { text: t, name: 'A' });
@@ -660,7 +672,7 @@ test('set-up: the target screen is an external one that is not this one, and a r
 
 test('set-up: the words of each step, the platform hint and the indicator', () => {
   const t = (step, ctx) => Rules.stepView(step, ctx);
-  assert.strictEqual(t('browser').title, 'Open this in Ulaa or Chrome');
+  assert.strictEqual(t('browser').title, 'Open this in Ulaa, Chrome or Edge');
   assert.strictEqual(t('browser').button, 'Copy link');
   assert.match(t('browser').line, /Ulaa, Chrome and Edge/); assert.match(t('browser').line, /Brave/);
   assert.match(t('extend', { platform: 'mac' }).line, /System Settings \u203A Displays and choose Extended/);
@@ -1557,4 +1569,200 @@ test('screen gone (B): ended, muted or a vanished display say none; a still slid
   assert.strictEqual(Rules.screenListed({ width: 3024, height: 1964 }, [sc(1920, 1080)]), false);
   assert.strictEqual(Rules.screenListed({}, [sc(1920, 1080)]), true);
   assert.strictEqual(Rules.screenListed({ width: 100, height: 100 }, []), true);
+});
+
+// ---- the audience screen on this laptop, chosen at the Mac while the share goes on (plans/rooms/briefs/day-13)
+const bigOn = { want: true, can: true, whole: true, second: true, onBig: false, wasLive: false, refused: false, platform: 'mac', own: true };
+
+test('big: caps.big is read, and anything else is an older Mac', () => {
+  assert.deepStrictEqual(Rules.bigAsk({ want: true, ask: 2 }), { want: true, ask: 2 });
+  assert.deepStrictEqual(Rules.bigAsk({ want: false, later: 'ignored' }), { want: false, ask: 0 });
+  for (const raw of [undefined, null, true, 'yes', {}, { want: 'true' }, { ask: 1 }]) assert.strictEqual(Rules.bigAsk(raw), null);
+  assert.deepStrictEqual([[{ want: true, ask: 0 }, { want: true, ask: 1 }], [{ want: true, ask: 1 }, { want: true, ask: 1 }], [null, { want: true, ask: 3 }], [{ want: false, ask: 0 }, { want: true, ask: 1 }]]
+    .map(([a, b]) => Rules.bigReminded(a, b)), [true, false, false, false]);
+});
+
+test('big: an older Mac leaves every flow as it was', () => {
+  for (const o of [{}, { mode: 'room' }, { mode: 'share' }, { projector: true }, { projector: false }, { soLive: true, mode: 'room' }, { mode: 'share', roomLive: true }]) {
+    assert.strictEqual(Rules.flowFor(Object.assign({ bigWant: undefined }, o)), Rules.flowFor(o));
+    assert.strictEqual(Rules.flowFor(Object.assign({ bigWant: false }, o)), Rules.flowFor(o));
+  }
+});
+
+test('big: a wished-for laptop stays in the share flow until it is full screen on the audience screen', () => {
+  assert.strictEqual(Rules.flowFor({ bigWant: true, mode: 'room' }), 'share');
+  assert.strictEqual(Rules.flowFor({ bigWant: true, projector: false }), 'share');
+  assert.strictEqual(Rules.flowFor({ bigWant: true, mode: 'room', roomLive: true }), 'room');
+  assert.strictEqual(Rules.setupStep({ canCapture: true, bigWant: true, mode: 'room', shared: false }), 'pshare');
+  assert.strictEqual(Rules.setupStep({ canCapture: true, bigWant: true, mode: 'room', soLive: true, shared: true }), 'plive');
+});
+
+test('big: the state told to the Mac', () => {
+  const s = (o) => Rules.bigState(Object.assign({}, bigOn, o));
+  assert.strictEqual(s({ want: false }), 'idle');
+  assert.strictEqual(s({ can: false }), 'idle');
+  assert.strictEqual(s({ whole: false, second: false }), 'plug', 'plug in first');
+  assert.strictEqual(s({ whole: false }), 'reshare');
+  assert.strictEqual(s({ whole: false, allowed: false }), 'ready', 'allow before share');
+  assert.strictEqual(s({ second: false }), 'plug');
+  assert.strictEqual(s({ refused: true }), 'blocked');
+  assert.strictEqual(s({}), 'ready');
+  assert.strictEqual(s({ onBig: true }), 'live');
+  assert.strictEqual(s({ onBig: true, second: false }), 'plug');
+  for (const o of [{}, { second: false }, { whole: false }]) assert.strictEqual(s(Object.assign({ wasLive: true }, o)), 'left');
+  assert.strictEqual(s({ wasLive: true, onBig: true }), 'live');
+  assert.strictEqual(s({ wasLive: true, want: false }), 'idle');
+  assert.deepStrictEqual(Rules.bigMessage(Object.assign({}, bigOn, { second: false })), { type: 'big', can: true, second: false, state: 'plug', cards: true });
+  assert.deepStrictEqual(Rules.bigMessage({ want: true }), { type: 'big', can: false, second: false, state: 'idle', cards: true });
+});
+
+test('guide: one moment, one title, at most one line and one button', () => {
+  const v = (o) => Rules.bigMoment(Object.assign({ sharing: true }, bigOn, o));
+  const pick = (o) => { const m = v(o); return [m.moment, m.picture, m.title, m.button, m.action]; };
+  assert.deepStrictEqual(pick({ second: false }), ['plug', 'plug', 'Plug in the audience screen', '', '']);
+  assert.deepStrictEqual([v({ second: false }).swap, v({ second: false }).settings], ['It\u2019s plugged in, but nothing changed', '']);
+  assert.deepStrictEqual(pick({ second: false, hint: true }), ['keys', 'keys-mac', 'Give the audience screen its own picture', '', '']);
+  assert.strictEqual(v({ second: false, hint: true }).line, 'Press \u2318 and Brightness Down');
+  assert.strictEqual(v({ second: false, hint: true }).settings, 'x-apple.systempreferences:com.apple.Displays-Settings.extension');
+  assert.strictEqual(v({ second: false, hint: true }).swap, 'It isn\u2019t plugged in yet', 'a way back');
+  assert.strictEqual(v({}).swap, '');
+  const win = v({ second: false, hint: true, platform: 'windows' });
+  assert.deepStrictEqual([win.picture, win.line, win.settings], ['keys-win', 'Press Win + P, then choose Extend', 'ms-settings:display']);
+  const lin = v({ second: false, hint: true, platform: 'linux' });
+  assert.deepStrictEqual([lin.picture, lin.settings], ['plug', '']);
+  assert.deepStrictEqual(pick({}), ['ready', 'ready', 'Ready', 'Show on the audience screen', 'go']);
+  assert.strictEqual(v({}).line, 'Keep your slides on this laptop.');
+  assert.deepStrictEqual(pick({ allowed: false }), ['allow', 'ready', 'Let Greenroom use both screens', 'Allow screens', 'go']);
+  assert.deepStrictEqual(pick({ held: true, wasLive: true }), ['back', 'ready', 'Not on the audience screen', 'Put it back on the audience screen', 'go']);
+  assert.strictEqual(v({ up: true }).button, '', 'the window is on its way: nothing to press');
+  assert.strictEqual(v({ reminded: true }).line, 'The host is waiting for you.');
+  assert.deepStrictEqual(pick({ asking: true }), ['asking', 'asking', 'Click Allow', '', '']);
+  assert.strictEqual(v({ again: true }).title, 'Ready', 'there is no \u201cone more press\u201d state');
+  // a window open and not full: one line, no title, no button, no question
+  for (const o of [{ waits: true }, { waits: true, onBig: true, up: true }]) assert.deepStrictEqual([v(o).moment, v(o).title, v(o).line, v(o).button, v(o).swap], ['click', '', 'Click anywhere to fill the audience screen.', '', '']);
+  assert.deepStrictEqual(pick({ refused: true }), ['blocked', 'blocked', 'Allow it here', 'Try again', 'go']);
+  assert.deepStrictEqual(pick({ whole: false }), ['reshare', 'reshare', 'Share your whole screen', 'Choose again', 'share']);
+  assert.strictEqual(v({ whole: false, sharing: false }).button, 'Share screen');
+  assert.deepStrictEqual(pick({ onBig: true }), ['live', 'live', 'You\u2019re on the audience screen', 'Take it off the audience screen', 'unshow']);
+  assert.doesNotMatch(JSON.stringify(v({ onBig: true, up: true })), /Fill the screen/, 'full screen is never a button');
+  assert.strictEqual(v({ onBig: true, up: true, full: true }).line, 'Connected.');
+  assert.deepStrictEqual(pick({ wasLive: true, second: false }), ['left', 'left', 'The cable came out', '', '']);
+  assert.deepStrictEqual(pick({ wasLive: true }), ['ready', 'ready', 'Ready', 'Show on the audience screen', 'go']);   // Escape, the screen still there: not the cable
+  assert.strictEqual(v({ wasLive: true, second: false, hint: false }).moment, 'left');
+  assert.deepStrictEqual(pick({ can: false }), ['browser', 'browser', 'Show the audience screen from this laptop', 'Copy link', 'copy']);
+  for (const o of [{}, { can: false }, { second: false }, { second: false, hint: true }, { second: false, hint: true, platform: 'windows' }, { whole: false }, { refused: true }, { wasLive: true, second: false }, { asking: true }, { again: true, own: false }])
+    assert.doesNotMatch(JSON.stringify(v(o)), /projector|\bhop\b|big screen|mirror|permission/i);
+});
+
+test('guide: a Mac that sends `big` never has the presenter asked whether the slide is there', () => {
+  const base = { canCapture: true, hasScreenDetails: true, isExtended: true, permission: 'granted', shared: true, surface: 'monitor', fullscreen: true, sameSize: true, mode: 'room' };
+  assert.strictEqual(Rules.setupStep(base), 'confirm');   // an older Mac: as before
+  assert.strictEqual(Rules.setupStep(Object.assign({ noAsk: true, secondary: true }, base)), 'live');
+  assert.strictEqual(Rules.setupStep(Object.assign({ noAsk: true, secondary: false }, base)), 'go');
+  const room = { hidden: false, fullscreen: true, detailsKnown: true, isExtended: true };
+  assert.strictEqual(Rules.roomVerdict(room), 'hide');
+  assert.strictEqual(Rules.roomVerdict(Object.assign({ secondary: true }, room)), 'show');
+});
+
+test('guide: every picture it names is rendered, small enough, and the two settings links are the systems own', () => {
+  const fs = require('node:fs'), path = require('node:path');
+  const dir = path.join(__dirname, '../../short-link/site/present');
+  const src = fs.readFileSync(path.join(dir, 'pictures.js'), 'utf8');
+  const map = src.slice(src.indexOf('export const PICS_BIG'), src.indexOf('const ICON'));
+  const names = [...map.matchAll(/\["([a-z0-9-]+)"(?:, "([a-z0-9-]+)")?\]/g)].flatMap((m) => [m[1], m[2]]).filter(Boolean);
+  assert.ok(names.includes('keys-mac') && names.includes('keys-win'));
+  for (const n of names) for (const t of ['light', 'dark']) assert.ok(fs.statSync(path.join(dir, 'img', n + '-' + t + '.webp')).size < 118 * 1024, n + '-' + t);
+});
+
+test('big: a closed question is asked again, a refusal is named', () => {
+  assert.deepStrictEqual(['prompt', 'denied', 'granted', ''].map(Rules.bigRefusal), ['again', 'blocked', 'blocked', 'blocked']);
+});
+
+test('side chat: at most six plain lines; anything else is not ours', () => {
+  for (const m of [null, {}, { type: 'caps' }, { type: 'side' }, { type: 'side', chat: 'x' }]) assert.strictEqual(Rules.sideMessage(m), null);
+  assert.deepStrictEqual(Rules.sideMessage({ type: 'side', chat: [] }), []);
+  const lines = Rules.sideMessage({ type: 'side', chat: Array.from({ length: 9 }, (_, i) => ({ name: 'P' + i, text: 'line ' + i })) });
+  assert.deepStrictEqual(lines.map((l) => l.name), ['P3', 'P4', 'P5', 'P6', 'P7', 'P8']);
+  assert.deepStrictEqual(Rules.sideMessage({ type: 'side', chat: [null, { name: 5, text: '<b>hi</b>\n\u0007there' }, { name: 'x', text: '  ' }] }), [{ name: '', text: '<b>hi</b> there' }]);
+  const long = Rules.sideMessage({ type: 'side', chat: [{ name: 'n'.repeat(99), text: 't'.repeat(999) }] })[0];
+  assert.deepStrictEqual([long.name.length, long.text.length], [40, 200]);
+});
+
+test('big: the page draws chat as text, tells an older Mac nothing, and still has one capture call', () => {
+  const fs = require('node:fs'), path = require('node:path');
+  const js = fs.readFileSync(path.join(__dirname, '../../short-link/site/present/present.js'), 'utf8');
+  assert.ok(!/sideChat\.innerHTML/.test(js));
+  assert.match(js, /function bigSync\(\) \{\n    if \(!big\.ask\) return;/);   // no `big` from the Mac: no `big` message
+  assert.strictEqual((js.match(/getDisplayMedia\(/g) || []).length, 1);
+});
+
+// ---- a Rooms room (day 19): name and "Share my screen", one waiting screen, live
+test('room: only an answer that says room: true is a room; slow, missing or old answers keep the everyday flow', () => {
+  assert.strictEqual(Rules.isRoomAnswer(200, { mode: 'share', room: true }), true);
+  for (const [status, body] of [[200, { mode: 'share' }], [200, { mode: null }], [200, null], [200, { room: 'yes' }], [404, { room: true }], [0, undefined]]) assert.strictEqual(Rules.isRoomAnswer(status, body), false);
+});
+
+test('room: one knock only: a waiting knock is used again for the same code and name, and rejoined once allowed', () => {
+  const kept = { code: '483920', name: 'Maya', token: 't', at: 1000 };
+  const ask = (o) => Rules.roomKnock(kept, Object.assign({ code: '483920', name: 'Maya', now: 2000 }, o));
+  assert.strictEqual(ask(), 't');                                   // reload, Cancel, share ended, a second tab
+  assert.strictEqual(ask({ code: '111111' }), '');
+  assert.strictEqual(ask({ name: 'Ravi' }), '');
+  assert.strictEqual(ask({ now: 1000 + Rules.ROOM_KNOCK_MS }), ''); // the service has dropped it by then
+  assert.strictEqual(Rules.roomKnock(null, { code: '483920' }), '');
+  assert.deepStrictEqual([[200, 'pending'], [200, 'allowed'], [200, 'declined'], [200, 'expired'], [403, ''], [404, '']].map(([s, st]) => Rules.roomKnockNext(s, st)), ['wait', 'rejoin', 'fresh', 'fresh', 'fresh', 'fresh']);
+});
+
+test('room: waiting and connecting are one screen with the same parts; the name screen has the one field and button', () => {
+  const w = Rules.roomStep('waiting'), c = Rules.roomStep('connecting');
+  assert.strictEqual(w.title, 'Waiting for the host');
+  assert.strictEqual(c.title, 'Connecting');
+  assert.deepStrictEqual(Object.assign({}, w, { title: '', line: '' }), Object.assign({}, c, { title: '', line: '' }));
+  assert.deepStrictEqual([w.leave, w.soft, w.button, w.field], ['Cancel', true, '', false]);
+  const n = Rules.roomStep('name');
+  assert.deepStrictEqual([n.title, n.field, n.button, n.small], ['What\u2019s your name?', true, 'Share my screen', 'Nothing is shown until the host lets you in.']);
+  assert.strictEqual(Rules.roomStep('again').field, false);
+  for (const st of ['turnedaway', 'noanswer']) assert.strictEqual(Rules.roomStep(st).button, 'Ask again');
+  assert.strictEqual(Rules.roomStep('problem').again, true);
+});
+
+test('room: a cancelled picker says nothing; it goes live only once the line is open and the Mac has spoken (or after a wait)', () => {
+  assert.strictEqual(Rules.roomPickerLine({ name: 'NotAllowedError', message: 'Permission denied' }), '');
+  assert.strictEqual(Rules.roomPickerLine({ name: 'NotAllowedError', message: 'Permission denied by system' }), Rules.SCREEN_RECORDING_HELP);
+  assert.strictEqual(Rules.roomGoLive({ controlOpen: false, capsKnown: true }), false);
+  assert.strictEqual(Rules.roomGoLive({ controlOpen: true, capsKnown: false, mode: null, liveFor: 0 }), false);
+  assert.strictEqual(Rules.roomGoLive({ controlOpen: true, mode: 'share', liveFor: 0 }), true);
+  assert.strictEqual(Rules.roomGoLive({ controlOpen: true, liveFor: Rules.ROOM_CAPS_MS }), true);
+});
+
+test('room: in the share flow no step asks about screens, so window management waits for the audience screen guide', () => {
+  for (const shared of [false, true]) assert.ok(['pshare', 'plive'].includes(Rules.setupStep({ canCapture: true, mode: 'share', shared, hasScreenDetails: true, isExtended: true, permission: 'prompt' })));
+});
+
+test('room: before the Mac has said anything, sharing claims nothing about the audience screen', () => {
+  const room = Rules.roomSaid({});
+  const live = Rules.stepView('plive', { room, projector: true });
+  assert.deepStrictEqual([live.title, live.line, live.button], ['You’re sharing your screen', 'The host can show it to everyone.', 'Stop sharing']);
+  assert.strictEqual(Rules.stepView('pshare', { room }).line, 'The host can show it to everyone.');
+  assert.strictEqual(Rules.stepView('plive', {}).title, 'You’re on the audience screen');   // everyday: as before
+});
+
+test('a room’s presenter the service no longer knows is told in a room’s words, with the press that is there', () => {
+  const line = 'Another presenter took over, or this code was replaced. Type the code again.';
+  assert.strictEqual(Rules.said(line, true), 'You’re no longer presenting. Press Share my screen to ask again.');
+  assert.strictEqual(Rules.said(line, false), line);
+});
+
+// A restart of the service, met by the knock and not by the poll: the Mac makes the room again, so the page waits for it.
+test('a room page waits for a room the service forgot, however the 404 reached it', () => {
+  let seen = null;
+  const said = [];
+  for (const at of [0, 1500, 3100]) { seen = Rules.goneStep(seen, 404, at); said.push(Rules.knockMissed(seen, null, 0, true)); }
+  assert.deepStrictEqual(said, ['retry', 'retry', 'vanished']);
+  assert.strictEqual(Rules.knockMissed(seen, null, 90000, true), 'over');        // waited its minute and a half already
+  assert.strictEqual(Rules.knockMissed(seen, null, 0, false), 'over');           // the everyday page is as it was
+  assert.strictEqual(Rules.knockMissed(null, () => {}, 0, true), 'over');        // a code just typed is answered at once
+  const page = require('fs').readFileSync(require('path').join(__dirname, '../../short-link/site/present/present.js'), 'utf8');
+  assert.match(page, /Rules\.knockMissed\(goneSeen, firstJoin, vanishedUntil, roomPage\)/);
+  assert.match(page, /missed === "vanished"\) \{ goneSeen = null; roomVanished\(gen\)/);
 });

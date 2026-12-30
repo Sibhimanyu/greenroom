@@ -107,6 +107,9 @@ final class NetworkKick {
 
     var isOffline: Bool { !NetworkPathWatch.shared.isOnline }
 
+    /// Try again, pressed: the wait ends at once.
+    func now() { gate.kick() }
+
     /// Waits `seconds`. True when the network woke it early (the caller starts its backoff again).
     func nap(_ seconds: TimeInterval) async -> Bool { await gate.nap(seconds) }
 

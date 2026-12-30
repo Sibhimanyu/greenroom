@@ -175,7 +175,7 @@ final class PictureLayerWriter {
         encoder = nil
         e.endTime = end ?? e.lastVideoTime.map { $0 + CMTime(value: 1, timescale: CMTimeScale(max(frameRate, 1))) }
         closed.append(e)
-        closes.append(Task { await e.finish() })
+        closes.append(Task { await e.finish(timeout: StageEncoder.sideTimeout) })
     }
 
     // MARK: The end
@@ -209,6 +209,15 @@ final class PictureLayerWriter {
         // A close that failed is a failed file.
         let failures = await withCheckedContinuation { c in queue.async { [self] in c.resume(returning: closed.compactMap(\.failure)) } }
         if let why = failures.first { lock.lock(); if _stats.failure == nil { _stats.failure = why }; lock.unlock() }
+    }
+
+    /// Its queue or its writer did not answer in time: a failed file, left on disk as it is.
+    func giveUp() {
+        lock.lock()
+        let said = _stats.failure != nil
+        if !said { _stats.failure = StageEncoder.notClosed }
+        lock.unlock()
+        if !said { log(LayerRules.failureSentence(layer: label, reason: StageEncoder.notClosed)) }
     }
 
     private func lockedFirst() -> CMTime? { lock.lock(); defer { lock.unlock() }; return first }

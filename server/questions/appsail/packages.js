@@ -24,6 +24,7 @@
 //   GET  /api/library/packages                          -> {packages: [{id, key, title, ready, size, lengthSeconds, updated, versions, sharedCount}]}   (the caller's own)
 //   POST .../package/remove {deleteCopy}                (owner) -> {ok}
 //   GET  /api/library/sessions/<id>/preview[?source=]   -> {kind: render|export|recording, source, name, type, size, url, poster?, expiresAt, maybeUnplayable, render?:{id,by,at}}   (anyone with access; W127, W170)
+//        404 code 'deleted': the video was deleted straight in WorkDrive (or on YouTube, with no copy here); gone.js. `cloud.gone` and `youtubeGone` say so in the library.
 //        no source: the session's `play` choice, else the latest ready render, else the owner's export, else the recording (packages-rules.js pickPlay)
 //   GET  /api/library/sessions/<id>/preview/stream?t=<ticket>   the bytes, through this server with the OWNER's token, Range only (app.js calls stream())
 // UNVERIFIED WorkDrive calls (each in ONE function): createDownloadLink (POST links), the children list shape, the upload answer shape.
@@ -39,6 +40,8 @@ const RR = require('./renders-rules');
 const TM = require('./timemap-rules');
 const LS = require('./library-sync-rules');   // L13 to L24: trashed rows, rev
 const { makeRenders } = require('./renders');
+const { makeGone } = require('./gone');
+const G = require('./gone-rules');
 const SR = require('./section-rules');   // sections.md: scoped readers, section clips
 const { makeSectionClips } = require('./section-clips');
 const { Readable, Transform } = require('node:stream');
@@ -241,6 +244,15 @@ function makePackages({ libFor, workdrive, grants = null, auth = null, sectionsF
     return buf.toString('utf8');
   }
 
+  // ---- a video deleted straight in WorkDrive or on YouTube (gone.js): looked for when a recording is opened
+  const gone = makeGone({
+    owner: (row, req) => owner(row, req), fetch, clock,
+    info: async (t, id) => { const res = await wd(t, 'GET', api(t, `files/${id}`)); let json = null; try { json = await res.json(); } catch (_) { /* unsure */ } return { status: res.status, json }; },
+    list: async (t, folderId) => { trees.delete(folderId); return await tree(t, folderId); },
+    read: (t, fileId) => downloadText(t, fileId),
+  });
+  const deleted = () => err(404, G.DELETED, 'deleted');
+
   // ---- rows
   const copiesOf = (lib) => makeCloudCopies({ lib });
   const writeGate = (me, headers) => (me.deviceId || fromOurPage(headers) ? null : err(403, 'forbidden'));
@@ -350,7 +362,12 @@ function makePackages({ libFor, workdrive, grants = null, auth = null, sectionsF
       await dropRow(lib, row, pkg);
       return out(200, { ok: true, removed: true });
     }
+    // The copy moves to another folder (at begin; at commit when it replaces a deleted one): the working folders and the editors'
+    // permissions were the old one's.
+    const moved = !!(pkg.folder_id && r.patch.folder_id && r.patch.folder_id !== pkg.folder_id);
+    if (moved) for (const k of ['versions_id', 'media_id', 'renders_id', 'sections_folder']) if (pkg[k]) r.patch[k] = '';
     await lib.update('LibPackage', pkg.id, r.patch);
+    if (moved) for (const g2 of await lib.select('LibGrant', { session: String(row.id) })) await lib.update('LibGrant', g2.id, { perm_id: '', state: 'applying', code: '', next_at: 0 });
     if (event === 'commit') {   // the copy is ready: working folders, and the editors waiting on it get their WorkDrive access (W166)
       try { await ensureFolders(lib, await owner(row, req), { ...pkg, ...r.patch }); } catch (_) { /* made on the first direct call */ }
       if (grants) { try { await grants.check({ lib, sessionId: row.id, req }); } catch (_) { /* the sweep catches up */ } }
@@ -359,7 +376,7 @@ function makePackages({ libFor, workdrive, grants = null, auth = null, sectionsF
   }
 
   // The caller's own packages (GET /api/library/packages): what the Mac asks to see what it has in the cloud.
-  async function mine({ lib, me, now = clock() }) {
+  async function mine({ lib, me, now = clock(), req }) {
     const rows = await lib.select('LibPackage', { owner_id: me.userId });
     const copies = copiesOf(lib);
     const packages = [];
@@ -368,6 +385,7 @@ function makePackages({ libFor, workdrive, grants = null, auth = null, sectionsF
       const shared = await makeSessionAccess({ lib }).sharedCount(p.session, me);
       packages.push({ id: String(p.session), ...S.cloudView(p, now, true), title: p.title || '', versions, sharedCount: shared });
     }
+    await gone.recheck({ lib, req, entries: packages.map((x) => ({ out: { cloud: x }, row: async () => (await lib.select('LibSession', { id: x.id }))[0] })) });
     packages.sort((a, b) => b.updated - a.updated);
     return out(200, { packages });
   }
@@ -434,6 +452,8 @@ function makePackages({ libFor, workdrive, grants = null, auth = null, sectionsF
   }
   async function preview({ lib, me, row, grant, req, now, query = {} }) {
     const pkg = await copiesOf(lib).live(row.id);
+    const found = await gone.check({ lib, row, req });
+    if (found.cloud || (!pkg && found.youtube)) return deleted();
     if (!pkg) return err(404, 'There is no cloud copy to play.', 'no_package');
     const asked = typeof query.source === 'string' && query.source ? query.source : '';
     const sid = SR.parseSectionSource(asked);
@@ -892,11 +912,25 @@ function makePackages({ libFor, workdrive, grants = null, auth = null, sectionsF
       return { file: pick.file, kind: pick.kind, source: pick.source, as: rd.as, legacySame: !!legacy && legacy.file.id === pick.file.id, type: R.videoType(pick.file.path), url: `${rd.t.download}/v1/workdrive/download/${pick.file.id}`, authorization: 'Zoho-oauthtoken ' + rd.t.accessToken };
     } catch (e) { if (e instanceof PkgError) return { error: e.res }; throw e; }
   }
+  // The poster.jpg already in the copy, only when `videoId` is the copy's one video: a picture of another could show
+  // what an edit removed. For any-link.js; nothing is uploaded or changed for it.
+  async function posterFor({ lib, row, req, videoId }) {
+    try {
+      const pkg = await copiesOf(lib).live(row.id);
+      if (!pkg) return null;
+      const rd = await reader(lib, row, null, req);
+      const files = await tree(rd.t, pkg.folder_id);
+      const poster = R.pickPoster(files);
+      const videos = files.filter((f) => R.videoType(f.path));
+      if (!poster || Number(poster.size) > R.THUMB_MAX_BYTES || videos.length !== 1 || String(videos[0].id) !== String(videoId)) return null;
+      return { type: R.imageType(poster.path), url: `${rd.t.download}/v1/workdrive/download/${poster.id}`, authorization: 'Zoho-oauthtoken ' + rd.t.accessToken };
+    } catch (e) { if (e instanceof PkgError) return null; throw e; }
+  }
   const renderViews = async (ctx) => { try { return await renders.views(ctx); } catch (_) { return []; } };
   async function handleSectionClips(method, parts, ctx) {
     try { return await sectionClips.handle(method, parts, ctx); } catch (e) { if (e instanceof PkgError) return e.res; throw e; }
   }
-  return { videoFor, renderViews, renders: handleRenders, sectionClips: handleSectionClips, play: async (ctx) => { try { return await setPlay(ctx); } catch (e) { if (e instanceof PkgError) return e.res; throw e; } }, preview: async (ctx) => { try { return await preview(ctx); } catch (e) { if (e instanceof PkgError) return e.res; throw e; } }, stream, thumb, thumbFor, mine: async (ctx) => await mine(ctx), purgeCopy: async (ctx) => { try { await purgeCopy(ctx); return null; } catch (e) { if (e instanceof PkgError) return e.res; throw e; } }, create: async (ctx) => { try { return await create(ctx); } catch (e) { if (e instanceof PkgError) return e.res; throw e; } }, handle };
+  return { checkGone: gone.check, recheckGone: gone.recheck, videoFor, posterFor, renderViews, renders: handleRenders, sectionClips: handleSectionClips, play: async (ctx) => { try { return await setPlay(ctx); } catch (e) { if (e instanceof PkgError) return e.res; throw e; } }, preview: async (ctx) => { try { return await preview(ctx); } catch (e) { if (e instanceof PkgError) return e.res; throw e; } }, stream, thumb, thumbFor, mine: async (ctx) => await mine(ctx), purgeCopy: async (ctx) => { try { await purgeCopy(ctx); return null; } catch (e) { if (e instanceof PkgError) return e.res; throw e; } }, create: async (ctx) => { try { return await create(ctx); } catch (e) { if (e instanceof PkgError) return e.res; throw e; } }, handle };
 }
 
 module.exports = { makePackages };

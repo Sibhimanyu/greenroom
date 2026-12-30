@@ -169,15 +169,21 @@ final class AccountStore: ObservableObject {
 
     // MARK: Sign out
 
+    /// Set only by Greenroom Rooms (an open room told to the web app). Called while still signed in; the token is
+    /// revoked after what it returns has ended.
+    var beforeRevoke: (() -> Task<Void, Never>?)?
+
     /// Revokes the token on the service, then forgets it here. If the service cannot be reached the token is still deleted
     /// here (it stays listed under Devices on the web, where it can be removed).
     func signOut() {
         task?.cancel(); task = nil
         let held = token
+        // What has to be said in this account\u{2019}s name while its token still works.
+        let goodbye = beforeRevoke?()
         SecretStore.remove(AccountRules.tokenKey)
         state = .signedOut
         accountLeft()
-        if let held { Task { await revoke(held) } }
+        if let held { Task { await goodbye?.value; await revoke(held) } }
     }
 
     private func revoke(_ token: String) async {

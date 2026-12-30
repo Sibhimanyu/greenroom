@@ -9,6 +9,12 @@
 
 import Foundation
 
+/// Greenroom Rooms: the owner's second camera as a tile of its own: one more person to every layout, never the one
+/// talking. Its number is above a call's and below the direct guests' (`GuestLinkRules.firstID`).
+enum RoomSecondTile {
+    static let id: UInt32 = 0x7E00_0001
+}
+
 /// R66.1: the things that draw the second camera's picture.
 enum SecondCameraConsumer: Hashable, CaseIterable {
     /// What Zoom gets (the meeting channel's camera picture).
@@ -38,10 +44,14 @@ enum SecondCameraSource: Equatable {
 
 enum SecondCameraRules {
 
+    /// Greenroom Rooms: a participant's picture as your second camera, "guest:<their key>".
+    static let guestPrefix = "guest:"
+
     /// The source for the saved Camera 2 as it counts now (nil or empty is None).
     static func source(uid: String?) -> SecondCameraSource? {
         guard let uid, !uid.isEmpty else { return nil }
-        return Camera2Rules.isWifiPhone(uid) ? .phone : .device(uid)
+        // A participant's picture is sent in as a phone's is.
+        return Camera2Rules.isWifiPhone(uid) || uid.hasPrefix(guestPrefix) ? .phone : .device(uid)
     }
 
     enum Action: Equatable {

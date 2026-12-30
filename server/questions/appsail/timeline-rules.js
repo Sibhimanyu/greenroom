@@ -55,7 +55,12 @@ function cleanRecording(v) {
 // The stored text back to an object; null when absent or not ours.
 function parseRecording(text) {
   if (!text || typeof text !== 'string') return null;
-  try { const o = JSON.parse(text); return o && o.v === 1 ? o : null; } catch (_) { return null; }
+  try {
+    const o = JSON.parse(text);
+    if (!o || o.v !== 1) return null;
+    delete o.ytGone;   // gone-rules.js keeps its mark in the same text; it is no part of the recording
+    return Object.keys(o).length > 1 ? o : null;
+  } catch (_) { return null; }
 }
 
 // ---- the same facts from the session ledger (session-ledger.md phase 2): question events -> the `questions` of a recording.
@@ -139,6 +144,35 @@ function zoomReactionsFromEvents(events) {
   }
   return { total, byEmoji, buckets: [...buckets.values()].sort((a, b) => a.t - b.t) };
 }
+// What a room recording's owner is shown of its reactions over time: {step, total, steps: [{takeNo, take, counts}]}, take in whole
+// seconds on the chat's clock, null when there is nothing. The Mac's own counts (`reactsum`) when it sent them; for a recording
+// with none, the service's 10-second totals (`buckets`: the questions page's) and the call's (`zreaction`). Names are in neither.
+const GRAPH_STEP = 10;
+function reactionGraph(events, buckets = []) {
+  const at = new Map();
+  let total = 0;
+  const add = (takeNo, second, counts) => {
+    if (takeNo == null || second == null || !(second >= 0)) return;
+    const take = Math.floor(second / GRAPH_STEP) * GRAPH_STEP, key = takeNo + ':' + take;
+    const step = at.get(key) || { takeNo, take, counts: {} };
+    for (const [emoji, raw] of Object.entries(counts || {})) {
+      const n = Math.floor(Number(raw)) || 0;
+      if (n > 0) { step.counts[emoji] = (step.counts[emoji] || 0) + n; total += n; at.set(key, step); }
+    }
+  };
+  const live = latestVersions(events).filter((e) => !e.deleted && e.data);
+  const sent = live.filter((e) => e.kind === 'reactsum');
+  if (sent.length) {
+    const rev = new Map();
+    for (const e of sent) rev.set(e.take_no, Math.max(rev.get(e.take_no) || 0, e.data.rev));
+    for (const e of sent) if (e.data.rev === rev.get(e.take_no)) for (const [second, counts] of e.data.steps) add(e.take_no, second, counts);
+  } else {
+    for (const b of buckets) add(b.take_no, b.take, b.counts);
+    for (const e of live) if (e.kind === 'zreaction' && e.take_ms != null) add(e.take_no, e.take_ms / 1000, { [e.data.emoji]: e.data.n });
+  }
+  if (!total) return null;
+  return { step: GRAPH_STEP, total, steps: [...at.values()].sort((a, b) => (a.takeNo - b.takeNo) || (a.take - b.take)) };
+}
 // The recording the session page gets: the stored snapshot, with its `questions` replaced by the ledger's when the ledger has any (the snapshot is the fallback).
 function withLedgerQuestions(recording, events, startedAtMs = null) {
   const questions = questionsFromEvents(events);
@@ -148,4 +182,4 @@ function withLedgerQuestions(recording, events, startedAtMs = null) {
   return { ...base, ...(questions.length ? { questions } : {}), ...(clips.length ? { clips } : {}) };
 }
 
-module.exports = { clipsFromEvents, takesFromEvents, latestVersions, chatFromEvents, zoomReactionsFromEvents, questionsFromEvents, withLedgerQuestions, cleanRecording, parseRecording, MAX_CLIPS, MAX_QUESTIONS, MAX_JSON };
+module.exports = { clipsFromEvents, takesFromEvents, latestVersions, chatFromEvents, zoomReactionsFromEvents, reactionGraph, questionsFromEvents, withLedgerQuestions, cleanRecording, parseRecording, MAX_CLIPS, MAX_QUESTIONS, MAX_JSON };

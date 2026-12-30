@@ -17,7 +17,7 @@ const TOPIC_OF = {
   ConnectionVault: 'connections', WorkDriveLink: 'connections', ConnectionToken: 'connections',
   DeviceLink: 'devices',
 };
-const NO_TOPIC = ['OwnerNudge', 'CrewPlan'];   // OwnerNudge: a bookkeeping row (the once-a-day email to an owner). CrewPlan: retired (one-session S1), read only by the migration; nobody draws it
+const NO_TOPIC = ['OwnerNudge', 'CrewPlan', 'LibAnyLink', 'RoomCard', 'RoomShare', 'RoomName'];   // RoomCard, RoomShare: the rooms pages and the Mac ask (rooms-cards.js)   // LibAnyLink: an owner's "anyone" link (any-link.js), shown by no page that listens   // OwnerNudge: a bookkeeping row (the once-a-day email to an owner). CrewPlan: retired (one-session S1), read only by the migration; nobody draws it
 const CHILD_OF_SESSION = ['LibAccess', 'LibPackage', 'LibVersion', 'LibRender', 'LibSectionClip', 'YouTubeJob', 'LibGrant'];   // rows with a `session` column (a LibSession id)
 const OF_USER = ['ConnectionVault', 'WorkDriveLink', 'ConnectionToken'];   // rows with a `user_id` column
 

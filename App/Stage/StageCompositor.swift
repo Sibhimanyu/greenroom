@@ -22,6 +22,7 @@ import CoreGraphics
 import CoreImage
 import CoreMedia
 import Foundation
+import os
 
 /// Plain-language, observable state for the coordinator to show later.
 /// Mutated on the main thread only.
@@ -73,12 +74,20 @@ final class StageInputBoard {
     private var plan = ShareSurfaceRules.Plan(content: .capture)
     private var whiteboardPage: CIImage?
     private var whiteboardSeq: UInt64 = 0
+    /// A card in the capture's place (Rooms: the room fills the shared screen).
+    private var cover = StageScreenCover()
+    private var coverSeq: UInt64 = 0
     private var nextSeq: UInt64 = 0
     private var activeScreen: UUID?
     private var pendingScreen: UUID?
     private var slotUIDs: [String] = []
     private var cameras: [String: CutoutPublisher.Frame] = [:]
     private var cameraTime: [String: TimeInterval] = [:]
+
+    /// Cameras whose newest frame was not worked on (nobody was taking pictures): their untouched pixels, for the
+    /// camera director. Never composed.
+    private var unseen: [String: CameraRaw] = [:]
+    private var rawAskedAt = -Double.infinity
 
     func snapshot() -> Snapshot {
         lock.lock(); defer { lock.unlock() }
@@ -88,7 +97,7 @@ final class StageInputBoard {
         // Stage mode: the presenter's picture, read fresh each frame (it changes without a call to us).
         let slides = plan.drawsPresentation ? PresentationFeed.shared.latestPicture() : (image: nil, seq: 0)
         switch ShareSurfaceRules.picked(plan, hasCapture: screen != nil, hasPage: whiteboardPage != nil, hasPresentation: slides.image != nil) {
-        case .capture: shown = screen
+        case .capture: shown = screen.map { covered($0, at: now) }
         case .page: shown = whiteboardPage.map { Screen(image: $0, wholeDisplay: true, seq: whiteboardSeq) }
         case .presentation: shown = slides.image.map { Screen(image: $0, wholeDisplay: true, seq: slides.seq) }
         case .nothing: shown = nil
@@ -98,8 +107,30 @@ final class StageInputBoard {
         for (uid, at) in cameraTime where Camera2Rules.isWifiPhone(uid) && !PhoneCameraRules.isFresh(age: now - at) {
             shownCameras[uid] = nil
         }
+        // A frame worked before the look was chosen has no picture to show under it.
+        if wantsLook { shownCameras = shownCameras.mapValues(Self.withoutUnlookedPicture) }
         return Snapshot(screen: shown, slotUIDs: slotUIDs, cameras: shownCameras,
                         cameraAge: cameraTime.mapValues { now - $0 }, plan: plan)
+    }
+
+    private static func withoutUnlookedPicture(_ frame: CutoutPublisher.Frame) -> CutoutPublisher.Frame {
+        guard frame.picture?.hasLook != true else { return frame }
+        return CutoutPublisher.Frame(raw: frame.raw, picture: nil, mask: frame.mask, personMask: frame.personMask, pts: frame.pts)
+    }
+
+    /// Under `lock`. A new number while it fades, so a layer recorder takes each step.
+    private func covered(_ screen: Screen, at now: TimeInterval) -> Screen {
+        guard let image = cover.over(screen.image, at: now) else { return screen }
+        if cover.amount(at: now) < 1 { nextSeq += 1; coverSeq = nextSeq }
+        return Screen(image: image, wholeDisplay: screen.wholeDisplay, seq: coverSeq)
+    }
+
+    func setCover(_ on: Bool, at now: TimeInterval = ProcessInfo.processInfo.systemUptime) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        guard cover.set(on, at: now) else { return false }
+        nextSeq += 1
+        coverSeq = nextSeq
+        return true
     }
 
     /// R10 (shape-preview): whether cameras are chosen, and seconds since the freshest one sent a frame
@@ -122,18 +153,57 @@ final class StageInputBoard {
         lock.lock(); defer { lock.unlock() }
         slotUIDs = uids
         for uid in Array(cameras.keys) where !uids.contains(uid) { cameras[uid] = nil; cameraTime[uid] = nil }
+        for uid in Array(unseen.keys) where !uids.contains(uid) { unseen[uid] = nil; cameraTime[uid] = nil }
     }
 
     func setCamera(_ uid: String, _ frame: CutoutPublisher.Frame) {
         lock.lock(); defer { lock.unlock() }
         cameras[uid] = frame
+        unseen[uid] = nil
         cameraTime[uid] = ProcessInfo.processInfo.systemUptime
     }
 
-    func raw(slot: Int) -> CVPixelBuffer? {
+    /// The camera is delivering, but this frame was not worked on. The last worked one is let go: it is old by now, and
+    /// may be of an earlier look.
+    func setUnseenCamera(_ uid: String, raw: CameraRaw) {
         lock.lock(); defer { lock.unlock() }
+        cameras[uid] = nil
+        unseen[uid] = raw
+        cameraTime[uid] = ProcessInfo.processInfo.systemUptime
+    }
+
+    /// Whether any of these cameras still waits for its first worked frame.
+    func awaitsFrame(slots: [Int]) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        return slots.contains { slotUIDs.indices.contains($0) && unseen[slotUIDs[$0]] != nil }
+    }
+
+    /// Whether `raw` was asked for in the last `seconds` (the people windows, the audience screen, the camera director).
+    func rawWasAsked(within seconds: TimeInterval) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        return ProcessInfo.processInfo.systemUptime - rawAskedAt < seconds
+    }
+
+    func raw(slot: Int) -> CameraRaw? {
+        lock.lock(); defer { lock.unlock() }
+        rawAskedAt = ProcessInfo.processInfo.systemUptime
         guard slotUIDs.indices.contains(slot) else { return nil }
-        return cameras[slotUIDs[slot]]?.raw
+        return cameras[slotUIDs[slot]]?.raw ?? unseen[slotUIDs[slot]]
+    }
+
+    /// The look the camera is to have. Until a frame has it there is no picture: never the room behind you.
+    private var wantsLook = false
+    func setWantsLook(_ on: Bool) { lock.lock(); wantsLook = on; lock.unlock() }
+
+    /// The newest frame as it is to be seen. Nil: there is none yet.
+    func picture(slot: Int) -> CameraPicture? {
+        lock.lock(); defer { lock.unlock() }
+        rawAskedAt = ProcessInfo.processInfo.systemUptime
+        guard slotUIDs.indices.contains(slot) else { return nil }
+        let uid = slotUIDs[slot]
+        guard let frame = cameras[uid] else { return unseen[uid]?.pictureWhenNoLookIsWanted(lookWanted: wantsLook) }
+        guard let picture = frame.picture, picture.hasLook || !wantsLook else { return nil }
+        return picture
     }
 
     func setSurface(_ plan: ShareSurfaceRules.Plan) { lock.lock(); self.plan = plan; lock.unlock() }
@@ -141,13 +211,22 @@ final class StageInputBoard {
 
     func expectScreen(_ id: UUID) { lock.lock(); pendingScreen = id; lock.unlock() }
     func dropPending(_ id: UUID) { lock.lock(); if pendingScreen == id { pendingScreen = nil }; lock.unlock() }
+    /// A room's window share: frames from anything but its window are turned away (`ShareTarget.admitsFrame`).
+    private var allowed = ShareTarget()
+    func allow(_ share: ShareTarget) {
+        lock.lock(); defer { lock.unlock() }
+        if share.onlyWindowID != allowed.onlyWindowID { screen = nil; activeScreen = nil; pendingScreen = nil }
+        allowed = share
+    }
+
     func clearScreen() { lock.lock(); screen = nil; activeScreen = nil; pendingScreen = nil; lock.unlock() }
 
     /// Returns true when this frame promoted a pending source to active.
     var activeScreenID: UUID? { lock.lock(); defer { lock.unlock() }; return activeScreen }
 
-    func offerScreen(_ buffer: CVPixelBuffer, wholeDisplay: Bool, from id: UUID) -> Bool {
+    func offerScreen(_ buffer: CVPixelBuffer, wholeDisplay: Bool, window: CGWindowID?, from id: UUID) -> Bool {
         lock.lock(); defer { lock.unlock() }
+        guard allowed.admitsFrame(fromWindow: window) else { return false }
         if id == activeScreen {
             nextSeq += 1
             screen = Screen(image: CIImage(cvPixelBuffer: buffer), wholeDisplay: wholeDisplay, seq: nextSeq)
@@ -170,6 +249,9 @@ final class StageCompositor: StageFrameSource, StageLayerSource, StageScreenFeed
     let status = StageStatus()
     /// The window being shared closed, or its app quit (main queue, once). The coordinator turns sharing off.
     var onSharedWindowClosed: (() -> Void)?
+    /// Asked on the main thread when macOS's own Stop sharing ends the capture. True: the share was turned off,
+    /// so nothing is started again.
+    var onScreenStoppedByUser: (() -> Bool)?
 
     private let sinks = StageSinkList()
     /// Layer recorders (docs/specs/recording-layers.md R11): told what each tick was drawn from.
@@ -188,6 +270,23 @@ final class StageCompositor: StageFrameSource, StageLayerSource, StageScreenFeed
     private var fadeLength: TimeInterval = 0
     private var lastStatusPush: TimeInterval = 0
     private var lastPushed: (Bool, [Bool])?
+    /// Until then, and while the screen or a camera has not come, a status change goes out on the tick it happens.
+    private var startWatchUntil: TimeInterval = 0
+    /// Greenroom Rooms: a room waits on this status to open, so a start is not told a second late.
+    var reportsStartAtOnce = RoomsSurface.isOn
+    /// How long after a start that lasts (a start waits 8 seconds for its picture).
+    static let startWatchSeconds: TimeInterval = 10
+    /// Handed to sinks that read only the time, drawn once.
+    private var clockBuffer: CVPixelBuffer?
+    /// Since when a tick has waited for a camera\u{2019}s first worked frame.
+    private var waitingSince: TimeInterval?
+
+    /// Greenroom Rooms: nothing is drawn or worked out for pictures nobody takes.
+    var idlesWhenUnseen = RoomsSurface.isOn
+    /// A reader of the camera counts as looking for this long after it last asked (the slowest asks 3 a second).
+    static let rawReaderSeconds: TimeInterval = 2
+    /// The longest a returning picture waits for a camera to work a frame; one that stopped sending holds nothing back.
+    static let wakeWaitSeconds: TimeInterval = 0.25
 
     // Control state, only touched under `lock`.
     private let lock = NSLock()
@@ -213,8 +312,16 @@ final class StageCompositor: StageFrameSource, StageLayerSource, StageScreenFeed
         guard let pool = StageBufferPool(size: size) else { return nil }
         self.pool = pool
         outputSize = size
+        if idlesWhenUnseen { I420Conversion.reusesBuffers = true }
         self.frameRate = frameRate
         renderer = StageRenderer(canvas: size)
+    }
+
+    /// Whether anybody takes the cameras\u{2019} pictures now: a sink that reads them, a layer sink (the call, the program and
+    /// through it the previews and the recording), or a reader of the camera. Any thread.
+    func camerasAreSeen() -> Bool {
+        !idlesWhenUnseen || StageSinkList.readsPictures(sinks.live()) || !layerSinks.isEmpty
+            || board.rawWasAsked(within: Self.rawReaderSeconds)
     }
 
     func addSink(_ sink: StageFrameSink) { sinks.add(sink) }
@@ -274,6 +381,12 @@ final class StageCompositor: StageFrameSource, StageLayerSource, StageScreenFeed
         let source = board.activeScreenID.flatMap { screenSources[$0] }
         lock.unlock()
         return source?.capturedFrame(onThisDesktop: onThisDesktop)
+    }
+
+    /// The display the capture was last pointed at.
+    var capturedDisplayUUID: String? {
+        lock.lock(); defer { lock.unlock() }
+        return activeCapture.activeUUID
     }
 
     /// The window being captured, nil for a whole display.
@@ -357,6 +470,7 @@ final class StageCompositor: StageFrameSource, StageLayerSource, StageScreenFeed
         post { $0.isRunning = true; $0.lastError = nil }
         renderQueue.async { [self] in
             guard timer == nil else { return }
+            startWatchUntil = reportsStartAtOnce ? ProcessInfo.processInfo.systemUptime + Self.startWatchSeconds : 0
             let t = DispatchSource.makeTimerSource(flags: .strict, queue: renderQueue)
             t.schedule(deadline: .now(), repeating: 1.0 / Double(frameRate), leeway: .milliseconds(1))
             t.setEventHandler { [weak self] in self?.tick() }
@@ -413,10 +527,44 @@ final class StageCompositor: StageFrameSource, StageLayerSource, StageScreenFeed
         }
     }
 
-    /// The most recent raw frame from the camera in `slot`, for
-    /// CameraDirector. Opened cameras keep delivering while hidden, so the
-    /// director can look through one the class cannot see.
-    func latestCameraFrame(slot: Int) -> CVPixelBuffer? { board.raw(slot: slot) }
+    /// The most recent frame\u{2019}s untouched pixels from the camera in `slot`, for the CameraDirector to measure. Opened
+    /// cameras keep delivering while hidden, so the director can look through one the class cannot see.
+    func latestCameraRaw(slot: Int) -> CameraRaw? { board.raw(slot: slot) }
+
+    /// The camera in `slot` as others see it. Nil until there is a finished picture. Any thread.
+    func latestCamera(slot: Int) -> CameraPicture? { board.picture(slot: slot) }
+
+    /// The same, drawn: every picture of you that is not drawn by the stage itself takes this one. Any thread but the
+    /// main one, as it draws.
+    func latestCameraPicture(slot: Int) -> CVPixelBuffer? {
+        guard let seen = board.picture(slot: slot) else { return nil }
+        if let made = seen.asMade { return made }
+        return looks.withLock { made in
+            // Several windows ask for the same frame.
+            if let last = made.last, last.look === seen.image { return last.picture }
+            let size = seen.image.extent.size
+            if made.pool?.size != size { made.pool = StageBufferPool(size: size, minimumBuffers: 3) }
+            guard let picture = made.pool?.make() else { return nil }
+            renderer.draw(seen.image, to: picture, size: size)
+            made.last = (seen.image, picture)
+            return picture
+        }
+    }
+
+    private struct Looks: @unchecked Sendable {
+        var pool: StageBufferPool?
+        var last: (look: CIImage, picture: CVPixelBuffer)?
+    }
+    private let looks = OSAllocatedUnfairLock(uncheckedState: Looks())
+
+    // MARK: A room's camera-off tile
+
+    /// Greenroom Rooms: with nothing to show, your initials instead of "Audio only". Nil outside a room.
+    func showWhenEmpty(_ face: FaceTile?) {
+        renderQueue.async { [self] in
+            renderer.nothingCard = face.map { PictureKit.face(initials: $0.initials, fill: $0.colour.cg, ink: $0.ink.cg, size: outputSize) }
+        }
+    }
 
     // MARK: Applying a configuration
 
@@ -428,7 +576,9 @@ final class StageCompositor: StageFrameSource, StageLayerSource, StageScreenFeed
         // Cameras wanted: none when "No camera" was chosen.
         let uids = layout.opensCamera ? cfg.cameraUIDs : []
         board.setSlots(uids)
+        board.setWantsLook(background != .normal)
         board.setSurface(ShareSurfaceRules.plan(kind: cfg.share.kind))
+        board.allow(cfg.share)
 
         renderQueue.async { [self] in
             scene.layout = layout
@@ -440,7 +590,7 @@ final class StageCompositor: StageFrameSource, StageLayerSource, StageScreenFeed
 
         lock.lock()
         lastConfiguration = cfg
-        let key = "\(cfg.share.kind.rawValue)|\(cfg.share.appBundleID)|\(cfg.share.windowTitle)|\(cfg.displayUUID)|\(cfg.captureSystemAudio)|\(cfg.captureShareSound)"
+        let key = "\(cfg.share.kind.rawValue)|\(cfg.share.appBundleID)|\(cfg.share.windowTitle)|\(cfg.share.onlyWindowID.map(String.init) ?? "")|\(cfg.displayUUID)|\(cfg.captureSystemAudio)|\(cfg.captureShareSound)"
         let permissionArrived = waitingForPermission && Self.screenRecordingGranted
         let restartScreen = key != shareKey || permissionArrived
         // Cleared here, in the same locked step that bumps the round. It used
@@ -589,6 +739,8 @@ final class StageCompositor: StageFrameSource, StageLayerSource, StageScreenFeed
             publisher.setBackground(background, image: picture)
             publisher.setWantsPersonMask(wantsPersonMask)
             publisher.onFrame = { [board] frame in board.setCamera(uid, frame) }
+            publisher.onUnseenFrame = { [board] raw in board.setUnseenCamera(uid, raw: raw) }
+            publisher.isWanted = { [weak self] in self?.camerasAreSeen() ?? true }
             publisher.onGreenScreen = { [weak self] found in
                 self?.post { status in
                     var list = status.greenScreenFound
@@ -619,7 +771,8 @@ final class StageCompositor: StageFrameSource, StageLayerSource, StageScreenFeed
             // ScreenCaptureKit has no such problem.)
             retireScreens(except: nil, because: cfg.share.kind == .whiteboard ? "The whiteboard was chosen for Behind you" : "Nothing was chosen for Behind you")
             board.clearScreen()
-            post { $0.screenLive = false; $0.shareLabel = nil; $0.shareFallback = nil; $0.displayFellBack = false; $0.followingApp = nil }
+            // Only the screen's own stale refusal goes: a camera's error is said on the same line.
+            post { $0.screenLive = false; $0.lastError = ShareSurfaceRules.errorAfterNothingShared($0.lastError, screenPermission: StageScreenSource.permissionMessage); $0.shareLabel = nil; $0.shareFallback = nil; $0.displayFellBack = false; $0.followingApp = nil }
             return
         }
         guard Self.screenRecordingGranted else {
@@ -637,6 +790,17 @@ final class StageCompositor: StageFrameSource, StageLayerSource, StageScreenFeed
         }
         // Resolved now, at start, by app and title, as ShareTarget does.
         let resolved = cfg.share.resolve(displayUUID: displayUUID)
+        // A room's window that can't be found by its number: everything stops, and nothing stands in.
+        if resolved.kind == .nothing {
+            guard current() else { return }
+            loseRoomWindow()
+            return
+        }
+        // Narrowed to one window: the wider capture goes now, not when the window's first picture arrives.
+        if cfg.share.onlyWindowID != nil, current() {
+            retireScreens(except: nil, because: "one window was chosen")
+            board.clearScreen()
+        }
         let target: StageScreenSource.Target
         switch resolved.kind {
         case .app: target = .app(bundleID: cfg.share.appBundleID)
@@ -647,6 +811,7 @@ final class StageCompositor: StageFrameSource, StageLayerSource, StageScreenFeed
                                        captureAudio: cfg.captureSystemAudio || cfg.captureShareSound)
         source.framesPerSecond = Int32(ProjectorPacing.captureFPS(projectorOpen: fastScreenCapture.load()))
         let sharesSound = cfg.captureShareSound
+        source.exactWindowOnly = cfg.share.onlyWindowID != nil
         source.quietFailures = true   // `recovery` logs the first loss and the return, nothing between
         // Only the capture that is on air is heard: while a replacement starts
         // beside the old one, both would otherwise deliver the same sound.
@@ -657,7 +822,7 @@ final class StageCompositor: StageFrameSource, StageLayerSource, StageScreenFeed
         }
         source.onFrame = { [weak self, weak source] buffer in
             guard let self, let source else { return }
-            if self.board.offerScreen(buffer, wholeDisplay: source.wholeDisplay, from: source.id) {
+            if self.board.offerScreen(buffer, wholeDisplay: source.wholeDisplay, window: source.followedWindowID, from: source.id) {
                 self.retireScreens(except: source.id, because: "replaced by a newer capture that has a picture")
                 self.lock.lock(); let back = self.recovery.recovered(); self.lock.unlock()
                 if let back { StageScreenSource.log(back) }
@@ -674,12 +839,13 @@ final class StageCompositor: StageFrameSource, StageLayerSource, StageScreenFeed
         source.onFollowing = { [weak self] app in self?.post { $0.followingApp = app } }
         // R30: the shared window closed or its app quit. Main queue, once; the coordinator turns sharing off.
         source.onWindowClosed = { [weak self] in
+            if cfg.share.onlyWindowID != nil { self?.loseRoomWindow(); return }
             DispatchQueue.main.async { self?.onSharedWindowClosed?() }
         }
         source.onNoPicture = { [weak self] message in
             self?.post { $0.screenLive = false; $0.lastError = message }
         }
-        source.onStop = { [weak self, weak source] error in
+        let restart = { [weak self, weak source] (error: Error) in
             guard let self, let source else { return }
             // macOS ended the stream (display asleep, Mac locked, -3815). The
             // board keeps the last picture, so the meeting sees a still frame,
@@ -689,6 +855,8 @@ final class StageCompositor: StageFrameSource, StageLayerSource, StageScreenFeed
                 $0.lastError = "The screen capture stopped (\(error.localizedDescription)). Restarting it."
             }
             self.setScreenSource(source.id, nil)
+            // A room's window may have gone with the stream: no still of it stays up while we look.
+            if cfg.share.onlyWindowID != nil { self.board.clearScreen() }
             let again = self.isCurrent(generation)
             source.stop(because: "macOS ended it, \(StageScreenSource.describe(error))")
             guard again else { return }
@@ -705,6 +873,13 @@ final class StageCompositor: StageFrameSource, StageLayerSource, StageScreenFeed
                 await self.syncScreen(cfg, generation: generation)
             }
         }
+        source.onStop = { [weak self] error in
+            guard StageScreenSource.isUserStop(error) else { return restart(error) }
+            // Only the question is asked on the main thread; the restart runs off it, as for any other stop.
+            DispatchQueue.main.async {
+                if self?.onScreenStoppedByUser?() != true { DispatchQueue.global(qos: .userInitiated).async { restart(error) } }
+            }
+        }
 
         guard current() else {
             StageScreenSource.log("Not started: a newer choice (round \(generation) is out of date) arrived first.")
@@ -715,6 +890,11 @@ final class StageCompositor: StageFrameSource, StageLayerSource, StageScreenFeed
         do { try await source.start() } catch {
             board.dropPending(source.id)
             setScreenSource(source.id, nil)
+            if let only = cfg.share.onlyWindowID, current(),
+               ShareTarget.exactWindow(only, bundleID: cfg.share.appBundleID, among: ShareTarget.windows()) == nil {
+                loseRoomWindow()
+                return
+            }
             // The old picture, if there is one, is still on screen: nothing
             // was retired. After a display change ScreenCaptureKit can take a
             // moment to list the new arrangement, so a rebuild tries again.
@@ -765,6 +945,14 @@ final class StageCompositor: StageFrameSource, StageLayerSource, StageScreenFeed
         }
     }
 
+    /// The room's one window is gone: no picture of anything, and the coordinator turns sharing off.
+    private func loseRoomWindow() {
+        retireScreens(except: nil, because: "the shared window is gone")
+        board.clearScreen()
+        post { $0.screenLive = false; $0.lastError = nil; $0.shareLabel = nil; $0.shareFallback = nil; $0.followingApp = nil }
+        DispatchQueue.main.async { [weak self] in self?.onSharedWindowClosed?() }
+    }
+
     private func record(_ capture: DisplayPlan.Capture) {
         lock.lock(); activeCapture = capture; lock.unlock()
     }
@@ -792,6 +980,10 @@ final class StageCompositor: StageFrameSource, StageLayerSource, StageScreenFeed
         board.snapshot().screen.map { ($0.image, $0.seq) }
     }
 
+    func setScreenCovered(_ on: Bool) {
+        if board.setCover(on) { screenArrival.load()?() }
+    }
+
     func setScreenArrival(_ arrival: (() -> Void)?) { screenArrival.store(arrival) }
 
     /// The capture runs at up to 60 only while the Projector is open; every running capture changes in place and a
@@ -810,9 +1002,14 @@ final class StageCompositor: StageFrameSource, StageLayerSource, StageScreenFeed
         #if DEBUG
         defer { LayerCostLog.recordTick(ProcessInfo.processInfo.systemUptime - now) }
         #endif
+        // Asked before the snapshot: a frame worked in between is then in it.
+        var needed = [scene.liveSlot]
+        if let fade = scene.fade { needed.append(fade.outgoing) }
+        let awaiting = scene.layout.showsCamera && board.awaitsFrame(slots: needed)
         let snap = board.snapshot()
         pushStatus(snap, now: now)
-        guard !sinks.isEmpty || !layerSinks.isEmpty else { return }
+        let listening = sinks.live()
+        guard !listening.isEmpty || !layerSinks.isEmpty else { waitingSince = nil; return }
         #if DEBUG
         PreviewFpsLog.count(.tick)
         #endif
@@ -824,12 +1021,18 @@ final class StageCompositor: StageFrameSource, StageLayerSource, StageScreenFeed
         scene.contentIsWholeDisplay = snap.screen?.wholeDisplay ?? true
 
         var cameras: [Int: StageCameraInput] = [:]
-        var needed = [scene.liveSlot]
-        if let fade = scene.fade { needed.append(fade.outgoing) }
+        // Just looked at again: the first picture out has the camera\u{2019}s look on it, a frame later at most.
+        let seen = awaiting && camerasAreSeen()
+        if seen {
+            let since = waitingSince ?? now
+            waitingSince = since
+            if now - since < Self.wakeWaitSeconds { return }
+        } else {
+            waitingSince = nil
+        }
         for slot in needed where slotUIDs.indices.contains(slot) {
             if let frame = snap.cameras[slotUIDs[slot]] {
-                cameras[slot] = StageCameraInput(raw: CIImage(cvPixelBuffer: frame.raw), cutout: nil,
-                                                      background: frame.background)
+                cameras[slot] = StageCameraInput(raw: frame.raw, cutout: nil, picture: frame.picture)
             }
         }
         // Marks belong to the real screen; the whiteboard page has its own ink.
@@ -838,22 +1041,27 @@ final class StageCompositor: StageFrameSource, StageLayerSource, StageScreenFeed
                                      screen: snap.screen?.image,
                                      marks: marks,
                                      cameras: cameras)
-        guard let buffer = pool.make() else { return }
-        renderer.render(image, to: buffer)
+        // A room\u{2019}s program takes only the time from this clock: the picture is composed (where the screen and camera sit
+        // is read from that) but not drawn.
+        let draws = !idlesWhenUnseen || StageSinkList.readsPictures(listening)
+        guard let buffer = draws ? pool.make() : clockBuffer ?? pool.make() else { return }
+        if draws { clockBuffer = nil } else if clockBuffer == nil { clockBuffer = buffer }
+        if draws { renderer.render(image, to: buffer) }
         let stamp = CMClockGetTime(CMClockGetHostTimeClock())
-        sinks.deliver(buffer, at: stamp)
-        if !layerSinks.isEmpty { deliverLayers(snap, marks: marks, stamp: stamp) }
+        for sink in listening { sink.stageDidRender(buffer, at: stamp) }
+        // A layer sink that joined during this tick is not handed a picture made for nobody.
+        if !layerSinks.isEmpty, !awaiting || seen { deliverLayers(snap, marks: marks, stamp: stamp, awaited: awaiting) }
     }
 
     /// The layers' view of this tick (docs/specs/recording-layers.md R11.3): references only, no copy and no
     /// render here. The camera is left out when it is not in the composite (R6.1), and so is the screen
     /// when the layout shows no content, so a layer never holds what the picture did not show.
-    private func deliverLayers(_ snap: StageInputBoard.Snapshot, marks: CIImage?, stamp: CMTime) {
+    private func deliverLayers(_ snap: StageInputBoard.Snapshot, marks: CIImage?, stamp: CMTime, awaited: Bool) {
         let showsCamera = scene.layout.showsCamera
         let live = slotUIDs.indices.contains(scene.liveSlot) ? snap.cameras[slotUIDs[scene.liveSlot]] : nil
         let camera = showsCamera ? live : nil
         let screen = scene.layout.showsContent ? snap.screen : nil
-        let cameraSize = camera.map { CGSize(width: CVPixelBufferGetWidth($0.raw), height: CVPixelBufferGetHeight($0.raw)) }
+        let cameraSize = camera?.raw.size
         let layerScene = LayerScene(scene: scene, contentRect: renderer.lastContentRect,
                                     cameraRect: showsCamera ? renderer.lastCameraRect : nil,
                                     screenSize: screen?.image.extent.size, cameraSize: cameraSize,
@@ -863,15 +1071,18 @@ final class StageCompositor: StageFrameSource, StageLayerSource, StageScreenFeed
             time: stamp, screen: screen?.image, screenSeq: screen?.seq ?? 0,
             marks: screen != nil ? marks : nil,
             camera: camera?.raw, cameraPTS: camera?.pts.isValid == true ? camera?.pts : nil,
-            mask: camera?.mask, scene: layerScene, cameraLook: camera?.background,
+            mask: camera?.mask, scene: layerScene, picture: camera?.picture, cameraAwaited: awaited && camera == nil,
             personMask: camera?.personMask))
     }
 
     private func pushStatus(_ snap: StageInputBoard.Snapshot, now: TimeInterval) {
-        guard now - lastStatusPush > 1 else { return }
+        let starting = now < startWatchUntil
+        guard starting || now - lastStatusPush > 1 else { return }
         lastStatusPush = now
         let live = snap.slotUIDs.map { (snap.cameraAge[$0] ?? .infinity) < 2 }
         let screen = snap.screen != nil
+        // Everything has come: once a second from here.
+        if starting, screen, !live.isEmpty, !live.contains(false) { startWatchUntil = 0 }
         if let last = lastPushed, last.0 == screen, last.1 == live { return }
         lastPushed = (screen, live)
         post { if $0.isRunning { $0.screenLive = screen }; $0.camerasLive = live }

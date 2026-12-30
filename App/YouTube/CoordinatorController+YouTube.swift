@@ -122,6 +122,7 @@ extension CoordinatorController {
     func recordingFinished(path: String) {
         let file = URL(fileURLWithPath: path)
         lastFinishedRecording = file
+        if RoomsSurface.isOn, roomTakeFile != file { roomTakeFile = file }   // a room may have said it already
         if !phase.isSessionUp { presentFinishedSession() }
         guard youtubeUploadMode == .automatic else { return }
         if YouTubeServerRules.warnAutomaticUpload(automatic: true, ready: youtubeReadyToUpload) {

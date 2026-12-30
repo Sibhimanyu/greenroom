@@ -78,6 +78,9 @@ final class StageScreenSource: NSObject, SCStreamOutput, SCStreamDelegate {
     /// compositor from the share target, so a change applies without a restart.
     var followsSlideShow: () -> Bool = { false }
 
+    /// A room's window share: no other window and no child window, and a closed one is noticed within half a second.
+    var exactWindowOnly = false
+
     /// How many share pickers are on screen (Settings).
     /// While one is, and Greenroom is the front app, the person may be choosing
     /// a target, and the capture is never moved under them.
@@ -90,6 +93,8 @@ final class StageScreenSource: NSObject, SCStreamOutput, SCStreamDelegate {
     /// "Show on my share": watches the windows let into a display share.
     private var exceptionTask: Task<Void, Never>?   // under stateLock
     private var exceptionsApplied = ShareVisibleWindows.FilterState()    // under stateLock (written once in start)
+    /// This capture's entry in `ShareVisibleWindows`: which of our windows its filter really lets in.
+    private let listKey = UUID()
     private let queue = DispatchQueue(label: "greenroom.stage.screen", qos: .userInteractive)
     /// The sound is handed on from here, never on the capture's own callback: ScreenCaptureKit
     /// calls us deep in its message receiver, which had already used most of the thread's
@@ -165,6 +170,12 @@ final class StageScreenSource: NSObject, SCStreamOutput, SCStreamDelegate {
         if !CGPreflightScreenCaptureAccess() { return true }
         let e = error as NSError
         return e.domain == SCStreamErrorDomain && e.code == SCStreamError.Code.userDeclined.rawValue
+    }
+
+    /// "Stop sharing" pressed in macOS's own strip or menu (-3817).
+    static func isUserStop(_ error: Error) -> Bool {
+        let e = error as NSError
+        return e.domain == SCStreamErrorDomain && e.code == SCStreamError.Code.userStopped.rawValue
     }
 
     /// Set by the compositor: a failed start that is not a permission refusal
@@ -280,10 +291,17 @@ final class StageScreenSource: NSObject, SCStreamOutput, SCStreamDelegate {
             ?? ScreenDisplayInfo(index: 1, frame: display.frame, isMain: true)
         Self.log("Capture requested: \(targetText), on display \(displayInfo.index) (\(display.width)\u{00D7}\(display.height))\(displayInfo.isMain ? ", the main one" : "").")
 
+        let listed = Set(content.windows.map { Int($0.windowID) })
         let filter: SCContentFilter
         switch target {
         case .display:
-            let wanted = await MainActor.run { ShareVisibleWindows.filterState }
+            let key = listKey
+            // Read and recorded in one turn: a window taken off a moment later is known to be on its way in.
+            let wanted = await MainActor.run {
+                let wanted = ShareVisibleWindows.filterState
+                ShareVisibleWindows.tryingCapture(key, wanted.windowNumbers.intersection(listed))
+                return wanted
+            }
             let (built, own) = Self.displayFilter(display: display, content: content, state: wanted)
             // Overlay panels made later (control bar, border, countdown) are
             // Greenroom's windows too, and are kept out only because the whole
@@ -325,6 +343,7 @@ final class StageScreenSource: NSObject, SCStreamOutput, SCStreamDelegate {
             }
             try await stream.startCapture()
         } catch {
+            forgetList()
             throw failure(for: error, doing: "Starting the capture")
         }
         // stop() may have come while the stream was starting. It had nothing to
@@ -336,12 +355,18 @@ final class StageScreenSource: NSObject, SCStreamOutput, SCStreamDelegate {
         if let early {
             Self.log("Stopped as it finished starting (\(early)).")
             try? await stream.stopCapture()
+            forgetList()
             return
         }
         Self.log("Capture started: \(targetText).")
         if let label = windowLabel { watchForPicture(of: label) }
         if case .window(let id) = target, let pid = followPID { startFollowing(original: id, pid: pid) }
-        if case .display = target { startWatchingExceptions(displayID: display.displayID) }
+        if case .display = target {
+            stateLock.lock(); let applied = exceptionsApplied.windowNumbers; stateLock.unlock()
+            let lets = applied.intersection(listed)
+            noteList { ShareVisibleWindows.setCapture($0, .init(lets: lets)) }
+            startWatchingExceptions(displayID: display.displayID)
+        }
     }
 
     /// The stream's settings for a filter: sized to the content, shrunk (never
@@ -373,6 +398,7 @@ final class StageScreenSource: NSObject, SCStreamOutput, SCStreamDelegate {
         configuration.backgroundColor = .clear
         configuration.ignoreShadowsSingleWindow = true      // show_shadow: false
         configuration.queueDepth = queueDepth
+        if exactWindowOnly, #available(macOS 14.2, *) { configuration.includeChildWindows = false }
         return configuration
     }
 
@@ -461,7 +487,11 @@ final class StageScreenSource: NSObject, SCStreamOutput, SCStreamDelegate {
         soundLane.stop()
         onStop = nil
         Self.log("Capture stopped: \(targetText), \(reason).")
-        Task { try? await existing?.stopCapture() }
+        let key = listKey
+        Task {
+            try? await existing?.stopCapture()
+            await MainActor.run { ShareVisibleWindows.setCapture(key, nil) }
+        }
     }
 
     // MARK: SCStreamOutput / SCStreamDelegate
@@ -493,11 +523,13 @@ final class StageScreenSource: NSObject, SCStreamOutput, SCStreamDelegate {
 
     func stream(_ stream: SCStream, didStopWithError error: Error) {
         Self.log("macOS ended the capture: \(targetText), \(Self.describe(error)).")
+        forgetList()
         onStop?(error)
     }
 
     deinit {
         soundLane.stop()
+        forgetList()
         Self.log("Capture released: \(targetText).")
     }
 }
@@ -505,6 +537,25 @@ final class StageScreenSource: NSObject, SCStreamOutput, SCStreamDelegate {
 // MARK: Show on my share
 
 extension StageScreenSource {
+
+    fileprivate var isStreaming: Bool {
+        stateLock.lock(); defer { stateLock.unlock() }
+        return stream != nil
+    }
+
+    /// Records on the main thread, and only while this capture runs: a late answer must not bring a stopped one back.
+    fileprivate func noteList(_ record: @escaping @MainActor (UUID) -> Void) {
+        let key = listKey
+        DispatchQueue.main.async { [weak self] in
+            guard self?.isStreaming == true else { return }
+            MainActor.assumeIsolated { record(key) }
+        }
+    }
+
+    fileprivate func forgetList() {
+        let key = listKey
+        DispatchQueue.main.async { MainActor.assumeIsolated { ShareVisibleWindows.setCapture(key, nil) } }
+    }
 
     /// A look a second at which of our windows are let into the display share
     /// (a window that came on screen, went away, or was switched on or off). The
@@ -516,7 +567,13 @@ extension StageScreenSource {
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 1_000_000_000)
                 guard !Task.isCancelled, let self else { return }
-                let wanted = await MainActor.run { ShareVisibleWindows.filterState }
+                let known = applied, key = self.listKey
+                let wanted = await MainActor.run {
+                    let wanted = ShareVisibleWindows.filterState
+                    // Read and recorded in one turn, as at the start.
+                    if wanted != known, self.isStreaming { ShareVisibleWindows.tryingCapture(key, wanted.windowNumbers) }
+                    return wanted
+                }
                 guard wanted != applied else { continue }
                 if await self.updateExceptions(wanted, displayID: displayID) { applied = wanted }
             }
@@ -544,7 +601,10 @@ extension StageScreenSource {
         stateLock.lock(); let running = stream; stateLock.unlock()
         guard let running,
               let content = try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false),
-              let display = content.displays.first(where: { $0.displayID == displayID }) else { return false }
+              let display = content.displays.first(where: { $0.displayID == displayID }) else {
+            noteList { ShareVisibleWindows.tryingCapture($0, []) }
+            return false
+        }
         let filter = Self.displayFilter(display: display, content: content, state: wanted).0
         // A hidden app that is running but not listed yet (just launched) is not excluded by this
         // filter; the change is then not recorded as applied, and the next tick tries again (R7.2).
@@ -553,9 +613,13 @@ extension StageScreenSource {
         do {
             try await running.updateContentFilter(filter)
         } catch {
+            noteList { ShareVisibleWindows.tryingCapture($0, []) }
             Self.log("Updating which Greenroom windows show on the share failed: \(Self.describe(error)).")
             return false
         }
+        // A wanted window ScreenCaptureKit does not list is not in this filter.
+        let lets = wanted.windowNumbers.intersection(content.windows.map { Int($0.windowID) })
+        noteList { ShareVisibleWindows.setCapture($0, .init(lets: lets)) }
         let n = wanted.windowNumbers.count
         Self.log((n == 0 ? "No Greenroom window is shown on the share." : "\(n) Greenroom window\(n == 1 ? "" : "s") shown on the share.")
                  + (wanted.hiddenAppIDs.isEmpty ? "" : " Kept out of everyone\u{2019}s picture: \(wanted.hiddenAppIDs.sorted().joined(separator: ", ")).")
@@ -573,12 +637,13 @@ extension StageScreenSource {
     /// ScreenCaptureKit is asked only when the capture actually moves. The
     /// rule itself is `SlideShowFollow`.
     fileprivate func startFollowing(original: CGWindowID, pid: pid_t) {
+        let exact = exactWindowOnly
         let task = Task.detached { [weak self] in
             var pending: SlideShowFollow.Move = .stay
             var known = Self.windowIDs(of: pid)
             var missedLooks = 0
             while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                try? await Task.sleep(nanoseconds: exact ? 250_000_000 : 1_000_000_000)
                 guard !Task.isCancelled, let self else { return }
                 // R30: the chosen window is gone (closed, or its app quit) for two looks in a row.
                 missedLooks = Self.windowIDs(of: pid).contains(original) ? 0 : missedLooks + 1
@@ -587,6 +652,7 @@ extension StageScreenSource {
                     self.onWindowClosed?()
                     return
                 }
+                if exact { continue }
                 pending = await self.followLook(original: original, pid: pid, pending: pending, known: &known)
             }
         }

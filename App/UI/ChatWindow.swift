@@ -154,7 +154,7 @@ struct ChatWindowView: View {
                 Text(message.privateTo != nil ? "Replying privately to \(message.senderName)" : "Replying to \(message.senderName)")
                     .panelFont(12, weight: .semibold)
                     .foregroundStyle(Brand.text)
-                Text(message.isFile ? (message.attachment?.name ?? "") : message.content)
+                Text(message.isFile ? (message.attachment?.name ?? "") : message.words)
                     .panelFont(14)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
@@ -258,7 +258,12 @@ struct ChatWindowView: View {
         let recipient = privateRecipient?.id ?? 0
         draft = ""
         replyingTo = nil
-        DispatchQueue.main.async { chat.send(text, replyingTo: parent, privatelyTo: recipient) }
+        DispatchQueue.main.async {
+            // Not sent: the words and what they answer come back, unless something else is being written.
+            guard !chat.send(text, replyingTo: parent, privatelyTo: recipient), draft.isEmpty else { return }
+            draft = text
+            replyingTo = parent
+        }
     }
 
     private func share(_ urls: [URL]) {
@@ -328,7 +333,7 @@ private struct MessageRow: View {
     var body: some View {
         ChatMessageRow(row: row,
                        userID: message.senderUserID,
-                       text: message.content,
+                       text: message.words,
                        hasExtra: message.quote != nil || message.attachment != nil,
                        onReply: onReply) {
             if let quote = message.quote { quoteBlock(quote) }
@@ -342,7 +347,7 @@ private struct MessageRow: View {
         HStack(spacing: 8) {
             Rectangle().fill(Brand.green.opacity(0.7)).frame(width: 2)
             VStack(alignment: .leading, spacing: 1) {
-                Text(quote.sender).panelFont(12, weight: .semibold).foregroundStyle(.secondary)
+                if !quote.sender.isEmpty { Text(quote.sender).panelFont(12, weight: .semibold).foregroundStyle(.secondary) }
                 Text(quote.snippet).panelFont(14).foregroundStyle(.secondary).lineLimit(2)
             }
         }

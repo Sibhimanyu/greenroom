@@ -385,7 +385,7 @@
   R.accessWord = (canEdit) => (canEdit ? "edit" : "view");
   // The Share dialog's words (the Mac's share sheet says the same). Access choices, with what each one means.
   R.ACCESS_CHOICES = [
-    { value: "view", label: "Can view", hint: "Can watch it and read the notes." },
+    { value: "view", label: "Can view", hint: "Can watch it." },
     { value: "edit", label: "Can edit", hint: "Can also save new versions from the Mac editor and share it onward." },
   ];
   R.accessLabel = (value) => (value === "edit" ? "Can edit" : "Can view");
@@ -430,7 +430,7 @@
     const m = R.buildModel(d || {}, opts || {});
     const by = new Map(m.items.map((x) => [x.ref, x]));
     const notes = ((d && d.notes) || []).map((n) => { const x = by.get("note:" + n.id); return { kind: "note", id: n.id, ref: "note:" + n.id, at: n.at, text: n.text, who: n.by || "", role: n.role || "", seek: x && x.start !== null ? x.start : null, end: x ? x.end : null, why: x ? x.why : "", cut: !!(x && x.cut), faded: !!(x && x.faded), reactions: n.reactions || {} }; });
-    const qs = ((d && d.questions) || []).map((q) => { const x = by.get("question:" + q.id); return { kind: "question", id: q.id, ref: "question:" + q.id, at: q.at, text: q.text, who: q.name || "Audience", role: "", seek: x && x.start !== null ? x.start : null, end: x ? x.end : null, why: x ? x.why : "", cut: !!(x && x.cut), faded: !!(x && x.faded), votes: q.votes || 0, answered: q.status === "answered" }; });
+    const qs = ((d && d.questions) || []).map((q) => { const x = by.get("question:" + q.id); return { kind: "question", id: q.id, ref: "question:" + q.id, at: q.at, text: q.text, who: q.name || (q.team ? "" : "Audience"), role: "", seek: x && x.start !== null ? x.start : null, end: x ? x.end : null, why: x ? x.why : "", cut: !!(x && x.cut), faded: !!(x && x.faded), votes: q.votes || 0, answered: q.status === "answered" }; });
     const rec = d && d.recording;
     const cl = m.items.filter((x) => x.kind === "clip").map((x) => ({ kind: "clip", id: x.id, ref: x.ref, at: x.at || (rec && rec.startedAt ? rec.startedAt + x.start * 1000 : 0) || (x.start || 0), text: x.label, who: "", role: "", seek: x.start, end: x.end, why: x.why, cut: !!x.cut, faded: !!x.faded }));
     return notes.concat(qs, cl).sort((a, b) => a.at - b.at);
@@ -566,7 +566,7 @@
       }
       marks.sort((a, b) => a.start - b.start);
       const why = marks.length ? "" : cut ? cutWhy() : !rec ? "This session was saved without the recording’s timing." : asked === null && r && r.asked === null ? "Asked before the recording began." : "Asked outside the recording.";
-      items.push({ ref: "question:" + q.id, kind: "question", id: q.id, label: "Question", text: q.text, who: q.name || "Audience", at: q.at, votes: q.votes || 0, answered: q.status === "answered",
+      items.push({ ref: "question:" + q.id, kind: "question", id: q.id, label: "Question", text: q.text, who: q.name || (q.team ? "" : "Audience"), at: q.at, votes: q.votes || 0, answered: q.status === "answered",
         start: marks.length ? marks[0].start : null, end: qEnd(marks), marks, placed: marks.length > 0, cut: !marks.length && cut, why });
     }
     for (const n of (d && d.notes) || []) {
@@ -810,6 +810,9 @@
   R.tabs = (d) => {
     const t = R.timeline(d);
     const out = [{ id: "timeline", label: "All", count: t.length + (d.messages || []).length }, { id: "questions", label: "Questions", count: (d.questions || []).length }, { id: "notes", label: "Feedback", count: (d.notes || []).length }];
+    // Somebody who may only watch is sent no feedback, so has no place for it.
+    const you = d.session && d.session.you;
+    if (you && !["owner", "editor"].includes(you.role) && !(d.notes || []).length) out.splice(out.findIndex((x) => x.id === "notes"), 1);
     const nClips = t.filter((x) => x.kind === "clip").length;
     if (nClips) out.splice(1, 0, { id: "clips", label: "Clips", count: nClips });
     if ((d.chat || []).length) { out.push({ id: "chat", label: "Chat", count: d.chat.length }); out[0].count += d.chat.length; }

@@ -67,6 +67,20 @@ enum PeopleFeedRules {
                       previews: previews.flatMap { drawn($0, sources) })
     }
 
+    /// `extra` as previews, one at a time, and only those that leave everyone already wanted at their size or larger.
+    static func adding(_ extra: [Drawn], to demand: Demand) -> Demand {
+        var out = demand
+        let base = target(demand)
+        let asked = Set((demand.onAir + demand.next + demand.previews).map(\.id) + demand.speakers)
+        for one in extra where !asked.contains(one.id) {
+            var with = out
+            with.previews.append(one)
+            let made = Dictionary(target(with).map { ($0.id, $0.tier) }, uniquingKeysWith: { a, _ in a })
+            if base.allSatisfy({ wish in made[wish.id].map { $0 >= wish.tier } == true }) { out = with }
+        }
+        return out
+    }
+
     static func tier(boxHeight: CGFloat) -> PeopleTier {
         if boxHeight >= 500 { return .p720 }
         if boxHeight >= 250 { return .p360 }

@@ -148,7 +148,12 @@ extension EditorViewModel {
     /// Which take a saved video was made from (its session's `editedFrom` link): the original to open instead.
     static func savedFrom(_ video: URL) -> URL? {
         SessionMetadata.load(in: video.deletingLastPathComponent()).editedFrom.map {
-            SessionFolders.recordingsDirectory.appendingPathComponent($0.folder, isDirectory: true).appendingPathComponent($0.file)
+            let files = [$0.folder, $0.file]
+            let among = SessionFolders.roots(rooms: RoomsSurface.isOn)
+                .map { $0.appendingPathComponent(files[0], isDirectory: true).appendingPathComponent(files[1]) }
+            return among.first { FileManager.default.fileExists(atPath: $0.path) }
+                ?? SessionFolders.recordingsDirectory.appendingPathComponent(files[0], isDirectory: true)
+                    .appendingPathComponent(files[1])
         }
     }
 }

@@ -6,7 +6,7 @@
 //  DEBUG-only: with the launch argument `-zoomRecord YES`, the Zoom window reads a
 //  `ZoomPageSnapshot` after every page change, route change and DOM settle (throttled to
 //  about 700ms, and only when it differs from the last) and appends one JSON line
-//  `{snapshot, ts}` to ~/Library/Logs/Greenroom/zoom-snapshots.jsonl. Key values are
+//  `{snapshot, ts}` to ~/Library/Logs/Greenroom Rooms/zoom-snapshots.jsonl. Key values are
 //  replaced by their length and a short fingerprint before they are written
 //  (`ZoomRecordingLine`). Every user click in the page is recorded too, as
 //  `{event:"click", control, ts}` (the clicked element's resolved `ZoomControl` ID, else
@@ -29,7 +29,7 @@ enum ZoomRecorder {
     static var enabled: Bool { flag("-zoomRecord") }
     static var coachOff: Bool { flag("-zoomCoachOff") }
 
-    static let logURL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/Greenroom/zoom-snapshots.jsonl")
+    static let logURL = AppIdentity.logURL("zoom-snapshots.jsonl")
 
     static func append(_ line: String) {
         let fm = FileManager.default

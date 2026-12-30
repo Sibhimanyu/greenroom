@@ -16,6 +16,7 @@
 //  values and the existing `ZoomServerToServerClient` meeting structs.
 //
 import AppKit
+import AuthenticationServices
 import Combine
 import Foundation
 
@@ -43,6 +44,13 @@ enum ZoomUserAuthError: LocalizedError, Equatable {
     }
 }
 
+/// Which window the system's sign-in sheet belongs to.
+private final class SignInAnchor: NSObject, ASWebAuthenticationPresentationContextProviding {
+    func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
+        MainActor.assumeIsolated { NSApp.keyWindow ?? NSApp.mainWindow ?? ASPresentationAnchor() }
+    }
+}
+
 @MainActor
 final class ZoomUserAuth: ObservableObject {
 
@@ -62,6 +70,7 @@ final class ZoomUserAuth: ObservableObject {
     private static let scopesKey = "zoomUserGrantedScopes"
     private static let clientIDKey = "zoomUserClientID"
 
+    private let signInAnchor = SignInAnchor()
     private var tokens: ZoomTokenSet?
     private var signInTask: Task<Void, Error>?
     /// The one sign-in waiting for Zoom's answer: its state, and where the
@@ -71,8 +80,8 @@ final class ZoomUserAuth: ObservableObject {
     private let defaults = UserDefaults.standard
 
     init() {
-        // Earlier builds kept this token in its own Keychain item, and before
-        // that in UserDefaults; SecretStore's one-time migration moves both.
+        // Earlier builds kept this token in UserDefaults; SecretStore's one-time
+        // migration moves it.
         let hasRefresh = !(SecretStore.get(Self.refreshKey) ?? "").isEmpty
         phase = hasRefresh ? .signedIn : .signedOut
         if hasRefresh, let data = defaults.data(forKey: Self.profileKey) {
@@ -231,7 +240,17 @@ final class ZoomUserAuth: ObservableObject {
                                                      state: state, challenge: pkce.challenge) else {
             throw ZoomUserAuthError.badResponse
         }
-        NSWorkspace.shared.open(url)
+        // The website page sends people back to the everyday app's address, so the system's own sign-in
+        // window catches it here, and it never leaves this app. Untested against Zoom.
+        let session = ASWebAuthenticationSession(url: url, callbackURLScheme: AppIdentity.webCallbackScheme) { @Sendable [weak self] callback, _ in
+            Task { @MainActor in
+                if let callback { self?.handleCallback(callback) }
+                else { self?.finishPendingIfState(state, .failure(ZoomUserAuthError.cancelled)) }
+            }
+        }
+        session.presentationContextProvider = signInAnchor
+        guard session.start() else { throw ZoomUserAuthError.requestFailed("The sign-in window could not open.") }
+        defer { session.cancel() }
         let code = try await waitForCallback(state: state)
         // Signing in again while signed in must not sign anyone out if it fails.
         let previousTokens = tokens, previousProfile = profile

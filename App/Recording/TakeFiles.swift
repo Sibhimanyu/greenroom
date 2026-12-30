@@ -31,6 +31,8 @@ enum TakeFiles {
         case clips
         /// Clicks and keys (`RecordingEvents`).
         case events
+        /// The edit made in rooms (`RoomEditDocument`) and the words it was made from.
+        case roomsEdit, roomsWords
 
         var fileExtension: String {
             switch self {
@@ -48,6 +50,8 @@ enum TakeFiles {
             case .removals: return "timeline-edits.json"
             case .clips: return "clips.json"
             case .events: return "events.json"
+            case .roomsEdit: return "rooms-edit.json"
+            case .roomsWords: return "rooms-words.json"
             }
         }
     }

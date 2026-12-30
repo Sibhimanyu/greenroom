@@ -177,6 +177,33 @@ struct ProgramCell: Equatable {
     let rect: CGRect
 }
 
+/// Greenroom Rooms: someone with the camera off is a tile all the same, their initials on their colour.
+struct FaceTile: Equatable {
+    struct Colour: Equatable { var red, green, blue: Double }
+    var initials: String
+    var colour: Colour
+    var ink: Colour
+
+    /// The first letters of the first two words that have one ("Sibhi -8A" is SA), or the first two letters: as the
+    /// room's own people list has it.
+    static func initials(_ name: String) -> String {
+        let words = name.split(separator: " ").map { $0.drop { !$0.isLetter } }.filter { !$0.isEmpty }
+        if words.count > 1 { return words.prefix(2).map { String($0.prefix(1)) }.joined().uppercased() }
+        return String((words.first ?? name[...]).prefix(2)).uppercased()
+    }
+}
+
+/// What a room\u{2019}s picture is drawn with: the sand under and around the tiles, the deeper sand of a tile with no
+/// picture, the ink of names and letters, and your name.
+struct RoomLook: Equatable {
+    var ground: FaceTile.Colour
+    var deep: FaceTile.Colour
+    var ink: FaceTile.Colour
+    var owner: String
+    /// The edge round whoever is talking.
+    var talking = FaceTile.Colour(red: 0.373, green: 0.659, blue: 0.235)
+}
+
 /// What there is to draw right now. `people` is every other person with a
 /// camera on, most recent speaker first.
 struct DirectorSources: Equatable {
@@ -199,6 +226,15 @@ struct DirectorSources: Equatable {
     var reactionsOn: Bool
     /// R34: Camera 2 has a fresh frame right now.
     var camera2On: Bool
+    /// In a room with guests your camera being off keeps your place: the Everyone grid draws your name.
+    var keepsOwnerPlace = false
+    /// In a room the Everyone grid's last row is centred, not left with a hole at its end.
+    var centresLastRow = false
+    /// In a room, who is drawn as their initials because their camera is off (you as `SpeakerDwell.owner`). Empty
+    /// everywhere else.
+    var faces: [UInt32: FaceTile] = [:]
+    /// Set in a room: the picture takes the room\u{2019}s look (`RoomStageLook`).
+    var look: RoomLook?
 
     init(people: [UInt32] = [], ownerCameraOn: Bool = false, ownerScreenOn: Bool = false,
          shareOn: Bool = false, speaker: UInt32? = nil, recent: [UInt32] = [], sharer: UInt32? = nil,
@@ -237,14 +273,29 @@ enum ProgramFreshnessRules {
     /// `seats` is the program's own Everyone order (R140), brought up to date here.
     static func sources(room: Room, live: Live, seats: inout EveryoneSeats) -> DirectorSources {
         let onCamera = room.others.filter(\.cameraOn).map(\.id)
-        let everyone = seats.update(present: EveryoneSeats.eligible(others: room.others, hidden: room.hidden),
+        let everyone = seats.update(present: EveryoneSeats.eligible(others: room.others, hidden: room.hidden,
+                                                                    cameraOffToo: room.showsCameraOff),
                                     speaker: live.speaker, recent: live.recent)
-        return DirectorSources(
+        var sources = DirectorSources(
             people: DirectorRules.peopleOrder(onCamera: onCamera, recentSpeakers: live.recent),
             ownerCameraOn: room.owner.cameraOn, ownerScreenOn: live.ownerScreenOn,
             shareOn: room.hasRemoteShare && live.sharePictureHeld,
             speaker: live.speaker, recent: live.recent, sharer: room.share?.sharerID,
             chatOn: live.chatOn, reactionsOn: live.reactionsOn, camera2On: live.camera2On, everyone: everyone)
+        sources.keepsOwnerPlace = room.showsCameraOff && !room.owner.cameraOn && !room.others.isEmpty
+        sources.centresLastRow = room.showsCameraOff
+        if let faces = room.faces {
+            sources.look = RoomLook(ground: faces.ground, deep: faces.deep, ink: faces.ink, owner: faces.ownerName)
+            sources.look?.talking = faces.talking
+            let mine = room.owner.name == "You" ? faces.ownerName : room.owner.name
+            if !room.owner.cameraOn {
+                sources.faces[SpeakerDwell.owner] = FaceTile(initials: FaceTile.initials(mine), colour: faces.you, ink: faces.ink)
+            }
+            for person in room.others where !person.cameraOn {
+                sources.faces[person.id] = FaceTile(initials: FaceTile.initials(person.name), colour: faces.named[person.name] ?? faces.guest, ink: faces.ink)
+            }
+        }
+        return sources
     }
 
     /// Whether the held share frame is drawn: while the Room has someone else's share, whatever the frame's age.
@@ -258,6 +309,13 @@ enum ProgramFreshnessRules {
     static func frameIsOfTheShare(room: Room, frameSource: UInt32?) -> Bool {
         guard let frameSource, let source = room.shareSourceID else { return true }
         return frameSource == source
+    }
+
+    /// Greenroom Rooms: while a direct guest\u{2019}s screen is the share, the call\u{2019}s share frames wait aside, so
+    /// they never write over it. Everyday rooms have no direct guest: every frame is taken.
+    static func takesShareFrame(room: Room, source: UInt32) -> Bool {
+        guard let shown = room.shareSourceID, GuestLinkRules.isDirect(shown) else { return true }
+        return GuestLinkRules.isDirect(source)
     }
 
     /// Whether the held share frame is kept (false: the share ended, drop it so the next share waits for its own picture).

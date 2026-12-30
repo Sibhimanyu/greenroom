@@ -120,6 +120,14 @@ enum CameraShapeRules {
         }
     }
 
+    /// Greenroom Rooms: all of the camera's height in the slot, standing on its foot, centred. The sides alone go over,
+    /// for the slot to crop. It depends on the camera's size only, never on where the person is, so nothing breathes.
+    static func wholeHeight(_ picture: CGSize, in slot: CGRect) -> CGRect {
+        guard picture.height > 0 else { return slot }
+        let w = picture.width * slot.height / picture.height
+        return CGRect(x: slot.midX - w / 2, y: slot.minY, width: w, height: slot.height)
+    }
+
     /// The slot enlarged by `cutoutZoom` about its bottom centre (Core Image: the bottom is `minY`).
     static func zoomedSlot(_ slot: CGRect) -> CGRect {
         let w = slot.width * cutoutZoom, h = slot.height * cutoutZoom
@@ -160,5 +168,13 @@ struct SegmentationCostMeter {
         return average
     }
 
-    mutating func reset() { total = 0; count = 0 }
+    private var saidAt: TimeInterval?
+    /// Whether an average is to be written now: the first, then no sooner than `every` seconds after the last.
+    mutating func due(now: TimeInterval, every: TimeInterval) -> Bool {
+        if let saidAt, now - saidAt < every { return false }
+        saidAt = now
+        return true
+    }
+
+    mutating func reset() { total = 0; count = 0; saidAt = nil }
 }

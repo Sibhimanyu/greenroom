@@ -142,7 +142,7 @@ final class CrewInviteClient: ObservableObject {
     func invite(_ emails: [String], role: String, to sessionID: String) async -> Added {
         var out = Added()
         for email in emails {
-            guard let body = CrewInviteRules.inviteBody(email: email, role: role),
+            guard let body = CrewInviteRules.inviteBody(email: email, role: role, room: RoomsSurface.isOn),
                   case .ok(let data) = await service.call(CrewInviteRules.sessionPath(sessionID, "invites"), method: "POST", json: body),
                   let invite = CrewInviteRules.decodeInvite(data) else { out.failed.append(email); continue }
             if let l = invite.link { links[invite.id] = l }
@@ -154,7 +154,7 @@ final class CrewInviteClient: ObservableObject {
 
     /// A new link (the old one stops working).
     func resend(sessionID: String, inviteID: String) async -> Invite? {
-        let answer = await service.call(CrewInviteRules.invitePath(sessionID, inviteID, "resend"), method: "POST", json: Data("{}".utf8))
+        let answer = await service.call(CrewInviteRules.invitePath(sessionID, inviteID, "resend"), method: "POST", json: Data((RoomsSurface.isOn ? #"{"room":true}"# : "{}").utf8))
         // The service allows one resend a minute per invite (429 with its own sentence); that sentence is what the person reads.
         if case .refused(_, let body) = answer { problem = CrewInviteRules.errorText(body) ?? CrewInviteRules.didNotGoThrough; return nil }
         guard case .ok(let data) = answer, let invite = CrewInviteRules.decodeInvite(data) else { problem = CrewInviteRules.didNotGoThrough; return nil }

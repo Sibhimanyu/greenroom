@@ -34,9 +34,31 @@ protocol StageFrameSink: AnyObject {
     func stageDidRender(_ frame: CVPixelBuffer, at time: CMTime)
 }
 
+/// A sink that reads only the frame\u{2019}s time, never its pixels. While every frame sink is one, the Stage need not draw
+/// the picture it would hand on (Greenroom Rooms).
+protocol StageClockSink: StageFrameSink {}
+
 /// R63.6: a sink that wants the program picture WITHOUT chat and reactions (the recorder; they are drawn later from the take's
 /// layout timeline). Only `ProgramCompositor` tells it apart; any other source hands such a sink its one picture.
 protocol StageOverlayFreeSink: StageFrameSink {}
+
+/// The one that writes takes: a room\u{2019}s rising reactions (`RoomFloats`) are drawn into its picture alone.
+protocol StageTakeSink: StageOverlayFreeSink {
+    /// When the take being written began (`ProcessInfo.systemUptime`); nil while nothing records.
+    var takeBegan: Double? { get }
+}
+
+/// A sink that puts the picture inside another finished picture (the audience screen\u{2019}s recording and room parts): it
+/// gets it without a room\u{2019}s cards, which go on the outermost picture only.
+protocol StageInnerSink: StageFrameSink {}
+
+/// What people are sent (guests, in the call or direct): the picture without chat and reactions, and always my view,
+/// never a room\u{2019}s separate recording layout. Everywhere else it is the recorder\u{2019}s own buffer.
+protocol StageViewerSink: StageOverlayFreeSink {}
+
+/// Who gets "One picture" while it is on (the call\u{2019}s video, guests): your screen with you in it
+/// (`ProgramCompositor.setOnePicture`). Otherwise a viewer like any other.
+protocol StagePictureSink: StageViewerSink {}
 
 protocol StageFrameSource: AnyObject {
     var outputSize: CGSize { get }
@@ -64,11 +86,17 @@ final class StageSinkList {
     }
 
     func deliver(_ frame: CVPixelBuffer, at time: CMTime) {
-        lock.lock()
-        let live = sinks.compactMap(\.sink)
-        lock.unlock()
-        for sink in live { sink.stageDidRender(frame, at: time) }
+        for sink in live() { sink.stageDidRender(frame, at: time) }
     }
+
+    /// Who is listening now. A source that asks whether anyone reads the picture delivers to the same list, so a sink
+    /// that joins in between is never handed a picture that was not drawn.
+    func live() -> [StageFrameSink] {
+        lock.lock(); defer { lock.unlock() }
+        return sinks.compactMap(\.sink)
+    }
+
+    static func readsPictures(_ sinks: [StageFrameSink]) -> Bool { sinks.contains { !($0 is StageClockSink) } }
 
     var isEmpty: Bool {
         lock.lock(); defer { lock.unlock() }
@@ -88,16 +116,17 @@ struct StageLayerFrame {
     var screenSeq: UInt64
     /// The marks drawn on the screen, when there are any. The same object while they do not change.
     var marks: CIImage?
-    /// The raw camera picture and when it was captured. Nil when the camera is not in the composite (Only me,
-    /// Off) so nothing downstream can copy one (R6.1).
-    var camera: CVPixelBuffer?
+    /// The camera's untouched pixels and when they were captured. Nil when the camera is not in the composite (Only me,
+    /// Off) so nothing downstream can copy them (R6.1). Not a picture to show: that is `picture`.
+    var camera: CameraRaw?
     var cameraPTS: CMTime?
     /// The mask the look used (the person, one component 8-bit), nil when the look uses none or found nobody.
     var mask: CVPixelBuffer?
     var scene: LayerScene
-    /// R49.1: the camera with its look's background (Blur or an Image behind the person), the same picture as `camera`
-    /// otherwise; nil when the look has no background or the Stage did not make one (a Cutout or Presenter shape).
-    var cameraLook: CIImage? = nil
+    /// The camera as it may be shown, with its look. Nil while there is no camera, or its look is not ready.
+    var picture: CameraPicture? = nil
+    /// `camera` is missing only because its first worked picture is still being made: it is not off.
+    var cameraAwaited = false
     /// R60: the person mask of the camera when the recording's camera shape is a Cutout (also set with a Blur or Image
     /// look); never written into the layers (`mask` is the look's). One component, 8 bits.
     var personMask: CVPixelBuffer? = nil

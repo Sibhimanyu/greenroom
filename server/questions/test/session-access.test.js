@@ -118,3 +118,64 @@ test('email and role helpers', () => {
   assert.equal(accessRole('edit'), 'editor'); assert.equal(accessRole('view'), 'invited'); assert.equal(accessRole(undefined), 'invited');
   assert.ok(canEditRole('owner') && canEditRole('editor')); assert.ok(!canEditRole('invited') && !canEditRole('crew') && !canEditRole(null));
 });
+
+// Greenroom Rooms: a helper gets nothing that lasts (day-27-no-automatic-sharing.md).
+async function roomWorld({ said = true, row = {} } = {}) {
+  const { lib } = fakeLib();
+  const { id } = await lib.insert('LibSession', { code: '123456', owner_id: 'u1', owner_email: 'ada@x.org', session_key: 'k1', started: 5, ...row });
+  const state = { room: said };
+  const access = makeSessionAccess({ lib, saysRoom: async () => state.room });
+  const get = async () => (await lib.select('LibSession', { id }))[0];
+  const roles = async () => Object.fromEntries((await lib.select('LibAccess', { session: id })).map((a) => [a.email, a.role]));
+  return { lib, access, id, get, roles, state };
+}
+const OP = { userId: 'u2', email: 'op@x.org' }, MOD = { userId: 'u3', email: 'mod@x.org' };
+const CREW = [{ ...OP, role: 'operator' }, { ...MOD, role: 'moderator' }];
+
+test('a room: helpers have access while it is open and nothing after; End writes the owner alone, even with the live room gone', async () => {
+  const w = await roomWorld();
+  await w.access.crewJoined(await w.get(), OP, 'operator');
+  await w.access.crewJoined(await w.get(), MOD, 'moderator');
+  assert.deepEqual(await w.roles(), { 'op@x.org': 'helper-edit', 'mod@x.org': 'helper' });
+  const open = await w.get();
+  const g = await w.access.grantFor(open, OP);
+  assert.deepEqual([g.role, g.canEdit, g.canShare], ['editor', true, false]);
+  assert.equal((await w.access.share(open, g, 'x@x.org', 'view')).status, 403);
+  assert.deepEqual(await w.access.grantedTo(MOD), [{ session: w.id, role: 'crew' }]);
+  assert.deepEqual(await w.access.people(open, OWNER), []);
+  assert.equal(await w.access.sharedCount(w.id, OWNER), 0);
+  w.state.room = false;   // the cache forgot: the passing rows still say it was a room
+  await w.access.seedCrew(w.id, 'ada@x.org', CREW, 'u1');
+  await w.lib.update('LibSession', w.id, { ended: 9 });
+  const over = await w.get();
+  assert.equal(await w.access.grantFor(over, OP), null);
+  assert.equal(await w.access.grantFor(over, MOD), null);
+  assert.deepEqual(await w.access.grantedTo(MOD), []);
+  assert.deepEqual(await w.roles(), { 'ada@x.org': 'owner', 'op@x.org': 'helper-edit', 'mod@x.org': 'helper' });
+  // The owner's Send is what gives it, and it stays.
+  assert.equal((await w.access.share(over, await w.access.grantFor(over, OWNER), MOD.email, 'view')).status, 200);
+  assert.equal((await w.access.grantFor(over, MOD)).role, 'invited');
+  assert.deepEqual(await w.access.grantedTo(MOD), [{ session: w.id, role: 'invited' }]);
+});
+
+test('a room: a share given on purpose during it stays, and joining again never raises it', async () => {
+  const w = await roomWorld();
+  await w.access.share(await w.get(), await w.access.grantFor(await w.get(), OWNER), MOD.email, 'view');
+  assert.equal(await w.access.crewJoined(await w.get(), MOD, 'operator'), '');
+  await w.access.seedCrew(w.id, 'ada@x.org', CREW, 'u1', { room: true });
+  await w.lib.update('LibSession', w.id, { ended: 9 });
+  assert.equal((await w.access.grantFor(await w.get(), MOD)).role, 'invited');
+  assert.equal(await w.access.grantFor(await w.get(), OP), null);
+});
+
+test('a room is known by its mark too; told at End with nobody marked, only the owner is written; not told at all is an everyday session', async () => {
+  const marked = await roomWorld({ said: false, row: { room_rec: 1 } });
+  assert.equal(await marked.access.crewJoined(await marked.get(), OP, 'operator'), 'helper-edit');
+  const told = await roomWorld({ said: false });
+  await told.access.seedCrew(told.id, 'ada@x.org', CREW, 'u1', { room: true });
+  assert.deepEqual(await told.roles(), { 'ada@x.org': 'owner' });
+  const everyday = await roomWorld({ said: false });
+  assert.equal(await everyday.access.crewJoined(await everyday.get(), OP, 'operator'), 'editor');
+  await everyday.access.seedCrew(everyday.id, 'ada@x.org', CREW, 'u1');
+  assert.deepEqual(await everyday.roles(), { 'ada@x.org': 'owner', 'op@x.org': 'editor', 'mod@x.org': 'crew' });
+});

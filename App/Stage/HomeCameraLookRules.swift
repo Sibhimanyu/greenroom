@@ -68,16 +68,16 @@ enum HomeCameraLookRules {
         case yours(exists: Bool)
     }
 
-    /// The thumbnails: the five pictures, then the user's own when they have one. The saved choice ticks one; a
+    /// The thumbnails: the pictures offered here, then the user's own when they have one. The saved choice ticks one; a
     /// custom choice whose file is gone ticks "Yours" shown missing (the drawing falls back as `CameraEffects` does).
     static func slots(customChosen: Bool, customFileExists: Bool) -> [Slot] {
-        CameraBackgroundPreset.allCases.map { Slot.preset($0.rawValue) }
+        CameraBackgroundPreset.offered.map { Slot.preset($0.rawValue) }
             + (customChosen || customFileExists ? [Slot.yours(exists: customFileExists)] : [])
     }
 
     static func isSelected(_ slot: Slot, choice: String) -> Bool {
         switch slot {
-        case .preset(let key): return choice == key
+        case .preset(let key): return CameraBackgroundPreset.shown(choice) == key
         case .yours: return CameraBackgroundPreset.isCustomPicture(choice)
         }
     }

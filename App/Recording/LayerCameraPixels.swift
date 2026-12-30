@@ -55,7 +55,7 @@ enum LayerCameraPixels {
     }
 
     /// Copies `raw` into `dest` and sets the alpha channel: the mask (scaled to the camera's size), or 255.
-    /// `useMask` false (or no mask) writes 255.
+    /// `useMask` false (or no mask) writes 255. One pass: each pixel is read and written once.
     static func fill(_ dest: CVPixelBuffer, from raw: CVPixelBuffer, mask: CVPixelBuffer?, scratch: inout Scratch) {
         let srcW = CVPixelBufferGetWidth(raw), srcH = CVPixelBufferGetHeight(raw)
         let dstW = CVPixelBufferGetWidth(dest), dstH = CVPixelBufferGetHeight(dest)
@@ -72,13 +72,12 @@ enum LayerCameraPixels {
         guard let src = CVPixelBufferGetBaseAddress(raw), let dst = CVPixelBufferGetBaseAddress(dest) else { return }
         let srcRow = CVPixelBufferGetBytesPerRow(raw), dstRow = CVPixelBufferGetBytesPerRow(dest)
         if !sameSize { memset(dst, 0, dstRow * dstH) }
-        for y in 0..<place.height {
-            memcpy(dst + (place.destY + y) * dstRow + place.destX * 4,
-                   src + (place.sourceY + y) * srcRow + place.sourceX * 4, place.width * 4)
-        }
         guard place.width > 0, place.height > 0 else { return }
 
-        // The region of `dest` that holds the picture, as a vImage view.
+        // The picture's part of `raw` and of `dest`, as vImage views.
+        var source = vImage_Buffer(data: src + place.sourceY * srcRow + place.sourceX * 4,
+                                   height: vImagePixelCount(place.height), width: vImagePixelCount(place.width),
+                                   rowBytes: srcRow)
         var region = vImage_Buffer(data: dst + place.destY * dstRow + place.destX * 4,
                                    height: vImagePixelCount(place.height), width: vImagePixelCount(place.width),
                                    rowBytes: dstRow)
@@ -88,10 +87,10 @@ enum LayerCameraPixels {
                                           height: vImagePixelCount(place.height), width: vImagePixelCount(place.width),
                                           rowBytes: srcW)
                 // BGRA in memory: the alpha is the fourth channel, bit 0.
-                _ = vImageOverwriteChannels_ARGB8888(&alpha, &region, &region, 0x1, vImage_Flags(kvImageNoFlags))
+                _ = vImageOverwriteChannels_ARGB8888(&alpha, &source, &region, 0x1, vImage_Flags(kvImageNoFlags))
             }
         } else {
-            _ = vImageOverwriteChannelsWithScalar_ARGB8888(255, &region, &region, 0x1, vImage_Flags(kvImageNoFlags))
+            _ = vImageOverwriteChannelsWithScalar_ARGB8888(255, &source, &region, 0x1, vImage_Flags(kvImageNoFlags))
         }
     }
 

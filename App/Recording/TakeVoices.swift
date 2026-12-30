@@ -40,6 +40,8 @@ final class TakeVoices {
         /// Another microphone of this Mac turned on beside the Main one (docs/specs/multiple-mics.md): a file called
         /// "<device> mic". Its id is the CoreAudio uid, so a device that comes back mid-take goes on in the same file.
         case extraMic(uid: String, name: String)
+        /// The computer sound of a room presenter's laptop, in slot `slot`: "<name>, computer sound".
+        case presenterSound(slot: Int, name: String)
     }
 
     /// Asks the app for a display name; the answer may come on any queue.
@@ -58,7 +60,14 @@ final class TakeVoices {
         /// Blocks that arrived while the name was being looked up.
         var waiting: [(samples: [Float], time: Double)] = []
         var named: Bool
+        /// Blocks the writer was not ready for, oldest first (`keepsWaitingBlocks`).
+        var behind: [(samples: [Float], time: Double)] = []
 
+        /// Sound that makes your own file worth keeping beside the recording: somebody else's, or your shared one,
+        /// which the recording's sound then holds with your voice (day 30).
+        var isGuest: Bool {
+            switch speaker { case .user, .sharedSound, .presenterSound, .ownSharedSound: return true; default: return false }
+        }
         var isPhoneMic: Bool { if case .phoneMic = speaker { return true } else { return false } }
         /// A microphone beside the recording's own sound: the phone's, or one of this Mac's extra microphones.
         var isBesideMic: Bool {
@@ -102,18 +111,50 @@ final class TakeVoices {
     private static let silence = [Float](repeating: 0, count: silenceBlock)
 
     init(folder: URL, ownerName: String, ownerUserID: UInt32, queue: DispatchQueue,
-         lookup: @escaping NameLookup, log: @escaping (String) -> Void) {
+         lookup: @escaping NameLookup, log: @escaping (String) -> Void, ownerOnlyIfJoined: Bool = false) {
         self.folder = folder
         self.ownerName = ownerName
         self.ownerUserID = ownerUserID
         self.queue = queue
         self.lookup = lookup
         self.log = log
+        self.ownerOnlyIfJoined = ownerOnlyIfJoined
     }
+
+    /// A room take: your own file is for mixing against other people's. With none of theirs kept, it repeats the
+    /// recording's own sound, so it goes and the take is as any take of you alone.
+    private let ownerOnlyIfJoined: Bool
+    /// A room's take: a microphone beside the Main one is in the mix as well (`VoiceEntry.inMix`). Set on `queue`.
+    var besideMicsAreInMix = false
+    /// A room's take: a block the writer is not ready for waits for the next one instead of being lost. A voice that
+    /// begins in the middle of a take is first filled with silence up to there, and while the writer took that, its
+    /// first blocks were dropped. Set on `queue`.
+    var keepsWaitingBlocks = false
+    /// A room whose second camera is a phone: one of the files is kept for its microphone. Set on `queue`.
+    var holdsSecondCameraPlace = false
+    /// How the second camera\u{2019}s voice is named (`RoomSecondCameraRules.trackName`); only a room gives that name.
+    static let secondCameraPrefix = "Second camera, "
+    private static func isSecondCamera(_ speaker: Speaker) -> Bool {
+        if case .phoneMic(_, let name) = speaker { return name.hasPrefix(secondCameraPrefix) }
+        return false
+    }
+    /// The second camera\u{2019}s microphone is always a track of its own, even one chosen after every file was taken.
+    private func hasPlace(for speaker: Speaker) -> Bool {
+        if Self.isSecondCamera(speaker) { return true }
+        let held = holdsSecondCameraPlace && !voices.contains { Self.isSecondCamera($0.speaker) }
+        return voices.count < VoiceRules.maxVoices - (held ? 1 : 0)
+    }
+    /// Five seconds of 10 ms blocks.
+    private static let mostWaiting = 500
 
     // MARK: On the recorder's queue
 
     /// R5.8: the take's first frame, on the paused-adjusted clock. Replays what was held.
+    #if DEBUG
+    /// For the recording proof, which feeds faster than real time: whether every file can take more.
+    var isReady: Bool { voices.allSatisfy { $0.input?.isReadyForMoreMediaData ?? true } }
+    #endif
+
     func setFirstFrame(_ time: Double) {
         guard firstFrame == nil else { return }
         firstFrame = time
@@ -153,7 +194,7 @@ final class TakeVoices {
 
     private func voice(for speaker: Speaker) -> Voice? {
         if let existing = bySpeaker[speaker] { return existing }
-        guard voices.count < VoiceRules.maxVoices else {
+        guard hasPlace(for: speaker) else {
             if case .user(let id) = speaker, overCap.insert(id).inserted {
                 log("Not saving a separate voice for another person (Zoom user \(id)): \(VoiceRules.maxVoices) voices is the most. They are still in the recording.")
             }
@@ -168,7 +209,7 @@ final class TakeVoices {
             let v = Voice(speaker: speaker, name: OwnSharedSoundRules.ownerLabel, userID: ownerUserID, named: true)
             register(v, isOwner: false)
             return v
-        case .phoneMic(_, let name), .extraMic(_, let name):
+        case .phoneMic(_, let name), .extraMic(_, let name), .presenterSound(_, let name):
             let v = Voice(speaker: speaker, name: name, userID: 0, named: true)
             register(v, isOwner: false)
             return v
@@ -214,13 +255,20 @@ final class TakeVoices {
             ])
             input.expectsMediaDataInRealTime = true
             guard writer.canAdd(input) else { throw RecorderError.writerRejected("voice input") }
-            writer.add(input)
-            guard writer.startWriting() else { throw writer.error ?? RecorderError.writerRejected("voice file") }
-            writer.startSession(atSourceTime: .zero)
+            var started = false
+            if let why = GRCatch({
+                writer.add(input)
+                started = writer.startWriting()
+                if started { writer.startSession(atSourceTime: .zero) }
+            }) { throw RecorderError.writerRejected(why) }
+            guard started else { throw writer.error ?? RecorderError.writerRejected("voice file") }
             v.writer = writer; v.input = input
             // Written as each file opens: after a crash nothing else says which tracks sit beside the recording's sound.
             live.append(VoiceEntry(name: shownName(v), userID: v.userID, file: file, firstHeardMs: 0, secondsHeard: 0,
-                                   beside: v.isBesideMic ? true : nil))
+                                   beside: v.isBesideMic ? true : nil,
+                                   inMix: v.isBesideMic && besideMicsAreInMix ? true : nil,
+                                   ifJoined: ownerOnlyIfJoined && v.speaker == .owner ? true : nil,
+                                   guest: v.isGuest ? true : nil))
             VoiceStore.saveLive(live, in: folder)
         } catch {
             v.failed = true
@@ -233,6 +281,23 @@ final class TakeVoices {
         guard !v.failed, let input = v.input else { return }
         // A stamp that is NaN or hours past the take would be filled with silence block by block: refuse it (R104.3).
         guard SoundGuards.voiceBlockIsPlaceable(seconds: seconds, position: position) else { return }
+        guard keepsWaitingBlocks else { _ = place(mono, at: seconds, to: v, input: input); return }
+        if v.behind.count < Self.mostWaiting { v.behind.append((mono, seconds)) }
+        catchUp(v)
+    }
+
+    /// Writes what is waiting, as far as the writer takes it. A block written in part is placed again: the part that
+    /// reached the file is then an overlap, and cut.
+    private func catchUp(_ v: Voice) {
+        guard !v.failed, let input = v.input else { v.behind = []; return }
+        while let next = v.behind.first {
+            guard place(next.samples, at: next.time, to: v, input: input) else { return }
+            v.behind.removeFirst()
+        }
+    }
+
+    /// False when the writer did not take all of it.
+    private func place(_ mono: [Float], at seconds: Double, to v: Voice, input: AVAssetWriterInput) -> Bool {
         let place = v.track.place(fileSeconds: seconds, frames: mono.count)
         var cursor = v.track.written - place.silence - place.keep
         var ok = append(silence: place.silence, to: v, input: input, cursor: &cursor)
@@ -244,10 +309,12 @@ final class TakeVoices {
         }
         if !ok { v.track.confirm(written: cursor) }
         check(v)
+        return ok
     }
 
     private func pad(_ v: Voice, toSeconds seconds: Double) {
-        guard !v.failed, let input = v.input else { return }
+        catchUp(v)
+        guard !v.failed, v.behind.isEmpty, let input = v.input else { return }
         let before = v.track.written
         var probe = v.track
         let missing = probe.pad(toSeconds: seconds)
@@ -272,7 +339,7 @@ final class TakeVoices {
     private func append(_ samples: [Float], to v: Voice, input: AVAssetWriterInput, cursor: inout Int) -> Bool {
         guard !samples.isEmpty else { return true }
         guard input.isReadyForMoreMediaData, let buffer = Self.monoBuffer(samples, atFrame: cursor),
-              input.append(buffer) else { return false }
+              Self.appended(buffer, to: input) else { return false }
         cursor += samples.count
         return true
     }
@@ -322,6 +389,9 @@ final class TakeVoices {
         // Blocks still waiting for a name get the fallback now.
         for v in voices where !v.named { v.name = ""; register(v, isOwner: false, alreadyListed: true) }
         var entries: [VoiceEntry] = []
+        var heardAGuest = false
+        // One limit for all the voices together: the recording is already saved, and what each file holds is kept.
+        let closeBy = Date().addingTimeInterval(8)
         for v in voices {
             guard let writer = v.writer, let input = v.input, let url = v.url else {
                 if let url = v.url { try? FileManager.default.removeItem(at: url) }   // never opened: nothing in it
@@ -329,6 +399,11 @@ final class TakeVoices {
             }
             // A failed writer is left alone: what it wrote in fragments is still on disk.
             var closed = false
+            let waitFor = Date().addingTimeInterval(2)
+            while !v.behind.isEmpty, !v.failed, writer.status == .writing, Date() < waitFor {
+                catchUp(v)
+                if !v.behind.isEmpty { try? await Task.sleep(nanoseconds: 5_000_000) }
+            }
             if !v.failed, writer.status == .writing {
                 // Silence to the take's length, waiting for the writer when it is behind.
                 var probe = v.track
@@ -339,7 +414,7 @@ final class TakeVoices {
                     if input.isReadyForMoreMediaData {
                         let n = min(left, Self.silenceBlock)
                         let chunk = n == Self.silenceBlock ? Self.silence : Array(Self.silence[0..<n])
-                        if let buffer = Self.monoBuffer(chunk, atFrame: cursor), input.append(buffer) {
+                        if let buffer = Self.monoBuffer(chunk, atFrame: cursor), Self.appended(buffer, to: input) {
                             cursor += n; left -= n
                         } else { break }
                     } else {
@@ -347,9 +422,14 @@ final class TakeVoices {
                     }
                 }
                 if writer.status == .writing {
-                    input.markAsFinished()
-                    await writer.finishWriting()
-                    closed = writer.status == .completed
+                    let answered = await StageEncoder.within(max(0.5, closeBy.timeIntervalSinceNow)) {
+                        await withCheckedContinuation { c in
+                            DispatchQueue(label: "greenroom.voice.finish").async {
+                                if GRCatch({ input.markAsFinished(); writer.finishWriting { c.resume() } }) != nil { c.resume() }
+                            }
+                        }
+                    }
+                    closed = answered && writer.status == .completed
                 }
             }
             var readable: Double?
@@ -367,10 +447,16 @@ final class TakeVoices {
                 try? FileManager.default.removeItem(at: url)
                 continue
             }
+            if v.isGuest { heardAGuest = true }
             entries.append(VoiceEntry(name: shownName(v), userID: v.userID, file: url.lastPathComponent,
                                       firstHeardMs: v.activity.firstHeardMs,
                                       secondsHeard: min(v.activity.secondsHeard, readable ?? .infinity),
-                                      beside: v.isBesideMic ? true : nil))
+                                      beside: v.isBesideMic ? true : nil,
+                                      inMix: v.isBesideMic && besideMicsAreInMix ? true : nil))
+        }
+        if ownerOnlyIfJoined, !heardAGuest, let owner = bySpeaker[.owner], let url = owner.url {
+            entries.removeAll { $0.file == url.lastPathComponent }
+            try? FileManager.default.removeItem(at: url)
         }
         if entries.isEmpty || VoiceStore.save(entries, in: folder) { VoiceStore.removeLive(in: folder) }
         if entries.isEmpty {
@@ -379,6 +465,12 @@ final class TakeVoices {
             if rest.isEmpty { try? FileManager.default.removeItem(at: folder) }
         }
         return entries
+    }
+
+    /// `append` raises on a writer in the wrong state: that is a block not written.
+    private static func appended(_ buffer: CMSampleBuffer, to input: AVAssetWriterInput) -> Bool {
+        var ok = false
+        return GRCatch({ ok = input.append(buffer) }) == nil && ok
     }
 
     /// The seconds that play from a file, nil when it cannot be read.

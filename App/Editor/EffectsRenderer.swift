@@ -67,6 +67,8 @@ struct EditedEffects {
         let end: Double
         let text: String
         let color: AnnotationColor
+        /// A blur strong enough that large words cannot be read through it (rooms' hidden areas).
+        var strong = false
     }
 
     struct ZoomKeyframe {
@@ -264,10 +266,15 @@ enum EffectsRenderer {
                 let rect = pixelRect(annotation.rect)
                 switch annotation.kind {
                 case .blur:
+                    // Only the frame, and solid: a label hanging over an edge would otherwise widen the picture,
+                    // the blur would take in the see-through around it, and the sharp source would show through.
+                    let canvas = CGRect(origin: .zero, size: size)
                     let blurred = image
+                        .composited(over: CIImage(color: .black).cropped(to: canvas))
+                        .cropped(to: canvas)
                         .clampedToExtent()
-                        .applyingGaussianBlur(sigma: 24)
-                        .cropped(to: rect)
+                        .applyingGaussianBlur(sigma: annotation.strong ? max(24, size.height / 12) : 24)
+                        .cropped(to: rect.intersection(canvas))
                     image = blurred.composited(over: image)
                 case .text, .arrow:
                     if let overlay = annotationImages[index] {

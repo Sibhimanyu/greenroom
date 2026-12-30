@@ -25,6 +25,8 @@ const { isProduction } = require('./environment');
 const out = (status, body) => ({ status, body });
 const err = (status, error, code) => out(status, code ? { error, code } : { error });
 const NOT_SET_UP = "WorkDrive isn't set up on the server yet.";
+const Light = require('./light-only');
+const Rooms = require('./connected-page');   // the same pages in the Rooms style, with ROOMS_FRONT
 const REFRESH_LEAD_MS = 2 * 60 * 1000;
 
 class WdError extends Error {
@@ -57,6 +59,7 @@ const escA = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '
 //   ok + next:  goes back there by itself after a second (meta refresh: no script), and has the button
 //   not ok:     "Back to <where you were>" when a next is known (else the account page); `plain` says what still works; `note` is the admin note to copy
 function tail(ok, opts) {
+  if (Rooms.isOn()) return Rooms.tail(ok, opts);
   const o = opts || {}, next = CR.cleanNext(o.next), label = CR.backLabel(next);
   const back = next ? `<a class="btn${ok ? '' : ' ghost'}" href="${escA(next)}">${escA(label)}</a>` : '';
   let head = '', body = '';
@@ -72,13 +75,13 @@ function tail(ok, opts) {
   return { head, body, attrs: ok && o.tab ? ` data-done="${escA(o.kind || 'workdrive')}"` : '' };
 }
 // The card of a result or question page; `card` alone is what the question page swaps in once Connect or Cancel was pressed.
-const cardOf = (icon) => (title, message, ok, t) => '<div class="pair"><div class="tile"><img src="/mark.svg" alt=""></div><div class="link"><i></i><i></i><i></i></div>' +
+const cardOf = (icon) => (title, message, ok, t) => Rooms.isOn() ? Rooms.card(icon, title, message, ok, t) : '<div class="pair"><div class="tile"><img src="/mark.svg" alt=""></div><div class="link"><i></i><i></i><i></i></div>' +
   `<div class="badge">${ok ? TICK : BANG}</div><div class="link"><i></i><i></i><i></i></div><div class="tile">${icon}</div></div>` +
   `<h1>${title}</h1><p>${message}</p>` + t.body;
-const shellOf = (icon, footer) => (title, message, ok, t, status) => ({
+const shellOf = (icon, footer) => (title, message, ok, t, status) => Rooms.isOn() ? Rooms.shell(icon, title, message, ok, t, status) : ({
   status,
   html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">${t.head}<title>${title} · Greenroom</title>` +
-    '<link rel="icon" href="/favicon.svg"><style>' + PAGE_CSS + '</style></head>' +
+    '<link rel="icon" href="/favicon.svg"><style>' + (Light.isOn() ? Light.text(PAGE_CSS) : PAGE_CSS) + '</style></head>' +
     `<body${t.attrs}><header><a href="/app/" aria-label="Greenroom home"><img class="logo-l" src="/logo.svg" alt="Greenroom"><img class="logo-d" src="/logo-dark.svg" alt=""></a></header>` +
     `<main><section class="card ${ok ? 'ok' : 'no'}" role="${ok ? 'status' : 'alert'}">` + cardOf(icon)(title, message, ok, t) +
     `</section></main><footer>${footer}</footer></body></html>`,
@@ -189,7 +192,7 @@ function makeWorkDrive({ auth, libFor, onConnected = null, fetch = globalThis.fe
     await connectedNow(lib, userId, (got && got.email) || d.email, req);
     cache.delete(userId);
   }
-  const connectedWords = (mail) => (mail ? 'Greenroom can now save and share your sessions through your WorkDrive, and send invites from your own Zoho Mail.' : 'Greenroom can now save and share your sessions through your WorkDrive.');
+  const connectedWords = (mail) => Rooms.isOn() ? Rooms.WORKDRIVE_DONE : (mail ? 'Greenroom can now save and share your sessions through your WorkDrive, and send invites from your own Zoho Mail.' : 'Greenroom can now save and share your sessions through your WorkDrive.');
   async function connectedNow(lib, userId, email, req) {
     if (!onConnected) return;
     try { await onConnected({ lib, userId: String(userId), email, req }); } catch (e) { console.error('grants after connect failed', e && e.message ? e.message : String(e)); }
@@ -214,7 +217,7 @@ function makeWorkDrive({ auth, libFor, onConnected = null, fetch = globalThis.fe
 
   async function callback({ query, headers, req }) {
     const c = cfg(req);
-    if (!c.configured) return page('WorkDrive is not set up', NOT_SET_UP, false);
+    if (!c.configured) return page('WorkDrive is not set up', NOT_SET_UP, false, { retry: false });
     const q = query || {};
     const st = R.stateId(R.verifyTicket(q.state, env, clock()));
     const userId = st.userId, ctx = { next: st.next, tab: st.tab };
@@ -289,7 +292,7 @@ function makeWorkDrive({ auth, libFor, onConnected = null, fetch = globalThis.fe
         return await confirmRoute({ body, req });
       }
       if (route === 'connect' && method === 'GET') {
-        if (!c.configured) return page('WorkDrive is not set up', NOT_SET_UP, false);
+        if (!c.configured) return page('WorkDrive is not set up', NOT_SET_UP, false, { retry: false });
         const ticket = query.t ? CR.splitState(R.verifyTicket(query.t, env, clock()) || '') : null;
         let userId = ticket ? ticket.id : null;
         if (query.t && !userId) return page('That link ran out', 'Go back to Greenroom and press Connect WorkDrive again.', false);

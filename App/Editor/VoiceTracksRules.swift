@@ -122,7 +122,17 @@ extension VoiceLaneOrder {
     }
 
     /// R122: a beside voice with no saved setting starts muted (it hears the room the main microphone already hears).
-    static func startsMuted(_ entry: VoiceEntry) -> Bool { entry.beside == true }
+    static func startsMuted(_ entry: VoiceEntry) -> Bool { entry.beside == true && entry.inMix != true }
+
+    /// Already heard: the recording's own sound plays, and this microphone is in it.
+    static func isDoubled(_ entry: VoiceEntry, among entries: [VoiceEntry]) -> Bool {
+        entry.inMix == true && besideRecordingSound(entries)
+    }
+
+    /// The volumes a render plays, one for each entry: silent for a file whose sound is already there.
+    static func playing(_ volumes: [Float], of entries: [VoiceEntry]) -> [Float] {
+        zip(entries, volumes).map { isDoubled($0, among: entries) ? 0 : $1 }
+    }
 }
 
 // MARK: - Alignment (R4)

@@ -45,7 +45,7 @@ struct Harness: View {
     }
     var body: some View {
         StudioPageContent(
-            studioOn: $on, startWithMeeting: $start, chatOn: $chat, reactionsOn: $reactions, cameraShape: $shape,
+            studioOn: $on, startWithMeeting: $start, reactionsOn: $reactions, cameraShape: $shape,
             looks: LookGalleryRules.cards(library: library, startsHere: selected, othersInMeeting: nil),
             library: library, selectedID: selected,
             resetMessage: StudioSwitchRules.resetMessage(customCount: 3, editedCount: 0),

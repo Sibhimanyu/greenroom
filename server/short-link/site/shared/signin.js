@@ -12,6 +12,13 @@
   S.HOME = "/app/";
   S.SIGNIN = "/app/signin/";
   S.NEXT_KEY = "gr.signin.next";
+  // The same place for a different tab: kept ten minutes in localStorage, gone once used.
+  S.NOTE_KEY = "gr.signin.note";
+  S.BACK_KEY = "gr.signin.back";   // this tab has just come back from signing in
+  S.KEEP_MS = 10 * 60 * 1000;
+  S.BACK_MS = 60 * 1000;
+  S.TRIES = 6;
+  S.TRY_MS = 500;
 
   // Where to go after signing in: ONLY a path on this site (never another origin, never a scheme, never "//host"). Anything else -> /app/.
   S.safeNext = (next) => {
@@ -32,9 +39,59 @@
   };
 
   // The address a page asks for sign-in at: /app/signin/?next=<where to come back to>.
+  // What a Greenroom Rooms link says on the sign-in page (`room=1`), from where it goes next. null: the page's own words.
+  S.words = (next) => {
+    const to = String(next || "");
+    if (/^\/app\/session\/\?(.*&)?room=1(&|$)/.test(to)) return { title: "Watch the recording", lede: "Sign in with the address this was sent to, to watch it.", photo: "Watch the recording." };
+    if (/^\/join\/#(.*&)?room=1(&|$)/.test(to)) return { title: "Sign in to help in this room", lede: "Use the email address your invite was sent to.", photo: "Run the room. Keep the recording." };
+    return null;
+  };
   S.signinUrl = (next) => S.SIGNIN + "?next=" + encodeURIComponent(S.safeNext(next));
+  // What the sign-in service is told: never an invite or a share token. That part stays on this site (keep / takeNext).
+  S.outward = (next) => {
+    const safe = S.safeNext(next), at = safe.indexOf("#");
+    return at >= 0 && /[A-Za-z0-9_-]{24,}/.test(safe.slice(at)) ? safe.slice(0, at) : safe;
+  };
   // The Catalyst form's config: the provider-only form, our stylesheet, and where Catalyst sends the browser after sign-in (our landing, which forwards to ?next=).
-  S.config = (next) => ({ signin_providers_only: true, css_url: S.CSS, service_url: S.HOME + "index.html?next=" + encodeURIComponent(S.safeNext(next)) });
+  S.config = (next) => ({ signin_providers_only: true, css_url: S.CSS, service_url: S.HOME + "index.html?next=" + encodeURIComponent(S.outward(next)) });
+
+  // ---- where to go after signing in: the one owner, for every sign-in on the site
+  // The pages that are nowhere in particular: a kept address beats them, and asking to end on one forgets what was kept.
+  const nowhere = (path) => /^\/(((app|rooms)\/)?(index\.html)?)([?#]|$)/.test(path);
+  const read = (store, key) => { try { return root[store].getItem(key); } catch (_) { return null; } };
+  const write = (store, key, value) => { try { if (value === null) root[store].removeItem(key); else root[store].setItem(key, value); } catch (_) {} };
+  const note = () => {
+    try { const n = JSON.parse(read("localStorage", S.NOTE_KEY)); if (n && Date.now() - n.at < S.KEEP_MS) return String(n.to); } catch (_) {}
+    write("localStorage", S.NOTE_KEY, null);
+    return null;
+  };
+  S.keep = (next) => {
+    const safe = S.safeNext(next);
+    if (nowhere(safe)) return S.forget();
+    write("sessionStorage", S.NEXT_KEY, safe);
+    write("localStorage", S.NOTE_KEY, JSON.stringify({ to: safe, at: Date.now() }));
+  };
+  S.forget = () => { write("sessionStorage", S.NEXT_KEY, null); write("localStorage", S.NOTE_KEY, null); };
+  // Where this return is headed, from ?next= and what was kept; nothing is used up. `hash`: the address's own #part, which is the
+  // end of `next` when the sign-in service decoded the return address once.
+  S.peek = (search, hash) => {
+    const h = hash === undefined ? (root.location && root.location.hash) || "" : hash;
+    let n = null;
+    try { n = new URLSearchParams(search || "").get("next"); } catch (_) {}
+    if (n && h.length > 1 && n.indexOf("#") < 0 && !nowhere(n)) n += h;
+    const kept = read("sessionStorage", S.NEXT_KEY) || note();
+    // A shorter `next` never beats a kept address it is the start of.
+    const pick = kept && (!n || nowhere(n) || kept.startsWith(n)) ? kept : n;
+    return pick ? S.safeNext(pick) : null;
+  };
+  S.returning = () => Date.now() - Number(read("sessionStorage", S.BACK_KEY) || 0) < S.BACK_MS || !!note();
+  // Just back from signing in, the cookie may not be there on the first ask: ask a few times (about 3 s) before saying "sign in".
+  S.sure = async (ask, signedOut) => {
+    const out = signedOut || ((me) => !me.signedIn);
+    let a = await ask();
+    for (let i = 0; i < S.TRIES && out(a) && S.returning(); i++) { await new Promise((ok) => setTimeout(ok, S.TRY_MS)); a = await ask(); }
+    return a;
+  };
   // "Ada Lovelace" -> "Signed in as Ada Lovelace (ada@x.org)"; a name equal to the email's start is not repeated.
   S.signedInAs = (me) => {
     if (!me || !me.signedIn) return "";
@@ -98,7 +155,7 @@
   // Puts the Catalyst sign-in form into the element. `next` is remembered too, in case Catalyst drops the query on its way back.
   S.mount = async (elementId, next) => {
     const safe = S.safeNext(next);
-    try { sessionStorage.setItem(S.NEXT_KEY, safe); } catch (_) {}
+    S.keep(safe);
     const c = await S.loadSdk();
     const box = document.getElementById(elementId);
     if (box) { box.dataset.state = "loading"; S.tune(box); }
@@ -134,21 +191,34 @@
     const mo = new MutationObserver(() => { const f = box.querySelector("iframe"); if (f) { mo.disconnect(); watch(f); } });
     mo.observe(box, { childList: true });
   };
-  // Where the landing page should send a signed-in person: ?next=, else what mount() remembered; consumed once.
-  S.takeNext = (search) => {
-    let n = null;
-    try { n = new URLSearchParams(search || "").get("next"); } catch (_) {}
-    let kept = null;
-    try { kept = sessionStorage.getItem(S.NEXT_KEY); sessionStorage.removeItem(S.NEXT_KEY); } catch (_) {}
-    const pick = n || kept;
-    return pick ? S.safeNext(pick) : null;
+  // Where the landing page should send a signed-in person (see peek); used once.
+  S.takeNext = (search, hash) => {
+    const to = S.peek(search, hash);
+    S.forget();
+    if (to) write("sessionStorage", S.BACK_KEY, String(Date.now()));
+    return to;
   };
   // Ends the Catalyst session and comes back to `to` (a path on this site; the SDK needs a redirect argument).
+  // A token in `to` is kept here and left out of what the sign-in service is told; /join/ takes it up again.
   S.signOut = async (to) => {
-    const c = await S.loadSdk();
-    c.auth.signOut(location.origin + S.safeNext(to || S.SIGNIN));
+    const c = await S.loadSdk(), safe = S.safeNext(to || S.SIGNIN), out = S.outward(safe);
+    if (out !== safe) S.keep(safe);
+    c.auth.signOut(location.origin + out);
+  };
+
+  // The sign-in service may bring the browser back to the front page itself. Only somebody signed in with an address still
+  // kept is sent on; anybody else sees the front page.
+  S.arrive = async () => {
+    const to = root.location.pathname === "/" && S.peek(root.location.search);
+    if (!to || nowhere(to)) return;
+    const page = root.document.documentElement;
+    page.style.visibility = "hidden";
+    let first = true;
+    const me = await S.sure(async () => { const a = await S.me(); if (first && !a.signedIn) page.style.visibility = ""; first = false; return a; });
+    if (me.signedIn) root.location.replace(S.takeNext(root.location.search) || to);
+    else page.style.visibility = "";
   };
 
   if (typeof module !== "undefined" && module.exports) module.exports = S;
-  else root.GreenroomSignin = S;
+  else { root.GreenroomSignin = S; if (root.document) setTimeout(() => S.arrive(), 0); }
 })(typeof window !== "undefined" ? window : globalThis);

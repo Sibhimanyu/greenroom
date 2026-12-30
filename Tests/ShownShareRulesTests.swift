@@ -14,6 +14,14 @@ final class ShownShareRulesTests: XCTestCase {
     }
 
     // R93.2: someone else's share first, else your own, else none.
+    /// Day 29: a room paid for twelve pictures a second of your share that no window showed.
+    func testARoomMakesYourSharePictureOnlyForAViewInAWindow() {
+        XCTAssertFalse(ShownShareRules.takesFrames(running: true, roomsSurface: true, viewInAWindow: false))
+        XCTAssertTrue(ShownShareRules.takesFrames(running: true, roomsSurface: true, viewInAWindow: true))
+        XCTAssertTrue(ShownShareRules.takesFrames(running: true, roomsSurface: false, viewInAWindow: false))
+        XCTAssertFalse(ShownShareRules.takesFrames(running: false, roomsSurface: false, viewInAWindow: true))
+    }
+
     func testDecisionOrder() {
         XCTAssertEqual(ShownShareRules.decide(other: ana, ownShown: true, preferOwn: false), .other(ana))
         XCTAssertEqual(ShownShareRules.decide(other: nil, ownShown: true, preferOwn: false), .own)

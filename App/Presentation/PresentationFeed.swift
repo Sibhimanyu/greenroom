@@ -128,19 +128,40 @@ final class PresentationFeed: ObservableObject, @unchecked Sendable {
     /// Under the lock. The question and join cards are on top of WHATEVER the slot holds (owner, 2026-12-16: "those are
     /// master"): a slide of the host's, the presenter's picture, a status card, or nothing yet (then a plain backdrop).
     private func pictureWithCardsLocked() -> CIImage? {
-        guard macOn, let layer else { return slotPicture }
+        guard let overlay = cardOverlayLocked(), let layer else { return slotPicture }
+        return StageCardDrawing.compose(slotPicture ?? Self.backdrop, layerSize: layer.size, overlay: overlay)
+    }
+
+    /// Under the lock: the cards as they are now, nil when the Mac draws none.
+    private func cardOverlayLocked() -> StageCardDrawing.Overlay? {
+        guard macOn, let layer else { return nil }
         let now = Self.now()
         let overlay: StageCardDrawing.Overlay
         if timeline.isAnimating(at: now) {
             // In motion: the clock's last painted frame (until its first one, the cards as they were at rest).
-            guard let o = dynamicOverlay ?? restOverlay else { return slotPicture }
+            guard let o = dynamicOverlay ?? restOverlay else { return nil }
             overlay = o
         } else {
             overlay = StageCardDrawing.restOverlay(timeline.frame(at: now), layer: layer)
             restOverlay = overlay
         }
-        guard !overlay.images.isEmpty || overlay.scrim > 0.001 || overlay.slide != .full else { return slotPicture }
-        return StageCardDrawing.compose(slotPicture ?? Self.backdrop, layerSize: layer.size, overlay: overlay)
+        guard !overlay.images.isEmpty || overlay.scrim > 0.001 || overlay.slide != .full else { return nil }
+        return overlay
+    }
+
+    // MARK: A room of Greenroom Rooms
+
+    /// THE one gate. A room draws its cards itself, on every finished picture (`RoomOverlay`): while this is on the feed
+    /// draws no card on any picture and tells the presenter\u{2019}s page of none (`recompute`).
+    private var roomOwnsCards = false
+
+    func setRoomOwnsCards(_ on: Bool) {
+        lock.lock()
+        let changed = roomOwnsCards != on
+        roomOwnsCards = on
+        if changed { seq &+= 1 }
+        lock.unlock()
+        if changed { recompute() }
     }
 
     /// Under the lock: the one picture in the slot, without cards.
@@ -277,7 +298,8 @@ final class PresentationFeed: ObservableObject, @unchecked Sendable {
     /// the recorder redraws. Any thread.
     func recompute() {
         lock.lock()
-        let d = CardOwnerRules.decide(projectorOpen: projectorOpen, picture: pictureKind(), cardsShown: !cards.isEmpty, pageShowsSlide: pageShowsSlide)
+        var d = CardOwnerRules.decide(projectorOpen: projectorOpen, picture: pictureKind(), cardsShown: !cards.isEmpty, pageShowsSlide: pageShowsSlide)
+        if roomOwnsCards { d = .init(macDraws: false, pageDraws: false, note: nil) }
         decision = d
         let wantPage = d.pageDraws ? cards : StageCards()
         let old = sentToPage
@@ -493,7 +515,9 @@ final class PresentationFeed: ObservableObject, @unchecked Sendable {
     private var presenterCrop = StageCropRules.full
 
     /// The page found (or lost) the picture's rectangle inside the shared screen. Frames from now on are cropped to it.
+    /// Greenroom Rooms keeps the whole frame whatever a page says (one left open in a tab may still say): `edgeRemovalEnabled`.
     func setPresenterCrop(_ rect: CGRect) {
+        guard AppIdentity.edgeRemovalEnabled else { return }
         lock.lock(); presenterCrop = rect; lock.unlock()
     }
 

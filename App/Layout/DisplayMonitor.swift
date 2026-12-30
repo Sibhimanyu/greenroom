@@ -129,22 +129,27 @@ final class DisplayMonitor {
         }
     }
 
-    /// Moves now any window of ours that is on no listed screen. Windows meant
-    /// to fill a display (the full-screen participants panel, status-bar level
-    /// windows) are left to the loops that own them.
+    /// Moves now any window of ours that is on no listed screen. Which windows
+    /// those are is `RoomsWindows.toBringBack`: in Rooms, the kinds the table
+    /// brings back; else all of the app's but macOS's own and the ones that fill
+    /// a display, which the loops that own them place.
     @discardableResult
     static func rescueStrandedWindows(log: (String) -> Void) -> Int {
         let screens = NSScreen.screens.map {
             StrandedWindowRule.Screen(name: $0.localizedName, frame: $0.frame, visibleFrame: $0.visibleFrame)
         }
-        guard !screens.isEmpty else { return 0 }
         let preferred = DisplayResolver.mainDisplayScreen().map {
             StrandedWindowRule.Screen(name: $0.localizedName, frame: $0.frame, visibleFrame: $0.visibleFrame)
         }
+        return rescue(RoomsWindows.toBringBack(), screens: screens, preferred: preferred, log: log)
+    }
+
+    static func rescue(_ windows: [NSWindow], screens: [StrandedWindowRule.Screen],
+                       preferred: StrandedWindowRule.Screen?, log: (String) -> Void) -> Int {
+        guard !screens.isEmpty else { return 0 }
         var moved = 0
-        for window in NSApp.windows where window.isVisible && !window.isMiniaturized {
+        for window in windows where window.isVisible && !window.isMiniaturized {
             if window.styleMask.contains(.fullScreen) { continue }
-            if window.level.rawValue >= NSWindow.Level.statusBar.rawValue { continue }
             guard let target = StrandedWindowRule.rescuedFrame(for: window.frame, screens: screens, preferred: preferred) else { continue }
             let before = window.frame
             window.setFrame(target, display: true)

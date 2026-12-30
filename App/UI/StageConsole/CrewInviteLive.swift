@@ -135,7 +135,7 @@ final class CrewPlanningState: ObservableObject {
         alert.messageText = question
         alert.addButton(withTitle: CrewInviteRules.earlyStartTitle)
         alert.addButton(withTitle: CrewInviteRules.cancelTitle)
-        return alert.runModal() == .alertFirstButtonReturn
+        return alert.runRoomsModal() == .alertFirstButtonReturn
     }
 
     func chose(_ plan: CrewPlan?) {
@@ -151,6 +151,8 @@ final class CrewPlanningState: ObservableObject {
     /// A Start the person pressed on a session itself (Home's card, the menu bar, the notification): its mode, the session named, started.
     /// Like Home's own Start, it goes to Home to be fixed when Start is refused.
     func startPlan(_ id: String, coordinator: CoordinatorController) {
+        // Before the mode is changed: entering Stage here would start its services behind the rooms window.
+        if coordinator.sendStartToRooms() { return }
         guard let plan = CrewInviteClient.shared.plan(id), CrewUpcomingRules.canStart(plan, me: CrewInviteClient.shared.me) else { return }
         guard !coordinator.stageSessionUp, confirmEarly(plan.plannedAt) else { return }
         if plan.mode == CrewInviteRules.modeMeeting {

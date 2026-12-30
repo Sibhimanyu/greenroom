@@ -107,8 +107,8 @@ final class EditorTakeCompose: ObservableObject {
             sceneIndex = LayerSceneIndex(events: source.document.events)
             if source.plan.meeting {
                 presence = MeetingPresence(events: source.document.events)
-                names = SceneBoxWords.names(people: source.plan.people, presence: presence)
             }
+            names = SceneBoxWords.names(people: source.plan.people, presence: presence, timeline: source.timeline)
             videoStart = loaded.videoStart
             // On whenever the take can be composed; `load` builds the preview item right after.
             let previous = onChange
@@ -199,7 +199,7 @@ extension EditorViewModel {
     func setComposeLook(_ look: String?) {
         var next = takeCompose.arrangement
         next.look = look
-        next.lookImage = look == "Image" ? (next.lookImage ?? CameraBackgroundPreset.allCases.first?.rawValue) : nil
+        next.lookImage = look == "Image" ? (next.lookImage ?? CameraBackgroundPreset.offered.first?.rawValue) : nil
         guard next != takeCompose.arrangement else { return }
         pushUndo()
         takeCompose.setArrangement(next)

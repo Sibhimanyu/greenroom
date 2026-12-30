@@ -23,7 +23,13 @@ import CoreGraphics
 final class ScreenAnnotationModel: ObservableObject {
     enum Tool: String, CaseIterable, Identifiable {
         case pointer, pen, highlighter, arrow, eraser
+        /// Rooms only: a glowing dot that leaves nothing. Not in `allCases`, which is the everyday toolbar's list.
+        case laser
         var id: String { rawValue }
+
+        static let allCases: [Tool] = [.pointer, .pen, .highlighter, .arrow, .eraser]
+        /// The drawing tools of a room's bar, in order. Pressing the chosen one again is `.pointer` (paused).
+        static let room: [Tool] = [.pen, .highlighter, .arrow, .laser, .eraser]
 
         var title: String {
             switch self {
@@ -32,6 +38,7 @@ final class ScreenAnnotationModel: ObservableObject {
             case .highlighter: "Highlighter"
             case .arrow: "Arrow"
             case .eraser: "Eraser"
+            case .laser: "Laser"
             }
         }
 
@@ -42,6 +49,7 @@ final class ScreenAnnotationModel: ObservableObject {
             case .highlighter: "highlighter"
             case .arrow: "arrow.up.right"
             case .eraser: "eraser"
+            case .laser: "wand.and.rays"
             }
         }
 
@@ -52,6 +60,7 @@ final class ScreenAnnotationModel: ObservableObject {
             case .highlighter: "H"
             case .arrow: "A"
             case .eraser: "E"
+            case .laser: "L"
             }
         }
     }
@@ -91,6 +100,8 @@ final class ScreenAnnotationModel: ObservableObject {
     /// the canvas care, and they are told through `onMarksChanged`).
     var inProgress: Mark? { didSet { onMarksChanged?() } }
     var onMarksChanged: (() -> Void)?
+    /// The laser's dot and fading trail: in the pictures, never a mark, so no undo and nothing to clear.
+    var laser = LaserTrail() { didSet { onMarksChanged?() } }
 
     var canUndo: Bool { !marks.isEmpty }
 
@@ -110,6 +121,19 @@ final class ScreenAnnotationModel: ObservableObject {
     func translateAll(by delta: CGSize) {
         guard !marks.isEmpty, delta != .zero else { return }
         marks = marks.map { $0.moved(by: delta) }
+    }
+
+    /// The shared window moved or changed size: every mark keeps its place in it.
+    func remap(from: CGRect, to: CGRect) {
+        guard !marks.isEmpty, from != to, from.width > 0, from.height > 0 else { return }
+        marks = marks.map { mark in
+            var copy = mark
+            copy.points = mark.points.map {
+                CGPoint(x: to.minX + ($0.x - from.minX) / from.width * to.width,
+                        y: to.minY + ($0.y - from.minY) / from.height * to.height)
+            }
+            return copy
+        }
     }
 
     /// Rubs out what's within `radius` of the point: pen and highlighter
@@ -146,6 +170,7 @@ final class ScreenAnnotationModel: ObservableObject {
     func reset() {
         marks.removeAll()
         inProgress = nil
+        laser = LaserTrail()
         tool = .arrow
     }
 }
@@ -245,7 +270,7 @@ extension ScreenAnnotationModel.Mark {
 enum AnnotationPainter {
     static func draw(_ mark: ScreenAnnotationModel.Mark) {
         switch mark.tool {
-        case .pointer, .eraser:
+        case .pointer, .eraser, .laser:
             return
         case .pen, .highlighter:
             guard !mark.points.isEmpty else { return }
@@ -300,6 +325,70 @@ enum AnnotationPainter {
     }
 }
 
+// MARK: - The laser
+
+/// Where the laser points and where it has just been. Times are the caller's clock, in seconds.
+struct LaserTrail: Equatable {
+    struct Step: Equatable { var point: CGPoint; var time: TimeInterval }
+    /// How long a stretch of the trail takes to fade out.
+    static let life: TimeInterval = 0.6
+
+    /// The dot. It stays while the pointer is on the picture.
+    private(set) var head: CGPoint?
+    private(set) var steps: [Step] = []
+
+    var isEmpty: Bool { head == nil && steps.isEmpty }
+    /// Something is still fading, so the pictures have to be drawn again.
+    var isFading: Bool { !steps.isEmpty }
+
+    mutating func point(at point: CGPoint, time: TimeInterval) {
+        head = point
+        steps.append(Step(point: point, time: time))
+        prune(time: time)
+    }
+
+    /// The pointer left: the dot goes, the trail fades out.
+    mutating func lift() { head = nil }
+
+    mutating func prune(time: TimeInterval) {
+        steps.removeAll { time - $0.time >= Self.life }
+    }
+
+    /// 1 just drawn, 0 gone.
+    static func strength(of step: Step, at time: TimeInterval) -> CGFloat {
+        CGFloat(max(0, min(1, 1 - (time - step.time) / life)))
+    }
+}
+
+extension AnnotationPainter {
+    static func draw(_ laser: LaserTrail, color: NSColor, at time: TimeInterval) {
+        guard !laser.isEmpty else { return }
+        for (from, to) in zip(laser.steps, laser.steps.dropFirst()) {
+            let strength = LaserTrail.strength(of: to, at: time)
+            guard strength > 0 else { continue }
+            let path = NSBezierPath()
+            path.lineCapStyle = .round
+            path.lineWidth = 3 + 7 * strength
+            path.move(to: from.point)
+            path.line(to: to.point)
+            color.withAlphaComponent(0.7 * strength).setStroke()
+            path.stroke()
+        }
+        guard let head = laser.head else { return }
+        func dot(_ radius: CGFloat) -> NSBezierPath {
+            NSBezierPath(ovalIn: CGRect(x: head.x - radius, y: head.y - radius, width: radius * 2, height: radius * 2))
+        }
+        color.withAlphaComponent(0.22).setFill()
+        dot(16).fill()
+        color.withAlphaComponent(0.45).setFill()
+        dot(11).fill()
+        color.setFill()
+        dot(7).fill()
+        NSColor.white.withAlphaComponent(0.9).setFill()
+        dot(2.5).fill()
+    }
+}
+
 // MARK: - The Stage's copy of the marks
 
 /// The marks as a picture the same shape as the screen they were drawn on.
@@ -326,15 +415,36 @@ enum AnnotationMarksRenderer {
     /// Nil when there is nothing in the frame to draw. `clip` (global points)
     /// cuts the marks to a window's bounds.
     @MainActor
-    static func image(of marks: [ScreenAnnotationModel.Mark], over frame: CGRect, clip: CGRect? = nil) -> StageMarksOverlay? {
+    static func image(of marks: [ScreenAnnotationModel.Mark], over frame: CGRect, clip: CGRect? = nil,
+                      laser: LaserTrail = LaserTrail(), laserColor: NSColor = .red, time: TimeInterval = 0) -> StageMarksOverlay? {
         guard frame.width >= 2, frame.height >= 2 else { return nil }
         let visible = marks.filter { $0.bounds.intersects(frame) }
-        guard !visible.isEmpty else { return nil }
-        let s = scale(for: frame)
+        guard !visible.isEmpty || !laser.isEmpty else { return nil }
+        guard let image = render(visible, over: frame, scale: scale(for: frame), clip: clip, paper: nil,
+                                 laser: laser, laserColor: laserColor, time: time) else { return nil }
+        return StageMarksOverlay(image: image, frame: frame)
+    }
+
+    /// A room's whiteboard as the picture's screen: a white sheet covering `frame` with what is drawn on it.
+    @MainActor
+    static func page(of marks: [ScreenAnnotationModel.Mark] = [], over frame: CGRect = CGRect(origin: .zero, size: targetSize),
+                     laser: LaserTrail = LaserTrail(), laserColor: NSColor = .red, time: TimeInterval = 0) -> CGImage? {
+        guard frame.width >= 2, frame.height >= 2 else { return nil }
+        return render(marks, over: frame, scale: targetSize.width / frame.width, clip: nil, paper: .white,
+                      laser: laser, laserColor: laserColor, time: time)
+    }
+
+    @MainActor
+    private static func render(_ marks: [ScreenAnnotationModel.Mark], over frame: CGRect, scale s: CGFloat, clip: CGRect?,
+                               paper: NSColor?, laser: LaserTrail, laserColor: NSColor, time: TimeInterval) -> CGImage? {
         let width = max(2, Int((frame.width * s).rounded())), height = max(2, Int((frame.height * s).rounded()))
         guard let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
                                       space: CGColorSpace(name: CGColorSpace.sRGB)!,
                                       bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        if let paper {
+            context.setFillColor(paper.cgColor)
+            context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        }
         // Top-down, in points, origin at the frame's corner.
         context.translateBy(x: 0, y: CGFloat(height))
         context.scaleBy(x: s, y: -s)
@@ -343,10 +453,10 @@ enum AnnotationMarksRenderer {
         let graphics = NSGraphicsContext(cgContext: context, flipped: true)
         NSGraphicsContext.saveGraphicsState()
         NSGraphicsContext.current = graphics
-        for mark in visible { AnnotationPainter.draw(mark) }
+        for mark in marks { AnnotationPainter.draw(mark) }
+        AnnotationPainter.draw(laser, color: laserColor, at: time)
         NSGraphicsContext.restoreGraphicsState()
-        guard let image = context.makeImage() else { return nil }
-        return StageMarksOverlay(image: image, frame: frame)
+        return context.makeImage()
     }
 }
 

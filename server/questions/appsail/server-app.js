@@ -9,6 +9,8 @@
 //   /api/account/...   who is signed in (me), the Mac's device link and the devices list (auth.js); the crew's POST /api/cohost/<code>/signin binds a crew session to that user
 //   /api/library/...   saved sessions: mine and shared with me (library.js); packages (a full session in the owner's WorkDrive, packages.js)
 //   /api/library/sessions/schedule, /<id>/cancel, /<id>/invites..., /api/invites/<id>/join, /api/invite/...   scheduled sessions and crew invites on the one session row (sessions.js; docs/specs/one-session.md)
+//   /api/rooms/cards, /share, /shared/<token>   a room's settings on the web and its share link (rooms-cards.js)
+//   /api/rooms/names, /api/go    a room's own link, and where it leads (rooms-names.js)
 //   /api/schedule/upcoming       One Upcoming: scheduled sessions + own Zoom meetings (upcoming.js)
 //   /api/account/connections/... Connections: WorkDrive's state and the encrypted own-app credentials (connections.js)
 //   /api/workdrive/... connect WorkDrive once per account (the server-side Zoho client), short-lived tokens for the Mac (workdrive.js)
@@ -23,6 +25,9 @@ const { makeBus } = require('./bus');
 const { makeViewCache } = require('./viewcache');
 const { makeLimits, clientIp } = require('./limits');
 const { makeStage } = require('./stage');
+const { findTeamSession } = require('./team');
+const { makeGuests } = require('./guests');
+const { makeAnyLink } = require('./any-link');
 const { serveStatic } = require('./static');
 const { readBody, readRaw } = require('./body');
 const { makeCohost, limitsFor: cohostLimits } = require('./cohost');
@@ -45,7 +50,13 @@ const { makePackages } = require('./packages');
 const { makeGrants } = require('./grants');
 const { makeYouTube } = require('./youtube');
 const { makePublisher } = require('./youtube-publish');
-const { makeSessions } = require('./sessions');
+const { makeSessions, originOf } = require('./sessions');
+const { makeGuestMail } = require('./guest-mail');
+const { makeRoomsWeb } = require('./rooms-web');
+const { makeRoomsHere, OFF: ROOMS_OFF } = require('./rooms-here');
+const { makeRoomsHelpers } = require('./rooms-helpers');
+const { makeRoomsCards } = require('./rooms-cards');
+const { makeRoomsNames } = require('./rooms-names');
 const { makeSessionAccess } = require('./session-access');
 const { makeLifecycle } = require('./lifecycle');
 const { makeUpcoming } = require('./upcoming');
@@ -66,7 +77,7 @@ function json(res, asked, said, headers = {}) {
   res.end(JSON.stringify(body));
 }
 
-function makeApp({ storeFor, liveCache: liveCacheIn = null, files: filesIn = null, libFor: libForIn = null, auth: authIn = null, clock = Date.now, env = process.env, fetch: fetchIn = undefined, instanceId: instanceIdIn = null, rss = undefined, drainOptions = {} } = {}) {
+function makeApp({ storeFor, liveCache: liveCacheIn = null, files: filesIn = null, libFor: libForIn = null, auth: authIn = null, clock = Date.now, env = process.env, fetch: fetchIn = undefined, instanceId: instanceIdIn = null, rss = undefined, drainOptions = {}, roomsOptions = {} } = {}) {
   const instanceId = instanceIdIn || require('./instance').instanceId;
   const timers = [];   // every interval and delayed start of this app, so stop() can end them
   const setIv = (fn, ms) => { const t = setInterval(fn, ms); timers.push(t); return t; };
@@ -85,7 +96,8 @@ function makeApp({ storeFor, liveCache: liveCacheIn = null, files: filesIn = nul
   // A change event carries the view version, and (once set) the session's reactions and name, so an ask page applies them at once.
   // It also carries the session's live values (the question on screen, the join card, the take clock), so a page that connects starts right.
   // null while the room state is unknown (live-truth LS8): the ask page keeps what it showed.
-  const roomFor = (code, blocked) => { const r = cohost.roomPublicFor(code); return r || blocked ? { ...r, ...(blocked ? { hostUpdateRequired: true } : {}) } : null; };
+  // (A Rooms room with no co-host room: the stage side knows whether its Mac is there.)
+  const roomFor = (code, blocked) => { const r = cohost.roomPublicFor(code); const away = stage.hostAway(code); return r || blocked || away ? { ...r, ...(away ? { host: 'lost' } : {}), ...(blocked ? { hostUpdateRequired: true } : {}) } : null; };
   const bus = makeBus({ payload: (code) => ({ v: cache.version(code), ...reactions.live(code), live: cohost.liveFor(code), room: roomFor(code, hostVersions.cached(code)) }) });
   const limits = makeLimits();
   const streamsOpen = makeRegistry();   // every SSE response of this app (drain.js ends them; each is guarded against a slow reader)
@@ -116,7 +128,19 @@ function makeApp({ storeFor, liveCache: liveCacheIn = null, files: filesIn = nul
     })
     : makeLocalFanout();
   // The Stage (stage.js): shared between instances through the same cache and fan-out when there is more than one (Phase 6). cohost is made below; the arrows run later.
-  const stage = makeStage({ setInterval: setIv, roomState: (code) => cohost.roomStateFor(code), onHostCall: (code, now) => cohost.hostCall(code, now), fanout, liveCache, clock, instanceId });
+  // A room's one link (guests.js): its own desk, so nothing of the Stage changes.
+  const guests = makeGuests({ clock });
+  const stage = makeStage({ setInterval: setIv, roomState: (code) => cohost.roomStateFor(code), onHostCall: (code, now) => cohost.hostCall(code, now), onRemoved: async ({ key, userId }) => {
+    const who = await liveCache.get('pi:' + key + ':' + userId);
+    if (who && lastReq) await library.teamFor(libFor(lastReq)).presenter(key, who.email, true);
+  }, onHostPhase: ({ audienceCode }) => { if (audienceCode) { bus.push(audienceCode, 'room', roomFor(audienceCode, false)); notifyAll(audienceCode); } },
+  // A room with no helpers whose Mac was gone ten minutes (stage.js): the co-host room, if any, goes first, then the same end.
+  onHostGone: async ({ code, key, at }) => {
+    const session = await findTeamSession(storeFor(lastReq), code);
+    await cohost.ensureKey(key, storeFor(lastReq));
+    cohost.closeRoom(code, clock(), 'closed');
+    if (session) await roomEnded({ audienceCode: session.code, at, key, code });
+  }, fanout, liveCache, clock, instanceId });
   // What another instance did (a poke from the poll fanout): the audience's view copy is dropped and its pages told; a host version is read again.
   fanout.subscribe((key, msg, meta) => {
     if (!meta || !meta.remote || !msg || msg.type !== 'poke') return;
@@ -126,17 +150,29 @@ function makeApp({ storeFor, liveCache: liveCacheIn = null, files: filesIn = nul
   // A change the audience can see (core.js changed(), crew calls, the end of a session): tell the other instances.
   const qHint = (code, part = 'q', v) => fanout.publish(code, { type: 'hint', part, ...(Number.isFinite(v) ? { v } : {}) });
   const notifyAll = (code) => { bus.notify(code); qHint(code, 'q', cache.version(code)); };
-  const cohost = makeCohost({ setInterval: setIv, clock, instanceId, changes, liveCache, files: liveFiles, requireSignIn: true, liveTruth: true, crewSettleMs: 150, fanout, onRemoved: (o) => sessions.onRemoved({ ...o, lib: libFor(lastReq), req: lastReq }), onCrewJoined: (x) => sessions.crewJoined({ ...x, key: x.sessionKey, lib: libFor(lastReq) }), onLive: (code, key, value, at) => bus.push(code, 'live', { key, value, at }),
+  const cohost = makeCohost({ setInterval: setIv, clock, instanceId, changes, liveCache, files: liveFiles, requireSignIn: true, liveTruth: true, crewSettleMs: 150, fanout, beforeRemove: async (o) => { await roomsHelpers.removing(o); try { await library.teamFor(libFor(lastReq)).struck(o.key, o.user && o.user.email); } catch (e) { console.error('crew not struck', e && e.message ? e.message : String(e)); } }, doorOpen: (d) => roomsHelpers.doorOpen(d), doorQuiet: (d) => roomsHelpers.doorQuiet(d), doorOff: (d) => roomsHelpers.doorOff(d), onLeft: (o) => roomsHelpers.left(o), onAway: (o) => roomsHelpers.seatAway(o), onRole: (o) => roomsHelpers.seatRole(o), onRemoved: (o) => sessions.onRemoved({ ...o, lib: libFor(lastReq), req: lastReq }), onCrewJoined: (x) => sessions.crewJoined({ ...x, key: x.sessionKey, lib: libFor(lastReq) }), onLive: (code, key, value, at) => bus.push(code, 'live', { key, value, at }),
     onRoomState: (code, st) => stage.pushRoom(code, st), onRoom: (code, st) => { bus.push(code, 'room', st); bus.notify(code); },
-    // The host went silent for 10 minutes: the library row ends at its last call (flagged), both codes die, the audience page says so.
-    onEnded: async ({ audienceCode, at, key, code }) => {
-      stage.closeRoom(code, Date.now(), 'closed');
-      const store = storeFor(lastReq);
-      try { await store.closeSession(audienceCode); await store.endSession(audienceCode, Date.now()); } catch (e) { console.error('session not closed', e && e.message ? e.message : String(e)); }
-      cache.drop(audienceCode); notifyAll(audienceCode);
-      await library.endedByServer({ key, at, lib: libFor(lastReq) });
-    } });
+    onEnded: (o) => roomEnded(o) });
+  // The host went silent for 10 minutes: the library row ends at its last call (flagged), both codes die, the audience page says so.
+  async function roomEnded({ audienceCode, at, key, code }) {
+    stage.closeRoom(code, Date.now(), 'closed');
+    const store = storeFor(lastReq);
+    try { await store.closeSession(audienceCode); await store.endSession(audienceCode, Date.now()); } catch (e) { console.error('session not closed', e && e.message ? e.message : String(e)); }
+    // A room's questions that nothing recorded go with it (core.js, `anytime`).
+    try { const s = store.deleteUnkept && await store.getSession(audienceCode); if (s && s.anytime) await store.deleteUnkept(audienceCode); } catch (e) { console.error('unkept questions not deleted', e && e.message ? e.message : String(e)); }
+    cache.drop(audienceCode); notifyAll(audienceCode);
+    await library.endedByServer({ key, at, lib: libFor(lastReq) });
+  }
   if (fanout.start) fanout.start();   // a timer made through setIv, so stop() ends it
+  // A room whose Mac never closed it (quit, asleep, offline) ends by expiring, with nothing to say so: every 10 minutes, what such a room
+  // did not keep is deleted. Two days back covers a restart; the nightly job takes anything older.
+  setIv(async () => {
+    try {
+      const store = lastReq && storeFor(lastReq);
+      if (!store || !store.listEndedAnytime) return;
+      for (const code of await store.listEndedAnytime(Date.now() - 48 * 3600 * 1000, Date.now())) await store.deleteUnkept(code);
+    } catch (e) { console.error('unkept questions not swept', e && e.message ? e.message : String(e)); }
+  }, 10 * 60 * 1000);
   // grants.js and workdrive.js refer to each other (a connect applies waiting grants; a grant needs the owner's token): lazy arrows tie the knot.
   const workdrive = makeWorkDrive({ auth, libFor, onConnected: (a) => grants.onUserConnected(a), env, cache: liveCache });
   const directory = makeDirectory({ auth, libFor, workdrive: { tokenFor: (u, r) => workdrive.tokenFor(u, r) } });
@@ -148,15 +184,47 @@ function makeApp({ storeFor, liveCache: liveCacheIn = null, files: filesIn = nul
     takesFor: async (req, row) => SR.takeTable((await loadSectionData({ store: storeFor(req), row, lib: libFor(req), now: clock() })).recEvents).map((t) => ({ no: t.no, lengthMs: t.lengthMs })),
   });
   const youtube = makeYouTube({ auth, libFor, env, clock, cache: liveCache, ...(fetchIn ? { fetch: fetchIn } : {}) });
+  // "Anyone with the link" (any-link.js): its own routes, off unless ANYONE_LINK=1.
+  const anyLink = makeAnyLink({ libFor, auth, packages, env, clock, ...(fetchIn ? { fetch: fetchIn } : {}) });
   const publisher = makePublisher({ libFor, packages, youtube });
   const zohoMail = makeZohoMail({ tokenFor: (u, r) => workdrive.tokenFor(u, r) });
   const lifecycle = makeLifecycle({ clock, roomLive: (k) => cohost.liveOf(k), primeLive: (ks) => cohost.primeLive(ks) });   // one answer to "is it live?" for the library, the sessions and Upcoming (one-truth rule 1)
-  const sessions = makeSessions({ clock, lifecycle, accessFor: (lib, req) => makeSessionAccess({ lib, onChange: req ? grants.changed(req) : null }), mailFrom: () => env.MAIL_FROM || '', hostUpdateRequired: (store, key) => hostVersions.blockedKey(store, key), auth, libFor, inviterMail: ({ req, me, to, subject, html }) => zohoMail.sendAs({ userId: me.userId, email: me.email, req, to, subject, html }), joinInvited: async (o) => { await cohost.ensureKey(o.key, lastReq ? storeFor(lastReq) : null); return cohost.joinInvited(o); }, crewFor: (...c) => cohost.crewOf(...c), crewForShared: (...c) => cohost.crewOfShared(...c), codeOfKey: (k) => cohost.codeOfKey(k), onInvitesChanged: (k) => cohost.invitesChanged(k), joinPresenter: (o) => stage.admitInvited(o), presenterCodeOfKey: (k) => stage.codeOfKey(k) });
+  const sessions = makeSessions({ clock, lifecycle, accessFor: (lib, req) => makeSessionAccess({ lib, onChange: req ? grants.changed(req) : null, saysRoom: (k) => cohost.saysRoom(k) }), mailFrom: () => env.MAIL_FROM || '', hostUpdateRequired: (store, key) => hostVersions.blockedKey(store, key), auth, libFor, inviterMail: ({ req, me, to, subject, html }) => zohoMail.sendAs({ userId: me.userId, email: me.email, req, to, subject, html }), joinInvited: async (o) => { await cohost.ensureKey(o.key, lastReq ? storeFor(lastReq) : null); return cohost.joinInvited(o); }, crewFor: (...c) => cohost.crewOf(...c), crewForShared: (...c) => cohost.crewOfShared(...c), codeOfKey: (k) => cohost.codeOfKey(k), saysRoom: (k) => cohost.saysRoom(k), onInvitesChanged: (k) => cohost.invitesChanged(k), onLetBack: (key, user) => cohost.unbar(key, user), joinPresenter: async (o) => {
+    const r = await stage.admitInvited(o);
+    // Who sits in which account's slot, so that the host taking them off the stage can be remembered against their invite.
+    if (r.ok && o.user.email) {
+      try {
+        await liveCache.put('pi:' + o.key + ':' + o.user.userId, { email: o.user.email }, { ttlHours: 12 });
+        if (lastReq) await library.teamFor(libFor(lastReq)).presenter(o.key, o.user.email, false);
+      } catch (e) { console.error('presenter not remembered', e && e.message ? e.message : String(e)); }
+    }
+    return r;
+  }, presenterCodeOfKey: (k) => stage.codeOfKey(k) });
+  const guestMail = makeGuestMail({ clock, auth, deliver: (o) => sessions.deliver(o), origin: originOf, publicOrigin: () => env.PUBLIC_ORIGIN || '' });
   const migration = makeMigration({ libFor, env, clock });   // one-session S32: the one-time move from CrewPlan
   const schemaCheck = makeSchemaCheck({ storeFor, env });
   const upcoming = makeUpcoming({ auth, libFor, sessions, env, clock, ...(fetchIn ? { fetchFn: fetchIn } : {}) });
-  const library = makeLibrary({ clock, lifecycle, storeFor, onLifecycle: (r) => { if (r.session_key) { changes.forKey(r.session_key, 'sessions'); changes.forKey(r.session_key, 'plans'); } }, mailFrom: () => env.MAIL_FROM || '', hostUpdateRequired: (store, key) => hostVersions.blockedKey(store, key), deliver: (o) => sessions.deliver(o), ledger: cohost.ledger, auth, libFor, packages, publisher, grants, onStarted: (o) => sessions.started(o), appendSection: (a) => cohost.appendSectionEvent(a), onSections: (row) => changes.forRow(row), roomLive: (k) => cohost.liveOf(k), roomLiveShared: (k) => cohost.liveOfShared(k), crewFor: (...codes) => cohost.crewOfShared(...codes), canConsole: (o) => sessions.canConsole(o), crewConsole: (o) => sessions.crewConsole(o), ownerConsole: async (o) => { await cohost.ensureKey(o.key, lastReq ? storeFor(lastReq) : null); return cohost.ownerJoin(o); } });
-  reactions.attach({ takeFor: cohost.takeFor, gate: cohost.gateFor, crew: cohost.reactionsEvent, mac: cohost.reactionsNudge });
+  const library = makeLibrary({ codeOfKey: (k) => cohost.codeOfKey(k), saysRoom: (k) => cohost.saysRoom(k), clock, lifecycle, storeFor, onGone: (lib, row) => (env.ANYONE_LINK === '1' ? anyLink.forget(lib, row.id) : null), onLifecycle: (r) => { if (r.session_key) { changes.forKey(r.session_key, 'sessions'); changes.forKey(r.session_key, 'plans'); } }, mailFrom: () => env.MAIL_FROM || '', hostUpdateRequired: (store, key) => hostVersions.blockedKey(store, key), deliver: (o) => sessions.deliver(o), ledger: cohost.ledger, auth, libFor, packages, publisher, grants, onStarted: (o) => sessions.started(o), appendSection: (a) => cohost.appendSectionEvent(a), onSections: (row) => changes.forRow(row), roomLive: (k) => cohost.liveOf(k), roomLiveShared: (k) => cohost.liveOfShared(k), crewFor: (...codes) => cohost.crewOfShared(...codes), canConsole: (o) => sessions.canConsole(o), crewConsole: (o) => sessions.crewConsole(o), ownerConsole: async (o) => { await cohost.ensureKey(o.key, lastReq ? storeFor(lastReq) : null); return cohost.ownerJoin(o); } });
+  const roomsHere = makeRoomsHere({
+    auth, libFor, liveCache, limits, clock, ...roomsOptions,
+    onClosed: async ({ req, session }) => {   // the room is over (day-27-team-suggestions)
+      const lib = libFor(req);
+      const [row] = await lib.select('LibSession', { id: String(session) });
+      if (row) await library.teamFor(lib, grants.changed(req)).endRoom(row);
+    },
+    onSwitchedOff: async ({ req, session }) => {
+      const [row] = await libFor(req).select('LibSession', { id: String(session) });
+      if (row && row.session_key) await cohost.ownerControlOff(row.session_key, storeFor(req));
+    },
+  });
+  const roomsHelpers = makeRoomsHelpers({ auth, libFor, storeFor, liveCache, roomsHere, cohost, env, clock, ...roomsOptions });
+  const roomsCards = makeRoomsCards({ auth, libFor, liveCache, env, clock });
+  const roomsNames = makeRoomsNames({ auth, libFor, liveCache, roomsHere, env, clock });
+  const roomsWeb = makeRoomsWeb({ auth, libFor, library, sessions, cohost, roomsHere, clock });
+  reactions.attach({ takeFor: cohost.takeFor, gate: cohost.gateFor,
+    // A room's tap on any instance: the room here (so the Mac is told) and its ledger read, to know whether a take has it.
+    anytimeGate: async ({ session, store }) => { await cohost.warm(session.code, store); return cohost.questionGate({ session, store }); }, crew: cohost.reactionsEvent, mac: cohost.reactionsNudge, tapped: cohost.reactionsTapped });
+  cohost.tapsFrom(reactions.tapsSince);
   // Allow-Origin * is deliberate: the Mac app calls from no origin at all, and a page on one AppSail app asking the other
   // calls this API cross-origin. Do NOT also turn on Catalyst "Authorized Domains" for this app: the gateway would add its own
   // Access-Control-Allow-Origin and browsers refuse a response that carries the header twice (catalyst-appsail reference,
@@ -203,6 +271,13 @@ function makeApp({ storeFor, liveCache: liveCacheIn = null, files: filesIn = nul
   // The scheduled purge (docs/specs/session-ledger.md L17): the nightly cleanup Job calls this with the shared secret, so sessions trashed over 30 days ago
   // go even when nobody opens the site. Off (404) until PURGE_SECRET is set. The request itself carries the admin context the Data Store and the owners'
   // WorkDrive tokens need, which is why a timer inside AppSail (no request, no SDK context) would not do.
+  // The rooms tables' own leftovers, only where the feature is on. A trouble here is not the everyday job's.
+  async function cleanRooms(req) {
+    const tidy = async (on, what, run) => { if (on) { try { await run(); } catch (e) { console.error(what, e && e.message ? e.message : String(e)); } } };
+    await tidy(env.GUEST_ROOMS === '1', 'guest rooms not cleaned', () => guests.purge(storeFor(req), clock()));
+    await tidy(env.ANYONE_LINK === '1', 'watch links not cleaned', () => anyLink.purge(libFor(req)));
+  }
+
   async function scheduledPurge(req, res) {
     const want = env.PURGE_SECRET || '';
     if (!want) return json(res, 404, { error: 'not found' });
@@ -214,6 +289,7 @@ function makeApp({ storeFor, liveCache: liveCacheIn = null, files: filesIn = nul
     try {
       const r = await library.sweepNow(req, storeFor(req));
       const gone = await library.sweepGone(req, clock(), { force: true });   // the same job also ends open room rows whose room is gone (D1), so no new console step
+      await cleanRooms(req);
       return json(res, 200, { ok: true, ...r, gone });
     }
     catch (e) { console.error('scheduled purge error', e && e.message ? e.message : String(e)); return json(res, 500, { error: 'internal error' }); }
@@ -251,6 +327,7 @@ function makeApp({ storeFor, liveCache: liveCacheIn = null, files: filesIn = nul
     }
     if (url.pathname === '/api/mac-version' && req.method === 'GET') return json(res, 200, { ok: true });
     lastReq = req;
+    if (url.pathname.startsWith('/api/anylink/')) return anyLink.route(req, res, url, { readBody, ip: clientIp(req) });
     const bg = { headers: req.headers };   // the background sweeps ride on this request: their store trouble is not its answer
     publisher.sweep(bg).catch(() => {});   // adopt an upload whose instance went away (throttled)
     library.sweep(bg, storeFor(bg)).catch(() => {});   // trashed more than 30 days ago: purged (throttled to an hour, L17)
@@ -272,6 +349,67 @@ function makeApp({ storeFor, liveCache: liveCacheIn = null, files: filesIn = nul
     if (url.pathname === '/api/schedule/upcoming') {
       try { const r = await upcoming.handle({ method: req.method, path: url.pathname, req }); return json(res, r.status, r.body); }
       catch (e) { console.error('api error', e && e.message ? e.message : String(e)); return json(res, 500, { error: 'internal error' }); }
+    }
+    // A host emails a guest the room's link (guest-mail.js). Same-origin pages and the Mac, so no CORS headers.
+    if (url.pathname === '/api/rooms/guest-mail') {
+      const body = req.method === 'POST' ? await readBody(req, 4000) : {};
+      if (body === null) return json(res, 400, { error: 'bad request' });
+      try { const r = T.answer(req, await guestMail.handle({ method: req.method, req, body })); return json(res, r.status, r.body); }
+      catch (_) { console.error('guest mail error'); return json(res, 500, { error: 'internal error' }); }
+    }
+    // A room whose Mac switched Control from the web off says so to its owner, also once the Mac has ended the session made for it.
+    const roomConsole = /^\/api\/library\/sessions\/([^/]+)\/console$/.exec(url.pathname);
+    if (roomConsole && req.method === 'POST') {
+      try { const me = await auth.userFor(req); if (me && await roomsHere.switchedOff(me.userId, roomConsole[1])) return json(res, 403, { error: ROOMS_OFF }); }
+      catch (e) { console.error('rooms web error', e && e.message ? e.message : String(e)); }
+    }
+    // The rooms web app's list of open rooms (rooms-web.js, /rooms/). Same-origin only, so no CORS headers.
+    if (url.pathname === '/api/rooms/open') {
+      try { const r = await roomsWeb.handle({ method: req.method, req, query: Object.fromEntries(url.searchParams), store: storeFor(req) }); return json(res, r.status, r.body); }
+      catch (e) { console.error('rooms web error', e && e.message ? e.message : String(e)); return json(res, 500, { error: 'internal error' }); }
+    }
+    // A room open on a Mac, and Control this room (rooms-here.js). The Mac and same-origin pages, so no CORS headers.
+    const roomControl = /^\/api\/rooms\/([^/]+)\/control$/.exec(url.pathname);
+    if (url.pathname === '/api/rooms/here' || roomControl) {
+      if (req.method !== 'POST') return json(res, 405, { error: 'method not allowed' });
+      const body = await readBody(req, 2000);
+      if (body === null) return json(res, 400, { error: 'bad request' });
+      try {
+        const gone = new Promise((ok) => res.on('close', ok));
+        const r = roomControl ? await roomsHere.control({ req, room: roomControl[1], body }) : await roomsHere.here({ req, body, gone });
+        if (!roomControl && body.closed === true && r.status === 200) await roomsHelpers.closed({ req, room: body.room, off: body.off === true });   // door seats die with the room
+        if (res.writableEnded || res.destroyed) return undefined;
+        return json(res, r.status, r.body);
+      } catch (e) {
+        if (e && e.code === 'unavailable') return json(res, 503, { error: 'unavailable', retryMs: 5000 });
+        console.error('rooms here error', e && e.message ? e.message : String(e)); return json(res, 500, { error: 'internal error' });
+      }
+    }
+    // Room cards and their share links (rooms-cards.js). The Mac and same-origin pages, so no CORS headers.
+    // A room's own link too (rooms-names.js), with its open routes under /api/go.
+    const rooms = [roomsCards, roomsNames].find((m) => m.match(url.pathname));
+    if (rooms) {
+      try {
+        const r = await rooms.handle({ route: rooms.match(url.pathname), req, ip: clientIp(req), read: () => readBody(req, 20000) });
+        return json(res, r.status, r.body);
+      } catch (e) { console.error('room cards error', e && e.message ? e.message : String(e)); return json(res, 500, { error: 'internal error' }); }
+    }
+    // A moderator's or operator's helper code (rooms-helpers.js). The Mac and same-origin pages, so no CORS headers.
+    const helperCode = /^\/api\/rooms\/helper\/([^/]+)$/.exec(url.pathname);
+    if (helperCode || url.pathname === '/api/rooms/helpers' || url.pathname === '/api/rooms/pick') {
+      if (req.method !== 'POST' && !(helperCode && req.method === 'GET')) return json(res, 405, { error: 'method not allowed' });
+      const body = req.method === 'POST' ? await readBody(req, 2000) : {};
+      if (body === null) return json(res, 400, { error: 'bad request' });
+      try {
+        const gone = new Promise((ok) => res.on('close', ok));
+        const ip = clientIp(req);
+        const r = url.pathname === '/api/rooms/pick' ? await roomsHelpers.pick({ req, body, ip }) : !helperCode ? await roomsHelpers.host({ req, body, gone }) : req.method === 'GET' ? await roomsHelpers.look({ code: helperCode[1], ip }) : await roomsHelpers.ask({ req, code: helperCode[1], body, ip });
+        if (res.writableEnded || res.destroyed) return undefined;
+        return json(res, r.status, r.body);
+      } catch (e) {
+        if (e && e.code === 'unavailable') return json(res, 503, { error: 'unavailable', retryMs: 5000 });
+        console.error('rooms helpers error', e && e.message ? e.message : String(e)); return json(res, 500, { error: 'internal error' });
+      }
     }
     if (url.pathname.startsWith('/api/invite/') || url.pathname.startsWith('/api/invites/')) {
       const body = req.method === 'POST' ? await readBody(req, 10000) : {};
@@ -311,7 +449,7 @@ function makeApp({ storeFor, liveCache: liveCacheIn = null, files: filesIn = nul
           res.writeHead(200, head); return res.end(JSON.stringify(r.body));
         }
         if (r && r.html) {
-          res.writeHead(r.status, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'", 'Referrer-Policy': 'no-referrer' });
+          res.writeHead(r.status, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Security-Policy': require('./connected-page').csp("default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"), 'Referrer-Policy': 'no-referrer' });
           return res.end(r.html);
         }
         return r ? json(res, r.status, r.body) : json(res, 404, { error: 'not found' });
@@ -326,7 +464,8 @@ function makeApp({ storeFor, liveCache: liveCacheIn = null, files: filesIn = nul
     const isCohost = url.pathname === '/api/cohost' || url.pathname.startsWith('/api/cohost/');
     const lim = isCohost ? cohostLimits(req.method, url.pathname) : null;
     const rawBody = lim && lim.raw ? await readRaw(req, lim.raw) : null;
-    const body = lim && lim.raw ? {} : req.method === 'POST' ? await readBody(req, isCohost ? lim.json : isStage ? 48000 : 10000) : {};
+    const isGuests = url.pathname.startsWith('/api/guests/');
+    const body = lim && lim.raw ? {} : req.method === 'POST' ? await readBody(req, isCohost ? lim.json : isStage || isGuests ? 48000 : 10000) : {};
     if (body === null) return json(res, 400, { error: 'bad request' });
     try {
       const store = storeFor(req);
@@ -364,6 +503,15 @@ function makeApp({ storeFor, liveCache: liveCacheIn = null, files: filesIn = nul
         }
         return json(res, result.status, result.body);
       }
+      if (isGuests) {
+        // Off unless this server's GUEST_ROOMS is "1", as "anyone with the link" is.
+        if (env.GUEST_ROOMS !== '1') return json(res, 404, { error: 'not found' });
+        const result = await guests.handle({
+          method: req.method, path: url.pathname, headers: req.headers, query: Object.fromEntries(url.searchParams),
+          body, store, now: clock(), ip: clientIp(req), user: () => auth.userFor(req),
+        });
+        return json(res, result.status, result.body);
+      }
       if (isStage) {
         const result = await stage.handle({
           method: req.method, path: url.pathname, headers: req.headers, query: Object.fromEntries(url.searchParams),
@@ -386,6 +534,7 @@ function makeApp({ storeFor, liveCache: liveCacheIn = null, files: filesIn = nul
       const audienceSession = audienceMatch ? await hostVersions.find(store, audienceMatch[1]) : null;
       const hostBlocked = audienceSession && await hostVersions.blocked(store, audienceSession);
       if (audienceSession) await cohost.warm(audienceMatch[1], store);   // after a restart: the room and its ledger before anything is said about recording
+      if (audienceSession) await stage.look(audienceSession, store, clock()).catch(() => {});
       const result = await handle({
         method: req.method, path: url.pathname, headers: req.headers,
         query: Object.fromEntries(url.searchParams), body, store: storeFor(req), notify: bus.notify, hint: qHint, ip: clientIp(req), limits, cache, reactions, onQuestion: cohost.recordQuestionEvent, onCounts: (c) => changes.forCode(c, 'sessions'), gate: cohost.questionGate, roomOf: (c) => roomFor(c, hostBlocked),
@@ -408,8 +557,9 @@ function makeApp({ storeFor, liveCache: liveCacheIn = null, files: filesIn = nul
       }
       // Leaving Stage ends the visit: nobody stays allowed and no knock waits (S12.5).
       if (req.method === 'POST' && result.status === 200 && /^\/api\/questions\/session\/[^/]+\/close\/?$/.test(url.pathname)) {
-        // {"reason":"rotated"} (the host made a New code) tells every co-host `bye rotated`; otherwise `bye closed`.
-        const why = body && body.reason === 'rotated' ? 'rotated' : 'closed';
+        // {"reason":"rotated"} (the host made a New code) tells every co-host `bye rotated`; "web_off" (Rooms: control from the web was
+        // turned off and what served only it ends, the room stays open) `bye web_off`; otherwise, and from an older Mac, `bye closed`.
+        const why = body && (body.reason === 'rotated' || body.reason === 'web_off') ? body.reason : 'closed';
         // The stage and co-host rooms are keyed by the TEAM code, which the close answer carries.
         const team = result.body && result.body.teamCode;
         // The co-host room goes first: it tells every side the room ended (and by whom) before the stage room says `bye`.
@@ -433,7 +583,7 @@ function makeApp({ storeFor, liveCache: liveCacheIn = null, files: filesIn = nul
   cohost.ledger.setPinned((key) => cohost.hasKey(key));   // a session with a room here keeps its ledger
   const idleTimer = setIv(() => { cohost.ledger.sweepIdle().catch(() => {}); }, 60000); if (idleTimer.unref) idleTimer.unref();
   // The drain (drain.js): flush what only this process holds, within 2 s; then the streams end with `retry: 500` + `moved`. app.js calls drain.start({ server }) on SIGTERM.
-  const drain = makeDrain({ ...drainOptions, instance: drainState, registry: streamsOpen, stopApp: () => stop(), flushers: [() => cohost.ledger.flushAll(), () => reactions.flushAll(), () => sessions.idle(), () => { changes.flushAll(); return changes.idle(); }] });
+  const drain = makeDrain({ ...drainOptions, instance: drainState, registry: streamsOpen, stopApp: () => stop(), flushers: [() => roomsHere.release(), () => roomsHelpers.release(), () => cohost.ledger.flushAll(), () => reactions.flushAll(), () => sessions.idle(), () => { changes.flushAll(); return changes.idle(); }] });
   if (env === process.env) guard.start();
   // GET /health/deep: what an operator checks after a deploy. 404 without the secret (the same PURGE_SECRET the cleanup job uses); then a real round trip to the
   // Catalyst Cache (put, get, del of a probe key) and to Stratus (put, head, delete of a tiny object). Numbers and words only: never an env value or an error text.
@@ -475,15 +625,15 @@ function makeApp({ storeFor, liveCache: liveCacheIn = null, files: filesIn = nul
     if (guard.hard() && p !== '/api' && !p.startsWith('/api/')) return json(res, 503, { error: 'busy', retryMs: 2000 }, { 'Retry-After': '2' });
     if (p === '/api' || p.startsWith('/api/')) return api(req, res, url);
     // Everything else is a page (static.js): GET and HEAD only, /<CODE> redirects to /ask/#<CODE>.
-    serveStatic(req, res, url);
+    serveStatic(req, res, url, undefined, { roomsFront: env.ROOMS_FRONT === '1', lightOnly: require('./light-only').isOn(env) });
   };
   // The lifecycle clock (D1/D2): rooms lose and end their host, and open rows whose room is gone end, with no request needed. Every minute in the process
   // (it borrows the last request's SDK context, as the host-loss ending already does) and from the cleanup job's endpoint (a fresh context after a restart).
   async function tick() { await cohost.tick(); await stage.tick(); if (lastReq) await library.sweepGone(lastReq, clock()); }
   const tickTimer = setIv(() => { tick().catch(() => {}); }, 60000);
   if (tickTimer.unref) tickTimer.unref();
-  const stop = () => { guard.stop(); changes.closeAll(); for (const t of timers) { clearInterval(t); clearTimeout(t); } timers.length = 0; };
-  return { handler, stop, tick, libFor, drain, guard, streamsOpen, modules: { liveCache, liveFiles, changes, cohost, stage, bus, cache, reactions, limits, auth, sessions, upcoming, library, packages, workdrive, directory, grants, connections, youtube, publisher, hostVersions, macVersion, fanout } };
+  const stop = () => { guard.stop(); roomsHere.release(); roomsHelpers.release(); changes.closeAll(); for (const t of timers) { clearInterval(t); clearTimeout(t); } timers.length = 0; };
+  return { handler, stop, tick, libFor, drain, guard, streamsOpen, modules: { liveCache, liveFiles, changes, cohost, stage, bus, cache, reactions, limits, auth, sessions, upcoming, library, packages, workdrive, directory, grants, connections, youtube, publisher, hostVersions, macVersion, fanout, guests } };
 }
 
 module.exports = { makeApp };

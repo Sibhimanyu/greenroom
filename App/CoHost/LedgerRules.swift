@@ -38,12 +38,14 @@ enum LedgerRules {
     }
 
     /// The records of a `GET /<code>/records` answer (every kind), in `seq` order, minus the ones already mirrored (`seen` holds their keys).
-    static func mirrorLines(from data: Data, seen: Set<String>) -> [Line] {
+    /// `messages` false: private messages are left out (rooms).
+    static func mirrorLines(from data: Data, seen: Set<String>, messages: Bool = true) -> [Line] {
         guard let o = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any], let list = o["records"] as? [Any] else { return [] }
         var out: [Line] = []
         var taken = seen
         for item in list {
             guard let r = item as? [String: Any], let id = r["id"] as? String, !id.isEmpty, let seq = whole(r["seq"]) else { continue }
+            if !messages, r["kind"] as? String == "message" { continue }
             let key = "\(id)#\(seq)"
             if taken.contains(key) { continue }
             guard let d = try? JSONSerialization.data(withJSONObject: r, options: [.sortedKeys]), let text = String(data: d, encoding: .utf8) else { continue }

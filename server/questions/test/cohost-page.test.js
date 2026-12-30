@@ -445,6 +445,7 @@ test('Clip: the tile says why it is off, a Mac without Clip says so, and the she
   assert.deepStrictEqual(R.clipState({ clip: { available: false } }), { available: false, reason: 'Clipping isn\u2019t available right now.' });
   assert.deepStrictEqual(R.clipState({ clip: { available: true, reason: null } }), { available: true, reason: '' });
   assert.deepStrictEqual(R.clipButtons().map((b) => [b.minutes, b.label]), [[1, 'Last 1 min'], [2, 'Last 2 min'], [5, 'Last 5 min']]);
+  assert.deepStrictEqual(R.clipButtons({ room: true }).map((b) => b.minutes), [1, 2, 3, 4, 5]);
   assert.ok(R.clipOk(5) && !R.clipOk(3) && !R.clipOk('2'));
   // the toast is the Mac's sentence when the ack carries one
   assert.strictEqual(R.clipDone({ ok: true, message: 'Clipped the last 2 min. It\u2019s in Recordings after the session.' }), 'Clipped the last 2 min. It\u2019s in Recordings after the session.');
@@ -453,13 +454,13 @@ test('Clip: the tile says why it is off, a Mac without Clip says so, and the she
   assert.notStrictEqual(R.actionKey('clip', { minutes: 1 }), R.actionKey('clip', { minutes: 2 }));
 });
 
-test('clip is an action the server accepts for 1, 2 and 5 minutes only', () => {
-  for (const m of [1, 2, 5]) {
+test('clip is an action the server accepts for 1 to 5 whole minutes only', () => {
+  for (const m of [1, 2, 3, 4, 5]) {
     const v = A.validateAction(R.makeAction('clip', { minutes: m }, 3, 'i1'));
     assert.ok(v.ok, String(m));
     assert.deepStrictEqual(v.action, { id: 'i1', rev: 3, type: 'clip', minutes: m });
   }
-  for (const bad of [0, 3, 10, -1, '2', 2.5, null, undefined, true, [2]]) assert.ok(!A.validateAction(R.makeAction('clip', { minutes: bad }, 1, 'i1')).ok, String(bad));
+  for (const bad of [0, 6, 10, -1, '2', 2.5, null, undefined, true, [2]]) assert.ok(!A.validateAction(R.makeAction('clip', { minutes: bad }, 1, 'i1')).ok, String(bad));
   assert.ok(!A.validateAction(R.makeAction('clip', {}, 1, 'i1')).ok);
   assert.ok(!A.validateAction(R.makeAction('markMoment', {}, 1, 'i1')).ok, 'Add marker is no longer an action');
   assert.ok(!A.ACTION_TYPES.includes('markMoment'));

@@ -393,8 +393,15 @@ enum ShareConfirmRules {
                      symbol: "trash", choices: [.init(id: "delete", label: "Delete from cloud", destructive: true)])
     }
 
-    static func removeFromMac(title: String) -> ShareConfirm {
-        ShareConfirm(title: CloudRules.removeFromMacTitle(title), message: CloudRules.removeFromMacMessage,
+    /// `editedOnly`: the cloud copy lacks the original (a recording edited in rooms), so there is nothing to choose.
+    static func removeFromMac(title: String, editedOnly: Bool = false) -> ShareConfirm {
+        if editedOnly {
+            return ShareConfirm(title: CloudRules.removeFromMacTitle(title),
+                                message: "The cloud copy holds only the edited video, so the original is on this Mac only. "
+                                    + "It stays here.",
+                                symbol: "laptopcomputer.slash", choices: [], cancel: "OK")
+        }
+        return ShareConfirm(title: CloudRules.removeFromMacTitle(title), message: CloudRules.removeFromMacMessage,
                      symbol: "laptopcomputer.slash", choices: [.init(id: "remove", label: "Remove from this Mac", destructive: true)])
     }
 }

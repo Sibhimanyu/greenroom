@@ -653,3 +653,19 @@ test('mode: the present page can ask it before any knock (GET, no token), so a h
   assert.deepStrictEqual([r.status, r.body], [200, { mode: 'share' }]);
   assert.strictEqual((await c.call('GET', '/999999/mode')).status, 404);
 });
+
+test('mode: a Rooms room (the questions session carries `anytime`) says room: true; every other answer is as before', async () => {
+  const c = await setup();
+  const ask = async () => (await c.call('GET', `/${c.presenterCode}/mode`)).body;
+  assert.deepStrictEqual(await ask(), { mode: null });
+  const s = Object.values(c.store.sessions).find((x) => x.team_code === c.code);
+  const down = async () => { throw new Error('down'); };
+  const { getSession, getSessionByTeamCode } = c.store;
+  Object.assign(c.store, { getSession: down, getSessionByTeamCode: down });
+  assert.deepStrictEqual(await ask(), { mode: null });   // a store that cannot say: nothing is claimed
+  Object.assign(c.store, { getSession, getSessionByTeamCode });
+  s.anytime = true;
+  assert.deepStrictEqual(await ask(), { mode: null, room: true, host: 'live' });
+  Object.assign(c.store, { getSession: down, getSessionByTeamCode: down });
+  assert.deepStrictEqual(await ask(), { mode: null, room: true, host: 'live' });   // once known to be a room, it stays one
+});

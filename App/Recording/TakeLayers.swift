@@ -87,7 +87,7 @@ final class TakeLayers {
     private var stopped = false
     private var screenStats = LayerStats()
     private var screenLastKey: ScreenKey?
-    private var lastDiskCheck = Date.distantPast
+    private var diskCheck = SteadyInterval()
     private var lowDiskLogged = false
     private var observePending = 0
     private var told = false
@@ -193,19 +193,17 @@ final class TakeLayers {
 
     /// One composed tick. Any queue; cheap. `mapped` is the tick's time moved back by the pauses, nil inside a pause.
     func offer(_ f: StageLayerFrame, mapped: CMTime?) {
-        let now = Date()
         lock.lock()
         if stopped { lock.unlock(); return }
         let first = firstFrame
-        let checkDisk = now.timeIntervalSince(lastDiskCheck) > LayerRules.diskCheckSeconds
-        if checkDisk { lastDiskCheck = now }
+        let checkDisk = diskCheck.due(after: LayerRules.diskCheckSeconds)
         lock.unlock()
         if checkDisk, LayerRules.isLowDisk(freeBytes: freeBytes()) { stopForLowDisk() }
 
         let sKey = ScreenKey(seq: f.screenSeq, marks: f.marks.map(ObjectIdentifier.init))
         // R64.1: Camera 1 raw with the person finding's mask (else the look's); Camera 2 the same from the program.
         let mask1 = f.personMask ?? f.mask
-        camera1.offer(.init(camera: f.camera, stamp: f.cameraPTS, identity: nil, mask: mask1,
+        camera1.offer(.init(camera: f.camera?.forEditorRawLayer(), stamp: f.cameraPTS, identity: nil, mask: mask1,
                             showsCamera: f.scene.showsCamera, alphaMode: f.personMask != nil ? "cutout" : f.scene.alpha),
                       mapped: mapped, first: first)
         camera2.offer(.init(camera: f.camera2, stamp: nil, identity: f.camera2.map { ObjectIdentifier($0) }, mask: f.camera2Mask,
@@ -240,9 +238,15 @@ final class TakeLayers {
         }
     }
 
+    /// The background pictures already copied into the take. Screen queue.
+    private var looksKept: Set<String> = []
+
     // MARK: The timeline (screen queue)
 
     private func observe(_ scene: LayerScene, at t: Double) {
+        if scene.background == CameraBackground.image.rawValue, looksKept.insert(scene.backgroundImage).inserted {
+            TakeLookCopy.keep(scene.backgroundImage, from: CameraBackgroundLibrary.url(for: scene.backgroundImage), in: folder)
+        }
         // The screen file is at the screen's own shape, so where the screen sits in it is the file's fit, not the 16:9 plate.
         var scene = scene
         if let source = scene.screenSourceSize {
@@ -342,7 +346,7 @@ final class TakeLayers {
     private func closeScreen() {
         guard let encoder = screenEncoder else { return }
         screenEncoder = nil
-        screenCloses.append(Task { await encoder.finish() })
+        screenCloses.append(Task { await encoder.finish(timeout: StageEncoder.sideTimeout) })
     }
 
     // MARK: Disk (R10.2)
@@ -384,18 +388,13 @@ final class TakeLayers {
     /// folder when nothing was written (R3.3, R10.4).
     func finish() async -> Summary {
         lock.lock(); stopped = true; lock.unlock()
-        let early = await withCheckedContinuation { c in screenQueue.async { [self] in c.resume(returning: screenCloses) } }
-        for close in early { _ = await close.value }
-        await camera1.drain(); await camera2.drain()
+        // Each file has its own limit and all close beside each other: one that does not answer is given up alone.
         // R148: the people and the share end at the take's own end, beside the others.
         async let meetingResult = meetingLayers?.finish()
-        let screenEncoders = [screenEncoder].compactMap { $0 }
-        let encoders = screenEncoders + camera1.encoders + camera2.encoders
-        await withTaskGroup(of: Void.self) { group in
-            for e in encoders { group.addTask { _ = await e.finish() } }
-        }
-        for e in screenEncoders { if let why = e.failure { failScreen(why) } }
-        camera1.noteFinished(); camera2.noteFinished()
+        async let screenDone: Void = finishScreen()
+        async let one: Void = camera1.finishFiles()
+        async let two_: Void = camera2.finishFiles()
+        _ = await (screenDone, one, two_)
         let others = await meetingResult
 
         lock.lock()
@@ -432,6 +431,19 @@ final class TakeLayers {
         camera1.removeFilesIfEmpty(); camera2.removeFilesIfEmpty()
         return Summary(screen: screen, camera: camera, camera2: two, people: others?.people ?? [], share: others?.share,
                        format: camera1.chosenFormat, kept: true, bytes: bytesOnDisk)
+    }
+
+    private func finishScreen() async {
+        let done = await StageEncoder.within(StageEncoder.sideTimeout + 1) { [self] in
+            let (encoder, early) = await withCheckedContinuation { c in
+                screenQueue.async { [self] in c.resume(returning: (screenEncoder, screenCloses)) }
+            }
+            for close in early { _ = await close.value }
+            guard let encoder else { return }
+            _ = await encoder.finish(timeout: StageEncoder.sideTimeout)
+            if let why = encoder.failure { failScreen(why) }
+        }
+        if !done { failScreen(StageEncoder.notClosed) }
     }
 
     /// Stops everything and deletes the folder (a take that saved nothing).
@@ -525,10 +537,18 @@ final class CameraLayerWriter {
 
     func noteDrop() { lock.lock(); _stats.dropped += 1; lock.unlock() }
 
-    /// Waits for the queue, and for any file finished before the take's end.
-    func drain() async {
-        let early = await withCheckedContinuation { c in queue.async { [self] in c.resume(returning: closes) } }
-        for close in early { _ = await close.value }
+    /// The take's end: the queue, any file finished early, then the files still open. All within one limit; a
+    /// camera that does not answer is a failed layer and what is on disk is kept.
+    func finishFiles() async {
+        let done = await StageEncoder.within(StageEncoder.sideTimeout + 1) { [self] in
+            let (open, early) = await withCheckedContinuation { c in queue.async { [self] in c.resume(returning: (encoders, closes)) } }
+            for close in early { _ = await close.value }
+            await withTaskGroup(of: Void.self) { group in
+                for e in open { group.addTask { _ = await e.finish(timeout: StageEncoder.sideTimeout) } }
+            }
+            for e in open { if let why = e.failure { fail(why, closes: false) } }
+        }
+        if !done { fail(StageEncoder.notClosed, closes: false) }
     }
 
     /// Throws this layer away (a take that saved nothing).
@@ -550,13 +570,8 @@ final class CameraLayerWriter {
     /// On the queue: ends both files properly. `cancelWriting` on a writing file would delete it, so both halves of a
     /// camera and mask pair are finished.
     private func close() {
-        for e in encoders { closes.append(Task { await e.finish() }) }
+        for e in encoders { closes.append(Task { await e.finish(timeout: StageEncoder.sideTimeout) }) }
         encoder = nil; maskEncoder = nil
-    }
-
-    /// After the files closed: a close that failed is a failed layer.
-    func noteFinished() {
-        for e in encoders { if let why = e.failure { fail(why, closes: false) } }
     }
 
     /// The file's entry in `layers.json`.

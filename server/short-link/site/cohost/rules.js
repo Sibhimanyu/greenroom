@@ -281,9 +281,12 @@
   // ---------- Clip (owner, 2026-12-17; the Mac's ClipRules): save the last 1, 2 or 5 minutes. Recording: marked now and cut after the
   // session (it shows in Recordings). Not recording: cut from the Mac's clip buffer. The Mac says whether it can, and why not.
   Rules.CLIP_MINUTES = [1, 2, 5];
+  // A room offers every whole minute; `st.room` says it is one.
+  Rules.ROOM_CLIP_MINUTES = [1, 2, 3, 4, 5];
+  Rules.clipMinutes = (st) => (st && st.room ? Rules.ROOM_CLIP_MINUTES : Rules.CLIP_MINUTES);
   Rules.CLIP_SUB = "Save the last few minutes";
   Rules.CLIP_OLD_MAC = "Update Greenroom on the Mac to clip from here.";
-  Rules.clipButtons = () => Rules.CLIP_MINUTES.map((minutes) => ({ minutes, label: "Last " + minutes + " min" }));
+  Rules.clipButtons = (st) => Rules.clipMinutes(st).map((minutes) => ({ minutes, label: "Last " + minutes + " min" }));
   Rules.clipOk = (minutes) => Rules.CLIP_MINUTES.indexOf(minutes) >= 0;
   // The snapshot's `clip: {available, reason}`. A Mac from before Clip sends none: say so instead of offering a button that fails.
   Rules.clipState = (st) => {
@@ -1018,13 +1021,27 @@
   };
   Rules.GATE_TEXT = {
     note: { lost: "Notes are paused", before: "Notes open when the recording starts.", between: "Notes open again when recording restarts." },
-    question: { lost: "Questions are paused", before: "Questions open when the recording starts.", between: "Questions open again when recording restarts." },
+    // A room's word for the same box. It opens with a recording: the Mac has nowhere to keep it before.
+    feedback: { lost: "Feedback is paused", before: "Feedback opens when the recording starts.", between: "Feedback opens again when the recording restarts." },
+    question: { off: "Questions are off.", lost: "Questions are paused", before: "Questions open when the recording starts.", between: "Questions open again when recording restarts." },
   };
+  // The same for questions. A room that takes them any time (the Mac's snapshot says so) is shut only with its Questions off.
+  Rules.questionPhase = (room, st) => (st && st.questionsAnytime ? (st.questionsOff ? "off" : null) : Rules.gatePhase(room));
   Rules.gateText = (phase, what) => (phase && Rules.GATE_TEXT[what] && Rules.GATE_TEXT[what][phase]) || "";
   // A new section while a take runs and the host is there (it starts now).
   Rules.canStartSection = (room, fallbackOn) => (room ? room.host !== "lost" && room.recording !== "off" : !!fallbackOn);
   // A section may be asked for at any time the host is there and the session is on: with no take running it is queued and opens the next take (SC26).
   Rules.canQueueSection = (room, fallbackOn) => (room ? room.host !== "lost" && !room.ended : !!fallbackOn);
+  // A "Stop recording?" belongs to one take: its number (the service's) and when it began (the Mac's).
+  Rules.takeNow = (room, st) => ({ no: room && room.recording !== "off" ? room.takeNo : null, at: (st && st.takeStartedAt) || null });
+  // Over: nothing records, the number moved on, or (the gap between two takes missed) it began later. A pause moves the start by little.
+  Rules.TAKE_DRIFT_MS = 10000;
+  Rules.takeOver = (was, room, st) => {
+    if (!Rules.recordWords(st).on) return true;
+    const now = Rules.takeNow(room, st);
+    if (was.no != null && now.no != null && now.no !== was.no) return true;
+    return !!(was.at && now.at && Math.abs(now.at - was.at) > Rules.TAKE_DRIFT_MS);
+  };
   // The ended screen: "Session ended", who ended it, and where to find it now.
   Rules.endedView = (body) => {
     const by = body && typeof body.endedBy === "string" && body.endedBy.trim() ? body.endedBy.trim().slice(0, 60) : "the host";

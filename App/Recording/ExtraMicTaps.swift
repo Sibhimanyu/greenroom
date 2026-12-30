@@ -31,11 +31,25 @@ final class ExtraMicTaps {
     func start(_ picks: [ExtraMicRules.Pick], deliver: @escaping Deliver, log: @escaping (String) -> Void,
                onLost: @escaping (ExtraMicRules.Pick) -> Void = { _ in }) {
         stop()
-        guard !picks.isEmpty else { return }
-        if let line = ExtraMicRules.startLine(picks) { log(line) }
-        lock.lock(); defer { lock.unlock() }
+        change(to: picks, deliver: deliver, log: log, onLost: onLost)
+    }
+
+    /// The list changed while running: a new microphone is opened, one no longer in it is closed, the rest go on.
+    func change(to picks: [ExtraMicRules.Pick], deliver: @escaping Deliver, log: @escaping (String) -> Void,
+                onLost: @escaping (ExtraMicRules.Pick) -> Void = { _ in }) {
+        lock.lock()
+        let wanted = Set(picks.map(\.uid))
+        let gone = taps.filter { !wanted.contains($0.pick.uid) }
+        taps.removeAll { !wanted.contains($0.pick.uid) }
+        defer {
+            lock.unlock()
+            for entry in gone { entry.tap.onSamples = nil; entry.tap.onEvent = nil; entry.tap.stop() }
+        }
         self.log = log
-        for pick in picks {
+        let had = Set(taps.map(\.pick.uid))
+        let new = picks.filter { !had.contains($0.uid) }
+        if let line = ExtraMicRules.startLine(new) { log(line) }
+        for pick in new {
             let tap = MicrophoneTap()
             tap.onSamples = { buffer in
                 guard let converted = AudioMixer.floats(from: buffer) else { return }
@@ -55,6 +69,7 @@ final class ExtraMicTaps {
             taps.append(Entry(pick: pick, tap: tap))
             open(taps.count - 1)
         }
+        guard poll == nil, !taps.isEmpty else { return }
         let timer = DispatchSource.makeTimerSource(queue: DispatchQueue(label: "greenroom.recorder.extramics"))
         timer.schedule(deadline: .now() + 2, repeating: 2, leeway: .milliseconds(500))
         timer.setEventHandler { [weak self] in self?.retry() }

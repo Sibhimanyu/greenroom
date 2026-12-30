@@ -44,6 +44,10 @@ struct RecipeFiles {
 }
 
 enum ExportRecipeBuilder {
+    static let blurReach = 0.02
+    /// The colour word of a blur that must leave nothing to be read (only ever in a document made in memory).
+    static let strongBlur = "hidden"
+
     static func build(edit d: TakeEditDocument, files: RecipeFiles) throws -> ExportRecipe {
         let main = files.take
         var clips = [main]
@@ -137,10 +141,17 @@ enum ExportRecipeBuilder {
         if d.effects.keystrokes { effects.keyChips = keyChips.sorted { $0.t < $1.t } }
         if d.effects.autoZoom { effects.zoomKeyframes = zoomKeyframes(fromFinalClicks: ripplePoints) }
         effects.annotations = d.annotations.compactMap { a in
+            // A blur hides something, so it fails safe: a sliver of it left by a cut is still covered, and it reaches a
+            // little past both ends, or a rounding in the frame times lets one frame through.
+            let hides = a.kind == "blur"
             guard let kind = EditedEffects.Annotation.Kind(rawValue: a.kind),
-                  let span = timeline.finalSpan(timelineStart: a.start, timelineEnd: a.end) else { return nil }
+                  let span = timeline.finalSpan(timelineStart: a.start, timelineEnd: a.end,
+                                                minimum: hides ? 0.001 : 0.1) else { return nil }
+            let reach = hides ? blurReach : 0
             return EditedEffects.Annotation(kind: kind, rect: CGRect(x: a.rect.x, y: a.rect.y, width: a.rect.width, height: a.rect.height),
-                                            start: span.start, end: span.end, text: a.text, color: AnnotationColor(rawValue: a.color) ?? .yellow)
+                                            start: max(0, span.start - reach), end: span.end + reach, text: a.text,
+                                            color: AnnotationColor(rawValue: a.color) ?? .yellow,
+                                            strong: a.color == strongBlur)
         }
         return effects.isEmpty ? nil : effects
     }

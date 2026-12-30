@@ -447,6 +447,8 @@ struct CloudInfo: Equatable {
     var percent: Int?
     /// A signed, short-lived address of the poster (the web draws it; the Mac has its own frame).
     var thumb: String?
+    /// The video is known to be deleted from WorkDrive (`cloud.gone`); false is "not known to be".
+    var gone = false
 }
 
 /// A library session with no folder on this Mac: in the cloud only, or shared with this account.

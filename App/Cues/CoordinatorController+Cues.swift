@@ -75,6 +75,7 @@ extension CoordinatorController {
     /// Called once the meeting is live. Off by default; below macOS 26 it
     /// says so once and returns.
     func startCuesIfEnabled() {
+        if roomIsOpen { return }
         // Checked before `cuesEnabled`, not after: every Mac that ran an
         // earlier build already has prompterEnabled=true sitting in its
         // defaults, so hiding the switch alone would still start listening

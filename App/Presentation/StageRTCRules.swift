@@ -39,10 +39,15 @@ struct StageSignal: Equatable {
     /// Which presenter slot a presenter's signal came from, 1 to 4 (the service marks slots 2 to 4 `from: "presenter2"` and so on;
     /// slot 1 and an old service carry no mark). Always 1 for the hop device's. See `HotSwitchRules`.
     var slot: Int = 1
+    /// A `joined`: the service\u{2019}s short names for the pass, and for the one it takes over from.
+    var pass: String? = nil
+    var was: String? = nil
+    /// A `bye`: they pressed Leave. A reload or a closed tab says no such thing.
+    var goodbye = false
 }
 
 enum StageSignalRules {
-    /// Seconds of silence after which the host's signal stream counts as dead (the service's keep-alive is every 20 s).
+    /// Seconds of silence after which the host's signal stream counts as dead (the service's keep-alive is every 5 s).
     static let streamIdleTimeout: TimeInterval = 45
     static let maxSDPBytes = 200_000
     static let maxCandidateBytes = 2_000
@@ -64,8 +69,12 @@ enum StageSignalRules {
         let from: StageSignal.Source = fromText == "hop" ? .hop : .presenter
         let slot = from == .hop ? 1 : (fromText.flatMap { HotSwitchRules.slot(role: $0) } ?? 1)
         switch type {
-        case "joined": return StageSignal(payload: .joined, seq: seq, from: from, slot: slot)
-        case "bye": return StageSignal(payload: .bye, seq: seq, from: from, slot: slot)
+        case "joined":
+            return StageSignal(payload: .joined, seq: seq, from: from, slot: slot,
+                               pass: body["pass"] as? String, was: body["was"] as? String)
+        case "bye":
+            return StageSignal(payload: .bye, seq: seq, from: from, slot: slot,
+                               goodbye: body["why"] as? String == "left")
         case "knock":
             guard let id = knockID(body["id"]) else { return nil }
             return StageSignal(payload: .knock(id: id, label: StageKnockRules.cleanLabel(body["label"] as? String),
@@ -243,7 +252,7 @@ enum StageSignalRules {
     /// to poll before trying the stream again.
     static let pollInterval: TimeInterval = 1
 
-    /// The service (or a proxy in front of it) closes the live stream now and then, about once a minute (owner, 2026-12-15: the log
+    /// The service (or a proxy in front of it) closes the live stream now and then, about every 45 s now (owner, 2026-12-15: the log
     /// showed "stream closed" every ~63 s and "listening" again ~17 s later, after a polling spell). A stream that was open for at
     /// least `healthyStream` seconds and was then closed by the other end is simply reopened after `reconnectAfterClose`, with no
     /// polling spell in between (the reopened stream replays what it missed: `after=<seq>`). A stream that dies at once is a real
@@ -393,6 +402,14 @@ enum StageControlMessage: Equatable {
     case crop(CGRect)
     /// S29: the page asks for `caps` (it just connected or reconnected, or has not heard them yet): `{"type":"capsPlease"}`. Always answered.
     case capsPlease
+    /// Day 13: what the page can say about showing the audience screen itself: `{"type":"big","can":true,"second":false,"state":"plug"}`.
+    case big(StageBigReport)
+    /// Day 29: "Hide my screen" (`{"type":"hidden","hidden":true}`): the picture that comes is the page\u{2019}s logo card. Rooms only.
+    case hidden(Bool)
+    /// Day 27: the chat with the room (`StageChatRules`).
+    case chat(StageChatWord)
+    /// Day 29, a room: the line for the audience screen\u{2019}s picture (`RoomLaptopSend`).
+    case audience(StagePictureWord)
     case unknown
 
     static func parse(_ text: String) -> StageControlMessage {
@@ -407,6 +424,15 @@ enum StageControlMessage: Equatable {
             return n >= 0 && n < 100_000 ? .goTo(n) : .unknown
         case "stop": return .stop
         case "capsPlease": return .capsPlease
+        case "big":
+            guard let can = obj["can"] as? Bool, let second = obj["second"] as? Bool,
+                  let state = (obj["state"] as? String).flatMap(StageBigReport.State.init(rawValue:)) else { return .unknown }
+            return .big(StageBigReport(can: can, second: second, state: state, cards: obj["cards"] as? Bool ?? false,
+                                       why: (obj["why"] as? String).flatMap(StageBigReport.Why.init(rawValue:)),
+                                       picture: obj["picture"] as? Bool ?? false, shape: StageBigReport.shape(obj),
+                                       click: obj["click"] as? Bool ?? false))
+        case "picture": return StagePictureWord(obj).map { .audience($0) } ?? .unknown
+        case "hidden": return (obj["hidden"] as? Bool).map { .hidden($0) } ?? .unknown
         case "room":
             switch obj["state"] as? String {
             case "lost": return .room(lost: true)
@@ -431,12 +457,90 @@ enum StageControlMessage: Equatable {
             guard let id = (obj["id"] as? NSNumber)?.intValue else { return .unknown }
             return .ping(id)
         case "check": return ConnectionCheckRules.parseCheck(obj).map { .check($0) } ?? .unknown
+        case "chat-can", "chat", "chat-ack": return StageChatRules.parse(obj).map { .chat($0) } ?? .unknown
         case "timing": return .timing(PageTiming(obj))
         case "crop":
             func num(_ k: String) -> Double { (obj[k] as? NSNumber)?.doubleValue ?? .nan }
             return .crop(StageCropRules.validated(x: num("x"), y: num("y"), w: num("w"), h: num("h")))
         default: return .unknown
         }
+    }
+}
+
+/// Day 13 (plans/rooms/briefs/day-13-screen-on-their-laptop.md): a presenter's laptop and the audience screen.
+struct StageBigReport: Equatable {
+    enum State: String, Equatable { case idle, plug, ready, blocked, reshare, live, left }
+    /// The browser can drive a second screen.
+    var can: Bool
+    /// A second screen is plugged into the laptop.
+    var second: Bool
+    var state: State
+    /// The page draws the cards a room sends (`cards`); an older one never says it.
+    var cards = false
+    /// Why it is not up: their own Stop showing, or the display pulled out. An older page never says.
+    enum Why: String, Equatable { case stopped, unplugged }
+    var why: Why? = nil
+    /// Day 29: the page can show this Mac\u{2019}s audience picture round its own screen. An older one never says it.
+    var picture = false
+    /// The pixels of the display it would be on; nil unless said and sensible.
+    var shape: CGSize? = nil
+    /// The window there waits for one click of theirs to fill the display (`click`). An older page never says it.
+    var click = false
+
+    static func shape(_ obj: [String: Any]) -> CGSize? {
+        guard let w = (obj["width"] as? NSNumber)?.doubleValue, let h = (obj["height"] as? NSNumber)?.doubleValue,
+              w >= 320, h >= 320, w <= 16384, h <= 16384 else { return nil }
+        return CGSize(width: w, height: h)
+    }
+}
+
+/// Day 29: what the page says about the second line: its offer, and its candidates.
+enum StagePictureWord: Equatable {
+    case offer(String)
+    case ice(candidate: String, mid: String?, line: Int)
+
+    init?(_ obj: [String: Any]) {
+        if let sdp = obj["offer"] as? String, !sdp.isEmpty, sdp.utf8.count < 200_000 { self = .offer(sdp) }
+        else if let ice = obj["ice"] as? [String: Any], let c = ice["candidate"] as? String {
+            self = .ice(candidate: c, mid: ice["sdpMid"] as? String, line: (ice["sdpMLineIndex"] as? NSNumber)?.intValue ?? 0)
+        } else { return nil }
+    }
+}
+
+/// One chat line beside the slides on their big screen.
+struct StageSideLine: Equatable {
+    var name: String
+    var text: String
+}
+
+/// What a room wants of one laptop. nil where there is no room: nothing about it is said.
+struct StageBigWish: Equatable {
+    /// The host chose this laptop.
+    var want = false
+    /// Goes up by one for each "Remind".
+    var ask = 0
+    var chat: [StageSideLine] = []
+    /// The join card and the shown question, for this laptop\u{2019}s page to draw.
+    var cards = RoomOverlayRules.Show()
+    /// What the room's recording takes, for this laptop's page.
+    var room = StageRoomFacts()
+}
+
+/// Day 18: facts only a room says to a laptop, inside `caps` as `room`. A page told none keeps its old words.
+struct StageRoomFacts: Equatable {
+    /// The host is recording.
+    var recording = false
+    /// This laptop's screen is the one the room is shown.
+    var shown = false
+    /// Its screen is in the picture being recorded.
+    var taken = false
+    /// The room keeps its last five minutes. Its page is told: nobody else tells this laptop.
+    var keeps = false
+
+    /// `screenDrawn`: the recording's own layout (when it has one) draws a shared screen at all.
+    static func make(recording: Bool, keeps: Bool = false, shown: Bool, separate: Bool, mode: RoomRecordingMode) -> StageRoomFacts {
+        let screenDrawn = !separate || mode == .auto || mode == .screenOnly || mode == .screenAndSpeaker
+        return StageRoomFacts(recording: recording, shown: shown, taken: recording && shown && screenDrawn, keeps: keeps)
     }
 }
 
@@ -460,15 +564,27 @@ enum StageControlWords {
     /// may be in: true for a presenter that stands by (its page sends a small slow picture), false for the one on air. nil leaves it out
     /// (the presenter's laptop drives the room screen, or an older page ignores it).
     /// `mode` ("share" | "room", S29) says which flow the page guides; `seq` numbers each caps this link sends so a page ignores a stale one.
-    static func capsAsking(fps: Int, projector: Bool = false, reason: String? = nil, standby: Bool? = nil, mode: String? = nil, seq: Int? = nil) -> String {
+    static func capsAsking(fps: Int, projector: Bool = false, reason: String? = nil, standby: Bool? = nil, mode: String? = nil, seq: Int? = nil,
+                           big: StageBigWish? = nil, sound: Bool = false) -> String {
         // "noDisplay" with either flag; "off" (the host hid the window while This Mac is chosen) only with `projector` true.
         let why = (reason == "noDisplay" || (projector && reason == "off")) ? #","reason":"\#(reason ?? "")""# : ""
         let role = standby.map { ",\"standby\":\($0)" } ?? ""
         let modeWord = (mode == "share" || mode == "room") ? ",\"mode\":\"\(mode ?? "")\"" : ""
         let seqWord = seq.map { ",\"seq\":\($0)" } ?? ""
-        return #"{"type":"caps","check":true,"fps":\#(fps == 60 ? 60 : 30),"projector":\#(projector)\#(why),"still":true,"videoData":true\#(role)\#(modeWord)\#(seqWord)}"#
+        let bigWord = big.map { ",\"big\":{\"want\":\($0.want),\"ask\":\($0.ask)}" } ?? ""
+        let roomWord = big.map { ",\"room\":{\"recording\":\($0.room.recording),\"shown\":\($0.room.shown),\"taken\":\($0.room.taken)\($0.room.keeps ? ",\"keeps\":true" : "")}" } ?? ""
+        // Only a room has a `big` wish, so only a room says it can chat.
+        let chatWord = big == nil ? "" : ",\"chat\":true,\"files\":true"
+        // Day 27: this Mac takes a laptop\u{2019}s computer sound (a room).
+        let soundWord = sound ? ",\"sound\":true" : ""
+        return #"{"type":"caps","check":true,"fps":\#(fps == 60 ? 60 : 30),"projector":\#(projector)\#(why),"still":true,"videoData":true\#(role)\#(modeWord)\#(seqWord)\#(bigWord)\#(roomWord)\#(chatWord)\#(soundWord)}"#
     }
     static let caps = capsAsking(fps: ProjectorPacing.normalFPS)
+
+    /// The newest six, cut to what the page draws. An empty list clears the column.
+    static func side(_ chat: [StageSideLine]) -> String {
+        json(["type": "side", "chat": chat.suffix(6).map { ["name": String($0.name.prefix(40)), "text": String($0.text.prefix(200))] }])
+    }
 }
 
 /// S29: what one `caps` said, and whether the next one must go out. A new page link starts from nothing (`last` nil).
@@ -479,9 +595,19 @@ struct CapsSnapshot: Equatable {
     var reason: String
     var standby: Bool?
     var mode: RoomScreenChoice.Mode
+    var bigWant: Bool? = nil
+    var bigAsk = 0
+    var room: StageRoomFacts? = nil
 }
 
 enum StageCapsRules {
+    /// Day 13: in a room (`wish`) a laptop only shares until it says its audience screen is really live, before it has
+    /// said anything too. Outside one, `everyday`.
+    static func mode(_ everyday: RoomScreenChoice.Mode, wish: StageBigWish?, report: StageBigReport?) -> RoomScreenChoice.Mode {
+        guard let wish else { return everyday }
+        return wish.want && report?.can == true && report?.state == .live ? .room : .share
+    }
+
     /// An explicit ask from the page (`force`) is ALWAYS answered, even when nothing changed; otherwise only a first caps or a change goes.
     static func shouldSend(last: CapsSnapshot?, now: CapsSnapshot, force: Bool) -> Bool { force || last == nil || last != now }
 

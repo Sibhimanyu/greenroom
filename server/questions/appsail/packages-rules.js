@@ -42,7 +42,8 @@ function linkExpiry(now, hours = LINK_HOURS) {
 }
 // Zoho's children list (data[]) -> [{id, name, isFolder, size}].
 function parseChildren(json) {
-  return ((json && json.data) || []).map((d) => {
+  // An item in the trash (status 51) or deleted (61) is not in the folder any more, whatever the listing says.
+  return ((json && json.data) || []).filter((d) => !['51', '61'].includes(String((d.attributes || {}).status))).map((d) => {
     const a = d.attributes || {}, info = a.storage_info || {};
     return { id: String(d.id || ''), name: String(a.name || a.display_attr_name || ''), isFolder: a.is_folder === true || a.type === 'folder', size: Number(info.size_in_bytes) || Number(a.size) || 0 };
   }).filter((x) => x.id && x.name);

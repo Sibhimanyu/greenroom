@@ -86,13 +86,16 @@ test('a closed session takes no reactions (409)', async () => {
   assert.strictEqual(r.status, 409);
 });
 
-test('per device: a burst of 5, then about one a second', async () => {
+test('per device: one at a time, as the page holds it, with a little room for uneven travel', async () => {
   const x = rig();
-  const codes = [];
-  for (let i = 0; i < 7; i++) codes.push((await x.tap('👍')).status);
-  assert.deepStrictEqual(codes, [200, 200, 200, 200, 200, 429, 429]);
+  assert.strictEqual((await x.tap('👍')).status, 200);
+  const refused = await x.tap('🔥');
+  assert.strictEqual(refused.status, 429);                 // no burst: nothing to pass the page's rule by
+  assert.strictEqual(refused.body.retryMs, 1300);
   assert.strictEqual((await x.tap('👍', 'device-bbbb0002')).status, 200);   // another device is not affected
-  await x.advance(1100);
+  await x.advance(1000);
+  assert.strictEqual((await x.tap('👍')).status, 429);
+  await x.advance(400);                                    // a flight apart, 200 ms uneven
   assert.strictEqual((await x.tap('👍')).status, 200);
   assert.strictEqual((await x.tap('👍')).status, 429);
 });
@@ -231,16 +234,19 @@ const events = (res, name) => [...res.text().matchAll(new RegExp('event: ' + nam
 let n = 0;
 const rnd = (len) => Buffer.alloc(len, 0).map((_, i) => (++n * 31 + i * 7) % 251);
 
-async function setup() {
+async function setup({ room = false } = {}) {
   const store = fakeStore();
   const cache = makeViewCache();
   const made = await handle({ method: 'POST', path: '/api/questions/session', body: { title: 'Old name', teamCode: true }, store, now: 1_700_000_000_000, randomBytes: rnd });
   const { code: aud, teamCode: code, hostKey } = made.body;
   store.sessions[aud].is_open = true;
+  if (room) store.sessions[aud].anytime = true;   // a Greenroom Rooms room
   let clock = 1_700_000_005_000;
-  const rx = makeReactions();
-  const cohost = makeCohost({ legacyKnock: true, randomBytes: crypto.randomBytes, setInterval: () => ({ unref() {} }), startSeq: 0 });
-  rx.attach({ takeFor: cohost.takeFor, crew: cohost.reactionsEvent, mac: cohost.reactionsNudge });
+  const rx = makeReactions({ clock: () => clock });
+  const cohost = makeCohost({ legacyKnock: true, randomBytes: crypto.randomBytes, setInterval: () => ({ unref() {} }), startSeq: 0, ...(room ? { liveTruth: true, clock: () => clock } : {}) });
+  rx.attach({ takeFor: cohost.takeFor, gate: room ? cohost.gateFor : () => null, crew: cohost.reactionsEvent, mac: cohost.reactionsNudge, tapped: cohost.reactionsTapped,
+    anytimeGate: async ({ session, store: s }) => { await cohost.warm(session.code, s); return cohost.questionGate({ session, store: s }); } });
+  cohost.tapsFrom(rx.tapsSince);
   const notified = [];
   const call = (method, path, o = {}) => cohost.handle({
     method, path: '/api/cohost' + path, headers: o.headers || {}, query: o.query || {}, body: o.body, raw: null,
@@ -278,7 +284,7 @@ test('POST /api/questions/<code>/react works on the short path and the long one'
   const c = await setup();
   const a = await c.audience('POST', `/${c.aud}/react`, { body: { emoji: '👍', device: 'device-aaaa0001' } });
   assert.strictEqual(a.status, 200);
-  const b = await c.audience('POST', `/session/${c.aud}/react`, { body: { emoji: '🔥', device: 'device-aaaa0001' } });
+  const b = await c.audience('POST', `/session/${c.aud}/react`, { body: { emoji: '🔥', device: 'device-aaaa0002' } });
   assert.strictEqual(b.status, 200);
   assert.strictEqual((await c.audience('POST', `/000000/react`, { body: { emoji: '🔥', device: 'device-aaaa0001' } })).status, 404);
   assert.strictEqual((await c.audience('POST', `/${c.aud}/react`, { body: { emoji: 'no', device: 'device-aaaa0001' } })).status, 400);
@@ -352,7 +358,7 @@ test('off and on: the room is told at once, a tap gets 409 "Reactions are off.",
   assert.strictEqual(events(stream, 'reactionSet').pop().enabled, false);
   assert.strictEqual(c.store.sessions[c.aud].reactions_on, false);
   await c.call('POST', `/${c.code}/reaction-set`, { headers: c.host, body: { enabled: true } });
-  assert.strictEqual((await tap()).status, 200);
+  assert.strictEqual((await c.audience('POST', `/${c.aud}/react`, { body: { emoji: '👍', device: 'device-aaaa0002' } })).status, 200);   // another device: this one is still resting
 });
 
 test('crew stream gets `reactions` from taps, to operators and moderators alike', async () => {
@@ -449,4 +455,105 @@ test('two instances: crew totals are summed through the cache; one logical bucke
   const got = await A.rx.closedAfter(store, '123456', 0);
   assert.strictEqual(got.buckets.length, 1);
   assert.deepStrictEqual(got.buckets[0].counts, { '👍': 3, '🔥': 1 });
+});
+
+// ---- day 28: the questions page's taps reach the Mac as they come
+const hostEvents = (res, type) => events(res, 'host').filter((e) => e.type === type);
+const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+
+test('taps: the Mac hears a tap at once, then only what is new, at most once a second; the buckets stay', async () => {
+  const c = await setup();
+  const tap = (emoji, n) => c.audience('POST', `/${c.aud}/react`, { body: { emoji, device: 'device-taps-' + String(n).padStart(4, '0') }});
+  await pause(5);
+  assert.strictEqual(hostEvents(c.hostRes, 'taps').length, 0, 'nothing sent while nothing is tapped');
+  assert.strictEqual((await tap('\u{1F44F}', 1)).status, 200);
+  await pause(20);
+  let got = hostEvents(c.hostRes, 'taps');
+  assert.deepStrictEqual(got.map((e) => [e.seq, e.data]), [[0, { recent: { '\u{1F44F}': 1 } }]]);
+  assert.ok(!/id: 0\nevent: host/.test(c.hostRes.text()), 'no SSE id: it never moves the action position');
+  await tap('\u{1F44F}', 2); await tap('\u{1F44F}', 3); await tap('\u{1F389}', 4);
+  await pause(20);
+  assert.strictEqual(hostEvents(c.hostRes, 'taps').length, 1, 'held back within the second');
+  await pause(1150);
+  got = hostEvents(c.hostRes, 'taps');
+  assert.strictEqual(got.length, 2);
+  assert.deepStrictEqual(got[1].data.recent, { '\u{1F44F}': 2, '\u{1F389}': 1 }, 'increments, not totals');
+  c.rx.flush(c.aud);
+  const kept = await c.call('GET', `/${c.code}/reactions`, { headers: c.host });
+  const total = kept.body.buckets.reduce((n, b) => n + (b.counts['\u{1F44F}'] || 0), 0);
+  assert.strictEqual(total, 3);
+});
+
+test('taps: a Mac that is only polling gets them in host/actions, once, without moving `last`', async () => {
+  const c = await setup();
+  c.hostRes.end();
+  await c.audience('POST', `/${c.aud}/react`, { body: { emoji: '\u{1F44D}', device: 'device-taps-poll1' } });
+  const poll = async () => (await c.call('GET', `/${c.code}/host/actions`, { headers: c.host, query: { after: '0' } })).body;
+  const first = await poll();
+  assert.deepStrictEqual(first.events.filter((e) => e.type === 'taps').map((e) => [e.seq, e.data.recent]), [[0, { '\u{1F44D}': 1 }]]);
+  const second = await poll();
+  assert.strictEqual(second.events.filter((e) => e.type === 'taps').length, 0);
+  assert.strictEqual(second.last, first.last);
+});
+
+test('taps: what one instance counted is told by the instance that holds the Mac, and only once', async () => {
+  const { makeMemoryCache } = require('../appsail/live-cache');
+  let now = 1_000_000_003_000;
+  const liveCache = makeMemoryCache({ clock: () => now });
+  const mk = (id) => { const rx = makeReactions({ clock: () => now, liveCache, instance: id, setTimer: () => ({ unref() {} }), clearTimer() {} }); rx.attach({ takeFor: () => 7 }); return rx; };
+  const A = mk('a'), B = mk('b');
+  const tap = (rx, emoji, d) => rx.react({ session: { code: '123456', is_open: true }, body: { emoji, device: d }, now });
+  const sent = new Map();
+  const settle = () => new Promise((r) => setImmediate(r));
+  await tap(B, '\u{1F44D}', 'device-bbbb0001'); await settle();
+  assert.deepStrictEqual(await A.tapsSince('123456', sent), { '\u{1F44D}': 1 });
+  assert.deepStrictEqual(await A.tapsSince('123456', sent), {});
+  now += 1100;
+  await tap(B, '\u{1F44D}', 'device-bbbb0002'); await settle(); await tap(A, '\u{1F44D}', 'device-aaaa0001'); await settle();
+  assert.deepStrictEqual(await A.tapsSince('123456', sent), { '\u{1F44D}': 2 });
+  // old taps are not news: a Mac that comes back later is not sent them
+  await tap(B, '\u{1F389}', 'device-bbbb0003'); await settle();
+  now += 7000;
+  assert.deepStrictEqual(await A.tapsSince('123456', new Map()), {});
+});
+
+// ---- day 28: a room takes reactions whenever it takes questions; a session still only while it records
+const EVENT = (c, kind, cid) => c.call('POST', `/${c.code}/event`, { headers: c.host, body: { cid, kind, take_no: 1 } });
+const react = (c, emoji, n) => c.audience('POST', `/${c.aud}/react`, { body: { emoji, device: 'device-room-' + String(n).padStart(4, '0') } });
+const bucketed = async (c) => { c.rx.flush(c.aud); const got = await c.call('GET', `/${c.code}/reactions`, { headers: c.host, query: { after: '0' } }); return got.body.buckets.map((b) => [b.take_no ?? null, b.counts]); };
+
+test('a room takes a tap before any recording: the Mac hears it, and it is kept nowhere and reaches no later take', async () => {
+  const c = await setup({ room: true });
+  assert.strictEqual((await react(c, '\u{1F44F}', 1)).status, 200);
+  await pause(20);
+  assert.deepStrictEqual(hostEvents(c.hostRes, 'taps').map((e) => e.data.recent), [{ '\u{1F44F}': 1 }]);
+  assert.deepStrictEqual(await bucketed(c), []);
+  assert.strictEqual(c.store.buckets.length, 0);
+  assert.strictEqual((await EVENT(c, 'rec.start', 'r1')).status, 201);
+  assert.strictEqual((await react(c, '\u{1F389}', 2)).status, 200);
+  assert.deepStrictEqual(await bucketed(c), [[1, { '\u{1F389}': 1 }]], 'only the take’s own tap');
+  assert.strictEqual((await EVENT(c, 'rec.stop', 'r2')).status, 201);
+  assert.strictEqual((await react(c, '\u{1F44D}', 3)).status, 200);
+  assert.deepStrictEqual(await bucketed(c), [[1, { '\u{1F389}': 1 }]], 'a tap between takes is not added');
+  assert.deepStrictEqual(c.store.buckets.map((b) => b.counts), [{ '\u{1F389}': 1 }]);
+});
+
+test('a room refuses reactions while its Questions are off, and once it is closed', async () => {
+  const c = await setup({ room: true });
+  c.store.sessions[c.aud].questionsOff = true; c.cache.invalidate(c.aud);
+  const off = await react(c, '\u{1F44F}', 1);
+  assert.deepStrictEqual([off.status, off.body.error], [409, 'Questions are off.']);
+  c.store.sessions[c.aud].questionsOff = false; c.store.sessions[c.aud].is_open = false; c.cache.invalidate(c.aud);
+  const closed = await react(c, '\u{1F44F}', 2);
+  assert.deepStrictEqual([closed.status, closed.body.error], [409, 'This session is closed.']);
+  await pause(20);
+  assert.strictEqual(hostEvents(c.hostRes, 'taps').length, 0);
+});
+
+test('the everyday Greenroom is as before: no reaction until something records', async () => {
+  const c = await setup();
+  const strict = makeCohost({ legacyKnock: true, liveTruth: true, setInterval: () => ({ unref() {} }), startSeq: 0 });
+  c.rx.attach({ gate: strict.gateFor, anytimeGate: async () => assert.fail('a session is never asked as a room') });
+  const no = await react(c, '\u{1F44F}', 1);
+  assert.deepStrictEqual([no.status, no.body], [409, { error: 'not_recording', phase: 'before' }]);
 });

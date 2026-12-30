@@ -22,7 +22,8 @@ extension ShareController {
         guard AccountStore.shared.isSignedIn else { return }
         for r in records where AccountRules.visible(owner: r.ownerID, current: AccountStore.shared.owner?.id) {
             guard AccountStore.shared.owner != nil else { return }
-            guard let sid = r.sessionID, FileManager.default.fileExists(atPath: r.folderPath) else { continue }
+            guard let sid = r.sessionID, FileManager.default.fileExists(atPath: r.folderPath),
+                  !holdsDirectWrites(folder: r.folderPath) else { continue }
             guard let wanted = try? await carrier.wantedClips(sessionID: sid), !wanted.isEmpty else { continue }
             let active = Set(clipTasks.keys)
             for want in SectionClipRules.toMake(wanted, active: active, folder: r.folderPath) { startClip(want, sessionID: sid, folder: r.folderPath) }

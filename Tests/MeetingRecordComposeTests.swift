@@ -150,8 +150,9 @@ final class MeetingRecordComposeTests: XCTestCase {
             let t = Double(tick) / 30
             now = t
             let m = moment(t)
-            var f = StageLayerFrame(time: .zero, screen: nil, screenSeq: 0, marks: nil, camera: m.camera ? camera : nil,
-                                    cameraPTS: m.camera ? CMTime(value: 1, timescale: 30) : nil, mask: nil, scene: scene(camera: m.camera))
+            var f = StageLayerFrame(time: .zero, screen: nil, screenSeq: 0, marks: nil, camera: m.camera ? CameraRaw(camera) : nil,
+                                    cameraPTS: m.camera ? CMTime(value: 1, timescale: 30) : nil, mask: nil, scene: scene(camera: m.camera),
+                                    picture: m.camera ? .plain(camera) : nil)
             var meeting = MeetingLayerPictures()
             meeting.people = m.people.map { frame($0, tick: i) }
             meeting.share = m.share ? sharePicture : nil
@@ -233,9 +234,10 @@ final class MeetingRecordComposeTests: XCTestCase {
 
     /// What the program drew for this moment, from the same frames.
     private func live(_ m: Moment) throws -> Picture {
+        let camera = m.camera ? bgra(640, 360, Self.yellow) : nil
         let layers = StageLayerFrame(time: .zero, screen: nil, screenSeq: 0, marks: nil,
-                                     camera: m.camera ? bgra(640, 360, Self.yellow) : nil, cameraPTS: nil, mask: nil,
-                                     scene: scene(camera: m.camera))
+                                     camera: camera.map(CameraRaw.init), cameraPTS: nil, mask: nil,
+                                     scene: scene(camera: m.camera), picture: camera.map { .plain($0) })
         let inputs = ShotDrawing.Inputs(sources: sources(m), people: Dictionary(uniqueKeysWithValues: m.people.map { ($0.id, frame($0, tick: 0)) }),
                                         share: m.share ? sharePicture : nil, layers: layers, names: Self.names, ownerName: "Sam")
         let image = ShotDrawing().picture(for: Shot(m.design), inputs)

@@ -28,7 +28,7 @@ function toRecord(k, rev) {
   return {
     id: k.id, name: k.name, kind: k.kind, label: k.label, role: k.role || 'moderator', state: k.state || 'allowed', owner: !!k.owner,
     userId: k.user ? String(k.user.id) : '', email: k.user ? k.user.email || '' : '', userName: k.user ? k.user.name || '' : '',
-    tokenHashes: hashes.slice(-MAX_HASHES), joinedAt: k.joinedAt || 0, at: k.at || 0, removed: !!k.removed, ...(k.accessSeeded ? { accessSeeded: true } : {}), rev: rev !== undefined ? rev : (k.rev || 0),
+    tokenHashes: hashes.slice(-MAX_HASHES), joinedAt: k.joinedAt || 0, at: k.at || 0, removed: !!k.removed, ...(k.accessSeeded ? { accessSeeded: true } : {}), ...(k.door ? { door: k.door } : {}), ...(k.keeps !== undefined ? { keeps: k.keeps } : {}), ...(k.said ? { said: k.said } : {}), ...(k.files ? { files: true } : {}), ...(k.guest ? { guest: k.guest } : {}), rev: rev !== undefined ? rev : (k.rev || 0),
   };
 }
 // A working copy for a room (the streams and rate limits stay in the process): `rate` is cohost's newCohostRate().
@@ -36,7 +36,7 @@ function fromRecord(r, rate) {
   const hashes = Array.isArray(r.tokenHashes) ? r.tokenHashes : [];
   return {
     id: r.id, name: r.name, kind: r.kind, label: r.label, tokenHash: hashes[0] || '', moreHashes: hashes.slice(1), state: r.state || 'allowed', at: r.at || 0, joinedAt: r.joinedAt || 0,
-    rate: rate(), role: r.role, ...(r.owner ? { owner: true } : {}), ...(r.userId ? { user: { id: r.userId, email: r.email, name: r.userName } } : {}), rev: r.rev || 0,
+    rate: rate(), role: r.role, ...(r.owner ? { owner: true } : {}), ...(r.userId ? { user: { id: r.userId, email: r.email, name: r.userName } } : {}), ...(r.door ? { door: r.door } : {}), ...(r.keeps !== undefined ? { keeps: r.keeps } : {}), ...(r.guest ? { guest: r.guest } : {}), ...(r.files ? { files: true } : {}), rev: r.rev || 0,
   };
 }
 

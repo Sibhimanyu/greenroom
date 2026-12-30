@@ -16,7 +16,7 @@
 //  more than that.
 //
 //  Output is cut into fixed 10 ms chunks, each stamped on the same grid, and
-//  held back 150 ms so the slower source can catch up. A source that has gone
+//  held back 150 ms so the slower source can catch up (700 ms while a phone is in it). A source that has gone
 //  quiet (a muted microphone, nothing playing) simply counts as silence: the
 //  other one carries the clock. The two are added at full level and clipped at
 //  full scale; there is no automatic gain.
@@ -27,12 +27,21 @@
 //  No app-only dependencies; the tests compile this file as it is.
 //
 
+import Accelerate
 import AudioToolbox
 import CoreMedia
 import Foundation
 
 final class AudioMixer {
-    enum Source { case microphone, system, meeting, share }
+    /// `guests`: the direct guests of a room (step 20 L), apart from the call's people: two streams in one lane
+    /// would be trimmed against each other.
+    enum Source: Hashable { case microphone, system, meeting, share, guests, phone(String)
+        /// A room presenter\u{2019}s computer sound, from their laptop.
+        case presenter }
+
+    /// Whether a take's meeting lane is opened now (`SessionRecorder.openMeetingLane`): only a rolling take that
+    /// lacks it.
+    static func opensMeetingLane(rolling: Bool, open: Bool) -> Bool { rolling && !open }
 
     /// One run of mixed audio: interleaved stereo Float32 at 48 kHz.
     struct Chunk: Equatable {
@@ -47,6 +56,8 @@ final class AudioMixer {
     static let hop = 480
     /// How long output is held back so the slower source can arrive.
     static let latencyFrames: Int64 = 7_200   // 150 ms
+    /// While a room's phone is in the mix: its sound comes over the network, and what is later than the wait is lost.
+    static let phoneLatencyFrames: Int64 = 33_600   // 700 ms
     /// Stamp jitter this small is not a gap or an overlap.
     static let toleranceFrames: Int64 = 480
 
@@ -74,24 +85,37 @@ final class AudioMixer {
     private var meeting = Lane()
     /// Computer sound a participant shares with their screen (meeting-audio R10.4).
     private var share = Lane()
+    private var guests = Lane()
+    private var presenter = Lane()
+    /// A room's phones, a lane each.
+    private var phones: [String: Lane] = [:]
+    /// A room's phone is on and not yet heard: the longer wait starts now, or its first moments are lost.
+    var waitsForPhones = false
+    /// The limiter's gain. It works only once a phone is in the mix: the same voice on two microphones adds up.
+    private var gain: Float = 1
+    private var limits = false
+    static let ceiling: Float = 0.98
+    /// The Mac and a room's phone hearing one voice (`RoomDoubledVoice`).
+    private var doubled = RoomDoubledVoice()
 
     init() {}
 
     /// Drop everything; the next buffer starts a fresh grid.
     func reset() {
-        origin = nil; out = 0; mic = Lane(); system = Lane(); meeting = Lane(); share = Lane()
+        origin = nil; out = 0; mic = Lane(); system = Lane(); meeting = Lane(); share = Lane(); guests = Lane(); presenter = Lane()
+        phones = [:]; gain = 1; limits = false; doubled = RoomDoubledVoice()
     }
 
     private subscript(source: Source) -> Lane {
         get {
-            switch source { case .microphone: return mic; case .system: return system; case .meeting: return meeting; case .share: return share }
+            switch source { case .microphone: return mic; case .system: return system; case .meeting: return meeting; case .share: return share; case .guests: return guests; case .presenter: return presenter; case .phone(let id): return phones[id] ?? Lane() }
         }
         set {
-            switch source { case .microphone: mic = newValue; case .system: system = newValue; case .meeting: meeting = newValue; case .share: share = newValue }
+            switch source { case .microphone: mic = newValue; case .system: system = newValue; case .meeting: meeting = newValue; case .share: share = newValue; case .guests: guests = newValue; case .presenter: presenter = newValue; case .phone(let id): phones[id] = newValue }
         }
     }
 
-    private var latestEnd: Int64 { max(mic.end, system.end, meeting.end, share.end) }
+    private var latestEnd: Int64 { phones.values.reduce(max(mic.end, system.end, meeting.end, share.end, guests.end, presenter.end)) { max($0, $1.end) } }
 
     /// Adds interleaved stereo samples whose first frame is stamped `time` (host seconds).
     /// A stamp that is not a real time is refused; one far from the output restarts the grid (R104.1). An odd trailing
@@ -106,10 +130,11 @@ final class AudioMixer {
         if startFrame - out > Self.maxJumpFrames || startFrame < out - Self.maxJumpFrames {
             // Hand over what is held on the old grid, then start again from this stamp.
             flush()
-            mic = Lane(); system = Lane(); meeting = Lane(); share = Lane()
+            mic = Lane(); system = Lane(); meeting = Lane(); share = Lane(); guests = Lane(); presenter = Lane(); phones = [:]
             origin = time; out = 0; base = time; startFrame = 0
             restarts += 1
         }
+        if case .phone = source { limits = true }
         var lane = self[source]
         var input = samples[..<whole]
         var start = startFrame
@@ -129,7 +154,7 @@ final class AudioMixer {
         }
         lane.samples.append(contentsOf: input)
         self[source] = lane
-        drain(until: latestEnd - Self.latencyFrames)
+        drain(until: latestEnd - (phones.isEmpty && !waitsForPhones ? Self.latencyFrames : Self.phoneLatencyFrames))
     }
 
     private static func frame(of time: Double, origin: Double) -> Int64 {
@@ -149,10 +174,13 @@ final class AudioMixer {
         let hop = Int64(Self.hop)
         while out + hop <= horizon {
             var mixed = [Float](repeating: 0, count: Self.hop * 2)
-            Self.mix(&mic, into: &mixed, at: out)
+            if phones.isEmpty { Self.mix(&mic, into: &mixed, at: out) } else { mixMicrophones(into: &mixed) }
             Self.mix(&system, into: &mixed, at: out)
             Self.mix(&meeting, into: &mixed, at: out)
             Self.mix(&share, into: &mixed, at: out)
+            Self.mix(&guests, into: &mixed, at: out)
+            Self.mix(&presenter, into: &mixed, at: out)
+            if limits { limit(&mixed) }
             // Full-scale clip; a sum that is NaN or infinite (a bad sample from a source) is silence, not a poisoned file.
             mixed.withUnsafeMutableBufferPointer { p in
                 for i in 0..<p.count { let v = p[i]; p[i] = v.isFinite ? min(max(v, -1), 1) : 0 }
@@ -161,6 +189,37 @@ final class AudioMixer {
             out += hop
             onChunk?(chunk)
         }
+    }
+
+    /// The Mac's microphone and each phone's, each on its own first, so one voice heard twice is turned down once.
+    private func mixMicrophones(into mixed: inout [Float]) {
+        let ids = phones.keys.sorted()
+        var heard = [[Float]](repeating: [Float](repeating: 0, count: Self.hop * 2), count: ids.count + 1)
+        Self.mix(&mic, into: &heard[0], at: out)
+        for (i, id) in ids.enumerated() { Self.mix(&phones[id, default: Lane()], into: &heard[i + 1], at: out) }
+        let gains = doubled.gains(["mic"] + ids, heard)
+        for (n, (from, to)) in gains.enumerated() {
+            for i in 0..<Self.hop {
+                let g = from + (to - from) * Float(i + 1) / Float(Self.hop)
+                mixed[i * 2] += heard[n][i * 2] * g
+                mixed[i * 2 + 1] += heard[n][i * 2 + 1] * g
+            }
+        }
+    }
+
+    /// Turns a piece that would clip down to fit, at once, and lets the level back up over about a second.
+    private func limit(_ mixed: inout [Float]) {
+        let peak = mixed.reduce(0) { $1.isFinite ? max($0, abs($1)) : $0 }
+        let fits = peak > Self.ceiling ? Self.ceiling / peak : 1
+        let next = fits < gain ? fits : min(fits, gain + 0.01)
+        let from = fits < gain ? next : gain
+        let frames = mixed.count / 2
+        for i in 0..<frames {
+            let g = from + (next - from) * Float(i + 1) / Float(frames)
+            mixed[i * 2] *= g
+            mixed[i * 2 + 1] *= g
+        }
+        gain = next
     }
 
     /// Adds the lane's frames for [at, at + hop) into `mixed` and drops them from the lane.
@@ -186,6 +245,97 @@ final class AudioMixer {
                 for i in 0..<n { dst[offset + i] += src[i] }
             }
         }
+    }
+}
+
+// MARK: - One voice, two microphones
+
+/// A room's Mac and phone in one place both hear whoever speaks, and the two copies, apart by some milliseconds,
+/// sound doubled. When two microphones carry the same sound at some short delay, the quieter one is turned down.
+/// Different voices do not line up at any delay, so they are left alone. Only the mix: each voice file keeps its own.
+struct RoomDoubledVoice {
+    /// Compared at 4 kHz: the mean of every 12 samples.
+    private static let step = 12
+    private static let window = 1_600        // 400 ms
+    private static let maxDelay = 800        // 200 ms either way
+    static let same: Float = 0.6             // of 1, how alike at the best delay
+    static let turnedDown: Float = 0.12
+    private static let checkEvery = 10       // pieces (100 ms)
+    private static let holdFor = 8           // checks a finding lasts through quiet or doubt
+
+    private var history: [String: [Float]] = [:]
+    private var current: [String: Float] = [:]
+    private var held: [String: Int] = [:]
+    private var pieces = 0
+
+    /// For each microphone, the gain at the start and end of this piece. `heard` is interleaved stereo, `ids` its names.
+    mutating func gains(_ ids: [String], _ heard: [[Float]]) -> [(Float, Float)] {
+        for (n, id) in ids.enumerated() {
+            var past = history[id] ?? [Float](repeating: 0, count: Self.window + Self.maxDelay)
+            let piece = heard[n]
+            for start in Swift.stride(from: 0, to: piece.count / 2 - Self.step + 1, by: Self.step) {
+                var sum: Float = 0
+                for i in start..<start + Self.step { sum += piece[i * 2] + piece[i * 2 + 1] }
+                past.append(sum / Float(Self.step * 2))
+            }
+            past.removeFirst(past.count - (Self.window + Self.maxDelay))
+            history[id] = past
+        }
+        pieces += 1
+        if pieces % Self.checkEvery == 0 { look(ids) }
+        return ids.map { id in
+            let from = current[id] ?? 1
+            let goal: Float = (held[id] ?? 0) > 0 ? Self.turnedDown : 1
+            let to = goal < from ? max(goal, from - 0.1) : min(goal, from + 0.03)
+            current[id] = to
+            return (from, to)
+        }
+    }
+
+    private mutating func look(_ ids: [String]) {
+        for id in ids { held[id] = max(0, (held[id] ?? 0) - 1) }
+        for a in ids.indices {
+            for b in ids.indices where b > a {
+                guard let x = history[ids[a]], let y = history[ids[b]] else { continue }
+                guard let found = Self.alike(x, y), found.alike >= Self.same else { continue }
+                // The one already down stays down unless it became clearly the louder, so the two never trade places.
+                var quieter = found.first < found.second ? a : b
+                if (held[ids[a]] ?? 0) > 0, found.first < found.second * 1.5 { quieter = a }
+                if (held[ids[b]] ?? 0) > 0, found.second < found.first * 1.5 { quieter = b }
+                held[ids[quieter]] = Self.holdFor
+                held[ids[quieter == a ? b : a]] = 0
+            }
+        }
+    }
+
+    /// How alike the newest `window` of the two are at their best delay (0 to 1), and how loud each was there.
+    /// Nil while either is silent.
+    static func alike(_ x: [Float], _ y: [Float]) -> (alike: Float, first: Float, second: Float)? {
+        guard x.count >= window + maxDelay, y.count == x.count else { return nil }
+        var best: Float = 0, first: Float = 0, second: Float = 0
+        let newest = x.count - window, length = vDSP_Length(window)
+        x.withUnsafeBufferPointer { x in
+            y.withUnsafeBufferPointer { y in
+                // Each in turn is looked for earlier in the other's history, so either may lead. vDSP: a Debug
+                // build's own loop over this would hold up the writer queue.
+                for (earlier, latest, swapped) in [(x.baseAddress!, y.baseAddress!, false), (y.baseAddress!, x.baseAddress!, true)] {
+                    var b: Float = 0
+                    vDSP_svesq(latest + newest, 1, &b, length)
+                    for delay in 0...maxDelay where b > 1e-3 {
+                        var dot: Float = 0, a: Float = 0
+                        vDSP_dotpr(earlier + newest - delay, 1, latest + newest, 1, &dot, length)
+                        vDSP_svesq(earlier + newest - delay, 1, &a, length)
+                        guard a > 1e-3 else { continue }
+                        let r = abs(dot) / (a * b).squareRoot()
+                        if r > best {
+                            best = r
+                            (first, second) = swapped ? (b, a) : (a, b)
+                        }
+                    }
+                }
+            }
+        }
+        return best > 0 ? (best, first, second) : nil
     }
 }
 

@@ -29,7 +29,7 @@ enum EditorTakesLoader {
     static func session(around take: URL) -> [JoinSource] {
         let folder = take.deletingLastPathComponent()
         let fm = FileManager.default
-        guard folder.standardizedFileURL != SessionFolders.recordingsDirectory.standardizedFileURL,
+        guard !SessionFolders.isRoot(folder),
               let files = try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.contentModificationDateKey],
                                                       options: [.skipsHiddenFiles])
         else { return [single(take, kind: .take)] }

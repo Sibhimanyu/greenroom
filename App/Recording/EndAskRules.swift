@@ -85,6 +85,8 @@ enum EndAskRules {
         var uploading = false
         /// The meeting window can be shrunk to the control bar.
         var canShrink = false
+        /// The session is a room of the rooms interface.
+        var roomOpen = false
     }
 
     enum Resolution: Equatable {
@@ -96,11 +98,32 @@ enum EndAskRules {
         case ignore
     }
 
+    /// A room draws its Stop question itself, on its window or beside its bar: no floating card, no timeout and
+    /// no click elsewhere takes it away, and only its own button (or a helper\u{2019}s already confirmed Stop) answers it.
+    static func roomAsks(_ intent: EndIntent, roomOpen: Bool) -> Bool { roomOpen && intent == .stopRecording }
+
+    /// The question is up: the menu bar\u{2019}s Stop and the Record key pressed again are not an answer to it.
+    static func roomRepeatIsNoAnswer(_ trigger: EndTrigger) -> Bool { trigger == .menuBar || trigger == .shortcut }
+
+    static func isStop(_ ask: ExitAsk?) -> Bool { ask == .stopStageTake || ask == .stopRecording }
+
+    /// No timeout and no click elsewhere takes it away.
+    /// End meeting, pressed anywhere but the room\u{2019}s own Close (which ends by way of `.stageConsole`), is the
+    /// room\u{2019}s Close question.
+    static func roomClosesInstead(_ intent: EndIntent, from trigger: EndTrigger, roomOpen: Bool) -> Bool {
+        roomOpen && intent == .endSession && trigger != .stageConsole
+    }
+
+    /// Escape with a dialog up over the room\u{2019}s Stop question is the dialog\u{2019}s.
+    static func escapeIsTheDialogs(stopWaits: Bool, dialogUp: Bool) -> Bool { stopWaits && dialogUp }
+
+    static func roomStopWaits(_ ask: ExitAsk?, roomOpen: Bool) -> Bool { roomOpen && isStop(ask) }
+
     static func resolve(_ intent: EndIntent, _ f: Facts) -> Resolution {
         switch intent {
         case .quit:
             guard f.liveSession else { return .endNow }
-            return .ask(.quit, quitWords(f))
+            return .ask(.quit, f.roomOpen && f.rolling ? roomQuitWords(f) : quitWords(f))
         case .closeWindow:
             guard f.inMeeting, !f.recordMode else { return .ignore }
             return .ask(.closeWindow, EndConfirm.words(f.meetingKind == .participant ? .leave : .endForAll))
@@ -148,6 +171,14 @@ enum EndAskRules {
 
     private static func shortConfirm(_ choice: LiveExitChoice?) -> String { choice?.title ?? "Quit Greenroom" }
 
+    /// Quit while a room records.
+    static func roomQuitWords(_ f: Facts) -> EndConfirm.Words {
+        let upload = f.uploading ? " A YouTube upload in progress is cancelled too." : ""
+        return EndConfirm.Words(title: "Quit while recording?",
+                                detail: "The recording is saved first." + upload + " Esc keeps recording.",
+                                keep: "Keep recording", confirm: "Quit")
+    }
+
     /// The third answer on the card, beside Keep and the confirm: shrinking the window to the control bar.
     static func alternative(_ intent: EndIntent, _ f: Facts) -> String? {
         intent == .closeWindow && f.canShrink ? "Shrink to bar" : nil
@@ -188,5 +219,23 @@ enum EndAskRules {
         if ask == .quit || ask == .closeWindow { return .floating }
         if triggerDrawsIt(trigger) { return .inPlace }
         return surfaceVisible ? .inPlace : .floating
+    }
+}
+
+extension ExitAsker {
+    /// A press of Stop or End. True when it is the answer and the caller ends.
+    func press(_ ask: ExitAsk, words: EndConfirm.Words, roomAsks: Bool, from trigger: EndTrigger) -> Bool {
+        if isNoAnswer(ask, roomAsks: roomAsks, from: trigger) { return false }
+        return press(ask, words: words)
+    }
+
+    /// The room\u{2019}s question is up already and this press cannot answer it: it only brings the question forward.
+    func isNoAnswer(_ ask: ExitAsk, roomAsks: Bool, from trigger: EndTrigger) -> Bool {
+        roomAsks && isArmed(ask) && EndAskRules.roomRepeatIsNoAnswer(trigger)
+    }
+
+    /// The take ended or paused by itself: a room\u{2019}s question goes with it, so no answer can stop a later take.
+    func takeChanged(roomOpen: Bool) {
+        if EndAskRules.roomStopWaits(state?.ask, roomOpen: roomOpen) { disarm() }
     }
 }

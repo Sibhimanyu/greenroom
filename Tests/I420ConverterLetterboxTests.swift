@@ -1,3 +1,4 @@
+import CoreVideo
 import XCTest
 
 // Spec: studio-recording R95 (a narrower screen is letterboxed, never read past its rows)
@@ -26,6 +27,26 @@ final class I420ConverterLetterboxTests: XCTestCase {
             XCTAssertEqual(Int(line[w - 1]), 16, accuracy: 2, "right bar is black, not the next row's start (row \(row))")
             XCTAssertEqual(Int(line[w / 2]), 235, accuracy: 2, "the picture is in the middle (row \(row))")
         }
+    }
+
+    /// A still picture is converted once: the same number gives the same bytes, the next number the new picture.
+    func testANumberedFrameIsConvertedOnce() {
+        func picture(_ value: Int32) -> CVPixelBuffer {
+            var made: CVPixelBuffer?
+            CVPixelBufferCreate(nil, 128, 72, kCVPixelFormatType_32BGRA, nil, &made)
+            CVPixelBufferLockBaseAddress(made!, [])
+            memset(CVPixelBufferGetBaseAddress(made!)!, value, CVPixelBufferGetDataSize(made!))
+            CVPixelBufferUnlockBaseAddress(made!, [])
+            return made!
+        }
+        func bytes(_ c: I420Converter, _ p: UnsafeMutableRawPointer?) -> Data { Data(bytes: p!, count: c.byteCount) }
+        let c = I420Converter(sourceWidth: 128, sourceHeight: 72, width: 64, height: 48)
+        let fresh = I420Converter(sourceWidth: 128, sourceHeight: 72, width: 64, height: 48)
+        let light = picture(200), dark = picture(30)
+        let first = bytes(c, c.convert(light, sequence: 1))
+        XCTAssertEqual(first, bytes(fresh, fresh.convert(light, sequence: 1)))
+        XCTAssertEqual(first, bytes(c, c.convert(dark, sequence: 1)), "the number it holds: nothing is converted")
+        XCTAssertEqual(bytes(c, c.convert(dark, sequence: 2)), bytes(fresh, fresh.convert(dark, sequence: 2)))
     }
 
     func testASameSizeScreenIsCopiedAsIs() {

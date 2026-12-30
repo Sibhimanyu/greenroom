@@ -7,6 +7,7 @@ const SIGNAL_TYPES = ['offer', 'answer', 'ice', 'bye', 'joined', 'knock', 'knock
 const CLIENT_SIGNAL_TYPES = ['offer', 'answer', 'ice', 'bye', 'joined'];
 const MAX_PENDING_KNOCKS = 5;
 const KNOCK_TTL_MS = 2 * 60 * 1000;     // a knock the host does not answer in 2 minutes expires
+const HANDOFF_TTL_MS = 10 * 60 * 1000;   // a presenter's "carry on in another browser" link works this long, once
 const KNOCK_KEEP_MS = 10 * 60 * 1000;   // answered or expired knocks stay readable this long
 const MAX_LABEL = 40;
 const MAX_PRESENTERS = 4;                     // presenter slots per room: slot 1 is role `presenter`, slots 2..4 are `presenter2`..`presenter4`
@@ -115,6 +116,7 @@ function sseFrame(item) {
 }
 
 module.exports = {
+  HANDOFF_TTL_MS,
   SIGNAL_TYPES, CLIENT_SIGNAL_TYPES, MAX_PENDING_KNOCKS, KNOCK_TTL_MS, KNOCK_KEEP_MS, MAX_LABEL, cleanName, describeAgent, cleanBrowser, cleanMode, knockLabel, ROLES, MAX_SIGNAL_BYTES, MAILBOX_CAP, MAILBOX_BYTES, MAILBOX_TTL_MS, MAX_SESSIONS, STREAMS_PER_ROLE, MAX_STREAMS_TOTAL, MAX_STREAMS_PER_IP,
   KINDS, KICK_REASONS, MAX_PRESENTERS, PRESENTER_ROLES, presenterRole, isPresenterRole, slotNumber, canSend, cleanKind, fromOf, isRole, validateSignal, newMailbox, pushSignal, pruneMailbox, signalsAfter, parseAfter, sseFrame,
 };

@@ -93,6 +93,17 @@ enum StorageEstimateRules {
         return Rate(bytesPerSecond: bytes / seconds, basis: .measured(sessions: usable.count))
     }
 
+    /// Rooms warns when a recording has about this long before it stops itself.
+    static let roomWarnMinutes = 15
+
+    /// Whole minutes until a rolling recording fills the disk, at the rate it has been writing. Nil before there is
+    /// enough of it to say.
+    static func minutesUntilStop(freeBytes: Int64, stopsAt: Int64, recordedBytes: Int64, recordedSeconds: Double) -> Int? {
+        guard recordedSeconds >= 20, recordedBytes > 0 else { return nil }
+        let rate = Double(recordedBytes) / recordedSeconds
+        return Int(Double(max(0, freeBytes - stopsAt)) / rate / 60)
+    }
+
     static func secondsLeft(freeBytes: Int64, rate: Rate) -> Double {
         guard rate.bytesPerSecond > 0 else { return 0 }
         return Double(max(0, freeBytes - reserveBytes)) / rate.bytesPerSecond

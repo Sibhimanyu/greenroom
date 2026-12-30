@@ -87,6 +87,8 @@ final class ShareController: ObservableObject {
     @Published private(set) var job: Job?
     @Published private(set) var changedFolders: Set<String> = []
     @Published private(set) var shareProblems: [String: String] = [:]
+    /// Sessions about to go up by themselves, or waiting to; `shareProblems` has why one waits.
+    @Published private(set) var autoPending: Set<String> = []
     /// What the service says about each session this Mac shared (people and versions), by library session id.
     @Published private(set) var ownPackages: [String: CarrierPackageInfo] = [:]
     @Published private(set) var ownPeople: [String: [AccountRules.Person]] = [:]
@@ -274,10 +276,50 @@ final class ShareController: ObservableObject {
             let meta = SessionMetadata.load(in: URL(fileURLWithPath: r.folderPath))
             return JobCenter.shared.isActive(Self.jobID(r.folderPath)) || r.folderPath == job?.folderPath
                 || LibrarySyncRules.ignoresDeletedShare(deletedLinkID: meta.deletedCloudLink?.id, recordID: r.sessionID)
+                // Deleted in WorkDrive: nothing is forgotten, so one restored from its trash is as it was.
+                || cloudGone(folder: r.folderPath)
                 || ShareReconcileRules.leaves(r, rows: rows, account: owner.id)
         }.map(\.folderPath))
         let fixed = ShareReconcileRules.reconcile(records, rows: rows, skipping: busy)
         for (old, new) in zip(records, fixed) where old != new { upsert(new) }
+    }
+
+    // MARK: deleted in WorkDrive (Greenroom Rooms)
+
+    /// The service knows this session's video was deleted in WorkDrive: nothing is written into its folder. Not while
+    /// a new copy the person asked for is going. Always false in the everyday app.
+    func cloudGone(folder path: String) -> Bool {
+        guard RoomShareEditedOnly.roomsOn else { return false }
+        let record = records.first { $0.folderPath == path }
+        return RoomGoneRules.holds(rowGone: libraryRow(forFolder: path, rows: LibraryClient.shared.gridRows)?.cloud?.gone == true,
+                                   newCopy: record?.newCopy, stopped: record?.stopped == true)
+    }
+
+    /// Versions, videos and section clips go straight into the package folder, past the upload: held while it is
+    /// deleted, and while its new copy is not finished.
+    func holdsDirectWrites(folder path: String) -> Bool {
+        cloudGone(folder: path) || (RoomShareEditedOnly.roomsOn && records.contains { $0.folderPath == path && $0.newCopy == true && !$0.stopped })
+    }
+
+    /// "Upload again": the record lets go of the deleted copy, keeping the session and its people, so the next upload
+    /// (`updateCloud`) sends everything into a new folder. False when that cannot be done now.
+    func startNewCopy(folder path: String, title: String, length: Double?) -> Bool {
+        guard cloudGone(folder: path), AccountStore.shared.isSignedIn, isConnected, let owner, !refuseHeld(path),
+              job?.folderPath != path, !JobCenter.shared.isActive(Self.jobID(path)),
+              let row = libraryRow(forFolder: path, rows: LibraryClient.shared.gridRows), row.mine else { return false }
+        JobCenter.shared.remove(Self.jobID(path))
+        var r = record(for: path)
+            ?? ShareRecord(folderPath: path, title: title, recipients: [], role: .viewer, note: "", options: ShareOptions())
+        r.sessionID = row.id
+        if r.ownerID == nil { r.ownerID = owner.id; r.ownerEmail = owner.email }
+        r.forgetCopy()
+        // What was half way into the old folder starts over.
+        for p in Self.loadPending(pendingURL) where p.folder == path { Self.updatePending(p.restarted(), at: pendingURL) }
+        for j in Self.loadRenders(rendersURL) where j.folder == path { Self.updateRender(j.restarted(), at: rendersURL) }
+        shareProblems[path] = nil
+        lengths[path] = length
+        upsert(r)
+        return true
     }
 
     // MARK: WorkDrive connection
@@ -587,6 +629,18 @@ final class ShareController: ObservableObject {
 
     static func jobID(_ folderPath: String) -> String { "cloud:\(folderPath)" }
 
+    /// Greenroom Rooms only: a session folder that was moved or renamed takes its record (`RoomShareBackend.adopt`).
+    /// Not while a copy of the old path is going. Everyday Greenroom never calls this.
+    func moveRecord(from old: String, to folder: String) -> Bool {
+        guard job?.folderPath != old, !JobCenter.shared.isActive(Self.jobID(old)),
+              store.move(folderPath: old, to: folder) else { return false }
+        // A failed row for the old path has nothing left to try again.
+        JobCenter.shared.remove(Self.jobID(old))
+        shareProblems[old] = nil
+        records = store.load()
+        return true
+    }
+
     /// Asks for an upload: it joins the Activity centre, which starts it when no other upload runs (one big upload at a time).
     /// The record is marked open at once, so a queued upload survives a restart too (`resumeIfNeeded`).
     /// `asked`: a person pressed for it (only that gives an account a record from before stamps with no session, AM2).
@@ -599,6 +653,10 @@ final class ShareController: ObservableObject {
         }
         guard AccountRules.mayRun(owner: record.ownerID, current: owner.id, serverChecks: record.sessionID != nil, asked: asked) else { return }
         guard isConnected else { problem = connection == .notSetUp ? .notSetUp : .notConnected; return }
+        guard !cloudGone(folder: record.folderPath) else {
+            Self.uploadLog(record.folderPath, "not sent, its video was deleted from the cloud.")
+            return
+        }
         let folder = URL(fileURLWithPath: record.folderPath)
         // A session removed from this Mac (kept in the cloud) must never be "updated": an empty folder would read as every file deleted.
         guard FileManager.default.fileExists(atPath: folder.path) else {
@@ -659,6 +717,15 @@ final class ShareController: ObservableObject {
             JobCenter.shared.remove(Self.jobID(record.folderPath)); return
         }
         guard job == nil else { return }
+        // Deleted in WorkDrive while this waited.
+        guard !cloudGone(folder: record.folderPath) else { JobCenter.shared.remove(Self.jobID(record.folderPath)); return }
+        // Trashed, moved or unplugged while this waited: the cloud copy is left as it is.
+        guard ShareEngine.hasFolder(record.folderPath) else {
+            shareProblems[record.folderPath] = ShareEngine.folderGoneLine
+            Self.uploadLog(record.folderPath, "failed. \(ShareEngine.folderGoneLine)")
+            JobCenter.shared.fail(Self.jobID(record.folderPath), reason: ShareEngine.folderGoneLine)
+            return
+        }
         let folder = URL(fileURLWithPath: record.folderPath)
         let ctl = TransferControl()
         control = ctl
@@ -677,6 +744,12 @@ final class ShareController: ObservableObject {
         jobTask = Task { [weak self] in
             var scan = await Task.detached(priority: .utility) { ShareScanner.scan(folder: folder, options: record.options) }.value
             scan.lengthSeconds = length
+            // Only the edited video goes: its length, not the recording's (and there is none on a carried-on upload).
+            if scan.editedOnly, let file = scan.files.first(where: { $0.path.hasPrefix("shared edit/") }),
+               case .file(let url)? = scan.sources[file.path],
+               let seconds = try? await AVURLAsset(url: url).load(.duration).seconds, seconds.isFinite, seconds > 0 {
+                scan.lengthSeconds = seconds
+            }
             // A picture of the session goes in the package (a frame 10% in, about 640 px wide): the web lists show it.
             if let video = CloudCommitRules.mainVideo(in: scan.files), case .file(let url)? = scan.sources[video.path],
                !scan.files.contains(where: { $0.path == CloudCommitRules.posterName }), let jpeg = await SessionThumbnails.posterJPEG(for: url) {
@@ -736,8 +809,10 @@ final class ShareController: ObservableObject {
             upsert(merged)
         }
         changedFolders.remove(record.folderPath)
+        if let id = record.sessionID { LibraryClient.shared.noteCopied(id: id) }
         Task {
             await refreshOwn(record); await LibraryClient.shared.refresh(); await pollSectionClips()
+            if RoomShareEditedOnly.roomsOn { await flushPendingVersions(); await resumeRenders() }
             // SV2: versions saved before the session was in the cloud get their video now.
             if !updating { SharedVideoUpdater.shared.cloudCopyBecameReady(folder: record.folderPath) }
             // SV13: a recording that shows chat or reactions gets them in the video people see.
@@ -911,7 +986,7 @@ final class ShareController: ObservableObject {
     /// "Update the cloud copy" for a cloud-only or shared record.
     func updateCloud(folderPath: String) {
         guard let r = record(for: folderPath) else { return }
-        start(r, updating: true, asked: true)
+        start(r, updating: r.newCopy != true, asked: true)
     }
 
     /// 0...1 while this session's upload runs, else nil.
@@ -975,7 +1050,9 @@ final class ShareController: ObservableObject {
         let signOuts = AccountStore.shared.signOuts
         autoRemoved.remove(path)
         changeAutoQueue { $0.put(.init(folder: path, ownerID: wanted?.id, ownerEmail: wanted?.email)) }
+        autoPending.insert(path)
         Task { @MainActor in
+            defer { autoPending.remove(path) }
             try? await Task.sleep(nanoseconds: 6_000_000_000)
             await refreshConnection()
             var keepForNextLaunch = false
@@ -1080,6 +1157,33 @@ final class ShareController: ObservableObject {
         }
     }
 
+    /// The same stop for a delete that waits on it: throws unless everyone, those added on the web included, is off.
+    func endSharing(_ record: ShareRecord) async throws {
+        if let id = record.sessionID {
+            guard let people = await LibraryClient.shared.people(id) else {
+                throw ShareProblem.other("Who can watch could not be read. Check your connection.")
+            }
+            var emails = Set(record.sharedWith.map { $0.lowercased() })
+            for p in people where !p.isOwner { emails.insert(p.email.lowercased()) }
+            for e in emails { try await carrier.unshare(sessionID: id, email: e) }
+            ownPeople[id] = nil
+        }
+        var r = record
+        r.recipients = []; r.sharedWith = []
+        store.save(r)
+        records = store.load()
+        await refreshOwn(r)
+        await LibraryClient.shared.refresh()
+    }
+
+    /// The next upload names the copy as the session is now called.
+    func retitle(folder: String, to title: String) {
+        guard var r = record(for: folder) else { return }
+        r.title = title
+        store.save(r)
+        records = store.load()
+    }
+
     /// Stops sharing and deletes the cloud copy (through the service, with the owner's own WorkDrive token). The session stays in the list.
     /// The session on this Mac is never touched.
     func deleteEverywhere(sessionID: String, folderPath: String?) {
@@ -1101,7 +1205,12 @@ final class ShareController: ObservableObject {
 
     /// "Remove from this Mac": the folder goes to the Trash (never unlinked); the cloud copy stays. The caller has checked
     /// `CloudRules.actions` (the cloud copy is whole).
-    func removeFromThisMac(folder: URL) {
+    func removeFromThisMac(folder: URL, deleting: Bool = false) {
+        // Deleting is meant to lose it; only "remove here, keep it in the cloud" promises it can come back.
+        if !deleting && RoomShareEditedOnly.applies(to: folder.path) {
+            shareProblems[folder.path] = "The cloud copy holds only the edited video. Removing this one here would lose the recording."
+            return
+        }
         do {
             try FileManager.default.trashItem(at: folder, resultingItemURL: nil)
         } catch {
@@ -1394,7 +1503,8 @@ final class ShareController: ObservableObject {
         let url = pendingURL
         let byName = AccountStore.shared.profile?.name ?? AccountStore.shared.profile?.email ?? ""
         for p in Self.loadPending(url) {
-            guard AccountRules.mayRun(owner: p.ownerID, current: owner?.id, serverChecks: true) else { continue }
+            // Kept while the cloud copy is deleted: it goes if that is restored.
+            guard AccountRules.mayRun(owner: p.ownerID, current: owner?.id, serverChecks: true), !holdsDirectWrites(folder: p.folder) else { continue }
             guard CarrierRules.isVersionPath(p.path), FileManager.default.fileExists(atPath: URL(fileURLWithPath: p.folder).appendingPathComponent(p.path).path) else {
                 Self.removePending(p, at: url); continue
             }
@@ -1463,7 +1573,7 @@ final class ShareController: ObservableObject {
 
     /// What the Export sheet may offer for a session folder: the session it belongs to, when this account may send a render to it.
     func renderOffer(forFolder path: String) -> (sessionID: String, title: String)? {
-        guard AccountStore.shared.isSignedIn, isConnected else { return nil }
+        guard AccountStore.shared.isSignedIn, isConnected, !holdsDirectWrites(folder: path) else { return nil }
         let sid = records.first { $0.folderPath == path && $0.sessionID != nil }?.sessionID
             ?? received.first { $0.localFolder == path && !$0.hidden }?.sessionID
         guard let sid, let row = LibraryClient.shared.rows.first(where: { $0.id == sid }),
@@ -1473,6 +1583,8 @@ final class ShareController: ObservableObject {
 
     /// SV2: whether a video made from a saved edit in this folder may be sent, as far as this Mac knows now.
     func sharedVideoOffer(forFolder path: String) -> SharedVideoRules.Offer {
+        // Deleted in WorkDrive: the video waits, it is not dropped.
+        if holdsDirectWrites(folder: path) { return .unknown }
         let sid = records.first { $0.folderPath == path && $0.sessionID != nil }?.sessionID
             ?? received.first { $0.localFolder == path && !$0.hidden }?.sessionID
         let row = sid.flatMap { id in LibraryClient.shared.rows.first { $0.id == id } }
@@ -1552,7 +1664,8 @@ final class ShareController: ObservableObject {
 
     private func startRender(_ job: RenderUploadJob) {
         let id = job.jobID
-        guard AccountRules.mayRun(owner: job.ownerID, current: owner?.id, serverChecks: true), !JobCenter.shared.isActive(id) else { return }
+        guard AccountRules.mayRun(owner: job.ownerID, current: owner?.id, serverChecks: true), !JobCenter.shared.isActive(id),
+              !holdsDirectWrites(folder: job.folder) else { return }
         var item = JobItem(id: id, kind: .renderUpload, title: job.title, state: .queued)
         item.sessionPath = job.folder
         // An automatic video is Greenroom's own file: nothing to show in Finder, and success says nothing (SV7).
@@ -1573,15 +1686,16 @@ final class ShareController: ObservableObject {
     private func runRender(file: String) {
         let url = rendersURL
         guard let job = Self.loadRenders(url).first(where: { $0.file == file }),
-              AccountRules.mayRun(owner: job.ownerID, current: owner?.id, serverChecks: true) else { JobCenter.shared.remove("render-up:" + file); return }
+              AccountRules.mayRun(owner: job.ownerID, current: owner?.id, serverChecks: true),
+              !holdsDirectWrites(folder: job.folder) else { JobCenter.shared.remove("render-up:" + file); return }
         let id = job.jobID
         let ctl = TransferControl()
         let task = Task { [weak self] in
             guard let self else { return }
             defer { renderTasks[id] = nil }
             do {
-                _ = try await direct.sendRender(job, control: ctl, save: { Self.updateRender($0, at: url) },
-                                                progress: { done, total in
+                _ = try await DirectEditor.sendQueued(job, client: client, service: carrier, control: ctl, save: { Self.updateRender($0, at: url) },
+                                                      progress: { done, total in
                     Task { @MainActor in JobCenter.shared.update(id, progress: total > 0 ? Double(done) / Double(total) : 0, bytesDone: done, bytesTotal: total) }
                 })
                 Self.removeRender(job, at: url)
@@ -1599,6 +1713,21 @@ final class ShareController: ObservableObject {
                 let row = LibraryClient.shared.rows.first { $0.id == job.sessionID }
                 let why = waiting.grant.flatMap { DirectEditRules.grantLine($0, owner: row?.ownerName ?? "", person: "", forOwner: false) } ?? DirectEditRules.queuedLine
                 JobCenter.shared.fail(id, reason: why)
+            } catch is QueuedVideoHeld {
+                // Greenroom Rooms: the recording was edited. What had gone up is taken out. A video Greenroom made by
+                // itself goes; one the person sent stays in the list with the reason, until they cancel it.
+                var latest = Self.loadRenders(url).first { $0.file == file } ?? job
+                await direct.cancelRender(latest)
+                if job.auto != nil {
+                    Self.removeRender(job, at: url)
+                    JobCenter.shared.remove(id)
+                } else {
+                    latest.renderID = nil; latest.fileID = nil; latest.stage = .start
+                    Self.updateRender(latest, at: url)
+                    if let item = JobCenter.shared.item(id) {
+                        refusedForGood(item, reason: DirectEditor.queuedHeldLine, file: job.file)
+                    }
+                }
             } catch {
                 let problem = ShareProblemRules.map(error: error)
                 if DirectEditRules.afterFailure(problem) == .drop, AccountRules.dropsOnRefusal(owner: job.ownerID, current: owner?.id) { Self.removeRender(job, at: url) }
@@ -1606,6 +1735,20 @@ final class ShareController: ObservableObject {
             }
         }
         renderTasks[id] = (task, ctl)
+    }
+
+    /// A failed row with no "Try again": the same video would be refused again.
+    private func refusedForGood(_ item: JobItem, reason: String, file: String) {
+        var row = item
+        row.state = .running
+        var controls = JobCenter.Controls()
+        controls.cancel = { [weak self] in
+            self?.cancelRenderUpload(file: file)
+            JobCenter.shared.remove(item.id)
+        }
+        JobCenter.shared.remove(item.id)
+        JobCenter.shared.add(row, controls: controls)
+        JobCenter.shared.fail(item.id, reason: reason)
     }
 
     /// Cancel from the Activity row: a running send stops (its task trashes the partial file); one that waits or failed is cleaned up now.

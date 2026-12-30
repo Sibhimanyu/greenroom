@@ -64,7 +64,7 @@ test('the page and the server read the Mac\u2019s snapshot', () => {
 test('the page reads no snapshot field the Mac does not send', () => {
   // Not snapshot fields: the page's own `st` objects (an action's life, the hold button). `hostName` is only ever sent by the demo (the page and
   // server fall back to "Host"); `notes` is the fallback for a Mac from before the crew records.
-  const other = ['at', 'ms', 'via', 'phase', 'hostName', 'notes'];
+  const other = ['at', 'ms', 'via', 'phase', 'hostName', 'notes', 'questionsAnytime', 'questionsOff', 'room', 'roomShown'];   // the last four: only from a room's Mac
   const keys = new Set(Object.keys(FIX.states[0].state));
   const read = [...(page('cohost.js') + page('rules.js')).matchAll(/\b(?:st|state)\.([a-zA-Z_]\w*)/g)].map((m) => m[1]);
   assert.deepStrictEqual([...new Set(read)].filter((k) => !keys.has(k) && !other.includes(k)), []);

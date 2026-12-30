@@ -58,18 +58,20 @@ final class Transcriber {
 
     /// Builds the modules for a locale. Shared with ModelAssets so the asset
     /// status is asked about the exact module configuration that will run.
-    static func makeTranscriber(locale: Locale) -> SpeechTranscriber {
+    /// `fast`: words as they are said, a little less sure of each, for a page that shows them as they come.
+    static func makeTranscriber(locale: Locale, fast: Bool = false) -> SpeechTranscriber {
         SpeechTranscriber(locale: locale,
                           transcriptionOptions: [],
-                          reportingOptions: [.volatileResults],
+                          reportingOptions: fast ? [.volatileResults, .fastResults] : [.volatileResults],
                           attributeOptions: [.audioTimeRange])
     }
 
     /// Starts transcribing and streams events until `stop()` or, for a file,
     /// the end of the file.
-    func start(input: Input, locale: Locale) -> AsyncStream<Event> {
+    /// `words` are names it should lean towards hearing.
+    func start(input: Input, locale: Locale, words: [String] = [], fast: Bool = false) -> AsyncStream<Event> {
         let (stream, continuation) = AsyncStream<Event>.makeStream(bufferingPolicy: .unbounded)
-        let transcriber = Self.makeTranscriber(locale: locale)
+        let transcriber = Self.makeTranscriber(locale: locale, fast: fast)
         let detector = SpeechDetector(detectionOptions: .init(sensitivityLevel: .medium), reportResults: true)
         self.transcriber = transcriber
         self.detector = detector
@@ -101,6 +103,11 @@ final class Transcriber {
 
         Task {
             do {
+                if !words.isEmpty {
+                    let context = AnalysisContext()
+                    context.contextualStrings[.general] = words
+                    try? await analyzer.setContext(context)
+                }
                 switch input {
                 case .microphone(let mic):
                     self.mic = mic

@@ -2,15 +2,15 @@
 //  SessionLinkRules.swift
 //  Greenroom
 //
-//  `greenroom://session?id=<id>` (the web page's "Edit in Greenroom", workdrive-sharing.md W155): which id a link carries, and what
+//  `greenroom-rooms://session?id=<id>` (the web page's "Edit in Greenroom", workdrive-sharing.md W155): which id a link carries, and what
 //  the Mac does with it once it knows who is signed in and what the library holds. Foundation only.
 //
 import Foundation
 
 enum SessionLinkRules {
-    /// The library id in a `greenroom://session?id=` link; nil for any other link or a malformed id.
+    /// The library id in a `greenroom-rooms://session?id=` link; nil for any other link or a malformed id.
     static func sessionID(from url: URL) -> String? {
-        guard url.scheme?.lowercased() == "greenroom", url.host?.lowercased() == "session" else { return nil }
+        guard url.scheme?.lowercased() == AppIdentity.linkScheme, url.host?.lowercased() == "session" else { return nil }
         let id = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "id" }?.value ?? ""
         return id.range(of: "^m?[0-9]{1,24}$", options: .regularExpression) != nil ? id : nil
     }

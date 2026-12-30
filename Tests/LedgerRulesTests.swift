@@ -120,6 +120,7 @@ final class LedgerRulesTests: XCTestCase {
         }
 
         let store = LedgerStore()
+        store.rooms = false   // the everyday app; a room keeps what waits (`RoomCrewStoreTests`)
         store.enter(a)
         store.enqueue([stop("early")])   // before any folder
         store.use(folder: one)

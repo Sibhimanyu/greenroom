@@ -244,6 +244,8 @@ enum AccountRules {
         var mode: SessionLibraryRules.Mode?
         /// The row's revision (0 from a service that says none), and, in the trashed list, when it was deleted and when it is purged.
         var rev = 0
+        /// The YouTube video is known to be deleted.
+        var youtubeGone = false
         /// The service's state word and planned time, when the row was scheduled (one-session S6). A scheduled, missed or cancelled
         /// session that never started is not a recording: `neverStarted`.
         var state: String? = nil
@@ -263,7 +265,7 @@ enum AccountRules {
                          size: n(o["size"]), lengthSeconds: (len ?? 0) > 0 ? len : nil,
                          updated: upd > 0 ? Date(timeIntervalSince1970: Double(upd) / 1000) : nil, versions: Int(n(o["versions"])),
                          state: RemoteCloudState.parse(o["state"] as? String, ready: ready), percent: o["percent"] as? Int,
-                         thumb: o["thumb"] as? String)
+                         thumb: o["thumb"] as? String, gone: o["gone"] as? Bool ?? false)
     }
 
     static func info(_ r: Row) -> LibraryRowInfo {
@@ -285,6 +287,7 @@ enum AccountRules {
                        localKey: ((r["sessionKey"] as? String) ?? "").hasPrefix("l:") ? String(((r["sessionKey"] as? String) ?? "").dropFirst(2)) : "",
                        mode: SessionLibraryRules.Mode.ofRow(r["mode"] as? String))
             row.notEnded = r["notEnded"] as? Bool ?? false
+            row.youtubeGone = r["youtubeGone"] as? Bool ?? false
             row.state = r["state"] as? String
             row.plannedAt = ((r["plannedAt"] as? Double) ?? Double(r["plannedAt"] as? Int ?? 0)) > 0 ? date(r["plannedAt"]) : nil
             row.rev = (r["rev"] as? Int) ?? Int((r["rev"] as? Double) ?? 0)

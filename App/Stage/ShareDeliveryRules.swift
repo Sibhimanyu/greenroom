@@ -52,6 +52,12 @@ enum ShareDeliveryRules {
         var cameraOff = false
         /// The meeting phase is up (the Start sequence reached the meeting). Whether Zoom has joined is a separate fact.
         var inMeeting = false
+        /// A room is showing a question with nothing shared: the video carries the picture with the card until it comes
+        /// down. It changes only what the video carries, never the delivery, the share or the sound.
+        var showsScene = false
+        /// Greenroom Rooms: a share's sound rides in the microphone, never beside the share's picture. Suspected, not
+        /// proven: the call's client plays a sound sent beside the picture out loud on this Mac, so you hear it twice.
+        var soundInMicrophone = false
     }
 
     /// What the choice means right now: Record mode is always as-a-share (nothing goes to a meeting).
@@ -81,6 +87,7 @@ enum ShareDeliveryRules {
     }
 
     static func meetingVideo(_ s: State) -> MeetingVideo {
+        if s.showsScene { return .yourScene }
         // My scene is a way of SHARING (R138): with nothing shared the meeting gets the plain camera, whatever the choice says.
         // While a screen is shared it sends the scene, also with the camera off (R69.6): the screen is in the picture.
         if effective(s) == .inMyVideo, !s.sharesNothing { return .yourScene }
@@ -129,8 +136,16 @@ enum ShareDeliveryRules {
     static func soundDestination(_ s: State, shareChannelRunning: Bool) -> SoundDestination {
         switch effective(s) {
         case .inMyVideo: return s.inMeeting && !s.sharesNothing ? .microphone : .none
-        case .asShare: return shareChannelRunning ? .shareChannel : .none
+        case .asShare:
+            guard shareChannelRunning else { return .none }
+            return s.soundInMicrophone ? .microphone : .shareChannel
         }
+    }
+
+    /// Turning from One picture back to a share where the sound rides in the microphone either way: the microphone
+    /// stays ours for the moment before the share is up, rather than being given back and taken again.
+    static func keepsSoundRoute(_ s: State, wanted: SoundDestination, channelIdle: Bool, microphoneIsOurs: Bool) -> Bool {
+        wanted == .none && s.inMeeting && s.soundInMicrophone && channelIdle && microphoneIsOurs && startsZoomShare(s)
     }
 
     // MARK: Words (R69.2, R69.3, R69.4)

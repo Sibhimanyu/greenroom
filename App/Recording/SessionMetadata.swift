@@ -59,6 +59,9 @@ struct SessionMetadata: Codable {
     /// Takes that were recovered after the app stopped unexpectedly, by file name, with when
     /// (docs/specs/crash-safe-recording.md R9). Optional so older folders still read.
     var recovered: [String: Date]?
+    /// A Greenroom Rooms recording, so its account row is saved as one (the rooms web app lists those). Nil
+    /// everywhere else.
+    var roomRecording: Bool?
     /// The number the service gave each take (its `rec.start` answer), by file name (live-truth D). The editor numbers takes by it.
     /// Optional so older folders still read.
     var takes: [LiveTruthRules.TakeRef]?
@@ -140,7 +143,7 @@ struct SessionMetadata: Codable {
     /// at the root have no folder of their own and are not recorded.
     static func recordUpload(of recording: URL, videoID: String, url: String, privacy: String, title: String, channelID: String? = nil) {
         let folder = recording.deletingLastPathComponent()
-        guard folder != SessionFolders.recordingsDirectory else { return }
+        guard !SessionFolders.isRoot(folder) else { return }
         var metadata = load(in: folder)
         metadata.uploads.removeAll { $0.file == recording.lastPathComponent }
         metadata.uploads.append(Upload(file: recording.lastPathComponent, videoID: videoID, url: url,
@@ -167,7 +170,7 @@ struct SessionMetadata: Codable {
     /// Remembers a link the teacher opened or sent during the class. The
     /// folder is created if the session has not written anything else yet.
     static func recordLink(in folder: URL, kind: String, title: String, url: String, action: String) {
-        guard folder != SessionFolders.recordingsDirectory else { return }
+        guard !SessionFolders.isRoot(folder) else { return }
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         var metadata = load(in: folder)
         // The same link opened and then sent is one entry with the later action.
@@ -183,7 +186,7 @@ struct SessionMetadata: Codable {
     /// folder it sits in. Loose legacy files at the root have no session.json and keep their defaults.
     static func setName(_ typed: String, for file: URL) {
         let folder = file.deletingLastPathComponent()
-        guard folder != SessionFolders.recordingsDirectory else { return }
+        guard !SessionFolders.isRoot(folder) else { return }
         var metadata = load(in: folder)
         metadata.names = TakeNames.setting(typed, for: file.lastPathComponent, in: metadata.names)
         metadata.save(in: folder)

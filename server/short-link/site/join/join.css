@@ -28,6 +28,7 @@
 .gate.signin-page.join-page .box { width: 100%; padding: 0; border: 0; box-shadow: none; background: transparent; text-align: left; }
 .join-page .box > picture { display: none; }
 .join-page .box::before { content: "Crew invite"; color: var(--net-text); font-size: 13px; font-weight: 600; }
+:root[data-room] .join-page .box::before { content: "Invite to help"; }
 .join-page .box::before { display: block; }
 .gate.signin-page.join-page .box h1 { margin: 14px 0 12px; font-size: clamp(30px,3.4vw,44px); line-height: 1.04; letter-spacing: -.035em; font-weight: 560; }
 .join-page .what { margin-top: 22px; padding: 20px 22px; border: 0; border-radius: 24px; background: #F1DBAB; }
@@ -40,3 +41,5 @@
 .join-photo div { position: absolute; z-index: 1; left: 34px; right: 34px; bottom: 32px; color: #fff; }
 .join-photo span { font-size: 13px; } .join-photo p { margin: 10px 0 0; max-width: 11ch; font-size: clamp(36px,4.6vw,60px); font-weight: 560; letter-spacing: -.04em; line-height: 1; }
 @media(max-width: 860px) { .join-header { height: 60px; padding: 16px; } .gate.signin-page.join-page { display: block; min-height: 0; padding: 4px 16px 32px; } .join-page .card-wrap { width: 100%; padding: 16px 2px 0; } .join-photo { display: none; } .join-page .tag { display: block; margin-top: 30px; padding-top: 18px; border-top: 1px solid var(--line); text-align: left; } }
+
+@media (pointer: coarse) { .join-header a { display: inline-flex; align-items: center; min-height: 44px; } }

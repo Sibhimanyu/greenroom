@@ -11,17 +11,24 @@ import AVFoundation
 import Foundation
 
 /// An open `CutoutPublisher` as a `SecondCameraCapture`.
-private final class DeviceSecondCameraCapture: SecondCameraCapture {
+final class DeviceSecondCameraCapture: SecondCameraCapture {
     private let publisher: CutoutPublisher
     init(_ publisher: CutoutPublisher) { self.publisher = publisher }
 
     var onFrame: ((CVPixelBuffer, CVPixelBuffer?) -> Void)? {
         didSet {
-            if let onFrame { publisher.onFrame = { frame in onFrame(frame.raw, frame.personMask) } }
+            // No look is ever asked of the second camera, so its picture is the frame as it was made.
+            if let onFrame { publisher.onFrame = { frame in
+                if let plain = frame.picture?.asMade { onFrame(plain, frame.personMask) }
+            } }
             else { publisher.onFrame = nil }
         }
     }
     func setWantsPersonMask(_ on: Bool) { publisher.setWantsPersonMask(on) }
+    func rest(unless wanted: @escaping () -> Bool, unseen: @escaping (CVPixelBuffer) -> Void) {
+        publisher.isWanted = wanted
+        publisher.onUnseenFrame = { unseen($0.forSecondCamera()) }
+    }
     func start() { publisher.start() }
     /// The stop blocks on the capture session, so it runs off the main thread.
     func stop() {
@@ -33,14 +40,14 @@ private final class DeviceSecondCameraCapture: SecondCameraCapture {
 /// R67.6: a phone over wifi has no person finding, but the key works on its picture: in front of a green screen it gets a
 /// mask (and the spill pulled off the person); without one, none.
 private final class GreenScreenPhoneKey: SecondCameraPhoneKey {
-    private let tracker = GreenScreenTracker(label: "Camera 2", log: { StageScreenSource.log($0) })
+    private let matte = PersonMatte(label: "Camera 2", cameraID: Camera2Rules.wifiPhoneUID, findsPerson: false,
+                                    log: { StageScreenSource.log($0) })
 
     func key(_ buffer: CVPixelBuffer) -> (picture: CVPixelBuffer, mask: CVPixelBuffer?) {
-        tracker.observe(buffer, personMask: nil)
-        guard tracker.isKeying, let keyed = tracker.keyed(frame: buffer, personGuard: nil, guardIsNew: true) else { return (buffer, nil) }
-        return (keyed.picture, keyed.mask)
+        let cut = matte.matte(buffer)
+        return (cut.picture, cut.mask)
     }
-    func reset() { tracker.reset() }
+    func reset() { matte.reset() }
 }
 
 /// Opens a Mac camera for the second camera, saying why in one line when it cannot.
@@ -63,10 +70,13 @@ struct DeviceSecondCameraOpener: SecondCameraOpener {
     }
 }
 
-// R36.2: the program takes the mask (R60); the meeting's and Home's preview's camera pictures take the picture alone.
+// R36.2: the program takes the mask (R60); the meeting's and Home's preview's camera pictures take the picture alone,
+// so only the program says when the mask is wanted.
 extension ProgramCompositor: SecondCameraTarget {
     func offerSecondCamera(_ buffer: CVPixelBuffer, mask: CVPixelBuffer?) { offerCamera2(buffer, mask: mask) }
     func clearSecondCamera() { clearCamera2() }
+    var takesSecondCameraMask: Bool { camerasAreSeen }
+    func offerRestingSecondCamera(_ buffer: CVPixelBuffer) { offerCamera2(buffer, resting: true) }
 }
 
 extension ChannelCompositor: SecondCameraTarget {

@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="only light">
+<title>Audience screen · Greenroom</title>
+<link rel="icon" href="/favicon.svg?v=2" type="image/svg+xml">
+<style>html, body { margin: 0; background: #fff; }</style>
+</head>
+<body class="audience waiting">
+<!-- The audience window. Slate lets browsers keep this file for a year, so it does nothing by itself: the presenter tab that
+     opened it fills it and moves the picture in (audience.js). -->
+<script>
+try { opener.GreenroomAudienceReady(window); } catch (_) { window.close(); }
+</script>
+</body>
+</html>

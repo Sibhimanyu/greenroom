@@ -15,6 +15,14 @@ const isRowId = (x) => typeof x === 'string' && /^[0-9]{1,24}$/.test(String(x));
 function expiredSessionsQuery(now, limit = BATCH, offset = 0) {
   return `SELECT ROWID, code FROM QSession WHERE expires_at > 0 AND expires_at < ${Math.floor(cutoffMs(now))} LIMIT ${Math.floor(offset)}, ${limit}`;
 }
+// Every session that has ended, however recently: a room's (`anytime`) loses what nothing recorded at once, saved in a library or not.
+function endedSessionsQuery(now, limit = BATCH, offset = 0) {
+  return `SELECT ROWID, code, anytime FROM QSession WHERE expires_at > 0 AND expires_at < ${Math.floor(now)} LIMIT ${Math.floor(offset)}, ${limit}`;
+}
+function keptFlagQuery(code, limit = BATCH, offset = 0) {
+  if (!isCode(code)) throw new Error('bad code');
+  return `SELECT ROWID, kept FROM Question WHERE session_code = '${code}' LIMIT ${Math.floor(offset)}, ${limit}`;
+}
 // Is a session saved in somebody's library (LibSession, accounts.md A4)? Those keep their questions, notes and reactions.
 function keptQuery(code) {
   if (!isCode(code)) throw new Error('bad code');
@@ -60,4 +68,4 @@ function chunk(list, size = DELETE_CHUNK) {
 
 const shouldContinue = (remainingMs) => remainingMs > STOP_WHEN_LEFT_MS;
 
-module.exports = { KEEP_AFTER_EXPIRY_MS, BATCH, DELETE_CHUNK, cutoffMs, expiredSessionsQuery, keptQuery, questionsQuery, votesQuery, crewRowsQuery, isMissingTable, CREW_TABLES, LEDGER_TABLES, sessionKey, isLedgerKey, chunk, shouldContinue, isCode, isRowId };
+module.exports = { KEEP_AFTER_EXPIRY_MS, BATCH, DELETE_CHUNK, cutoffMs, expiredSessionsQuery, endedSessionsQuery, keptFlagQuery, keptQuery, questionsQuery, votesQuery, crewRowsQuery, isMissingTable, CREW_TABLES, LEDGER_TABLES, sessionKey, isLedgerKey, chunk, shouldContinue, isCode, isRowId };

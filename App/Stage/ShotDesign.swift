@@ -460,12 +460,25 @@ struct ResolvedBox: Equatable {
     let role: ShotRole
     /// What fills it: one source, or several for the Everyone grid; empty for Chat and Reactions.
     let sources: [ProgramSource]
-    let rect: CGRect
-    let radius: Double
+    var rect: CGRect
+    var radius: Double
     let border: Bool
     let fit: ShotFit
     let nameChip: Bool
     var layerShape: LayerShape? = nil
+    /// A room\u{2019}s look: how many more people there are than have a tile, and a tile coming or going.
+    var more = 0
+    var opacity = 1.0
+    /// While a room\u{2019}s tile moves: the size it is drawn at (where it is going), scaled into `rect`, so its name keeps
+    /// its size and nothing is made again each frame.
+    var sizedAs: CGSize? = nil
+    /// A room\u{2019}s green edge round whoever is talking, 0 to 1. Drawn live; a take\u{2019}s layout does not keep it.
+    var edge = 0.0
+    /// A room\u{2019}s own layout: one of the room\u{2019}s pictures, by its key; and the name on a quiet tile in the editor.
+    var picture: String? = nil
+    var label: String? = nil
+    /// A room\u{2019}s audience layout: the placeholder that stands here when the box\u{2019}s own picture is not to be had.
+    var standIn: String? = nil
 }
 
 struct ResolvedShot: Equatable {
@@ -474,6 +487,8 @@ struct ResolvedShot: Equatable {
     var boxes: [ResolvedBox]
     /// No picture box had anything: the shot is My stage (R33.2).
     var fellBackToStage: Bool
+    /// Greenroom Rooms: a layout's own colour behind everything (`RoomGround`); nil: the room's look.
+    var ground: FaceTile.Colour? = nil
 }
 
 enum ShotDesignRules {
@@ -492,9 +507,29 @@ enum ShotDesignRules {
             let box = raw.clamped
             let sources = self.sources(for: box.role, s, cast: shot.cast, youShown: youShown)
             guard !sources.isEmpty else { continue }
-            out.append(resolved(box, showing: sources))
+            let whole = resolved(box, showing: sources)
+            if box.role == .everyoneGrid, s.centresLastRow {
+                out.append(contentsOf: centred(whole))   // a box a person, so takes keep the places too
+            } else {
+                out.append(whole)
+            }
         }
-        return resolvedShot(background: design.background, boxes: out)
+        let made = resolvedShot(background: design.background, boxes: out)
+        return s.look == nil ? made : RoomStageLook.arrange(made, s)
+    }
+
+    /// An Everyone box as one box a person, its last row in the middle.
+    static func centred(_ box: ResolvedBox) -> [ResolvedBox] {
+        let cells = DirectorRules.gridCells(of: box.sources, in: box.rect)
+        let columns = DirectorRules.gridColumns(for: cells.count, in: box.rect.size)
+        let short = (columns - cells.count % columns) % columns
+        let shift = CGFloat(short) * box.rect.width / CGFloat(columns) / 2
+        return cells.enumerated().map { index, cell in
+            let inLastRow = index >= cells.count - (columns - short)
+            return ResolvedBox(id: "\(box.id)-\(index)", role: box.role, sources: [cell.source],
+                               rect: inLastRow ? cell.rect.offsetBy(dx: shift, dy: 0) : cell.rect, radius: box.radius,
+                               border: box.border, fit: box.fit, nameChip: box.nameChip, layerShape: box.layerShape)
+        }
     }
 
     /// A box of a design, in program space, showing `sources`.
@@ -529,9 +564,9 @@ enum ShotDesignRules {
         }
         switch role {
         case .myCamera:
-            return s.ownerCameraOn ? [.ownerCamera] : []
+            return s.ownerCameraOn || s.faces[SpeakerDwell.owner] != nil ? [.ownerCamera] : []
         case .mainCamera:
-            return s.ownerCameraOn ? [.camera1] : []
+            return s.ownerCameraOn || s.faces[SpeakerDwell.owner] != nil ? [.camera1] : []
         case .secondCamera:
             return [.camera2]   // R61.6: the box exists only while the take has Camera 2; no picture yet shows its card
         case .activeSpeaker:
@@ -549,7 +584,7 @@ enum ShotDesignRules {
                 return hasPicture(who, s) ? [DirectorRules.personSource(who)] : []
             }
             let ownerShares = s.sharer == SpeakerDwell.owner || s.ownerScreenOn
-            return ownerShares && s.ownerCameraOn ? [.ownerCamera] : []
+            return ownerShares && (s.ownerCameraOn || s.faces[SpeakerDwell.owner] != nil) ? [.ownerCamera] : []
         case .share:
             if s.shareOn { return [.share] }
             return s.ownerScreenOn ? [.ownerScreen] : []
@@ -557,7 +592,7 @@ enum ShotDesignRules {
             return [.stage]
         case .everyoneGrid:
             var list: [ProgramSource] = []
-            if s.ownerCameraOn, !youShown { list.append(.ownerCamera) }   // R139: you once
+            if s.ownerCameraOn || s.keepsOwnerPlace || s.faces[SpeakerDwell.owner] != nil, !youShown { list.append(.ownerCamera) }   // R139: you once
             list += (s.everyone ?? s.people).map { .person($0) }   // R140: the grid's own steady order
             return Array(list.prefix(DirectorRules.maxGridCells))
         case .chat:
@@ -583,8 +618,9 @@ enum ShotDesignRules {
     /// else the owner's camera; nil when nobody has a camera (R30's speaker rule, without the name card).
     static func activeSource(_ s: DirectorSources) -> ProgramSource? {
         if let who = s.speaker, hasPicture(who, s) { return DirectorRules.personSource(who) }
-        if let first = s.people.first { return .person(first) }
-        return s.ownerCameraOn ? .ownerCamera : nil
+        // A room's second camera is never the speaker's stand-in: your voice is the first camera's.
+        if let first = s.people.first(where: { $0 != RoomSecondTile.id }) { return .person(first) }
+        return s.ownerCameraOn || s.faces[SpeakerDwell.owner] != nil ? .ownerCamera : nil
     }
 
     /// The boxes as cells, for code that only needs where each picture goes (Everyone's grid expands).

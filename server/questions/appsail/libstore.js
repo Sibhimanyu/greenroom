@@ -14,6 +14,8 @@ function makeMemory() { return { tables: new Map(), seq: 0, warned: new Set() };
 const OPTIONAL_READS = new Set(['CrewPlan', 'LibRender', 'LibSectionClip', 'ConnectionVault', 'ConnectionToken', 'YouTubeJob', 'OwnerNudge']);
 // When the owner was last mailed: kept in memory by design when the table is not there (packages.js), in Production too.
 const MEMORY_OK = new Set(['OwnerNudge']);
+// Never in memory, on any server: a card kept by one instance alone would be lost. The route answers 503 itself (rooms-cards.js).
+const NO_MEMORY = new Set(['RoomCard', 'RoomShare', 'RoomName']);
 
 // withOnWrite(lib, onWrite) -> a lib whose every insert, update and remove tells onWrite(table, id, kind, rowOrPatch) once it has succeeded (the change feed,
 // docs/plans one-truth B1: every write reaches changed). A remove reads the row first, so the listener still knows whose it was. A listener that throws
@@ -35,13 +37,14 @@ function withOnWrite(lib, onWrite) {
   };
 }
 
-function makeLib({ backend, memory = makeMemory(), onWrite = null, strict = false, onNotReady = () => {}, warn = (t, e) => console.error(`accounts: Data Store table ${t} is missing or lacks a column (${e && e.message ? e.message : String(e)}); ${strict && !MEMORY_OK.has(t) ? 'nothing is saved there until it is created' : 'keeping its rows in memory only until it is created'}`) }) {
+function makeLib({ backend, memory = makeMemory(), onWrite = null, strict = false, onNotReady = () => {}, warn = (t, e) => console.error(`accounts: Data Store table ${t} is missing or lacks a column (${e && e.message ? e.message : String(e)}); ${(strict && !MEMORY_OK.has(t)) || NO_MEMORY.has(t) ? 'nothing is saved there until it is created' : 'keeping its rows in memory only until it is created'}`) }) {
   const table = (t) => { if (!memory.tables.has(t)) memory.tables.set(t, new Map()); return memory.tables.get(t); };
   const isMem = (id) => /^m\d+$/.test(String(id));
   // Returns when the call may carry on without the table; throws otherwise.
   const missing = (t, e, write = true) => {
     if (!e || !e.missingTable) throw e;
     if (!memory.warned.has(t)) { memory.warned.add(t); warn(t, e); }
+    if (NO_MEMORY.has(t)) throw Object.assign(new Error(`Data Store table ${t} is not ready`), { status: 503, code: 'not_ready', notReady: true, missingTable: true });
     if (!strict || MEMORY_OK.has(t) || (!write && OPTIONAL_READS.has(t))) return;
     onNotReady(write);
     throw Object.assign(new Error(`Data Store table ${t} is not ready`), { status: 503, code: 'not_ready', notReady: true, missingTable: true });

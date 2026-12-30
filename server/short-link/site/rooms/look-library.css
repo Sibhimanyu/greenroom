@@ -1,0 +1,50 @@
+/* Recently deleted, the account and a recording: sand panels in the shell. */
+.narrowpage section { margin-top: 36px; }
+.rectitle { font-size: 48px; line-height: 1.05; margin-bottom: 14px; }
+.narrowpage h2 { font-size: 28px; margin-bottom: 14px; }
+.faint, .footline, .nothing { color: var(--faint); }
+.said-line { margin: 8px 0; font-weight: 600; }
+.said-line:empty { display: none; }
+.setcard { list-style: none; margin: 0 0 14px; padding: 8px 24px; border-radius: 26px; background: var(--sand); }
+.item { padding: 14px 0; }
+.person { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; min-height: 60px; }
+.person > span:first-child { display: grid; min-width: 0; overflow-wrap: anywhere; font-weight: 600; }
+.person small, .item small { font-weight: 400; color: var(--faint); font-size: 14px; }
+.acts { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+button.quiet, button.primary { min-height: 46px; padding: 0 22px; border-radius: 99px; font-weight: 600; background: var(--sand); }
+.setcard button.quiet, .box button.quiet { background: var(--card); }
+button.primary { background: var(--deep); color: #fff; }
+button:disabled { opacity: .55; }
+/* Connections: one full-width row for each service, its one button always at the right. */
+.conn + .conn { border-top: 1px solid rgba(14, 36, 23, .09); }
+.connrow { display: flex; align-items: center; gap: 14px; min-height: 60px; }
+.svcicon { flex: none; width: 44px; height: 44px; border-radius: 14px; display: grid; place-items: center; background: var(--card); }
+.connwords { flex: 1; min-width: 0; display: grid; overflow-wrap: anywhere; }
+.conn h3, .connwords b { font-size: 15px; font-weight: 600; letter-spacing: 0; }
+.conn .state { display: flex; flex-wrap: wrap; align-items: center; column-gap: 6px; }
+.conn .state.again { column-gap: 14px; }
+.conn .state > span { min-width: 0; }
+.conn .state.on { flex-wrap: nowrap; align-items: flex-start; }
+.conn .state.on svg.i { margin-top: 2px; }
+.conn .state svg.i { width: 16px; height: 16px; stroke-width: 2.6; color: var(--green); }
+.conn .state.again > span { color: #96600A; font-weight: 600; }
+.conn .textbtn { min-height: 32px; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; color: var(--ink); }
+.connrow .act { flex: none; min-width: 132px; }
+.chan, .more-acts { padding-left: 58px; }
+.chan { margin-top: 6px; }
+.more-acts { margin-top: 10px; }
+.conn .own { padding-left: 58px; }
+.own summary { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; font-weight: 600; cursor: pointer; list-style: none; }
+.own summary::-webkit-details-marker { display: none; }
+.own summary::after { content: ""; width: 7px; height: 7px; border: solid currentColor; border-width: 0 2px 2px 0; transform: translateY(-2px) rotate(45deg); }
+.own[open] summary::after { transform: translateY(2px) rotate(225deg); }
+.ownform { display: grid; gap: 10px; margin-top: 8px; }
+.ownfield { display: grid; gap: 4px; font-size: 14px; }
+.linkbox, .roomname { width: 100%; min-height: 46px; padding: 0 14px; border: 0; border-radius: 14px; background: var(--card); color: var(--ink); }
+.addperson { display: flex; gap: 8px; }
+.addperson input { min-width: 0; }
+.videobox { display: grid; place-items: center; aspect-ratio: 16 / 9; margin: 18px 0; border-radius: 34px; overflow: hidden; background: var(--sand); }
+.videobox iframe, .videobox video { width: 100%; height: 100%; border: 0; background: #000; }
+.footline { margin-top: 28px; }
+@media (max-width: 760px) { .connrow { gap: 10px; } .connrow .act { min-width: 0; padding: 0 16px; } .chan, .more-acts, .conn .own { padding-left: 54px; } }
+@media (max-width: 760px) { .rectitle { font-size: 36px; } .setcard { padding: 6px 18px; border-radius: 22px; } }

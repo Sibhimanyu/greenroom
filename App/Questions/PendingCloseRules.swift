@@ -30,6 +30,8 @@ enum PendingCloseRules {
         var at: Date
         var closed = false
         var save: Save?
+        /// Why it closed, when that is not an end: said again with every try.
+        var reason: String?
         var done: Bool { closed && save == nil }
     }
 

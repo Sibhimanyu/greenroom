@@ -9,7 +9,7 @@
 //  The shape is chosen so the Keychain never nags (owner: at most one prompt,
 //  ever; ideally none):
 //  - ONE item holds them all: a generic password, service
-//    com.sibhimanyu.greenroom.secrets, account "secrets", its data a JSON
+//    com.sibhimanyu.greenroom.secrets (AppIdentity), account "secrets", its data a JSON
 //    [key: value]. A build signed differently from the one that wrote it would
 //    be asked about one item, not five.
 //  - It is read ONCE per launch into memory; a write happens only when a value
@@ -31,7 +31,8 @@
 //  The one-time move out of the old places runs at first use in each launch
 //  until it has succeeded once (the `secretsInKeychainMigrated` flag): every
 //  "secret_<key>" UserDefaults value, and the Zoom refresh token's old item
-//  (service com.sibhimanyu.greenroom.zoom). Old copies are deleted only after
+//  (`AppIdentity.Values.legacyZoomService`; a development build has none and never
+//  looks for it). Old copies are deleted only after
 //  the Keychain gives the values back; on any failure they stay, the failure is
 //  logged (key names and status only, never a value), and the next launch
 //  tries again. Until then `get` falls back to the old UserDefaults copy, so
@@ -49,7 +50,7 @@ enum SecretStore {
     /// Created, and migrated, on first use: whichever comes first, launch
     /// (AppDelegate) or a property initialiser that reads a secret.
     static let shared: SecretVault = {
-        let logger = Logger(subsystem: "com.sibhimanyu.greenroom", category: "secrets")
+        let logger = Logger(subsystem: AppIdentity.bundleID, category: "secrets")
         let vault = SecretVault(keychain: SystemKeychain(), defaults: .standard,
                                 log: { logger.notice("\($0, privacy: .public)") })
         vault.migrateIfNeeded()
@@ -69,7 +70,7 @@ enum SecretStore {
 // MARK: - The logic
 
 final class SecretVault {
-    static let service = "com.sibhimanyu.greenroom.secrets"
+    static let service = AppIdentity.secretsService
     static let account = "secrets"
     static let migratedFlagKey = "secretsInKeychainMigrated"
     /// Where secrets lived before the Keychain: UserDefaults "secret_<key>".
@@ -79,8 +80,9 @@ final class SecretVault {
     static let knownKeys = ["zoomSDKClientSecret", "zoomS2SClientSecret", "youtubeClientSecret",
                             "youtubeRefreshToken", "zoomUserRefreshToken"]
     /// The Zoom sign-in's refresh token had its own Keychain item before.
-    static let legacyZoomService = "com.sibhimanyu.greenroom.zoom"
     static let legacyZoomAccount = "zoomUserRefreshToken"
+    /// That item's service. Nil: there is none to move, and none is asked for.
+    private let legacyZoomService: String?
 
     private let keychain: KeychainItems
     private let defaults: UserDefaults
@@ -91,7 +93,9 @@ final class SecretVault {
     /// The item exists but could not be read this launch: never write over it.
     private var unreadable = false
 
-    init(keychain: KeychainItems, defaults: UserDefaults, log: @escaping (String) -> Void) {
+    init(keychain: KeychainItems, defaults: UserDefaults,
+         legacyZoomService: String? = AppIdentity.current.legacyZoomService, log: @escaping (String) -> Void) {
+        self.legacyZoomService = legacyZoomService
         self.keychain = keychain
         self.defaults = defaults
         self.log = log
@@ -137,19 +141,21 @@ final class SecretVault {
         // stops this read on later launches. It wins over an older
         // UserDefaults copy of the same token (as the previous build had it).
         var zoomItemFound = false, zoomTokenTaken = false
-        switch keychain.read(service: Self.legacyZoomService, account: Self.legacyZoomAccount) {
-        case .found(let data):
-            zoomItemFound = true
-            if let token = String(data: data, encoding: .utf8), !token.isEmpty,
-               (next[Self.legacyZoomAccount] ?? "").isEmpty {
-                next[Self.legacyZoomAccount] = token
-                zoomTokenTaken = true
+        if let legacyZoomService {
+            switch keychain.read(service: legacyZoomService, account: Self.legacyZoomAccount) {
+            case .found(let data):
+                zoomItemFound = true
+                if let token = String(data: data, encoding: .utf8), !token.isEmpty,
+                   (next[Self.legacyZoomAccount] ?? "").isEmpty {
+                    next[Self.legacyZoomAccount] = token
+                    zoomTokenTaken = true
+                }
+            case .missing:
+                break
+            case .failed(let status):
+                ok = false
+                log("Secrets: could not read the old Zoom sign-in Keychain item (status \(status)); it is kept and tried again next launch.")
             }
-        case .missing:
-            break
-        case .failed(let status):
-            ok = false
-            log("Secrets: could not read the old Zoom sign-in Keychain item (status \(status)); it is kept and tried again next launch.")
         }
 
         // UserDefaults "secret_<key>" values. The old copy is what the app
@@ -184,8 +190,8 @@ final class SecretVault {
         }
 
         for key in moved + dropped { defaults.removeObject(forKey: Self.legacyPrefix + key) }
-        if zoomItemFound {
-            let status = keychain.delete(service: Self.legacyZoomService, account: Self.legacyZoomAccount)
+        if zoomItemFound, let legacyZoomService {
+            let status = keychain.delete(service: legacyZoomService, account: Self.legacyZoomAccount)
             if status != errSecSuccess && status != errSecItemNotFound {
                 ok = false
                 log("Secrets: could not delete the old Zoom sign-in Keychain item (status \(status)); tried again next launch.")

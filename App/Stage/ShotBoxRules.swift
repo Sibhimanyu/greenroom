@@ -21,13 +21,17 @@ enum ShotBoxRules {
         var chatSeeThrough = false
     }
 
-    static func result(shot: Shot, sources: DirectorSources) -> Result {
-        let resolved = ShotDesignRules.resolve(shot, sources)
+    /// `drawn`: the boxes the program draws when they are not the shot\u{2019}s own (a room\u{2019}s Auto).
+    static func result(shot: Shot, sources: DirectorSources, drawn: ResolvedShot? = nil) -> Result {
+        let resolved = drawn ?? ShotDesignRules.resolve(shot, sources)
         let boxes = resolved.boxes.map { box -> Box in
             // The owner's own camera in the Sharer's camera box is "My camera": the picture Edit mode can move.
             let role = box.role == .sharer && box.sources == [.ownerCamera] ? ShotRole.myCamera : box.role
+            // A room\u{2019}s own layout keeps the shape and picture it was drawn with, so the take\u{2019}s edit opens as recorded.
+            let shape = sources.look == nil ? nil : box.layerShape?.rawValue
             return Box(role: role.rawValue, sources: box.sources.map { "\($0)" }, rect: LayerRect(box.rect), radius: box.radius,
-                       border: box.border, fit: box.fit.rawValue, nameChip: box.nameChip, cast: shot.cast.person(for: box.role))
+                       border: box.border, fit: box.fit.rawValue, nameChip: box.nameChip, shape: shape,
+                       cast: shot.cast.person(for: box.role), more: box.more > 0 ? box.more : nil, picture: box.picture)
         }
         let regions = ShotDesignRules.overlayRegions(shot, sources)
         return Result(boxes: boxes, chatRegion: regions.chat, reactionsRegion: regions.reactions, chatSeeThrough: regions.chatSeeThrough)

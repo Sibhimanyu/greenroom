@@ -134,6 +134,9 @@ struct OverlayFrame: Equatable {
     var messages: [OverlayMessage] = []
     var reactions: [OverlayReaction] = []
     var now: TimeInterval = 0
+    /// A room\u{2019}s rising reactions at `now`, in program pixels (`RoomFloatRules`): only a take drawn again from its
+    /// layers has them here; the recorded picture already has them.
+    var rising: [RoomFloatRules.Drawn] = []
 
     /// R133: this frame as a scene with these boxes shows it.
     func effective(regions: OverlayRegions) -> OverlayFrame {
@@ -449,6 +452,7 @@ enum OverlayRules {
     /// untouched (R12.2) while the overlays are on but quiet.
     static func hasContent(_ frame: OverlayFrame) -> Bool {
         let s = frame.settings
+        if !frame.rising.isEmpty { return true }
         if s.chatPanel { return true }   // the panel itself, also before the first message
         if s.chatLook == .seeThrough, frame.messages.contains(where: {
             $0.arrival <= frame.now && (!s.chatTicker || frame.now < $0.arrival + commentHold + rowFade)
@@ -704,4 +708,186 @@ struct OverlayRegions: Equatable {
     var reactions: CGRect?
     /// R149.2: other boxes lie under the Chat box.
     var chatSeeThrough = false
+}
+
+// MARK: A room's rising reactions (day 28)
+//
+// Greenroom Rooms only, and only while the room's own "Reactions" switch is on: each reaction is its own emoji that
+// starts at the bottom edge of the main picture, at a place drawn from its id, moves up and fades. No counts, no
+// names. The audience screen, the recorded picture and a take composed again all draw from these rules, so what is
+// on screen is a function of (the reactions in the order they came, what is in the picture, the time).
+
+/// What is in a picture, in its own pixels, y down.
+struct RoomFloatParts: Equatable {
+    /// A shared screen or a room's picture.
+    var content: [CGRect] = []
+    var cameras: [CGRect] = []
+    /// Chat, questions and other words.
+    var words: [CGRect] = []
+}
+
+/// One emoji on its way up.
+struct RoomFloat: Equatable {
+    var id: String
+    var emoji: String
+    /// When it starts.
+    var t: Double
+    /// Across the free width, 0 to 1.
+    var u: Double
+    /// When it was tapped.
+    var came: Double = 0
+}
+
+/// The reactions in the order they start.
+struct RoomFloats: Equatable {
+    private(set) var risen: [RoomFloat] = []
+
+    /// Takes one in. False: too many are waiting and this one is dropped.
+    @discardableResult
+    mutating func add(id: String, emoji: String, at: Double) -> Bool {
+        let last = risen.last
+        let start = max(at, last.map { $0.t + RoomFloatRules.apart } ?? at)
+        guard start - at <= RoomFloatRules.wait + 0.001 else { return false }
+        risen.append(RoomFloat(id: id, emoji: emoji, t: start, u: RoomFloatRules.across(id, after: last?.u), came: at))
+        return true
+    }
+
+    /// The ones tapped from `began` on: what a take that began then may show.
+    func since(_ began: Double) -> [RoomFloat] { risen.filter { $0.came >= began } }
+
+    /// What the previews of the recording show. In a take (`began`), only what was tapped since it began; with
+    /// none, all of them while the recording\u{2019}s switch is on.
+    func preview(began: Double?, on: Bool) -> [RoomFloat] { began.map(since) ?? (on ? risen : []) }
+
+    /// Forgets what has gone. The last is kept: the next one keeps its distance from it.
+    mutating func prune(at now: Double) {
+        while risen.count > 1, risen[0].t + RoomFloatRules.life <= now { risen.removeFirst() }
+    }
+
+    /// When the last one is gone; nil with nothing to show from `now` on.
+    func until(after now: Double) -> Double? {
+        risen.last.map { $0.t + RoomFloatRules.life }.flatMap { $0 > now ? $0 : nil }
+    }
+}
+
+enum RoomFloatRules {
+    // Every number of the look is here.
+    /// An emoji's height against the picture's, and the spread from one to the next.
+    static let size = 0.058, sizes = 0.85...1.15
+    /// Where it starts across the free width, and how far from the one before at least.
+    static let places = 0.04...0.92, distance = 0.14
+    /// How high it goes against the picture's height, how long it takes, and how it slows.
+    static let rise = 0.45, life = 2.8, slowing = 1.6
+    /// The sway to either side and its foot above the bottom edge, against the picture's height.
+    static let sway = (4.0 / 392)...(9.0 / 392), foot = 7.0 / 392
+    static let opacity = 0.9, fadeIn = 0.08, fadeFrom = 0.35
+    /// One starts at most this often; an extra waits this long, then is dropped.
+    static let apart = 0.2, wait = 2.0
+    /// With only cameras and no gap beside them: this much of the width at each side.
+    static let side = 0.12
+
+    /// A reaction is in a take only if it was tapped while the take was being written: not before it began
+    /// (`began` nil: nothing records) and not in a pause.
+    static func inTake(came: Double, began: Double?, paused: Bool) -> Bool {
+        began.map { !paused && came >= $0 } ?? false
+    }
+
+    /// The same id and salt always give the same number, 0 to 1.
+    static func unit(_ id: String, _ salt: Int) -> Double {
+        var h: UInt64 = 0xcbf29ce484222325
+        for b in "\(salt)|\(id)".utf8 { h = (h ^ UInt64(b)) &* 0x100000001b3 }
+        h ^= h >> 33; h = h &* 0xff51afd7ed558ccd; h ^= h >> 33
+        return Double(h % 1_000_000) / 1_000_000
+    }
+
+    private static func within(_ range: ClosedRange<Double>, _ unit: Double) -> Double {
+        range.lowerBound + (range.upperBound - range.lowerBound) * unit
+    }
+
+    static func across(_ id: String, after before: Double?) -> Double {
+        for salt in 0..<12 {
+            let u = within(places, unit(id, salt))
+            if before.map({ abs(u - $0) >= distance }) ?? true { return u }
+        }
+        let u = (before ?? 0) + 0.4
+        return u <= places.upperBound ? u : u - 0.8
+    }
+
+    /// Where they may rise: the bottom edge they start from, and the stretches their middles may be on.
+    struct Lanes: Equatable {
+        var bottom: CGFloat
+        var free: [ClosedRange<CGFloat>]
+
+        func x(_ u: Double) -> CGFloat? {
+            var left = CGFloat(u) * free.reduce(0) { $0 + ($1.upperBound - $1.lowerBound) }
+            for stretch in free {
+                let width = stretch.upperBound - stretch.lowerBound
+                if left <= width { return stretch.lowerBound + left }
+                left -= width
+            }
+            return free.last?.upperBound
+        }
+    }
+
+    /// Never over a camera tile or the words. With cameras alone: the gaps beside them, else the outer sides.
+    static func lanes(canvas: CGSize, parts: RoomFloatParts) -> Lanes {
+        let whole = CGRect(origin: .zero, size: canvas)
+        func inside(_ rects: [CGRect]) -> [CGRect] {
+            rects.map { $0.intersection(whole) }.filter { !$0.isNull && $0.width > 1 && $0.height > 1 }
+        }
+        let content = inside(parts.content), cameras = inside(parts.cameras), words = inside(parts.words)
+        func union(_ rects: [CGRect]) -> CGRect? { rects.first.map { rects.dropFirst().reduce($0) { $0.union($1) } } }
+        let biggest = content.map { $0.width * $0.height }.max() ?? 0
+        let main = union(content.filter { $0.width * $0.height >= biggest * 0.9 }) ?? union(cameras) ?? whole
+        let tallest = canvas.height * CGFloat(size * sizes.upperBound)
+        let margin = tallest / 2 + canvas.height * CGFloat(sway.upperBound)
+        let low = main.maxY - canvas.height * CGFloat(rise) - tallest
+        func free(_ stretches: [(CGFloat, CGFloat)], without taken: [CGRect]) -> [ClosedRange<CGFloat>] {
+            var out = stretches.filter { $0.1 > $0.0 }
+            for r in taken where r.maxY > low && r.minY < main.maxY {
+                let from = r.minX - margin, to = r.maxX + margin
+                out = out.flatMap { s -> [(CGFloat, CGFloat)] in
+                    [(s.0, min(s.1, from)), (max(s.0, to), s.1)].filter { $0.1 > $0.0 }
+                }
+            }
+            return out.map { $0.0...$0.1 }
+        }
+        var lanes = free([(main.minX + margin, main.maxX - margin)], without: cameras + words)
+        if lanes.isEmpty {
+            let reach = max(main.width * CGFloat(side), margin + 1)
+            lanes = free([(main.minX + margin, main.minX + reach), (main.maxX - reach, main.maxX - margin)], without: words)
+        }
+        return Lanes(bottom: main.maxY, free: lanes)
+    }
+
+    /// One emoji as it is drawn now: its middle (y down) and its height.
+    struct Drawn: Equatable {
+        var id: String
+        var emoji: String
+        var centre: CGPoint
+        var size: CGFloat
+        var opacity: Double
+    }
+
+    /// `still`: Reduce Motion on the audience screen, each only fades where it is. A recording is never still.
+    static func shown(_ risen: [RoomFloat], at now: Double, canvas: CGSize, parts: RoomFloatParts, still: Bool = false) -> [Drawn] {
+        // By start, so the ones up now are a run of the list.
+        var low = 0, high = risen.count
+        while low < high { let mid = (low + high) / 2; if risen[mid].t + life <= now { low = mid + 1 } else { high = mid } }
+        guard low < risen.count, risen[low].t <= now else { return [] }
+        let lanes = lanes(canvas: canvas, parts: parts)
+        let height = Double(canvas.height)
+        return risen[low...].prefix { $0.t <= now }.compactMap { one in
+            guard let x = lanes.x(one.u) else { return nil }
+            let age = (now - one.t) / life
+            let side = height * size * within(sizes, unit(one.id, 101))
+            let up = still ? 0.5 * unit(one.id, 102) : 1 - pow(1 - age, slowing)
+            let swing = still ? 0 : sin(age * 4 + 6.28 * unit(one.id, 103)) * height * within(sway, unit(one.id, 104))
+            let seen = min(1, age / fadeIn) * (age < fadeFrom ? 1 : 1 - (age - fadeFrom) / (1 - fadeFrom))
+            return Drawn(id: one.id, emoji: one.emoji,
+                         centre: CGPoint(x: x + CGFloat(swing),
+                                         y: lanes.bottom - CGFloat(height * (foot + rise * up) + side / 2)),
+                         size: CGFloat(side), opacity: max(0, opacity * seen))
+        }
+    }
 }

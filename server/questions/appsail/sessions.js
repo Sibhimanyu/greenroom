@@ -22,7 +22,7 @@ const R = require('./session-rules');
 const ML = require('./mail-layout');
 const { fromOurPage } = require('./auth');
 const { makeLifecycle } = require('./lifecycle');
-const { makeSessionAccess } = require('./session-access');
+const { makeSessionAccess, isPassing } = require('./session-access');
 const LS = require('./library-sync-rules');
 const SM = require('./share-mail');
 const PS = require('./package-state');
@@ -51,7 +51,7 @@ function originOf(req) {
 // The inviter's own time zone, from the X-Time-Zone header the web pages and the Mac send (an IANA name; anything else reads as UTC in the mail).
 const zoneOf = (req) => ML.cleanZone(String(((req && req.headers) || {})['x-time-zone'] || ''));
 
-function makeSessions({ hostUpdateRequired = async () => false, auth, libFor, joinInvited = null, crewFor = () => [], crewForShared = null, codeOfKey = () => '', joinPresenter = null, presenterCodeOfKey = () => '', mail = catalystMail, inviterMail = null, onInvitesChanged = null, mailFrom = () => process.env.MAIL_FROM || '', origin = originOf, clock = Date.now, randomBytes = crypto.randomBytes, lifecycle = makeLifecycle({ clock }), accessFor = (lib) => makeSessionAccess({ lib }) }) {
+function makeSessions({ hostUpdateRequired = async () => false, auth, libFor, joinInvited = null, crewFor = () => [], crewForShared = null, saysRoom = async () => false, codeOfKey = () => '', joinPresenter = null, presenterCodeOfKey = () => '', mail = catalystMail, inviterMail = null, onInvitesChanged = null, onLetBack = null, mailFrom = () => process.env.MAIL_FROM || '', origin = originOf, clock = Date.now, randomBytes = crypto.randomBytes, lifecycle = makeLifecycle({ clock }), accessFor = (lib) => makeSessionAccess({ lib }) }) {
   // S5: the one place a session's state comes from; an open row's room is asked first so "live" is the room's word.
   async function stateOf(row, now) {
     if (lifecycle.prime && num(row.ended) === 0 && num(row.started) > 0 && row.session_key) await lifecycle.prime([row.session_key]);
@@ -80,11 +80,11 @@ function makeSessions({ hostUpdateRequired = async () => false, auth, libFor, jo
     if (!R.isOver(state) || !v.invites.some(wantsShare)) return v;
     const grant = me ? await accessFor(lib).grantFor(row, me) : null;
     v.recording = { available: await recordingAvailable(lib, row), canShare: !!(grant && grant.canShare), sessionId: String(row.id) };
-    const have = new Set((await lib.select('LibAccess', { session: String(row.id) })).map((a) => a.email));
+    const have = new Set((await lib.select('LibAccess', { session: String(row.id) })).filter((a) => !isPassing(a)).map((a) => a.email));
     v.invites = v.invites.map((i) => (wantsShare(i) && have.has(R.normEmail(i.email)) ? { ...i, recordingShared: true } : i));
     return v;
   }
-  async function shareRecording({ lib, me, row, inv, state, req }) {
+  async function shareRecording({ lib, me, row, inv, state, req, body }) {
     const presenterJoined = inv.state === 'joined' && inv.role === 'presenter';
     if (!R.isOver(state) && state !== 'missed' && state !== 'cancelled') return err(409, 'Only people who did not join can be sent the recording.');
     if (inv.state === 'revoked' || (inv.state === 'joined' && !presenterJoined)) return err(409, 'Only people who did not join can be sent the recording.');
@@ -92,11 +92,11 @@ function makeSessions({ hostUpdateRequired = async () => false, auth, libFor, jo
     const access = accessFor(lib, req), grant = await access.grantFor(row, me);
     if (!grant || !grant.canShare) return err(403, 'Only the host and people who can edit can share.');
     const email = R.normEmail(inv.email), mode = inv.role === 'operator' ? 'edit' : 'view';
-    if ((await lib.select('LibAccess', { session: String(row.id) })).some((a) => a.email === email)) return out(200, { ok: true, shared: true });
+    if ((await lib.select('LibAccess', { session: String(row.id) })).some((a) => a.email === email && !isPassing(a))) return out(200, { ok: true, shared: true });
     const r = await access.share(row, grant, email, mode);
     if (r.status !== 200) return out(r.status, r.body);
     let sent = { mail: 'failed' };
-    try { sent = await deliver({ req, me, to: email, what: 'share', content: SM.mailFor({ ownerName: me.name || me.email, title: row.title || 'Untitled session', mode, link: SM.sessionLink(origin(req), row.id) }) }); } catch (e) { console.error('share mail not sent', e && e.message ? e.message : String(e)); }
+    try { sent = await deliver({ req, me, to: email, what: 'share', content: SM.mailFor({ ownerName: me.name || me.email, title: row.title || 'Untitled session', mode, link: SM.sessionLink(origin(req), row.id, (body || {}).room === true), room: (body || {}).room === true }) }); } catch (e) { console.error('share mail not sent', e && e.message ? e.message : String(e)); }
     changed(row);
     return out(200, { ok: true, shared: true, role: mode === 'edit' ? 'editor' : 'invited', delivery: SM.deliveryOf(email, sent, { from: mailFrom() }) });
   }
@@ -147,21 +147,22 @@ function makeSessions({ hostUpdateRequired = async () => false, auth, libFor, jo
 
   // ---- mail
   // I12 / I35: who the mail comes from. 1. the inviter's own Zoho Mail: 'sent' + the address. 2. Catalyst Mail from MAIL_FROM. 3. nothing: 'needs_mail' or 'failed'.
-  async function deliver({ req, me, to, content, what }) {
+  // `quiet`: the error's own words, which can name the address, are left out of the log (guest-mail.js).
+  async function deliver({ req, me, to, content, what, quiet = false }) {
     let own = { status: 'no_scope' };
     if (inviterMail) { try { own = await inviterMail({ req, me, to, subject: content.subject, html: content.html }); } catch (_) { own = { status: 'failed' }; } }
     if (own.status === 'sent') return { mail: 'sent', mailFrom: own.from || '' };
     const from = mailFrom();
     if (from) {
       try { await mail({ req, from, to, ...content }); return { mail: 'sent', via: from }; }
-      catch (e) { console.error(what + ' mail not sent', e && e.message ? e.message : String(e)); return { mail: 'failed' }; }
+      catch (e) { console.error(what + ' mail not sent', quiet ? '' : e && e.message ? e.message : String(e)); return { mail: 'failed' }; }
     }
     return { mail: own.status === 'failed' ? 'failed' : 'needs_mail' };
   }
-  async function send({ req, row, inv, token, sendMail, me }) {
-    const link = R.linkFor(origin(req), token);
+  async function send({ req, row, inv, token, sendMail, me, room = false }) {
+    const link = R.linkFor(origin(req), token) + (room ? '&room=1' : '');
     if (!sendMail) return { link, mail: 'not_set_up' };
-    const r = await deliver({ req, me, to: inv.email, what: 'invite', content: R.mailFor({ ownerName: me.name || me.email, title: row.title, plannedAt: num(row.planned_at), role: inv.role, link, tz: zoneOf(req) }) });
+    const r = await deliver({ req, me, to: inv.email, what: 'invite', content: R.mailFor({ ownerName: me.name || me.email, title: row.title, plannedAt: num(row.planned_at), role: inv.role, link, tz: zoneOf(req), room }) });
     return { link, ...r };
   }
   const hostMailOf = (hm) => (hm ? { hostMail: hm.mail, ...(hm.mailFrom ? { hostMailFrom: hm.mailFrom } : {}) } : {});
@@ -283,7 +284,7 @@ function makeSessions({ hostUpdateRequired = async () => false, auth, libFor, jo
         // Read again just before sending: somebody may have joined or been withdrawn while the earlier mails went.
         const inv = (await lib.select('CrewInvite', { id: String(listed.id) }))[0];
         if (!inv || inv.state === 'joined' || inv.state === 'revoked') continue;
-        const token = R.newToken(randomBytes), link = R.linkFor(origin(req), token);
+        const token = R.newToken(randomBytes), link = R.linkFor(origin(req), token) + (await isRoom(row) ? '&room=1' : '');
         const r = await deliver({ req, me, to: inv.email, what: 'early', content: R.earlyMailFor({ starterName: me.name || me.email, title: row.title, plannedAt: num(row.planned_at), role: inv.role, link, tz: zoneOf(req) }) });
         // The old link only stops once its replacement has really left; a mail that failed leaves the invite as it was.
         // The one column holds one link, so a write that fails here is tried again: until it lands the new link does not work and the old one does.
@@ -308,6 +309,12 @@ function makeSessions({ hostUpdateRequired = async () => false, auth, libFor, jo
   function closedReason(state) {
     return state === 'cancelled' ? 'This scheduled session was cancelled.' : state === 'missed' ? 'This scheduled session has expired.' : 'This session has ended.';
   }
+  const isRoom = (row) => saysRoom(row.session_key);
+  // The owner inviting somebody again lets them back into a room a helper removed them from (cohost.js barKey).
+  async function letBack(row, asOp, r) {
+    if (!asOp && onLetBack && row.session_key && r.status === 200 && r.body.invite) await onLetBack(row.session_key, { email: r.body.invite.email });
+    return r;
+  }
   async function invite({ lib, me, row, state, body, req, now, asOp = false }) {
     if (state !== 'scheduled' && !running(state)) return err(409, closedReason(state), { code: 'missed' });
     if (row.mode === 'meeting') return NO_CREW();   // S27
@@ -329,7 +336,7 @@ function makeSessions({ hostUpdateRequired = async () => false, auth, libFor, jo
       inv = { session: String(row.id), email, ...patch, state: 'pending', invited_by: String(me.userId), sent_at: 0, joined_at: 0, created: now };
       inv.id = (await lib.insert('CrewInvite', inv)).id;
     }
-    const sent = await send({ req, row, inv: { email, role }, token, sendMail, me });
+    const sent = await send({ req, row, inv: { email, role }, token, sendMail, me, room: body.room === true || await isRoom(row) });
     if (sendMail) {
       const result = { mail_state: sent.mail, ...(sent.mail === 'sent' ? { sent_at: now } : {}) };
       await noteMail(lib, inv.id, result);
@@ -338,7 +345,7 @@ function makeSessions({ hostUpdateRequired = async () => false, auth, libFor, jo
     changed(row);
     return out(200, { invite: R.publicInvite(inv, { link: sent.link, mailFrom: sent.mailFrom, by: namesOf(row)[String(inv.invited_by)] || '' }) });
   }
-  async function resend({ lib, me, row, state, inv, req, now }) {
+  async function resend({ lib, me, row, state, inv, req, now, body }) {
     if (inv.state === 'revoked') return err(409, 'That invite was withdrawn.');
     if (state !== 'scheduled' && !running(state)) return err(409, state === 'cancelled' ? 'This scheduled session was cancelled.' : state === 'missed' ? 'This scheduled session has expired.' : 'This session is over, so that invite can no longer be used.', { code: 'missed' });   // I49
     const wait = R.resendWait(inv, now);   // I45
@@ -346,7 +353,7 @@ function makeSessions({ hostUpdateRequired = async () => false, auth, libFor, jo
     const token = R.newToken(randomBytes);
     const patch = { token_hash: R.hashToken(token), mail_state: 'sending', ...(inv.state === 'expired' ? { state: 'pending' } : {}) };
     await lib.update('CrewInvite', inv.id, patch);   // before the mail, as in invite()
-    const sent = await send({ req, row, inv, token, sendMail: true, me });
+    const sent = await send({ req, row, inv, token, sendMail: true, me, room: (!!body && body.room === true) || await isRoom(row) });
     const result = { mail_state: sent.mail, ...(sent.mail === 'sent' ? { sent_at: now } : {}) };
     await noteMail(lib, inv.id, result);
     changed(row);
@@ -403,13 +410,13 @@ function makeSessions({ hostUpdateRequired = async () => false, auth, libFor, jo
       const adhoc = !(num(row.planned_at) > 0);
       const st = await stateOf(row, now);
       if (!(adhoc ? st === 'live' : shownState(st))) continue;
-      found.push({ id: String(inv.id), session: String(row.id), title: row.title, plannedAt: adhoc ? num(row.started) : num(row.planned_at), ...(adhoc ? { unscheduled: true } : {}), ownerName: row.planner_name || row.owner_name || '', role: inv.role, state: st, stateWord: lifecycle.wordOf(st), inviteState: inv.state === 'joined' ? 'joined' : 'pending', ...(row.zoom_meeting_id ? { zoomMeetingId: String(row.zoom_meeting_id) } : {}) });
+      found.push({ id: String(inv.id), session: String(row.id), title: row.title, plannedAt: adhoc ? num(row.started) : num(row.planned_at), ...(adhoc ? { unscheduled: true } : {}), ownerName: row.planner_name || row.owner_name || '', role: inv.role, state: st, stateWord: lifecycle.wordOf(st), inviteState: inv.state === 'joined' ? 'joined' : 'pending', ...(st === 'live' && await isRoom(row) ? { room: true } : {}), ...(row.zoom_meeting_id ? { zoomMeetingId: String(row.zoom_meeting_id) } : {}) });
     }
     return found.sort((a, b) => a.plannedAt - b.plannedAt).slice(0, 50);
   }
 
   // ---- the one way in (I17 to I23), for the link's token and for the signed-in person's own invite id.
-  async function admit({ lib, inv, row, me, headers, now, store, req }) {
+  async function admit({ lib, inv, row, me, headers, now, store, req, saidRoom = false }) {
     if (!(me.deviceId || fromOurPage(headers))) return err(403, 'forbidden');
     const state = await stateOf(row, now);
     const live = R.stateFor(state, inv) === 'live';
@@ -421,9 +428,9 @@ function makeSessions({ hostUpdateRequired = async () => false, auth, libFor, jo
       let link = '';
       try {
         const email = R.normEmail(me.email);
-        if (email && (await lib.select('LibAccess', { session: String(row.id), email }))[0]) link = SM.sessionLink(origin(req), row.id);
+        if (email && (await lib.select('LibAccess', { session: String(row.id), email })).some((a) => !isPassing(a))) link = SM.sessionLink(origin(req), row.id);
       } catch (_) { /* no link: the page says who to ask */ }
-      return out(d.status, { ...d.body, ownerName: row.owner_name || '', ...(link ? { recordingLink: link } : {}) });
+      return out(d.status, { ...d.body, ownerName: row.owner_name || '', ...(link ? { recordingLink: link } : {}), ...joinedWords(saidRoom, inv) });
     }
     if (await hostUpdateRequired(store, row.session_key)) return out(409, { error: 'host_update_required', message: "The host's Greenroom app needs updating before this session can run." });
     if (inv.role === 'presenter') {   // not crew: into the stage's presenter room like an allowed knock, no seat in the crew room, and no recording access (S25)
@@ -438,8 +445,8 @@ function makeSessions({ hostUpdateRequired = async () => false, auth, libFor, jo
     if (!r.ok) return err(r.status, r.error, { state: 'live' });
     if (inv.state !== 'joined') { await lib.update('CrewInvite', inv.id, { state: 'joined', joined_at: now }); changed(row); }   // I23
     // S24: crew access at once (the room's own hook says the same, once; this is the same write, never twice).
-    try { await accessFor(lib, req).crewJoined(row, me, r.role || inv.role); } catch (e) { console.error('crew access not written', e && e.message ? e.message : String(e)); }
-    const { ok, ...answer } = r;
+    try { await accessFor(lib, req).crewJoined(row, me, r.keeps || r.role || inv.role); } catch (e) { console.error('crew access not written', e && e.message ? e.message : String(e)); }
+    const { ok, keeps, ...answer } = r;
     return out(200, { ...answer, invite: String(inv.id), session: String(row.id) });   // the invite's own id: the page joins again through it after a server restart
   }
 
@@ -489,15 +496,15 @@ function makeSessions({ hostUpdateRequired = async () => false, auth, libFor, jo
     if (sub !== 'invites') return err(404, 'not found');
     if (parts.length === 2) {
       if (method === 'GET') return await invitesView({ lib, me, found, now });
-      if (method === 'POST') return await invite({ lib, me, row, state, body, req, now, asOp });
+      if (method === 'POST') return await letBack(row, asOp, await invite({ lib, me, row, state, body, req, now, asOp }));
       return err(405, 'method not allowed');
     }
     if (method !== 'POST') return err(405, 'method not allowed');
     const inv = (await invitesOf(lib, row)).find((r) => String(r.id) === String(parts[2]));
     if (!inv) return err(404, 'not found');
     if (asOp && !sentBy(inv, me)) return err(403, 'You can only change invites you sent.');   // I42
-    if (parts[3] === 'resend' && parts.length === 4) return await resend({ lib, me, row, state, inv, req, now });
-    if (parts[3] === 'share-recording' && parts.length === 4) return asOp ? err(404, 'not found') : await shareRecording({ lib, me, row, inv, state, req });   // I49, S26
+    if (parts[3] === 'resend' && parts.length === 4) return await letBack(row, asOp, await resend({ lib, me, row, state, inv, req, now, body }));
+    if (parts[3] === 'share-recording' && parts.length === 4) return asOp ? err(404, 'not found') : await shareRecording({ lib, me, row, inv, state, req, body });   // I49, S26
     // Crew who joined in the meantime have access: withdrawing the invite would only look like removing them.
     if (parts[3] === 'revoke' && parts.length === 4 && inv.state === 'joined' && inv.role !== 'presenter') return err(409, 'They have already joined. Remove them from the crew instead.');
     if (parts[3] === 'revoke' && parts.length === 4) { await lib.update('CrewInvite', inv.id, { state: 'revoked' }); changed(row); return out(200, { ok: true }); }   // I11
@@ -514,7 +521,9 @@ function makeSessions({ hostUpdateRequired = async () => false, auth, libFor, jo
     if (!inv || gone(row) || R.normEmail(inv.email) !== R.normEmail(me.email)) return err(404, 'not found');   // only the invited account sees it is there
     return await admit({ lib, inv, row, me, headers, now, store, req });
   }
-  async function linkRoutes({ method, parts, req, headers, ip, limits, now, store }) {
+  // A closed room's page tells somebody who had joined so. Only a room's page asks (nothing is stored that says a closed session was one).
+  const joinedWords = (saidRoom, inv) => (saidRoom && inv.state === 'joined' ? { joined: true } : {});
+  async function linkRoutes({ method, parts, req, headers, ip, limits, now, store, query = {}, body = {} }) {
     const token = parts[0];
     const isJoin = parts.length === 2 && parts[1] === 'join';
     if (!(parts.length === 1 || isJoin)) return err(404, 'not found');
@@ -524,10 +533,13 @@ function makeSessions({ hostUpdateRequired = async () => false, auth, libFor, jo
     const inv = R.isToken(token) ? (await lib.select('CrewInvite', { token_hash: R.hashToken(token) }))[0] : null;
     const row = inv ? await rowOf(lib, inv.session) : null;
     if (!inv || gone(row)) { if (limits) limits.miss(ip, now); return err(404, 'This invite link does not work. Ask the host for a new one.'); }
-    if (!isJoin) return out(200, { state: R.stateFor(await stateOf(row, now), inv), title: row.title, plannedAt: num(row.planned_at), ownerName: row.planner_name || row.owner_name || '', role: inv.role, emailHint: R.emailHint(inv.email) });
+    if (!isJoin) {
+      const state = R.stateFor(await stateOf(row, now), inv);
+      return out(200, { state, title: row.title, plannedAt: num(row.planned_at), ownerName: row.planner_name || row.owner_name || '', role: inv.role, emailHint: R.emailHint(inv.email), ...(state === 'ended' ? joinedWords(query.room === '1', inv) : {}) });
+    }
     const me = await auth.userFor(req);
     if (!me) return err(401, 'Sign in first.');
-    return await admit({ lib, inv, row, me, headers, now, store, req });
+    return await admit({ lib, inv, row, me, headers, now, store, req, saidRoom: body.room === true });
   }
 
   async function handle({ method, path, req, headers = (req && req.headers) || {}, query = {}, body = {}, store = null, ip = 'unknown', limits = null, now = clock() }) {
@@ -540,7 +552,7 @@ function makeSessions({ hostUpdateRequired = async () => false, auth, libFor, jo
     try {
       if (lm) return await libraryRoutes({ method, parts: lm[1].split('/').filter(Boolean), req, headers, body: b, now });
       if (im) return await invitedJoin({ parts: im[1].split('/').filter(Boolean), method, req, headers, now, store });
-      return await linkRoutes({ method, parts: km[1].split('/').filter(Boolean), req, headers, ip, limits, now, store });
+      return await linkRoutes({ method, parts: km[1].split('/').filter(Boolean), req, headers, ip, limits, now, store, query, body: b });
     } catch (e) {
       console.error('sessions error', e && e.message ? e.message : String(e));
       return err(503, 'That did not work. Try again.');
@@ -562,7 +574,7 @@ function makeSessions({ hostUpdateRequired = async () => false, auth, libFor, jo
       for (let tries = 0; tries < 2; tries++) {
         try {
           const was = (await lib.select('LibAccess', { session: String(row.id), email }))[0];
-          if (was && (was.role === 'editor' || was.role === 'crew') && String(was.invited_by) === uid) { await accessFor(lib, req).revoke(row, email, { by: row.owner_id }); ended = true; }
+          if (was && (was.role === 'editor' || was.role === 'crew' || isPassing(was)) && String(was.invited_by) === uid) { await accessFor(lib, req).revoke(row, email, { by: row.owner_id }); ended = true; }
           break;
         } catch (e) { console.error('crew access not removed', e && e.message ? e.message : String(e)); }
       }
@@ -587,7 +599,7 @@ function makeSessions({ hostUpdateRequired = async () => false, auth, libFor, jo
     if (!from) throw new Error('no fixed sender');
     await mail({ req, from, to, subject, text, html });
   }
-  return { handle, canConsole, crewConsole, started, idle, onRemoved, crewJoined, openRowOf, deliver, sendPlain, upcomingFor, view, stateOf };
+  return { handle, canConsole, crewConsole, started, idle, onRemoved, crewJoined, openRowOf, deliver, sendPlain, upcomingFor, invitedTo, view, stateOf };
 }
 
 module.exports = { makeSessions, originOf };

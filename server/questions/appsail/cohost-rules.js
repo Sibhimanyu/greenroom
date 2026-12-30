@@ -1,6 +1,7 @@
 'use strict';
 // Pure decisions for the co-host path (docs/specs/stage-cohost.md C7): limits, action validation, file sniffing,
 // SSE frames. No I/O, no clock, no randomness.
+const { singleEmoji } = require('./rules');
 
 const MAX_OPERATORS = 2;               // C10: at most 2 operators at once
 const MAX_MODERATORS = 200;            // not a product limit: a safety ceiling per session (owner, 2026-12-18)
@@ -42,7 +43,8 @@ const idv = (v) => (typeof v === 'string' && ID_RE.test(v) ? v : null);
 const bool = (v) => (typeof v === 'boolean' ? v : null);
 const none = () => ({});
 const ACTIONS = {
-  record: none, togglePause: none, stopRecording: none, keepRecording: none,
+  record: none, togglePause: none, keepRecording: none,
+  stopRecording: (a) => (Number.isInteger(a.take) && a.take >= 1 ? { take: a.take } : {}),   // which take the page means; an older page says nothing
   pickLayout: (a) => { const preset = idv(a.preset); return preset ? { preset } : null; },
   toggleCamera: (a) => { const cameraId = str(a.cameraId, 200); return cameraId ? { cameraId } : null; },   // old pages; new ones send setCamera
   setCamera: (a) => { const cameraId = str(a.cameraId, 200), on = bool(a.on); return cameraId && on !== null ? { cameraId, on } : null; },
@@ -78,7 +80,7 @@ const ACTIONS = {
   pickMic: (a) => (typeof a.micId === 'string' && a.micId.length <= 200 ? { micId: a.micId } : null),
   setMacSound: (a) => { const on = bool(a.on); return on === null ? null : { on }; },
   toggleProjector: none,
-  clip: (a) => (a.minutes === 1 || a.minutes === 2 || a.minutes === 5 ? { minutes: a.minutes } : null),   // clipping: the last 1, 2 or 5 minutes, nothing else
+  clip: (a) => ([1, 2, 3, 4, 5].includes(a.minutes) ? { minutes: a.minutes } : null),   // clipping: the last 1 to 5 whole minutes (the everyday Mac takes 1, 2 and 5; a room all five)
   pickSlide: (a) => { const slideId = idv(a.slideId); return slideId ? { slideId } : null; },
   removeSlide: (a) => { const slideId = idv(a.slideId); return slideId ? { slideId } : null; },
   note: (a) => {
@@ -88,6 +90,174 @@ const ACTIONS = {
   },
 };
 const ACTION_TYPES = Object.keys(ACTIONS);
+
+// ---- A room's own controls (Greenroom Rooms, /rooms/control/). Apart from ACTIONS on purpose: these exist only for a session whose snapshot says
+// `room: true`, and only while its `can` list names them (absent = none, so an older Mac is offered nothing). An everyday session still answers
+// "unknown action". `who`: 'mod' every helper, 'op' operators and the owner, 'owner' the person whose room it is.
+const MAX_DOOR_IDS = 50;
+const MAX_CHAT_TEXT = 500;
+const CHAT_KEEP = 40;
+const oneLine = (v, max) => {
+  if (typeof v !== 'string') return null;
+  const t = v.replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g, ' ').replace(/\s+/g, ' ').trim();
+  return t && t.length <= max ? t : null;
+};
+const onOff = (a) => { const on = bool(a.on); return on === null ? null : { on }; };
+const list = (v) => (Array.isArray(v) ? v : []);
+const byId = (v, id) => list(v).find((x) => x && x.id === id);
+const CHANGED = 'That changed. Press again.';
+const MAX_PRESENTER_TEXT = 2000;
+// The buttons of the Mac's card "Share your screen and start recording?" that need nothing at the Mac.
+const SHARE_CHOICES = ['share', 'start', 'recordWithout', 'notNow', 'wholeScreen'];
+// The Mac's line "LG TV is back." (Share again): an answer names the line it saw, so a newer one takes nothing.
+const MAX_AGAIN = 200;
+const PERSON_MEDIA = { mute: ['sound', 'mute'], askUnmute: ['sound', 'ask'], stopVideo: ['video', 'stop'], askVideo: ['video', 'ask'] };
+const again = {
+  can: 'shareAgain', who: 'op', args: (a) => (typeof a.words === 'string' && a.words && a.words.length <= MAX_AGAIN ? { words: a.words } : null),
+  check: (c, st) => (st.again === c.words ? null : { status: 409, error: CHANGED }),
+};
+// An operator's picks: what the Mac's snapshot lists is what may be pressed.
+const listed = (field, key) => (c, st) => (byId(st[field], c[key]) ? null : { status: 409, error: CHANGED });
+// One argument that is an id; `none` allows "" too (the Mac's own microphone, no second camera).
+const pick = (can, field, key, none = false) => ({
+  can, who: 'op',
+  args: (a) => { const v = none && a[key] === '' ? '' : idv(a[key]); return v === null ? null : { [key]: v }; },
+  check: listed(field, key),
+});
+// The list in order, each one emoji (`singleEmoji`, the questions page's own check), none twice.
+const MAX_SHOWN_REACTIONS = 24;
+function shownReactions(a) {
+  const everything = bool(a.everything);
+  if (everything === null || !Array.isArray(a.list) || a.list.length > MAX_SHOWN_REACTIONS) return null;
+  const out = a.list.map((e) => (typeof e === 'string' && e.length <= 16 ? singleEmoji(e) : null));
+  return out.every(Boolean) ? { list: [...new Set(out)], everything } : null;
+}
+const ROOM_ACTIONS = {
+  setRoomMic: { can: 'mic', who: 'op', args: onOff },
+  // One person or all: the ids are the people the page showed, so "all" never lets in somebody who came after the press.
+  door: {
+    can: 'door', who: 'mod',
+    args: (a) => (bool(a.allow) !== null && Array.isArray(a.ids) && a.ids.length >= 1 && a.ids.length <= MAX_DOOR_IDS && a.ids.every((x) => idv(x))
+      ? { allow: a.allow, ids: [...new Set(a.ids)] } : null),
+    check: (c, st) => { c.ids = c.ids.filter((id) => byId(st.door, id)); return c.ids.length ? null : { status: 409, error: 'Nobody is waiting any more.' }; },
+  },
+  muteEveryone: { can: 'muteEveryone', who: 'op', args: none },
+  removePerson: {
+    can: 'remove', who: 'mod', args: (a) => { const personId = idv(a.personId); return personId ? { personId } : null; },
+    check: (c, st, who) => {
+      const p = byId(st.people, c.personId);
+      if (!p || p.remove !== true) return { status: 409, error: 'They are not in the room any more.' };
+      return p.role === 'operator' && !who.owner ? { status: 403, error: 'Only the host can remove an operator.' } : null;
+    },
+  },
+  // One person's sound or camera, by what the Mac says can be done to them now (`sound`, `video` beside their name).
+  personMedia: {
+    can: 'personMedia', who: 'op',
+    args: (a) => { const personId = idv(a.personId); return personId && Object.prototype.hasOwnProperty.call(PERSON_MEDIA, a.what) ? { personId, what: a.what } : null; },
+    check: (c, st) => {
+      const p = byId(st.people, c.personId), [field, value] = PERSON_MEDIA[c.what];
+      if (!p) return { status: 409, error: 'They are not in the room any more.' };
+      return p[field] === value ? null : { status: 409, error: CHANGED };
+    },
+  },
+  shareStart: {
+    can: 'shareStart', who: 'op', args: (a) => { const shareId = idv(a.shareId); return shareId ? { shareId } : null; },
+    check: (c, st) => (st.share && st.share.id === c.shareId ? null : { status: 409, error: CHANGED }),
+  },
+  shareStop: { can: 'shareStop', who: 'op', args: none },
+  setRoomLayout: {
+    can: 'layout', who: 'op', args: (a) => { const layout = idv(a.layout); return layout ? { layout } : null; },
+    check: (c, st) => (byId(st.layouts, c.layout) ? null : { status: 409, error: CHANGED }),
+  },
+  roomDisplay: {
+    can: 'display', who: 'op', args: (a) => { const displayId = idv(a.displayId), choice = idv(a.choice); return displayId && choice ? { displayId, choice } : null; },
+    check: (c, st) => { const d = byId(st.displays, c.displayId); return d && list(d.choices).includes(c.choice) ? null : { status: 409, error: CHANGED }; },
+  },
+  roomShare: pick('sharePick', 'shares', 'targetId'),
+  roomCountdown: {
+    can: 'countdown', who: 'op', args: (a) => (Number.isInteger(a.seconds) && a.seconds >= 0 && a.seconds <= 60 ? { seconds: a.seconds } : null),
+    check: (c, st) => (st.countdown && list(st.countdown.choices).includes(c.seconds) ? null : { status: 409, error: CHANGED }),
+  },
+  roomMicPick: {
+    // A microphone's own id, from the console's list (`microphones`); "" is "Same as the Mac".
+    can: 'micPick', who: 'op', args: (a) => (typeof a.micId === 'string' && a.micId.length <= 200 ? { micId: a.micId } : null),
+    check: (c, st) => (c.micId === '' || byId(st.microphones, c.micId) ? null : { status: 409, error: CHANGED }),
+  },
+  roomCameraPick: pick('cameraPick', 'roomCameras', 'cameraId'),
+  roomSecondCamera: pick('secondCamera', 'secondCameras', 'cameraId', true),
+  stopSecondCamera: {
+    can: 'stopSecondCamera', who: 'op', args: none,
+    check: (c, st) => (list(st.people).some((p) => p && p.stop === true) ? null : { status: 409, error: CHANGED }),
+  },
+  roomBackground: pick('background', 'background', 'background'),
+  // A raised hand, by the person's row: looking after people, so a Moderator's too.
+  lowerHand: {
+    can: 'lowerHand', who: 'mod', args: (a) => { const personId = idv(a.personId); return personId ? { personId } : null; },
+    check: (c, st) => { const p = byId(st.people, c.personId); return !p ? { status: 409, error: 'They are not in the room any more.' } : p.lowerHand === true ? null : { status: 409, error: CHANGED }; },
+  },
+  setAudienceReactions: { can: 'audienceReactions', who: 'op', args: onOff },
+  setRecordingReactions: { can: 'recordingReactions', who: 'op', args: onOff },
+  // Which reactions the audience screen and the recording draw: always the whole choice, never one change to it.
+  setShownReactions: { can: 'shownReactions', who: 'op', args: shownReactions },
+  setAudience: { can: 'audience', who: 'op', args: onOff },
+  setAudiencePart: {
+    can: 'audiencePart', who: 'op', args: (a) => { const part = idv(a.part), on = bool(a.on); return part && on !== null ? { part, on } : null; },
+    check: (c, st) => (st.audience && byId(st.audience.parts, c.part) ? null : { status: 409, error: CHANGED }),
+  },
+  chatSend: { can: 'chat', who: 'mod', args: (a) => { const text = oneLine(a.text, MAX_CHAT_TEXT); return text ? { text } : null; } },
+  // A line to a presenter's conversation, which the Moderators and Operators share with the host. The Mac passes it on with the sender's name.
+  presenterChat: {
+    can: 'presenterChat', who: 'mod', args: (a) => { const presenter = idv(a.presenter), text = oneLine(a.text, MAX_PRESENTER_TEXT); return presenter && text ? { presenter, text } : null; },
+    check: (c, st) => (byId(st.presenters, c.presenter) ? null : { status: 409, error: 'Not sent. They have left.' }),
+  },
+  setQuestions: { can: 'questions', who: 'op', args: onOff },
+  cancelCountdown: { can: 'cancelCountdown', who: 'op', args: none },
+  roomMark: { can: 'mark', who: 'op', args: none },
+  // The answer to the card that is up, by its own id: a card since changed or answered takes nothing.
+  shareAnswer: {
+    can: 'shareAsk', who: 'op',
+    args: (a) => { const askId = idv(a.askId); return askId && SHARE_CHOICES.includes(a.choice) ? { askId, choice: a.choice } : null; },
+    check: (c, st) => (st.ask && st.ask.id === c.askId && list(st.ask.buttons).some((b) => b && b.id === c.choice) ? null : { status: 409, error: CHANGED }),
+  },
+  shareAgain: again,
+  shareAgainNotNow: again,
+  closeRoom: {
+    can: 'close', who: 'owner', args: (a) => { const token = idv(a.token); return token ? { token } : null; },
+    check: (c, st) => (st.close && st.close.token === c.token ? null : { status: 409, error: CHANGED }),
+  },
+};
+// The everyday actions that are switches: in a room, not a Moderator's (the service asks whether it is a room).
+// `setJoinCard` is not one: a Moderator puts the join card on the audience screen too.
+const ROOM_SWITCHES = ['setEveryoneSees'];
+// state: the Mac's latest snapshot. who: {role, owner} as the service knows the sender. {ok, action} or {ok:false, status, error}.
+function validateRoomAction(body, state, who) {
+  const def = ROOM_ACTIONS[body.type];
+  const no = (status, error) => ({ ok: false, status, error });
+  const id = idv(body.id);
+  if (!id) return no(400, 'bad id');
+  if (def.who === 'owner' && !who.owner) return no(403, 'Only the host can do that.');
+  if (def.who === 'op' && who.role === 'moderator') return no(403, NEEDS_OPERATOR);
+  if (!list(state.can).includes(def.can)) return no(409, 'The Mac can\u2019t do that right now.');
+  const { id: _i, rev: r, type, ...args } = body;
+  const clean = def.args(args);
+  if (clean === null) return no(400, 'bad arguments');
+  const bad = def.check ? def.check(clean, state, who) : null;
+  if (bad) return no(bad.status, bad.error);
+  return { ok: true, action: { id, rev: Number.isInteger(r) && r >= 0 ? r : 0, type, ...clean } };
+}
+const isRoomAction = (type) => typeof type === 'string' && Object.prototype.hasOwnProperty.call(ROOM_ACTIONS, type);
+// A room's chat as the service keeps it: the latest lines written to everyone, and nothing marked as private (the Mac never sends one; this is
+// the second lock).
+// A picture or video of an Everyone line, named by its id on this service.
+function fileRef(f) {
+  if (!f || typeof f !== 'object' || !/^[0-9a-f]{32}$/.test(f.id) || (f.kind !== 'picture' && f.kind !== 'video')) return null;
+  const n = (v) => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : 0);
+  return { id: f.id, kind: f.kind, name: String(f.name || '').slice(0, 80), bytes: n(f.bytes), w: n(f.w), h: n(f.h), s: n(f.s) };
+}
+function roomChat(lines) {
+  return list(lines).filter((l) => l && typeof l === 'object' && !l.private && !l.privateWith && !l.to && typeof l.text === 'string').slice(-CHAT_KEEP)
+    .map((l) => ({ id: String(l.id).slice(0, 64), name: String(l.name || '').slice(0, 80), text: l.text.slice(0, MAX_CHAT_TEXT), at: Number(l.at) || 0, mine: l.mine === true, ...(fileRef(l.file) ? { file: fileRef(l.file) } : {}) }));
+}
 // `end` is deliberately not here (owner, 2026-12-16: only the host ends the session). The retired slide camera actions are not either:
 // the Mac refuses all of them, so accepting one would tell the page it worked.
 const HOST_ONLY_END = 'Only the host can end the session.';
@@ -123,6 +293,8 @@ function validateQuestionCall(body) {
   else if (body.cid !== undefined) { call.cid = cidOf(body.cid); if (!call.cid) return { ok: false, error: 'bad cid' }; }
   if (Q_ID_ACTIONS.includes(body.action)) { call.questionId = typeof body.questionId === 'string' && /^[0-9]{6,24}$/.test(body.questionId) ? body.questionId : null; if (!call.questionId) return { ok: false, error: 'bad question' }; }
   if (['add', 'edit', 'reply'].includes(body.action)) { if (typeof body.text !== 'string' || body.text.length > 2000) return { ok: false, error: 'bad request' }; call.text = body.text; }
+  // Who asked, when the helper typed one (rules.js cleans and limits it, as the audience's). Older pages send none.
+  if (body.action === 'add' && body.name !== undefined && body.name !== null) { if (typeof body.name !== 'string' || body.name.length > 200) return { ok: false, error: 'bad request' }; call.name = body.name; }
   if (body.action === 'everyoneSees') { if (typeof body.on !== 'boolean') return { ok: false, error: 'bad request' }; call.on = body.on; }
   if (body.action === 'editing') { if (typeof body.on !== 'boolean') return { ok: false, error: 'bad request' }; call.on = body.on; }
   // Two people at once: what the page saw on screen (show/hide), the words it edited from (edit), and "do it anyway".
@@ -297,9 +469,18 @@ function validateMessage(body) {
   if (!to) return { ok: false, error: 'bad recipient' };
   const text = cleanBody(body.text, MAX_MESSAGE);
   if (!text) return { ok: false, error: tooLong(body.text, MAX_MESSAGE) ? 'A message is at most 1000 characters.' : 'Type the message first.' };
-  return { ok: true, cid, to, text };
+  // The host's line also went by the call's private chat: their page says so and does not alert (kept only for the host's).
+  return { ok: true, cid, to, text, ...(body.inZoom === true ? { inZoom: true } : {}) };
 }
-const canChangeNote = (note, actor) => !!note && !!actor && (actor.role === 'host' || note.by.id === actor.id);
+// The line a picture or video leaves (chat-files.js): the words may be empty.
+function validateFileMessage(body) {
+  const cid = cidOf(body.cid), to = cidOf(body.to);
+  if (!cid || !to) return { ok: false, error: 'bad request' };
+  if (tooLong(body.text, MAX_MESSAGE)) return { ok: false, error: 'A message is at most 1000 characters.' };
+  return { ok: true, cid, to, text: cleanBody(body.text, MAX_MESSAGE) || '', ...(body.inZoom === true ? { inZoom: true } : {}) };
+}
+// The host is the Mac, or the owner's own seat on the web (`owner`).
+const canChangeNote = (note, actor) => !!note && !!actor && (actor.role === 'host' || actor.owner === true || note.by.id === actor.id);
 // Notes are for everyone in the crew; a message only for the two people it is between. The host (the Mac) sees everything.
 function visibleTo(rec, personId, isHost) {
   if (isHost || rec.kind === 'note') return true;
@@ -398,10 +579,11 @@ function parseAfter(query, headers, cap = 1e12) {
 }
 
 module.exports = {
+  ROOM_ACTIONS, ROOM_SWITCHES, validateRoomAction, isRoomAction, roomChat, MAX_CHAT_TEXT, CHAT_KEEP,
   MAX_COHOSTS, MAX_OPERATORS, MAX_MODERATORS, ROLES, DEFAULT_ROLE, SEATS_FULL_NOTICE, NEEDS_OPERATOR, NEEDS_SIGNIN, SIGNIN_CODE, OPERATORS_SEE_PICTURE, CAPS, ACTION_CAP, can, actionAllowed, isRole, seatFree,
   MAX_MESSAGE, MAX_NOTES_PER_SESSION, MAX_MESSAGES_PER_SESSION, RECORD_WRITES_PER_MINUTE, RECORDS_PER_CALL, MAC_ONLINE_MS,
   SLOT_NONE, slotConflict, editConflict, noteConflict, PRESENCE_TTL_MS, presenceSet, presenceActive, presenceSweep, presenceAll, HOST_WHO, SLOT_GUARD_MS, ACTIVITY_KEEP, ACTIVITY_SHOWN, reconcileSlot, activityPush, activityRecent, activityText, slotView,
-  Q_ACTIONS, Q_STATUS, Q_FROM, validateQuestionCall, questionCap, cleanQuestionText, REACTIONS, isReaction, validateReaction, validateNoteCreate, validateNoteChange, validateMessage, canChangeNote, visibleTo, takeSeconds, parseDoneSeq,
+  Q_ACTIONS, Q_STATUS, Q_FROM, validateQuestionCall, questionCap, cleanQuestionText, REACTIONS, isReaction, validateReaction, validateNoteCreate, validateNoteChange, validateMessage, validateFileMessage, canChangeNote, visibleTo, takeSeconds, parseDoneSeq,
   MAX_PENDING_KNOCKS, KNOCK_TTL_MS, KNOCK_KEEP_MS, MAX_NAME, MAX_STATE_JSON, MAX_PREVIEW_BYTES, MAX_THUMB_BYTES, MAX_THUMBS,
   CHUNK_BYTES, MAX_UPLOAD_BYTES, UPLOAD_OPEN_TTL_MS, UPLOAD_READY_TTL_MS, MAX_NOTE, RATE, MAX_STREAMS_PER_COHOST,
   MAX_HOST_STREAMS, MAX_STREAMS_TOTAL, MAX_STREAMS_PER_IP, MAX_ROOMS, ACK_KEEP, ACTION_STALE_MS, ACTION_TYPES, SERVER_ACTIONS,

@@ -26,7 +26,7 @@ final class OverlayDrawing {
     /// the picture's size against 1920x1080. The text is rasterized once per message and size and cached
     /// here (`overlayImages`); a frame only moves and fades those pictures.
     func apply(to base: CIImage, _ frame: OverlayFrame?, scale: CGFloat = 1, regions: OverlayRegions = OverlayRegions()) -> CIImage {
-        guard let frame, !frame.settings.isOff else { return base }
+        guard let frame, !frame.settings.isOff || !frame.rising.isEmpty else { return base }
         let size = CGSize(width: DirectorRules.programSize.width * scale, height: DirectorRules.programSize.height * scale)
         let margin = OverlayRules.Metrics.margin * scale
         let settings = frame.settings
@@ -244,8 +244,46 @@ final class OverlayDrawing {
             else { out = floating(OverlayRules.floaters(frame.reactions, now: frame.now), region: regions.reactions, over: out) }
         }
 
+        out = floats(frame.rising, canvas: DirectorRules.programSize, scale: scale, over: out)
+
         if overlayImages.count > used.count + 8 { overlayImages = overlayImages.filter { used.contains($0.key) } }
         return out.cropped(to: CGRect(origin: .zero, size: size))
+    }
+
+    // MARK: A room's rising reactions (`RoomFloatRules`)
+
+    private var floatImages: [String: CIImage] = [:]
+
+    /// The emoji over `base`, `canvas` its size and `parts` what is in it (y down). Also the audience screen's.
+    func floats(_ drawn: [RoomFloatRules.Drawn], canvas: CGSize, scale: CGFloat = 1, over base: CIImage) -> CIImage {
+        guard !drawn.isEmpty else { return base }
+        var out = base
+        for one in drawn {
+            // Drawn once at the largest size there is, only ever made smaller.
+            let full = canvas.height * CGFloat(RoomFloatRules.size * RoomFloatRules.sizes.upperBound) * scale
+            let key = "\(one.emoji)|\(full)"
+            let image = floatImages[key] ?? Self.drawEmoji(one.emoji, side: full)
+            floatImages[key] = image
+            let k = one.size * scale / full
+            let side = image.extent.width * k
+            var moved = image.transformed(by: CGAffineTransform(scaleX: k, y: k))
+                .transformed(by: CGAffineTransform(translationX: one.centre.x * scale - side / 2,
+                                                   y: (canvas.height - one.centre.y) * scale - side / 2))
+            if one.opacity < 1 {
+                moved = moved.applyingFilter("CIColorMatrix", parameters: ["inputAVector": CIVector(x: 0, y: 0, z: 0, w: CGFloat(one.opacity))])
+            }
+            out = moved.composited(over: out)
+        }
+        if floatImages.count > 40 { floatImages = [:] }
+        return out.cropped(to: base.extent)
+    }
+
+    /// The emoji alone, `side` high.
+    private static func drawEmoji(_ emoji: String, side: CGFloat) -> CIImage {
+        let text = NSAttributedString(string: emoji, attributes: [.font: NSFont.systemFont(ofSize: side * 0.85)])
+        let size = text.size()
+        let box = ceil(max(size.width, size.height))
+        return bitmap(width: box, height: box) { _ in text.draw(at: NSPoint(x: (box - size.width) / 2, y: (box - size.height) / 2)) }
     }
 
     private func cachedOverlay(_ key: String, _ make: () -> CIImage) -> CIImage {

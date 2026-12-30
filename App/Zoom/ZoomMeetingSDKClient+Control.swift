@@ -46,6 +46,8 @@ extension ZoomMeetingSDKClient {
         var isPinned: Bool
         /// Zoom says they are recording the meeting on their own computer (participant-recording R5).
         var isRecordingLocally = false
+        /// Lasts the whole meeting, across a rejoin; nil when Zoom gives none.
+        var persistentID: String? = nil
     }
 
     private var actionController: ZoomSDKMeetingActionController? {
@@ -84,7 +86,8 @@ extension ZoomMeetingSDKClient {
                 isRaisingHand: info.isRaisingHand(),
                 isSpotlighted: spotlighted.contains(id),
                 isPinned: pinned.contains(id),
-                isRecordingLocally: recordingEvents.recorders.isRecording(id)
+                isRecordingLocally: recordingEvents.recorders.isRecording(id),
+                persistentID: info.getPersistentId()
             )
         }
     }
@@ -164,6 +167,12 @@ extension ZoomMeetingSDKClient {
     /// The panel used to hide every per-person control for `isMyself`, which is
     /// right for "make host" and wrong for the two buttons Zoom puts first.
     var myUserID: UInt32? { actionController?.getMyself()?.getUserID() }
+
+    var iAmMutedByHost: Bool {
+        guard let me = actionController?.getMyself() else { return false }
+        let status = me.getAudioStatus()
+        return status == ZoomSDKAudioStatus_MutedByHost || status == ZoomSDKAudioStatus_MutedAllByHost
+    }
 
     /// In the meeting with its audio joined, muted or not.
     var iAmInAudio: Bool {

@@ -13,6 +13,9 @@ final class ShareEngineTests: XCTestCase {
     private let identity = ShareIdentity(name: "Sam Sharer", zuid: "100", greenroomVersion: "1.17.0")
 
     override func setUpWithError() throws {
+        // Sharing as the everyday app does it. What a rooms recording may send is in RoomSendTests and RoomEditOldTests; the
+        // made-up edit file here is not one the editor could read, which there means nothing is sent.
+        RoomShareEditedOnly.roomsOn = false
         root = FileManager.default.temporaryDirectory.appendingPathComponent("share-tests-\(UUID().uuidString)")
         session = root.appendingPathComponent("Maths - 2026-12-01 10-00", isDirectory: true)
         let fm = FileManager.default
@@ -29,7 +32,10 @@ final class ShareEngineTests: XCTestCase {
         try write("hello chat", "T.chat.json")
     }
 
-    override func tearDownWithError() throws { try? FileManager.default.removeItem(at: root) }
+    override func tearDownWithError() throws {
+        RoomShareEditedOnly.roomsOn = RoomsSurface.isOn
+        try? FileManager.default.removeItem(at: root)
+    }
 
     private func write(_ text: String, _ path: String) throws {
         try Data(text.utf8).write(to: session.appendingPathComponent(path))
@@ -62,7 +68,7 @@ final class ShareEngineTests: XCTestCase {
         let fake = FakeWorkDriveClient(), store = MemoryShareStore(), svc = FakePackageService(drive: fake)
         let done = try await run(engine(fake, store, svc), record())
         let root = try await fake.listChildren(folderID: fake.myFolders)
-        XCTAssertEqual(root.map(\.name), ["Greenroom"])
+        XCTAssertEqual(root.map(\.name), ["Greenroom Rooms"])
         let sessions = try await fake.listChildren(folderID: root[0].id)
         XCTAssertEqual(sessions.map(\.name), ["Maths - 2026-12-01 10-00"])
         let tree = fake.tree(sessions[0].id)

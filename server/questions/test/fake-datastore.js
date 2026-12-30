@@ -10,7 +10,7 @@ const { makeTables } = require('../appsail/tables');
 function cmp(a, b) { return a < b ? -1 : a > b ? 1 : 0; }
 const keyOf = (col, v) => (col === 'ROWID' ? BigInt(v) : v);
 
-function makeFakeDatastore({ tables = {}, missing = [], missingColumns = {}, stringBooleans = true, firstRowid = 53069000530566000n, fail } = {}) {
+function makeFakeDatastore({ tables = {}, missing = [], missingColumns = {}, stringBooleans = true, firstRowid = 53069000530566000n, fail, unique = { RoomName: ['name'] } } = {}) {
   const data = {};
   let next = firstRowid;
   for (const [name, rows] of Object.entries(tables)) data[name] = rows.map((r) => ({ ...r, ROWID: r.ROWID === undefined ? String(++next) : String(r.ROWID) }));
@@ -60,6 +60,7 @@ function makeFakeDatastore({ tables = {}, missing = [], missingColumns = {}, str
         ops.push(['insert', name, row]);
         const rows = need(name);
         for (const c of missingColumns[name] || []) if (c in row) throw new Error(`Invalid column name ${c}`);
+        for (const c of unique[name] || []) if (rows.some((r) => r[c] === row[c])) throw new Error(`Duplicate value for ${c} column`);
         const stored = { ...row, ROWID: String(++next) };
         rows.push(stored);
         return out(stored);

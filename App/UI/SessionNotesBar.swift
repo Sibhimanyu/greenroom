@@ -213,7 +213,7 @@ final class SessionNotes: ObservableObject {
             return (max(0, Int(seconds * 1000)), nil)
         }
         let started = coordinator?.sessionStartedAt ?? now
-        return (max(0, Int(now.timeIntervalSince(started) * 1000)), "session")
+        return (max(0, Int(now.timeIntervalSince(started) * 1000)), ScreenroomNote.timedFromSession)
     }
 
     private func draftChanged(from oldValue: String) {
@@ -418,6 +418,7 @@ final class SessionNotes: ObservableObject {
                                  styleMask: [.borderless, .nonactivatingPanel],
                                  backing: .buffered, defer: false)
         created.isReleasedWhenClosed = false
+        RoomsWindows.add(created, .notes)
         created.hidesOnDeactivate = false
         // Above the tiled windows, which is the whole reason it floats - and
         // nothing higher, so a sheet or an alert still comes over it.

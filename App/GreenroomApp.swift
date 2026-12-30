@@ -8,6 +8,7 @@
 //  behavior, not a separate copy.
 //
 import AppKit
+import os
 import SwiftUI
 import Sparkle
 import Heresay
@@ -101,15 +102,110 @@ enum Brand {
             ? NSColor(srgbRed: 0xB9 / 255, green: 0x77 / 255, blue: 0x0E / 255, alpha: 1)
             : NSColor(srgbRed: 0x96 / 255, green: 0x60 / 255, blue: 0x0A / 255, alpha: 1)
     })
+
+    // MARK: Greenroom Rooms: the web app's tokens (server/short-link/site/app/app.css). Light only, so
+    // one value each; the rooms window is light when macOS is dark (DESIGN.md, "Greenroom Rooms").
+
+    static let ground = fixed(0xFFFFFF)
+    static let surface = fixed(0xFFFFFF)
+    /// `--soft2`, the sand behind tabs and quiet buttons.
+    static let quiet = fixed(0xF5F2EC, increased: 0xEBE6DB)
+    static let quietDeep = fixed(0xE8E1D5, increased: 0xD6CDBC)
+    static let sketch = fixed(0xCDBFA6)
+    static let line = fixed(0xE8E1D5, increased: 0x857C6B)
+    /// The edge of an off switch and an empty box: at least 3:1 on white, sand and deep sand.
+    static let controlLine = fixed(0x747D75, increased: 0x4A544C)
+    static let ink = fixed(0x0E2416)
+    static let ink2 = fixed(0x2B3A2F)
+    static let muted = fixed(0x5A6A5E)
+    static let placeholder = fixed(0x66706A, increased: 0x525C55)
+    /// The one main action, and the chosen thing. `onAct` is what sits on it.
+    static let act = fixed(0x00401C)
+    static let onAct = fixed(0xFFFFFF)
+    /// Fills only: live or on, and the head of the figure. Never text.
+    static let live = fixed(0x78C000)
+    static let liveSoft = fixed(0xEEF6DC)
+    static let liveText = fixed(0x2F6118)
+    /// Stop, and anything that destroys.
+    static let red = fixed(0xB42318)
+    static let redSoft = fixed(0xFEF3F2)
+    static let amber = fixed(0x96600A)
+    static let amberSoft = fixed(0xFEF6E7)
+    // Which room or which person. Never on, off, good or bad. `honey` is also the one inviting card.
+    static let sage = fixed(0xCFDAAE)
+    static let honey = fixed(0xEBC183)
+    static let terracotta = fixed(0xE9A98B)
+    static let oat = fixed(0xDCC9A7)
+    static let wheat = fixed(0xF1DBAB)
+    // The floor plan and the soft shadow under floating things.
+    static let planWash = fixed(0x0E2416, alpha: 0.15)
+    static let planWall = fixed(0x0E2416, alpha: 0.34)
+    static let planFigure = fixed(0x00401C)
+    static let shadow = fixed(0x5C3616, alpha: 0.28)
+    // What is inside the picture, the record button and the scrims.
+    static let paper = fixed(0xFFFFFF)
+    static let paperLine = fixed(0xE8E1D5)
+    static let paperMuted = fixed(0x5A6A5E)
+    static let deep = fixed(0x00401C)
+    static let night = fixed(0x0E2416)
+    /// Behind a picture that has not arrived.
+    static let stageDark = fixed(0x1B2A20)
+    /// The foot of a photo, so white words read on any picture.
+    static let photoShade = fixed(0x08180E)
+    static let paperSage = fixed(0xCFDAAE)
+    static let paperHoney = fixed(0xEBC183)
+    static let paperTerracotta = fixed(0xE9A98B)
+    static let paperLime = fixed(0x78C000)
+    static let paperOat = fixed(0xDCC9A7)
+    static let tagScrim = fixed(0x0A180F, alpha: 0.78)
+    static let sheetScrim = fixed(0x0A140D, alpha: 0.42)
+    static let toastButton = fixed(0x7F8C82, alpha: 0.35)
+    static let recordDot = fixed(0xFF6A5C)
+    static let recordRed = fixed(0xB42318)
+    /// The dot beside the time of a take.
+    static let timeDot = fixed(0xD92D20)
+    /// Zoom's own blue, for Zoom's mark only.
+    static let zoomBlue = fixed(0x0B5CFF)
+    static let screenFrame = fixed(0x1B211C)
+
+    private static func rgb(_ hex: Int, _ alpha: Double) -> NSColor {
+        NSColor(srgbRed: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255,
+                blue: CGFloat(hex & 0xFF) / 255, alpha: CGFloat(alpha))
+    }
+
+    private static func fixed(_ hex: Int, alpha: Double = 1) -> Color {
+        Color(nsColor: rgb(hex, alpha))
+    }
+
+    /// Darker with Increase Contrast on.
+    private static func fixed(_ hex: Int, increased: Int) -> Color {
+        Color(nsColor: NSColor(name: nil) { _ in
+            rgb(NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast ? increased : hex, 1)
+        })
+    }
+}
+
+private extension View {
+    @ViewBuilder func heresayIfEnabled() -> some View {
+        if AppIdentity.heresayEnabled { heresay() } else { self }
+    }
 }
 
 @main
 struct GreenroomApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
-    @StateObject private var coordinator = CoordinatorController()
+    /// Kept, not watched: the scenes' own views watch these, and `Kept` publishes nothing. A change seen here makes
+    /// SwiftUI lay the menu bar out again. A house rule holds it (RoomTopMenuTests).
+    @StateObject private var kept = Kept()
+    private var coordinator: CoordinatorController { kept.coordinator }
     /// One editor document for the life of the app, shown as a page of the main
     /// window (MainPage.editor), opened by the session page's Edit button.
-    @StateObject private var editor = EditorViewModel()
+    private var editor: EditorViewModel { kept.editor }
+
+    @MainActor private final class Kept: ObservableObject {
+        let coordinator = CoordinatorController()
+        let editor = EditorViewModel()
+    }
 
     /// Sparkle auto-updater: checks the appcast (SUFeedURL in Info.plist)
     /// every SUScheduledCheckInterval and offers "Install and Relaunch" -
@@ -119,12 +215,21 @@ struct GreenroomApp: App {
     /// deliberately unset, so an update is always an offer.
     /// UpdateGate refuses a scheduled check while a class is running - the
     /// interval in Info.plist says how often, the gate says when not.
-    private let updaterController = SPUStandardUpdaterController(
-        startingUpdater: true, updaterDelegate: UpdateGate.shared, userDriverDelegate: nil)
+    /// Nil while updates are off (AppIdentity): no Sparkle, no required-update screen.
+    private let updaterController: SPUStandardUpdaterController? = AppIdentity.updatesEnabled
+        ? SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: UpdateGate.shared, userDriverDelegate: nil)
+        : nil
 
     init() {
-        let updater = updaterController
-        MandatoryUpdateScreen.shared.start { updater.checkForUpdates(nil) }
+        StartSteps.shared.reach("app")
+        // First of all: the rooms list and every setting are read after this.
+        if AppIdentity.current.takesOver { Self.takeOver() }
+        // A room that never put its settings back (a crash, or a quit) does so before the coordinator reads them.
+        RoomSettingsSnapshot.restoreAtLaunch(.standard)
+        if let updater = updaterController {
+            MandatoryUpdateScreen.shared.start { updater.checkForUpdates(nil) }
+        }
+        guard AppIdentity.heresayEnabled else { return }
         Heresay.configure(
             key: "pk_Bt1i6kv0DKI4Wcm-AzYdlYu2",
             url: URL(string: "https://heresay-sibhi.web.app")!,
@@ -136,6 +241,59 @@ struct GreenroomApp: App {
         )
     }
 
+    /// The first start over the Greenroom before rooms (Release only): Greenroom Rooms' data comes along once, and
+    /// somebody who was set up gets the rooms first-run pages once.
+    private static func takeOver(_ defaults: UserDefaults = .standard) {
+        let rooms = AppIdentity.development
+        let fm = FileManager.default
+        let support = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        let hadRooms = fm.fileExists(atPath: AppIdentity.supportFolder.appendingPathComponent(RoomLibrary.fileName).path)
+        let owes = RoomsSetupProgress.owesUpdate(defaults, hadRooms: hadRooms)
+        let outcome = RoomsImport(
+            from: support.appendingPathComponent(rooms.supportFolderName, isDirectory: true), to: AppIdentity.supportFolder,
+            roomsRecordings: fm.urls(for: .documentDirectory, in: .userDomainMask)[0]
+                .appendingPathComponent(rooms.recordingsFolderName, isDirectory: true),
+            roomsDomain: defaults.persistentDomain(forName: rooms.bundleID) ?? [:], defaults: defaults,
+            roomsRunning: { !NSRunningApplication.runningApplications(withBundleIdentifier: rooms.bundleID).isEmpty }).run()
+        if outcome != .nothing, outcome != .alreadyDone {
+            Logger(subsystem: AppIdentity.bundleID, category: "takeover")
+                .notice("Rooms import: \(String(describing: outcome), privacy: .public)")
+        }
+        if owes {
+            let brought = fm.fileExists(atPath: AppIdentity.supportFolder.appendingPathComponent(RoomLibrary.fileName).path)
+            RoomsSetupProgress.oweUpdate(defaults, roomsBrought: brought)
+        }
+    }
+
+    /// The main window's root: the rooms interface when its switch is on (RoomsSurface), else everything as before.
+    @ViewBuilder private var mainRoot: some View {
+        if RoomsSurface.isOn {
+            RoomsRoot()
+                .environmentObject(coordinator)
+                .environmentObject(editor)
+                .tint(Brand.green)
+                .heresayIfEnabled()
+                #if DEBUG
+                .background(DebugTourBridge(editor: editor))
+                #endif
+                .modifier(IntroducesHeresay(coordinator: coordinator))
+        } else {
+            ContentView()
+                .environmentObject(coordinator)
+                .environmentObject(editor)
+                .tint(Brand.green)
+                .heresayIfEnabled()
+                // The launch: the mark plays over a frosted window, once.
+                .background(LaunchSplashCover())
+                // Only you see this window: a frosted background, opaque content.
+                .background(FrostedWindow())
+                #if DEBUG
+                .background(DebugTourBridge(editor: editor))
+                #endif
+                .modifier(IntroducesHeresay(coordinator: coordinator))
+        }
+    }
+
     var body: some Scene {
         // Window (single, id-addressable), not WindowGroup: closing the
         // WindowGroup window destroyed it with NO recreation path - dock
@@ -144,36 +302,29 @@ struct GreenroomApp: App {
         // app running windowless (reproduced live). A Window scene
         // recreates via openWindow(id:) and dock reopen reliably.
         Window("Greenroom", id: "main") {
-            ContentView()
-                .environmentObject(coordinator)
-                .environmentObject(editor)
-                .tint(Brand.green)
-                .heresay()
-                // The launch: the mark plays over a frosted window, once.
-                .background(LaunchSplashCover())
-                // Only you see this window: a frosted background, opaque content.
-                .background(FrostedWindow())
-                #if DEBUG
-                .background(DebugTourBridge(editor: editor))
-                #endif
-                // Once per install, and never over onboarding: on a first
-                // run it waits for the setup guide's window to close.
-                .onAppear { if !coordinator.showOnboarding { Heresay.introduce() } }
-                .onChange(of: coordinator.showOnboarding) { _, showing in
-                    if !showing { Heresay.introduce() }
-                }
+            mainRoot
         }
         // Derived from Home's two columns, not chosen - see
         // ContentView.minimumWindowWidth.
-        .defaultSize(width: ContentView.defaultWindowWidth, height: 400)
+        .defaultSize(width: RoomsSurface.isOn ? RoomsLayout.window.width : ContentView.defaultWindowWidth,
+                     height: RoomsSurface.isOn ? RoomsLayout.window.height : 400)
         // A real toolbar on every page, so the title bar keeps one height
         // through the Home <-> Sessions motion.
         .windowToolbarStyle(.unified)
         .commands {
             // Also hands openWindow/openSettings to the AppKit menu bar item.
-            MenuBarActionBridge(checkForUpdates: { updaterController.checkForUpdates(nil) })
-            SidebarCommands(coordinator: coordinator)
-            HeresayCommands()
+            MenuBarActionBridge(checkForUpdates: { updaterController?.checkForUpdates(nil) })
+            if !RoomsSurface.isOn { SidebarCommands(coordinator: coordinator) }
+            // Command-comma: a page of the rooms window, never a window of its own.
+            if RoomsSurface.isOn {
+                CommandGroup(replacing: .appSettings) {
+                    Button("Settings\u{2026}") { RoomsSettingsDoor.open() }.keyboardShortcut(",")
+                }
+                CommandGroup(replacing: .help) {
+                    Button("\(AppIdentity.appName) Help") { RoomsSettingsDoor.open(tab: "help") }
+                }
+            }
+            if AppIdentity.heresayEnabled { HeresayCommands() }
             #if DEBUG
             // The live video probe (docs/specs/video-subscriptions.md, Probe). Never in Release.
             CommandMenu("Debug") {

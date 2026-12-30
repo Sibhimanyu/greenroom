@@ -16,7 +16,7 @@ body { margin: 0; }
 </style>
 </head>
 <body>
-<p id="moved">Greenroom has moved to <a id="to" href="https://greenroom.catalystappsail.in/">greenroom.catalystappsail.in</a></p>
+<p id="moved"><a id="to" href="https://greenroom.catalystappsail.in/">Open Greenroom</a></p>
 <script>
 function slateTarget(pathname, search, hash) {
   var ORIGIN = 'https://greenroom.catalystappsail.in';
@@ -35,8 +35,23 @@ function slateTarget(pathname, search, hash) {
   return ORIGIN + p + s + h;
 }
 var to = slateTarget(location.pathname, location.search, location.hash);
-document.getElementById("to").href = to;
-location.replace(to);
+function go(u) { document.getElementById("to").href = u; location.replace(u); }
+function roomName(pathname, pages) {
+  var n = String(pathname || '');
+  try { n = decodeURIComponent(n); } catch (e) { return ''; }
+  n = n.replace(/^\/+|\/+$/g, '').toLowerCase();
+  return /^[a-z0-9]+(-[a-z0-9]+)*$/.test(n) && n.length >= 3 && n.length <= 40 && /[a-z]/.test(n) && pages.indexOf(n) < 0 ? n : '';
+}
+var name = roomName(location.pathname, ["app","ask","cohost","css","feedback","home","hop","join","mail","present","room","rooms","shared","watch","api","go","health","link","phone","greenroom","zoho","zoom","admin","login","signin","help","support","www","about","privacy","terms"]);
+if (!name) go(to);
+else {
+  var sent = false;
+  var send = function (base) { if (!sent) { sent = true; go(base + name); } };
+  setTimeout(function () { send("https://greenroom-50047860247.development.catalystappsail.in/go/#"); }, 4000);
+  fetch('/rooms.json?t=' + Date.now(), { cache: 'no-store' }).then(function (r) { return r.json(); })
+    .then(function (j) { send(/^https:\/\/greenroom[a-z0-9.-]*\.catalystappsail\.in\//.test(j.go) ? j.go : "https://greenroom-50047860247.development.catalystappsail.in/go/#"); })
+    .catch(function () { send("https://greenroom-50047860247.development.catalystappsail.in/go/#"); });
+}
 </script>
 </body>
 </html>

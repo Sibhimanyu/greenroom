@@ -54,7 +54,7 @@ struct AnnotationToolbarView: View {
 
     private func hint(for tool: ScreenAnnotationModel.Tool) -> String {
         switch tool {
-        case .pointer:
+        case .pointer, .laser:
             "Drawing paused \u{2014} your clicks reach your apps; the drawings stay. Pick a tool to draw again"
         case .pen: "Pen \u{2014} drag to draw. Click it again to pause drawing and use your apps"
         case .highlighter: "Highlighter \u{2014} drag over what matters"

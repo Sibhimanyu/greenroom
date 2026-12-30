@@ -1,90 +1,82 @@
-<meta name="color-scheme" content="light dark">
+<meta name="color-scheme" content="light">
 <style>/* Hidden until this page's stylesheet arrives: the bootstrap injects this markup before it requests the css, so without this the bare HTML shows first on a slow load. The stylesheet ends with #app { visibility: visible !important; }. If the css fails, the bootstrap replaces #app and this style goes with it. */ #app { visibility: hidden; }</style>
-<header class="top">
-  <picture>
-    <img class="logo" src="/logo.svg" alt="Greenroom" width="120" height="29">
-  </picture>
+<header class="gj-bar">
+  <a class="brand" href="/" aria-label="Greenroom home"><img class="logo" src="/logo.svg" alt="Greenroom" width="120" height="29"><img class="mark" src="/favicon.svg" alt="" width="28" height="28"></a>
+  <h1 id="title"></h1>
   <button type="button" class="iconbtn" id="invite" aria-label="Invite someone: show this session's code and QR code">
     <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM20 14v.01M14 20h3M20 17v4"/></svg>
   </button>
 </header>
 
 <main>
-  <section id="enter" hidden>
-    <picture>
-      <img class="mark" src="/mark.svg" alt="" width="56" height="58">
-    </picture>
-    <h1>Ask the speaker a question</h1>
-    <p class="lede">Enter the code on the screen.</p>
-    <form id="enter-form" autocomplete="off" novalidate>
-      <div id="boxes" class="boxes" role="group" aria-label="Session code, six digits"></div>
-      <label class="namefield" for="name"><span>Your name <em>optional</em></span>
-        <input id="name" maxlength="40" placeholder="So the speaker knows who asked" autocomplete="name" enterkeyhint="go"></label>
-      <button type="submit" class="btn primary" id="join">Join</button>
+  <section id="enter" class="gj-col gj-fade" hidden>
+    <img id="enter-pic" class="gj-pic" data-src="/shared/pictures/after-the-talk.jpg" width="1200" height="678" alt="" loading="lazy" hidden>
+    <h1>Enter your code</h1>
+    <form id="enter-form" class="gj-form" autocomplete="off" novalidate>
+      <div class="gj-slot"><div id="boxes" class="boxes gj-boxes" role="group" aria-label="Session code, six digits"></div></div>
+      <input id="name" type="hidden" maxlength="40">
+      <button type="submit" class="gj-btn" id="join">Continue</button>
     </form>
-    <p id="enter-msg" class="msg" role="status"></p>
+    <p id="enter-msg" class="msg gj-msg" role="status"></p>
     <div id="scan-wrap" class="scan-wrap" hidden>
-      <div class="or"><span>or</span></div>
-      <button type="button" class="btn" id="scan">
+      <button type="button" class="gj-btn soft" id="scan">
         <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"/><path d="M8 12h8"/></svg>
         Scan QR code
       </button>
     </div>
   </section>
 
-  <section id="room" hidden>
-    <p class="eyebrow">Live questions</p>
-    <h1 id="title"></h1>
-    <div id="closed" class="waiting" role="status" hidden>
-      <span class="wdot" aria-hidden="true"></span>
-      <div>
-        <p class="wtitle">Waiting for the session to start</p>
-        <p class="wbody">You can ask questions here as soon as it begins. Keep this page open; it updates by itself.</p>
-      </div>
+  <section id="room" class="gj-col gj-fade" hidden>
+    <div id="closed" class="plain" role="status" hidden>
+      <h2 class="wtitle">Waiting for the session to start</h2>
+      <p class="wbody">You can ask questions here as soon as it begins.</p>
     </div>
-    <div id="gate" class="waiting gate" role="status" hidden>
-      <span class="wdot" aria-hidden="true"></span>
-      <div>
-        <p class="wtitle" id="gate-title"></p>
-        <p class="wbody" id="gate-line"></p>
-      </div>
+    <div id="gate" class="plain waiting gate" role="status" hidden>
+      <p class="wtitle" id="gate-title"></p>
+      <p class="wbody" id="gate-line"></p>
     </div>
     <p id="offline" class="notice warn" role="status" hidden>Reconnecting… Questions may be out of date.</p>
-    <div class="question-columns"><div class="question-compose">
-    <section id="react" class="reactbox" aria-labelledby="react-h" hidden>
-      <h2 class="asklabel" id="react-h">How is it going?</h2>
-      <div id="react-row" class="react-row" role="group" aria-label="Send a reaction"></div>
-      <p id="react-msg" class="react-msg" role="status" aria-live="polite"></p>
-    </section>
+    <div class="question-columns">
     <form id="ask-form" class="askbox" autocomplete="off" hidden>
-      <label class="asklabel" for="text">Ask a question</label>
-      <textarea id="text" maxlength="280" rows="3" placeholder="Type your question for the speaker"></textarea>
-      <div class="crow">
-        <p class="asker"><span id="asker"></span> <button type="button" class="linkbtn" id="nameEdit"></button></p>
-        <span class="count" aria-live="off"><span id="left">280</span></span>
-        <button type="submit" class="btn primary" id="send">Send</button>
-      </div>
-      <div id="namerow" class="namerow" hidden>
-        <label class="sr" for="name2">Your name</label>
-        <input id="name2" maxlength="40" placeholder="Your name (optional)" autocomplete="name" enterkeyhint="done">
-        <button type="button" class="btn" id="nameDone">Done</button>
+      <label class="asklabel sr" for="text">Ask a question…</label>
+      <div class="composer">
+        <textarea id="text" maxlength="280" rows="2" placeholder="Ask a question…"></textarea>
+        <div id="namerow" class="namerow" hidden>
+          <label class="sr" for="name2">Your name</label>
+          <input id="name2" maxlength="40" placeholder="Your name (optional)" autocomplete="name" enterkeyhint="done">
+          <button type="button" class="namedone" id="nameDone">Done</button>
+        </div>
+        <div class="crow">
+          <button type="button" class="namechip" id="nameEdit"></button>
+          <span class="count" aria-live="off" hidden><span id="left">280</span></span>
+          <button type="submit" class="sendbtn blank" id="send" aria-label="Send">
+            <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5.5 11.5 12 5l6.5 6.5"/></svg>
+          </button>
+        </div>
       </div>
       <p id="ask-msg" class="msg" role="status"></p>
     </form>
-    </div><div class="question-list">
-    <div class="listhead">
-      <h2 id="listtitle">Questions</h2>
-      <div class="seg" id="seg" role="group" aria-label="Order">
-        <button type="button" id="o-top" aria-pressed="true">Top</button>
-        <button type="button" id="o-new" aria-pressed="false">New</button>
-      </div>
-    </div>
-    <ul id="list"></ul>
     <p id="empty" class="empty" hidden></p>
-    </div></div>
+    <section id="react" class="reactbox" aria-labelledby="react-h" hidden>
+      <h2 class="asklabel" id="react-h">How is it going?</h2>
+      <p id="react-msg" class="react-msg sr" role="status" aria-live="polite"></p>
+      <div id="react-row" class="react-row" role="group" aria-label="Send a reaction"></div>
+    </section>
+    <div class="question-list">
+      <div class="listhead" hidden>
+        <h2 id="listtitle">Questions</h2>
+        <div class="seg" id="seg" role="group" aria-label="Order">
+          <button type="button" id="o-top" aria-pressed="true">Top</button>
+          <button type="button" id="o-new" aria-pressed="false">New</button>
+        </div>
+      </div>
+      <ul id="list"></ul>
+    </div>
+    </div>
   </section>
-  <p class="fbkrow"><button type="button" class="fbk" data-heresay-open><span data-heresay-mark="currentColor"></span>App feedback</button></p>
 </main>
+<p class="fbkrow"><button type="button" class="fbk" data-heresay-open><span data-heresay-mark="currentColor"></span>App feedback</button></p>
+<div id="sky" class="sky" aria-hidden="true"></div>
 
 
 <div id="react-sheet" class="rsheet" role="dialog" aria-modal="true" aria-labelledby="react-sheet-h" hidden>
@@ -99,8 +91,8 @@
     <form id="react-custom-form" class="rcustom" autocomplete="off" novalidate>
       <label for="react-custom">Or type any emoji</label>
       <div class="rcustom-row">
-        <input id="react-custom" type="text" maxlength="24" placeholder="Type an emoji" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="send">
-        <button type="submit" class="btn primary" id="react-custom-send">Send</button>
+        <input id="react-custom" class="gj-field" type="text" maxlength="24" placeholder="Type an emoji" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="send">
+        <button type="submit" class="gj-btn" id="react-custom-send">Send</button>
       </div>
       <p id="react-custom-err" class="msg err" role="status"></p>
     </form>
@@ -113,7 +105,8 @@
     <p class="invite-code" id="invite-code"></p>
     <svg id="invite-qr" class="invite-qr" role="img" aria-label="QR code for this session" shape-rendering="crispEdges"><path fill="#101828"/></svg>
     <p class="invite-hint">Scan it, or go to <span data-site-host>greenroom.catalystappsail.in</span> and type the code.</p>
-    <button type="button" class="btn" id="invite-close">Close</button>
+    <button type="button" class="gj-btn soft" id="invite-close">Close</button>
+    <button type="button" class="fbk" data-heresay-open><span data-heresay-mark="currentColor"></span>App feedback</button>
   </div>
 </div>
 
@@ -121,5 +114,5 @@
   <video id="cam" playsinline muted></video>
   <div class="finder" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
   <p id="scan-msg" class="scan-msg" role="status">Point the camera at the QR code on the screen.</p>
-  <button type="button" class="btn cancel" id="scan-cancel">Cancel</button>
+  <button type="button" class="gj-btn cancel" id="scan-cancel">Cancel</button>
 </div>

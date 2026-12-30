@@ -6,24 +6,26 @@
 (function () {
   "use strict";
   // The server a code lives on (production first, then development) is decided by shared/api.js, loaded here with a fresh ?t=.
-  if (window.HomeRules && window.GreenroomApi) return start();
-  var left = 2;
+  var rooms = !!document.getElementById("roomsLink");   // the Rooms front page (front.html)
+  if (window.HomeRules && window.GreenroomApi && window.GreenroomFlow && (!rooms || window.RoomsCode)) return start();
+  var need = ["/home/rules.js", "/shared/api.js", "/shared/flow.js", "/shared/enter.js"].concat(rooms ? ["/rooms/code.js"] : []), left = need.length;
   function loaded() { if (--left === 0) start(); }
-  function failed() { var m = document.getElementById("hmsg"); if (m) { m.textContent = "Couldn\u2019t load the page. Check your connection and reload."; m.className = "hmsg err"; } }
-  ["/home/rules.js", "/shared/api.js"].forEach(function (src) {
+  function failed() { var m = document.getElementById("hmsg"); if (m) { m.textContent = "Couldn\u2019t load the page. Check your connection and reload."; m.className = "gj-msg err"; } }
+  need.forEach(function (src) {
     var s = document.createElement("script"); s.src = src + "?t=" + Date.now(); s.onload = loaded; s.onerror = failed;
     document.body.appendChild(s);
   });
   function start() {
-  var R = window.HomeRules;
+  var R = window.HomeRules, Flow = window.GreenroomFlow, state = Flow.start("");
   var $ = function (id) { return document.getElementById(id); };
   var input = $("hcode"), boxesEl = $("hboxes"), form = $("hform"), msg = $("hmsg");
   if (!input || !form || !R) return;
   var hasCam = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia) && window.isSecureContext !== false;
-  $("scanWrap").hidden = !hasCam;
-  function say(t, bad) { msg.textContent = t; msg.className = "hmsg" + (bad ? " err" : ""); }
+  // Scanning is for a phone held up to the screen; a laptop types the code.
+  $("scanWrap").hidden = !(hasCam && window.matchMedia && window.matchMedia("(pointer: coarse)").matches);
+  function say(t, bad) { msg.textContent = t; msg.className = "gj-msg" + (bad ? " err" : ""); }
   function busy(on) { $("hgo").disabled = on; boxes.forEach(function (b) { b.readOnly = on; }); }
-  function leave(path) { location.href = path; }
+  function leave(path) { if (window.GreenroomEnter) window.GreenroomEnter(path); else location.href = path; }
   // ---- the code: six boxes, as on the presenter and audience pages. The hidden #hcode holds the joined value.
   var boxes = [];
   for (var i = 0; i < 6; i++) {
@@ -33,7 +35,7 @@
     boxesEl.appendChild(b); boxes.push(b);
   }
   function getCode() { return boxes.map(function (x) { return x.value; }).join(""); }
-  function syncCode() { input.value = getCode(); boxes.forEach(function (x) { x.classList.toggle("has", !!x.value); }); boxesEl.classList.remove("bad"); }
+  function syncCode() { input.value = getCode(); if (state.code !== getCode()) state = Flow.step(state, { type: "edit", code: getCode() }); boxes.forEach(function (x) { x.classList.toggle("has", !!x.value); }); boxesEl.classList.remove("bad"); }
   function setCodeValue(c) { var v = R.cleanCode(c); boxes.forEach(function (x, k) { x.value = v[k] || ""; }); syncCode(); }
   // Fills from box `from`; when the sixth digit is in, the code is submitted.
   function fillBoxes(str, from) {
@@ -62,21 +64,48 @@
   });
   // Setting #hcode from outside (a script, autofill) fills the boxes.
   input.addEventListener("input", function () { setCodeValue(input.value); say(""); });
-  var busyNow = false;
+  // code -> look up what it is for -> Present or Ask (shared/flow.js). A late answer, or one for a code since changed, does nothing.
   function go(raw, straight) {
     var code = R.cleanCode(raw);
-    if (!R.isCode(code)) { say("The code has six digits. It is on the host\u2019s screen in Greenroom.", true); boxesEl.classList.add("bad"); boxes[Math.min(code.length, 5)].focus(); return; }
-    if (busyNow) return;
-    busyNow = true; setCodeValue(code);
-    say("Checking…"); busy(true);
-    window.GreenroomApi.find(code).then(function (f) { return { s: f.status, b: f.body || {} }; }).then(function (r) {
-      var n = r.s === 200 ? R.next(r.b.kind, code) : { step: "none" };
-      if (n.step === "go") { say("Opening…"); leave(n.path); return; }
-      // A scanned /present/ or an old /cohost/ link: a presenter code goes straight to that page (an old crew QR lands on the crew sign-in page).
-      if (n.step === "go" && straight && n.option.id === "present") { say("Opening…"); leave(straight); return; }
-      busy(false); busyNow = false;
-      say(R.errorFor(r.s, r.b), true); boxesEl.classList.add("bad");
-    }).catch(function () { busy(false); busyNow = false; say("Can’t reach Greenroom. Check your connection.", true); });
+    if (!R.isCode(code)) { say(rooms ? window.RoomsCode.SHORT : "The code has six digits. It is on the host\u2019s screen in Greenroom.", true); boxesEl.classList.add("bad"); boxes[Math.min(code.length, 5)].focus(); return; }
+    if (state.at === "looking" && state.code === code) return;
+    setCodeValue(code);
+    state = Flow.step(state, { type: "submit", code: code });
+    var attempt = state.attempt;
+    say("Checking\u2026"); busy(true);
+    var failed = function (message) {
+      state = Flow.step(state, { type: "failed", attempt: attempt, message: message });
+      if (state.attempt !== attempt) return;
+      busy(false); say(state.error, true); boxesEl.classList.add("bad");   // the code stays as typed
+    };
+    // Rooms' front page says what the boxes on Your rooms say (rooms/code.js).
+    if (rooms) return window.RoomsCode.check(code, window.GreenroomApi.find).then(function (a) {
+      if (state.attempt !== attempt) return;
+      if (a.error) return failed(a.error);
+      if (a.helper) return leave(R.helperPath(code));
+      var n = R.next(a.kind, code);
+      state = Flow.step(state, { type: "found", attempt: attempt, kind: a.kind });
+      say("");
+      leave(straight && n.option.id === "present" ? straight : n.path);
+    });
+    window.GreenroomApi.find(code).then(function (r) {
+      if (state.attempt !== attempt) return;
+      var n = r.status === 200 ? R.next((r.body || {}).kind, code) : { step: "none" };
+      if (n.step !== "go") {
+        var no = function () { failed(R.errorFor(r.status, r.body || {})); };
+        // Not a code anybody asks or presents with: it may be a Rooms helper code, which has its own page.
+        if (r.status !== 404 || (r.body || {}).ended) { no(); return; }
+        fetch("/api/rooms/helper/" + code, { cache: "no-store" }).then(function (h) {
+          if (state.attempt !== attempt) return;
+          if (h.ok) leave(R.helperPath(code)); else no();
+        }).catch(no);
+        return;
+      }
+      state = Flow.step(state, { type: "found", attempt: attempt, kind: r.body.kind });
+      say("");
+      // A scanned /present/ or an old /cohost/ link: that page, after the same check (an old crew QR lands on the crew sign-in page).
+      if (straight && n.option.id === "present") leave(straight); else leave(n.path);
+    }).catch(function () { failed("Can\u2019t reach Greenroom. Check your connection."); });
   }
   form.addEventListener("submit", function (e) { e.preventDefault(); go(input.value); });
 
@@ -135,6 +164,8 @@
     decode().then(function (raw) {
       if (!scanning) return;
       if (raw) {
+        var helper = R.helperScan(raw, HOSTS);
+        if (helper) { closeScanner(true); leave(helper); return; }
         var t = R.scanTarget(raw, HOSTS), c = t.code;
         if (c) { closeScanner(true); setCodeValue(c); go(c, t.path); return; }
         scanSay("That isn\u2019t a Greenroom code.", true);

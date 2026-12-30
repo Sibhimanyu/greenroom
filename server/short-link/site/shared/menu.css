@@ -1,0 +1,41 @@
+/* shared/menu.js: our own menu, suggestions and copy dialog, shaped like the Mac app's menus. */
+.grm { position: fixed; z-index: 60; display: flex; flex-direction: column; gap: 4px; padding: 6px; border: 1px solid #E3E2D9; border-radius: 16px; background: #fff; color: #0E2417; box-shadow: 0 14px 40px rgba(14, 36, 23, .18), 0 2px 8px rgba(14, 36, 23, .08); animation: grm-in .16s ease-out; overflow: hidden; }
+.grm.up { transform-origin: bottom left; }
+.grm-head { display: none; align-items: center; gap: 8px; margin: 0; padding: 0 0 0 12px; font-size: 18px; font-weight: 600; }
+.grm-head p { flex: 1; min-width: 0; margin: 0; }
+.grm-x { flex: none; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: inherit; font: inherit; font-size: 28px; line-height: 1; cursor: pointer; }
+.grm-list { min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 2px; }
+.grm-row { display: flex; flex: none; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 5px 10px; border: 0; border-radius: 10px; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.grm-row.at, .grm-row:hover { background: #F3F2EC; }
+.grm-row[data-danger] { color: #B42318; font-weight: 600; }
+.grm-group { flex: none; margin: 0; padding: 8px 10px 2px; color: #68736A; font-size: 12.5px; font-weight: 650; }
+.grm-row:focus-visible { outline: 2px solid #78A94F; outline-offset: -2px; }
+.grm-face { display: grid; place-items: center; flex: none; width: 30px; height: 30px; border-radius: 50%; background: #DDE8D8; object-fit: cover; font-size: 12px; font-weight: 650; }
+.grm-words { display: grid; flex: 1; min-width: 0; line-height: 1.25; }
+.grm-words b { font-weight: 560; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.grm-words small { color: #68736A; font-size: 13px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.grm-tick { flex: none; color: #00401C; font-weight: 700; }
+.grm-find { flex: none; width: 100%; min-height: 40px; box-sizing: border-box; padding: 0 14px; border: 2px solid transparent; border-radius: 10px; background: #F3F2EC; color: inherit; font: inherit; font-size: 16px; outline: none; }
+.grm-find:focus { border-color: #78A94F; }
+.grm-none { margin: 0; padding: 10px 12px; color: #68736A; }
+.grm-veil { position: fixed; inset: 0; z-index: 59; background: rgba(14, 36, 23, .34); }
+.grm.sheet { left: 0; right: 0; bottom: 0; top: auto; max-height: 75vh; padding: 10px 10px calc(12px + env(safe-area-inset-bottom)); border-radius: 22px 22px 0 0; animation: grm-up .22s ease-out; }
+.grm.sheet .grm-head { display: flex; }
+.grm.sheet .grm-row { min-height: 52px; }
+.grm-ask { position: fixed; inset: 0; z-index: 61; display: grid; place-items: center; padding: 16px; background: rgba(14, 36, 23, .34); }
+.grm-ask > div { display: grid; gap: 14px; width: min(440px, 100%); padding: 22px; border-radius: 26px; background: #fff; color: #0E2417; box-shadow: 0 20px 60px rgba(14, 36, 23, .25); }
+.grm-ask h2 { margin: 0; font-size: 21px; font-weight: 600; letter-spacing: -.02em; }
+.grm-link { width: 100%; box-sizing: border-box; min-height: 48px; padding: 0 18px; border: 2px solid #E3E2D9; border-radius: 99px; background: #F3F2EC; color: inherit; font: inherit; font-size: 16px; }
+.grm-acts { display: flex; justify-content: flex-end; gap: 8px; }
+.grm-acts button { min-height: 44px; padding: 0 22px; border: 0; border-radius: 99px; font: inherit; font-weight: 600; cursor: pointer; }
+.grm-main { background: #00401C; color: #fff; }
+.grm-other { background: #F3F2EC; color: inherit; }
+@keyframes grm-in { from { opacity: 0; transform: translateY(-4px); } }
+@keyframes grm-up { from { transform: translateY(100%); } }
+@media (prefers-color-scheme: dark) {
+  .grm, .grm-ask > div { border-color: #2A3A2E; background: #223126; color: #EEF3EC; }
+  .grm-row.at, .grm-row:hover, .grm-find, .grm-link, .grm-other { background: #18241B; }
+  .grm-face { background: #1E3324; }
+  .grm-words small, .grm-none { color: #A3AFA4; }
+}
+@media (prefers-reduced-motion: reduce) { .grm, .grm.sheet { animation: none; } }

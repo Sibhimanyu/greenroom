@@ -1,0 +1,92 @@
+/* The control page on a phone, either way up (look-control.css has the laptop's and the phone's shape; this is the last
+   word): one job on the screen at a time. Controls is the page with the picture; every other tab fills the screen between a
+   slim strip (a small live picture, the tab's name, the recording time) and the tabs. And the writing boxes. */
+.where { display: none; }
+button.rec { color: inherit; font: inherit; font-weight: 620; font-variant-numeric: tabular-nums; }
+.rec:disabled { opacity: 1; }
+.rec[hidden] { display: none; }
+
+/* ---------- the writing box and Send (shared/composer.css), on the panel's ground */
+.control textarea.grc-field { background: var(--card); unicode-bidi: plaintext; }
+.say { align-items: flex-end; gap: 8px; }
+.say textarea:disabled { opacity: .55; }
+.say.secret textarea { border-color: #B9770E; }
+.say .clip { width: 48px; height: 48px; }
+.to { display: flex; align-items: center; gap: 6px; margin: 0; padding: 4px 24px 0; color: var(--faint); font-size: 13px; font-weight: 600; }
+.to .ic { width: 16px; height: 16px; color: #B9770E; }
+.to.secret { color: var(--ink); }
+.unsent { color: var(--redtext); font-weight: 600; }
+/* A laptop has room to read, not to repeat: "To everyone" is the chip and the box's own words there. */
+.control #app.wide .to:not(.secret) { display: none; }
+.control #app.wide .say textarea.grc-field { min-height: 44px; padding-block: 10px; border-radius: 22px; }
+.control #app.wide .say .grc-send { width: 44px; height: 44px; min-width: 44px; min-height: 44px; }
+.control #app.wide .say .clip { width: 44px; height: 44px; }
+
+@media (max-width: 700px), (max-height: 500px) {
+  /* Stop and Record are never right beside what is pressed often. */
+  .control #app .tools > :is(.split:has(.stop), .split:has(.record), .tool.stop, .tool.record) { margin-inline: 8px; }
+  .to { padding-inline: 18px; }
+
+  .control #app.paged { position: relative; }
+  .control #app.paged .mark, .control #app.paged .allrooms, .control #app.paged .roomtop h1 { display: none; }
+  .control #app.paged .roomtop { min-height: 48px; flex-wrap: wrap; }
+  .control #app.paged .where { display: block; flex: 1 1 0; min-width: 0; margin: 0; overflow: hidden; font-size: 20px; line-height: 1.2; letter-spacing: -.03em; white-space: nowrap; text-overflow: ellipsis; }
+  /* The strip's picture is the page's own, small: nothing is fetched twice. */
+  .control #app.paged[data-role="op"] .roomtop { padding-left: 90px; }
+  .control #app.paged .stage { position: static; }
+  .control #app.paged[data-role="op"] .lead { position: absolute; z-index: 3; top: calc(8px + env(safe-area-inset-top)); left: 12px; width: 80px; cursor: pointer; }
+  .control #app.paged .lead .tools, .control #app.paged .shows, .control #app.paged .pics, .control #app.paged .crowd.edge { display: none; }
+  .control #app.paged[data-role="op"] .picture { display: grid; flex: none; width: 80px; height: 45px; min-height: 45px; max-height: none; aspect-ratio: 16 / 9; }
+  .control #app.paged .frame, .control #app.paged .picture > .grload { width: 80px; border-radius: 10px; }
+  .control #app.paged .frame p { display: none; }
+  .control #app.paged .panels { flex: 1; }
+  .control #app.paged .phead { display: none; }
+  .control #app.paged .chips { padding-top: 10px; }
+  .control #app button.rec { min-height: 44px; }
+  .control #app.paged button.rec:not(:disabled) { min-height: 44px; border: 1.5px solid var(--line); }
+  /* Somebody at the door: one line under the strip. */
+  .control #app.paged .waits { display: flex; flex-wrap: nowrap; gap: 8px; padding: 6px 6px 6px 14px; border-radius: 22px; }
+  .control #app.paged .waits[hidden] { display: none; }
+  .control #app.paged .waits .what { flex: 1 1 0; min-width: 0; }
+  .control #app.paged .waits p { display: none; }
+  .control #app.paged .waits h2, .control #app.paged .waits h2.asks { display: -webkit-box; overflow: hidden; font-size: 14px; white-space: normal; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .control #app.paged .waits h2 .nm { display: inline; }
+  .control #app.paged .waits h2 span + span { white-space: pre-wrap; }
+  .control #app.paged .waits .acts { flex: none; flex-wrap: nowrap; }
+  .control #app.paged .waits .pill { padding: 0 12px; }
+}
+
+@media (max-height: 500px) and (orientation: landscape) {
+  .control #app.paged .notes { position: absolute; z-index: 4; top: calc(8px + env(safe-area-inset-top)); left: 250px; right: 170px; }
+  .control #app.paged:has(.roomtop .link:not(:empty)) .notes { position: static; }
+  .control #app.paged .waits { padding-block: 2px; }
+  /* The strip is no taller than the Controls page's header, so nothing moves from tab to tab. */
+  .control #app.paged .roomtop { min-height: 44px; }
+  .control #app.paged[data-role="op"] .roomtop { padding-left: 82px; }
+  .control #app.paged[data-role="op"] .lead { top: calc(6px + env(safe-area-inset-top)); width: 72px; }
+  .control #app.paged[data-role="op"] .picture { width: 72px; height: 40px; min-height: 40px; }
+  .control #app.paged .frame, .control #app.paged .picture > .grload { width: 72px; }
+}
+/* The narrowest phones: the tab's name and the five tabs still fit. */
+@media (max-width: 340px) {
+  .control #app.paged .where { font-size: 16px; }
+  .control #app.paged[data-role="op"] .roomtop { padding-left: 62px; }
+  .control #app.paged[data-role="op"] .lead, .control #app.paged[data-role="op"] .picture, .control #app.paged .frame, .control #app.paged .picture > .grload { width: 52px; }
+  .control #app.paged[data-role="op"] .picture { height: 40px; min-height: 40px; }
+  .control #app.paged .roomtop button.rec { padding-inline: 10px; }
+  .control #app .roomtop { column-gap: 4px; }
+  .control #app .dock { padding-inline: 2px; }
+  .control #app .tabs { gap: 0; }
+  .control #app[data-role] .dock .tab { font-size: 10px; letter-spacing: -.02em; }
+}
+
+/* ---------- typing (shared/composer.js): the box stands on the keyboard, the tabs and the room's buttons go */
+html.typing .control #app { height: var(--seen, 100%); }
+html.typing .control #app .dock, html.typing .control #app .waits, html.typing .control #app .phead, html.typing .control #app .lead .tools { display: none; }
+html.typing .control #app:not(.paged) .picture { display: none; }
+html.typing .control #app .to { padding-top: 2px; }
+/* Little left above the keyboard: the strip goes too, and the box keeps to two lines. */
+html.tight .control #app { gap: 4px; }
+html.tight .control #app .roomtop, html.tight .control #app .lead, html.tight .control #app .notes { display: none; }
+html.tight .control #app .chips { padding: 4px 12px; }
+html.tight .control #app .say { padding-block: 4px; }

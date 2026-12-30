@@ -308,6 +308,7 @@ final class WifiDeviceRulesTests: XCTestCase {
     // Spec: studio-recording R47.4
     func testMessagesToThePage() {
         XCTAssertEqual(WifiCamWire.removedMessage(macName: "Mac"), #"{"mac":"Mac","type":"removed"}"#)
+        XCTAssertEqual(WifiCamWire.closedMessage(macName: "Mac"), #"{"mac":"Mac","type":"closed"}"#)
         XCTAssertTrue(WifiCamWire.pausedMessage(macName: "Mac").contains(#""type":"paused""#))
         XCTAssertTrue(WifiCamWire.notPairedMessage(macName: "Mac").contains(#""type":"refused""#))
         XCTAssertTrue(WifiCamWire.busyMessage(macName: "Mac", other: "iPhone").contains(#""other":"iPhone""#))

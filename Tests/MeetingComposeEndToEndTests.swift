@@ -210,6 +210,62 @@ final class MeetingComposeEndToEndTests: XCTestCase {
         assert(p[1584, 837], is: Self.green, "Ben on the last frame")
     }
 
+    /// Editing in rooms, "Picture": the choice is drawn from the kept files, for its stretch only.
+    @MainActor func testAPictureChosenInRoomsShowsForItsStretchOnly() async throws {
+        try await writeTake()
+        let cast = RoomEditRender.cast(take: take)
+        XCTAssertEqual(cast.people.map(\.name), ["Asha", "Ben"])
+        XCTAssertTrue(cast.hasYou)
+        XCTAssertTrue(cast.hasShare)
+        var doc = RoomEditDocument()
+        doc.apply {
+            $0.changes = [RoomEditChange(kind: .picture, spans: [RoomEditSpan(start: 0.2, end: 0.8)], picture: "person.2",
+                                         boxes: RoomPictureChoice.just(2).boxes(cast)),
+                          RoomEditChange(kind: .picture, spans: [RoomEditSpan(start: 1.2, end: 1.8)], picture: "you",
+                                         boxes: RoomPictureChoice.justYou.boxes(cast))]
+        }
+        XCTAssertTrue(RoomEditStore.save(doc, for: take))
+        let out = folder.appendingPathComponent("rooms.mp4")
+        try await RoomEditRender.export(take: take, to: out)
+        let generator = AVAssetImageGenerator(asset: AVURLAsset(url: out))
+        generator.requestedTimeToleranceBefore = .zero
+        generator.requestedTimeToleranceAfter = .zero
+        assert(try await frame(generator, 0.1)[960, 540], is: Self.red, "as recorded before the stretch")
+        assert(try await frame(generator, 0.5)[960, 540], is: Self.green, "only Ben")
+        assert(try await frame(generator, 0.9)[960, 540], is: Self.red, "as recorded after it")
+        assert(try await frame(generator, 1.5)[960, 540], is: Self.yellow, "only you")
+        assert(try await frame(generator, 1.9)[960, 540], is: Self.green, "as recorded again")
+    }
+
+    /// Day 28: a room\u{2019}s reactions on a take composed again from its layers.
+    func testReactionsAreDrawnOverAPictureComposedFromTheLayers() async throws {
+        try await writeTake()
+        var timeline = try XCTUnwrap(ProgramLayoutStore.load(for: take))
+        for i in timeline.entries.indices { timeline.entries[i].layout?.floats = true }
+        try JSONEncoder().encode(timeline).write(to: ProgramLayoutStore.jsonURL(for: take))
+        ReactionLogStore.finish([ReactionLogEntry(id: "r1", sender: "", glyph: "\u{1F44F}", time: Date(timeIntervalSince1970: 0),
+                                                  positionMs: 1000, source: ReactionLogRules.page)], for: take)
+        func made(_ name: String, _ on: Bool) async throws -> AVAssetImageGenerator {
+            var doc = RoomEditDocument()
+            doc.apply { $0.reactions = on }
+            XCTAssertTrue(RoomEditStore.save(doc, for: take))
+            let out = folder.appendingPathComponent(name)
+            try await RoomEditRender.export(take: take, to: out)
+            let generator = AVAssetImageGenerator(asset: AVURLAsset(url: out))
+            generator.requestedTimeToleranceBefore = .zero
+            generator.requestedTimeToleranceAfter = .zero
+            return generator
+        }
+        let on = try await made("on.mp4", true), off = try await made("off.mp4", false)
+        func differing(at t: Double) async throws -> Int {
+            let a = try await frame(on, t), b = try await frame(off, t)
+            return zip(a.bytes, b.bytes).filter { abs(Int($0) - Int($1)) > 60 }.count
+        }
+        let before = try await differing(at: 0.5), during = try await differing(at: 1.5)
+        XCTAssertLessThan(before, 50, "nothing before the tap")
+        XCTAssertGreaterThan(during, 500)
+    }
+
     func testCutsAndSpeedKeepThePicturesWithTheirMoments() async throws {
         try await writeTake()
         var edit = TakeEditDocument()
@@ -339,7 +395,8 @@ final class MeetingComposeEndToEndTests: XCTestCase {
                                  background: "Normal", backgroundImage: "", liveSlot: 0, fade: nil, contentRect: nil, cameraRect: nil,
                                  plateRect: nil, screenSourceSize: nil, cameraSourceSize: nil, cameraSourceRect: nil,
                                  whiteboardMode: false, marksPresent: false, alpha: "none")
-        let layers = StageLayerFrame(time: .zero, screen: nil, screenSeq: 0, marks: nil, camera: camera, cameraPTS: nil, mask: nil, scene: neutral)
+        let layers = StageLayerFrame(time: .zero, screen: nil, screenSeq: 0, marks: nil, camera: CameraRaw(camera), cameraPTS: nil, mask: nil, scene: neutral,
+                                     picture: .plain(camera))
         let inputs = try ShotDrawing.Inputs(sources: sources(speaker: 2), people: [1: i420(960, 720, Self.red, id: 1),
                                                                                    2: i420(1280, 720, Self.green, id: 2)],
                                             layers: layers, names: [1: "Asha", 2: "Ben", 3: "Chitra"], ownerName: "Sam")

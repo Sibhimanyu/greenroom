@@ -1809,8 +1809,7 @@ final class EditorViewModel: ObservableObject {
 
     /// The Save panel for an export. Nil when cancelled.
     static func chooseExportURL(name: String, format: ExportFormat) -> URL? {
-        let folder = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
-            .appendingPathComponent("Greenroom", isDirectory: true).appendingPathComponent("Exports", isDirectory: true)
+        let folder = AppIdentity.recordingsFolder.appendingPathComponent("Exports", isDirectory: true)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let panel = NSSavePanel()
         panel.directoryURL = folder

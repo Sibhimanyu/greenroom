@@ -15,6 +15,7 @@ final class LabActions: ObservableObject {
         case openApp(String), openURL(String), typeText(String), prepare([String])
         case switchNetwork(String, ssid: String)
         case website([String], close: Bool)
+        case skydive(String)
         var id: String {
             switch self {
             case .openApp(let id): return "app-" + id
@@ -23,6 +24,7 @@ final class LabActions: ObservableObject {
             case .prepare(let ids): return "prepare-" + ids.joined()
             case .switchNetwork(let id, let ssid): return "switch-" + id + ssid
             case .website(let ids, let close): return "web-\(close)-" + ids.joined()
+            case .skydive(let id): return "skydive-" + id
             }
         }
     }

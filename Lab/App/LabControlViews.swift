@@ -41,6 +41,8 @@ struct LabControlCapture: NSViewRepresentable {
 final class LabControlCaptureView: NSView, LabControlKeyboard {
     var onInput: ((LabControlInput) -> Void)?
     var onCaptureChange: ((Bool) -> Void)?
+    /// A press on the picture while an AI tester drives (Skydive). True: it paused the run, and the press goes nowhere.
+    var onStepIn: (() -> Bool)?
     var onFullScreen: (() -> Void)?
     /// The pointer's distance from the top, for full screen's bar.
     var onPointer: ((CGFloat) -> Void)?
@@ -88,6 +90,7 @@ final class LabControlCaptureView: NSView, LabControlKeyboard {
     func connectDrawing(tile: LabTile, model: LabControlRoomModel) {
         onDrawChord = { [weak model, weak tile] in MainActor.assumeIsolated { if let model, let tile { model.setDrawing(!tile.drawing, on: tile) } } }
         onStopDrawing = { [weak model, weak tile] in MainActor.assumeIsolated { if let model, let tile { model.closeDrawing(on: tile) } } }
+        onStepIn = { [weak model, weak tile] in MainActor.assumeIsolated { if let model, let tile { return model.skydiveStepIn(on: tile) } else { return false } } }
         mayResume = { [weak tile] in MainActor.assumeIsolated { tile?.inControl == true } }
     }
 
@@ -225,6 +228,8 @@ final class LabControlCaptureView: NSView, LabControlKeyboard {
         guard !viewOnly, !paused else { return }
         capture.used()
         if action == .up, swallowUp { swallowUp = false; return }
+        // Before the capture: the first click only takes the keyboard and is never forwarded.
+        if action == .down, unit(event) != nil, onStepIn?() == true { swallowUp = true; return }
         if !capture.captured {
             if action == .down { swallowUp = true; startCapture() }
             return

@@ -32,7 +32,7 @@ struct LabMachineWindow: View {
 }
 
 private enum LabMachineMode: String, CaseIterable { case view, control }
-private enum LabMachineSheet: String, Identifiable { case typeText, openApp, openURL, openWebsite, closeWebsite; var id: String { rawValue } }
+private enum LabMachineSheet: String, Identifiable { case typeText, openApp, openURL, openWebsite, closeWebsite, skydive; var id: String { rawValue } }
 
 private struct LabMachineContent: View {
     @ObservedObject var model: LabModel
@@ -40,6 +40,10 @@ private struct LabMachineContent: View {
     @ObservedObject var fleet: LabControlRoomModel
     @ObservedObject var tile: LabTile
     @StateObject private var controls: LabMachineControls
+    @ObservedObject private var skydive = LabSkydive.shared
+    @State private var skydiveSmall = false
+    /// Close was pressed during a run.
+    @State private var askingClose = false
     @State private var quality = LabStreamQuality.auto
     @State private var window: NSWindow?
     @State private var showInspector = false
@@ -81,11 +85,15 @@ private struct LabMachineContent: View {
         VStack(spacing: 0) {
             topBar
             HStack(spacing: 0) {
-                LabMachineScreen(model: model, fleet: fleet, tile: tile, controls: controls, actualPixels: $actualPixels,
-                                 quality: $quality, displays: displays, display: display, facts: facts,
-                                 signals: LabMachineSignals(secureInputActive: hub.info(for: tile.id)?.secureInput == true))
-                    .focusable().focused($focused).focusEffectDisabled()
-                    .onKeyPress(phases: [.down, .up]) { press in handle(press) }
+                LabSkydiveFrame(state: skydive.state(on: tile.id), aspect: tile.screenAspect, actualPixels: actualPixels,
+                                actions: skydive.actions(on: tile.id, again: { sheet = .skydive }), collapsed: $skydiveSmall) {
+                    LabMachineScreen(model: model, fleet: fleet, tile: tile, controls: controls, actualPixels: $actualPixels,
+                                     quality: $quality, displays: displays, display: display, facts: facts,
+                                     signals: LabMachineSignals(secureInputActive: hub.info(for: tile.id)?.secureInput == true),
+                                     skydive: skydive.state(on: tile.id), skydiveWhy: skydiveWhy, openSkydive: { sheet = .skydive })
+                        .focusable().focused($focused).focusEffectDisabled()
+                        .onKeyPress(phases: [.down, .up]) { press in handle(press) }
+                }
                 if showInspector {
                     inspectorEdge
                     LabInspector(model: model, fleet: fleet, tile: tile, controls: controls)
@@ -102,7 +110,21 @@ private struct LabMachineContent: View {
             }
             .navigationTitle(tile.label)
             .navigationSubtitle(subtitle)
-            .background(LabWindowReader(window: $window, willClose: { fleet.windowClosed(tile.id) }))
+            // A run is never left going with no Stop on show: Close asks first, and however it closes, the run stops.
+            .background(LabWindowReader(window: $window, willClose: { skydive.stopRun(on: tile.id); fleet.windowClosed(tile.id) }))
+            // Minimised, Stop is out of sight: the run waits.
+            .onReceive(NotificationCenter.default.publisher(for: NSWindow.didMiniaturizeNotification)) { note in
+                if let minimised = note.object as? NSWindow, minimised === window { skydive.pauseRun(on: tile.id) }
+            }
+            .background(LabCloseGuard(blocked: { skydive.state(on: tile.id).isRunning }, ask: { askingClose = true }))
+            .background(Color.clear.sheet(isPresented: $askingClose) {
+                LabSkydiveCloseDialog(machine: tile.label, cancel: { askingClose = false }) {
+                    askingClose = false
+                    skydive.stopRun(on: tile.id)
+                    // Not `performClose`: the question has been answered.
+                    DispatchQueue.main.async { window?.close() }
+                }
+            })
             .sheet(item: $sheet) { which in
                 switch which {
                 case .typeText: LabTypeTextSheet(fleet: fleet, tile: tile, controls: controls) { sheet = nil }
@@ -111,6 +133,8 @@ private struct LabMachineContent: View {
                 case .openURL: LabOpenURLSheet(machine: tile.label, open: { controls.send(.openURL($0)) }, done: { sheet = nil })
                 case .openWebsite, .closeWebsite:
                     LabWebSheet(web: fleet.web, fleet: fleet, ids: [tile.id], closing: which == .closeWebsite, done: { sheet = nil })
+                case .skydive:
+                    LabSkydiveSheetContainer(machineID: tile.id, machine: tile.label, machineWhy: skydiveWhy, done: { sheet = nil })
                 }
             }
             .sheet(item: $controls.confirm) { ask in
@@ -154,6 +178,10 @@ private struct LabMachineContent: View {
         LabMarkKeys.shared.register(window, fleet: fleet, captured: { [weak tile] in
             MainActor.assumeIsolated { tile?.captured == true }
         }) { .machine(id) }
+    }
+
+    private var skydiveWhy: String? {
+        skydive.openBlockReason(on: tile.id, name: tile.label, connected: tile.isConnected, controlledBy: facts.controlledBy)
     }
 
     private var controlWhy: String? {
@@ -453,6 +481,9 @@ struct LabMachineScreen: View {
     @Binding var display: UInt32?
     let facts: LabMachineFacts
     let signals: LabMachineSignals
+    var skydive = LabSkydiveViewState()
+    var skydiveWhy: String? = nil
+    var openSkydive: () -> Void = {}
     @Environment(\.displayScale) private var displayScale
     @State private var gazeSettled = false
     /// The screen's area, to keep the notices under the pens.
@@ -486,9 +517,9 @@ struct LabMachineScreen: View {
             ZStack {
                 LabColor.stageDark
                 if actualPixels, let pixels = fleet.screenSize(of: tile) {
-                    ScrollView([.horizontal, .vertical]) { LabStage(fleet: fleet, tile: tile, size: CGSize(width: pixels.width / displayScale, height: pixels.height / displayScale)) }
+                    ScrollView([.horizontal, .vertical]) { LabStage(fleet: fleet, tile: tile, size: CGSize(width: pixels.width / displayScale, height: pixels.height / displayScale), aim: skydive.mark) }
                 } else {
-                    LabStage(fleet: fleet, tile: tile, size: LabGeometryRules.fit(aspect: tile.screenAspect, in: geo.size).size)
+                    LabStage(fleet: fleet, tile: tile, size: LabGeometryRules.fit(aspect: tile.screenAspect, in: geo.size).size, aim: skydive.mark)
                 }
                 overlays
             }
@@ -666,7 +697,7 @@ struct LabMachineScreen: View {
         if tile.captured && !hintShown {
             floatingText(LabCaptureRules.hint(machine: tile.label)).allowsHitTesting(false)
                 .task { try? await Task.sleep(nanoseconds: 6_000_000_000); if !Task.isCancelled { hintShown = true } }
-        } else if tile.inControl && !tile.captured && !tile.drawing {
+        } else if tile.inControl && !tile.captured && !tile.drawing && !skydive.isRunning {
             floatingText("Click the screen to type on \(tile.label)").allowsHitTesting(false)
                 .opacity(controlsShown ? 1 : 0)
                 .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: controlsShown)
@@ -698,6 +729,15 @@ struct LabMachineScreen: View {
             if tile.hasScreen || tile.stillImage != nil {
                 LabBarDivider()
                 LabHeatControl(mode: $tile.heatMode) { heatExtraRows() }
+            }
+            // While it runs, its card is the way in.
+            if !skydive.isRunning && !skydive.isShown {
+                LabBarDivider()
+                Button(action: openSkydive) { LabBarLabel(area.width < 700 ? "Skydive\u{2026}" : "Skydive\u{2026} (Experimental)", symbol: "sparkles") }
+                    .buttonStyle(.plain)
+                    .unavailable(because: skydiveWhy)
+                    .help(skydiveWhy ?? "An AI tester tries a task on this machine")
+                    .accessibilityLabel("Skydive, experimental")
             }
         }
         .labPillBar()

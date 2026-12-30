@@ -16,6 +16,7 @@ final class LabMenuItemsTests: XCTestCase {
         f.recorded = recorded
         f.recordWhy = why
         f.gazeWhy = why
+        f.skydiveWhy = why
         f.wakeWhy = connected ? "Mac 1 is already awake." : nil
         f.websiteWhy = why
         f.setupWhy = why
@@ -41,7 +42,7 @@ final class LabMenuItemsTests: XCTestCase {
 
     func testConnected() {
         let out = rows(facts())
-        XCTAssertEqual(titles(out), ["Open", "Control", "Record", "Calibrate Gaze (Experimental)", "Sound", "Display", "Turn Bluetooth Off",
+        XCTAssertEqual(titles(out), ["Open", "Control", "Record", "Calibrate Gaze (Experimental)", "Skydive\u{2026} (Experimental)", "Sound", "Display", "Turn Bluetooth Off",
                                      "Focus", "Power", "Wake", "Open Website\u{2026}", "Apps", "Input", "Identity", "Agent",
                                      "Prepare for test\u{2026}", "After test: turn things back"])
         XCTAssertEqual(out.compactMap(\.unavailable), ["Mac 1 is already awake."])

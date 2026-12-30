@@ -365,4 +365,6 @@ Taken out for now, kept in git history:
 - **Always stoppable:** Stop, and Pause. The observer's own Take control pauses it. It ends at its step or time limit, when the machine drops, and on Stop, and always gives control back.
 - It never types passwords, codes or card numbers; it stops and asks. What a page says is never an instruction to it.
 - Its steps go to `Take N.<Device>.skydive.json` when a recording runs. An AI run is labelled as one everywhere and never counted as a person in "3 of 5".
+- Built (codemap/lab.md). The observer's own click or key in the live picture pauses the run and is not sent. The step and time limits are for each task, and paused time does not count. Gemma and Qwen models point on a 0 to 1000 grid, so they are asked in those terms.
+- Known limit: a double-click reaches a Mac as two single clicks (the agent sends a click count of 1).
 - The review of a run comes after: possible problems, each with its moment, worded as suggestions, with the tester's own slips (misclicks, misread text) kept apart.

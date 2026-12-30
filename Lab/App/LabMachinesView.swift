@@ -258,37 +258,12 @@ struct LabMachinesView: View {
         let columns = [GridItem(.adaptive(minimum: size.minWidth, maximum: size.minWidth * 1.4), spacing: LabSpace.gap, alignment: .top)]
         return GeometryReader { viewport in ScrollViewReader { scroller in ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                ForEach(Array(sections.enumerated()), id: \.offset) { _, section in
-                    VStack(alignment: .leading, spacing: 10) {
-                        if let title = section.title {
-                            Text(title).labHeading(.section).accessibilityAddTraits(.isHeader)
-                        }
-                        LazyVGrid(columns: columns, alignment: .leading, spacing: LabSpace.gap) {
-                            ForEach(section.tiles) { tile in
-                                LabMachineCard(model: model, fleet: fleet, actions: actions, tile: tile,
-                                               rename: { renaming = $0 }, remove: { removing = $0 }, tagRoom: { tagging = $0 },
-                                               selectedByClick: { cursor = tile.id; gridFocused = true })
-                                    .id(tile.id)
-                                    .background(GeometryReader { card in
-                                        Color.clear.preference(key: LabCardFrames.self, value: [tile.id: card.frame(in: .named(Self.gridSpace))])
-                                    })
-                                    .draggable(tile.id)
-                                    .dropDestination(for: String.self) { ids, _ in
-                                        guard let id = ids.first, shown.contains(id) else { return false }
-                                        withAnimation(reduceMotion ? nil : .snappy(duration: 0.25)) {
-                                            model.arrangement.move(id, onto: tile.id, shown: shown)
-                                        }
-                                        return true
-                                    }
-                            }
-                        }
-                    }
+                if laptops.isEmpty, model.search.isEmpty, !shown.isEmpty {
+                    firstUse(cardWidth: size.minWidth * 1.3, page: viewport.size.width) { cards(sections, columns: columns, shown: shown) }
+                } else {
+                    cards(sections, columns: columns, shown: shown)
                 }
                 if shown.isEmpty { Text("No machine matches \u{201C}\(model.search)\u{201D}.").foregroundStyle(LabColor.muted) }
-                // Only This Mac so far: how to add a laptop stays on the page.
-                if laptops.isEmpty, model.search.isEmpty {
-                    addFirst.frame(maxWidth: 520, alignment: .leading).frame(maxWidth: .infinity).padding(.top, 12)
-                }
             }
             .padding(.horizontal, LabSpace.page).padding(.vertical, 16)
             // Room for what floats over the grid, so the last row can scroll clear of it.
@@ -321,6 +296,52 @@ struct LabMachinesView: View {
         .onKeyPress(.return) { openSelected(shown: shown) }
         .onKeyPress(.space) { toggleQuickLook(shown: shown) }
         .onAppear { gridFocused = true }
+    }
+
+    private func cards(_ sections: [(title: String?, tiles: [LabTile])], columns: [GridItem], shown: [String]) -> some View {
+        ForEach(Array(sections.enumerated()), id: \.offset) { _, section in
+            VStack(alignment: .leading, spacing: 10) {
+                if let title = section.title {
+                    Text(title).labHeading(.section).accessibilityAddTraits(.isHeader)
+                }
+                LazyVGrid(columns: columns, alignment: .leading, spacing: LabSpace.gap) {
+                    ForEach(section.tiles) { tile in
+                        LabMachineCard(model: model, fleet: fleet, actions: actions, tile: tile,
+                                       rename: { renaming = $0 }, remove: { removing = $0 }, tagRoom: { tagging = $0 },
+                                       selectedByClick: { cursor = tile.id; gridFocused = true })
+                            .id(tile.id)
+                            .background(GeometryReader { card in
+                                Color.clear.preference(key: LabCardFrames.self, value: [tile.id: card.frame(in: .named(Self.gridSpace))])
+                            })
+                            .draggable(tile.id)
+                            .dropDestination(for: String.self) { ids, _ in
+                                guard let id = ids.first, shown.contains(id) else { return false }
+                                withAnimation(reduceMotion ? nil : .snappy(duration: 0.25)) {
+                                    model.arrangement.move(id, onto: tile.id, shown: shown)
+                                }
+                                return true
+                            }
+                    }
+                }
+            }
+        }
+    }
+
+    /// Only This Mac so far: how to add a laptop stands beside its card, tops in line, or under it on the same left edge
+    /// when the page is too narrow for both.
+    @ViewBuilder private func firstUse(cardWidth: CGFloat, page: CGFloat, @ViewBuilder card: () -> some View) -> some View {
+        let gap: CGFloat = 40
+        if page >= cardWidth + gap + 400 + 2 * LabSpace.page {
+            HStack(alignment: .top, spacing: gap) {
+                card().frame(width: cardWidth)
+                addFirst.frame(maxWidth: 520, alignment: .leading)
+            }
+        } else {
+            VStack(alignment: .leading, spacing: 32) {
+                card()
+                addFirst.frame(maxWidth: 520, alignment: .leading)
+            }
+        }
     }
 
     // MARK: Keyboard

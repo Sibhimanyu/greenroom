@@ -79,10 +79,12 @@ final class RealPlatform: HelperPlatform {
     private func defaultOutput() -> AudioObjectID? { HelperVolume.defaultOutput() }
 
     func readLevels() -> DeviceLevels {
-        LevelRules.levels(volume: HelperVolume.volume().map(Double.init), muted: HelperVolume.muted(), brightness: HelperBrightness.read().map(Double.init),
+        // Not offered on This Mac, and macOS ends a helper inside Lab that asks for Bluetooth.
+        guard !thisMac else { return DeviceLevels() }
+        return LevelRules.levels(volume: HelperVolume.volume().map(Double.init), muted: HelperVolume.muted(), brightness: HelperBrightness.read().map(Double.init),
                           bluetooth: HelperBluetooth.read())
     }
     func setVolume(_ level: Double, muted: Bool) { HelperVolume.set(volume: Float32(level), muted: muted) }
     func setBrightness(_ level: Double) { HelperBrightness.set(Float(level)) }
-    func setBluetooth(_ on: Bool) { HelperBluetooth.set(on) }
+    func setBluetooth(_ on: Bool) { if !thisMac { HelperBluetooth.set(on) } }
 }

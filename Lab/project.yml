@@ -191,6 +191,8 @@ targets:
         INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.productivity
         INFOPLIST_KEY_NSHumanReadableCopyright: ""
         INFOPLIST_KEY_NSMicrophoneUsageDescription: Greenroom Lab records the tester's voice and lets the control room talk back.
+        # The helper inside Lab (This Mac) asks for the camera, and macOS holds Lab itself to that.
+        INFOPLIST_KEY_NSCameraUsageDescription: Greenroom Lab records the camera when you use This Mac as a test machine.
         INFOPLIST_FILE: App/Info.plist
         SWIFT_OBJC_BRIDGING_HEADER: "$(SRCROOT)/App/LabBridging-Header.h"
         HEADER_SEARCH_PATHS: "$(SRCROOT)/Agent/pairing-ffi/include"

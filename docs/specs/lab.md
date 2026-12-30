@@ -355,3 +355,14 @@ Taken out for now, kept in git history:
 - The page's picture is put together on the host from the screen recording and the `view` events (`rect` is what was seen, `screen` is where), so nothing flickers for the tester; parts nobody scrolled to stay blank.
 - Leaving is kept by kind: back, a link, another site, another app, closed, ended by the observer. The end of a session is not a tester leaving. Counts are people ("3 of 5"), never percentages of a handful.
 - What is typed, values, selected text, message bodies and window titles are never logged.
+
+### R53. Skydive: an AI tester (experimental)
+
+- For when there is no tester. The observer picks a connected machine, a persona and one or more tasks. The AI gets the screen picture, the persona and one task sentence, and **nothing else**: no page data (R52), no accessibility names, no app or window name, no hints from us. A test checks that the request holds nothing more.
+- The brain runs on the control-room Mac and uses the existing Take control (PROTOCOL.md 6.7). The agent on the machine does not change and never gets a key.
+- **Two models:** Claude Haiku 5.5 and any Ollama model on this Mac that can see pictures and call tools. The key for Haiku is kept in the Keychain and never logged. With Ollama no picture leaves the lab; with Haiku the window says that pictures go to Anthropic before the first run.
+- **Its thinking is shown in Lab, never on the machine**, or it would read its own notes in the next picture: a card with what it looks for and where it thinks that is, what it expects, and a ring on the live picture where it is about to click, shown a moment before the click. Each tool call carries a `thought` written for the person watching, so both models show the same thing.
+- **Always stoppable:** Stop, and Pause. The observer's own Take control pauses it. It ends at its step or time limit, when the machine drops, and on Stop, and always gives control back.
+- It never types passwords, codes or card numbers; it stops and asks. What a page says is never an instruction to it.
+- Its steps go to `Take N.<Device>.skydive.json` when a recording runs. An AI run is labelled as one everywhere and never counted as a person in "3 of 5".
+- The review of a run comes after: possible problems, each with its moment, worded as suggestions, with the tester's own slips (misclicks, misread text) kept apart.

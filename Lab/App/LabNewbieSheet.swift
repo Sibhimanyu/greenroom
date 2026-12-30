@@ -25,7 +25,8 @@ struct LabNewbieSheetContainer: View {
                                  done()
                                  started()
                              },
-                             cancel: done)
+                             cancel: done,
+                             apps: machineID == LabThisMac.id ? { LabNewbieRealDesktop().apps() } : nil)
             .onAppear { newbie.engine?.refreshModels() }
     }
 }
@@ -40,6 +41,8 @@ struct LabNewbieSetupSheet: View {
     let saveKey: (String) -> Void
     let start: (LabNewbiePlan) -> Void
     let cancel: () -> Void
+    /// This Mac only: the apps open now, to pick the one it stays inside.
+    let apps: (() -> [LabNewbieApp])?
 
     @State private var draft: LabNewbieDraft
     @State private var key = ""
@@ -50,15 +53,17 @@ struct LabNewbieSetupSheet: View {
 
     init(machine: String, ready: Bool, machineWhy: String?, ollama: [String], keySaved: Bool, draft: LabNewbieDraft,
          keep: @escaping (LabNewbieDraft) -> Void = { _ in }, saveKey: @escaping (String) -> Void = { _ in },
-         start: @escaping (LabNewbiePlan) -> Void, cancel: @escaping () -> Void, bodyHeight: CGFloat = 380) {
+         start: @escaping (LabNewbiePlan) -> Void, cancel: @escaping () -> Void, bodyHeight: CGFloat = 380,
+         apps: (() -> [LabNewbieApp])? = nil) {
         self.machine = machine; self.ready = ready; self.machineWhy = machineWhy; self.ollama = ollama
         self.keySaved = keySaved; self.keep = keep; self.saveKey = saveKey; self.start = start; self.cancel = cancel
         self.bodyHeight = bodyHeight
+        self.apps = apps
         _draft = State(initialValue: draft)
     }
 
     private var why: String? {
-        LabNewbieRules.startBlockReason(draft, ready: ready, machine: machineWhy, keySaved: keySaved, newKey: key, ollama: ollama)
+        LabNewbieRules.startBlockReason(draft, ready: ready, machine: machineWhy, keySaved: keySaved, newKey: key, ollama: ollama, apps: apps?())
     }
 
     var body: some View {
@@ -75,6 +80,7 @@ struct LabNewbieSetupSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     warning
+                    if let apps { appChoice(apps) }
                     who
                     tasks
                     models
@@ -103,13 +109,15 @@ struct LabNewbieSetupSheet: View {
     private func press() {
         keep(draft)
         if draft.model == .haiku && !keySaved { saveKey(key.trimmingCharacters(in: .whitespacesAndNewlines)) }
-        start(draft.plan)
+        var plan = draft.plan
+        if apps == nil { plan.app = nil }
+        start(plan)
     }
 
     private var warning: some View {
         HStack(alignment: .top, spacing: 10) {
             Image(systemName: "exclamationmark.triangle.fill").labIcon(15).accessibilityHidden(true)
-            Text(LabNewbieWords.warning).font(.lab(.small, .semibold)).fixedSize(horizontal: false, vertical: true)
+            Text(apps == nil ? LabNewbieWords.warning : LabNewbieWords.thisMacWarning).font(.lab(.small, .semibold)).fixedSize(horizontal: false, vertical: true)
         }
         .foregroundStyle(LabColor.amber)
         .padding(12)
@@ -120,6 +128,23 @@ struct LabNewbieSetupSheet: View {
 
     private func heading(_ text: String) -> some View {
         Text(text).font(.lab(.heading, .semibold)).accessibilityAddTraits(.isHeader)
+    }
+
+    private func appChoice(_ apps: @escaping () -> [LabNewbieApp]) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            heading("Which app may it use?")
+            LabMenuButton(name: "App", rows: {
+                let open = apps()
+                if open.isEmpty { return [.note("Open the app first.", id: "no-apps")] }
+                return open.map { app in .choice(app.name, id: "\(app.pid)", chosen: draft.app == app) { draft.app = app } }
+            }) {
+                LabMenuLabel(title: draft.app?.name ?? "Pick an app")
+            }
+            .buttonStyle(.labPill(.quiet, .small))
+            .fixedSize()
+            .accessibilityLabel("The app it may use: \(draft.app?.name ?? "none picked")")
+            Text(LabNewbieWords.onlyThisApp).font(.lab(.caption)).foregroundStyle(LabColor.muted)
+        }
     }
 
     private var who: some View {

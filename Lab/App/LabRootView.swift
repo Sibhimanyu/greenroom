@@ -7,6 +7,7 @@
 import SwiftUI
 
 struct LabRootView: View {
+    @Environment(\.openWindow) private var openWindow
     @ObservedObject var model: LabModel
     @ObservedObject var fleet: LabControlRoomModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -29,6 +30,7 @@ struct LabRootView: View {
         .onChange(of: window) { _, new in registerTalkKey(new); registerMarkKeys(new) }
         // Leaving the machines ends what its card's Start began.
         .onChange(of: model.tab) { _, tab in if tab != .machines { fleet.stopThisMac() } }
+        .onAppear { LabNewbie.shared.showMachine = { [openWindow, model] id in openWindow.machine(id, model: model) } }
         .frame(minWidth: 960, minHeight: 620)
         .navigationTitle("Greenroom Lab")
         .background(LabWindowReader(window: $window, visibility: { model.setMainWindowVisible($0) }, willClose: { fleet.stopThisMac() }))

@@ -116,15 +116,21 @@ struct LabNewbieRunState: Equatable {
 final class LabNewbieService: LabNewbieEngine {
     private let fleet: LabControlRoomModel
     private let key: LabNewbieKey
+    private let desktop: LabNewbieDesktop
+    private let panels: LabNewbiePanels
     private var runners: [String: LabNewbieRunner] = [:]
     private var watches: [String: AnyCancellable] = [:]
     var onState: (String, LabNewbieRunState) -> Void = { _, _ in }
     /// The models on this Mac that can play, and whether a Haiku key is kept.
     var onModels: ([String], Bool) -> Void = { _, _ in }
 
-    init(fleet: LabControlRoomModel, key: LabNewbieKey = LabNewbieKey()) {
+    init(fleet: LabControlRoomModel, key: LabNewbieKey = LabNewbieKey(), desktop: LabNewbieDesktop? = nil,
+         panels: LabNewbiePanels? = nil) {
         self.fleet = fleet
         self.key = key
+        let desktop = desktop ?? LabNewbieRealDesktop()
+        self.desktop = desktop
+        self.panels = panels ?? LabNewbieFloat(desktop: desktop)
     }
 
     /// Wires this to the screens. Called once at launch (`LabModel`).
@@ -151,7 +157,15 @@ final class LabNewbieService: LabNewbieEngine {
 
     func start(_ plan: LabNewbiePlan, on machineID: String) {
         guard let tile = fleet.tile(machineID), runners[machineID]?.isRunning != true else { return }
-        let runner = LabNewbieRunner(machine: LabNewbieTileMachine(fleet: fleet, tile: tile))
+        var machine: LabNewbieMachine = LabNewbieTileMachine(fleet: fleet, tile: tile)
+        if machineID == LabThisMac.id {
+            guard let app = plan.app, desktop.isRunning(app) else {
+                fleet.notice = "Newbie did not start: pick an app that is open."
+                return
+            }
+            machine = thisMac(machine, tile: tile, app: app)
+        }
+        let runner = LabNewbieRunner(machine: machine)
         runners[machineID] = runner
         // The change has happened by the next turn of the main queue.
         watches[machineID] = runner.objectWillChange.receive(on: DispatchQueue.main).sink { [weak self, weak runner] _ in
@@ -161,6 +175,18 @@ final class LabNewbieService: LabNewbieEngine {
             }
         }
         runner.start(plan)
+    }
+
+    /// This Mac: the same machine, kept inside the chosen app (`LabNewbieThisMacMachine`).
+    private func thisMac(_ base: LabNewbieMachine, tile: LabTile, app: LabNewbieApp) -> LabNewbieMachine {
+        LabNewbieThisMacMachine(
+            base: base, app: app, desktop: desktop, panels: panels, machineID: tile.id,
+            keepOn: { [weak fleet, weak tile] on in if let fleet, let tile { fleet.setNewbieRunning(on, on: tile) } },
+            needs: { [weak tile] refused in
+                if tile?.permissions?.screen == false { return LabNewbieThisMacMachine.needsScreen }
+                return refused && tile?.deniedPermission == .accessibility ? LabNewbieThisMacMachine.needsAccessibility : nil
+            },
+            showResults: { LabNewbie.shared.showMachine?(LabThisMac.id) })
     }
 
     func pause(_ machineID: String) { runners[machineID]?.pause(why: "You paused it.") }

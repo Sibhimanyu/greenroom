@@ -24,8 +24,9 @@ final class LabThisMacTests: XCTestCase {
 
     func testOnlyThisMacLosesWhatItCannotDo() {
         for feature in LabMachineFeature.allCases {
-            XCTAssertFalse(LabThisMac.offers(feature, "this-mac"), "\(feature)")
-            XCTAssertFalse(LabThisMac.offers(feature, "d1", capabilities: ["this_mac"]), "by capability: \(feature)")
+            let newbie = feature == .newbie
+            XCTAssertEqual(LabThisMac.offers(feature, "this-mac"), newbie, "\(feature)")
+            XCTAssertEqual(LabThisMac.offers(feature, "d1", capabilities: ["this_mac"]), newbie, "by capability: \(feature)")
             XCTAssertTrue(LabThisMac.offers(feature, "d1", capabilities: ["apps.list"]), "\(feature)")
         }
     }
@@ -54,7 +55,7 @@ final class LabThisMacTests: XCTestCase {
     func testAnyUseKeepsItRunning() {
         XCTAssertFalse(LabThisMac.Use().needed)
         for use in [LabThisMac.Use(windowOpen: true), .init(previewing: true), .init(recording: true), .init(gaze: true),
-                    .init(website: true)] {
+                    .init(website: true), .init(newbie: true)] {
             XCTAssertTrue(use.needed)
         }
     }
@@ -93,11 +94,11 @@ final class LabThisMacTests: XCTestCase {
         let rows = menu(.running, previewing: true)
         let words = titles(rows)
         for wanted in ["Turn off", "Open", "Record", "Calibrate Gaze (Experimental)", "Open Website\u{2026}", "Apps",
-                       "Show setup on This Mac", LabThisMac.why] {
+                       "Show setup on This Mac", "Newbie: AI tester\u{2026} (Experimental)", LabThisMac.why] {
             XCTAssertTrue(words.contains(wanted), "\(wanted) in \(words)")
         }
         for gone in ["Control", "Sound", "Display", "Power", "Wake", "Input", "Identity", "Agent", "Focus", "Wi-Fi",
-                     "Prepare for test\u{2026}", "Newbie: AI tester\u{2026} (Experimental)"] {
+                     "Prepare for test\u{2026}"] {
             XCTAssertFalse(words.contains(gone), "\(gone) in \(words)")
         }
         XCTAssertEqual(titles(menu(.off)), ["Start", "Open", LabThisMac.why])
@@ -405,6 +406,31 @@ final class LabThisMacTests: XCTestCase {
         XCTAssertTrue(tile.muted)
         XCTAssertFalse(tile.controlPending || tile.inControl || tile.drawing || tile.pointing)
         XCTAssertNil(fleet.talkTarget)
+    }
+
+    /// Control is Newbie's alone there, and a run keeps it on though its window is hidden.
+    @MainActor
+    func testControlPassesOnlyWhileNewbieHoldsIt() async throws {
+        let (hub, fleet, mac, _) = try room(helper: FakeHelper())
+        defer { mac.stop() }
+        hub.statusOverride["this-mac"] = LabAgentStatus(reachable: true, linked: true, system: "", capabilities: ["this_mac"])
+        hub.refreshStatuses()
+        let tile = try XCTUnwrap(fleet.tile("this-mac"))
+        tile.link = .connected
+        fleet.setControl(true, on: tile)
+        XCTAssertFalse(tile.controlPending, "not for the person")
+        fleet.newbieHolding.insert("this-mac")
+        fleet.takeControl(of: tile, fullScreen: false)
+        XCTAssertFalse(tile.controlPending, "their Control button stays away")
+        fleet.setControl(true, on: tile)
+        XCTAssertTrue(tile.controlPending)
+        fleet.setControl(false, on: tile)
+        fleet.newbieHolding.remove("this-mac")
+
+        fleet.setNewbieRunning(true, on: tile)
+        await wait("a run keeps it on") { mac.state == .running }
+        fleet.setNewbieRunning(false, on: tile)
+        await wait("and lets it go") { mac.state == .off }
     }
 
     @MainActor

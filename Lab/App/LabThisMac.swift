@@ -23,7 +23,7 @@ enum LabThisMac {
     /// What its agent says in `hello` and `status`.
     static let capability = "this_mac"
 
-    static let why = "This Mac can\u{2019}t be controlled or talked to: you are sitting at it."
+    static let why = "You can\u{2019}t control or talk to This Mac: you are sitting at it."
     static let tryTitle = "Try Lab on this Mac"
     static let askLine = "macOS will ask to allow the screen, camera and microphone."
     static let recordingNote = "While it records, Lab\u{2019}s windows are not in the picture."
@@ -41,8 +41,9 @@ enum LabThisMac {
         machine == id || capabilities.names.contains(capability)
     }
 
+    /// Newbie alone works here: its run takes control itself, the person never does.
     static func offers(_ feature: LabMachineFeature, _ machine: String, capabilities: LabCapabilities = []) -> Bool {
-        !isThisMac(machine, capabilities: capabilities)
+        feature == .newbie || !isThisMac(machine, capabilities: capabilities)
     }
 
     /// The commands Lab may send it: an allow list, like the agent's, so a new command is left out until it is added.
@@ -67,7 +68,9 @@ enum LabThisMac {
         var recording = false
         var gaze = false
         var website = false
+        /// A Newbie run is on it, its window hidden or not.
+        var newbie = false
 
-        var needed: Bool { windowOpen || previewing || recording || gaze || website }
+        var needed: Bool { windowOpen || previewing || recording || gaze || website || newbie }
     }
 }

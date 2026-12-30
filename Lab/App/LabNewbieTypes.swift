@@ -26,6 +26,8 @@ struct LabNewbiePlan: Codable, Hashable, Sendable {
     var model: LabNewbieModel
     var maxSteps = 40
     var maxMinutes = 10
+    /// On This Mac only: the one app it may click and type in. Never told to the model.
+    var app: LabNewbieApp? = nil
 }
 
 /// Points are 0...1 of the screen picture, from the top left, as in `LabControlInput`.

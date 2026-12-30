@@ -26,6 +26,13 @@ protocol LabNewbieMachine: AnyObject {
     var hasControl: Bool { get }
     /// The observer's own click or key into the live picture, or their Take control.
     var onObserver: (() -> Void)? { get set }
+    /// The run cannot go on, and why. Only This Mac says it (`LabNewbieThisMacMachine`).
+    var onLost: ((String) -> Void)? { get set }
+    /// Pause it, and why. Only This Mac says it.
+    var onPause: ((String) -> Void)? { get set }
+    func taskStarted()
+    /// The run is over, however it ended.
+    func finished()
     /// Any clock that only goes forward.
     var nowMs: Int { get }
     var take: LabNewbieTake? { get }
@@ -37,6 +44,13 @@ protocol LabNewbieMachine: AnyObject {
     /// Nil when it was sent, else why it was not.
     func perform(_ action: LabNewbieAction) async -> String?
     func sleep(ms: Int) async throws
+}
+
+extension LabNewbieMachine {
+    var onLost: ((String) -> Void)? { get { nil } set {} }
+    var onPause: ((String) -> Void)? { get { nil } set {} }
+    func taskStarted() {}
+    func finished() {}
 }
 
 @MainActor
@@ -74,6 +88,8 @@ final class LabNewbieRunner: ObservableObject {
         self.machine = machine
         self.client = client
         machine.onObserver = { [weak self] in self?.pause(why: "You stepped in.") }
+        machine.onPause = { [weak self] in self?.pause(why: $0) }
+        machine.onLost = { [weak self] in self?.fail($0) }
     }
 
     var isRunning: Bool { phase != .idle && phase != .finished }
@@ -106,12 +122,17 @@ final class LabNewbieRunner: ObservableObject {
         phase = .looking
     }
 
-    func stop() {
+    func stop() { cut(.stopped, "You stopped it.") }
+
+    /// The run cannot go on.
+    func fail(_ reason: String) { cut(.failed, reason) }
+
+    private func cut(_ outcome: LabNewbieOutcome, _ reason: String) {
         guard isRunning, let plan else { return }
         run += 1
         runTask?.cancel()
         request?.cancel()
-        finishRest(from: task, of: plan, .stopped, "You stopped it.")
+        finishRest(from: task, of: plan, outcome, reason)
         end()
     }
 
@@ -127,6 +148,7 @@ final class LabNewbieRunner: ObservableObject {
         aim = nil
         pausedWhy = nil
         phase = .finished
+        machine.finished()
     }
 
     private func finishRest(from first: Int, of plan: LabNewbiePlan, _ outcome: LabNewbieOutcome, _ reason: String) {
@@ -147,6 +169,7 @@ final class LabNewbieRunner: ObservableObject {
     private func loop(_ id: Int, _ plan: LabNewbiePlan, _ model: LabNewbieModelClient) async {
         for (index, words) in plan.tasks.enumerated() {
             task = index
+            machine.taskStarted()
             let ending = await attempt(id, plan, LabNewbieBrief(persona: plan.persona, task: words), model)
             guard live(id), let ending else { return }
             note(LabNewbieTaskResult(task: index, outcome: ending.outcome, reason: ending.reason))

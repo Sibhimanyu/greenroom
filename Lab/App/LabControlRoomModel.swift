@@ -534,7 +534,7 @@ final class LabControlRoomModel: ObservableObject {
 
     private func streamLevel(for tile: LabTile) -> LabStreamLevel? {
         var i = LabStreamRules.Input()
-        i.windowOpen = openWindows.contains(tile.id) || tile.controlPending || tile.inControl
+        i.windowOpen = openWindows.contains(tile.id) || tile.controlPending || tile.inControl || newbieRunning.contains(tile.id)
         i.recording = tile.recorded
         i.listening = !tile.muted
         i.talking = tile.talking
@@ -608,6 +608,7 @@ final class LabControlRoomModel: ObservableObject {
         use.recording = tile.recorded
         use.gaze = tile.gaze.isActive
         use.website = web.holds(tile.id)
+        use.newbie = newbieRunning.contains(tile.id)
         host.setNeeded(use.needed)
     }
 
@@ -1803,7 +1804,9 @@ final class LabControlRoomModel: ObservableObject {
     /// the full session runs (a window that just opened), the request goes when it does.
     func setControl(_ on: Bool, on tile: LabTile) {
         if on {
-            guard !tile.inControl, !tile.controlPending, tile.isConnected, hub.offers(.control, on: tile.id) else { return }
+            // This Mac offers no control to the person; only Newbie's run, which says so first (`newbieHolding`).
+            guard !tile.inControl, !tile.controlPending, tile.isConnected,
+                  hub.offers(.control, on: tile.id) || newbieHolding.contains(tile.id) else { return }
             setPointing(false, on: tile)
             tile.controlPending = true
             tile.deniedPermission = nil; tile.awaitingAccessibility = nil
@@ -1860,6 +1863,17 @@ final class LabControlRoomModel: ObservableObject {
     let observerInput = PassthroughSubject<(id: String, takesControl: Bool), Never>()
     /// The machines whose control an AI tester's run holds now.
     var newbieHolding = Set<String>()
+    /// This Mac while a run is on it: it stays on with a full picture though its window is hidden (R54).
+    private(set) var newbieRunning = Set<String>()
+    func setNewbieRunning(_ on: Bool, on tile: LabTile) {
+        if on {
+            newbieRunning.insert(tile.id)
+            fullScreen.close(tile: tile.id)
+        } else {
+            newbieRunning.remove(tile.id)
+        }
+        applyStreams()
+    }
     /// True when a run held this machine: it is paused.
     func newbieStepIn(on tile: LabTile) -> Bool {
         guard newbieHolding.contains(tile.id) else { return false }

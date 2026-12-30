@@ -26,6 +26,7 @@ extension LabModel {
         if case .available = hub.updateDisplay(for: tile.id) { i.updateAvailable = true }
         i.waking = actions.isWaking(tile.id)
         i.ready = actions.ready.contains(tile.id)
+        if tile.id == LabThisMac.id { i.thisMac = hub.thisMac?.state }
         return LabMachineState.resolve(i)
     }
 
@@ -41,8 +42,14 @@ extension LabModel {
             return q.isEmpty || tile.label.localizedCaseInsensitiveContains(q)
                 || (arrangement.rooms[tile.id]?.localizedCaseInsensitiveContains(q) ?? false)
         }
-        let machines = shown.map { LabArrangement.Machine(id: $0.id, name: $0.label, rank: state(of: $0).rank) }
-        return arrangement.sections(machines).map { s in (s.title, s.ids.compactMap(fleet.tile)) }
+        let machines = shown.filter { $0.id != LabThisMac.id }.map { LabArrangement.Machine(id: $0.id, name: $0.label, rank: state(of: $0).rank) }
+        var sections = arrangement.sections(machines).map { s in (title: s.title, tiles: s.ids.compactMap(fleet.tile)) }
+        // This Mac is first whatever the sort and the rooms say (R54).
+        if let mac = shown.first(where: { $0.id == LabThisMac.id }) {
+            if let first = sections.first, first.title == nil { sections[0].tiles.insert(mac, at: 0) }
+            else { sections.insert((title: nil, tiles: [mac]), at: 0) }
+        }
+        return sections
     }
 }
 

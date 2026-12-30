@@ -434,7 +434,7 @@ final class LabControlRoomModel: ObservableObject {
             guard let self else { return }
             self.log(LabActionLog.step(step, at: self.nowMs(), device: id))
         }
-        syncTiles(hub.paired)
+        syncTiles(hub.machines)
     }
 
     private static var emptyFile: LabSessionFile { LabSessionFile(name: "", createdAt: Date(), devices: []) }
@@ -568,6 +568,47 @@ final class LabControlRoomModel: ObservableObject {
         }
         // A machine being recorded or controlled is not offered an update or its set-up window.
         if hub.sessionDevices != busy { hub.sessionDevices = busy }
+        updateThisMacUse()
+    }
+
+    // MARK: This Mac
+
+    /// Whether the machine has this at all (`LabDeviceHub.offers`).
+    func offers(_ feature: LabMachineFeature, on id: String) -> Bool { hub.offers(feature, on: id) }
+    var thisMacState: LabThisMacState? { hub.thisMac?.state }
+
+    /// Its card's Start was pressed: it stays on until Turn off, or until the Machines page is left.
+    @Published private(set) var thisMacPreviewing = false
+
+    /// Start on its card, and Try again.
+    func startThisMac() {
+        thisMacPreviewing = true
+        let state = hub.thisMac?.state, up = tile(LabThisMac.id)?.isConnected == true
+        updateThisMacUse()
+        if case .failed = state { hub.thisMac?.retry() }
+        // Running and not reached: only a fresh pair of programs helps.
+        else if state == .running, !up {
+            tile(LabThisMac.id)?.problem = nil
+            hub.thisMac?.restart()
+        }
+    }
+
+    func stopThisMac() {
+        guard thisMacPreviewing else { return }
+        thisMacPreviewing = false
+        applyStreams()
+    }
+
+    /// Its programs run only while something here uses it.
+    private func updateThisMacUse() {
+        guard let host = hub.thisMac, let tile = tile(LabThisMac.id) else { return }
+        var use = LabThisMac.Use()
+        use.windowOpen = openWindows.contains(tile.id)
+        use.previewing = thisMacPreviewing
+        use.recording = tile.recorded
+        use.gaze = tile.gaze.isActive
+        use.website = web.holds(tile.id)
+        host.setNeeded(use.needed)
     }
 
     private func createSessionIfNeeded(_ recording: [LabTile]) -> Bool {
@@ -578,7 +619,7 @@ final class LabControlRoomModel: ObservableObject {
         draft.deviceIDs = recording.map(\.id)
         draft.testerLabels = Dictionary(uniqueKeysWithValues: recording.map { ($0.id, $0.label) })
         draft.recordCamera = chosen.recordCamera
-        switch store.create(draft, devices: hub.paired) {
+        switch store.create(draft, devices: hub.machines) {
         case .success(let summary):
             guard let written = store.file(in: summary.folderName) else { notice = "The session could not be saved."; return false }
             file = written
@@ -620,7 +661,10 @@ final class LabControlRoomModel: ObservableObject {
     func open() {
         guard !opened, !isPreview else { return }
         opened = true
-        hub.$paired.receive(on: RunLoop.main).sink { [weak self] paired in self?.syncTiles(paired); self?.syncLinks() }.store(in: &bag)
+        hub.$paired.receive(on: RunLoop.main).sink { [weak self] paired in
+            guard let self else { return }
+            self.syncTiles(self.hub.machines(paired)); self.syncLinks()
+        }.store(in: &bag)
         // A status can change what a card says (a permission taken away) without changing any link.
         hub.$statuses.receive(on: RunLoop.main).sink { [weak self] _ in self?.syncLinks() }.store(in: &bag)
         hub.$updatePhases.map { _ in () }.merge(with: hub.$latestRelease.map { _ in () })
@@ -745,6 +789,9 @@ final class LabControlRoomModel: ObservableObject {
 
     /// Types on a machine. The device types only for a host in control, so control is taken for the moment and given back.
     func typeText(_ text: String, on tile: LabTile) async -> LabCommandResult {
+        guard hub.offers(.typeText, on: tile.id) else {
+            return .failure(LabCommand.typeText(text).name, code: "this_mac", reason: LabThisMac.why)
+        }
         if inputPaused(on: tile) {
             return .failure(LabCommand.typeText(text).name, code: "not_responding", reason: "\(tile.label) isn\u{2019}t responding.")
         }
@@ -896,13 +943,14 @@ final class LabControlRoomModel: ObservableObject {
             tile.problem = nil
             if !preview, tile.controlPending { connection(of: tile)?.send(.control(on: true)) }
             if !preview, let display = chosenDisplays[tile.id] { Task { await showChosen(display, on: tile) } }
-        case .lost(let reason):
+        case .lost(let words):
+            let reason = LabThisMac.failure(words, on: device)
             tile.problem = reason
             tile.stream = nil
             linkGone(tile)
             web.linkLost(tile.id)
             linkDown(tile, reason: reason)
-        case .problem(let text): tile.problem = text
+        case .problem(let text): tile.problem = LabThisMac.failure(text, on: device)
         case let .interrupted(name, code):
             // No problem on the tile: the last picture stays while it starts again.
             if name == "screen" { tile.problem = nil }
@@ -951,7 +999,7 @@ final class LabControlRoomModel: ObservableObject {
             }
             log(LabEventRules.simple(.controlDenied, at: nowMs(), device: tile.id, detail: missing?.wireName, reason: why))
         case .levels(let levels):
-            tile.levels = levels.isEmpty ? nil : levels
+            tile.levels = levels.isEmpty || !hub.offers(.sound, on: device) ? nil : levels
         case let .gazeCalibrated(id, dots, completed):
             guard gazeRuns[device] == id else { return }
             gazeRuns[device] = nil
@@ -1067,7 +1115,10 @@ final class LabControlRoomModel: ObservableObject {
     private func isAnswering(_ tile: LabTile) -> Bool { tile.isConnected && tile.silentSeconds == nil }
 
     /// Record all: every connected machine.
-    var recordAllBlockReason: String? { recordBlockReason(tiles.map(\.id)) }
+    var recordAllBlockReason: String? { recordBlockReason(recordAllIDs) }
+
+    /// What Record all records: This Mac only when it is picked itself (R54).
+    var recordAllIDs: [String] { LabThisMac.forAll(tiles.map(\.id)) }
 
     var recordedTiles: [LabTile] { tiles.filter(\.recorded) }
 
@@ -1534,9 +1585,10 @@ final class LabControlRoomModel: ObservableObject {
     /// Hold to talk to several (Talk to all, or the selection).
     func beginTalk(to ids: [String]) {
         guard talkTarget == nil else { return }
-        let picked = ids.compactMap(tile).filter(isAnswering)
+        let talkable = ids.compactMap(tile).filter { hub.offers(.talk, on: $0.id) }
+        let picked = talkable.filter(isAnswering)
         guard !picked.isEmpty else {
-            if let silent = ids.compactMap(tile).first(where: { $0.silentSeconds != nil }) { notice = "\(silent.label) isn\u{2019}t responding." }
+            if let silent = talkable.first(where: { $0.silentSeconds != nil }) { notice = "\(silent.label) isn\u{2019}t responding." }
             return
         }
         let target = picked.count == 1 ? picked[0].id : LabEventRules.allTarget
@@ -1639,6 +1691,7 @@ final class LabControlRoomModel: ObservableObject {
 
     /// Flashes the device's name on its own screen. The call is `LabDeviceHub.identify`.
     func identify(_ tile: LabTile) {
+        guard hub.offers(.identify, on: tile.id) else { return }
         logMachine(.machineIdentify, on: tile.id)
         if !hub.identify(id: tile.id, testerLabel: tile.label) { notice = "Identify is not available yet. Check that \(tile.label)\u{2019}s laptop is the one you mean by its name: \(tile.device.name)." }
     }
@@ -1694,7 +1747,7 @@ final class LabControlRoomModel: ObservableObject {
 
     /// The Control button, a card's Control or the menu bar's, once the machine's window is up.
     func takeControl(of tile: LabTile, fullScreen: Bool) {
-        guard tile.isConnected else { return }
+        guard tile.isConnected, hub.offers(.control, on: tile.id) else { return }
         observerInput.send((tile.id, true))
         if tile.inControl { if fullScreen { tile.wantsFullScreen = false } ; return }
         tile.wantsFullScreen = fullScreen
@@ -1722,7 +1775,9 @@ final class LabControlRoomModel: ObservableObject {
     }
 
     /// What the machine's Bluetooth switch shows, nil when there is none to show.
-    func bluetooth(of tile: LabTile) -> Bool? { LabBluetoothRules.state(hub.capabilities(for: tile.id), tile.levels) }
+    func bluetooth(of tile: LabTile) -> Bool? {
+        hub.offers(.bluetooth, on: tile.id) ? LabBluetoothRules.state(hub.capabilities(for: tile.id), tile.levels) : nil
+    }
 
     /// The switch shows the wish at once; the device's next report has the last word.
     func setBluetooth(_ on: Bool, on tile: LabTile) {
@@ -1735,7 +1790,8 @@ final class LabControlRoomModel: ObservableObject {
     // MARK: Listening and control
 
     func setMuted(_ muted: Bool, on tile: LabTile) {
-        guard tile.muted != muted else { return }
+        // This Mac is never played here (R54).
+        guard tile.muted != muted, muted || hub.offers(.listen, on: tile.id) else { return }
         tile.muted = muted
         LabLog.log("listen \(muted ? "off" : "on"): \(tile.label) [\(tile.id)] output=\(LabLog.outputDeviceName())")
         router.monitor.setMuted(muted, device: tile.id)
@@ -1747,7 +1803,7 @@ final class LabControlRoomModel: ObservableObject {
     /// the full session runs (a window that just opened), the request goes when it does.
     func setControl(_ on: Bool, on tile: LabTile) {
         if on {
-            guard !tile.inControl, !tile.controlPending, tile.isConnected else { return }
+            guard !tile.inControl, !tile.controlPending, tile.isConnected, hub.offers(.control, on: tile.id) else { return }
             setPointing(false, on: tile)
             tile.controlPending = true
             tile.deniedPermission = nil; tile.awaitingAccessibility = nil
@@ -1867,10 +1923,11 @@ final class LabControlRoomModel: ObservableObject {
     }
 
     /// The machine can show a laser pointer (agent 0.1.5, capability `pointer`).
-    func canPoint(_ tile: LabTile) -> Bool { hub.capabilities(for: tile.id).has(.pointer) }
+    func canPoint(_ tile: LabTile) -> Bool { hub.offers(.pointer, on: tile.id) && hub.capabilities(for: tile.id).has(.pointer) }
 
     func setDrawing(_ on: Bool, on tile: LabTile) {
         guard on else { closeDrawing(on: tile); return }
+        guard hub.offers(.draw, on: tile.id) else { return }
         setPointing(false, on: tile)
         tile.drawing = true
         tile.annotation.tool = .arrow

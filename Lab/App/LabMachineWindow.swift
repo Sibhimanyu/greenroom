@@ -64,10 +64,12 @@ private struct LabMachineContent: View {
     }
 
     private var away: String? { tile.isConnected ? nil : "\(tile.label) is not connected." }
+    /// This Mac has no Control, Talk, Listen, Pointer, Draw, Sound, Display, Power or Skydive: they are not drawn (R54).
+    private var isThisMac: Bool { tile.id == LabThisMac.id }
     private var facts: LabMachineFacts {
         LabMachineInfoRules.facts(tile.facts, info: hub.info(for: tile.id), holder: hub.holder(for: tile.id))
     }
-    private var displays: [LabDisplayInfo] { LabMachineInfoRules.displays(hub.info(for: tile.id)?.displays) }
+    private var displays: [LabDisplayInfo] { hub.offers(.display, on: tile.id) ? LabMachineInfoRules.displays(hub.info(for: tile.id)?.displays) : [] }
     private var display: Binding<UInt32?> {
         Binding(get: { fleet.chosenDisplays[tile.id] ?? hub.info(for: tile.id)?.capturedDisplay },
                 set: { if let id = $0 { controls.send(.selectDisplay(id: id)) } })
@@ -173,8 +175,8 @@ private struct LabMachineContent: View {
 
     private func registerTalkKey() {
         guard let window else { return }
-        let id = tile.id
-        LabTalkKey.shared.register(window) { [id] }
+        let id = tile.id, ids = hub.offers(.talk, on: id) ? [id] : []
+        LabTalkKey.shared.register(window) { ids }
         LabMarkKeys.shared.register(window, fleet: fleet, captured: { [weak tile] in
             MainActor.assumeIsolated { tile?.captured == true }
         }) { .machine(id) }
@@ -204,7 +206,8 @@ private struct LabMachineContent: View {
     // MARK: Keys that are not menu keys (never while the tester has the keyboard: the capture view takes them first)
 
     private func handle(_ press: KeyPress) -> KeyPress.Result {
-        guard press.modifiers.subtracting([.capsLock, .numericPad, .function]).isEmpty else { return .ignored }
+        // Its keys are talk, listen, draw and pointer: none of them is here.
+        guard !isThisMac, press.modifiers.subtracting([.capsLock, .numericPad, .function]).isEmpty else { return .ignored }
         let down = press.phase == .down
         let key = LabShortcuts.machineKey(press.key == .space ? " " : press.characters)
         if key == .talk {
@@ -248,25 +251,38 @@ private struct LabMachineContent: View {
             }
             .help("\(tile.label)\n\(subtitle)")
         } center: {
-            modeSwitcher
+            if hub.offers(.control, on: tile.id) {
+                modeSwitcher
+            } else {
+                // The one line saying what is not here, where View | Control would be.
+                Text(LabThisMac.why).font(.lab(.caption)).foregroundStyle(LabColor.muted)
+                    .multilineTextAlignment(.center).lineLimit(2).help(LabThisMac.why)
+            }
         } trailing: {
             record
             HStack(spacing: 0) {
-                talk
-                Button { fleet.setMuted(!tile.muted, on: tile) } label: { LabToolLabel("Listen", "headphones", on: !tile.muted) }
-                    .unavailable(because: named("Listen", away))
-                    .help(named("Listen", away) ?? (tile.muted ? "Listen to \(tile.label) (M)" : "Stop listening. It is still recorded. (M)"))
-                    .accessibilityAddTraits(tile.muted ? [] : .isSelected)
-                LabPointerButton(fleet: fleet, tile: tile)
-                let drawWhy = named("Draw", tile.hasScreen ? nil : "There is no picture to draw on yet.")
-                Button { fleet.setDrawing(!tile.drawing, on: tile) } label: { LabToolLabel("Draw", "pencil.tip", on: tile.drawing) }
-                    .unavailable(because: drawWhy).help(drawWhy ?? drawHelp)
-                    .accessibilityAddTraits(tile.drawing ? .isSelected : [])
+                if hub.offers(.talk, on: tile.id) { talk }
+                if hub.offers(.listen, on: tile.id) {
+                    Button { fleet.setMuted(!tile.muted, on: tile) } label: { LabToolLabel("Listen", "headphones", on: !tile.muted) }
+                        .unavailable(because: named("Listen", away))
+                        .help(named("Listen", away) ?? (tile.muted ? "Listen to \(tile.label) (M)" : "Stop listening. It is still recorded. (M)"))
+                        .accessibilityAddTraits(tile.muted ? [] : .isSelected)
+                }
+                if hub.offers(.pointer, on: tile.id) { LabPointerButton(fleet: fleet, tile: tile) }
+                if hub.offers(.draw, on: tile.id) {
+                    let drawWhy = named("Draw", tile.hasScreen ? nil : "There is no picture to draw on yet.")
+                    Button { fleet.setDrawing(!tile.drawing, on: tile) } label: { LabToolLabel("Draw", "pencil.tip", on: tile.drawing) }
+                        .unavailable(because: drawWhy).help(drawWhy ?? drawHelp)
+                        .accessibilityAddTraits(tile.drawing ? .isSelected : [])
+                }
                 gazeButton
             }
             .labToolGroup()
             HStack(spacing: 0) {
-                if narrow {
+                if isThisMac {
+                    // Website tests and opening an app or a page.
+                    commands
+                } else if narrow {
                     machineMenu
                 } else {
                     commands
@@ -427,7 +443,7 @@ private struct LabMachineContent: View {
             Button {} label: { LabToolLabel("Apps", "square.grid.2x2") }.unavailable(because: words).help(words)
         } else {
             LabMenuButton(name: "Apps", rows: appRows) { LabToolLabel("Apps", "square.grid.2x2") }
-                .help("Apps: open a page or an app, quit and hide")
+                .help(isThisMac ? "Apps: open a page or an app" : "Apps: open a page or an app, quit and hide")
         }
     }
 
@@ -506,7 +522,9 @@ struct LabMachineScreen: View {
         LabOverlayRules.showsControls(awake: overlay.awake, hovering: overControls, menuOpen: menus.open != nil,
                                       captured: tile.captured, voiceOver: voiceOver)
     }
-    private var windowHintEligible: Bool { tile.isConnected && tile.hasScreen && !tile.inControl && !tile.controlPending }
+    private var isThisMac: Bool { tile.id == LabThisMac.id }
+    @AppStorage("labThisMacRecordingNoteShown") private var recordingNoteShown = false
+    private var windowHintEligible: Bool { !isThisMac && tile.isConnected && tile.hasScreen && !tile.inControl && !tile.controlPending }
     /// What is said over the picture now; something new brings the controls back for a moment.
     private var saying: [String] {
         noticed.notices.map(\.text) + [controls.toast?.text, fleet.notice, tile.deniedPermission?.name, tile.controlHint].compactMap { $0 }
@@ -572,7 +590,7 @@ struct LabMachineScreen: View {
         LabMachineNoticeRules.resolve(.init(machine: tile.label, secureInputActive: signals.secureInputActive,
                                             localInputDuringControl: signals.localInputDuringControl,
                                             screenLocked: facts.locked, controlledByOtherHost: facts.controlledBy,
-                                            linkLost: tile.wasConnected && !tile.isConnected,
+                                            linkLost: !isThisMac && tile.wasConnected && !tile.isConnected,
                                             inputUnavailable: fleet.inputUnavailable(tile), recording: tile.recorded,
                                             inputHeatmap: tile.heatMode == .clicks || tile.heatMode == .pointer,
                                             mac: LabPlatformCopy.isMacLike(controls.hub.family(for: tile.id))))
@@ -645,7 +663,9 @@ struct LabMachineScreen: View {
 
     /// Link lost, a permission gone or a calibration running. Locked and someone else in control are notices.
     @ViewBuilder private var overlays: some View {
-        if let s = tile.silentSeconds {
+        if isThisMac && !tile.isConnected, let host = fleet.thisMacState {
+            thisMacCover(host)
+        } else if let s = tile.silentSeconds {
             cover("wifi.exclamationmark", LabLivenessRules.label(seconds: s, linked: tile.isConnected),
                   "The picture is the last one received." + (tile.recorded ? " The recording marks the gap." : "")) { EmptyView() }
         } else if case .asleep = model.state(of: tile) {
@@ -672,6 +692,27 @@ struct LabMachineScreen: View {
         }
     }
 
+    /// This Mac is not up: where its start is, and the way on.
+    @ViewBuilder private func thisMacCover(_ host: LabThisMacState) -> some View {
+        switch host {
+        case .notIncluded: cover("shippingbox", LabThisMac.notIncluded, nil) { EmptyView() }
+        case .off:
+            cover("laptopcomputer", LabThisMac.tryTitle, LabThisMac.askLine) {
+                Button("Start") { fleet.startThisMac() }.buttonStyle(.labPill(.white, .small)).padding(.top, 8)
+            }
+        case .failed(let why):
+            cover("exclamationmark.triangle", why, nil) {
+                Button("Try again") { fleet.startThisMac() }.buttonStyle(.labPill(.white, .small)).padding(.top, 8)
+            }
+        case .running where tile.problem != nil:
+            cover("exclamationmark.triangle", tile.problem ?? LabThisMac.noAnswer, nil) {
+                Button("Try again") { fleet.startThisMac() }.buttonStyle(.labPill(.white, .small)).padding(.top, 8)
+            }
+        case .starting, .running:
+            cover("laptopcomputer", "Starting This Mac\u{2026}", LabThisMac.askLine) { EmptyView() }
+        }
+    }
+
     private func cover<C: View>(_ symbol: String, _ title: String, _ detail: String?, @ViewBuilder _ extra: () -> C) -> some View {
         ZStack {
             LabColor.night.opacity(tile.hasScreen ? 0.7 : 0)
@@ -693,6 +734,10 @@ struct LabMachineScreen: View {
     // MARK: Hints
 
     @ViewBuilder private var hint: some View {
+        if isThisMac && tile.recorded && !recordingNoteShown {
+            floatingText(LabThisMac.recordingNote).allowsHitTesting(false)
+                .task { try? await Task.sleep(nanoseconds: 8_000_000_000); if !Task.isCancelled { recordingNoteShown = true } }
+        }
         if tile.inControl, let words = tile.controlHint { floatingText(words).allowsHitTesting(false) }
         if tile.captured && !hintShown {
             floatingText(LabCaptureRules.hint(machine: tile.label)).allowsHitTesting(false)
@@ -731,7 +776,7 @@ struct LabMachineScreen: View {
                 LabHeatControl(mode: $tile.heatMode) { heatExtraRows() }
             }
             // While it runs, its card is the way in.
-            if !skydive.isRunning && !skydive.isShown {
+            if !skydive.isRunning && !skydive.isShown && fleet.offers(.skydive, on: tile.id) {
                 LabBarDivider()
                 Button(action: openSkydive) { LabBarLabel(area.width < 700 ? "Skydive\u{2026}" : "Skydive\u{2026} (Experimental)", symbol: "sparkles") }
                     .buttonStyle(.plain)

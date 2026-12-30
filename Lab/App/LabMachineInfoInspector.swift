@@ -26,7 +26,8 @@ struct LabInspector: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 if !tile.isConnected { quiet("\(tile.label) is not connected. This is what it last said.") }
-                if needsUpdate { updateCard }
+                if needsUpdate && model.hub.offers(.update, on: tile.id) { updateCard }
+                if !model.hub.offers(.control, on: tile.id) { quiet(LabThisMac.why) }
                 section("System") {
                     HStack(spacing: 4) {
                         LabOSGlyph(family: device.family).foregroundStyle(LabColor.muted)
@@ -45,7 +46,7 @@ struct LabInspector: View {
                     Fact(status?.network == nil ? "Wi-Fi" : "Wi-Fi signal", tile.silentSeconds != nil ? nil : LabMachineInfoRules.wifiLine(info?.wifi) ?? facts.wifi?.capitalized),
                     Fact("Round trip", tile.roundTripMs.map { "\($0) ms" }, mono: true),
                 ])
-                if let report = status?.network {
+                if let report = status?.network, model.hub.offers(.wifi, on: tile.id) {
                     section("Wi-Fi") {
                         LabWifiSection(machine: tile.label, report: report, blocked: model.hub.networkBlockReason(for: tile.id),
                                        send: { model.hub.requestNetwork($0, on: tile.id) }, pick: { pick = LabSwitchPick(ssid: $0) })
@@ -54,12 +55,15 @@ struct LabInspector: View {
                 if !displays.isEmpty {
                     section("Displays") { ForEach(displays) { quiet($0.menuTitle) } }
                 }
-                section("Agent") {
-                    if let version = model.hub.paired.first(where: { $0.id == tile.id })?.agentVersion { row("Version", version, mono: true) }
-                    if !needsUpdate { LabUpdateRow(display: model.hub.updateDisplay(for: tile.id), deviceName: tile.label) { fleet.update(tile) } }
+                // This Mac's agent is the one inside Lab: no version to keep up.
+                if model.hub.offers(.update, on: tile.id) {
+                    section("Agent") {
+                        if let version = model.hub.paired.first(where: { $0.id == tile.id })?.agentVersion { row("Version", version, mono: true) }
+                        if !needsUpdate { LabUpdateRow(display: model.hub.updateDisplay(for: tile.id), deviceName: tile.label) { fleet.update(tile) } }
+                    }
                 }
                 section("Permissions") { permissions(status?.permissions) }
-                if tile.isConnected && !needsUpdate { section("Apps running") { appList } }
+                if tile.isConnected && !needsUpdate && model.hub.offers(.quitApps, on: tile.id) { section("Apps running") { appList } }
                 section("Notes") {
                     if tile.recorded { LabNoteField(fleet: fleet, device: tile.id, prompt: "Add a note about \(tile.label)\u{2026}") }
                     let notes = fleet.notes(about: tile)

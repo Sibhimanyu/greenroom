@@ -17,7 +17,7 @@ struct LabCommands: Commands {
             Button("Add Machine\u{2026}") { model.showingAddMachine = true }.keyboardShortcut(LabShortcuts.addMachine.keyboard)
         }
         CommandMenu("Recording") {
-            Button("Record All") { model.record(fleet.tiles.map(\.id)) }
+            Button("Record All") { model.record(fleet.recordAllIDs) }
                 .keyboardShortcut(LabShortcuts.recordAll.keyboard).disabled(fleet.recordAllBlockReason != nil)
             Button(fleet.state == .paused ? "Resume" : "Pause") { fleet.pauseOrResume() }
                 .keyboardShortcut(LabShortcuts.pause.keyboard).disabled(!fleet.state.isRunning)

@@ -49,7 +49,7 @@ struct LabMachinesView: View {
         .overlay { quickLookLayer }
         .sheet(item: $pairing) { device in LabPairSheet(hub: hub, device: device) { pairing = nil } }
         .sheet(item: $renaming) { tile in
-            LabRenameSheet(current: tile.label, others: hub.paired.filter { $0.id != tile.id }.map(\.name)) { name in
+            LabRenameSheet(current: tile.label, others: hub.machines.filter { $0.id != tile.id }.map(\.name)) { name in
                 hub.rename(id: tile.id, to: name)
             } done: { renaming = nil }
         }
@@ -114,6 +114,15 @@ struct LabMachinesView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
                 if let device = offered { pairBanner(device) }
+                addFirst
+            }
+            .frame(maxWidth: 520, alignment: .leading)
+            .padding(32).frame(maxWidth: .infinity)
+        }
+    }
+
+    private var addFirst: some View {
+            VStack(alignment: .leading, spacing: 24) {
                 HStack(alignment: .top, spacing: 16) {
                     Image(systemName: "laptopcomputer")
                         .labIcon(24, .light).foregroundStyle(LabColor.act)
@@ -132,10 +141,10 @@ struct LabMachinesView: View {
                 Rectangle().fill(LabColor.line).frame(height: 1)
                 LabSetupGuide(showsTitle: false)
             }
-            .frame(maxWidth: 520, alignment: .leading)
-            .padding(32).frame(maxWidth: .infinity)
-        }
     }
+
+    /// The machines that are not this one.
+    private var laptops: [LabTile] { fleet.tiles.filter { $0.id != LabThisMac.id } }
 
     // MARK: Header
 
@@ -143,7 +152,8 @@ struct LabMachinesView: View {
         HStack(spacing: 10) {
             Text("Machines").labHeading(.page).accessibilityAddTraits(.isHeader)
             let recording = fleet.recordedTiles.count
-            Text("\(fleet.tiles.count) paired" + (recording > 0 ? ", \(recording) recording" : ""))
+            Text(([laptops.isEmpty ? nil : "\(laptops.count) paired", recording > 0 ? "\(recording) recording" : nil] as [String?])
+                .compactMap { $0 }.joined(separator: ", "))
                 .foregroundStyle(LabColor.muted).lineLimit(1).padding(.leading, 2).padding(.top, 6)
             Spacer()
             headerMenu("Group: \(model.arrangement.groupByRoom ? "Room" : "None")", name: "Group") {
@@ -190,7 +200,7 @@ struct LabMachinesView: View {
 
     /// Every paired machine is off the network.
     private var allAway: Bool {
-        awaySettled && !fleet.tiles.isEmpty && fleet.tiles.allSatisfy {
+        awaySettled && !laptops.isEmpty && laptops.allSatisfy {
             switch model.state(of: $0) {
             case .offline, .asleep, .waking: return true
             default: return false
@@ -200,7 +210,7 @@ struct LabMachinesView: View {
 
     /// The commands for what is paired here: the Mac one unless every machine is a PC, and the Windows one when there is a PC.
     private var awaySystems: [LabInstallSystem] {
-        let windows = fleet.tiles.map { model.hub.family(for: $0.id) == .windows }
+        let windows = laptops.map { model.hub.family(for: $0.id) == .windows }
         return LabInstallSystem.allCases.filter { $0 == .windows ? windows.contains(true) : windows.contains(false) }
     }
 
@@ -275,6 +285,10 @@ struct LabMachinesView: View {
                     }
                 }
                 if shown.isEmpty { Text("No machine matches \u{201C}\(model.search)\u{201D}.").foregroundStyle(LabColor.muted) }
+                // Only This Mac so far: how to add a laptop stays on the page.
+                if laptops.isEmpty, model.search.isEmpty {
+                    addFirst.frame(maxWidth: 520, alignment: .leading).frame(maxWidth: .infinity).padding(.top, 12)
+                }
             }
             .padding(.horizontal, LabSpace.page).padding(.vertical, 16)
             // Room for what floats over the grid, so the last row can scroll clear of it.
@@ -295,7 +309,8 @@ struct LabMachinesView: View {
         .onChange(of: cursor) { _, id in if let id { scroller.scrollTo(id) } }
         } }
         .focusable().focused($gridFocused).focusEffectDisabled()
-        .onCommand(#selector(NSResponder.selectAll(_:))) { model.selection = Set(shown) }
+        // This Mac is picked by name, not by "all".
+        .onCommand(#selector(NSResponder.selectAll(_:))) { model.selection = Set(LabThisMac.forAll(shown)) }
         .onExitCommand {
             if quickLook != nil { quickLook = nil; return }
             model.selection = []; drag?.cancelled = true
@@ -502,6 +517,27 @@ struct LabMachineCard: View {
             if showsBackdrop(state) { LabColor.black.allowsHitTesting(false) }
             else { LabColor.quietDeep.allowsHitTesting(false) }
             switch state {
+            case .notStarted:
+                calm("laptopcomputer") {
+                    calmLine(LabThisMac.tryTitle)
+                    Button { fleet.startThisMac() } label: { LabCardButtonLabel(title: "Start", prominent: true) }
+                        .buttonStyle(.plain)
+                    calmNote(LabThisMac.askLine)
+                }
+            case .turningOn:
+                calm(nil) {
+                    ProgressView().controlSize(.small).allowsHitTesting(false)
+                    calmLine("Starting This Mac\u{2026}")
+                    Button { fleet.stopThisMac() } label: { LabCardButtonLabel(title: "Stop") }.buttonStyle(.plain)
+                }
+            case .notIncluded:
+                calm("shippingbox") { calmLine(LabThisMac.notIncluded) }
+            case .problem(let why) where tile.id == LabThisMac.id && !tile.isConnected:
+                calm("exclamationmark.triangle", tint: LabColor.amber) {
+                    calmLine(why)
+                    Button { fleet.startThisMac() } label: { LabCardButtonLabel(title: "Try again", prominent: true) }
+                        .buttonStyle(.plain)
+                }
             case .offline:
                 calm("wifi.slash") { calmLine("Not on this network") }
             case .asleep:
@@ -584,6 +620,9 @@ struct LabMachineCard: View {
             let target = actions.target(id)
             var facts = LabMachineMenuFacts(name: tile.label, target: target, update: hub.updateDisplay(for: id),
                                             setupTitle: LabDeviceRules.showSetupTitle(name: tile.label))
+            if id == LabThisMac.id, let state = hub.thisMac?.state {
+                facts.thisMac = LabThisMacMenuState(state: state, previewing: fleet.thisMacPreviewing)
+            }
             facts.away = tile.isConnected ? nil : hub.blockReason(.lock, on: id) ?? "\(tile.label) is not connected."
             facts.recorded = tile.recorded
             facts.recordWhy = fleet.recordBlockReason([id])
@@ -645,6 +684,8 @@ struct LabMachineCard: View {
                 case .remove: remove(tile)
                 case .prepare: actions.openPrepare([id])
                 case .finishTest: actions.finishTest(id)
+                case .startThisMac: fleet.startThisMac()
+                case .stopThisMac: fleet.stopThisMac()
                 }
             }
         }
@@ -652,7 +693,8 @@ struct LabMachineCard: View {
 
     private func showsPicture(_ state: LabMachineState) -> Bool {
         switch state {
-        case .offline, .asleep, .waking, .heldByOther, .locked, .settingUp, .notResponding, .reconnecting: return false
+        case .offline, .asleep, .waking, .heldByOther, .locked, .settingUp, .notResponding, .reconnecting,
+             .notStarted, .turningOn, .notIncluded: return false
         default: return tile.silentSeconds == nil
         }
     }
@@ -661,7 +703,8 @@ struct LabMachineCard: View {
 
     private func showsBackdrop(_ state: LabMachineState) -> Bool {
         switch state {
-        case .offline, .asleep, .waking, .heldByOther, .locked, .settingUp: return false
+        case .offline, .asleep, .waking, .heldByOther, .locked, .settingUp, .notStarted, .turningOn, .notIncluded: return false
+        case .problem where tile.id == LabThisMac.id && !tile.isConnected: return false
         default: return hasPicture
         }
     }
@@ -710,7 +753,7 @@ struct LabMachineCard: View {
 
     private func calmNote(_ text: String) -> some View {
         Text(text).font(.lab(.caption)).foregroundStyle(LabColor.muted)
-            .multilineTextAlignment(.center).lineLimit(2).allowsHitTesting(false)
+            .multilineTextAlignment(.center).lineLimit(3).allowsHitTesting(false)
     }
 
     /// What is on for this machine, as a small mark by its name.
@@ -734,17 +777,25 @@ struct LabMachineCard: View {
         let away = tile.isConnected ? nil : "\(tile.label) is not connected."
         return HStack(spacing: 2) {
             quick("Open", "macwindow", reason: nil) { openWindow.machine(tile.id, model: model) }
-            quick("Control", "cursorarrow", reason: away) { openWindow.machine(tile.id, control: true, model: model) }
-            LabTalkButton(fleet: fleet, ids: [tile.id], reason: away) { talking in
-                quickLabel(talking ? "Talking" : "Talk", talking ? "mic.fill" : "mic").padding(.horizontal, 4)
+            if hub.offers(.control, on: tile.id) {
+                quick("Control", "cursorarrow", reason: away) { openWindow.machine(tile.id, control: true, model: model) }
             }
-            // Filled while this Mac plays the tester.
-            quick(tile.muted ? "Listen" : "Listening", tile.muted ? "speaker.wave.2" : "speaker.wave.2.fill", reason: away) {
-                fleet.setMuted(!tile.muted, on: tile)
+            if hub.offers(.talk, on: tile.id) {
+                LabTalkButton(fleet: fleet, ids: [tile.id], reason: away) { talking in
+                    quickLabel(talking ? "Talking" : "Talk", talking ? "mic.fill" : "mic").padding(.horizontal, 4)
+                }
             }
-            .foregroundStyle(tile.muted ? LabColor.ink : LabColor.liveText)
-            .background { if !tile.muted { Capsule().fill(LabColor.liveSoft) } }
+            if hub.offers(.listen, on: tile.id) {
+                // Filled while this Mac plays the tester.
+                quick(tile.muted ? "Listen" : "Listening", tile.muted ? "speaker.wave.2" : "speaker.wave.2.fill", reason: away) {
+                    fleet.setMuted(!tile.muted, on: tile)
+                }
+                .foregroundStyle(tile.muted ? LabColor.ink : LabColor.liveText)
+                .background { if !tile.muted { Capsule().fill(LabColor.liveSoft) } }
+            }
         }
+        // One button alone does not stretch across the card.
+        .frame(maxWidth: hub.offers(.control, on: tile.id) ? .infinity : 96)
         .padding(4)
         .labFloating(corner: 26)
     }
@@ -809,7 +860,13 @@ struct LabMachineCard: View {
             // The facts start under the name, not under the dot.
             VStack(alignment: .leading, spacing: 4) {
             modelRow(device, room: self.model.arrangement.rooms[tile.id], update: update)
-            Text(line.isEmpty ? " " : line.capitalizedFirst).font(.lab(.small)).monospacedDigit().foregroundStyle(LabColor.muted).lineLimit(1).help(line)
+            if tile.id == LabThisMac.id {
+                // The one line saying why there is no Control or Talk here.
+                Text(LabThisMac.why).font(.lab(.caption)).foregroundStyle(LabColor.muted).lineLimit(3)
+                    .fixedSize(horizontal: false, vertical: true).help(LabThisMac.why)
+            } else {
+                Text(line.isEmpty ? " " : line.capitalizedFirst).font(.lab(.small)).monospacedDigit().foregroundStyle(LabColor.muted).lineLimit(1).help(line)
+            }
             if case .updating = hub.updateDisplay(for: tile.id) {
                 LabUpdateRow(display: hub.updateDisplay(for: tile.id), deviceName: tile.label, compact: true)
             } else if case .failed = hub.updateDisplay(for: tile.id) {
@@ -941,6 +998,9 @@ struct LabSelectionBar: View {
         let ids = tiles.map(\.id)
         let connected = tiles.filter(\.isConnected)
         let none = connected.isEmpty ? "None of the selected machines is connected." : nil
+        // An action none of the selected machines has is not there.
+        let offered = { (feature: LabMachineFeature) in ids.contains { model.hub.offers(feature, on: $0) } }
+        let talkNone = connected.contains { model.hub.offers(.talk, on: $0.id) } ? nil : "None of the selected machines is connected."
         HStack(spacing: 4) {
             HStack(spacing: 8) {
                 Button { model.selection = [] } label: {
@@ -952,17 +1012,23 @@ struct LabSelectionBar: View {
             .padding(.leading, 10)
             Rectangle().fill(LabColor.line).frame(width: 1, height: 28).padding(.horizontal, 8)
             item("Record", "record.circle", reason: fleet.recordBlockReason(ids)) { model.record(ids) }
-            LabTalkButton(fleet: fleet, ids: ids, reason: none) { talking in
-                label(talking ? "Talking" : "Talk", talking ? "mic.fill" : "mic")
+            if offered(.talk) {
+                LabTalkButton(fleet: fleet, ids: ids, reason: talkNone) { talking in
+                    label(talking ? "Talking" : "Talk", talking ? "mic.fill" : "mic")
+                }
             }
             item("Gaze", "eye", help: "Calibrate gaze (Experimental) on each selected machine",
                  reason: connected.contains { fleet.gazeBlockReason(for: $0) == nil } ? nil : none ?? "The selected machines are calibrating now.") {
                 fleet.calibrateGaze(on: ids)
             }
-            item("Volume", "speaker.wave.2", reason: connected.contains { $0.levels?.volume != nil } ? nil : LabLevelRules.noVolume) { showing = .volume }
-                .labCardPopover(isPresented: Binding(get: { showing == .volume }, set: { if !$0 { showing = nil } }), name: "Volume", above: true) { slider(.volume) }
-            item("Brightness", "sun.max", reason: connected.contains { $0.levels?.brightness != nil } ? nil : LabLevelRules.noBrightness) { showing = .brightness }
-                .labCardPopover(isPresented: Binding(get: { showing == .brightness }, set: { if !$0 { showing = nil } }), name: "Brightness", above: true) { slider(.brightness) }
+            if offered(.sound) {
+                item("Volume", "speaker.wave.2", reason: connected.contains { $0.levels?.volume != nil } ? nil : LabLevelRules.noVolume) { showing = .volume }
+                    .labCardPopover(isPresented: Binding(get: { showing == .volume }, set: { if !$0 { showing = nil } }), name: "Volume", above: true) { slider(.volume) }
+            }
+            if offered(.display) {
+                item("Brightness", "sun.max", reason: connected.contains { $0.levels?.brightness != nil } ? nil : LabLevelRules.noBrightness) { showing = .brightness }
+                    .labCardPopover(isPresented: Binding(get: { showing == .brightness }, set: { if !$0 { showing = nil } }), name: "Brightness", above: true) { slider(.brightness) }
+            }
             if !switchable.isEmpty {
                 item("Bluetooth", "dot.radiowaves.left.and.right", reason: nil) { showing = .bluetooth }
                     .labCardPopover(isPresented: Binding(get: { showing == .bluetooth }, set: { if !$0 { showing = nil } }), name: "Bluetooth", above: true) {
@@ -974,10 +1040,14 @@ struct LabSelectionBar: View {
                                      line: ids.count == 1 ? fleet.web.line(ids[0]) : nil) { actions.sheet = .website(ids, close: $0) }
             }) { label("Website", "globe") }
                 .buttonStyle(LabBarButtonStyle()).fixedSize()
-            item("Prepare", "checklist", help: "Prepare for test", reason: actions.blockReason(.prepare(LabPreset()), on: ids)) { actions.openPrepare(ids) }
-            item("Lock", "lock", reason: actions.blockReason(.lock, on: ids)) { actions.send(.lock, on: ids) }
-            item("Restart", "arrow.clockwise", reason: actions.blockReason(.restart, on: ids)) {
-                actions.send(.restart, on: ids)
+            if offered(.prepare) {
+                item("Prepare", "checklist", help: "Prepare for test", reason: actions.blockReason(.prepare(LabPreset()), on: ids)) { actions.openPrepare(ids) }
+            }
+            if offered(.power) {
+                item("Lock", "lock", reason: actions.blockReason(.lock, on: ids)) { actions.send(.lock, on: ids) }
+                item("Restart", "arrow.clockwise", reason: actions.blockReason(.restart, on: ids)) {
+                    actions.send(.restart, on: ids)
+                }
             }
         }
         .padding(8)
@@ -1005,7 +1075,8 @@ struct LabSelectionBar: View {
     private var switchable: [LabTile] { tiles.filter { $0.isConnected && fleet.bluetooth(of: $0) != nil } }
 
     private func slider(_ level: Level) -> some View {
-        LabManySlider(title: level == .volume ? "Volume of \(tiles.count) machines" : "Brightness of \(tiles.count) machines",
+        let count = tiles.filter { model.hub.offers(level == .volume ? .sound : .display, on: $0.id) }.count
+        return LabManySlider(title: level == .volume ? "Volume of \(count) machines" : "Brightness of \(count) machines",
                       start: (level == .volume ? tiles.compactMap { $0.levels?.volume } : tiles.compactMap { $0.levels?.brightness }).first ?? 0.5) { v, commit in
             for t in tiles {
                 if level == .volume { fleet.setVolume(v, muted: false, on: t, commit: commit) }

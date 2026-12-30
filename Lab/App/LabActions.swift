@@ -82,7 +82,8 @@ final class LabActions: ObservableObject {
 
     /// Why none of these machines can take `command` now, nil when at least one can.
     func blockReason(_ command: LabCommand, on ids: [String]) -> String? {
-        let reasons = ids.map { hub.blockReason(command, on: $0) }
+        let taking = ids.filter { hub.takes(command, on: $0) }
+        let reasons = (taking.isEmpty ? ids : taking).map { hub.blockReason(command, on: $0) }
         return reasons.contains(where: { $0 == nil }) ? nil : reasons.compactMap { $0 }.first
     }
 
@@ -97,6 +98,8 @@ final class LabActions: ObservableObject {
 
     /// A menu item or a bar button. Restart, Shut down, Log out and Force quit ask first (`LabConfirmRules`).
     func send(_ command: LabCommand, on ids: [String]) {
+        let ids = ids.filter { hub.takes(command, on: $0) }
+        guard !ids.isEmpty else { return }
         var app: String?
         if case .quitApp(let b) = command { app = appName(b, ids) }
         if case .forceQuitApp(let b) = command { app = appName(b, ids) }
@@ -125,6 +128,8 @@ final class LabActions: ObservableObject {
 
     /// Runs one command on each machine and says how it went in one toast.
     func perform(_ command: LabCommand, on ids: [String], done: String) {
+        let ids = ids.filter { hub.takes(command, on: $0) }
+        guard !ids.isEmpty else { return }
         Task {
             var offers: [LabToast.Ask] = []
             let outcomes = await each(ids) { id in
@@ -215,6 +220,8 @@ final class LabActions: ObservableObject {
 
     /// The sheet opens with no old progress on it.
     func openPrepare(_ ids: [String]) {
+        let ids = ids.filter { hub.offers(.prepare, on: $0) }
+        guard !ids.isEmpty else { return }
         for id in ids where !isPreparing(id) { runs[id] = nil }
         sheet = .prepare(ids)
     }

@@ -60,8 +60,8 @@ final class LabFullScreenController {
         guard why == nil, let screen = wanted ?? NSApp.keyWindow?.screen ?? NSScreen.main else { return }
         tileID = tile.id
         let window = LabFullScreenWindow(contentRect: screen.frame, styleMask: .borderless, backing: .buffered, defer: false)
-        let talkID = tile.id
-        LabTalkKey.shared.register(window) { [talkID] }
+        let talkID = tile.id, talkIDs = model.offers(.talk, on: tile.id) ? [tile.id] : []
+        LabTalkKey.shared.register(window) { talkIDs }
         LabMarkKeys.shared.register(window, fleet: model, captured: { [weak tile] in
             MainActor.assumeIsolated { tile?.captured == true }
         }) { .machine(talkID) }
@@ -400,7 +400,7 @@ final class LabFullScreenView: NSView {
         case .pointer: if down, !event.isARepeat, tile.pointing || model.canPoint(tile) { model.setPointing(!tile.pointing, on: tile) }
         case .draw: if down, !event.isARepeat { model.setDrawing(true, on: tile) }
         case .talk:
-            if down, !event.isARepeat, tile.isConnected {
+            if down, !event.isARepeat, tile.isConnected, model.offers(.talk, on: tile.id) {
                 spaceTalking = true
                 model.talkDown([tile.id], source: .key)
                 if !model.isTalking(toAnyOf: [tile.id]) { spaceTalking = false; if let why = model.notice { sayBriefly(why) } }
@@ -521,12 +521,16 @@ struct LabFullScreenBar: View {
                                      : "Point at its screen; a click says look here. Nothing is clicked there. (P)")
                 .accessibilityAddTraits(tile.pointing ? .isSelected : [])
             }
-            let drawKeys = (tile.inControl ? LabShortcuts.drawInControl : LabShortcuts.fullScreenDraw).keys
-            Button { model.setDrawing(!tile.drawing, on: tile) } label: { LabBarLabel("Draw", symbol: "pencil.tip", keys: drawKeys, on: tile.drawing) }
-                .help(tile.drawing ? "Stop drawing and clear the marks (\(drawKeys))"
-                      : tile.inControl ? "Draw on its screen. Control pauses while you draw. (\(drawKeys))" : "Draw on its screen (\(drawKeys))")
-                .accessibilityAddTraits(tile.drawing ? .isSelected : [])
-            if tile.inControl {
+            if model.offers(.draw, on: tile.id) {
+                let drawKeys = (tile.inControl ? LabShortcuts.drawInControl : LabShortcuts.fullScreenDraw).keys
+                Button { model.setDrawing(!tile.drawing, on: tile) } label: { LabBarLabel("Draw", symbol: "pencil.tip", keys: drawKeys, on: tile.drawing) }
+                    .help(tile.drawing ? "Stop drawing and clear the marks (\(drawKeys))"
+                          : tile.inControl ? "Draw on its screen. Control pauses while you draw. (\(drawKeys))" : "Draw on its screen (\(drawKeys))")
+                    .accessibilityAddTraits(tile.drawing ? .isSelected : [])
+            }
+            if !model.offers(.control, on: tile.id) {
+                EmptyView()
+            } else if tile.inControl {
                 Button { model.setControl(false, on: tile) } label: { LabBarLabel("End control", symbol: "xmark.circle", main: true) }
                     .help("Give up its keyboard and mouse. Full screen stays.")
             } else if tile.controlPending {
@@ -536,9 +540,11 @@ struct LabFullScreenBar: View {
                 Button { model.setControl(true, on: tile) } label: { LabBarLabel("Take control", symbol: "keyboard") }
                     .unavailable(because: why).help(why ?? "Use its keyboard and mouse")
             }
-            LabBarDivider()
-            talk
-            listen
+            if model.offers(.talk, on: tile.id) {
+                LabBarDivider()
+                talk
+                listen
+            }
             LabBarDivider()
             Button(action: exit) { LabBarLabel("Exit", symbol: "arrow.down.right.and.arrow.up.left", keys: "\u{2303}\u{2318}F") }
                 .help(tile.inControl ? "Leave full screen (\u{2303}\u{2318}F, or hold Esc). Control stays on." : "Leave full screen (\u{2303}\u{2318}F, or hold Esc)")

@@ -312,6 +312,12 @@ targets:
       - path: App/Style            # the views below are drawn with Lab's own kit
       - path: App/LabBarParts.swift
       - path: App/LabMenuItems.swift
+      # Skydive (R53): the pure parts, what the screens hold, and the screens
+      - path: App/LabSkydiveTypes.swift
+      - path: App/LabSkydiveRules.swift
+      - path: App/LabSkydiveViewState.swift
+      - path: App/LabSkydiveSheet.swift
+      - path: App/LabSkydiveCard.swift
       - path: App/LabHeatOverlay.swift
       - path: App/LabHeatmapRender.swift
       - path: App/LabControlViews.swift

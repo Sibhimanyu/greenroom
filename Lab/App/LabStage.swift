@@ -11,6 +11,8 @@ struct LabStage: View {
     @ObservedObject var fleet: LabControlRoomModel
     @ObservedObject var tile: LabTile
     let size: CGSize
+    /// Where the AI tester is about to click (`LabSkydiveViewState.mark`).
+    var aim: LabSkydiveAim? = nil
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var dragOffset: CGSize = .zero
 
@@ -29,6 +31,7 @@ struct LabStage: View {
                 LabPenLayer(tile: tile, annotation: tile.annotation, reference: reference, done: { fleet.closeDrawing(on: tile) }).frame(width: size.width, height: size.height)
                 if tile.inControl { LabControlCapture(tile: tile, model: fleet).frame(width: size.width, height: size.height) }
                 if tile.pointing { LabPointerCapture(tile: tile, model: fleet).frame(width: size.width, height: size.height) }
+                if let aim { LabSkydiveAimLayer(aim: aim, size: size) }
                 if tile.drawing { drawBar(width: size.width) }
             }
         }

@@ -66,6 +66,8 @@ final class LabNewbie: ObservableObject {
     @Published private(set) var engine: LabNewbieEngine?
     /// The set-up sheet's words, kept between openings.
     var draft = LabNewbieDraft()
+    /// Opens a machine's window (set by the main window): where This Mac's results are shown when a run ends.
+    var showMachine: ((String) -> Void)?
 
     var isReady: Bool { engine != nil }
 

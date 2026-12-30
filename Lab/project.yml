@@ -370,6 +370,10 @@ targets:
       - path: App/LabNewbieKey.swift
       - path: App/LabNewbieRunner.swift
       - path: App/LabNewbieLab.swift
+      - path: App/LabNewbieSafety.swift
+      - path: App/LabNewbieDesktop.swift
+      - path: App/LabNewbieFloat.swift
+      - path: App/LabNewbieThisMac.swift
       - path: App/LabSpeechAnalyzer.swift
       - path: App/LabNoteTagRules.swift
       - path: App/LabTagRules.swift

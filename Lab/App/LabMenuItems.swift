@@ -262,6 +262,8 @@ enum LabMachineMenu {
         top.append(LabMenuRow(f.gazeReady ? "Recalibrate Gaze (Experimental)" : "Calibrate Gaze (Experimental)", id: "gaze",
                               unavailable: f.gazeWhy, help: "Follow nine dots, about 15 seconds") { choose(.calibrateGaze) })
         if f.gazeActive { top.append(LabMenuRow("Turn Gaze Off") { choose(.gazeOff) }) }
+        top.append(LabMenuRow("Newbie: AI tester\u{2026} (Experimental)", id: "newbie", unavailable: f.newbieWhy,
+                              help: "An AI tester tries a task in one app on this Mac") { choose(.newbie) })
         var controls = LabMenuItems.website(openWhy: f.websiteWhy, closable: f.websiteClosable, line: f.websiteLine) {
             choose(.website(closing: $0))
         }

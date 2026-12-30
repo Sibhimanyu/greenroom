@@ -25,6 +25,8 @@ struct LabNewbieDraft: Equatable {
     var model = LabNewbieModel.haiku
     var maxSteps = 40
     var maxMinutes = 10
+    /// The app picked for This Mac; none until the person picks one.
+    var app: LabNewbieApp?
 
     var persona: String {
         if let preset, Self.personas.indices.contains(preset) { return Self.personas[preset] }
@@ -33,7 +35,7 @@ struct LabNewbieDraft: Equatable {
 
     var plan: LabNewbiePlan {
         LabNewbiePlan(persona: persona, tasks: tasks.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) },
-                       model: model, maxSteps: maxSteps, maxMinutes: maxMinutes)
+                       model: model, maxSteps: maxSteps, maxMinutes: maxMinutes, app: app)
     }
 }
 
@@ -47,10 +49,15 @@ enum LabNewbieRules {
     }
 
     /// Why Start cannot run, nil when it can. `ready`: an engine is connected. `machine`: `openBlockReason`.
+    /// `apps`: on This Mac the apps open now, of which one has to be picked; nil on every other machine.
     static func startBlockReason(_ draft: LabNewbieDraft, ready: Bool, machine: String?, keySaved: Bool, newKey: String,
-                                 ollama: [String]) -> String? {
+                                 ollama: [String], apps: [LabNewbieApp]? = nil) -> String? {
         if !ready { return "Newbie is not ready in this version of Lab." }
         if let machine { return machine }
+        if let apps {
+            guard let app = draft.app else { return "Pick the app it may use." }
+            if !apps.contains(app) { return "\(app.name) is not open now. Pick an app." }
+        }
         if draft.persona.isEmpty { return "Say who the tester is." }
         let plan = draft.plan
         if plan.tasks.isEmpty { return "Add a task." }
@@ -84,6 +91,9 @@ enum LabNewbieRules {
 enum LabNewbieWords {
     static let notAPerson = "This was an AI, not a person. Do not count it as a tester."
     static let warning = "It really clicks and types on this machine. Use a test account and test data."
+    static let thisMacWarning = "It uses your real mouse and keyboard, and the accounts signed in on this Mac. "
+        + "Use a test account and test data. Moving the mouse or clicking pauses it."
+    static let onlyThisApp = "It can only click and type in this app."
     static let about = "An AI tries your tasks like a new tester. It only sees the screen, who it is and the task."
 
     static func modelName(_ model: LabNewbieModel) -> String {

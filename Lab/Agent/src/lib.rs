@@ -27,6 +27,7 @@ pub mod protocol;
 #[cfg_attr(windows, path = "win/service.rs")]
 pub mod service;
 pub mod tcc;
+pub mod this_mac;
 pub mod transport;
 pub mod trust;
 pub mod update;

@@ -132,6 +132,9 @@ protocol PermissionSetup: AnyObject {
 }
 
 protocol HelperPlatform: AnyObject {
+    /// The helper bundled in Greenroom Lab (`--this-mac`, spec R54), and the Lab process to leave out.
+    var thisMac: Bool { get }
+    var leftOutPID: Int32? { get }
     var setup: PermissionSetup { get }
     /// The captured display in global points, and in pixels.
     var displayFrame: CGRect { get }

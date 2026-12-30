@@ -54,6 +54,12 @@ final class SyntheticSetup: PermissionSetup {
 }
 
 final class SyntheticPlatform: HelperPlatform {
+    var thisMac: Bool
+    var leftOutPID: Int32?
+    init(thisMac: ThisMacLaunch? = nil) {
+        self.thisMac = thisMac != nil
+        leftOutPID = thisMac?.leaveOutPID
+    }
     let setup: PermissionSetup = SyntheticSetup()
     let synthetic = SyntheticMachine()
     var machine: MachineControls { synthetic }

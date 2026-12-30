@@ -3,6 +3,7 @@
 //
 //  The whole display through ScreenCaptureKit, BGRA, complete frames only, with every window of the helper left out of
 //  the picture (the overlay, and a permission card that comes up during a test) so marks never feed back into the stream.
+//  On This Mac Greenroom Lab is left out too, and nothing is captured until it can be.
 //
 //  Origin: a trimmed copy of `StageScreenSource` (App/Stage/StageScreenSource.swift), the `.display` target, which
 //  cannot be compiled in: it logs through `CoordinatorController` and leans on Stage's share-window rules. What is
@@ -32,7 +33,12 @@ final class HelperScreenCapture: NSObject, PictureSource, SCStreamOutput, SCStre
 
     private let displayID: UInt32?
 
-    init(displayID: UInt32? = nil, excludingWindow: @escaping () -> UInt32?) { self.displayID = displayID; self.excludingWindow = excludingWindow }
+    /// Greenroom Lab on This Mac.
+    private let leftOut: Int32?
+
+    init(displayID: UInt32? = nil, leftOut: Int32? = nil, excludingWindow: @escaping () -> UInt32?) {
+        self.displayID = displayID; self.leftOut = leftOut; self.excludingWindow = excludingWindow
+    }
 
     func start(maxDimension: Int?, fps: Int, onFrame: @escaping (CVPixelBuffer, Double) -> Void, onState: @escaping (HelperCaptureStatus, String?) -> Void) {
         lock.lock(); wanted = true; self.onFrame = onFrame; self.onState = onState; lock.unlock()
@@ -47,24 +53,13 @@ final class HelperScreenCapture: NSObject, PictureSource, SCStreamOutput, SCStre
         guard let display = content.displays.first(where: { $0.displayID == (displayID ?? CGMainDisplayID()) }) ?? content.displays.first else {
             onState?(.unavailable, "No screen was found to capture."); return
         }
-        // The overlay panel was shown just before this; ScreenCaptureKit can need a moment to list it.
-        var excluded: [SCWindow] = []
-        var shareable = content
-        for attempt in 0..<8 {
-            if let id = excludingWindow(), id != 0 {
-                excluded = shareable.windows.filter { $0.windowID == CGWindowID(id) }
-                if !excluded.isEmpty { break }
-            } else { break }
-            try? await Task.sleep(nanoseconds: 120_000_000)
-            if attempt < 7, let again = try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true) { shareable = again }
+        let filter: SCContentFilter
+        if let leftOut {
+            guard let apps = await HelperLeaveOut.applications(leftOut: leftOut, andOwn: true) else { waitForLab(); return }
+            filter = SCContentFilter(display: display, excludingApplications: apps, exceptingWindows: [])
+        } else {
+            filter = await ownWindowsLeftOut(display: display, content: content)
         }
-        // Leave out the whole helper, not only the overlay: a permission card that comes up during a test is a window of
-        // its own and must not be in the recording either. Falls back to the overlay's window if macOS does not list us.
-        let all = try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
-        let ourselves = all?.applications.filter { $0.processID == getpid() } ?? []
-        let filter = ourselves.isEmpty
-            ? SCContentFilter(display: display, excludingWindows: excluded)
-            : SCContentFilter(display: display, excludingApplications: ourselves, exceptingWindows: [])
         let configuration = SCStreamConfiguration()
         let scale = max(1, CGFloat(filter.pointPixelScale))
         let size = VideoSizeRules.fit(width: Int(filter.contentRect.width * scale), height: Int(filter.contentRect.height * scale), maxDimension: maxDimension)
@@ -88,6 +83,34 @@ final class HelperScreenCapture: NSObject, PictureSource, SCStreamOutput, SCStre
         lock.unlock()
         if stillWanted { onState?(.running, "Display \(display.displayID), \(size.width)\u{00D7}\(size.height)") }
         else { try? await stream.stopCapture() }
+    }
+
+    /// Said as a failure, so the controller tries again with a new source until Lab is listed.
+    private func waitForLab() {
+        lock.lock(); let was = wanted; lock.unlock()
+        guard was else { return }
+        if let onInterrupt { onInterrupt(.failed, ThisMacRules.pictureWaiting) } else { onState?(.unavailable, ThisMacRules.pictureWaiting) }
+    }
+
+    private func ownWindowsLeftOut(display: SCDisplay, content: SCShareableContent) async -> SCContentFilter {
+        // The overlay panel was shown just before this; ScreenCaptureKit can need a moment to list it.
+        var excluded: [SCWindow] = []
+        var shareable = content
+        for attempt in 0..<8 {
+            if let id = excludingWindow(), id != 0 {
+                excluded = shareable.windows.filter { $0.windowID == CGWindowID(id) }
+                if !excluded.isEmpty { break }
+            } else { break }
+            try? await Task.sleep(nanoseconds: 120_000_000)
+            if attempt < 7, let again = try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true) { shareable = again }
+        }
+        // Leave out the whole helper, not only the overlay: a permission card that comes up during a test is a window of
+        // its own and must not be in the recording either. Falls back to the overlay's window if macOS does not list us.
+        let all = try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
+        let ourselves = all?.applications.filter { $0.processID == getpid() } ?? []
+        return ourselves.isEmpty
+            ? SCContentFilter(display: display, excludingWindows: excluded)
+            : SCContentFilter(display: display, excludingApplications: ourselves, exceptingWindows: [])
     }
 
     func stop() {

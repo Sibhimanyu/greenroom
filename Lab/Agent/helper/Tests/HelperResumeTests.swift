@@ -51,6 +51,8 @@ final class HelperResumeControllerTests: XCTestCase {
 
     final class Platform: HelperPlatform {
         let inner = SyntheticPlatform()
+        var thisMac = false
+        var leftOutPID: Int32?
         let fakeSetup = SyntheticSetup()
         private let lock = NSLock()
         private var made: [String: [FakeSource]] = [:]

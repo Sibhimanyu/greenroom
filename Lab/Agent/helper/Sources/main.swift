@@ -7,6 +7,9 @@
 //
 //    GreenroomLabHelper --socket /var/run/greenroomlab/helper.sock
 //    GreenroomLabHelper --socket PATH --selftest      synthetic devices, no GUI, prints SELFTEST lines, exits when the socket closes
+//    GreenroomLabHelper --socket PATH --this-mac --leave-out-pid PID
+//                                             bundled in Greenroom Lab, for the control-room Mac itself (spec R54):
+//                                             ends when the socket closes, never touches the LaunchAgent job
 //    GreenroomLabHelper --version
 //    GreenroomLabHelper --render-cards DIR            draws every tester-screen card to PNGs in DIR, off-screen (no window, no socket)
 //
@@ -21,6 +24,8 @@ struct HelperOptions {
     var probe = false
     var showSetup = false
     var socketGiven = false
+    var thisMac = false
+    var leaveOutPID: Int32?
 
     static func parse(_ args: [String]) -> HelperOptions {
         var o = HelperOptions()
@@ -31,6 +36,8 @@ struct HelperOptions {
             case "--permission-probe": o.probe = true
             case "--show-setup": o.showSetup = true
             case "--selftest": o.selftest = true
+            case "--this-mac": o.thisMac = true
+            case "--leave-out-pid": o.leaveOutPID = it.next().flatMap { Int32($0) }
             case "--version": o.version = true
             case "--render-cards": o.renderCards = it.next()
             default: break
@@ -49,13 +56,19 @@ final class HelperRunner {
 
     init(options: HelperOptions, platform: HelperPlatform) { self.options = options; self.platform = platform }
 
+    /// How long a this-Mac helper tries to reach its agent before it gives up.
+    private static let thisMacConnectSeconds = 20
+
     func start() {
         Thread.detachNewThread { [self] in
+            var failed = 0
             while true {
                 let link = HelperLink()
                 do { try link.connect(path: options.socket) }
                 catch {
                     if options.selftest { FileHandle.standardError.write(Data("selftest: cannot connect to \(options.socket)\n".utf8)); exit(2) }
+                    failed += 1
+                    if platform.thisMac, failed >= Self.thisMacConnectSeconds { exit(1) }
                     Thread.sleep(forTimeInterval: 1)
                     continue
                 }
@@ -70,20 +83,26 @@ final class HelperRunner {
                 link.startReading()
                 closed.wait()
                 if options.selftest { SelftestReport.emit(["event": "link.closed"]); exit(0) }
+                if platform.thisMac { exit(0) }     // its agent is gone, or a newer helper took over: never come back
                 Thread.sleep(forTimeInterval: 1)
             }
         }
     }
 }
 
-let options = HelperOptions.parse(CommandLine.arguments)
+var options = HelperOptions.parse(CommandLine.arguments)
 if options.version { print("GreenroomLabHelper 0.1.12 ipc \(HelperIPC.version)"); exit(0) }
 signal(SIGPIPE, SIG_IGN)
 
 // Child of a running helper: what a new process is allowed to do (HelperProbe.fresh).
 if options.probe { print(HelperJSON.encode(HelperProbe.current())); exit(0) }
+// The bundled copy is a this-Mac helper however it is started: macOS's "Quit & Reopen" gives it no arguments.
+let thisMacBundle = ThisMacRules.isThisMacBundle(Bundle.main.bundleIdentifier)
+let isThisMac = options.thisMac || thisMacBundle
+
 // `grlab setup` without sudo: ask the helper already running in this login session.
 if options.showSetup {
+    if isThisMac { exit(1) }     // never the installed helper's job
     if !HelperLaunchJob.launchctl(["kickstart", HelperLaunchJob.target]) { FileHandle.standardError.write(Data("The helper's login job is not loaded.\n".utf8)); exit(1) }
     Thread.sleep(forTimeInterval: 1)
     DistributedNotificationCenter.default().postNotificationName(HelperSetupCoordinator.showNotification, object: nil, userInfo: nil, deliverImmediately: true)
@@ -103,18 +122,32 @@ if let dir = options.renderCards {
     }
 }
 
+var thisMacLaunch: ThisMacLaunch?
+if isThisMac {
+    let key = "thisMac.launch"
+    thisMacLaunch = ThisMacRules.launch(socket: options.socketGiven ? options.socket : nil, leaveOutPID: options.leaveOutPID,
+                                        stored: options.selftest ? nil : UserDefaults.standard.dictionary(forKey: key) as? [String: String],
+                                        alive: { kill($0, 0) == 0 })
+    guard let launch = thisMacLaunch else {
+        FileHandle.standardError.write(Data("--this-mac needs --socket and --leave-out-pid\n".utf8))
+        exit(options.socketGiven || options.leaveOutPID != nil ? 64 : 0)
+    }
+    if !options.selftest { UserDefaults.standard.set(launch.stored, forKey: key) }
+    options.socket = launch.socket
+}
+
 if options.selftest {
-    HelperRunner(options: options, platform: SyntheticPlatform()).start()
+    HelperRunner(options: options, platform: SyntheticPlatform(thisMac: thisMacLaunch)).start()
     RunLoop.main.run()
 } else {
     // Opened by hand or by macOS's "Quit & Reopen" while the LaunchAgent is installed: that job is the one that runs.
-    if !options.socketGiven, !HelperLaunchJob.startedByLaunchd, HelperLaunchJob.isLoaded {
+    if !isThisMac, !options.socketGiven, !HelperLaunchJob.startedByLaunchd, HelperLaunchJob.isLoaded {
         HelperLaunchJob.launchctl(["kickstart", HelperLaunchJob.target])
         exit(0)
     }
     let app = NSApplication.shared
     app.setActivationPolicy(.accessory)
-    let platform = RealPlatform()
+    let platform = RealPlatform(thisMac: thisMacLaunch)
     platform.webBrowser.sweep()     // a test Chrome and profile an earlier run left behind
     let runner = HelperRunner(options: options, platform: platform)
     runner.start()

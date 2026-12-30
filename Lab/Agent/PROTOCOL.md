@@ -984,3 +984,51 @@ the old `grlab.exe` (`update-apply`) stops the service, swaps them, starts it an
 6. Map agent stamps with the min-RTT offset; write them on the take clock.
 7. Treat a refusal on the first read as "not paired"; show `unpaired`, `busy`, `silent` in plain words.
 8. Log host-side events (`mark.*`, `talk.*`, `control.*`, `device.connected/lost`) on the take clock itself.
+
+## 13. This Mac (`grlab run --this-mac`, macOS; spec R54)
+
+The control-room Mac as a machine. The agent and helper are the ones above, started by Greenroom Lab, with nothing installed.
+
+```
+grlab --state-dir DIR run --this-mac --port 0 --name "This Mac" --trust-host FILE
+GreenroomLabHelper --socket DIR/helper.sock --this-mac --leave-out-pid <Lab's pid>
+```
+
+* Loopback (127.0.0.1) only; no Bonjour, updater, power commands or network keeper. `DIR` is made 0700.
+  `--this-mac` needs `--state-dir` and `--trust-host`; `--trust-host` without it is an error.
+* `FILE` is `{"fingerprint","id","name"}` (public values; fingerprint 64 lowercase hex). That host and no other is
+  trusted, and the trust file in `DIR` is neither read nor written.
+* The only line on stdout, once it is up (logs go to stderr, which the starter must drain):
+  `{"event":"ready","port":N,"device_id":"…","fingerprint":"…","helper_socket":"…"}`
+* The agent ends when its stdin does. The helper ends when its socket closes, and after 20 s without reaching it.
+
+**What is asked of it** is an allow list (`src/this_mac.rs`); everything else, known or not, is refused with code `this_mac`:
+
+| Allowed | |
+|---|---|
+| streams | `control`, `screen`, `camera`, `mic`, `sound` (`session.started.streams` never has `talk`) |
+| messages | `clock.*`, `session.start/stop`, `setup.show`, `mark.*`, `pointer.*`, `gaze.calibrate`, `web.open/close`, `control.*`, `command` |
+| commands | `apps.list`, `apps.open`, `apps.open_url`, `permissions.ask` |
+| capabilities | those commands, `preview`, `system_audio`, `pointer`, `capture.autoresume`, `web`, `activity`, and `this_mac` |
+
+How a refusal looks: a `command` gets `command.result` `{"ok":false,"code":"this_mac"}`; any other message gets
+`error{code:"this_mac","fatal":false}` (`agent.update` too); a `talk` connection gets the same with `fatal:true`;
+`pair.request` and `pair.spake` get `pair.failed{"reason":"this_mac","tries_left":0}`.
+
+The agent also drops the helper's `device.levels` and `device.rename`, answers `permission.reset` with
+`permission.reset_done{ok:false}` (the helper then clears its own entry), and hangs up on a helper that a newer one
+replaces.
+
+**The helper** (`--this-mac`, or any copy whose bundle id ends in `.thismac`):
+
+* Never looks at or starts the LaunchAgent job, and never reconnects.
+* Its bundle id is the installed one plus `.thismac` (`Lab/scripts/build-this-mac.sh`), so its permissions are its own.
+  It must be started through LaunchServices (`NSWorkspace.openApplication`, a new instance) for macOS to count them
+  as its own. It restarts itself the same way after a grant that needs a new process (a new pid), and keeps its
+  socket and Lab's pid in its own defaults, for macOS's "Quit & Reopen", which passes no arguments.
+* Picture and sound leave out the application of `--leave-out-pid`, windows opened later included. Until
+  ScreenCaptureKit lists it, nothing is captured: `device.lost` `code:"failed"`, `resuming:true`, then retried.
+* Clicks, scrolls and pointer positions on that app's windows (the window under the pointer decides) and keys while it
+  is in front are not reported, nor counted as the tester being there; it is never an `activity.event` app. Esc still
+  skips a calibration.
+* Reads no volume, brightness or Bluetooth.

@@ -10,7 +10,8 @@
 //
 //  Screen Recording and Input Monitoring are only picked up by a new process. A short-lived child of the helper
 //  (`--permission-probe`, same app, so same privacy identity) reads the current answer; when it says yes and this
-//  process still says no, the helper restarts itself (its LaunchAgent, or a plain relaunch).
+//  process still says no, the helper restarts itself (its LaunchAgent, or a plain relaunch; the helper bundled in
+//  Greenroom Lab asks LaunchServices for a new instance, so macOS counts the permissions as its own, not Lab's).
 //
 //  The other thing it can show is the card: one permission, when a test needs it and it is missing
 //  (`PermissionAsker`, PROTOCOL.md 6.19). That one may come up during a session, in a panel that never takes focus.
@@ -114,7 +115,11 @@ final class HelperSetupCoordinator: NSObject, PermissionSetup, PermissionSystem,
     private lazy var asker = PermissionAsker(system: self)
     private static let cardShownKey = "permission.cardShownAt", promptedKey = "permission.prompted."
 
-    override init() {
+    /// The bundled this-Mac helper's arguments, to start itself again with; nil for every other helper.
+    private let thisMacArguments: [String]?
+
+    init(thisMacArguments: [String]? = nil) {
+        self.thisMacArguments = thisMacArguments
         super.init()
         reported = HelperProbe.current()
         snapshot.permissions = reported
@@ -337,7 +342,10 @@ final class HelperSetupCoordinator: NSObject, PermissionSetup, PermissionSystem,
 
     /// Called once from main. The window opens when the agent says whether this Mac is paired, or after a few seconds.
     func start() {
-        DistributedNotificationCenter.default().addObserver(forName: Self.showNotification, object: nil, queue: .main) { [weak self] _ in self?.request() }
+        // `grlab setup` speaks to an installed helper only.
+        if thisMacArguments == nil {
+            DistributedNotificationCenter.default().addObserver(forName: Self.showNotification, object: nil, queue: .main) { [weak self] _ in self?.request() }
+        }
         DispatchQueue.main.asyncAfter(deadline: .now() + 3) { self.decideStart() }
         schedule()
     }
@@ -687,6 +695,18 @@ final class HelperSetupCoordinator: NSObject, PermissionSetup, PermissionSystem,
         guard !sessionActive || !awaiting.isEmpty else { return }
         if window != nil { remember() }
         UserDefaults.standard.synchronize()
+        if let thisMacArguments {
+            let configuration = NSWorkspace.OpenConfiguration()
+            configuration.createsNewApplicationInstance = true
+            configuration.activates = false
+            configuration.addsToRecentItems = false
+            configuration.arguments = thisMacArguments
+            // Stay up if it could not be started: a helper that cannot see a new grant is better than none.
+            NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: configuration) { _, error in
+                if error == nil { exit(0) }
+            }
+            return
+        }
         if HelperLaunchJob.startedByLaunchd, HelperLaunchJob.launchctl(["kickstart", "-k", HelperLaunchJob.target]) { return }
         if let exe = Bundle.main.executableURL, !HelperLaunchJob.startedByLaunchd {
             let p = Process()

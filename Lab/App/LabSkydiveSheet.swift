@@ -214,17 +214,21 @@ struct LabSkydiveSetupSheet: View {
         VStack(alignment: .leading, spacing: 6) {
             heading("Which model plays it?")
             modelRow(.haiku)
+            if draft.model == .haiku && !keySaved {
+                VStack(alignment: .leading, spacing: 6) {
+                    SecureField("Anthropic key", text: $key, prompt: Text("Paste your Anthropic key"))
+                        .textFieldStyle(.lab)
+                        .accessibilityLabel("Anthropic key")
+                    Text("Kept in this Mac\u{2019}s Keychain. It is never written to a log.")
+                        .font(.lab(.caption)).foregroundStyle(LabColor.muted)
+                }
+                .padding(.leading, 26)
+                .padding(.bottom, 6)
+            }
             ForEach(ollama, id: \.self) { modelRow(.ollama($0)) }
             if ollama.isEmpty {
                 Text("No model on this Mac can play yet. Ollama models that see pictures show here.")
                     .font(.lab(.caption)).foregroundStyle(LabColor.muted).fixedSize(horizontal: false, vertical: true)
-            }
-            if draft.model == .haiku && !keySaved {
-                SecureField("Anthropic key", text: $key, prompt: Text("Paste your Anthropic key"))
-                    .textFieldStyle(.lab)
-                    .accessibilityLabel("Anthropic key")
-                Text("Kept in this Mac\u{2019}s Keychain. It is never written to a log.")
-                    .font(.lab(.caption)).foregroundStyle(LabColor.muted)
             }
         }
     }

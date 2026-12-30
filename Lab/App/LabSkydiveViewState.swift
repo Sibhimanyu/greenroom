@@ -89,6 +89,9 @@ final class LabSkydive: ObservableObject {
 
     func clear(on machineID: String) { states[machineID] = nil }
 
+    /// Stops a run there, if one is going.
+    func stopRun(on machineID: String) { if state(on: machineID).isRunning { engine?.stop(machineID) } }
+
     func actions(on id: String, again: @escaping () -> Void = {}) -> LabSkydiveActions {
         LabSkydiveActions(pause: { [weak self] in self?.engine?.pause(id) },
                           resume: { [weak self] in self?.engine?.resume(id) },

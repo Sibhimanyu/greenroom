@@ -360,6 +360,59 @@ struct LabSkydiveRail: View {
     }
 }
 
+/// In full screen, where there is no card: the thought in two lines, Pause and Stop. A run can always be seen and
+/// stopped there.
+struct LabSkydiveStrip: View {
+    let state: LabSkydiveViewState
+    let actions: LabSkydiveActions
+    static let width: CGFloat = 340
+
+    var body: some View {
+        let tasks = state.plan?.tasks.count ?? 0
+        let task = LabSkydiveRules.currentTask(steps: state.steps, results: state.results, count: tasks)
+        let step = LabSkydiveRules.currentStep(state.steps, task: task)
+        let paused: Bool = { if case .paused = state.phase { return true }; return false }()
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 7) {
+                Image(systemName: LabSkydiveWords.symbol(state.phase)).labIcon(12, .semibold)
+                    .foregroundStyle(paused ? LabColor.amber : LabColor.liveText).accessibilityHidden(true)
+                Text(state.isRunning ? "AI tester \u{00B7} \(LabSkydiveWords.phase(state.phase, action: step?.action))" : "Skydive finished")
+                    .font(.lab(.small, .semibold))
+                Spacer(minLength: 4)
+                ExperimentalTag()
+            }
+            .accessibilityElement(children: .combine)
+            Text(words(step)).font(.lab(.body)).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+            if state.isRunning {
+                HStack(spacing: 8) {
+                    if paused {
+                        Button(action: actions.resume) { LabIconLabel(title: "Resume", symbol: "play.fill", iconSize: 11) }
+                            .buttonStyle(.labPill(.main, .small))
+                    } else {
+                        Button(action: actions.pause) { LabIconLabel(title: "Pause", symbol: "pause.fill", iconSize: 11) }
+                            .buttonStyle(.labPill(.quiet, .small))
+                    }
+                    Button(action: actions.stop) { LabIconLabel(title: "Stop", symbol: "stop.fill", iconSize: 11) }
+                        .buttonStyle(.labPill(.stop, .small))
+                        .accessibilityLabel("Stop Skydive")
+                }
+            }
+        }
+        .padding(14)
+        .frame(width: Self.width, alignment: .leading)
+        // Not `labFloating`: its shadow would fall under every button in here too.
+        .background(RoundedRectangle(cornerRadius: LabRadius.card, style: .continuous).fill(LabColor.surface)
+            .shadow(color: LabColor.shadow.opacity(0.6), radius: 14, y: 7))
+        .labArrowCursor()
+    }
+
+    private func words(_ step: LabSkydiveStep?) -> String {
+        if !state.isRunning { return "It was an AI, not a person. Leave full screen to see the results." }
+        if case .paused(let why) = state.phase, !why.isEmpty { return why }
+        return step?.thought.isEmpty == false ? step!.thought : "Looking at the screen for the first time."
+    }
+}
+
 /// The ring on the live picture where it is about to click, drawn in Lab only. `size` is the picture's, the same
 /// letterboxed rect the pointer and the pens use.
 struct LabSkydiveAimLayer: View {
@@ -386,8 +439,8 @@ struct LabSkydiveAimLayer: View {
             Text(aim.label)
                 .font(.lab(.caption, .semibold)).foregroundStyle(LabColor.onAct).fixedSize()
                 .padding(.horizontal, 10).padding(.vertical, 5)
-                .background(LabColor.night, in: Capsule())
-                .overlay(Capsule().strokeBorder(LabColor.onAct.opacity(0.7), lineWidth: 1))
+                .background(LabColor.night, in: Capsule(style: .circular))   // continuous grows ears on a short capsule
+                .overlay(Capsule(style: .circular).strokeBorder(LabColor.onAct.opacity(0.7), lineWidth: 1))
                 .onGeometryChange(for: CGSize.self, of: \.size) { label = $0 }
                 .position(LabSkydiveLayout.labelCentre(point: point, label: label, in: size))
         }

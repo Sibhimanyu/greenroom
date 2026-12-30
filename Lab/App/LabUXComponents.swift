@@ -99,8 +99,8 @@ struct ExperimentalTag: View {
             .font(.lab(.tiny, .semibold))
             .foregroundStyle(LabColor.ink2)
             .padding(.horizontal, 7).padding(.vertical, 2)
-            .background(Capsule().fill(LabColor.surface))
-            .overlay(Capsule().strokeBorder(LabColor.controlLine, lineWidth: 1))
+            .background(Capsule(style: .circular).fill(LabColor.surface))   // continuous grows ears on a short capsule
+            .overlay(Capsule(style: .circular).strokeBorder(LabColor.controlLine, lineWidth: 1))
             .accessibilityLabel("Experimental")
     }
 }

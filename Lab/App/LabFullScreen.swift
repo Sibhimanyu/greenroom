@@ -147,6 +147,11 @@ final class LabFullScreenView: NSView {
     private let notice = NSHostingView(rootView: LabFullScreenNotice(text: LabEscapeHold.hint))
     /// The height of the notch's strip on this screen, 0 without one.
     private let safeTop: CGFloat
+    /// Skydive: the ring over their picture and the strip with Pause and Stop.
+    private let aim = LabPassThroughHost(rootView: AnyView(EmptyView()))
+    private let strip = NSHostingView(rootView: AnyView(EmptyView()))
+    private var skydive = LabSkydiveViewState()
+    private var stripCorner = LabSkydiveLayout.Corner.topRight
     private static let hintShownKey = "labFullScreenHintShown"
     private weak var tile: LabTile?
     private var aspectWatch: AnyCancellable?
@@ -187,7 +192,15 @@ final class LabFullScreenView: NSView {
         addSubview(drawBar)
         addSubview(paused)
         addSubview(bar)
+        addSubview(aim)
+        addSubview(strip)
         addSubview(talking)
+        aim.safeAreaRegions = []
+        strip.safeAreaRegions = []
+        let id = tile.id
+        // After the value is set, but at once for what is already running.
+        LabSkydive.shared.$states.map { $0[id] ?? LabSkydiveViewState() }.removeDuplicates()
+            .sink { [weak self] state in MainActor.assumeIsolated { self?.show(state, on: id) } }.store(in: &watches)
         // The bar and the pill change width with what is on; measured after the value is set.
         let remeasure: () -> Void = { [weak self] in DispatchQueue.main.async { MainActor.assumeIsolated { self?.needsLayout = true } } }
         model.$talkIDs.removeDuplicates().sink { _ in remeasure() }.store(in: &watches)
@@ -266,6 +279,29 @@ final class LabFullScreenView: NSView {
     }
 
     required init?(coder: NSCoder) { nil }
+
+    private func show(_ state: LabSkydiveViewState, on id: String) {
+        skydive = state
+        strip.isHidden = !state.isShown
+        strip.rootView = state.isShown
+            ? AnyView(LabSkydiveStrip(state: state, actions: LabSkydive.shared.actions(on: id)).padding(18).labBase())
+            : AnyView(EmptyView())
+        needsLayout = true
+    }
+
+    /// The ring goes in the letterboxed picture, the strip in a corner clear of it and under the top bar.
+    private func layoutSkydive() {
+        let picture = pictureRect()
+        aim.frame = picture
+        aim.isHidden = skydive.mark == nil
+        aim.rootView = skydive.mark.map { AnyView(LabSkydiveAimLayer(aim: $0, size: picture.size)) } ?? AnyView(EmptyView())
+        guard !strip.isHidden else { return }
+        let size = strip.fittingSize
+        let top = safeTop + LabFullScreenRules.barHeight
+        let point = skydive.mark.map { CGPoint(x: picture.minX + $0.point.x * picture.width, y: picture.minY + $0.point.y * picture.height) }
+        stripCorner = LabSkydiveLayout.stripCorner(previous: stripCorner, point: point, strip: size, in: bounds.size, top: top)
+        strip.frame = LabSkydiveLayout.stripRect(stripCorner, strip: size, in: bounds.size, top: top)
+    }
 
     /// In the window now: takes the keyboard and follows the machine between viewing and control.
     func attach() {
@@ -411,6 +447,7 @@ final class LabFullScreenView: NSView {
 
     override func layout() {
         super.layout()
+        layoutSkydive()
         picture.frame = pictureRect()
         pen.reference = LabMarkRules.referenceSize(aspect: tile?.screenAspect ?? 16.0 / 9)
         pen.frame = pictureRect()
@@ -433,6 +470,11 @@ final class LabFullScreenView: NSView {
         let pill = marked.fittingSize
         marked.frame = CGRect(x: (bounds.width - pill.width) / 2, y: below + (notice.isHidden ? 0 : size.height + 6), width: pill.width, height: pill.height)
     }
+}
+
+/// Drawn over the picture without ever taking the mouse.
+private final class LabPassThroughHost: NSHostingView<AnyView> {
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
 
 private struct LabFullScreenNotice: View {

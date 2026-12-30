@@ -279,7 +279,10 @@ struct LabSkydiveOllama: LabSkydiveModelClient {
         for name in list.compactMap({ $0["name"] as? String }) {
             let body = try JSONSerialization.data(withJSONObject: ["model": name])
             let shown = try await ollama.call("api/show", body: body, timeout: 10)
-            let can = LabSkydiveModels.object(shown.body)?["capabilities"] as? [String] ?? []
+            let about = LabSkydiveModels.object(shown.body)
+            // Ollama can pass a model on to its cloud: the pictures would leave this Mac.
+            if name.lowercased().hasSuffix("cloud") || !((about?["remote_host"] as? String) ?? "").isEmpty { continue }
+            let can = about?["capabilities"] as? [String] ?? []
             // `completion` is chat: some models see pictures and still refuse it.
             if can.contains("vision"), can.contains("completion") { out.append(name) }
         }

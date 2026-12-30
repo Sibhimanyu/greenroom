@@ -231,8 +231,11 @@ final class LabSkydiveModelTests: XCTestCase {
 
     func testOnlyModelsThatSeeAndChatAreListed() async throws {
         let session = LabSkydiveStub.session { request, body in
-            if request.url?.path == "/api/tags" { return .init(body: #"{"models":[{"name":"sees"},{"name":"blind"},{"name":"decides"}]}"#) }
+            if request.url?.path == "/api/tags" { return .init(body: #"{"models":[{"name":"sees"},{"name":"blind"},{"name":"decides"},{"name":"big:120b-cloud"},{"name":"relayed"}]}"#) }
             let name = String(decoding: body, as: UTF8.self)
+            // Both run away from this Mac: one says so in its name, the other only here.
+            if name.contains("cloud") { return .init(body: #"{"capabilities":["completion","vision"]}"#) }
+            if name.contains("relayed") { return .init(body: #"{"capabilities":["completion","vision"],"remote_host":"https://ollama.com:443"}"#) }
             if name.contains("sees") { return .init(body: #"{"capabilities":["completion","vision"]}"#) }
             if name.contains("blind") { return .init(body: #"{"capabilities":["completion","tools"]}"#) }
             // What clef-flash says of itself.

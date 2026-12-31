@@ -29,6 +29,7 @@ struct LabSessionPage: View {
     var body: some View {
         VStack(spacing: 0) {
             topBar
+            LabSessionCloudStrip(cloud: model.cloud, folder: model.sessionFolder(session), title: session.title, hasTakes: !takes.isEmpty)
             if let player { LabWatchView(player: player, tab: $tab, back: close) }
             else { empty }
         }

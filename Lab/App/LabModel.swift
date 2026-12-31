@@ -47,6 +47,8 @@ final class LabModel: ObservableObject {
 
     let hub: LabDeviceHub
     let fleet: LabControlRoomModel
+    /// The Greenroom account, uploads and sharing (docs/specs/lab-web.md).
+    let cloud: LabCloud
     private let sessionStore: LabSessionStore
     private var mainWindowVisible = false
     /// The card menus' and action bar's commands, their sheets and the result toast.
@@ -55,10 +57,11 @@ final class LabModel: ObservableObject {
     private var bag = Set<AnyCancellable>()
     private static let arrangementKey = "labMachinesArrangement"
 
-    init(hub: LabDeviceHub? = nil, sessionStore: LabSessionStore = LabSessionStore()) {
+    init(hub: LabDeviceHub? = nil, sessionStore: LabSessionStore = LabSessionStore(), cloud: LabCloud? = nil) {
         let hub = hub ?? LabDeviceHub(thisMac: .bundled())
         self.hub = hub
         self.sessionStore = sessionStore
+        self.cloud = cloud ?? .live()
         self.fleet = LabControlRoomModel(hub: hub, store: sessionStore, options: { LabRecordingPrefs.options() })
         fleet.onTakeSaved = { LabTranscriptQueue.shared.enqueue(takeName: $0, session: $1, deviceFolders: $2) }
         self.arrangement = (UserDefaults.standard.data(forKey: Self.arrangementKey))
@@ -66,7 +69,11 @@ final class LabModel: ObservableObject {
         reloadSessions()
         // The grid and the menu bar follow the hub and the fleet (not the 10 Hz clock: that is read where it is shown).
         hub.objectWillChange.sink { [weak self] _ in DispatchQueue.main.async { self?.objectWillChange.send() } }.store(in: &bag)
-        fleet.$state.removeDuplicates().sink { [weak self] _ in DispatchQueue.main.async { self?.objectWillChange.send() } }.store(in: &bag)
+        fleet.$state.removeDuplicates().sink { [weak self] state in
+            // Uploads stop before anything records, and go on after.
+            self?.cloud.uploads.setRecording(state != .idle)
+            DispatchQueue.main.async { self?.objectWillChange.send() }
+        }.store(in: &bag)
         fleet.$tiles.sink { [weak self] tiles in
             DispatchQueue.main.async { self?.selection.formIntersection(tiles.map(\.id)); self?.objectWillChange.send() }
         }.store(in: &bag)
@@ -79,6 +86,8 @@ final class LabModel: ObservableObject {
         let root = sessionStore.root
         Task { [weak self] in
             let recovered = await LabCrashRecovery.run(root: root)
+            // After recovery, so a resumed upload reads finished files.
+            self?.cloud.start()
             guard !recovered.isEmpty, let self else { return }
             self.notice = recovered.count == 1 ? "A take that was cut short was recovered." : "\(recovered.count) takes that were cut short were recovered."
             self.reloadSessions()
@@ -199,6 +208,7 @@ final class LabModel: ObservableObject {
         do { try FileManager.default.trashItem(at: folder, resultingItemURL: &result) } catch {
             notice = "The session could not be moved to the Trash."; return
         }
+        cloud.uploads.sessionTrashed(folder.path)
         trashed = LabTrashedSession(session: session, original: folder, inTrash: result as URL?)
         if openSession?.folderName == session.folderName { openSession = nil }
         reloadSessions()

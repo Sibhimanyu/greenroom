@@ -1,0 +1,254 @@
+//
+//  LabAccountViews.swift
+//
+//  The account button in the main window's top bar and its panel (docs/specs/lab-web.md LW2): signed out "Sign in",
+//  signed in the person's initials and name; the sign-in that waits for the browser; the connectors; Sign out.
+//  `LabAccountPanel` takes plain values so it can be drawn off-screen.
+//
+import SwiftUI
+
+struct LabAccountPanelValues: Equatable {
+    enum WorkDriveButton: Equatable { case none, connect, disconnect, connecting }
+    var signedIn = false
+    var name = ""
+    var email = ""
+    var initials = ""
+    var linking: LabLinking?
+    var starting = false
+    var problem: String?
+    var workdriveLine = ""
+    var workdrive: WorkDriveButton = .none
+    var youtubeLine = ""
+    var zoomLine = ""
+
+    @MainActor static func of(_ cloud: LabCloud) -> LabAccountPanelValues {
+        var v = LabAccountPanelValues()
+        let account = cloud.account, connections = cloud.connections
+        v.signedIn = account.signedIn
+        v.name = account.profile?.name ?? AccountRules.unknownName
+        v.email = account.profile?.email ?? ""
+        v.initials = account.profile?.initials ?? ""
+        v.linking = account.linking
+        v.starting = account.starting
+        v.problem = account.problem ?? connections.problem
+        let status = connections.workdrive
+        v.workdrive = connections.connecting ? .connecting : status == nil || status?.configured == false ? .none
+            : status?.connected == true ? .disconnect : .connect
+        let listed = connections.listing?.row(.workdrive)
+        switch (status?.configured, status?.connected) {
+        case (false?, _): v.workdriveLine = ShareProblem.notSetUp.message
+        case (_, true?): v.workdriveLine = listed.map { ConnectionsRules.stateLine(.workdrive, row: $0) } ?? "Connected"
+        case (_, false?): v.workdriveLine = "Not connected"
+        default: v.workdriveLine = "Checking\u{2026}"
+        }
+        v.youtubeLine = ConnectionsRules.stateLine(.youtube, row: connections.listing?.row(.youtube))
+        v.zoomLine = ConnectionsRules.stateLine(.zoom, row: connections.listing?.row(.zoom))
+        return v
+    }
+}
+
+struct LabAccountActions {
+    var signIn: () -> Void = {}
+    var openAgain: () -> Void = {}
+    var copyLink: () -> Void = {}
+    var cancelSignIn: () -> Void = {}
+    var connect: () -> Void = {}
+    var cancelConnect: () -> Void = {}
+    var disconnect: () -> Void = {}
+    var signOut: () -> Void = {}
+}
+
+/// The code to compare with the one in the browser, and what can be done while it waits.
+struct LabSignInWaiting: View {
+    let linking: LabLinking
+    var openAgain: () -> Void = {}
+    var copyLink: () -> Void = {}
+    @State private var copied = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if !linking.userCode.isEmpty {
+                Text("Check that your browser shows this code.").font(.lab(.small)).foregroundStyle(LabColor.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(linking.userCode)
+                    .font(.system(size: 26, weight: .semibold, design: .monospaced))
+                    .frame(maxWidth: .infinity).padding(.vertical, 10)
+                    .background(LabColor.quiet, in: RoundedRectangle(cornerRadius: LabRadius.note, style: .continuous))
+                    .textSelection(.enabled)
+                    .accessibilityLabel("Code \(linking.userCode.map(String.init).joined(separator: " "))")
+            }
+            HStack(spacing: 8) {
+                ProgressView().controlSize(.small)
+                Text("Waiting for your browser").font(.lab(.small, .semibold))
+            }
+            HStack(spacing: 8) {
+                Button("Open again", action: openAgain).buttonStyle(.labPill(.quiet, .small))
+                Button(copied ? "Copied" : "Copy link") { copyLink(); copied = true }.buttonStyle(.labPill(.quiet, .small))
+            }
+        }
+    }
+}
+
+struct LabAccountPanel: View {
+    let values: LabAccountPanelValues
+    var actions = LabAccountActions()
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            if values.signedIn { account } else { signIn }
+            if let problem = values.problem {
+                Text(problem).font(.lab(.small)).foregroundStyle(LabColor.red).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(18)
+        .frame(width: 320, alignment: .leading)
+        .labPopover()
+    }
+
+    @ViewBuilder private var signIn: some View {
+        Text("Greenroom account").font(.lab(.heading, .semibold)).accessibilityAddTraits(.isHeader)
+        if let linking = values.linking {
+            LabSignInWaiting(linking: linking, openAgain: actions.openAgain, copyLink: actions.copyLink)
+            HStack { Spacer(); Button("Cancel", action: actions.cancelSignIn).buttonStyle(.labPill(.quiet, .small)) }
+        } else if values.starting {
+            HStack(spacing: 8) {
+                ProgressView().controlSize(.small)
+                Text("Opening your browser\u{2026}").font(.lab(.small))
+                Spacer()
+                Button("Cancel", action: actions.cancelSignIn).buttonStyle(.labPill(.quiet, .small))
+            }
+        } else {
+            Text("Sign in to upload recordings to your WorkDrive and share them.")
+                .font(.lab(.small)).foregroundStyle(LabColor.muted).fixedSize(horizontal: false, vertical: true)
+            Button("Sign in", action: actions.signIn).buttonStyle(.labPill(.main, .medium, fullWidth: true))
+        }
+    }
+
+    @ViewBuilder private var account: some View {
+        HStack(spacing: 12) {
+            LabAvatar(initials: values.initials, size: 40)
+            VStack(alignment: .leading, spacing: 0) {
+                Text(values.name).font(.lab(.heading, .semibold)).lineLimit(1)
+                if !values.email.isEmpty, values.email != values.name {
+                    Text(values.email).font(.lab(.small)).foregroundStyle(LabColor.muted).lineLimit(1).truncationMode(.middle)
+                }
+            }
+        }
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Connectors").font(.lab(.small, .semibold)).foregroundStyle(LabColor.muted).accessibilityAddTraits(.isHeader)
+            row("WorkDrive", values.workdriveLine) {
+                switch values.workdrive {
+                case .connect: Button("Connect", action: actions.connect).buttonStyle(.labPill(.main, .small))
+                case .disconnect: Button("Disconnect", action: actions.disconnect).buttonStyle(.labPill(.white, .small))
+                case .connecting: Button("Cancel", action: actions.cancelConnect).buttonStyle(.labPill(.white, .small))
+                case .none: EmptyView()
+                }
+            }
+            if values.workdrive == .connecting {
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text("Waiting for your browser").font(.lab(.small))
+                }
+            }
+            row("YouTube", values.youtubeLine) { note }
+            row("Zoom", values.zoomLine) { note }
+        }
+        Button("Sign out\u{2026}", action: actions.signOut).buttonStyle(.labPill(.quiet, .medium, fullWidth: true))
+    }
+
+    private var note: some View {
+        Text(ConnectionsRules.notUsed).font(.lab(.caption)).foregroundStyle(LabColor.muted).fixedSize()
+    }
+
+    private func row<Trailing: View>(_ title: String, _ line: String, @ViewBuilder trailing: () -> Trailing) -> some View {
+        HStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: 0) {
+                Text(title).font(.lab(.body, .semibold))
+                Text(line).font(.lab(.caption)).foregroundStyle(LabColor.muted).lineLimit(2).truncationMode(.middle)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 8)
+            trailing()
+        }
+        .padding(.horizontal, 12).padding(.vertical, 9)
+        .labCard(corner: LabRadius.note)
+    }
+}
+
+/// A person's initials in a round.
+struct LabAvatar: View {
+    let initials: String
+    var size: CGFloat = 28
+
+    var body: some View {
+        Group {
+            if initials.isEmpty { Image(systemName: "person.fill").labIcon(size * 0.45, .semibold) }
+            else { Text(initials).font(.lab(size: size * 0.4, .bold)) }
+        }
+        .foregroundStyle(LabColor.onAct)
+        .frame(width: size, height: size)
+        .background(LabColor.act, in: Circle())
+        .accessibilityHidden(true)
+    }
+}
+
+/// What the top bar's button says.
+struct LabAccountButtonLabel: View {
+    let signedIn: Bool
+    var waiting = false
+    var name = ""
+    var initials = ""
+
+    var body: some View {
+        if signedIn {
+            HStack(spacing: 8) {
+                LabAvatar(initials: initials, size: 30)
+                if !name.isEmpty { Text(name).lineLimit(1).frame(maxWidth: 96).fixedSize() }
+            }
+            .padding(.leading, -12)
+        } else {
+            Text(waiting ? "Signing in\u{2026}" : "Sign in").fixedSize()
+        }
+    }
+}
+
+struct LabAccountButton: View {
+    @ObservedObject var cloud: LabCloud
+    @State private var open = false
+
+    var body: some View {
+        let account = cloud.account
+        let waiting = account.starting || account.linking != nil
+        Button {
+            if !account.signedIn, !waiting { account.signIn() }
+            open = true
+        } label: {
+            LabAccountButtonLabel(signedIn: account.signedIn, waiting: waiting,
+                                  name: account.profile?.name.split(separator: " ").first.map(String.init) ?? "",
+                                  initials: account.profile?.initials ?? "")
+        }
+        .buttonStyle(.labPill())
+        .help(account.signedIn ? "Your Greenroom account" : "Sign in with your Greenroom account")
+        .accessibilityLabel(account.signedIn ? "Account: \(account.profile?.name ?? AccountRules.unknownName)" : "Sign in")
+        .labCardPopover(isPresented: $open, name: "Account") { LabAccountCard(cloud: cloud, close: { open = false }) }
+    }
+}
+
+/// The panel, kept current while it is up.
+private struct LabAccountCard: View {
+    @ObservedObject var cloud: LabCloud
+    let close: () -> Void
+
+    var body: some View {
+        LabAccountPanel(values: .of(cloud), actions: LabAccountActions(
+            signIn: { cloud.account.signIn() },
+            openAgain: { cloud.account.openAgain() },
+            copyLink: { cloud.account.copyLink() },
+            cancelSignIn: { cloud.account.cancelSignIn(); close() },
+            connect: { cloud.connections.connect() },
+            cancelConnect: { cloud.connections.cancelConnect() },
+            disconnect: { close(); cloud.confirm = .disconnect },
+            signOut: { close(); cloud.confirm = .signOut }))
+        .task { await cloud.connections.refresh() }
+    }
+}

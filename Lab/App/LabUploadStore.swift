@@ -26,6 +26,8 @@ final class LabUploadStore: ObservableObject {
     private let drive: WorkDriveClient
     private let webCopies: LabWebCopying
     private let directory: URL
+    /// The Mac stays awake while a job runs.
+    private let wake: LabWakeHolding
     private let sleep: @Sendable (TimeInterval) async -> Void
     private var store: ShareRecordStore?
     private var storeAccount: String?
@@ -33,9 +35,9 @@ final class LabUploadStore: ObservableObject {
     private var control: TransferControl?
 
     init(account: LabAccountStore, carrier: CarrierClient, drive: WorkDriveClient, webCopies: LabWebCopying, directory: URL,
-         sleep: @escaping @Sendable (TimeInterval) async -> Void = { try? await Task.sleep(nanoseconds: UInt64($0 * 1_000_000_000)) }) {
+         wake: LabWakeHolding = LabSystemWakeHold(), sleep: @escaping @Sendable (TimeInterval) async -> Void = { try? await Task.sleep(nanoseconds: UInt64($0 * 1_000_000_000)) }) {
         self.account = account; self.service = carrier; self.drive = drive; self.webCopies = webCopies
-        self.directory = directory; self.sleep = sleep
+        self.directory = directory; self.wake = wake; self.sleep = sleep
         self.listMine = { try await carrier.mine() }
     }
 
@@ -143,6 +145,7 @@ final class LabUploadStore: ObservableObject {
         if active?.folderPath == folderPath, active?.preparing == nil {
             control?.cancel()           // `ShareEngine` tells the service and settles the record
             task?.cancel()
+            wake.release()
             return
         }
         if active?.folderPath == folderPath { stopRunning() }
@@ -183,6 +186,7 @@ final class LabUploadStore: ObservableObject {
     private func stopRunning() {
         control?.suspend()
         task?.cancel()
+        wake.release()
     }
 
     // MARK: Changed since upload
@@ -207,9 +211,11 @@ final class LabUploadStore: ObservableObject {
         active = LabActiveUpload(folderPath: next.folderPath, preparing: 0)
         let profile = account.profile
         let identity = ShareIdentity(name: profile?.name ?? "", zuid: id, version: LabService.appVersion)
+        wake.hold()
         task = Task { [weak self] in
             await self?.run(next.folderPath, store: store, control: control, identity: identity)
             guard let self else { return }
+            self.wake.release()
             self.task = nil
             self.control = nil
             self.active = nil

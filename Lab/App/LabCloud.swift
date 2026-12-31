@@ -6,6 +6,7 @@
 //
 import AppKit
 import Combine
+import Network
 
 struct LabUploadRequest: Identifiable, Equatable {
     var folder: URL
@@ -48,6 +49,8 @@ final class LabCloud: ObservableObject {
     private var bag = Set<AnyCancellable>()
     /// Whose connectors are held.
     private var connectionsFor: String?
+    private var network: NWPathMonitor?
+    private var online = true
 
     init(account: LabAccountStore, connections: LabConnectionsStore, uploads: LabUploadStore, origin: String, open: @escaping (URL) -> Void) {
         self.account = account; self.connections = connections; self.uploads = uploads
@@ -79,11 +82,25 @@ final class LabCloud: ObservableObject {
             .sink { [weak self] _ in Task { @MainActor in await self?.becameActive() } }
             .store(in: &bag)
         uploads.accountChanged()
+        let monitor = NWPathMonitor()
+        monitor.pathUpdateHandler = { [weak self] path in
+            let reachable = path.status == .satisfied
+            Task { @MainActor in await self?.networkChanged(reachable: reachable) }
+        }
+        monitor.start(queue: .global(qos: .utility))
+        network = monitor
         Task {
             await account.refresh()
             await connections.refresh()
             await uploads.reconcile()
         }
+    }
+
+    /// The network came back: looks again.
+    func networkChanged(reachable: Bool) async {
+        let returned = reachable && !online
+        online = reachable
+        if returned { await becameActive() }
     }
 
     func becameActive() async {

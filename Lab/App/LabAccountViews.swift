@@ -42,10 +42,10 @@ struct LabAccountPanelValues: Equatable {
             let label = listed?.label ?? ""
             v.workdriveLine = label.isEmpty || label == v.email ? "Connected" : label
         case (_, false?): v.workdriveLine = "Not connected"
-        default: v.workdriveLine = "Checking\u{2026}"
+        default: v.workdriveLine = connections.unreachable ? ConnectionsRules.cannotCheck : "Checking\u{2026}"
         }
-        v.youtubeLine = ConnectionsRules.stateLine(.youtube, row: connections.listing?.row(.youtube))
-        v.zoomLine = ConnectionsRules.stateLine(.zoom, row: connections.listing?.row(.zoom))
+        v.youtubeLine = ConnectionsRules.stateLine(.youtube, row: connections.listing?.row(.youtube), unreachable: connections.unreachable)
+        v.zoomLine = ConnectionsRules.stateLine(.zoom, row: connections.listing?.row(.zoom), unreachable: connections.unreachable)
         return v
     }
 }
@@ -66,7 +66,9 @@ struct LabSignInWaiting: View {
     let linking: LabLinking
     var openAgain: () -> Void = {}
     var copyLink: () -> Void = {}
-    @State private var copied = false
+    /// Given where there is no Cancel nearby already.
+    var cancel: (() -> Void)? = nil
+    @State var copied = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -84,11 +86,31 @@ struct LabSignInWaiting: View {
                 ProgressView().controlSize(.small)
                 Text("Waiting for your browser").font(.lab(.small, .semibold))
             }
-            HStack(spacing: 8) {
-                Button("Open again", action: openAgain).buttonStyle(.labPill(.quiet, .small))
-                Button(copied ? "Copied" : "Copy link") { copyLink(); copied = true }.buttonStyle(.labPill(.quiet, .small))
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 6) {
+                    ways
+                    if let cancel {
+                        Spacer(minLength: 0)
+                        cancelButton(cancel)
+                    }
+                }
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 6) { ways }
+                    if let cancel { HStack { Spacer(); cancelButton(cancel) } }
+                }
             }
         }
+    }
+}
+
+extension LabSignInWaiting {
+    @ViewBuilder private var ways: some View {
+        Button("Open again", action: openAgain).buttonStyle(.labPill(.quiet, .small)).fixedSize()
+        Button(copied ? "Copied" : "Copy link") { copyLink(); copied = true }.buttonStyle(.labPill(.quiet, .small)).fixedSize()
+    }
+
+    private func cancelButton(_ cancel: @escaping () -> Void) -> some View {
+        Button("Cancel", action: cancel).buttonStyle(.labPill(.quiet, .small)).fixedSize()
     }
 }
 
@@ -111,8 +133,7 @@ struct LabAccountPanel: View {
     @ViewBuilder private var signIn: some View {
         Text("Greenroom account").font(.lab(.heading, .semibold)).accessibilityAddTraits(.isHeader)
         if let linking = values.linking {
-            LabSignInWaiting(linking: linking, openAgain: actions.openAgain, copyLink: actions.copyLink)
-            HStack { Spacer(); Button("Cancel", action: actions.cancelSignIn).buttonStyle(.labPill(.quiet, .small)) }
+            LabSignInWaiting(linking: linking, openAgain: actions.openAgain, copyLink: actions.copyLink, cancel: actions.cancelSignIn)
         } else if values.starting {
             HStack(spacing: 8) {
                 ProgressView().controlSize(.small)

@@ -14,6 +14,7 @@ final class LabCloudTests: XCTestCase {
     private var drive: LabFakeDrive!
     private var tokens: LabMemoryTokens!
     private var defaults: UserDefaults!
+    private var wake: LabFakeWake!
     private var suite = ""
     private var opened: [URL] = []
 
@@ -22,6 +23,7 @@ final class LabCloudTests: XCTestCase {
         session = root.appendingPathComponent("Session 2026-12-31 10-00")
         service = LabFakeService()
         drive = LabFakeDrive()
+        wake = LabFakeWake()
         tokens = LabMemoryTokens(String(repeating: "c", count: 64))
         suite = "lab-cloud-tests"
         UserDefaults().removePersistentDomain(forName: suite)
@@ -50,9 +52,9 @@ final class LabCloudTests: XCTestCase {
                                       sleep: { _ in await Task.yield() })
         let carrier = CarrierClient(service: account.client)
         let connections = LabConnectionsStore(account: account, carrier: carrier, openURL: { [unowned self] in opened.append($0) },
-                                              sleep: { _ in try? await Task.sleep(nanoseconds: 5_000_000) })
+                                              defaults: defaults, sleep: { _ in try? await Task.sleep(nanoseconds: 5_000_000) })
         let uploads = LabUploadStore(account: account, carrier: carrier, drive: drive, webCopies: webCopies,
-                                     directory: root.appendingPathComponent("Sharing"), sleep: { _ in })
+                                     directory: root.appendingPathComponent("Sharing"), wake: wake, sleep: { _ in })
         return LabCloud(account: account, connections: connections, uploads: uploads, origin: LabService.developmentOrigin,
                         open: { [unowned self] in opened.append($0) })
     }
@@ -135,7 +137,8 @@ final class LabCloudTests: XCTestCase {
         XCTAssertEqual(cloud.uploads.record(path)?.title, "Checkout test")
         XCTAssertTrue(cloud.uploads.hasCopy(path))
         // The service is told which protocol and which Lab this is, or it turns a 0.x app away.
-        XCTAssertEqual(service.calls.first?.headers["X-Greenroom-Version"], "2.0.0")
+        XCTAssertEqual(service.calls.first?.headers["X-Greenroom-Lab"], LabService.appVersion)
+        XCTAssertFalse(service.calls.contains { $0.headers["X-Greenroom-Version"] != nil })
     }
 
     func testUploadAgainSendsOnlyWhatChanged() async throws {
@@ -320,6 +323,101 @@ final class LabCloudTests: XCTestCase {
         XCTAssertTrue(cloud.connections.connecting)
         service.connected = true
         try await until { cloud.uploadStep == .ready }
+    }
+
+    // MARK: Staying awake
+
+    func testTheMacIsHeldAwakeOnlyWhileAJobRuns() async throws {
+        let cloud = makeCloud()
+        try await signedIn(cloud)
+        XCTAssertFalse(wake.held)
+
+        press(cloud)
+        XCTAssertTrue(wake.held)
+        try await untilUploaded(cloud)
+        try await until("released when done") { !wake.held && cloud.uploads.active == nil }
+
+        drive.hold = "screen.mp4"
+        func start() async throws {
+            try write("Take layers/screen.mp4", UUID().uuidString)
+            press(cloud)
+            try await until { drive.holding }
+            XCTAssertTrue(wake.held)
+        }
+        try await start()
+        cloud.uploads.pause(path)
+        XCTAssertFalse(wake.held, "pause")
+        try await until { cloud.uploads.active == nil }
+
+        try await start()
+        cloud.uploads.setRecording(true)
+        XCTAssertFalse(wake.held, "recording")
+        try await until { cloud.uploads.active == nil }
+        drive.hold = nil
+        cloud.uploads.setRecording(false)
+        try await untilUploaded(cloud)
+
+        drive.hold = "screen.mp4"
+        try await start()
+        cloud.uploads.cancel(path)
+        XCTAssertFalse(wake.held, "cancel")
+        try await until { cloud.uploads.active == nil }
+
+        try await start()
+        cloud.account.signOut()
+        XCTAssertFalse(wake.held, "sign out")
+        try await until { cloud.uploads.active == nil }
+        XCTAssertFalse(wake.held)
+    }
+
+    func testAFailedUploadLetsTheMacSleep() async throws {
+        service.refuse["/api/lab/sessions/s1/package/commit"] = (400, "{}")
+        let cloud = makeCloud()
+        try await signedIn(cloud)
+        press(cloud)
+        try await until { cloud.uploads.record(path)?.lastProblem != nil && cloud.uploads.active == nil }
+        XCTAssertEqual(wake.holds, 1)
+        XCTAssertFalse(wake.held)
+    }
+
+    // MARK: No network
+
+    func testOfflineShowsTheLastKnownStateAndLooksAgain() async throws {
+        let cloud = makeCloud()
+        try await signedIn(cloud)
+        try await until { cloud.connections.listing != nil }
+
+        service.offline = true
+        let relaunched = makeCloud()
+        await relaunched.connections.refresh()
+        XCTAssertEqual(relaunched.connections.workdrive?.connected, true)
+        XCTAssertEqual(relaunched.connections.listing?.row(.youtube)?.connected, false)
+        XCTAssertTrue(relaunched.connections.unreachable)
+
+        await relaunched.networkChanged(reachable: false)
+        service.offline = false
+        await relaunched.networkChanged(reachable: true)
+        XCTAssertFalse(relaunched.connections.unreachable)
+    }
+
+    func testOfflineWithNothingKnownSaysItCannotCheck() async throws {
+        service.offline = true
+        let cloud = makeCloud()
+        cloud.uploads.accountChanged()
+        await cloud.connections.refresh()
+        XCTAssertNil(cloud.connections.workdrive)
+        XCTAssertTrue(cloud.connections.unreachable)
+        XCTAssertEqual(ConnectionsRules.stateLine(.zoom, row: nil, unreachable: true), "Can\u{2019}t check right now")
+    }
+
+    func testAServerThatDoesNotKnowLabSaysSo() async throws {
+        tokens.remove()
+        service.refuse["/api/account/link"] = (426, #"{"error":"update_required"}"#)
+        let cloud = makeCloud()
+        cloud.account.signIn()
+        try await until { cloud.account.problem != nil }
+        XCTAssertEqual(cloud.account.problem, "The server needs an update before Lab can sign in.")
+        XCTAssertEqual(CarrierRules.problem(status: 426, body: Data()).message, "The server needs an update before Lab can sign in.")
     }
 
     // MARK: Sharing

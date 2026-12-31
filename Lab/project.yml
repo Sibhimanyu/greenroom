@@ -532,6 +532,7 @@ targets:
       # Account, upload and sharing (LabCloudTests)
       - path: App/LabService.swift
       - path: App/LabWebCopying.swift
+      - path: App/LabWakeHold.swift
       - path: App/LabCloudRules.swift
       - path: App/LabAccountStore.swift
       - path: App/LabConnectionsStore.swift

@@ -54,8 +54,10 @@ enum ConnectionsRules {
     static let notUsed = "Not used by Lab"
 
     /// One line under a connector the account holds but Lab does not use.
-    static func stateLine(_ s: Service, row: Row?) -> String {
-        guard let row else { return "Checking\u{2026}" }
+    static let cannotCheck = "Can\u{2019}t check right now"
+
+    static func stateLine(_ s: Service, row: Row?, unreachable: Bool = false) -> String {
+        guard let row else { return unreachable ? cannotCheck : "Checking\u{2026}" }
         switch s {
         case .workdrive: return row.connected ? (row.label.isEmpty ? "Connected" : "Connected \u{00B7} \(row.label)") : "Not connected"
         case .youtube: return row.connected ? "Connected" : "Not connected"

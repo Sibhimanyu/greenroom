@@ -15,15 +15,15 @@ enum LabService {
     static let origin = productionOrigin
 #endif
 
-    /// The service turns away a Mac app older than its minimum (server `mac-version.js`, 426). Lab counts its own
-    /// versions from 0.1, so it says which Greenroom protocol it speaks, and its own version beside it.
-    static let protocolVersion = "2.0.0"
+    /// Lab says which Lab it is, and nothing about Greenroom's versions: the service's Mac-version gate knows this header.
     static var appVersion: String { Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0" }
 
     static func identify(_ request: inout URLRequest) {
-        request.setValue(protocolVersion, forHTTPHeaderField: "X-Greenroom-Version")
         request.setValue(appVersion, forHTTPHeaderField: "X-Greenroom-Lab")
     }
+
+    /// Said when the service answers 426: it does not know this Lab yet.
+    static let oldServerLine = "The server needs an update before Lab can sign in."
 
     /// The page for one uploaded recording.
     static func sessionLink(_ sessionID: String, origin: String = LabService.origin) -> URL? {

@@ -42,14 +42,14 @@ enum CarrierRules {
         case "reconnect"?: return .reconnect
         case "owner_not_connected"?: return .ownerNotConnected(text)
         case "verify_failed"?, "size_mismatch"?: return .notVerified
-        case "update_required"?: return .other(updateLine)
+        case "update_required"?: return .other(LabService.oldServerLine)
         case "R214"?: return .unknownZohoEmail("")
         case let c? where ShareProblemRules.sharingRefusalIDs.contains(c): return .sharingRefused(owner: "")
         default: break
         }
         switch status {
         // 401 never gets here: ServiceClient answers it as `.signedOut`.
-        case 426: return .other(updateLine)
+        case 426: return .other(LabService.oldServerLine)
         case 403, 404: return .accessRemoved
         case 409: return .other(text.isEmpty ? "That could not be done right now. Try again." : text)
         case 413: return .tooBig
@@ -58,8 +58,6 @@ enum CarrierRules {
         default: return .other(text.isEmpty ? "Greenroom answered with an error (\(status))." : text)
         }
     }
-
-    static let updateLine = "Update Greenroom Lab to keep using this."
 
     // MARK: - Reading answers
 

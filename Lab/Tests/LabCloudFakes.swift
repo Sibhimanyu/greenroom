@@ -31,10 +31,13 @@ final class LabFakeService: ServiceTransport, @unchecked Sendable {
     var people: [[String: Any]] = [["email": "me@example.com", "role": "owner"]]
     var mail = "sent"
     var mine = ["s1"]
+    /// No network at all.
+    var offline = false
     let token = String(repeating: "a", count: 64)
 
     func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
         let url = request.url!
+        if offline { throw URLError(.notConnectedToInternet) }
         let body = request.httpBody.flatMap { (try? JSONSerialization.jsonObject(with: $0)) as? [String: Any] } ?? [:]
         lock.lock()
         _calls.append(Call(method: request.httpMethod ?? "GET", path: url.path, body: body, headers: request.allHTTPHeaderFields ?? [:]))
@@ -166,6 +169,13 @@ final class LabFakeDrive: WorkDriveClient, @unchecked Sendable {
     }
 
     func trash(id: String) async throws { locked { items[id] = nil; contents[id] = nil } }
+}
+
+final class LabFakeWake: LabWakeHolding {
+    private(set) var held = false
+    private(set) var holds = 0
+    func hold() { if !held { holds += 1 }; held = true }
+    func release() { held = false }
 }
 
 /// Writes what the real step writes: a playable copy, a thumbnail and `lab-web.json`.

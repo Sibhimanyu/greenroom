@@ -220,10 +220,11 @@ extension LabWebCopiesTests {
     }
 
     @MainActor func testWithNoLabAddressUploadAndShareAreNotAvailableAndNothingIsAsked() async throws {
-        XCTAssertEqual(LabService.labOrigin, LabService.placeholderLabOrigin)
+        XCTAssertFalse(LabService.hasLabServer(LabService.placeholderLabOrigin))
+        XCTAssertTrue(LabService.hasLabServer(LabService.labOrigin), "Debug talks to Development")
         XCTAssertNil(LabService.sessionLink("s1"))
         try await recorded()
-        let rig = try await LabWebRig(root: root, webCopies: LabWebCopies(), labOrigin: LabService.labOrigin)
+        let rig = try await LabWebRig(root: root, webCopies: LabWebCopies(), labOrigin: LabService.placeholderLabOrigin)
         XCTAssertFalse(rig.cloud.available)
         let items = LabCloudRules.actions(.none, hasCopy: false, recording: false, hasTakes: true, available: rig.cloud.available)
         XCTAssertEqual(items.map(\.action), [.upload, .share])

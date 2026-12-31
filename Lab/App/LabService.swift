@@ -15,7 +15,7 @@ enum LabService {
     static let placeholderLabOrigin = "https://greenroom-lab.invalid"
 #if DEBUG
     static let accountOrigin = developmentOrigin
-    static let labOrigin = placeholderLabOrigin
+    static let labOrigin = "https://greenroom-lab-50047860247.development.catalystappsail.in"
 #else
     static let accountOrigin = productionOrigin
     static let labOrigin = placeholderLabOrigin

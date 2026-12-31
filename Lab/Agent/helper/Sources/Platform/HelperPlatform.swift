@@ -158,6 +158,10 @@ protocol HelperPlatform: AnyObject {
     func makeInputLogger() -> InputLogging
     func makeInjector() -> InputInjecting
     func makeSpeaker() -> TalkPlaying
+    /// The tester's menu bar item (CR35); nil takes it away. One for the helper's whole life.
+    func showIndicator(_ indicator: TesterIndicator?)
+    /// Whether a click here (global points) is on that item or its open menu, so it is not logged.
+    func isOnIndicator(_ point: CGPoint) -> Bool
     /// The default output has no headset on it (so echo cancellation is needed while talking).
     func needsEchoCancellation() -> Bool
     /// The default output is muted or at zero volume.

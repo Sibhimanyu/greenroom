@@ -117,7 +117,7 @@ if let dir = options.renderCards {
     _ = NSApplication.shared        // SwiftUI's renderer wants the app object to exist; no window is made and no Dock icon (LSUIElement)
     do {
         let url = URL(fileURLWithPath: dir, isDirectory: true)
-        let files = try MainActor.assumeIsolated { try CardRender.renderAll(to: url) + SetupRender.renderAll(to: url) }
+        let files = try MainActor.assumeIsolated { try CardRender.renderAll(to: url) + SetupRender.renderAll(to: url) + IndicatorRender.renderAll(to: url) }
         files.forEach { print($0.path) }
         exit(0)
     } catch {

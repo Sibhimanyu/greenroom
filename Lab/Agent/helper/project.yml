@@ -100,6 +100,7 @@ targets:
       # The card's content and its off-screen render (no window needed), tested and rendered by HelperCardTests.
       - path: Sources/Platform/HelperCardViews.swift
       - path: Sources/Platform/HelperCardRender.swift
+      - path: Sources/Platform/HelperIndicatorArt.swift
       - path: Sources/Platform/HelperCalibrationPainter.swift
       - path: Sources/Platform/HelperKit.swift
       - path: ../../App/Style/LabTokens.swift

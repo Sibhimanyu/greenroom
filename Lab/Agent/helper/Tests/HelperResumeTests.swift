@@ -85,6 +85,8 @@ final class HelperResumeControllerTests: XCTestCase {
         func makeInputLogger() -> InputLogging { inner.makeInputLogger() }
         func makeInjector() -> InputInjecting { inner.makeInjector() }
         func makeSpeaker() -> TalkPlaying { inner.makeSpeaker() }
+        func showIndicator(_ indicator: TesterIndicator?) {}
+        func isOnIndicator(_ point: CGPoint) -> Bool { false }
         func needsEchoCancellation() -> Bool { false }
         func outputIsSilent() -> Bool { false }
         func readLevels() -> DeviceLevels { inner.readLevels() }

@@ -112,8 +112,11 @@ async fn after_restart(shared: &Arc<Shared>, lab: &Arc<LabService>) {
             lab.with_care(None, |l, _| l.set_update_failed(Reason::Start, lab.version()));
             Report::new(&doing.id, State::Failed, Some(Reason::Start))
         }
-    } else {
+    } else if matches!(doing.verb, Verb::Restart | Verb::RestartAgent) {
         Report::new(&doing.id, State::Done, None)
+    } else {
+        // A lock, sleep or reset that was under way: it is not known that it finished.
+        Report::new(&doing.id, State::Failed, Some(Reason::Other))
     };
     log(format!("care: {:?} finished after a restart: {:?}", doing.verb, report.state));
     lab.with_care(None, |l, _| l.finish(report, true));

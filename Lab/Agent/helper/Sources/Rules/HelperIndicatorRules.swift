@@ -25,12 +25,14 @@ enum IndicatorRules {
     static func line(_ i: TesterIndicator) -> String {
         let seen = i.recording ? i.unrecorded : i.streams
         let recorded = i.recording ? i.streams.filter { !i.unrecorded.contains($0) } : []
-        let watching = list(seen).map { "omeone running this test can see your \($0)" }
+        // Pictures are seen, sound is heard.
+        let senses = [("see", ["screen", "camera"]), ("hear", ["mic", "sound"])].compactMap { verb, kinds in list(seen.filter { kinds.contains($0) }).map { "\(verb) your \($0)" } }
+        let watching = senses.isEmpty ? nil : "The test team can " + senses.joined(separator: ", and ")
         if let what = list(recorded) {
             let verb = recorded.count == 1 ? "is" : "are"
-            return "Your \(what) \(verb) being recorded" + (watching.map { ", and s\($0)" } ?? "")
+            return "Your \(what) \(verb) being recorded" + (watching.map { ". \($0)" } ?? "")
         }
-        return watching.map { "S" + $0 } ?? "A test session is on"
+        return watching ?? "A test session is on"
     }
 
     static func accessibilityLabel(_ i: TesterIndicator) -> String { "\(title(i)). \(line(i))" }

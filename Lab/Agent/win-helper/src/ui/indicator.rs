@@ -28,14 +28,19 @@ impl Indicator {
     pub fn line(&self) -> String {
         let seen = if self.recording { &self.unrecorded } else { &self.streams };
         let recorded: Vec<&String> = self.streams.iter().filter(|s| self.recording && !self.unrecorded.contains(s)).collect();
-        let watching = list(&seen.iter().collect::<Vec<_>>()).map(|what| format!("omeone running this test can see your {what}"));
+        // Pictures are seen, sound is heard.
+        let senses: Vec<String> = [("see", ["screen", "camera"]), ("hear", ["mic", "sound"])]
+            .iter()
+            .filter_map(|(verb, kinds)| list(&seen.iter().filter(|s| kinds.contains(&s.as_str())).collect::<Vec<_>>()).map(|what| format!("{verb} your {what}")))
+            .collect();
+        let watching = (!senses.is_empty()).then(|| format!("The test team can {}", senses.join(", and ")));
         match (list(&recorded), watching) {
             (Some(what), watching) => {
                 let verb = if recorded.len() == 1 { "is" } else { "are" };
-                let also = watching.map(|w| format!(", and s{w}")).unwrap_or_default();
+                let also = watching.map(|w| format!(". {w}")).unwrap_or_default();
                 format!("Your {what} {verb} being recorded{also}")
             }
-            (None, Some(watching)) => format!("S{watching}"),
+            (None, Some(watching)) => watching,
             (None, None) => "A test session is on".into(),
         }
     }
@@ -105,9 +110,9 @@ mod tests {
     fn the_words_are_the_macs() {
         assert_eq!(of("recording", &["screen", "camera", "mic"], &[]).line(), "Your screen, camera and microphone are being recorded");
         assert_eq!(of("recording", &["screen"], &[]).line(), "Your screen is being recorded");
-        assert_eq!(of("watched", &["screen", "camera", "mic", "sound"], &[]).line(), "Someone running this test can see your screen, camera, microphone and computer sound");
-        assert_eq!(of("recording", &["screen", "camera", "mic"], &["camera"]).line(), "Your screen and microphone are being recorded, and someone running this test can see your camera");
-        assert_eq!(of("recording", &["camera"], &["camera"]).line(), "Someone running this test can see your camera");
+        assert_eq!(of("watched", &["screen", "camera", "mic", "sound"], &[]).line(), "The test team can see your screen and camera, and hear your microphone and computer sound");
+        assert_eq!(of("recording", &["screen", "camera", "mic"], &["camera"]).line(), "Your screen and microphone are being recorded. The test team can see your camera");
+        assert_eq!(of("recording", &["camera"], &["camera"]).line(), "The test team can see your camera");
         assert_eq!(of("watched", &[], &[]).tooltip(), "Watched. A test session is on");
         assert!(Indicator::from_message("none", vec![], vec![]).is_none());
     }

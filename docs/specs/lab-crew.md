@@ -26,6 +26,9 @@ Plan. Agreed with the owner 2026-12-31 unless marked (proposed). Not built. Foll
 - **CR5.** Signing in is enough to see the list of labs and their laptops; there is no lab link to paste or copy. Someone without access sees each laptop's name,
   kind and whether it is free, never who is using it or what is tested. They ask from that list: laptops, dates, what is being tested. Admins get an email and decide: approve, decline, change dates. Access ends by itself. Regular hosts can be
   approved with no end date.
+- **CR29.** Labs are only for people whose email is in the company's domain: seeing the list, asking, hosting, operating, moderating, being an admin and creating a lab. Anyone else gets a page that says so.
+  The domain is a server setting (`LAB_EMAIL_DOMAINS`), not in the code; the server checks the signed-in account's email on every call, exact match, and lets nobody in if the setting is missing.
+  Testers need no account. Sharing a finished recording is not limited by this. (the last sentence is proposed)
 - **CR6.** A booking holds a laptop for its time. Two bookings cannot overlap on one laptop. The server decides, never the page.
 - **CR7.** Removing a person or ending access closes their live connection at once.
 

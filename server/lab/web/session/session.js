@@ -60,7 +60,7 @@
       s.canEdit ? action("Rename", renameDialog) : null,
       s.mine ? action("Delete", deleteDialog, "btn ghost") : null);
     head.replaceChildren(
-      el("nav", { class: "crumbs", "aria-label": "Breadcrumb" }, el("a", { href: "/" }, "Recordings"), ctx.icon("chev"), el("span", null, "Recording")),
+      el("nav", { class: "crumbs", "aria-label": "Breadcrumb" }, el("a", { href: "/recordings/" }, "Recordings"), ctx.icon("chev"), el("span", null, "Recording")),
       el("div", { class: "shead" }, el("div", { class: "t" }, el("h1", null, s.title),
         el("div", { class: "meta" }, el("span", null, [R.dayLabel(s.started, now), R.lengthLabel(s.started, s.ended)].filter(Boolean).join(" · ")), s.mine ? null : el("span", null, "Shared by " + s.owner.name), s.mine ? null : el("span", { class: "badge" }, s.canEdit ? "Can edit" : "Can view"))),
         el("div", { class: "acts" }, group)));
@@ -95,7 +95,7 @@
     c.append(el("div", { class: "skeleton", role: "status", "aria-label": "Loading" }));
     const status = id ? await reload0() : 404;
     if (status !== 200) {
-      const back = el("a", { class: "btn", href: "/" }, "Back to recordings");
+      const back = el("a", { class: "btn", href: "/recordings/" }, "Back to recordings");
       c.replaceChildren(status === 404
         ? Sh.empty("video", "Recording not found", "It may have been deleted, or it is not shared with " + ctx.me.email + ".", back)
         : Sh.empty("video", "Couldn\u2019t load this recording", "Check your connection, then reload.", back));
@@ -109,7 +109,7 @@
         const r = await S.api(url + "/restore", "POST", { cid: R.cid() });
         if (r.status === 200) location.reload(); else { restore.disabled = false; Sh.toast("Couldn\u2019t restore. Check your connection and try again.", true); }
       });
-      c.replaceChildren(Sh.empty("clock", "In Recently deleted", "\u201c" + d.session.title + "\u201d was deleted. " + R.deletesOn(d.session.purgeAt, Date.now()) + ".", restore, el("a", { class: "btn", href: "/" }, "Back to recordings")));
+      c.replaceChildren(Sh.empty("clock", "In Recently deleted", "\u201c" + d.session.title + "\u201d was deleted. " + R.deletesOn(d.session.purgeAt, Date.now()) + ".", restore, el("a", { class: "btn", href: "/recordings/" }, "Back to recordings")));
       return;
     }
     head = el("div", null); frame = el("div", { class: "frame" });

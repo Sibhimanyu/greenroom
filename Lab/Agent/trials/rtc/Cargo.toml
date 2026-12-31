@@ -1,0 +1,27 @@
+# A measured trial (CR18), not product code. The empty [workspace] keeps it out of Lab/Agent's.
+[workspace]
+
+[package]
+name = "rtc-trial"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+anyhow = "1"
+base64 = "0.22"
+libc = "0.2"
+ring = "0.17"
+serde_json = "1"
+str0m = { version = "=0.26.0", default-features = false }
+
+# The operating system's own crypto: no C library to build, and none of aws-lc.
+[target.'cfg(target_os = "macos")'.dependencies]
+str0m-apple-crypto = "0.7"
+
+[target.'cfg(windows)'.dependencies]
+str0m-wincrypto = "0.9"
+
+[profile.release]
+debug = 0
+incremental = false

@@ -128,3 +128,58 @@ test('the four table names are added to this app’s store, and the build holds 
   const greenroom = fs.readFileSync(path.join(__dirname, '..', '..', 'questions', 'appsail', 'server-app.js'), 'utf8');
   assert.ok(!/require\('\.\/lab|\/api\/lab/.test(greenroom), 'Greenroom mounts nothing of Lab');
 });
+
+test('401 only for a token that is missing, revoked or not good; a sign-in check that fails is 503; no permission is 403 or 404', async () => {
+  // Signed in with a token issued by Greenroom's own account service (server/questions), over the same Data Store.
+  let down = false;
+  const fake = makeFakeDatastore({ fail: (q) => (down && /FROM DeviceLink/.test(q) ? Object.assign(new Error('socket hang up'), { statusCode: 500 }) : null) });
+  const tables = () => makeTables({ zcql: fake.zcql, ds: fake.ds, warn: () => {} });
+  const clock = { now: Date.now() };
+  const greenroomStore = require('../../questions/appsail/store').makeStore(tables());
+  const greenroomLib = require('../../questions/appsail/libstore').makeLib({ backend: greenroomStore.lib });
+  const greenroom = require('../../questions/appsail/auth').makeAuth({ lookup: async (req) => req.user || null, libFor: () => greenroomLib, clock: () => clock.now });
+  const account = (method, path, req, body) => greenroom.handle({ method, path, req, headers: req.headers, body });
+  const link = async (email, id) => {
+    const user = { user_id: id, email_id: email, first_name: 'P' };
+    const start = (await account('POST', '/api/account/link', { headers: {} }, { name: 'Lab on a Mac' })).body;
+    await account('POST', `/api/account/link/${start.deviceCode}/approve`, { headers: { 'x-greenroom': '1' }, user });
+    return (await account('GET', `/api/account/link/${start.deviceCode}`, { headers: {} })).body.token;
+  };
+  const ada = await link('ada@x.org', '1'), vic = await link('vic@x.org', '3');
+
+  const store = makeStore(tables());
+  const made = makeLabApp({ storeFor: () => store, env: { ...ENV, LAB_EMAIL_DOMAINS: 'example.com' }, clock: () => clock.now });
+  const server = http.createServer(made.handler);
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const call = async (method, url, token, body) => {
+    const res = await globalThis.fetch('http://127.0.0.1:' + server.address().port + url, { method, headers: { 'x-greenroom-lab': '0.1.9', ...(token ? { authorization: 'Bearer ' + token } : {}) }, body: body ? JSON.stringify(body) : undefined });
+    return { status: res.status, body: await res.json() };
+  };
+  try {
+    const up = await call('POST', '/api/lab/packages', ada, { key: 'k', title: 'T' });
+    assert.equal(up.status, 200, JSON.stringify(up.body));
+    assert.equal((await call('GET', '/api/account/me', ada)).body.email, 'ada@x.org');
+    const at = `/api/lab/sessions/${up.body.id}`;
+
+    assert.equal((await call('GET', '/api/lab/sessions')).status, 401, 'no token');
+    assert.equal((await call('GET', '/api/lab/sessions', 'b'.repeat(64))).status, 401, 'a token nobody issued');
+    assert.equal((await call('GET', '/api/lab/sessions', 'junk')).status, 401);
+
+    assert.equal((await call('GET', at, vic)).status, 404, 'not shared with them');
+    assert.equal((await call('POST', `${at}/share`, ada, { email: 'vic@x.org', role: 'view' })).status, 200);
+    assert.equal((await call('PATCH', at, vic, { title: 'mine', baseRev: 0 })).status, 403);
+    assert.equal((await call('POST', `${at}/trash`, vic, {})).status, 403);
+
+    // The sign-in check cannot be made (and the minute of memory for good tokens has passed).
+    down = true; clock.now += 2 * 60 * 1000;
+    for (const url of ['/api/lab/sessions', '/api/lab/packages', '/api/account/me', '/api/workdrive/status', '/api/directory/search?q=a']) assert.equal((await call('GET', url, ada)).status, 503, url);
+    assert.equal((await call('POST', '/api/lab/packages', ada, { key: 'k2' })).status, 503);
+    down = false;
+    assert.equal((await call('GET', '/api/lab/sessions', ada)).status, 200, 'and signed in again as soon as it works');
+
+    // Revoked on Greenroom's side: this app forgets the token within a minute.
+    await greenroom.handle({ method: 'POST', path: '/api/account/devices/current/revoke', req: { headers: { authorization: 'Bearer ' + ada } } });
+    clock.now += 2 * 60 * 1000;
+    assert.equal((await call('GET', '/api/lab/sessions', ada)).status, 401);
+  } finally { server.closeAllConnections(); await new Promise((r) => server.close(r)); }
+});

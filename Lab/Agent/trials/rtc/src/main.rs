@@ -31,11 +31,13 @@ struct Args {
     delay: Duration,
     seconds: u64,
     case: String,
+    /// Seconds of total silence towards the browser, ten seconds in, to provoke a key frame request.
+    blackout: u64,
     jitter_ms: Option<u64>,
 }
 
 fn args() -> Result<Args> {
-    let mut a = Args { media: "".into(), profile: "".into(), loss: 0.0, delay: Duration::ZERO, seconds: 30, case: "ok".into(), jitter_ms: Some(0) };
+    let mut a = Args { media: "".into(), profile: "".into(), loss: 0.0, delay: Duration::ZERO, seconds: 30, case: "ok".into(), blackout: 0, jitter_ms: Some(0) };
     let mut it = std::env::args().skip(1);
     while let Some(flag) = it.next() {
         let v = it.next().with_context(|| format!("{flag} needs a value"))?;
@@ -46,6 +48,7 @@ fn args() -> Result<Args> {
             "--delay" => a.delay = Duration::from_millis(v.parse()?),
             "--seconds" => a.seconds = v.parse()?,
             "--case" => a.case = v,
+            "--blackout" => a.blackout = v.parse()?,
             "--jitter" => a.jitter_ms = v.parse().ok(),
             _ => anyhow::bail!("unknown flag {flag}"),
         }
@@ -233,8 +236,11 @@ fn main() -> Result<()> {
 
     while Instant::now() < deadline {
         let now = Instant::now();
+        let dark = s.connected.is_some_and(|(t0, _)| (Duration::from_secs(10)..Duration::from_secs(10 + a.blackout)).contains(&now.saturating_duration_since(t0)));
         while let Some((to, data)) = up.pop(now) {
-            let _ = socket.send_to(&data, to);
+            if !dark {
+                let _ = socket.send_to(&data, to);
+            }
         }
         while let Some((from, data)) = down.pop(now) {
             if let Ok(contents) = data.as_slice().try_into() {
@@ -325,6 +331,7 @@ fn main() -> Result<()> {
             delays.push(shown - t.1);
         }
     }
+    let delay_numbers = percentiles(delays.clone());
     let numbers = |v: &Value| v.as_array().into_iter().flatten().filter_map(Value::as_f64).collect::<Vec<_>>();
     let cpu = s.connected.zip(cpu_end).map(|((t0, c0), (t1, c1))| (100.0 * (c1 - c0) / (t1 - t0).as_secs_f64() * 10.0).round() / 10.0);
     println!(
@@ -332,8 +339,11 @@ fn main() -> Result<()> {
         json!({
             "case": a.case, "loss_pct": a.loss * 100.0, "delay_ms_each_way": a.delay.as_millis() as u64, "seconds": a.seconds, "jitter_target": jitter,
             "clip_mbit": (video_bytes as f64 * 8.0 * 30.0 / video.frames.len() as f64 / 1e5).round() / 10.0,
+            "blackout_s": a.blackout,
+            // Frames the page actually put on screen; decoded frames that arrive in a burst are never shown.
+            "shown_pct": (1000.0 * delays.len() as f64 / sent.len().max(1) as f64).round() / 10.0,
+            "delay_ms": delay_numbers,
             "frames_sent": sent.len(), "audio_sent": audio_ticks, "keyframe_requests": s.keyframe_requests, "jumps": jumps,
-            "delay_ms": percentiles(delays),
             "rtt_pointer_ms": percentiles(numbers(&page["rttPointer"])), "rtt_keys_ms": percentiles(numbers(&page["rttKeys"])),
             "pointer_sent": page["pointerSent"], "pointer_echoed": numbers(&page["rttPointer"]).len(), "keys_sent": page["keysSent"],
             "agent_got_pointer": s.pointer_messages, "agent_got_keys": s.key_messages,

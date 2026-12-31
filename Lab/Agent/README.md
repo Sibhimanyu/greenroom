@@ -168,8 +168,9 @@ record is what a crash leaves, not damage. `record delete` removes a take with w
   `power.display_sleep` are not), and `grlab update`, `install` and `uninstall`, and `install.sh`. Stop it first.
 * A host's session and a recording share the capture. Stop of the session leaves the recording going; a host that
   starts one during a recording takes the capture over if it asks for every recorded stream and is not a preview.
-* The person at the laptop sees the identify card saying "Recording", and macOS's own screen, camera and microphone
-  indicators.
+* The person at the laptop sees a red dot and "Recording" in the menu bar (Windows: an icon by the clock, which
+  Windows 11 may keep in the overflow), and macOS's own screen, camera and microphone indicators. During a web session
+  with no take it is an eye and "Watched". Nothing pops up or sounds (CR35).
 
 The download does not carry the Mac app's `Take N layers` or `lab-session.json`, so its player does not open it.
 Windows records the raw files, but its helper does not convert yet, so takes stay unfinished there, and none of the

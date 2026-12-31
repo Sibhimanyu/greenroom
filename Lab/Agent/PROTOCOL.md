@@ -862,6 +862,7 @@ Service to helper:
 {"type":"pairing.update","state":"paired"}
 {"type":"pairing.update","state":"closed"}
 {"type":"pairing.hide"}
+{"type":"indicator","state":"recording","streams":["screen","camera","mic"],"unrecorded":["camera"]}
 {"type":"identify","device_name":"Lab-04","tester_label":"Tester 2"}
 {"type":"device.state","name":"Lab-04","paired":false}
 {"type":"setup.show"}
@@ -894,6 +895,15 @@ Service to helper:
   sends `relay` `device.levels` after `service.hello` and on every change (polled once a second, moves under 0.005 ignored).
   Brightness goes through the private DisplayServices framework. `--selftest` simulates both and never touches the Mac's own.
 * While the set-up window is on its Pair step it shows the pairing code itself, and the overlay card is not drawn.
+* `indicator`: the tester's menu bar item (Windows: notification-area icon). `state` is `none` (no item), `watched` (a web session
+  is on and nothing is recorded, also with no browser connected) or `recording` (a take, from a web session or `grlab record`; in a
+  web session a paused take is `watched`, otherwise it stays `recording` until Stop). A paired host's session with no recording is
+  `none`. `streams`: of `screen`, `camera`, `mic`, `sound`, those captured now; `unrecorded`: of those, what a web session's take
+  leaves out. Empty lists are left out. Sent on every change, and to a helper that (re)connects while the state is not `none`; an
+  older helper ignores it. The item is a red dot and "Recording", or an eye and "Watched", and a menu of one disabled line
+  (Windows: the icon alone, the same words as its tooltip): never a name, a task or a label, no card, sound or notification.
+  A click on it is in neither `input.event` nor `activity.event`. The helper removes it when the link closes. `--selftest` prints
+  `SELFTEST {"event":"indicator",...}`.
 * `identify` (from the host's control `identify`, 6.10): a card with the device name and the tester label for 3 s. It shows over a
   pairing card, which comes back after it.
 * The card, the calibration dim and the dot all live in the one overlay panel, so the capture exclusion that covers marks covers them.

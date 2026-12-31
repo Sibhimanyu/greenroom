@@ -64,3 +64,26 @@ Nothing here lets the server control a laptop: the agent sends these five reques
 As drawn: the lab and its laptops, ask, waiting, other account; create a lab (small link) in three steps; Admin with Requests, Calendar, Laptops, People, History. Today shows my bookings and recordings. Lab's tokens and
 shared components, the house menus and dialogs; works at phone width, by keyboard and with a screen reader. No dead controls: buttons that belong to step 3 (Start session, Record) are left out, not greyed.
 "Add laptop" shows two commands: the install command, then `sudo grlab join` (Windows: `grlab join` as administrator).
+
+## LA7. Looking after a laptop from the admin panel (asked for 2026-12-31; screens to be approved before building)
+Owner and admins of the lab only; never a host. This changes LA5: the agent does take requests from the server, from one fixed list and nothing else.
+
+| Request | What the laptop does | If the laptop is off |
+|---|---|---|
+| `update` | installs the newest official release by its own rules (PROTOCOL.md 6.11: checksum, version check, rollback) | waits up to 7 days |
+| `restart_agent` | restarts the service and the helper | given up after 10 minutes |
+| `restart` | restarts the laptop | given up after 10 minutes |
+| `lock`, `sleep` | as the power commands of 6.14 | given up after 10 minutes |
+| `reset` | gets it ready for the next tester: quits open apps (one with unsaved work is left open and named) and empties the clipboard. Deletes no files | given up after 10 minutes |
+
+- **How it travels.** The laptop asks, the server never calls it: the answer to `here` may carry `do: {id, name}`, one at a time. The laptop answers with a signed `POST /api/labs/agent/did` `{laptop, id, state, reason?}`
+  (`started`, `done`, `failed`, `busy`). An `id` is carried out once, also after a restart. An unknown name is answered `failed` and does nothing.
+- **The server sends a name, never an address, version, file, command line or text.** For `update` the agent finds the newest release itself, at the address built into it. So a stolen server or admin account can at worst restart, lock or
+  reset a laptop, or bring it to an official release. This list is the one exception to CR20; seeing, controlling or recording still needs CR20's signed permission.
+- **Never during a test.** The agent refuses everything while a session runs on it, whatever the server says. The server refuses all but `update` while somebody else's booking is running; `update` then waits until it ends. The page says which.
+- **Consent.** `grlab join` says, before its "(y/n)", that the lab's admins can update, restart, lock and reset this laptop. A laptop that joined takes nothing after `leave` or removal.
+- **Health.** `here` also sends the helper's five permissions, battery and charging, free disk space, whether a session is running, and the last update failure as a code. No app names, window titles, Wi-Fi names, addresses or error texts.
+- **History** gets a row for each request and its result: who, which laptop, what. `restart`, `reset`, `restart_agent` and "Update all" ask first; `lock` and `sleep` do not.
+- Update all: one request per laptop that is behind; each shows its own result.
+- Not here, only in a session: seeing the screen, typing, opening apps or pages, network and permission switches.
+- Ships before the next agent release, so a laptop needs the old way of updating once more only.

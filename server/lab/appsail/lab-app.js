@@ -3,13 +3,14 @@
 // its own address, code and limits. Greenroom's modules come in by ../build.sh. It serves:
 //   /, /session/?id=, /deleted/          the pages (files copied into ./public)
 //   /api/lab/...                         lab.js
+//   /api/labs/...                        labs.js (the pages) and, under /api/labs/agent/, labs-agent.js (the laptops)
 //   /api/account/me                      who is signed in: the web sign-in, or a linked Mac's device token
 //   /api/workdrive/status, /api/directory/search|recent|people   what the Share dialog asks
 //   /api/workdrive/connect, /app/account/...   sent on to Greenroom (GREENROOM_ORIGIN): Zoho's redirect address is registered there;
 //                                        a POST connect answers that address
 //   POST /api/internal/lab-purge         the scheduled purge and grants sweep (header x-purge-secret = PURGE_SECRET)
 //   /health
-// makeLabApp({ storeFor, libFor?, auth?, clock?, env?, fetch?, root? }) -> { handler, modules }. app.js passes the real store; tests pass fakes.
+// makeLabApp({ storeFor, tablesFor?, libFor?, auth?, clock?, env?, fetch?, root? }) -> { handler, modules }. app.js passes the real store; tests pass fakes.
 const crypto = require('node:crypto');
 const { makeAuth, fromOurPage } = require('./auth');
 const T = require('./store-trouble');
@@ -20,12 +21,16 @@ const { makeWorkDrive } = require('./workdrive');
 const { makeDirectory } = require('./directory');
 const { makeZohoMail } = require('./zoho-mail');
 const { makeSessions } = require('./sessions');
-const { readBody } = require('./body');
+const { readBody, readRaw } = require('./body');
 const { serveStatic } = require('./static');
 const { isProduction } = require('./environment');
 const { clientIp, makeLimits } = require('./limits');
 const { makeLab } = require('./lab');
-const { makeLabLib, TABLES } = require('./lab-lib');
+const { makeLabLib, TABLES, LABS_TABLES } = require('./lab-lib');
+const { makeLabs } = require('./labs');
+const { makeLabsAgent, BODY_MAX } = require('./labs-agent');
+const { makeLabsStore } = require('./labs-store');
+const { makeCodes } = require('./labs-codes');
 const { labDomains } = require('./lab-who');
 
 // Greenroom's store only opens the tables it knows; Lab's four are added to this app's copy. Until they are made, reading one finds nothing.
@@ -33,6 +38,8 @@ for (const t of Object.values(TABLES)) {
   if (!LIB_TABLES.includes(t)) LIB_TABLES.push(t);
   OPTIONAL_READS.add(t);
 }
+// The six tables of labs are not optional to read: until one is made, Production answers 503 rather than "nobody" or "free".
+for (const t of LABS_TABLES) if (!LIB_TABLES.includes(t)) LIB_TABLES.push(t);
 
 function json(res, asked, said, headers = {}) {
   const { status, body } = T.answer(res.req, { status: asked, body: said });   // a failed store is 503, whatever the route made of it
@@ -44,7 +51,7 @@ const broke = (res, what, e) => {
   if (!res.headersSent) json(res, 500, { error: 'internal error' }); else res.destroy();
 };
 
-function makeLabApp({ storeFor, libFor: libForIn = null, auth: authIn = null, clock = Date.now, env = process.env, fetch = undefined, root = undefined } = {}) {
+function makeLabApp({ storeFor, tablesFor = null, libFor: libForIn = null, auth: authIn = null, clock = Date.now, env = process.env, fetch = undefined, root = undefined } = {}) {
   // Said at start, so that a forgotten setting is seen in the logs. Without it nobody may use Lab here (lab-who.js).
   if (!labDomains(env.LAB_EMAIL_DOMAINS).length) console.warn('LAB_EMAIL_DOMAINS has no domain: nobody may use Lab');
   let lastReq = null;
@@ -64,6 +71,11 @@ function makeLabApp({ storeFor, libFor: libForIn = null, auth: authIn = null, cl
   const zohoMail = makeZohoMail({ tokenFor, ...net });
   const sessions = makeSessions({ clock, auth, libFor, mailFrom: () => env.MAIL_FROM || '', inviterMail: ({ req, me, to, subject, html }) => zohoMail.sendAs({ userId: me.userId, email: me.email, req, to, subject, html }) });
   const lab = makeLab({ auth, libFor, workdrive, env, clock, ...net, deliver: (o) => sessions.deliver(o), notifyOwner: (o) => sessions.sendPlain(o) });
+
+  const labsStore = makeLabsStore({ libFor, tablesFor, clock });
+  const codes = makeCodes({ env });
+  const labs = makeLabs({ auth, store: labsStore, codes, env, clock, deliver: (o) => sessions.deliver(o) });
+  const agent = makeLabsAgent({ store: labsStore, codes, clock });
 
   const greenroom = String(env.GREENROOM_ORIGIN || '').replace(/\/+$/, '');
   const toGreenroom = (res, path) => {
@@ -107,12 +119,26 @@ function makeLabApp({ storeFor, libFor: libForIn = null, auth: authIn = null, cl
     r.body.pipe(res);
   }
 
+  async function labsRoute(req, res, url) {
+    const p = url.pathname, ip = clientIp(req);
+    if (p.startsWith('/api/labs/agent/')) {
+      const raw = req.method === 'POST' ? await readRaw(req, BODY_MAX) : Buffer.alloc(0);
+      const r = await agent.handle({ method: req.method, path: p, req, raw, ip });
+      return r ? json(res, r.status, r.body) : json(res, 404, { error: 'not found', code: 'not_found' });
+    }
+    const body = req.method === 'GET' || req.method === 'HEAD' ? {} : await readBody(req, 20000);
+    if (body === null) return json(res, 400, { error: 'bad request', code: 'bad_request' });
+    const r = await labs.handle({ method: req.method, path: p, req, query: Object.fromEntries(url.searchParams), body, ip });
+    return json(res, r.status, r.body);
+  }
+
   async function api(req, res, url) {
     const p = url.pathname;
     if (p === '/api/internal/lab-purge') return scheduledPurge(req, res);
     lastReq = req;
     lab.sweep({ headers: req.headers }).catch(() => {});   // Recently deleted (hourly) and edit grants (ten minutes); throttled, and never this request's trouble
     if (p.startsWith('/api/lab/')) return labRoute(req, res, url);
+    if (p === '/api/labs' || p.startsWith('/api/labs/')) return labsRoute(req, res, url);
     const query = Object.fromEntries(url.searchParams);
     if (/^\/api\/account\/me\/?$/.test(p)) {
       const r = await auth.handle({ method: req.method, path: p, req, query, body: {}, ip: clientIp(req), limits });
@@ -157,7 +183,7 @@ function makeLabApp({ storeFor, libFor: libForIn = null, auth: authIn = null, cl
     return serveStatic(req, res, url, root);
   };
 
-  return { handler, modules: { auth, lab, workdrive, directory, sessions, libFor } };
+  return { handler, modules: { auth, lab, labs, agent, workdrive, directory, sessions, libFor } };
 }
 
 module.exports = { makeLabApp };

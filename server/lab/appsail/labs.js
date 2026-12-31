@@ -1,0 +1,619 @@
+'use strict';
+// Labs (docs/specs/lab-admin.md LA2 to LA4): everything under /api/labs/ that a page calls. The laptops' own calls are labs-agent.js. The
+// requests and answers are written out in ../API-labs.md.
+// Who is calling is only ever the account the SERVER signed in (auth.userFor): never an email or id the page sent (LA2).
+// Never log an email, a name, a code or what is being tested.
+const L = require('./labs-rules');
+const M = require('./labs-mail');
+const { joinId } = require('./labs-codes');
+const { mayUseLabs, labDomains } = require('./lab-who');
+const { fromOurPage } = require('./auth');
+const { originOf } = require('./sessions');
+const { makeLimits } = require('./limits');
+
+const API = '/api/labs';
+const MAX_OWNED = 10;              // labs one person may own
+const MAX_WAITING = 10;            // waiting requests one person may have in a lab
+const WRITES_A_MINUTE = 60;
+
+const out = (status, body) => ({ status, body });
+const err = (status, error, code, extra = {}) => out(status, { error, code, ...extra });
+const ok = (body = { ok: true }) => out(200, body);
+const notFound = () => err(404, 'not found', 'not_found');
+const bad = (error) => err(400, error, 'bad_request');
+const ownerOnly = () => err(403, 'Only the owner of the lab can do that.', 'owner_only');
+const wrongMethod = () => err(405, 'method not allowed', 'method');
+const theOwner = () => err(409, 'The owner cannot be changed or removed.', 'owner');
+const slow = () => err(429, 'Too many tries. Wait a little, then try again.', 'slow_down');
+const takenAnswer = (taken) => err(409, 'Some of those times are taken.', 'taken', { taken });
+
+const { num } = L;
+const slot = (b) => ({ starts: num(b.starts), ends: num(b.ends) });
+const bySoonest = (a, b) => num(a.starts) - num(b.starts);
+
+function makeLabs({ auth, store, codes, env = process.env, clock = Date.now, deliver = null }) {
+  const domains = () => labDomains(env.LAB_EMAIL_DOMAINS);
+  const guard = makeLimits();      // wrong laptop codes, per person and per address, as Greenroom's code guard
+  const writes = new Map();        // userId -> [ms]
+  const link = (req) => (String(env.LAB_ORIGIN || '').replace(/\/+$/, '') || originOf(req)) + '/';
+
+  function tooMany(userId, now) {
+    const arr = (writes.get(userId) || []).filter((t) => now - t < L.MINUTE);
+    if (arr.length >= WRITES_A_MINUTE) { writes.set(userId, arr); return true; }
+    arr.push(now); writes.set(userId, arr);
+    if (writes.size > 20000) writes.clear();
+    return false;
+  }
+
+  // 'sent' when everyone got it, 'not_sent' otherwise, undefined when there was nobody to tell. Never fails the action.
+  async function mail(ctx, to, kind, more) {
+    const list = [...new Set(to)].filter(Boolean);
+    if (!list.length) return undefined;
+    let all = true;
+    for (const address of list) {
+      let sent = null;
+      try {
+        const content = M.mailFor(kind, { lab: ctx.place.name, by: ctx.me.name || ctx.me.email, link: link(ctx.req), tz: ctx.body.tz, ...more });
+        sent = deliver ? await deliver({ req: ctx.req, me: ctx.me, to: address, what: 'lab', quiet: true, content }) : null;
+      } catch (_) { sent = null; }
+      if (!sent || sent.mail !== 'sent') all = false;
+    }
+    return all ? 'sent' : 'not_sent';
+  }
+  const said = (body, sent) => ok(sent ? { ...body, mail: sent } : body);
+
+  const laptopsOf = (v, placeId) => v.lib.select('LabLaptop', { place: placeId, state: 'linked' });
+  const namesOf = (laptops) => { const m = new Map(laptops.map((l) => [l.laptop, l.name])); return (id) => m.get(id) || ''; };
+
+  // ---- the list, and a new lab
+  async function list({ v, me, now }) {
+    const places = await v.places();
+    const mine = await v.memberships(me);
+    const labs = [], offers = [];
+    for (const place of places) {
+      const member = mine.find((m) => m.place === place.place) || null;
+      const role = L.roleOf(place, member, now);
+      const held = await v.heldOf(place.place);
+      const laptops = (await laptopsOf(v, place.place)).map((l) => {
+        const own = held.filter((b) => b.laptop === l.laptop);
+        return { laptop: l.laptop, name: l.name, kind: l.kind || '', state: L.laptopState(l, own, now), freeAt: L.freeAt(own, now), allowed: !!role && L.covers(place, member, [l.laptop], now) };
+      }).sort((a, b) => a.name.localeCompare(b.name));
+      const offered = L.offeredOf(member);
+      labs.push({ place: place.place, name: place.name, role, offered, until: role ? num(member.until) : 0, laptops });
+      if (offered) offers.push({ place: place.place, name: place.name, role: offered, by: member.added_by || '' });
+    }
+    labs.sort((a, b) => a.name.localeCompare(b.name));
+    return ok({ me: { email: me.email, name: me.name }, labs, offers });
+  }
+
+  async function create({ v, me, body, now }) {
+    const name = L.clean(body.name, L.NAME_MAX);
+    if (!name) return bad('Give the lab a name.');
+    if ((await v.places()).filter((p) => String(p.owner_id) === me.userId).length >= MAX_OWNED) return err(429, `One person can own at most ${MAX_OWNED} labs.`, 'too_many');
+    const id = L.newId(), email = L.lower(me.email);
+    const made = await v.lib.insert('LabPlace', { place: id, name, owner_id: me.userId, owner_email: email, created: now, state: 'open' });
+    try {
+      await v.lib.insert('LabMember', { place: id, email, user_id: me.userId, name: L.clean(me.name, L.NAME_MAX), role: 'owner', offered: 'none', laptops: '[]', until: 0, added_by: email, updated: now });
+    } catch (e) {
+      await v.lib.remove('LabPlace', made.id);
+      throw e;
+    }
+    await v.record(id, email, 'lab_created', { lab: name });
+    return ok({ place: id, name });
+  }
+
+  async function rename(ctx) {
+    const { v, place, body } = ctx;
+    const name = L.clean(body.name, L.NAME_MAX);
+    if (!name) return bad('Give the lab a name.');
+    await v.lib.update('LabPlace', place.id, { name });
+    await v.record(place.place, ctx.who, 'lab_renamed', { lab: name, from: place.name });
+    return ok({ place: place.place, name });
+  }
+  async function remove(ctx) {
+    const { v, place, body } = ctx;
+    if (L.clean(body.name, L.NAME_MAX) !== place.name) return err(409, 'Type the lab’s name to delete it.', 'name_mismatch');
+    await v.lib.update('LabPlace', place.id, { state: 'deleted' });   // from here on everything answers not found
+    for (const l of await laptopsOf(v, place.place)) await v.lib.update('LabLaptop', l.id, { state: 'removed' });
+    await v.cancel({ place: place.place }, () => true, ctx.who);
+    await v.record(place.place, ctx.who, 'lab_deleted', { lab: place.name });
+    return ok();
+  }
+
+  // ---- asking, booking, approving
+  const bookingRow = (ctx, request, laptop, day, about) => ({
+    booking: L.newId(), request, place: ctx.place.place, laptop, email: L.lower(ctx.me.email), user_id: ctx.me.userId, name: L.clean(ctx.me.name, L.NAME_MAX),
+    starts: day.starts, ends: day.ends, state: 'asked', about, decided_by: '', updated: ctx.now,
+  });
+  const rowOut = (b) => ({ booking: b.booking, laptop: b.laptop, ...slot(b) });
+
+  async function ask(ctx) {
+    const { v, me, place, member, body, now } = ctx;
+    const wanted = L.parseLaptops(body.laptops);
+    if (wanted.error) return bad(wanted.error);
+    if (!wanted.value.length) return bad('Choose at least one laptop.');
+    const days = L.parseDays(body.days, now);
+    if (days.error) return bad(days.error);
+    if (typeof body.about === 'string' && body.about.length > L.ABOUT_MAX) return bad(`Say what will be tested in at most ${L.ABOUT_MAX} characters.`);
+    const about = L.clean(body.about, L.ABOUT_MAX);
+    const all = await laptopsOf(v, place.place);
+    if (!wanted.value.every((id) => all.some((l) => l.laptop === id))) return notFound();
+    const request = L.newId(), name = namesOf(all);
+    const names = wanted.value.map(name);
+    const rowsFor = (laptop) => days.value.map((d) => bookingRow(ctx, request, laptop, d, about));
+
+    if (L.booksAtOnce(place, member, wanted.value, now)) {
+      const held = [], taken = [];
+      for (const laptop of wanted.value) {
+        const r = await v.hold(laptop, rowsFor(laptop).map((x) => ({ ...x, decided_by: ctx.who })));
+        if (r.held) held.push(...r.held); else taken.push(...r.taken.map((t) => ({ laptop, ...t })));
+      }
+      if (taken.length) {                                    // all of it or none
+        for (const b of held) await v.lib.remove('LabBooking', b.id);
+        return takenAnswer(taken);
+      }
+      await v.record(place.place, ctx.who, 'booked', { request, laptops: names });
+      return ok({ request, state: 'held', rows: held.map(rowOut) });
+    }
+
+    const waiting = (await v.bookings({ place: place.place, user_id: me.userId, state: 'asked' })).filter((b) => num(b.ends) > now);
+    if (new Set(waiting.map((b) => b.request)).size >= MAX_WAITING) return err(429, 'You have many requests waiting here. Wait for an answer, or cancel one.', 'too_many');
+    const rows = wanted.value.flatMap(rowsFor);
+    for (const r of rows) await v.lib.insert('LabBooking', r);
+    await v.record(place.place, ctx.who, 'asked', { request, laptops: names });
+    const admins = (await v.members(place.place)).filter((m) => L.isAdmin(L.roleOf(place, m, now))).map((m) => m.email).filter((e) => e !== ctx.who);
+    return said({ request, state: 'asked', rows: rows.map(rowOut) }, await mail(ctx, admins, 'asked', { laptops: names, rows: days.value, about }));
+  }
+
+  async function cancelMine(ctx, request) {
+    const { v, me, place } = ctx;
+    return v.lock('request:' + request, async () => {
+      const n = await v.cancel({ place: place.place, request }, (b) => String(b.user_id) === me.userId, ctx.who);
+      if (!n) return notFound();
+      await v.record(place.place, ctx.who, 'cancelled', { request });
+      return ok();
+    });
+  }
+
+  async function mine({ v, me, place, now }) {
+    const name = namesOf(await v.lib.select('LabLaptop', { place: place.place }));
+    const groups = new Map();
+    for (const state of ['asked', 'held', 'declined']) {
+      for (const b of await v.bookings({ place: place.place, user_id: me.userId, state })) {
+        if (num(b.ends) <= now) continue;
+        if (!groups.has(b.request)) groups.set(b.request, { request: b.request, about: b.about || '', rows: [] });
+        groups.get(b.request).rows.push({ ...rowOut(b), laptopName: name(b.laptop), state });
+      }
+    }
+    const requests = [...groups.values()];
+    for (const g of requests) g.rows.sort(bySoonest);
+    requests.sort((a, b) => bySoonest(a.rows[0], b.rows[0]));
+    return ok({ requests });
+  }
+
+  async function waiting({ v, place, now }) {
+    const name = namesOf(await laptopsOf(v, place.place));
+    const held = await v.heldOf(place.place);
+    const groups = new Map();
+    for (const b of await v.bookings({ place: place.place, state: 'asked' })) {
+      if (num(b.ends) <= now) continue;
+      if (!groups.has(b.request)) groups.set(b.request, { request: b.request, email: b.email, name: b.name || '', about: b.about || '', asked: num(b.updated), rows: [] });
+      groups.get(b.request).rows.push({ ...rowOut(b), laptopName: name(b.laptop), taken: held.some((h) => h.laptop === b.laptop && L.overlaps(h, b)) });
+    }
+    const requests = [...groups.values()].sort((a, b) => a.asked - b.asked);
+    for (const g of requests) g.rows.sort(bySoonest);
+    return ok({ requests });
+  }
+
+  // The waiting rows of a request that an admin picked: {rows, laptops} | {answer}
+  async function picked(ctx, request) {
+    const rows = (await ctx.v.bookings({ place: ctx.place.place, request, state: 'asked' })).filter((b) => num(b.ends) > ctx.now);
+    if (!rows.length) return { answer: notFound() };
+    const asked = [...new Set(rows.map((b) => b.laptop))];
+    if (ctx.body.laptops === undefined) return { rows, laptops: asked, all: true };
+    const wanted = L.parseLaptops(ctx.body.laptops);
+    if (wanted.error) return { answer: bad(wanted.error) };
+    if (!wanted.value.length || !wanted.value.every((l) => asked.includes(l))) return { answer: bad('Those laptops are not waiting in this request.') };
+    return { rows: rows.filter((b) => wanted.value.includes(b.laptop)), laptops: wanted.value, all: wanted.value.length === asked.length };
+  }
+
+  // Approving makes the person a host for those laptops until the last booking ends; it never shortens what they have.
+  async function makeHost(ctx, asker, laptops, until) {
+    const { v, place, now } = ctx;
+    const member = (await v.members(place.place)).find((m) => (m.user_id ? String(m.user_id) === String(asker.user_id) : m.email === asker.email)) || null;
+    const give = L.widened(place, member, laptops, until, now);
+    if (!member) {
+      await v.lib.insert('LabMember', { place: place.place, email: asker.email, user_id: asker.user_id, name: asker.name || '', role: 'host', offered: 'none', laptops: JSON.stringify(give.laptops), until: give.until, added_by: ctx.who, updated: now });
+    } else if (!L.isOwnerRow(place, member)) {
+      // One whose access had ended comes back as a host, whatever they were.
+      const back = L.active(member, now) ? {} : { role: 'host', offered: 'none' };
+      await v.lib.update('LabMember', member.id, { ...back, laptops: JSON.stringify(give.laptops), until: give.until, updated: now });
+    }
+  }
+
+  async function approve(ctx, request) {
+    const { v, place, body, now } = ctx;
+    return v.lock('request:' + request, async () => {
+      const pick = await picked(ctx, request);
+      if (pick.answer) return pick.answer;
+      let days = null;
+      if (body.days !== undefined) {
+        const d = L.parseDays(body.days, now);
+        if (d.error) return bad(d.error);
+        days = d.value;
+      }
+      const asker = pick.rows[0];
+      if (!mayUseLabs(asker.email, domains())) return err(409, 'That person may no longer use labs.', 'not_waiting');
+      const name = namesOf(await laptopsOf(v, place.place));
+      const held = [], notHeld = [];
+      for (const laptop of pick.laptops) {
+        const old = pick.rows.filter((b) => b.laptop === laptop);
+        const rows = days
+          ? days.map((d) => ({ ...old[0], id: undefined, booking: L.newId(), starts: d.starts, ends: d.ends, decided_by: ctx.who }))
+          : old.map((b) => ({ ...b, decided_by: ctx.who }));
+        for (const r of rows) { if (r.id === undefined) delete r.id; delete r.CREATEDTIME; delete r.MODIFIEDTIME; delete r.CREATORID; }
+        const r = await v.hold(laptop, rows);
+        if (!r.held) { notHeld.push({ laptop, taken: r.taken }); continue; }
+        if (days) for (const b of old) await v.lib.remove('LabBooking', b.id);   // the other times take their place
+        held.push({ laptop, rows: r.held.map((b) => ({ booking: b.booking, ...slot(b) })) });
+      }
+      let sent;
+      if (held.length) {
+        const slots = held.flatMap((h) => h.rows);
+        const laptops = held.map((h) => h.laptop);
+        await makeHost(ctx, asker, laptops, Math.max(...slots.map((s) => s.ends)));
+        await v.record(place.place, ctx.who, 'approved', { request, laptops: laptops.map(name), person: asker.email, name: asker.name || '' });
+        sent = await mail(ctx, [asker.email], notHeld.length || !pick.all ? 'partly' : 'approved', { laptops: laptops.map(name), rows: slots });
+      }
+      return said({ held, notHeld }, sent);
+    });
+  }
+
+  async function decline(ctx, request) {
+    const { v, place } = ctx;
+    return v.lock('request:' + request, async () => {
+      const pick = await picked(ctx, request);
+      if (pick.answer) return pick.answer;
+      for (const b of pick.rows) await v.patchBooking(b, { state: 'declined', decided_by: ctx.who });
+      const name = namesOf(await laptopsOf(v, place.place)), asker = pick.rows[0];
+      const names = pick.laptops.map(name);
+      await v.record(place.place, ctx.who, 'declined', { request, laptops: names, person: asker.email, name: asker.name || '' });
+      return said({ ok: true }, await mail(ctx, [asker.email], 'declined', { laptops: names, rows: pick.rows.map(slot) }));
+    });
+  }
+
+  async function calendar({ v, place, query, now }) {
+    const from = Number(query.from);
+    if (!Number.isSafeInteger(from) || from <= 0) return bad('Which week?');
+    const week = { starts: from, ends: from + 7 * L.DAY };
+    const bookings = [];
+    for (const state of ['held', 'asked']) {
+      for (const b of await v.bookings({ place: place.place, state })) {
+        if (!L.overlaps(b, week) || (state === 'asked' && num(b.ends) <= now)) continue;
+        bookings.push({ ...rowOut(b), request: b.request, state, name: b.name || '', email: b.email, about: b.about || '' });
+      }
+    }
+    bookings.sort(bySoonest);
+    return ok({ from: week.starts, to: week.ends, bookings });
+  }
+
+  // ---- laptops
+  async function laptops({ v, place, now }) {
+    const held = await v.heldOf(place.place);
+    const linked = await laptopsOf(v, place.place);
+    const list = linked.map((l) => {
+      const own = held.filter((b) => b.laptop === l.laptop);
+      const running = own.find((b) => num(b.starts) <= now && num(b.ends) > now);
+      return {
+        laptop: l.laptop, join: joinId(l.fingerprint), name: l.name, kind: l.kind || '', os: l.os || '', version: l.version || '', seen: num(l.seen), online: L.online(l, now),
+        state: L.laptopState(l, own, now), freeAt: L.freeAt(own, now), created: num(l.created),
+        ...(running ? { now: { booking: running.booking, name: running.name || '', email: running.email, ...slot(running) } } : {}),
+      };
+    }).sort((a, b) => a.name.localeCompare(b.name));
+    const joining = (await v.lib.select('LabJoin', { place: place.place }))
+      .filter((j) => (j.state === 'claimed' || j.state === 'refused') && num(j.expires) > now)
+      .map((j) => ({ join: joinId(j.fingerprint), name: j.name, kind: j.kind || '', os: j.os || '', state: j.state, expires: num(j.expires) }));
+    return ok({ laptops: list, joining });
+  }
+
+  async function claim(ctx) {
+    const { v, place, body, now, me, ip } = ctx;
+    const person = 'u:' + me.userId, from = 'ip:' + ip;
+    if (guard.blocked(person, now) || guard.blocked(from, now)) return slow();
+    const code = typeof body.code === 'string' ? body.code.replace(/\s+/g, '') : '';
+    if (!/^[0-9]{6}$/.test(code)) return bad('A code is six digits.');
+    if (!codes.ready) return err(503, 'Laptops cannot join yet.', 'not_ready');
+    const hash = codes.hash(code);
+    return v.lock('code:' + hash, async () => {
+      const row = (await v.lib.select('LabJoin', { code_hash: hash, state: 'waiting' })).find((j) => num(j.expires) > now);
+      if (!row) {
+        guard.miss(person, now); guard.miss(from, now);
+        return err(404, 'No laptop is showing that code. Run the join command again.', 'not_found');
+      }
+      // Ten more minutes for the yes on the laptop.
+      const expires = now + L.CODE_MS;
+      await v.lib.update('LabJoin', row.id, { state: 'claimed', place: place.place, expires });
+      const after = await v.one('LabJoin', { id: row.id });
+      if (!after || after.place !== place.place) return notFound();   // another server gave it to another lab
+      await v.record(place.place, ctx.who, 'laptop_claimed', { name: row.name });
+      return ok({ state: 'claimed', join: joinId(row.fingerprint), name: row.name, kind: row.kind || '', os: row.os || '', expires });
+    });
+  }
+
+  async function laptopOf({ v, place }, id) {
+    const l = L.isId(id) ? await v.one('LabLaptop', { laptop: id, place: place.place }) : null;
+    return l && l.state === 'linked' ? l : null;
+  }
+  async function renameLaptop(ctx, laptop) {
+    const name = L.clean(ctx.body.name, L.NAME_MAX);
+    if (!name) return bad('Give the laptop a name.');
+    await ctx.v.lib.update('LabLaptop', laptop.id, { name });
+    await ctx.v.record(ctx.place.place, ctx.who, 'laptop_renamed', { laptop: laptop.laptop, name, from: laptop.name });
+    return ok({ laptop: laptop.laptop, name });
+  }
+  async function removeLaptop(ctx, laptop) {
+    await ctx.v.lib.update('LabLaptop', laptop.id, { state: 'removed' });
+    await ctx.v.cancel({ place: ctx.place.place, laptop: laptop.laptop }, () => true, ctx.who);
+    await ctx.v.record(ctx.place.place, ctx.who, 'laptop_removed', { laptop: laptop.laptop, name: laptop.name });
+    return ok();
+  }
+  async function free(ctx, laptop) {
+    const { v, place, now } = ctx;
+    const running = (await v.heldOf(place.place)).find((b) => b.laptop === laptop.laptop && num(b.starts) <= now && num(b.ends) > now);
+    if (!running) return err(409, 'Nobody has that laptop right now.', 'not_in_use');
+    await v.patchBooking(running, { state: 'ended', ends: now, decided_by: ctx.who });
+    await v.record(place.place, ctx.who, 'laptop_freed', { laptop: laptop.laptop, name: laptop.name, person: running.email });
+    return said({ ok: true }, await mail(ctx, running.email === ctx.who ? [] : [running.email], 'freed', { laptop: laptop.name }));
+  }
+
+  // ---- people
+  const personOut = (place, m, now) => {
+    const owner = L.isOwnerRow(place, m);
+    return {
+      email: m.email, name: m.name || '', role: owner ? 'owner' : (m.role === 'owner' || m.role === 'admin' ? 'admin' : 'host'), offered: L.offeredOf(m),
+      laptops: L.laptopList(m.laptops), until: num(m.until), active: owner || L.active(m, now), signedIn: !!m.user_id,
+    };
+  };
+  async function people({ v, place, now }) {
+    const rank = { owner: 0, admin: 1, host: 2 };
+    const list = (await v.members(place.place)).map((m) => personOut(place, m, now)).sort((a, b) => rank[a.role] - rank[b.role] || a.email.localeCompare(b.email));
+    return ok({ people: list });
+  }
+  // Every row that is this person: by address, and by the account any of those has.
+  async function rowsOfPerson(v, placeId, email) {
+    const all = await v.members(placeId);
+    const ids = new Set(all.filter((m) => m.email === email && m.user_id).map((m) => String(m.user_id)));
+    return all.filter((m) => m.email === email || (m.user_id && ids.has(String(m.user_id))));
+  }
+  const bookingsOfPerson = (rows) => (b) => rows.some((m) => b.email === m.email || (!!m.user_id && String(b.user_id) === String(m.user_id)));
+
+  // The laptops and end date in the body, checked against the lab: {laptops?, until?} | {error}
+  async function limitsFrom(ctx) {
+    const { v, place, body, now } = ctx, out_ = {};
+    if (body.laptops !== undefined) {
+      const list = L.parseLaptops(body.laptops, L.MAX_LIST);
+      if (list.error) return list;
+      const all = await laptopsOf(v, place.place);
+      if (!list.value.every((id) => all.some((l) => l.laptop === id))) return { error: 'Choose laptops of this lab.' };
+      out_.laptops = list.value;
+    }
+    if (body.until !== undefined) {
+      const until = L.parseUntil(body.until, now);
+      if (until.error) return until;
+      out_.until = until.value;
+    }
+    return out_;
+  }
+  const offer = (ctx, email, role) => mail(ctx, [email], 'offered', { role });
+
+  async function add(ctx) {
+    const { v, place, body, now } = ctx;
+    const role = body.role;
+    if (role !== 'host' && role !== 'admin') return bad('Add somebody as a host or an admin.');
+    if (role === 'admin' && ctx.role !== 'owner') return ownerOnly();
+    const email = L.memberEmail(body.email, domains());
+    if (!email) return bad('Use an email address of your company.');
+    const given = await limitsFrom(ctx);
+    if (given.error) return bad(given.error);
+    if (role === 'admin' && ((given.laptops && given.laptops.length) || given.until)) return bad('An admin has every laptop and no end date.');
+    return v.lock('people:' + place.place, async () => {
+      const have = await rowsOfPerson(v, place.place, email);
+      if (have.some((m) => L.isOwnerRow(place, m))) return theOwner();
+      if (have.some((m) => L.active(m, now))) return err(409, 'They are in the lab already.', 'already');
+      for (const m of have) await v.lib.remove('LabMember', m.id);
+      const row = {
+        place: place.place, email, user_id: '', name: L.clean(body.name, L.NAME_MAX), role: 'host', offered: role === 'admin' ? 'admin' : 'none',
+        laptops: JSON.stringify(given.laptops || []), until: given.until || 0, added_by: ctx.who, updated: now,
+      };
+      await v.lib.insert('LabMember', row);
+      await v.record(place.place, ctx.who, 'person_added', { person: email, name: row.name, role: 'host' });
+      if (role === 'admin') await v.record(place.place, ctx.who, 'role_offered', { person: email, name: row.name, role });
+      const sent = role === 'admin' ? await offer(ctx, email, 'admin') : await mail(ctx, [email], 'added', {});
+      return said({ person: personOut(place, row, now) }, sent);
+    });
+  }
+
+  async function change(ctx, email) {
+    const { v, place, body, now } = ctx;
+    return v.lock('people:' + place.place, async () => {
+      const rows = await rowsOfPerson(v, place.place, email);
+      if (!rows.length) return notFound();
+      if (rows.some((m) => L.isOwnerRow(place, m))) return theOwner();
+      const m = rows[0];
+      const isAdminRow = m.role === 'admin' || m.role === 'owner';
+      const role = body.role;
+      if (role !== undefined && !['host', 'admin', 'owner'].includes(role)) return bad('Choose host, admin or owner.');
+      // Anything about an admin, an offer, or making one is the owner's alone.
+      if (ctx.role !== 'owner' && (isAdminRow || L.offeredOf(m) || role === 'admin' || role === 'owner')) return ownerOnly();
+      const given = await limitsFrom(ctx);
+      if (given.error) return bad(given.error);
+      const limited = given.laptops !== undefined || given.until !== undefined;
+      if (role === undefined && !limited) return bad('Nothing to change.');
+      if (limited && (role === 'admin' || role === 'owner' || (isAdminRow && role !== 'host'))) return bad('An admin has every laptop and no end date.');
+      if (role === 'owner' && !(isAdminRow && L.active(m, now))) return err(409, 'Ownership can only be handed to an admin.', 'not_admin');
+
+      const patch = { updated: now };
+      if (role === 'host') Object.assign(patch, { role: 'host', offered: 'none' });
+      else if (role === 'admin' && !isAdminRow) patch.offered = 'admin';
+      else if (role === 'owner') patch.offered = 'owner';
+      if (given.laptops !== undefined) patch.laptops = JSON.stringify(given.laptops);
+      if (given.until !== undefined) patch.until = given.until;
+      // One offer of the ownership at a time.
+      if (role === 'owner') for (const o of await v.members(place.place)) if (o.offered === 'owner') await v.lib.update('LabMember', o.id, { offered: 'none' });
+      for (const r of rows) await v.lib.update('LabMember', r.id, patch);
+      const next = { ...m, ...patch };
+
+      if (limited || role === 'host') {
+        const own = L.laptopList(next.laptops), until = num(next.until), theirs = bookingsOfPerson(rows);
+        await v.cancel({ place: place.place }, (b) => b.state === 'held' && theirs(b) && ((own.length && !own.includes(b.laptop)) || (until && num(b.ends) > until)), ctx.who);
+      }
+      const about = { person: m.email, name: m.name || '', role: personOut(place, next, now).role };
+      let sent;
+      if (patch.offered === 'admin' || patch.offered === 'owner') {
+        await v.record(place.place, ctx.who, 'role_offered', { ...about, role: patch.offered });
+        sent = await offer(ctx, m.email, patch.offered);
+      }
+      if (limited || role === 'host') await v.record(place.place, ctx.who, 'person_changed', about);
+      return said({ person: personOut(place, next, now) }, sent);
+    });
+  }
+
+  async function dropPerson(ctx, rows) {
+    for (const r of rows) await ctx.v.lib.remove('LabMember', r.id);
+    await ctx.v.cancel({ place: ctx.place.place }, bookingsOfPerson(rows), ctx.who);
+  }
+  async function removePerson(ctx, email) {
+    const { v, place } = ctx;
+    return v.lock('people:' + place.place, async () => {
+      const rows = await rowsOfPerson(v, place.place, email);
+      if (!rows.length) return notFound();
+      if (rows.some((m) => L.isOwnerRow(place, m))) return theOwner();
+      if (ctx.role !== 'owner' && rows.some((m) => m.role === 'admin' || m.role === 'owner' || L.offeredOf(m))) return ownerOnly();
+      await dropPerson(ctx, rows);
+      await v.record(place.place, ctx.who, 'person_removed', { person: rows[0].email, name: rows[0].name || '', role: rows[0].role });
+      return ok();
+    });
+  }
+
+  // ---- the person's own: an offered role, and leaving
+  async function own(ctx, what) {
+    const { v, me, now } = ctx;
+    return v.lock('people:' + ctx.place.place, async () => {
+      // Read again: the owner may just have changed, or taken the offer back.
+      const place = await v.place(ctx.place.place);
+      const member = place && await v.memberOf(place.place, me);
+      if (!place || !member) return notFound();
+      if (what === 'leave') {
+        if (L.isOwnerRow(place, member)) return theOwner();
+        await dropPerson(ctx, await rowsOfPerson(v, place.place, member.email));
+        await v.record(place.place, ctx.who, 'person_left', { person: member.email, name: member.name || '', role: member.role });
+        return ok();
+      }
+      const offered = L.offeredOf(member);
+      if (!offered) return notFound();
+      const about = { person: member.email, name: member.name || '', role: offered };
+      if (what === 'refuse') {
+        await v.lib.update('LabMember', member.id, { offered: 'none', updated: now });
+        await v.record(place.place, ctx.who, 'role_refused', about);
+        return ok();
+      }
+      await v.lib.update('LabMember', member.id, { role: offered, offered: 'none', laptops: '[]', until: 0, user_id: me.userId, updated: now });
+      if (offered === 'owner') {
+        const before = (await v.members(place.place)).filter((m) => m.id !== member.id && L.isOwnerRow(place, m));
+        await v.lib.update('LabPlace', place.id, { owner_id: me.userId, owner_email: ctx.who });   // the one write that hands the lab over
+        for (const m of before) await v.lib.update('LabMember', m.id, { role: 'admin', offered: 'none', laptops: '[]', until: 0, updated: now });
+      }
+      await v.record(place.place, ctx.who, 'role_accepted', about);
+      return ok({ role: offered });
+    });
+  }
+
+  async function history({ v, place, query }) {
+    const before = Number(query.before);
+    const page = await v.history(place.place, Number.isSafeInteger(before) && before > 0 ? before : 0);
+    const items = page.rows.map((r) => {
+      let about = {};
+      try { about = JSON.parse(r.about || '{}'); } catch (_) { /* shown without its names */ }
+      return { at: num(r.at), who: r.who_email || '', what: r.what, about };
+    });
+    return ok(page.next ? { items, next: page.next } : { items });
+  }
+
+  // ---- the routes
+  async function route(ctx, parts) {
+    const { method } = ctx;
+    if (!parts.length) return method === 'GET' ? list(ctx) : method === 'POST' ? create(ctx) : wrongMethod();
+
+    ctx.place = await ctx.v.place(parts[0]);
+    if (!ctx.place) return notFound();
+    ctx.member = await ctx.v.memberOf(ctx.place.place, ctx.me);
+    ctx.role = L.roleOf(ctx.place, ctx.member, ctx.now);
+    const admin = L.isAdmin(ctx.role);
+    const [, what, id, then] = parts;
+    const count = parts.length;
+
+    if (count === 1) {
+      if (!admin) return notFound();
+      if (method !== 'PATCH' && method !== 'DELETE') return wrongMethod();
+      if (ctx.role !== 'owner') return ownerOnly();
+      return method === 'PATCH' ? rename(ctx) : remove(ctx);
+    }
+    // Anyone allowed, or their own.
+    if (what === 'requests' && count === 2 && method === 'POST') return ask(ctx);
+    if (what === 'requests' && count === 3 && method === 'DELETE') return L.isId(id) ? cancelMine(ctx, id) : notFound();
+    if (what === 'mine' && count === 2) return method === 'GET' ? mine(ctx) : wrongMethod();
+    if ((what === 'accept' || what === 'refuse' || what === 'leave') && count === 2) return method === 'POST' ? own(ctx, what) : wrongMethod();
+
+    // The rest is for admins: to anyone else it is not there.
+    if (!admin) return notFound();
+    if (what === 'requests') {
+      if (count === 2) return method === 'GET' ? waiting(ctx) : wrongMethod();
+      if (count === 4 && L.isId(id) && (then === 'approve' || then === 'decline')) return method !== 'POST' ? wrongMethod() : then === 'approve' ? approve(ctx, id) : decline(ctx, id);
+      return notFound();
+    }
+    if (what === 'calendar' && count === 2) return method === 'GET' ? calendar(ctx) : wrongMethod();
+    if (what === 'history' && count === 2) return method === 'GET' ? history(ctx) : wrongMethod();
+    if (what === 'laptops') {
+      if (count === 2) return method === 'GET' ? laptops(ctx) : wrongMethod();
+      if (id === 'claim' && count === 3) return method === 'POST' ? claim(ctx) : wrongMethod();
+      const laptop = await laptopOf(ctx, id);
+      if (!laptop) return notFound();
+      if (count === 3) return method === 'PATCH' ? renameLaptop(ctx, laptop) : method === 'DELETE' ? removeLaptop(ctx, laptop) : wrongMethod();
+      if (count === 4 && then === 'free') return method === 'POST' ? free(ctx, laptop) : wrongMethod();
+      return notFound();
+    }
+    if (what === 'people') {
+      if (count === 2) return method === 'GET' ? people(ctx) : method === 'POST' ? add(ctx) : wrongMethod();
+      if (count !== 3) return notFound();
+      let email = '';
+      try { email = L.lower(decodeURIComponent(id)); } catch (_) { return notFound(); }
+      return method === 'PATCH' ? change(ctx, email) : method === 'DELETE' ? removePerson(ctx, email) : wrongMethod();
+    }
+    return notFound();
+  }
+
+  async function handle({ method, path, req, headers = (req && req.headers) || {}, query = {}, body = {}, ip = 'unknown', now = clock() }) {
+    const m = /^\/api\/labs(?:\/(.*?))?\/?$/.exec(path || '');
+    if (!m) return null;
+    try {
+      const me = await auth.userFor(req);
+      if (!me) return err(401, 'Sign in first.', 'signed_out');
+      if (!mayUseLabs(me.email, domains())) return err(403, 'Greenroom Lab is only for accounts of the company that runs it.', 'labs_domain', { domains: domains() });
+      if (method !== 'GET') {
+        if (!me.deviceId && !fromOurPage(headers)) return err(403, 'forbidden', 'forbidden');
+        if (tooMany(me.userId, now)) return slow();
+      }
+      const b = body && typeof body === 'object' && !Array.isArray(body) ? body : {};
+      const ctx = { method, req, me, who: L.lower(me.email), query, body: b, ip, now, v: store(req) };
+      return await route(ctx, (m[1] || '').split('/').filter(Boolean));
+    } catch (e) {
+      // The class of the failure only: a store's message can quote a value.
+      console.error('labs error', e && (e.code || e.name) ? e.code || e.name : 'unknown');
+      return err(503, 'That did not work. Try again.', 'unavailable');
+    }
+  }
+
+  return { handle, API };
+}
+
+module.exports = { makeLabs, API };

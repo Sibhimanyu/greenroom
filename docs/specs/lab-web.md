@@ -7,17 +7,22 @@ Rules for everyone: Greenroom's sessions, pages and Mac app behave exactly as be
 Debug builds talk to Development. Greenroom's tables get no new
 column, row or value from Lab, and Greenroom's lists never show a Lab recording.
 
-## LW1. Its own tables, code and place
-- Same Catalyst project and AppSail service. Four tables of Lab's own, with the columns of the Greenroom table each mirrors: `LabSession` (LibSession), `LabPackage` (LibPackage),
-  `LabAccess` (LibAccess), `LabGrant` (LibGrant). Until they exist, Development keeps rows in memory as it does for any missing table.
-- One adapter (`appsail/lab-lib.js`) wraps `lib` and maps those four names; any other `Lib*` table reads as empty and refuses a write; account tables pass through. Greenroom's own
-  modules (`session-access.js`, `packages.js`, `grants.js`, `cloud-copies.js`, `share-mail.js`) run on it, as second instances. They are parameterised where an address or word is
-  fixed, with today's value as the default. `library.js` is not edited.
-- Routes live in `appsail/lab.js` under `/api/lab/`. A signed address made for Lab never works on a Greenroom route, nor the other way.
-- Web pages live under `/app/lab/`. The Lab entry in the web app's navigation shows only to someone who has, or was sent, a Lab recording.
-- WorkDrive: the top folder is `Greenroom Lab`, beside `Greenroom`, never inside it.
-- Removing Lab = its module, its pages and its four tables. Greenroom stays whole.
+## LW1. Its own tables, app and address
+- A second AppSail app, `greenroom-lab` (`server/lab`, see its README), in the same Catalyst project: the same Data Store and accounts, its own address, code and limits. The
+  owner, later the same day: Lab gets its own web app, so Greenroom's gains no Lab page, link or route.
+- Four tables of Lab's own, with the columns of the Greenroom table each mirrors: `LabSession` (LibSession), `LabPackage` (LibPackage), `LabAccess` (LibAccess), `LabGrant`
+  (LibGrant). Until they exist, Development keeps rows in memory as it does for any missing table.
+- No duplicated source: Greenroom's modules Lab needs stay in `server/questions/appsail` and `server/lab/build.sh` copies them in. One adapter (`lab-lib.js`) wraps `lib` and maps
+  the four names; any other `Lib*` table reads as empty and refuses a write; account tables pass through. Where a shared module has an address or word fixed, it takes a parameter
+  whose default is today's value. `library.js` is not edited.
+- A signed address made for Lab never works on a Greenroom route, nor the other way.
+- WorkDrive: the top folder is `Greenroom Lab`, beside `Greenroom`, never inside it. The WorkDrive connection is made on Greenroom's address (Zoho's redirect is registered there)
+  and Lab reads it with the same key. A Mac is linked on Greenroom's address too; Lab accepts its token.
+- What Greenroom's app does for Lab: `X-Greenroom-Lab` skips the minimum Mac version on `/api/account/` and `/api/workdrive/`. Nothing else.
+- Removing Lab = `server/lab`, its app and its four tables. Greenroom stays whole.
 - A Lab recording has no room, crew, questions, sections, YouTube upload or Greenroom editing.
+- The labs features of the next step (labs and laptops, asking, hosting, crew, creating a lab) are for people whose email domain is in `LAB_EMAIL_DOMAINS` (`lab-who.js`). Uploading,
+  watching and sharing recordings are not limited by it.
 
 ## LW2. Sign-in and connectors (Lab Mac app)
 - Greenroom's device link (`/api/account/link`, `/app/link`): the browser opens, the person approves, Lab is signed in. Lab is its own device in the account's list and keeps its
@@ -48,13 +53,16 @@ The session folder as it is (so a download opens in Lab), without live `.jsonl` 
 `controlRoom` has the same `{path, offset}` shape as `mic`. `offset` = seconds after the take's zero at which the file starts (may be negative).
 
 ## LW5. Server
+- Lab's Mac app calls Lab's address for `/api/lab/` and Greenroom's for `/api/account/` and `/api/workdrive/`. It sends `X-Greenroom-Lab: <version>` and no Greenroom version.
+- 401 only for a missing, revoked or unknown token; a sign-in check that fails is 503; no permission is 403, or 404 for a recording the person may not see.
 - Under `/api/lab/`, with the same requests and answers as their `/api/library/` twins: `sessions` (list, `?trashed=1`), `sessions/<id>` (detail, rename, trash, restore, delete now),
-  `sessions/<id>/share`, `unshare`, `package/*` (begin, progress, commit, cancel, fail, access), `preview`, `preview/stream`, `thumb`, and `packages`. Trash is kept 30 days, then the
-  existing scheduled purge clears it.
+  `sessions/<id>/share`, `unshare`, `package/*` (begin, progress, commit, cancel, fail, access), `preview`, `preview/stream`, `thumb`, and `packages`. Trash is kept 30 days, then Lab's
+  own scheduled purge (`POST /api/internal/lab-purge`, which also settles WorkDrive edit grants) clears it. A recording in Recently deleted answers an upload or an invitation with
+  409 `{code: "trashed"}`, and `packages` leaves it out.
 - `GET /api/lab/sessions/<id>/view`: `{takes, notes, canEdit}`: `lab-web.json` with every media path replaced by `{url, type, offset?}` (signed
   `preview/stream` addresses, same life and checks as today) and every data path by `{url}` for the file route below.
 - `GET /api/lab/sessions/<id>/file?path=`: one JSON or JSONL file named by `lab-web.json`, at most 25 MB, streamed from the owner's WorkDrive.
-- Audio: the signed address gets kind `a` (`.m4a`), only for files `lab-web.json` names. Lab's many media at once must not use up a person's Greenroom stream limit: own counter, own cap.
+- Audio: the signed address gets kind `a` (`.m4a`), only for files `lab-web.json` names. Lab's many media at once must not use up a person's Greenroom stream limit: own app, own counter, own cap.
 
 ## LW6. Who sees what
 - **Sharing is Greenroom's, unchanged:** invite by email, Can view or Can edit, the invitation email, Copy link, change access, stop sharing, from the web page and from Lab.
@@ -62,6 +70,6 @@ The session folder as it is (so a download opens in Lab), without live `.jsonl` 
   `file`, and left out of `package/access` (the download of the package). `gaze`, `screens`, `newbie`, transcript, notes and the log stay visible to everyone the session is shared with,
   after the server has removed typed or clicked detail from the log if it holds any.
 
-## LW7. The Lab page (built after its design is approved)
-Until then `/app/lab/` lists Lab recordings and `/app/lab/session/?id=` is a plain page: the screen plays, with the title, Share (Greenroom's own dialog) and Delete. Invitation emails
-and Copy link open that page.
+## LW7. The Lab pages (the full player is built after its design is approved)
+On Lab's address: `/` lists recordings (mine and shared with me), `/deleted/` my Recently deleted, `/session/?id=` is a plain page: the screen plays, with the title, Share
+(Greenroom's own dialog), rename and Delete. Invitation emails, Copy link and the Mac's "Open on the web" lead there. Sign-in is on Lab's address too.

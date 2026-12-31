@@ -33,6 +33,7 @@ Read `DESIGN.md` before any visual change.
 
 | If the task is about… | Read | Usually start in |
 |---|---|---|
+| Greenroom Lab on the web (its own AppSail app: `/api/lab/`, its four tables, its pages, sharing a Lab recording) | lab | `server/lab/` (`README.md`, `appsail/lab-app.js`, `lab.js`, `web/`); shares modules copied from `server/questions/appsail` by `build.sh`; spec `docs/specs/lab-web.md` |
 | Start/End a meeting, the Start sequence, quitting | app-core, zoom | `App/CoordinatorController.swift`, `App/StartChoreography.swift`, `App/LiveExitRules.swift` |
 | Keyboard shortcuts | app-core | `App/ShortcutModel.swift` → `ShortcutRuntime.swift` → `HotkeyManager.swift` |
 | Joining/hosting, Zoom auth, meeting list, ZAK | zoom | `App/Zoom/ZoomMeetingSDKClient*.swift`, `ZoomServerToServerClient` |

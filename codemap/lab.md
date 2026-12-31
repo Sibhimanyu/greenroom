@@ -257,3 +257,10 @@ The three words from `WifiLink`; sessions card from `App/UI/SessionsRow.swift`; 
 ## Off-screen renders (UX5)
 
 `.context/rr-lab/go.sh <repo-root>` (untracked, in the main Conductor workspace) renders the grid, selection bar, machine window, Settings and Sessions to PNG with sample values. `LabModel.previewPlayer`, `LabControlRoomModel(preview:)` and `LabPlayerModel(preview:)` exist for such renders.
+
+## On the web (`server/lab/`)
+
+A second AppSail app, `greenroom-lab`, beside Greenroom's (spec `docs/specs/lab-web.md`, setup and tables `server/lab/README.md`). `appsail/lab-app.js` mounts it; `lab.js` is `/api/lab/`;
+`lab-lib.js` maps the `Lib*` tables to `Lab*`; `lab-rules.js` reads `lab-web.json` and hides restricted data from Can view; `lab-who.js` is `mayUseLabs` (`LAB_EMAIL_DOMAINS`). Pages in
+`web/`. `build.sh` copies Greenroom's modules (`packages.js`, `session-access.js`, `grants.js`, ...) and shared web files (`shell.js`, `share-dialog.js`, `app.css`, sign-in) in; edit
+those in `server/questions/appsail` and `server/short-link/site`, never the copies, and run both test suites.

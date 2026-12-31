@@ -1,0 +1,104 @@
+# Greenroom Lab on the web
+
+Lab's own AppSail app, `greenroom-lab`, in the same Catalyst project as Greenroom: the same Data Store and accounts, its own address, code,
+limits and four tables. Greenroom's app has nothing of Lab in it. Spec: `docs/specs/lab-web.md`. **Nothing here has been deployed.**
+
+## What is where
+
+| | |
+|---|---|
+| `appsail/app.js`, `lab-app.js` | the server: what is mounted |
+| `appsail/lab.js`, `lab-lib.js`, `lab-rules.js`, `lab-who.js` | routes, Lab's view of the tables, what may be read, who may use the labs features |
+| `appsail/static-rules.js` | which file an address means |
+| `web/` | Lab's pages: `/`, `/session/?id=`, `/deleted/`, sign-in |
+| `build.sh` | copies Greenroom's modules (whatever Lab's files require) and the shared web files into `appsail/`; the copies are not in git |
+| `test/` | `npm test` here (runs `build.sh` first) |
+
+Change a shared module in `server/questions/appsail`, never its copy, and run both suites. Tests need the packages:
+`(cd appsail && npm install --omit=dev)` here and in `server/questions/appsail`.
+
+## Environment values
+
+Put them in `server/lab/dev.env` (gitignored), one `NAME=value` per line.
+
+| Name | Value |
+|---|---|
+| `ZOHO_CLIENT_ID`, `ZOHO_CLIENT_SECRET` | the same as Greenroom's: Lab renews WorkDrive access with them. Required |
+| `WORKDRIVE_TOKEN_KEY` | **the same as Greenroom's**, or Lab cannot read the stored connections. Required in Production |
+| `GREENROOM_ORIGIN` | Greenroom's address in this environment: Connect and Account are sent there. Required |
+| `LAB_ORIGIN` | Lab's address, used in invitation mails. Unset: the request's own host |
+| `PURGE_SECRET` | secret for the scheduled purge. Unset: that route is off |
+| `MAIL_FROM` | the fixed sender, as Greenroom's, when the person's own Zoho Mail is not allowed |
+| `LAB_EMAIL_DOMAINS` | comma separated, e.g. `example.com`: whose members may use the labs features (not built yet). Exact domain, no subdomains. Empty: nobody. Does not limit recordings |
+| `LIVE_CACHE_SEGMENT` | only if this app runs more than one instance (a sign-in link state cache) |
+
+Do not set `PUBLIC_ORIGIN` here (it would override `LAB_ORIGIN`), nor `ROOMS_FRONT` or `WEB_DARK`.
+
+## Create and deploy (Development)
+
+```sh
+cd server/lab
+catalyst init --project 53069000044891291 --org 60083782173   # writes .catalystrc (gitignored); keep catalyst.json as it is
+(cd appsail && npm install --omit=dev)                         # a real install, not a link
+./deploy-dev.sh
+```
+
+`catalyst.json` names `appsail` as `greenroom-lab` (`app-config.json`: node20, 512 MB). If the first deploy does not create the service, create it
+with `catalyst appsail:add --name greenroom-lab --source "$PWD/appsail" --stack node20 --build ./`. The command prints the address: put it in
+`LAB_ORIGIN` and deploy once more, and give it to the Lab Mac app (`Lab/App/LabService.swift`, `labOrigin`, now a placeholder).
+
+Then, in the console: make the four tables below, and a scheduled job that sends `POST <LAB_ORIGIN>/api/internal/lab-purge` with the header
+`x-purge-secret: <PURGE_SECRET>` once a day. It empties Recently deleted after 30 days and settles WorkDrive edit grants. (Both also happen
+while the app has traffic.) Greenroom's `/api/internal/library-purge` does nothing for Lab.
+
+## Tables
+
+The same columns and types as the Greenroom table each mirrors. Text is Varchar unless it says otherwise. Until a table exists, Development
+keeps its rows in memory (a restart loses them) and Production answers 503.
+
+**`LabSession`**
+- bigint: `started`, `ended`, `rev`, `updated`, `cancelled`, `host_seen_at`, `planned_at`
+- Long Text: `crew`, `timeline`
+- Varchar: `code`, `owner_id` (40), `owner_name` (80), `owner_email` (254), `title` (120), `youtube_id`, `trashed` (40), `play` (40), `mode`,
+  `session_key` (90), `ended_by`, `host_email` (254), `host_name`, `planner_id` (40), `planner_name`, `planner_email` (254), `legacy_plan`,
+  `zoom_meeting_id`, `room_rec`
+
+**`LabPackage`**
+- bigint: `size`, `length_s`, `updated`, `created`, `committed`, `up_done`, `up_total`, `up_at`
+- Varchar: `session` (24), `owner_id` (40), `pkg_key` (80), `title` (120), `folder_id` (64), `dc` (8), `state` (12), `poster_id` (64),
+  `versions_id`, `media_id`, `renders_id`, `sections_folder` (all 40)
+
+**`LabAccess`**
+- Long Text: `section_ids`
+- Varchar: `session` (24), `email` (254), `role` (12), `invited_by` (40), `scope` (12), `video_mode` (12)
+
+**`LabGrant`**
+- bigint: `tries`, `next_at`, `checked`, `updated`
+- Varchar: `session` (24), `email` (254), `zoho_email` (254), `user_id` (40), `perm_id` (120), `state` (20), `code` (20)
+
+Lab uses fewer columns than these (no rooms, crew, renders or sections), but the shared modules read and write rows in this shape.
+It also reads and writes the account's shared tables: `DeviceLink`, `WorkDriveLink`, `ConnectionVault`, `ConnectionToken`, `OwnerNudge`
+(Lab's rows there have `session` = `lab:<id>`).
+
+## Routes
+
+`/health`; `/api/lab/...` (the twins of `/api/library/`, plus `view` and `file`: spec LW5); `GET /api/account/me`; `GET /api/workdrive/status`;
+`GET|POST /api/workdrive/connect` (both lead to Greenroom); `GET /api/directory/search|recent|people`; `POST /api/internal/lab-purge`.
+Linking a Mac, its device list, `/api/workdrive/token` and `disconnect` stay on Greenroom's address.
+
+A signed address is made with a key of Lab's own, so it works only here. Streams: 6 per person and 12 in all for video and sound, 8 and 16 for
+data files, 2 logs being cleaned at once.
+
+## What must be tested live
+
+1. **Web sign-in on a second address.** Catalyst's cookie belongs to one host, so a Greenroom sign-in is not expected to carry over: the
+   person signs in once on Lab's address. Check that the sign-in form loads there, returns to `/app/`, and that the console's authorized
+   domains need Lab's address.
+2. A device token issued by Greenroom is accepted here (same `DeviceLink` rows).
+3. Zoho: Lab never is an OAuth redirect address (connect happens on Greenroom's), so no new approval is expected. Check that renewing a
+   WorkDrive access token from this app works with the same client and `WORKDRIVE_TOKEN_KEY`.
+4. "Connect" and "Allow Zoho Mail" from a Lab page: the new tab is Greenroom's (which may ask to sign in there); it closes, and the Lab page
+   sees the change when you return to it.
+5. Data Store permissions for the four new tables from this app; Catalyst Mail from `MAIL_FROM`; the people picker.
+6. Every WorkDrive call (folder listing, download links, streaming with a range, trash, permissions) has only run against a fake.
+7. The video actually playing: the tests and renders use stand-in bytes.

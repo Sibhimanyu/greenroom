@@ -5,12 +5,13 @@
 //   /api/lab/...                         lab.js
 //   /api/account/me                      who is signed in: the web sign-in, or a linked Mac's device token
 //   /api/workdrive/status, /api/directory/search|recent|people   what the Share dialog asks
-//   /api/workdrive/connect, /app/account/...   sent on to Greenroom (GREENROOM_ORIGIN): Zoho's redirect address is registered there
+//   /api/workdrive/connect, /app/account/...   sent on to Greenroom (GREENROOM_ORIGIN): Zoho's redirect address is registered there;
+//                                        a POST connect answers that address
 //   POST /api/internal/lab-purge         the scheduled purge and grants sweep (header x-purge-secret = PURGE_SECRET)
 //   /health
 // makeLabApp({ storeFor, libFor?, auth?, clock?, env?, fetch?, root? }) -> { handler, modules }. app.js passes the real store; tests pass fakes.
 const crypto = require('node:crypto');
-const { makeAuth } = require('./auth');
+const { makeAuth, fromOurPage } = require('./auth');
 const T = require('./store-trouble');
 const { makeLib, makeMemory, OPTIONAL_READS } = require('./libstore');
 const { LIB_TABLES } = require('./store');
@@ -120,6 +121,18 @@ function makeLabApp({ storeFor, libFor: libForIn = null, auth: authIn = null, cl
     if (p === '/api/workdrive/status' && req.method === 'GET') {
       const r = await workdrive.handle({ method: 'GET', path: p, req, query });
       return json(res, r.status, r.body);
+    }
+    // The pages' "Connect" buttons ask where to go (shell.js Shell.connect.open): Greenroom's own connect, where the person's Greenroom sign-in
+    // decides whose WorkDrive it is. `next` is left out, for the reason below.
+    if (p === '/api/workdrive/connect' && req.method === 'POST') {
+      const body = await readBody(req, 2000);
+      if (body === null) return json(res, 400, { error: 'bad request' });
+      if (!(await auth.userFor(req))) return json(res, 401, { error: 'Sign in first.' });
+      if (!fromOurPage(req.headers)) return json(res, 403, { error: 'forbidden' });
+      if (!greenroom) return json(res, 503, { error: 'Connect WorkDrive in Greenroom, under Account.' });
+      const q = new URLSearchParams();
+      for (const k of ['mail', 'tab']) if (body[k] === true) q.set(k, '1');
+      return json(res, 200, { url: greenroom + p + (q.toString() ? '?' + q : '') });
     }
     if (p === '/api/workdrive/connect' && req.method === 'GET') {
       // Only what was asked of the connect: not `next`, which names a page of this app and would be read as one of Greenroom's.

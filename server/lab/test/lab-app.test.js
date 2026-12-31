@@ -94,6 +94,10 @@ test('what is mounted: sign-in, what the Share dialog asks, health; nothing else
     }
     const connect = await h.call('GET', '/api/workdrive/connect?mail=1&tab=1&next=%2Fsession%2F');
     assert.deepEqual([connect.status, connect.headers.get('location')], [302, 'https://greenroom.example/api/workdrive/connect?mail=1&tab=1']);
+    const press = await h.call('POST', '/api/workdrive/connect', { body: { mail: true, tab: true, next: '/session/?id=1' } });
+    assert.deepEqual(press.body, { url: 'https://greenroom.example/api/workdrive/connect?mail=1&tab=1' });
+    assert.equal((await h.call('POST', '/api/workdrive/connect', { as: '', body: {} })).status, 401);
+    assert.equal((await h.call('POST', '/api/workdrive/connect', { headers: {}, body: {} })).status, 403);
     for (const url of ['/app/account', '/app/account/']) assert.equal((await h.call('GET', url)).headers.get('location'), 'https://greenroom.example/app/account/');
   } finally { await h.close(); }
   const bare = await app({ ZOHO_CLIENT_SECRET: 'test-secret' });

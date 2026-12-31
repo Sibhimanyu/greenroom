@@ -967,6 +967,50 @@ mod tests {
     }
 
     #[test]
+    fn the_first_key_the_server_names_is_the_one_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let (lab, stand_in) = service(dir.path(), SERVER_UNDER_TEST);
+        member(dir.path());
+        assert_eq!(lab.live(json!({})), Live::NotSent, "no key to check an order with");
+        assert_eq!(stand_in.count(), 0);
+        let (first, second) = (crate::live::permit::tests::Server::new(), crate::live::permit::tests::Server::new());
+        stand_in.answer(200, r#"{"state":"linked","permit_key":"not a key"}"#);
+        lab.say_here(json!({}));
+        assert!(lab.membership().unwrap().permit_key.is_none());
+        for key in [&first, &second] {
+            stand_in.answer(200, &json!({"state": "linked", "permit_key": key.public_b64()}).to_string());
+            lab.say_here(json!({}));
+        }
+        if CAN_LIVE {
+            assert_eq!(lab.server_key().unwrap().kid(), first.key().kid(), "a different key later changes nothing");
+        }
+    }
+
+    #[cfg(any(target_os = "macos", windows))]
+    #[test]
+    fn only_the_live_poll_may_be_answered_at_length_and_it_can_remove_the_laptop() {
+        let dir = tempfile::tempdir().unwrap();
+        let (lab, stand_in) = service(dir.path(), SERVER_UNDER_TEST);
+        let mut m = member(dir.path());
+        m.permit_key = Some(crate::live::permit::tests::Server::new().public_b64());
+        m.save(&dir.path().join("lab.json")).unwrap();
+        let long = json!({"state": "linked", "time": 5, "every": 1000, "session": {"id": "s", "pad": "x".repeat(40_000)}}).to_string();
+        stand_in.answer(200, &long);
+        let Live::Linked { time_ms: 5, every_ms: 1000, session: Some(session) } = lab.live(json!({})) else { panic!("a long answer is read") };
+        assert_eq!(session["id"], "s");
+        assert!(stand_in.asked.lock().unwrap()[0].display().contains("--max-filesize 65536"));
+        stand_in.answer(200, &format!(r#"{{"state":"linked","pad":"{}"}}"#, "x".repeat(LIVE_ANSWER_CAP)));
+        assert_eq!(lab.live(json!({})), Live::Failed);
+        stand_in.answer(200, r#"{"state":"linked","session":null}"#);
+        assert!(matches!(lab.live(json!({})), Live::Linked { session: None, .. }));
+        stand_in.answer(503, r#"{"state":"removed"}"#);
+        assert_eq!(lab.live(json!({})), Live::Failed);
+        stand_in.answer(200, r#"{"state":"removed"}"#);
+        assert_eq!(lab.live(json!({})), Live::Removed);
+        assert!(lab.membership().is_none());
+    }
+
+    #[test]
     fn a_damaged_file_means_in_no_lab() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("lab.json");

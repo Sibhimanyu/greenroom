@@ -138,7 +138,7 @@ async fn the_real_page_server_agent_and_helper_run_a_session() {
     let mut page = Page { stdin: node.0.stdin.take().unwrap(), lines };
     let server = format!("http://127.0.0.1:{}", page.hear().await.strip_prefix("PORT ").expect("a port"));
 
-    let state = StateDir::new(&dir.path().join("state"));
+    let state = StateDir::new(dir.path().join("state"));
     let mut cfg = AgentConfig::loopback(state.clone());
     cfg.bind.addr.set_port(0);
     cfg.lab = Some(Arc::new(LabClient::system()));

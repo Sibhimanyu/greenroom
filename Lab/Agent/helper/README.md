@@ -13,6 +13,7 @@ control room's voice (talk-back).
 ```
 Lab/Agent/helper/build.sh          # pairing-ffi, xcodegen, build, the tests, then tests/swift_helper.rs against the real agent
 GreenroomLabHelper --socket PATH [--selftest]     # --selftest: synthetic devices, no GUI; prints "SELFTEST {json}" lines
+GreenroomLabHelper --encode-aac IN OUT CHANNELS SAMPLES | --thumbnail VIDEO OUT SECONDS   # converters for recordings; no window
 ```
 
 Own XcodeGen project (`project.yml`, generated `LabAgentHelper.xcodeproj` is gitignored), own derived data

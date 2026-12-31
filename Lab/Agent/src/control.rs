@@ -62,6 +62,8 @@ pub const SERVICE_COMMANDS: &[&str] = &["power.sleep", "power.restart", "power.s
 
 /// Need a `confirm` token: the host asked the person first.
 pub const DESTRUCTIVE: &[&str] = &["power.restart", "power.shutdown", "power.log_out"];
+/// Would end a recording to this computer's disk: refused while one runs.
+pub const ENDS_RECORDING: &[&str] = &["power.sleep", "power.restart", "power.log_out", "power.shutdown"];
 
 /// Only while a session runs (the tester knows the Mac is being watched).
 pub const SESSION_ONLY: &[&str] = &["clipboard.set", "clipboard.get"];

@@ -11,6 +11,7 @@
 //                                             bundled in Greenroom Lab, for the control-room Mac itself (spec R54):
 //                                             ends when the socket closes, never touches the LaunchAgent job
 //    GreenroomLabHelper --version
+//    GreenroomLabHelper --encode-aac IN OUT CHANNELS SAMPLES | --thumbnail VIDEO OUT SECONDS      (the recording's package)
 //    GreenroomLabHelper --render-cards DIR            draws every tester-screen card to PNGs in DIR, off-screen (no window, no socket)
 //
 import AppKit
@@ -89,6 +90,9 @@ final class HelperRunner {
         }
     }
 }
+
+// The agent's own converter, run as a program (Media/PackageTools.swift): no socket, no window.
+if let code = PackageTools.run(Array(CommandLine.arguments.dropFirst())) { exit(code) }
 
 var options = HelperOptions.parse(CommandLine.arguments)
 if options.version { print("GreenroomLabHelper 0.1.13 ipc \(HelperIPC.version)"); exit(0) }

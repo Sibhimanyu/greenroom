@@ -124,6 +124,9 @@ fn serve() -> Result<()> {
         network: Some(NetworkKeeper::system()),
         this_mac: None,
         lab: Some(Arc::new(crate::lab::LabClient::system())),
+        // The Windows helper does not convert yet: takes stay unfinished until it does.
+        record_tool: None,
+        record_faults: Default::default(),
     };
     let runtime = tokio::runtime::Runtime::new()?;
     let running = runtime.block_on(agent::start(cfg))?;

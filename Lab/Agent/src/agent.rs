@@ -40,6 +40,8 @@ use crate::web;
 
 #[path = "agent_care.rs"]
 mod care_run;
+#[path = "agent_record.rs"]
+mod record_run;
 
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
 const FIRST_MESSAGE_TIMEOUT: Duration = Duration::from_secs(5);
@@ -70,6 +72,11 @@ pub struct AgentConfig {
     pub this_mac: Option<TrustedPeer>,
     /// How this agent talks to a lab's server (`lab.rs`). None (the default) means it is in no lab and joins none.
     pub lab: Option<Arc<LabClient>>,
+    /// The program that turns a recording's sound into AAC and takes its thumbnail (the session helper). None: takes
+    /// stay unfinished until there is one.
+    pub record_tool: Option<PathBuf>,
+    /// A test's full or slow disk; all off otherwise.
+    pub record_faults: Arc<crate::record::Faults>,
 }
 
 impl AgentConfig {
@@ -89,6 +96,8 @@ impl AgentConfig {
             network: None,
             this_mac: None,
             lab: None,
+            record_tool: None,
+            record_faults: Arc::default(),
         }
     }
 }
@@ -151,6 +160,8 @@ struct Session {
     preview: bool,
     /// The control connection that started or last resumed it.
     conn: u64,
+    /// The recording's own capture: no host's session, and no host is told of it.
+    local: bool,
 }
 
 struct HelperLink {
@@ -180,6 +191,7 @@ struct WebTest {
 const WEB_LAUNCH_LIMIT: Duration = Duration::from_secs(30);
 
 struct Shared {
+    recorder: Arc<crate::record::Recorder>,
     cfg: AgentConfig,
     identity: Identity,
     lab: Option<Arc<LabService>>,
@@ -394,11 +406,17 @@ impl Shared {
         if self.send_to_helper(&ToHelper::SetupShow {}) { Ok(()) } else { Err(("helper_unavailable", "the session helper is not running on this device")) }
     }
 
+    /// A host's session (or preview).
     fn session_id(&self) -> Option<String> {
-        self.session.lock().unwrap().as_ref().map(|s| s.id.clone())
+        self.session.lock().unwrap().as_ref().filter(|s| !s.local).map(|s| s.id.clone())
     }
 
-    /// A test session is running (a preview is not one).
+    /// A host's test session is running: not a preview, not the recording's own capture.
+    fn host_session(&self) -> bool {
+        self.session.lock().unwrap().as_ref().is_some_and(|s| !s.preview && !s.local)
+    }
+
+    /// The tester is being watched or recorded (a preview is neither).
     fn real_session(&self) -> bool {
         self.session.lock().unwrap().as_ref().is_some_and(|s| !s.preview)
     }
@@ -576,15 +594,25 @@ impl Shared {
         }
     }
 
-    /// `end_session` without telling the host.
+    /// `end_session` without telling the host. A take being recorded keeps its capture, started afresh as its own.
     fn stop_session(&self) -> Option<String> {
-        let sess = self.session.lock().unwrap().take()?;
+        let (sess, kept) = {
+            let mut slot = self.session.lock().unwrap();
+            let sess = slot.take()?;
+            let kept = self.recorder.wanted().filter(|_| !sess.local && !sess.preview).map(record_run::own_session);
+            slot.clone_from(&kept);
+            (sess, kept)
+        };
         self.close_web(web::Control::End);
         self.watch.lock().unwrap().session_ended();
         self.taken_control.store(false, Ordering::SeqCst);
         self.send_to_helper(&ToHelper::CaptureStop {});
         self.last_text.lock().unwrap().clear();
+        self.recorder.session_ended();
         let _ = self.bus.send(Bus::SessionEnded);
+        if let Some(own) = kept {
+            self.start_own_capture(&own);
+        }
         Some(sess.id)
     }
 
@@ -701,6 +729,9 @@ pub async fn start(mut cfg: AgentConfig) -> Result<RunningAgent> {
         }
     });
 
+    let clock = MonotonicClock::new();
+    let recorder = record_run::recorder(&cfg, clock);
+
     let (media, _) = broadcast::channel(MEDIA_QUEUE);
     let (bus, _) = broadcast::channel(64);
     let listener = transport::bind_listener(&cfg.bind)?;
@@ -712,7 +743,8 @@ pub async fn start(mut cfg: AgentConfig) -> Result<RunningAgent> {
         device: Mutex::new(device.clone()),
         advert: Mutex::new(None),
         advert_port: if cfg.advertise { local_addr.port() } else { 0 },
-        clock: MonotonicClock::new(),
+        recorder: recorder.clone(),
+        clock,
         started: Instant::now(),
         trust: Mutex::new(trust),
         pairing: Mutex::new(PairingWindow::default()),
@@ -747,6 +779,19 @@ pub async fn start(mut cfg: AgentConfig) -> Result<RunningAgent> {
     // paired, and it is rate limited. The pinned mutual TLS is what protects traffic on a shared network.
     let authoriser: transport::Authoriser = Arc::new(|_fp| true);
     let tls = tokio_rustls::TlsAcceptor::from(transport::server_config(&identity, authoriser)?);
+
+    let weak = Arc::downgrade(&shared);
+    recorder.on_auto_stop(move || {
+        if let Some(shared) = weak.upgrade() {
+            shared.release_capture();
+        }
+    });
+    // Takes a crash or a power cut left are finished now.
+    if cfg.this_mac.is_none() {
+        std::thread::spawn(move || {
+            recorder.finish_pending();
+        });
+    }
 
     // Bonjour, on the normal network.
     shared.advertise();
@@ -1614,8 +1659,12 @@ fn run_command(shared: &Arc<Shared>, req: CommandRequest) -> Vec<Message> {
     if destructive && !req.confirm.as_deref().is_some_and(control::confirm_ok) {
         return no("confirm_required", "This needs a confirm token of 8 to 128 characters.");
     }
-    if control::SESSION_ONLY.contains(&name) && !shared.real_session() {
+    if control::SESSION_ONLY.contains(&name) && !shared.host_session() {
         return no("no_session", "Start a session first.");
+    }
+    // Stopping the recording is for the person to choose; nothing ends it from outside.
+    if control::ENDS_RECORDING.contains(&name) && shared.recorder.is_recording() {
+        return no("busy", "This computer is recording. Stop the recording first.");
     }
     let service = control::SERVICE_COMMANDS.contains(&name);
     if !service && !shared.helper_connected() {
@@ -1653,6 +1702,17 @@ fn run_command(shared: &Arc<Shared>, req: CommandRequest) -> Vec<Message> {
     if shared.send_to_helper(&ToHelper::Forward { message: Message::Command(Box::new(req)) }) { vec![] } else { vec![failed] }
 }
 
+/// For `grlab install` and `uninstall`, which stop the running service: an error while it is recording. A service that
+/// is not there, or does not answer, is recording nothing that stopping it could lose more of.
+pub async fn refuse_while_recording(socket: &std::path::Path) -> Result<(), String> {
+    let answer = tokio::time::timeout(Duration::from_secs(5), admin_request(socket, "status", None)).await;
+    let recording = answer.ok().and_then(Result::ok).and_then(|r| r.data).is_some_and(|d| d["recording"] == true);
+    if recording {
+        return Err("This computer is recording. Stop the recording first (grlab record stop), then run this again.".into());
+    }
+    Ok(())
+}
+
 /// `agent.update`: refuse at once what can be refused, else run the update on its own thread and report each step.
 /// (Only a paired host reaches the control stream.)
 fn start_update(shared: &Arc<Shared>, req: update::Request) -> Vec<Message> {
@@ -1671,7 +1731,7 @@ fn start_update(shared: &Arc<Shared>, req: update::Request) -> Vec<Message> {
     }
     {
         let session = shared.session.lock().unwrap();
-        if session.is_some() {
+        if session.is_some() || shared.recorder.is_recording() {
             return refuse("A session is running on this device. Try again when it ends.".into());
         }
         if env.is_none() {
@@ -1716,6 +1776,7 @@ fn start_update(shared: &Arc<Shared>, req: update::Request) -> Vec<Message> {
 fn forward_to_helper(shared: &Arc<Shared>, m: Message) -> Vec<Message> {
     match shared.session.lock().unwrap().as_ref() {
         None => return vec![Message::error("no_session", "start a session first", false)],
+        Some(s) if s.local => return vec![Message::error("no_session", "start a session first", false)],
         // In a preview nothing is drawn on, asked of or typed into the tester's Mac; talking to them is allowed.
         Some(s) if s.preview && !matches!(m, Message::TalkOn {} | Message::TalkOff {} | Message::ControlEnd { .. }) => {
             return vec![Message::error("no_session", "a preview is not a session: start a session first", false)];
@@ -1729,7 +1790,7 @@ fn forward_to_helper(shared: &Arc<Shared>, m: Message) -> Vec<Message> {
 }
 
 fn open_web(shared: &Arc<Shared>, test_id: String, url: String, salt: String) -> Vec<Message> {
-    if !shared.real_session() {
+    if !shared.host_session() {
         return vec![Message::error("no_session", "start a session first", false)];
     }
     if !shared.capabilities().iter().any(|c| c == "web") {
@@ -1790,6 +1851,7 @@ fn web_launched(shared: &Arc<Shared>, test_id: String, port: u16) {
         let options = web::Options { url: w.url.clone(), salt: w.salt.clone(), clock: shared.clock, recorder: web::RECORDER.to_string(), timing: Default::default() };
         (options, rx, w.after.clone())
     };
+    let link = options.url.clone();
     let (out_tx, mut out) = mpsc::unbounded_channel();
     tokio::spawn(web::run(port, options, control_rx, out_tx));
     let shared = shared.clone();
@@ -1797,6 +1859,7 @@ fn web_launched(shared: &Arc<Shared>, test_id: String, port: u16) {
         while let Some(o) = out.recv().await {
             let (state, reason) = match o {
                 web::Out::Event(e) => {
+                    shared.recorder.web(&test_id, &link, &e);
                     shared.send_to_host(Message::WebEvent { test_id: test_id.clone(), e });
                     continue;
                 }
@@ -1811,6 +1874,7 @@ fn web_launched(shared: &Arc<Shared>, test_id: String, port: u16) {
             };
             let over = state != "open";
             if over {
+                shared.recorder.web_ended();
                 let mut slot = shared.web.lock().unwrap();
                 if slot.as_ref().is_some_and(|w| w.test_id == test_id) {
                     slot.take();
@@ -1851,10 +1915,18 @@ fn start_session(
         if left_over && c.id == id && c.preview == preview {
             c.conn = conn;
         }
-        (c.id.clone(), c.preview, c.streams.clone(), left_over)
+        (c.id.clone(), c.preview, c.streams.clone(), left_over, c.local)
     });
+    // A recording holds the capture: a host takes it over if it asks for all that is being recorded.
+    let taking_over = running.as_ref().is_some_and(|r| r.4);
+    if taking_over {
+        let hears = sound && shared.capabilities().iter().any(|c| c == "system_audio");
+        if preview || !shared.recorder.wanted().is_none_or(|w| record_run::covers(w, screen, camera, mic, hears)) {
+            return vec![Message::error("session_active", "this device is recording", false)];
+        }
+    }
     let mut replaces = false;
-    if let Some((cur, cur_preview, streams, left_over)) = running {
+    if let Some((cur, cur_preview, streams, left_over, _)) = running.filter(|r| !r.4) {
         if cur == id && cur_preview == preview {
             return vec![Message::SessionStarted { session_id: id, streams, t_agent_us: shared.clock.now_us() }];
         }
@@ -1913,7 +1985,10 @@ fn start_session(
     }
 
     shared.watch.lock().unwrap().session_started(&host_fp);
-    *session = Some(Session { id: id.clone(), host_fp, streams: streams.clone(), preview, conn });
+    *session = Some(Session { id: id.clone(), host_fp, streams: streams.clone(), preview, conn, local: false });
+    if taking_over {
+        shared.last_text.lock().unwrap().clear();
+    }
     drop(session);
     shared.send_to_helper(&shared.start_capture_message(&id, screen, camera, mic, fps, max_dimension, preview, sound));
 
@@ -2086,6 +2161,7 @@ async fn handle_helper(shared: Arc<Shared>, sock: LocalStream) -> Result<()> {
     shared.taken_control.store(false, Ordering::SeqCst);
     shared.levels.lock().unwrap().take(); // the new helper says its own
     my_tx.send(Frame::Text(ToHelper::ServiceHello { v: helper_ipc::IPC_VERSION }.to_json()))?;
+    shared.recorder.note("device.connected", serde_json::json!({}));
     shared.send_to_host(Message::DeviceConnected { device: "helper".into(), detail: None, code: None });
     shared.send_to_host(shared.status_message());
 
@@ -2095,7 +2171,10 @@ async fn handle_helper(shared: Arc<Shared>, sock: LocalStream) -> Result<()> {
     if shared.preview_session() {
         shared.end_session(EndReason::HelperLost);
     }
-    if let Some(s) = shared.session.lock().unwrap().clone() {
+    let held = shared.session.lock().unwrap().clone();
+    if let Some(s) = held.as_ref().filter(|s| s.local) {
+        shared.start_own_capture(s);
+    } else if let Some(s) = held {
         let (screen, camera, mic) = (s.streams.contains(&StreamKind::Screen), s.streams.contains(&StreamKind::Camera), s.streams.contains(&StreamKind::Mic));
         let sound = s.streams.contains(&StreamKind::Sound);
         shared.send_to_helper(&shared.start_capture_message(&s.id, screen, camera, mic, None, None, false, sound));
@@ -2111,7 +2190,9 @@ async fn handle_helper(shared: Arc<Shared>, sock: LocalStream) -> Result<()> {
                 },
                 Frame::Binary(b) => {
                     if let Some((stream, frame)) = helper_ipc::decode_media(&b) {
-                        let _ = shared.media.send(MediaItem::Frame(stream, Arc::new(frame.to_vec())));
+                        let frame = Arc::new(frame.to_vec());
+                        shared.record_frame(stream, &frame);
+                        let _ = shared.media.send(MediaItem::Frame(stream, frame));
                     }
                 }
             }
@@ -2134,6 +2215,7 @@ async fn handle_helper(shared: Arc<Shared>, sock: LocalStream) -> Result<()> {
         if shared.levels.lock().unwrap().take().is_some() {
             shared.send_to_host(Message::DeviceLevels { volume: None, muted: None, brightness: None, bluetooth: None });
         }
+        shared.recorder.note("device.lost", serde_json::json!({"reason": "the session helper disconnected"}));
         shared.send_to_host(Message::DeviceLost { device: "helper".into(), reason: "the session helper disconnected".into(), code: None, resuming: false });
         shared.send_to_host(shared.status_message());
         shared.info.lock().unwrap().take();
@@ -2165,8 +2247,12 @@ fn on_helper_message(shared: &Arc<Shared>, m: FromHelper) {
             }
         }
         FromHelper::CaptureState { device, status, detail, code, resuming } => match status {
-            CaptureStatus::Running => shared.send_to_host(Message::DeviceConnected { device, detail, code }),
+            CaptureStatus::Running => {
+                shared.record_capture_state(&device, true, code.as_deref());
+                shared.send_to_host(Message::DeviceConnected { device, detail, code })
+            }
             other => {
+                shared.record_capture_state(&device, false, code.as_deref());
                 let reason = detail.unwrap_or_else(|| format!("{other:?}").to_lowercase());
                 if let Some(c) = &code {
                     log(format!("{device} stopped by itself ({c}){}", if resuming { ", starting it again" } else { "" }));
@@ -2175,6 +2261,7 @@ fn on_helper_message(shared: &Arc<Shared>, m: FromHelper) {
             }
         },
         FromHelper::StreamText { stream, text } => {
+            shared.recorder.config(stream, &text);
             shared.last_text.lock().unwrap().insert(stream, text.clone());
             let _ = shared.media.send(MediaItem::Text(stream, text));
         }
@@ -2206,7 +2293,12 @@ fn on_helper_message(shared: &Arc<Shared>, m: FromHelper) {
         FromHelper::Relay { message: Message::ActivityEvent(mut a) } => {
             // Only during a test session: never in a preview, whatever the helper does.
             if shared.real_session() && a.trim() {
-                shared.send_to_host(Message::ActivityEvent(a));
+                if let Ok(v) = serde_json::to_value(&*a) {
+                    shared.recorder.activity(v);
+                }
+                if shared.host_session() {
+                    shared.send_to_host(Message::ActivityEvent(a));
+                }
             }
         }
         // The bundled helper has its own bundle id: it clears its own entry. The installed one's is never touched.
@@ -2242,6 +2334,15 @@ fn on_helper_message(shared: &Arc<Shared>, m: FromHelper) {
             // Input reaches a host only inside a real session: never during a preview, whatever the helper does.
             if matches!(message, Message::InputEvent { .. } | Message::ControlStarted { .. }) && shared.preview_session() {
                 return;
+            }
+            if matches!(message, Message::InputEvent { .. }) && shared.real_session() {
+                if let Ok(v) = serde_json::to_value(&message) {
+                    shared.recorder.input(v);
+                }
+                // A recording's own capture is nobody's to watch.
+                if !shared.host_session() {
+                    return;
+                }
             }
             match &message {
                 Message::ControlStarted { .. } => shared.set_taken_control(true),
@@ -2312,6 +2413,7 @@ async fn admin_loop(shared: Arc<Shared>, l: LocalListener) {
             }
             let reply = match serde_json::from_str::<AdminRequest>(&line) {
                 Ok(req) if req.cmd.starts_with("lab.") => lab_command(&shared, req).await,
+                Ok(req) if req.cmd.starts_with("record.") => record_command(&shared, &line).await,
                 _ => admin_command(&shared, &line),
             };
             let _ = wr.write_all(format!("{}\n", serde_json::to_string(&reply).unwrap()).as_bytes()).await;
@@ -2319,6 +2421,18 @@ async fn admin_loop(shared: Arc<Shared>, l: LocalListener) {
             #[cfg(windows)]
             let _ = tokio::time::timeout(Duration::from_secs(5), rd.read_line(&mut line)).await;
         });
+    }
+}
+
+/// `grlab record`: `record::Command`, off the runtime.
+async fn record_command(shared: &Arc<Shared>, line: &str) -> AdminReply {
+    let fail = |e: String| AdminReply { ok: false, error: Some(e), data: None };
+    let Ok(command) = serde_json::from_str::<crate::record::Command>(line) else { return fail("bad request".into()) };
+    let shared = shared.clone();
+    match tokio::task::spawn_blocking(move || shared.record(command)).await {
+        Ok(Ok(data)) => AdminReply { ok: true, error: None, data: Some(data) },
+        Ok(Err(e)) => fail(e),
+        Err(_) => fail("The recording command failed.".into()),
     }
 }
 
@@ -2373,6 +2487,7 @@ fn admin_command(shared: &Arc<Shared>, line: &str) -> AdminReply {
                 "session": shared.session_id(),
                 "updating": shared.updating.load(Ordering::SeqCst),
                 "care": shared.caring.load(Ordering::SeqCst),
+                "recording": shared.recorder.is_recording(),
                 "permissions": shared.permissions(),
                 "pairing": { "open": open, "remaining_s": remaining },
                 "paired_hosts": peers,

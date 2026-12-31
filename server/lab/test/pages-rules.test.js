@@ -103,3 +103,87 @@ test('the cancel confirmation names the person, the laptop and the time, and say
   assert.strictEqual(L.cancelWords(b, 'Corner', 'ada@example.com'), 'Lin: Corner, Mon 4 Jan, 10:00 to 13:00. They get an email, and somebody else can then book the time.');
   assert.match(L.cancelWords(b, 'Corner', 'Lin@example.com'), /^Your booking: Corner.*Only this one time/);
 });
+
+// ---- looking after a laptop (docs/specs/lab-admin.md LA7)
+const lap = (more = {}) => ({ name: 'Lab-04', kind: 'MacBook Pro', os: 'macOS 15.2', version: '0.1.12', seen: NOW, online: true, state: 'free', care: true, behind: true, session: false, ...more });
+const req = (verb, state, more = {}) => ({ id: verb + state, verb, state, by: 'ada@example.com', name: 'Ada', asked: NOW - 60000, expires: NOW + 600000, started: NOW - 30000, done: ['waiting', 'started'].includes(state) ? 0 : NOW - 1000, reason: '', ...more });
+const HEALTH = { permissions: { screen: true, camera: true, mic: true, accessibility: true, input: true }, battery: 82, charging: true, disk_free: 164e9, session: false };
+const view = (laptop = {}, more = {}) => L.laptopPage({ laptop: lap(laptop), newest: '0.1.13', health: HEALTH, healthAt: NOW, next: null, requests: [], ...more }, NOW);
+
+test('a free laptop that is behind: Update, Restart agent and the four actions', () => {
+  const m = view();
+  assert.deepStrictEqual([m.tag.word, m.update, m.restartAgent, m.actions, m.behind, m.notes], ['Online', 'Update', true, ['reset', 'lock', 'sleep', 'restart'], 'Update available: 0.1.13', []]);
+  assert.match(m.sub, /^MacBook Pro · macOS 15\.2 · No bookings coming up$/);
+  const current = view({ version: '0.1.13', behind: false });
+  assert.deepStrictEqual([current.update, current.words], [null, 'This is the newest version.']);
+  const unsure = view({ behind: false }, { newest: '' });
+  assert.deepStrictEqual([unsure.update, unsure.words], [null, 'The newest version cannot be checked just now.']);
+});
+
+test('where a button cannot work it is not there: booked, in a session, offline, busy, too old, not heard from', () => {
+  const now = { name: 'Meera', email: 'meera@example.com', mine: false, starts: NOW - 1, ends: NOW + 3600000 };
+  const booked = view({ state: 'in_use', now });
+  assert.deepStrictEqual([booked.update, booked.restartAgent, booked.actions, booked.using.title], ['Update when it is free', false, [], 'Meera is using it']);
+  assert.match(booked.blocked, /during a booking/);
+  const mine = view({ state: 'in_use', now: { ...now, mine: true } });
+  assert.deepStrictEqual([mine.update, mine.actions.length], ['Update', 4], 'your own booking stops nothing');
+  assert.match(view({ session: true }).blocked, /during a session/);
+  const away = view({ online: false, state: 'not_ready', seen: NOW - 7200000 });
+  assert.deepStrictEqual([away.tag.word, away.update, away.actions], ['Offline', 'Update when it is back', []]);
+  assert.match(away.healthOld, /^Old: from /);
+  const busy = view({}, { requests: [req('update', 'started')] });
+  assert.deepStrictEqual([busy.tag.word, busy.progress.title, busy.progress.steps.length, busy.update, busy.restartAgent, busy.actions, busy.blockedTitle], ['Updating', 'Updating to 0.1.13', 4, null, false, [], 'Actions wait']);
+  assert.match(view({}, { requests: [req('reset', 'started')] }).blocked, /when the reset is done/);
+  const old = view({ care: false }, { health: null });
+  assert.deepStrictEqual([old.install, old.update, old.restartAgent, old.actions], [true, null, false, []]);
+  const unknown = view({ care: null }, { health: null });
+  assert.deepStrictEqual([unknown.unknown, unknown.install, unknown.update, unknown.actions], [true, false, null, []]);
+});
+
+test('waiting requests can be cancelled, and a waiting update does not block the rest', () => {
+  const update = view({}, { requests: [req('update', 'waiting')] });
+  assert.deepStrictEqual([update.queued.map((q) => q.button), update.update, update.actions.length, update.restartAgent], [['Cancel the update'], null, 4, true]);
+  const lock = view({}, { requests: [req('lock', 'waiting')] });
+  assert.deepStrictEqual([lock.queued[0].title, lock.queued[0].button, lock.actions, lock.update], ['Lock is waiting', 'Cancel the lock', [], 'Update']);
+});
+
+test('what did not go as asked is said, and only while it matters', () => {
+  const titles = (laptop, more) => view(laptop, more).notes.map((n) => n.title);
+  const failed = { requests: [req('update', 'failed', { reason: 'start' })] };
+  assert.deepStrictEqual(titles({}, failed), ['The update to 0.1.13 did not work']);
+  assert.strictEqual(view({}, failed).update, 'Try again');
+  assert.deepStrictEqual(titles({ behind: false }, failed), [], 'it caught up');
+  assert.deepStrictEqual(titles({}, { health: { ...HEALTH, update_failed: 'download' } }), ['The update to 0.1.13 did not work']);
+  assert.deepStrictEqual(titles({}, { requests: [req('reset', 'dropped')] }), ['Reset ran out of time']);
+  assert.deepStrictEqual(titles({}, { requests: [req('restart', 'failed', { reason: 'no_answer' })] }), ['No answer about the restart']);
+  assert.deepStrictEqual(titles({}, { requests: [req('reset', 'done', { leftOpen: ['Keynote', 'Pages'] })] }), ['Left open after the reset: Keynote and Pages']);
+  assert.deepStrictEqual(titles({}, { requests: [req('reset', 'dropped', { done: NOW - 2 * 864e5 })] }), [], 'old news');
+  assert.deepStrictEqual(titles({}, { requests: [req('lock', 'cancelled')] }), []);
+});
+
+test('health shows only what the laptop reports', () => {
+  assert.deepStrictEqual(L.health(HEALTH).items.length, 5);
+  assert.strictEqual(L.health(HEALTH).summary, '82% battery, charging. 164 GB free disk space.');
+  assert.deepStrictEqual(L.health({ permissions: { camera: false } }), { items: [{ label: 'Camera', on: false }], summary: '' });
+  assert.deepStrictEqual(L.health(null), { items: [], summary: '' });
+});
+
+test('a row of the list says what is wrong or going on, and Update all says who goes when', () => {
+  assert.deepStrictEqual(L.adminLaptop({ laptop: 'a', state: 'free', online: true, problem: 'screen' }, [], NOW).warn, 'Screen recording is off.');
+  assert.strictEqual(L.adminLaptop({ laptop: 'a', state: 'free', online: true, requests: [{ verb: 'update', state: 'started' }] }, [], NOW).line, 'Free. Updating now.');
+  const rows = [lap({ name: 'A' }), lap({ name: 'B', online: false }), lap({ name: 'C', session: true }), lap({ name: 'D', care: false }), lap({ name: 'E', behind: false }), lap({ name: 'F', requests: [req('update', 'waiting')] })];
+  assert.deepStrictEqual(L.updatable(rows).map((p) => p.name), ['A', 'B', 'C']);
+  assert.strictEqual(L.updateAllWords(L.updatable(rows)), 'A updates now. C is in use, so it updates when it is free. B is offline, so it updates when it is back, within 7 days.');
+});
+
+test('History words a request and how it ended, after the name of who asked', () => {
+  const say = (verb, result, reason) => L.history({ what: 'care', about: { name: 'Lab-04', verb, result, reason } });
+  assert.strictEqual(say('reset', 'asked'), 'asked for a reset of Lab-04');
+  assert.strictEqual(say('reset', 'done'), 'reset Lab-04. Done.');
+  assert.strictEqual(say('update', 'failed', 'start'), 'asked for an update of Lab-04. Failed.');
+  assert.strictEqual(say('sleep', 'done'), 'put Lab-04 to sleep. Done.');
+  assert.strictEqual(say('restart_agent', 'done'), 'restarted the agent on Lab-04. Done.');
+  assert.strictEqual(say('lock', 'dropped', 'busy'), 'asked for a lock of Lab-04. Not done: it was busy.');
+  assert.strictEqual(say('lock', 'cancelled'), 'cancelled a lock of Lab-04');
+  assert.strictEqual(L.careSaid({ verb: 'update', state: 'done' }), 'updated it. Done.');
+});

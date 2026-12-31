@@ -99,13 +99,178 @@
   L.adminLaptop = (lap, week, now) => {
     const tag = lap.state === "in_use" ? { word: "In use", dot: "r" } : lap.online ? { word: "Online", dot: "g" } : { word: "Offline", dot: "off" };
     const parts = [];
+    const warn = L.problem(lap.problem);
+    const open = (lap.requests || []).find((r) => r.state === "started") || (lap.requests || [])[0];
     if (lap.state === "in_use" && lap.now) parts.push((lap.now.name || lap.now.email) + ", until " + until(lap.now.ends, now).replace(/ today$/, "") + ".");
+    if (lap.session) parts.push("In a session now.");
     if (!lap.online) parts.push(lap.seen > 0 ? "Last seen " + L.ago(lap.seen, now) + "." : "Not seen yet.");
     if (lap.state !== "in_use" && lap.online) {
       const next = week && week.filter((b) => b.laptop === lap.laptop && b.state === "held" && b.starts > now).sort((a, b) => a.starts - b.starts)[0];
-      parts.push(!week ? "Free now." : next ? "Free. Next booking " + L.day(next.starts) + ", " + L.time(next.starts) + "." : "Free. No more bookings this week.");
+      // What is being done, or what is wrong, takes the place of the next booking.
+      parts.push(open || warn ? "Free." : !week ? "Free now." : next ? "Free. Next booking " + L.day(next.starts) + ", " + L.time(next.starts) + "." : "Free. No more bookings this week.");
     }
-    return { tag, line: parts.join(" ") };
+    if (open) parts.push(open.state === "started" ? VERB(open.verb).doing + " now." : VERB(open.verb).cap + " waiting.");
+    return { tag, line: parts.join(" "), warn };
+  };
+
+  // ---- looking after a laptop (LA7)
+  // For each request: how it is named, what is happening while it runs, and what was done.
+  const VERBS = {
+    update: { a: "an update", the: "the update", cap: "Update", doing: "Updating", did: "updated it" },
+    restart_agent: { a: "an agent restart", the: "the agent restart", cap: "Agent restart", doing: "Restarting the agent", did: "restarted the agent" },
+    restart: { a: "a restart", the: "the restart", cap: "Restart", doing: "Restarting", did: "restarted it" },
+    lock: { a: "a lock", the: "the lock", cap: "Lock", doing: "Locking", did: "locked it" },
+    sleep: { a: "sleep", the: "sleep", cap: "Sleep", doing: "Going to sleep", did: "put it to sleep" },
+    reset: { a: "a reset", the: "the reset", cap: "Reset", doing: "Resetting", did: "reset it" },
+  };
+  const VERB = (v) => VERBS[v] || { a: "a request", the: "the request", cap: "Request", doing: "Working", did: "did it" };
+  L.verb = VERB;
+
+  const PROBLEMS = {
+    screen: "Screen recording is off.", camera: "Camera is off.", mic: "Microphone is off.", accessibility: "Accessibility is off.", input: "Input monitoring is off.",
+    update: "The last update did not work.", disk: "The disk is almost full.", battery: "The battery is low.",
+  };
+  L.problem = (code) => PROBLEMS[code] || "";
+
+  const PERMISSIONS = [["screen", "Screen recording"], ["camera", "Camera"], ["mic", "Microphone"], ["accessibility", "Accessibility"], ["input", "Input monitoring"]];
+  // Only what the laptop reports is shown: a PC has other permissions.
+  L.health = (h) => {
+    const p = (h && h.permissions) || {};
+    const items = PERMISSIONS.filter(([k]) => typeof p[k] === "boolean").map(([k, label]) => ({ label, on: p[k] }));
+    const lines = [];
+    if (h && typeof h.battery === "number") lines.push(h.battery + "% battery" + (h.charging === true ? ", charging" : h.charging === false ? ", not charging" : "") + ".");
+    if (h && typeof h.disk_free === "number") lines.push(Math.floor(h.disk_free / 1e9) + " GB free disk space.");
+    if (h && h.session) lines.push("A session is running.");
+    return { items, summary: lines.join(" ") };
+  };
+
+  // "today at 11:04", "yesterday at 17:05", "28 Dec at 11:20"
+  const at = (ms, now) => L.when(ms, now).replace(", ", " at ");
+  const by = (ms, now) => (L.dayStart(ms) === L.dayStart(now) ? L.time(ms) : L.day(ms, now) + ", " + L.time(ms));
+
+  const WHY = {
+    download: "The laptop could not download the new version. Check its internet connection.",
+    checksum: "The download did not match the official release, so it was not installed.",
+    start: "The new version did not start. It went back to the old one by itself and works as before.",
+    newest: "The laptop found nothing newer to install.",
+    not_installed: "The agent on the laptop is not installed as a service. Run the install command there.",
+    no_helper: "The helper app is not running on the laptop. Restart the laptop, or open Greenroom Lab Helper there.",
+    unknown: "The agent does not know this request yet. Update it first.",
+  };
+  // What to say about the last thing that did not go as asked, or null. A failed update stays said while the laptop is still behind.
+  L.careNotes = (page, now) => {
+    const reqs = page.requests || [], lap = page.laptop, notes = [];
+    const openUpdate = reqs.some((r) => r.verb === "update" && (r.state === "waiting" || r.state === "started"));
+    const finished = reqs.filter((r) => r.done > 0 && r.state !== "cancelled" && r.state !== "waiting" && r.state !== "started").sort((a, b) => b.done - a.done);
+    const update = finished.find((r) => r.verb === "update");
+    const selfSaid = page.health && page.health.update_failed;
+    if (!openUpdate && lap.behind && ((update && update.state === "failed") || (!update && selfSaid))) {
+      const why = update ? update.reason : selfSaid;
+      notes.push({ update: true, bad: true, title: "The update to " + page.newest + " did not work", text: why === "no_answer" ? "The laptop did not say how it went for 15 minutes. Check that it is on, then try again." : WHY[why] || "It stays on " + lap.version + " and works as before." });
+    }
+    const last = finished[0];
+    if (!last || now - last.done > 864e5 || reqs.some((r) => r.state === "started" || (r.state === "waiting" && r.verb !== "update"))) return notes;
+    const v = VERB(last.verb);
+    if (last.state === "dropped") {
+      if (last.reason === "busy") notes.push({ title: "The laptop was busy", text: v.cap + " was not done. Try again." });
+      else notes.push({ update: last.verb === "update", title: v.cap + " ran out of time", text: (last.verb === "update" ? "The laptop was not free within 7 days." : "The laptop did not take it within 10 minutes.") + " Nothing was done." });
+    } else if (last.state === "failed" && last.verb !== "update") {
+      if (last.reason === "no_answer") notes.push({ bad: true, title: "No answer about " + v.the, text: "The laptop took it and said nothing for 15 minutes. Check the laptop, then try again." });
+      else notes.push({ bad: true, title: v.cap + " did not work", text: WHY[last.reason] || "The laptop could not do it." });
+    } else if (last.state === "done" && last.leftOpen && last.leftOpen.length) {
+      notes.push({ title: "Left open after the reset: " + L.list(last.leftOpen), text: "An app with unsaved work is not quit. Save or close it on the laptop." });
+    }
+    return notes;
+  };
+
+  // Everything the laptop's own page shows, from the server's answer. A button that cannot work is not there.
+  L.laptopPage = (page, now) => {
+    const lap = page.laptop, reqs = page.requests || [];
+    const started = reqs.find((r) => r.state === "started") || null;
+    const waitingUpdate = reqs.find((r) => r.state === "waiting" && r.verb === "update") || null;
+    const waiting = reqs.find((r) => r.state === "waiting" && r.verb !== "update") || null;
+    const booked = lap.now && !lap.now.mine;   // somebody else's booking: the admin's own does not stop anything
+    const agent = lap.care === true;
+
+    const tag = started ? { word: VERB(started.verb).doing, dot: "a", cls: "amber" } : lap.state === "in_use" ? { word: "In use", dot: "r" } : lap.online ? { word: "Online", dot: "g" } : { word: "Offline", dot: "off" };
+    const when = lap.now ? "Booked until " + until(lap.now.ends, now)
+      : !lap.online ? (lap.seen > 0 ? "Last seen " + at(lap.seen, now) + ", " + L.ago(lap.seen, now) : "Not seen yet")
+      : page.next ? "Next booking: " + (page.next.name || page.next.email) + ", " + L.day(page.next.starts, now) + ", " + L.time(page.next.starts) : "No bookings coming up";
+    const sub = [lap.kind, lap.os, when].filter(Boolean).join(" · ");
+
+    const using = lap.now ? { title: lap.now.mine ? "You have it booked" : (lap.now.name || lap.now.email) + " is using it", line: "Today, until " + L.time(lap.now.ends) + "." + (lap.session ? " A session is running." : ""), name: lap.now.name || lap.now.email } : null;
+
+    const waits = booked ? "the booking ends" : lap.session ? "the session ends" : !lap.online ? "it is back" : "";
+    let update = null;
+    if (agent && lap.behind && !started && !waitingUpdate) {
+      const failed = L.careNotes(page, now).some((n) => /^The update to /.test(n.title));
+      update = booked || lap.session ? "Update when it is free" : !lap.online ? "Update when it is back" : failed ? "Try again" : "Update";
+    }
+
+    const words = !agent ? "" : !page.newest ? "The newest version cannot be checked just now."
+      : !lap.behind ? "This is the newest version."
+      : booked || lap.session ? "It can update by itself when " + waits + "."
+      : !lap.online ? "The update can wait for this laptop, for up to 7 days." : "The agent is the Lab program on this laptop.";
+
+    // Why the other requests cannot be asked for now, or "" when they can.
+    const rest = "Reset, lock, sleep, restart and Restart agent";
+    const blocked = !agent ? (lap.care === false ? "They need the newer agent." : "They show once the laptop has checked in.")
+      : started ? rest + " come back when " + VERB(started.verb).the + " is done."
+      : booked ? rest + " are not available during a booking, so a test is never interrupted."
+      : lap.session ? rest + " are not available during a session, so a test is never interrupted."
+      : !lap.online ? rest + " need the laptop to be online."
+      : waiting ? rest + " come back when " + VERB(waiting.verb).the + " is done or cancelled." : "";
+
+    let progress = null;
+    if (started) {
+      const u = started.verb === "update";
+      progress = {
+        title: u ? "Updating" + (page.newest ? " to " + page.newest : "") : VERB(started.verb).doing,
+        line: "Started " + at(started.started, now) + ". " + (u ? "Usually a few minutes." : "Usually under a minute."),
+        steps: u ? ["Downloads the new version", "Checks that it is the official release", "Installs it and starts again", "Goes back to " + lap.version + " if anything goes wrong"] : [],
+      };
+    }
+    const queued = [];
+    if (waiting) {
+      queued.push({ id: waiting.id, title: VERB(waiting.verb).cap + " is waiting", button: "Cancel " + VERB(waiting.verb).the,
+        text: (lap.online ? "The laptop takes it the next time it checks in, within a minute." : "The laptop is offline.") + " It is given up at " + by(waiting.expires, now) + "." });
+    }
+    if (waitingUpdate) {
+      queued.push({ id: waitingUpdate.id, title: "Update waiting", button: "Cancel the update",
+        text: (waits ? "It installs when " + waits + "." : "It installs the next time the laptop checks in.") + " It is given up on " + L.day(waitingUpdate.expires, now) + " at " + L.time(waitingUpdate.expires) + "." });
+    }
+
+    return {
+      tag, sub, using, progress, queued, update, words, blocked,
+      blockedTitle: started ? "Actions wait" : "Actions",
+      restartAgent: agent && !blocked,
+      actions: blocked ? [] : ["reset", "lock", "sleep", "restart"],
+      install: lap.care === false, unknown: lap.care === null,
+      behind: lap.behind ? "Update available: " + page.newest : "",
+      notes: L.careNotes(page, now),
+      health: L.health(page.health),
+      healthOld: page.health && !lap.online ? "Old: from " + by(page.healthAt, now) : "",
+    };
+  };
+
+  // One line of a laptop's recent history, after the name of who asked.
+  L.careSaid = (r) => {
+    const v = VERB(r.verb);
+    if (r.state === "done") return v.did + ". Done.";
+    const how = { waiting: "Waiting.", started: "Started.", failed: "Failed.", cancelled: "Cancelled.", dropped: r.reason === "busy" ? "Not done: it was busy." : "Ran out of time." }[r.state] || "";
+    return "asked for " + v.a + ". " + how;
+  };
+
+  // The words of "Update all": which laptops go now and which wait.
+  L.updatable = (laptops) => (laptops || []).filter((p) => p.behind && p.care === true && !(p.requests || []).some((r) => r.verb === "update" || r.state === "started"));
+  L.updateAllWords = (list) => {
+    const say = (laps, one, many) => (laps.length ? [L.list(laps.map((p) => p.name)) + " " + (laps.length === 1 ? one : many)] : []);
+    const later = list.filter((p) => !p.online), busy = list.filter((p) => p.online && ((p.now && !p.now.mine) || p.session)), now = list.filter((p) => !later.includes(p) && !busy.includes(p));
+    return [
+      ...say(now, "updates now.", "update now."),
+      ...say(busy, "is in use, so it updates when it is free.", "are in use, so they update when they are free."),
+      ...say(later, "is offline, so it updates when it is back, within 7 days.", "are offline, so they update when they are back, within 7 days."),
+    ].join(" ");
   };
 
   // ---- people
@@ -160,6 +325,14 @@
       case "laptop_left": return "Laptop " + lap + " left the lab";
       case "laptop_renamed": return "renamed " + (a.from ? "laptop " + a.from : "a laptop") + " to " + lap;
       case "laptop_freed": return "freed up " + lap;
+      case "care": {
+        const v = VERB(a.verb);
+        if (a.result === "asked") return "asked for " + v.a + " of " + lap;
+        if (a.result === "done") return v.did.replace(/\bit\b/, lap) + (a.verb === "restart_agent" ? " on " + lap : "") + ". Done.";
+        if (a.result === "cancelled") return "cancelled " + v.a + " of " + lap;
+        const how = a.result === "failed" ? "Failed." : a.reason === "busy" ? "Not done: it was busy." : "Ran out of time.";
+        return "asked for " + v.a + " of " + lap + ". " + how;
+      }
       case "person_added": return "added " + who + " as " + role;
       case "person_changed": return "changed access for " + who;
       case "person_removed": return "removed " + who;

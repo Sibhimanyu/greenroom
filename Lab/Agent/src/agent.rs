@@ -32,6 +32,7 @@ use crate::network::{self, NetworkKeeper};
 use crate::pairing::{self, PairingWindow, RequestLimiter, Role, Spake, Transcript};
 use crate::protocol::{EndReason, Message, StreamKind, PROTOCOL_VERSION};
 use crate::this_mac;
+use crate::lab::{self, LabClient, LabService};
 use crate::transport::{self, BindSpec};
 use crate::trust::{TrustStore, TrustedPeer};
 use crate::update::{self, UpdateEnv};
@@ -64,6 +65,8 @@ pub struct AgentConfig {
     pub network: Option<NetworkKeeper>,
     /// `run --this-mac`: the one host that is trusted. Every pairing is refused and only `this_mac`'s allow list runs.
     pub this_mac: Option<TrustedPeer>,
+    /// How this agent talks to a lab's server (`lab.rs`). None (the default) means it is in no lab and joins none.
+    pub lab: Option<Arc<LabClient>>,
 }
 
 impl AgentConfig {
@@ -82,6 +85,7 @@ impl AgentConfig {
             power: None,
             network: None,
             this_mac: None,
+            lab: None,
         }
     }
 }
@@ -175,6 +179,7 @@ const WEB_LAUNCH_LIMIT: Duration = Duration::from_secs(30);
 struct Shared {
     cfg: AgentConfig,
     identity: Identity,
+    lab: Option<Arc<LabService>>,
     device: Mutex<DeviceInfo>,
     /// The Bonjour advertisement, replaced when the name or the set-up state changes. None in development.
     advert: Mutex<Option<Advertisement>>,
@@ -665,6 +670,7 @@ pub async fn start(mut cfg: AgentConfig) -> Result<RunningAgent> {
         cfg.updater = None;
         cfg.power = None;
         cfg.network = None;
+        cfg.lab = None;
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
@@ -679,6 +685,14 @@ pub async fn start(mut cfg: AgentConfig) -> Result<RunningAgent> {
         None => TrustStore::load(&cfg.state.trust_file())?,
     };
 
+    let lab = cfg.lab.clone().and_then(|client| match LabService::new(client, &identity, cfg.state.lab_file()) {
+        Ok(l) => Some(Arc::new(l)),
+        Err(e) => {
+            log(format!("labs are off: {e}"));
+            None
+        }
+    });
+
     let (media, _) = broadcast::channel(MEDIA_QUEUE);
     let (bus, _) = broadcast::channel(64);
     let listener = transport::bind_listener(&cfg.bind)?;
@@ -686,6 +700,7 @@ pub async fn start(mut cfg: AgentConfig) -> Result<RunningAgent> {
     let shared = Arc::new(Shared {
         cfg: cfg.clone(),
         identity: identity.clone(),
+        lab,
         device: Mutex::new(device.clone()),
         advert: Mutex::new(None),
         advert_port: if cfg.advertise { local_addr.port() } else { 0 },
@@ -772,6 +787,11 @@ pub async fn start(mut cfg: AgentConfig) -> Result<RunningAgent> {
         let l = helper_ipc::listen_admin(&cfg.admin_socket)?;
         let shared = shared.clone();
         tasks.push(tokio::spawn(admin_loop(shared, l)));
+    }
+
+    // "Here", to the lab this computer is in; nothing is sent while it is in none.
+    if let Some(lab) = shared.lab.clone() {
+        tasks.push(tokio::spawn(lab.here_loop(shutdown_rx.clone(), |m| log(m))));
     }
 
     // Comms watchdog: Wi-Fi switched off, disabled or dropped is put back (6.21).
@@ -2220,6 +2240,12 @@ struct AdminRequest {
     cmd: String,
     #[serde(default)]
     host: Option<String>,
+    /// `lab.confirm`: the person's answer.
+    #[serde(default)]
+    yes: Option<bool>,
+    /// `lab.join`: a debug build's `--server`.
+    #[serde(default)]
+    server: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Default)]
@@ -2243,12 +2269,37 @@ async fn admin_loop(shared: Arc<Shared>, l: LocalListener) {
             if rd.read_line(&mut line).await.is_err() {
                 return;
             }
-            let reply = admin_command(&shared, &line);
+            let reply = match serde_json::from_str::<AdminRequest>(&line) {
+                Ok(req) if req.cmd.starts_with("lab.") => lab_command(&shared, req).await,
+                _ => admin_command(&shared, &line),
+            };
             let _ = wr.write_all(format!("{}\n", serde_json::to_string(&reply).unwrap()).as_bytes()).await;
             // Closing a pipe can drop a reply not yet sent: wait for the caller to hang up first.
             #[cfg(windows)]
             let _ = tokio::time::timeout(Duration::from_secs(5), rd.read_line(&mut line)).await;
         });
+    }
+}
+
+/// `grlab join` and `grlab leave`: the service makes the requests, off the runtime.
+async fn lab_command(shared: &Arc<Shared>, req: AdminRequest) -> AdminReply {
+    let fail = |e: String| AdminReply { ok: false, error: Some(e), data: None };
+    if shared.this_mac() {
+        return fail("This Mac never joins a lab.".into());
+    }
+    let Some(lab) = shared.lab.clone() else { return fail(lab::NOT_YET.into()) };
+    let name = shared.device_name();
+    let done = lab::off_runtime(move || match req.cmd.as_str() {
+        "lab.join" => lab.join(&name, req.server.as_deref()),
+        "lab.joined" => Ok(lab.joined()),
+        "lab.confirm" => lab.confirm(req.yes == Some(true)),
+        "lab.leave" => lab.leave(),
+        _ => Err("unknown command".into()),
+    });
+    match done.await {
+        Some(Ok(data)) => AdminReply { ok: true, error: None, data: Some(data) },
+        Some(Err(e)) => fail(e),
+        None => fail("The lab request failed.".into()),
     }
 }
 
@@ -2283,6 +2334,7 @@ fn admin_command(shared: &Arc<Shared>, line: &str) -> AdminReply {
                 "permissions": shared.permissions(),
                 "pairing": { "open": open, "remaining_s": remaining },
                 "paired_hosts": peers,
+                "lab": shared.lab.as_ref().and_then(|l| l.membership()).map(|m| m.lab),
             }))
         }
         "setup.show" => match shared.show_setup() {
@@ -2302,8 +2354,12 @@ fn admin_command(shared: &Arc<Shared>, line: &str) -> AdminReply {
 
 /// `grlab pair|status|unpair` call this: one line out, one line back.
 pub async fn admin_request(socket: &std::path::Path, cmd: &str, host: Option<&str>) -> Result<AdminReply> {
+    admin_ask(socket, serde_json::json!({ "cmd": cmd, "host": host })).await
+}
+
+/// `admin_request` with whatever fields the command takes.
+pub async fn admin_ask(socket: &std::path::Path, req: serde_json::Value) -> Result<AdminReply> {
     let mut s = helper_ipc::connect(socket).await.map_err(|e| anyhow!("cannot reach the agent at {} ({e}). Is it running?", socket.display()))?;
-    let req = serde_json::json!({ "cmd": cmd, "host": host });
     s.write_all(format!("{req}\n").as_bytes()).await?;
     let mut line = String::new();
     BufReader::new(s).read_line(&mut line).await?;

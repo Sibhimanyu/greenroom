@@ -12,9 +12,10 @@ limits and tables (four of recordings, seven of labs, four of live sessions). Gr
 | `appsail/labs.js`, `labs-agent.js`, `labs-store.js`, `labs-rules.js`, `labs-codes.js`, `labs-mail.js`, `labs-care.js`, `labs-care-rules.js` | labs: the pages' routes, the laptops' calls, the seven tables and bookings, the pure rules, join codes, emails, requests to a laptop (LA7) |
 | `appsail/live.js`, `live-fold.js`, `live-log.js`, `live-permit.js` | live sessions (`docs/specs/lab-crew.md`): the routes and checks, the pure rules read off a session's log, the four tables and the short memory in front of them, the signed permissions |
 | `appsail/static-rules.js` | which file an address means |
+| `web/live/` | the live session pages, `/live/?place=` (start) and `/live/?id=` (the session). The connection to a laptop is `live-link.js`; the messages on it are `Lab/Agent/PROTOCOL-live.md` (the agent does not do them yet) |
 | `web/` | Lab's pages: `/` (labs, or Today), `/request/`, `/new/` (create a lab), `/admin/`, `/recordings/`, `/session/?id=`, `/deleted/`, sign-in. The labs pages are `docs/specs/lab-admin.md` LA6 over `/api/labs`; their words and sums are `web/lab-rules.js` (tested by `test/pages-rules.test.js`), the frame `frame.js`, shared parts `lab-ui.js`, `lab.css` |
 | `build.sh` | copies Greenroom's modules (whatever Lab's files require) and the shared web files into `appsail/`; the copies are not in git |
-| `test/` | `npm test` here (runs `build.sh` first) |
+| `test/` | `npm test` here (runs `build.sh` first). `live-page.test.js` drives a headless Chrome with a throwaway profile and fake media devices (about a minute; skipped where there is no Chrome, `CHROME_PATH` to point at one) |
 
 Change a shared module in `server/questions/appsail`, never its copy, and run both suites. Tests need the packages:
 `(cd appsail && npm install --omit=dev)` here and in `server/questions/appsail`.

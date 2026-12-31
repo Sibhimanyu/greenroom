@@ -314,8 +314,8 @@ Mounted in `lab-app.js`; `app.js` hands it the ordered read for history. Tests `
 ### Live sessions (`/api/labs/live`, the server half)
 
 Spec `docs/specs/lab-crew.md`; every request and answer, the four tables and the signed permissions `server/lab/API-live.md`. A session is an
-append-only log (`LabLiveEvent`, one unique number per row, so the server decides races); its state is that log read in order. No pages or agent
-code yet.
+append-only log (`LabLiveEvent`, one unique number per row, so the server decides races); its state is that log read in order. The pages are below; no
+agent code yet.
 
 | File (`server/lab/appsail/`) | Role |
 |---|---|
@@ -325,4 +325,22 @@ code yet.
 | `live-permit.js` | Ed25519 permissions and orders under `LAB_PERMIT_KEY` |
 
 Tests `server/lab/test/live*.test.js`, `helpers-live.js`.
+
+### Live sessions, the pages (`/live/`)
+
+Drawings 9 to 9k and 10 to 10d. `/live/?place=<place>` starts a session, `/live/?id=<session>` is it (lobby, live, ask to join, ended); Today
+(`web/today.js`) has **Start a session** and **Live now**. The laptop's half of the connection is written, not built: `Lab/Agent/PROTOCOL-live.md`.
+
+| File (`server/lab/web/live/`) | Role |
+|---|---|
+| `live.js` | the session's screen: polling, one connection per laptop, control and its escape hatch, hold to talk, dialogs, lobby, live, outside, ended |
+| `live-start.js` | the start page (9c) |
+| `live-rules.js` | pure: what each role sees, the words, the notice over the picture, polling |
+| `live-link.js` | one WebRTC connection to one laptop: certificate, permit and renewal, offer and answer, retries, the answer's signature, buffer |
+| `live-input.js` | pure: key names, where the pointer is, stamps, what is held and letting it all go, the pen |
+| `live-ui.js`, `live.css`, `tick.js` | small parts, styles, and the poll timer in a worker (hidden tabs slow their own timers) |
+
+Video elements, the talk button and the text boxes are made once; only the parts around them are redrawn (`LiveParts.patch`).
+Tests `server/lab/test/live-pages-rules.test.js` (pure), `live-page.test.js` (headless Chrome against the real server code, with a pretend laptop
+from `helpers-browser.js`: a second tab with canvas pictures and a tone, fake media devices; skipped without Chrome).
 

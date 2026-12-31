@@ -21,6 +21,7 @@ const { makeGrants } = require('./grants');
 const { stateOf, wordOf } = require('./lifecycle');
 const { fromOurPage } = require('./auth');
 const { originOf } = require('./sessions');
+const { mayUseLabs } = require('./lab-who');
 
 const API = '/api/lab';
 const PAGE = '/session/';   // on Lab's own address (LAB_ORIGIN)
@@ -315,6 +316,7 @@ function makeLab({ auth, libFor, workdrive, env = process.env, fetch = globalThi
     const had = !!email && (await lib.select('LibAccess', { session: row.id })).some((a) => a.email === email);
     // "Send again" is for people still on the list: it never adds back somebody who was removed meanwhile.
     if (body.resend === true && !had) return out(409, { error: 'That person no longer has access, so nothing was sent.', code: 'no_access' });
+    if (email && !mayUseLabs(email, env.LAB_EMAIL_DOMAINS)) return out(400, { error: 'Lab recordings can only be shared with people of your own company.', code: 'share_domain' });
     const r = await access.share(row, grant, body.email, body.role);
     if (r.status !== 200 || !email || !deliver || (had && body.resend !== true)) return r;
     const content = SM.mailFor({ ownerName: me.name || me.email, title: row.title || 'Untitled session', mode: body.role === 'edit' ? 'edit' : 'view', link: SM.sessionLink(origin(req), row.id, false, PAGE), lab: true });
@@ -329,6 +331,7 @@ function makeLab({ auth, libFor, workdrive, env = process.env, fetch = globalThi
     try {
       const me = await auth.userFor(req);
       if (!me) return err(401, 'Sign in first.');
+      if (!mayUseLabs(me.email, env.LAB_EMAIL_DOMAINS)) return err(403, 'Greenroom Lab is only for accounts of the company that runs it.', 'labs_domain');
       const lib = labLib(req);
       const access = accessOf(lib, req);
       const b = body || {};

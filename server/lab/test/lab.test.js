@@ -315,3 +315,20 @@ test('an editor who connects WorkDrive later (on Greenroom’s address) is picke
   await s.lab.sweepNow({});
   assert.notEqual(grant().state, 'needs_connect', 'the WorkDrive permission is being given');
 });
+
+test('only the company\u2019s own accounts: uploading, watching and being shared with (LAB_EMAIL_DOMAINS)', async () => {
+  const s = setup();
+  const p = await published(s);
+  const at = `/api/lab/sessions/${p.id}`;
+  const GUEST = { user_id: 9, email_id: 'guest@elsewhere.org', first_name: 'Guest' };
+  const refused = await s.call(ADA, 'POST', at + '/share', { body: { email: GUEST.email_id, role: 'view' } });
+  assert.deepEqual([refused.status, refused.body.code], [400, 'share_domain']);
+  assert.ok(!s.backend.tables.LabAccess.some((a) => a.email === GUEST.email_id));
+  // Even with an access row (made before the rule, or by hand) such an account gets nothing.
+  s.backend.tables.LabAccess.push({ id: '9100', session: p.id, email: GUEST.email_id, role: 'edit' });
+  for (const [method, path, body] of [['GET', '/api/lab/sessions'], ['GET', at], ['GET', at + '/view'], ['GET', at + '/preview'], ['GET', at + '/file?path=notes.jsonl'], ['POST', '/api/lab/packages', { key: 'g' }]]) {
+    const r = await s.call(GUEST, method, path, { body });
+    assert.deepEqual([r.status, r.body.code], [403, 'labs_domain'], method + ' ' + path);
+  }
+  assert.equal((await s.call(ADA, 'DELETE', at + '/share/guest%40elsewhere.org')).status, 200, 'the owner can still remove them');
+});

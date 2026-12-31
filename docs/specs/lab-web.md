@@ -21,8 +21,8 @@ column, row or value from Lab, and Greenroom's lists never show a Lab recording.
 - What Greenroom's app does for Lab: `X-Greenroom-Lab` skips the minimum Mac version on `/api/account/` and `/api/workdrive/`. Nothing else.
 - Removing Lab = `server/lab`, its app and its four tables. Greenroom stays whole.
 - A Lab recording has no room, crew, questions, sections, YouTube upload or Greenroom editing.
-- The labs features of the next step (labs and laptops, asking, hosting, crew, creating a lab) are for people whose email domain is in `LAB_EMAIL_DOMAINS` (`lab-who.js`). Uploading,
-  watching and sharing recordings are not limited by it.
+- Lab on the web is only for people whose email domain is in `LAB_EMAIL_DOMAINS` (`lab-who.js`; owner, 2026-12-31): uploading, watching, being shared with, and the labs features of the next
+  step. Others get 403 `labs_domain`; sharing with another domain gets 400 `share_domain`. No setting: nobody.
 
 ## LW2. Sign-in and connectors (Lab Mac app)
 - Greenroom's device link (`/api/account/link`, `/app/link`): the browser opens, the person approves, Lab is signed in. Lab is its own device in the account's list and keeps its

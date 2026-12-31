@@ -8,6 +8,9 @@
 //  shape but keeps its one JSON item under Lab's own Keychain service, so
 //  Lab never reads or writes Greenroom's secrets.
 //
+//  Lab's device token for the account (`AccountRules.tokenKey`) is kept here
+//  too: Lab's own item, never Greenroom's.
+//
 //  Lab itself now keeps the host certificate's password in a file
 //  (`LabHostIdentity`); this item is only read, for Macs that saved it here
 //  first, and the read never shows a Keychain dialog.
@@ -25,11 +28,13 @@ enum SecretStore {
         return read()[key]
     }
 
-    static func set(_ value: String, forKey key: String) {
+    /// False: the Keychain refused, and nothing was kept.
+    @discardableResult
+    static func set(_ value: String, forKey key: String) -> Bool {
         lock.lock(); defer { lock.unlock() }
         var all = read()
         all[key] = value
-        write(all)
+        return write(all)
     }
 
     static func remove(_ key: String) {
@@ -55,14 +60,17 @@ enum SecretStore {
         return dict
     }
 
-    private static func write(_ all: [String: String]) {
-        guard let data = try? JSONEncoder().encode(all) else { return }
+    @discardableResult
+    private static func write(_ all: [String: String]) -> Bool {
+        guard let data = try? JSONEncoder().encode(all) else { return false }
         let update: [String: Any] = [kSecValueData as String: data]
-        if SecItemUpdate(query as CFDictionary, update as CFDictionary) == errSecItemNotFound {
+        let status = SecItemUpdate(query as CFDictionary, update as CFDictionary)
+        if status == errSecItemNotFound {
             var add = query
             add[kSecValueData as String] = data
             add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-            SecItemAdd(add as CFDictionary, nil)
+            return SecItemAdd(add as CFDictionary, nil) == errSecSuccess
         }
+        return status == errSecSuccess
     }
 }

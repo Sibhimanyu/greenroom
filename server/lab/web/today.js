@@ -1,5 +1,5 @@
-// "/" (docs/specs/lab-admin.md LA6). Without a role: each lab and its laptops, with Ask to use. With one: today's laptops, what is coming and my
-// recordings; labs without a role follow. Data: GET /api/labs, /api/labs/<place>/mine, /api/lab/sessions.
+// "/" (docs/specs/lab-admin.md LA6). With nothing to use: each lab and its laptops, with Ask to use. With a role, or a laptop allowed now: today's laptops, what is coming and my
+// recordings; labs others a role follow. Data: GET /api/labs, /api/labs/<place>/mine, /api/lab/sessions.
 "use strict";
 (function () {
   const S = window.GreenroomSignin, R = window.AppRules, Sh = window.GreenroomShell, L = window.LabRules, U = window.LabUI, el = S.el;
@@ -22,8 +22,8 @@
       const got = await Promise.all(labs.map((l) => U.api("/" + U.enc(l.place) + "/mine")));
       mine = {};
       got.forEach((r, i) => { mine[labs[i].place] = r.status === 200 ? r.body.requests || [] : null; });
-      if (labs.some((l) => l.role)) { const s = await S.api("/api/lab/sessions"); sessions = s.status === 200 ? (s.body.sessions || []).filter((x) => x.mine) : null; }
-      const active = labs.filter((l) => l.role);
+      if (labs.some(L.usable)) { const s = await S.api("/api/lab/sessions"); sessions = s.status === 200 ? (s.body.sessions || []).filter((x) => x.mine) : null; }
+      const active = labs.filter(L.usable);
       ctx.bar.setLab(active.length === 1 ? active[0].name : "");
     }
 
@@ -49,7 +49,7 @@
       return el("section", { class: "lb-card lb-offer", "aria-label": "An offer for you" }, el("p", null, (o.by || "Somebody") + " asks you to " + what + "."), el("div", { class: "lb-actions" }, yes, no));
     }
 
-    // ---- a laptop as somebody without it sees it: name, kind, state and when. Never who.
+    // ---- a laptop as somebody others it sees it: name, kind, state and when. Never who.
     function laptopRow(lab, p, now) {
       const state = L.state(p.state);
       return el("li", { class: "lb-row lb-lap" }, U.laptopBox(), U.named(p.name, p.kind), el("div", { class: "st" }, U.tag(state.word, state.dot)),
@@ -105,7 +105,7 @@
           const tag = states.has("asked") ? U.tag("Waiting", "a", "amber") : states.has("held") ? U.tag("Booked", "g") : U.tag("Declined", "r", "bad");
           const names = L.list(L.laptopNames(q.rows)), when = L.dateRange(q.rows.map((r) => r.starts)) + ", " + L.hoursLabel(q.rows);
           const cancel = states.has("asked") || states.has("held") ? U.btn("Cancel", "white small", (b) => U.confirm({
-            title: states.has("held") ? "Cancel this booking?" : "Cancel your request?", words: names + ", " + when + ". " + (states.has("held") ? "Somebody else can then book the time." : "The admins will no longer see it."),
+            title: states.has("held") ? "Cancel this booking?" : "Cancel your request?", words: names + ", " + when + ". All of it is cancelled" + (states.has("held") ? ", and somebody else can then book the time." : ". The admins will no longer see it."),
             yes: states.has("held") ? "Cancel booking" : "Cancel request", opener: b,
             run: async () => {
               const r = await U.call(ctx.me, "/" + U.enc(lab.place) + "/requests/" + U.enc(q.request), "DELETE");
@@ -145,30 +145,30 @@
     function draw() {
       const now = Date.now();
       if (error && !labs.length) return c.replaceChildren(U.failed(error, "the labs", load));
-      const withRole = labs.filter((l) => l.role), without = labs.filter((l) => !l.role);
+      const current = labs.filter(L.usable), others = labs.filter((l) => !L.usable(l));
       const parts = offers.map(offerCard);
       if (!labs.length) {
         ctx.setTitle("Greenroom Lab");
         parts.push(U.empty("laptop", "There is no lab yet", "A lab is a set of test laptops and the people who use them. Create one and you are its owner.", U.link("Create a lab", "/new/", "primary")));
-      } else if (!withRole.length) {
+      } else if (!current.length) {
         ctx.setTitle("Labs");
-        parts.push(...without.map((l) => labSection(l, without.length === 1, now)), createLink());
+        parts.push(...others.map((l) => labSection(l, others.length === 1, now)), createLink());
       } else {
-        parts.push(U.head("Today", L.longDay(now), U.link("Ask for more time", askHref(withRole[0].place), "soft")));
-        for (const l of withRole) parts.push(todayCard(l, withRole.length > 1, now));
-        for (const l of withRole) parts.push(bookings(l, withRole.length > 1));
+        parts.push(U.head("Today", L.longDay(now), U.link("Ask for more time", askHref(current[0].place), "soft")));
+        for (const l of current) parts.push(todayCard(l, current.length > 1, now));
+        for (const l of current) parts.push(bookings(l, current.length > 1));
         parts.push(recordings(now));
-        parts.push(...without.map((l) => labSection(l, false, now)));
-        const leavers = withRole.filter((l) => l.role !== "owner");
+        parts.push(...others.map((l) => labSection(l, false, now)));
+        const leavers = current.filter((l) => l.role && l.role !== "owner");
         parts.push(createLink(), leavers.length ? el("p", { class: "lb-leave" }, ...leavers.map(leaveLink)) : null);
       }
       c.replaceChildren(...parts.filter(Boolean));
-      c.classList.toggle("lb-first", !withRole.length);
+      c.classList.toggle("lb-first", !current.length);
     }
 
-    // The bar has its links only for somebody with a role.
+    // The bar has its links only for somebody with something to do here.
     const nav = document.querySelector(".lb-nav");
-    if (nav && !labs.some((l) => l.role)) nav.hidden = true;
+    if (nav && !labs.some(L.usable)) nav.hidden = true;
     c.append(U.loading());
     if (!error) await details();
     draw();

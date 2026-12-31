@@ -6,7 +6,7 @@
   const sent = (mail) => (mail === "not_sent" ? " The email to them could not be sent." : "");
 
   function adder(o) {
-    const field = window.GreenroomPeopleField.create({ id: "lb-email", label: "Email", placeholder: "Name or email" });
+    const field = window.GreenroomPeopleField.create({ id: "lb-email", label: "Email", placeholder: "Name or address" });
     // Only the owner chooses admins (CR28).
     const role = U.seg("Role", o.owner ? [{ value: "admin", label: "Admin" }, { value: "host", label: "Host" }] : [{ value: "host", label: "Host" }], "host");
     const msg = el("p", { class: "msg", role: "alert" });

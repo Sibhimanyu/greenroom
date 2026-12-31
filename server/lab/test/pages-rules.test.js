@@ -53,6 +53,17 @@ test('an admin row says who has it, or what comes next', () => {
   assert.strictEqual(L.adminLaptop({ state: 'not_ready', online: false, seen: NOW - 2 * 3600e3 }, null, NOW).line, 'Last seen 2 hours ago.');
 });
 
+test('what I can use comes from allowed, so a running booking counts after the role ended', () => {
+  assert.strictEqual(L.usable({ role: '', laptops: [{ allowed: false }, { allowed: true }] }), true);
+  assert.strictEqual(L.usable({ role: 'host', laptops: [] }), true);
+  assert.strictEqual(L.usable({ role: '', laptops: [{ allowed: false }] }), false);
+});
+
+test('History tells an own cancel from cancelling somebody else\'s', () => {
+  assert.strictEqual(L.history({ what: 'cancelled', about: { request: 'x' } }), 'cancelled a booking');
+  assert.strictEqual(L.history({ what: 'cancelled', about: { person: 'lin@example.com', name: 'Lin', laptops: ['Corner'] } }), 'cancelled a booking of Lin on Corner');
+});
+
 test('the refused account heading names only what the server sent', () => {
   assert.strictEqual(L.domainHeading(['example.com', 'example.org']), 'Labs are only for @example.com and @example.org accounts');
   for (const none of [undefined, [], 'example.com', [1], ['<b>x</b>']]) assert.strictEqual(L.domainHeading(none), 'Labs are only for company accounts');
@@ -78,4 +89,17 @@ test('the pages set text as text: no HTML is built from strings, and there is no
     const code = fs.readFileSync(path.join(web, f), 'utf8');
     assert.doesNotMatch(code, /innerHTML|insertAdjacentHTML|outerHTML|document\.write|(^|[^.\w])(alert|confirm|prompt)\(|createElement\(["']select|el\(["']select/m, f);
   }
+});
+
+test('only an approved booking that has not started can be cancelled', () => {
+  const b = { state: 'held', starts: NOW + 1 };
+  assert.strictEqual(L.canCancel(b, NOW), true);
+  assert.strictEqual(L.canCancel({ ...b, starts: NOW }, NOW), false);
+  assert.strictEqual(L.canCancel({ ...b, state: 'asked' }, NOW), false);
+});
+
+test('the cancel confirmation names the person, the laptop and the time, and says one row for your own', () => {
+  const b = { name: 'Lin', email: 'lin@example.com', starts: at(2027, 1, 4, 10), ends: at(2027, 1, 4, 13) };
+  assert.strictEqual(L.cancelWords(b, 'Corner', 'ada@example.com'), 'Lin: Corner, Mon 4 Jan, 10:00 to 13:00. They get an email, and somebody else can then book the time.');
+  assert.match(L.cancelWords(b, 'Corner', 'Lin@example.com'), /^Your booking: Corner.*Only this one time/);
 });

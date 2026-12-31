@@ -155,11 +155,39 @@
         bookings = a.body.bookings || []; laptops = b.body.laptops || []; shown = at; draw(); return true;
       });
       const go = async (t, which) => { from = t; await run(); const b = out.querySelector("[data-go='" + which + "']"); if (b && shown === t) b.focus(); };
+      // An approved booking that has not started can be cancelled; one that is running is freed up instead.
+      function cancelBooking(b, lapName, opener) {
+        U.confirm({
+          title: "Cancel this booking?", words: L.cancelWords(b, lapName, ctx.me.email), yes: "Cancel booking", opener,
+          run: async () => {
+            const r = await U.call(ctx.me, base + "/requests/" + U.enc(b.request), "DELETE", { booking: b.booking });
+            if (r.status === 409 && r.body.code === "running") { run(); setTimeout(() => freeInstead(b, lapName, opener), 0); return ""; }
+            if (r.status === 404) Sh.toast("That booking had already ended, or was declined or cancelled.");
+            else if (r.status !== 200) return U.why(r, "Couldn’t cancel it.");
+            else Sh.toast("Booking cancelled." + window.LabPeople.sent(r.body.mail), r.body.mail === "not_sent");
+            run(); return "";
+          },
+        });
+      }
+      // It started before the press reached the server.
+      function freeInstead(b, lapName, opener) {
+        U.confirm({
+          title: "Free up " + lapName + " instead?", words: "That booking is running now, so it cannot be cancelled. Freeing up the laptop ends it now.", yes: "Free up", opener,
+          run: async () => {
+            const r = await U.call(ctx.me, base + "/laptops/" + U.enc(b.laptop) + "/free", "POST", {});
+            if (r.status === 409) Sh.toast("Nobody is using it now.");
+            else if (r.status !== 200) return U.why(r, "Couldn’t free it up.");
+            else Sh.toast(lapName + " is free." + window.LabPeople.sent(r.body.mail), r.body.mail === "not_sent");
+            run(); return "";
+          },
+        });
+      }
       function detail(b, lapName, opener) {
         U.dialog(b.name || b.email, (body, close) => {
+          const cancel = L.canCancel(b, Date.now()) ? U.btn("Cancel booking", "soft danger", () => { close(); cancelBooking(b, lapName, opener); }) : null;
           body.append(el("dl", { class: "lb-facts plain" }, ...[["Laptop", lapName], ["When", L.day(b.starts) + ", " + L.time(b.starts) + " to " + L.time(b.ends)], ["State", b.state === "held" ? "Booked" : "Asked, not yet approved"], ["Email", b.email], ["Testing", b.about]]
             .filter((f) => f[1]).flatMap((f) => [el("dt", null, f[0]), el("dd", null, f[1])])),
-            el("div", { class: "lb-foot end" }, b.state === "asked" ? U.link("Open requests", href("requests"), "primary") : null, U.btn("Close", "soft", close)));
+            el("div", { class: "lb-foot end" }, cancel, b.state === "asked" ? U.link("Open requests", href("requests"), "primary") : null, U.btn("Close", "soft", close)));
         }, opener);
       }
       const block = (b, lapName) => {

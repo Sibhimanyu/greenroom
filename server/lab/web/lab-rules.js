@@ -119,11 +119,23 @@
     return what + (p.until > 0 ? ", until " + L.day(p.until, now) : ", no end date");
   };
   L.person = (p) => p.name || p.email;
+  // A lab whose laptops I have something to do with: a role there, or a laptop I may use now (a booking that outlived the role).
+  L.usable = (lab) => !!lab.role || (lab.laptops || []).some((p) => p.allowed === true);
   L.tone = (s) => { let h = 0; for (const c of String(s || "")) h = (h * 31 + c.charCodeAt(0)) >>> 0; return ["sage", "terra", "oat", "wheat"][h % 4]; };
   // An account that may use nothing here: the server says which domains may.
   L.domainHeading = (domains) => {
     const list = (Array.isArray(domains) ? domains : []).filter((d) => typeof d === "string" && /^[a-z0-9.-]{3,190}$/i.test(d)).map((d) => "@" + d);
     return list.length ? "Labs are only for " + L.list(list) + " accounts" : "Labs are only for company accounts";
+  };
+
+  // ---- cancelling one approved booking from the calendar: only one that is held and has not started. A running one is for Free up,
+  // a waiting one for Decline.
+  L.canCancel = (b, now) => b.state === "held" && b.starts > now;
+  L.cancelWords = (b, laptop, me) => {
+    const when = laptop + ", " + L.day(b.starts) + ", " + L.time(b.starts) + " to " + L.time(b.ends) + ".";
+    return !!me && String(b.email || "").toLowerCase() === String(me).toLowerCase()
+      ? "Your booking: " + when + " Only this one time is cancelled. Your other times stay."
+      : (b.name || b.email) + ": " + when + " They get an email, and somebody else can then book the time.";
   };
 
   // ---- History: what an admin did, after their name
@@ -140,7 +152,7 @@
       case "lab_deleted": return "deleted the lab";
       case "asked": return "asked to use " + (laps || "laptops");
       case "booked": return "booked " + (laps || "laptops");
-      case "cancelled": return "cancelled a booking" + on;
+      case "cancelled": return a.person ? "cancelled a booking of " + who + on : "cancelled a booking" + on;
       case "approved": return "approved " + who + on;
       case "declined": return "declined " + who + on;
       case "laptop_added": return "added laptop " + lap;

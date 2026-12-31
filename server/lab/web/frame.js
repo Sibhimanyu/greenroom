@@ -100,7 +100,7 @@
     if (r.status === 403 && r.body.code === "labs_domain") return Sh.otherAccount(me, r.body);
     const data = r.status === 200 ? r.body : null;
     const labs = (data && data.labs) || [];
-    const mine = labs.filter((l) => l.role);
+    const mine = labs.filter(L.usable);
     const nav = o.nav !== undefined ? o.nav : (o.page === "home" ? "today" : "recordings");
     const labName = o.lab ? o.lab(labs) : mine.length === 1 ? mine[0].name : "";
     const bar = Sh.bar(me, { nav, lab: labName, labs, adminPlace: o.adminPlace });

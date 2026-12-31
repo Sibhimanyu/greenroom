@@ -1,13 +1,13 @@
 'use strict';
-// Lab (appsail/lab.js) with a fake Data Store and a fake WorkDrive, beside Greenroom's own library over the same two, so a test can see that
-// neither touches the other.
+// Lab (appsail/lab.js, with the modules ../build.sh copied there) with a fake Data Store and a fake WorkDrive, beside Greenroom's own library
+// (from server/questions) over the same two, so a test can see that neither touches the other.
 const { Readable } = require('node:stream');
 const { makeAuth } = require('../appsail/auth');
 const { makeLab } = require('../appsail/lab');
-const { makeLibrary } = require('../appsail/library');
-const { makePackages } = require('../appsail/packages');
+const { makeLibrary } = require('../../questions/appsail/library');
+const { makePackages } = require('../../questions/appsail/packages');
 const { WdError } = require('../appsail/workdrive');
-const { fakeLib } = require('./helpers-lib');
+const { fakeLib } = require('../../questions/test/helpers-lib');
 
 const ADA = { user_id: 1, email_id: 'ada@x.org', first_name: 'Ada', last_name: 'L' };
 const MEERA = { user_id: 2, email_id: 'meera@x.org', first_name: 'Meera', last_name: 'Nair' };
@@ -131,4 +131,4 @@ async function published(s, { key = 'run-1', title = 'Sign-up test', files = con
 const share = (s, id, user, role, by = ADA) => s.call(by, 'POST', `/api/lab/sessions/${id}/share`, { body: { email: user.email_id, role } });
 const ticketOf = (url) => new URL(url, 'http://x').searchParams.get('t');
 
-module.exports = { ADA, MEERA, VIC, OUT, PAGE, T0, D, LOG, MANIFEST, contents, setup, published, share, drain, ticketOf };
+module.exports = { fakeDrive, ADA, MEERA, VIC, OUT, PAGE, T0, D, LOG, MANIFEST, contents, setup, published, share, drain, ticketOf };

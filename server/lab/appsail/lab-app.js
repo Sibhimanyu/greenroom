@@ -1,0 +1,147 @@
+'use strict';
+// Greenroom Lab's own AppSail app (docs/specs/lab-web.md). The same Catalyst project as Greenroom, so the same Data Store and the same people;
+// its own address, code and limits. Greenroom's modules come in by ../build.sh. It serves:
+//   /, /session/?id=, /deleted/          the pages (files copied into ./public)
+//   /api/lab/...                         lab.js
+//   /api/account/me                      who is signed in: the web sign-in, or a linked Mac's device token
+//   /api/workdrive/status, /api/directory/search|recent|people   what the Share dialog asks
+//   /api/workdrive/connect, /app/account/...   sent on to Greenroom (GREENROOM_ORIGIN): Zoho's redirect address is registered there
+//   POST /api/internal/lab-purge         the scheduled purge and grants sweep (header x-purge-secret = PURGE_SECRET)
+//   /health
+// makeLabApp({ storeFor, libFor?, auth?, clock?, env?, fetch?, root? }) -> { handler, modules }. app.js passes the real store; tests pass fakes.
+const crypto = require('node:crypto');
+const { makeAuth } = require('./auth');
+const T = require('./store-trouble');
+const { makeLib, makeMemory, OPTIONAL_READS } = require('./libstore');
+const { LIB_TABLES } = require('./store');
+const { makeLiveCache, makeMemoryCache } = require('./live-cache');
+const { makeWorkDrive } = require('./workdrive');
+const { makeDirectory } = require('./directory');
+const { makeZohoMail } = require('./zoho-mail');
+const { makeSessions } = require('./sessions');
+const { readBody } = require('./body');
+const { serveStatic } = require('./static');
+const { isProduction } = require('./environment');
+const { clientIp, makeLimits } = require('./limits');
+const { makeLab } = require('./lab');
+const { makeLabLib, TABLES } = require('./lab-lib');
+
+// Greenroom's store only opens the tables it knows; Lab's four are added to this app's copy. Until they are made, reading one finds nothing.
+for (const t of Object.values(TABLES)) {
+  if (!LIB_TABLES.includes(t)) LIB_TABLES.push(t);
+  OPTIONAL_READS.add(t);
+}
+
+function json(res, asked, said, headers = {}) {
+  const { status, body } = T.answer(res.req, { status: asked, body: said });   // a failed store is 503, whatever the route made of it
+  res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...headers });
+  res.end(JSON.stringify(body));
+}
+const broke = (res, what, e) => {
+  console.error(what, e && e.message ? e.message : String(e));
+  if (!res.headersSent) json(res, 500, { error: 'internal error' }); else res.destroy();
+};
+
+function makeLabApp({ storeFor, libFor: libForIn = null, auth: authIn = null, clock = Date.now, env = process.env, fetch = undefined, root = undefined } = {}) {
+  let lastReq = null;
+  const liveCache = env.LIVE_CACHE_SEGMENT
+    ? makeLiveCache({ segment: env.LIVE_CACHE_SEGMENT, clock, sdkFor: () => (lastReq ? require('zcatalyst-sdk-node').initialize(lastReq, { scope: 'admin' }) : null) })
+    : makeMemoryCache({ clock });
+  const memory = makeMemory();
+  const libFor = libForIn || ((req) => makeLib({ backend: storeFor(req).lib, memory, strict: isProduction(req), onNotReady: (write) => T.mark(req, 'not_ready', write) }));
+  const auth = authIn || makeAuth({ libFor, clock, liveCache });
+  const limits = makeLimits();
+  const net = fetch ? { fetch } : {};
+  // The person's WorkDrive connection, made on Greenroom's address, is read (and its access token renewed) with the same keys.
+  const workdrive = makeWorkDrive({ auth, libFor, env, cache: liveCache, clock, ...net });
+  const tokenFor = (userId, req) => workdrive.tokenFor(userId, req);
+  const directory = makeDirectory({ auth, libFor: (req) => makeLabLib(libFor(req)), workdrive: { tokenFor }, ...net });
+  // Greenroom's own way of sending (the person's Zoho Mail, else MAIL_FROM), from its sessions module; nothing else of that module is used.
+  const zohoMail = makeZohoMail({ tokenFor, ...net });
+  const sessions = makeSessions({ clock, auth, libFor, mailFrom: () => env.MAIL_FROM || '', inviterMail: ({ req, me, to, subject, html }) => zohoMail.sendAs({ userId: me.userId, email: me.email, req, to, subject, html }) });
+  const lab = makeLab({ auth, libFor, workdrive, env, clock, ...net, deliver: (o) => sessions.deliver(o), notifyOwner: (o) => sessions.sendPlain(o) });
+
+  const greenroom = String(env.GREENROOM_ORIGIN || '').replace(/\/+$/, '');
+  const toGreenroom = (res, path) => {
+    if (!greenroom) return json(res, 404, { error: 'not found' });
+    res.writeHead(302, { Location: greenroom + path, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' });
+    res.end();
+  };
+
+  async function scheduledPurge(req, res) {
+    const hash = (v) => crypto.createHash('sha256').update(String(v)).digest();
+    const want = env.PURGE_SECRET || '';
+    // The same answer for "no secret set", a wrong secret and a wrong method: nothing to learn from outside.
+    if (!want || req.method !== 'POST' || !crypto.timingSafeEqual(hash(req.headers['x-purge-secret'] || ''), hash(want))) return json(res, 404, { error: 'not found' });
+    return json(res, 200, { purged: await lab.sweepNow(req) });
+  }
+
+  // The playing video and a list thumbnail: a signed address in place of the cookie, checked by packages.js (the same serving as server-app.js).
+  async function media(req, res, url, id, what) {
+    if (req.method !== 'GET' && req.method !== 'HEAD') return json(res, 405, { error: 'method not allowed' });
+    const ticket = url.searchParams.get('t');
+    const r = what === 'thumb' ? await lab.packages.thumb({ sessionId: id, ticket, req }) : await lab.packages.stream({ sessionId: id, ticket, range: req.headers.range, req });
+    res.writeHead(r.status, r.headers);
+    const done = r.done || (() => {});
+    if (!r.body || req.method === 'HEAD') { done(); return res.end(); }
+    res.on('close', done);
+    r.body.on('error', () => res.destroy());
+    r.body.pipe(res);
+  }
+
+  async function labRoute(req, res, url) {
+    const found = /^\/api\/lab\/sessions\/([0-9m]{1,24})\/(preview\/stream|thumb)\/?$/.exec(url.pathname);
+    if (found) return media(req, res, url, found[1], found[2]);
+    const body = req.method === 'POST' || req.method === 'PATCH' ? await readBody(req, 20000) : {};
+    if (body === null) return json(res, 400, { error: 'bad request' });
+    const r = await lab.handle({ method: req.method, path: url.pathname, req, query: Object.fromEntries(url.searchParams), body });
+    if (!r) return json(res, 404, { error: 'not found' });
+    if (!r.stream) return json(res, r.status, r.body);
+    res.writeHead(r.status, r.headers);
+    res.on('close', r.done);
+    r.body.on('error', () => res.destroy());
+    r.body.pipe(res);
+  }
+
+  async function api(req, res, url) {
+    const p = url.pathname;
+    if (p === '/api/internal/lab-purge') return scheduledPurge(req, res);
+    lastReq = req;
+    lab.sweep({ headers: req.headers }).catch(() => {});   // Recently deleted (hourly) and edit grants (ten minutes); throttled, and never this request's trouble
+    if (p.startsWith('/api/lab/')) return labRoute(req, res, url);
+    const query = Object.fromEntries(url.searchParams);
+    if (/^\/api\/account\/me\/?$/.test(p)) {
+      const r = await auth.handle({ method: req.method, path: p, req, query, body: {}, ip: clientIp(req), limits });
+      return json(res, r.status, r.body);
+    }
+    if (p === '/api/workdrive/status' && req.method === 'GET') {
+      const r = await workdrive.handle({ method: 'GET', path: p, req, query });
+      return json(res, r.status, r.body);
+    }
+    if (p === '/api/workdrive/connect' && req.method === 'GET') {
+      // Only what was asked of the connect: not `next`, which names a page of this app and would be read as one of Greenroom's.
+      const q = new URLSearchParams();
+      for (const k of ['mail', 'tab']) if (query[k] === '1') q.set(k, '1');
+      return toGreenroom(res, p + (q.toString() ? '?' + q : ''));
+    }
+    const dir = /^\/api\/directory\/(search|recent|people)$/.exec(p);
+    if (dir && req.method === 'GET') {
+      const r = await directory[dir[1] === 'people' ? 'lookup' : dir[1]]({ req, query });
+      return json(res, r.status, r.body);
+    }
+    return json(res, 404, { error: 'not found' });
+  }
+
+  const handler = (req, res) => {
+    const url = new URL(req.url, 'http://localhost');
+    const p = url.pathname;
+    if (p === '/health') return json(res, 200, { status: 'ok' });
+    if (p === '/api' || p.startsWith('/api/')) return api(req, res, url).catch((e) => broke(res, 'api error', e));
+    if (p === '/app/account' || p.startsWith('/app/account/')) return toGreenroom(res, '/app/account/');
+    return serveStatic(req, res, url, root);
+  };
+
+  return { handler, modules: { auth, lab, workdrive, directory, sessions, libFor } };
+}
+
+module.exports = { makeLabApp };

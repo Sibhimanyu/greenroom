@@ -168,23 +168,6 @@
     const tabs = el("nav", { class: "tabs", "aria-label": "Main" },
       ...R.NAV.concat([R.ACCOUNT]).map((n) => el("a", { href: n.href, "aria-current": n.id === active || (n.id === "account" && o.page === "account") ? "page" : null }, icon(n.icon), n.id === "shared" ? "Shared" : n.label)));
 
-    // Greenroom Lab in the menu (rules.js LAB): from what was kept at once, then asked again in the background when that is old.
-    const mainNav = side.querySelector(".nav");
-    const labKey = R.labHasKey(email);
-    let labShown = false;
-    const showLab = () => {
-      if (labShown) return;
-      labShown = true;
-      mainNav.append(navLink(R.LAB));
-      tabs.insertBefore(el("a", { href: R.LAB.href, "aria-current": active === R.LAB.id ? "page" : null }, icon(R.LAB.icon), R.LAB.label), tabs.lastChild);
-    };
-    const keepLab = (has) => { try { localStorage.setItem(labKey, JSON.stringify({ has, at: Date.now() })); } catch (_) { /* private mode: asked again next page */ } if (has) showLab(); };
-    let keptLab = null;
-    try { keptLab = localStorage.getItem(labKey); } catch (_) { /* nothing kept */ }
-    const lab = R.labHas(keptLab, Date.now());
-    if (lab.has || o.page === R.LAB.id) showLab();
-    if (!lab.fresh && o.page !== R.LAB.id) S.api("/api/lab/has").then((r) => { if (r && r.status === 200) keepLab(r.body.has === true); }).catch(() => { /* asked again on the next page */ });
-
     // The approved web frame places the existing brand and navigation in the header.
     // Move the actual nodes so their links and account menu keep their behavior.
     top.prepend(side.querySelector(".nav"));
@@ -202,7 +185,6 @@
 
     return {
       me, content, input, icon, toast: Shell.toast,
-      labSeen: keepLab,   // a Lab page knows for itself
       setTitle(t) { title.textContent = t; document.title = t + " - Greenroom"; },
     };
   };

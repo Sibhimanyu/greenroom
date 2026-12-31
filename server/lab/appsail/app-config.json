@@ -1,0 +1,8 @@
+{
+	"command": "node --max-old-space-size=350 app.js",
+	"build_path": "./",
+	"stack": "node20",
+	"env_variables": {},
+	"memory": 512,
+	"scripts": {}
+}

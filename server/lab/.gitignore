@@ -1,0 +1,3 @@
+.catalystrc
+# AppSail Development secrets, merged into app-config.json only while deploying: never committed
+*.env

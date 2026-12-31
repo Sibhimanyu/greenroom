@@ -11,8 +11,7 @@
 function makeMemory() { return { tables: new Map(), seq: 0, warned: new Set() }; }
 
 // Features added after the first tables: nothing there yet is an ordinary "none".
-const OPTIONAL_READS = new Set(['CrewPlan', 'LibRender', 'LibSectionClip', 'ConnectionVault', 'ConnectionToken', 'YouTubeJob', 'OwnerNudge',
-  'LabSession', 'LabPackage', 'LabAccess', 'LabGrant']);   // Lab (lab.js): until its tables are made, nobody has a Lab recording
+const OPTIONAL_READS = new Set(['CrewPlan', 'LibRender', 'LibSectionClip', 'ConnectionVault', 'ConnectionToken', 'YouTubeJob', 'OwnerNudge']);
 // When the owner was last mailed: kept in memory by design when the table is not there (packages.js), in Production too.
 const MEMORY_OK = new Set(['OwnerNudge']);
 // Never in memory, on any server: a card kept by one instance alone would be lost. The route answers 503 itself (rooms-cards.js).

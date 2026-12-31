@@ -22,7 +22,7 @@ function parseReactions(v) {
 }
 
 // The account and library tables (accounts.md A8). A missing table or column becomes an error libstore.js knows how to absorb.
-const LIB_TABLES = ['DeviceLink', 'LibSession', 'LibAccess', 'WorkDriveLink', 'LibPackage', 'LibVersion', 'ConnectionVault', 'ConnectionToken', 'YouTubeJob', 'LibGrant', 'LibRender', 'CrewPlan', 'CrewInvite', 'LibSectionClip', 'OwnerNudge', 'LibAnyLink', 'RoomCard', 'RoomShare', 'RoomName', 'LabSession', 'LabPackage', 'LabAccess', 'LabGrant'];
+const LIB_TABLES = ['DeviceLink', 'LibSession', 'LibAccess', 'WorkDriveLink', 'LibPackage', 'LibVersion', 'ConnectionVault', 'ConnectionToken', 'YouTubeJob', 'LibGrant', 'LibRender', 'CrewPlan', 'CrewInvite', 'LibSectionClip', 'OwnerNudge', 'LibAnyLink', 'RoomCard', 'RoomShare', 'RoomName'];
 const LIB_SAFE = /^[A-Za-z0-9@._+:\-]{0,254}$/;   // ':' is there for a roomless session's key ('l:<key>'): a lookup by it used to throw, so the change feed never reached those rows
 function libError(e) { return isMissing(e) ? Object.assign(new Error(e && e.message ? e.message : 'table missing'), { missingTable: true }) : e; }
 
@@ -416,4 +416,4 @@ function makeStore(t) {
   };
 }
 
-module.exports = { storeFor, makeStore, isUnknownColumn, isUnknownTable, withRetry };
+module.exports = { storeFor, makeStore, isUnknownColumn, isUnknownTable, withRetry, LIB_TABLES };   // LIB_TABLES: server/lab adds its own four names to its copy

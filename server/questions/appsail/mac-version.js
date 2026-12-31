@@ -4,7 +4,7 @@ const DEFAULT_MIN_MAC_VERSION = '1.17.0';
 const MESSAGE = 'Update Greenroom to keep using it.';
 // Greenroom Lab is its own app, numbered from 0.1: on the routes it calls, a request that says `X-Greenroom-Lab: <version>` is not held to
 // Greenroom's minimum. The header does nothing else: who may do what is decided as for any other request.
-const LAB_PATHS = /^\/api\/(?:lab|account|workdrive)\//;
+const LAB_PATHS = /^\/api\/(?:account|workdrive)\//;
 
 function parts(version) {
   if (typeof version !== 'string' || !/^\d+(?:\.\d+){0,2}$/.test(version)) return null;

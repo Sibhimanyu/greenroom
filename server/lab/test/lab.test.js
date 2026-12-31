@@ -57,13 +57,10 @@ test('a Greenroom row with the same id is another thing: each side sees only its
   assert.equal(s.backend.tables.LibAccess.length, 1);
 });
 
-test('the list, the detail and has: mine and shared with me, and nothing for a stranger', async () => {
+test('the list and the detail: mine and shared with me, and nothing for a stranger', async () => {
   const s = setup();
-  assert.deepEqual((await s.call(ADA, 'GET', '/api/lab/has')).body, { has: false });
   const p = await published(s);
-  assert.deepEqual((await s.call(VIC, 'GET', '/api/lab/has')).body, { has: false });
   await share(s, p.id, VIC, 'view');
-  for (const who of [ADA, VIC]) assert.deepEqual((await s.call(who, 'GET', '/api/lab/has')).body, { has: true });
   assert.deepEqual((await s.call(VIC, 'GET', '/api/lab/sessions')).body.sessions.map((x) => [x.id, x.role, x.mine, x.canEdit, x.hasPackage, x.title, x.owner.name]), [[p.id, 'invited', false, false, true, 'Sign-up test', 'Ada L']]);
   const own = (await s.call(ADA, 'GET', '/api/lab/sessions')).body.sessions[0];
   assert.deepEqual([own.role, own.mine, own.sharedCount, own.state, own.mode, own.rev], ['owner', true, 1, 'ended', 'record', 0]);
@@ -108,7 +105,7 @@ test('the invitation mail calls it a Lab recording and opens the Lab page', asyn
   assert.deepEqual(r.body.delivery, { email: 'vic@x.org', mail: 'sent_fallback', via: 'no-reply@x.org' });
   assert.equal(sent[0].to, 'vic@x.org');
   assert.match(sent[0].content.subject, /shared the Lab recording "Sign-up test" with you/);
-  assert.ok(sent[0].content.text.includes(`https://site.example/app/lab/session/?id=${p.id}`));
+  assert.ok(sent[0].content.text.includes(`https://site.example/session/?id=${p.id}`));
   assert.ok(!sent[0].content.html.includes('/app/session/'));
   await share(s, p.id, VIC, 'view');
   assert.equal(sent.length, 1, 'no second mail unless asked');
@@ -266,7 +263,6 @@ test('Recently deleted: hidden from others, restorable for 30 days, then purged 
   assert.equal((await s.call(VIC, 'GET', at)).status, 404);
   assert.deepEqual((await s.call(VIC, 'GET', '/api/lab/sessions')).body.sessions, []);
   assert.deepEqual((await s.call(ADA, 'GET', '/api/lab/sessions')).body.sessions, []);
-  assert.deepEqual((await s.call(ADA, 'GET', '/api/lab/has')).body, { has: true }, 'still there to get back');
   assert.equal((await s.call(ADA, 'GET', '/api/lab/sessions?trashed=1')).body.sessions[0].id, p.id);
   assert.equal((await s.call(ADA, 'PATCH', at, { body: { title: 'x', baseRev: 1 } })).status, 404);
   assert.equal((await s.call(ADA, 'POST', at + '/restore')).status, 200);
@@ -304,4 +300,18 @@ test('an upload canceled before anything was complete leaves nothing', async () 
   const r = await s.call(ADA, 'POST', `/api/lab/sessions/${made.body.id}/package/cancel`);
   assert.equal(r.body.removed, true);
   assert.deepEqual([s.backend.tables.LabSession, s.backend.tables.LabPackage, s.backend.tables.LabAccess], [[], [], []]);
+});
+
+test('an editor who connects WorkDrive later (on Greenroom’s address) is picked up by the sweep', async () => {
+  const s = setup();
+  const p = await published(s);
+  await share(s, p.id, MEERA, 'edit');
+  const grant = () => s.backend.tables.LabGrant.find((g) => g.email === 'meera@x.org');
+  assert.equal(grant().state, 'needs_connect');
+  await s.lab.sweepNow({});
+  assert.equal(grant().state, 'needs_connect', 'still not connected');
+  await s.lib.insert('WorkDriveLink', { email: 'meera@x.org', user_id: '2', zoho_email: 'meera@x.org' });
+  s.clock.now += 60 * 1000;
+  await s.lab.sweepNow({});
+  assert.notEqual(grant().state, 'needs_connect', 'the WorkDrive permission is being given');
 });

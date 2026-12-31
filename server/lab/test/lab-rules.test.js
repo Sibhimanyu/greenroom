@@ -4,7 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const LR = require('../appsail/lab-rules');
 const { makeLabLib } = require('../appsail/lab-lib');
-const { fakeLib } = require('./helpers-lib');
+const { fakeLib } = require('../../questions/test/helpers-lib');
 const { ADA, D, MANIFEST, contents, setup, published, share } = require('./helpers-lab');
 
 const FILES = Object.entries(contents()).map(([path, c], i) => ({ path, id: 'F' + i, size: c.length }));

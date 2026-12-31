@@ -1,11 +1,11 @@
-// /app/lab/session/?id= one Lab recording (docs/specs/lab-web.md LW7): the screen video, its title, Share (the same dialog as a session), rename and
+// /session/?id= one Lab recording (docs/specs/lab-web.md LW7): the screen video, its title, Share (the same dialog as a session), rename and
 // Delete. A plain page; the full Lab player comes with its design.
 "use strict";
 (function () {
   const S = window.GreenroomSignin, R = window.AppRules, Sh = window.GreenroomShell, el = S.el;
   const id = new URLSearchParams(location.search).get("id") || "";
   const url = "/api/lab/sessions/" + encodeURIComponent(id);
-  const here = "/app/lab/session/?id=" + encodeURIComponent(id);
+  const here = "/session/?id=" + encodeURIComponent(id);
   const DELETE_WORDS = "Delete this recording from the cloud? It moves to Recently deleted for 30 days. Copies on your Macs stay there.";
   let ctx = null, d = null, head = null, frame = null, retried = false, shareFn = null;
 
@@ -45,7 +45,7 @@
         go.disabled = true;
         const r = await S.api(url + "/trash", "POST", { cid: R.cid() });
         if (r.status !== 200) { go.disabled = false; msg.textContent = r.status === 403 ? "Only the owner can delete a recording." : "Couldn\u2019t delete. Check your connection and try again."; msg.className = "msg err"; return; }
-        location.href = "/app/lab/";   // it is under Recently deleted there, with Restore
+        location.href = "/deleted/";   // it is there, with Restore
       });
       body.append(el("p", null, DELETE_WORDS), msg, el("div", { class: "row" }, cancel, go));
       setTimeout(() => cancel.focus(), 0);
@@ -60,7 +60,7 @@
       s.canEdit ? action("Rename", renameDialog) : null,
       s.mine ? action("Delete", deleteDialog, "btn ghost") : null);
     head.replaceChildren(
-      el("nav", { class: "crumbs", "aria-label": "Breadcrumb" }, el("a", { href: "/app/lab/" }, "Lab"), ctx.icon("chev"), el("span", null, "Recording")),
+      el("nav", { class: "crumbs", "aria-label": "Breadcrumb" }, el("a", { href: "/" }, "Recordings"), ctx.icon("chev"), el("span", null, "Recording")),
       el("div", { class: "shead" }, el("div", { class: "t" }, el("h1", null, s.title),
         el("div", { class: "meta" }, el("span", null, [R.dayLabel(s.started, now), R.lengthLabel(s.started, s.ended)].filter(Boolean).join(" · ")), s.mine ? null : el("span", null, "Shared by " + s.owner.name), s.mine ? null : el("span", { class: "badge" }, s.canEdit ? "Can edit" : "Can view"))),
         el("div", { class: "acts" }, group)));
@@ -95,13 +95,12 @@
     c.append(el("div", { class: "skeleton", role: "status", "aria-label": "Loading" }));
     const status = id ? await reload0() : 404;
     if (status !== 200) {
-      const back = el("a", { class: "btn", href: "/app/lab/" }, "Back to Lab");
+      const back = el("a", { class: "btn", href: "/" }, "Back to recordings");
       c.replaceChildren(status === 404
         ? Sh.empty("video", "Recording not found", "It may have been deleted, or it is not shared with " + ctx.me.email + ".", back)
         : Sh.empty("video", "Couldn\u2019t load this recording", "Check your connection, then reload.", back));
       return;
     }
-    ctx.labSeen(true);
     // Only its owner still reads a deleted one (a saved link): say where it is and offer it back.
     if (d.session.trashed) {
       const restore = el("button", { class: "btn primary", type: "button" }, "Restore");
@@ -110,7 +109,7 @@
         const r = await S.api(url + "/restore", "POST", { cid: R.cid() });
         if (r.status === 200) location.reload(); else { restore.disabled = false; Sh.toast("Couldn\u2019t restore. Check your connection and try again.", true); }
       });
-      c.replaceChildren(Sh.empty("clock", "In Recently deleted", "\u201c" + d.session.title + "\u201d was deleted. " + R.deletesOn(d.session.purgeAt, Date.now()) + ".", restore, el("a", { class: "btn", href: "/app/lab/" }, "Back to Lab")));
+      c.replaceChildren(Sh.empty("clock", "In Recently deleted", "\u201c" + d.session.title + "\u201d was deleted. " + R.deletesOn(d.session.purgeAt, Date.now()) + ".", restore, el("a", { class: "btn", href: "/" }, "Back to recordings")));
       return;
     }
     head = el("div", null); frame = el("div", { class: "frame" });

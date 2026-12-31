@@ -3,7 +3,6 @@
 // ShareManifestRules.swift), with its bodies, and the answers it reads.
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { makeMacVersionGate } = require('../appsail/mac-version');
 const { ADA, VIC, T0, setup, drain, ticketOf } = require('./helpers-lab');
 
 // The folder as Lab uploads it: two devices, the second screen bigger, a camera bigger than both, raw layers, no sound file.
@@ -84,19 +83,4 @@ test('trashed is told apart from gone and from no access', async () => {
   await s.call(ADA, 'DELETE', at);
   assert.equal((await s.call(ADA, 'GET', at)).status, 404, 'gone');
   assert.equal((await s.call(ADA, 'POST', '/api/lab/packages', { body: { key: 'k', title: 'T' } })).body.existing, false, 'it can be uploaded anew');
-});
-
-test('the version check: X-Greenroom-Lab skips Greenroom’s minimum on /api/lab, /api/account and /api/workdrive only', () => {
-  const gate = makeMacVersionGate({ minimum: '1.17.0' });
-  const lab = { authorization: 'Bearer t', 'x-greenroom-lab': '0.1.9' };
-  for (const path of ['/api/lab/sessions', '/api/lab/packages', '/api/account/me', '/api/workdrive/token']) {
-    assert.equal(gate.check(lab, path), null, path);
-    assert.equal(gate.check({ ...lab, 'x-greenroom-version': '0.1.9' }, path), null, path);
-    assert.equal(gate.check({ authorization: 'Bearer t' }, path).error, 'update_required', 'without the header: ' + path);
-    assert.equal(gate.check({ ...lab, 'x-greenroom-lab': '' }, path).error, 'update_required', path);
-  }
-  for (const path of ['/api/library/sessions', '/api/cohost/x/state', '/api/labx/sessions', '/api/invites/1/join', '']) {
-    assert.equal(gate.check(lab, path).error, 'update_required', path);
-    assert.equal(gate.check({ ...lab, 'x-greenroom-version': '1.0.0' }, path).error, 'update_required', path);
-  }
 });

@@ -1,9 +1,7 @@
 'use strict';
-// Greenroom Lab on the web (docs/specs/lab-web.md): everything under /api/lab/. Its own four tables (lab-lib.js), its own instances of the
-// sharing and upload modules, its own signing key and its own stream counters. Nothing in Greenroom calls this but server-app.js, so removing
-// Lab is removing lab*.js, the pages under /app/lab/ and the four tables.
+// Greenroom Lab on the web (docs/specs/lab-web.md): everything under /api/lab/, in Lab's own AppSail app (lab-app.js). Its own four tables
+// (lab-lib.js), its own instances of Greenroom's sharing and upload modules (copied here by ../build.sh), its own signing key and stream counters.
 //   POST|GET packages                         the Mac's upload, the same requests and answers as /api/library/packages
-//   GET has                                   {has}: does this person have, or were they sent, a Lab recording (the site's menu asks)
 //   GET sessions[?trashed=1]                  the list
 //   GET|PATCH|DELETE sessions/<id>            detail, rename, delete for good from Recently deleted
 //   POST sessions/<id>/trash|restore|share|unshare, DELETE sessions/<id>/share/<email>
@@ -25,11 +23,11 @@ const { fromOurPage } = require('./auth');
 const { originOf } = require('./sessions');
 
 const API = '/api/lab';
-const PAGE = '/app/lab/session/';
+const PAGE = '/session/';   // on Lab's own address (LAB_ORIGIN)
 const KEY = 'lab-preview-hmac';
 // A Lab page plays up to five things at once (screen, camera, mic, computer sound, control room), so one person may hold six. The instance has
-// 512 MB and Greenroom's eight streams may be open beside these: a stream is a backpressured pipe holding a few hundred KB, so twelve more
-// stay far inside it. These counters are Lab's alone, so Lab can never make a Greenroom video answer "too many".
+// 512 MB (app-config.json) and a stream is a backpressured pipe holding a few hundred KB, so twelve, with the data files below, stay far inside
+// it. Lab is its own app, so none of this is counted against Greenroom's streams.
 const STREAMS_PER_USER = 6;
 const STREAMS_TOTAL = 12;
 const FILES_PER_USER = 8;          // data files are fetched several at once, and are small
@@ -47,13 +45,15 @@ const clean = (v, max) => (typeof v === 'string' ? v.replace(/[\u0000-\u001f\u00
 const out = (status, body) => ({ status, body });
 const err = (status, error, code) => out(status, code ? { error, code } : { error });
 const failed = (e) => { console.error('lab error', e && e.message ? e.message : String(e)); return err(503, 'That did not work. Try again.'); };
+// The address people open: LAB_ORIGIN, else the request's own host.
+const addressOf = (env) => (req) => String(env.LAB_ORIGIN || '').replace(/\/+$/, '') || originOf(req);
 const manifestOf = async (files, read) => {
   const f = files.find((x) => x.path === LR.MANIFEST);
   if (!f || num(f.size) > LR.MAX_MANIFEST_BYTES) return null;
   try { return JSON.parse((await read(f)).replace(/^\uFEFF/, '')); } catch (e) { if (e instanceof SyntaxError) return null; throw e; }
 };
 
-function makeLab({ auth, libFor, workdrive, env = process.env, fetch = globalThis.fetch, clock = Date.now, deliver = null, mailFrom = () => env.MAIL_FROM || '', origin = originOf, notifyOwner = null }) {
+function makeLab({ auth, libFor, workdrive, env = process.env, fetch = globalThis.fetch, clock = Date.now, deliver = null, mailFrom = () => env.MAIL_FROM || '', origin = addressOf(env), notifyOwner = null }) {
   const labLib = (req) => makeLabLib(libFor(req));
   const grants = makeGrants({ libFor: labLib, tokenFor: (userId, req) => workdrive.tokenFor(userId, req), fetch, clock });
   const packages = makePackages({
@@ -193,10 +193,22 @@ function makeLab({ auth, libFor, workdrive, env = process.env, fetch = globalThi
   // Rides on any request, like Greenroom's own sweeps: the trash hourly, the edit grants every ten minutes.
   async function sweep(req) {
     if (clock() - lastPurge >= HOUR) await purge(req, 10);
-    if (clock() - lastGrants >= GRANTS_EVERY_MS) { lastGrants = clock(); await grants.sweep(req); }
+    if (clock() - lastGrants >= GRANTS_EVERY_MS) await sweepGrants(req);
   }
-  const sweepNow = (req) => purge(req, 25);   // the scheduled purge
-  const onUserConnected = (a) => grants.onUserConnected({ ...a, lib: makeLabLib(a.lib) });
+  // People connect WorkDrive on Greenroom's address, which tells this app nothing: an editor who was waiting for that is looked for here.
+  async function connected(req) {
+    const lib = labLib(req);
+    let n = 0;
+    for (const g of await lib.select('LibGrant', { state: 'needs_connect' })) {
+      if (n >= 20) break;
+      if (!(await lib.select('WorkDriveLink', { email: g.email })).length) continue;
+      n++;
+      await grants.check({ lib, sessionId: g.session, email: g.email, req });
+    }
+  }
+  async function sweepGrants(req) { lastGrants = clock(); await connected(req); await grants.sweep(req); }
+  // The scheduled purge (lab-app.js /api/internal/lab-purge).
+  async function sweepNow(req) { const purged = await purge(req, 25); await sweepGrants(req); return purged; }
 
   // ---- what the Lab page plays and reads (LW5, LW6)
   async function view(ctx) {
@@ -312,7 +324,7 @@ function makeLab({ auth, libFor, workdrive, env = process.env, fetch = globalThi
   }
 
   async function handle({ method, path, req, headers = (req && req.headers) || {}, query = {}, body = {}, now = clock() }) {
-    const m = /^\/api\/lab\/(packages|has|sessions(?:\/(.*?))?)\/?$/.exec(path || '');
+    const m = /^\/api\/lab\/(packages|sessions(?:\/(.*?))?)\/?$/.exec(path || '');
     if (!m) return null;
     try {
       const me = await auth.userFor(req);
@@ -323,11 +335,6 @@ function makeLab({ auth, libFor, workdrive, env = process.env, fetch = globalThi
       if (m[1] === 'packages') {
         if (method === 'POST') return writeGate(me, headers) || (await trashedCopy({ lib, me, key: b.key }) ? trashed() : await packages.create({ lib, me, body: b, headers, now }));
         return method === 'GET' ? await mine({ lib, me, now, req }) : err(405, 'method not allowed');
-      }
-      if (m[1] === 'has') {
-        if (method !== 'GET') return err(405, 'method not allowed');
-        const own = (await lib.select('LibSession', { owner_id: me.userId })).length > 0;   // in Recently deleted counts: that is how they get it back
-        return out(200, { has: own || (await theirs({ lib, access, me })).length > 0 });
       }
       const parts = (m[2] || '').split('/').filter(Boolean);
       if (!parts.length) {
@@ -380,7 +387,7 @@ function makeLab({ auth, libFor, workdrive, env = process.env, fetch = globalThi
     } catch (e) { return failed(e); }
   }
 
-  return { handle, packages, grants, sweep, sweepNow, onUserConnected };
+  return { handle, packages, grants, sweep, sweepNow };
 }
 
 module.exports = { makeLab, STREAMS_PER_USER, STREAMS_TOTAL };

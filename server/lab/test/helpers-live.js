@@ -1,7 +1,7 @@
 'use strict';
 // A lab of Ada's with laptops that can run sessions, a crew, and the calls a page and a laptop make. Made-up people of example.com.
 const crypto = require('node:crypto');
-const { world, lab, joined, must, emailOf, ENV, HOUR } = require('./helpers-labs');
+const { world, lab, joined, must, emailOf, ENV, HOUR, PEOPLE } = require('./helpers-labs');
 
 const KEY = crypto.generateKeyPairSync('ed25519').privateKey.export({ format: 'der', type: 'pkcs8' }).toString('base64');
 const HEALTH = { permissions: { screen: true, camera: true }, session: false };
@@ -19,9 +19,17 @@ async function studio({ laptops = 1, hosts = [], env = {}, unique = true, ordere
     list.push(l);
   }
   for (const name of hosts) must(await w.call('ada', 'POST', `/api/labs/${place}/people`, { email: emailOf(name), role: 'host' }));
+  // Everybody has connected WorkDrive, so that any of them can be a host who records. connect(name, false) takes it away.
+  const rows = () => (w.fake.data.WorkDriveLink ||= []);
+  const connect = (who, on = true) => {
+    const user = PEOPLE[who], all = rows();
+    for (let i = all.length - 1; i >= 0; i--) if (all[i].user_id === user) all.splice(i, 1);
+    if (on) all.push({ ROWID: 'wd' + user, user_id: user, email: emailOf(who) });
+  };
+  for (const who of Object.keys(PEOPLE)) connect(who);
   const L = '/api/labs/live';
   const s = {
-    w, place, laptops: list, ids: list.map((l) => l.id), L,
+    w, place, laptops: list, ids: list.map((l) => l.id), L, connect,
     start: (who = 'ada', more = {}, on = w) => on.call(who, 'POST', L, { place, name: 'Checkout test', website: 'https://shop.example.com', tasks: ['Find a bread tin'], laptops: s.ids, ...more }),
     // Start with Grace as operator and Lin as moderator, who have both opened it.
     async begin(more = {}) {

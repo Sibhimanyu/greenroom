@@ -31,6 +31,7 @@ const wrongMethod = () => err(405, 'method not allowed', 'method');
 const over = () => err(409, 'The session has ended.', 'ended');
 const notYours = () => err(403, 'Your role in this session cannot do that.', 'role');
 const gone = () => err(409, 'That laptop is not in this session.', 'gone');
+const noWorkDrive = () => err(409, 'The host has not connected WorkDrive: recordings cannot start.', 'host_workdrive');
 const finishing = () => err(409, 'That laptop is being handed back: nothing new starts on it.', 'finishing');
 const notReady = () => err(503, 'Live sessions are not available yet.', 'not_ready');
 
@@ -179,10 +180,12 @@ function makeLive({ auth, store, log, permits, env = process.env, clock = Date.n
     };
   }
   const everyOf = (s, now) => (now - s.changedAt < L.MINUTE || [...s.laptops.values()].some((l) => F.recording(l) || F.talkOf(l, now)) ? 1000 : 3000);
-  const takesOf = (s) => s.takes.filter((t) => t.started).map(({ round, ...t }) => t);
+  const takesOf = (s) => s.takes.filter((t) => t.started).map(({ round, owner, ...t }) => ({ ...t, owner: { email: owner.email, name: owner.name } }));
+  // Recordings go to the host's WorkDrive (CR15), so none starts for a host who has not connected it.
+  const hasWorkDrive = async (v, user) => !!user && (await v.lib.select('WorkDriveLink', { user_id: String(user) })).length > 0;
   const messagesSince = (s, n) => s.messages.filter((m) => m.n > n);
-  // After the end (CR15): the starter and the last host, unless they were removed.
-  const mayKeep = (s, who) => (who === s.starter.email || who === s.host) && s.crew.has(who);
+  // After the end (CR15): the starter, the last host and whoever owns a recording, unless they were removed.
+  const mayKeep = (s, who) => s.crew.has(who) && (who === s.starter.email || who === s.host || takesOf(s).some((t) => t.owner.email === who));
   const endedView = (id, s) => ({ session: id, place: s.place, lab: s.lab, name: s.name, started: s.started, ended: s.ended, reason: s.reason, takes: takesOf(s) });
   // What somebody gets once it is over: all of it for the starter and the last host, the fact alone for the crew.
   const afterEnd = (id, s, who) => (mayKeep(s, who) ? ok({ ended: endedView(id, s) }) : s.crew.has(who) ? ok({ ended: {} }) : notFound());
@@ -274,7 +277,8 @@ function makeLive({ auth, store, log, permits, env = process.env, clock = Date.n
       const why = busy.has(l.laptop) && open.has(l.laptop) ? 'busy' : unready(l, now);
       return { laptop: l.laptop, name: l.name, kind: l.kind || '', online: L.online(l, now), ready: !why, why, until: may(l.laptop).until };
     }).sort((a, b) => a.name.localeCompare(b.name));
-    return ok({ laptops });
+    // So that the start page can say that nothing can be recorded yet.
+    return ok({ laptops, workdrive: await hasWorkDrive(v, me.userId) });
   }
 
   async function start(ctx) {
@@ -422,7 +426,12 @@ function makeLive({ auth, store, log, permits, env = process.env, clock = Date.n
           if (now - (seen.get(laptop) || 0) >= F.AWAY_MS) return { answer: err(409, 'That laptop is not connected.', 'offline', { laptops: [laptop] }) };
           change.push(laptop);
         }
-        return change.length ? { event: 'rec', about: { laptops: change, on } } : done();
+        if (!change.length) return done();
+        if (!on) return { event: 'rec', about: { laptops: change, on } };
+        // The server's own idea of the host, at this number of the log: never anything the page sent.
+        const host = s.crew.get(s.host) || {};
+        if (!await hasWorkDrive(ctx.v, host.user)) return { answer: noWorkDrive() };
+        return { event: 'rec', about: { laptops: change, on, owner: { email: s.host, user: host.user, name: host.name } } };
       }, { sweep: on }));
     },
     control: (ctx, id) => {

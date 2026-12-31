@@ -22,8 +22,9 @@ and it decides again.
 
 ## Who is who
 
-`role` is `host`, `operator` or `moderator`. **Starter**: who started the session; the laptops are held by their booking or role, and the recordings
-are theirs. The host is the starter until an operator takes over (CR30). Crew are invited by email and need not be members of the lab.
+`role` is `host`, `operator` or `moderator`. **Starter**: who started the session; the laptops are held by their booking or role, The host is the starter until an operator takes over (CR30).
+**A recording belongs to whoever is the host when it starts** (when Record is pressed), and a later take-over or take-back does not move it. The
+server stores that person with the take; a page cannot choose them. Crew are invited by email and need not be members of the lab.
 
 | | host | operator | moderator |
 |---|---|---|---|
@@ -47,6 +48,7 @@ As API-labs.md, plus:
 | 409 | `no_access` | start: you may not use a laptop now (`laptops`) |
 | 409 | `offline`, `old_agent` | start: a laptop is not connected, or its agent cannot run sessions (`laptops`); record: not connected |
 | 409 | `gone` | that laptop is not (or no longer) in this session |
+| 409 | `host_workdrive` | record: the host has not connected WorkDrive (whoever pressed). Stopping is never refused |
 | 409 | `finishing` | the laptop is being freed up, or its time has ran out: nothing new starts on it |
 | 409 | `stopping` | record: the last recording is still being saved |
 | 409 | `changed` | next tester: somebody else already did it |
@@ -68,8 +70,9 @@ As API-labs.md, plus:
 ### `GET /api/labs/live/laptops?place=`: what I may start on
 
 ```json
-{"laptops": [{"laptop": "1a…", "name": "Lab-01", "kind": "MacBook Air", "online": true, "ready": true, "why": "", "until": 1798725600000}]}
+{"laptops": [{"laptop": "1a…", "name": "Lab-01", "kind": "MacBook Air", "online": true, "ready": true, "why": "", "until": 1798725600000}], "workdrive": true}
 ```
+`workdrive` false: I have not connected WorkDrive, so as host I could start a session but not a recording.
 Only laptops I may use now (a booking of mine running now, or my role and nobody else's booking). `ready` false, `why`: `busy`, `offline`,
 `old_agent`. `until`: when my booking runs out, 0 when my role gives it.
 
@@ -86,7 +89,7 @@ tasks of 200; 1 to 10 laptops; at most 12 crew; `tz` decides when "overnight" is
 
 For crew: `{"n": 12, "h": "9f…", "every": 1000, "now": …, "state": Snapshot, "items": [Message]}` (every message so far).
 For somebody signed in who is not crew (they hold the link): `{"session": "a1…", "you": "outside"|"asked"|"declined", "name": "Checkout test", "lab": "Northside Lab", "host": "Meera"}`.
-When ended: the starter and the last host get `{"ended": Ended}`, other crew `{"ended": {}}`, everybody else 404.
+When ended: the starter, the last host and whoever owns a recording get `{"ended": Ended}`, other crew `{"ended": {}}`, everybody else 404.
 
 ### `GET /api/labs/live/:session/changes?since=<n>&h=<h>&signals=1&got=<id,id>`: poll this
 
@@ -123,13 +126,13 @@ When ended: the starter and the last host get `{"ended": Ended}`, other crew `{"
 **Ended**
 ```json
 {"session": "a1…", "place": "0f…", "lab": "Northside Lab", "name": "Checkout test", "started": …, "ended": …, "reason": "host",
- "takes": [{"take": 2, "laptop": "1a…", "laptopName": "Lab-01", "tester": "Tester 3", "started": …, "ended": …}]}
+ "takes": [{"take": 2, "laptop": "1a…", "laptopName": "Lab-01", "tester": "Tester 3", "started": …, "ended": …, "owner": {"email": "meera@example.com", "name": "Meera"}}]}
 ```
 `reason`: `host`, `idle` (nobody connected for 30 minutes), `night`, `laptops` (none left), `lab` (the lab was deleted).
 
 ### `GET /api/labs/live/:session/log`
 
-Crew while open; after the end only the starter and the last host. `{"items": [Message], "talk": [{"email", "name", "laptop", "take", "t", "from", "to"}], "takes": [...]}`.
+Crew while open; after the end only the starter, the last host and whoever owns a recording. `{"items": [Message], "talk": [{"email", "name", "laptop", "take", "t", "from", "to"}], "takes": [...]}`.
 
 ### Writes
 
@@ -249,3 +252,10 @@ them or a laptop is in the session), who is here every 5 seconds, a check of the
 minute for a live session** (172 counted in the tests with 3 pages and 2 laptops), about 50 when the pages slow to every 3 seconds, and nothing when nobody polls. Writes: each thing that happens (one
 row and one read-back), and one "seen" update per person or laptop every 10 seconds. An idle live-capable laptop costs about 2 reads a minute
 (its own row and its lab), plus up to 20 a minute per lab (who is wanted), shared by its laptops. Each page request also costs Catalyst's sign-in lookup, which is not a Data Store read.
+
+## Whose recording it is
+
+Recordings are made on the laptop. Each take keeps its `owner` (the host when Record was pressed) in the session's log, and the recording goes to
+that person's WorkDrive (CR15). Uploading is not built: when it is, it goes by the take's stored owner, never by the `person` of an order (that is
+whoever hosts now) and never by anything a page or laptop sends. "Connected" is the account's `WorkDriveLink` row, as on the status page; a
+connection revoked at Zoho is found only when a token is next asked for, so an upload must still cope with that.

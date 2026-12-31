@@ -144,7 +144,8 @@ const APPLY = {
       if (a.on) {
         const take = ++s.takeN;
         l.rec = { state: 'starting', take, at: e.at, since: 0, problem: '' };
-        s.takes.push({ take, laptop: id, laptopName: l.name, tester: l.tester, round: l.round, started: 0, ended: 0 });
+        // Whose recording it is: the host when it started, whoever hosts later (the owner, 2026-12-31).
+        s.takes.push({ take, laptop: id, laptopName: l.name, tester: l.tester, round: l.round, owner: a.owner, started: 0, ended: 0 });
       } else if (recording(l)) { l.rec.state = 'stopping'; l.rec.at = e.at; }
     }
   },

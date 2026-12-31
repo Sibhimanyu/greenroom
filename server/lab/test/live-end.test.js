@@ -335,3 +335,64 @@ test('what polling reads: the log once a second however many poll, and nothing w
     assert.ok(reads.length <= 220, 'reads: ' + reads.length);
   } finally { await w.close(); }
 });
+
+test('a recording belongs to whoever is host when it starts: a take-over and the old host coming back move nothing', async () => {
+  const s = await studio({ laptops: 2 });
+  const { w } = s;
+  try {
+    await s.begin();
+    // Nothing a page sends chooses the owner.
+    must(await s.do('grace', 'record', { laptops: [s.ids[0]], on: true, owner: { email: emailOf('grace') } }));
+    const first = (await s.agent(0)).session.take;
+    await s.agent(0, { rec: { session: s.id, take: first, state: 'on' } });
+    await s.pass(60000, ['grace', 'lin']);
+    must(await s.do('grace', 'host', { do: 'takeover' }));
+    must(await s.do('grace', 'record', { laptops: [s.ids[1]], on: true }));
+    const second = (await s.agent(1)).session.take;
+    await s.agent(1, { rec: { session: s.id, take: second, state: 'on' } });
+    must(await s.get('ada'));
+    must(await s.do('ada', 'host', { do: 'takeback' }));
+    // Both still running; the first one is stopped and recorded again, now that Ada is back.
+    must(await s.do('ada', 'record', { laptops: [s.ids[0]], on: false }));
+    await s.agent(0, { rec: { session: s.id, take: first, state: 'off' } });
+    await s.record(0, 'grace');
+    const owners = must(await w.call('ada', 'GET', `${s.L}/${s.id}/log`)).takes.map((t) => t.owner);
+    assert.deepEqual(owners.map((o) => o.email), [emailOf('ada'), emailOf('grace'), emailOf('ada')]);
+    assert.deepEqual(Object.keys(owners[0]).sort(), ['email', 'name']);
+    must(await s.do('ada', 'end'));
+    // Grace owns a recording, so keeps the ended view; Lin does not.
+    assert.equal(must(await s.get('grace')).ended.takes.length, 3);
+    assert.deepEqual(must(await s.get('lin')).ended, {});
+  } finally { await w.close(); }
+});
+
+test('no recording starts unless the host has connected WorkDrive', async () => {
+  const s = await studio();
+  const { w } = s;
+  const laptops = () => w.call('ada', 'GET', `${s.L}/laptops?place=${s.place}`);
+  try {
+    s.connect('ada', false);
+    assert.equal(must(await laptops()).workdrive, false);
+    await s.begin();
+    const on = { laptops: s.ids, on: true };
+    // Whoever presses: it is the host's WorkDrive that counts.
+    assert.deepEqual(codes(await s.do('ada', 'record', on)), [409, 'host_workdrive']);
+    assert.deepEqual(codes(await s.do('grace', 'record', on)), [409, 'host_workdrive']);
+    assert.equal((await s.laptop()).rec.state, 'off');
+    s.connect('ada');
+    s.connect('grace', false);
+    assert.equal(must(await laptops()).workdrive, true);
+    await s.record(0, 'grace');
+    // Disconnected meanwhile: stopping still works.
+    s.connect('ada', false);
+    must(await s.do('grace', 'record', { laptops: s.ids, on: false }));
+    await s.agent(0, { rec: { session: s.id, take: 1, state: 'off' } });
+    // Grace takes over without WorkDrive: nothing starts until they connect it.
+    await s.pass(60000, ['grace', 'lin']);
+    must(await s.do('grace', 'host', { do: 'takeover' }));
+    s.connect('ada');
+    assert.deepEqual(codes(await s.do('grace', 'record', on)), [409, 'host_workdrive']);
+    s.connect('grace');
+    must(await s.do('grace', 'record', on));
+  } finally { await w.close(); }
+});

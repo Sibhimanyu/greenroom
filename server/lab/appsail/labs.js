@@ -1,9 +1,10 @@
 'use strict';
 // Labs (docs/specs/lab-admin.md LA2 to LA4): everything under /api/labs/ that a page calls. The laptops' own calls are labs-agent.js. The
-// requests and answers are written out in ../API-labs.md.
+// requests and answers are written out in ../API-labs.md. Looking after a laptop (LA7) is labs-care.js; here are only its routes.
 // Who is calling is only ever the account the SERVER signed in (auth.userFor): never an email or id the page sent (LA2).
 // Never log an email, a name, a code or what is being tested.
 const L = require('./labs-rules');
+const C = require('./labs-care-rules');
 const M = require('./labs-mail');
 const { joinId } = require('./labs-codes');
 const { mayUseLabs, labDomains } = require('./lab-who');
@@ -31,7 +32,7 @@ const { num } = L;
 const slot = (b) => ({ starts: num(b.starts), ends: num(b.ends) });
 const bySoonest = (a, b) => num(a.starts) - num(b.starts);
 
-function makeLabs({ auth, store, codes, env = process.env, clock = Date.now, deliver = null }) {
+function makeLabs({ auth, store, care, codes, env = process.env, clock = Date.now, deliver = null }) {
   const domains = () => labDomains(env.LAB_EMAIL_DOMAINS);
   const guard = makeLimits();      // wrong laptop codes, per person and per address, as Greenroom's code guard
   const writes = new Map();        // userId -> [ms]
@@ -315,22 +316,82 @@ function makeLabs({ auth, store, codes, env = process.env, clock = Date.now, del
   }
 
   // ---- laptops
-  async function laptops({ v, place, now }) {
+  // What the list and the laptop's own page both say about one. `newest` is '' when it cannot be read: then nothing is behind.
+  function laptopOut(l, held, newest, me, now) {
+    const own = held.filter((b) => b.laptop === l.laptop);
+    const running = own.find((b) => num(b.starts) <= now && num(b.ends) > now);
+    const health = C.readHealth(l.health), isBehind = C.behind(l.version, newest);
+    return {
+      laptop: l.laptop, join: joinId(l.fingerprint), name: l.name, kind: l.kind || '', os: l.os || '', version: l.version || '', seen: num(l.seen), online: L.online(l, now),
+      state: L.laptopState(l, own, now), freeAt: L.freeAt(own, now), created: num(l.created),
+      // null: nothing said yet. false: its agent is too old to take requests.
+      care: health ? health.care === 1 : null, behind: isBehind, problem: C.problemOf(health, isBehind), session: !!(health && health.session) && L.online(l, now),
+      ...(running ? { now: { booking: running.booking, name: running.name || '', email: running.email, mine: running.email === me, ...slot(running) } } : {}),
+    };
+  }
+  async function laptops({ v, place, who, now }) {
     const held = await v.heldOf(place.place);
     const linked = await laptopsOf(v, place.place);
+    const newest = await care.latest(now);
+    const open = await care.openOfPlace(v, place.place, namesOf(linked), now);
     const list = linked.map((l) => {
-      const own = held.filter((b) => b.laptop === l.laptop);
-      const running = own.find((b) => num(b.starts) <= now && num(b.ends) > now);
-      return {
-        laptop: l.laptop, join: joinId(l.fingerprint), name: l.name, kind: l.kind || '', os: l.os || '', version: l.version || '', seen: num(l.seen), online: L.online(l, now),
-        state: L.laptopState(l, own, now), freeAt: L.freeAt(own, now), created: num(l.created),
-        ...(running ? { now: { booking: running.booking, name: running.name || '', email: running.email, ...slot(running) } } : {}),
-      };
+      const mine = open.filter((r) => r.laptop === l.laptop);
+      return { ...laptopOut(l, held, newest, who, now), requests: mine.map((r) => ({ verb: r.verb, state: r.state })) };
     }).sort((a, b) => a.name.localeCompare(b.name));
     const joining = (await v.lib.select('LabJoin', { place: place.place }))
       .filter((j) => (j.state === 'claimed' || j.state === 'refused') && num(j.expires) > now)
       .map((j) => ({ join: joinId(j.fingerprint), name: j.name, kind: j.kind || '', os: j.os || '', state: j.state, expires: num(j.expires) }));
-    return ok({ laptops: list, joining });
+    return ok({ laptops: list, joining, newest });
+  }
+
+  // One laptop's own page: what it reports, its next booking, and the last requests (the ones waiting or started among them).
+  async function laptopPage({ v, place, who, now }, l) {
+    const held = await v.heldOf(place.place);
+    const newest = await care.latest(now);
+    const rows = await care.ofLaptop(v, l, now);
+    const people = new Map((await v.members(place.place)).map((m) => [m.email, m.name || '']));
+    const out1 = (r) => {
+      const apps = care.leftOpen(r.care_id, now);
+      return {
+        id: r.care_id, verb: r.verb, state: r.state, by: r.by_email, name: people.get(r.by_email) || '', asked: num(r.asked_ms), expires: num(r.expires_ms),
+        started: num(r.started_ms), done: num(r.done_ms), reason: r.reason || '', ...(apps.length ? { leftOpen: apps } : {}),
+      };
+    };
+    const health = C.readHealth(l.health);
+    const next = held.filter((b) => b.laptop === l.laptop && num(b.starts) > now).sort(bySoonest)[0];
+    return ok({
+      laptop: laptopOut(l, held, newest, who, now),
+      newest,
+      health: health && health.care === 1 ? health : null,
+      healthAt: health && health.care === 1 ? num(l.health_ms) : 0,
+      next: next ? { name: next.name || '', email: next.email, ...slot(next) } : null,
+      // Everything still open, then the last few finished.
+      requests: [...rows.filter(C.open), ...rows.filter((r) => !C.open(r)).slice(0, 6)].map(out1),
+    });
+  }
+
+  const careAnswer = (r, body) => (r.status ? err(r.status, r.error, r.code) : ok(body));
+  async function askCare(ctx, laptop) {
+    const verb = ctx.body.verb;
+    if (!C.VERBS.includes(verb)) return bad('That is not something a laptop can be asked to do.');
+    const r = await care.ask(ctx.v, { place: ctx.place.place, laptop, verb, who: ctx.who, now: ctx.now });
+    return careAnswer(r, { id: r.id, state: 'waiting' });
+  }
+  async function cancelCare(ctx, laptop, id) {
+    const r = L.isId(id) ? await care.cancel(ctx.v, { laptop, id, who: ctx.who, now: ctx.now }) : null;
+    return r ? careAnswer(r, { ok: true }) : notFound();
+  }
+  // One update for each laptop that is behind. Each is asked for on its own, so that one that cannot be does not stop the rest.
+  async function updateAll({ v, place, who, now }) {
+    const newest = await care.latest(now);
+    if (!newest) return err(409, 'The newest version cannot be checked just now. Try again later.', 'no_version');
+    const asked = [];
+    for (const l of await laptopsOf(v, place.place)) {
+      if (!C.behind(l.version, newest)) continue;
+      const r = await care.ask(v, { place: place.place, laptop: l, verb: 'update', who, now });
+      if (r.id) asked.push({ laptop: l.laptop, id: r.id });
+    }
+    return ok({ asked });
   }
 
   async function claim(ctx) {
@@ -591,12 +652,17 @@ function makeLabs({ auth, store, codes, env = process.env, clock = Date.now, del
     }
     if (what === 'calendar' && count === 2) return method === 'GET' ? calendar(ctx) : wrongMethod();
     if (what === 'history' && count === 2) return method === 'GET' ? history(ctx) : wrongMethod();
+    if (what === 'care' && count === 3 && id === 'update-all') return method === 'POST' ? updateAll(ctx) : wrongMethod();
     if (what === 'laptops') {
       if (count === 2) return method === 'GET' ? laptops(ctx) : wrongMethod();
       if (id === 'claim' && count === 3) return method === 'POST' ? claim(ctx) : wrongMethod();
       const laptop = await laptopOf(ctx, id);
       if (!laptop) return notFound();
-      if (count === 3) return method === 'PATCH' ? renameLaptop(ctx, laptop) : method === 'DELETE' ? removeLaptop(ctx, laptop) : wrongMethod();
+      if (count === 3) return method === 'GET' ? laptopPage(ctx, laptop) : method === 'PATCH' ? renameLaptop(ctx, laptop) : method === 'DELETE' ? removeLaptop(ctx, laptop) : wrongMethod();
+      if (then === 'care') {
+        if (count === 4) return method === 'POST' ? askCare(ctx, laptop) : wrongMethod();
+        if (count === 5) return method === 'DELETE' ? cancelCare(ctx, laptop, parts[4]) : wrongMethod();
+      }
       if (count === 4 && then === 'free') return method === 'POST' ? free(ctx, laptop) : wrongMethod();
       return notFound();
     }

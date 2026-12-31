@@ -7,8 +7,8 @@ const TABLES = { LibSession: 'LabSession', LibPackage: 'LabPackage', LibAccess: 
 // The account's own rows: the signed-in device, the WorkDrive connection, and "the owner was told to reconnect".
 const SHARED = new Set(['DeviceLink', 'WorkDriveLink', 'ConnectionVault', 'ConnectionToken', 'OwnerNudge']);
 
-// The six tables of labs (docs/specs/lab-admin.md LA1): Lab's own, under their own names.
-const LABS_TABLES = ['LabPlace', 'LabMember', 'LabLaptop', 'LabBooking', 'LabHistory', 'LabJoin'];
+// The seven tables of labs (docs/specs/lab-admin.md LA1 and LA7): Lab's own, under their own names.
+const LABS_TABLES = ['LabPlace', 'LabMember', 'LabLaptop', 'LabBooking', 'LabHistory', 'LabJoin', 'LabCare'];
 
 function makeLabLib(lib) {
   // OwnerNudge is keyed by session id, and Lab's ids can be the same numbers as Greenroom's: Lab's keys carry a prefix.

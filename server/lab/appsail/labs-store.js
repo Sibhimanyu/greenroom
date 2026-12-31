@@ -1,5 +1,5 @@
 'use strict';
-// The six tables of labs (docs/specs/lab-admin.md LA1) over the existing table layer (libstore.js, through lab-lib.js), so a missing table
+// The seven tables of labs (docs/specs/lab-admin.md LA1, LA7) over the existing table layer (libstore.js, through lab-lib.js), so a missing table
 // behaves as Lab's other tables do: memory in Development, 503 in Production. Also the one thing that must stay right with two servers
 // running: holding a laptop's time (LA3).
 //   makeLabsStore({ libFor, tablesFor, clock, wait }) -> (req) -> one request's view of the tables

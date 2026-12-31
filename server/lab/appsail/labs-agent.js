@@ -1,7 +1,9 @@
 'use strict';
-// What a laptop's agent calls (docs/specs/lab-admin.md LA5): join, joined, confirm, here, leave. No account and no cookie: only the signature
-// of the laptop's own key. The five answers carry no commands. Never log a code, a key or a name.
+// What a laptop's agent calls (docs/specs/lab-admin.md LA5, LA7): join, joined, confirm, here, did, leave. No account and no cookie: only the
+// signature of the laptop's own key. Only the answer to `here` carries a request, by name, from the fixed list of LA7.
+// Never log a code, a key, a name or what a laptop reports.
 const L = require('./labs-rules');
+const C = require('./labs-care-rules');
 const { joinId } = require('./labs-codes');
 
 const BODY_MAX = 8192;
@@ -13,7 +15,7 @@ const HEX64 = /^[0-9a-f]{64}$/;
 
 const { num } = L;
 
-function makeLabsAgent({ store, codes, env = process.env, clock = Date.now }) {
+function makeLabsAgent({ store, care, codes, env = process.env, clock = Date.now }) {
   // What a signature is for: this server and no other. From the setting only, never from the request's Host header.
   const host = L.hostOf(env.LAB_ORIGIN);
   const hits = new Map();          // name -> [ms]
@@ -36,7 +38,7 @@ function makeLabsAgent({ store, codes, env = process.env, clock = Date.now }) {
   }
 
   async function handle({ method, path, req, headers = (req && req.headers) || {}, raw, ip = 'unknown', now = clock() }) {
-    const m = /^\/api\/labs\/agent\/(join|joined|confirm|here|leave)\/?$/.exec(path || '');
+    const m = /^\/api\/labs\/agent\/(join|joined|confirm|here|did|leave)\/?$/.exec(path || '');
     if (!m) return null;
     const answer = (status, body) => ({ status, body: { ...body, time: now } });
     const err = (status, error, code) => answer(status, { error, code });
@@ -107,7 +109,8 @@ function makeLabsAgent({ store, codes, env = process.env, clock = Date.now }) {
         });
       }
 
-      // here, leave: a laptop that is in a lab, or was. Rows are never deleted, so an id that is not there is not one of ours.
+      if (what === 'did' && !(L.isId(body.id) && C.ANSWERS.includes(body.state))) return badRequest();
+      // here, did, leave: a laptop that is in a lab, or was. Rows are never deleted, so an id that is not there is not one of ours.
       const laptop = L.isId(body.laptop) ? await v.one('LabLaptop', { laptop: body.laptop }) : null;
       if (!laptop) return err(404, 'not found', 'not_found');
       const no = refused(L.parseKey(laptop.public_key), laptop.fingerprint);
@@ -117,7 +120,15 @@ function makeLabsAgent({ store, codes, env = process.env, clock = Date.now }) {
       if (what === 'here') {
         const version = L.clean(body.version, 40);
         await v.lib.update('LabLaptop', laptop.id, { seen: now, ...(version ? { version } : {}) });
-        return answer(200, { state: 'linked' });
+        // Written apart, so that a table without these two columns yet still has the laptop as seen.
+        const health = C.parseHealth(body);
+        await v.lib.update('LabLaptop', laptop.id, { health: JSON.stringify(health), health_ms: now });
+        const next = await care.hand(v, { ...laptop, seen: now }, health, now);
+        return answer(200, { state: 'linked', ...(next ? { do: next } : {}) });
+      }
+      if (what === 'did') {
+        const known = await care.did(v, laptop, body, now);
+        return known ? answer(200, { state: 'linked' }) : err(404, 'not found', 'not_found');
       }
       await v.lib.update('LabLaptop', laptop.id, { state: 'removed' });
       await v.cancel({ place: laptop.place, laptop: laptop.laptop });

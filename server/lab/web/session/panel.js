@@ -92,7 +92,7 @@
       node.replaceChildren(el("div", { class: "rp-ptop" }, bar, button(Sh.icon("x"), "rp-x", () => setClosed(true, true), { "aria-label": "Close the panel" })), body);
       mark(); if (follow) taskLine(follow);
     }
-    function taskLine(task) { const n = node.querySelector(".rp-taskline"); if (n) { n.hidden = !task; n.textContent = task ? "Task " + task.no + ". " + task.name : ""; } }
+    function taskLine(task) { const n = node.querySelector(".rp-taskline"); if (n) { n.hidden = !task; n.textContent = task ? window.LabPlayerRules.sectionWords(task, ". ") : ""; } }
 
     return {
       node,

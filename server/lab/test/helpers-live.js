@@ -37,8 +37,8 @@ async function studio({ laptops = 1, hosts = [], env = {}, unique = true, ordere
     do: (who, what, body = {}, on = w) => on.call(who, 'POST', `${L}/${s.id}/${what}`, body),
     // What a laptop in a session asks each second.
     agent: async (i = 0, more = {}, on) => must(await list[i].post(list[i].sign('live', { laptop: s.ids[i], live: 1, ...more }), on || w)),
-    // Every laptop says it is there.
-    async beat() { for (let i = 0; i < list.length; i++) await s.agent(i); },
+    // Every laptop says it is there: its minute's "here", and the poll of a session.
+    async beat() { for (let i = 0; i < list.length; i++) { await here(list[i]); await s.agent(i); } },
     // Time passes with the people and laptops connected (they are away after 40 seconds).
     async pass(ms, people = ['ada', 'grace', 'lin'], laptopsToo = true) {
       for (let left = ms; left > 0;) {

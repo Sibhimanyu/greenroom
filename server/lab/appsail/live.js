@@ -181,7 +181,8 @@ function makeLive({ auth, store, log, permits, env = process.env, clock = Date.n
   const everyOf = (s, now) => (now - s.changedAt < L.MINUTE || [...s.laptops.values()].some((l) => F.recording(l) || F.talkOf(l, now)) ? 1000 : 3000);
   const takesOf = (s) => s.takes.filter((t) => t.started).map(({ round, ...t }) => t);
   const messagesSince = (s, n) => s.messages.filter((m) => m.n > n);
-  const mayKeep = (s, who) => who === s.starter.email || who === s.host;   // after the end (CR15)
+  // After the end (CR15): the starter and the last host, unless they were removed.
+  const mayKeep = (s, who) => (who === s.starter.email || who === s.host) && s.crew.has(who);
   const endedView = (id, s) => ({ session: id, place: s.place, lab: s.lab, name: s.name, started: s.started, ended: s.ended, reason: s.reason, takes: takesOf(s) });
   // What somebody gets once it is over: all of it for the starter and the last host, the fact alone for the crew.
   const afterEnd = (id, s, who) => (mayKeep(s, who) ? ok({ ended: endedView(id, s) }) : s.crew.has(who) ? ok({ ended: {} }) : notFound());

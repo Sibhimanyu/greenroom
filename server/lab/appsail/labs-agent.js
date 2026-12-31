@@ -10,7 +10,8 @@ const { joinId } = require('./labs-codes');
 const BODY_MAX = 8192;
 const SIGNAL_BODY_MAX = 16384;     // one WebRTC description
 const LIVE_CALLS_A_MINUTE = 3000;  // per address: live and signal, every second from each laptop in a session
-const LAPTOP_KEPT_MS = 10000;      // how long a laptop's row is held in memory for those two
+// How long a laptop's row is held in memory for those two. A laptop removed or gone meanwhile is in no session: live.js lets go of it at once.
+const LAPTOP_KEPT_MS = 60000;
 const CALLS_A_MINUTE = 600;        // per address: a lab's laptops share one and ask every 3 seconds while joining
 const JOINS_A_MINUTE = 10;         // per address
 const MAX_JOINING = 500;           // codes live at once
@@ -31,7 +32,8 @@ function makeLabsAgent({ store, care, codes, live, env = process.env, clock = Da
     const row = await v.one('LabLaptop', { laptop: id });
     if (!row) return null;
     if (laptops.size > 2000) laptops.clear();
-    const next = { row, linked: row.state === 'linked' && !!(await v.place(row.place)), until: now + LAPTOP_KEPT_MS };
+    const next = { row, linked: row.state === 'linked' && !!(await v.place(row.place)), until: 0 };
+    next.until = now + (next.linked ? LAPTOP_KEPT_MS : 10000);
     laptops.set(id, next);
     return next;
   }

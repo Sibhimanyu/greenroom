@@ -246,6 +246,6 @@ There are no timers: these are settled when somebody (a page or a laptop) next l
 
 Reads of the Data Store, per server process, however many people poll: the log once a second, signals once a second (only while somebody asks for
 them or a laptop is in the session), who is here every 5 seconds, a check of the laptops and bookings every 15 seconds. That is **about 150 reads a
-minute for a live session**, about 50 when the pages slow to every 3 seconds, and nothing when nobody polls. Writes: each thing that happens (one
-row and one read-back), and one "seen" update per person or laptop every 10 seconds. An idle live-capable laptop costs about 1 read a minute, plus
-20 a minute per lab (who is wanted), shared by its laptops. Each page request also costs Catalyst's sign-in lookup, which is not a Data Store read.
+minute for a live session** (172 counted in the tests with 3 pages and 2 laptops), about 50 when the pages slow to every 3 seconds, and nothing when nobody polls. Writes: each thing that happens (one
+row and one read-back), and one "seen" update per person or laptop every 10 seconds. An idle live-capable laptop costs about 2 reads a minute
+(its own row and its lab), plus up to 20 a minute per lab (who is wanted), shared by its laptops. Each page request also costs Catalyst's sign-in lookup, which is not a Data Store read.

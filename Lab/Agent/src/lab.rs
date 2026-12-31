@@ -51,9 +51,16 @@ pub fn key_fingerprint(spki: &[u8]) -> String {
     hex::encode(Sha256::digest(spki))
 }
 
-/// The exact text a request's signature covers.
-pub fn signed_text(method: &str, path: &str, time_ms: u64, nonce: &str, body: &[u8]) -> String {
-    format!("{SIGNATURE_VERSION}\n{method}\n{path}\n{time_ms}\n{nonce}\n{}", hex::encode(Sha256::digest(body)))
+/// The server's name as a signature covers it: lower case, with its port unless that is 443.
+pub fn signed_host(server: &str) -> String {
+    let host = server.split_once("://").map_or(server, |(_, rest)| rest).to_ascii_lowercase();
+    host.strip_suffix(":443").unwrap_or(&host).to_string()
+}
+
+/// The exact text a request's signature covers. The host keeps a request signed for one server from being accepted
+/// by another.
+pub fn signed_text(host: &str, method: &str, path: &str, time_ms: u64, nonce: &str, body: &[u8]) -> String {
+    format!("{SIGNATURE_VERSION}\n{host}\n{method}\n{path}\n{time_ms}\n{nonce}\n{}", hex::encode(Sha256::digest(body)))
 }
 
 /// The identity's own key, as the lab knows it.
@@ -226,7 +233,7 @@ impl LabClient {
         let mut nonce = [0u8; 16];
         rand::rngs::OsRng.fill_bytes(&mut nonce);
         let nonce = hex::encode(nonce);
-        let signature = key.sign(&signed_text("POST", path, time, &nonce, body.as_bytes())).ok()?;
+        let signature = key.sign(&signed_text(&signed_host(server), "POST", path, time, &nonce, body.as_bytes())).ok()?;
         let time = time.to_string();
         let headers = [("content-type", "application/json"), ("x-lab-time", time.as_str()), ("x-lab-nonce", nonce.as_str()), ("x-lab-signature", signature.as_str())];
         let command = curl_command(&format!("{server}{path}"), &headers, body);
@@ -566,7 +573,7 @@ mod tests {
         let text = |k: &str| v[k].as_str().unwrap().to_string();
         let b64 = |k: &str| base64::engine::general_purpose::STANDARD.decode(text(k)).unwrap();
         let body = text("body");
-        assert_eq!(signed_text(&text("method"), &text("path"), v["time"].as_u64().unwrap(), &text("nonce"), body.as_bytes()), text("signed_text"));
+        assert_eq!(signed_text(&text("host"), &text("method"), &text("path"), v["time"].as_u64().unwrap(), &text("nonce"), body.as_bytes()), text("signed_text"));
         assert_eq!(hex::encode(Sha256::digest(body.as_bytes())), text("body_sha256"));
         assert_eq!(key_fingerprint(&b64("public_key_spki")), text("fingerprint"));
         assert!(verifies(&b64("public_key_spki"), &text("signed_text"), &text("signature")));
@@ -576,6 +583,19 @@ mod tests {
         let key = LabKey::from_identity(&identity).unwrap();
         assert_eq!(key.public_key_base64(), text("public_key_spki"));
         assert!(verifies(&b64("public_key_spki"), &text("signed_text"), &key.sign(&text("signed_text")).unwrap()));
+    }
+
+    #[test]
+    fn the_signed_host_is_lower_case_and_drops_only_port_443() {
+        for (server, host) in [
+            ("https://Lab.Example.com", "lab.example.com"),
+            ("https://lab.example.com:443", "lab.example.com"),
+            ("https://lab.example.com:8443", "lab.example.com:8443"),
+            ("https://lab.example.com:4430", "lab.example.com:4430"),
+            ("http://127.0.0.1:8080", "127.0.0.1:8080"),
+        ] {
+            assert_eq!(signed_host(server), host, "{server}");
+        }
     }
 
     #[test]
@@ -618,7 +638,7 @@ mod tests {
         assert_eq!(sent["name"], "Lab \"Mac\" \\ one");
         assert_eq!(sent.as_object().unwrap().keys().map(String::as_str).collect::<std::collections::BTreeSet<_>>(), ["fingerprint", "key", "kind", "name", "os", "version"].into());
         assert_eq!(header("x-lab-nonce").len(), 32);
-        let text = signed_text("POST", JOIN_PATH, header("x-lab-time").parse().unwrap(), &header("x-lab-nonce"), body.as_bytes());
+        let text = signed_text("lab.test", "POST", JOIN_PATH, header("x-lab-time").parse().unwrap(), &header("x-lab-nonce"), body.as_bytes());
         assert!(verifies(&lab.key.spki, &text, &header("x-lab-signature")));
     }
 

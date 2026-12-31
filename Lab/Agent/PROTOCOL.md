@@ -1064,15 +1064,16 @@ Error answers are read for their `code` only (`clock`, `expired`); the server's 
 certificate fingerprint of sections 2 and 5 (`identity::fingerprint`), though the key is the same one.
 
 **Signature.** `x-lab-time` (ms), `x-lab-nonce` (16 random bytes, hex), `x-lab-signature` (base64 of an ASN.1 DER
-ECDSA P-256 / SHA-256 signature) over these six lines, joined with `\n`, none after the last:
-`greenroom-lab-agent-v1`, `POST`, path, time, nonce, hex SHA-256 of the body bytes.
+ECDSA P-256 / SHA-256 signature) over these seven lines, joined with `\n`, none after the last:
+`greenroom-lab-agent-v1`, the server's host name (lower case, its port only when not 443), `POST`, path, time, nonce, hex SHA-256 of the body bytes.
 `tests/data/lab-signature.json` is a shared vector (throwaway key).
 
 **HTTPS** is the system `curl`: `-q` (no `.curlrc`), https only, no redirects, 10 s to connect, 15 s in all, answer
 at most 8 KB. The address, headers and body go in as a config on standard input, never as arguments.
 
 **Membership** is `lab.json` in the state folder, written like the trust store (0600; Windows: SYSTEM). It survives
-updates; `uninstall` removes it, with or without `--purge`. Missing or damaged means "in no lab". The lab's name is
+updates; `uninstall` removes it, with or without `--purge`, after asking the running service for one `lab.leave`
+(5 s at most, and a failure changes nothing about the uninstall). Missing or damaged means "in no lab". The lab's name is
 stripped of control and direction characters and cut to 60 before it is kept or printed.
 
 **Here.** While in a lab the service sends `here` about every 60 s (±15 %), and at once after joining. After a

@@ -233,6 +233,14 @@ async fn real_main() -> Result<()> {
         }
         Cmd::Uninstall { dry_run, purge, console_uid } => {
             let steps = service::uninstall_plan(console_uid.unwrap_or_else(service::console_uid), *purge);
+            // Before the service stops. A lab that cannot be told does not stop the uninstall.
+            if !*dry_run && is_root() {
+                match agent::leave_before_uninstall(&config::service_admin_socket(), agent::UNINSTALL_LEAVE_LIMIT).await {
+                    Some((lab, true)) => println!("Left {lab}."),
+                    Some((lab, false)) => println!("{lab} could not be told: remove this {COMPUTER} on its Laptops page."),
+                    None => {}
+                }
+            }
             run_steps(&steps, *dry_run)
         }
         Cmd::Update { version, dry_run } => {

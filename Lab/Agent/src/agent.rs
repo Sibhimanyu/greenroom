@@ -2352,6 +2352,17 @@ fn admin_command(shared: &Arc<Shared>, line: &str) -> AdminReply {
     }
 }
 
+/// How long `grlab uninstall` waits for the lab's server to hear that this computer is leaving.
+pub const UNINSTALL_LEAVE_LIMIT: Duration = Duration::from_secs(5);
+
+/// `grlab uninstall`'s one signed leave, asked of the running service (which holds the key). The lab's name and
+/// whether its server was told; None when in no lab, or the service did not answer within `limit`.
+pub async fn leave_before_uninstall(socket: &std::path::Path, limit: Duration) -> Option<(String, bool)> {
+    let reply = tokio::time::timeout(limit, admin_request(socket, "lab.leave", None)).await.ok()?.ok()?;
+    let data = reply.data.filter(|_| reply.ok)?;
+    Some((data["lab"].as_str()?.to_string(), data["told"].as_bool().unwrap_or(false)))
+}
+
 /// `grlab pair|status|unpair` call this: one line out, one line back.
 pub async fn admin_request(socket: &std::path::Path, cmd: &str, host: Option<&str>) -> Result<AdminReply> {
     admin_ask(socket, serde_json::json!({ "cmd": cmd, "host": host })).await

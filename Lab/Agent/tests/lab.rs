@@ -54,7 +54,7 @@ impl Server {
                     assert_eq!(json["fingerprint"].as_str().unwrap(), lab::key_fingerprint(&spki));
                     *key.lock().unwrap() = spki;
                 }
-                let text = lab::signed_text("POST", &path, header("x-lab-time").parse().unwrap(), &header("x-lab-nonce"), &body);
+                let text = lab::signed_text(&lab::signed_host(&header("host")), "POST", &path, header("x-lab-time").parse().unwrap(), &header("x-lab-nonce"), &body);
                 let spki = key.lock().unwrap().clone();
                 if !spki.is_empty() {
                     let sig = base64::engine::general_purpose::STANDARD.decode(header("x-lab-signature")).unwrap();
@@ -269,4 +269,38 @@ async fn this_mac_never_joins_or_reports() {
     tokio::time::sleep(Duration::from_millis(150)).await;
     assert_eq!(*asked.lock().unwrap(), 0);
     running.shutdown().await;
+}
+
+#[cfg(debug_assertions)]
+#[test]
+fn uninstall_says_one_leave_and_never_waits_past_its_limit() {
+    let server = Server::start(willing);
+    let dir = tempfile::tempdir().unwrap();
+    let _agent = agent_in(dir.path());
+    let socket = StateDir::new(dir.path()).admin_socket();
+    let leave = |limit| tokio::runtime::Runtime::new().unwrap().block_on(agent::leave_before_uninstall(&socket, limit));
+
+    assert_eq!(leave(Duration::from_secs(5)), None, "in no lab");
+    let (worked, out) = run(dir.path(), &["join", "--server", &server.url], "y\n");
+    assert!(worked, "{out}");
+    assert_eq!(leave(Duration::from_secs(5)), Some(("Acme[31m lab".into(), true)));
+    assert_eq!(server.asked(lab::LEAVE_PATH).len(), 1);
+
+    // A server that does not answer in time.
+    let (worked, out) = run(dir.path(), &["join", "--server", &server.url], "y\n");
+    assert!(worked, "{out}");
+    *server.script.lock().unwrap() = Box::new(|_| {
+        std::thread::sleep(Duration::from_secs(3));
+        ok("{}")
+    });
+    let started = Instant::now();
+    assert_eq!(leave(Duration::from_millis(500)), None);
+    assert!(started.elapsed() < Duration::from_secs(2), "{:?}", started.elapsed());
+}
+
+#[tokio::test]
+async fn uninstall_goes_on_when_no_service_answers() {
+    let dir = tempfile::tempdir().unwrap();
+    let socket = StateDir::new(dir.path()).admin_socket();
+    assert_eq!(agent::leave_before_uninstall(&socket, Duration::from_secs(5)).await, None);
 }

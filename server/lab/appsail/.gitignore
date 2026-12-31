@@ -1,0 +1,13 @@
+# ../build.sh copies Greenroom's modules and the shared web files here; only Lab's own files are in git.
+*
+!.gitignore
+!app.js
+!lab-app.js
+!lab.js
+!lab-lib.js
+!lab-rules.js
+!lab-who.js
+!static-rules.js
+!app-config.json
+!package.json
+!package-lock.json

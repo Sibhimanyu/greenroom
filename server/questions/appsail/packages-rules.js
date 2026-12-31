@@ -170,13 +170,14 @@ function pickPoster(files) {
 // The signed preview address: base64url(JSON{s session, f file id, k 'v'|'p', u user id, e email, x expiry}).hmac.
 // `bucket` (thumbnails): the expiry snaps to the next-but-one hour edge, so every list answer within that hour carries the SAME address
 // and the browser's cache keeps the picture (an address is valid for one to two hours).
-function signPreview(claims, env, now, bucket = false) {
+// `purpose` picks the key: a second instance (lab.js) signs with its own, so an address of one never opens on the other's routes.
+function signPreview(claims, env, now, bucket = false, purpose = 'preview-hmac') {
   const x = bucket ? (Math.floor(now / THUMB_BUCKET_MS) + 2) * THUMB_BUCKET_MS : now + PREVIEW_TTL_MS;
-  return S.signer(deriveKey(env, 'preview-hmac')).sign(claims, x);
+  return S.signer(deriveKey(env, purpose)).sign(claims, x);
 }
-function verifyPreview(ticket, env, now) {
+function verifyPreview(ticket, env, now, purpose = 'preview-hmac') {
   if (typeof ticket !== 'string' || ticket.length >= 1500 || ticket.split('.').length !== 2) return null;
-  const c = S.signer(deriveKey(env, 'preview-hmac')).verify(ticket, now);
+  const c = S.signer(deriveKey(env, purpose)).verify(ticket, now);
   return c && typeof c === 'object' && c.s && c.f && c.u ? c : null;
 }
 // The Range header the owner's WorkDrive is asked for. One range only; no range or an open end means "from there, one chunk";

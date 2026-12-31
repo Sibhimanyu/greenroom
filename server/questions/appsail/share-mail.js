@@ -13,12 +13,27 @@ const oneLine = ML.oneLine;
 const invitedAtOf = (row) => { const t = row && (row.created || (row.CREATEDTIME ? Date.parse(row.CREATEDTIME) : 0)); return Number.isFinite(Number(t)) && Number(t) > 0 ? Number(t) : 0; };
 
 // `room` on the link: the sign-in page reads it and says who to sign in as.
-const sessionLink = (origin, id, room) => String(origin || '').replace(/\/+$/, '') + '/app/session/?id=' + encodeURIComponent(String(id)) + (room ? '&room=1' : '');
+const sessionLink = (origin, id, room, page = '/app/session/') => String(origin || '').replace(/\/+$/, '') + page + '?id=' + encodeURIComponent(String(id)) + (room ? '&room=1' : '');
 
-function mailFor({ ownerName, title, mode, link, room }) {
+function mailFor({ ownerName, title, mode, link, room, lab }) {
   const owner = oneLine(ownerName, 80) || 'Someone';
   const name = oneLine(title, 120) || 'a session';
   const edit = mode === 'edit';
+  if (lab === true) {   // Greenroom Lab (lab.js)
+    const r = ML.layout({
+      origin: ML.originOf(link),
+      preheader: name + '. Sign in with the address this was sent to.',
+      heading: owner + ' shared a Lab recording with you',
+      intro: 'Open it and sign in with this email address.',
+      title: name,
+      titleLabel: 'Lab recording',
+      details: [['Your access', edit ? 'Can edit' : 'Can view', edit ? 'You can rename it, share it and see everything that was recorded.' : 'You can watch it.']],
+      note: 'The link opens only for people the recording is shared with.',
+      button: { text: 'Open the recording', link },
+      footer: 'Sent by Greenroom on behalf of ' + owner + '. If you were not expecting this, you can ignore it.',
+    });
+    return { subject: owner + ' shared the Lab recording "' + name + '" with you', text: r.text, html: r.html };
+  }
   if (room === true) {   // Greenroom Rooms: a recording, sent
     const r = ML.layout({
       origin: ML.originOf(link),

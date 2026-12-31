@@ -1,0 +1,8 @@
+{
+  "name": "greenroom-lab-web",
+  "private": true,
+  "scripts": {
+    "pretest": "bash build.sh",
+    "test": "node --test test/*.test.js"
+  }
+}

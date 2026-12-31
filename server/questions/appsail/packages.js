@@ -68,7 +68,17 @@ class PkgError extends Error { constructor(res) { super('pkg'); this.res = res; 
 
 // takesFor(req, row) -> [{no, lengthMs|null}]: the takes the ledger knows (live-truth.md LT17), so the preview can say which take has no video in the cloud.
 // sectionsFor(req, row, now) -> the resolved sections of a session (library-sections.js loadSectionData; app.js supplies it with the request's store).
-function makePackages({ libFor, workdrive, grants = null, auth = null, sectionsFor = null, takesFor = null, notifyOwner = null, fetch = globalThis.fetch, clock = Date.now, env = process.env }) {
+function makePackages({ libFor, workdrive, grants = null, auth = null, sectionsFor = null, takesFor = null, notifyOwner = null, fetch = globalThis.fetch, clock = Date.now, env = process.env,
+  // What a second instance (lab.js, docs/specs/lab-web.md) changes; the values here are Greenroom's.
+  apiBase = '/api/library',            // where signed addresses point
+  previewKey = 'preview-hmac',         // the signing key's name
+  streamsPerUser = STREAMS_PER_USER, streamsTotal = STREAMS_TOTAL,   // this instance's own counters
+  extraStreamTypes = null,             // {kind: (path) => content type or ''}: more kinds stream() serves than 'v' and 'p'
+  visibleFiles = null,                 // async ({files, grant, read}) => files: which of the package's files `access` may name to this caller
+  workingFolders = true,               // versions/, shared-media/ and renders/ made at commit
+}) {
+  const signTicket = (claims, now, bucket = false) => R.signPreview(claims, env, now, bucket, previewKey);
+  const readTicket = (ticket, now) => R.verifyPreview(ticket, env, now, previewKey);
   const trees = new Map();       // folderId -> {until, files}
   const versionDirs = new Map(); // folderId -> versions folder id
   const rates = new Map();       // userId -> [ms]
@@ -369,7 +379,7 @@ function makePackages({ libFor, workdrive, grants = null, auth = null, sectionsF
     await lib.update('LibPackage', pkg.id, r.patch);
     if (moved) for (const g2 of await lib.select('LibGrant', { session: String(row.id) })) await lib.update('LibGrant', g2.id, { perm_id: '', state: 'applying', code: '', next_at: 0 });
     if (event === 'commit') {   // the copy is ready: working folders, and the editors waiting on it get their WorkDrive access (W166)
-      try { await ensureFolders(lib, await owner(row, req), { ...pkg, ...r.patch }); } catch (_) { /* made on the first direct call */ }
+      if (workingFolders) { try { await ensureFolders(lib, await owner(row, req), { ...pkg, ...r.patch }); } catch (_) { /* made on the first direct call */ } }
       if (grants) { try { await grants.check({ lib, sessionId: row.id, req }); } catch (_) { /* the sweep catches up */ } }
     }
     return out(200, { ok: true, removed: false, state: S.derive({ ...pkg, ...r.patch }, now).state });
@@ -410,7 +420,8 @@ function makePackages({ libFor, workdrive, grants = null, auth = null, sectionsF
     const paths = R.cleanPaths(body && body.paths);
     if (paths === false) return err(400, 'Those file names are not allowed.');
     const t = await owner(row, req);
-    const files = await tree(t, pkg.folder_id);
+    const every = await tree(t, pkg.folder_id);
+    const files = visibleFiles ? await visibleFiles({ files: every, grant, read: (f) => downloadText(t, f.id) }) : every;
     const pick = paths ? files.filter((f) => paths.includes(f.path)) : files;
     const sent = pick.slice(0, R.MAX_PATHS);
     const expiry = R.linkExpiry(now);
@@ -426,7 +437,7 @@ function makePackages({ libFor, workdrive, grants = null, auth = null, sectionsF
   const grantOf = (lib, row, c) => makeSessionAccess({ lib }).grantFor(row, { userId: c.u, email: c.e });
   const hasAccess = async (lib, row, c) => !!(await grantOf(lib, row, c));
   const sectionsOf = async (req, row, now) => { if (!sectionsFor) throw new Error('no sections'); return await sectionsFor(req, row, now); };
-  const previewUrl = (id, ticket) => `/api/library/sessions/${encodeURIComponent(id)}/preview/stream?t=${ticket}`;
+  const previewUrl = (id, ticket) => `${apiBase}/sessions/${encodeURIComponent(id)}/preview/stream?t=${ticket}`;
   const rendersOf = async (lib, row, now) => (await lib.select('LibRender', { session: String(row.id) })).map((r) => ({ ...r, state: RR.derive(r, now) }));
   // The time map of the video picked (docs/specs/time-maps.md TM11): a render's own (its row, else its sidecar in renders/), an export's
   // sidecar beside it, the recording's identity. null when there is none: the page then decides by length (rules.js resolveMap).
@@ -486,7 +497,7 @@ function makePackages({ libFor, workdrive, grants = null, auth = null, sectionsF
     if (!pick && !asked && !tv.length && !ledgerTakes.length && !(files || []).some((f) => f && R.videoType(f.path)) && !(renders || []).length) return err(404, 'Nothing was recorded in this session.', 'not_recorded');
     if (!pick) return asked ? err(404, 'That video is not in this cloud copy.', 'no_source') : err(404, 'This cloud copy has no video to play.', 'no_video');
     const claims = { s: String(row.id), u: String(me.userId), e: normEmail(me.email), ...(rd.as ? { o: 'self' } : {}) };
-    const ticket = R.signPreview({ ...claims, f: pick.file.id, k: 'v' }, env, now);
+    const ticket = signTicket({ ...claims, f: pick.file.id, k: 'v' }, now);
     if (!ticket) return err(503, "Previews aren't set up on the server yet.", 'not_configured');
     const poster = R.pickPoster(files);
     const type = R.videoType(pick.file.path);
@@ -495,7 +506,7 @@ function makePackages({ libFor, workdrive, grants = null, auth = null, sectionsF
     return out(200, {
       ...(pick.kind === 'recording' || edited ? { takeNo, takes: pick.takes || [{ no: 1, inCloud: true }] } : {}),
       kind: pick.kind, source: pick.source, name: pick.file.path.split('/').pop(), type, size: pick.file.size, timeMap,
-      url: previewUrl(row.id, ticket), ...(poster ? { poster: previewUrl(row.id, R.signPreview({ ...claims, f: poster.id, k: 'p' }, env, now)) } : {}),
+      url: previewUrl(row.id, ticket), ...(poster ? { poster: previewUrl(row.id, signTicket({ ...claims, f: poster.id, k: 'p' }, now)) } : {}),
       expiresAt: now + R.PREVIEW_TTL_MS, maybeUnplayable: /quicktime/.test(type),
       ...(pick.render ? { render: { id: String(pick.render.id), by: pick.render.by_name || '', at: Number(pick.render.made) || 0 } } : {}),
     });
@@ -517,7 +528,7 @@ function makePackages({ libFor, workdrive, grants = null, auth = null, sectionsF
     const file = files.find((f) => f.id === String(clip.file_id) && R.isSectionPath(f.path) && R.videoType(f.path));
     if (!file) return pending;
     const claims = { s: String(row.id), u: String(me.userId), e: normEmail(me.email), ...(rd.as ? { o: 'self' } : {}), sc: sid };
-    const ticket = R.signPreview({ ...claims, f: file.id, k: 'v' }, env, now);
+    const ticket = signTicket({ ...claims, f: file.id, k: 'v' }, now);
     if (!ticket) return err(503, "Previews aren't set up on the server yet.", 'not_configured');
     const type = R.videoType(file.path);
     return out(200, {
@@ -531,8 +542,9 @@ function makePackages({ libFor, workdrive, grants = null, auth = null, sectionsF
   async function stream({ sessionId, ticket, range, req }) {
     const bad = (status, error) => ({ status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }, body: Readable.from([JSON.stringify({ error })]), done() {} });
     const now = clock();
-    const c = R.verifyPreview(ticket, env, now);
-    if (!c || String(c.s) !== String(sessionId) || (c.k !== 'v' && c.k !== 'p')) return bad(403, 'This preview address has run out. Reload the page.');
+    const c = readTicket(ticket, now);
+    const extra = c && extraStreamTypes && Object.hasOwn(extraStreamTypes, c.k) ? extraStreamTypes[c.k] : null;
+    if (!c || String(c.s) !== String(sessionId) || (c.k !== 'v' && c.k !== 'p' && !extra)) return bad(403, 'This preview address has run out. Reload the page.');
     const rng = R.previewRange(range);
     if (!rng) return { status: 416, headers: { 'Content-Range': 'bytes */0', 'Cache-Control': 'no-store' }, body: null, done() {} };
     const lib = libFor(req);
@@ -561,10 +573,10 @@ function makePackages({ libFor, workdrive, grants = null, auth = null, sectionsF
     let files;
     try { files = await tree(t, pkg.folder_id); } catch (e) { if (e instanceof PkgError) return bad(e.res.status, e.res.body.error); throw e; }
     const file = files.find((f) => f.id === String(c.f));
-    const type = file && (c.k === 'p' ? R.imageType(file.path) : R.videoType(file.path));
+    const type = file && (extra ? extra(file.path) : c.k === 'p' ? R.imageType(file.path) : R.videoType(file.path));
     if (!file || !type || (R.isSectionPath(file.path) !== !!c.sc)) return bad(404, 'not found');
     const mine = live.get(String(c.u)) || 0;
-    if (mine >= STREAMS_PER_USER || liveTotal >= STREAMS_TOTAL) return { ...bad(429, 'Too many videos playing at once. Try again in a moment.'), headers: { 'Content-Type': 'application/json', 'Retry-After': '2', 'Cache-Control': 'no-store' } };
+    if (mine >= streamsPerUser || liveTotal >= streamsTotal) return { ...bad(429, 'Too many videos playing at once. Try again in a moment.'), headers: { 'Content-Type': 'application/json', 'Retry-After': '2', 'Cache-Control': 'no-store' } };
     live.set(String(c.u), mine + 1); liveTotal++;
     let released = false;
     const ctl = new AbortController();
@@ -605,17 +617,17 @@ function makePackages({ libFor, workdrive, grants = null, auth = null, sectionsF
   // so a list never walks WorkDrive). Own small path with its own caps: a thumbnail is under 2 MB and never a Range stream.
   const THUMBS_PER_USER = 6, THUMBS_TOTAL = 12;
   let thumbsTotal = 0; const thumbsLive = new Map();
-  const thumbUrl = (id, ticket) => `/api/library/sessions/${encodeURIComponent(id)}/thumb?t=${ticket}`;
+  const thumbUrl = (id, ticket) => `${apiBase}/sessions/${encodeURIComponent(id)}/thumb?t=${ticket}`;
   // Called by the library list for every session it returns; '' when there is nothing to show.
   function thumbFor({ me, row, pkg, now }) {
     if (!pkg || !S.isLive(pkg) || !pkg.poster_id) return '';
-    const t = R.signPreview({ s: String(row.id), u: String(me.userId), e: normEmail(me.email), f: String(pkg.poster_id), k: 't', v: num(pkg.committed) }, env, now, true);
+    const t = signTicket({ s: String(row.id), u: String(me.userId), e: normEmail(me.email), f: String(pkg.poster_id), k: 't', v: num(pkg.committed) }, now, true);
     return t ? thumbUrl(row.id, t) : '';
   }
   async function thumb({ sessionId, ticket, req }) {
     const bad = (status, error) => ({ status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }, body: Readable.from([JSON.stringify({ error })]), done() {} });
     const now = clock();
-    const c = R.verifyPreview(ticket, env, now);
+    const c = readTicket(ticket, now);
     if (!c || c.k !== 't' || String(c.s) !== String(sessionId)) return bad(403, 'This picture address has run out.');
     const lib = libFor(req);
     const row = (await lib.select('LibSession', { id: String(sessionId) }))[0];
@@ -926,11 +938,30 @@ function makePackages({ libFor, workdrive, grants = null, auth = null, sectionsF
       return { type: R.imageType(poster.path), url: `${rd.t.download}/v1/workdrive/download/${poster.id}`, authorization: 'Zoho-oauthtoken ' + rd.t.accessToken };
     } catch (e) { if (e instanceof PkgError) return null; throw e; }
   }
+  // The live copy opened for this caller, for a second instance's own readers (lab.js): the same access to WorkDrive as `preview`, and `use`
+  // never sees a token. use({files, read(file) -> text, fetchFile(file, signal) -> response, address(file, kind) -> signed stream address}).
+  async function openCopy({ lib, me, row, grant, req, now = clock() }, use) {
+    try {
+      const pkg = await copiesOf(lib).live(row.id);
+      const found = await gone.check({ lib, row, req });
+      if (found.cloud) return deleted();
+      if (!pkg) return err(404, 'There is no cloud copy to play.', 'no_package');
+      const rd = await reader(lib, row, { me, grant }, req);
+      const files = await tree(rd.t, pkg.folder_id);
+      const claims = { s: String(row.id), u: String(me.userId), e: normEmail(me.email), ...(rd.as ? { o: 'self' } : {}) };
+      return await use({
+        files,
+        read: (f) => downloadText(rd.t, f.id),
+        fetchFile: (f, signal) => fetch(`${rd.t.download}/v1/workdrive/download/${f.id}`, { method: 'GET', headers: { Authorization: 'Zoho-oauthtoken ' + rd.t.accessToken, Accept: '*/*' }, signal }),
+        address: (f, kind) => { const t = signTicket({ ...claims, f: f.id, k: kind }, now); return t ? previewUrl(row.id, t) : ''; },
+      });
+    } catch (e) { if (e instanceof PkgError) return e.res; throw e; }
+  }
   const renderViews = async (ctx) => { try { return await renders.views(ctx); } catch (_) { return []; } };
   async function handleSectionClips(method, parts, ctx) {
     try { return await sectionClips.handle(method, parts, ctx); } catch (e) { if (e instanceof PkgError) return e.res; throw e; }
   }
-  return { checkGone: gone.check, recheckGone: gone.recheck, videoFor, posterFor, renderViews, renders: handleRenders, sectionClips: handleSectionClips, play: async (ctx) => { try { return await setPlay(ctx); } catch (e) { if (e instanceof PkgError) return e.res; throw e; } }, preview: async (ctx) => { try { return await preview(ctx); } catch (e) { if (e instanceof PkgError) return e.res; throw e; } }, stream, thumb, thumbFor, mine: async (ctx) => await mine(ctx), purgeCopy: async (ctx) => { try { await purgeCopy(ctx); return null; } catch (e) { if (e instanceof PkgError) return e.res; throw e; } }, create: async (ctx) => { try { return await create(ctx); } catch (e) { if (e instanceof PkgError) return e.res; throw e; } }, handle };
+  return { openCopy, checkGone: gone.check, recheckGone: gone.recheck, videoFor, posterFor, renderViews, renders: handleRenders, sectionClips: handleSectionClips, play: async (ctx) => { try { return await setPlay(ctx); } catch (e) { if (e instanceof PkgError) return e.res; throw e; } }, preview: async (ctx) => { try { return await preview(ctx); } catch (e) { if (e instanceof PkgError) return e.res; throw e; } }, stream, thumb, thumbFor, mine: async (ctx) => await mine(ctx), purgeCopy: async (ctx) => { try { await purgeCopy(ctx); return null; } catch (e) { if (e instanceof PkgError) return e.res; throw e; } }, create: async (ctx) => { try { return await create(ctx); } catch (e) { if (e instanceof PkgError) return e.res; throw e; } }, handle };
 }
 
 module.exports = { makePackages };

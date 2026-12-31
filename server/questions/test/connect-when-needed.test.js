@@ -113,7 +113,7 @@ test('CW5 the owner mail: once per 24 h by rule; plain words, the subject asked 
 test('CW1 no page opens a window after an await: the tab opens inside the click (Shell.connect.open), everything else navigates', () => {
   const fs = require('node:fs'), path = require('node:path');
   const site = path.join(__dirname, '../../short-link/site');
-  for (const f of ['app/account/connections.js', 'app/session/youtube-publish.js', 'app/session/session.js', 'shared/people-field.js']) {
+  for (const f of ['app/account/connections.js', 'app/session/youtube-publish.js', 'app/session/session.js', 'app/share-dialog.js', 'shared/people-field.js']) {
     assert.ok(!/window\.open\(/.test(fs.readFileSync(path.join(site, f), 'utf8')), f + ' has no window.open of its own');
   }
   const shell = fs.readFileSync(path.join(site, 'app/shell.js'), 'utf8');

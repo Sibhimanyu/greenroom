@@ -93,6 +93,13 @@ Tables (create them in the console; Development only: until a table exists its r
 
 The nightly cleanup skips any `QSession` whose code has a `LibSession` row, so a saved session keeps its questions, notes and reactions (a missing `LibSession` table counts as none saved).
 
+## Greenroom Lab
+
+Lab's web side is a second AppSail app, [`server/lab`](../lab/README.md), on the same Data Store and accounts. None of it is mounted here. It runs
+copies of this folder's `packages.js`, `session-access.js`, `grants.js`, `share-mail.js` and others (their optional parameters default to
+Greenroom's behaviour), so a change to one of them must pass both suites. The one thing this app does for Lab: a request with
+`X-Greenroom-Lab: <version>` skips the minimum Mac version on `/api/account/` and `/api/workdrive/` (`mac-version.js`).
+
 ## WorkDrive carrier (`/api/workdrive`, packages under `/api/library`)
 
 Spec: `docs/specs/workdrive-sharing.md`. WorkDrive is the hidden carrier for a FULL, editable session (recordings, voices, slides, notes, edits) from Mac to Mac; people only see Greenroom's own sharing. Big files go straight Mac <-> WorkDrive; this server only holds the sharer's connection, mints short-lived download links, keeps small saved versions, and remembers where each package lives. Code: `appsail/workdrive.js` + `workdrive-rules.js` (connection), `appsail/packages.js` + `packages-rules.js` (packages, called from `library.js`).

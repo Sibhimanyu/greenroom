@@ -416,4 +416,4 @@ function makeStore(t) {
   };
 }
 
-module.exports = { storeFor, makeStore, isUnknownColumn, isUnknownTable, withRetry };
+module.exports = { storeFor, makeStore, isUnknownColumn, isUnknownTable, withRetry, LIB_TABLES };   // LIB_TABLES: server/lab adds its own four names to its copy

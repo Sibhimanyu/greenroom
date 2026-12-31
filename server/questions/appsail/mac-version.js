@@ -2,6 +2,9 @@
 // Keep in sync with MARKETING_VERSION in project.yml when preparing a release.
 const DEFAULT_MIN_MAC_VERSION = '1.17.0';
 const MESSAGE = 'Update Greenroom to keep using it.';
+// Greenroom Lab is its own app, numbered from 0.1: on the routes it calls, a request that says `X-Greenroom-Lab: <version>` is not held to
+// Greenroom's minimum. The header does nothing else: who may do what is decided as for any other request.
+const LAB_PATHS = /^\/api\/(?:account|workdrive)\//;
 
 function parts(version) {
   if (typeof version !== 'string' || !/^\d+(?:\.\d+){0,2}$/.test(version)) return null;
@@ -17,7 +20,8 @@ function atLeast(version, minimum) {
 function makeMacVersionGate({ minimum = process.env.MIN_MAC_VERSION || DEFAULT_MIN_MAC_VERSION, opsToken = process.env.OPS_TOKEN } = {}) {
   if (!parts(minimum)) throw new Error('Invalid MIN_MAC_VERSION');
   const counts = Object.create(null);
-  function check(headers) {
+  function check(headers, path = '') {
+    if (headers['x-greenroom-lab'] && LAB_PATHS.test(path)) return null;
     const version = headers['x-greenroom-version'];
     const mac = version !== undefined || !!headers['x-host-key'] || /^Bearer\s+\S+$/i.test(headers.authorization || '');
     if (!mac) return null;

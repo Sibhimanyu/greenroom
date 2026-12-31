@@ -1,8 +1,9 @@
 'use strict';
 // lab-web.json and the files it names (docs/specs/lab-web.md LW4, LW6), decided without any I/O. The file comes from the owner's WorkDrive and
 // is read as untrusted input: only the shapes below survive, and only paths that name a file really in the package.
-//   parse(json, files)      -> {takes, notes} with every path resolved to its file, or null when this is not a lab-web.json. A take's
-//                             `tasks` (LW8) are kept when they are in order and do not overlap; a bad one is left out.
+//   parse(json, files)      -> {takes, notes} with every path resolved to its file, or null when this is not a lab-web.json. A device's
+//                             `tasks` (LW8, LW9: each tester their own times) are kept when they are in order and do not overlap; a bad
+//                             one is left out. `n`, the task's number in the list, is kept when it is a whole number from 1 to 999.
 //   named(plan)             -> Map(path -> file) of the data files the `file` route may serve
 //   restricted(json)        -> (path) => true for a file that is for the owner and Can edit people only
 //   logs(json)              -> (path) => true for an event log (Can view gets it without typed or clicked detail)
@@ -39,7 +40,8 @@ function tasksOf(raw) {
     const text = t.name.replace(/[\u0000-\u001f\u007f]/g, ' ').trim();
     const from = seconds(t.from, 0), to = seconds(t.to, 0);
     if (!text || text.length > MAX_TASK_NAME || from === null || to === null || !(from < to) || from < after) continue;
-    out.push({ name: text, from, to });
+    const n = Number.isInteger(t.n) && t.n >= 1 && t.n <= 999 ? { n: t.n } : null;
+    out.push({ name: text, from, to, ...n });
     after = to;
   }
   return out;
@@ -66,8 +68,6 @@ function parse(json, files) {
     put(take, 'log', file(t.log, 'data'));
     put(take, 'transcript', file(t.transcript, 'data'));
     put(take, 'controlRoom', sound(t.controlRoom));
-    const tasks = tasksOf(t.tasks);
-    if (tasks.length) take.tasks = tasks;
     take.devices = [];
     for (const d of list(t.devices).slice(0, MAX_DEVICES)) {
       if (!isObject(d)) continue;
@@ -79,6 +79,8 @@ function parse(json, files) {
       const data = {};
       if (isObject(d.data)) for (const k of DATA_KEYS) put(data, k, file(d.data[k], 'data'));
       if (Object.keys(data).length) device.data = data;
+      const tasks = tasksOf(d.tasks);
+      if (tasks.length) device.tasks = tasks;
       take.devices.push(device);
     }
     takes.push(take);

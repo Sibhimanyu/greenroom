@@ -511,7 +511,7 @@
       extra.lines = P.transcript(transcript, dev.name, t.devices.length);
       extra.activity = view.canEdit ? P.activity({ web, apps, raw }) : null;
       extra.gaze = P.gaze(gaze);
-      extra.tasks = P.tasks(t.tasks, total || Infinity);
+      extra.tasks = P.tasks(dev.tasks, total || Infinity);
       extra.voices = P.voices(extra.lines, P.events(log), total);
       drawLanes();
       // The rest of the panel does not wait for the map.

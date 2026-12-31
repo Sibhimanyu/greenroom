@@ -33,6 +33,8 @@ const notYours = () => err(403, 'Your role in this session cannot do that.', 'ro
 const gone = () => err(409, 'That laptop is not in this session.', 'gone');
 const noWorkDrive = () => err(409, 'The host has not connected WorkDrive: recordings cannot start.', 'host_workdrive');
 const finishing = () => err(409, 'That laptop is being handed back: nothing new starts on it.', 'finishing');
+const notRecording = () => err(409, 'That laptop is not recording.', 'not_recording');
+const noSection = () => err(409, 'That section was removed.', 'no_section');
 const notReady = () => err(503, 'Live sessions are not available yet.', 'not_ready');
 
 const { num } = L;
@@ -166,21 +168,27 @@ function makeLive({ auth, store, log, permits, env = process.env, clock = Date.n
       return {
         laptop: l.laptop, name: l.name, kind: l.kind || '', ...(l.key ? { key: l.key } : {}), connected, lostAt: connected ? 0 : last, tester: l.tester, round: l.round,
         rec: { state: l.rec.state, take: l.rec.take, since: l.rec.since, problem: l.rec.problem },
+        ...(F.recording(l) ? { sections: sectionsNow(s, l) } : {}),
         control: control ? { ...personOf(s, control.email), until: control.at + F.CONTROL_IDLE } : null,
         ask: ask ? personOf(s, ask.email) : null, talk: talk ? personOf(s, talk.email) : null, finishing: l.finishing,
       };
     });
     const knocks = [...s.knocks.values()].filter((k) => k.state === 'asked').map((k) => ({ email: k.email, name: k.name, at: k.at }));
     return {
-      session: id, place: s.place, lab: s.lab, name: s.name, website: s.site, tasks: s.tasks, started: s.started,
+      session: id, place: s.place, lab: s.lab, name: s.name, website: s.site, started: s.started,
       you: { email: me, role, starter: me === s.starter.email, mayTakeOver: role === 'operator' && hostAway(s, seen, now), mayTakeBack: me === s.starter.email && s.host !== me },
       host: { ...personOf(s, s.host), away: hostAway(s, seen, now) },
       crew, ...(role === 'host' ? { knocks } : {}), laptops,
       left: s.left.map((x) => ({ laptop: x.laptop, name: x.name, reason: x.reason, ...(role === 'host' && x.by ? { by: x.by } : {}), at: x.at })),
     };
   }
+  // The sections of the recording being made, with where each begins in it, in seconds, as far as the server knows when it began.
+  const sectionsNow = (s, l) => {
+    const take = F.takeOf(s, l.laptop, l.rec.take);
+    return take && l.rec.since ? take.sections.map((m) => ({ id: m.id, n: m.n, name: F.sectionName(m), from: Math.max(0, m.at - l.rec.since) / 1000 })) : [];
+  };
   const everyOf = (s, now) => (now - s.changedAt < L.MINUTE || [...s.laptops.values()].some((l) => F.recording(l) || F.talkOf(l, now)) ? 1000 : 3000);
-  const takesOf = (s) => s.takes.filter((t) => t.started).map(({ round, owner, ...t }) => ({ ...t, owner: { email: owner.email, name: owner.name } }));
+  const takesOf = (s) => s.takes.filter((t) => t.started).map(({ round, owner, sections, made, ...t }) => ({ ...t, owner: { email: owner.email, name: owner.name } }));
   // Recordings go to the host's WorkDrive (CR15), so none starts for a host who has not connected it.
   const hasWorkDrive = async (v, user) => !!user && (await v.lib.select('WorkDriveLink', { user_id: String(user) })).length > 0;
   const messagesSince = (s, n) => s.messages.filter((m) => m.n > n);
@@ -248,7 +256,8 @@ function makeLive({ auth, store, log, permits, env = process.env, clock = Date.n
       const l = s.laptops.get(t.laptop);
       return { ...t, to: t.to || Math.min(now, l && l.talk && l.talk.span === i ? l.talk.until : now) };
     });
-    return ok({ items: s.messages, talk, takes: takesOf(s) });
+    const takes = takesOf(s).map((t) => ({ ...t, tasks: F.sectionTasks((F.takeOf(s, t.laptop, t.take) || {}).sections, t.started, t.ended || now) }));
+    return ok({ items: s.messages, talk, takes });
   }
 
   // ---- the list, and starting one
@@ -289,8 +298,6 @@ function makeLive({ auth, store, log, permits, env = process.env, clock = Date.n
     if (!name) return bad('Give the session a name.');
     const site = F.website(body.website);
     if (site === null) return bad('The website must be an http or https address.');
-    const tasks = body.tasks === undefined ? [] : body.tasks;
-    if (!Array.isArray(tasks) || tasks.length > F.MAX_TASKS || !tasks.every((t) => typeof t === 'string' && t.length <= F.TASK_MAX)) return bad(`At most ${F.MAX_TASKS} tasks of ${F.TASK_MAX} characters.`);
     const wanted = L.parseLaptops(body.laptops, F.MAX_LAPTOPS);
     if (wanted.error) return bad(wanted.error);
     if (!wanted.value.length) return bad('Choose at least one laptop.');
@@ -330,7 +337,7 @@ function makeLive({ auth, store, log, permits, env = process.env, clock = Date.n
       const first = await log.append(v, id, me.userId, (s) => (s.n ? null : {
         event: 'start',
         about: {
-          place: place.place, lab: place.name, name, site, tasks: tasks.map((t) => L.clean(t, F.TASK_MAX)).filter(Boolean), host,
+          place: place.place, lab: place.name, name, site, host,
           laptops: chosen.map((l) => ({ laptop: l.laptop, name: l.name, kind: l.kind || '', key: l.public_key })), nightAt: F.nightAfter(now, body.tz),
         },
       }));
@@ -373,7 +380,79 @@ function makeLive({ auth, store, log, permits, env = process.env, clock = Date.n
     return l.finishing === 'freed' ? { answer: finishing() } : then(l);
   };
 
+  // ---- sections (LW9, CR38): Host and Operator, on a laptop that is recording
+  const nameOf = (v) => (typeof v === 'string' && v.length <= F.SECTION_NAME_MAX ? L.clean(v, F.SECTION_NAME_MAX) : null);
+  const badName = () => bad(`A name of at most ${F.SECTION_NAME_MAX} characters.`);
+
+  async function addSection(ctx, id) {
+    const { laptop, all, ago = 0 } = ctx.body;
+    const name = ctx.body.name === undefined ? '' : nameOf(ctx.body.name);
+    if (name === null) return badName();
+    if (all !== true && !L.isId(laptop)) return bad('Which laptop?');
+    if (typeof ago !== 'number' || !(ago >= 0)) return bad('How long ago was that?');
+    const pressed = ctx.now - Math.min(ago, F.MAX_AGO);       // the server's time when the request came, less a slow request's delay
+    let wanted = [];                                          // {laptop, take, at}
+    const near = (take, at) => take.sections.reduce((best, m) => (Math.abs(m.at - at) < F.DOUBLE_MS && (!best || Math.abs(m.at - at) < Math.abs(best.at - at)) ? m : best), null);
+    const r = await act(ctx, id, (s, role) => {
+      if (!F.mayOperate(role)) return { answer: notYours() };
+      let list;
+      if (all === true) list = [...s.laptops.values()].filter((l) => l.rec.state === 'on' && l.finishing !== 'freed');
+      else {
+        const l = s.laptops.get(laptop);
+        if (!l) return { answer: gone() };
+        if (l.finishing === 'freed') return { answer: finishing() };
+        list = l.rec.state === 'on' ? [l] : [];
+      }
+      if (!list.length) return { answer: notRecording() };
+      wanted = list.map((l) => ({ laptop: l.laptop, take: l.rec.take, at: Math.max(l.rec.since, pressed) }));
+      const fresh = wanted.filter((x) => !near(F.takeOf(s, x.laptop, x.take), x.at));   // pressed twice, or two people at once: one
+      if (fresh.some((x) => { const t = F.takeOf(s, x.laptop, x.take); return t.sections.length >= F.MAX_SECTIONS || t.made >= F.SECTIONS_EVER; })) {
+        return { answer: err(409, 'This recording has as many sections as it can hold.', 'full') };
+      }
+      return fresh.length ? { event: 'secAdd', about: { on: fresh, ...(name ? { name } : {}) } } : done();
+    });
+    if (r.answer && r.answer.status !== 200) return r.answer;
+    const sections = [];
+    for (const x of wanted) {
+      const take = F.takeOf(r.c.state, x.laptop, x.take), m = take && near(take, x.at);
+      if (m) sections.push({ laptop: x.laptop, take: x.take, id: m.id, n: m.n });
+    }
+    return ok({ ok: true, sections });
+  }
+
+  // Rename or remove: `sections` names them, one a recording. Those whose recording is over are left; with none left, that is the answer.
+  function changeSections(ctx, id, what) {
+    const list = ctx.body.sections;
+    if (!Array.isArray(list) || !list.length || list.length > F.MAX_LAPTOPS
+      || !list.every((x) => x && L.isId(x.laptop) && Number.isInteger(x.take) && Number.isInteger(x.id))) return bad('Which section?');
+    const name = what === 'rename' ? nameOf(ctx.body.name) : '';
+    if (name === null) return badName();
+    return answerOf(act(ctx, id, (s, role) => {
+      if (!F.mayOperate(role)) return { answer: notYours() };
+      const on = [];
+      let recording = 0, found = 0;
+      for (const { laptop, take, id: section } of list) {
+        const l = s.laptops.get(laptop);
+        if (!l || l.finishing === 'freed' || !F.recording(l) || l.rec.take !== take) continue;
+        recording++;
+        const m = F.takeOf(s, laptop, take).sections.find((y) => y.id === section);
+        if (!m) continue;
+        found++;
+        if (what === 'remove' || F.sectionName({ n: m.n, name }) !== F.sectionName(m)) on.push({ laptop, take, id: section });
+      }
+      if (!recording) return { answer: notRecording() };
+      if (what === 'rename' && !found) return { answer: noSection() };
+      if (!on.length) return done();                                        // already so
+      return what === 'remove' ? { event: 'secDel', about: { on } } : { event: 'secName', about: { on, name } };
+    }));
+  }
+
   const WRITES = {
+    section: (ctx, id) => {
+      const what = ctx.body.do;
+      if (what === 'add') return addSection(ctx, id);
+      return what === 'rename' || what === 'remove' ? changeSections(ctx, id, what) : bad('What about a section?');
+    },
     crew: (ctx, id) => invite(ctx, id),
     ask: (ctx, id) => knock(ctx, id),
     answer: (ctx, id) => answerKnock(ctx, id),
@@ -637,7 +716,7 @@ function makeLive({ auth, store, log, permits, env = process.env, clock = Date.n
     return {
       every: 1000,
       session: {
-        id, ...(order ? { order } : {}), record, ...noCamera, take: l.rec.take, tester: l.tester, tasks: s.tasks, crew,
+        id, ...(order ? { order } : {}), record, ...noCamera, take: l.rec.take, tester: l.tester, crew,
         control: userOf(F.controlOf(l, now)), talk: userOf(F.talkOf(l, now)), signals,
       },
     };

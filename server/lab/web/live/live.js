@@ -24,6 +24,10 @@
     const openLap = () => lap(open);
     const linkOf = (which) => (links.get(which) || {}).link || null;
     const lobby = () => !!snap && R.inLobby(snap) && !lobbyOpen;
+    const sections = window.LiveSections({
+      call: (body) => U.call(me, api + "/section", "POST", body), serverNow, lap,
+      laptops: () => (snap ? snap.laptops : []), mayOperate: () => may("operate"), changed: () => poller.now(),
+    });
     const narrow = () => narrowQuery.matches;
     const mine = (l) => !!l && R.control(l, snap.you.email) === "mine";
     const may = (what) => !!snap && R.may(snap.you.role, what);
@@ -273,6 +277,7 @@
       ctx.setTitle(heading);
     }
     function stopEverything() {
+      sections.stop();
       stopTalk();
       for (const which of [...links.keys()]) unlink(which);
       poller.stop();
@@ -361,7 +366,8 @@
       view.tester = testerField(() => open);
       view.testerBox = el("label", { class: "lv-tester" }, el("span", { class: "sr" }, "Tester"), view.tester);
       view.after = el("div", { class: "lv-after" });
-      view.bar2 = el("div", { class: "lv-bar" }, view.testerBox, view.after);
+      view.recbox = el("div", { class: "lv-rec" });
+      view.bar2 = el("div", { class: "lv-bar" }, view.testerBox, view.after, sections.node, view.recbox);
       view.stagecol = el("div", { class: "lv-mid" }, view.stage, view.bar1, view.hint, view.bar2);
       view.sound = el("audio", { "aria-hidden": "true" });
       view.sound.autoplay = true;
@@ -702,15 +708,13 @@
       view.testerBox.hidden = !operate;
       if (operate) setTester(view.tester, l);
       const rec = R.recordButton(l);
-      view.bar2.hidden = !operate;
-      P.patch(view.after, JSON.stringify([operate, rec, !!l.finishing]), () => (operate ? [
-        P.btn("Next tester", "soft", "next", (b) => nextTester(lap(l.laptop), b), { disabled: !!l.finishing }),
-        el("span", { class: "sp" }),
-        P.btn(rec.words, rec.stop ? "stop" : "primary", "rec", (b) => record(lap(l.laptop), b), { disabled: rec.disabled }),
-      ] : null));
+      P.patch(view.after, JSON.stringify([operate, !!l.finishing]), () => (operate ? P.btn("Next tester", "soft", "next", (b) => nextTester(lap(l.laptop), b), { disabled: !!l.finishing }) : null));
+      P.patch(view.recbox, JSON.stringify([operate, rec]), () => (operate ? P.btn(rec.words, rec.stop ? "stop" : "primary", "rec", (b) => record(lap(l.laptop), b), { disabled: rec.disabled }) : null));
+      const section = sections.draw(l);
+      view.bar2.hidden = !operate && !section;
 
-      // Control just taken: the keys go there without another click.
-      if (view.wantFocus === l.laptop && controlling && on) { view.wantFocus = ""; view.pic.focus(); }
+      // Control just taken: the keys go there without another click (unless a name is being typed).
+      if (view.wantFocus === l.laptop && controlling && on) { view.wantFocus = ""; if (!sections.node.contains(document.activeElement)) view.pic.focus(); }
     }
 
     // ---- the side panel
@@ -778,6 +782,12 @@
 
     // ---- leaving, hiding, resizing
     const away = () => { letGo(); stopTalk(); };
+    // Command (or Ctrl) and Return adds a section, unless the keys are the laptop's.
+    window.addEventListener("keydown", (e) => {
+      if (mode !== "crew" || e.key !== "Enter" || !(e.metaKey || e.ctrlKey) || e.repeat || lobby() || e.target === view.pic || document.querySelector("dialog[open]")) return;
+      e.preventDefault();
+      sections.add();
+    });
     window.addEventListener("blur", away);
     window.addEventListener("pagehide", away);
     document.addEventListener("visibilitychange", () => { if (document.hidden) { away(); poller.replan(); } else poller.now(); });

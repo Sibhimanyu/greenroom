@@ -1,6 +1,6 @@
 # Live sessions: the requests and answers
 
-Spec: `docs/specs/lab-crew.md` (CR11 to CR17, CR21, CR25 to CR27, CR30, CR34, CR35). The same conventions as [API-labs.md](API-labs.md): all sample
+Spec: `docs/specs/lab-crew.md` (CR11 to CR17, CR21, CR25 to CR27, CR30, CR34, CR35, CR38). The same conventions as [API-labs.md](API-labs.md): all sample
 data is made up, times are milliseconds since 1970, ids (`session`, `place`, `laptop`, `conn`, `signal`) are 32 hex characters, a key marked `?` may
 be absent. The pages live under `/api/labs/live`, the laptops under `/api/labs/agent/`.
 
@@ -29,7 +29,7 @@ server stores that person with the take; a page cannot choose them. Crew are inv
 | | host | operator | moderator |
 |---|---|---|---|
 | watch, chat, notes, hold to talk | yes | yes | yes |
-| control, record, stop, next tester, tester label | yes | yes | |
+| control, record, stop, next tester, tester label, add and change sections | yes | yes | |
 | invite, change role, remove, answer a join request, end | yes | | |
 | take over when the host is away | | yes | |
 
@@ -52,10 +52,12 @@ As API-labs.md, plus:
 | 409 | `finishing` | the laptop is being freed up, or its time has ran out: nothing new starts on it |
 | 409 | `stopping` | record: the last recording is still being saved |
 | 409 | `changed` | next tester: somebody else already did it |
+| 409 | `not_recording` | section: that laptop (or, with `all`, any) is not recording, or that recording is over |
+| 409 | `no_section` | section rename: it was removed |
 | 409 | `held` | control: somebody else has it (`by`) |
 | 409 | `asked` | control: somebody else is already asking |
 | 409 | `talking` | somebody else is talking on that laptop (`by`) |
-| 409 | `already`, `full` | crew: there already; too many people, requests or messages |
+| 409 | `already`, `full` | crew: there already; too many people, requests, messages, or sections in one recording |
 | 409 | `not_away` | take over: the host is connected (or somebody has just taken over) |
 | 409 | `declined` | ask to join: the host said no three times, or you were removed |
 | 429 | `slow_down` | 240 writes a minute a person (signals: 600) |
@@ -79,11 +81,12 @@ Only laptops I may use now (a booking of mine running now, or my role and nobody
 ### `POST /api/labs/live`: start
 
 ```json
-{"place": "0f…", "name": "Checkout test", "website": "https://shop.example.com", "tasks": ["Find a bread tin"], "laptops": ["1a…", "2b…"],
+{"place": "0f…", "name": "Checkout test", "website": "https://shop.example.com", "laptops": ["1a…", "2b…"],
  "crew": [{"email": "arun@example.com", "role": "operator"}], "tz": "Europe/London"}
 ```
-→ `{"session": "a1…", "mail"?: "sent"}`. `name` 1 to 80; `website` empty or `http(s)://`, at most 500, no user name or password in it; at most 20
-tasks of 200; 1 to 10 laptops; at most 12 crew; `tz` decides when "overnight" is (3 o'clock there; UTC when absent). All laptops or none.
+→ `{"session": "a1…", "mail"?: "sent"}`. `name` 1 to 80; `website` empty or `http(s)://`, at most 500, no user name or password in it; 1 to 10
+laptops; at most 12 crew; `tz` decides when "overnight" is (3 o'clock there; UTC when absent). All laptops or none. There are no tasks to give
+(LW9): a `tasks` from an old page is ignored, as is the one in an old session's log.
 
 ### `GET /api/labs/live/:session`
 
@@ -104,7 +107,7 @@ When ended: the starter, the last host and whoever owns a recording get `{"ended
 
 **Snapshot**
 ```json
-{"session": "a1…", "place": "0f…", "lab": "Northside Lab", "name": "Checkout test", "website": "https://shop.example.com", "tasks": ["…"],
+{"session": "a1…", "place": "0f…", "lab": "Northside Lab", "name": "Checkout test", "website": "https://shop.example.com",
  "started": 1798700000000,
  "you": {"email": "arun@example.com", "role": "operator", "starter": false, "mayTakeOver": false, "mayTakeBack": false},
  "host": {"email": "meera@example.com", "name": "Meera", "away": false},
@@ -112,6 +115,7 @@ When ended: the starter, the last host and whoever owns a recording get `{"ended
  "knocks"?: [{"email": "divya@example.com", "name": "Divya", "at": 1798700500000}],
  "laptops": [{"laptop": "1a…", "name": "Lab-01", "kind": "MacBook Air", "key": "MFkwEwYH…", "connected": true, "lostAt": 0, "tester": "Tester 3", "round": 3,
               "rec": {"state": "on", "take": 2, "since": 1798700100000, "problem": ""},
+              "sections"?: [{"id": 41, "n": 1, "name": "Find a bread tin", "from": 26.4}],
               "control": {"email": "meera@example.com", "name": "Meera", "until": 1798700900000},
               "ask": null, "talk": {"email": "arun@example.com", "name": "Arun"}, "finishing": ""}],
  "left": [{"laptop": "2b…", "name": "Lab-02", "reason": "freed", "by"?: "Priya", "at": 1798700800000}]}
@@ -119,6 +123,9 @@ When ended: the starter, the last host and whoever owns a recording get `{"ended
 `crew[].starter` is there for who started the session only; they cannot be changed or removed. `laptops[].key` is the laptop's enrolled public key (SPKI DER, base64): the page refuses an answer it did not sign.
 `knocks` is for the host only, and so is `left[].by`. `rec.state`: `off`, `starting` (the laptop has not said yet), `on`, `stopping`.
 `rec.problem` after a recording that did not start or stopped by itself: `disk`, `camera`, `mic`, `screen`, `permission`, `other`.
+`sections` is there while a recording is being made or saved: the current take's, in order. `n` is its number (not used again when one is
+removed), `name` is "Section `n`" when nobody gave one, `from` is seconds from the take's start as far as the server knows it (`rec.since`);
+each runs until the next.
 `finishing` and `left[].reason`: `freed` (an admin), `time` (booking or access ran out), `removed` (the laptop left the lab).
 
 **Message**: `{"n": 9, "kind": "note", "text": "Missed the basket icon.", "email": "ravi@example.com", "name": "Ravi", "laptop": "1a…", "laptopName": "Lab-01", "tester": "Tester 3", "take": 2, "t": 374, "at": 1798700474000}`
@@ -134,6 +141,7 @@ When ended: the starter, the last host and whoever owns a recording get `{"ended
 ### `GET /api/labs/live/:session/log`
 
 Crew while open; after the end only the starter, the last host and whoever owns a recording. `{"items": [Message], "talk": [{"email", "name", "laptop", "take", "t", "from", "to"}], "takes": [...]}`.
+Each take here also has `tasks`: its sections as a recording stores them (LW8), earlier takes' too.
 
 ### Writes
 
@@ -153,6 +161,7 @@ All `POST` unless said, with `x-greenroom: 1`; each answers `{"ok": true}` unles
 | `/record` | host, operator | `{"laptops": ["1a…", "2b…"], "on": true, "camera"?: false}`: all together or none. Already so: still 200, and a different `camera` changes nothing. `camera: false`: record without the camera |
 | `/control` | host, operator | `{"laptop", "do": "take"\|"ask"\|"yes"\|"no"\|"release"\|"use"}` |
 | `/talk` | crew | `{"laptop", "on": true}`; repeat every 4 seconds while held (it lapses after 10), `false` on release |
+| `/section` | host, operator | `{"do": "add", "laptop" \| "all": true, "name"?, "ago"?}` → `{"ok": true, "sections": [{"laptop", "take", "id", "n"}]}`; `{"do": "rename", "sections": [{"laptop", "take", "id"}], "name"}`; `{"do": "remove", "sections": […]}` |
 | `/say` | crew | `{"laptop", "kind": "chat"\|"note", "text"}` (1 to 1000) |
 | `/end` | host | `{}` (twice is fine) |
 | `/signal` | crew | `{"laptop", "conn", "kind": "offer"\|"answer"\|"address", "data"}` (data at most 8000) |
@@ -161,6 +170,24 @@ All `POST` unless said, with `x-greenroom: 1`; each answers `{"ok": true}` unles
 **Control (CR12, CR26).** `take`: the host always; an operator only when nobody has it. `ask`: while somebody else has it; they answer `yes` or `no`
 (the request lapses after 2 minutes). It is free again 2 minutes after the last `take` or `use`: the controller's page sends `use` about every 30
 seconds while they are really using it. **Talk.** One at a time per laptop; talking on one laptop ends your talk on another.
+
+## Sections (CR38, LW9)
+
+A section belongs to one laptop's one take. It is added only while that laptop says it is recording (`rec.state` `on`); `all` takes every laptop
+that is, leaving out one being freed up. **Its time is the server's time when the request came**, less `ago`: how many milliseconds earlier the
+press was, which a page sends when it had to try again. More than 10 000 counts as 10 000, and never before the take began. A name is at most 200
+characters; control characters and runs of spaces become one space; empty means "Section `n`".
+
+**Two presses are one.** A section of that take within 2 seconds of the new one is answered instead (a double press, or two people at once), so
+both pages name the same section and the last name kept wins. A take holds 100 sections, and numbers stop at 999.
+
+Rename and remove take the sections by laptop, take and id (several after "add to all"), and work until the take is saved (`stopping` too, so a
+name still being typed at Stop is kept). Ones whose recording is over are left out; with none left the answer is `not_recording`. Removing one
+that is gone is fine.
+
+In the log: `secAdd` `{"on": [{"laptop", "take", "at"}], "name"?}` (the section's `id` is this event's number), `secName` `{"on": [{"laptop",
+"take", "id"}], "name"}`, `secDel` `{"on": […]}`. `sectionTasks(sections, start, end)` in `appsail/live-fold.js` turns a take's folded sections into
+LW8's `tasks` (`[{name, n, from, to}]`, seconds, in order, not overlapping, none empty), for the upload. The laptop is never sent any of it.
 
 ## The laptop agent
 
@@ -180,7 +207,7 @@ asked for. `got`: signal ids handled. Body at most 8192 bytes. **The answer can 
 
 ```json
 {"state": "linked", "time": …, "every": 1000,
- "session": {"id": "a1…", "order": "<signed>", "record": true, "take": 2, "tester": "Tester 3", "tasks": ["Find a bread tin"],
+ "session": {"id": "a1…", "order": "<signed>", "record": true, "take": 2, "tester": "Tester 3",
              "crew": [{"person": "17000000001", "role": "host"}], "control": "17000000001", "talk": "",
              "signals": [{"id": "5c…", "person": "17000000002", "conn": "7d…", "kind": "offer", "data": "…"}]}}
 ```

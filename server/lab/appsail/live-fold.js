@@ -13,8 +13,11 @@ const NIGHT_HOUR = 3;
 
 const MAX_LAPTOPS = 10;
 const MAX_CREW = 12;               // besides the starter
-const MAX_TASKS = 20;
-const TASK_MAX = 200;
+const MAX_SECTIONS = 100;          // in one recording of one laptop (CR38, LW9; the same numbers as lab-rules.js reads)
+const SECTION_NAME_MAX = 200;
+const SECTIONS_EVER = 999;         // numbers are not used again, and lab-rules.js keeps 1 to 999
+const DOUBLE_MS = 2000;            // two presses this close are one section
+const MAX_AGO = 10000;             // how far back a page may date a press that was slow to arrive
 const SITE_MAX = 500;
 const LABEL_MAX = 40;
 const TEXT_MAX = 1000;
@@ -29,9 +32,22 @@ const REC_OFF = () => ({ state: 'off', take: 0, at: 0, since: 0, problem: '' });
 const recording = (l) => l.rec.state !== 'off';
 
 const empty = () => ({
-  n: 0, at: 0, changedAt: 0, started: 0, ended: 0, reason: '', place: '', lab: '', name: '', site: '', tasks: [], starter: null, host: '', hostAt: 0, nightAt: 0,
+  n: 0, at: 0, changedAt: 0, started: 0, ended: 0, reason: '', place: '', lab: '', name: '', site: '', starter: null, host: '', hostAt: 0, nightAt: 0,
   crew: new Map(), knocks: new Map(), laptops: new Map(), left: [], takes: [], takeN: 0, testers: 0, messages: [], talks: [],
 });
+
+// ---- sections (LW9). A section belongs to one laptop's one recording; `at` is when it was pressed, by the server's clock.
+const takeOf = (s, laptop, take) => s.takes.find((t) => t.take === take && t.laptop === laptop) || null;
+const sectionName = (m) => m.name || 'Section ' + m.n;
+const inOrder = (a, b) => a.at - b.at || a.id - b.id;
+// One recording's sections as LW8 stores them: [{name, n, from, to}], seconds from the recording's start, in order, not overlapping. Each runs
+// until the next, the last until `end`; what is before the first belongs to none, and one with no time at all is left out.
+function sectionTasks(sections, start, end) {
+  if (!(start > 0) || !(end > start)) return [];
+  const sec = (at) => Math.round(Math.min(Math.max(0, at - start), end - start)) / 1000;
+  const list = [...(sections || [])].sort(inOrder);
+  return list.map((m, i) => ({ name: sectionName(m), n: m.n, from: sec(m.at), to: sec(i + 1 < list.length ? list[i + 1].at : end) })).filter((t) => t.to > t.from);
+}
 
 // ---- the things that lapse with time, asked of the state as it is at `now`
 const controlOf = (l, now) => (l.control && now - l.control.at < CONTROL_IDLE ? l.control : null);
@@ -82,7 +98,7 @@ function end(s, e, reason) {
 
 const APPLY = {
   start(s, e, a) {
-    Object.assign(s, { started: e.at, place: a.place, lab: a.lab, name: a.name, site: a.site, tasks: a.tasks, starter: a.host, host: a.host.email, nightAt: a.nightAt });
+    Object.assign(s, { started: e.at, place: a.place, lab: a.lab, name: a.name, site: a.site, starter: a.host, host: a.host.email, nightAt: a.nightAt });
     s.crew.set(a.host.email, { email: a.host.email, user: a.host.user, name: a.host.name, role: 'operator' });   // what they are when somebody else hosts
     for (const l of a.laptops) s.laptops.set(l.laptop, { ...l, tester: tester(++s.testers), round: 1, rec: REC_OFF(), control: null, ask: null, talk: null, finishing: '', by: '' });
   },
@@ -145,8 +161,29 @@ const APPLY = {
         const take = ++s.takeN;
         l.rec = { state: 'starting', take, at: e.at, since: 0, problem: '', ...(a.camera === false ? { camera: false } : {}) };
         // Whose recording it is: the host when it started, whoever hosts later (the owner, 2026-12-31).
-        s.takes.push({ take, laptop: id, laptopName: l.name, tester: l.tester, round: l.round, owner: a.owner, started: 0, ended: 0 });
+        s.takes.push({ take, laptop: id, laptopName: l.name, tester: l.tester, round: l.round, owner: a.owner, started: 0, ended: 0, sections: [], made: 0 });
       } else if (recording(l)) { l.rec.state = 'stopping'; l.rec.at = e.at; }
+    }
+  },
+  secAdd(s, e, a) {                                 // somebody pressed Add section, for one recording or several
+    for (const x of a.on) {
+      const take = takeOf(s, x.laptop, x.take);
+      if (!take) continue;
+      take.sections.push({ id: e.n, n: ++take.made, name: a.name || '', at: x.at });
+      take.sections.sort(inOrder);
+    }
+  },
+  secName(s, e, a) {
+    for (const x of a.on) {
+      const take = takeOf(s, x.laptop, x.take);
+      const m = take && take.sections.find((y) => y.id === x.id);
+      if (m) m.name = a.name;
+    }
+  },
+  secDel(s, e, a) {
+    for (const x of a.on) {
+      const take = takeOf(s, x.laptop, x.take);
+      if (take) take.sections = take.sections.filter((y) => y.id !== x.id);
     }
   },
   recOn(s, e, a) {                                  // the laptop says it is recording
@@ -257,7 +294,7 @@ function website(v) {
 }
 
 module.exports = {
-  CONTROL_IDLE, ASK_LIFE, TALK_LEASE, AWAY_MS, IDLE_END, SILENT_MS, MAX_LAPTOPS, MAX_CREW, MAX_TASKS, TASK_MAX, SITE_MAX, LABEL_MAX, TEXT_MAX,
+  CONTROL_IDLE, ASK_LIFE, TALK_LEASE, AWAY_MS, IDLE_END, SILENT_MS, MAX_LAPTOPS, MAX_CREW, MAX_SECTIONS, SECTION_NAME_MAX, SECTIONS_EVER, DOUBLE_MS, MAX_AGO, SITE_MAX, LABEL_MAX, TEXT_MAX,
   MAX_KNOCKS, KNOCKS_EACH, MAX_MESSAGES, PROBLEMS, ROLES,
-  empty, apply, controlOf, askOf, talkOf, roleOf, mayOperate, recording, nightAfter, website,
+  empty, apply, controlOf, askOf, talkOf, roleOf, mayOperate, recording, takeOf, sectionName, sectionTasks, nightAfter, website,
 };

@@ -131,10 +131,13 @@
   P.currentIndex = (rows, ms) => { let at = -1; for (let i = 0; i < rows.length; i++) if (rows[i].ms <= ms + P.LEAD) at = i; return at; };
   P.jumpTo = (ms) => Math.max(0, ms - P.LEAD);
 
-  // ---- tasks (LW8, LW9): the watched device's own, seconds from the take's zero; `n` is its number in the list
+  // ---- sections (LW8, LW9; `tasks` in the data): the watched device's own, seconds from the take's zero; `n` is the section's number
   P.tasks = (v, totalMs) => list(v).filter((t) => isObject(t) && text(t.name) && num(t.from) !== null && num(t.to) !== null && t.to > t.from && t.from * 1000 < totalMs)
     .map((t, i) => ({ no: Number.isInteger(t.n) && t.n >= 1 ? t.n : i + 1, name: text(t.name, 120), ms: Math.max(0, t.from * 1000), end: Math.min(totalMs, t.to * 1000) }));
   P.taskAt = (tasks, ms) => tasks.find((t) => ms >= t.ms && ms < t.end) || null;
+  // One that was never named is "Section 2", said once.
+  P.sectionWords = (t, between) => "Section " + t.no + (t.name === "Section " + t.no ? "" : between + t.name);
+  P.sectionShort = (t) => (t.name === "Section " + t.no ? t.name : t.no + ". " + t.name);
   P.fraction = (ms, totalMs) => (totalMs > 0 ? clamp(ms / totalMs, 0, 1) : 0);
 
   // ---- one clock. A follower starts `offset` seconds after the take's zero; `t` is the take's time. What it should do now.

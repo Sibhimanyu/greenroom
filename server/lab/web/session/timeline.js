@@ -1,4 +1,4 @@
-// The timeline under the picture: Tasks (only when the take has them), Marks and Voices, one playhead, pointer and keyboard.
+// The timeline under the picture: Sections (only when the take has them), Marks and Voices, one playhead, pointer and keyboard.
 "use strict";
 (function () {
   const S = window.GreenroomSignin, P = window.LabPlayerRules, el = S.el;
@@ -16,13 +16,13 @@
     let taskNodes = [];
     if (o.tasks.length) {
       taskNodes = o.tasks.map((t) => {
-        const b = el("button", { type: "button", class: "rp-task", "aria-label": "Task " + t.no + ", " + t.name + ", from " + P.clock(t.ms) },
-          el("span", { class: "full", "aria-hidden": "true" }, t.no + ". " + t.name), el("span", { class: "short", "aria-hidden": "true" }, "Task " + t.no));
+        const b = el("button", { type: "button", class: "rp-task", "aria-label": P.sectionWords(t, ", ") + ", from " + P.clock(t.ms) },
+          el("span", { class: "full", "aria-hidden": "true" }, P.sectionShort(t)), el("span", { class: "short", "aria-hidden": "true" }, "Section " + t.no));
         b.style.left = pct(P.fraction(t.ms, total));
         b.style.width = "calc(" + pct(P.fraction(t.end - t.ms, total)) + " - 4px)";
         return press(b, t.ms);
       });
-      node.append(lane("Tasks", "tasks", ...taskNodes));
+      node.append(lane("Sections", "tasks", ...taskNodes));
     }
     if (o.notes.length) {
       node.append(lane("Marks", "marks", el("span", { class: "rp-line", "aria-hidden": "true" }), ...o.notes.map((n) => {

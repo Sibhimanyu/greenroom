@@ -45,8 +45,8 @@ const broke = (res, what, e) => {
 };
 
 function makeLabApp({ storeFor, libFor: libForIn = null, auth: authIn = null, clock = Date.now, env = process.env, fetch = undefined, root = undefined } = {}) {
-  // Said at start, so that a forgotten setting is seen in the logs. It limits only the labs features (lab-who.js), never recordings.
-  if (!labDomains(env.LAB_EMAIL_DOMAINS).length) console.warn('LAB_EMAIL_DOMAINS has no domain: nobody may use the labs features');
+  // Said at start, so that a forgotten setting is seen in the logs. Without it nobody may use Lab here (lab-who.js).
+  if (!labDomains(env.LAB_EMAIL_DOMAINS).length) console.warn('LAB_EMAIL_DOMAINS has no domain: nobody may use Lab');
   let lastReq = null;
   const liveCache = env.LIVE_CACHE_SEGMENT
     ? makeLiveCache({ segment: env.LIVE_CACHE_SEGMENT, clock, sdkFor: () => (lastReq ? require('zcatalyst-sdk-node').initialize(lastReq, { scope: 'admin' }) : null) })

@@ -8,7 +8,7 @@ limits and four tables. Greenroom's app has nothing of Lab in it. Spec: `docs/sp
 | | |
 |---|---|
 | `appsail/app.js`, `lab-app.js` | the server: what is mounted |
-| `appsail/lab.js`, `lab-lib.js`, `lab-rules.js`, `lab-who.js` | routes, Lab's view of the tables, what may be read, who may use the labs features |
+| `appsail/lab.js`, `lab-lib.js`, `lab-rules.js`, `lab-who.js` | routes, Lab's view of the tables, what may be read, who may use Lab |
 | `appsail/static-rules.js` | which file an address means |
 | `web/` | Lab's pages: `/`, `/session/?id=`, `/deleted/`, sign-in |
 | `build.sh` | copies Greenroom's modules (whatever Lab's files require) and the shared web files into `appsail/`; the copies are not in git |
@@ -29,7 +29,7 @@ Put them in `server/lab/dev.env` (gitignored), one `NAME=value` per line.
 | `LAB_ORIGIN` | Lab's address, used in invitation mails. Unset: the request's own host |
 | `PURGE_SECRET` | secret for the scheduled purge. Unset: that route is off |
 | `MAIL_FROM` | the fixed sender, as Greenroom's, when the person's own Zoho Mail is not allowed |
-| `LAB_EMAIL_DOMAINS` | comma separated, e.g. `example.com`: whose members may use the labs features (not built yet). Exact domain, no subdomains. Empty: nobody. Does not limit recordings |
+| `LAB_EMAIL_DOMAINS` | comma separated, e.g. `example.com`: whose members may use Lab: uploading, watching and being shared recordings, and the labs features. Exact domain, no subdomains. Empty: nobody. **Required** |
 | `LIVE_CACHE_SEGMENT` | only if this app runs more than one instance (a sign-in link state cache) |
 
 Do not set `PUBLIC_ORIGIN` here (it would override `LAB_ORIGIN`), nor `ROOMS_FRONT` or `WEB_DARK`.

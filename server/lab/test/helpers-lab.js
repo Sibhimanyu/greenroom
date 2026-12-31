@@ -14,7 +14,7 @@ const MEERA = { user_id: 2, email_id: 'meera@x.org', first_name: 'Meera', last_n
 const VIC = { user_id: 3, email_id: 'vic@x.org', first_name: 'Vic' };
 const OUT = { user_id: 4, email_id: 'out@x.org', first_name: 'Out' };
 const PAGE = { 'x-greenroom': '1' };
-const ENV = { ZOHO_CLIENT_SECRET: 'test-secret' };   // the signed addresses need a key
+const ENV = { ZOHO_CLIENT_SECRET: 'test-secret', LAB_EMAIL_DOMAINS: 'x.org' };   // the signed addresses need a key
 const T0 = 1_700_000_000_000;
 
 const D = 'This Mac';

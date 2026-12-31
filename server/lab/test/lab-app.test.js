@@ -15,7 +15,7 @@ const { fakeDrive, contents } = require('./helpers-lab');
 
 const IDS = { 'ada@x.org': '1', 'vic@x.org': '3' };
 const APP = path.join(__dirname, '..', 'appsail');
-const ENV = { PURGE_SECRET: 'sweep', ZOHO_CLIENT_SECRET: 'test-secret', GREENROOM_ORIGIN: 'https://greenroom.example', LAB_ORIGIN: 'https://lab.example' };
+const ENV = { PURGE_SECRET: 'sweep', ZOHO_CLIENT_SECRET: 'test-secret', GREENROOM_ORIGIN: 'https://greenroom.example', LAB_ORIGIN: 'https://lab.example', LAB_EMAIL_DOMAINS: 'x.org' };
 const TOKEN = 'a'.repeat(64);
 
 // The app over the real store (the copy build.sh made) and a fake Data Store, so the tables it names are the ones Catalyst would be asked for.
@@ -152,7 +152,7 @@ test('401 only for a token that is missing, revoked or not good; a sign-in check
   const ada = await link('ada@x.org', '1'), vic = await link('vic@x.org', '3');
 
   const store = makeStore(tables());
-  const made = makeLabApp({ storeFor: () => store, env: { ...ENV, LAB_EMAIL_DOMAINS: 'example.com' }, clock: () => clock.now });
+  const made = makeLabApp({ storeFor: () => store, env: ENV, clock: () => clock.now });
   const server = http.createServer(made.handler);
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const call = async (method, url, token, body) => {

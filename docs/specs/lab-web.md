@@ -74,3 +74,21 @@ A device's `sound` (the same `{path, offset}` shape) is listed only when that so
 ## LW7. The Lab pages (the full player is built after its design is approved)
 On Lab's address: `/` lists recordings (mine and shared with me), `/deleted/` my Recently deleted, `/session/?id=` is a plain page: the screen plays, with the title, Share
 (Greenroom's own dialog), rename and Delete. Invitation emails, Copy link and the Mac's "Open on the web" lead there. Sign-in is on Lab's address too.
+
+## LW8. The recording page (screens 11 to 11g approved 2026-12-31)
+Drawings: `.context/lab-admin-look/s11*.html` and `png/11*.png`. It replaces the plain `/session/` page.
+
+- **View-only people see heatmaps** (the owner's decision, 2026-12-31; the drawing 11d hid them). They get the tabs Notes, Transcript and Heatmap, with clicks, pointer and gaze.
+  Activity stays with the owner and Can edit people: no key, no clicked thing's name, no page address, no page problem reaches a view-only person, in any answer. LW6 stands for the raw files.
+- **`GET /api/lab/sessions/<id>/heat?take=<no>&device=<index>`**, for everyone who may view. The server reads the raw files and answers only:
+  `{v: 1, places: [{id, name, spans: [[fromMs, toMs]], stillMs, clicks}], clicks: [[ms, x, y]], pointer: [[ms, x, y, weight]], inputOff}`.
+  `x` and `y` are 0..1 of the screen picture, 3 decimals. `ms` is from the take's zero. `name` is the page's title as the app already cleans it, or "Page 2" without one; never an address.
+  `places` is empty when no website was recorded: the map is then for the whole take. A click with no position is left out. At most 20 000 pointer points (thinned evenly).
+  Gaze keeps coming from its own file, which everyone may already read. The answer is `private, no-store`.
+- **Tasks:** a take in `lab-web.json` may have `tasks: [{"name": "...", "from": 12.4, "to": 80.1}]` (seconds from the take's zero, in order, not overlapping). `view` passes them on.
+  Without them the Tasks row is not drawn. Who writes them is LW9.
+- Everything else on the page comes from `view` and `file` as they are. What a recording does not have is not shown: no empty row, no dead tab.
+- Only what is really known is said. Without an upload percentage the "Still uploading" page says "Still uploading", with no number.
+
+## LW9. Tasks in recordings of real people
+Decided 2026-12-31: they are stored. This reverses R16 in `lab.md` for the recording's data. The Mac's control for them is drawn and approved before it is built.

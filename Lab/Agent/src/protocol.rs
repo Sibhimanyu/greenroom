@@ -599,6 +599,9 @@ pub struct Preset {
     pub quit_apps: bool,
     #[serde(default = "yes")]
     pub skip_unsaved: bool,
+    /// Empties the clipboard (a lab's `reset`).
+    #[serde(default)]
+    pub clear_clipboard: bool,
     /// Bundle ids that `quit_apps` leaves running.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub keep: Vec<String>,

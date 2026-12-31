@@ -559,17 +559,20 @@ struct PreparePreset: Codable, Equatable {
     var openURL: String? = nil
     var keepAwake = false
     var emptyDownloads = false
+    var clearClipboard = false
 
     enum CodingKeys: String, CodingKey {
         case quitApps = "quit_apps", skipUnsaved = "skip_unsaved", keep, dnd, volume, brightness, bluetooth
         case hideDesktopIcons = "hide_desktop_icons", openApp = "open_app", openURL = "open_url"
-        case keepAwake = "keep_awake", emptyDownloads = "empty_downloads"
+        case keepAwake = "keep_awake", emptyDownloads = "empty_downloads", clearClipboard = "clear_clipboard"
     }
 
     init(quitApps: Bool = false, skipUnsaved: Bool = true, keep: [String]? = nil, dnd: Bool = false, volume: Double? = nil, brightness: Double? = nil,
-         bluetooth: Bool? = nil,         hideDesktopIcons: Bool = false, openApp: String? = nil, openURL: String? = nil, keepAwake: Bool = false, emptyDownloads: Bool = false) {
+         bluetooth: Bool? = nil,         hideDesktopIcons: Bool = false, openApp: String? = nil, openURL: String? = nil, keepAwake: Bool = false, emptyDownloads: Bool = false,
+         clearClipboard: Bool = false) {
         self.quitApps = quitApps; self.skipUnsaved = skipUnsaved; self.keep = keep; self.dnd = dnd; self.volume = volume; self.brightness = brightness; self.bluetooth = bluetooth
         self.hideDesktopIcons = hideDesktopIcons; self.openApp = openApp; self.openURL = openURL; self.keepAwake = keepAwake; self.emptyDownloads = emptyDownloads
+        self.clearClipboard = clearClipboard
     }
 
     init(from decoder: Decoder) throws {
@@ -587,6 +590,7 @@ struct PreparePreset: Codable, Equatable {
         openURL = try c.decodeIfPresent(String.self, forKey: .openURL)
         keepAwake = try flag(.keepAwake)
         emptyDownloads = try flag(.emptyDownloads)
+        clearClipboard = try flag(.clearClipboard)
     }
 }
 

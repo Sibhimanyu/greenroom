@@ -20,6 +20,7 @@ private final class PlatformPrepareActions: PrepareActions {
     func isRunning(pid: Int32) -> Bool { machine.isRunning(pid: pid) }
     func pause(_ seconds: Double) { machine.pause(seconds) }
     func emptyDownloads() -> Result<Int, ControlFailure> { machine.emptyDownloads() }
+    func clearClipboard() -> ControlFailure? { machine.writeClipboard("") }
     func applyVolume(_ level: Double) -> ControlFailure? {
         guard platform.readLevels().volume != nil else { return ControlFailure("unsupported", "This output has no volume control.") }
         platform.setVolume(level, muted: false); onLevels(); return nil

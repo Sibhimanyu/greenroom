@@ -22,6 +22,7 @@ protocol PrepareActions: AnyObject {
     func isRunning(pid: Int32) -> Bool
     func pause(_ seconds: Double)
     func emptyDownloads() -> Result<Int, ControlFailure>
+    func clearClipboard() -> ControlFailure?
     func applyVolume(_ level: Double) -> ControlFailure?
     func applyBrightness(_ level: Double) -> ControlFailure?
     func applyBluetooth(_ on: Bool) -> ControlFailure?
@@ -77,7 +78,7 @@ final class PrepareRunner {
         self.actions = actions; self.requestID = requestID; self.phase = phase; self.cancelled = cancelled; self.report = report
     }
 
-    /// The wanted steps in their fixed order: quit apps, Downloads, volume, brightness, Bluetooth, Do Not Disturb, desktop icons,
+    /// The wanted steps in their fixed order: quit apps, clipboard, Downloads, volume, brightness, Bluetooth, Do Not Disturb, desktop icons,
     /// open the app, open the address, keep awake.
     func prepare(_ p: PreparePreset) -> Summary {
         var steps: [(String, () -> Void)] = []
@@ -87,6 +88,7 @@ final class PrepareRunner {
                 quit(actions.runningApps().filter { !keep.contains($0.bundleID ?? "") }, skipUnsaved: p.skipUnsaved)
             }))
         }
+        if p.clearClipboard { steps.append(("clear_clipboard", { [unowned self] in simple("clear_clipboard", actions.clearClipboard()) })) }
         if p.emptyDownloads {
             steps.append(("empty_downloads", { [unowned self] in
                 switch actions.emptyDownloads() {

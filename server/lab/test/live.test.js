@@ -35,6 +35,19 @@ test('starting: laptops I may use now, connected and able; all or none', async (
   } finally { await w.close(); }
 });
 
+test('a start too long for the log is refused, and leaves no session and no held laptop', async () => {
+  const s = await studio({ laptops: 4, hosts: ['sam'] });
+  const { w } = s;
+  try {
+    const long = { name: '"'.repeat(60), tasks: Array.from({ length: 20 }, () => '"'.repeat(200)), website: `https://shop.example.com/${'a'.repeat(440)}`, laptops: s.ids };
+    const no = await s.start('ada', long);
+    assert.deepEqual([no.status, no.body.error], [400, 'That is too long.'], 'refused by the log, not by an earlier check');
+    assert.equal(w.data('LabLive').length, 0);
+    assert.equal(w.data('LabLiveSlot').filter((r) => r.slot.startsWith('l:')).length, 0);
+    assert.equal((await s.start('ada')).status, 200, 'the laptop is free for the next try');
+  } finally { await w.close(); }
+});
+
 test('a started session: the view by role, the invitation mail, and one session a laptop', async () => {
   const s = await studio({ hosts: ['sam'] });
   const { w } = s;

@@ -325,15 +325,17 @@ function makeLive({ auth, store, log, permits, env = process.env, clock = Date.n
         if (await log.claim(v, place.place, l.laptop, id)) claimed.push(l.laptop); else busy.push(l.laptop);
       }
       if (busy.length) { await letGo(); return err(409, 'A laptop is in another session.', 'busy', { laptops: busy }); }
-      await v.lib.insert('LabLive', { live_id: id, place: place.place, state: 'open', host_email: who, started_ms: now, ended_ms: 0 });
+      const row = await v.lib.insert('LabLive', { live_id: id, place: place.place, state: 'open', host_email: who, started_ms: now, ended_ms: 0 });
       const host = { user: me.userId, email: who, name: L.clean(me.name, L.NAME_MAX) };
-      await log.append(v, id, me.userId, (s) => (s.n ? null : {
+      const first = await log.append(v, id, me.userId, (s) => (s.n ? null : {
         event: 'start',
         about: {
           place: place.place, lab: place.name, name, site, tasks: tasks.map((t) => L.clean(t, F.TASK_MAX)).filter(Boolean), host,
           laptops: chosen.map((l) => ({ laptop: l.laptop, name: l.name, kind: l.kind || '', key: l.public_key })), nightAt: F.nightAfter(now, body.tz),
         },
       }));
+      // Refused (too long for one line of the log): no session, and nothing is held.
+      if (first.answer) { await letGo(); await v.lib.remove('LabLive', row.id); return first.answer; }
     } catch (e) {
       try { await letGo(); } catch (_) { /* found stale by the next start */ }
       throw e;

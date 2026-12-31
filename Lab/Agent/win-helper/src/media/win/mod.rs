@@ -6,7 +6,7 @@ mod screen;
 mod video;
 mod wasapi;
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::Arc;
 
 use windows::core::HSTRING;
@@ -23,11 +23,16 @@ pub struct Windows;
 struct Running {
     stop: Arc<AtomicBool>,
     key: Arc<AtomicBool>,
+    /// The encoder's average rate asked for; 0 is its own.
+    rate: Arc<AtomicU32>,
 }
 
 impl Source for Running {
     fn request_keyframe(&self) {
         self.key.store(true, Ordering::SeqCst);
+    }
+    fn set_bitrate(&self, bps: u32) {
+        self.rate.store(bps, Ordering::SeqCst);
     }
 }
 impl Drop for Running {
@@ -36,17 +41,18 @@ impl Drop for Running {
     }
 }
 
-fn source(name: &str, run: impl FnOnce(Arc<AtomicBool>, Arc<AtomicBool>) + Send + 'static) -> Box<dyn Source> {
+fn source(name: &str, run: impl FnOnce(Arc<AtomicBool>, Arc<AtomicBool>, Arc<AtomicU32>) + Send + 'static) -> Box<dyn Source> {
     let (stop, key) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicBool::new(true)));
-    let (s, k) = (stop.clone(), key.clone());
+    let rate = Arc::new(AtomicU32::new(0));
+    let (s, k, r) = (stop.clone(), key.clone(), rate.clone());
     let spawned = std::thread::Builder::new().name(name.into()).spawn(move || {
         init_thread();
-        run(s, k)
+        run(s, k, r)
     });
     if let Err(e) = spawned {
         eprintln!("could not start a capture thread: {e}");
     }
-    Box::new(Running { stop, key })
+    Box::new(Running { stop, key, rate })
 }
 
 /// COM (multithreaded) and Media Foundation for the current thread. Both may be asked more than once.
@@ -63,15 +69,15 @@ fn init_thread() {
 impl Backend for Windows {
     fn video(&mut self, options: VideoOptions, sink: VideoSink) -> Box<dyn Source> {
         match sink.base.device {
-            Device::Camera => source("camera", move |stop, key| camera::run(options, sink, stop, key)),
-            _ => source("screen", move |stop, key| screen::run(options, sink, stop, key)),
+            Device::Camera => source("camera", move |stop, key, rate| camera::run(options, sink, stop, key, rate)),
+            _ => source("screen", move |stop, key, rate| screen::run(options, sink, stop, key, rate)),
         }
     }
 
     fn audio(&mut self, sink: AudioSink) -> Box<dyn Source> {
         match sink.base.device {
-            Device::Sound => source("sound", move |stop, _| wasapi::run_loopback(sink, stop)),
-            _ => source("mic", move |stop, _| wasapi::run_mic(sink, stop)),
+            Device::Sound => source("sound", move |stop, _, _| wasapi::run_loopback(sink, stop)),
+            _ => source("mic", move |stop, _, _| wasapi::run_mic(sink, stop)),
         }
     }
 

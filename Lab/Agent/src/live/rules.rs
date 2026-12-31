@@ -1,0 +1,447 @@
+//! One connection's messages (`PROTOCOL-live.md` sections 3 and 4): who may do what, how late input
+//! may be, and what is held down and must be let go. Pure; `now_ms` is any monotonic clock.
+
+use crate::protocol::{ButtonAction, Message, MouseButton, Point, Tool};
+use serde_json::Value;
+use std::collections::{BTreeSet, VecDeque};
+
+/// Input more than this behind its own connection's best is dropped (releases never are).
+pub const LATE_MS: i64 = 500;
+/// How far back the best arrival is remembered.
+const OFFSET_WINDOW_MS: u64 = 30_000;
+/// With something held and no `control.hold` for this long, everything is let go.
+pub const HOLD_MS: u64 = 1_000;
+/// A message is at most this long.
+pub const MAX_MESSAGE: usize = 16 * 1024;
+const MAX_HELD: usize = 16;
+const MODIFIERS: [&str; 4] = ["shift", "control", "alt", "command"];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Channel {
+    /// Unordered, never resent: `control.move` only.
+    Pointer,
+    /// Ordered and reliable: everything else.
+    Keys,
+}
+
+/// What the laptop knows about the connection's person right now.
+#[derive(Debug, Clone, Copy)]
+pub struct Standing<'a> {
+    pub role: &'a str,
+    /// The server's `control` is this person.
+    pub controller: bool,
+    /// The server's `talk` is this person.
+    pub talker: bool,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Act {
+    /// Inject this (`control.click|move|scroll|key`).
+    Input(Message),
+    /// Draw this on the overlay (`mark.*`).
+    Mark(Message),
+    Denied { of: String, reason: &'static str },
+    /// A renewed permit, to be checked.
+    Permit(String),
+    Streams { screen: bool, camera: bool, sound: bool },
+    /// `screen` or `camera`.
+    Keyframe(bool),
+    Calibrate,
+    /// `screen`, `camera` or `mic`.
+    Ask(&'static str),
+    /// Ask the server now rather than at the next second: it may have just given this person control
+    /// or talk.
+    PollNow,
+}
+
+/// The least `arrival - at` over the last 30 seconds: the connection's clock offset at its best.
+#[derive(Default)]
+struct Lateness {
+    least: VecDeque<(u64, i64)>,
+}
+
+impl Lateness {
+    fn of(&mut self, now_ms: u64, at: i64) -> i64 {
+        let diff = now_ms as i64 - at;
+        while self.least.back().is_some_and(|&(_, d)| d >= diff) {
+            self.least.pop_back();
+        }
+        self.least.push_back((now_ms, diff));
+        while self.least.front().is_some_and(|&(t, _)| now_ms.saturating_sub(t) > OFFSET_WINDOW_MS) {
+            self.least.pop_front();
+        }
+        diff - self.least.front().map_or(diff, |&(_, d)| d)
+    }
+}
+
+#[derive(Default)]
+pub struct Link {
+    lateness: Lateness,
+    newest_move: u64,
+    keys: BTreeSet<String>,
+    buttons: BTreeSet<u8>,
+    at: (f64, f64),
+    held_since_hold_ms: u64,
+    /// The page holds "talk"; sound is played only while the server also says it is theirs.
+    pub talk_wanted: bool,
+    last_denied_ms: Option<u64>,
+    last_keyframe_ms: [Option<u64>; 2],
+}
+
+fn button(n: u8) -> MouseButton {
+    match n {
+        0 => MouseButton::Left,
+        1 => MouseButton::Right,
+        _ => MouseButton::Middle,
+    }
+}
+
+fn button_number(v: &Value) -> Option<u8> {
+    Some(match v.as_str()? {
+        "left" => 0,
+        "right" => 1,
+        "middle" => 2,
+        _ => return None,
+    })
+}
+
+fn point(m: &Value) -> Option<(f64, f64)> {
+    let p = Point { x: m["x"].as_f64()?, y: m["y"].as_f64()? };
+    p.is_normalised().then_some((p.x, p.y))
+}
+
+fn modifiers(m: &Value) -> Vec<String> {
+    m["modifiers"].as_array().map_or_else(Vec::new, |a| a.iter().filter_map(Value::as_str).filter(|s| MODIFIERS.contains(s)).map(str::to_string).collect())
+}
+
+fn key_name(v: &Value) -> Option<&str> {
+    v.as_str().filter(|k| !k.is_empty() && k.len() <= 32)
+}
+
+impl Link {
+    pub fn holds_anything(&self) -> bool {
+        !self.keys.is_empty() || !self.buttons.is_empty()
+    }
+
+    /// Lets go of every key and button this connection holds.
+    pub fn release_all(&mut self) -> Vec<Act> {
+        let (x, y) = self.at;
+        let mut out: Vec<Act> = std::mem::take(&mut self.keys)
+            .into_iter()
+            .map(|key| Act::Input(Message::ControlKey { key, down: false, modifiers: Vec::new() }))
+            .collect();
+        out.extend(std::mem::take(&mut self.buttons).into_iter().map(|b| Act::Input(click(x, y, button(b), ButtonAction::Up, Vec::new()))));
+        out
+    }
+
+    /// Call often (at least every 250 ms).
+    pub fn tick(&mut self, now_ms: u64) -> Vec<Act> {
+        if self.holds_anything() && now_ms.saturating_sub(self.held_since_hold_ms) >= HOLD_MS {
+            self.release_all()
+        } else {
+            Vec::new()
+        }
+    }
+
+    fn denied(&mut self, now_ms: u64, of: &str, reason: &'static str) -> Vec<Act> {
+        if self.last_denied_ms.is_some_and(|t| now_ms.saturating_sub(t) < 1_000) {
+            return Vec::new();
+        }
+        self.last_denied_ms = Some(now_ms);
+        vec![Act::Denied { of: of.to_string(), reason }]
+    }
+
+    /// One message from the page. Anything unreadable or unknown is ignored.
+    pub fn message(&mut self, channel: Channel, now_ms: u64, standing: Standing, bytes: &[u8]) -> Vec<Act> {
+        if bytes.len() > MAX_MESSAGE {
+            return Vec::new();
+        }
+        let Ok(m) = serde_json::from_slice::<Value>(bytes) else { return Vec::new() };
+        let Some(kind) = m["type"].as_str() else { return Vec::new() };
+        if channel == Channel::Pointer && kind != "control.move" {
+            return Vec::new();
+        }
+        let late = m["at"].as_i64().map_or(0, |at| self.lateness.of(now_ms, at)) > LATE_MS;
+        let crew = matches!(standing.role, "host" | "operator");
+        if kind.starts_with("control.") {
+            return self.control(kind, &m, now_ms, standing, late);
+        }
+        match kind {
+            "mark.begin" | "mark.points" | "mark.end" | "mark.clear" | "calibrate" | "permission.ask" if !crew => self.denied(now_ms, kind, "role"),
+            "mark.begin" | "mark.points" | "mark.end" | "mark.clear" => match serde_json::from_value::<Message>(m.clone()) {
+                Ok(mark) if mark.validate().is_ok() && !matches!(mark, Message::MarkBegin { tool: Tool::Pointer, .. }) => vec![Act::Mark(mark)],
+                _ => Vec::new(),
+            },
+            "calibrate" => vec![Act::Calibrate],
+            "permission.ask" => match m["permission"].as_str() {
+                Some("screen") => vec![Act::Ask("screen")],
+                Some("camera") => vec![Act::Ask("camera")],
+                Some("mic") => vec![Act::Ask("mic")],
+                _ => Vec::new(),
+            },
+            "talk.on" => {
+                self.talk_wanted = true;
+                if standing.talker { Vec::new() } else { vec![Act::PollNow] }
+            }
+            "talk.off" => {
+                self.talk_wanted = false;
+                Vec::new()
+            }
+            "permit" => m["permit"].as_str().map_or_else(Vec::new, |p| vec![Act::Permit(p.to_string())]),
+            "streams" => vec![Act::Streams {
+                screen: m["screen"].as_bool().unwrap_or(true),
+                camera: m["camera"].as_bool().unwrap_or(true),
+                sound: m["sound"].as_bool().unwrap_or(true),
+            }],
+            "keyframe" => {
+                let screen = match m["stream"].as_str() {
+                    Some("screen") => true,
+                    Some("camera") => false,
+                    _ => return Vec::new(),
+                };
+                let last = &mut self.last_keyframe_ms[usize::from(screen)];
+                if last.is_some_and(|t| now_ms.saturating_sub(t) < 1_000) {
+                    return Vec::new();
+                }
+                *last = Some(now_ms);
+                vec![Act::Keyframe(screen)]
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    fn control(&mut self, kind: &str, m: &Value, now_ms: u64, standing: Standing, late: bool) -> Vec<Act> {
+        // A release is obeyed whoever has control now and however late: it only undoes what this connection did.
+        match kind {
+            "control.release_all" => return self.release_all(),
+            "control.click" if m["action"] == "up" => {
+                let Some(b) = button_number(&m["button"]) else { return Vec::new() };
+                if !self.buttons.remove(&b) {
+                    return Vec::new();
+                }
+                self.at = point(m).unwrap_or(self.at);
+                return vec![Act::Input(click(self.at.0, self.at.1, button(b), ButtonAction::Up, modifiers(m)))];
+            }
+            "control.key" if m["down"] == false => {
+                let Some(key) = key_name(&m["key"]) else { return Vec::new() };
+                if !self.keys.remove(key) {
+                    return Vec::new();
+                }
+                return vec![Act::Input(Message::ControlKey { key: key.to_string(), down: false, modifiers: modifiers(m) })];
+            }
+            "control.hold" => {
+                self.held_since_hold_ms = now_ms;
+                let listed = |name: &str| m[name].as_array().cloned().unwrap_or_default();
+                let keys: BTreeSet<String> = listed("keys").iter().filter_map(|k| k.as_str().map(str::to_string)).collect();
+                let buttons: BTreeSet<u8> = listed("buttons").iter().filter_map(button_number).collect();
+                // The page no longer lists it: its release is on the way or was missed.
+                let mut gone = Link { at: self.at, ..Link::default() };
+                gone.keys = self.keys.difference(&keys).cloned().collect();
+                gone.buttons = self.buttons.difference(&buttons).copied().collect();
+                self.keys.retain(|k| keys.contains(k));
+                self.buttons.retain(|b| buttons.contains(b));
+                return gone.release_all();
+            }
+            _ => {}
+        }
+        if !matches!(standing.role, "host" | "operator") {
+            return self.denied(now_ms, kind, "role");
+        }
+        if !standing.controller {
+            let mut out = self.denied(now_ms, kind, "control");
+            out.push(Act::PollNow);
+            return out;
+        }
+        if late {
+            return self.denied(now_ms, kind, "late");
+        }
+        let nothing_held = !self.holds_anything();
+        match kind {
+            "control.move" => {
+                let (Some(p), n) = (point(m), m["n"].as_u64().unwrap_or(0)) else { return Vec::new() };
+                if n < self.newest_move {
+                    return Vec::new();
+                }
+                self.newest_move = n;
+                self.at = p;
+                vec![Act::Input(Message::ControlMove { x: p.0, y: p.1 })]
+            }
+            "control.click" if m["action"] == "down" => {
+                let (Some(p), Some(b)) = (point(m), button_number(&m["button"])) else { return Vec::new() };
+                if nothing_held {
+                    self.held_since_hold_ms = now_ms;
+                }
+                self.buttons.insert(b);
+                self.at = p;
+                vec![Act::Input(click(p.0, p.1, button(b), ButtonAction::Down, modifiers(m)))]
+            }
+            "control.key" if m["down"] == true => {
+                let Some(key) = key_name(&m["key"]) else { return Vec::new() };
+                if !self.keys.contains(key) && self.keys.len() >= MAX_HELD {
+                    return Vec::new();
+                }
+                if nothing_held {
+                    self.held_since_hold_ms = now_ms;
+                }
+                self.keys.insert(key.to_string());
+                vec![Act::Input(Message::ControlKey { key: key.to_string(), down: true, modifiers: modifiers(m) })]
+            }
+            "control.scroll" => {
+                let (Some(p), Some(dx), Some(dy)) = (point(m), m["dx"].as_f64(), m["dy"].as_f64()) else { return Vec::new() };
+                vec![Act::Input(Message::ControlScroll { x: p.0, y: p.1, dx: dx.clamp(-20.0, 20.0), dy: dy.clamp(-20.0, 20.0) })]
+            }
+            _ => Vec::new(),
+        }
+    }
+}
+
+fn click(x: f64, y: f64, button: MouseButton, action: ButtonAction, modifiers: Vec<String>) -> Message {
+    Message::ControlClick { x, y, button, action, modifiers }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    const HOST: Standing = Standing { role: "host", controller: true, talker: false };
+
+    fn send(link: &mut Link, now: u64, standing: Standing, m: Value) -> Vec<Act> {
+        let channel = if m["type"] == "control.move" { Channel::Pointer } else { Channel::Keys };
+        link.message(channel, now, standing, m.to_string().as_bytes())
+    }
+
+    fn key(k: &str, down: bool) -> Value {
+        json!({"type": "control.key", "key": k, "down": down})
+    }
+
+    fn released(acts: &[Act]) -> usize {
+        acts.iter()
+            .filter(|a| matches!(a, Act::Input(Message::ControlKey { down: false, .. }) | Act::Input(Message::ControlClick { action: ButtonAction::Up, .. })))
+            .count()
+    }
+
+    #[test]
+    fn only_the_controller_with_a_working_role_gives_input() {
+        let mut l = Link::default();
+        let moderator = Standing { role: "moderator", controller: true, talker: false };
+        assert_eq!(send(&mut l, 0, moderator, key("a", true)), [Act::Denied { of: "control.key".into(), reason: "role" }]);
+        let other = Standing { controller: false, ..HOST };
+        assert_eq!(send(&mut l, 2_000, other, key("a", true)), [Act::Denied { of: "control.key".into(), reason: "control" }, Act::PollNow]);
+        assert_eq!(send(&mut l, 2_100, other, key("a", true)), [Act::PollNow], "one denial a second");
+        assert!(!l.holds_anything());
+        assert!(matches!(send(&mut l, 4_000, HOST, key("a", true))[..], [Act::Input(Message::ControlKey { down: true, .. })]));
+    }
+
+    #[test]
+    fn late_input_is_dropped_but_a_release_never_is() {
+        let mut l = Link::default();
+        let at = |mut m: Value, at: u64| {
+            m["at"] = json!(at);
+            m
+        };
+        assert_eq!(send(&mut l, 10_000, HOST, at(key("a", true), 1_000)).len(), 1, "sets the offset");
+        assert_eq!(send(&mut l, 10_600, HOST, at(key("b", true), 1_100)).len(), 1, "500 ms behind is allowed");
+        assert_eq!(send(&mut l, 10_800, HOST, at(key("c", true), 1_200)), [Act::Denied { of: "control.key".into(), reason: "late" }]);
+        let move_late = json!({"type": "control.move", "x": 0.1, "y": 0.1, "at": 1_300, "n": 1});
+        assert!(send(&mut l, 12_000, HOST, move_late).iter().all(|a| !matches!(a, Act::Input(_))));
+        assert_eq!(released(&send(&mut l, 99_000, HOST, at(key("a", false), 1_400))), 1);
+    }
+
+    #[test]
+    fn the_offset_forgets_after_thirty_seconds() {
+        let mut l = Link::default();
+        let m = |at: u64| json!({"type": "control.move", "x": 0.5, "y": 0.5, "at": at, "n": at});
+        assert_eq!(send(&mut l, 1_000, HOST, m(1_000)).len(), 1);
+        // The page's clock drifted 2 s behind: late at first, and then the new normal.
+        assert!(send(&mut l, 5_000, HOST, m(3_000)).iter().all(|a| !matches!(a, Act::Input(_))));
+        assert_eq!(send(&mut l, 40_000, HOST, m(38_000)).len(), 1);
+    }
+
+    #[test]
+    fn an_older_move_is_dropped() {
+        let mut l = Link::default();
+        let m = |n: u64| json!({"type": "control.move", "x": 0.5, "y": 0.5, "n": n});
+        assert_eq!(send(&mut l, 0, HOST, m(5)).len(), 1);
+        assert!(send(&mut l, 0, HOST, m(4)).is_empty());
+    }
+
+    #[test]
+    fn held_keys_and_buttons_go_when_the_holds_stop() {
+        let mut l = Link::default();
+        send(&mut l, 1_000, HOST, key("a", true));
+        send(&mut l, 1_100, HOST, json!({"type": "control.click", "x": 0.2, "y": 0.3, "button": "left", "action": "down"}));
+        assert!(l.tick(1_900).is_empty());
+        send(&mut l, 1_900, HOST, json!({"type": "control.hold", "keys": ["a"], "buttons": ["left"]}));
+        assert!(l.tick(2_800).is_empty());
+        assert_eq!(released(&l.tick(2_900)), 2);
+        assert!(!l.holds_anything() && l.tick(9_000).is_empty());
+    }
+
+    #[test]
+    fn a_hold_that_leaves_something_out_releases_it() {
+        let mut l = Link::default();
+        send(&mut l, 0, HOST, key("a", true));
+        send(&mut l, 0, HOST, key("b", true));
+        let acts = send(&mut l, 100, HOST, json!({"type": "control.hold", "keys": ["b"], "buttons": []}));
+        assert_eq!(acts, [Act::Input(Message::ControlKey { key: "a".into(), down: false, modifiers: vec![] })]);
+    }
+
+    #[test]
+    fn release_all_is_obeyed_even_after_control_is_gone() {
+        let mut l = Link::default();
+        send(&mut l, 0, HOST, key("a", true));
+        assert_eq!(released(&send(&mut l, 10, Standing { controller: false, ..HOST }, json!({"type": "control.release_all"}))), 1);
+        assert!(send(&mut l, 20, HOST, key("z", false)).is_empty(), "an up for what was never down does nothing");
+    }
+
+    #[test]
+    fn the_pointer_channel_carries_only_moves() {
+        let mut l = Link::default();
+        let m = key("a", true).to_string();
+        assert!(l.message(Channel::Pointer, 0, HOST, m.as_bytes()).is_empty());
+        assert!(l.message(Channel::Keys, 0, HOST, b"{nope").is_empty());
+        assert!(l.message(Channel::Keys, 0, HOST, br#"{"type":"surprise"}"#).is_empty());
+        assert!(l.message(Channel::Keys, 0, HOST, &vec![b' '; MAX_MESSAGE + 1]).is_empty());
+    }
+
+    #[test]
+    fn points_outside_the_picture_and_wild_scrolls_are_not_passed_on() {
+        let mut l = Link::default();
+        assert!(send(&mut l, 0, HOST, json!({"type": "control.click", "x": 2.0, "y": 0.1, "button": "left", "action": "down"})).is_empty());
+        let acts = send(&mut l, 0, HOST, json!({"type": "control.scroll", "x": 0.5, "y": 0.5, "dx": 0, "dy": -900}));
+        assert_eq!(acts, [Act::Input(Message::ControlScroll { x: 0.5, y: 0.5, dx: 0.0, dy: -20.0 })]);
+    }
+
+    #[test]
+    fn marks_calibration_and_asking_are_for_host_and_operator() {
+        let mut l = Link::default();
+        let moderator = Standing { role: "moderator", controller: false, talker: false };
+        for (i, m) in [json!({"type": "mark.clear"}), json!({"type": "calibrate"}), json!({"type": "permission.ask", "permission": "camera"})].into_iter().enumerate() {
+            assert!(matches!(send(&mut l, 2_000 * i as u64, moderator, m.clone())[..], [Act::Denied { reason: "role", .. }]));
+            assert_eq!(send(&mut l, 2_000 * i as u64, Standing { role: "operator", ..HOST }, m).len(), 1);
+        }
+        let begin = json!({"type": "mark.begin", "id": "a", "tool": "pen", "color": "#B42318", "points": [{"x": 0.1, "y": 0.2}]});
+        assert!(matches!(send(&mut l, 9_000, HOST, begin)[..], [Act::Mark(Message::MarkBegin { .. })]));
+    }
+
+    #[test]
+    fn talk_is_wanted_until_let_go_and_asks_the_server_when_not_yet_theirs() {
+        let mut l = Link::default();
+        let moderator = Standing { role: "moderator", controller: false, talker: false };
+        assert_eq!(send(&mut l, 0, moderator, json!({"type": "talk.on"})), [Act::PollNow]);
+        assert!(l.talk_wanted);
+        send(&mut l, 1, moderator, json!({"type": "talk.off"}));
+        assert!(!l.talk_wanted);
+    }
+
+    #[test]
+    fn one_key_frame_a_second_for_each_picture() {
+        let mut l = Link::default();
+        let m = json!({"type": "keyframe", "stream": "screen"});
+        assert_eq!(send(&mut l, 5_000, HOST, m.clone()), [Act::Keyframe(true)]);
+        assert!(send(&mut l, 5_900, HOST, m.clone()).is_empty());
+        assert_eq!(send(&mut l, 5_900, HOST, json!({"type": "keyframe", "stream": "camera"})), [Act::Keyframe(false)]);
+        assert_eq!(send(&mut l, 6_000, HOST, m).len(), 1);
+    }
+}

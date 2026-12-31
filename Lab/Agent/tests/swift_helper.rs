@@ -200,10 +200,10 @@ async fn swift_helper_selftest_against_the_real_agent() {
     c.send(&Message::MarkEnd { id: "m1".into() }).await.unwrap();
 
     // Take control: denied-or-started answers come back; input only acts inside start..end.
-    c.send(&Message::ControlClick { x: 0.1, y: 0.1, button: MouseButton::Left, action: ButtonAction::Click }).await.unwrap(); // before start: ignored
+    c.send(&Message::ControlClick { x: 0.1, y: 0.1, button: MouseButton::Left, action: ButtonAction::Click, modifiers: vec![] }).await.unwrap(); // before start: ignored
     c.send(&Message::ControlStart { control_id: "c1".into() }).await.unwrap();
     c.recv_until(|m| matches!(m, Message::ControlStarted { control_id } if control_id == "c1").then_some(())).await.unwrap();
-    c.send(&Message::ControlClick { x: 0.5, y: 0.25, button: MouseButton::Left, action: ButtonAction::Click }).await.unwrap();
+    c.send(&Message::ControlClick { x: 0.5, y: 0.25, button: MouseButton::Left, action: ButtonAction::Click, modifiers: vec![] }).await.unwrap();
     c.send(&Message::ControlKey { key: "Return".into(), down: true, modifiers: vec!["shift".into()] }).await.unwrap();
     c.send(&Message::ControlEnd { control_id: Some("c1".into()) }).await.unwrap();
 

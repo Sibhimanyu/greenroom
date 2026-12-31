@@ -101,6 +101,9 @@ pub enum ToHelper {
     CaptureStop {},
     #[serde(rename = "keyframe")]
     Keyframe { stream: String },
+    /// The average rate this video stream's encoder should make, for a web session (0: its own).
+    #[serde(rename = "bitrate")]
+    Bitrate { stream: String, bps: u32 },
     #[serde(rename = "forward")]
     Forward { message: Value },
     #[serde(rename = "pairing.show")]
@@ -198,6 +201,9 @@ pub enum FromHelper {
     },
     #[serde(rename = "stream.text")]
     StreamText { stream: String, text: MediaText },
+    /// macOS only so far: this helper does not listen for speech yet.
+    #[serde(rename = "voice")]
+    Voice { speaking: bool },
     #[serde(rename = "relay")]
     Relay { message: Value },
     #[serde(rename = "helper.permissions")]

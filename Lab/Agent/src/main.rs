@@ -349,7 +349,7 @@ async fn real_main() -> Result<()> {
                     .block_on(agent::admin_request(&admin, "status", None))
                     .ok()
                     .and_then(|r| r.data)
-                    .is_some_and(|d| !d["session"].is_null() || ["updating", "care", "recording"].iter().any(|k| d[*k].as_bool().unwrap_or(false)));
+                    .is_some_and(|d| !d["session"].is_null() || d["live"]["on"] == true || ["updating", "care", "recording"].iter().any(|k| d[*k].as_bool().unwrap_or(false)));
                 if busy { Err("A session, a recording or another update is running on this device. Try again when it ends.".into()) } else { Ok(()) }
             };
             tokio::task::spawn_blocking(move || {
@@ -528,6 +528,7 @@ async fn real_main() -> Result<()> {
                     lab: Some(std::sync::Arc::new(LabClient::system())),
                     record_tool: media_tool(),
                     record_faults: Default::default(),
+                    live_bind: (std::net::Ipv4Addr::UNSPECIFIED, labagent::live::PORT).into(),
                 }
             } else if *loopback {
                 let mut c = AgentConfig::loopback(t.state);
@@ -772,6 +773,8 @@ fn print_status(s: &serde_json::Value) {
     row("Host", if s["host_connected"].as_bool().unwrap_or(false) { "connected" } else { "none connected" });
     row("Session", s["session"].as_str().unwrap_or("none"));
     row("Lab", s["lab"].as_str().unwrap_or("none"));
+    row("Web session", if s["live"]["on"].as_bool().unwrap_or(false) { "on" } else { "none" });
+    row("Server key", s["live"]["key"].as_str().unwrap_or("none pinned"));
     look.gap();
     // install.sh reads "Permissions:", "NOT allowed (required)" and "Paired hosts: none": keep those words.
     match serde_json::from_value::<Permissions>(s["permissions"].clone()) {

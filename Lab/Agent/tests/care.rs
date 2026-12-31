@@ -358,7 +358,7 @@ async fn here_says_what_it_can_of_the_laptop() {
     let install = Install::new();
     let agent = laptop.start(install.env("0.1.0", "0.1.0")).await;
     until("here", || !laptop.lab.bodies(lab::HERE_PATH).is_empty()).await;
-    assert_eq!(laptop.lab.bodies(lab::HERE_PATH)[0], json!({ "laptop": "lp_1", "version": "0.1.0", "care": 1, "health": { "session": false } }), "no helper");
+    assert_eq!(laptop.lab.bodies(lab::HERE_PATH)[0], json!({ "laptop": "lp_1", "version": "0.1.0", "care": 1, "live": 1, "health": { "session": false } }), "no helper");
 
     let mut helper = laptop.helper().await;
     let want = json!({ "session": false, "permissions": { "screen": true, "camera": false, "mic": true, "accessibility": false, "input": true }, "battery": 80, "charging": false, "disk_free": 1234 });

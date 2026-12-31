@@ -108,7 +108,7 @@ enum HelperInputRules {
 /// A CGEvent to post, as a value.
 enum InjectAction: Equatable {
     case move(CGPoint)
-    case button(HostMouseButton, down: Bool, at: CGPoint, clickCount: Int)
+    case button(HostMouseButton, down: Bool, at: CGPoint, clickCount: Int, flags: CGEventFlags = [])
     /// Wheel deltas in lines, already in CGEvent's sense (positive wheel1 scrolls up).
     case scroll(at: CGPoint, wheelY: Int32, wheelX: Int32)
     case key(code: CGKeyCode, down: Bool, flags: CGEventFlags)
@@ -122,12 +122,15 @@ enum InjectRules {
         switch message {
         case let .controlMove(x, y):
             return [.move(HelperInputRules.globalPoint(x: x, y: y, display: display))]
-        case let .controlClick(x, y, button, action):
+        case let .controlClick(x, y, button, action, modifiers):
             let p = HelperInputRules.globalPoint(x: x, y: y, display: display)
+            let held = HelperKeys.flags(from: modifiers)
+            let press = InjectAction.button(button, down: true, at: p, clickCount: 1, flags: held)
+            let release = InjectAction.button(button, down: false, at: p, clickCount: 1, flags: held)
             switch action {
-            case .down: return [.move(p), .button(button, down: true, at: p, clickCount: 1)]
-            case .up: return [.button(button, down: false, at: p, clickCount: 1)]
-            case .click: return [.move(p), .button(button, down: true, at: p, clickCount: 1), .button(button, down: false, at: p, clickCount: 1)]
+            case .down: return [.move(p), press]
+            case .up: return [release]
+            case .click: return [.move(p), press, release]
             }
         case let .controlScroll(x, y, dx, dy):
             // The wire: positive dy scrolls down, positive dx right. CGEvent's wheels are the other way round.

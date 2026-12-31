@@ -91,6 +91,8 @@ final class HelperController {
         let stream: HelperStream
         let source: PictureSource
         var encoder: H264Encoder?
+        /// What the service asked for; kept when a new size needs a new encoder.
+        var bitrate: Int?
         var lastPixels: CVPixelBuffer?
         var lastFrameAt = 0.0
         init(stream: HelperStream, source: PictureSource) { self.stream = stream; self.source = source }
@@ -108,6 +110,7 @@ final class HelperController {
         var micBlocker = OpusBlocker()
         var opus: OpusEncoder?
         var micAnnounced = false
+        var voice = VoiceGate()
         var sound: SystemAudioSource?
         var soundBlocker: OpusBlocker = { var b = OpusBlocker(); b.channels = HelperSoundRules.channels; return b }()
         var soundOpus: OpusEncoder?
@@ -193,6 +196,10 @@ final class HelperController {
             sendInfo()
         case .hostGone:
             releaseKeepAwake()
+        case let .bitrate(name, bps):
+            guard let stream = HelperStream(jsonName: name), let pipe = session?.pictures[stream] else { return }
+            pipe.bitrate = bps > 0 ? bps : nil
+            pipe.encoder?.setBitrate(pipe.bitrate)
         case .keyframe(let name):
             guard let stream = HelperStream(jsonName: name) else { return }
             session?.pictures[stream]?.encoder?.requestKeyframe()
@@ -390,6 +397,7 @@ final class HelperController {
                 if !queued { enc?.requestKeyframe() }     // the host will see a gap, then a fresh key frame
             }
             enc?.onError = { [weak self] why in self?.log(why) }
+            enc?.setBitrate(pipe.bitrate)
             pipe.encoder = enc
             if enc == nil { q.async { self.report(pipe.stream.jsonName, .unavailable, "The video encoder could not start.") }; return }
         }
@@ -432,6 +440,7 @@ final class HelperController {
         q.async {
             guard self.session === s, self.micFromSpeaker == fromSpeaker, let opus = s.opus else { return }
             self.announceMic(s)
+            if let speaking = s.voice.push(samples, at: host) { self.sendText(.voice(speaking: speaking)) }
             for (block, start) in s.micBlocker.push(samples, hostSeconds: host) {
                 guard let packet = opus.encode(block) else { continue }
                 let wire = WifiCamWire.frameHeaderBytes(kind: .opus, timestampMicros: s.clock.agentMicros(hostSeconds: start)) + packet

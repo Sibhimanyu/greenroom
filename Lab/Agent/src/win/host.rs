@@ -127,6 +127,7 @@ fn serve() -> Result<()> {
         // The Windows helper does not convert yet: takes stay unfinished until it does.
         record_tool: None,
         record_faults: Default::default(),
+        live_bind: (Ipv4Addr::UNSPECIFIED, crate::live::PORT).into(),
     };
     let runtime = tokio::runtime::Runtime::new()?;
     let running = runtime.block_on(agent::start(cfg))?;

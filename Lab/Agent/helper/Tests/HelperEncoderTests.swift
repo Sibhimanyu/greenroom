@@ -19,6 +19,16 @@ final class HelperEncoderTests: XCTestCase {
         return buffer
     }
 
+    func testTheBitrateCanBeLoweredAndPutBack() throws {
+        let enc = try XCTUnwrap(H264Encoder(width: 640, height: 360, fps: 30))
+        enc.setBitrate(600_000)
+        XCTAssertEqual(enc.bitrate, 600_000)
+        enc.restart()
+        XCTAssertEqual(enc.bitrate, 600_000, "a new session is given it again")
+        enc.setBitrate(0)
+        XCTAssertNil(enc.bitrate)
+    }
+
     func testH264ProducesAConfigThenKeyThenDeltaFramesInWifiCamWireShape() throws {
         let enc = try XCTUnwrap(H264Encoder(width: 640, height: 360, fps: 30))
         let lock = NSLock()

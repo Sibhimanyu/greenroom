@@ -136,7 +136,7 @@ final class HelperInputInjector: InputInjecting {
             switch action {
             case .move(let p):
                 emit(CGEvent(mouseEventSource: source, mouseType: .mouseMoved, mouseCursorPosition: p, mouseButton: .left))
-            case let .button(button, down, at, clickCount):
+            case let .button(button, down, at, clickCount, flags):
                 let (type, cgButton): (CGEventType, CGMouseButton) = {
                     switch (button, down) {
                     case (.left, true): (.leftMouseDown, .left)
@@ -149,6 +149,7 @@ final class HelperInputInjector: InputInjecting {
                 }()
                 let e = CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: at, mouseButton: cgButton)
                 e?.setIntegerValueField(.mouseEventClickState, value: Int64(clickCount))
+                if !flags.isEmpty { e?.flags = flags }
                 emit(e)
             case let .scroll(at, wheelY, wheelX):
                 let e = CGEvent(scrollWheelEvent2Source: source, units: .line, wheelCount: 2, wheel1: wheelY, wheel2: wheelX, wheel3: 0)

@@ -16,6 +16,7 @@ pub mod framing;
 pub mod helper_ipc;
 pub mod identity;
 pub mod lab;
+pub mod live;
 pub mod media;
 pub mod netlock;
 #[cfg(target_os = "macos")]

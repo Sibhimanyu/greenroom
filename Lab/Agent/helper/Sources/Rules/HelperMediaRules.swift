@@ -86,3 +86,22 @@ struct OpusBlocker {
 
     mutating func reset() { pending.removeAll(); pendingStart = nil }
 }
+
+/// Whether the tester is talking, from how loud the microphone is: on at once, off after a short quiet.
+struct VoiceGate {
+    static let loud: Float = 0.02
+    static let quietSeconds = 0.8
+    private var speaking = false
+    private var lastLoud = 0.0
+
+    /// The new answer when it changed, else nil.
+    mutating func push(_ samples: [Float], at seconds: Double) -> Bool? {
+        guard !samples.isEmpty else { return nil }
+        let rms = (samples.reduce(0) { $0 + $1 * $1 } / Float(samples.count)).squareRoot()
+        if rms >= Self.loud { lastLoud = seconds }
+        let now = rms >= Self.loud || (speaking && seconds - lastLoud < Self.quietSeconds)
+        if now == speaking { return nil }
+        speaking = now
+        return now
+    }
+}

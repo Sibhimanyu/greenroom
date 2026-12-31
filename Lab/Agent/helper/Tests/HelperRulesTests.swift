@@ -170,6 +170,8 @@ final class HelperInputRulesTests: XCTestCase {
         XCTAssertEqual(a, [.move(p), .button(.left, down: true, at: p, clickCount: 1), .button(.left, down: false, at: p, clickCount: 1)])
         XCTAssertEqual(InjectRules.actions(for: .controlClick(x: 0.5, y: 0.25, button: .right, action: .up), display: display), [.button(.right, down: false, at: p, clickCount: 1)])
         XCTAssertEqual(InjectRules.actions(for: .controlClick(x: 0.5, y: 0.25, button: .middle, action: .down), display: display).count, 2)
+        XCTAssertEqual(InjectRules.actions(for: .controlClick(x: 0.5, y: 0.25, button: .left, action: .up, modifiers: ["command"]), display: display),
+                       [.button(.left, down: false, at: p, clickCount: 1, flags: .maskCommand)])
     }
 
     func testScrollDirectionIsFlippedForCGEvent() {
@@ -207,6 +209,16 @@ final class HelperInputRulesTests: XCTestCase {
 }
 
 final class HelperMediaRulesTests: XCTestCase {
+    func testVoiceGateIsOnAtOnceAndOffAfterAQuiet() {
+        var gate = VoiceGate()
+        let loud = [Float](repeating: 0.2, count: 480), quiet = [Float](repeating: 0, count: 480)
+        XCTAssertNil(gate.push(quiet, at: 0))
+        XCTAssertEqual(gate.push(loud, at: 0.1), true)
+        XCTAssertNil(gate.push(quiet, at: 0.5), "a gap between words")
+        XCTAssertEqual(gate.push(quiet, at: 1.0), false)
+        XCTAssertNil(gate.push([], at: 2))
+    }
+
     func testPictureSizeFit() {
         XCTAssertTrue(VideoSizeRules.fit(width: 3024, height: 1964, maxDimension: 1920) == (1920, 1246))
         XCTAssertTrue(VideoSizeRules.fit(width: 1280, height: 720, maxDimension: 1920) == (1280, 720), "never upscaled")

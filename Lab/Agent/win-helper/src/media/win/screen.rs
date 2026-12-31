@@ -248,12 +248,12 @@ fn open() -> windows::core::Result<(Gpu, Box<dyn Grabber>, &'static str)> {
     }
 }
 
-pub fn run(options: VideoOptions, sink: VideoSink, stop: Arc<AtomicBool>, key: Arc<AtomicBool>) {
+pub fn run(options: VideoOptions, sink: VideoSink, stop: Arc<AtomicBool>, key: Arc<AtomicBool>, rate: Arc<std::sync::atomic::AtomicU32>) {
     let (mut gpu, mut grabber, how) = match open() {
         Ok(v) => v,
         Err(e) => return sink.base.state(SourceState::Failed(format!("The screen capture did not start: {e}"))),
     };
-    let mut stage = Stage::new(sink, options.fps);
+    let mut stage = Stage::new(sink, options.fps, rate);
     let mut pacer = Pacer::new(options.fps);
     // A picture that came too soon for the frame rate waits here, so the last change is never lost.
     let mut waiting: Option<f64> = None;

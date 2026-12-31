@@ -10,7 +10,7 @@ limits and four tables. Greenroom's app has nothing of Lab in it. Spec: `docs/sp
 | `appsail/app.js`, `lab-app.js` | the server: what is mounted |
 | `appsail/lab.js`, `lab-lib.js`, `lab-rules.js`, `lab-who.js` | routes, Lab's view of the tables, what may be read, who may use Lab |
 | `appsail/static-rules.js` | which file an address means |
-| `web/` | Lab's pages: `/`, `/session/?id=`, `/deleted/`, sign-in |
+| `web/` | Lab's pages: `/` (labs, or Today), `/request/`, `/new/` (create a lab), `/admin/`, `/recordings/`, `/session/?id=`, `/deleted/`, sign-in. The labs pages are `docs/specs/lab-admin.md` LA6 over `/api/labs`; their words and sums are `web/lab-rules.js` (tested by `test/pages-rules.test.js`), the frame `frame.js`, shared parts `lab-ui.js`, `lab.css` |
 | `build.sh` | copies Greenroom's modules (whatever Lab's files require) and the shared web files into `appsail/`; the copies are not in git |
 | `test/` | `npm test` here (runs `build.sh` first) |
 

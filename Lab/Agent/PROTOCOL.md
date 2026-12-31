@@ -244,7 +244,7 @@ See section 10. The agent also accepts `clock.pong` (ignores it).
   Mac are the Mac's own business; muting in the control room only silences the control room, the take still records the stream.
 * Sending `session.start` again with the same id is answered again with `session.started` (idempotent); a different
   id while one runs is `session_active`.
-* Errors: `helper_unavailable` (no helper connected).
+* Errors: `helper_unavailable` (no helper connected); `busy` (the lab is restarting or resetting this device, section 14).
 * `session.stopped.reason`: `host_stopped`, `host_link_lost`, `helper_lost`, `replaced`. It is also sent unprompted
   when the agent ends the session itself (10 s of host link loss: only if the host is somehow still connected).
 * **Preview** (0.1.4+, capability `preview`): `"preview":true` asks for a glance at the screen, for a grid of machines.
@@ -396,7 +396,7 @@ Nothing updates by itself: the host asks, after the person presses **Update**.
 ```
 
 * Only a paired host reaches the control stream (section 2). `reason` is a sentence for the person.
-* Refused before anything is downloaded: `version` not `x.y.z`; `url` anything but that version's asset exactly; `sha256` not 64 hex; version not newer than the agent's own; a session is running; an update is already running; the agent is not the installed service (`run --loopback`). While an update runs, `session.start` gets `error{code:"updating"}`.
+* Refused before anything is downloaded: `version` not `x.y.z`; `url` anything but that version's asset exactly; `sha256` not 64 hex; version not newer than the agent's own; a session is running; an update is already running; the agent is not the installed service (`run --loopback`). While an update runs, `session.start` gets `error{code:"updating"}`. An update the lab asked for (section 14) runs this same path; so an update is also refused while the lab is restarting or resetting the device.
 * The agent downloads with `curl` (https only) into `<state dir>/update/` (root only), checks the SHA-256, unpacks, checks that the packaged `grlab --version` says `grlab <version>`, copies the installed binary and helper app to `.previous` there, writes `pending.json`, places the new files with the installer's own steps, starts the rollback watchdog, then `launchctl kickstart -k` for the helper and itself. The link drops; the host reconnects and reads the new `agent_version` in `hello`.
 * **Rollback.** The watchdog is a one-shot LaunchDaemon (`com.sibhimanyu.greenroom.lab.update`) that runs the *previous* binary (`grlab update-watch`), and runs again at boot if the Mac went down mid-update. The new agent confirms itself after its first `hello` to a host, or after 10 s up, which removes `pending.json`, the previous files and the watchdog. If `pending.json` is still there after 30 s, the watchdog puts the previous files back, restarts both jobs, and the old agent reports `agent.update.failed` right after its next `hello`. A helper app that is broken on its own is not detected.
 * After a reconnect during an update the agent repeats the current `agent.update.progress` after `hello`.
@@ -513,14 +513,14 @@ signal and free space are ignored). Each message is the whole picture. Every fie
 ```json
 -> {"type":"command","request_id":"p1","name":"test.prepare","preset":{"quit_apps":true,"skip_unsaved":true,"keep":["com.apple.Terminal"],
      "dnd":true,"volume":0.5,"brightness":0.8,"bluetooth":false,"hide_desktop_icons":true,"open_app":"com.apple.Safari","open_url":"https://example.com",
-     "keep_awake":true,"empty_downloads":false}}
+     "keep_awake":true,"empty_downloads":false,"clear_clipboard":false}}
 <- {"type":"test.progress","request_id":"p1","phase":"prepare","step":"quit_apps","status":"skipped","index":1,"total":8,"reason":"Skipped Notes: unsaved changes","app":"Notes"}
 <- {"type":"command.result","request_id":"p1","name":"test.prepare","ok":true}
 -> {"type":"command","request_id":"f1","name":"test.finish","after":{"quit_apps":["com.apple.Safari"],"dnd_off":true,"release_keep_awake":true,"show_desktop_icons":true}}
 ```
 
 * Every preset field is optional; absent or `false` means the step is not run (`skip_unsaved` defaults to `true`). Steps, in this order:
-  `quit_apps`, `empty_downloads`, `volume`, `brightness`, `bluetooth`, `dnd`, `hide_desktop_icons`, `open_app`, `open_url`, `keep_awake`.
+  `quit_apps`, `clear_clipboard` (empties the clipboard), `empty_downloads`, `volume`, `brightness`, `bluetooth`, `dnd`, `hide_desktop_icons`, `open_app`, `open_url`, `keep_awake`.
   `bluetooth` is `true` (turn on) or `false` (turn off); only absent leaves it as it is. After test does not put it back.
   `index` of `total` counts these steps; `quit_apps` sends one line per app (`app`), or one "No apps to quit".
 * `status`: `ok`, `skipped` (with `reason`: unsaved changes, did not quit, or this Mac cannot do it) or `failed`. A step that fails does not
@@ -959,7 +959,7 @@ microseconds since the agent process started. The host maps them onto its take c
 `grlab pair | status | setup | unpair <host>` talk to the running agent over an owner-only Unix socket
 (`/var/run/greenroomlab/admin.sock`) with one JSON line each way: `{"cmd":"pair.open"}`, `{"cmd":"status"}`,
 `{"cmd":"unpair","host":"Control room A"}` `{"cmd":"setup.show"}` answered by `{"ok":true,"data":{...}}` or `{"ok":false,"error":"..."}`.
-`status` includes `permissions` when known, and `lab` (the lab's name, or null). `grlab join | leave` use `lab.*` (section 14). `grlab setup` run without root cannot reach the socket, so it asks the helper directly (`GreenroomLabHelper --show-setup`).
+`status` includes `permissions` when known, `lab` (the lab's name, or null) and `care` (true while a request of the lab's is being carried out; `grlab update` then waits). `grlab join | leave` use `lab.*` (section 14). `grlab setup` run without root cannot reach the socket, so it asks the helper directly (`GreenroomLabHelper --show-setup`).
 This is not a network interface; the host never uses it.
 
 **Windows:** the named pipe `\\.\pipe\greenroomlab-admin`, open to SYSTEM and elevated administrators only, so run
@@ -1038,7 +1038,7 @@ replaces.
 ## 14. Joining a lab (`grlab join`; spec docs/specs/lab-admin.md LA5)
 
 Not part of the host protocol: the agent talks to the lab's server over HTTPS. Direct pairing is unaffected, and
-`run --this-mac` never joins. Code: `src/lab.rs`.
+`run --this-mac` never joins, so it takes none of what a lab may ask. Code: `src/lab.rs`, `src/care.rs`, `src/agent_care.rs`.
 
 **Server.** A build constant, `lab::SERVER`, a placeholder (`https://greenroom-lab.invalid`) until the server exists:
 `join` then answers "Labs are not available yet" and nothing is sent. Debug builds have a hidden
@@ -1055,7 +1055,8 @@ an administrator's and ask it over the admin socket: `lab.join {server?}` → `{
 | `join` | `key` (SPKI DER, base64), `fingerprint`, `name`, `kind` ("MacBook Air"; `Mac`/`PC` when unknown), `os` ("macOS 15.2", "Windows 11"), `version` | `code` (six digits, or refused), `expires` (ms) |
 | `joined` | `fingerprint` | `state`: `waiting`, `expired`, `claimed` with `lab` |
 | `confirm` | `fingerprint`, `yes` | with yes: `laptop` (1 to 64 of `A-Za-z0-9_-`). A lost answer is asked for once more |
-| `here` | `laptop`, `version` | `state`: `linked`, or `removed` |
+| `here` | `laptop`, `version`, `care` (1), `health` | `state`: `linked`, or `removed`; with `linked`, maybe `do: {id, name}` |
+| `did` | `laptop`, `id`, `state`, `reason?`, `left_open?` | the status only |
 | `leave` | `laptop` | the status only |
 
 Error answers are read for their `code` only (`clock`, `expired`); the server's words are never shown.
@@ -1077,8 +1078,59 @@ updates; `uninstall` removes it, with or without `--purge`, after asking the run
 stripped of control and direction characters and cut to 60 before it is kept or printed.
 
 **Here.** While in a lab the service sends `here` about every 60 s (±15 %), and at once after joining. After a
-failure the gap doubles, to 10 minutes. Only a `200` with `{"state":"removed"}` changes anything: the lab is
-forgotten. Each request has a thread of its own, so nothing else waits on the server.
+failure the gap doubles, to 10 minutes. Only a `200` changes anything: `{"state":"removed"}` forgets the lab, and
+`do` with `linked` is a request (below). Each request has a thread of its own, so nothing else waits on the server.
 
-**Terminal.** `join` shows the code, asks `joined` every 3 s, then `Join <lab>? (y/n)`. Ctrl-C exits 130 and, at the
+**Terminal.** `join` shows the code, asks `joined` every 3 s, says that the lab's admins will be able to update,
+restart, lock and reset this Mac (or PC), then asks `Join <lab>? (y/n)`. Ctrl-C exits 130 and, at the
 question, answers no. No input is a no. Ten minutes unanswered ends it.
+
+### What a lab may ask of a laptop (LA7)
+
+```json
+-> here {"laptop":"lp_1","version":"0.1.0","care":1,
+         "health":{"session":false,"permissions":{"screen":true,"camera":false,"mic":true,"accessibility":false,"input":true},
+                   "battery":80,"charging":false,"disk_free":1234,"update_failed":"start"}}
+<- {"state":"linked","do":{"id":"c1","name":"reset"}}
+-> did  {"laptop":"lp_1","id":"c1","state":"started"}
+-> did  {"laptop":"lp_1","id":"c1","state":"done","left_open":["Notes"]}
+```
+
+`session` is always there. What is not known is left out: `permissions` without a helper (a PC reports `camera` and
+`mic` only), `battery`, `charging` and `disk_free` (bytes) until the helper has said them, `update_failed` unless an
+update failed (it goes once the running version is another one).
+
+**What is read of `do`.** `id` (1 to 64 of `A-Za-z0-9_-`) and `name`. Nothing else in the answer is read: no
+address, version, path or text from the server is ever used.
+
+| `name` | What happens | Needs |
+|---|---|---|
+| `update` | the newest release is found as `grlab update` finds it, then the path of 6.11 with all its checks and rollback | the installed service |
+| `restart_agent` | macOS: `launchctl kickstart` of the helper, then the service. Windows: a detached `grlab restart-service` stops and starts the service | the installed service |
+| `restart`, `sleep` | the service's power commands (6.14) | the installed service |
+| `lock` | the helper's `power.lock` | a helper |
+| `reset` | the helper's `test.prepare` with `quit_apps`, `skip_unsaved` and `clear_clipboard`: unsaved work stays open, no file is touched, the agent, the helper and the system's own parts are not quit | a helper |
+
+Any other name is answered `failed` / `unknown` and nothing is done.
+
+**`state`** is `started`, `done`, `failed` or `busy`. **`reason`**, with `failed`: `download`, `checksum`, `start`
+(did not start, went back), `newest` (nothing newer), `not_installed`, `no_helper`, `unknown`, `other`.
+`left_open` (only after `reset`) is at most 5 app names of 60 characters, cleaned like the lab's name; it is held in
+memory only, never written to disk or logged, so a `did` sent again after a restart goes without it.
+
+**Busy.** While a session runs (a preview is not one; it is ended), an update runs (also one by `grlab update`, or
+an unconfirmed one less than 5 minutes old) or another request is being carried out, the answer is `busy` and
+nothing is done. The check and the claim are made under the lock `session.start` takes, so no session can begin in
+between; from then until the request ends, `session.start` gets `error{code:"busy"}` (`updating` during an update)
+and a host's `agent.update` is refused. A busy `update` is not remembered, so the same `id` runs when it comes
+again; any other busy request is over.
+
+**Once only.** `care.json` in the state folder (written like `lab.json`) holds the request under way, the ids
+already finished (the last 64) and the `did`s not yet sent. It is written before anything is done; if it cannot be,
+nothing is done. An id seen before is not carried out again. `started` is sent first. A `did` that cannot be sent
+goes again before the next `here`, oldest first; a 400, 404, 409, 410 or 413 drops it. Leaving, or being removed,
+clears everything.
+
+**After a restart.** The request that was under way is `done`. `update` is `done` only when the running version is
+newer than the one it began from (asked once the new version has confirmed itself), else `failed` / `start`. A
+`restart` or `restart_agent` or update that has not ended the service after 120 s is `failed` / `other`.

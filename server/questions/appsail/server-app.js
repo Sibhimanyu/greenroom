@@ -47,6 +47,7 @@ const { makeWorkDrive } = require('./workdrive');
 const { makeDirectory } = require('./directory');
 const { makeConnections } = require('./connections');
 const { makePackages } = require('./packages');
+const { makeLab } = require('./lab');
 const { makeGrants } = require('./grants');
 const { makeYouTube } = require('./youtube');
 const { makePublisher } = require('./youtube-publish');
@@ -174,7 +175,7 @@ function makeApp({ storeFor, liveCache: liveCacheIn = null, files: filesIn = nul
     } catch (e) { console.error('unkept questions not swept', e && e.message ? e.message : String(e)); }
   }, 10 * 60 * 1000);
   // grants.js and workdrive.js refer to each other (a connect applies waiting grants; a grant needs the owner's token): lazy arrows tie the knot.
-  const workdrive = makeWorkDrive({ auth, libFor, onConnected: (a) => grants.onUserConnected(a), env, cache: liveCache });
+  const workdrive = makeWorkDrive({ auth, libFor, onConnected: async (a) => { await grants.onUserConnected(a); try { await lab.onUserConnected(a); } catch (e) { console.error('lab grants', e && e.message ? e.message : String(e)); } }, env, cache: liveCache });
   const directory = makeDirectory({ auth, libFor, workdrive: { tokenFor: (u, r) => workdrive.tokenFor(u, r) } });
   const grants = makeGrants({ libFor, tokenFor: (userId, req) => workdrive.tokenFor(userId, req) });
   const connections = makeConnections({ auth, libFor });
@@ -187,6 +188,8 @@ function makeApp({ storeFor, liveCache: liveCacheIn = null, files: filesIn = nul
   // "Anyone with the link" (any-link.js): its own routes, off unless ANYONE_LINK=1.
   const anyLink = makeAnyLink({ libFor, auth, packages, env, clock, ...(fetchIn ? { fetch: fetchIn } : {}) });
   const publisher = makePublisher({ libFor, packages, youtube });
+  // Greenroom Lab's recordings (lab.js, docs/specs/lab-web.md): its own tables, routes, signing key and stream counters.
+  const lab = makeLab({ auth, libFor, workdrive, env, clock, ...(fetchIn ? { fetch: fetchIn } : {}), deliver: (o) => sessions.deliver(o), notifyOwner: (o) => sessions.sendPlain(o) });
   const zohoMail = makeZohoMail({ tokenFor: (u, r) => workdrive.tokenFor(u, r) });
   const lifecycle = makeLifecycle({ clock, roomLive: (k) => cohost.liveOf(k), primeLive: (ks) => cohost.primeLive(ks) });   // one answer to "is it live?" for the library, the sessions and Upcoming (one-truth rule 1)
   const sessions = makeSessions({ clock, lifecycle, accessFor: (lib, req) => makeSessionAccess({ lib, onChange: req ? grants.changed(req) : null, saysRoom: (k) => cohost.saysRoom(k) }), mailFrom: () => env.MAIL_FROM || '', hostUpdateRequired: (store, key) => hostVersions.blockedKey(store, key), auth, libFor, inviterMail: ({ req, me, to, subject, html }) => zohoMail.sendAs({ userId: me.userId, email: me.email, req, to, subject, html }), joinInvited: async (o) => { await cohost.ensureKey(o.key, lastReq ? storeFor(lastReq) : null); return cohost.joinInvited(o); }, crewFor: (...c) => cohost.crewOf(...c), crewForShared: (...c) => cohost.crewOfShared(...c), codeOfKey: (k) => cohost.codeOfKey(k), saysRoom: (k) => cohost.saysRoom(k), onInvitesChanged: (k) => cohost.invitesChanged(k), onLetBack: (key, user) => cohost.unbar(key, user), joinPresenter: async (o) => {
@@ -238,10 +241,10 @@ function makeApp({ storeFor, liveCache: liveCacheIn = null, files: filesIn = nul
 
 
   // The preview bytes (packages.js stream): the signed address in the URL stands in for the cookie, so a <video> tag can play it. Range only; one chunk per answer.
-  async function previewStream(req, res, url, id) {
+  async function previewStream(req, res, url, id, from = packages) {
     if (req.method !== 'GET' && req.method !== 'HEAD') return json(res, 405, { error: 'method not allowed' });
     try {
-      const r = await packages.stream({ sessionId: id, ticket: url.searchParams.get('t'), range: req.headers.range, req });
+      const r = await from.stream({ sessionId: id, ticket: url.searchParams.get('t'), range: req.headers.range, req });
       res.writeHead(r.status, r.headers);
       if (!r.body || req.method === 'HEAD') { r.done(); return res.end(); }
       res.on('close', r.done);
@@ -254,10 +257,10 @@ function makeApp({ storeFor, liveCache: liveCacheIn = null, files: filesIn = nul
   }
 
   // A list thumbnail (packages.js thumb): small, cacheable, signed address instead of the cookie so an <img> can load it.
-  async function thumbStream(req, res, url, id) {
+  async function thumbStream(req, res, url, id, from = packages) {
     if (req.method !== 'GET' && req.method !== 'HEAD') return json(res, 405, { error: 'method not allowed' });
     try {
-      const r = await packages.thumb({ sessionId: id, ticket: url.searchParams.get('t'), req });
+      const r = await from.thumb({ sessionId: id, ticket: url.searchParams.get('t'), req });
       res.writeHead(r.status, r.headers);
       if (!r.body || req.method === 'HEAD') return res.end();
       r.body.on('error', () => res.destroy());
@@ -290,9 +293,31 @@ function makeApp({ storeFor, liveCache: liveCacheIn = null, files: filesIn = nul
       const r = await library.sweepNow(req, storeFor(req));
       const gone = await library.sweepGone(req, clock(), { force: true });   // the same job also ends open room rows whose room is gone (D1), so no new console step
       await cleanRooms(req);
-      return json(res, 200, { ok: true, ...r, gone });
+      let labPurged = 0;
+      try { labPurged = await lab.sweepNow(req); } catch (e) { console.error('lab purge error', e && e.message ? e.message : String(e)); }   // never in the way of Greenroom's
+      return json(res, 200, { ok: true, ...r, gone, ...(labPurged ? { lab: labPurged } : {}) });
     }
     catch (e) { console.error('scheduled purge error', e && e.message ? e.message : String(e)); return json(res, 500, { error: 'internal error' }); }
+  }
+
+  // Greenroom Lab (lab.js). Same-origin pages and the Lab Mac, so no CORS headers.
+  async function labApi(req, res, url) {
+    const media = /^\/api\/lab\/sessions\/([0-9m]{1,24})\/(preview\/stream|thumb)\/?$/.exec(url.pathname);
+    if (media) return (media[2] === 'thumb' ? thumbStream : previewStream)(req, res, url, media[1], lab.packages);
+    const body = req.method === 'POST' || req.method === 'PATCH' ? await readBody(req, 20000) : {};
+    if (body === null) return json(res, 400, { error: 'bad request' });
+    try {
+      const r = await lab.handle({ method: req.method, path: url.pathname, req, query: Object.fromEntries(url.searchParams), body });
+      if (!r) return json(res, 404, { error: 'not found' });
+      if (!r.stream) return json(res, r.status, r.body);
+      res.writeHead(r.status, r.headers);
+      res.on('close', r.done);
+      r.body.on('error', () => res.destroy());
+      r.body.pipe(res);
+    } catch (e) {
+      console.error('lab api error', e && e.message ? e.message : String(e));
+      if (!res.headersSent) json(res, 500, { error: 'internal error' }); else res.destroy();
+    }
   }
 
   // GET /api/account/changes: the account's change feed (changes.js). SSE for `Accept: text/event-stream`, else a JSON snapshot {epoch, topics}.
@@ -333,6 +358,8 @@ function makeApp({ storeFor, liveCache: liveCacheIn = null, files: filesIn = nul
     library.sweep(bg, storeFor(bg)).catch(() => {});   // trashed more than 30 days ago: purged (throttled to an hour, L17)
     library.sweepGone(bg).catch(() => {});   // open room rows with no room here after a restart end (LT24)
     grants.sweep(bg).catch(() => {});      // edit grants: retry what is waiting, re-check old ones (throttled to a minute, W166)
+    lab.sweep(bg).catch(() => {});         // Lab's own trash (hourly) and edit grants (ten minutes)
+    if (url.pathname.startsWith('/api/lab/')) return labApi(req, res, url);
     const pv = /^\/api\/library\/sessions\/([0-9m]{1,24})\/preview\/stream\/?$/.exec(url.pathname);
     if (pv) return previewStream(req, res, url, pv[1]);
     const th = /^\/api\/library\/sessions\/([0-9m]{1,24})\/thumb\/?$/.exec(url.pathname);
@@ -633,7 +660,7 @@ function makeApp({ storeFor, liveCache: liveCacheIn = null, files: filesIn = nul
   const tickTimer = setIv(() => { tick().catch(() => {}); }, 60000);
   if (tickTimer.unref) tickTimer.unref();
   const stop = () => { guard.stop(); roomsHere.release(); roomsHelpers.release(); changes.closeAll(); for (const t of timers) { clearInterval(t); clearTimeout(t); } timers.length = 0; };
-  return { handler, stop, tick, libFor, drain, guard, streamsOpen, modules: { liveCache, liveFiles, changes, cohost, stage, bus, cache, reactions, limits, auth, sessions, upcoming, library, packages, workdrive, directory, grants, connections, youtube, publisher, hostVersions, macVersion, fanout, guests } };
+  return { handler, stop, tick, libFor, drain, guard, streamsOpen, modules: { liveCache, liveFiles, changes, cohost, stage, bus, cache, reactions, limits, auth, sessions, upcoming, library, packages, workdrive, directory, grants, connections, youtube, publisher, hostVersions, macVersion, fanout, guests, lab } };
 }
 
 module.exports = { makeApp };

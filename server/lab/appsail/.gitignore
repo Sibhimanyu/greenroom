@@ -3,6 +3,7 @@
 !.gitignore
 !app.js
 !lab-app.js
+!lab-heat-rules.js
 !lab.js
 !lab-lib.js
 !lab-rules.js

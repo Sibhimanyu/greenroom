@@ -91,6 +91,14 @@ impl StateDir {
     pub fn admin_socket(&self) -> PathBuf {
         self.root.join("admin.sock")
     }
+    /// Recordings (`record/`). The service's are beside its state folder, so `uninstall --purge` leaves them.
+    pub fn recordings_dir(&self) -> PathBuf {
+        #[cfg(unix)]
+        if self.root == Path::new(SERVICE_STATE_DIR) {
+            return PathBuf::from(format!("{SERVICE_STATE_DIR} Recordings"));
+        }
+        self.root.join("recordings")
+    }
     pub fn log_file(&self) -> PathBuf {
         self.root.join("agent.log")
     }

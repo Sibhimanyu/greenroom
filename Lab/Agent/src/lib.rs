@@ -26,6 +26,7 @@ pub mod network;
 pub mod netsh;
 pub mod pairing;
 pub mod protocol;
+pub mod record;
 #[cfg_attr(windows, path = "win/service.rs")]
 pub mod service;
 pub mod tcc;

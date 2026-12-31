@@ -143,6 +143,7 @@ a.lb-plain { font-size: 14px; color: var(--faint); }
 .lb-mine .lb-box { background: var(--sand); }
 .lb-block { margin-top: 30px; }
 .lb-block > h3 { margin-bottom: 14px; }
+.lb-block + .lb-today { margin-top: 30px; }
 .lb-blockhead { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
 .lb-recs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 18px; }
 .lb-recs a { display: block; text-decoration: none; border-radius: 12px; }

@@ -1,0 +1,146 @@
+# Live: the page and the laptop
+
+What a crew member's browser and a lab laptop's agent say to each other in a live session (docs/specs/lab-crew.md CR18, CR31, CR34). The server's half is
+`server/lab/API-live.md`: who is in a session, who has control, and the small messages that introduce the two. The page's half is built
+(`server/lab/web/live/live-link.js`, `live-input.js`). **The agent's half is not: this file is what it must do.**
+
+The page hides what a person may not do. **The laptop is what enforces it.**
+
+## 1. Setting up
+
+1. The page makes one ECDSA P-256 certificate per visit and one connection per laptop, with no ICE servers (same network only). Every attempt has a new
+   `conn` (32 hex).
+2. It asks `POST /api/labs/live/:session/permit {laptop, fingerprint}` for that certificate.
+3. It sends `POST …/signal {laptop, conn, kind: "offer", data}`. The laptop receives it in the `signals` of `POST /api/labs/agent/live`, with the
+   sender's `person` id, and acknowledges it in the next call's `got`.
+4. The laptop answers with `POST /api/labs/agent/signal {laptop, session, person, conn, kind: "answer", data}`.
+5. No trickle from the page: the offer holds its candidates (gathering is waited for, at most 1.5 s; they are mDNS `.local` names, which the laptop may
+   not be able to resolve). The laptop must put its real addresses, on one UDP port, in the answer. It may send more later as `kind: "address"`.
+6. The browser connects to the laptop's addresses; the laptop learns the browser's from the checks that arrive.
+
+`data` of an offer, at most 8000 characters (about 7300 from Chrome, because the page offers only H.264 and Opus):
+
+```json
+{"v": 1, "permit": "<payload>.<signature>", "sdp": "v=0\r\n…"}
+```
+
+`data` of an answer, or a refusal:
+
+```json
+{"v": 1, "sdp": "v=0\r\n…", "sig": "<base64 DER ECDSA>"}
+{"v": 1, "refused": "permit"}
+```
+
+`data` of an address: an `RTCIceCandidateInit`, `{"candidate": "candidate:…", "sdpMid": "0", "sdpMLineIndex": 0}`.
+
+**Before answering, the laptop checks** (API-live.md "Signed permissions"): the permit's signature against its pinned key; `laptop` is itself; `session` is
+the one it is in; `exp` not passed; `person` is the signal's `person` and is in `crew` with that `role`; and, once DTLS is up, that `fp` is the
+certificate the browser actually connected with. Any failure: refuse, or close.
+
+**The laptop signs its answer** with the key it joined with (the one it signs its server calls with), ECDSA P-256 over SHA-256, DER, over the UTF-8 text
+
+```
+greenroom-lab-answer-v1\n<session>\n<laptop>\n<conn>\n<sdp of the answer>
+```
+
+**Not checkable yet.** The page checks `sig` only when the snapshot's laptop entry has `key` (the laptop's public key, SPKI DER in base64). No route of
+the server sends it, so today the page cannot tell the laptop from anyone who can write to the session's signals. Needed: `laptops[].key` in the
+snapshot of `API-live.md`. Nothing else has to change on the page.
+
+A laptop has at most one connection per `(person, conn)`; a new `conn` from the same person and browser tab does not close others (another tab is allowed).
+
+## 2. Media
+
+The offer's lines, in this order:
+
+| mid | from | kind | what |
+|---|---|---|---|
+| 0 | laptop | video H.264 | the screen, without the laptop's own overlay (the strokes) |
+| 1 | laptop | video H.264 | the camera |
+| 2 | laptop | audio Opus | the laptop's microphone |
+| 3 | page | audio Opus | hold to talk; silent until `talk.on` |
+
+H.264 is the helper's own stream, packetization-mode 1, not encoded twice. Frames are paced, the bitrate follows the estimate (RTCP), and a key frame is
+sent on a PLI and on `keyframe`. A line the laptop has nothing for sends nothing: the page then shows no camera picture. The page's buffer starts at 0 and
+grows to 200 ms while frames are lost or freeze.
+
+## 3. Channels
+
+Both are made by the page. Each message is one JSON object of at most 16 KB with a `type`.
+
+| label | options | carries |
+|---|---|---|
+| `pointer` | `ordered: false, maxRetransmits: 0` | `control.move` only |
+| `keys` | ordered, reliable | everything else, both ways |
+
+Every message **from the page** also has `n`, which counts up by one per channel and connection, and `at`, the page's own milliseconds
+(`performance.now()`, rounded). The examples leave them out after the first.
+
+### Late input
+
+Reliable messages can arrive over a second late. For each connection the laptop keeps `offset = min(arrival − at)` over the last 30 s and computes
+`lateness = arrival − at − offset`.
+
+- `control.move` with an `n` lower than the newest seen on `pointer`: drop.
+- A `control.click` down, a `control.key` down, a `control.move` or a `control.scroll` more than **500 ms** late: drop, and answer `denied` with `late`.
+- **A release is never dropped** (click up, key up, `control.release_all`), however late.
+
+### Page to laptop
+
+| message | who may | what the laptop does |
+|---|---|---|
+| `{"type":"permit","permit":"…","n":12,"at":60412}` | anyone connected | checks it as at the start and moves the connection's expiry. Sent about every 60 s |
+| `{"type":"streams","screen":true,"camera":true,"sound":true,"max":1920}` | anyone | what to send: `max` is the screen's longest side. `false`: stop that line. A tile nobody has open asks for `camera:false, sound:false, max:640` |
+| `{"type":"keyframe","stream":"screen"}` | anyone | sends a key frame (at most one a second) |
+| `{"type":"control.click","x":0.5,"y":0.25,"button":"left","action":"down","modifiers":["shift"]}` | the controller | as PROTOCOL.md 6.8; `action` is `down` or `up`; `modifiers` are those held |
+| `{"type":"control.move","x":0.51,"y":0.26}` | the controller | pointer; a drag while a button is down |
+| `{"type":"control.scroll","x":0.5,"y":0.5,"dx":0,"dy":-3}` | the controller | lines, `+dy` down, at most 20 each way |
+| `{"type":"control.key","key":"Return","down":true,"modifiers":["shift"]}` | the controller | key names of PROTOCOL.md 6.7; a repeated `down` is a key repeat. Modifier keys are never sent by themselves: apply `modifiers` |
+| `{"type":"control.hold","keys":["a"],"buttons":["left"]}` | the controller | every 250 ms while anything is held: all that is still down |
+| `{"type":"control.release_all"}` | the controller | lets go of every key and button this connection holds |
+| `{"type":"mark.begin","id":"…32 hex","tool":"pen","color":"#B42318","points":[{"x":0.1,"y":0.2}]}` | host, operator | PROTOCOL.md 6.4; drawn on the laptop's overlay |
+| `{"type":"mark.points","id":"…","points":[{"x":0.12,"y":0.21}]}` | host, operator | at most 4096 points |
+| `{"type":"mark.end","id":"…"}` | host, operator | |
+| `{"type":"mark.clear"}` | host, operator | removes all strokes |
+| `{"type":"talk.on"}` / `{"type":"talk.off"}` | the talker | opens or closes the speaker path for mid 3 |
+| `{"type":"calibrate"}` | host, operator | runs eye calibration on the laptop (only offered with the `calibrate` capability) |
+| `{"type":"permission.ask","permission":"camera"}` | host, operator | `screen`, `camera` or `mic`: the laptop asks its own person (only with `ask`) |
+
+`x`, `y` are 0 to 1 of the screen picture, from the top left. There is no `control.start` or `control.end` on this connection: who may send input is the
+server's `control`, which the laptop reads each second.
+
+### Laptop to page (all on `keys`)
+
+| message | when |
+|---|---|
+| `{"type":"ready","caps":["draw","calibrate","ask"]}` | once the channel opens. The page offers only what is listed |
+| `{"type":"state","screen":"ok","browser":"ok","camera":"denied","mic":"ok","speaking":false}` | after `ready` and on every change. Each of `screen`, `browser` (the test website is open), `camera`, `mic`: `"ok"`, `"denied"`, `"missing"`; leave out what is unknown. `speaking`: the tester is talking now |
+| `{"type":"alive"}` | every second |
+| `{"type":"denied","of":"control.key","reason":"control"}` | a message was not obeyed: `role`, `control` (not yours), `late`. At most one a second |
+| `{"type":"bye","reason":"permit_expired"}` | before closing: `permit_expired`, `role`, `removed`, `session_over` |
+
+The lobby's checks show only what `state` says.
+
+## 4. Roles, and letting go
+
+- Input is obeyed only from the connection whose `person` is `control`; sound is played only from `talk`; `mark.*`, `calibrate` and `permission.ask` only from
+  `host` and `operator`. A moderator can watch and talk.
+- **The laptop releases every held key and button** of a connection when: no `control.hold` for 1 s while something is held; either channel closes; the
+  connection fails or disconnects; `control` changes; the person leaves `crew` or changes role; the permit runs out; the session ends.
+- A new role, or gone from `crew`: send `bye`, close. The page connects again with a new `conn` if it is still crew.
+- The permit's `exp` passed with no newer one: `bye`, close.
+- The tester's own input always works, and nothing here can prevent the tester ending the session.
+
+## 5. Errors, on each side
+
+| what happens | page | laptop |
+|---|---|---|
+| no answer in 20 s | "has not answered"; tries again with a new `conn` (1, 2, 4, 8, then every 15 s) | |
+| answer, but no connection in 15 s, or ICE `failed` before it was ever on | "This browser and the laptop can't reach each other on this network" | drops the half-open connection after 20 s |
+| `disconnected` for 5 s, `failed`, or `keys` closes | lets go, says the connection was lost, tries again | releases, closes |
+| nothing for 3 s (`alive` missing) | shows that the picture stopped; keeps the connection | |
+| refusal or `bye` | says it could not connect; tries again | |
+| `/permit` answers 4xx | closes, says why | |
+| a message it cannot read, or an unknown `type` | ignores it | ignores it |
+
+Neither side writes input, text, the permit or the SDP to a log.

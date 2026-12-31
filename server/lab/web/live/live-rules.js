@@ -1,0 +1,207 @@
+// The rules of the live pages (../../API-live.md), with no page and no network: what a snapshot shows to whom, the words, and when to poll.
+// Runs in the browser (window.LiveRules) and under node.
+"use strict";
+(function (root) {
+  const R = {};
+  const MIN = 60000;
+
+  // ---- who may do what (the server and the laptop check again: a page only leaves out what would be refused)
+  const MAY = {
+    host: ["watch", "write", "talk", "operate", "crew", "end"],
+    operator: ["watch", "write", "talk", "operate", "leave"],
+    moderator: ["watch", "write", "talk", "leave"],
+  };
+  R.may = (role, what) => (MAY[role] || []).includes(what);
+  R.roleName = (role) => ({ host: "Host", operator: "Operator", moderator: "Moderator" })[role] || "";
+  // You who started the session cannot leave it: the laptops are yours.
+  R.mayLeave = (you) => !!you && R.may(you.role, "leave") && !you.starter;
+
+  R.first = (p) => (p && (p.name || String(p.email || "").split("@")[0])) || "Somebody";
+  R.list = (names) => (names.length <= 1 ? names[0] || "" : names.slice(0, -1).join(", ") + " and " + names[names.length - 1]);
+
+  // ---- time
+  R.clock = (sec) => {
+    const n = Math.max(0, Math.floor(Number(sec) || 0)), h = Math.floor(n / 3600), m = Math.floor(n / 60) % 60, s = String(n % 60).padStart(2, "0");
+    return h ? h + ":" + String(m).padStart(2, "0") + ":" + s : m + ":" + s;
+  };
+  R.timeOfDay = (ms) => { const d = new Date(ms); return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0"); };
+  R.recordedFor = (rec, now) => (rec.state === "on" && rec.since ? R.clock((now - rec.since) / 1000) : "");
+
+  // ---- one laptop as this person sees it
+  const PROBLEM = {
+    disk: "its disk is nearly full", camera: "the camera is not allowed or not found", mic: "the microphone is not allowed or not found",
+    screen: "screen recording is not allowed", permission: "a permission is missing on the laptop", other: "something went wrong on the laptop",
+  };
+  R.problem = (laptop) => (laptop.rec.problem ? "The recording on " + laptop.name + " stopped or did not start: " + (PROBLEM[laptop.rec.problem] || PROBLEM.other) + "." : "");
+  R.finishing = (l) => (l.finishing === "freed" ? "An admin is freeing " + l.name + " up. Its recording is saved first, then it leaves."
+    : l.finishing === "time" ? "The time on " + l.name + " has run out. Nothing new starts; it leaves when its recording is saved."
+    : l.finishing === "removed" ? l.name + " was removed from the lab." : "");
+  R.leftWords = (x) => x.name + (x.reason === "freed" ? " was freed up" + (x.by ? " by " + x.by : " by an admin") : x.reason === "time" ? " left: its time ran out" : " was removed from the lab");
+
+  // control: "mine" | "theirs" | "none"
+  R.control = (l, email) => (!l.control ? "none" : l.control.email === email ? "mine" : "theirs");
+  R.controlWords = (l, email) => { const c = R.control(l, email); return c === "mine" ? "You control" : c === "theirs" ? R.first(l.control) + " controls" : "No one controls"; };
+  R.controlTag = (l, email) => { const c = R.control(l, email); return c === "mine" ? "You are in control · freed after 2 min unused" : c === "theirs" ? R.first(l.control) + " has control" : "No one has control"; };
+
+  // The buttons under the picture. seg: View and Control, when it is mine. take: the words of the one button, or "".
+  R.controlBar = (l, you) => {
+    const bar = { operate: R.may(you.role, "operate") && l.finishing !== "freed", seg: false, take: "", takeDo: "", disabled: false };
+    if (!bar.operate) return bar;
+    const c = R.control(l, you.email);
+    if (c === "mine") bar.seg = true;
+    else if (c === "none" || you.role === "host") Object.assign(bar, { take: "Take control", takeDo: "take" });
+    else if (l.ask) Object.assign(bar, { take: l.ask.email === you.email ? "Asked " + R.first(l.control) + "…" : R.first(l.ask) + " is asking", disabled: true });
+    else Object.assign(bar, { take: "Ask for control", takeDo: "ask" });
+    return bar;
+  };
+
+  // The Record button: {words, on (what a press sends), disabled, stop}
+  R.recordButton = (l) => {
+    const s = l.rec.state;
+    if (s === "starting") return { words: "Starting…", disabled: true, stop: false, on: true };
+    if (s === "stopping") return { words: "Saving…", disabled: true, stop: false, on: false };
+    if (s === "on") return { words: "Stop recording", disabled: false, stop: true, on: false };
+    return { words: "Record", disabled: !l.connected || !!l.finishing, stop: false, on: true };
+  };
+  // "Record both" (CR21): the laptops that could start now, when there is more than one.
+  R.recordAll = (laptops) => {
+    const list = laptops.filter((l) => !R.recordButton(l).disabled && !R.recordButton(l).stop);
+    return list.length > 1 ? { ids: list.map((l) => l.laptop), words: list.length === 2 ? "Record both" : "Record all " + list.length } : null;
+  };
+
+  // The talk button. online: the page is connected to the laptop.
+  R.talkButton = (l, you, online) => {
+    if (l.talk && l.talk.email !== you.email) return { words: R.first(l.talk) + " is talking", disabled: true };
+    if (l.finishing === "freed") return { words: "Talking is off on " + l.name, disabled: true };
+    if (!online) return { words: "Talk when " + l.name + " is connected", disabled: true };
+    return { words: "Hold to talk to " + l.name, disabled: false };
+  };
+
+  // The lobby until something has been recorded anywhere.
+  R.inLobby = (snap) => snap.laptops.length > 0 && snap.laptops.every((l) => l.rec.state === "off" && !l.rec.take) && !(snap.left || []).length;
+
+  R.roleTag = (you) => (you.role === "moderator" ? "You are a moderator: watch, talk, write" : you.role === "operator" ? "You are an operator" : "");
+
+  // The one notice over the picture, most pressing first. open: the laptop on screen.
+  R.banner = (snap, open, hidden) => {
+    const you = snap.you, skip = hidden || new Set();
+    if (you.mayTakeOver) return { kind: "takeover", key: "takeover", person: snap.host, title: R.first(snap.host) + " lost the connection", words: "The session" + (snap.laptops.some((l) => l.rec.state !== "off") ? " and the recording go on." : " goes on.") };
+    if (you.mayTakeBack) return { kind: "takeback", key: "takeback", person: snap.host, title: R.first(snap.host) + " is host now", words: "You can take hosting back." };
+    const knock = (snap.knocks || [])[0];
+    if (knock) return { kind: "knock", key: "knock:" + knock.email, person: knock, title: R.first(knock) + " asks to join", words: knock.email };
+    if (open && open.ask && R.control(open, you.email) === "mine") return { kind: "ask", key: "ask:" + open.laptop + open.ask.email, person: open.ask, title: R.first(open.ask) + " asks for control of " + open.name, words: "You have it now. Nothing changes until you answer." };
+    const words = open ? R.finishing(open) || R.problem(open) : "";
+    if (words && !skip.has(words)) return { kind: "note", key: words, title: words, words: "" };
+    return null;
+  };
+
+  R.nextLabel = (laptops) => "Tester " + (Math.max(0, ...laptops.map((l) => Number((/^Tester (\d+)$/.exec(l.tester) || [])[1]) || 0)) + 1);
+
+  R.nextWords = (l, laptops, now) => {
+    const out = [];
+    if (l.rec.state !== "off") out.push(l.tester + "'s recording is closed and saved." + (R.recordedFor(l.rec, now) ? " It was " + R.recordedFor(l.rec, now) + "." : ""));
+    out.push("The test browser on " + l.name + " is cleared and calibration starts again.");
+    const others = laptops.filter((x) => x.laptop !== l.laptop).map((x) => x.name);
+    if (others.length) out.push(R.list(others) + (others.length === 1 ? " goes on as it is." : " go on as they are."));
+    return out;
+  };
+  R.endWords = (snap) => {
+    const rec = snap.laptops.filter((l) => l.rec.state !== "off"), out = [];
+    if (rec.length) out.push((rec.length === 1 ? "The recording is" : rec.length === 2 ? "Both recordings are" : "All " + rec.length + " recordings are") + " stopped and saved: " + R.list(rec.map((l) => l.tester + " on " + l.name)) + ".");
+    else out.push("Nothing is being recorded now.");
+    const crew = snap.crew.filter((c) => c.email !== snap.you.email).map(R.first);
+    if (crew.length) out.push(R.list(crew) + (crew.length === 1 ? " is disconnected." : " are disconnected."));
+    return out;
+  };
+
+  R.crewLine = (c, snap, lobby) => {
+    const role = R.roleName(c.role);
+    if (lobby) return role + (c.here ? ", here" : ", not yet");
+    return c.role === "host" && snap.host.away ? role + ", away" : role;
+  };
+
+  // ---- chat and notes (CR17)
+  R.meta = (m) => (m.kind === "note"
+    ? { lead: m.t >= 0 ? R.clock(m.t) : R.timeOfDay(m.at), rest: [m.laptopName, m.tester, R.first(m)] }
+    : { lead: R.first(m), rest: [R.timeOfDay(m.at), m.laptopName] });
+  R.merge = (list, items) => {
+    const have = new Set(list.map((m) => m.n));
+    const fresh = (items || []).filter((m) => !have.has(m.n));
+    return fresh.length ? list.concat(fresh).sort((a, b) => a.n - b.n) : list;
+  };
+  R.notePlaceholder = (kind, l, now) => (kind === "chat" ? "Message the crew" : l && R.recordedFor(l.rec, now) ? "Add a note at " + R.recordedFor(l.rec, now) : "Add a note");
+
+  // ---- the start page
+  R.why = (why) => ({ busy: "In another session", offline: "Not connected", old_agent: "Needs a newer agent" })[why] || "";
+  R.laptopLine = (l) => [l.kind, l.until ? "yours until " + R.timeOfDay(l.until) : ""].filter(Boolean).join(" · ");
+  R.startProblem = (o) => {
+    if (!o.laptops.length) return "Choose at least one laptop.";
+    if (o.laptops.length > 10) return "At most 10 laptops.";
+    if (!o.name.trim()) return "Give the session a name.";
+    const site = o.website.trim();
+    if (site && !R.website(site)) return "The website must start with http:// or https:// and have no user name or password in it.";
+    return "";
+  };
+  R.website = (v) => { try { const u = new URL(v); return (u.protocol === "https:" || u.protocol === "http:") && !u.username && !u.password && !/\s/.test(v) && v.length <= 500; } catch (_) { return false; } };
+  R.startError = (body, laptops) => {
+    const names = (body.laptops || []).map((id) => (laptops.find((l) => l.laptop === id) || {}).name || "A laptop");
+    const who = R.list(names), one = names.length === 1;
+    if (body.code === "busy") return who + (one ? " is" : " are") + " in another session.";
+    if (body.code === "offline") return who + (one ? " is" : " are") + " not connected.";
+    if (body.code === "old_agent") return who + (one ? " needs" : " need") + " a newer agent for live sessions. An admin can update it under Laptops.";
+    if (body.code === "no_access") return "You may not use " + who + " now.";
+    return "";
+  };
+
+  R.endedWhy = (reason) => ({ idle: "It ended because nobody was connected for 30 minutes.", night: "It ended overnight.", laptops: "It ended because no laptop was left in it.", lab: "It ended because the lab was deleted." })[reason] || "";
+
+  // ---- polling: what the next wait is. s: {every, hidden, failures, signalling, ok}
+  R.pollDelay = (s) => {
+    if (s.failures) return Math.min(15000, 1000 * 2 ** (s.failures - 1));
+    const every = Math.max(500, Number(s.every) || 3000);
+    // Hidden: the server counts a person as away after 40 seconds, and asks for one poll every 20.
+    if (s.hidden) return s.signalling ? every : 15000;
+    return s.signalling ? Math.min(every, 500) : every;
+  };
+
+  // One request at a time. request() -> {status, body, every}; onAnswer(answer); wait(ms, fn) -> cancel(). ask() asks again at once.
+  R.poller = ({ request, onAnswer, wait, hidden, signalling }) => {
+    let busy = false, again = false, cancel = null, stopped = true, failures = 0, every = 1000;
+    const plan = () => {
+      if (cancel) cancel();
+      cancel = wait(R.pollDelay({ every, failures, hidden: hidden(), signalling: signalling() }), run);
+    };
+    async function run() {
+      if (stopped) return;
+      if (busy) { again = true; return; }
+      busy = true;
+      if (cancel) { cancel(); cancel = null; }
+      let a;
+      try { a = await request(); } catch (_) { a = { status: 0, body: {} }; }
+      busy = false;
+      if (stopped) return;
+      const bad = a.status === 0 || a.status === 429 || a.status >= 500;
+      failures = bad ? failures + 1 : 0;
+      if (a.body && a.body.every) every = a.body.every;
+      onAnswer(a);
+      if (stopped) return;
+      if (again && !bad) { again = false; run(); } else { again = false; plan(); }
+    }
+    return {
+      start(ms) { stopped = false; every = ms || every; plan(); },
+      now() { if (!stopped) run(); },
+      replan() { if (!stopped && !busy) plan(); },
+      stop() { stopped = true; if (cancel) cancel(); cancel = null; },
+      failing: () => failures,
+    };
+  };
+
+  // Hold to talk repeats every 4 seconds (it lapses after 10); control is kept with `use` about every 30 seconds of real use.
+  R.TALK_EVERY = 4000;
+  R.USE_EVERY = 30000;
+  R.useDue = (now, lastInput, lastSent) => lastInput > 0 && now - lastInput < R.USE_EVERY && now - lastSent >= R.USE_EVERY;
+  R.MIN = MIN;
+
+  root.LiveRules = R;
+  if (typeof module !== "undefined") module.exports = R;
+})(typeof window !== "undefined" ? window : globalThis);

@@ -70,6 +70,13 @@ The screens 9 to 9k and 10 to 10d are approved. Sessions started from the web re
 - **CR30.** A host who dropped out comes back as an Operator if someone took over, and may take hosting back with one press. If nobody took over they are still the host.
 - **CR31. Live picture and sound.** The laptop's helper already makes H.264 and Opus. The agent passes those same frames into WebRTC; nothing is encoded twice. Connected straight on the same
   network; the server only carries the introductions. The trial (its own crate, not shipped) measures delay, loss and what Chrome and Safari ask of the person before anything is built on it.
+  **Result (2026-12-31): yes, with conditions** (`Lab/Agent/trials/rtc/README.md`). Library: str0m, with the system's own crypto. Shown on one Mac in Chrome only. What is built on it must:
+  - pace what it sends, follow the network's estimate, and let the helper lower its bitrate; let the page's buffer grow (0 to 200 ms) when frames are lost;
+  - stamp control messages and drop late ones; release every held key and button when the control channel stalls, closes or changes hands;
+  - sign its answer with the laptop's own key, so the page knows it is that laptop; renew the permission over the connection and close when it runs out;
+  - keep the socket in the daemon (macOS asks nothing of it there), use one UDP port, and have `grlab install` open that port on Windows;
+  - say plainly "This browser and the laptop can't reach each other on this network" when no direct way exists. A relay comes later.
+  Still to try on two real machines before release: Safari, Wi-Fi, the firewall, Windows, an Intel Mac, a guest network, several viewers, more than ten minutes.
 - **CR32. Recording.** The agent writes the same frames to the laptop's disk while they are made, whether or not anyone is watching. It survives a crash or a power cut up to the last second or so.
   A recording never depends on the network. The files become the same package as LW4 of lab-web.md, so the recording page plays both kinds.
 - **CR36. Always on the laptop (owner, 2026-12-31).** Recording on the laptop is the default everywhere, also when the host uses the Lab app on a Mac. It uploads to the WorkDrive of whoever is

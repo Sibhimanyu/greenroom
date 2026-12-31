@@ -304,10 +304,16 @@ async fn real_main() -> Result<()> {
                 eprintln!("warning: the session helper is not at {} yet. Put GreenroomLabHelper.app there (the install script does) or the screen, camera and mic will not stream.", opts.helper_path.display());
             }
             let steps = service::install_plan(&opts);
+            if !*dry_run {
+                agent::refuse_while_recording(&config::service_admin_socket()).await.map_err(|e| anyhow!(e))?;
+            }
             run_steps(&steps, *dry_run)
         }
         Cmd::Uninstall { dry_run, purge, console_uid } => {
             let steps = service::uninstall_plan(console_uid.unwrap_or_else(service::console_uid), *purge);
+            if !*dry_run {
+                agent::refuse_while_recording(&config::service_admin_socket()).await.map_err(|e| anyhow!(e))?;
+            }
             // Before the service stops. A lab that cannot be told does not stop the uninstall.
             if !*dry_run && is_root() {
                 match agent::leave_before_uninstall(&config::service_admin_socket(), agent::UNINSTALL_LEAVE_LIMIT).await {

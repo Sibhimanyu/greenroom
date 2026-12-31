@@ -1662,6 +1662,10 @@ fn run_command(shared: &Arc<Shared>, req: CommandRequest) -> Vec<Message> {
     if control::SESSION_ONLY.contains(&name) && !shared.host_session() {
         return no("no_session", "Start a session first.");
     }
+    // Stopping the recording is for the person to choose; nothing ends it from outside.
+    if control::ENDS_RECORDING.contains(&name) && shared.recorder.is_recording() {
+        return no("busy", "This computer is recording. Stop the recording first.");
+    }
     let service = control::SERVICE_COMMANDS.contains(&name);
     if !service && !shared.helper_connected() {
         return no("helper_unavailable", "The session helper is not running on this device.");
@@ -1696,6 +1700,17 @@ fn run_command(shared: &Arc<Shared>, req: CommandRequest) -> Vec<Message> {
     }
     let failed = CommandOutcome::failed(&req, "helper_unavailable", "The session helper is not running on this device.");
     if shared.send_to_helper(&ToHelper::Forward { message: Message::Command(Box::new(req)) }) { vec![] } else { vec![failed] }
+}
+
+/// For `grlab install` and `uninstall`, which stop the running service: an error while it is recording. A service that
+/// is not there, or does not answer, is recording nothing that stopping it could lose more of.
+pub async fn refuse_while_recording(socket: &std::path::Path) -> Result<(), String> {
+    let answer = tokio::time::timeout(Duration::from_secs(5), admin_request(socket, "status", None)).await;
+    let recording = answer.ok().and_then(Result::ok).and_then(|r| r.data).is_some_and(|d| d["recording"] == true);
+    if recording {
+        return Err("This computer is recording. Stop the recording first (grlab record stop), then run this again.".into());
+    }
+    Ok(())
 }
 
 /// `agent.update`: refuse at once what can be refused, else run the update on its own thread and report each step.

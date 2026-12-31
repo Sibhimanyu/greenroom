@@ -171,6 +171,47 @@ impl Shared {
 mod tests {
     use super::*;
 
+    async fn recording_agent() -> (tempfile::TempDir, RunningAgent, helper_ipc::LocalStream) {
+        let dir = tempfile::tempdir().unwrap();
+        let mut cfg = AgentConfig::loopback(crate::config::StateDir::new(dir.path()));
+        // A stand-in: it only remembers what it was asked to run.
+        cfg.power = Some(PowerRunner::new(crate::commands::RecordingRunner::default()));
+        let socket = cfg.helper_socket.clone();
+        let agent = start(cfg).await.unwrap();
+        let helper = helper_ipc::connect(&socket).await.unwrap();
+        for _ in 0..200 {
+            if agent.shared.helper_connected() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        (dir, agent, helper)
+    }
+
+    #[tokio::test]
+    async fn a_hosts_power_commands_and_an_install_are_refused_while_recording() {
+        let (dir, agent, _helper) = recording_agent().await;
+        let shared = agent.shared.clone();
+        let admin = crate::config::StateDir::new(dir.path()).admin_socket();
+        let ask = |name: &str| {
+            let request: CommandRequest = serde_json::from_value(serde_json::json!({"request_id": "r1", "name": name, "confirm": format!("confirm-{name}")})).unwrap();
+            run_command(&shared, request)
+        };
+        let refused = |out: &[Message]| matches!(out, [Message::CommandResult(o)] if o.code.as_deref() == Some("busy") && !o.ok);
+        assert!(refuse_while_recording(&admin).await.is_ok());
+        shared.record(Command::Start(StartRequest { session: "s".into(), take: 1, name: None, want: Want::default() })).unwrap();
+        for name in ["power.sleep", "power.restart", "power.log_out", "power.shutdown"] {
+            assert!(refused(&ask(name)), "{name}");
+        }
+        assert!(refuse_while_recording(&admin).await.unwrap_err().contains("Stop the recording first"));
+        shared.record(Command::Stop).unwrap();
+        // Not refused for the recording any more, and the confirmation was not used up by the refusal.
+        assert!(!refused(&ask("power.restart")));
+        assert!(refuse_while_recording(&admin).await.is_ok());
+        assert!(refuse_while_recording(&dir.path().join("nothing.sock")).await.is_ok());
+        agent.shutdown().await;
+    }
+
     /// Restart, sleep, lock, update and reset from the lab all go through `claim`.
     #[tokio::test]
     async fn the_lab_is_refused_while_recording_and_not_after() {

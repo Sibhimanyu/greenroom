@@ -132,6 +132,10 @@ if [ -f "$SUMFILE" ]; then ok "ok"; else ok "no checksum beside the local file (
 step 4 "Installing and starting"
 [ -n "$DRY" ] && ok ""
 CONSOLE_UID="$(stat -f %u /dev/console 2>/dev/null || echo 501)"
+# Stopping the agent would end a recording. That is for whoever is at this Mac to choose.
+if [ -z "$DRY" ] && [ -x "$BIN" ] && "$BIN" record state </dev/null 2>/dev/null | grep -q '"recording": true'; then
+  die "This Mac is recording. Stop the recording first (sudo grlab record stop), then run the same command again."
+fi
 # Stop what is running (an upgrade).
 act launchctl bootout "gui/$CONSOLE_UID/$HELPER_LABEL" 2>/dev/null || true
 act launchctl bootout "system/$DAEMON_LABEL" 2>/dev/null || true

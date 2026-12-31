@@ -204,6 +204,8 @@ pub fn uninstall_plan(console_uid: u32, purge: bool) -> Vec<Step> {
         Step::RemoveFile { path: PathBuf::from(DAEMON_PLIST) },
         Step::RemoveDir { path: PathBuf::from(INSTALL_DIR) },
         Step::RemoveFile { path: PathBuf::from(BIN_PATH) },
+        // The computer leaves its lab, whether or not the rest of the state is kept.
+        Step::RemoveFile { path: crate::config::StateDir::service().lab_file() },
     ];
     steps.extend(clear_update_steps());
     if purge {
@@ -347,6 +349,15 @@ mod tests {
     fn uninstall_removes_the_binary_too() {
         let shown: Vec<String> = uninstall_plan(501, false).iter().map(Step::display).collect();
         assert!(shown.contains(&format!("rm -f {BIN_PATH}")));
+    }
+
+    #[test]
+    fn uninstall_forgets_the_lab_with_or_without_purge() {
+        let lab = Step::RemoveFile { path: crate::config::StateDir::service().lab_file() };
+        for purge in [false, true] {
+            assert!(uninstall_plan(501, purge).contains(&lab));
+        }
+        assert!(!install_plan(&opts()).contains(&lab), "an upgrade keeps it");
     }
 
     #[test]

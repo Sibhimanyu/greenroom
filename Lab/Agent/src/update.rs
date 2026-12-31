@@ -347,7 +347,7 @@ impl UpdateEnv {
         let max = MAX_DOWNLOAD_BYTES.to_string();
         self.run(Command::new(
             &curl(),
-            &["-fsSL", "--proto", self.protocols, "--proto-redir", self.protocols, "--max-filesize", &max, "--max-time", "600", "-o", &out, url],
+            &["-q", "-fsSL", "--proto", self.protocols, "--proto-redir", self.protocols, "--max-filesize", &max, "--max-time", "600", "-o", &out, url],
         ))
         .map(|_| ())
     }
@@ -355,7 +355,7 @@ impl UpdateEnv {
     /// The request for `version` (the newest release when None), with the checksum read from the release.
     pub fn resolve(&self, version: Option<&str>) -> Result<Request, String> {
         let text = |url: &str| {
-            self.run(Command::new(&curl(), &["-fsSL", "--proto", self.protocols, "--proto-redir", self.protocols, "--max-time", "60", url]))
+            self.run(Command::new(&curl(), &["-q", "-fsSL", "--proto", self.protocols, "--proto-redir", self.protocols, "--max-time", "60", url]))
         };
         let version = match version {
             Some(v) => v.to_string(),
@@ -655,6 +655,23 @@ mod tests {
 
     fn req(v: &str) -> Request {
         Request { version: v.into(), url: archive_url(RELEASE_BASE, v), sha256: "a".repeat(64) }
+    }
+
+    // `-q` only works as the first argument.
+    #[cfg(debug_assertions)]
+    #[test]
+    fn curl_reads_no_curlrc() {
+        let runner = crate::commands::RecordingRunner::default();
+        let log = runner.log.clone();
+        let env = UpdateEnv::for_tests(Layout::system(), "https://example.invalid", "0.0.1", Box::new(runner));
+        env.resolve(None).unwrap_err();
+        env.resolve(Some("9.9.9")).unwrap();
+        env.curl("https://example.invalid/x", Path::new("x")).unwrap();
+        let ran = log.lock().unwrap();
+        assert_eq!(ran.len(), 3);
+        for c in ran.iter() {
+            assert_eq!(c.args[0], "-q", "{}", c.display());
+        }
     }
 
     #[test]

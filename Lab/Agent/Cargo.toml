@@ -67,4 +67,6 @@ windows-sys = { version = "0.61", features = [
 ] }
 
 [dev-dependencies]
+# Already in the tree (rustls, rcgen): the tests verify lab signatures with it.
+ring = "0.17"
 tempfile = "3.27.0"

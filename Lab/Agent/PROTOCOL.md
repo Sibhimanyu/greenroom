@@ -959,7 +959,7 @@ microseconds since the agent process started. The host maps them onto its take c
 `grlab pair | status | setup | unpair <host>` talk to the running agent over an owner-only Unix socket
 (`/var/run/greenroomlab/admin.sock`) with one JSON line each way: `{"cmd":"pair.open"}`, `{"cmd":"status"}`,
 `{"cmd":"unpair","host":"Control room A"}` `{"cmd":"setup.show"}` answered by `{"ok":true,"data":{...}}` or `{"ok":false,"error":"..."}`.
-`status` includes `permissions` when known. `grlab setup` run without root cannot reach the socket, so it asks the helper directly (`GreenroomLabHelper --show-setup`).
+`status` includes `permissions` when known, and `lab` (the lab's name, or null). `grlab join | leave` use `lab.*` (section 14). `grlab setup` run without root cannot reach the socket, so it asks the helper directly (`GreenroomLabHelper --show-setup`).
 This is not a network interface; the host never uses it.
 
 **Windows:** the named pipe `\\.\pipe\greenroomlab-admin`, open to SYSTEM and elevated administrators only, so run
@@ -972,6 +972,7 @@ permissions to grant but the camera and microphone switches in Settings.
 `grlab install` puts `grlab.exe` and `grlab-helper.exe` in `C:\Program Files\Greenroom Lab` (added to PATH), keeps state in
 `C:\ProgramData\Greenroom Lab` (SYSTEM and Administrators; the key SYSTEM only), creates the auto-start LocalSystem service
 `GreenroomLab` (restarted on failure) and allows TCP 8770 and UDP 5353 in the firewall. `grlab uninstall [--purge]` reverses it.
+`grlab join` and `grlab leave` run in the same administrator PowerShell (section 14).
 Updates (6.11) take `grlab-windows-<x86_64|arm64>-<v>.zip`: the files are staged beside the install folder, a detached copy of
 the old `grlab.exe` (`update-apply`) stops the service, swaps them, starts it and rolls back as above.
 
@@ -1033,3 +1034,51 @@ replaces.
   is in front are not reported, nor counted as the tester being there; it is never an `activity.event` app. Esc still
   skips a calibration.
 * Reads no volume, brightness or Bluetooth.
+
+## 14. Joining a lab (`grlab join`; spec docs/specs/lab-admin.md LA5)
+
+Not part of the host protocol: the agent talks to the lab's server over HTTPS. Direct pairing is unaffected, and
+`run --this-mac` never joins. Code: `src/lab.rs`.
+
+**Server.** A build constant, `lab::SERVER`, a placeholder (`https://greenroom-lab.invalid`) until the server exists:
+`join` then answers "Labs are not available yet" and nothing is sent. Debug builds have a hidden
+`join --server URL` (https, or http to 127.0.0.1 / localhost); a release build ignores it.
+
+**Who makes the requests.** The service: on Windows only SYSTEM can read the identity key. `grlab join | leave` are
+an administrator's and ask it over the admin socket: `lab.join {server?}` → `{code, expires_in_s}` or `{already}`,
+`lab.joined` → `{state, lab?, trouble?}`, `lab.confirm {yes}`, `lab.leave` → `{lab, told}`.
+
+**Requests.** `POST`, JSON, `content-type: application/json`, to `<server>/api/labs/agent/…`:
+
+| Path | Body | Answer used |
+|---|---|---|
+| `join` | `key` (SPKI DER, base64), `fingerprint`, `name`, `kind` ("MacBook Air"; `Mac`/`PC` when unknown), `os` ("macOS 15.2", "Windows 11"), `version` | `code` (six digits, or refused), `expires` (ms) |
+| `joined` | `fingerprint` | `state`: `waiting`, `expired`, `claimed` with `lab` |
+| `confirm` | `fingerprint`, `yes` | with yes: `laptop` (1 to 64 of `A-Za-z0-9_-`). A lost answer is asked for once more |
+| `here` | `laptop`, `version` | `state`: `linked`, or `removed` |
+| `leave` | `laptop` | the status only |
+
+Error answers are read for their `code` only (`clock`, `expired`); the server's words are never shown.
+
+**Fingerprint.** `lab::key_fingerprint`: lower-case hex SHA-256 of the public key's SPKI DER. It is **not** the
+certificate fingerprint of sections 2 and 5 (`identity::fingerprint`), though the key is the same one.
+
+**Signature.** `x-lab-time` (ms), `x-lab-nonce` (16 random bytes, hex), `x-lab-signature` (base64 of an ASN.1 DER
+ECDSA P-256 / SHA-256 signature) over these seven lines, joined with `\n`, none after the last:
+`greenroom-lab-agent-v1`, the server's host name (lower case, its port only when not 443), `POST`, path, time, nonce, hex SHA-256 of the body bytes.
+`tests/data/lab-signature.json` is a shared vector (throwaway key).
+
+**HTTPS** is the system `curl`: `-q` (no `.curlrc`), https only, no redirects, 10 s to connect, 15 s in all, answer
+at most 8 KB. The address, headers and body go in as a config on standard input, never as arguments.
+
+**Membership** is `lab.json` in the state folder, written like the trust store (0600; Windows: SYSTEM). It survives
+updates; `uninstall` removes it, with or without `--purge`, after asking the running service for one `lab.leave`
+(5 s at most, and a failure changes nothing about the uninstall). Missing or damaged means "in no lab". The lab's name is
+stripped of control and direction characters and cut to 60 before it is kept or printed.
+
+**Here.** While in a lab the service sends `here` about every 60 s (±15 %), and at once after joining. After a
+failure the gap doubles, to 10 minutes. Only a `200` with `{"state":"removed"}` changes anything: the lab is
+forgotten. Each request has a thread of its own, so nothing else waits on the server.
+
+**Terminal.** `join` shows the code, asks `joined` every 3 s, then `Join <lab>? (y/n)`. Ctrl-C exits 130 and, at the
+question, answers no. No input is a no. Ten minutes unanswered ends it.

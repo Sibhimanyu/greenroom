@@ -52,8 +52,10 @@ The agent already has an ECDSA P-256 key and certificate; the server keeps its p
 5. `sudo grlab leave`: `POST /api/labs/agent/leave` `{laptop}`, signed, and forgets it here even when the server cannot be reached. `grlab status` shows the lab.
 
 **Signature.** Headers `x-lab-time` (ms), `x-lab-nonce` (16 random bytes, hex), `x-lab-signature` (base64; ECDSA P-256 with SHA-256, ASN.1 DER) over this UTF-8 text, joined with `\n` and no trailing newline:
-`greenroom-lab-agent-v1`, method, path, time, nonce, lower-case hex SHA-256 of the body. The server refuses a time more than 5 minutes off (its own time is in the answer) and a nonce already seen in that window, and
+`greenroom-lab-agent-v1`, the server's host name (lower case, no port when it is 443), method, path, time, nonce, lower-case hex SHA-256 of the body. The server refuses a time more than 5 minutes off (its own time is in the answer) and a nonce already seen in that window, and
 checks with the stored key, except in step 1, where the key in the body must verify the signature and match the fingerprint.
+
+On the laptop (PROTOCOL.md 14): `kind` is the model ("MacBook Air", `SystemFamily` on a PC; else `Mac` / `PC`) and `os` the readable version ("macOS 15.2", "Windows 11"). The service makes the requests, since only it can read the key on Windows; `grlab join` and `leave` ask it, so the agent must be running. `uninstall` asks the running service to send one leave first, waiting at most 5 seconds; if it cannot, it uninstalls all the same.
 
 The server's address is a build constant with a placeholder until it exists (`https://greenroom-lab.invalid`): `join` then says "Labs are not available yet" and nothing is sent. A hidden `--server` works in debug builds only.
 Nothing here lets the server control a laptop: the agent sends these five requests and takes no commands from the answers. Direct pairing (CR10) is unchanged. No emails, window titles, Wi-Fi names or network addresses are sent.

@@ -58,6 +58,7 @@ pub enum Step {
     StartService,
     DeleteService,
     RemoveDir(PathBuf),
+    RemoveFile(PathBuf),
     /// The install folder, which may hold the program doing the removing.
     RemoveInstallDir(PathBuf),
     /// Puts back what the network lock changed (6.21).
@@ -80,7 +81,7 @@ impl Step {
             }
             Step::StartService => format!("start the {SERVICE_NAME} service"),
             Step::DeleteService => format!("delete the {SERVICE_NAME} service"),
-            Step::RemoveDir(p) | Step::RemoveInstallDir(p) => format!("remove {}", p.display()),
+            Step::RemoveDir(p) | Step::RemoveFile(p) | Step::RemoveInstallDir(p) => format!("remove {}", p.display()),
             Step::ReleaseNetworkLock => "remove the WLAN filters the network lock added".into(),
             Step::Run(c) => c.display(),
         }
@@ -157,6 +158,8 @@ pub fn uninstall_plan(_console_uid: u32, purge: bool) -> Vec<Step> {
     let mut steps = vec![Step::StopService, Step::KillHelper, Step::DeleteService];
     // After the service stopped, so it cannot lock again; before the record of what it added can be purged.
     steps.push(Step::ReleaseNetworkLock);
+    // The computer leaves its lab, whether or not the rest of the state is kept.
+    steps.push(Step::RemoveFile(crate::config::StateDir::service().lab_file()));
     steps.extend(clear_update_steps());
     steps.extend(firewall_remove());
     steps.push(Step::RemoveFromPath(INSTALL_DIR.into()));
@@ -385,6 +388,10 @@ pub fn execute(steps: &[Step], runner: &mut dyn CommandRunner) -> Result<()> {
             Step::StartService => start_service()?,
             Step::DeleteService => delete_service()?,
             Step::RemoveDir(p) => remove_dir(p)?,
+            Step::RemoveFile(p) => match std::fs::remove_file(p) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e).with_context(|| format!("removing {}", p.display())),
+                _ => {}
+            },
             Step::RemoveInstallDir(p) => {
                 if std::env::current_exe().is_ok_and(|exe| exe.parent().is_some_and(|d| same_file(d, p))) {
                     remove_after_exit(p)?;

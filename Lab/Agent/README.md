@@ -45,6 +45,7 @@ Lab/Agent/helper/build.sh          # pairing-ffi (universal .a + test oracle), h
 | `helper_ipc` | Unix-socket protocol to the session helper (the Swift side is `helper/`; `tests/fixtures/helper_ipc.json` keeps them in step) |
 | `network` | the comms watchdog that keeps Wi-Fi on and on the lab network (pure decisions, and the `networksetup` words) |
 | `netlock`, `known_networks`, `netsh` | the network lock (6.21): the lab network, the WLAN filters or `airportd prefs`, macOS's saved networks |
+| `lab` | joining a lab: signed requests through `curl`, `lab.json`, the "here" loop (PROTOCOL.md 14) |
 | `control` | machine controls: command names and checks, rate limits, confirm tokens, the service's power commands, the MAC address |
 | `service` | LaunchDaemon / LaunchAgent plists, install and uninstall plans |
 | `commands` | `Command` / `CommandRunner` for `launchctl` and `ditto` (recording runner for tests, system runner for install) |
@@ -77,6 +78,8 @@ With the service installed, `pair`, `status`, `unpair` and `logs` need `sudo` (t
 grlab install   [--name "Lab Mac 1"] [--dry-run]                       # sudo; LaunchDaemon + LaunchAgent
 grlab pair                                                             # fallback: prints a 6-digit code (normally the host's Pair button shows it on screen)
 grlab status
+grlab join                                                             # sudo; join a lab (shows a code for its admin)
+grlab leave                                                            # sudo; leave it
 grlab unpair "Control room A"                                          # by name, id or fingerprint
 grlab config
 grlab logs [-n 100]

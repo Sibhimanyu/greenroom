@@ -10,6 +10,7 @@ use clap::{Parser, Subcommand};
 use labagent::agent::{self, AgentConfig};
 use labagent::control::PowerRunner;
 use labagent::config::{self, Policy, StateDir, DEFAULT_PORT};
+use labagent::lab::LabClient;
 use labagent::netlock;
 use labagent::network::NetworkKeeper;
 use labagent::service::{self, InstallOptions};
@@ -71,6 +72,15 @@ enum Cmd {
     Config,
     /// Forget a paired host (by name, id or fingerprint); its key stops working at once.
     Unpair { host: String },
+    /// Join a lab: shows a code for one of its admins to type. Needs sudo (an administrator on Windows).
+    Join {
+        /// Development builds only: another lab server.
+        #[cfg(debug_assertions)]
+        #[arg(long, hide = true)]
+        server: Option<String>,
+    },
+    /// Leave the lab this computer is in. Needs sudo (an administrator on Windows).
+    Leave,
     /// Print the end of the agent's log.
     Logs {
         #[arg(short, default_value_t = 100)]
@@ -223,6 +233,14 @@ async fn real_main() -> Result<()> {
         }
         Cmd::Uninstall { dry_run, purge, console_uid } => {
             let steps = service::uninstall_plan(console_uid.unwrap_or_else(service::console_uid), *purge);
+            // Before the service stops. A lab that cannot be told does not stop the uninstall.
+            if !*dry_run && is_root() {
+                match agent::leave_before_uninstall(&config::service_admin_socket(), agent::UNINSTALL_LEAVE_LIMIT).await {
+                    Some((lab, true)) => println!("Left {lab}."),
+                    Some((lab, false)) => println!("{lab} could not be told: remove this {COMPUTER} on its Laptops page."),
+                    None => {}
+                }
+            }
             run_steps(&steps, *dry_run)
         }
         Cmd::Update { version, dry_run } => {
@@ -359,6 +377,24 @@ async fn real_main() -> Result<()> {
             println!("{}", Look::stdout().ok(&format!("Unpaired: {}", d["removed"])));
             Ok(())
         }
+        #[cfg(debug_assertions)]
+        Cmd::Join { server } => join(&cli, &t, server.as_deref()).await,
+        #[cfg(not(debug_assertions))]
+        Cmd::Join {} => join(&cli, &t, None).await,
+        Cmd::Leave => {
+            administrator(&cli)?;
+            let d = ok_data(agent::admin_request(&t.admin_socket, "lab.leave", None).await?)?;
+            match d["lab"].as_str() {
+                None => println!("This {COMPUTER} is not in a lab."),
+                Some(lab) => {
+                    println!("{}", Look::stdout().ok(&format!("This {COMPUTER} has left {lab}.")));
+                    if !d["told"].as_bool().unwrap_or(false) {
+                        println!("The lab's server could not be told, so remove this {COMPUTER} on the lab's Laptops page too.");
+                    }
+                }
+            }
+            Ok(())
+        }
         Cmd::Logs { n } => {
             let path = [PathBuf::from(config::SERVICE_LOG), t.state.log_file()].into_iter().find(|p| p.exists()).ok_or_else(|| anyhow!("no log file yet"))?;
             let text = std::fs::read_to_string(&path)?;
@@ -394,6 +430,7 @@ async fn real_main() -> Result<()> {
                     power: (labagent::helper_ipc::current_uid() == 0).then(|| PowerRunner::new(SystemRunner)),
                     network: (labagent::helper_ipc::current_uid() == 0).then(NetworkKeeper::system),
                     this_mac: None,
+                    lab: Some(std::sync::Arc::new(LabClient::system())),
                 }
             } else if *loopback {
                 let mut c = AgentConfig::loopback(t.state);
@@ -401,6 +438,7 @@ async fn real_main() -> Result<()> {
                 c.helper_socket = t.helper_socket;
                 c.admin_socket = t.admin_socket;
                 c.device_name = name.clone();
+                c.lab = Some(std::sync::Arc::new(LabClient::system()));
                 c
             } else {
                 bail!("choose --service (installed daemon) or --loopback (development)");
@@ -468,6 +506,128 @@ async fn run_this_mac(cli: &Cli, t: Target, trust_host: Option<&std::path::Path>
     Ok(())
 }
 
+/// `join` and `leave` are an administrator's. A development build working on a folder of its own is the exception.
+fn administrator(cli: &Cli) -> Result<()> {
+    let own_folder = cfg!(debug_assertions) && (cli.state_dir.is_some() || cli.user);
+    if !own_folder && !is_root() {
+        bail!("{NEEDS_ROOT}");
+    }
+    Ok(())
+}
+
+/// How often `join` asks whether the code has been typed (LA5).
+const JOIN_POLL: Duration = Duration::from_secs(3);
+
+/// The next thing that happens while `join` waits for `what`: its result, or Ctrl-C.
+async fn unless_stopped<T>(stop: &mut tokio::sync::oneshot::Receiver<()>, what: impl std::future::Future<Output = T>) -> Option<T> {
+    tokio::select! {
+        biased;
+        _ = stop => None,
+        r = what => Some(r),
+    }
+}
+
+async fn join(cli: &Cli, t: &Target, server: Option<&str>) -> Result<()> {
+    administrator(cli)?;
+    let (stop_tx, mut stop) = tokio::sync::oneshot::channel();
+    tokio::spawn(async move {
+        if tokio::signal::ctrl_c().await.is_ok() {
+            let _ = stop_tx.send(());
+        }
+    });
+    let stopped = || -> ! {
+        println!("\nStopped. This {COMPUTER} did not join a lab.");
+        std::process::exit(130);
+    };
+    let look = Look::stdout();
+    let socket = &t.admin_socket;
+    let ask = |request: serde_json::Value| async move { ok_data(agent::admin_ask(socket, request).await?) };
+
+    let Some(offer) = unless_stopped(&mut stop, ask(serde_json::json!({ "cmd": "lab.join", "server": server }))).await else { stopped() };
+    let offer = offer?;
+    if let Some(lab) = offer["already"].as_str() {
+        println!("This {COMPUTER} is already in {lab}. Nothing changed. To move it, run `{}` first.", as_admin("grlab leave"));
+        return Ok(());
+    }
+    let seconds = offer["expires_in_s"].as_u64().unwrap_or(600);
+    look.gap();
+    println!("Code for the lab: {}", look.green(offer["code"].as_str().unwrap_or("?")));
+    look.gap();
+    println!("On the lab's Laptops page, press Add laptop and type this code within {} minutes. Ctrl-C stops.", seconds.div_ceil(60));
+    std::io::stdout().flush()?;
+    let again = as_admin("grlab join");
+    let expired = || anyhow!("the code ran out before this {COMPUTER} joined. Run `{again}` for a new one");
+    let mut deadline = tokio::time::Instant::now() + labagent::lab::CODE_LIFE;
+
+    let mut said_trouble = false;
+    let lab = loop {
+        let Some(()) = unless_stopped(&mut stop, tokio::time::sleep(JOIN_POLL)).await else { stopped() };
+        let Some(state) = unless_stopped(&mut stop, ask(serde_json::json!({ "cmd": "lab.joined" }))).await else { stopped() };
+        let state = state?;
+        match state["state"].as_str() {
+            Some("claimed") => break state["lab"].as_str().unwrap_or_default().to_string(),
+            Some("expired") => return Err(expired()),
+            _ => {}
+        }
+        if state["trouble"].as_bool().unwrap_or(false) && !said_trouble {
+            said_trouble = true;
+            println!("The lab's server is not answering. Still trying.");
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return Err(expired());
+        }
+    };
+
+    // Ten more minutes from when the code was typed, as the server counts.
+    deadline = tokio::time::Instant::now() + labagent::lab::CODE_LIFE;
+    // A thread of its own: a read that never returns must not hold up leaving.
+    let (line_tx, mut lines) = tokio::sync::mpsc::unbounded_channel::<String>();
+    std::thread::spawn(move || {
+        for line in std::io::stdin().lines() {
+            if line.map(|l| line_tx.send(l).is_err()).unwrap_or(true) {
+                break;
+            }
+        }
+    });
+    look.gap();
+    let yes = loop {
+        print!("Join {lab}? (y/n) ");
+        std::io::stdout().flush()?;
+        let answer = tokio::select! {
+            biased;
+            _ = &mut stop => {
+                // The admin's page is waiting: tell it no.
+                let _ = tokio::time::timeout(Duration::from_secs(5), ask(serde_json::json!({ "cmd": "lab.confirm", "yes": false }))).await;
+                stopped()
+            }
+            line = lines.recv() => line,
+            _ = tokio::time::sleep_until(deadline) => {
+                println!();
+                return Err(expired());
+            }
+        };
+        match answer.as_deref().map(|a| a.trim().to_ascii_lowercase()).as_deref() {
+            Some("y" | "yes") => break true,
+            // No input at all is not a yes.
+            None | Some("n" | "no") => break false,
+            _ => println!("Type y or n."),
+        }
+    };
+    // Not interrupted: once a yes is on its way, the agent finishes it whatever this command does.
+    ask(serde_json::json!({ "cmd": "lab.confirm", "yes": yes })).await?;
+    if yes {
+        println!("{}", look.ok(&format!("This {COMPUTER} is now in {lab}.")));
+    } else {
+        println!("Not joined.");
+    }
+    Ok(())
+}
+
+/// A command as an administrator would type it here.
+fn as_admin(command: &str) -> String {
+    if cfg!(windows) { command.to_string() } else { format!("sudo {command}") }
+}
+
 fn ok_data(r: agent::AdminReply) -> Result<serde_json::Value> {
     if r.ok {
         Ok(r.data.unwrap_or_default())
@@ -512,6 +672,7 @@ fn print_status(s: &serde_json::Value) {
     row("Helper", if s["helper_connected"].as_bool().unwrap_or(false) { "connected" } else { "not running" });
     row("Host", if s["host_connected"].as_bool().unwrap_or(false) { "connected" } else { "none connected" });
     row("Session", s["session"].as_str().unwrap_or("none"));
+    row("Lab", s["lab"].as_str().unwrap_or("none"));
     look.gap();
     // install.sh reads "Permissions:", "NOT allowed (required)" and "Paired hosts: none": keep those words.
     match serde_json::from_value::<Permissions>(s["permissions"].clone()) {

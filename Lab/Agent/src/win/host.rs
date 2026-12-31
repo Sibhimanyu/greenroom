@@ -123,6 +123,7 @@ fn serve() -> Result<()> {
         power: Some(PowerRunner::new(SystemRunner)),
         network: Some(NetworkKeeper::system()),
         this_mac: None,
+        lab: Some(Arc::new(crate::lab::LabClient::system())),
     };
     let runtime = tokio::runtime::Runtime::new()?;
     let running = runtime.block_on(agent::start(cfg))?;

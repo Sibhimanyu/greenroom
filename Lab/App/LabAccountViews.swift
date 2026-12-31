@@ -87,12 +87,10 @@ struct LabSignInWaiting: View {
                 Text("Waiting for your browser").font(.lab(.small, .semibold))
             }
             ViewThatFits(in: .horizontal) {
-                HStack(spacing: 6) {
+                // Tight enough for all three in the account panel.
+                HStack(spacing: 4) {
                     ways
-                    if let cancel {
-                        Spacer(minLength: 0)
-                        cancelButton(cancel)
-                    }
+                    if let cancel { cancelButton(cancel) }
                 }
                 VStack(alignment: .leading, spacing: 8) {
                     HStack(spacing: 6) { ways }

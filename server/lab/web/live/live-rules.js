@@ -63,6 +63,8 @@
     if (s === "on") return { words: "Stop recording", disabled: false, stop: true, on: false };
     return { words: "Record", disabled: !l.connected || !!l.finishing, stop: false, on: true };
   };
+  // Its camera is refused or not there, and nothing records yet: the lobby offers to record without it (9d).
+  R.noCamera = (l, state) => l.rec.state === "off" && (state.camera === "denied" || state.camera === "missing");
   // "Record both" (CR21): the laptops that could start now, when there is more than one.
   R.recordAll = (laptops) => {
     const list = laptops.filter((l) => !R.recordButton(l).disabled && !R.recordButton(l).stop);

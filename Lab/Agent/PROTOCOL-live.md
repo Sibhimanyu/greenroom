@@ -43,9 +43,7 @@ certificate the browser actually connected with. Any failure: refuse, or close.
 greenroom-lab-answer-v1\n<session>\n<laptop>\n<conn>\n<sdp of the answer>
 ```
 
-**Not checkable yet.** The page checks `sig` only when the snapshot's laptop entry has `key` (the laptop's public key, SPKI DER in base64). No route of
-the server sends it, so today the page cannot tell the laptop from anyone who can write to the session's signals. Needed: `laptops[].key` in the
-snapshot of `API-live.md`. Nothing else has to change on the page.
+The page gets the public key from the snapshot (`laptops[].key`, SPKI DER in base64, the key the laptop joined with) and refuses an answer without a good `sig`.
 
 A laptop has at most one connection per `(person, conn)`; a new `conn` from the same person and browser tab does not close others (another tab is allowed).
 

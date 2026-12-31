@@ -2,6 +2,7 @@
 // Live sessions (docs/specs/lab-crew.md CR11 to CR35; API-live.md): starting, crew, control, talk, recording, notes and chat.
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
 const { studio, here, opened, must, emailOf, HEALTH } = require('./helpers-live');
 
 const codes = (r) => [r.status, r.body.code];
@@ -97,10 +98,10 @@ test('crew: roles, leaving, and somebody removed is out at once, on another serv
     const sdp = { laptop: s.ids[0], conn: 'c'.repeat(32), kind: 'offer', data: 'v=0' };
     must(await s.poll('grace', '', other));
     must(await s.do('grace', 'control', { laptop: s.ids[0], do: 'take' }));
-    must(await s.do('ada', 'crew/' + encodeURIComponent(emailOf('grace')), {}).then(() => w.call('ada', 'PATCH', `${s.L}/${s.id}/crew/${encodeURIComponent(emailOf('grace'))}`, { role: 'moderator' })));
+    must(await s.do('ada', 'crew/change', { email: emailOf('grace'), role: 'moderator' }));
     assert.equal((await s.laptop()).control, null, 'a moderator has no control');
     assert.deepEqual(codes(await s.do('grace', 'control', { laptop: s.ids[0], do: 'take' })), [403, 'role']);
-    must(await w.call('ada', 'DELETE', `${s.L}/${s.id}/crew/${encodeURIComponent(emailOf('grace'))}`));
+    must(await s.do('ada', 'crew/remove', { email: emailOf('grace') }));
     assert.equal((await s.do('grace', 'say', { laptop: s.ids[0], kind: 'chat', text: 'hello' }, other)).status, 404, 'a write is checked against the log as it is now');
     w.tick(1001);
     assert.equal((await s.poll('grace', '', other)).status, 404);
@@ -109,8 +110,60 @@ test('crew: roles, leaving, and somebody removed is out at once, on another serv
     must(await s.do('lin', 'leave'));
     assert.equal(must(await s.get('lin')).you, 'outside');
     assert.deepEqual(codes(await s.do('ada', 'leave')), [409, 'role']);
-    assert.deepEqual(codes(await w.call('ada', 'DELETE', `${s.L}/${s.id}/crew/${encodeURIComponent(emailOf('ada'))}`)), [409, 'role']);
+    assert.deepEqual(codes(await s.do('ada', 'crew/remove', { email: emailOf('ada') })), [409, 'role']);
     assert.deepEqual((await s.state('ada')).crew.map((c) => c.role), ['host']);
+  } finally { await w.close(); }
+});
+
+test('CR37: the laptop’s key, who started, and the old crew routes are gone', async () => {
+  const s = await studio({ laptops: 2 });
+  const { w } = s;
+  try {
+    await s.begin();
+    const state = await s.state('grace');
+    assert.deepEqual(state.laptops.map((l) => l.key), s.laptops.map((l) => l.key), 'the key each joined with');
+    // Signed as the agent signs (P-256, SHA-256, DER), checked with the key the page is given.
+    const text = ['greenroom-lab-answer-v1', s.id, s.ids[0], 'c'.repeat(32), 'v=0\r\n'].join('\n');
+    const sig = crypto.sign('sha256', Buffer.from(text), s.laptops[0].privateKey);
+    const key = (l) => crypto.createPublicKey({ key: Buffer.from(l.key, 'base64'), format: 'der', type: 'spki' });
+    assert.equal(crypto.verify('sha256', Buffer.from(text), key(state.laptops[0]), sig), true);
+    assert.equal(crypto.verify('sha256', Buffer.from(text), key(state.laptops[1]), sig), false);
+    assert.deepEqual(state.crew.filter((c) => 'starter' in c).map((c) => [c.email, c.starter]), [[emailOf('ada'), true]]);
+    const old = `${s.L}/${s.id}/crew/${encodeURIComponent(emailOf('grace'))}`;
+    for (const method of ['PATCH', 'DELETE']) assert.equal((await w.call('ada', method, old, { role: 'moderator' })).status, 404, method);
+    assert.equal((await s.do('ada', 'crew/remove', {})).status, 404, 'no email');
+    assert.equal((await s.do('ada', 'crew/change', { email: emailOf('grace'), role: 'host' })).status, 400);
+    assert.deepEqual(codes(await s.do('grace', 'crew/remove', { email: emailOf('lin') })), [403, 'role']);
+  } finally { await w.close(); }
+});
+
+test('CR37: record without the camera, said to the laptop only when it was asked', async () => {
+  const s = await studio({ laptops: 2 });
+  const { w } = s;
+  try {
+    await s.begin();
+    const told = async (i, more) => { const a = (await s.agent(i, more)).session; return [a.record, a.camera, opened(a.order).camera, 'camera' in a, 'camera' in opened(a.order)]; };
+    assert.equal((await s.do('ada', 'record', { laptops: s.ids, on: true, camera: 'no' })).status, 400);
+    must(await s.do('ada', 'record', { laptops: s.ids, on: true, camera: false }));
+    assert.deepEqual(await told(0), [true, false, false, true, true]);
+    assert.deepEqual(await told(1), [true, false, false, true, true], 'all the laptops of the call');
+    assert.deepEqual(s.events().filter((e) => e.event === 'rec').map((e) => JSON.parse(e.about).camera), [false], 'kept in the log with the take');
+    // A different value while recording changes nothing.
+    const rows = s.events().length;
+    must(await s.do('ada', 'record', { laptops: s.ids, on: true, camera: true }));
+    assert.equal(s.events().length, rows);
+    assert.deepEqual(await told(0, { rec: { session: s.id, take: 1, state: 'on' } }), [true, false, false, true, true]);
+    must(await s.do('ada', 'record', { laptops: s.ids, on: false }));
+    assert.deepEqual(await told(0), [false, undefined, undefined, false, false]);
+    await s.agent(0, { rec: { session: s.id, take: 1, state: 'off' } });
+    // The next take is with the camera again.
+    for (const camera of [undefined, true]) {
+      must(await s.do('ada', 'record', { laptops: [s.ids[0]], on: true, ...(camera === undefined ? {} : { camera }) }));
+      assert.deepEqual((await told(0)).slice(3), [false, false]);
+      const take = (await s.laptop(0)).rec.take;
+      must(await s.do('ada', 'record', { laptops: [s.ids[0]], on: false }));
+      await s.agent(0, { rec: { session: s.id, take, state: 'off' } });
+    }
   } finally { await w.close(); }
 });
 

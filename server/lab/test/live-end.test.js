@@ -180,7 +180,7 @@ test('the host drops: it goes on, one operator takes over, the host comes back a
     const back = await s.state('ada');
     assert.deepEqual([back.you.role, back.you.mayTakeBack, back.host.email], ['operator', true, emailOf(winner)]);
     assert.deepEqual(codes(await s.do('ada', 'end')), [403, 'role']);
-    assert.deepEqual(codes(await w.call(winner, 'DELETE', `${s.L}/${s.id}/crew/${encodeURIComponent(emailOf('ada'))}`)), [409, 'role']);
+    assert.deepEqual(codes(await s.do(winner, 'crew/remove', { email: emailOf('ada') })), [409, 'role']);
     assert.deepEqual(codes(await s.do(winner, 'host', { do: 'takeback' })), [200, undefined], 'the host asking changes nothing');
     must(await s.do('ada', 'host', { do: 'takeback' }));
     const now = await s.state('ada');

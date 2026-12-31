@@ -64,15 +64,15 @@
       render();
     }
 
-    async function send(path, data, method) {
-      const r = await U.call(me, api + path, method || "POST", data);
+    async function send(path, data) {
+      const r = await U.call(me, api + path, "POST", data);
       if (r.status !== 200) { poller.now(); return U.why(r, "That didn’t work. Try again."); }
       poller.now();
       return "";
     }
-    async function press(button, path, data, method) {
+    async function press(button, path, data) {
       if (button) button.disabled = true;
-      const said = await send(path, data, method);
+      const said = await send(path, data);
       if (said) Sh.toast(said, true);
       if (button && button.isConnected) button.disabled = false;
       return !said;
@@ -465,14 +465,14 @@
         dialogRefresh = () => {
           if (!list.isConnected && list.childElementCount) return;
           P.patch(list, JSON.stringify(snap.crew.map((c) => [c.email, c.role, c.name])), () => snap.crew.map((c) => {
-            const fixed = c.role === "host" || c.email === snap.you.email;
+            const fixed = c.role === "host" || !!c.starter || c.email === snap.you.email;
             const li = el("li", null, U.avatar(c.name, c.email, true), U.named(R.first(c), c.email));
             if (fixed) return li.appendChild(el("span", { class: "lb-sub" }, R.roleName(c.role))), li;
             const menu = Sh.choiceMenu({ label: "Role of " + R.first(c), current: c.role, alignRight: true,
-              items: [{ value: "operator", label: "Operator", hint: "Control, record, next tester" }, { value: "moderator", label: "Moderator", hint: "Watch, talk, write" }, { value: "remove", label: "Remove from session", danger: true, sep: true }],
+              items: [{ value: "operator", label: "Operator", hint: "Control, record, next tester" }, { value: "moderator", label: "Moderator", hint: "Watch, talk, write" }, { sep: true }, { value: "remove", label: "Remove from session", danger: true }],
               onPick: (it) => {
-                if (it.value === "remove") return U.confirm({ title: "Remove " + R.first(c) + " from the session?", words: R.first(c) + " is disconnected at once.", yes: "Remove", run: () => send("/crew/" + U.enc(c.email), undefined, "DELETE") });
-                if (it.value !== c.role) press(null, "/crew/" + U.enc(c.email), { role: it.value }, "PATCH");
+                if (it.value === "remove") return U.confirm({ title: "Remove " + R.first(c) + " from the session?", words: R.first(c) + " is disconnected at once.", yes: "Remove", run: () => send("/crew/remove", { email: c.email }) });
+                if (it.value !== c.role) press(null, "/crew/change", { email: c.email, role: it.value });
               } });
             menu.host.querySelector("button").setAttribute("data-k", "role:" + c.email);
             li.append(menu.host);
@@ -538,10 +538,14 @@
         setTester(c.tester, l);
         const rec = R.recordButton(l), calibrate = link && link.state === "on" && link.caps.includes("calibrate");
         const note = R.finishing(l) || R.problem(l);
-        P.patch(c.acts, JSON.stringify([may("operate"), rec, calibrate, note]), () => [
+        // No camera to be had (9d): record without it, or ask for it on the laptop.
+        const blind = R.noCamera(l, st), askCamera = blind && st.camera === "denied" && link.caps.includes("ask");
+        P.patch(c.acts, JSON.stringify([may("operate"), rec, calibrate, note, blind, askCamera]), () => [
           note ? el("p", { class: "lb-warn" }, note) : null,
-          may("operate") && calibrate ? P.btn(["Calibrate eyes", el("span", { class: "lb-tag sand" }, "Experimental")], "white small", "cal", () => link.send({ type: "calibrate" })) : null,
-          may("operate") ? P.btn(rec.words, "primary small", "rec", (b) => record(lap(l.laptop), b), { disabled: rec.disabled, "aria-label": rec.words + " " + l.name }) : null,
+          may("operate") && calibrate && !blind ? P.btn(["Calibrate eyes", el("span", { class: "lb-tag sand" }, "Experimental")], "white small", "cal", () => link.send({ type: "calibrate" })) : null,
+          may("operate") && !blind ? P.btn(rec.words, "primary small", "rec", (b) => record(lap(l.laptop), b), { disabled: rec.disabled, "aria-label": rec.words + " " + l.name }) : null,
+          may("operate") && blind ? P.btn("Record without camera", askCamera ? "white small" : "primary small", "blind", (b) => press(b, "/record", { laptops: [l.laptop], on: true, camera: false }), { disabled: rec.disabled }) : null,
+          may("operate") && askCamera ? P.btn("Ask on " + l.name, "primary small", "askcamera", () => link.send({ type: "permission.ask", permission: "camera" })) : null,
         ]);
         return c.node;
       });
@@ -565,7 +569,7 @@
       const one = (key, good, bad, permission) => { if (st[key] === undefined) return; const ok = st[key] === "ok" || st[key] === true; rows.push([ok, ok ? good : bad, !ok && st[key] === "denied" && ask ? permission : ""]); };
       one("screen", "Screen ready", "Screen recording is not allowed", "screen");
       one("browser", "Test website open", "Test website is not open");
-      one("camera", "Camera ready", "Camera not ready", "camera");
+      one("camera", "Camera ready", st.camera === "denied" ? "The camera is not allowed. Allow it on the laptop." : st.camera === "missing" ? "No camera found" : "Camera not ready", R.noCamera(l, st) ? "" : "camera");   // then its Ask is at the foot of the card
       one("mic", "Microphone ready", "Microphone not ready", "mic");
       return rows;
     }

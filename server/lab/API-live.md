@@ -108,14 +108,15 @@ When ended: the starter, the last host and whoever owns a recording get `{"ended
  "started": 1798700000000,
  "you": {"email": "arun@example.com", "role": "operator", "starter": false, "mayTakeOver": false, "mayTakeBack": false},
  "host": {"email": "meera@example.com", "name": "Meera", "away": false},
- "crew": [{"email": "meera@example.com", "name": "Meera", "role": "host", "here": true}],
+ "crew": [{"email": "meera@example.com", "name": "Meera", "role": "host", "here": true, "starter"?: true}],
  "knocks"?: [{"email": "divya@example.com", "name": "Divya", "at": 1798700500000}],
- "laptops": [{"laptop": "1a…", "name": "Lab-01", "kind": "MacBook Air", "connected": true, "lostAt": 0, "tester": "Tester 3", "round": 3,
+ "laptops": [{"laptop": "1a…", "name": "Lab-01", "kind": "MacBook Air", "key": "MFkwEwYH…", "connected": true, "lostAt": 0, "tester": "Tester 3", "round": 3,
               "rec": {"state": "on", "take": 2, "since": 1798700100000, "problem": ""},
               "control": {"email": "meera@example.com", "name": "Meera", "until": 1798700900000},
               "ask": null, "talk": {"email": "arun@example.com", "name": "Arun"}, "finishing": ""}],
  "left": [{"laptop": "2b…", "name": "Lab-02", "reason": "freed", "by"?: "Priya", "at": 1798700800000}]}
 ```
+`crew[].starter` is there for who started the session only; they cannot be changed or removed. `laptops[].key` is the laptop's enrolled public key (SPKI DER, base64): the page refuses an answer it did not sign.
 `knocks` is for the host only, and so is `left[].by`. `rec.state`: `off`, `starting` (the laptop has not said yet), `on`, `stopping`.
 `rec.problem` after a recording that did not start or stopped by itself: `disk`, `camera`, `mic`, `screen`, `permission`, `other`.
 `finishing` and `left[].reason`: `freed` (an admin), `time` (booking or access ran out), `removed` (the laptop left the lab).
@@ -143,13 +144,13 @@ All `POST` unless said, with `x-greenroom: 1`; each answers `{"ok": true}` unles
 | `/ask` | not crew, with the link | `{}` → `{"you": "asked"}` |
 | `/answer` | host | `{"email", "yes": true, "role": "moderator"}`; `{"email", "yes": false}` |
 | `/crew` | host | `{"email", "role", "tz"?}` → `{"ok": true, "mail": "sent"}` |
-| `PATCH /crew/:email` | host | `{"role"}` |
-| `DELETE /crew/:email` | host | (not the starter, not yourself) |
+| `/crew/change` | host | `{"email", "role"}` (not the starter, not yourself) |
+| `/crew/remove` | host | `{"email"}` (not the starter, not yourself) |
 | `/leave` | crew but the host | `{}` |
 | `/host` | operator; the starter | `{"do": "takeover"}` or `{"do": "takeback"}` |
 | `/tester` | host, operator | `{"laptop", "label"}` (1 to 40) |
 | `/next` | host, operator | `{"laptop", "round", "label"?}`: `round` is the one in your snapshot, so two presses are one |
-| `/record` | host, operator | `{"laptops": ["1a…", "2b…"], "on": true}`: all together or none. Already so: still 200 |
+| `/record` | host, operator | `{"laptops": ["1a…", "2b…"], "on": true, "camera"?: false}`: all together or none. Already so: still 200, and a different `camera` changes nothing. `camera: false`: record without the camera |
 | `/control` | host, operator | `{"laptop", "do": "take"\|"ask"\|"yes"\|"no"\|"release"\|"use"}` |
 | `/talk` | crew | `{"laptop", "on": true}`; repeat every 4 seconds while held (it lapses after 10), `false` on release |
 | `/say` | crew | `{"laptop", "kind": "chat"\|"note", "text"}` (1 to 1000) |
@@ -183,6 +184,7 @@ asked for. `got`: signal ids handled. Body at most 8192 bytes. **The answer can 
              "crew": [{"person": "17000000001", "role": "host"}], "control": "17000000001", "talk": "",
              "signals": [{"id": "5c…", "person": "17000000002", "conn": "7d…", "kind": "offer", "data": "…"}]}}
 ```
+`"camera": false` is in `session` and in the order only while a take that was asked for without the camera is wanted; otherwise neither has `camera`.
 `record` and `take` say the same as the order, unsigned: a laptop may obey `record: false` without one, and starts only on an order. Asked to
 stop a take it never started, it reports `off` for that take.
 
@@ -204,7 +206,7 @@ A signed thing is `<payload>.<signature>`, both base64url without padding. The s
   `{"kind": "permit", "kid", "laptop", "session", "person", "role", "fp", "iat", "exp"}`. `fp`: SHA-256 of the browser's DTLS certificate, 64 lower-case
   hex (the page may send it with colons or capitals). `exp - iat` is 120000; the page renews it about every minute.
 - **order** (in every `live` answer): `{"kind": "order", "kid", "laptop", "session", "person", "role": "host", "record": true, "take": 2, "round": 3, "site": "https://…", "iat", "exp"}`:
-  what the server wants of this laptop now. `record` starts or stops take `take`. A `round` higher than the last one seen: clear the test browser
+  what the server wants of this laptop now. `record` starts or stops take `take`; with `"camera": false` it records without the camera. A `round` higher than the last one seen: clear the test browser
   and calibrate again (never delete a recording). `site`: the page to open.
 
 **The agent must check** the signature against its pinned key, `laptop` = itself, `session` = the one it is in, `exp` not passed (by the server's

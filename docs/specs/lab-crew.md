@@ -16,13 +16,15 @@ Plan. Agreed with the owner 2026-12-31 unless marked (proposed). Not built. Foll
 | Control a laptop, draw, record, Next tester | | | own session | yes | |
 | Watch, chat, write feedback, hold to talk | | | own session | yes | yes |
 
-- **CR1.** Nothing is hard-coded. Any signed-in person can create a lab and becomes its owner; it is a row in Lab's tables. (proposed)
+- **CR1.** Nothing is hard-coded. Any signed-in person can create a lab and becomes its owner; it is a row in Lab's tables. There is one lab for now, so
+  "Create a lab" is only a small link under the laptop list, never a main button. If no lab exists yet, the page says so and offers it.
 - **CR2.** A lab always has exactly one owner. Ownership is handed to an admin, who must accept. An owner cannot leave first. (proposed)
 - **CR3.** Owners and admins never see other people's recordings unless they are shared with them.
 - **CR4.** Every admin action is in History: who, what, when.
 
 ## Access
-- **CR5.** Request access: the lab's link, sign in, laptops, dates, what is being tested. Admins get an email and decide: approve, decline, change dates. Access ends by itself. Regular hosts can be
+- **CR5.** Signing in is enough to see the list of labs and their laptops; there is no lab link to paste or copy. Someone without access sees each laptop's name,
+  kind and whether it is free, never who is using it or what is tested. They ask from that list: laptops, dates, what is being tested. Admins get an email and decide: approve, decline, change dates. Access ends by itself. Regular hosts can be
   approved with no end date.
 - **CR6.** A booking holds a laptop for its time. Two bookings cannot overlap on one laptop. The server decides, never the page.
 - **CR7.** Removing a person or ending access closes their live connection at once.

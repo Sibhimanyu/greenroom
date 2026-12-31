@@ -529,6 +529,7 @@ async fn real_main() -> Result<()> {
                     record_tool: media_tool(),
                     record_faults: Default::default(),
                     live_bind: (std::net::Ipv4Addr::UNSPECIFIED, labagent::live::PORT).into(),
+                    live_faults: Default::default(),
                 }
             } else if *loopback {
                 let mut c = AgentConfig::loopback(t.state);

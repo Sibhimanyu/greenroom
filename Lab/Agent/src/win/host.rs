@@ -128,6 +128,7 @@ fn serve() -> Result<()> {
         record_tool: None,
         record_faults: Default::default(),
         live_bind: (Ipv4Addr::UNSPECIFIED, crate::live::PORT).into(),
+        live_faults: Default::default(),
     };
     let runtime = tokio::runtime::Runtime::new()?;
     let running = runtime.block_on(agent::start(cfg))?;

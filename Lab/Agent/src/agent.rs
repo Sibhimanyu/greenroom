@@ -82,6 +82,8 @@ pub struct AgentConfig {
     pub record_faults: Arc<crate::record::Faults>,
     /// The UDP address browsers in a web session reach (`PROTOCOL-live.md`).
     pub live_bind: SocketAddr,
+    /// A test's lossy or slow path to the browsers; all off otherwise.
+    pub live_faults: Arc<crate::live::Faults>,
 }
 
 impl AgentConfig {
@@ -104,6 +106,7 @@ impl AgentConfig {
             record_tool: None,
             record_faults: Arc::default(),
             live_bind: (std::net::Ipv4Addr::LOCALHOST, 0).into(),
+            live_faults: Default::default(),
         }
     }
 }

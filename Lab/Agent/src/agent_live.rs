@@ -122,6 +122,8 @@ struct Live {
     clock: tokio::time::Instant,
     numbered: u64,
     said_refused: Option<permit::Refusal>,
+    /// Datagrams a test's slow path is holding: when, which way (`true`: out), who, what.
+    held: VecDeque<(tokio::time::Instant, bool, SocketAddr, Vec<u8>)>,
 }
 
 /// The addresses a browser on the same network can reach this laptop on.
@@ -894,6 +896,15 @@ impl Live {
         }
     }
 
+    /// A browser's datagram, through whatever a test puts in its way.
+    fn arrived(&mut self, from: SocketAddr, data: &[u8]) {
+        match self.shared.cfg.live_faults.pass() {
+            None => {}
+            Some(d) if d.is_zero() => self.datagram(from, data),
+            Some(d) => self.held.push_back((tokio::time::Instant::now() + d, false, from, data.to_vec())),
+        }
+    }
+
     fn datagram(&mut self, from: SocketAddr, data: &[u8]) {
         let Some(socket) = &self.socket else { return };
         let Ok(local) = socket.local_addr() else { return };
@@ -918,6 +929,16 @@ impl Live {
 
     /// Runs the connections' timers and sends what they want sent.
     async fn pump(&mut self) {
+        while self.held.front().is_some_and(|h| h.0 <= tokio::time::Instant::now()) {
+            let Some((_, out, addr, data)) = self.held.pop_front() else { break };
+            match (out, &self.socket) {
+                (true, Some(socket)) => {
+                    let _ = socket.send_to(&data, addr).await;
+                }
+                (false, _) => self.datagram(addr, &data),
+                _ => {}
+            }
+        }
         let now = self.ms();
         let held: Vec<(u64, Vec<Act>)> = self.conns.iter_mut().map(|(&id, c)| (id, c.link.tick(now))).filter(|(_, a)| !a.is_empty()).collect();
         for (id, acts) in held {
@@ -929,9 +950,15 @@ impl Live {
             if out.is_empty() && happened.is_empty() {
                 break;
             }
-            if let Some(socket) = &self.socket {
-                for (to, data) in out {
-                    let _ = socket.send_to(&data, to).await;
+            for (to, data) in out {
+                match self.shared.cfg.live_faults.pass() {
+                    None => {}
+                    Some(d) if d.is_zero() => {
+                        if let Some(socket) = &self.socket {
+                            let _ = socket.send_to(&data, to).await;
+                        }
+                    }
+                    Some(d) => self.held.push_back((tokio::time::Instant::now() + d, true, to, data)),
                 }
             }
             for h in happened {
@@ -974,6 +1001,7 @@ pub(super) async fn live_loop(shared: Arc<Shared>, lab: Arc<LabService>, mut sai
         clock: start,
         numbered: 0,
         said_refused: None,
+        held: VecDeque::new(),
     };
     let mut media: Option<broadcast::Receiver<MediaItem>> = None;
     let mut second = tokio::time::interval(Duration::from_secs(1));
@@ -995,7 +1023,10 @@ pub(super) async fn live_loop(shared: Arc<Shared>, lab: Arc<LabService>, mut sai
             live.routes.clear();
             live.configs.clear();
         }
-        let timer = tokio::time::Instant::from_std(live.engine.next(std::time::Instant::now())).min(tokio::time::Instant::now() + Duration::from_millis(if live.session.is_some() { 100 } else { 1_000 }));
+        let mut timer = tokio::time::Instant::from_std(live.engine.next(std::time::Instant::now())).min(tokio::time::Instant::now() + Duration::from_millis(if live.session.is_some() { 100 } else { 1_000 }));
+        if let Some(h) = live.held.front() {
+            timer = timer.min(h.0);
+        }
         let poll_at = live.next_poll;
         let socket = live.socket.clone();
         tokio::select! {
@@ -1017,7 +1048,7 @@ pub(super) async fn live_loop(shared: Arc<Shared>, lab: Arc<LabService>, mut sai
             },
             r = async { match &socket { Some(s) => s.recv_from(&mut buf).await, None => std::future::pending().await } } => {
                 if let Ok((n, from)) = r {
-                    live.datagram(from, &buf[..n]);
+                    live.arrived(from, &buf[..n]);
                 }
             }
             item = async { match &mut media { Some(m) => m.recv().await, None => std::future::pending().await } } => match item {

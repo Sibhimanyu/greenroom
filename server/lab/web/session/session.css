@@ -1,0 +1,212 @@
+/* The recording page (docs/specs/lab-web.md LW8, screens 11 to 11g). Colours are app.css's and lab.css's tokens; the few below are the
+   drawings' own: the dark stage, and the tag colours of a mark. */
+:root { --stage: #1B2A20; --tag-confused: var(--tone-wheat); --tag-bug: #F4C7C3; --tag-quote: #D5DCF0; --tag-delight: var(--tone-sage); --tag-moment: var(--line); --tag-note: #fff; --playhead: var(--danger); }
+.tag-confused { --tag: var(--tag-confused); } .tag-bug { --tag: var(--tag-bug); } .tag-quote { --tag: var(--tag-quote); } .tag-delight { --tag: var(--tag-delight); } .tag-moment { --tag: var(--tag-moment); } .tag-note { --tag: var(--tag-note); }
+
+.page.lb-page.rp { padding: 0 24px 20px; max-width: none; }
+.rp .btn { min-height: 38px; padding: 0 17px; }
+.rp .btn.round { width: 38px; padding: 0; flex: none; }
+.rp .btn.primary { color: #fff; }
+.rp .btn.ghost { border-color: transparent; background: transparent; }
+.rp .btn .icon { width: 16px; height: 16px; }
+.rp .btn.danger { color: var(--danger); }
+
+/* ---- the line over the page */
+.rp-headline { display: flex; align-items: center; gap: 12px; min-height: 60px; }
+.rp-headline .t { min-width: 0; }
+.rp-headline h1 { font-size: 22px; line-height: 1.2; overflow-wrap: anywhere; }
+.rp-headline h1:focus { outline: none; }
+.rp-headline .t p { font-size: 13px; color: var(--faint); }
+.rp-headline .t .short { display: none; }
+.rp-headline .rp-choosers { display: flex; gap: 8px; margin-left: 8px; }
+.rp-headline .rp-more { display: none; }
+.rp .rp-choosers .choicebtn, .rp-row .choicebtn { min-height: 38px; font-size: 14px; }
+.rp .choicebtn.soft { background: var(--sand); border-color: var(--sand); }
+.rp-badge { display: inline-flex; align-items: center; gap: 6px; border-radius: 10px; padding: 3px 9px; font-size: 13px; font-weight: 520; background: var(--sand); white-space: nowrap; }
+.rp-badge.white { background: #fff; }
+.rp-badge.amber { background: var(--warn-bg); color: var(--warn-text); }
+.rp-badge .icon { width: 16px; height: 16px; }
+.rp-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--net-text); }
+
+/* ---- the two columns */
+.rp-grid { display: grid; grid-template-columns: minmax(0, 1fr) 360px; grid-template-rows: minmax(0, 1fr); gap: 18px; height: calc(100vh - 148px); height: calc(100dvh - 148px); min-height: 520px; }
+.rp-grid.shut { grid-template-columns: minmax(0, 1fr) 48px; }
+.rp-grid.nopanel { grid-template-columns: minmax(0, 1fr); }
+.rp-grid.nopanel > .rp-panel { display: none; }
+.rp-left { display: flex; flex-direction: column; gap: 12px; min-width: 0; min-height: 0; }
+.rp-left:fullscreen { padding: 16px; background: #fff; }
+.rp-left:-webkit-full-screen { padding: 16px; background: #fff; }
+
+/* ---- the stage */
+.rp-stage { --ar: 1.6; position: relative; flex: 1; min-height: 260px; background: var(--stage); border-radius: 24px; overflow: hidden; display: flex; flex-direction: column; padding: 10px; }
+.rp-fit { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; container-type: size; }
+.rp-frame { position: relative; width: min(100cqw, 100cqh * var(--ar)); aspect-ratio: var(--ar); border-radius: 12px; overflow: hidden; }
+.rp-frame video, .rp-still { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.rp-frame video { cursor: pointer; }
+.rp-frame video.under { visibility: hidden; }
+.rp-none { position: absolute; inset: 0; display: grid; place-items: center; color: #fff; text-align: center; padding: 16px; }
+.rp-stage.mapped { padding-top: 14px; }
+.rp-over { order: -1; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 0 4px 10px; }
+.rp-over .lb-seg { background: #fff; overflow: visible; }
+.rp-exp { background: var(--honey); color: var(--ink); border-radius: 8px; padding: 0 8px; font-size: 13px; font-weight: 600; }
+.rp .rp-over .btn:focus-visible, .rp-stage :focus-visible { outline-color: var(--accent-lime); }
+.rp-over .lb-seg :focus-visible { outline-color: var(--brand-green); }
+.rp-trouble { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; text-align: center; padding: 24px; background: var(--stage); color: #fff; z-index: 3; }
+
+.rp-pip { position: absolute; right: 43px; bottom: 13px; width: 190px; height: 132px; border: 2px solid #fff; border-radius: 16px; overflow: hidden; background: var(--stage); cursor: grab; touch-action: none; z-index: 2; }
+.rp-pip:active { cursor: grabbing; }
+.rp-pip video { width: 100%; height: 100%; object-fit: cover; display: block; pointer-events: none; }
+.rp-tool { position: absolute; top: 6px; width: 26px; height: 26px; display: flex; align-items: center; justify-content: center; padding: 0; border: 0; border-radius: 8px; background: #fff; cursor: pointer; }
+.rp-tool.grip { left: 6px; cursor: grab; }
+.rp-tool.hide { right: 6px; }
+.rp-tool .icon { width: 16px; height: 16px; }
+
+/* ---- controls and timeline */
+.rp-ctl { background: var(--sand); border-radius: 24px; padding: 12px 16px; display: flex; flex-direction: column; gap: 8px; }
+.rp-row { display: flex; align-items: center; gap: 10px; min-height: 38px; }
+.rp .rp-row .btn, .rp .rp-row .choicebtn { background: #fff; border-color: #fff; min-height: 38px; }
+.rp .rp-row .btn.primary { background: var(--brand-deep); border-color: var(--brand-deep); }
+.rp .rp-row .btn.rp-cam.off { color: var(--faint); }
+.rp-speed .choicebtn { font-size: 15.5px; }
+.rp-speed .choicebtn .icon { display: none; }
+.rp-speed .choicebtn span::after { content: " speed"; }
+.rp-time { font-variant-numeric: tabular-nums; font-weight: 600; white-space: nowrap; }
+.rp-time .of { color: var(--faint); font-weight: 450; }
+.rp-lanes { position: relative; display: flex; flex-direction: column; gap: 8px; cursor: pointer; touch-action: none; user-select: none; -webkit-user-select: none; }
+.rp-lane { display: grid; grid-template-columns: 52px minmax(0, 1fr); gap: 10px; align-items: center; font-size: 13px; color: var(--faint); }
+.rp-trk { position: relative; height: 24px; }
+.rp-lane.marks .rp-trk, .rp-lane.voices .rp-trk { height: 18px; }
+.rp-task { position: absolute; top: 0; bottom: 0; border: 0; border-radius: 8px; background: #fff; padding: 0 8px; font: inherit; font-size: 13px; font-weight: 600; color: var(--ink); text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.rp-task.now { box-shadow: inset 0 0 0 2px var(--brand-deep); }
+.rp-task .short { display: none; }
+.rp-line { position: absolute; left: 0; right: 0; top: 8px; height: 2px; border-radius: 2px; background: var(--line); }
+.rp-mark { position: absolute; top: 3px; width: 12px; height: 12px; margin-left: -6px; padding: 0; border: 2px solid var(--ink); border-radius: 50%; background: var(--tag); cursor: pointer; }
+.rp-mark::after { content: ""; position: absolute; inset: -6px; }
+.rp-voice { position: absolute; top: 5px; height: 8px; border-radius: 4px; background: var(--control); }
+.rp-head { position: absolute; top: -2px; bottom: -2px; left: 0; width: 2.5px; margin-left: -1px; border-radius: 2px; background: var(--playhead); z-index: 2; pointer-events: none; }
+.rp-slider { position: absolute; left: 62px; right: 0; top: -3px; bottom: -3px; border-radius: 8px; pointer-events: none; }
+
+/* ---- the panel */
+.rp-panel { background: var(--sand); border-radius: 32px; padding: 16px; display: flex; flex-direction: column; gap: 10px; min-height: 0; overflow: hidden; }
+.rp-panel.closed { padding: 7px; border-radius: 24px; align-items: center; }
+.rp-ptop { display: flex; align-items: center; gap: 8px; }
+.rp-tabs { flex: 1; min-width: 0; display: flex; padding: 3px; border-radius: 99px; background: var(--line); }
+.rp-tabs button { flex: 1 1 auto; min-height: 32px; padding: 0 6px; border: 0; border-radius: 99px; background: none; font: inherit; font-size: 14px; font-weight: 600; white-space: nowrap; cursor: pointer; }
+.rp-tabs button[aria-selected="true"] { background: var(--brand-deep); color: #fff; }
+.rp-x { width: 34px; height: 34px; flex: none; display: flex; align-items: center; justify-content: center; padding: 0; border: 0; border-radius: 50%; background: #fff; cursor: pointer; }
+.rp-x .icon { width: 16px; height: 16px; }
+.rp-x.rp-open .icon { transform: scaleX(-1); }
+.rp-body { flex: 1; min-height: 0; overflow-y: auto; position: relative; display: flex; flex-direction: column; gap: 10px; }
+.rp-body > * { flex: none; }
+.rp-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.rp-chip { border: 0; border-radius: 99px; background: #fff; padding: 3px 9px; min-height: 24px; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.rp-chip[aria-pressed="true"] { background: var(--brand-deep); color: #fff; }
+.rp-rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.rp-rows.tight { gap: 6px; }
+.rp-note { display: block; width: 100%; border: 2px solid transparent; border-radius: 14px; background: #fff; padding: 7px 10px; font: inherit; text-align: left; cursor: pointer; }
+.rp-note.now { border-color: var(--brand-deep); }
+.rp-note .m { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13px; color: var(--faint); }
+.rp-note .m b { color: var(--ink); font-variant-numeric: tabular-nums; }
+.rp-note .t { display: block; margin-top: 3px; font-size: 14px; overflow-wrap: anywhere; }
+.rp-tag { border-radius: 8px; padding: 1px 8px; font-weight: 600; color: var(--ink); background: var(--tag); }
+.rp-tag.tag-note { background: var(--sand); }
+.rp-say { font-size: 13px; color: var(--faint); margin: 0 3px; }
+.rp .rp-sect { font-size: 13px; line-height: 1.4; font-weight: 600; color: var(--faint); margin: 4px 3px -4px; letter-spacing: 0; }
+.rp-line-row { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; gap: 8px; align-items: center; width: 100%; border: 2px solid transparent; border-radius: 12px; background: #fff; padding: 4px 10px; font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
+.rp-line-row b { font-size: 13px; font-variant-numeric: tabular-nums; }
+.rp-line-row .w { overflow-wrap: anywhere; }
+.rp-line-row .d { max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: var(--faint); }
+.rp-line-row kbd { display: inline-block; border: 1px solid var(--line); border-radius: 6px; padding: 0 6px; font: inherit; font-size: 13px; font-weight: 600; }
+.rp-plain { background: #fff; border-radius: 14px; padding: 10px 12px; font-size: 13px; color: var(--faint); }
+.rp-plain.warn { color: var(--warn-text); }
+.rp-plain .btn { margin-top: 8px; }
+.rp-heat { display: flex; flex-direction: column; gap: 10px; }
+.rp-page { display: grid; grid-template-columns: 92px minmax(0, 1fr); gap: 10px; align-items: center; width: 100%; border: 2px solid transparent; border-radius: 14px; background: #fff; padding: 5px; font: inherit; text-align: left; cursor: pointer; }
+.rp-page[aria-pressed="true"] { border-color: var(--brand-deep); }
+.rp-page b { display: block; font-size: 14px; overflow-wrap: anywhere; }
+.rp-page small { display: block; font-size: 13px; color: var(--faint); }
+.rp-thumb { width: 92px; height: auto; border-radius: 6px; background: var(--stage); display: block; }
+.rp-taskline { display: none; }
+.rp-panel .rp-body .rp-taskline[hidden] { display: none; }
+
+/* ---- not uploaded, errors, loading */
+.rp-state { max-width: 720px; margin: 34px auto 0; display: flex; flex-direction: column; gap: 14px; }
+.rp-state .skeleton { height: 420px; border-radius: 24px; }
+.rp-card { background: var(--sand); border-radius: 24px; padding: 28px; }
+.rp-card h2 { overflow-wrap: anywhere; }
+.rp-card p { margin-top: 8px; color: var(--faint); }
+.rp-progress { height: 8px; border-radius: 8px; background: var(--line); margin-top: 20px; overflow: hidden; }
+.rp-progress span { display: block; height: 100%; background: var(--accent-lime); }
+.rp-acts { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 10px; }
+.rp .rp-acts .btn { min-height: 44px; }
+.page.rp > .empty { margin-top: 34px; }
+
+/* ---- the Share dialog keeps its width under lab.css's dialog */
+dialog.lb.sharedlg { width: min(540px, calc(100vw - 24px)); }
+
+@media (max-width: 1100px) {
+  .rp-grid { grid-template-columns: minmax(0, 1fr) 320px; }
+  .rp-tabs button { font-size: 13px; padding: 0 3px; }
+  .rp-speed .choicebtn span::after { content: ""; }
+}
+/* narrower than two columns: the panel goes under the picture and the page scrolls */
+@media (max-width: 960px) {
+  .rp-grid, .rp-grid.shut, .rp-grid.nopanel { display: flex; flex-direction: column; height: auto; min-height: 0; }
+  .rp-stage { flex: none; height: 56vw; min-height: 0; }
+  .rp-panel { overflow: visible; }
+  .rp-panel.closed { align-items: flex-end; background: none; padding: 0; }
+  .rp-body { overflow: visible; }
+}
+/* the phone (11g) */
+@media (max-width: 640px) {
+  body.rp-playing .lb-top { display: none; }
+  .page.lb-page.rp { padding: 0 14px 32px; }
+  .rp-headline { flex-wrap: wrap; gap: 8px 10px; padding: 8px 0; }
+  .rp-headline .t { flex: 1 1 0; min-width: 140px; }
+  .rp-headline h1 { font-size: 18px; }
+  .rp-headline .t .full, .rp-headline .rp-wide, .rp-headline .sp { display: none; }
+  .rp-headline .t .short { display: inline; }
+  .rp-headline .rp-more { display: inline-block; }
+  .rp .rp-headline .rp-more .btn { width: 38px; height: 38px; padding: 0; border-radius: 50%; background: var(--sand); border-color: var(--sand); color: var(--ink); opacity: 1; }
+  .rp-more .btn .icon { width: 18px; height: 18px; }
+  .rp-headline .rp-share .icon { display: none; }
+  .rp-headline .rp-badge, .rp-headline .rp-choosers { order: 3; margin: 0; }
+  .rp-grid { gap: 10px; }
+  .rp-left { gap: 0; }
+  .rp-stage { margin: 0 -14px; border-radius: 0; height: 66.7vw; padding: 8px 0; }
+  .rp-stage.mapped { height: auto; }
+  .rp-stage.mapped .rp-fit { flex: none; height: 62.5vw; }
+  .rp-over { margin: 0 14px 8px; }
+  .rp-over .rp-of { display: none; }
+  .rp-frame { border-radius: 0; }
+  .rp-pip { right: 10px; bottom: 16px; width: 90px; height: 64px; border-radius: 10px; }
+  .rp-tool { top: 2px; width: 24px; height: 24px; }
+  .rp-tool.grip { left: 2px; } .rp-tool.hide { right: 2px; }
+  .rp-ctl { background: none; border-radius: 0; padding: 10px 0; }
+  .rp-row { gap: 8px; }
+  .rp .rp-row .btn, .rp .rp-row .choicebtn { background: var(--sand); border-color: var(--sand); min-height: 40px; padding: 0 12px; }
+  .rp .rp-row .btn.primary { background: var(--brand-deep); border-color: var(--brand-deep); width: 40px; padding: 0; }
+  .rp .rp-row .btn.round { width: 40px; padding: 0; }
+  .rp-sound .icon:first-child { display: none; }
+  /* The camera box has its own hide button; this one brings it back. */
+  .rp .rp-row .btn.rp-cam:not(.off) { display: none; }
+  .rp-row .rp-cam { font-size: 13px; }
+  .rp-time .of { font-size: 14px; }
+  .rp-lane { font-size: 14px; }
+  .rp-lane.voices { display: none; }
+  .rp-lane.tasks .rp-trk { height: 24px; }
+  .rp-task .full { display: none; } .rp-task .short { display: inline; }
+  .rp-panel, .rp-panel.closed { background: none; border-radius: 0; padding: 0; }
+  .rp-tabs { background: var(--sand); }
+  .rp-tabs button { min-height: 36px; font-size: 14px; }
+  /* 11g: the tabs run the full width. A panel closed on a wider window keeps its button to open again. */
+  .rp-ptop .rp-x { display: none; }
+  .rp-x { background: var(--sand); }
+  .rp-body .rp-taskline { display: block; font-weight: 600; margin: 0 2px; }
+  .rp-note, .rp-line-row, .rp-page, .rp-plain, .rp-chip { background: var(--sand); }
+  .rp-chip[aria-pressed="true"] { background: var(--brand-deep); }
+  .rp-body > .rp-chips { display: none; }
+  .rp-tag.tag-note { background: #fff; }
+  .rp-state { margin-top: 18px; }
+  .rp-card { padding: 20px; }
+}

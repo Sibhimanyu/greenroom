@@ -114,7 +114,7 @@ function makeLabApp({ storeFor, tablesFor = null, libFor: libForIn = null, auth:
     if (body === null) return json(res, 400, { error: 'bad request' });
     const r = await lab.handle({ method: req.method, path: url.pathname, req, query: Object.fromEntries(url.searchParams), body });
     if (!r) return json(res, 404, { error: 'not found' });
-    if (!r.stream) return json(res, r.status, r.body);
+    if (!r.stream) return json(res, r.status, r.body, r.headers);
     res.writeHead(r.status, r.headers);
     res.on('close', r.done);
     r.body.on('error', () => res.destroy());

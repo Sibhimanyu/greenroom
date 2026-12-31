@@ -42,42 +42,48 @@ enum LabTakeFiles {
         take.deletingPathExtension().appendingPathExtension(sidecar.fileExtension)
     }
 
+    /// `Take 1.<Device>.<suffix>`, the one way every per-device file is named. Built as a string:
+    /// `appendingPathExtension` drops a name with a space in it without a word on some runtimes (the test runner's), and
+    /// every machine would then share one file.
+    private static func deviceURL(_ suffix: String, device folderName: String, for take: URL) -> URL {
+        let stem = take.deletingPathExtension().lastPathComponent
+        return take.deletingLastPathComponent().appendingPathComponent("\(stem).\(folderName).\(suffix)", isDirectory: false)
+    }
+
     /// `Take 1.<Device>.events.json`: one device's clicks and keys (`RecordingEvents`).
     static func eventsURL(device folderName: String, for take: URL) -> URL {
-        take.deletingPathExtension().appendingPathExtension(folderName).appendingPathExtension("events.json")
+        deviceURL("events.json", device: folderName, for: take)
     }
 
     /// `Take 1.<Device>.pointer.json`: where the pointer was (parallel arrays) and the clicks with their button. While the
     /// take runs the same data is appended to `.pointer.jsonl`; stop (or crash recovery) turns it into the final file.
     static func pointerURL(device folderName: String, for take: URL, live: Bool = false) -> URL {
-        take.deletingPathExtension().appendingPathExtension(folderName).appendingPathExtension(live ? "pointer.jsonl" : "pointer.json")
+        deviceURL(live ? "pointer.jsonl" : "pointer.json", device: folderName, for: take)
     }
 
     /// `Take 1.<Device>.web.json`: the website test (`LabWebFile`, R52). Live as `.web.jsonl`, like the pointer log.
     static func webURL(device folderName: String, for take: URL, live: Bool = false) -> URL {
-        take.deletingPathExtension().appendingPathExtension(folderName).appendingPathExtension(live ? "web.jsonl" : "web.json")
+        deviceURL(live ? "web.jsonl" : "web.json", device: folderName, for: take)
     }
 
     /// `Take 1.<Device>.activity.json`: the app in front and native clicks (`LabActivityFile`).
     static func activityURL(device folderName: String, for take: URL, live: Bool = false) -> URL {
-        take.deletingPathExtension().appendingPathExtension(folderName).appendingPathExtension(live ? "activity.jsonl" : "activity.json")
+        deviceURL(live ? "activity.jsonl" : "activity.json", device: folderName, for: take)
     }
 
     /// `Take 1.<Device>.gaze.json`: the estimated gaze (experimental) and how well the calibration fit.
     static func gazeURL(device folderName: String, for take: URL) -> URL {
-        take.deletingPathExtension().appendingPathExtension(folderName).appendingPathExtension("gaze.json")
+        deviceURL("gaze.json", device: folderName, for: take)
     }
 
     /// `Take 1.<Device>.screens.json`: which screen was up when (`LabScreenFile`).
     static func screensURL(device folderName: String, for take: URL) -> URL {
-        take.deletingPathExtension().appendingPathExtension(folderName).appendingPathExtension("screens.json")
+        deviceURL("screens.json", device: folderName, for: take)
     }
 
     /// `Take 1.<Device>.newbie.json`: what an AI tester did (`LabNewbieFile`).
     static func newbieURL(device folderName: String, for take: URL) -> URL {
-        // Built as a string: `appendingPathExtension` can drop a name with a space in it without a word.
-        let stem = take.deletingPathExtension().lastPathComponent
-        return take.deletingLastPathComponent().appendingPathComponent("\(stem).\(folderName).newbie.json")
+        deviceURL("newbie.json", device: folderName, for: take)
     }
 
     /// `Take 1.transcript.json`: what was said, written down on this Mac after the take.

@@ -9,7 +9,7 @@
     const c = ctx.content, now = Date.now();
     c.classList.add("deleted-page");
     const out = el("div", null, el("div", { class: "skeleton", role: "status", "aria-label": "Loading" }));
-    c.append(out); c.focus({ preventScroll: true });
+    c.append(el("div", { class: "sec" }, el("h2", null, "Recordings")), out); c.focus({ preventScroll: true });
 
     const href = (s) => "/session/?id=" + encodeURIComponent(s.id);
     const facts = (s) => el("div", { class: "facts" }, [R.dayLabel(s.started, now), R.lengthLabel(s.started, s.ended)].filter(Boolean).join(" · "));

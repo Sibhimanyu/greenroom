@@ -9,7 +9,7 @@
     const c = ctx.content, now = Date.now();
     c.classList.add("deleted-page");
     const out = el("div", null, el("div", { class: "skeleton", role: "status", "aria-label": "Loading" }));
-    c.append(el("p", { class: "sub bin-note" }, "A deleted recording stays here for 30 days. Restore it and it comes back for everyone it was shared with. After that it is gone from the cloud for good. Copies on your Macs stay there."), out);
+    c.append(el("div", { class: "sec" }, el("h2", null, "Recently deleted")), el("p", { class: "sub bin-note" }, "A deleted recording stays here for 30 days. Restore it and it comes back for everyone it was shared with. After that it is gone from the cloud for good. Copies on your Macs stay there."), out);
     c.focus({ preventScroll: true });
     let deleted = [];
 

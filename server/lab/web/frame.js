@@ -5,7 +5,7 @@
   const R = window.AppRules;
   R.NAV = [
     { id: "lab", label: "Recordings", href: "/", icon: "video" },
-    { id: "deleted", label: "Recently deleted", href: "/deleted/", icon: "clock" },
+    { id: "deleted", label: "Deleted", href: "/deleted/", icon: "clock" },
   ];
   R.TITLES = { ...R.TITLES, lab: "Recordings", deleted: "Recently deleted" };
   R.activeNav = (page) => (page === "deleted" ? "deleted" : page === "account" ? "account" : "lab");

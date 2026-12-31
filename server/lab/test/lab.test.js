@@ -328,7 +328,7 @@ test('only the company\u2019s own accounts: uploading, watching and being shared
   s.backend.tables.LabAccess.push({ id: '9100', session: p.id, email: GUEST.email_id, role: 'edit' });
   for (const [method, path, body] of [['GET', '/api/lab/sessions'], ['GET', at], ['GET', at + '/view'], ['GET', at + '/preview'], ['GET', at + '/file?path=notes.jsonl'], ['POST', '/api/lab/packages', { key: 'g' }]]) {
     const r = await s.call(GUEST, method, path, { body });
-    assert.deepEqual([r.status, r.body.code], [403, 'labs_domain'], method + ' ' + path);
+    assert.deepEqual([r.status, r.body.code, r.body.domains], [403, 'labs_domain', ['x.org']], method + ' ' + path);
   }
   assert.equal((await s.call(ADA, 'DELETE', at + '/share/guest%40elsewhere.org')).status, 200, 'the owner can still remove them');
 });

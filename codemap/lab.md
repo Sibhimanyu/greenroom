@@ -291,3 +291,18 @@ A second AppSail app, `greenroom-lab`, beside Greenroom's (spec `docs/specs/lab-
 `lab-lib.js` maps the `Lib*` tables to `Lab*`; `lab-rules.js` reads `lab-web.json` and hides restricted data from Can view; `lab-who.js` is `mayUseLabs` (`LAB_EMAIL_DOMAINS`). Pages in
 `web/`. `build.sh` copies Greenroom's modules (`packages.js`, `session-access.js`, `grants.js`, ...) and shared web files (`shell.js`, `share-dialog.js`, `app.css`, sign-in) in; edit
 those in `server/questions/appsail` and `server/short-link/site`, never the copies, and run both test suites.
+
+### Labs, laptops and the admin panel (`/api/labs/`, the server half)
+
+Spec `docs/specs/lab-admin.md`; every request and answer `server/lab/API-labs.md`; the six tables and live checks `server/lab/README.md`.
+
+| File (`server/lab/appsail/`) | Role |
+|---|---|
+| `labs.js` | the pages' routes: who may do what (from the signed-in account only), create/rename/delete, asking, approving, calendar, laptops, people, offers, history |
+| `labs-agent.js` | the laptop's five calls (join, joined, confirm, here, leave), by signature only, for the host in `LAB_ORIGIN` |
+| `labs-store.js` | the six tables (column names that differ from the code's are mapped here only), members, history, and `hold`, which keeps two bookings from overlapping with two servers |
+| `labs-rules.js` | pure: roles, `mayUseNow`, overlap, validation, key and signed text |
+| `labs-codes.js`, `labs-mail.js` | the six-digit join code (kept as a keyed hash); the emails |
+
+Mounted in `lab-app.js`; `app.js` hands it the ordered read for history. Tests `server/lab/test/labs*.test.js`, `helpers-labs.js`, vector `test/data/lab-signature.json`.
+

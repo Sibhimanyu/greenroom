@@ -7,16 +7,17 @@ Out of scope here: sessions, chat, control, recording from the web (steps 3 to 5
 Every id below is our own random text, never a ROWID. Times are bigint milliseconds.
 - `LabPlace`: `place`, `name`, `owner_id`, `owner_email`, `created`, `state` (`open`, `deleted`).
 - `LabMember`: `place`, `email`, `user_id` (empty until they first sign in), `name`, `role` (`owner`, `admin`, `host`), `offered` (a role waiting for their yes: `admin` or `owner`),
-  `laptops` (Long Text, JSON list; empty = all), `until` (0 = no end date), `added_by`, `updated`. The owner has a row too.
-- `LabLaptop`: `laptop`, `place`, `name`, `kind`, `os`, `version`, `fingerprint`, `public_key` (Long Text), `seen`, `state` (`linked`, `removed`), `created`.
-- `LabBooking`: `booking`, `request` (shared by the laptops asked for together), `place`, `laptop`, `email`, `user_id`, `name`, `starts`, `ends`,
+  `laptops` (Long Text, JSON list; empty = all), `until_ms` (0 = no end date), `added_by`, `updated`. The owner has a row too.
+- `LabLaptop`: `laptop`, `place`, `name`, `kind`, `os_name`, `version`, `fingerprint`, `public_key` (Long Text), `seen`, `state` (`linked`, `removed`), `created`.
+- `LabBooking`: `booking`, `request_id` (shared by the laptops asked for together), `place`, `laptop`, `email`, `user_id`, `name`, `starts_ms`, `ends_ms`,
   `state` (`asked`, `held`, `declined`, `cancelled`, `ended`), `about`, `decided_by`, `updated`. "Mon to Fri, 10:00 to 13:00" is one row per day and laptop.
-- `LabHistory`: `place`, `at`, `who_email`, `what` (a fixed word), `about` (JSON: the names and ids the sentence needs, never what is being tested).
-- `LabJoin`: `code_hash`, `fingerprint`, `public_key`, `name`, `kind`, `os`, `version`, `expires`, `place`, `state` (`waiting`, `claimed`, `joined`, `refused`), `tries`.
+- `LabHistory`: `place`, `at_ms`, `who_email`, `action` (a fixed word), `about` (JSON: the names and ids the sentence needs, never what is being tested).
+- `LabJoin`: `code_hash`, `fingerprint`, `public_key`, `name`, `kind`, `os_name`, `version`, `expires`, `place`, `state` (`waiting`, `claimed`, `joined`, `refused`), `tries`.
 
 ## LA2. Who may do what
 Every page route: signed in (else 401), `mayUseLabs` with the email of the signed-in account (else 403, code `labs_domain`), then the role in that lab. The page never decides. Someone who is not an admin gets 404 on admin routes.
-Access counts only while `until` is 0 or in the future. A person is matched by `user_id`, or by email while the row has none, and the id is filled in then.
+A member row counts only while `until_ms` is 0 or in the future. A person is matched by `user_id`, or by email while the row has none, and the id is filled in then.
+May a person use a laptop now? A held booking of theirs running now is enough by itself; so is a member row that covers the laptop.
 
 ## LA3. Bookings cannot overlap
 Only `held` rows hold time. To hold: under an in-process lock per laptop, write the row, read all `held` rows of that laptop that overlap, and keep it only when no other was there first
@@ -27,11 +28,11 @@ which were held and which were not. An end equal to the next start is not an ove
 | Route | Who | What |
 |---|---|---|
 | `GET /` | anyone allowed | labs, my role in each, offers waiting for me; laptops with name, kind, `free` / `in_use` / `not_ready`, and when next free. Never names of people or what is tested |
-| `POST /` | anyone allowed | create a lab |
+| `POST /` | anyone allowed | create a lab (at most 3 open labs a person) |
 | `PATCH`, `DELETE /:place` | owner | rename; delete (the name must be sent and match) |
-| `POST /:place/requests`; `DELETE /:place/requests/:id` | anyone allowed; own | ask for laptops, days, hours, `about`; cancel. A host with no end date holds free time at once (CR23), within their laptops |
+| `POST /:place/requests`; `DELETE /:place/requests/:id` | anyone allowed; own, or an owner or admin for one approved booking that has not started | ask for laptops, days, hours, `about`; cancel (`{booking}` for one row; somebody else's needs it, goes in History and mails them; a running one is for Free up). A host with no end date holds free time at once (CR23), within their laptops |
 | `GET /:place/mine` | anyone allowed | my requests and bookings |
-| `GET /:place/requests`; `POST .../:id/approve`, `/decline` | admin | approve some or all laptops, optionally with other days or hours. Approving makes the person a host for those laptops until the last booking ends; it never shortens access they already have |
+| `GET /:place/requests`; `POST .../:id/approve`, `/decline` | admin | approve some or all laptops, optionally with other days or hours. Approving holds the bookings. It never widens or extends access somebody has: a live member row is left alone. Somebody with no live row becomes a host of exactly those laptops until the last booking ends |
 | `GET /:place/calendar?from=` | admin | one week: held and asked bookings with names |
 | `GET /:place/laptops`; `POST .../claim`; `PATCH`, `DELETE .../:laptop`; `POST .../:laptop/free` | admin | list, add by code, rename, remove, free up (ends the booking running now) |
 | `GET`, `POST /:place/people`; `PATCH`, `DELETE .../:email` | admin (admin roles: owner) | add, change role, laptops or end date, remove. Nobody can change or remove the owner |
@@ -39,7 +40,7 @@ which were held and which were not. An end equal to the next start is not an ove
 | `GET /:place/history` | admin | newest first, in pages |
 
 Writes have the same-site checks and rate limits of the other Lab routes. Only emails in the allowed domain can be added. Mail (the existing invitation sender): to admins for a new request; to the person for
-approved, declined, added, offered a role, freed up. A mail that fails never fails the action; the answer says it was not sent.
+approved, declined, cancelled by an admin, added, offered a role, freed up. A mail that fails never fails the action; the answer says it was not sent.
 
 ## LA5. A laptop joins (CR8), and says it is there
 The agent already has an ECDSA P-256 key and certificate; the server keeps its public key (SPKI DER, base64) and fingerprint (SHA-256 of that SPKI, lower-case hex). JSON over HTTPS, at most 8 KB, no redirects followed.
@@ -87,3 +88,13 @@ Owner and admins of the lab only; never a host. This changes LA5: the agent does
 - Update all: one request per laptop that is behind; each shows its own result.
 - Not here, only in a session: seeing the screen, typing, opening apps or pages, network and permission switches.
 - Ships before the next agent release, so a laptop needs the old way of updating once more only.
+
+## Decided while building the server (`server/lab/API-labs.md` has the shapes)
+- LA3: "lowest `updated` wins" alone lets two servers both keep a time (the later write can carry the earlier stamp). So a row stays only when no other
+  overlapping held row can be seen; when the only others are later ones, it waits 400 ms for them to step back.
+- Booking at once is all or nothing. Approving is per laptop, all its days or none; what is not held, or not chosen, stays waiting.
+- A person added as admin is a host at once, with the offer waiting. The lab's row says who the owner is, so handing over is one write.
+- Removing a person cancels their bookings. Narrowing their laptops or end date cancels what the row gave and no longer does; a booking approved beyond the row stands.
+- History also has `laptop_claimed` (the admin's part of a join).
+- `GET .../laptops` also lists codes typed and not yet answered (`joining`), so the page can tell added, refused and ran out apart.
+- A booking finished 14 days ago is marked `ended` and leaves the calendar.

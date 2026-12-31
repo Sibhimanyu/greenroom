@@ -7,10 +7,13 @@ const TABLES = { LibSession: 'LabSession', LibPackage: 'LabPackage', LibAccess: 
 // The account's own rows: the signed-in device, the WorkDrive connection, and "the owner was told to reconnect".
 const SHARED = new Set(['DeviceLink', 'WorkDriveLink', 'ConnectionVault', 'ConnectionToken', 'OwnerNudge']);
 
+// The six tables of labs (docs/specs/lab-admin.md LA1): Lab's own, under their own names.
+const LABS_TABLES = ['LabPlace', 'LabMember', 'LabLaptop', 'LabBooking', 'LabHistory', 'LabJoin'];
+
 function makeLabLib(lib) {
   // OwnerNudge is keyed by session id, and Lab's ids can be the same numbers as Greenroom's: Lab's keys carry a prefix.
   const keyed = (t, values) => (t === 'OwnerNudge' && values && values.session !== undefined ? { ...values, session: 'lab:' + values.session } : values);
-  const nameOf = (t) => (Object.hasOwn(TABLES, t) ? TABLES[t] : SHARED.has(t) ? t : '');
+  const nameOf = (t) => (Object.hasOwn(TABLES, t) ? TABLES[t] : SHARED.has(t) || LABS_TABLES.includes(t) ? t : '');
   const writable = (t) => {
     const name = nameOf(t);
     if (!name) throw new Error(`Lab does not write ${t}`);
@@ -24,4 +27,4 @@ function makeLabLib(lib) {
   };
 }
 
-module.exports = { makeLabLib, TABLES, SHARED };
+module.exports = { makeLabLib, TABLES, SHARED, LABS_TABLES };

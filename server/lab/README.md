@@ -9,6 +9,7 @@ limits and four tables. Greenroom's app has nothing of Lab in it. Spec: `docs/sp
 |---|---|
 | `appsail/app.js`, `lab-app.js` | the server: what is mounted |
 | `appsail/lab.js`, `lab-lib.js`, `lab-rules.js`, `lab-who.js` | routes, Lab's view of the tables, what may be read, who may use Lab |
+| `appsail/labs.js`, `labs-agent.js`, `labs-store.js`, `labs-rules.js`, `labs-codes.js`, `labs-mail.js` | labs: the pages' routes, the laptops' calls, the six tables and bookings, the pure rules, join codes, emails |
 | `appsail/static-rules.js` | which file an address means |
 | `web/` | Lab's pages: `/`, `/session/?id=`, `/deleted/`, sign-in |
 | `build.sh` | copies Greenroom's modules (whatever Lab's files require) and the shared web files into `appsail/`; the copies are not in git |
@@ -26,7 +27,7 @@ Put them in `server/lab/dev.env` (gitignored), one `NAME=value` per line.
 | `ZOHO_CLIENT_ID`, `ZOHO_CLIENT_SECRET` | the same as Greenroom's: Lab renews WorkDrive access with them. Required |
 | `WORKDRIVE_TOKEN_KEY` | **the same as Greenroom's**, or Lab cannot read the stored connections. Required in Production |
 | `GREENROOM_ORIGIN` | Greenroom's address in this environment: Connect and Account are sent there. Required |
-| `LAB_ORIGIN` | Lab's address, used in invitation mails. Unset: the request's own host |
+| `LAB_ORIGIN` | Lab's address, used in invitation mails. Unset: the request's own host. **The laptop agent needs it** (its host is part of what a laptop signs): unset, `/api/labs/agent/*` answers 503 |
 | `PURGE_SECRET` | secret for the scheduled purge. Unset: that route is off |
 | `MAIL_FROM` | the fixed sender, as Greenroom's, when the person's own Zoho Mail is not allowed |
 | `LAB_EMAIL_DOMAINS` | comma separated, e.g. `example.com`: whose members may use Lab: uploading, watching and being shared recordings, and the labs features. Exact domain, no subdomains. Empty: nobody. **Required** |
@@ -80,9 +81,28 @@ Lab uses fewer columns than these (no rooms, crew, renders or sections), but the
 It also reads and writes the account's shared tables: `DeviceLink`, `WorkDriveLink`, `ConnectionVault`, `ConnectionToken`, `OwnerNudge`
 (Lab's rows there have `session` = `lab:<id>`).
 
+## Tables of labs
+
+`docs/specs/lab-admin.md` LA1. Every id is the server's own random text (32 hex), never a ROWID; times are milliseconds. `Text` is Catalyst's
+long text column (10 000), needed wherever more than 255 characters can go in. Until a table exists, Development keeps its rows in memory and
+Production answers 503, for reads too (an unread table must not look like "nobody" or "free").
+
+| Table | Columns |
+|---|---|
+| `LabPlace` | `place` Varchar 32, `name` Varchar 80, `owner_id` Varchar 40, `owner_email` Varchar 254, `created` bigint, `state` Varchar 12 |
+| `LabMember` | `place` Varchar 32, `email` Varchar 254, `user_id` Varchar 40, `name` Varchar 80, `role` Varchar 12, `offered` Varchar 12 (`none`, `admin`, `owner`), `laptops` Text, `until_ms` bigint, `added_by` Varchar 254, `updated` bigint |
+| `LabLaptop` | `laptop` Varchar 32, `place` Varchar 32, `name` Varchar 80, `kind` Varchar 80, `os_name` Varchar 80, `version` Varchar 40, `fingerprint` Varchar 64, `public_key` Text, `seen` bigint, `state` Varchar 12, `created` bigint |
+| `LabBooking` | `booking`, `request_id`, `place`, `laptop` Varchar 32, `email` Varchar 254, `user_id` Varchar 40, `name` Varchar 80, `starts_ms` bigint, `ends_ms` bigint, `state` Varchar 12, `about` Text, `decided_by` Varchar 254, `updated` bigint |
+| `LabHistory` | `place` Varchar 32, `at_ms` bigint, `who_email` Varchar 254, `action` Varchar 32, `about` Text |
+| `LabJoin` | `code_hash` Varchar 64, `fingerprint` Varchar 64, `public_key` Text, `name` Varchar 80, `kind` Varchar 80, `os_name` Varchar 80, `version` Varchar 40, `expires` bigint, `place` Varchar 32, `state` Varchar 12, `tries` bigint |
+
+No new setting. A laptop's code is stored as an HMAC under `WORKDRIVE_TOKEN_KEY` (else `ZOHO_CLIENT_SECRET`); with neither, `join` answers
+503. Invitations and request mails go the way share mails do, and link to `LAB_ORIGIN`.
+
 ## Routes
 
-`/health`; `/api/lab/...` (the twins of `/api/library/`, plus `view` and `file`: spec LW5); `GET /api/account/me`; `GET /api/workdrive/status`;
+`/api/labs/...` (labs: the pages, and `/api/labs/agent/*` for the laptop agent, by signature only; every request and answer is in
+[API-labs.md](API-labs.md)); `/health`; `/api/lab/...` (the twins of `/api/library/`, plus `view` and `file`: spec LW5); `GET /api/account/me`; `GET /api/workdrive/status`;
 `GET|POST /api/workdrive/connect` (both lead to Greenroom); `GET /api/directory/search|recent|people`; `POST /api/internal/lab-purge`.
 Linking a Mac, its device list, `/api/workdrive/token` and `disconnect` stay on Greenroom's address.
 
@@ -102,3 +122,12 @@ data files, 2 logs being cleaned at once.
 5. Data Store permissions for the four new tables from this app; Catalyst Mail from `MAIL_FROM`; the people picker.
 6. Every WorkDrive call (folder listing, download links, streaming with a range, trash, permissions) has only run against a fake.
 7. The video actually playing: the tests and renders use stand-in bytes.
+
+Labs, live only:
+
+8. The six tables: that the console accepts these column names, and that ZCQL answers `at_ms < n ORDER BY at_ms DESC` on `LabHistory`.
+9. Bookings rest on a row being readable as soon as its insert has answered. Try two people booking one time at once on the deployed app.
+10. The agent's calls through Catalyst's gateway: `POST` with no account, the three `x-lab-*` headers arriving unchanged, and the path the app
+    sees being the one the agent signed. Security rules must let `/api/labs/agent/*` through unauthenticated.
+11. A real agent's key and DER signature (the tests sign with Node), and that the per-address limits see the client's address.
+

@@ -1,0 +1,167 @@
+'use strict';
+// What a laptop's agent calls (docs/specs/lab-admin.md LA5): join, joined, confirm, here, leave. No account and no cookie: only the signature
+// of the laptop's own key. The five answers carry no commands. Never log a code, a key or a name.
+const L = require('./labs-rules');
+const { joinId } = require('./labs-codes');
+
+const BODY_MAX = 8192;
+const CALLS_A_MINUTE = 600;        // per address: a lab's laptops share one and ask every 3 seconds while joining
+const JOINS_A_MINUTE = 10;         // per address
+const MAX_JOINING = 500;           // codes live at once
+const NONCES_MAX = 50000;
+const HEX64 = /^[0-9a-f]{64}$/;
+
+const { num } = L;
+
+function makeLabsAgent({ store, codes, env = process.env, clock = Date.now }) {
+  // What a signature is for: this server and no other. From the setting only, never from the request's Host header.
+  const host = L.hostOf(env.LAB_ORIGIN);
+  const hits = new Map();          // name -> [ms]
+  const nonces = new Map();        // fingerprint:nonce -> until
+
+  function allow(name, max, now) {
+    const arr = (hits.get(name) || []).filter((t) => now - t < L.MINUTE);
+    if (arr.length >= max) { hits.set(name, arr); return false; }
+    arr.push(now); hits.set(name, arr);
+    if (hits.size > 20000) hits.clear();
+    return true;
+  }
+  // False when this nonce was used before. Kept as long as a request with it could pass the clock check.
+  function fresh(key, now) {
+    if (nonces.size >= NONCES_MAX) for (const [k, until] of nonces) if (until <= now) nonces.delete(k);
+    if (nonces.get(key) > now) return false;
+    if (nonces.size >= NONCES_MAX) nonces.clear();
+    nonces.set(key, now + 2 * L.SKEW_MS);
+    return true;
+  }
+
+  async function handle({ method, path, req, headers = (req && req.headers) || {}, raw, ip = 'unknown', now = clock() }) {
+    const m = /^\/api\/labs\/agent\/(join|joined|confirm|here|leave)\/?$/.exec(path || '');
+    if (!m) return null;
+    const answer = (status, body) => ({ status, body: { ...body, time: now } });
+    const err = (status, error, code) => answer(status, { error, code });
+    const badRequest = () => err(400, 'bad request', 'bad_request');
+    const gone = () => err(404, 'That code is no longer waiting. Run the join command again.', 'expired');
+    const what = m[1];
+    try {
+      if (method !== 'POST') return err(405, 'method not allowed', 'method');
+      if (!host) return err(503, 'Labs are not available yet.', 'not_ready');
+      if (!allow(ip, CALLS_A_MINUTE, now)) return err(429, 'Too many calls.', 'slow_down');
+      const time = String(headers['x-lab-time'] || ''), nonce = String(headers['x-lab-nonce'] || ''), signature = headers['x-lab-signature'];
+      if (!Buffer.isBuffer(raw) || raw.length > BODY_MAX || !/^[0-9]{1,16}$/.test(time) || !/^[0-9a-f]{32}$/.test(nonce)) return badRequest();
+      let body;
+      try { body = JSON.parse(raw.toString('utf8')); } catch (_) { return badRequest(); }
+      if (!body || typeof body !== 'object') return badRequest();
+      if (Math.abs(now - Number(time)) > L.SKEW_MS) return err(401, 'This computer’s clock is wrong. Set it and try again.', 'clock');
+
+      // Checks the signature with a key and uses up the nonce: null when both are right, else the answer.
+      const refused = (key, fingerprint) => {
+        if (!key || !L.signatureOk(key.key, { host, method, path, time, nonce, body: raw }, signature)) return err(401, 'bad signature', 'signature');
+        return fresh(fingerprint + ':' + nonce, now) ? null : err(401, 'used before', 'replay');
+      };
+      const v = store(req);
+
+      if (what === 'join') {
+        const key = L.parseKey(body.key);
+        const name = L.clean(body.name, L.NAME_MAX);
+        if (!key || body.fingerprint !== key.fingerprint || !name) return badRequest();
+        const no = refused(key, key.fingerprint);
+        if (no) return no;
+        if (!codes.ready) return err(503, 'Labs are not available yet.', 'not_ready');
+        if (!allow('join:' + ip, JOINS_A_MINUTE, now)) return err(429, 'Too many calls.', 'slow_down');
+        // The laptop's earlier code goes, and so do the ones that ran out.
+        let live = 0;
+        for (const j of await v.lib.select('LabJoin', {})) {
+          if (num(j.expires) <= now || j.fingerprint === key.fingerprint) await v.lib.remove('LabJoin', j.id); else live++;
+        }
+        if (live >= MAX_JOINING) return err(429, 'Too many laptops are joining. Try again shortly.', 'slow_down');
+        let code = '', hash = '';
+        for (let i = 0; i < 10 && !code; i++) {
+          const c = codes.make(), h = codes.hash(c);
+          if (!(await v.lib.select('LabJoin', { code_hash: h })).length) { code = c; hash = h; }
+        }
+        if (!code) return err(503, 'Try again.', 'unavailable');
+        const expires = now + L.CODE_MS;
+        await v.lib.insert('LabJoin', {
+          code_hash: hash, fingerprint: key.fingerprint, public_key: key.der64, name, kind: L.clean(body.kind, L.NAME_MAX), os: L.clean(body.os, L.NAME_MAX),
+          version: L.clean(body.version, 40), expires, place: '', state: 'waiting', tries: 0,
+        });
+        return answer(200, { code, expires });
+      }
+
+      if (what === 'joined' || what === 'confirm') {
+        const fingerprint = typeof body.fingerprint === 'string' && HEX64.test(body.fingerprint) ? body.fingerprint : '';
+        if (!fingerprint || (what === 'confirm' && typeof body.yes !== 'boolean')) return badRequest();
+        return await v.lock('join:' + fingerprint, async () => {
+          const row = (await v.lib.select('LabJoin', { fingerprint }))[0];
+          if (!row) return what === 'joined' ? answer(200, { state: 'expired' }) : gone();
+          const no = refused(L.parseKey(row.public_key), fingerprint);
+          if (no) return no;
+          const live = num(row.expires) > now;
+          const place = live && row.place ? await v.place(row.place) : null;
+          if (what === 'joined') {
+            if (live && row.state === 'waiting') return answer(200, { state: 'waiting' });
+            return answer(200, live && row.state === 'claimed' && place ? { state: 'claimed', lab: place.name } : { state: 'expired' });
+          }
+          return confirm(v, row, place, body.yes, answer, gone, now);
+        });
+      }
+
+      // here, leave: a laptop that is in a lab, or was. Rows are never deleted, so an id that is not there is not one of ours.
+      const laptop = L.isId(body.laptop) ? await v.one('LabLaptop', { laptop: body.laptop }) : null;
+      if (!laptop) return err(404, 'not found', 'not_found');
+      const no = refused(L.parseKey(laptop.public_key), laptop.fingerprint);
+      if (no) return no;
+      const linked = laptop.state === 'linked' && !!(await v.place(laptop.place));
+      if (!linked) return answer(200, { state: 'removed' });
+      if (what === 'here') {
+        const version = L.clean(body.version, 40);
+        await v.lib.update('LabLaptop', laptop.id, { seen: now, ...(version ? { version } : {}) });
+        return answer(200, { state: 'linked' });
+      }
+      await v.lib.update('LabLaptop', laptop.id, { state: 'removed' });
+      await v.cancel({ place: laptop.place, laptop: laptop.laptop });
+      await v.record(laptop.place, '', 'laptop_left', { laptop: laptop.laptop, name: laptop.name });
+      return answer(200, { state: 'removed' });
+    } catch (e) {
+      console.error('labs agent error', what, e && (e.code || e.name) ? e.code || e.name : 'unknown');
+      return { status: 503, body: { error: 'Try again later.', code: 'unavailable' } };
+    }
+  }
+
+  // The yes or no on the laptop, after an admin typed its code. Only a yes makes the laptop.
+  async function confirm(v, row, place, yes, answer, gone, now) {
+    const mine = async () => (await v.lib.select('LabLaptop', { fingerprint: row.fingerprint, state: 'linked' }))
+      .sort((a, b) => num(a.created) - num(b.created) || (a.laptop < b.laptop ? -1 : 1));
+    if (!place) return gone();
+    if (row.state === 'joined' && yes) {                     // the same yes again: its answer was lost
+      const have = (await mine()).find((l) => l.place === place.place);
+      return have ? answer(200, { laptop: have.laptop }) : gone();
+    }
+    if (row.state !== 'claimed') return gone();
+    if (!yes) {
+      await v.lib.update('LabJoin', row.id, { state: 'refused' });
+      return answer(200, { state: 'refused' });
+    }
+    // A laptop belongs to one lab: whatever it was before ends here.
+    for (const old of await mine()) {
+      await v.lib.update('LabLaptop', old.id, { state: 'removed' });
+      await v.cancel({ place: old.place, laptop: old.laptop });
+      await v.record(old.place, '', 'laptop_left', { laptop: old.laptop, name: old.name });
+    }
+    await v.lib.insert('LabLaptop', {
+      laptop: L.newId(), place: place.place, name: row.name, kind: row.kind || '', os: row.os || '', version: row.version || '',
+      fingerprint: row.fingerprint, public_key: row.public_key, seen: now, state: 'linked', created: now,
+    });
+    // Two servers may both have added it: the first stays.
+    const [kept, ...extra] = await mine();
+    for (const l of extra) await v.lib.update('LabLaptop', l.id, { state: 'removed' });
+    await v.lib.update('LabJoin', row.id, { state: 'joined' });
+    await v.record(place.place, '', 'laptop_added', { laptop: kept.laptop, name: kept.name });
+    return answer(200, { laptop: kept.laptop });
+  }
+
+  return { handle, joinId };
+}
+
+module.exports = { makeLabsAgent, BODY_MAX };

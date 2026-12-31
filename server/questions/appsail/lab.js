@@ -280,6 +280,24 @@ function makeLab({ auth, libFor, workdrive, env = process.env, fetch = globalThi
   }
 
   // ---- the routes
+  // In Recently deleted: nothing is added to it, by upload or by invitation, and the answer says why. It is not "no access": the Mac and
+  // the page can tell the two apart.
+  const trashed = () => err(409, 'This recording is in Recently deleted on the web. Restore it there, or delete it for good.', 'trashed');
+  // Would this upload land in a recording of the person's own that is in Recently deleted?
+  async function trashedCopy({ lib, me, key }) {
+    if (!R.isKey(key)) return false;
+    const have = (await lib.select('LibPackage', { owner_id: me.userId, pkg_key: key }))[0];
+    const row = have && await rowOf(lib, have.session);
+    return !!row && LS.isTrashed(row);
+  }
+  // What the Mac has in the cloud. A trashed one is left out, so Lab forgets its copy.
+  async function mine({ lib, me, now, req }) {
+    const r = await packages.mine({ lib, me, now, req });
+    if (r.status !== 200) return r;
+    const gone = new Set((await lib.select('LibSession', { owner_id: me.userId })).filter((x) => LS.isTrashed(x)).map((x) => String(x.id)));
+    return out(200, { packages: r.body.packages.filter((p) => !gone.has(p.id)) });
+  }
+
   async function share({ lib, access, me, row, grant, body, req }) {
     const email = normEmail(body.email);
     const had = !!email && (await lib.select('LibAccess', { session: row.id })).some((a) => a.email === email);
@@ -303,8 +321,8 @@ function makeLab({ auth, libFor, workdrive, env = process.env, fetch = globalThi
       const access = accessOf(lib, req);
       const b = body || {};
       if (m[1] === 'packages') {
-        if (method === 'POST') return await packages.create({ lib, me, body: b, headers, now });
-        return method === 'GET' ? await packages.mine({ lib, me, now, req }) : err(405, 'method not allowed');
+        if (method === 'POST') return writeGate(me, headers) || (await trashedCopy({ lib, me, key: b.key }) ? trashed() : await packages.create({ lib, me, body: b, headers, now }));
+        return method === 'GET' ? await mine({ lib, me, now, req }) : err(405, 'method not allowed');
       }
       if (m[1] === 'has') {
         if (method !== 'GET') return err(405, 'method not allowed');
@@ -348,9 +366,13 @@ function makeLab({ auth, libFor, workdrive, env = process.env, fetch = globalThi
         if (!del && method !== 'POST') return err(405, 'method not allowed');
         const g = writeGate(me, headers); if (g) return g;
         if (what === 'unshare' || del) return await access.unshare(row, grant, () => (del ? decodeURIComponent(parts[2] || '') : b.email));
-        return await share({ lib, access, me, row, grant, body: b, req });
+        return LS.isTrashed(row) ? trashed() : await share({ lib, access, me, row, grant, body: b, req });
       }
-      if (what === 'package' && (parts.length === 2 || (parts.length === 3 && STEPS.has(parts[2])))) return await packages.handle(method, parts.slice(2), ctx);
+      if (what === 'package' && (parts.length === 2 || (parts.length === 3 && STEPS.has(parts[2])))) {
+        // cancel still works there: it is how a half-done upload is cleared away.
+        if (LS.isTrashed(row) && ['begin', 'progress', 'commit', 'fail'].includes(parts[2])) return trashed();
+        return await packages.handle(method, parts.slice(2), ctx);
+      }
       if (what === 'preview' && parts.length === 2) return method === 'GET' ? await packages.preview(ctx) : err(405, 'method not allowed');
       if (what === 'view' && parts.length === 2) return method === 'GET' ? await view(ctx) : err(405, 'method not allowed');
       if (what === 'file' && parts.length === 2) return method === 'GET' ? await file(ctx, query.path) : err(405, 'method not allowed');

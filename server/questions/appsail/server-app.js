@@ -343,7 +343,7 @@ function makeApp({ storeFor, liveCache: liveCacheIn = null, files: filesIn = nul
     if (url.pathname === '/api/internal/schema') return schemaCheck.route(req, res);
     if (url.pathname === '/api/admin/versions') { const r = macVersion.admin(req.method, req.headers); return json(res, r.status, r.body); }
     if (req.method !== 'OPTIONS') {
-      const refusal = macVersion.check(req.headers);
+      const refusal = macVersion.check(req.headers, url.pathname);
       const hostPath = /^\/api\/(?:cohost|stage|questions\/session)\/([^/]+)\//.exec(url.pathname);
       if (hostPath && req.headers['x-host-key']) {
         try { const r = await hostVersions.hostCall(storeFor(req), hostPath[1], req.headers['x-host-key'], !!refusal); if (r && r.changed) { bus.notify(r.session.code); fanout.publish(LR.sessionKey(r.session), { type: 'hint', part: 'meta' }); cohost.hostUpdate(r.session.team_code || r.session.code, !!refusal); } } catch (_) { /* version response still applies */ }

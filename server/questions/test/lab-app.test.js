@@ -49,12 +49,12 @@ async function app() {
   h.close = async () => { h.app.stop(); server.closeAllConnections(); await new Promise((r) => server.close(r)); };
   return h;
 }
-const LAB_MAC = { 'x-greenroom-version': '2.0.0', 'x-greenroom-lab': '0.1.8' };
+const LAB_MAC = { authorization: 'Bearer unknown', 'x-greenroom-version': '0.1.8', 'x-greenroom-lab': '0.1.8' };
 
 test('the routes, from upload to playing to the scheduled purge', async () => {
   const h = await app();
   try {
-    const made = await h.call('POST', '/api/lab/packages', { headers: { 'x-greenroom': '1', ...LAB_MAC }, body: { key: 'k1', title: 'T' } });
+    const made = await h.call('POST', '/api/lab/packages', { headers: { 'x-greenroom': '1', 'x-greenroom-lab': '0.1.8' }, body: { key: 'k1', title: 'T' } });
     assert.equal(made.status, 200);
     const at = `/api/lab/sessions/${made.body.id}`;
     assert.equal((await h.call('POST', at + '/package/begin', { body: { folderId: 'PKGFOLDER1', totalBytes: 1 } })).status, 200);
@@ -78,6 +78,17 @@ test('the routes, from upload to playing to the scheduled purge', async () => {
     const purge = await h.call('POST', '/api/internal/library-purge', { headers: { 'x-purge-secret': 'sweep' } });
     assert.deepEqual([purge.body.ok, purge.body.lab], [true, 1]);
     assert.deepEqual(h.backend.tables.LabSession, []);
+  } finally { await h.close(); }
+});
+
+test('as served: the Lab header opens no door, and elsewhere the minimum stands', async () => {
+  const h = await app();
+  try {
+    assert.equal((await h.call('GET', '/api/lab/sessions', { as: '', headers: LAB_MAC })).status, 401, 'still has to sign in');
+    assert.equal((await h.call('GET', '/api/account/me', { headers: LAB_MAC })).status === 426, false);
+    assert.equal((await h.call('GET', '/api/library/sessions', { headers: LAB_MAC })).status, 426);
+    assert.equal((await h.call('GET', '/api/lab/sessions', { headers: { authorization: 'Bearer unknown' } })).status, 426);
+    assert.equal((await h.call('POST', '/api/lab/packages', { headers: { 'x-greenroom-lab': '0.1.8' }, body: { key: 'k' } })).status, 403, 'the header is not the page’s');
   } finally { await h.close(); }
 });
 

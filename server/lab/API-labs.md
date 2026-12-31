@@ -37,11 +37,11 @@ A member's `laptops` is a list of laptop ids; `[]` means all. `until` is 0 for n
 ```
 - Every open lab is listed, whatever my role. `until` is 0 when I have no role. A role that has ended reads as `""`.
 - `state`: `free`, `in_use` (booked now) or `not_ready` (not seen for 3 minutes). `freeAt`: when the bookings running now end, else 0.
-- `allowed`: my role covers this laptop. No names of people and nothing about what is tested.
+- `allowed`: I may use this laptop now: my role covers it, or a booking of mine on it is running (then `role` may be `""`). No names of people and nothing about what is tested.
 
 ## `POST /api/labs` (anyone allowed): create
 
-`{"name": "Design lab"}` (1 to 80 characters) → `{"place": "0f…", "name": "Design lab"}`. 429 `too_many` above 10 labs owned by one person.
+`{"name": "Design lab"}` (1 to 80 characters) → `{"place": "0f…", "name": "Design lab"}`. 429 `too_many` when I already own 3 open labs (`error` says so in words).
 
 ## `PATCH /api/labs/:place` (owner): rename
 
@@ -103,6 +103,9 @@ laptops, and/or other days and hours (they replace the asked ones for those lapt
  "notHeld": [{"laptop": "2b…", "taken": [{"starts": 1798714800000, "ends": 1798725600000}]}],
  "mail": "sent"}
 ```
+Approving never changes the row of somebody who has access now: the held booking is their right to those laptops at those times. Somebody
+without access becomes a host of exactly these laptops until the last booking ends.
+
 200 even when nothing could be held (`held` is `[]`). A laptop is held whole or not at all; one not held stays waiting, and so do laptops
 left out. 404 when the request has nothing waiting. 409 `not_waiting` when the asker may no longer use labs.
 
@@ -171,7 +174,8 @@ With `"role": "admin"` the person is a host at once, with `offered: "admin"` unt
 
 - `role: "admin"` offers admin (`mail`). `role: "owner"` offers ownership to an admin (409 `not_admin` otherwise) (`mail`).
 - `role: "host"` makes an admin a host, or takes an offer back.
-- 409 `owner`: the owner cannot be changed. Taking laptops or time away cancels their bookings that no longer fit.
+- 409 `owner`: the owner cannot be changed. Taking laptops or time away cancels the bookings the row gave and no longer does; a booking
+  approved beyond the row stands.
 - `laptops` and `until` of an admin are not used (all, no end): 400.
 
 ## `DELETE /api/labs/:place/people/:email` (admin; an admin: owner)

@@ -11,6 +11,24 @@ const FULL = 2000;                 // libstore.js reads no more rows than this f
 const SETTLE_MS = 400;             // how long the first of two simultaneous holders waits for the other to step back
 const SWEEP_MAX = 100;
 
+// The columns whose plain names the Data Store may reserve: what the code calls them -> what the table does. Only here; the API keeps the plain ones.
+const COLUMNS = {
+  LabMember: { until: 'until_ms' },
+  LabLaptop: { os: 'os_name' },
+  LabBooking: { request: 'request_id', starts: 'starts_ms', ends: 'ends_ms' },
+  LabHistory: { at: 'at_ms', what: 'action' },
+  LabJoin: { os: 'os_name' },
+};
+const rename = (row, names) => (row && names.length ? Object.fromEntries(Object.entries(row).map(([k, v]) => { const hit = names.find(([from]) => from === k); return [hit ? hit[1] : k, v]; })) : row);
+const toColumns = (table, row) => rename(row, Object.entries(COLUMNS[table] || {}));
+const fromColumns = (table, row) => rename(row, Object.entries(COLUMNS[table] || {}).map(([k, v]) => [v, k]));
+const named = (lib) => ({
+  insert: (t, row) => lib.insert(t, toColumns(t, row)),
+  select: async (t, where) => (await lib.select(t, toColumns(t, where))).map((r) => fromColumns(t, r)),
+  update: (t, id, patch) => lib.update(t, id, toColumns(t, patch)),
+  remove: (t, id) => lib.remove(t, id),
+});
+
 function makeLocks() {
   const tails = new Map();
   // Runs fn alone among those with the same name, in this process.
@@ -30,7 +48,7 @@ function makeLabsStore({ libFor, tablesFor = null, clock = Date.now, wait = (ms)
   let lastAt = 0;
 
   return function view(req) {
-    const lib = makeLabLib(libFor(req));
+    const lib = named(makeLabLib(libFor(req)));
     const one = async (table, where) => (await lib.select(table, where))[0] || null;
 
     // ---- labs
@@ -154,7 +172,8 @@ function makeLabsStore({ libFor, tablesFor = null, clock = Date.now, wait = (ms)
     async function history(placeId, before) {
       let rows = null;
       const tables = tablesFor && L.isId(placeId) ? tablesFor(req) : null;
-      if (tables) rows = await tables.scan('LabHistory', `place = '${placeId}'${before ? ` AND at < ${Math.floor(before)}` : ''}`, { order: 'at DESC', max: PAGE_SIZE + 1 });
+      if (tables) rows = await tables.scan('LabHistory', `place = '${placeId}'${before ? ` AND at_ms < ${Math.floor(before)}` : ''}`, { order: 'at_ms DESC', max: PAGE_SIZE + 1 });
+      if (rows !== null) rows = rows.map((r) => fromColumns('LabHistory', r));
       if (rows === null) rows = (await lib.select('LabHistory', { place: placeId })).filter((r) => !before || L.num(r.at) < before).sort((a, b) => L.num(b.at) - L.num(a.at));
       return { rows: rows.slice(0, PAGE_SIZE), next: rows.length > PAGE_SIZE ? L.num(rows[PAGE_SIZE - 1].at) : 0 };
     }
@@ -163,4 +182,4 @@ function makeLabsStore({ libFor, tablesFor = null, clock = Date.now, wait = (ms)
   };
 }
 
-module.exports = { makeLabsStore, makeLocks, PAGE_SIZE };
+module.exports = { makeLabsStore, makeLocks, PAGE_SIZE, COLUMNS };

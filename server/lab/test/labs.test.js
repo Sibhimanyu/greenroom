@@ -71,13 +71,13 @@ test('asking, approving some, other times, declining, cancelling; approval makes
     assert.deepEqual([some.held.map((h) => h.laptop), some.held[0].rows.length, some.notHeld, some.mail], [[a.id], 2, [], 'sent']);
     let lin = (await who(w, place)).lin;
     assert.deepEqual([lin.role, lin.laptops, lin.until, lin.signedIn], ['host', [a.id], days[1].ends, true]);
+    const made = { ...w.data('LabMember').find((m) => m.email === 'lin@example.com') };
 
     // The other laptop, on other days: the asked rows give way to them.
     const other = [slot(w, 49, 1)];
     const moved = must(await w.call('ada', 'POST', `${at}/requests/${asked.request}/approve`, { days: other }));
     assert.deepEqual([moved.held[0].laptop, moved.held[0].rows.length], [b.id, 1]);
-    lin = (await who(w, place)).lin;
-    assert.deepEqual([lin.laptops.sort(), lin.until], [[a.id, b.id].sort(), other[0].ends]);
+    assert.deepEqual(w.data('LabMember').find((m) => m.email === 'lin@example.com'), made, 'the row an earlier approval made is live: left alone');
     const mine = must(await w.call('lin', 'GET', at + '/mine')).requests;
     assert.deepEqual(mine[0].rows.map((r) => r.state), ['held', 'held', 'held']);
     assert.equal((await w.call('ada', 'POST', `${at}/requests/${asked.request}/approve`, {})).status, 404, 'nothing waits');
@@ -100,32 +100,85 @@ test('asking, approving some, other times, declining, cancelling; approval makes
   } finally { await w.close(); }
 });
 
-test('approval never shortens access, and does not revive an admin whose access ended', async () => {
+// Lin's laptops by name, as the list says they may be used.
+const usable = async (w, as) => must(await w.call(as, 'GET', '/api/labs')).labs[0].laptops.filter((l) => l.allowed).map((l) => l.name);
+const rowOf = (w, name) => ({ ...w.data('LabMember').find((m) => m.email === emailOf(name)) });
+
+test('approval never widens or extends a live row: the held booking is the right, while it runs', async () => {
   const w = await world();
   try {
     const place = await lab(w), a = await joined(w, place, 'A'), b = await joined(w, place, 'B'), at = `/api/labs/${place}`;
-    const ask = async (name, laptopId, from) => must(await w.call(name, 'POST', at + '/requests', { laptops: [laptopId], days: [slot(w, from)] }));
-    const ok = async (r) => must(await w.call('ada', 'POST', `${at}/requests/${r.request}/approve`, {}));
-
+    const approved = async (name, id, from) => {
+      const r = must(await w.call(name, 'POST', at + '/requests', { laptops: [id], days: [slot(w, from)] }));
+      assert.equal(r.state, 'asked');
+      must(await w.call('ada', 'POST', `${at}/requests/${r.request}/approve`, {}));
+    };
+    // An end date and one laptop; no end date and one laptop; an end date and every laptop.
     must(await add(w, place, 'lin', { until: w.clock.now + 30 * DAY, laptops: [a.id] }));
-    await ok(await ask('lin', b.id, 1));
-    let p = (await who(w, place)).lin;
-    assert.deepEqual([p.until, p.laptops.sort()], [w.clock.now + 30 * DAY, [a.id, b.id].sort()]);
-
-    // No end date, one laptop: asking for another does not make it theirs for ever.
     must(await add(w, place, 'sam', { laptops: [a.id] }));
-    const r = await ask('sam', b.id, 3);
-    assert.equal(r.state, 'asked');
-    await ok(r);
-    p = (await who(w, place)).sam;
-    assert.deepEqual([p.until, p.laptops], [0, [a.id]]);
+    must(await add(w, place, 'grace', { until: w.clock.now + DAY }));
+    for (const n of ['lin', 'sam', 'grace']) await usable(w, n);   // signed in once: the account id is filled in (LA2)
+    const before = ['lin', 'sam', 'grace'].map((n) => rowOf(w, n));
+    await approved('lin', b.id, 2);
+    await approved('sam', b.id, 4);
+    await approved('grace', a.id, 48);
+    assert.deepEqual(['lin', 'sam', 'grace'].map((n) => rowOf(w, n)), before, 'no row changed');
 
+    assert.deepEqual(await usable(w, 'lin'), ['A'], 'the booking has not started');
+    w.tick(2 * HOUR + 1000);
+    assert.deepEqual([await usable(w, 'lin'), await usable(w, 'sam')], [['A', 'B'], ['A']], 'a booking running now counts by itself');
+    w.tick(HOUR);
+    assert.deepEqual(await usable(w, 'lin'), ['A']);
+    w.tick(45 * HOUR);
+    assert.deepEqual([await usable(w, 'grace'), must(await w.call('grace', 'GET', '/api/labs')).labs[0].role], [['A'], ''], 'the role ended, the approved booking has not');
+  } finally { await w.close(); }
+});
+
+test('narrowing a row takes only what the row gave: an approved booking beyond it stands', async () => {
+  const w = await world();
+  try {
+    const place = await lab(w), a = await joined(w, place, 'A'), b = await joined(w, place, 'B'), at = `/api/labs/${place}`;
+    must(await add(w, place, 'lin', { until: w.clock.now + 30 * DAY, laptops: [a.id] }));
+    const r = must(await w.call('lin', 'POST', at + '/requests', { laptops: [b.id], days: [slot(w, 2)] }));
+    must(await w.call('ada', 'POST', `${at}/requests/${r.request}/approve`, {}));
+    must(await patch(w, place, 'lin', { until: w.clock.now + 60 * DAY }));
+    assert.deepEqual(w.data('LabBooking').map((x) => x.state), ['held']);
+  } finally { await w.close(); }
+});
+
+test('no live row: a host of exactly the approved laptops until the last booking ends, never an admin again', async () => {
+  const w = await world();
+  try {
+    const place = await lab(w), a = await joined(w, place, 'A'), at = `/api/labs/${place}`;
+    await joined(w, place, 'B');
     must(await add(w, place, 'grace'));
-    w.data('LabMember').find((m) => m.email === 'grace@example.com').role = 'admin';
-    w.data('LabMember').find((m) => m.email === 'grace@example.com').until = w.clock.now - 1;
+    const old = w.data('LabMember').find((m) => m.email === 'grace@example.com');
+    Object.assign(old, { role: 'admin', until_ms: w.clock.now - 1, laptops: '[]' });
     assert.equal((await w.call('grace', 'GET', at + '/people')).status, 404);
-    await ok(await ask('grace', a.id, 5));
-    assert.deepEqual([(await who(w, place)).grace.role, (await w.call('grace', 'GET', at + '/people')).status], ['host', 404]);
+    const day = slot(w, 5);
+    for (const name of ['grace', 'lin']) {
+      const r = must(await w.call(name, 'POST', at + '/requests', { laptops: [a.id], days: [name === 'lin' ? slot(w, 7) : day] }));
+      must(await w.call('ada', 'POST', `${at}/requests/${r.request}/approve`, {}));
+    }
+    const people = await who(w, place);
+    assert.deepEqual([people.grace.role, people.grace.laptops, people.grace.until], ['host', [a.id], day.ends]);
+    assert.deepEqual([people.lin.role, people.lin.laptops, people.lin.until], ['host', [a.id], slot(w, 7).ends]);
+    assert.equal((await w.call('grace', 'GET', at + '/people')).status, 404);
+  } finally { await w.close(); }
+});
+
+test('at most three open labs a person', async () => {
+  const w = await world();
+  try {
+    const first = await lab(w, 'One');
+    await lab(w, 'Two');
+    const both = await Promise.all(['Three', 'Four'].map((name) => w.call('ada', 'POST', '/api/labs', { name })));
+    assert.deepEqual(both.map((r) => r.status).sort(), [200, 429]);
+    const full = await w.call('ada', 'POST', '/api/labs', { name: 'Five' });
+    assert.deepEqual([full.body.code, /already have 3 labs/.test(full.body.error)], ['too_many', true]);
+    must(await w.call('grace', 'POST', '/api/labs', { name: 'Hers' }));
+    must(await w.call('ada', 'DELETE', `/api/labs/${first}`, { name: 'One' }));
+    must(await w.call('ada', 'POST', '/api/labs', { name: 'Five' }));
   } finally { await w.close(); }
 });
 
@@ -230,7 +283,7 @@ test('removing a person, ending or narrowing access: their bookings go and they 
     must(await add(w, place, 'lin'));
     must(await w.call('lin', 'POST', at + '/requests', { laptops: [a.id], days: [slot(w, 1)] }));
     must(await w.call('ada', 'DELETE', at + '/people/lin%40example.com', {}));
-    assert.equal(state().includes('held') && w.data('LabBooking').some((x) => x.state === 'held' && x.ends > w.clock.now), false);
+    assert.equal(state().includes('held') && w.data('LabBooking').some((x) => x.state === 'held' && x.ends_ms > w.clock.now), false);
     assert.equal(must(await w.call('lin', 'GET', '/api/labs')).labs[0].role, '');
     assert.equal((await w.call('lin', 'POST', at + '/leave', {})).status, 404);
   } finally { await w.close(); }
@@ -304,6 +357,18 @@ test('no answer carries a key or a code hash, and nothing personal is logged', a
   const log = lines.join('\n');
   assert.ok(lines.length, 'the failures are logged');
   for (const secret of ['example.com', 'Lins', 'boom']) assert.ok(!log.includes(secret), secret + ' in ' + log);
+});
+
+test('the tables are written under names the Data Store does not reserve', async () => {
+  const w = await world();
+  try {
+    const place = await lab(w), a = await joined(w, place, 'A');
+    must(await w.call('lin', 'POST', `/api/labs/${place}/requests`, { laptops: [a.id], days: [slot(w, 1)] }));
+    for (const table of ['LabMember', 'LabLaptop', 'LabBooking', 'LabHistory', 'LabJoin']) {
+      for (const row of w.data(table)) for (const k of ['until', 'at', 'what', 'request', 'os', 'starts', 'ends']) assert.ok(!(k in row), table + '.' + k);
+    }
+    assert.deepEqual([w.data('LabBooking')[0].request_id.length, w.data('LabLaptop')[0].os_name, w.data('LabHistory')[0].action], [32, 'Windows 11', 'lab_created']);
+  } finally { await w.close(); }
 });
 
 test('a table that is not made: memory in Development, 503 in Production', async () => {

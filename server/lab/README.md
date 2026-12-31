@@ -90,11 +90,11 @@ Production answers 503, for reads too (an unread table must not look like "nobod
 | Table | Columns |
 |---|---|
 | `LabPlace` | `place` Varchar 32, `name` Varchar 80, `owner_id` Varchar 40, `owner_email` Varchar 254, `created` bigint, `state` Varchar 12 |
-| `LabMember` | `place` Varchar 32, `email` Varchar 254, `user_id` Varchar 40, `name` Varchar 80, `role` Varchar 12, `offered` Varchar 12 (`none`, `admin`, `owner`), `laptops` Text, `until` bigint, `added_by` Varchar 254, `updated` bigint |
-| `LabLaptop` | `laptop` Varchar 32, `place` Varchar 32, `name` Varchar 80, `kind` Varchar 80, `os` Varchar 80, `version` Varchar 40, `fingerprint` Varchar 64, `public_key` Text, `seen` bigint, `state` Varchar 12, `created` bigint |
-| `LabBooking` | `booking`, `request`, `place`, `laptop` Varchar 32, `email` Varchar 254, `user_id` Varchar 40, `name` Varchar 80, `starts` bigint, `ends` bigint, `state` Varchar 12, `about` Text, `decided_by` Varchar 254, `updated` bigint |
-| `LabHistory` | `place` Varchar 32, `at` bigint, `who_email` Varchar 254, `what` Varchar 32, `about` Text |
-| `LabJoin` | `code_hash` Varchar 64, `fingerprint` Varchar 64, `public_key` Text, `name` Varchar 80, `kind` Varchar 80, `os` Varchar 80, `version` Varchar 40, `expires` bigint, `place` Varchar 32, `state` Varchar 12, `tries` bigint |
+| `LabMember` | `place` Varchar 32, `email` Varchar 254, `user_id` Varchar 40, `name` Varchar 80, `role` Varchar 12, `offered` Varchar 12 (`none`, `admin`, `owner`), `laptops` Text, `until_ms` bigint, `added_by` Varchar 254, `updated` bigint |
+| `LabLaptop` | `laptop` Varchar 32, `place` Varchar 32, `name` Varchar 80, `kind` Varchar 80, `os_name` Varchar 80, `version` Varchar 40, `fingerprint` Varchar 64, `public_key` Text, `seen` bigint, `state` Varchar 12, `created` bigint |
+| `LabBooking` | `booking`, `request_id`, `place`, `laptop` Varchar 32, `email` Varchar 254, `user_id` Varchar 40, `name` Varchar 80, `starts_ms` bigint, `ends_ms` bigint, `state` Varchar 12, `about` Text, `decided_by` Varchar 254, `updated` bigint |
+| `LabHistory` | `place` Varchar 32, `at_ms` bigint, `who_email` Varchar 254, `action` Varchar 32, `about` Text |
+| `LabJoin` | `code_hash` Varchar 64, `fingerprint` Varchar 64, `public_key` Text, `name` Varchar 80, `kind` Varchar 80, `os_name` Varchar 80, `version` Varchar 40, `expires` bigint, `place` Varchar 32, `state` Varchar 12, `tries` bigint |
 
 No new setting. A laptop's code is stored as an HMAC under `WORKDRIVE_TOKEN_KEY` (else `ZOHO_CLIENT_SECRET`); with neither, `join` answers
 503. Invitations and request mails go the way share mails do, and link to `LAB_ORIGIN`.
@@ -125,8 +125,7 @@ data files, 2 logs being cleaned at once.
 
 Labs, live only:
 
-8. The six tables: that the console accepts these column names (`until`, `at`, `what`, `request`, `starts`, `ends`, `os` may be reserved), and
-   that ZCQL answers `at < n ORDER BY at DESC` on `LabHistory`.
+8. The six tables: that the console accepts these column names, and that ZCQL answers `at_ms < n ORDER BY at_ms DESC` on `LabHistory`.
 9. Bookings rest on a row being readable as soon as its insert has answered. Try two people booking one time at once on the deployed app.
 10. The agent's calls through Catalyst's gateway: `POST` with no account, the three `x-lab-*` headers arriving unchanged, and the path the app
     sees being the one the agent signed. Security rules must let `/api/labs/agent/*` through unauthenticated.

@@ -64,20 +64,20 @@ function covers(place, member, laptops, now) {
 // CR23: a role with no end date books free time without asking.
 const booksAtOnce = (place, member, laptops, now) => covers(place, member, laptops, now) && (roleOf(place, member, now) === 'owner' || num(member.until) === 0);
 
-// What approving gives: a host for those laptops until the last booking ends, never less than they have. -> {laptops, until}
-function widened(place, member, laptops, until, now) {
-  if (!member || !active(member, now)) return { laptops, until };
-  const own = laptopList(member.laptops);
-  // Access with no end date is not widened to more laptops: that would be for ever. The booking itself holds the time.
-  if (isOwnerRow(place, member) || num(member.until) === 0) return { laptops: own, until: num(member.until) };
-  return { laptops: own.length ? [...new Set([...own, ...laptops])] : [], until: Math.max(num(member.until), until) };
-}
-
 // ---- time
 // An end equal to the next start is not an overlap.
 const overlaps = (a, b) => num(a.starts) < num(b.ends) && num(b.starts) < num(a.ends);
 // LA3: who was there first. Lowest `updated`, then lowest `booking`.
 const first = (a, b) => num(a.updated) - num(b.updated) || (a.booking < b.booking ? -1 : a.booking > b.booking ? 1 : 0);
+// May this person use this laptop now? A booking of theirs running now is enough by itself, and so is a role that covers the laptop.
+// `held`: that person's held bookings.
+const mayUseNow = (place, member, laptop, held, now) => covers(place, member, [laptop], now) ||
+  held.some((b) => b.laptop === laptop && num(b.starts) <= now && num(b.ends) > now);
+// Is this booking within what a member row gives, whatever the time is now?
+function within(member, booking) {
+  const own = laptopList(member.laptops);
+  return (!own.length || own.includes(booking.laptop)) && (num(member.until) === 0 || num(booking.ends) <= num(member.until));
+}
 // When a laptop booked now is next free: the end of the bookings that run on from now without a gap. 0: free now.
 function freeAt(held, now) {
   let at = now;
@@ -136,7 +136,7 @@ function signatureOk(key, parts, signature) {
 module.exports = {
   DAY, MINUTE, MAX_LAPTOPS, MAX_DAYS, MAX_LIST, NAME_MAX, ABOUT_MAX, KEEP_PAST, ONLINE_MS, SKEW_MS, CODE_MS, SIGN_TAG,
   num, clean, isId, lower, newId, memberEmail, EMAIL_RE,
-  active, offeredOf, isOwnerRow, roleOf, isAdmin, laptopList, covers, booksAtOnce, widened,
+  active, offeredOf, isOwnerRow, roleOf, isAdmin, laptopList, covers, booksAtOnce, mayUseNow, within,
   overlaps, first, freeAt, online, laptopState,
   parseDays, parseLaptops, parseUntil,
   fingerprintOf, parseKey, hostOf, signedText, signatureOk,

@@ -12,7 +12,7 @@ const { originOf } = require('./sessions');
 const { makeLimits } = require('./limits');
 
 const API = '/api/labs';
-const MAX_OWNED = 10;              // labs one person may own
+const MAX_OWNED = 3;               // open labs one person may own
 const MAX_WAITING = 10;            // waiting requests one person may have in a lab
 const WRITES_A_MINUTE = 60;
 
@@ -76,7 +76,7 @@ function makeLabs({ auth, store, codes, env = process.env, clock = Date.now, del
       const held = await v.heldOf(place.place);
       const laptops = (await laptopsOf(v, place.place)).map((l) => {
         const own = held.filter((b) => b.laptop === l.laptop);
-        return { laptop: l.laptop, name: l.name, kind: l.kind || '', state: L.laptopState(l, own, now), freeAt: L.freeAt(own, now), allowed: !!role && L.covers(place, member, [l.laptop], now) };
+        return { laptop: l.laptop, name: l.name, kind: l.kind || '', state: L.laptopState(l, own, now), freeAt: L.freeAt(own, now), allowed: L.mayUseNow(place, member, l.laptop, own.filter((b) => String(b.user_id) === me.userId), now) };
       }).sort((a, b) => a.name.localeCompare(b.name));
       const offered = L.offeredOf(member);
       labs.push({ place: place.place, name: place.name, role, offered, until: role ? num(member.until) : 0, laptops });
@@ -89,7 +89,12 @@ function makeLabs({ auth, store, codes, env = process.env, clock = Date.now, del
   async function create({ v, me, body, now }) {
     const name = L.clean(body.name, L.NAME_MAX);
     if (!name) return bad('Give the lab a name.');
-    if ((await v.places()).filter((p) => String(p.owner_id) === me.userId).length >= MAX_OWNED) return err(429, `One person can own at most ${MAX_OWNED} labs.`, 'too_many');
+    return v.lock('create:' + me.userId, () => open(v, me, name, now));
+  }
+  async function open(v, me, name, now) {
+    if ((await v.places()).filter((p) => String(p.owner_id) === me.userId).length >= MAX_OWNED) {
+      return err(429, `You already have ${MAX_OWNED} labs, which is the most one person can have. Delete one to make another.`, 'too_many');
+    }
     const id = L.newId(), email = L.lower(me.email);
     const made = await v.lib.insert('LabPlace', { place: id, name, owner_id: me.userId, owner_email: email, created: now, state: 'open' });
     try {
@@ -217,18 +222,16 @@ function makeLabs({ auth, store, codes, env = process.env, clock = Date.now, del
     return { rows: rows.filter((b) => wanted.value.includes(b.laptop)), laptops: wanted.value, all: wanted.value.length === asked.length };
   }
 
-  // Approving makes the person a host for those laptops until the last booking ends; it never shortens what they have.
+  // Approving never widens or extends what somebody has. A live member row is left as it is: their right to these laptops at these times is
+  // the held booking. Somebody with no live row becomes a host of exactly these laptops until the last booking ends.
   async function makeHost(ctx, asker, laptops, until) {
     const { v, place, now } = ctx;
     const member = (await v.members(place.place)).find((m) => (m.user_id ? String(m.user_id) === String(asker.user_id) : m.email === asker.email)) || null;
-    const give = L.widened(place, member, laptops, until, now);
-    if (!member) {
-      await v.lib.insert('LabMember', { place: place.place, email: asker.email, user_id: asker.user_id, name: asker.name || '', role: 'host', offered: 'none', laptops: JSON.stringify(give.laptops), until: give.until, added_by: ctx.who, updated: now });
-    } else if (!L.isOwnerRow(place, member)) {
-      // One whose access had ended comes back as a host, whatever they were.
-      const back = L.active(member, now) ? {} : { role: 'host', offered: 'none' };
-      await v.lib.update('LabMember', member.id, { ...back, laptops: JSON.stringify(give.laptops), until: give.until, updated: now });
-    }
+    if (member && (L.isOwnerRow(place, member) || L.active(member, now))) return;
+    const host = { role: 'host', offered: 'none', laptops: JSON.stringify(laptops), until, updated: now };
+    // One whose access had ended comes back as a host, whatever they were.
+    if (member) await v.lib.update('LabMember', member.id, host);
+    else await v.lib.insert('LabMember', { ...host, place: place.place, email: asker.email, user_id: asker.user_id, name: asker.name || '', added_by: ctx.who });
   }
 
   async function approve(ctx, request) {
@@ -464,8 +467,9 @@ function makeLabs({ auth, store, codes, env = process.env, clock = Date.now, del
       const next = { ...m, ...patch };
 
       if (limited || role === 'host') {
-        const own = L.laptopList(next.laptops), until = num(next.until), theirs = bookingsOfPerson(rows);
-        await v.cancel({ place: place.place }, (b) => b.state === 'held' && theirs(b) && ((own.length && !own.includes(b.laptop)) || (until && num(b.ends) > until)), ctx.who);
+        const theirs = bookingsOfPerson(rows);
+        // Only what the row itself gave and no longer does: an approved booking beyond it stands.
+        await v.cancel({ place: place.place }, (b) => b.state === 'held' && theirs(b) && L.within(m, b) && !L.within(next, b), ctx.who);
       }
       const about = { person: m.email, name: m.name || '', role: personOut(place, next, now).role };
       let sent;

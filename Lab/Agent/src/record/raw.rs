@@ -1,5 +1,6 @@
 //! The crash-safe copy of one stream: records appended one after another, each with its length and a CRC, so a file cut
-//! short by a crash or a power cut reads up to the last whole record.
+//! short by a crash or a power cut reads up to the last whole record, and one damaged in the middle goes on at the next
+//! record whose checksum is right.
 //!
 //! `u32 len | u32 crc32 | u8 kind | u64 t (agent clock, us) | data`, big endian; `len` covers kind, t and data.
 
@@ -93,50 +94,125 @@ impl Writer {
     }
 }
 
+/// How far `find` looks at a time.
+const WINDOW: usize = 1 << 20;
+
+fn known(kind: u8) -> bool {
+    matches!(kind, CONFIG | KEY | DELTA | OPUS | EVENT)
+}
+
+/// The record at `at`, whole and with a right checksum: its bytes after the header.
+fn record_at(r: &mut BufReader<File>, at: u64, len: u64) -> io::Result<Option<Vec<u8>>> {
+    if at + HEADER + PREFIX as u64 > len {
+        return Ok(None);
+    }
+    let mut head = [0u8; HEADER as usize];
+    r.read_exact(&mut head)?;
+    let n = u32::from_be_bytes(head[..4].try_into().unwrap());
+    if (n as usize) < PREFIX || n > MAX_RECORD || at + HEADER + u64::from(n) > len {
+        return Ok(None);
+    }
+    let mut body = vec![0u8; n as usize];
+    r.read_exact(&mut body)?;
+    Ok((crc32(&[&body]) == u32::from_be_bytes(head[4..].try_into().unwrap())).then_some(body))
+}
+
+/// Where the next good record starts, at `from` or after.
+fn find(r: &mut BufReader<File>, mut from: u64, len: u64) -> io::Result<Option<u64>> {
+    // Enough to tell a likely record before reading all of it: its length, its kind, and a time under 2^48 us.
+    const LOOK: usize = HEADER as usize + 3;
+    let mut window = vec![0u8; WINDOW + LOOK];
+    while from + HEADER + PREFIX as u64 <= len {
+        let n = window.len().min((len - from) as usize);
+        r.seek(SeekFrom::Start(from))?;
+        r.read_exact(&mut window[..n])?;
+        for p in 0..n.saturating_sub(LOOK - 1) {
+            let w = &window[p..p + LOOK];
+            let claimed = u32::from_be_bytes(w[..4].try_into().unwrap());
+            if claimed < PREFIX as u32 || claimed > MAX_RECORD || !known(w[8]) || w[9] != 0 || w[10] != 0 {
+                continue;
+            }
+            let at = from + p as u64;
+            r.seek(SeekFrom::Start(at))?;
+            if record_at(r, at, len)?.is_some() {
+                return Ok(Some(at));
+            }
+        }
+        from += WINDOW as u64;
+    }
+    Ok(None)
+}
+
+/// Whether what is left from `at` is what a crash or a power cut leaves: one record not all there, or zeros.
+fn torn_tail(r: &mut BufReader<File>, at: u64, len: u64) -> io::Result<bool> {
+    r.seek(SeekFrom::Start(at))?;
+    let left = len - at;
+    if left < HEADER {
+        return Ok(true);
+    }
+    let mut head = [0u8; HEADER as usize];
+    r.read_exact(&mut head)?;
+    let n = u32::from_be_bytes(head[..4].try_into().unwrap());
+    if n as usize >= PREFIX && n <= MAX_RECORD {
+        return Ok(left <= HEADER + u64::from(n));
+    }
+    let mut rest = head.to_vec();
+    let mut buf = vec![0u8; 64 * 1024];
+    loop {
+        if rest.iter().any(|b| *b != 0) {
+            return Ok(false);
+        }
+        let got = r.read(&mut buf)?;
+        if got == 0 {
+            return Ok(true);
+        }
+        rest = buf[..got].to_vec();
+    }
+}
+
 /// One record as read back: where its data sits in the file.
 pub struct Record {
     pub kind: u8,
     pub t: u64,
     pub offset: u64,
     pub data: Vec<u8>,
+    /// Something before this one could not be read.
+    pub after_gap: bool,
 }
 
-/// Every whole record of a file, in order. A torn or damaged tail ends the reading; a file that is not there is empty.
-pub fn read(path: &Path, mut each: impl FnMut(Record)) -> io::Result<()> {
+/// Every good record of a file, in order; a file that is not there is empty. True when something other than a torn
+/// last record could not be read.
+pub fn read(path: &Path, mut each: impl FnMut(Record)) -> io::Result<bool> {
     let file = match File::open(path) {
         Ok(f) => f,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(false),
         Err(e) => return Err(e),
     };
+    let len = file.metadata()?.len();
     let mut r = BufReader::with_capacity(1 << 20, file);
-    let mut at = 0u64;
-    loop {
-        let mut head = [0u8; HEADER as usize];
-        if !whole(&mut r, &mut head)? {
-            return Ok(());
+    let (mut at, mut gap, mut damaged) = (0u64, false, false);
+    while at < len {
+        if let Some(mut body) = record_at(&mut r, at, len)? {
+            let kind = body[0];
+            let t = u64::from_be_bytes(body[1..PREFIX].try_into().unwrap());
+            let n = body.len() as u64;
+            body.drain(..PREFIX);
+            each(Record { kind, t, offset: at + HEADER + PREFIX as u64, data: body, after_gap: std::mem::take(&mut gap) });
+            at += HEADER + n;
+            continue;
         }
-        let len = u32::from_be_bytes(head[..4].try_into().unwrap());
-        if (len as usize) < PREFIX || len > MAX_RECORD {
-            return Ok(());
+        match find(&mut r, at + 1, len)? {
+            Some(next) => {
+                (at, gap, damaged) = (next, true, true);
+                r.seek(SeekFrom::Start(at))?;
+            }
+            None => {
+                damaged |= !torn_tail(&mut r, at, len)?;
+                break;
+            }
         }
-        let mut body = vec![0u8; len as usize];
-        if !whole(&mut r, &mut body)? || crc32(&[&body]) != u32::from_be_bytes(head[4..].try_into().unwrap()) {
-            return Ok(());
-        }
-        let kind = body[0];
-        let t = u64::from_be_bytes(body[1..PREFIX].try_into().unwrap());
-        body.drain(..PREFIX);
-        each(Record { kind, t, offset: at + HEADER + PREFIX as u64, data: body });
-        at += HEADER + u64::from(len);
     }
-}
-
-fn whole(r: &mut impl Read, buf: &mut [u8]) -> io::Result<bool> {
-    match r.read_exact(buf) {
-        Ok(()) => Ok(true),
-        Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => Ok(false),
-        Err(e) => Err(e),
-    }
+    Ok(damaged)
 }
 
 #[cfg(test)]
@@ -172,6 +248,42 @@ mod tests {
         *damaged.last_mut().unwrap() ^= 1;
         std::fs::write(&p, damaged).unwrap();
         assert_eq!(all(&p).len(), 1);
+        assert!(!read(&p, |_| {}).unwrap(), "a bad last record is a torn tail");
+        let mut zeros = bytes.clone();
+        zeros.extend([0; 5000]);
+        std::fs::write(&p, zeros).unwrap();
+        assert!(!read(&p, |_| {}).unwrap());
         assert!(all(&d.path().join("none")).is_empty());
+    }
+
+    #[test]
+    fn damage_in_the_middle_is_told_and_what_follows_is_read() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("a.rec");
+        let mut w = Writer::create(&p).unwrap();
+        for i in 0..6u64 {
+            w.append(OPUS, i, &[i as u8; 300_000], false).unwrap();
+        }
+        let good = std::fs::read(&p).unwrap();
+        let one = good.len() / 6;
+        // A flipped byte, a destroyed length, and a stretch over two records' seam.
+        for (from, n, lost) in [(one + 100, 1, vec![1]), (2 * one, 4, vec![2]), (3 * one - 10, 40, vec![2, 3])] {
+            let mut bad = good.clone();
+            bad[from..from + n].iter_mut().for_each(|b| *b ^= 0xA5);
+            std::fs::write(&p, bad).unwrap();
+            let (mut seen, mut gaps) = (Vec::new(), 0);
+            assert!(read(&p, |r| {
+                seen.push(r.t);
+                gaps += u32::from(r.after_gap);
+            })
+            .unwrap());
+            assert_eq!(seen, (0..6).filter(|i| !lost.contains(i)).collect::<Vec<u64>>(), "{from}");
+            assert_eq!(gaps, 1);
+        }
+        // Rubbish at the end that no single record explains.
+        let mut bad = good.clone();
+        bad.extend([0xFF; 100]);
+        std::fs::write(&p, bad).unwrap();
+        assert!(read(&p, |_| {}).unwrap());
     }
 }

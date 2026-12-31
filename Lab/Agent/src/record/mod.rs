@@ -70,25 +70,96 @@ pub trait MediaTool: Send + Sync {
     fn thumbnail(&self, video: &Path, output: &Path, seconds: f64) -> Result<(), String>;
 }
 
-pub struct HelperTool(pub PathBuf);
+/// The helper as a converter. It is handed an open file to read and one to write and nothing else by name. When the
+/// agent is root it is run as an unprivileged account, since what it reads came from the person's session: first on
+/// fixed input of the agent's own, and if that does not work there, as the agent itself.
+pub struct HelperTool {
+    program: PathBuf,
+    /// The account to run it as.
+    lower: Option<(u32, u32)>,
+    /// Whether it works there, for AAC and for the picture.
+    works: [std::sync::OnceLock<bool>; 2],
+}
+
+/// A 64x64 H.264 MP4 of one frame.
+const PROBE_VIDEO: &[u8] = include_bytes!("probe.mp4");
 
 impl HelperTool {
-    fn run(&self, args: &[&std::ffi::OsStr]) -> Result<(), String> {
-        let status = std::process::Command::new(&self.0).args(args).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status();
-        match status {
-            Ok(s) if s.success() => Ok(()),
+    pub fn new(program: PathBuf) -> HelperTool {
+        HelperTool { program, lower: unprivileged(), works: Default::default() }
+    }
+
+    /// Another account to try, for tests.
+    pub fn lowered_to(mut self, uid: u32, gid: u32) -> HelperTool {
+        self.lower = Some((uid, gid));
+        self
+    }
+
+    fn run(&self, lower: bool, args: &[&str], input: &Path, output: &Path) -> Result<(), String> {
+        let open = |e: std::io::Error| format!("a file for the media converter did not open ({})", e.kind());
+        let mut command = std::process::Command::new(&self.program);
+        command.args(args).stdin(std::fs::File::open(input).map_err(open)?).stdout(private::create(output).map_err(open)?).stderr(std::process::Stdio::null());
+        #[cfg(unix)]
+        if let Some((uid, gid)) = self.lower.filter(|_| lower) {
+            use std::os::unix::process::CommandExt;
+            command.uid(uid).gid(gid).current_dir("/");
+        }
+        #[cfg(not(unix))]
+        let _ = lower;
+        match command.status() {
+            Ok(s) if s.success() && std::fs::metadata(output).is_ok_and(|m| m.len() > 0) => Ok(()),
             Ok(s) => Err(format!("the media converter failed ({s})")),
             Err(e) => Err(format!("the media converter did not start ({})", e.kind())),
         }
     }
+
+    /// Whether this job can be done unprivileged, found out on the agent's own input so that nothing recorded can
+    /// decide it. `beside`: a folder to try in.
+    fn lowers(&self, job: usize, beside: &Path) -> bool {
+        self.lower.is_some()
+            && *self.works[job].get_or_init(|| {
+                let dir = beside.parent().unwrap_or(Path::new("."));
+                let (input, output) = (dir.join(".probe-in"), dir.join(".probe-out"));
+                let (bytes, args): (&[u8], &[&str]) = match job {
+                    0 => (&[], &["--encode-aac", "-", "-", "2", "4800"]),
+                    _ => (PROBE_VIDEO, &["--thumbnail", "-", "-", "0"]),
+                };
+                let works = std::fs::write(&input, bytes).is_ok() && self.run(true, args, &input, &output).is_ok();
+                let _ = std::fs::remove_file(input);
+                let _ = std::fs::remove_file(output);
+                if !works {
+                    log("the media converter does not work as an unprivileged account here: it runs as the service");
+                }
+                works
+            })
+    }
+}
+
+/// `nobody`, when this is root and could become it.
+fn unprivileged() -> Option<(u32, u32)> {
+    #[cfg(unix)]
+    {
+        // Safety: a NUL-terminated name; the record is read at once, before anything else asks.
+        unsafe {
+            if libc::geteuid() != 0 {
+                return None;
+            }
+            let user = libc::getpwnam(c"nobody".as_ptr());
+            (!user.is_null()).then(|| ((*user).pw_uid, (*user).pw_gid))
+        }
+    }
+    #[cfg(not(unix))]
+    None
 }
 
 impl MediaTool for HelperTool {
     fn aac(&self, input: &Path, output: &Path, channels: u16, samples: u64) -> Result<(), String> {
-        self.run(&["--encode-aac".as_ref(), input.as_os_str(), output.as_os_str(), channels.to_string().as_ref(), samples.to_string().as_ref()])
+        let lower = self.lowers(0, output);
+        self.run(lower, &["--encode-aac", "-", "-", &channels.to_string(), &samples.to_string()], input, output)
     }
     fn thumbnail(&self, video: &Path, output: &Path, seconds: f64) -> Result<(), String> {
-        self.run(&["--thumbnail".as_ref(), video.as_os_str(), output.as_os_str(), format!("{seconds:.3}").as_ref()])
+        let lower = self.lowers(1, output);
+        self.run(lower, &["--thumbnail", "-", "-", &format!("{seconds:.3}")], video, output)
     }
 }
 
@@ -110,6 +181,8 @@ pub struct Options {
     /// The agent clock.
     pub now: Arc<dyn Fn() -> u64 + Send + Sync>,
     pub free_bytes: FreeBytes,
+    /// Makes the folder everything is kept in, closed to other accounts.
+    pub prepare_root: fn(&Path) -> std::io::Result<()>,
     pub tool: Option<Arc<dyn MediaTool>>,
     /// Bytes that may wait for the disk.
     pub queue_limit: usize,
@@ -126,6 +199,7 @@ impl Options {
             root,
             now,
             free_bytes: Arc::new(private::free_bytes),
+            prepare_root: private::dir,
             tool: None,
             queue_limit: 32 << 20,
             check_every: Duration::from_secs(2),
@@ -228,6 +302,8 @@ struct Gate {
     queued: AtomicUsize,
     /// Frames and blocks that are not in the recording though they were meant to be: screen, camera, mic, sound, events.
     dropped: [AtomicU64; 5],
+    /// Video: a config has arrived.
+    configured: [AtomicBool; 2],
     /// Video: nothing but a key frame goes in until one has.
     need_key: [AtomicBool; 2],
     /// Video: that is because something was lost, so what is refused counts.
@@ -339,7 +415,7 @@ impl Recorder {
         }
         let root = &self.options.root;
         let io = |e: std::io::Error| format!("The recording folder cannot be written ({}).", e.kind());
-        private::dir(root).map_err(io)?;
+        (self.options.prepare_root)(root).map_err(io)?;
         match (self.options.free_bytes)(root) {
             Some(free) if free < REFUSE_BELOW => return Err("Less than 5 GB of disk is free. Free some space first.".into()),
             _ => {}
@@ -448,6 +524,10 @@ impl Recorder {
         };
         let video = matches!(source, Source::Screen | Source::Camera).then_some(source as usize);
         if let Some(v) = video {
+            // Nothing can be made of a picture without its settings; they are on their way.
+            if kind == raw::KEY && !a.gate.configured[v].load(Ordering::SeqCst) {
+                return ask(&a.gate, v);
+            }
             if kind == raw::DELTA && a.gate.need_key[v].load(Ordering::SeqCst) {
                 if a.gate.lost[v].load(Ordering::SeqCst) {
                     a.gate.dropped[v].fetch_add(1, Ordering::SeqCst);
@@ -478,7 +558,11 @@ impl Recorder {
         };
         if matches!(text, MediaText::Config { .. }) && a.want.has(source) {
             let t = (self.options.now)();
-            self.push(a, source, raw::CONFIG, t, Arc::new(text.to_json().into_bytes()), 0);
+            // Never dropped: it is small, and every later picture needs it.
+            let data = Arc::new(text.to_json().into_bytes());
+            a.gate.queued.fetch_add(data.len(), Ordering::SeqCst);
+            a.gate.configured[source as usize].store(true, Ordering::SeqCst);
+            let _ = a.tx.send(Item::Record { source, kind: raw::CONFIG, t, data, skip: 0 });
         }
     }
 
@@ -590,8 +674,13 @@ impl Recorder {
 
     fn write_loop(self: Arc<Self>, rx: mpsc::Receiver<Item>, gate: Arc<Gate>, dir: PathBuf, session: String, take: u32) {
         let mut files: BTreeMap<Source, raw::Writer> = BTreeMap::new();
-        // Video whose last write failed: nothing but a key frame follows.
+        // Video whose last write failed, or whose settings changed: nothing but a key frame follows.
         let mut broken = BTreeSet::new();
+        // Each video's latest config, written again before every key frame: one that could not be written, or that damage
+        // takes later, is then not missed.
+        let mut configs: BTreeMap<Source, Arc<Vec<u8>>> = BTreeMap::new();
+        // Pauses and resumes that did not go in: without them the take's times are wrong, so they are tried again.
+        let mut owed: Vec<(u64, Arc<Vec<u8>>)> = Vec::new();
         let (mut synced, mut checked) = (Instant::now(), Instant::now());
         let mut told = 0;
         let mut auto = false;
@@ -604,6 +693,12 @@ impl Recorder {
                         std::thread::sleep(Duration::from_millis(delay));
                     }
                     gate.queued.fetch_sub(data.len(), Ordering::SeqCst);
+                    if kind == raw::CONFIG {
+                        if configs.insert(source, data.clone()).is_some_and(|before| before != data) {
+                            broken.insert(source);
+                        }
+                        continue;
+                    }
                     if broken.contains(&source) && kind == raw::DELTA {
                         gate.drop_one(source);
                         continue;
@@ -614,8 +709,17 @@ impl Recorder {
                         }
                     }
                     let full = self.options.faults.disk_full.load(Ordering::SeqCst);
-                    let wrote = files.get_mut(&source).map(|w| w.append(kind, t, &data[skip..], full).is_ok());
-                    if wrote == Some(true) {
+                    let control = source == Source::Events && is_pause(&data);
+                    let wrote = files.get_mut(&source).map(|w| {
+                        if source == Source::Events && !pay(w, &mut owed, full) {
+                            return false;
+                        }
+                        let config = configs.get(&source).filter(|_| kind == raw::KEY);
+                        config.is_none_or(|c| w.append(raw::CONFIG, t, c, full).is_ok()) && w.append(kind, t, &data[skip..], full).is_ok()
+                    });
+                    if wrote != Some(true) && control {
+                        owed.push((t, data.clone()));
+                    } else if wrote == Some(true) {
                         if kind == raw::KEY {
                             broken.remove(&source);
                         }
@@ -631,6 +735,9 @@ impl Recorder {
                 Err(RecvTimeoutError::Disconnected) => break (self.options.now)(),
             }
             if synced.elapsed() >= self.options.sync_every {
+                if let Some(w) = files.get_mut(&Source::Events) {
+                    pay(w, &mut owed, self.options.faults.disk_full.load(Ordering::SeqCst));
+                }
                 files.values_mut().for_each(raw::Writer::sync);
                 synced = Instant::now();
                 let dropped: u64 = gate.dropped.iter().map(|d| d.load(Ordering::SeqCst)).sum();
@@ -666,26 +773,32 @@ impl Recorder {
             }
         }
         if let Some(w) = files.get_mut(&Source::Events) {
-            let _ = w.append(raw::EVENT, stop_t, &stop, self.options.faults.disk_full.load(Ordering::SeqCst));
+            let full = self.options.faults.disk_full.load(Ordering::SeqCst);
+            pay(w, &mut owed, full);
+            let _ = w.append(raw::EVENT, stop_t, &stop, full);
         }
         files.values_mut().for_each(raw::Writer::sync);
         drop(files);
         let outcome = self.finish_one(&session, take);
         let mut last = json!({"session": session, "take": take, "dropped": gate.dropped(), "stopped_by_disk": auto});
         match outcome {
-            Ok(problems) => last["problems"] = json!(problems),
+            Ok(done) => {
+                last["problems"] = json!(done.problems);
+                last["kept"] = json!(done.kept);
+            }
             Err(e) => last["error"] = json!(e),
         }
         *self.last.lock().unwrap() = Some(last);
         self.finishing.lock().unwrap().remove(&(session, take));
     }
 
-    fn finish_one(&self, session: &str, take: u32) -> Result<Vec<String>, String> {
+    fn finish_one(&self, session: &str, take: u32) -> Result<finish::Summary, String> {
         let _one_at_a_time = self.finish_lock.lock().unwrap();
         match finish::finish(&self.options, &self.session_dir(session), take) {
             Ok(s) => {
-                log(format!("take {take} is finished"));
-                Ok(s.problems)
+                let kept = if s.kept.is_empty() { "" } else { ", with raw files kept" };
+                log(format!("take {take} is finished{kept}"));
+                Ok(s)
             }
             Err(e) => {
                 log(format!("take {take} could not be finished yet: {e}"));
@@ -702,9 +815,10 @@ impl Recorder {
         let finishing = self.finishing.lock().unwrap().clone();
         let mut out = Vec::new();
         for session in folders(&self.options.root) {
+            let done = finish::summaries(&self.session_dir(&session));
             for take in folders(&self.session_dir(&session).join("raw")).iter().filter_map(|n| finish::take_number(n)) {
                 let key = (session.clone(), take);
-                if Some(&key) != recording.as_ref() && !finishing.contains(&key) {
+                if Some(&key) != recording.as_ref() && !finishing.contains(&key) && done.get(&take).is_none_or(|s| s.kept.is_empty()) {
                     out.push(key);
                 }
             }
@@ -722,8 +836,8 @@ impl Recorder {
             }
             // A take that never got as far as its first line holds nothing.
             let dir = self.session_dir(&session).join("raw").join(finish::take_name(take));
-            let outcome = if dir.join("meta.json").exists() {
-                self.finish_one(&session, take)
+            let outcome = if dir.join("meta.json").exists() || finish::summaries(&self.session_dir(&session)).contains_key(&take) {
+                self.finish_one(&session, take).map(|s| s.problems)
             } else {
                 let _ = std::fs::remove_dir(&dir);
                 Ok(Vec::new())
@@ -760,10 +874,16 @@ impl Recorder {
         let mut out = Vec::new();
         for session in folders(&self.options.root) {
             let dir = self.session_dir(&session);
-            for (take, s) in finish::summaries(&dir) {
-                out.push(json!({"session": session, "take": take, "state": "finished", "seconds": s.entry["seconds"], "package": dir.join("package")}));
+            let done = finish::summaries(&dir);
+            for (take, s) in &done {
+                let mut line = json!({"session": session, "take": take, "state": "finished", "seconds": s.entry["seconds"], "package": dir.join("package")});
+                if !s.kept.is_empty() {
+                    line["kept"] = json!(s.kept);
+                    line["problems"] = json!(s.problems);
+                }
+                out.push(line);
             }
-            for take in folders(&dir.join("raw")).iter().filter_map(|n| finish::take_number(n)) {
+            for take in folders(&dir.join("raw")).iter().filter_map(|n| finish::take_number(n)).filter(|t| !done.contains_key(t)) {
                 let key = (session.clone(), take);
                 let state = if Some(&key) == recording.as_ref() {
                     "recording"
@@ -844,6 +964,21 @@ impl Recorder {
         }
         result
     }
+}
+
+fn is_pause(data: &[u8]) -> bool {
+    serde_json::from_slice::<Value>(data).is_ok_and(|v| matches!(v["k"].as_str(), Some("pause" | "resume")))
+}
+
+/// Writes the pauses and resumes still owed, in order. False while any is left.
+fn pay(w: &mut raw::Writer, owed: &mut Vec<(u64, Arc<Vec<u8>>)>, full: bool) -> bool {
+    while let Some((t, data)) = owed.first() {
+        if w.append(raw::EVENT, *t, data, full).is_err() {
+            return false;
+        }
+        owed.remove(0);
+    }
+    true
 }
 
 fn ask(gate: &Gate, video: usize) -> Option<StreamKind> {

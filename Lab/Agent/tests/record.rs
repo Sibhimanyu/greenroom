@@ -246,7 +246,7 @@ const BLACK_THEN_WHITE: &str = "color=c=black:s=640x360:r=30:d=4,drawbox=c=white
 #[test]
 fn a_take_becomes_the_package_and_picture_and_sound_stay_together() {
     let (true, Some(bin)) = (has_ffmpeg(), helper()) else { return };
-    let r = rig(|o| o.tool = Some(Arc::new(HelperTool(bin))));
+    let r = rig(|o| o.tool = Some(Arc::new(HelperTool::new(bin))));
     let screen = clip(r.dir.path(), BLACK_THEN_WHITE, 640, 360);
     let camera = clip(r.dir.path(), "testsrc2=s=320x240:r=30:d=3", 320, 240);
     // A tone from the second second on, in the microphone and in the machine's sound.
@@ -369,7 +369,7 @@ fn a_screen_that_changes_size_and_frames_out_of_order_still_play() {
     if let Some(bin) = helper() {
         // Apple's own reader, on both sizes.
         for (at, name) in [(0.5, "a.jpg"), (3.0, "b.jpg")] {
-            HelperTool(bin.clone()).thumbnail(&file, &r.dir.path().join(name), at).unwrap();
+            HelperTool::new(bin.clone()).thumbnail(&file, &r.dir.path().join(name), at).unwrap();
             assert!(r.dir.path().join(name).metadata().unwrap().len() > 500);
         }
     }
@@ -563,4 +563,213 @@ fn what_cannot_be_converted_stays_and_is_finished_later() {
     assert_eq!(done[0]["problems"], json!([]), "{done:?}");
     assert_eq!(later.list()[0]["state"], "finished");
     assert_eq!(frames(&r.package().join("web/Take 1 - This Mac.mp4")).len(), 30);
+}
+
+/// `FakeTool` that fails while told to, so a take stays unfinished long enough to be damaged.
+struct Switched(Arc<std::sync::atomic::AtomicBool>);
+impl MediaTool for Switched {
+    fn aac(&self, input: &Path, output: &Path, channels: u16, samples: u64) -> Result<(), String> {
+        if self.0.load(Ordering::SeqCst) {
+            return Err("off".into());
+        }
+        FakeTool.aac(input, output, channels, samples)
+    }
+    fn thumbnail(&self, video: &Path, output: &Path, seconds: f64) -> Result<(), String> {
+        FakeTool.thumbnail(video, output, seconds)
+    }
+}
+
+impl Rig {
+    fn raw(&self, take: u32) -> PathBuf {
+        self.dir.path().join(format!("recordings/s1/raw/Take {take}"))
+    }
+
+    /// Screen (three key frames) and microphone, three seconds.
+    fn three_seconds(&self, take: u32, screen: &Clip) {
+        self.now.store(ZERO, Ordering::SeqCst);
+        self.start(take, Want { camera: false, sound: false, ..Want::default() });
+        self.config(StreamKind::Screen, screen);
+        for i in 0..90 {
+            self.video(MediaStream::Screen, screen, i, i as u64 * 1000 / 30);
+            self.send(MediaStream::Mic, FrameKind::Opus, i as u64 * 1000 / 30, &[0xF8; 64]);
+        }
+        self.now.store(ZERO + 3_000_000, Ordering::SeqCst);
+        self.recorder.stop().unwrap();
+    }
+}
+
+/// Flips bytes in the middle of a file.
+fn damage(path: &Path) {
+    let mut b = std::fs::read(path).unwrap();
+    let mid = b.len() * 45 / 100;
+    b[mid..mid + 4].iter_mut().for_each(|x| *x ^= 0x5A);
+    std::fs::write(path, b).unwrap();
+}
+
+#[test]
+fn pictures_with_no_readable_settings_are_kept_and_not_tried_again() {
+    if !has_ffmpeg() {
+        return;
+    }
+    let r = rig(|_| {});
+    let c = clip(r.dir.path(), "testsrc2=s=320x240:r=30:d=2", 320, 240);
+    r.start(1, Want { mic: false, sound: false, ..Want::default() });
+    r.recorder.config(StreamKind::Screen, &MediaText::Config { codec: "avc1.64001f".into(), width: 320, height: 240, description: "not base64!".into() });
+    r.config(StreamKind::Camera, &c);
+    for i in 0..60 {
+        r.video(MediaStream::Screen, &c, i, i as u64 * 1000 / 30);
+        r.video(MediaStream::Camera, &c, i, i as u64 * 1000 / 30);
+    }
+    r.now.store(ZERO + 2_000_000, Ordering::SeqCst);
+    r.recorder.stop().unwrap();
+    let state = r.settle();
+    assert_eq!(state["last"]["kept"], json!(["screen.rec"]), "{state}");
+    assert!(state["last"]["problems"][0].as_str().unwrap().starts_with("screen: "), "{state}");
+    assert!(r.raw(1).join("screen.rec").metadata().unwrap().len() > 1000);
+    assert!(!r.raw(1).join("camera.rec").exists(), "what went into the package is gone");
+    assert!(r.package().join("web/cameras/Take 1 - This Mac.mp4").exists());
+    assert!(!r.package().join("web/Take 1 - This Mac.mp4").exists());
+    let list = r.recorder.list();
+    assert_eq!((list.as_array().unwrap().len(), list[0]["state"].as_str()), (1, Some("finished")));
+    assert_eq!(list[0]["kept"], json!(["screen.rec"]));
+    assert!(r.recorder.finish_pending().is_empty(), "not tried again");
+    assert!(r.raw(1).join("screen.rec").exists());
+    r.recorder.delete("s1", 1).unwrap();
+    assert!(!r.raw(1).exists());
+}
+
+#[test]
+fn damage_in_the_middle_of_a_file_is_told_and_the_file_is_kept() {
+    if !has_ffmpeg() {
+        return;
+    }
+    let off = Arc::new(std::sync::atomic::AtomicBool::new(true));
+    let tool = off.clone();
+    let r = rig(|o| o.tool = Some(Arc::new(Switched(tool))));
+    let c = clip(r.dir.path(), "testsrc2=s=320x240:r=30:d=3", 320, 240);
+    for (take, file) in [(1, "screen.rec"), (2, "mic.rec"), (3, "events.rec")] {
+        off.store(true, Ordering::SeqCst);
+        r.three_seconds(take, &c);
+        let state = r.settle();
+        assert_eq!(state["last"]["error"], "off", "{state}");
+        if file == "events.rec" {
+            // It holds only the stop: give it something before that to damage.
+            let stop = std::fs::read(r.raw(take).join(file)).unwrap();
+            let mut many = stop.repeat(5);
+            many.extend(&stop);
+            std::fs::write(r.raw(take).join(file), many).unwrap();
+        }
+        damage(&r.raw(take).join(file));
+        off.store(false, Ordering::SeqCst);
+        let done = r.recorder.finish_pending();
+        assert_eq!(done.len(), 1, "{done:?}");
+        let problems = done[0]["problems"].to_string();
+        let name = file.trim_end_matches(".rec");
+        assert!(problems.contains(&format!("{name}: part of it is damaged")), "{problems}");
+        assert!(r.raw(take).join(file).exists(), "{file}");
+        // With damaged events the pauses are in doubt, so everything stays.
+        let all = file == "events.rec";
+        assert_eq!(r.raw(take).join("screen.rec").exists(), all || file == "screen.rec");
+        assert_eq!(r.raw(take).join("mic.rec").exists(), all || file == "mic.rec");
+        // What could be read is in the package, and plays.
+        let decoded = frames(&r.package().join(format!("web/Take {take} - This Mac.mp4")));
+        if file == "screen.rec" {
+            // Past the damage, from the next key frame on.
+            assert!(decoded.len() >= 45 && decoded.len() < 90 && decoded.last().unwrap().0 > 2.8, "{}", decoded.len());
+        } else {
+            assert_eq!(decoded.len(), 90);
+        }
+        assert!(r.package().join(format!("Take {take} voices/This Mac mic.m4a")).exists());
+        assert!(r.recorder.finish_pending().is_empty());
+    }
+}
+
+#[test]
+fn a_config_lost_to_a_full_disk_is_written_again_before_the_next_key_frame() {
+    if !has_ffmpeg() {
+        return;
+    }
+    let faults = Arc::new(labagent::record::Faults::default());
+    let f = faults.clone();
+    let r = rig(|o| o.faults = f);
+    let wide = clip(r.dir.path(), "testsrc2=s=640x360:r=30:d=1", 640, 360);
+    let narrow = clip(r.dir.path(), "testsrc2=s=480x360:r=30:d=3", 480, 360);
+    let wait = || std::thread::sleep(Duration::from_millis(150));
+    r.start(1, Want { camera: false, mic: false, sound: false, ..Want::default() });
+    r.config(StreamKind::Screen, &wide);
+    for i in 0..30 {
+        r.video(MediaStream::Screen, &wide, i, i as u64 * 1000 / 30);
+    }
+    wait();
+    // The new size arrives while nothing can be written, and so does its first key frame.
+    faults.disk_full.store(true, Ordering::SeqCst);
+    r.config(StreamKind::Screen, &narrow);
+    for i in 0..15 {
+        r.video(MediaStream::Screen, &narrow, i, 1000 + i as u64 * 1000 / 30);
+    }
+    wait();
+    faults.disk_full.store(false, Ordering::SeqCst);
+    for i in 15..90 {
+        r.video(MediaStream::Screen, &narrow, i, 1000 + i as u64 * 1000 / 30);
+    }
+    r.now.store(ZERO + 4_000_000, Ordering::SeqCst);
+    r.recorder.stop().unwrap();
+    let state = r.settle();
+    assert_eq!(state["last"]["kept"], json!([]), "{state}");
+    let decoded = frames(&r.package().join("web/Take 1 - This Mac.mp4"));
+    // 30 wide, then narrow from its second key frame.
+    assert_eq!(decoded.len(), 90);
+    assert_eq!((decoded[29].1, decoded[30].1, decoded[89].1), (640, 480, 480));
+}
+
+#[test]
+fn a_resume_that_could_not_be_written_is_written_later() {
+    if !has_ffmpeg() {
+        return;
+    }
+    let faults = Arc::new(labagent::record::Faults::default());
+    let f = faults.clone();
+    let r = rig(|o| o.faults = f);
+    let c = clip(r.dir.path(), "testsrc2=s=320x240:r=30:d=6", 320, 240);
+    let wait = || std::thread::sleep(Duration::from_millis(150));
+    r.start(1, Want { camera: false, mic: false, sound: false, ..Want::default() });
+    r.config(StreamKind::Screen, &c);
+    for i in 0..30 {
+        r.video(MediaStream::Screen, &c, i, i as u64 * 1000 / 30);
+    }
+    r.now.store(ZERO + 1_000_000, Ordering::SeqCst);
+    r.recorder.pause().unwrap();
+    wait();
+    faults.disk_full.store(true, Ordering::SeqCst);
+    r.now.store(ZERO + 3_000_000, Ordering::SeqCst);
+    r.recorder.resume().unwrap();
+    wait();
+    faults.disk_full.store(false, Ordering::SeqCst);
+    for i in 90..150 {
+        r.video(MediaStream::Screen, &c, i, i as u64 * 1000 / 30);
+    }
+    r.now.store(ZERO + 5_000_000, Ordering::SeqCst);
+    r.recorder.stop().unwrap();
+    let state = r.settle();
+    assert_eq!(state["last"]["kept"], json!([]), "{state}");
+    assert_eq!(r.json("lab-web.json")["takes"][0]["seconds"], 3.0);
+    assert_eq!(frames(&r.package().join("web/Take 1 - This Mac.mp4")).len(), 90);
+}
+
+/// Only root can become another account, so here the try fails to start, and the job is done as before.
+#[test]
+fn a_converter_that_cannot_be_lowered_still_converts() {
+    let Some(bin) = helper() else { return };
+    let d = tempfile::tempdir().unwrap();
+    let (input, out) = (d.path().join("in"), d.path().join("out"));
+    std::fs::write(&input, []).unwrap();
+    let tool = HelperTool::new(bin).lowered_to(1, 1);
+    tool.aac(&input, &out, 2, 4800).unwrap();
+    assert!(out.metadata().unwrap().len() > 4);
+    assert!(!d.path().join(".probe-in").exists() && !d.path().join(".probe-out").exists());
+    // The picture too, of the video the probe itself uses.
+    let video = d.path().join("v.mp4");
+    std::fs::copy(concat!(env!("CARGO_MANIFEST_DIR"), "/src/record/probe.mp4"), &video).unwrap();
+    tool.thumbnail(&video, &d.path().join("t.jpg"), 0.0).unwrap();
+    assert!(std::fs::read(d.path().join("t.jpg")).unwrap().starts_with(&[0xFF, 0xD8]));
 }

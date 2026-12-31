@@ -9,7 +9,8 @@
 //        OUT: u32 priming samples, then u32 length | one AAC-LC access unit (1024 samples) until the end
 //    GreenroomLabHelper --thumbnail VIDEO OUT.jpg SECONDS
 //
-//  No window, no permission, no network. Gaps between packets are silence.
+//  "-" for a file is standard input or output: the service opens both itself and runs this as an account that can
+//  open nothing of its own. No window, no permission, no network. Gaps between packets are silence.
 //
 import AVFoundation
 import Foundation
@@ -29,10 +30,11 @@ enum PackageTools {
             switch args.first {
             case "--encode-aac":
                 guard args.count == 5, let channels = Int(args[3]), channels == 1 || channels == 2, let samples = Int(args[4]), samples >= 0 else { return 64 }
-                try encodeAAC(URL(fileURLWithPath: args[1]), to: URL(fileURLWithPath: args[2]), channels: channels, samples: samples)
+                let input = try args[1] == "-" ? FileHandle.standardInput : FileHandle(forReadingFrom: URL(fileURLWithPath: args[1]))
+                try encodeAAC(input, to: try output(args[2]), channels: channels, samples: samples)
             case "--thumbnail":
                 guard args.count == 4, let seconds = Double(args[3]) else { return 64 }
-                try thumbnail(URL(fileURLWithPath: args[1]), to: URL(fileURLWithPath: args[2]), seconds: seconds)
+                try thumbnail(args[1], to: try output(args[2]), seconds: seconds)
             default:
                 return nil
             }
@@ -41,6 +43,17 @@ enum PackageTools {
             FileHandle.standardError.write(Data("package: \((error as? Failure)?.reason ?? error.localizedDescription)\n".utf8))
             return 1
         }
+    }
+
+    private static func output(_ path: String) throws -> FileHandle {
+        if path == "-" {
+            // Kept for the result alone: whatever else a framework prints goes with the errors.
+            let kept = dup(STDOUT_FILENO)
+            guard kept >= 0, dup2(STDERR_FILENO, STDOUT_FILENO) >= 0 else { throw Failure(reason: "no output") }
+            return FileHandle(fileDescriptor: kept, closeOnDealloc: true)
+        }
+        guard FileManager.default.createFile(atPath: path, contents: nil, attributes: [.posixPermissions: 0o600]) else { throw Failure(reason: "the file cannot be written") }
+        return try FileHandle(forWritingTo: URL(fileURLWithPath: path))
     }
 
     // MARK: AAC
@@ -58,8 +71,8 @@ enum PackageTools {
         private var next: (at: Int, data: Data)?
         private var ended = false
 
-        init(_ url: URL, channels: Int, samples: Int) throws {
-            input = try FileHandle(forReadingFrom: url)
+        init(_ input: FileHandle, channels: Int, samples: Int) throws {
+            self.input = input
             self.channels = channels
             total = samples
             var asbd = AudioStreamBasicDescription(mSampleRate: PackageTools.rate, mFormatID: kAudioFormatOpus, mFormatFlags: 0, mBytesPerPacket: 0,
@@ -130,7 +143,7 @@ enum PackageTools {
         }
     }
 
-    static func encodeAAC(_ source: URL, to out: URL, channels: Int, samples: Int) throws {
+    static func encodeAAC(_ source: FileHandle, to output: FileHandle, channels: Int, samples: Int) throws {
         let timeline = try Timeline(source, channels: channels, samples: samples)
         var asbd = AudioStreamBasicDescription(mSampleRate: rate, mFormatID: kAudioFormatMPEG4AAC, mFormatFlags: 0, mBytesPerPacket: 0, mFramesPerPacket: 1024,
                                                mBytesPerFrame: 0, mChannelsPerFrame: UInt32(channels), mBitsPerChannel: 0, mReserved: 0)
@@ -138,9 +151,6 @@ enum PackageTools {
               let pcm = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: rate, channels: AVAudioChannelCount(channels), interleaved: true),
               let converter = AVAudioConverter(from: pcm, to: aac) else { throw Failure(reason: "no AAC encoder") }
         converter.bitRate = channels == 1 ? 64_000 : 128_000
-        guard FileManager.default.createFile(atPath: out.path, contents: nil, attributes: [.posixPermissions: 0o600]) else { throw Failure(reason: "the sound cannot be written") }
-        let output = try FileHandle(forWritingTo: out)
-        defer { try? output.close() }
         func word(_ v: Int) -> Data { withUnsafeBytes(of: UInt32(v).bigEndian) { Data($0) } }
         try output.write(contentsOf: word(Int(converter.primeInfo.leadingFrames)))
 
@@ -178,14 +188,20 @@ enum PackageTools {
 
     // MARK: Thumbnail
 
-    static func thumbnail(_ video: URL, to out: URL, seconds: Double) throws {
-        let generator = AVAssetImageGenerator(asset: AVURLAsset(url: video))
+    static func thumbnail(_ video: String, to output: FileHandle, seconds: Double) throws {
+        // Standard input has no name to tell the kind of file from, so it is said.
+        let asset = video == "-"
+            ? AVURLAsset(url: URL(fileURLWithPath: "/dev/fd/0"), options: [AVURLAssetOverrideMIMETypeKey: "video/mp4"])
+            : AVURLAsset(url: URL(fileURLWithPath: video))
+        let generator = AVAssetImageGenerator(asset: asset)
         generator.maximumSize = CGSize(width: 1280, height: 1280)
         generator.appliesPreferredTrackTransform = true
         let image = try generator.copyCGImage(at: CMTime(seconds: max(0, seconds), preferredTimescale: 600), actualTime: nil)
-        guard let destination = CGImageDestinationCreateWithURL(out as CFURL, UTType.jpeg.identifier as CFString, 1, nil) else { throw Failure(reason: "the picture cannot be written") }
+        let jpeg = NSMutableData()
+        guard let destination = CGImageDestinationCreateWithData(jpeg, UTType.jpeg.identifier as CFString, 1, nil) else { throw Failure(reason: "the picture cannot be written") }
         CGImageDestinationAddImage(destination, image, [kCGImageDestinationLossyCompressionQuality: 0.8] as CFDictionary)
         guard CGImageDestinationFinalize(destination) else { throw Failure(reason: "the picture cannot be written") }
+        try output.write(contentsOf: jpeg as Data)
     }
 }
 

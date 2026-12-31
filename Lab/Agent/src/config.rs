@@ -93,8 +93,7 @@ impl StateDir {
     }
     /// Recordings (`record/`). The service's are beside its state folder, so `uninstall --purge` leaves them.
     pub fn recordings_dir(&self) -> PathBuf {
-        #[cfg(unix)]
-        if self.root == Path::new(SERVICE_STATE_DIR) {
+        if self.root == std::path::Path::new(SERVICE_STATE_DIR) {
             return PathBuf::from(format!("{SERVICE_STATE_DIR} Recordings"));
         }
         self.root.join("recordings")
@@ -272,5 +271,13 @@ mod tests {
         a.save(&dir).unwrap();
         assert_eq!(DeviceInfo::load_or_create(&dir, Some("Lab Mac 1")).unwrap().name, a.name);
         assert_eq!(DeviceInfo::load_or_create(&dir, Some("Lab Mac 9")).unwrap().name, "Lab Mac 9", "a new flag wins");
+    }
+
+    #[test]
+    fn the_services_recordings_are_not_inside_what_a_purge_removes() {
+        let recordings = StateDir::new(SERVICE_STATE_DIR).recordings_dir();
+        assert!(!recordings.starts_with(SERVICE_STATE_DIR), "{}", recordings.display());
+        assert_eq!(recordings.parent(), std::path::Path::new(SERVICE_STATE_DIR).parent());
+        assert_eq!(StateDir::new("/tmp/x").recordings_dir(), std::path::Path::new("/tmp/x/recordings"));
     }
 }

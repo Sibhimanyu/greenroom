@@ -12,8 +12,19 @@ const MAX_SIDE: u32 = 1920;
 
 pub(super) fn recorder(cfg: &AgentConfig, clock: MonotonicClock) -> Arc<Recorder> {
     let root = cfg.state.recordings_dir();
+    #[cfg(windows)]
+    let beside = root != cfg.state.root.join("recordings");
     let mut options = Options::new(root, Arc::new(move || clock.now_us()));
-    options.tool = cfg.record_tool.clone().map(|p| Arc::new(HelperTool(p)) as Arc<dyn MediaTool>);
+    // The service's folder is in ProgramData, where everyone may read unless it says otherwise.
+    #[cfg(windows)]
+    if beside {
+        options.prepare_root = |path| {
+            std::fs::create_dir_all(path)?;
+            crate::win::own_by_admins(path)?;
+            crate::win::protect_dir(path)
+        };
+    }
+    options.tool = cfg.record_tool.clone().map(|p| Arc::new(HelperTool::new(p)) as Arc<dyn MediaTool>);
     options.faults = cfg.record_faults.clone();
     let faults = cfg.record_faults.clone();
     let real = options.free_bytes.clone();

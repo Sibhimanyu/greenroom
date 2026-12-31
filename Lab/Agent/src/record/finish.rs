@@ -35,6 +35,9 @@ pub struct Summary {
     pub entry: Value,
     /// What could not be made.
     pub problems: Vec<String>,
+    /// Raw files that hold more than the package got: they stay in `raw/Take N/`, and the take is not tried again.
+    #[serde(default)]
+    pub kept: Vec<String>,
 }
 
 pub fn take_name(take: u32) -> String {
@@ -58,16 +61,20 @@ fn room(o: &Options, dir: &Path, sources: &[&Path]) -> Result<(), String> {
     Ok(())
 }
 
+/// A media frame this far inside a pause means the pause's end was lost: the recorder takes none while paused.
+const PAUSE_SLACK: u64 = 1_000_000;
+
 struct Events {
     timeline: Timeline,
     records: Vec<(u64, Value)>,
+    damaged: bool,
 }
 
 /// The pauses and the stop, and everything that happened. With no Stop (a crash) the take ends with the last thing kept.
 fn events(dir: &Path, meta: &TakeMeta, last_media: u64) -> io::Result<Events> {
     let mut records = Vec::new();
     let (mut pauses, mut paused, mut stop, mut last) = (Vec::new(), None::<u64>, None, last_media.max(meta.zero_us));
-    raw::read(&dir.join(Source::Events.file()), |r| {
+    let damaged = raw::read(&dir.join(Source::Events.file()), |r| {
         let Ok(v) = serde_json::from_slice::<Value>(&r.data) else { return };
         last = last.max(r.t);
         match v["k"].as_str() {
@@ -79,7 +86,7 @@ fn events(dir: &Path, meta: &TakeMeta, last_media: u64) -> io::Result<Events> {
     })?;
     let stop = stop.unwrap_or(last);
     pauses.extend(paused.map(|a| (a, stop.max(a))));
-    Ok(Events { timeline: Timeline { zero: meta.zero_us, pauses, stop }, records })
+    Ok(Events { timeline: Timeline { zero: meta.zero_us, pauses, stop }, records, damaged })
 }
 
 /// The last capture time of a media file: the end of a take that never stopped.
@@ -96,43 +103,87 @@ fn last_time(dir: &Path) -> io::Result<u64> {
     Ok(last)
 }
 
-/// The frames of a video file that are in the take, from its first key frame on.
-fn video(path: &Path, tl: &Timeline) -> io::Result<Option<Video>> {
+/// What a raw media file holds, as far as keeping it goes.
+#[derive(Default)]
+struct Survey {
+    /// Frames or blocks that fall in the take. Those a pause or the Stop cut out are not counted: they are not wanted.
+    wanted: usize,
+    /// Why the file must stay whatever was made from it.
+    trouble: Option<&'static str>,
+}
+
+fn in_a_pause(tl: &Timeline, t: u64) -> bool {
+    tl.pauses.iter().any(|(a, b)| t > a + PAUSE_SLACK && t < *b)
+}
+
+/// The frames of a video file that are in the take, from its first key frame on. After anything unreadable, nothing
+/// until the next config and key frame (the recorder writes the config before every key frame).
+fn video(path: &Path, tl: &Timeline) -> io::Result<(Option<Video>, Survey)> {
     let mut configs: Vec<VideoConfig> = Vec::new();
     let mut samples: Vec<VideoSample> = Vec::new();
     let mut current = None;
     let mut need_key = true;
     let mut paused_before = 0;
-    raw::read(path, |r| match r.kind {
-        raw::CONFIG => {
-            let text = std::str::from_utf8(&r.data).ok().and_then(MediaText::from_json);
-            let Some(MediaText::Config { width, height, description, .. }) = text else { return };
-            let Ok(avcc) = base64::Engine::decode(&base64::engine::general_purpose::STANDARD, description) else { return };
-            let c = VideoConfig { width, height, avcc };
-            let at = configs.iter().position(|x| *x == c).unwrap_or_else(|| {
-                configs.push(c);
-                configs.len() - 1
-            });
-            need_key |= current != Some(at);
-            current = Some(at);
+    let mut survey = Survey::default();
+    let (mut bad_config, mut without_config, mut cut_wrongly) = (false, false, false);
+    let damaged = raw::read(path, |r| {
+        if r.after_gap {
+            (current, need_key) = (None, true);
         }
-        raw::KEY | raw::DELTA => {
-            let Some(at_us) = tl.at(r.t) else { return };
-            // What was cut out by a pause is what a later delta frame was built on.
-            let paused = tl.pauses.iter().filter(|(a, _)| *a <= r.t).count();
-            need_key |= paused != paused_before;
-            paused_before = paused;
-            let (Some(config), key) = (current, r.kind == raw::KEY) else { return };
-            if need_key && !key {
-                return;
+        match r.kind {
+            raw::CONFIG => {
+                let config = std::str::from_utf8(&r.data).ok().and_then(MediaText::from_json).and_then(|text| {
+                    let MediaText::Config { width, height, description, .. } = text else { return None };
+                    let avcc = base64::Engine::decode(&base64::engine::general_purpose::STANDARD, description).ok()?;
+                    (avcc.len() > 6).then_some(VideoConfig { width, height, avcc })
+                });
+                let Some(c) = config else {
+                    // What follows belongs to it, not to the one before.
+                    (current, bad_config) = (None, true);
+                    return;
+                };
+                let at = configs.iter().position(|x| *x == c).unwrap_or_else(|| {
+                    configs.push(c);
+                    configs.len() - 1
+                });
+                need_key |= current != Some(at);
+                current = Some(at);
             }
-            need_key = false;
-            samples.push(VideoSample { at_us, offset: r.offset, len: r.data.len() as u32, key, config });
+            raw::KEY | raw::DELTA => {
+                cut_wrongly |= in_a_pause(tl, r.t);
+                let Some(at_us) = tl.at(r.t) else { return };
+                survey.wanted += 1;
+                // What was cut out by a pause is what a later delta frame was built on.
+                let paused = tl.pauses.iter().filter(|(a, _)| *a <= r.t).count();
+                need_key |= paused != paused_before;
+                paused_before = paused;
+                let Some(config) = current else {
+                    without_config = true;
+                    return;
+                };
+                let key = r.kind == raw::KEY;
+                if need_key && !key {
+                    return;
+                }
+                need_key = false;
+                samples.push(VideoSample { at_us, offset: r.offset, len: r.data.len() as u32, key, config });
+            }
+            _ => {}
         }
-        _ => {}
     })?;
+    survey.trouble = if damaged {
+        Some("part of it is damaged")
+    } else if cut_wrongly {
+        Some("it has pictures from inside a pause")
+    } else if bad_config && without_config {
+        Some("some pictures have no readable settings")
+    } else if survey.wanted > 0 && samples.is_empty() {
+        Some("no picture could be made from it")
+    } else {
+        None
+    };
     if samples.is_empty() {
-        return Ok(None);
+        return Ok((None, survey));
     }
     // Sizes with no picture in the take are left out.
     let used: Vec<usize> = (0..configs.len()).filter(|i| samples.iter().any(|s| s.config == *i)).collect();
@@ -140,7 +191,27 @@ fn video(path: &Path, tl: &Timeline) -> io::Result<Option<Video>> {
         s.config = used.iter().position(|i| *i == s.config).unwrap_or(0);
     }
     let configs = used.iter().map(|i| configs[*i].clone()).collect();
-    Ok(Some(Video { source: File::open(path)?, configs, samples }))
+    Ok((Some(Video { source: File::open(path)?, configs, samples }), survey))
+}
+
+/// `(sample position, offset, length)` of an Opus packet.
+type Packet = (u64, u64, u32);
+
+/// The Opus packets that are in the take, and what the file holds.
+fn packets(path: &Path, tl: &Timeline) -> io::Result<(Vec<Packet>, Survey)> {
+    let mut out = Vec::new();
+    let mut cut_wrongly = false;
+    let damaged = raw::read(path, |r| {
+        if r.kind == raw::OPUS {
+            cut_wrongly |= in_a_pause(tl, r.t);
+            if let Some(us) = tl.at(r.t) {
+                out.push((us * 48 / 1000, r.offset, r.data.len() as u32));
+            }
+        }
+    })?;
+    let trouble = if damaged { Some("part of it is damaged") } else if cut_wrongly { Some("it has sound from inside a pause") } else { None };
+    let survey = Survey { wanted: out.len(), trouble };
+    Ok((out, survey))
 }
 
 /// One audio stream as AAC, `seconds` long from the take's zero: the raw Opus packets placed by their times (gaps are
@@ -151,15 +222,7 @@ fn aac(o: &Options, dir: &Path, source: Source, tl: &Timeline) -> Result<Option<
         return Ok(Some(out));
     }
     let path = dir.join(source.file());
-    let mut packets: Vec<(u64, u64, u32)> = Vec::new();
-    raw::read(&path, |r| {
-        if r.kind == raw::OPUS {
-            if let Some(us) = tl.at(r.t) {
-                packets.push((us * 48 / 1000, r.offset, r.data.len() as u32));
-            }
-        }
-    })
-    .map_err(|e| e.to_string())?;
+    let (mut packets, _) = packets(&path, tl).map_err(|e| e.to_string())?;
     if packets.is_empty() {
         return Ok(None);
     }
@@ -227,6 +290,15 @@ pub fn finish(o: &Options, session_dir: &Path, take: u32) -> Result<Summary, Str
     let dir = session_dir.join("raw").join(&name);
     let package = session_dir.join("package");
     let io = |e: io::Error| e.to_string();
+    // Finished before: either its raw files are kept, or removing them was cut short.
+    if let Some(done) = summaries(session_dir).remove(&take) {
+        if done.kept.is_empty() {
+            let _ = std::fs::remove_dir_all(&dir);
+            let _ = std::fs::remove_dir(session_dir.join("raw"));
+        }
+        write_manifest(session_dir).map_err(io)?;
+        return Ok(done);
+    }
     let meta: TakeMeta = serde_json::from_slice(&std::fs::read(dir.join("meta.json")).map_err(io)?).map_err(|e| e.to_string())?;
     private::dir(&package).map_err(io)?;
 
@@ -254,6 +326,21 @@ pub fn finish(o: &Options, session_dir: &Path, take: u32) -> Result<Summary, Str
     let mut problems = Vec::new();
     let mut voice_list = Vec::new();
 
+    // Looked at before anything is removed: a raw file goes only if all it holds that is wanted has gone somewhere.
+    let mut surveys = BTreeMap::new();
+    for s in [Source::Screen, Source::Camera, Source::Mic, Source::Sound] {
+        let path = dir.join(s.file());
+        let mut survey = match s {
+            Source::Screen | Source::Camera => video(&path, &tl).map_err(io)?.1,
+            _ => packets(&path, &tl).map_err(io)?.1,
+        };
+        if events.damaged {
+            // The pauses may be wrong, and with them what was left out.
+            survey.trouble = survey.trouble.or(Some("the take's events are damaged"));
+        }
+        surveys.insert(s, survey);
+    }
+    let clean = |s: Source| surveys[&s].trouble.is_none();
     // `voices.json`, as the Mac writes it.
     let voice = |what: &str, voice_list: &mut Vec<Value>| {
         let file = data::voice_file(&folder, what);
@@ -273,7 +360,10 @@ pub fn finish(o: &Options, session_dir: &Path, take: u32) -> Result<Summary, Str
     if package.join(&mic_rel).exists() {
         voice("mic", &mut voice_list);
         device.insert("mic".into(), json!({"path": mic_rel, "offset": 0.0}));
-        remove(&[&mic_raw, &dir.join("mic.aac")]);
+        if clean(Source::Mic) {
+            remove(&[&mic_raw]);
+        }
+        remove(&[&dir.join("mic.aac")]);
     }
 
     // The screen, the machine's sound inside it.
@@ -282,7 +372,7 @@ pub fn finish(o: &Options, session_dir: &Path, take: u32) -> Result<Summary, Str
     let sound_rel = format!("{voices}/{}", data::voice_file(&folder, "sound"));
     if !package.join(&screen_path).exists() && !package.join(&sound_rel).exists() {
         let sound = aac(o, &dir, Source::Sound, &tl)?;
-        match video(&screen_raw, &tl).map_err(io)? {
+        match video(&screen_raw, &tl).map_err(io)?.0 {
             Some(v) => {
                 room(o, &package, &[&screen_raw, &sound_raw])?;
                 let sound = sound.as_deref().map(|p| audio(p, 2)).transpose().map_err(io)?;
@@ -298,24 +388,62 @@ pub fn finish(o: &Options, session_dir: &Path, take: u32) -> Result<Summary, Str
     }
     if package.join(&screen_path).exists() {
         device.insert("screen".into(), json!(screen_path));
-        remove(&[&screen_raw, &sound_raw, &dir.join("sound.aac")]);
+        if clean(Source::Screen) {
+            remove(&[&screen_raw]);
+        }
+        if clean(Source::Sound) {
+            remove(&[&sound_raw]);
+        }
+        remove(&[&dir.join("sound.aac")]);
     } else if package.join(&sound_rel).exists() {
         voice("sound", &mut voice_list);
         device.insert("sound".into(), json!({"path": sound_rel, "offset": 0.0}));
-        remove(&[&sound_raw, &dir.join("sound.aac")]);
+        if clean(Source::Sound) {
+            remove(&[&sound_raw]);
+        }
+        remove(&[&dir.join("sound.aac")]);
     }
 
     // The camera.
     let camera_raw = dir.join(Source::Camera.file());
     if !package.join(&camera_path).exists() {
-        if let Some(v) = video(&camera_raw, &tl).map_err(io)? {
+        if let Some(v) = video(&camera_raw, &tl).map_err(io)?.0 {
             room(o, &package, &[&camera_raw])?;
             put_mp4(&package.join(&camera_path), Some(v), None, duration)?;
         }
     }
     if package.join(&camera_path).exists() {
         device.insert("camera".into(), json!(camera_path));
-        remove(&[&camera_raw]);
+        if clean(Source::Camera) {
+            remove(&[&camera_raw]);
+        }
+    }
+
+    // What is still here either holds nothing wanted, or stays.
+    let made = |s: Source| match s {
+        Source::Screen => package.join(&screen_path).exists(),
+        Source::Camera => package.join(&camera_path).exists(),
+        Source::Mic => package.join(&mic_rel).exists(),
+        Source::Sound => package.join(&screen_path).exists() || package.join(&sound_rel).exists(),
+        Source::Events => true,
+    };
+    let mut kept = Vec::new();
+    for (s, survey) in &surveys {
+        let path = dir.join(s.file());
+        if !path.exists() {
+            continue;
+        }
+        match survey.trouble {
+            None if survey.wanted == 0 || made(*s) => remove(&[&path]),
+            trouble => {
+                problems.push(format!("{}: {}; the raw file is kept", s.name(), trouble.unwrap_or("nothing was made from it")));
+                kept.push(s.file());
+            }
+        }
+    }
+    if events.damaged {
+        problems.push("events: part of it is damaged; the raw file is kept".into());
+        kept.push(Source::Events.file());
     }
 
     if !voice_list.is_empty() {
@@ -348,14 +476,16 @@ pub fn finish(o: &Options, session_dir: &Path, take: u32) -> Result<Summary, Str
         }
     }
 
-    let summary = Summary { entry, problems };
+    let summary = Summary { entry, problems, kept };
     let takes = session_dir.join("takes");
     private::dir(&takes).map_err(io)?;
     private::write_atomic(&takes.join(format!("{name}.json")), &serde_json::to_vec(&summary).map_err(|e| e.to_string())?).map_err(io)?;
     write_manifest(session_dir).map_err(io)?;
-    // Everything is in the package now.
-    std::fs::remove_dir_all(&dir).map_err(io)?;
-    let _ = std::fs::remove_dir(session_dir.join("raw"));
+    if summary.kept.is_empty() {
+        // Everything wanted is in the package now.
+        std::fs::remove_dir_all(&dir).map_err(io)?;
+        let _ = std::fs::remove_dir(session_dir.join("raw"));
+    }
     Ok(summary)
 }
 

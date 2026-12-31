@@ -86,12 +86,17 @@ The screens 9 to 9k and 10 to 10d are approved. Sessions started from the web re
   or when an admin or the host says so. "Reset for next tester" never deletes one.
 - **CR34. Permissions.** The server signs each permission (laptop, session, person, role, expiry of at most 2 minutes, renewed while connected). The agent checks it itself, and checks the browser's
   connection fingerprint is the one named in it. Roles are enforced in the agent as well as on the server.
-- **CR35.** The person at the laptop always sees that a session is on, and that it is being recorded.
+- **CR35.** The person at the laptop can always see that a session is on, and that it is being recorded, **without anything over what they test** (the owner, 2026-12-31: "non invasive"; it replaces the corner label and the red frame that were drawn).
+  - One item in the Mac's menu bar, or by the clock on Windows: a red dot and "Recording" while a take is made, an eye and "Watched" while a web session is on and nothing is recorded. Windows shows the icon only, with the same words as its tooltip.
+  - "Watched" stays for as long as the session is on, also when nobody has the page open.
+  - Its menu is one line of what is captured now (screen, camera, microphone, computer sound). No button in it, and never a name, a task or the tester's label.
+  - No card, message, sound or notification at the start or end of a session or a take: the cards "Session on", "Session ended" and those of a take started by a web session go. Hosts tell testers in person.
+  - It may be seen in the recording, as the rest of the menu bar is. A click on it is not written in the activity log.
 
 - **CR37. Gaps found while building the pages (2026-12-31).** Server and page, contract in `server/lab/API-live.md`: the snapshot's `laptops[]` gets `key` (the laptop's public key, SPKI DER base64) so the
   page checks the laptop's signed answer; crew entries get `starter: true`, who cannot be changed or removed; `/record` takes `camera: false`, and the signed order then carries `"camera": false`; changing
   or removing a crew member moves the email from the address to the body. The laptop's half of the connection is `Lab/Agent/PROTOCOL-live.md`.
-- **CR38.** Still to draw and approve: a lasting "being recorded" mark on the tester's screen (CR35), and starting and ending tasks during a web session (each tester their own times, as LW9).
+- **CR38.** Still to approve: starting and ending tasks during a web session (each tester their own times, as LW9). What the tester sees is settled in CR35.
 
 ## Order
 1. Lab's web app, sign-in, upload and recordings (built, on Development).

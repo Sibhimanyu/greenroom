@@ -41,4 +41,7 @@ const SCHEMA = Object.fromEntries(Object.entries({
   RoomName: 'name owner_id room_id title picked',
 }).map(([table, cols]) => [table, words(cols)]));
 
+// Lab's four tables (docs/specs/lab-web.md LW1): the same columns as their Lib twins (lab-lib.js maps the names).
+for (const [lab, lib] of [['LabSession', 'LibSession'], ['LabPackage', 'LibPackage'], ['LabAccess', 'LibAccess'], ['LabGrant', 'LibGrant']]) SCHEMA[lab] = SCHEMA[lib];
+
 module.exports = { SCHEMA };

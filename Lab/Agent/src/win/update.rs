@@ -110,6 +110,25 @@ impl UpdateEnv {
         true
     }
 
+    /// `grlab restart-service --detach` starts a copy that outlives the service; the copy stops and starts it.
+    pub fn restart_service(&self, detach: bool) -> Result<(), String> {
+        if detach {
+            return std::process::Command::new(&self.layout.bin)
+                .arg("restart-service")
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP)
+                .spawn()
+                .map(|_| ())
+                .map_err(|e| e.to_string());
+        }
+        // Let the `started` answer and this command's caller finish.
+        std::thread::sleep(Duration::from_secs(1));
+        self.stop()?;
+        service::start_service().map_err(|e| e.to_string())
+    }
+
     /// Removes the boot-time task.
     pub(super) fn drop_watchdog(&self) {
         let _ = self.run(Command::new(&system32("schtasks.exe"), &["/delete", "/tn", WATCH_TASK, "/f"]).tolerant());

@@ -424,6 +424,7 @@ fn carry_out(shared: &Shared, name: &str, r: &Value) -> Result<Answer, Failure> 
 enum Step<'a> {
     Quit { keep: Vec<String>, only: Option<Vec<String>> },
     EmptyDownloads,
+    ClearClipboard,
     Volume(f64),
     Brightness(f64),
     Bluetooth(bool),
@@ -463,6 +464,9 @@ fn plan<'a>(phase: &str, p: &'a Value) -> Result<Vec<(&'static str, Step<'a>)>, 
             let mut keep = strings(&p["keep"]);
             keep.extend(open_app.map(str::to_string));
             steps.push(("quit_apps", Step::Quit { keep, only: None }));
+        }
+        if flag("clear_clipboard") {
+            steps.push(("clear_clipboard", Step::ClearClipboard));
         }
         if flag("empty_downloads") {
             steps.push(("empty_downloads", Step::EmptyDownloads));
@@ -568,6 +572,7 @@ fn steps(shared: &Shared, request: &Value, phase: &str, body: &Value) -> Result<
                 },
                 None => Err(Failure::unsupported("There is no Downloads folder.")),
             },
+            Step::ClearClipboard => machine.write_clipboard(""),
             Step::Volume(v) => machine.set_volume(v, false),
             Step::Brightness(v) => machine.set_brightness(v),
             Step::Bluetooth(on) => machine.set_bluetooth(on),

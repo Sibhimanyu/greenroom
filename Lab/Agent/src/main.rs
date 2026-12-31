@@ -104,6 +104,13 @@ enum Cmd {
     #[cfg(windows)]
     #[command(hide = true)]
     UpdateApply,
+    /// Internal: restarts the Windows service, when the lab asks for the agent to be restarted.
+    #[cfg(windows)]
+    #[command(hide = true)]
+    RestartService {
+        #[arg(long)]
+        detach: bool,
+    },
     /// Run the agent in this process (what the LaunchDaemon runs).
     Run {
         /// Run as the installed system service (root): listens on the network, Bonjour.
@@ -268,7 +275,7 @@ async fn real_main() -> Result<()> {
                     .block_on(agent::admin_request(&admin, "status", None))
                     .ok()
                     .and_then(|r| r.data)
-                    .is_some_and(|d| !d["session"].is_null() || d["updating"].as_bool().unwrap_or(false));
+                    .is_some_and(|d| !d["session"].is_null() || d["updating"].as_bool().unwrap_or(false) || d["care"].as_bool().unwrap_or(false));
                 if busy { Err("A session or another update is running on this device. Try again when it ends.".into()) } else { Ok(()) }
             };
             tokio::task::spawn_blocking(move || {
@@ -287,6 +294,15 @@ async fn real_main() -> Result<()> {
             let env = UpdateEnv::system(0);
             tokio::task::spawn_blocking(move || env.update_apply()).await?;
             Ok(())
+        }
+        #[cfg(windows)]
+        Cmd::RestartService { detach } => {
+            if !is_root() {
+                bail!("{NEEDS_ROOT}");
+            }
+            let env = UpdateEnv::system(0);
+            let detach = *detach;
+            tokio::task::spawn_blocking(move || env.restart_service(detach)).await?.map_err(|e| anyhow!(e))
         }
         Cmd::UpdateWatch { console_uid } => {
             if !is_root() {
@@ -590,6 +606,7 @@ async fn join(cli: &Cli, t: &Target, server: Option<&str>) -> Result<()> {
         }
     });
     look.gap();
+    println!("The lab's admins will be able to update, restart, lock and reset this {COMPUTER}.");
     let yes = loop {
         print!("Join {lab}? (y/n) ");
         std::io::stdout().flush()?;

@@ -46,6 +46,7 @@ Lab/Agent/helper/build.sh          # pairing-ffi (universal .a + test oracle), h
 | `network` | the comms watchdog that keeps Wi-Fi on and on the lab network (pure decisions, and the `networksetup` words) |
 | `netlock`, `known_networks`, `netsh` | the network lock (6.21): the lab network, the WLAN filters or `airportd prefs`, macOS's saved networks |
 | `lab` | joining a lab: signed requests through `curl`, `lab.json`, the "here" loop (PROTOCOL.md 14) |
+| `care`, `agent_care` | what a lab may ask of this laptop (six requests): `care.json` so each runs once; carrying them out through the power commands, the updater and the helper |
 | `control` | machine controls: command names and checks, rate limits, confirm tokens, the service's power commands, the MAC address |
 | `service` | LaunchDaemon / LaunchAgent plists, install and uninstall plans |
 | `commands` | `Command` / `CommandRunner` for `launchctl` and `ditto` (recording runner for tests, system runner for install) |
@@ -78,7 +79,7 @@ With the service installed, `pair`, `status`, `unpair` and `logs` need `sudo` (t
 grlab install   [--name "Lab Mac 1"] [--dry-run]                       # sudo; LaunchDaemon + LaunchAgent
 grlab pair                                                             # fallback: prints a 6-digit code (normally the host's Pair button shows it on screen)
 grlab status
-grlab join                                                             # sudo; join a lab (shows a code for its admin)
+grlab join                                                             # sudo; join a lab (its admins can then update, restart, lock and reset this computer)
 grlab leave                                                            # sudo; leave it
 grlab unpair "Control room A"                                          # by name, id or fingerprint
 grlab config
@@ -151,6 +152,10 @@ A host updates an installed agent from Greenroom Lab (a machine's ⋯ menu > Age
   detection, Night Shift, appearance, Do Not Disturb, Downloads, clipboard, typing, choosing a display, Wake-on-LAN. Tests use
   `SyntheticMachine` and a recording command runner.
 
+* What a lab asks of a laptop, for real (PROTOCOL.md 14): restart, sleep and lock; `restart_agent` under launchd and the
+  Windows `restart-service`; `done` after a real reboot; an update and a rollback asked for by the lab; a reset quitting
+  real apps with unsaved work and emptying the real clipboard; the round trip with the real server. `tests/care.rs` uses
+  stand-ins for the server, `launchctl`, the power commands and the machine.
 * A real update: replacing the installed files as root, `launchctl kickstart`, the watchdog LaunchDaemon and a rollback
   under launchd, and whether macOS keeps the helper's privacy permissions across the swap.
 * `grlab install` / `uninstall` for real, `launchctl bootstrap/bootout`, the service starting at boot.

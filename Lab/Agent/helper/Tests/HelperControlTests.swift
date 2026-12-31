@@ -15,6 +15,7 @@ final class HelperPrepareRulesTests: XCTestCase {
         func isRunning(pid: Int32) -> Bool { machine.isRunning(pid: pid) }
         func pause(_ seconds: Double) { paused += seconds }
         func emptyDownloads() -> Result<Int, ControlFailure> { calls.append("downloads"); return .success(2) }
+        func clearClipboard() -> ControlFailure? { calls.append("clear clipboard"); return nil }
         func applyVolume(_ level: Double) -> ControlFailure? { calls.append("volume \(level)"); return nil }
         func applyBrightness(_ level: Double) -> ControlFailure? { calls.append("brightness \(level)"); return brightnessFailure }
         func applyBluetooth(_ on: Bool) -> ControlFailure? { calls.append("bluetooth \(on)"); return nil }
@@ -82,6 +83,16 @@ final class HelperPrepareRulesTests: XCTestCase {
         let (summary, lines) = run(fake) { $0.prepare(PreparePreset(dnd: true, brightness: 0.5, openApp: "missing.app", keepAwake: true)) }
         XCTAssertEqual(lines.map(\.status), [.skipped, .skipped, .failed, .ok])
         XCTAssertEqual(summary, PrepareRunner.Summary(ok: 1, skipped: 2, failed: 1))
+    }
+
+    /// What a lab's reset sends: apps with unsaved work stay open, the clipboard is emptied, no file is touched.
+    func testAResetPresetQuitsAppsAndEmptiesTheClipboardOnly() throws {
+        let fake = Fake()
+        let preset = try HelperJSON.decode(PreparePreset.self, from: #"{"quit_apps":true,"skip_unsaved":true,"clear_clipboard":true}"#)
+        let (_, lines) = run(fake) { $0.prepare(preset) }
+        XCTAssertEqual(lines.map(\.step), ["quit_apps", "quit_apps", "clear_clipboard"])
+        XCTAssertEqual(lines.map(\.status), [.ok, .skipped, .ok])
+        XCTAssertEqual(fake.calls, ["terminate 101", "clear clipboard"])
     }
 
     func testAfterTestQuitsOnlyTheListedAppsAndUndoes() {

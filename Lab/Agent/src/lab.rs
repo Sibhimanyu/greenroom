@@ -1,7 +1,8 @@
 //! The lab this computer is in (docs/specs/lab-admin.md LA5; PROTOCOL.md 14).
 //!
-//! The agent sends five signed requests to the lab's server and takes no commands from the answers: an answer can
-//! only give a code to show, a lab name to ask about, a laptop id to keep, or say that this laptop was removed.
+//! The agent sends six signed requests to the lab's server. An answer can give a code to show, a lab name to ask
+//! about, a laptop id to keep, say that this laptop was removed, or (to `here`) name one of the six requests of LA7
+//! (`care.rs`). No address, version or text from the server is ever used.
 //! HTTPS is the system `curl`, run through a `CommandRunner` with the body and headers on its standard input. The
 //! requests are made by the service, which alone can read the identity key on every platform; `grlab join` and
 //! `grlab leave` ask it over the admin socket. Nothing here logs a key, a signature, a code or an address.
@@ -17,8 +18,9 @@ use rcgen::{KeyPair, PublicKeyData, SigningKey};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use tokio::sync::{watch, Notify};
+use tokio::sync::{mpsc, watch, Notify};
 
+use crate::care::{self, Ask, Ledger};
 use crate::commands::{Command, CommandRunner, SystemRunner};
 use crate::identity::{write_private, Identity};
 
@@ -33,6 +35,7 @@ pub const JOINED_PATH: &str = "/api/labs/agent/joined";
 pub const CONFIRM_PATH: &str = "/api/labs/agent/confirm";
 pub const HERE_PATH: &str = "/api/labs/agent/here";
 pub const LEAVE_PATH: &str = "/api/labs/agent/leave";
+pub const DID_PATH: &str = "/api/labs/agent/did";
 
 const SIGNATURE_VERSION: &str = "greenroom-lab-agent-v1";
 /// The largest answer read.
@@ -292,6 +295,8 @@ pub enum Here {
     /// In no lab: nothing was sent.
     NotSent,
     Linked,
+    /// Linked, and the lab asks for something.
+    Asked(Ask),
     /// The lab removed this computer, which has now forgotten it.
     Removed,
     Failed,
@@ -306,11 +311,61 @@ pub struct LabService {
     changing: Mutex<()>,
     pending: Mutex<Option<Pending>>,
     joined: Notify,
+    /// `care.json`; taken only while `changing` is held.
+    care: Mutex<Ledger>,
+    /// One `did` at a time, in order.
+    sending: Mutex<()>,
+    /// The version this agent runs.
+    version: String,
 }
 
 impl LabService {
     pub fn new(client: Arc<LabClient>, identity: &Identity, file: PathBuf) -> Result<LabService> {
-        Ok(LabService { client, key: LabKey::from_identity(identity)?, file, changing: Mutex::new(()), pending: Mutex::new(None), joined: Notify::new() })
+        let care = Mutex::new(Ledger::load(file.with_file_name("care.json")));
+        Ok(LabService { client, key: LabKey::from_identity(identity)?, file, changing: Mutex::new(()), pending: Mutex::new(None), joined: Notify::new(), care, sending: Mutex::new(()), version: env!("CARGO_PKG_VERSION").into() })
+    }
+
+    /// The version `here` and the once-only record go by (the updater's, which tests set).
+    pub fn running(mut self, version: &str) -> LabService {
+        self.version = version.into();
+        self
+    }
+
+    pub fn version(&self) -> &str {
+        &self.version
+    }
+
+    /// The once-only record, only while this computer is still the laptop `laptop` (any laptop when None).
+    pub fn with_care<T>(&self, laptop: Option<&str>, f: impl FnOnce(&mut Ledger, &str) -> T) -> Option<T> {
+        let _guard = self.changing.lock().unwrap();
+        let m = self.membership().filter(|m| laptop.is_none_or(|l| l == m.laptop))?;
+        let mut ledger = self.care.lock().unwrap();
+        ledger.belongs_to(&m.laptop);
+        Some(f(&mut ledger, &m.laptop))
+    }
+
+    /// Sends the answers waiting to be sent, oldest first. What cannot be sent now stays for the next time.
+    pub fn flush(&self) {
+        let _one = self.sending.lock().unwrap();
+        while let Some(m) = self.membership() {
+            let server = self.server_for(m.server.as_deref());
+            let Some(report) = self.with_care(Some(&m.laptop), |l, _| l.next_unsent()).flatten() else { return };
+            if server == PLACEHOLDER_SERVER {
+                return;
+            }
+            let mut body = json!({ "laptop": m.laptop, "id": report.id, "state": report.state });
+            if let Some(reason) = report.reason {
+                body["reason"] = json!(reason);
+            }
+            if !report.left_open.is_empty() {
+                body["left_open"] = json!(report.left_open);
+            }
+            // A clock that is wrong, too many calls or a server in trouble pass; a request it will not take does not.
+            match self.client.post(&server, &self.key, DID_PATH, &body.to_string()) {
+                Some((200..=299 | 400 | 404 | 409 | 410 | 413, _)) => self.with_care(Some(&m.laptop), |l, _| l.sent(&report)),
+                _ => return,
+            };
+        }
     }
 
     pub fn membership(&self) -> Option<Membership> {
@@ -331,6 +386,7 @@ impl LabService {
         // Not a lab joined while the question about the old one was out.
         if self.membership().is_some_and(|m| m.laptop == laptop) {
             let _ = std::fs::remove_file(&self.file);
+            self.care.lock().unwrap().clear();
         }
     }
 
@@ -414,6 +470,7 @@ impl LabService {
         let membership = Membership { v: 1, laptop: laptop.into(), lab: lab.clone(), server: (server != self.client.server).then_some(server) };
         let saved = {
             let _guard = self.changing.lock().unwrap();
+            self.care.lock().unwrap().clear();
             membership.save(&self.file)
         };
         saved.map_err(|_| "Could not save the lab on this computer.")?;
@@ -432,22 +489,28 @@ impl LabService {
                 Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err("Could not remove the lab from this computer.".into()),
                 _ => {}
             }
+            self.care.lock().unwrap().clear();
         }
         Ok(json!({ "lab": m.lab, "told": told }))
     }
 
-    /// One "here". Only a 200 saying `removed` changes anything.
-    pub fn say_here(&self) -> Here {
+    /// One "here", with what `health` says of this computer; unsent answers go first. Only a 200 saying `removed`
+    /// forgets the lab, and only a 200 saying `linked` can ask for something.
+    pub fn say_here(&self, mut health: Value) -> Here {
         let Some(m) = self.membership() else { return Here::NotSent };
         let server = self.server_for(m.server.as_deref());
         if server == PLACEHOLDER_SERVER {
             return Here::NotSent;
         }
-        let body = json!({ "laptop": m.laptop, "version": env!("CARGO_PKG_VERSION") }).to_string();
+        self.flush();
+        if let Some(code) = self.with_care(Some(&m.laptop), |l, _| l.update_failed(&self.version)).flatten() {
+            health["update_failed"] = json!(code);
+        }
+        let body = json!({ "laptop": m.laptop, "version": self.version, "care": 1, "health": health }).to_string();
         let answer = self.client.post(&server, &self.key, HERE_PATH, &body);
         let state = answer.as_ref().filter(|(status, _)| *status == 200).and_then(|(_, b)| serde_json::from_str::<Value>(b).ok());
         match state.as_ref().and_then(|v| v["state"].as_str()) {
-            Some("linked") => Here::Linked,
+            Some("linked") => state.as_ref().and_then(care::ask_of).map_or(Here::Linked, Here::Asked),
             Some("removed") => {
                 self.forget(&m.laptop);
                 Here::Removed
@@ -458,7 +521,13 @@ impl LabService {
 
     /// Says "here" until the agent stops. A thread of its own carries each request, so nothing else waits on the
     /// server and stopping the agent does not either.
-    pub async fn here_loop(self: Arc<Self>, mut stop: watch::Receiver<bool>, log: fn(&str)) {
+    pub async fn here_loop(
+        self: Arc<Self>,
+        mut stop: watch::Receiver<bool>,
+        log: fn(&str),
+        health: Arc<dyn Fn() -> Value + Send + Sync>,
+        asks: mpsc::UnboundedSender<(String, Ask)>,
+    ) {
         let every = self.client.here_every;
         let mut failures = 0u32;
         let first = every.mul_f64(rand::thread_rng().gen::<f64>() / 10.0);
@@ -470,7 +539,10 @@ impl LabService {
                 _ = self.joined.notified() => failures = 0,
             }
             let me = self.clone();
-            let said = off_runtime(move || me.say_here());
+            let now = health();
+            // The laptop id is read first: an answer to it is not acted on by a later join.
+            let laptop = self.membership().map(|m| m.laptop);
+            let said = off_runtime(move || me.say_here(now));
             let said = tokio::select! {
                 _ = stop.changed() => return,
                 r = said => r.unwrap_or(Here::Failed),
@@ -487,6 +559,12 @@ impl LabService {
                     failures = 0;
                 }
                 Here::Linked | Here::NotSent => failures = 0,
+                Here::Asked(ask) => {
+                    failures = 0;
+                    if let Some(laptop) = laptop {
+                        let _ = asks.send((laptop, ask));
+                    }
+                }
             }
             delay = here_delay(every, failures, rand::thread_rng().gen());
         }
@@ -648,7 +726,7 @@ mod tests {
         let (lab, stand_in) = service(dir.path(), SERVER);
         assert_eq!(lab.join("x", None).unwrap_err(), NOT_YET);
         member(dir.path());
-        assert_eq!(lab.say_here(), Here::NotSent);
+        assert_eq!(lab.say_here(json!({})), Here::NotSent);
         assert_eq!(lab.leave().unwrap()["told"], false);
         assert_eq!(stand_in.count(), 0);
         assert!(lab.membership().is_none());
@@ -738,7 +816,7 @@ mod tests {
     fn only_a_200_saying_removed_forgets_the_lab() {
         let dir = tempfile::tempdir().unwrap();
         let (lab, stand_in) = service(dir.path(), SERVER_UNDER_TEST);
-        assert_eq!(lab.say_here(), Here::NotSent);
+        assert_eq!(lab.say_here(json!({})), Here::NotSent);
         assert_eq!(stand_in.count(), 0);
         let m = member(dir.path());
         stand_in.fail();
@@ -746,13 +824,13 @@ mod tests {
             stand_in.answer(status, body);
         }
         for _ in 0..9 {
-            assert_eq!(lab.say_here(), Here::Failed);
+            assert_eq!(lab.say_here(json!({})), Here::Failed);
             assert_eq!(lab.membership().as_ref(), Some(&m));
         }
         stand_in.answer(200, r#"{"state":"linked"}"#);
-        assert_eq!(lab.say_here(), Here::Linked);
+        assert_eq!(lab.say_here(json!({})), Here::Linked);
         stand_in.answer(200, r#"{"state":"removed","command":"restart"}"#);
-        assert_eq!(lab.say_here(), Here::Removed);
+        assert_eq!(lab.say_here(json!({})), Here::Removed);
         assert!(lab.membership().is_none());
     }
 

@@ -206,6 +206,7 @@ pub fn uninstall_plan(console_uid: u32, purge: bool) -> Vec<Step> {
         Step::RemoveFile { path: PathBuf::from(BIN_PATH) },
         // The computer leaves its lab, whether or not the rest of the state is kept.
         Step::RemoveFile { path: crate::config::StateDir::service().lab_file() },
+        Step::RemoveFile { path: crate::config::StateDir::service().care_file() },
     ];
     steps.extend(clear_update_steps());
     if purge {

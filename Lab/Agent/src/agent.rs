@@ -38,6 +38,9 @@ use crate::trust::{TrustStore, TrustedPeer};
 use crate::update::{self, UpdateEnv};
 use crate::web;
 
+#[path = "agent_care.rs"]
+mod care_run;
+
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
 const FIRST_MESSAGE_TIMEOUT: Duration = Duration::from_secs(5);
 const PAIR_STEP_TIMEOUT: Duration = Duration::from_secs(10);
@@ -218,6 +221,10 @@ struct Shared {
     next_conn: AtomicU64,
     /// An update is being applied; no session may start. Set only while the `session` lock is held.
     updating: AtomicBool,
+    /// A lab's request is being carried out; no session may start. Set only while the `session` lock is held.
+    caring: AtomicBool,
+    /// Where the helper's answer to a lab's request goes, by its `request_id`.
+    care_wait: Mutex<Option<(String, mpsc::UnboundedSender<Message>)>>,
     /// The step of the running update, repeated to a host that reconnects during it.
     update_step: Mutex<Option<update::Phase>>,
     /// Wakes the confirmation of a freshly updated agent: a paired host got our hello.
@@ -685,8 +692,9 @@ pub async fn start(mut cfg: AgentConfig) -> Result<RunningAgent> {
         None => TrustStore::load(&cfg.state.trust_file())?,
     };
 
+    let version = cfg.updater.as_ref().map_or_else(|| env!("CARGO_PKG_VERSION").to_string(), |u| u.current_version.clone());
     let lab = cfg.lab.clone().and_then(|client| match LabService::new(client, &identity, cfg.state.lab_file()) {
-        Ok(l) => Some(Arc::new(l)),
+        Ok(l) => Some(Arc::new(l.running(&version))),
         Err(e) => {
             log(format!("labs are off: {e}"));
             None
@@ -728,6 +736,8 @@ pub async fn start(mut cfg: AgentConfig) -> Result<RunningAgent> {
         bus,
         next_conn: AtomicU64::new(1),
         updating: AtomicBool::new(false),
+        caring: AtomicBool::new(false),
+        care_wait: Mutex::new(None),
         update_step: Mutex::new(None),
         said_hello: Notify::new(),
     });
@@ -791,7 +801,10 @@ pub async fn start(mut cfg: AgentConfig) -> Result<RunningAgent> {
 
     // "Here", to the lab this computer is in; nothing is sent while it is in none.
     if let Some(lab) = shared.lab.clone() {
-        tasks.push(tokio::spawn(lab.here_loop(shutdown_rx.clone(), |m| log(m))));
+        let (asks_tx, asks) = mpsc::unbounded_channel();
+        let seen = shared.clone();
+        tasks.push(tokio::spawn(care_run::care_loop(shared.clone(), lab.clone(), asks, shutdown_rx.clone())));
+        tasks.push(tokio::spawn(lab.here_loop(shutdown_rx.clone(), |m| log(m), Arc::new(move || care_run::health(&seen)), asks_tx)));
     }
 
     // Comms watchdog: Wi-Fi switched off, disabled or dropped is put back (6.21).
@@ -1664,6 +1677,9 @@ fn start_update(shared: &Arc<Shared>, req: update::Request) -> Vec<Message> {
         if env.is_none() {
             return refuse("This agent is not installed as a service, so it cannot update itself.".into());
         }
+        if shared.caring.load(Ordering::SeqCst) {
+            return refuse("The lab is restarting or resetting this device. Try again shortly.".into());
+        }
         if shared.updating.swap(true, Ordering::SeqCst) {
             return refuse("An update is already being applied on this device.".into());
         }
@@ -1671,9 +1687,11 @@ fn start_update(shared: &Arc<Shared>, req: update::Request) -> Vec<Message> {
     let env = env.expect("checked above");
     let shared = shared.clone();
     tokio::task::spawn_blocking(move || {
+        let mut at = None;
         let result = env.apply_asked(
             &req,
             &mut |step| {
+                at = Some(step);
                 *shared.update_step.lock().unwrap() = Some(step);
                 shared.send_to_host(Message::AgentUpdateProgress { step: step.wire().into() });
             },
@@ -1682,6 +1700,10 @@ fn start_update(shared: &Arc<Shared>, req: update::Request) -> Vec<Message> {
         *shared.update_step.lock().unwrap() = None;
         shared.updating.store(false, Ordering::SeqCst);
         if let Err(reason) = result {
+            if let Some(lab) = &shared.lab {
+                let code = care_run::update_reason(at, &reason);
+                lab.with_care(None, |l, _| l.set_update_failed(code, lab.version()));
+            }
             let heard = shared.control.lock().unwrap().as_ref().is_some_and(|c| c.tx.send(Message::AgentUpdateFailed { reason: reason.clone() }).is_ok());
             if !heard {
                 env.record_failure(&reason);
@@ -1865,10 +1887,13 @@ fn start_session(
             replies.push(Message::SessionStopped { session_id: old, reason: EndReason::Replaced });
         }
     }
-    // Held until the session is stored, so an update cannot slip in between.
+    // Held until the session is stored, so an update or a lab's request cannot slip in between.
     let mut session = shared.session.lock().unwrap();
     if shared.updating.load(Ordering::SeqCst) {
         return vec![Message::error("updating", "this device is installing an update", false)];
+    }
+    if shared.caring.load(Ordering::SeqCst) {
+        return vec![Message::error("busy", "the lab is restarting or resetting this device", false)];
     }
     let mut streams = Vec::new();
     if screen {
@@ -2057,6 +2082,7 @@ async fn handle_helper(shared: Arc<Shared>, sock: LocalStream) -> Result<()> {
         old.hang_up.notify_one();
     }
     shared.info.lock().unwrap().take();
+    shared.care_wait.lock().unwrap().take(); // the old one will not answer
     shared.taken_control.store(false, Ordering::SeqCst);
     shared.levels.lock().unwrap().take(); // the new helper says its own
     my_tx.send(Frame::Text(ToHelper::ServiceHello { v: helper_ipc::IPC_VERSION }.to_json()))?;
@@ -2102,6 +2128,7 @@ async fn handle_helper(shared: Arc<Shared>, sock: LocalStream) -> Result<()> {
     if h.as_ref().map(|l| l.tx.same_channel(&my_tx)).unwrap_or(false) {
         *h = None;
         drop(h);
+        shared.care_wait.lock().unwrap().take();
         shared.close_web(web::Control::HelperLost);
         // Nothing can be set any more: a host that showed levels is told there are none.
         if shared.levels.lock().unwrap().take().is_some() {
@@ -2117,6 +2144,20 @@ async fn handle_helper(shared: Arc<Shared>, sock: LocalStream) -> Result<()> {
 }
 
 fn on_helper_message(shared: &Arc<Shared>, m: FromHelper) {
+    // An answer to the lab's request goes to whoever asked, never to a host: it can name apps.
+    if let FromHelper::Relay { message } = &m {
+        let id = match message {
+            Message::CommandResult(o) => Some(&o.request_id),
+            Message::TestProgress(p) => Some(&p.request_id),
+            _ => None,
+        };
+        if let Some((waiting, tx)) = shared.care_wait.lock().unwrap().as_ref() {
+            if id == Some(waiting) {
+                let _ = tx.send(message.clone());
+                return;
+            }
+        }
+    }
     match m {
         FromHelper::HelperHello { capabilities, .. } => {
             if let Some(h) = shared.helper.lock().unwrap().as_mut() {
@@ -2331,6 +2372,7 @@ fn admin_command(shared: &Arc<Shared>, line: &str) -> AdminReply {
                 "host_connected": shared.control.lock().unwrap().is_some(),
                 "session": shared.session_id(),
                 "updating": shared.updating.load(Ordering::SeqCst),
+                "care": shared.caring.load(Ordering::SeqCst),
                 "permissions": shared.permissions(),
                 "pairing": { "open": open, "remaining_s": remaining },
                 "paired_hosts": peers,

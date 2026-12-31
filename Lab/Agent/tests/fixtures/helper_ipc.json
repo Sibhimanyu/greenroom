@@ -63,7 +63,7 @@
     {"type":"forward","message":{"type":"command","request_id":"r8","name":"apps.open","bundle_id":"com.apple.Safari"}},
     {"type":"forward","message":{"type":"command","request_id":"r9","name":"apps.open_url","url":"https://example.com"}},
     {"type":"forward","message":{"type":"command","request_id":"r10","name":"input.type_text","text":"hello\n"}},
-    {"type":"forward","message":{"type":"command","request_id":"r11","name":"test.prepare","preset":{"quit_apps":true,"skip_unsaved":true,"keep":["com.apple.Terminal"],"dnd":true,"volume":0.5,"brightness":0.8,"bluetooth":false,"hide_desktop_icons":true,"open_app":"com.apple.Safari","open_url":"https://example.com","keep_awake":true,"empty_downloads":false}}},
+    {"type":"forward","message":{"type":"command","request_id":"r11","name":"test.prepare","preset":{"quit_apps":true,"skip_unsaved":true,"keep":["com.apple.Terminal"],"dnd":true,"volume":0.5,"brightness":0.8,"bluetooth":false,"hide_desktop_icons":true,"open_app":"com.apple.Safari","open_url":"https://example.com","keep_awake":true,"empty_downloads":false,"clear_clipboard":false}}},
     {"type":"forward","message":{"type":"command","request_id":"r12","name":"test.finish","after":{"quit_apps":["com.apple.Safari"],"dnd_off":true,"release_keep_awake":true,"show_desktop_icons":false}}}
   ],
   "from_helper": [

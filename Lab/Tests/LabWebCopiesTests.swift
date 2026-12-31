@@ -269,7 +269,8 @@ final class LabWebCopiesTests: XCTestCase {
         XCTAssertEqual(made.notes, "notes.jsonl")
         XCTAssertEqual(take.log, "Take 1.lab.json")
         XCTAssertNil(take.transcript)
-        for audio in [take.controlRoom, device.mic, device.sound] {
+        XCTAssertNil(device.sound, "it is inside the screen's copy")
+        for audio in [take.controlRoom, device.mic] {
             let audio = try XCTUnwrap(audio)
             XCTAssertEqual(audio.offset, 0, accuracy: 0.02)
             XCTAssertTrue(fm.fileExists(atPath: path(audio.path).path))
@@ -329,6 +330,48 @@ final class LabWebCopiesTests: XCTestCase {
         try await prepare()
         XCTAssertFalse(fm.fileExists(atPath: path(camera).path))
         XCTAssertNil(try manifest().takes[0].devices[0].camera)
+    }
+
+    func testSoundIsListedOnlyWhenNoScreenCopyCarriesIt() async throws {
+        try devices(["This Mac"])
+        try await layer("This Mac", width: 640, height: 360, to: 2)
+        try await sound("This Mac sound.m4a", seconds: 2, beep: 1)
+        stop(seconds: 2)
+        try await prepare()
+        XCTAssertNil(try manifest().takes[0].devices[0].sound)
+        let muxed = try await beepStart(path("web/Take 1 - This Mac.mp4"))
+        XCTAssertNotNil(muxed)
+
+        var file = try XCTUnwrap(LabSessionStore(root: root).file(in: session.lastPathComponent))
+        file.setView(LabTakeView(hideScreen: ["This Mac"]), take: "Take 1")
+        XCTAssertTrue(LabSessionStore(root: root).save(file, in: session.lastPathComponent))
+        try await prepare()
+        let device = try manifest().takes[0].devices[0]
+        XCTAssertNil(device.screen)
+        XCTAssertEqual(device.sound?.path, "Take 1 voices/This Mac sound.m4a")
+    }
+
+    func testWhatAnUploadMustNotSend() throws {
+        let mac = "Mac [2] \u{1F389}"
+        try devices([mac, "Other"])
+        let files = ["Take 1 layers/\(mac)/screen.mp4", "Take 1 layers/\(mac)/camera.mov", "Take 1 layers/\(mac)/layers.json",
+                     "Take 1 layers/Other/screen.mp4", "Take 1 layers/Other/camera.mp4", "Take 1 layers/Other/mask.mp4",
+                     "Take 11 layers/Other/camera.mov", "web/.lab-web-state.json", "web/cameras/.tmp-1.mp4",
+                     "web/Take 1 - Other.mp4", "lab-web.json", "notes.jsonl"]
+        for name in files {
+            try fm.createDirectory(at: path(name).deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data("x".utf8).write(to: path(name))
+        }
+        XCTAssertEqual(LabWebCopies.pathsNotToUpload(session: session), ["web/.lab-web-state.json", "web/cameras/.tmp-1.mp4"])
+
+        var file = try XCTUnwrap(LabSessionStore(root: root).file(in: session.lastPathComponent))
+        file.setView(LabTakeView(hideCamera: true, hideScreen: [mac]), take: "Take 1")
+        XCTAssertTrue(LabSessionStore(root: root).save(file, in: session.lastPathComponent))
+        XCTAssertEqual(LabWebCopies.pathsNotToUpload(session: session), [
+            "Take 1 layers/\(mac)/camera.mov", "Take 1 layers/\(mac)/screen.mp4",
+            "Take 1 layers/Other/camera.mp4", "Take 1 layers/Other/mask.mp4",
+            "web/.lab-web-state.json", "web/cameras/.tmp-1.mp4",
+        ])
     }
 
     func testLateSoundShortLayerSilenceAndAnEmptyCamera() async throws {

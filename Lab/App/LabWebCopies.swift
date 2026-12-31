@@ -34,6 +34,20 @@ private actor LabWebCopyQueue {
 }
 
 struct LabWebCopies: LabWebCopying {
+    /// The files in `session` that an upload must not send, as paths relative to it, sorted: the originals of layers
+    /// the watcher hid (`LabSessionFile.hiddenFilePatterns`, what the zip export leaves out) and the dot files in
+    /// `web/` (what was made from what, and anything half made).
+    static func pathsNotToUpload(session: URL) -> [String] {
+        let file = LabSessionStore(root: session.deletingLastPathComponent()).file(in: session.lastPathComponent)
+        let patterns = file?.hiddenFilePatterns ?? []
+        let all = FileManager.default.enumerator(atPath: session.path)?.allObjects as? [String] ?? []
+        return all.filter { path in
+            if path.hasPrefix("\(LabWebCopyRules.folder)/"), (path as NSString).lastPathComponent.hasPrefix(".") { return true }
+            // The patterns are `zip`'s, under a folder of any name; its `*` crosses "/", as `fnmatch`'s does without flags.
+            return patterns.contains { fnmatch($0, "session/\(path)", 0) == 0 }
+        }.sorted()
+    }
+
     func prepare(session: URL, progress: @escaping @Sendable (Double) -> Void) async throws {
         try await LabWebCopyQueue.shared.enter()
         do {
@@ -240,6 +254,7 @@ private final class LabWebCopyRun {
                     catch { failures.append("\(who): \(error.localizedDescription)."); sound = nil }
                 }
                 device.sound = await audio(sound, who: who)
+                if device.sound == nil { sound = nil }   // one that cannot be read does not take the screen with it
 
                 var data: [String: String] = [:]
                 data["pointer"] = existing(LabTakeFiles.pointerURL(device: folderName, for: take))
@@ -263,6 +278,8 @@ private final class LabWebCopyRun {
                 if let screen = tracks?.screenFile, !view.hideScreen.contains(folderName), seconds > 0 {
                     device.screen = LabWebCopyRules.screenPath(take: takeName, safeName: safe[index])
                     job(screen, .screen, path: device.screen!, sound: sound, soundOffset: device.sound?.offset ?? 0)
+                    // It is inside the screen's copy now; listed as well, a page would play it twice.
+                    device.sound = nil
                 }
                 if let camera = tracks?.cameraFile, !view.hideCamera, seconds > 0 {
                     var blank = false

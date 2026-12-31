@@ -5,6 +5,7 @@
 
 pub mod agent;
 pub mod awake;
+pub mod care;
 pub mod client;
 pub mod clock;
 pub mod commands;

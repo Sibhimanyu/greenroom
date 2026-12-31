@@ -33,6 +33,11 @@ pub const WATCH_WINDOW: Duration = Duration::from_secs(30);
 /// A new agent confirms itself after the first hello it sends a host, or after running this long.
 pub const SETTLE: Duration = Duration::from_secs(10);
 const MAX_DOWNLOAD_BYTES: u64 = 200 * 1024 * 1024;
+/// Two of `apply`'s refusals that the caller tells apart.
+pub const ALREADY: &str = "An update is already being applied on this device.";
+pub const MISMATCH: &str = "The download did not match its checksum, so nothing was changed.";
+/// An unconfirmed update older than this is stuck, not under way.
+const UNDER_WAY: Duration = Duration::from_secs(5 * 60);
 
 /// `x.y.z`, digits only, so a version can never carry a path or a query into the download URL.
 pub fn parse_version(s: &str) -> Option<(u32, u32, u32)> {
@@ -412,7 +417,7 @@ impl UpdateEnv {
         set_private(&self.layout.work)?;
         let _lock = lock(&self.layout.work.join("lock"))?;
         if self.layout.marker().exists() || self.layout.restoring().exists() {
-            return Err("An update is already being applied on this device.".into());
+            return Err(ALREADY.into());
         }
         let dir = self.layout.download();
         let _ = std::fs::remove_dir_all(&dir);
@@ -440,7 +445,7 @@ impl UpdateEnv {
         progress(Phase::Checking);
         let bytes = std::fs::read(&tarball).map_err(|e| format!("Could not read the download: {e}"))?;
         if !hex::encode(Sha256::digest(&bytes)).eq_ignore_ascii_case(&req.sha256) {
-            return Err("The download did not match its checksum, so nothing was changed.".into());
+            return Err(MISMATCH.into());
         }
         self.run(Command::new(&tar(), &[UNPACK_FLAGS, &tarball.to_string_lossy(), "-C", &pkg.to_string_lossy()]))
             .map_err(|_| "The download could not be unpacked, so nothing was changed.".to_string())?;
@@ -574,6 +579,29 @@ impl UpdateEnv {
         claimed
     }
 
+    /// An update is being applied, here or by a `grlab update` run by hand, or waits to be confirmed.
+    pub fn busy(&self) -> bool {
+        let l = &self.layout;
+        let fresh = |p: PathBuf| std::fs::metadata(p).and_then(|m| m.modified()).is_ok_and(|at| at.elapsed().map_or(true, |age| age < UNDER_WAY));
+        fresh(l.marker()) || fresh(l.restoring()) || (l.work.is_dir() && lock(&l.work.join("lock")).is_err())
+    }
+
+    /// The last update did not start and was undone, and no host has heard yet.
+    pub fn rolled_back(&self) -> bool {
+        std::fs::read_to_string(self.layout.failure()).is_ok_and(|t| t.contains("did not start"))
+    }
+
+    /// Restarts the service and the helper. When it works, this process does not outlive it.
+    #[cfg(unix)]
+    pub fn restart_agent(&self) -> Result<(), String> {
+        self.execute(&self.restart_steps())
+    }
+
+    #[cfg(windows)]
+    pub fn restart_agent(&self) -> Result<(), String> {
+        self.run(Command::new(&self.layout.bin.to_string_lossy(), &["restart-service", "--detach"])).map(|_| ())
+    }
+
     pub fn record_failure(&self, reason: &str) {
         let _ = std::fs::create_dir_all(&self.layout.work);
         let _ = std::fs::write(self.layout.failure(), reason);
@@ -626,7 +654,7 @@ fn lock(path: &Path) -> Result<std::fs::File, String> {
         LockFileEx(f.as_raw_handle().cast(), LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY, 0, 1, 0, &mut at)
     };
     if locked == 0 {
-        return Err("An update is already being applied on this device.".into());
+        return Err(ALREADY.into());
     }
     Ok(f)
 }
@@ -644,7 +672,7 @@ fn lock(path: &Path) -> Result<std::fs::File, String> {
     let f = std::fs::File::create(path).map_err(|e| format!("Could not lock the update folder: {e}"))?;
     // SAFETY: flock on a descriptor this function owns.
     if unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
-        return Err("An update is already being applied on this device.".into());
+        return Err(ALREADY.into());
     }
     Ok(f)
 }

@@ -59,6 +59,10 @@ impl StateDir {
     pub fn lab_file(&self) -> PathBuf {
         self.root.join("lab.json")
     }
+    /// What the lab has asked of it, and was answered (`care.rs`); kept only while in a lab.
+    pub fn care_file(&self) -> PathBuf {
+        self.root.join("care.json")
+    }
     pub fn device_file(&self) -> PathBuf {
         self.root.join("device.json")
     }

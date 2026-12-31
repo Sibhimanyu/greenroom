@@ -160,6 +160,7 @@ pub fn uninstall_plan(_console_uid: u32, purge: bool) -> Vec<Step> {
     steps.push(Step::ReleaseNetworkLock);
     // The computer leaves its lab, whether or not the rest of the state is kept.
     steps.push(Step::RemoveFile(crate::config::StateDir::service().lab_file()));
+    steps.push(Step::RemoveFile(crate::config::StateDir::service().care_file()));
     steps.extend(clear_update_steps());
     steps.extend(firewall_remove());
     steps.push(Step::RemoveFromPath(INSTALL_DIR.into()));

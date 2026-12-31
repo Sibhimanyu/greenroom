@@ -40,9 +40,9 @@ if [ "${1:-}" != "--no-rust" ]; then
   [ -x "$HELPER_BIN" ] || fail "helper binary missing at $HELPER_BIN"
   # shellcheck disable=SC1091
   source "$HOME/.cargo/env"
-  (cd "$AGENT" && LABHELPER_BIN="$HELPER_BIN" cargo test --test swift_helper --test this_mac >"$LOG" 2>&1)
+  (cd "$AGENT" && LABHELPER_BIN="$HELPER_BIN" cargo test --test swift_helper --test this_mac --test care >"$LOG" 2>&1)
   rc=$?
   grep -E "^test |test result|panicked|left:|right:" "$LOG"
-  [ $rc -eq 0 ] || fail "swift_helper, this_mac (Rust: the helper's selftest against the real agent)"
+  [ $rc -eq 0 ] || fail "swift_helper, this_mac, care (Rust: the helper's selftest against the real agent)"
 fi
 echo "HELPER BUILD OK"

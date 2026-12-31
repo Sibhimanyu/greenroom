@@ -36,6 +36,7 @@ struct LabRootView: View {
         .background(LabWindowReader(window: $window, visibility: { model.setMainWindowVisible($0) }, willClose: { fleet.stopThisMac() }))
         .labBase()
         .labWindowChrome()
+        .labCloudSheets(model.cloud)
         .sheet(isPresented: $model.showingAddMachine) { LabAddMachineSheet(hub: model.hub) { model.showingAddMachine = false } }
         .sheet(isPresented: $model.showingGuide) {
             VStack(spacing: 0) {
@@ -86,6 +87,7 @@ struct LabRootView: View {
             }
             // The search field belongs to the two grids, not to a session being watched.
             LabToolbarSearch(text: $model.search, prompt: "Search", label: model.tab == .machines ? "Search machines" : "Search sessions")
+            LabAccountButton(cloud: model.cloud)
         }
     }
 

@@ -68,6 +68,7 @@ Lab's own kit, `Lab/App/Style/`, in the Greenroom Rooms design system (copied an
 | `LabLog.swift` | diagnostics: `~/Library/Application Support/Greenroom Lab/lab.log` (1 MB, one old file): talk, Listen, sessions, media streams, device notices; `LabTally` writes packet counts once a second |
 | `LabAnnotationCanvas.swift`, `LabDrawBar.swift`, `LabDrawRules.swift` | hosts Greenroom's pen canvas over a tile with Lab's own draw bar (no whiteboard); turning Draw off, closing the window or losing the link clears the marks on both screens. Draw works in Control too (toolbar, full-screen bar, ⇧⌘D): the session stays, nothing is sent while it is on (`LabDrawControlRules`), and taking or ending control leaves it on |
 | `LabSessionPage.swift` (watch page + its top bar: search, rename, export), `LabPlayerView.swift` (`LabWatchView`: picture, transport), `LabTimelineView.swift` (ruler, lanes, the keys), `LabMomentsPanel.swift` (Moments, Transcript, Heatmaps panel), `LabLaneRules.swift` (speech bars, moment groups, seeking, keys, clip range; tested), `LabPlayerModel.swift`, `LabPlayerComposition.swift` (the AVPlayer composition; holds a late first picture from time zero; leaves hidden layers out; `LabClipExport` saves a stretch as .mp4), `LabTakeLoader.swift`, `LabSpeechAnalyzer.swift` | session page, multi-track player, take reader, post-take speech |
+| `LabWebCopying.swift` (protocol), `LabWebCopies.swift` (the run: plan, skip unchanged, temp then rename, `lab-web.json` last, thumbnail), `LabWebCopyEncoder.swift` (HEVC layer to H.264 at 30 fps on the take's clock, machine sound muxed; hardware), `LabWebCopyRules.swift` (pure: sizes, bitrates, safe names, the manifest; tested) | web copies of a session before upload (docs/specs/lab-web.md LW4); `LabWebCopies.pathsNotToUpload` |
 | `LabEventRules.swift`, `LabEventStore.swift`, `LabTakeFiles.swift`, `LabMarkRules.swift`, `LabConsoleRules.swift`, `LabSpeechRules.swift`, `LabTimelineRules.swift` | M2 pure rules, tested
 | `LabReportRules.swift`, `LabReportHTML.swift`, `LabReportCollect.swift` | Export → Report: one self-contained HTML file (summary, notes with screen stills, click and pointer maps, moments, transcript if `Take N.transcript.json` exists). Values, counts and the transcript reader; the escaped HTML with site tokens and A4 print CSS; reading the session folder (never `events.json` keys; hidden screens stay out). Menu and save panel in `LabSessionPage.swift`; `Tests/LabReportTests.swift` (`TEST_RUNNER_LAB_REPORT_SAMPLE=<dir>` keeps a sample) |
 | `LabActionLog.swift` | every action in the take's log: `LabCommand` to event (never typed or clipboard text, only an address's host), categories for the Moments filter, command words |
@@ -110,6 +111,26 @@ Lab's own kit, `Lab/App/Style/`, in the Greenroom Rooms design system (copied an
 | `Info.plist`, `LabBridging-Header.h` | Bonjour service name; exposes `labpairing.h` (the Rust pairing library) to Swift |
 | `Shims/` | `Brand`, `SecretStore`, `MeetingAudioClock`, `SessionPhase`: Greenroom types Lab cannot link (each file says why) |
 | `Assets.xcassets` | Lab's own `AccentColor` (copy of Greenroom's) |
+
+## Account, upload and sharing (docs/specs/lab-web.md LW2, LW3, LW6)
+
+| File | What |
+|---|---|
+| `App/LabCloud.swift` | the three stores wired together, `perform(action…)` (the one place every upload and share press goes), the sheet and confirm requests; `LabModel.cloud` (`.live()`), started after crash recovery |
+| `App/LabService.swift` | the two addresses: `accountOrigin` (`/api/account/`, `/api/workdrive/`; Debug = Development) and `labOrigin` (`/api/lab/`, `<labOrigin>/session/?id=`), a placeholder until Lab's server has one, and while it is Upload and Share say "Not available yet". The token goes to these two hosts only, redirects are not followed; Lab sends `X-Greenroom-Lab`, no Greenroom version |
+| `App/LabAccountStore.swift` | device link, Lab's own token (Keychain via `Shims/SecretStore`), who is signed in |
+| `App/LabConnectionsStore.swift` | WorkDrive status, connect (browser, then polling), disconnect; YouTube and Zoom state |
+| `App/LabUploadStore.swift` | one upload at a time; records per account in `Application Support/Greenroom Lab/Sharing/shares-<id>.json`; pause, resume, cancel; stops while recording; resumes after quit |
+| `App/LabShareModel.swift` | the Share sheet's people, roles, invitation answers |
+| `App/LabWebCopying.swift`, `LabWebCopies.swift` | the web copies made before an upload, and `pathsNotToUpload` (hidden originals, copies made from them earlier) |
+| `App/LabWakeHold.swift` | no idle sleep while an upload runs |
+| `App/LabSessionZip.swift` | the zip export: hidden layers and every web copy left out |
+| `App/LabCloudRules.swift` | pure: row state, actions (strip and card menu), the steps before an upload, words. Tested |
+| `App/LabAccountViews.swift` | top-bar account button and panel |
+| `App/LabUploadViews.swift` | session page strip, Upload sheet, Share sheet, confirms |
+| `Shared/Account/`, `Shared/Share/` | Lab's copies (cuts listed in `Shared/README.md`): `ServiceClient`, `ShareEngine` (scan, plan, upload, manifest, commit), `CarrierClient` (`/api/lab/…`), `LiveWorkDriveClient` |
+
+Flow of an upload: press → `LabCloud.perform(.upload)` → `LabUploadSheet` (size; sign in and connect if needed) → `LabUploadStore.press` → `LabWebCopying.prepare` → `ShareScanner.scan` (`ShareIncludeRules`) → `ShareEngine.run` → WorkDrive `Greenroom Lab/<session folder>`, manifest last → `package/commit`. Hidden layers: what `pathsNotToUpload` names is not scanned; a hide during a run (`LabPlayerModel.viewChanged` → `uploads.hiddenChanged`, and a check before each file) starts it over; web copies and hidden files the package does not list are trashed in WorkDrive; hiding later shows "Changed since upload". Tests: `Tests/LabCloudWebTests.swift` (the real copies), `Tests/LabCloudTests.swift` with `LabCloudFakes.swift` (service and WorkDrive in memory).
 
 ## Net (`Lab/App/Net/`, M4)
 
@@ -214,6 +235,10 @@ Every `hub.run` passes `hub.commandLog` / `stepLog`, which the fleet sets: the c
 ## Ask on a machine
 
 Inspector permission rows, the card's Setting up state and refused-permission toasts → `LabCommand.askPermission` (capability `permissions.ask`). `control.denied` for Accessibility sets `tile.deniedPermission` / `awaitingAccessibility`; `notePermissions` takes control again once `status.permissions.accessibility` is true.
+
+## Data flow (web copies, LW4)
+
+`LabWebCopies.prepare(session:)` → takes via `LabTakeRules.takeNames`, devices via `lab-session.json` (else the take's folders) → `LabTakeLoader` (what the player plays; layers the watcher hid are left out) → `web/Take N - <Device>.mp4`, `web/cameras/…`, `thumbnail.jpg`, `lab-web.json`. `web/` belongs to it: an .mp4 there that the plan does not name is deleted. `web/.lab-web-state.json` remembers source sizes and dates. The machine's sound is muxed into the screen copy and then not listed as `sound`. `LabWebCopies.pathsNotToUpload(session:)` is what the upload leaves out. The recording is never written to. An audio `offset` is the empty stretch its track opens with (0 for every file Lab records).
 
 ## Data flow (M2)
 

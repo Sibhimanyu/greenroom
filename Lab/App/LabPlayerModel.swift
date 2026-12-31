@@ -351,13 +351,17 @@ final class LabPlayerModel: ObservableObject {
     }
 
     /// Kept in the session's `lab-session.json`, and the picture is built again where it stood.
+    /// Told after a camera or screen is hidden or shown and saved.
+    var viewChanged: () -> Void = {}
+
     private func apply(_ next: LabTakeView) {
         guard next != view else { return }
         view = next
         let store = LabSessionStore(root: folder.deletingLastPathComponent())
         if var file = store.file(in: folder.lastPathComponent) {
             file.setView(next, take: takeName)
-            if !store.save(file, in: folder.lastPathComponent) { viewError = "This choice could not be saved with the session." }
+            if store.save(file, in: folder.lastPathComponent) { viewChanged() }
+            else { viewError = "This choice could not be saved with the session." }
         }
         let wasPlaying = isPlaying, at = currentMs
         Task {

@@ -164,6 +164,21 @@ targets:
       - path: Shared/Editor/FastExportEngine.swift
       - path: Shared/Editor/ExportScaler.swift
       - path: Shared/Editor/SaveSheetRules.swift
+      # Account, upload and sharing (docs/specs/lab-web.md): Lab's copies, on Lab's routes
+      - path: Shared/Account/AccountRules.swift
+      - path: Shared/Account/ConnectionsRules.swift
+      - path: Shared/Account/ServiceClient.swift
+      - path: Shared/Share/CarrierClient.swift
+      - path: Shared/Share/CarrierRules.swift
+      - path: Shared/Share/CloudCommitRules.swift
+      - path: Shared/Share/LiveWorkDriveClient.swift
+      - path: Shared/Share/ShareConnectRules.swift
+      - path: Shared/Share/ShareEngine.swift
+      - path: Shared/Share/ShareManifestRules.swift
+      - path: Shared/Share/ShareProblem.swift
+      - path: Shared/Share/ShareStateRules.swift
+      - path: Shared/Share/WorkDriveClient.swift
+      - path: Shared/Share/ZohoRules.swift
       # Glass: the shared screen-annotation toolbar is drawn with it. Lab's own look is in App/Style.
       - path: Shared/UI/Glass.swift
       # Layout value type used by the Stage rules
@@ -274,6 +289,11 @@ targets:
       - path: App/LabReportCollect.swift
       - path: App/LabAskRules.swift
       - path: App/LabTakeLoader.swift
+      # Web copies (docs/specs/lab-web.md LW4)
+      - path: App/LabWebCopying.swift
+      - path: App/LabWebCopyRules.swift
+      - path: App/LabWebCopyEncoder.swift
+      - path: App/LabWebCopies.swift
       - path: App/LabPlayerComposition.swift
       - path: App/LabPlayerModel.swift
       - path: App/LabPointerRules.swift
@@ -514,6 +534,30 @@ targets:
       - path: Shared/Editor/SaveSheetRules.swift
       - path: Shared/UI/Glass.swift
       - path: Shared/Layout/UnitRect.swift
+      # Account, upload and sharing (LabCloudTests)
+      - path: App/LabService.swift
+      - path: App/LabSessionZip.swift
+      - path: App/LabWakeHold.swift
+      - path: App/LabCloudRules.swift
+      - path: App/LabAccountStore.swift
+      - path: App/LabConnectionsStore.swift
+      - path: App/LabUploadStore.swift
+      - path: App/LabShareModel.swift
+      - path: App/LabCloud.swift
+      - path: Shared/Account/AccountRules.swift
+      - path: Shared/Account/ConnectionsRules.swift
+      - path: Shared/Account/ServiceClient.swift
+      - path: Shared/Share/CarrierClient.swift
+      - path: Shared/Share/CarrierRules.swift
+      - path: Shared/Share/CloudCommitRules.swift
+      - path: Shared/Share/LiveWorkDriveClient.swift
+      - path: Shared/Share/ShareConnectRules.swift
+      - path: Shared/Share/ShareEngine.swift
+      - path: Shared/Share/ShareManifestRules.swift
+      - path: Shared/Share/ShareProblem.swift
+      - path: Shared/Share/ShareStateRules.swift
+      - path: Shared/Share/WorkDriveClient.swift
+      - path: Shared/Share/ZohoRules.swift
     settings:
       base:
         PRODUCT_NAME: GreenroomLabTests

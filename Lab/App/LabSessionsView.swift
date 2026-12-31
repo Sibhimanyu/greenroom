@@ -16,9 +16,11 @@ struct LabSessionTile: Identifiable, Equatable {
     var deviceCount: Int
     /// False while the first screens are still being read.
     var loaded = true
+    /// Where its copy in WorkDrive stands; empty when it was never uploaded.
+    var cloud = ""
 
     static func == (a: LabSessionTile, b: LabSessionTile) -> Bool {
-        a.id == b.id && a.title == b.title && a.subtitle == b.subtitle && a.testers == b.testers && a.images.count == b.images.count && a.loaded == b.loaded
+        a.id == b.id && a.title == b.title && a.subtitle == b.subtitle && a.testers == b.testers && a.images.count == b.images.count && a.loaded == b.loaded && a.cloud == b.cloud
     }
 }
 
@@ -32,6 +34,9 @@ struct LabSessionsPage: View {
     var trash: (String) -> Void = { _ in }
     var showMachines: () -> Void = {}
     var rename: (String, String) -> Void = { _, _ in }
+    /// Upload and share, for one card (`LabCloudRules.actions`).
+    var cloudItems: (String) -> [LabCloudMenuItem] = { _ in [] }
+    var perform: (String, LabCloudAction) -> Void = { _, _ in }
     @State private var renaming: String?
 
     var body: some View {
@@ -69,9 +74,12 @@ struct LabSessionsPage: View {
                                 .labContextMenu(name: tile.title) {
                                     var bin = LabMenuRow("Move to Trash") { trash(tile.id) }
                                     bin.destructive = true
+                                    let upload = cloudItems(tile.id).map { item in
+                                        LabMenuRow(item.title, unavailable: item.reason) { perform(tile.id, item.action) }
+                                    }
                                     return LabMenuRules.groups([[LabMenuRow("Open") { open(tile.id) },
                                                                  LabMenuRow("Rename") { renaming = tile.id },
-                                                                 LabMenuRow("Show in Finder") { showInFinder(tile.id) }], [bin]])
+                                                                 LabMenuRow("Show in Finder") { showInFinder(tile.id) }], upload, [bin]])
                                 }
                                 .accessibilityLabel("\(tile.title), \(tile.subtitle)")
                                 .accessibilityHint("Opens the session to watch it")
@@ -132,6 +140,13 @@ struct LabSessionTileView: View {
                 Text(tile.subtitle).font(.lab(.small)).foregroundStyle(LabColor.muted).lineLimit(1)
                 if !tile.testers.isEmpty {
                     Text(tile.testers).font(.lab(.small)).foregroundStyle(LabColor.muted).lineLimit(1)
+                }
+                if !tile.cloud.isEmpty {
+                    HStack(spacing: 5) {
+                        Image(systemName: "icloud").labIcon(11, .semibold).accessibilityHidden(true)
+                        Text(tile.cloud).lineLimit(1)
+                    }
+                    .font(.lab(.caption, .semibold)).foregroundStyle(LabColor.muted)
                 }
             }
             .padding(.horizontal, 16).padding(.bottom, 14)
@@ -197,6 +212,15 @@ struct LabMosaic: View {
 
 struct LabSessionsView: View {
     @ObservedObject var model: LabModel
+    @ObservedObject private var cloud: LabCloud
+
+    init(model: LabModel) {
+        self.model = model
+        cloud = model.cloud
+    }
+
+    private func session(_ id: String) -> LabSessionSummary? { model.sessions.first { $0.folderName == id } }
+    private func path(_ s: LabSessionSummary) -> String { model.sessionFolder(s).path }
 
     var body: some View {
         LabSessionsPage(
@@ -205,7 +229,8 @@ struct LabSessionsView: View {
                 return LabSessionTile(id: s.folderName, title: s.title,
                                       subtitle: LabSessionBrowseRules.subtitle(date: s.createdAt, seconds: d?.seconds ?? s.lengthSeconds),
                                       testers: LabSessionBrowseRules.testersWords(labels: s.testerLabels),
-                                      images: d?.images ?? [], deviceCount: s.deviceCount, loaded: d != nil)
+                                      images: d?.images ?? [], deviceCount: s.deviceCount, loaded: d != nil,
+                                      cloud: LabCloudRules.line(cloud.uploads.state(path(s)), onCard: true))
             },
             query: model.search,
             recorded: model.sessions.count,
@@ -213,6 +238,18 @@ struct LabSessionsView: View {
             showInFinder: { id in if let s = model.sessions.first(where: { $0.folderName == id }) { model.showInFinder(s) } },
             trash: { id in if let s = model.sessions.first(where: { $0.folderName == id }) { model.trash(s) } },
             showMachines: { model.tab = .machines },
-            rename: { id, name in if let s = model.sessions.first(where: { $0.folderName == id }) { model.rename(s, to: name) } })
+            rename: { id, name in if let s = model.sessions.first(where: { $0.folderName == id }) { model.rename(s, to: name) } },
+            cloudItems: { id in
+                guard let s = session(id) else { return [] }
+                return LabCloudRules.actions(cloud.uploads.state(path(s)), hasCopy: cloud.uploads.hasCopy(path(s)),
+                                             recording: cloud.uploads.recording, hasTakes: !model.takeNames(s).isEmpty,
+                                             available: cloud.available)
+            },
+            perform: { id, action in
+                if let s = session(id) { cloud.perform(action, folder: model.sessionFolder(s), title: s.title) }
+            })
+        .task(id: cloud.uploads.records.map(\.lastUpdated)) {
+            for r in cloud.uploads.records { await cloud.uploads.checkChanged(r.folderPath) }
+        }
     }
 }

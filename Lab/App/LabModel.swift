@@ -47,6 +47,8 @@ final class LabModel: ObservableObject {
 
     let hub: LabDeviceHub
     let fleet: LabControlRoomModel
+    /// The Greenroom account, uploads and sharing (docs/specs/lab-web.md).
+    let cloud: LabCloud
     private let sessionStore: LabSessionStore
     private var mainWindowVisible = false
     /// The card menus' and action bar's commands, their sheets and the result toast.
@@ -55,10 +57,11 @@ final class LabModel: ObservableObject {
     private var bag = Set<AnyCancellable>()
     private static let arrangementKey = "labMachinesArrangement"
 
-    init(hub: LabDeviceHub? = nil, sessionStore: LabSessionStore = LabSessionStore()) {
+    init(hub: LabDeviceHub? = nil, sessionStore: LabSessionStore = LabSessionStore(), cloud: LabCloud? = nil) {
         let hub = hub ?? LabDeviceHub(thisMac: .bundled())
         self.hub = hub
         self.sessionStore = sessionStore
+        self.cloud = cloud ?? .live()
         self.fleet = LabControlRoomModel(hub: hub, store: sessionStore, options: { LabRecordingPrefs.options() })
         fleet.onTakeSaved = { LabTranscriptQueue.shared.enqueue(takeName: $0, session: $1, deviceFolders: $2) }
         self.arrangement = (UserDefaults.standard.data(forKey: Self.arrangementKey))
@@ -66,7 +69,11 @@ final class LabModel: ObservableObject {
         reloadSessions()
         // The grid and the menu bar follow the hub and the fleet (not the 10 Hz clock: that is read where it is shown).
         hub.objectWillChange.sink { [weak self] _ in DispatchQueue.main.async { self?.objectWillChange.send() } }.store(in: &bag)
-        fleet.$state.removeDuplicates().sink { [weak self] _ in DispatchQueue.main.async { self?.objectWillChange.send() } }.store(in: &bag)
+        fleet.$state.removeDuplicates().sink { [weak self] state in
+            // Uploads stop before anything records, and go on after.
+            self?.cloud.uploads.setRecording(state != .idle)
+            DispatchQueue.main.async { self?.objectWillChange.send() }
+        }.store(in: &bag)
         fleet.$tiles.sink { [weak self] tiles in
             DispatchQueue.main.async { self?.selection.formIntersection(tiles.map(\.id)); self?.objectWillChange.send() }
         }.store(in: &bag)
@@ -79,6 +86,8 @@ final class LabModel: ObservableObject {
         let root = sessionStore.root
         Task { [weak self] in
             let recovered = await LabCrashRecovery.run(root: root)
+            // After recovery, so a resumed upload reads finished files.
+            self?.cloud.start()
             guard !recovered.isEmpty, let self else { return }
             self.notice = recovered.count == 1 ? "A take that was cut short was recovered." : "\(recovered.count) takes that were cut short were recovered."
             self.reloadSessions()
@@ -151,8 +160,6 @@ final class LabModel: ObservableObject {
         NSWorkspace.shared.activateFileViewerSelecting([sessionStore.folder(session.folderName)])
     }
 
-    /// Zips the session folder to `destination` (`ditto`, which keeps the folder as the zip's top level). With layers hidden
-    /// in the player it is `zip`, which can leave their video files out; the folder itself is not touched.
     /// Writes every take's events as CSV, or as JSON when the name ends in ".json". nil when it was saved.
     func exportLog(_ session: LabSessionSummary, to destination: URL) -> String? {
         let folder = sessionStore.folder(session.folderName)
@@ -173,23 +180,7 @@ final class LabModel: ObservableObject {
     func export(_ session: LabSessionSummary, to destination: URL) async -> String? {
         let source = sessionStore.folder(session.folderName)
         let hidden = sessionStore.file(in: session.folderName)?.hiddenFilePatterns ?? []
-        return await Task.detached {
-            let p = Process()
-            if hidden.isEmpty {
-                p.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
-                p.arguments = ["-c", "-k", "--keepParent", source.path, destination.path]
-            } else {
-                // `zip` adds to an existing archive, and the person already agreed to replace it.
-                try? FileManager.default.removeItem(at: destination)
-                p.executableURL = URL(fileURLWithPath: "/usr/bin/zip")
-                p.currentDirectoryURL = source.deletingLastPathComponent()
-                p.arguments = ["-r", "-q", destination.path, source.lastPathComponent, "-x"] + hidden
-            }
-            let err = Pipe(); p.standardError = err
-            do { try p.run() } catch { return "The session could not be exported: \(error.localizedDescription)" }
-            p.waitUntilExit()
-            return p.terminationStatus == 0 ? nil : "The session could not be exported."
-        }.value
+        return await Task.detached { LabSessionZip.export(source, hidden: hidden, to: destination) }.value
     }
 
     /// To the Trash, with Undo (`undoTrash`).
@@ -199,6 +190,7 @@ final class LabModel: ObservableObject {
         do { try FileManager.default.trashItem(at: folder, resultingItemURL: &result) } catch {
             notice = "The session could not be moved to the Trash."; return
         }
+        cloud.uploads.sessionTrashed(folder.path)
         trashed = LabTrashedSession(session: session, original: folder, inTrash: result as URL?)
         if openSession?.folderName == session.folderName { openSession = nil }
         reloadSessions()
@@ -215,6 +207,8 @@ final class LabModel: ObservableObject {
 
     func playerModel(session: LabSessionSummary, file: LabSessionFile, take: String) -> LabPlayerModel? {
         let player = LabPlayerModel(session: session, file: file, folder: sessionStore.folder(session.folderName), takeName: take)
+        let path = sessionStore.folder(session.folderName).path
+        player.viewChanged = { [weak self] in self?.cloud.uploads.hiddenChanged(path) }
         // Before its first tester is opened: screens are never looked for while a recording runs.
         player.screens.follow(recording: fleet.$state.map { $0 != .idle })
         return player

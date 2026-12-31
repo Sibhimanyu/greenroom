@@ -97,6 +97,11 @@ The screens 9 to 9k and 10 to 10d are approved. Sessions started from the web re
   page checks the laptop's signed answer; crew entries get `starter: true`, who cannot be changed or removed; `/record` takes `camera: false`, and the signed order then carries `"camera": false`; changing
   or removing a crew member moves the email from the address to the body. The laptop's half of the connection is `Lab/Agent/PROTOCOL-live.md`.
 - **CR38.** Sections in a web session: LW9 in `lab-web.md`. The server's log keeps them (who, which laptop and take, the server's time, the name), and they go into the recording's package when it is finished. The start page asks for no tasks.
+- **CR40. Straight from the laptop to WorkDrive (owner, 2026-12-31).** The laptop uploads its recordings to the host's WorkDrive itself; nothing of them is stored in Catalyst.
+  - The host approves one more permission, once: create files (`WorkDrive.files.CREATE`, `ZohoFiles.files.CREATE`), kept apart from the full WorkDrive connection, which never leaves the server. Zoho cannot narrow it to a folder or a file.
+  - For one finished recording the server makes the folder and the upload, and gives that laptop a pass from this permission alone (Zoho's passes last an hour). A new one only while that upload still runs. The laptop keeps it in memory: never on disk, in a log, on a command line or with the helper.
+  - The server, with its own connection, checks name and size of every file (and content as far as WorkDrive lets it) before it says done; only then does the laptop delete its copy.
+  - Trials with junk files on Development first: what the permission can and cannot do, chunks, resuming with a new pass, repeats. If it fails, the way through Catalyst storage needs the owner's yes.
 - **CR39.** The Lab app on a Mac without pairing codes (owner, 2026-12-31; built after web sessions work on real laptops, its laptop list and start screen drawn and shown first).
   - The host signs in, sees the laptops they may use now beside those they paired themselves, and presses Start session. No code. Codes stay for laptops in no lab.
   - The server checks the booking and signs a short-lived permit for that Mac's certificate, that laptop, session and role, and gives the Mac the laptop's public key. Each side checks the other; the connection is today's direct one, on the same network.

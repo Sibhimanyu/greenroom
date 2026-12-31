@@ -111,7 +111,7 @@ test('P14 initials: two words, one word, an email only', () => {
 
 test('P13 every web email box uses the component, and each page loads it', () => {
   const read = (f) => fs.readFileSync(path.join(SITE, f), 'utf8');
-  assert.match(read('app/session/session.js'), /GreenroomPeopleField\.create\(\{ label: "Add people by name or email"[^)]*multi: true/, 'the share dialog (also the onward and the section share)');
+  assert.match(read('app/share-dialog.js'), /GreenroomPeopleField\.create\(\{ label: "Add people by name or email"[^)]*multi: true/, 'the share dialog (also the onward and the section share)');
   const planned = read('app/schedule.js');
   assert.match(planned, /GreenroomPeopleField\.create\(\{ id: "ph"/, 'the host');
   assert.match(planned, /GreenroomInviteUI|IU\.inviteForm/, 'the invite dialog is the shared one');
@@ -122,7 +122,7 @@ test('P13 every web email box uses the component, and each page loads it', () =>
     assert.ok(html.includes('/shared/people-field-rules.js') && html.includes('/shared/people-field.js') && html.includes('/shared/people-field.css'), page);
   }
   // No email box is left behind: no plain email input in the pages that now have the picker.
-  for (const f of ['app/session/session.js', 'app/schedule.js', 'app/session/sections.js']) assert.ok(!/inputmode: "email"|type: "email"/.test(read(f).replace(/GreenroomPeopleField[^\n]*/g, '')), f + ' has no plain email box');
+  for (const f of ['app/session/session.js', 'app/share-dialog.js', 'app/schedule.js', 'app/session/sections.js']) assert.ok(!/inputmode: "email"|type: "email"/.test(read(f).replace(/GreenroomPeopleField[^\n]*/g, '')), f + ' has no plain email box');
 });
 
 test('P19 the component names the combobox, listbox and option roles, and builds no HTML from text', () => {
@@ -180,7 +180,7 @@ test('P22 the box is not a form field, so Safari has nothing to AutoFill, and ev
   assert.equal(P.plainText('Email address', 'Person'), 'Person');
   assert.equal(P.plainText('You, or type a name', 'x'), 'You, or type a name');
   assert.ok(!/e-?mail/i.test(P.PLACEHOLDER) && /email/.test(P.HINT_TEXT), 'the hint row says emails work too');
-  for (const f of ['app/session/session.js', 'app/session/sections.js', 'app/schedule.js']) {
+  for (const f of ['app/share-dialog.js', 'app/session/sections.js', 'app/schedule.js']) {
     const src = fs.readFileSync(path.join(SITE, f), 'utf8');
     const calls = src.match(/GreenroomPeopleField\.create\(\{[^}]*\}/g) || [];
     assert.ok(calls.length >= 1, f);

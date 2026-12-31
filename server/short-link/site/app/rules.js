@@ -13,7 +13,19 @@
     { id: "shared", label: "Shared with me", href: "/app/shared/", icon: "people" },
   ];
   R.ACCOUNT = { id: "account", label: "Account", href: "/app/account/", icon: "gear" };
-  R.TITLES = { home: "Home", sessions: "Sessions", shared: "Shared with me", session: "Session", deleted: "Recently deleted", account: "Account" };
+  R.TITLES = { home: "Home", sessions: "Sessions", shared: "Shared with me", session: "Session", deleted: "Recently deleted", account: "Account", lab: "Lab" };
+  // Greenroom Lab (docs/specs/lab-web.md): in the menu only for someone who has, or was sent, a Lab recording. shell.js asks the server at most
+  // every LAB_HAS_MS and remembers the answer for that account, so no page waits for it.
+  R.LAB = { id: "lab", label: "Lab", href: "/app/lab/", icon: "video" };
+  R.LAB_HAS_MS = 10 * 60 * 1000;
+  R.labHasKey = (email) => "gr.lab.has:" + String(email || "").toLowerCase();
+  // What was kept (the stored text) -> {has, fresh}.
+  R.labHas = (raw, now) => {
+    let o = null;
+    try { o = JSON.parse(raw); } catch (_) { /* nothing kept */ }
+    const at = Number(o && o.at);
+    return { has: !!(o && o.has === true), fresh: at > 0 && at <= now && now - at < R.LAB_HAS_MS };
+  };
   // Which nav item is lit for a page; a session you own sits under Sessions, one shared with you under Shared with me.
   R.activeNav = (page, mine) => (page === "session" ? (mine === false ? "shared" : "sessions") : page === "deleted" ? "sessions" : page);
 

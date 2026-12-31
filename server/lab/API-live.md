@@ -1,0 +1,261 @@
+# Live sessions: the requests and answers
+
+Spec: `docs/specs/lab-crew.md` (CR11 to CR17, CR21, CR25 to CR27, CR30, CR34, CR35). The same conventions as [API-labs.md](API-labs.md): all sample
+data is made up, times are milliseconds since 1970, ids (`session`, `place`, `laptop`, `conn`, `signal`) are 32 hex characters, a key marked `?` may
+be absent. The pages live under `/api/labs/live`, the laptops under `/api/labs/agent/`.
+
+## Tables (make these by hand; four)
+
+`Text` is Catalyst's long text (10 000). **"Unique" means the column's "Is Unique" box must be ticked**: it is what decides races between two
+servers. Until a table exists, Development keeps its rows in memory and Production answers 503.
+
+| Table | Columns |
+|---|---|
+| `LabLive` | `live_id` Varchar 32 **unique**, `place` Varchar 32, `state` Varchar 8 (`open`, `ended`), `host_email` Varchar 254, `started_ms` bigint, `ended_ms` bigint |
+| `LabLiveEvent` | `slot` Varchar 48 **unique** (`<live_id>:<seq_no>`), `live_id` Varchar 32, `seq_no` bigint (search index), `at_ms` bigint, `event` Varchar 16, `actor` Varchar 40, `about` Text |
+| `LabLiveSlot` | `slot` Varchar 80 **unique** (`l:<laptop>` a laptop held by a session, `p:<live_id>:<who>` who was last seen), `live_id` Varchar 32, `holder` Varchar 40 (a claim: the place; else the person or laptop), `at_ms` bigint |
+| `LabLiveSignal` | `signal_id` Varchar 32, `live_id` Varchar 32, `laptop` Varchar 32, `person` Varchar 40, `direction` Varchar 8 (`laptop`, `page`), `conn` Varchar 32, `kind` Varchar 8, `about` Text, `expires_ms` bigint |
+
+`LabLiveEvent` is the session: an append-only log, numbered without gaps. A session's state is that log read in order, so every server works out the
+same state. To change something a server reads the log, decides, and writes the next number; if the unique column refuses, somebody else was first
+and it decides again.
+
+## Who is who
+
+`role` is `host`, `operator` or `moderator`. **Starter**: who started the session; the laptops are held by their booking or role, The host is the starter until an operator takes over (CR30).
+**A recording belongs to whoever is the host when it starts** (when Record is pressed), and a later take-over or take-back does not move it. The
+server stores that person with the take; a page cannot choose them. Crew are invited by email and need not be members of the lab.
+
+| | host | operator | moderator |
+|---|---|---|---|
+| watch, chat, notes, hold to talk | yes | yes | yes |
+| control, record, stop, next tester, tester label | yes | yes | |
+| invite, change role, remove, answer a join request, end | yes | | |
+| take over when the host is away | | yes | |
+
+Somebody who is not crew gets `404` from every route here, except the two for asking to join (with the session's link).
+
+## Errors
+
+As API-labs.md, plus:
+
+| Status | `code` | When |
+|---|---|---|
+| 403 | `role` | your role may not do this |
+| 404 | `not_found` | no such session, or not yours to see |
+| 409 | `ended` | the session is over |
+| 409 | `busy` | start: a laptop is in another session (`laptops`: ids) |
+| 409 | `no_access` | start: you may not use a laptop now (`laptops`) |
+| 409 | `offline`, `old_agent` | start: a laptop is not connected, or its agent cannot run sessions (`laptops`); record: not connected |
+| 409 | `gone` | that laptop is not (or no longer) in this session |
+| 409 | `host_workdrive` | record: the host has not connected WorkDrive (whoever pressed). Stopping is never refused |
+| 409 | `finishing` | the laptop is being freed up, or its time has ran out: nothing new starts on it |
+| 409 | `stopping` | record: the last recording is still being saved |
+| 409 | `changed` | next tester: somebody else already did it |
+| 409 | `held` | control: somebody else has it (`by`) |
+| 409 | `asked` | control: somebody else is already asking |
+| 409 | `talking` | somebody else is talking on that laptop (`by`) |
+| 409 | `already`, `full` | crew: there already; too many people, requests or messages |
+| 409 | `not_away` | take over: the host is connected (or somebody has just taken over) |
+| 409 | `declined` | ask to join: the host said no three times, or you were removed |
+| 429 | `slow_down` | 240 writes a minute a person (signals: 600) |
+| 503 | `not_ready` | tables not there, or no `LAB_PERMIT_KEY` |
+
+## Page routes (`/api/labs/live`)
+
+### `GET /api/labs/live`: my open sessions
+
+`{"sessions": [{"session": "a1…", "place": "0f…", "lab": "Northside Lab", "name": "Checkout test", "host": "Meera", "role": "operator", "started": 1798700000000, "laptops": ["Lab-01"]}]}`
+
+### `GET /api/labs/live/laptops?place=`: what I may start on
+
+```json
+{"laptops": [{"laptop": "1a…", "name": "Lab-01", "kind": "MacBook Air", "online": true, "ready": true, "why": "", "until": 1798725600000}], "workdrive": true}
+```
+`workdrive` false: I have not connected WorkDrive, so as host I could start a session but not a recording.
+Only laptops I may use now (a booking of mine running now, or my role and nobody else's booking). `ready` false, `why`: `busy`, `offline`,
+`old_agent`. `until`: when my booking runs out, 0 when my role gives it.
+
+### `POST /api/labs/live`: start
+
+```json
+{"place": "0f…", "name": "Checkout test", "website": "https://shop.example.com", "tasks": ["Find a bread tin"], "laptops": ["1a…", "2b…"],
+ "crew": [{"email": "arun@example.com", "role": "operator"}], "tz": "Europe/London"}
+```
+→ `{"session": "a1…", "mail"?: "sent"}`. `name` 1 to 80; `website` empty or `http(s)://`, at most 500, no user name or password in it; at most 20
+tasks of 200; 1 to 10 laptops; at most 12 crew; `tz` decides when "overnight" is (3 o'clock there; UTC when absent). All laptops or none.
+
+### `GET /api/labs/live/:session`
+
+For crew: `{"n": 12, "h": "9f…", "every": 1000, "now": …, "state": Snapshot, "items": [Message]}` (every message so far).
+For somebody signed in who is not crew (they hold the link): `{"session": "a1…", "you": "outside"|"asked"|"declined", "name": "Checkout test", "lab": "Northside Lab", "host": "Meera"}`.
+When ended: the starter, the last host and whoever owns a recording get `{"ended": Ended}`, other crew `{"ended": {}}`, everybody else 404.
+
+### `GET /api/labs/live/:session/changes?since=<n>&h=<h>&signals=1&got=<id,id>`: poll this
+
+`{"n": 14, "h": "77…", "every": 1000, "now": …, "state"?: Snapshot, "items": [Message], "signals"?: [Signal]}`
+
+- `state` is there only when `h` differs from what you sent. `items`: chat and notes numbered after `since`.
+- `every`: how many milliseconds to wait before the next one: 1000 while something records, somebody talks or something changed in the last
+  minute, else 3000.
+- `signals=1` while a connection is being set up: the laptops' messages for you. Send their ids back in `got` once handled.
+- Polling is also how the server knows you are here (away after 40 seconds). A hidden tab must still poll at least every 20 seconds.
+- Ended or removed: the answers of the route above (`ended`), or 404.
+
+**Snapshot**
+```json
+{"session": "a1…", "place": "0f…", "lab": "Northside Lab", "name": "Checkout test", "website": "https://shop.example.com", "tasks": ["…"],
+ "started": 1798700000000,
+ "you": {"email": "arun@example.com", "role": "operator", "starter": false, "mayTakeOver": false, "mayTakeBack": false},
+ "host": {"email": "meera@example.com", "name": "Meera", "away": false},
+ "crew": [{"email": "meera@example.com", "name": "Meera", "role": "host", "here": true}],
+ "knocks"?: [{"email": "divya@example.com", "name": "Divya", "at": 1798700500000}],
+ "laptops": [{"laptop": "1a…", "name": "Lab-01", "kind": "MacBook Air", "connected": true, "lostAt": 0, "tester": "Tester 3", "round": 3,
+              "rec": {"state": "on", "take": 2, "since": 1798700100000, "problem": ""},
+              "control": {"email": "meera@example.com", "name": "Meera", "until": 1798700900000},
+              "ask": null, "talk": {"email": "arun@example.com", "name": "Arun"}, "finishing": ""}],
+ "left": [{"laptop": "2b…", "name": "Lab-02", "reason": "freed", "by"?: "Priya", "at": 1798700800000}]}
+```
+`knocks` is for the host only, and so is `left[].by`. `rec.state`: `off`, `starting` (the laptop has not said yet), `on`, `stopping`.
+`rec.problem` after a recording that did not start or stopped by itself: `disk`, `camera`, `mic`, `screen`, `permission`, `other`.
+`finishing` and `left[].reason`: `freed` (an admin), `time` (booking or access ran out), `removed` (the laptop left the lab).
+
+**Message**: `{"n": 9, "kind": "note", "text": "Missed the basket icon.", "email": "ravi@example.com", "name": "Ravi", "laptop": "1a…", "laptopName": "Lab-01", "tester": "Tester 3", "take": 2, "t": 374, "at": 1798700474000}`
+(`take` 0 and `t` -1 when nothing was recording; `t` is seconds into the recording).
+
+**Ended**
+```json
+{"session": "a1…", "place": "0f…", "lab": "Northside Lab", "name": "Checkout test", "started": …, "ended": …, "reason": "host",
+ "takes": [{"take": 2, "laptop": "1a…", "laptopName": "Lab-01", "tester": "Tester 3", "started": …, "ended": …, "owner": {"email": "meera@example.com", "name": "Meera"}}]}
+```
+`reason`: `host`, `idle` (nobody connected for 30 minutes), `night`, `laptops` (none left), `lab` (the lab was deleted).
+
+### `GET /api/labs/live/:session/log`
+
+Crew while open; after the end only the starter, the last host and whoever owns a recording. `{"items": [Message], "talk": [{"email", "name", "laptop", "take", "t", "from", "to"}], "takes": [...]}`.
+
+### Writes
+
+All `POST` unless said, with `x-greenroom: 1`; each answers `{"ok": true}` unless said.
+
+| Route (after `/api/labs/live/:session`) | Who | Body |
+|---|---|---|
+| `/ask` | not crew, with the link | `{}` → `{"you": "asked"}` |
+| `/answer` | host | `{"email", "yes": true, "role": "moderator"}`; `{"email", "yes": false}` |
+| `/crew` | host | `{"email", "role", "tz"?}` → `{"ok": true, "mail": "sent"}` |
+| `PATCH /crew/:email` | host | `{"role"}` |
+| `DELETE /crew/:email` | host | (not the starter, not yourself) |
+| `/leave` | crew but the host | `{}` |
+| `/host` | operator; the starter | `{"do": "takeover"}` or `{"do": "takeback"}` |
+| `/tester` | host, operator | `{"laptop", "label"}` (1 to 40) |
+| `/next` | host, operator | `{"laptop", "round", "label"?}`: `round` is the one in your snapshot, so two presses are one |
+| `/record` | host, operator | `{"laptops": ["1a…", "2b…"], "on": true}`: all together or none. Already so: still 200 |
+| `/control` | host, operator | `{"laptop", "do": "take"\|"ask"\|"yes"\|"no"\|"release"\|"use"}` |
+| `/talk` | crew | `{"laptop", "on": true}`; repeat every 4 seconds while held (it lapses after 10), `false` on release |
+| `/say` | crew | `{"laptop", "kind": "chat"\|"note", "text"}` (1 to 1000) |
+| `/end` | host | `{}` (twice is fine) |
+| `/signal` | crew | `{"laptop", "conn", "kind": "offer"\|"answer"\|"address", "data"}` (data at most 8000) |
+| `/permit` | crew | `{"laptop", "fingerprint"}` → `{"permit": "…", "expires": …}` |
+
+**Control (CR12, CR26).** `take`: the host always; an operator only when nobody has it. `ask`: while somebody else has it; they answer `yes` or `no`
+(the request lapses after 2 minutes). It is free again 2 minutes after the last `take` or `use`: the controller's page sends `use` about every 30
+seconds while they are really using it. **Talk.** One at a time per laptop; talking on one laptop ends your talk on another.
+
+## The laptop agent
+
+Signed exactly as in API-labs.md. Agent 0.1.13 calls neither route and is answered as before.
+
+**What changes in the old routes, only for a request with `"live": 1`:** the answers to `confirm` (yes) and `here` also carry
+`"permit_key": "<base64 SPKI DER, Ed25519>"` when the server has a key. `here` with `"live": 1` and `"care": 1` is also how the server learns the
+agent can run sessions: without it a laptop cannot be put in one.
+
+### `POST /api/labs/agent/live`: poll (every 5 seconds; every second while in a session)
+
+```json
+{"laptop": "1a…", "live": 1, "rec": {"session": "a1…", "take": 2, "state": "on"}, "got": ["5c…"]}
+```
+`rec` is what the laptop is doing, when it has anything to say: `state` `on`, `off` or `failed`, with `problem` for the last two when it was not
+asked for. `got`: signal ids handled. Body at most 8192 bytes. **The answer can be up to 64 KB** (the 8 KB cap of the other routes is too small).
+
+```json
+{"state": "linked", "time": …, "every": 1000,
+ "session": {"id": "a1…", "order": "<signed>", "record": true, "take": 2, "tester": "Tester 3", "tasks": ["Find a bread tin"],
+             "crew": [{"person": "17000000001", "role": "host"}], "control": "17000000001", "talk": "",
+             "signals": [{"id": "5c…", "person": "17000000002", "conn": "7d…", "kind": "offer", "data": "…"}]}}
+```
+`record` and `take` say the same as the order, unsigned: a laptop may obey `record: false` without one, and starts only on an order. Asked to
+stop a take it never started, it reports `off` for that take.
+
+`"session": null`: no session wants this laptop. **Stop and save any recording of a session, and close every connection.** `"state": "removed"`:
+forget the lab. An error (503, a timeout) changes nothing: go on as before. A laptop is never sent a name, an email, chat or notes (CR16).
+
+`control` and `talk` are person ids or `""`. Accept input only from `control`, sound only from `talk`, and drop at once a connection whose person
+is no longer in `crew`, or has a new role.
+
+## Signed permissions (CR34)
+
+`LAB_PERMIT_KEY`: the Ed25519 private key, PKCS#8 DER in base64 (`openssl genpkey -algorithm ed25519 -outform DER | base64`). Missing or not such a
+key: no session starts, no permit or order is signed, no `permit_key` is sent.
+
+A signed thing is `<payload>.<signature>`, both base64url without padding. The signature is Ed25519 over the UTF-8 text
+`greenroom-lab-permit-v1\n<payload as sent>`. The payload is JSON:
+
+- **permit** (from a page's `/permit`, presented by the browser to the laptop):
+  `{"kind": "permit", "kid", "laptop", "session", "person", "role", "fp", "iat", "exp"}`. `fp`: SHA-256 of the browser's DTLS certificate, 64 lower-case
+  hex (the page may send it with colons or capitals). `exp - iat` is 120000; the page renews it about every minute.
+- **order** (in every `live` answer): `{"kind": "order", "kid", "laptop", "session", "person", "role": "host", "record": true, "take": 2, "round": 3, "site": "https://…", "iat", "exp"}`:
+  what the server wants of this laptop now. `record` starts or stops take `take`. A `round` higher than the last one seen: clear the test browser
+  and calibrate again (never delete a recording). `site`: the page to open.
+
+**The agent must check** the signature against its pinned key, `laptop` = itself, `session` = the one it is in, `exp` not passed (by the server's
+`time`, allowing 30 seconds), and for a permit that `fp` is the certificate the browser actually connected with. It starts a recording, opens a
+site or clears a browser **only** on a good order. It may stop and save without one.
+
+**How the laptop learns the key.** `kid` is the first 16 hex characters of SHA-256 of the SPKI DER.
+1. A laptop joining: `permit_key` in the answer to its `confirm`, sent with `"live": 1`, over TLS to the server address built into the agent,
+   right after the person at the laptop said yes. The agent writes it to its state folder (as `lab.json`) and never replaces it.
+2. A laptop joined before this: after updating it has no key; it takes the one in the next `here` answer (trust on first use, over the same
+   TLS address its membership already rests on), and never replaces it either.
+3. A different `permit_key` later is ignored and logged; `grlab status` shows the pinned `kid`. **Changing the server's key means each laptop must
+   `grlab leave` and join again.** `leave` and removal forget the key.
+
+## Introductions for WebRTC (CR18)
+
+Small opaque messages, kept 60 seconds, at most 8000 characters each and 40 waiting for one person and laptop in one direction. Only between a
+current crew member and a laptop of that session. The page picks `conn` (a new one for each attempt, one per browser tab) and offers.
+
+### `POST /api/labs/agent/signal`
+
+`{"laptop", "session", "person", "conn", "kind", "data"}` (body at most 16384 bytes) → `{"state": "linked", "time": …}`. 404 `not_found` when the
+session does not have this laptop or that person.
+
+Page side: `/signal` to send, `changes?signals=1` to receive. **Signal** to a page: `{"id", "laptop", "conn", "kind", "data"}`.
+
+## Ending, and time (CR14, CR25)
+
+There are no timers: these are settled when somebody (a page or a laptop) next looks.
+
+- The host ends it: at once. Laptops get `"session": null`, stop and save. Crew lose access; the starter keeps the `ended` view and the log.
+- Nobody connected (no crew page seen) for 30 minutes, or 3 o'clock in the starter's time zone: ends, but **never while a recording runs**. A laptop
+  not heard from for 30 minutes no longer holds it open.
+- A booking runs out, or somebody else's begins on a laptop held by role: that laptop finishes its recording (nobody new may start one), then leaves.
+- An admin frees a laptop up: nobody may control it from that moment; its recording is stopped and saved, then it leaves. The host sees who, and
+  is mailed.
+- The laptop leaves the lab, or the lab is deleted: at once.
+- With no laptop left the session ends.
+- Removed from the session or the lab: out at the next request (at most 1 second on another server).
+
+## What polling costs
+
+Reads of the Data Store, per server process, however many people poll: the log once a second, signals once a second (only while somebody asks for
+them or a laptop is in the session), who is here every 5 seconds, a check of the laptops and bookings every 15 seconds. That is **about 150 reads a
+minute for a live session** (172 counted in the tests with 3 pages and 2 laptops), about 50 when the pages slow to every 3 seconds, and nothing when nobody polls. Writes: each thing that happens (one
+row and one read-back), and one "seen" update per person or laptop every 10 seconds. An idle live-capable laptop costs about 2 reads a minute
+(its own row and its lab), plus up to 20 a minute per lab (who is wanted), shared by its laptops. Each page request also costs Catalyst's sign-in lookup, which is not a Data Store read.
+
+## Whose recording it is
+
+Recordings are made on the laptop. Each take keeps its `owner` (the host when Record was pressed) in the session's log, and the recording goes to
+that person's WorkDrive (CR15). Uploading is not built: when it is, it goes by the take's stored owner, never by the `person` of an order (that is
+whoever hosts now) and never by anything a page or laptop sends. "Connected" is the account's `WorkDriveLink` row, as on the status page; a
+connection revoked at Zoho is found only when a token is next asked for, so an upload must still cope with that.

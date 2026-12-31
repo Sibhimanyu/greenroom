@@ -1,0 +1,263 @@
+'use strict';
+// The pure rules of a live session (CR11 to CR17, CR21, CR25 to CR27, CR30; ../API-live.md). A session is its log: apply() reads one event into
+// the state, and every server reading the same log gets the same state. Whether something MAY happen is decided before the event is written
+// (live.js), against the state the log gives at that moment; apply() does not judge again. No store, no clock of its own.
+const MINUTE = 60000;
+const CONTROL_IDLE = 2 * MINUTE;   // CR12: control is free after this long unused
+const ASK_LIFE = 2 * MINUTE;       // an unanswered "may I have control"
+const TALK_LEASE = 10000;          // hold to talk lapses unless repeated
+const AWAY_MS = 40000;             // not seen for this long: not connected
+const IDLE_END = 30 * MINUTE;      // CR14: nobody connected
+const SILENT_MS = 30 * MINUTE;     // a laptop not heard from this long no longer holds a session open with its recording
+const NIGHT_HOUR = 3;
+
+const MAX_LAPTOPS = 10;
+const MAX_CREW = 12;               // besides the starter
+const MAX_TASKS = 20;
+const TASK_MAX = 200;
+const SITE_MAX = 500;
+const LABEL_MAX = 40;
+const TEXT_MAX = 1000;
+const MAX_KNOCKS = 10;
+const KNOCKS_EACH = 3;
+const MAX_MESSAGES = 3000;
+const PROBLEMS = ['disk', 'camera', 'mic', 'screen', 'permission', 'other'];
+const ROLES = ['operator', 'moderator'];
+
+const tester = (n) => 'Tester ' + n;
+const REC_OFF = () => ({ state: 'off', take: 0, at: 0, since: 0, problem: '' });
+const recording = (l) => l.rec.state !== 'off';
+
+const empty = () => ({
+  n: 0, at: 0, changedAt: 0, started: 0, ended: 0, reason: '', place: '', lab: '', name: '', site: '', tasks: [], starter: null, host: '', hostAt: 0, nightAt: 0,
+  crew: new Map(), knocks: new Map(), laptops: new Map(), left: [], takes: [], takeN: 0, testers: 0, messages: [], talks: [],
+});
+
+// ---- the things that lapse with time, asked of the state as it is at `now`
+const controlOf = (l, now) => (l.control && now - l.control.at < CONTROL_IDLE ? l.control : null);
+const askOf = (l, now) => (l.ask && now - l.ask.at < ASK_LIFE && controlOf(l, now) ? l.ask : null);
+const talkOf = (l, now) => (l.talk && now < l.talk.until ? l.talk : null);
+// What somebody is in this session now: 'host', 'operator', 'moderator' or ''.
+function roleOf(s, email) {
+  const c = s.crew.get(email);
+  if (!c) return '';
+  return email === s.host ? 'host' : c.role;
+}
+const mayOperate = (role) => role === 'host' || role === 'operator';
+
+// Control, a request for it and the talk button of somebody who may no longer have them go.
+function strip(s, email, { talk = true } = {}) {
+  for (const l of s.laptops.values()) {
+    if (l.control && l.control.email === email) { l.control = null; l.ask = null; }
+    if (l.ask && l.ask.email === email) l.ask = null;
+    if (talk && l.talk && l.talk.email === email) hush(s, l, s.at);
+  }
+}
+function hush(s, l, now) {
+  const span = s.talks[l.talk.span];
+  if (span && !span.to) span.to = Math.min(now, l.talk.until);
+  l.talk = null;
+}
+const stopTake = (s, l, at) => {
+  const take = s.takes.find((t) => t.take === l.rec.take);
+  if (take && !take.ended) take.ended = at;
+};
+// Where in the recording something happened, for chat, notes and talk (CR17).
+function moment(s, l, at) {
+  if (!l) return { tester: '', take: 0, t: -1 };
+  const take = recording(l) && s.takes.find((x) => x.take === l.rec.take && x.round === l.round);
+  return { tester: l.tester, take: take ? take.take : 0, t: take && l.rec.since ? Math.max(0, Math.floor((at - l.rec.since) / 1000)) : -1 };
+}
+
+function end(s, e, reason) {
+  s.ended = e.at;
+  s.reason = reason;
+  for (const l of s.laptops.values()) {
+    if (recording(l)) stopTake(s, l, e.at);
+    if (l.talk) hush(s, l, e.at);
+    l.rec = REC_OFF(); l.control = null; l.ask = null;
+  }
+  s.knocks.clear();
+}
+
+const APPLY = {
+  start(s, e, a) {
+    Object.assign(s, { started: e.at, place: a.place, lab: a.lab, name: a.name, site: a.site, tasks: a.tasks, starter: a.host, host: a.host.email, nightAt: a.nightAt });
+    s.crew.set(a.host.email, { email: a.host.email, user: a.host.user, name: a.host.name, role: 'operator' });   // what they are when somebody else hosts
+    for (const l of a.laptops) s.laptops.set(l.laptop, { ...l, tester: tester(++s.testers), round: 1, rec: REC_OFF(), control: null, ask: null, talk: null, finishing: '', by: '' });
+  },
+  invite(s, e, a) {
+    s.crew.set(a.email, { email: a.email, user: a.user || '', name: a.name || '', role: a.role });
+    s.knocks.delete(a.email);
+  },
+  seen(s, e, a) {                                   // a crew member's account, the first time they open it
+    const c = s.crew.get(a.email);
+    if (c) { c.user = a.user; c.name = a.name || c.name; }
+  },
+  role(s, e, a) {
+    const c = s.crew.get(a.email);
+    if (!c) return;
+    c.role = a.role;
+    if (!mayOperate(roleOf(s, a.email))) strip(s, a.email, { talk: false });
+  },
+  remove(s, e, a) {
+    strip(s, a.email);
+    s.crew.delete(a.email);
+    // Out until invited again; somebody who left may ask to come back.
+    if (!a.left) s.knocks.set(a.email, { email: a.email, name: a.name || '', at: e.at, state: 'removed', times: KNOCKS_EACH });
+    if (s.host === a.email) { s.host = s.starter.email; s.hostAt = e.at; }
+  },
+  knock(s, e, a) {
+    const old = s.knocks.get(a.email);
+    s.knocks.set(a.email, { email: a.email, user: a.user, name: a.name, at: e.at, state: 'asked', times: (old ? old.times : 0) + 1 });
+  },
+  decline(s, e, a) {
+    const k = s.knocks.get(a.email);
+    if (k) k.state = 'declined';
+  },
+  host(s, e, a) {
+    const before = s.host;
+    s.host = a.email;
+    s.hostAt = e.at;
+    const was = s.crew.get(before);
+    if (was && before !== s.starter.email) was.role = 'operator';
+  },
+  tester(s, e, a) {
+    const l = s.laptops.get(a.laptop);
+    if (!l) return;
+    l.tester = a.label;
+    const take = recording(l) && s.takes.find((t) => t.take === l.rec.take && t.round === l.round);
+    if (take) take.tester = a.label;
+  },
+  next(s, e, a) {                                   // CR13: the recording closes, and the laptop starts afresh
+    const l = s.laptops.get(a.laptop);
+    if (!l) return;
+    if (recording(l)) { l.rec.state = 'stopping'; l.rec.at = e.at; }
+    s.testers++;
+    l.tester = a.label || tester(s.testers);
+    l.round++;
+  },
+  rec(s, e, a) {                                    // somebody pressed Record or Stop, on one or more laptops
+    for (const id of a.laptops) {
+      const l = s.laptops.get(id);
+      if (!l) continue;
+      if (a.on) {
+        const take = ++s.takeN;
+        l.rec = { state: 'starting', take, at: e.at, since: 0, problem: '' };
+        // Whose recording it is: the host when it started, whoever hosts later (the owner, 2026-12-31).
+        s.takes.push({ take, laptop: id, laptopName: l.name, tester: l.tester, round: l.round, owner: a.owner, started: 0, ended: 0 });
+      } else if (recording(l)) { l.rec.state = 'stopping'; l.rec.at = e.at; }
+    }
+  },
+  recOn(s, e, a) {                                  // the laptop says it is recording
+    const l = s.laptops.get(a.laptop);
+    if (!l || l.rec.state !== 'starting' || l.rec.take !== a.take) return;
+    l.rec.state = 'on';
+    l.rec.since = e.at;
+    const take = s.takes.find((t) => t.take === a.take);
+    if (take) take.started = e.at;
+  },
+  recOff(s, e, a) {                                 // the laptop has saved it, or could not record
+    const l = s.laptops.get(a.laptop);
+    if (!l || l.rec.take !== a.take || !recording(l)) return;
+    stopTake(s, l, e.at);
+    const i = s.takes.findIndex((t) => t.take === a.take);
+    if (i >= 0 && !s.takes[i].started) s.takes.splice(i, 1);   // never started: there is no recording
+    l.rec = { ...REC_OFF(), take: a.take, problem: a.problem || '' };
+  },
+  control(s, e, a) {
+    const l = s.laptops.get(a.laptop);
+    if (!l) return;
+    if (a.do === 'take') { l.control = { email: a.email, at: e.at }; l.ask = null; }
+    else if (a.do === 'use') { if (l.control) l.control.at = e.at; }
+    else if (a.do === 'ask') l.ask = { email: a.email, at: e.at };
+    else if (a.do === 'yes') { if (l.ask) l.control = { email: l.ask.email, at: e.at }; l.ask = null; }
+    else if (a.do === 'no') l.ask = null;
+    else if (a.do === 'release') { l.control = null; l.ask = null; }
+  },
+  talk(s, e, a) {
+    const l = s.laptops.get(a.laptop);
+    if (!a.on) { if (l && l.talk && l.talk.email === a.email) hush(s, l, e.at); return; }
+    if (!l) return;
+    if (l.talk && (l.talk.email !== a.email || e.at >= l.talk.until)) hush(s, l, e.at);
+    if (l.talk) { l.talk.until = e.at + TALK_LEASE; return; }
+    for (const other of s.laptops.values()) if (other.talk && other.talk.email === a.email) hush(s, other, e.at);
+    const c = s.crew.get(a.email) || {};
+    const m = moment(s, l, e.at);
+    l.talk = { email: a.email, until: e.at + TALK_LEASE, span: s.talks.length };
+    s.talks.push({ email: a.email, name: c.name || '', laptop: l.laptop, take: m.take, t: m.t, from: e.at, to: 0 });
+  },
+  say(s, e, a) {
+    const l = s.laptops.get(a.laptop) || s.left.find((x) => x.laptop === a.laptop);
+    const c = s.crew.get(a.email) || {};
+    const m = moment(s, s.laptops.get(a.laptop), e.at);
+    s.messages.push({ n: e.n, kind: a.kind, text: a.text, email: a.email, name: c.name || '', laptop: a.laptop, laptopName: l ? l.name : '', ...m, at: e.at });
+  },
+  finishing(s, e, a) {                              // CR14, CR25: leaves once its recording is saved
+    const l = s.laptops.get(a.laptop);
+    if (!l) return;
+    l.finishing = a.why;
+    l.by = a.by || '';
+    if (a.why === 'freed') {                        // the person loses it now, and the recording is stopped
+      l.control = null; l.ask = null;
+      if (l.talk) hush(s, l, e.at);
+      if (recording(l)) { l.rec.state = 'stopping'; l.rec.at = e.at; }
+    }
+  },
+  stay(s, e, a) {                                   // the time came back (a new booking) before it left
+    const l = s.laptops.get(a.laptop);
+    if (l) { l.finishing = ''; l.by = ''; }
+  },
+  out(s, e, a) {
+    const l = s.laptops.get(a.laptop);
+    if (!l) return;
+    if (recording(l)) stopTake(s, l, e.at);
+    if (l.talk) hush(s, l, e.at);
+    s.laptops.delete(a.laptop);
+    s.left.push({ laptop: l.laptop, name: l.name, reason: a.why, by: a.by || l.by || '', at: e.at });
+  },
+  end(s, e, a) { end(s, e, a.why); },
+};
+// These do not count as something happening (the pages may slow down).
+const QUIET = new Set(['seen']);
+
+// One event, in order: {n, at, event, about}. Events after the end change nothing.
+function apply(s, e) {
+  s.n = e.n;
+  s.at = Math.max(s.at, e.at);
+  const fn = Object.hasOwn(APPLY, e.event) ? APPLY[e.event] : null;
+  if (fn && !s.ended) {
+    fn(s, e, e.about || {});
+    if (!QUIET.has(e.event)) s.changedAt = e.at;
+  }
+  return s;
+}
+
+// The next 3 o'clock after `from` in that time zone (CR14 "overnight"). An unknown zone is UTC.
+function nightAfter(from, tz) {
+  let hourAndMinute;
+  try {
+    const fmt = new Intl.DateTimeFormat('en-GB', { timeZone: typeof tz === 'string' && tz ? tz : 'UTC', hourCycle: 'h23', hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    hourAndMinute = (at) => fmt.formatToParts(at).reduce((o, p) => (p.type === 'literal' ? o : { ...o, [p.type]: Number(p.value) }), {});
+    hourAndMinute(from);
+  } catch (_) { return nightAfter(from, 'UTC'); }
+  const now = hourAndMinute(from);
+  const since = ((now.hour - NIGHT_HOUR + 24) % 24) * 3600 + now.minute * 60 + now.second;
+  return from - (from % 1000) + (86400 - since) * 1000;
+}
+
+// A website to open on a laptop: '' or a plain http(s) address. null: not one.
+function website(v) {
+  if (v === undefined || v === '') return '';
+  if (typeof v !== 'string' || v.length > SITE_MAX || /[\s\u0000-\u001f\u007f]/.test(v)) return null;
+  try {
+    const u = new URL(v);
+    return (u.protocol === 'https:' || u.protocol === 'http:') && !u.username && !u.password && u.href.length <= SITE_MAX ? u.href : null;
+  } catch (_) { return null; }
+}
+
+module.exports = {
+  CONTROL_IDLE, ASK_LIFE, TALK_LEASE, AWAY_MS, IDLE_END, SILENT_MS, MAX_LAPTOPS, MAX_CREW, MAX_TASKS, TASK_MAX, SITE_MAX, LABEL_MAX, TEXT_MAX,
+  MAX_KNOCKS, KNOCKS_EACH, MAX_MESSAGES, PROBLEMS, ROLES,
+  empty, apply, controlOf, askOf, talkOf, roleOf, mayOperate, recording, nightAfter, website,
+};

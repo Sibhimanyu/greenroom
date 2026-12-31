@@ -1,7 +1,7 @@
 # Greenroom Lab on the web
 
 Lab's own AppSail app, `greenroom-lab`, in the same Catalyst project as Greenroom: the same Data Store and accounts, its own address, code,
-limits and four tables. Greenroom's app has nothing of Lab in it. Spec: `docs/specs/lab-web.md`. **Nothing here has been deployed.**
+limits and tables (four of recordings, seven of labs, four of live sessions). Greenroom's app has nothing of Lab in it. Spec: `docs/specs/lab-web.md`. **Nothing here has been deployed.**
 
 ## What is where
 
@@ -10,6 +10,7 @@ limits and four tables. Greenroom's app has nothing of Lab in it. Spec: `docs/sp
 | `appsail/app.js`, `lab-app.js` | the server: what is mounted |
 | `appsail/lab.js`, `lab-lib.js`, `lab-rules.js`, `lab-heat-rules.js`, `lab-who.js` | routes, Lab's view of the tables, what may be read, who may use Lab |
 | `appsail/labs.js`, `labs-agent.js`, `labs-store.js`, `labs-rules.js`, `labs-codes.js`, `labs-mail.js`, `labs-care.js`, `labs-care-rules.js` | labs: the pages' routes, the laptops' calls, the seven tables and bookings, the pure rules, join codes, emails, requests to a laptop (LA7) |
+| `appsail/live.js`, `live-fold.js`, `live-log.js`, `live-permit.js` | live sessions (`docs/specs/lab-crew.md`): the routes and checks, the pure rules read off a session's log, the four tables and the short memory in front of them, the signed permissions |
 | `appsail/static-rules.js` | which file an address means |
 | `web/` | Lab's pages: `/` (labs, or Today), `/request/`, `/new/` (create a lab), `/admin/`, `/recordings/`, `/session/?id=`, `/deleted/`, sign-in. The labs pages are `docs/specs/lab-admin.md` LA6 over `/api/labs`; their words and sums are `web/lab-rules.js` (tested by `test/pages-rules.test.js`), the frame `frame.js`, shared parts `lab-ui.js`, `lab.css` |
 | `build.sh` | copies Greenroom's modules (whatever Lab's files require) and the shared web files into `appsail/`; the copies are not in git |
@@ -31,6 +32,7 @@ Put them in `server/lab/dev.env` (gitignored), one `NAME=value` per line.
 | `PURGE_SECRET` | secret for the scheduled purge. Unset: that route is off |
 | `MAIL_FROM` | the fixed sender, as Greenroom's, when the person's own Zoho Mail is not allowed |
 | `LAB_EMAIL_DOMAINS` | comma separated, e.g. `example.com`: whose members may use Lab: uploading, watching and being shared recordings, and the labs features. Exact domain, no subdomains. Empty: nobody. **Required** |
+| `LAB_PERMIT_KEY` | Ed25519 private key, PKCS#8 DER in base64 on one line, that signs live sessions' permissions: `openssl genpkey -algorithm ed25519 -outform DER \| base64`. One per environment, and keep it: joined laptops pin the public half, so a new key means joining them again. Unset: no session can be started (503) |
 | `LIVE_CACHE_SEGMENT` | only if this app runs more than one instance (a sign-in link state cache) |
 
 Do not set `PUBLIC_ORIGIN` here (it would override `LAB_ORIGIN`), nor `ROOMS_FRONT` or `WEB_DARK`.
@@ -100,9 +102,22 @@ Production answers 503, for reads too (an unread table must not look like "nobod
 No new setting. A laptop's code is stored as an HMAC under `WORKDRIVE_TOKEN_KEY` (else `ZOHO_CLIENT_SECRET`); with neither, `join` answers
 503. Invitations and request mails go the way share mails do, and link to `LAB_ORIGIN`.
 
+## Tables of live sessions
+
+[API-live.md](API-live.md) has the columns, types and why. **Make all four before deploying**: the labs pages now ask who holds each laptop, so
+without them Production answers 503 on `GET /api/labs` too. Three columns must be ticked **Is Unique** (two people pressing at once are told apart
+by them): `LabLive.live_id`, `LabLiveEvent.slot`, `LabLiveSlot.slot`.
+
+| Table | Columns |
+|---|---|
+| `LabLive` | `live_id` Varchar 32 unique, `place` Varchar 32, `state` Varchar 8, `host_email` Varchar 254, `started_ms` bigint, `ended_ms` bigint |
+| `LabLiveEvent` | `slot` Varchar 48 unique, `live_id` Varchar 32, `seq_no` bigint (search index), `at_ms` bigint, `event` Varchar 16, `actor` Varchar 40, `about` Text |
+| `LabLiveSlot` | `slot` Varchar 80 unique, `live_id` Varchar 32, `holder` Varchar 40, `at_ms` bigint |
+| `LabLiveSignal` | `signal_id` Varchar 32, `live_id` Varchar 32, `laptop` Varchar 32, `person` Varchar 40, `direction` Varchar 8, `conn` Varchar 32, `kind` Varchar 8, `about` Text, `expires_ms` bigint |
+
 ## Routes
 
-`/api/labs/...` (labs: the pages, and `/api/labs/agent/*` for the laptop agent, by signature only; every request and answer is in
+`/api/labs/live...` (live sessions: [API-live.md](API-live.md)); `/api/labs/...` (labs: the pages, and `/api/labs/agent/*` for the laptop agent, by signature only; every request and answer is in
 [API-labs.md](API-labs.md)); `/health`; `/api/lab/...` (the twins of `/api/library/`, plus `view`, `file` and `heat?take=&device=`: spec LW5, LW8); `GET /api/account/me`; `GET /api/workdrive/status`;
 `GET|POST /api/workdrive/connect` (both lead to Greenroom); `GET /api/directory/search|recent|people`; `POST /api/internal/lab-purge`.
 Linking a Mac, its device list, `/api/workdrive/token` and `disconnect` stay on Greenroom's address.
@@ -139,3 +154,12 @@ Laptops tab and to every `here`.
 13. That AppSail can read the newest agent version from the published `lab/latest` file within 5 seconds.
 14. Two running servers: one request handed out once. The names of apps left open are held by one server only.
 
+
+Live sessions, live only:
+
+15. That ticking Is Unique makes a second insert of the same value fail, and that the error says "duplicate" or "unique" (`live-log.js` looks for
+    those words; with the column not unique it falls back to reading back, which is weaker).
+16. ZCQL `seq_no > n ORDER BY seq_no` on `LabLiveEvent`, and a row being readable as soon as its insert has answered.
+17. The agent's `live` and `signal` calls through the gateway, unauthenticated, once a second from several laptops.
+18. A real agent verifying a signed permission and order, and a real page and laptop connecting through the introductions.
+19. Reads a minute against the estimate (API-live.md, "What polling costs"), and two running servers.

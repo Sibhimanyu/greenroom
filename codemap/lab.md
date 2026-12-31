@@ -289,18 +289,19 @@ The three words from `WifiLink`; sessions card from `App/UI/SessionsRow.swift`; 
 
 A second AppSail app, `greenroom-lab`, beside Greenroom's (spec `docs/specs/lab-web.md`, setup and tables `server/lab/README.md`). `appsail/lab-app.js` mounts it; `lab.js` is `/api/lab/`;
 `lab-lib.js` maps the `Lib*` tables to `Lab*`; `lab-rules.js` reads `lab-web.json` and hides restricted data from Can view; `lab-who.js` is `mayUseLabs` (`LAB_EMAIL_DOMAINS`). Pages in
-`web/`. The labs pages (spec `docs/specs/lab-admin.md` LA6, API `server/lab/API-labs.md`): `index.html` + `today.js` (labs and laptops, or Today), `request/`, `new/` (create a lab; `lab-join.js` adds a laptop by its code, `lab-people.js` adds a person), `admin/` (requests, calendar with cancel, laptops, people, history), `/recordings/` (`list.js`). `frame.js` is the bar, `Sh.boot` (asks `/api/labs` first; 403 `labs_domain` shows the refused page on every page); `lab-rules.js` is the pure words and sums (`test/pages-rules.test.js`); `lab-ui.js`, `lab.css`. `build.sh` copies Greenroom's modules (`packages.js`, `session-access.js`, `grants.js`, ...) and shared web files (`shell.js`, `share-dialog.js`, `app.css`, sign-in) in; edit
+`web/`. The labs pages (spec `docs/specs/lab-admin.md` LA6, API `server/lab/API-labs.md`): `index.html` + `today.js` (labs and laptops, or Today), `request/`, `new/` (create a lab; `lab-join.js` adds a laptop by its code, `lab-people.js` adds a person), `admin/` (requests, calendar with cancel, laptops, one laptop's page `laptop.js`, people, history), `/recordings/` (`list.js`). `frame.js` is the bar, `Sh.boot` (asks `/api/labs` first; 403 `labs_domain` shows the refused page on every page); `lab-rules.js` is the pure words and sums (`test/pages-rules.test.js`); `lab-ui.js`, `lab.css`. `build.sh` copies Greenroom's modules (`packages.js`, `session-access.js`, `grants.js`, ...) and shared web files (`shell.js`, `share-dialog.js`, `app.css`, sign-in) in; edit
 those in `server/questions/appsail` and `server/short-link/site`, never the copies, and run both test suites.
 
 ### Labs, laptops and the admin panel (`/api/labs/`, the server half)
 
-Spec `docs/specs/lab-admin.md`; every request and answer `server/lab/API-labs.md`; the six tables and live checks `server/lab/README.md`.
+Spec `docs/specs/lab-admin.md`; every request and answer `server/lab/API-labs.md`; the seven tables and live checks `server/lab/README.md`.
 
 | File (`server/lab/appsail/`) | Role |
 |---|---|
 | `labs.js` | the pages' routes: who may do what (from the signed-in account only), create/rename/delete, asking, approving, calendar, laptops, people, offers, history |
-| `labs-agent.js` | the laptop's five calls (join, joined, confirm, here, leave), by signature only, for the host in `LAB_ORIGIN` |
-| `labs-store.js` | the six tables (column names that differ from the code's are mapped here only), members, history, and `hold`, which keeps two bookings from overlapping with two servers |
+| `labs-agent.js` | the laptop's six calls (join, joined, confirm, here, did, leave), by signature only, for the host in `LAB_ORIGIN` |
+| `labs-care.js`, `labs-care-rules.js` | looking after a laptop (LA7): asking, cancelling, handing out in `here`, `did`, lazy expiry, newest version; the pure limits and health reading |
+| `labs-store.js` | the seven tables (column names that differ from the code's are mapped here only), members, history, and `hold`, which keeps two bookings from overlapping with two servers |
 | `labs-rules.js` | pure: roles, `mayUseNow`, overlap, validation, key and signed text |
 | `labs-codes.js`, `labs-mail.js` | the six-digit join code (kept as a keyed hash); the emails |
 

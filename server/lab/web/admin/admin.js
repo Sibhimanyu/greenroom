@@ -217,8 +217,10 @@
       U.onReturn(run);
     }
 
-    // ---- laptops (screen 6)
+    // ---- laptops (screen 6), and one laptop's own page (screens 6b to 6g, admin/laptop.js)
     function laptops() {
+      const id = q.get("laptop");
+      if (id) return window.LabLaptop.page({ me: ctx.me, lab, id, out, view, call, back: href("laptops") });
       if (q.get("add") === "1") {
         out.classList.add("lb-new");
         const join = window.LabJoin.create({
@@ -228,17 +230,18 @@
         });
         return out.replaceChildren(el("div", { class: "lb-narrow wide" }, join.node));
       }
-      let list = [], joining = [], week = null, timer = 0;
+      let list = [], joining = [], newest = "", week = null;
+      const keep = window.LabLaptop.keeper(out);
       const run = view(async () => {
         const [a, b] = await Promise.all([call("/laptops"), call("/calendar?from=" + L.weekStart(Date.now()))]);
         if (a.status !== 200) return a;
-        list = a.body.laptops || []; joining = a.body.joining || []; week = b.status === 200 ? b.body.bookings || [] : null;
-        draw();
-        clearTimeout(timer);
-        if (joining.some((j) => j.state === "claimed")) timer = setTimeout(() => { if (!document.querySelector("dialog[open]")) run(); }, 4000);
+        list = a.body.laptops || []; joining = a.body.joining || []; newest = a.body.newest || ""; week = b.status === 200 ? b.body.bookings || [] : null;
+        keep.draw([a.body, week], draw);
+        keep.again(run, window.LabLaptop.pace(list.flatMap((p) => (p.requests || []).map((r) => ({ state: r.state, online: p.online }))), joining.some((j) => j.state === "claimed")));
         return true;
       });
       const path = (p) => "/laptops/" + U.enc(p.laptop);
+      const open = (p) => href("laptops") + "&laptop=" + U.enc(p.laptop);
       function row(p) {
         const s = L.adminLaptop(p, week, Date.now());
         const free = p.state === "in_use" ? U.btn("Free up", "white small", (b) => U.confirm({
@@ -250,33 +253,34 @@
             if (r.status !== 200) return U.why(r, "Couldn’t free it up.");
             Sh.toast(p.name + " is free." + (r.body.mail === "not_sent" ? " The email could not be sent." : ""), r.body.mail === "not_sent"); run(); return "";
           },
-        }), { "aria-label": "Free up " + p.name }) : null;
-        const rename = U.btn("Rename", "white small", (b) => U.ask({
-          title: "Rename laptop", label: "Laptop name", value: p.name, yes: "Rename", opener: b,
-          run: async (t) => {
-            if (!t) return "Give the laptop a name.";
-            const r = await call(path(p), "PATCH", { name: t });
-            if (r.status === 404) { Sh.toast("Someone removed " + p.name + "."); run(); return ""; }
-            if (r.status !== 200) return U.why(r, "Couldn’t rename.");
-            run(); return "";
-          },
-        }), { "aria-label": "Rename " + p.name });
-        const remove = U.btn("Remove", "white small danger", (b) => U.confirm({
-          title: "Remove this laptop?", words: p.name + " leaves " + lab.name + " and its bookings are cancelled. To use it again you add it with a new code.", yes: "Remove", opener: b,
-          run: async () => {
-            const r = await call(path(p), "DELETE");
-            if (r.status !== 200 && r.status !== 404) return U.why(r, "Couldn’t remove it.");
-            Sh.toast(r.status === 404 ? "Someone already removed " + p.name + "." : p.name + " was removed."); run(); return "";
-          },
-        }), { "aria-label": "Remove " + p.name });
-        return el("li", { class: "lb-row lb-lap" }, U.laptopBox(), U.named(p.name, p.kind), el("div", { class: "st" }, U.tag(s.tag.word, s.tag.dot)), el("p", { class: "lb-sub line" }, s.line), el("div", { class: "acts" }, free, rename, remove));
+        }), { "aria-label": "Free up " + p.name, "data-k": "free-" + p.laptop }) : null;
+        // The whole row opens the laptop; its own buttons sit above that link.
+        return el("li", { class: "lb-row lb-lap" }, el("a", { class: "lb-open", href: open(p), "aria-label": "Open " + p.name, "data-k": "open-" + p.laptop }),
+          U.laptopBox(), U.named(p.name, p.kind), el("div", { class: "st" }, U.tag(s.tag.word, s.tag.dot)),
+          el("p", { class: "lb-sub line" }, s.line, s.warn ? " " : null, s.warn ? el("span", { class: "lb-amber" }, s.warn) : null),
+          el("div", { class: "ver" }, p.version ? el("p", { class: "lb-sub" }, "Agent " + p.version) : null, p.behind ? el("p", { class: "lb-amber lb-small" }, "Update available") : null),
+          el("div", { class: "acts" }, free, el("span", { class: "go", "aria-hidden": "true" }, U.icon("chev"))));
       }
       const pending = (j) => el("li", { class: "lb-row lb-lap" }, U.laptopBox(), U.named(j.name, j.kind), el("div", { class: "st" }, j.state === "refused" ? U.tag("Said no", "r", "bad") : U.tag("Joining", "a", "amber")),
-        el("p", { class: "lb-sub line" }, j.state === "refused" ? "The laptop refused to join. Run the join command again for a new code." : "Waiting for the yes on the laptop."), el("div", { class: "acts" }));
+        el("p", { class: "lb-sub line" }, j.state === "refused" ? "The laptop refused to join. Run the join command again for a new code." : "Waiting for the yes on the laptop."));
+      function updateAll(opener) {
+        const due = L.updatable(list);
+        U.confirm({
+          title: "Update " + due.length + (due.length === 1 ? " laptop?" : " laptops?"), words: L.updateAllWords(due), yes: "Update all", cls: "primary", opener,
+          run: async () => {
+            const r = await call("/care/update-all", "POST", {});
+            if (r.status !== 200) return U.why(r, "Couldn’t ask for the updates.");
+            const n = (r.body.asked || []).length;
+            Sh.toast(n ? "Asked " + n + (n === 1 ? " laptop" : " laptops") + " to update." : "No laptop could be asked. Open one to see why.", !n); run(); return "";
+          },
+        });
+      }
       function draw() {
         const add = U.link("", href("laptops") + "&add=1", "primary");
         add.append(U.icon("plus"), "Add laptop");
-        out.replaceChildren(el("div", { class: "lb-wide std" }, el("div", { class: "lb-head" }, el("h1", null, "Laptops"), el("span", { class: "lb-muted" }, list.length + " in this lab"), el("span", { class: "sp" }), add),
+        const due = newest ? L.updatable(list).length : 0;
+        const all = due ? U.btn("Update all (" + due + ")", "soft", updateAll, { "data-k": "update-all" }) : null;
+        out.replaceChildren(el("div", { class: "lb-wide std" }, el("div", { class: "lb-head" }, el("h1", null, "Laptops"), el("span", { class: "lb-muted" }, list.length + " in this lab"), el("span", { class: "sp" }), all, add),
           list.length || joining.length ? el("ul", { class: "lb-rows" }, ...list.map(row), ...joining.map(pending)) : U.empty("laptop", "No laptops yet", "Add the first one with the laptop next to you.")));
       }
       U.onReturn(run);

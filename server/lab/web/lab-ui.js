@@ -55,7 +55,8 @@
       if (!said) return close();
       go.disabled = false; msg.textContent = said; msg.className = "msg err";
     });
-    body.append(el("p", { class: "lb-muted" }, o.words), msg, el("div", { class: "lb-foot end" }, cancel, go));
+    // `words`: a sentence, or several, each a paragraph of its own.
+    body.append(...[].concat(o.words).map((w) => el("p", { class: "lb-muted" }, w)), msg, el("div", { class: "lb-foot end" }, cancel, go));
     setTimeout(() => cancel.focus(), 0);
   }, o.opener);
   // One text box and a button. o: {title, label, value, yes, opener, hint?, run(text) -> "" or words}

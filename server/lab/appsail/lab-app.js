@@ -30,6 +30,7 @@ const { makeLabLib, TABLES, LABS_TABLES } = require('./lab-lib');
 const { makeLabs } = require('./labs');
 const { makeLabsAgent, BODY_MAX } = require('./labs-agent');
 const { makeLabsStore } = require('./labs-store');
+const { makeCare } = require('./labs-care');
 const { makeCodes } = require('./labs-codes');
 const { labDomains } = require('./lab-who');
 
@@ -38,7 +39,7 @@ for (const t of Object.values(TABLES)) {
   if (!LIB_TABLES.includes(t)) LIB_TABLES.push(t);
   OPTIONAL_READS.add(t);
 }
-// The six tables of labs are not optional to read: until one is made, Production answers 503 rather than "nobody" or "free".
+// The tables of labs are not optional to read: until one is made, Production answers 503 rather than "nobody" or "free".
 for (const t of LABS_TABLES) if (!LIB_TABLES.includes(t)) LIB_TABLES.push(t);
 
 function json(res, asked, said, headers = {}) {
@@ -74,8 +75,9 @@ function makeLabApp({ storeFor, tablesFor = null, libFor: libForIn = null, auth:
 
   const labsStore = makeLabsStore({ libFor, tablesFor, clock });
   const codes = makeCodes({ env });
-  const labs = makeLabs({ auth, store: labsStore, codes, env, clock, deliver: (o) => sessions.deliver(o) });
-  const agent = makeLabsAgent({ store: labsStore, codes, env, clock });
+  const care = makeCare({ clock, ...net });
+  const labs = makeLabs({ auth, store: labsStore, care, codes, env, clock, deliver: (o) => sessions.deliver(o) });
+  const agent = makeLabsAgent({ store: labsStore, care, codes, env, clock });
 
   const greenroom = String(env.GREENROOM_ORIGIN || '').replace(/\/+$/, '');
   const toGreenroom = (res, path) => {

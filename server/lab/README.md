@@ -9,7 +9,7 @@ limits and four tables. Greenroom's app has nothing of Lab in it. Spec: `docs/sp
 |---|---|
 | `appsail/app.js`, `lab-app.js` | the server: what is mounted |
 | `appsail/lab.js`, `lab-lib.js`, `lab-rules.js`, `lab-who.js` | routes, Lab's view of the tables, what may be read, who may use Lab |
-| `appsail/labs.js`, `labs-agent.js`, `labs-store.js`, `labs-rules.js`, `labs-codes.js`, `labs-mail.js` | labs: the pages' routes, the laptops' calls, the six tables and bookings, the pure rules, join codes, emails |
+| `appsail/labs.js`, `labs-agent.js`, `labs-store.js`, `labs-rules.js`, `labs-codes.js`, `labs-mail.js`, `labs-care.js`, `labs-care-rules.js` | labs: the pages' routes, the laptops' calls, the seven tables and bookings, the pure rules, join codes, emails, requests to a laptop (LA7) |
 | `appsail/static-rules.js` | which file an address means |
 | `web/` | Lab's pages: `/` (labs, or Today), `/request/`, `/new/` (create a lab), `/admin/`, `/recordings/`, `/session/?id=`, `/deleted/`, sign-in. The labs pages are `docs/specs/lab-admin.md` LA6 over `/api/labs`; their words and sums are `web/lab-rules.js` (tested by `test/pages-rules.test.js`), the frame `frame.js`, shared parts `lab-ui.js`, `lab.css` |
 | `build.sh` | copies Greenroom's modules (whatever Lab's files require) and the shared web files into `appsail/`; the copies are not in git |
@@ -91,10 +91,11 @@ Production answers 503, for reads too (an unread table must not look like "nobod
 |---|---|
 | `LabPlace` | `place` Varchar 32, `name` Varchar 80, `owner_id` Varchar 40, `owner_email` Varchar 254, `created` bigint, `state` Varchar 12 |
 | `LabMember` | `place` Varchar 32, `email` Varchar 254, `user_id` Varchar 40, `name` Varchar 80, `role` Varchar 12, `offered` Varchar 12 (`none`, `admin`, `owner`), `laptops` Text, `until_ms` bigint, `added_by` Varchar 254, `updated` bigint |
-| `LabLaptop` | `laptop` Varchar 32, `place` Varchar 32, `name` Varchar 80, `kind` Varchar 80, `os_name` Varchar 80, `version` Varchar 40, `fingerprint` Varchar 64, `public_key` Text, `seen` bigint, `state` Varchar 12, `created` bigint |
+| `LabLaptop` | `laptop` Varchar 32, `place` Varchar 32, `name` Varchar 80, `kind` Varchar 80, `os_name` Varchar 80, `version` Varchar 40, `fingerprint` Varchar 64, `public_key` Text, `seen` bigint, `state` Varchar 12, `created` bigint, `health` Text, `health_ms` bigint |
 | `LabBooking` | `booking`, `request_id`, `place`, `laptop` Varchar 32, `email` Varchar 254, `user_id` Varchar 40, `name` Varchar 80, `starts_ms` bigint, `ends_ms` bigint, `state` Varchar 12, `about` Text, `decided_by` Varchar 254, `updated` bigint |
 | `LabHistory` | `place` Varchar 32, `at_ms` bigint, `who_email` Varchar 254, `action` Varchar 32, `about` Text |
 | `LabJoin` | `code_hash` Varchar 64, `fingerprint` Varchar 64, `public_key` Text, `name` Varchar 80, `kind` Varchar 80, `os_name` Varchar 80, `version` Varchar 40, `expires` bigint, `place` Varchar 32, `state` Varchar 12, `tries` bigint |
+| `LabCare` | `care_id` Varchar 32, `place` Varchar 32, `laptop` Varchar 32, `verb` Varchar 16, `state` Varchar 12, `by_email` Varchar 254, `asked_ms` bigint, `expires_ms` bigint, `started_ms` bigint, `done_ms` bigint, `reason` Varchar 24 |
 
 No new setting. A laptop's code is stored as an HMAC under `WORKDRIVE_TOKEN_KEY` (else `ZOHO_CLIENT_SECRET`); with neither, `join` answers
 503. Invitations and request mails go the way share mails do, and link to `LAB_ORIGIN`.
@@ -125,9 +126,16 @@ data files, 2 logs being cleaned at once.
 
 Labs, live only:
 
-8. The six tables: that the console accepts these column names, and that ZCQL answers `at_ms < n ORDER BY at_ms DESC` on `LabHistory`.
+8. The seven tables: that the console accepts these column names, and that ZCQL answers `at_ms < n ORDER BY at_ms DESC` on `LabHistory`.
 9. Bookings rest on a row being readable as soon as its insert has answered. Try two people booking one time at once on the deployed app.
 10. The agent's calls through Catalyst's gateway: `POST` with no account, the three `x-lab-*` headers arriving unchanged, and the path the app
-    sees being the one the agent signed. Security rules must let `/api/labs/agent/*` through unauthenticated.
+    sees being the one the agent signed (`did` too). Security rules must let `/api/labs/agent/*` through unauthenticated.
 11. A real agent's key and DER signature (the tests sign with Node), and that the per-address limits see the client's address.
+
+Looking after a laptop (LA7). **Make `LabCare` and the `health`, `health_ms` columns before deploying**, or Production answers 503 on the
+Laptops tab and to every `here`.
+
+12. A real agent: each of the six requests carried out and answered, on a Mac and on a PC, and `health` as that agent sends it.
+13. That AppSail can read the newest agent version from the published `lab/latest` file within 5 seconds.
+14. Two running servers: one request handed out once. The names of apps left open are held by one server only.
 

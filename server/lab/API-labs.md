@@ -18,7 +18,7 @@ Spec: `docs/specs/lab-admin.md` (LA4, LA5). All sample data is made up. Times ar
 | 403 | `owner_only` | an admin trying something only the owner may |
 | 404 | `not_found` | no such lab, request, laptop or person; or not yours to see (every admin route for a non-admin) |
 | 405 | `method` | wrong method |
-| 409 | `taken`, `name_mismatch`, `owner`, `already`, `not_admin`, `not_in_use`, `not_waiting`, `running` | see the route |
+| 409 | `taken`, `name_mismatch`, `owner`, `already`, `not_admin`, `not_in_use`, `not_waiting`, `running`, `old_agent`, `no_version`, `newest`, `care_running`, `care_waiting`, `in_use`, `session`, `started` | see the route |
 | 429 | `slow_down`, `too_many` | rate limit (60 writes a minute a person; wrong laptop codes), or too many of something |
 | 503 | `not_ready`, `unavailable` | the server's tables are not there, or it could not check the sign-in |
 
@@ -140,11 +140,64 @@ left out. 404 when the request has nothing waiting. 409 `not_waiting` when the a
 ```json
 {"laptops": [{"laptop": "1a…", "join": "7e…", "name": "Window desk", "kind": "MacBook Pro", "os": "macOS 15.2", "version": "0.1.0",
               "seen": 1798700000000, "online": true, "state": "in_use", "freeAt": 1798725600000, "created": 1798000000000,
-              "now": {"booking": "3d…", "name": "Lin", "email": "lin@example.com", "starts": 1798714800000, "ends": 1798725600000}}],
- "joining": [{"join": "8f…", "name": "Lins-ThinkPad", "kind": "ThinkPad", "os": "Windows 11", "state": "claimed", "expires": 1798700600000}]}
+              "care": true, "behind": true, "problem": "", "session": false,
+              "requests": [{"verb": "update", "state": "waiting"}],
+              "now": {"booking": "3d…", "name": "Lin", "email": "lin@example.com", "mine": false, "starts": 1798714800000, "ends": 1798725600000}}],
+ "joining": [{"join": "8f…", "name": "Lins-ThinkPad", "kind": "ThinkPad", "os": "Windows 11", "state": "claimed", "expires": 1798700600000}],
+ "newest": "0.1.1"}
 ```
 `joining`: codes typed for this lab that no laptop has been added for yet: `claimed` (waiting for the yes on the laptop) or `refused`.
-`now` is absent when nothing is booked now.
+`now` is absent when nothing is booked now; `mine`: the booking is the reader's own.
+
+- `care`: `true` the agent takes requests, `false` it is too old, `null` it has not said yet.
+- `newest`: the published agent version, `""` when it cannot be read. `behind`: this laptop's is older.
+- `problem`: the first of a permission that is off (`screen`, `camera`, `mic`, `accessibility`, `input`), `update` (the last one failed and it
+  is still behind), `disk` (under 5 GB free), `battery` (under 20%, not charging); else `""`.
+- `requests`: the ones still `waiting` or `started`.
+
+## `GET /api/labs/:place/laptops/:laptop` (admin): one laptop
+
+```json
+{"laptop": {"…": "as above, without requests"}, "newest": "0.1.1",
+ "health": {"care": 1, "permissions": {"screen": true, "camera": true}, "battery": 82, "charging": true, "disk_free": 164000000000, "session": false},
+ "healthAt": 1798700000000,
+ "next": {"name": "Lin", "email": "lin@example.com", "starts": 1798800000000, "ends": 1798810000000},
+ "requests": [{"id": "5b…", "verb": "reset", "state": "done", "by": "ada@example.com", "name": "Ada", "asked": 1798690000000,
+               "expires": 1798690600000, "started": 1798690005000, "done": 1798690020000, "reason": "", "leftOpen": ["Keynote"]}]}
+```
+`health` and `next` are `null` when there is none. `requests`: the open ones, then the last 6 finished. `leftOpen` (names of apps a reset
+did not quit) is kept in the server's memory for an hour, never stored or logged; with two servers it may be absent.
+
+## Requests to a laptop (LA7)
+
+`verb`: `update`, `restart_agent`, `restart`, `lock`, `sleep`, `reset`. `state`: `waiting`, `started`, `done`, `failed`, `dropped`,
+`cancelled`. An update waits 7 days, the others 10 minutes; a started one with no answer in 15 minutes is `failed`, `no_answer`. There are
+no timers: rows are settled when they are read.
+
+### `POST /api/labs/:place/laptops/:laptop/care` (admin)
+
+`{"verb": "lock"}` → `{"id": "5b…", "state": "waiting"}`
+
+| Status | `code` | When |
+|---:|---|---|
+| 400 | `bad_request` | not one of the six verbs |
+| 409 | `old_agent` | the agent has not said it takes requests |
+| 409 | `no_version`, `newest` | an update: the newest version cannot be read; the laptop already has it |
+| 409 | `care_running` | something has started and not finished |
+| 409 | `care_waiting` | one update may wait, and one other request |
+| 409 | `in_use` | not an update, and somebody else is booked on it now |
+| 409 | `session` | not an update, the laptop is online and says a session is running |
+| 429 | `too_many` | 20 requests for this laptop in an hour |
+
+An offline laptop is accepted: the request waits for it.
+
+### `DELETE /api/labs/:place/laptops/:laptop/care/:id` (admin): cancel
+
+→ `{"ok": true}`. 409 `started` when the laptop has it, `not_waiting` when it is over; 404 for an unknown id.
+
+### `POST /api/labs/:place/care/update-all` (admin)
+
+`{}` → `{"asked": [{"laptop": "1a…", "id": "5b…"}]}`: one update request for each laptop that is behind and can take one. 409 `no_version`.
 
 ## `POST /api/labs/:place/laptops/claim` (admin): the code on the laptop
 
@@ -219,6 +272,7 @@ Newest first, 50 a page. `next` is absent on the last page. `who` is `""` for so
 | `laptop_added`, `laptop_removed`, `laptop_left` | `laptop`, `name` |
 | `laptop_renamed` | `laptop`, `name`, `from` |
 | `laptop_freed` | `laptop`, `name`, `person` |
+| `care` (`who` asked, or cancelled) | `laptop`, `name`, `verb`, `result` (`asked`, `done`, `failed`, `dropped`, `cancelled`), `reason`? |
 | `person_added`, `person_changed`, `person_removed`, `person_left` | `person`, `name`, `role` |
 | `role_offered`, `role_accepted`, `role_refused` | `person`, `name`, `role` |
 
@@ -265,8 +319,35 @@ answers every agent request 503 `not_ready`; it never takes the host from the re
 
 ## `POST /api/labs/agent/here`
 
-`{"laptop": "1a…", "version": "0.1.0"}` → `{"state": "linked", "time": …}` or `{"state": "removed", "time": …}` (forget the lab).
-404 for an id the server does not know: change nothing.
+```json
+{"laptop": "1a…", "version": "0.1.1", "care": 1,
+ "health": {"permissions": {"screen": true, "camera": true, "mic": true, "accessibility": true, "input": true},
+            "battery": 82, "charging": true, "disk_free": 164000000000, "session": false, "update_failed": "checksum"}}
+```
+→ `{"state": "linked", "time": …}`, with `"do": {"id": "5b…", "name": "restart"}` when there is something to do, or
+`{"state": "removed", "time": …}` (forget the lab). 404 for an id the server does not know: change nothing.
+
+`care: 1` says the agent takes requests; without it none is ever handed out. Every key of `health` is optional, unknown ones are ignored
+and a value of the wrong kind is left out. `disk_free` is bytes. A PC sends only the permissions it has. `update_failed` is one of
+`download`, `checksum`, `start`, `newest`, `not_installed`, `no_helper`, `unknown`, `other`.
+
+A request is handed out once, and is `started` from then on. Nothing is handed out while `session` is true or another is started; during a
+booking only the booker's own. A removed laptop is given nothing.
+
+## `POST /api/labs/agent/did`
+
+```json
+{"laptop": "1a…", "id": "5b…", "state": "done"}
+{"laptop": "1a…", "id": "5b…", "state": "failed", "reason": "download"}
+{"laptop": "1a…", "id": "5b…", "state": "done", "left_open": ["Keynote"]}
+```
+`state`: `started`, `done`, `failed`, `busy`. → `{"state": "linked", "time": …}`, or `{"state": "removed", "time": …}`. 404 `not_found` for an
+id that is not this laptop's; 400 for a bad `id` or `state`.
+
+- A finished request does not change, so a repeat does nothing. One exception: an answer that arrives after `no_answer` counts.
+- `busy` (a session is running): an update goes back to `waiting` and **the same `id` is handed out again**, so the agent must not remember
+  it as carried out. Anything else is `dropped`, `busy`.
+- `left_open`: after a reset only, at most 5 names of 60 characters.
 
 ## `POST /api/labs/agent/leave`
 

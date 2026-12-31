@@ -21,6 +21,13 @@ async function world({ env = ENV, missing = [], ordered = true } = {}) {
   const clock = { now: T0 };
   const mails = [];
   const servers = [];
+  // The published newest version, as the server reads it. '' : it cannot be read. Nothing here reaches the network.
+  const published = { version: '0.1.0', reads: 0 };
+  const publicFetch = async (url) => {
+    published.reads++;
+    if (!published.version || !String(url).endsWith('/lab/latest')) throw new Error('no network in tests');
+    return { ok: true, text: async () => published.version + '\n' };
+  };
   // One more server over the same tables. `skew`: how far its clock is off.
   async function server({ skew = 0 } = {}) {
     const tables = makeTables({ zcql: fake.zcql, ds: fake.ds, warn: () => {} });
@@ -30,7 +37,7 @@ async function world({ env = ENV, missing = [], ordered = true } = {}) {
       return PEOPLE[who] ? { user_id: PEOPLE[who], email_id: emailOf(who), first_name: who[0].toUpperCase() + who.slice(1) } : null;
     };
     const auth = makeAuth({ lookup });
-    const made = makeLabApp({ storeFor: () => store, tablesFor: ordered ? () => tables : null, auth, env, clock: () => clock.now + skew });
+    const made = makeLabApp({ storeFor: () => store, tablesFor: ordered ? () => tables : null, auth, env, clock: () => clock.now + skew, fetch: publicFetch });
     made.modules.sessions.deliver = async ({ to, content }) => { mails.push({ to, ...content }); return mails.down ? { mail: 'failed' } : { mail: 'sent' }; };
     const s = http.createServer(made.handler);
     await new Promise((r) => s.listen(0, '127.0.0.1', r));
@@ -47,7 +54,7 @@ async function world({ env = ENV, missing = [], ordered = true } = {}) {
     return { call, send, made, base };
   }
   const first = await server();
-  const w = { fake, clock, mails, server, ...first };
+  const w = { fake, clock, mails, published, server, ...first };
   w.data = (t) => fake.data[t] || [];
   w.tick = (ms = 61000) => { clock.now += ms; };
   w.close = async () => { for (const s of servers) { s.closeAllConnections(); await new Promise((r) => s.close(r)); } };

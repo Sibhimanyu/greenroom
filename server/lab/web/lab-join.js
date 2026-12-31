@@ -7,6 +7,14 @@
   const COMMANDS = [["Mac", ["curl -fsSL " + BASE + "install.sh | sudo sh", "sudo grlab join"]], ["Windows", ["irm " + BASE + "install.ps1 | iex", "grlab join"]]];
   const EVERY = 3000;
 
+  const command = (os, text, what) => el("div", { class: "lb-cmd" }, el("code", null, text), U.copy(text, os + what));
+  // Only the install command: for a laptop that is already in a lab and has an old agent. `os`: what the laptop says it runs.
+  function install(os) {
+    const wanted = /^windows/i.test(os || "") ? ["Windows"] : /^mac/i.test(os || "") ? ["Mac"] : ["Mac", "Windows"];
+    return COMMANDS.filter(([name]) => wanted.includes(name)).map(([name, list]) => el("div", { class: "lb-os" },
+      el("h3", null, name === "Mac" ? "Mac, in Terminal" : "Windows, in PowerShell as administrator"), command(name, list[0], " install command")));
+  }
+
   function create(o) {
     const node = el("div", { class: "lb-join" });
     let timer = 0, alive = true, turn = 0;   // turn: a newer wait, or Start again, ends the older one
@@ -16,7 +24,7 @@
 
     function form(said) {
       const cmds = COMMANDS.map(([os, list]) => el("div", { class: "lb-os" }, el("h3", null, os),
-        ...list.map((text, i) => el("div", { class: "lb-cmd" }, el("code", null, text), U.copy(text, os + (i ? " join command" : " install command"))))));
+        ...list.map((text, i) => command(os, text, i ? " join command" : " install command"))));
       const boxes = el("div", { class: "boxes", role: "group", "aria-label": "Six digit code" });
       const inputs = [0, 1, 2, 3, 4, 5].map((i) => el("input", { type: "text", inputmode: "numeric", pattern: "[0-9]*", autocomplete: i ? "off" : "one-time-code", "aria-label": "Digit " + (i + 1) + " of 6" }));
       boxes.append(...inputs);
@@ -102,5 +110,5 @@
     form();
     return { node, stop };
   }
-  window.LabJoin = { create };
+  window.LabJoin = { create, install };
 })();

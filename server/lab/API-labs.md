@@ -13,7 +13,7 @@ Spec: `docs/specs/lab-admin.md` (LA4, LA5). All sample data is made up. Times ar
 |---|---|---|
 | 400 | `bad_request` | something in the body or address is not right (`error` says what) |
 | 401 | `signed_out` | not signed in |
-| 403 | `labs_domain` | the account's email is not of the company's domain |
+| 403 | `labs_domain` | the account's email is not of the company's domain. Also `domains: ["example.com"]`, the allowed ones (`[]` when none is set). `/api/lab/` answers the same |
 | 403 | `forbidden` | a write without `x-greenroom: 1` |
 | 403 | `owner_only` | an admin trying something only the owner may |
 | 404 | `not_found` | no such lab, request, laptop or person; or not yours to see (every admin route for a non-admin) |
@@ -198,6 +198,7 @@ Newest first, 50 a page. `next` is absent on the last page. `who` is `""` for so
 | `lab_renamed` | `lab`, `from` |
 | `asked`, `booked`, `cancelled` | `request`, `laptops` (names) |
 | `approved`, `declined` | `request`, `laptops`, `person`, `name` |
+| `laptop_claimed` (an admin typed its code) | `name` |
 | `laptop_added`, `laptop_removed`, `laptop_left` | `laptop`, `name` |
 | `laptop_renamed` | `laptop`, `name`, `from` |
 | `laptop_freed` | `laptop`, `name`, `person` |

@@ -58,6 +58,17 @@ checks with the stored key, except in step 1, where the key in the body must ver
 The server's address is a build constant with a placeholder until it exists (`https://greenroom-lab.invalid`): `join` then says "Labs are not available yet" and nothing is sent. A hidden `--server` works in debug builds only.
 Nothing here lets the server control a laptop: the agent sends these five requests and takes no commands from the answers. Direct pairing (CR10) is unchanged. No emails, window titles, Wi-Fi names or network addresses are sent.
 
+## Decided while building the server (`server/lab/API-labs.md` has the shapes)
+- LA3: "lowest `updated` wins" alone lets two servers both keep a time (the later write can carry the earlier stamp). So a row stays only when no other
+  overlapping held row can be seen; when the only others are later ones, it waits 400 ms for them to step back.
+- Booking at once is all or nothing. Approving is per laptop, all its days or none; what is not held, or not chosen, stays waiting.
+- Somebody with no end date and only some laptops keeps that list when approved for another: adding it would give it for ever.
+- A person added as admin is a host at once, with the offer waiting. The lab's row says who the owner is, so handing over is one write.
+- Removing a person, or narrowing their laptops or end date, cancels their bookings that no longer fit.
+- History also has `laptop_claimed` (the admin's part of a join).
+- `GET .../laptops` also lists codes typed and not yet answered (`joining`), so the page can tell added, refused and ran out apart.
+- A booking finished 14 days ago is marked `ended` and leaves the calendar.
+
 ## LA6. Pages
 As drawn: the lab and its laptops, ask, waiting, other account; create a lab (small link) in three steps; Admin with Requests, Calendar, Laptops, People, History. Today shows my bookings and recordings. Lab's tokens and
 shared components, the house menus and dialogs; works at phone width, by keyboard and with a screen reader. No dead controls: buttons that belong to step 3 (Start session, Record) are left out, not greyed.

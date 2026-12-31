@@ -90,11 +90,14 @@ Drawings: `.context/lab-admin-look/s11*.html` and `png/11*.png`. It replaces the
 - Everything else on the page comes from `view` and `file` as they are. What a recording does not have is not shown: no empty row, no dead tab.
 - Only what is really known is said. Without an upload percentage the "Still uploading" page says "Still uploading", with no number.
 
-## LW9. Tasks in recordings of real people (approved 2026-12-31)
-Drawings: `.context/lab-tasks-look/png/`. This brings tasks back that R16 in `lab.md` removed, in a new form.
-- One toolbar button, Tasks, beside Record: an ordered list (add, rename, reorder, remove). One list for every laptop; it stays for the next tester. With no tasks nothing else changes.
-- While recording: a strip outside the tester's picture with the current task, its time, Start task / Next task / End task, a quiet End task beside Next task (time between tasks is allowed),
-  and Undo for a few seconds. Command Return is the main button. Several laptops recording: each has its own strip and its own times, in its own window.
-- Stop ends the running task. Pause freezes its time. A rename also renames it in the take being recorded, never in earlier takes. Removing a task asks first only when the take being recorded has a time for it.
-- A task keeps the number it had in the list when it began, so skipped tasks do not change the others' numbers (`n` in the file, optional).
-- The tester never sees the tasks. Their words are never logged outside the recording's own files.
+## LW9. Sections in recordings of real people (owner, 2026-12-31; replaces the task list approved earlier that day)
+Nothing is prepared and nothing is switched on: a host adds a section while recording, and names it for the task. Who never adds one sees one quiet button and no more.
+- **No list anywhere before a recording**: not in the Lab app, not on the web's start page. No Start task, Next task or End task, no order, no template for the next tester.
+- **Add section** is there only while a laptop records. One press begins a section at that moment and opens its name for typing; the time is the press, not when the name is finished. Return or clicking away keeps the name, an empty one is "Section 1", "Section 2".
+- A section runs until the next one begins or the recording stops. What comes before the first belongs to none. There is no button to end one.
+- The current section's name and time show beside the button, outside the tester's picture. A press on the name renames it. Its menu lists this recording's sections: rename, or remove (asks first; the time then belongs to the section before it, or to none).
+- Pause freezes the time. A new recording begins with no sections.
+- Several laptops: each recording has its own sections. When more than one records, the button adds to the one being looked at, and its menu has "Add to all recordings".
+- Host and Operator add and change them; a Moderator sees them. The tester never does. Names are never logged outside the recording's own files.
+- **Stored as before** (LW8 "Tasks": `name`, `n`, `from`, `to`), so uploads, the server and older recordings keep working; `n` is the section's number. On screen the word is "Section": the Mac player and the web page say "Sections" for the row.
+- Shortcut: ⌘↩ adds a section.

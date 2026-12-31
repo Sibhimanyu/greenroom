@@ -24,7 +24,7 @@ One main window (the **Machines** grid and the **Sessions** tab, a switcher in t
 
 **Main toolbar:** Machines / Sessions, search, **Record all** (while a recording runs: the clock, **Pause** and **Stop** instead), **+ Add machine**.
 
-**Machine window toolbar:** **View / Control** in the middle; then Talk, Listen, Draw, Pointer, Calibrate gaze, Record (Stop while recording), **Tasks** (lab-web.md LW9); then Send keys (only in control), Apps, Volume, Brightness, Power; then Full screen and Inspector.
+**Machine window toolbar:** **View / Control** in the middle; then Talk, Listen, Draw, Pointer, Calibrate gaze, Record (Stop while recording), **Add section** while recording (lab-web.md LW9); then Send keys (only in control), Apps, Volume, Brightness, Power; then Full screen and Inspector.
 
 **Full screen** works while only viewing too. The bar at the top edge has Pointer, Draw, Talk and Listen, and Take control, or in control End control. While viewing, holding Space talks and M listens, as in the machine window; in control the keyboard is the tester's, so only the bar's buttons do (right ⌥ stays off). **Draw in control** (the toolbar, the bar or ⇧⌘D) keeps the session and pauses what is sent: the mouse draws, the keys stay on your Mac, Esc ends the drawing and the picture says "Drawing · control paused". While a talk runs and the bar is away, the "Talking to …" pill shows at the top. Taking or ending control stays in full screen.
 
@@ -84,7 +84,7 @@ Tags work while a take runs and you are not typing.
 | ⌘R | Record all machines |
 | ⌘P | Pause or resume |
 | ⌘. | Stop |
-| ⌘↩ | Start the task, or go to the next one |
+| ⌘↩ | Add a section to the recording |
 | 1 2 3 4 | Tag this moment: Confused, Bug, Quote, Delight |
 | 0 | Mark a moment with no tag |
 

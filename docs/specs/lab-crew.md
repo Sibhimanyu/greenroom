@@ -96,7 +96,7 @@ The screens 9 to 9k and 10 to 10d are approved. Sessions started from the web re
 - **CR37. Gaps found while building the pages (2026-12-31).** Server and page, contract in `server/lab/API-live.md`: the snapshot's `laptops[]` gets `key` (the laptop's public key, SPKI DER base64) so the
   page checks the laptop's signed answer; crew entries get `starter: true`, who cannot be changed or removed; `/record` takes `camera: false`, and the signed order then carries `"camera": false`; changing
   or removing a crew member moves the email from the address to the body. The laptop's half of the connection is `Lab/Agent/PROTOCOL-live.md`.
-- **CR38.** Still to approve: starting and ending tasks during a web session (each tester their own times, as LW9). What the tester sees is settled in CR35.
+- **CR38.** Sections in a web session: LW9 in `lab-web.md`. The server's log keeps them (who, which laptop and take, the server's time, the name), and they go into the recording's package when it is finished. The start page asks for no tasks.
 
 ## Order
 1. Lab's web app, sign-in, upload and recordings (built, on Development).

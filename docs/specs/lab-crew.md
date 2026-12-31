@@ -49,7 +49,7 @@ Plan. Agreed with the owner 2026-12-31 unless marked (proposed). Not built. Foll
 - **CR17.** Every chat message and note carries laptop, tester, recording and time.
 
 ## Settled after the first drawings (approved 2026-12-31)
-- **CR21.** One request may name several laptops; an admin may approve some of them. One session may hold several laptops: crew, chat, website and tasks are shared; tester, recording, control,
+- **CR21.** One request may name several laptops; an admin may approve some of them. One session may hold several laptops: crew, chat and website are shared; tester, recording, sections, control,
   talk and Next tester are per laptop. "Record both" starts them together. You hear only the laptop you have open; the others show when their tester talks.
 - **CR22.** Adding someone by email gives access at once and emails them; they can leave. Becoming an admin, or the owner, must be accepted.
 - **CR23.** A host with no end date books free time straight from the calendar, with no approval. Everyone else asks.

@@ -1,0 +1,218 @@
+/* /rooms/control/: the panels. A head with the name and, on a laptop, the X at the top right; the foot stays; the list between
+   them scrolls. */
+.card { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; border-radius: 26px; background: var(--sand); }
+.sheet { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+.ptop, .pfoot { flex: none; }
+.pbody { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; container-type: inline-size; display: flex; flex-direction: column; gap: 8px; }
+.pbody > * { flex: none; }
+.phead { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; padding: 12px 12px 8px 20px; }
+.phead h2 { min-width: 0; font-size: 21px; line-height: 1.15; letter-spacing: -.03em; }
+.x { display: grid; place-items: center; flex: none; width: 44px; height: 44px; border-radius: 50%; color: var(--soft); }
+.x:hover { background: var(--card); }
+.x .ic { width: 20px; height: 20px; }
+.pbody { padding: 4px 12px 12px; }
+
+.pill, .text { min-height: 44px; font-weight: 600; white-space: nowrap; }
+.pbody .pill { padding: 0 20px; background: var(--card); }
+.pbody .pill.primary, .pbody .pill.deep { background: var(--on); color: #fff; }
+.pbody .pill.danger { background: var(--red); color: #fff; }
+.pbody .wide { width: 100%; }
+.text { padding: 0 10px; border-radius: 99px; color: var(--soft); }
+.acts { display: flex; flex-wrap: wrap; gap: 8px; }
+.said { padding: 6px; font-size: 18px; font-weight: 580; line-height: 1.3; letter-spacing: -.02em; }
+.pbody > .faint { padding: 0 6px; }
+.sub { padding: 6px 6px 0; color: var(--faint); font-size: 14px; font-weight: 600; letter-spacing: -.01em; }
+
+/* ---------- the layouts as the Mac's cards: a drawing from tiles, the name, a tick on the chosen one */
+.layouts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.pbody .layout, .layout { position: relative; display: flex; flex-direction: column; align-items: stretch; justify-content: flex-start; gap: 6px; min-width: 0; min-height: 44px; padding: 5px 5px 7px; border: 2px solid transparent; border-radius: 16px; background: var(--card); font-size: 12.5px; font-weight: 600; line-height: 1.25; text-align: center; overflow-wrap: anywhere; }
+.layout .name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.layout .drawing, .now .drawing { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; border-radius: 9px; }
+.layout[aria-pressed="true"] { border-color: var(--green); background: var(--sage); opacity: 1; }
+.tick { position: absolute; top: 1px; right: 1px; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--on); color: #fff; font-size: 12px; font-style: normal; }
+.layout:disabled:not([aria-pressed="true"]) { opacity: .5; }
+.layout.busy:disabled { opacity: 1; }
+
+/* ---------- Displays: one card a screen */
+.disp { display: flex; flex-direction: column; gap: 8px; padding: 14px; border-radius: 20px; background: var(--card); }
+.disp h3 { font-size: 16px; font-weight: 620; line-height: 1.3; }
+.disp.fresh { background: #F7E7CB; color: #0E2417; }
+.now { display: grid; grid-template-columns: minmax(0, 44%) minmax(0, 1fr); gap: 12px; align-items: center; }
+.fresh .now { display: none; }
+.says { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; min-width: 0; overflow-wrap: anywhere; }
+.says b { font-weight: 620; line-height: 1.25; }
+.says .faint { font-size: 13px; line-height: 1.3; }
+.pbody .disp .pill.change { margin-top: 3px; min-height: 44px; background: var(--sand); }
+.disp .layout { background: var(--sand); }
+.disp.fresh .layout { background: #fff; color: #0E2417; }
+.disp .layout[aria-pressed="true"] { background: var(--sage); }
+.disp h4 { margin: 0; padding: 2px 2px 0; }
+
+/* ---------- switches and the devices */
+.rows { display: grid; gap: 6px; }
+.row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 52px; padding: 0 16px; border-radius: 18px; background: var(--card); font-weight: 560; text-align: left; }
+.row > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.row:disabled { opacity: .45; }
+.row.busy:disabled { opacity: 1; }
+.row.act { justify-content: center; }
+.row.bad { color: var(--redtext); }
+.row.part { min-height: 44px; margin-left: 20px; width: calc(100% - 20px); font-weight: 500; }
+.sw { position: relative; flex: none; width: 46px; height: 28px; border-radius: 99px; background: #BFC6BC; }
+.sw::after { content: ""; position: absolute; left: 3px; top: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff; transition: transform .15s ease; }
+[aria-checked="true"] .sw { background: var(--on); }
+[aria-checked="true"] .sw::after { transform: translateX(18px); }
+.pick > span { flex: none; }
+.pick em { flex: 1; min-width: 0; color: var(--faint); font-style: normal; font-weight: 500; text-align: right; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.pick em b { font-weight: inherit; }
+.pick[aria-expanded="true"] { margin-bottom: -4px; }
+.choices { display: grid; gap: 4px; padding-left: 20px; }
+.choices .row { min-height: 44px; font-weight: 500; }
+.choices .row.chosen { background: var(--sage); opacity: 1; font-weight: 620; }
+.choices .row.chosen::after { content: "\2713"; margin-left: auto; }
+
+/* ---------- which reactions show: round buttons, a filled ring and a tick for on */
+.which { display: grid; gap: 10px; padding: 8px 0 4px; }
+.dots { display: flex; flex-wrap: wrap; gap: 10px; padding: 2px 4px; }
+.dot-emoji { position: relative; flex: none; width: 48px; height: 48px; border: 3px solid transparent; border-radius: 50%; background: var(--card); font-size: 22px; line-height: 1; }
+.dot-emoji[aria-pressed="true"] { border-color: var(--on); background: var(--sage); }
+.dot-emoji:disabled { opacity: .45; }
+.dot-emoji .tick { position: absolute; right: -5px; bottom: -4px; display: grid; place-items: center; width: 19px; height: 19px; border-radius: 50%; background: var(--on); color: #fff; font-size: 12px; font-style: normal; }
+.dot-emoji em { position: absolute; right: -6px; top: -5px; min-width: 20px; padding: 0 5px; border-radius: 99px; background: var(--sand); color: var(--faint); font-size: 12px; font-style: normal; font-weight: 600; line-height: 20px; }
+.dot-emoji.add { border-color: var(--sand); color: var(--faint); font-weight: 500; }
+.dots.grid { gap: 6px; }
+.dots.grid .dot-emoji { width: 44px; height: 44px; }
+
+/* ---------- Questions */
+.q { display: flex; align-items: center; gap: 16px; padding: 16px 16px 16px 22px; border-radius: 22px; background: var(--card); }
+.q .words { flex: 1; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; }
+.q .words p { font-size: 18px; font-weight: 540; line-height: 1.3; }
+.q .faint { font-size: 14px; }
+.q .acts { flex: none; flex-wrap: nowrap; }
+.pbody .q .acts .pill { background: var(--sand); }
+.pbody .q .acts .pill.deep { background: var(--on); color: #fff; }
+.q.onair { background: var(--on); color: #fff; }
+.q.onair .faint { color: #CFE0D2; }
+.pbody .q.onair .acts .pill { background: #fff; color: #0E2417; }
+@container (max-width: 500px) {
+  .q { flex-direction: column; align-items: stretch; gap: 10px; padding: 14px 16px; }
+  .q .words p { font-size: 16px; }
+  .q .acts { gap: 4px; margin: 0 -4px -4px; }
+  .q .acts { flex-wrap: wrap; }
+  .q .acts button { flex: 1 1 auto; min-width: 0; padding: 0 6px; font-size: 14px; }
+  .pbody .q .acts .pill { padding: 0 6px; }
+}
+
+/* ---------- Chat: Everyone, each private conversation, and the menu of everybody here */
+.chips { position: relative; display: flex; flex: none; gap: 8px; overflow-x: auto; padding: 2px 12px 10px; scrollbar-width: none; }
+.chip { position: static; display: flex; align-items: center; gap: 8px; flex: none; max-width: 220px; min-height: 44px; padding: 0 16px; border-radius: 99px; background: var(--card); font-weight: 600; white-space: nowrap; overflow: hidden; }
+.chip > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.chip[aria-pressed="true"] { background: var(--on); color: #fff; }
+.chip em { min-width: 22px; padding: 0 6px; border-radius: 99px; background: #EBC183; color: #0E2417; font-size: 13px; font-style: normal; line-height: 22px; }
+.add { display: flex; align-items: center; justify-content: center; gap: 8px; flex: none; min-width: 44px; height: 44px; padding: 0 12px; border-radius: 99px; background: var(--card); font-weight: 600; white-space: nowrap; }
+.add i { font-size: 22px; font-style: normal; font-weight: 600; line-height: 1; }
+.chatlines { display: flex; flex-direction: column; gap: 8px; }
+.line { align-self: flex-start; width: fit-content; max-width: 85%; padding: 10px 16px; border-radius: 20px; background: var(--card); }
+.line { min-width: 0; }
+.line .faint { font-size: 13px; }
+.line .who { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+/* On a laptop the panels' heads and feet are tight, so what they hold has the room. */
+.wide .phead { min-height: 44px; padding: 4px 6px 2px 18px; }
+.wide .phead h2 { font-size: 18px; }
+.wide .phead .faint { margin-left: auto; font-size: 13px; }
+.wide .chips { padding: 0 12px 6px; }
+.wide .chatlines { gap: 5px; }
+.wide .line { padding: 5px 14px 6px; border-radius: 16px; }
+.wide .say { padding: 4px 10px 8px; }
+.wide .say input { min-height: 44px; }
+.pbody:focus-visible { outline-offset: -3px; }
+/* "Add a question" (control-ask.js): the writing box, and who asked it once the box has the keyboard or words. */
+.askbox { display: flex; flex-direction: column; gap: 6px; padding: 8px 14px 12px; }
+.control #app .askbox .noterow.say { padding: 0; }
+.askbox .askname { display: none; box-sizing: border-box; width: 100%; min-width: 0; min-height: 44px; padding: 0 18px; border: 1.5px solid transparent; border-radius: 99px; background: var(--card); color: inherit; font: inherit; font-size: 16px; unicode-bidi: plaintext; }
+.askbox .askname:focus { outline: none; border-color: var(--green); }
+.askbox:focus-within .askname, .askbox.has .askname { display: block; }
+.askfail { padding: 0 6px; color: var(--redtext); font-weight: 600; font-size: 14px; }
+.askleft { padding: 0 6px; font-size: 13px; text-align: right; }
+.askleft:empty { display: none; }
+.tip { position: fixed; z-index: 70; max-width: min(360px, calc(100vw - 16px)); padding: 7px 12px; border-radius: 12px; background: #0E2417; color: #fff; font-size: 13px; font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; pointer-events: none; box-shadow: 0 8px 24px rgba(0, 30, 12, .25); }
+.line.mine { align-self: flex-end; background: var(--sage); }
+/* Pictures and videos (chat-media.js). */
+.line .shot { display: block; min-height: 0; padding: 0; border: 0; border-radius: 14px; overflow: hidden; background: none; }
+.line .shot img, .line video { display: block; max-width: 100%; max-height: 240px; border-radius: 14px; }
+.line .save { display: inline-flex; align-items: center; min-height: 44px; color: var(--green); font-weight: 600; }
+.compose { display: flex; flex-direction: column; }
+.compose .clip { background: var(--card); }
+.chosen { display: flex; align-items: center; gap: 8px; padding: 6px 12px 0; overflow-x: auto; }
+.chosen .pick { position: relative; flex: none; }
+.chosen .pick img, .chosen .pick video { display: block; width: 72px; height: 72px; object-fit: cover; border-radius: 12px; }
+.chosen .pick .x { position: absolute; top: 0; right: 0; width: 28px; height: 28px; min-height: 28px; padding: 0; border: 0; border-radius: 99px; background: #0E2417; color: #fff; font-size: 18px; line-height: 28px; }
+.chosen .pill { flex: none; min-height: 44px; margin-left: auto; padding: 0 20px; border: 0; border-radius: 99px; background: var(--on); color: #fff; font-weight: 600; }
+.dialog.viewer { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; }
+.dialog.viewer img { max-width: 92vw; max-height: 80vh; border-radius: 16px; }
+.say { display: flex; align-items: center; gap: 10px; padding: 8px 12px 12px; }
+.noterow input { flex: 1; min-width: 0; width: 100%; min-height: 52px; padding: 0 22px; border: 2px solid transparent; border-radius: 99px; background: var(--card); font-size: 16px; }
+.noterow input:focus { border-color: var(--green); outline: none; }
+.say input:disabled { opacity: .55; }
+.say.secret .ic { color: #B9770E; }
+.say.secret input { border-color: #B9770E; }
+
+/* ---------- People, Feedback */
+.person { display: flex; align-items: center; gap: 6px 12px; flex-wrap: wrap; min-height: 52px; padding: 4px 16px; border-radius: 18px; background: var(--card); font-weight: 560; }
+.person b { flex: 0 1 auto; min-width: 0; }
+.person .who { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 2px 12px; overflow-wrap: anywhere; }
+.person b { font-weight: inherit; }
+.person .marks { display: inline-flex; align-items: center; gap: 6px; }
+.person .hand { padding: 0 8px; border-radius: 99px; background: #EBC183; color: #0E2417; font-size: 13px; font-weight: 650; line-height: 22px; white-space: nowrap; }
+.person .reaction { font-size: 22px; line-height: 1; }
+.person .faint { flex: 1 0 auto; font-weight: 500; text-align: right; }
+.person.acting { padding-right: 6px; }
+.person.acting .who { display: grid; min-width: 96px; }   /* narrower, the presses go under the name */
+.person.acting .faint { text-align: left; font-size: 14px; }
+.person .acts { flex: none; max-width: 100%; justify-content: flex-end; gap: 0; }
+.person .text { color: var(--redtext); }
+.person .text[data-key^="lowerHand"], .person .text[data-key^="lowerHand"] ~ .text[data-key^="message"], .person .text[data-key^="lowerHand"] ~ .text[data-key^="media:"], .person .text:first-child:not([data-key^="removePerson"]):not([data-key="stopSecondCamera"]), .person .text[data-key^="media:"] ~ .text:not([data-key^="removePerson"]):not([data-key="stopSecondCamera"]) { color: var(--green); }
+.box { display: grid; gap: 8px; padding: 14px 16px; border-radius: 18px; background: var(--card); }
+.box .faint { font-size: 14px; }
+.box.note { gap: 2px; margin: 0; color: var(--ink); font-weight: 560; }
+.box.note .faint { font-weight: 500; }
+.box.note .acts { gap: 0; margin: 0 -10px -8px; }
+.pbody .box .acts .pill { flex: 1 1 auto; padding: 0 14px; background: var(--sand); }
+.pbody .box .acts .pill.primary { background: var(--on); color: #fff; }
+.pbody .box .acts .pill.danger { background: var(--red); color: #fff; }
+.pbody .box.knock { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-height: 64px; padding: 10px 10px 10px 16px; background: #EBC183; color: #0E2417; }
+.box.knock > p { flex: 1 1 140px; min-width: 0; }
+.box.knock > p.faint { order: 2; flex-basis: 100%; }
+.box.knock .acts { order: 3; margin-left: auto; }
+.pbody .box.knock .faint { color: #4A3D22; }
+.pbody .box.knock .acts .pill { background: #fff; color: #0E2417; }
+.pbody .box.knock .acts .pill.primary { background: #00401C; color: #fff; }
+.box .noterow input { background: var(--sand); }
+.box .acts .primary, .box .acts .quiet { min-height: 44px; padding: 0 18px; border-radius: 99px; font-weight: 600; background: var(--sand); }
+.box .acts .primary { background: var(--on); color: #fff; }
+
+/* What people wrote, and their names, run the way their own script runs (Arabic from the right). */
+.line p, .q .words p, .q .words .faint, .box.note p, .noterow input { unicode-bidi: plaintext; }
+.person b, .box b { unicode-bidi: isolate; }
+
+/* ---------- a phone: the one panel runs from side to side, down to the dock */
+@media (max-width: 700px), (max-height: 500px) {
+  .panels > .card { flex: 1; margin: 0 -12px; border-radius: 26px 26px 0 0; }
+  .phead { padding: 14px 20px 8px; }
+  .pbody { padding: 6px 14px 14px; }
+  .chips { padding-inline: 14px; }
+  .say { padding-bottom: 10px; }
+}
+@media (max-width: 370px) and (orientation: portrait) {
+  .dock .tab { font-size: 11px; }
+  .phead { padding-top: 8px; padding-bottom: 4px; }
+}
+@media (max-height: 500px) {
+  .card { border-radius: 22px; }
+  .panels > .card { margin: 0; border-radius: 22px 22px 0 0; }
+  .phead { min-height: 0; padding: 8px 18px 2px; }
+  .phead h2 { font-size: 18px; }
+  .pbody { padding: 6px 12px 12px; }
+  .say { padding: 4px 10px 8px; }
+  .noterow input { min-height: 46px; }
+  .chips { padding: 2px 12px 4px; }
+}

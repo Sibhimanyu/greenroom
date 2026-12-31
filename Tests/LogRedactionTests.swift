@@ -70,6 +70,8 @@ final class LogRedactionTests: XCTestCase {
     func testPathsLoseTheUserAndTheSessionFolder() {
         XCTAssertEqual(r(t + "Recording saved: /Users/sibhi-zstch1643/Documents/Greenroom/Green - 2026-11-29 21-09/2026-11-29 21-09-16.mp4 (1 clip marked)"),
                        t + "Recording saved: /Users/[user]/Documents/Greenroom/[session folder]/2026-11-29 21-09-16.mp4 (1 clip marked)")
+        XCTAssertEqual(r("Saved /Users/sam/Documents/Greenroom Rooms/Physics - 2026-11-29 09-00/take.mp4"),
+                       "Saved /Users/[user]/Documents/Greenroom Rooms/[session folder]/take.mp4")
         XCTAssertEqual(r("Moved to Trash: Physics - 2026-11-29 09-00/take.mp4"), "Moved to Trash: [session folder]/take.mp4")
     }
 

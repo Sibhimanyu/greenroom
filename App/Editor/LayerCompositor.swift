@@ -26,15 +26,17 @@ final class LayerRecipe: @unchecked Sendable {
     let infos: [EditComposition.SegmentInfo]
     /// The editor's effects after the geometry: the picture and the composition time in, a picture out.
     let post: (@Sendable (CIImage, Double) -> CIImage)?
+    /// Each joined clip's own chat and reactions (the take's own are the composer's).
+    let overlays: FinishedVideo.EditOverlays?
     let renderer: StageRenderer
     let renderLock = NSLock()
     /// Frames rendered, for the tool's report (counts a frame once).
     private(set) var rebuilt = 0
 
     init(map: LayerTimeMap, geometry: EditComposition.Geometry, infos: [EditComposition.SegmentInfo],
-         post: (@Sendable (CIImage, Double) -> CIImage)?) {
+         post: (@Sendable (CIImage, Double) -> CIImage)?, overlays: FinishedVideo.EditOverlays? = nil) {
         self.map = map; self.geometry = geometry
-        self.infos = infos; self.post = post
+        self.infos = infos; self.post = post; self.overlays = overlays
         self.renderer = StageRenderer(canvas: geometry.canvas)
     }
 
@@ -46,7 +48,7 @@ final class LayerInstruction: NSObject, AVVideoCompositionInstructionProtocol {
     enum Kind {
         /// A joined clip of the picture track.
         case clip(track: CMPersistentTrackID, segment: Int)
-        /// R64.3: the take composed with the program's own drawing from screen, Camera 1 and Camera 2 (`TakeComposer`).
+        /// R64.3: the take composed with the program's own drawing from the take's layers (`TakeComposer`).
         case program(ids: TakeTrackIDs, composer: TakeFrameDrawing)
     }
 
@@ -54,17 +56,20 @@ final class LayerInstruction: NSObject, AVVideoCompositionInstructionProtocol {
     let kind: Kind
     let recipe: LayerRecipe
     let enablePostProcessing = false
-    let containsTweening = false
+    /// Cut to the tracks it reads: its picture still changes with time (boxes, names, cards) while its sources hold still.
+    let containsTweening: Bool
     let passthroughTrackID = kCMPersistentTrackID_Invalid
     let requiredSourceTrackIDs: [NSValue]?
 
-    init(timeRange: CMTimeRange, kind: Kind, recipe: LayerRecipe) {
+    /// `tracks`: the take's tracks this stretch reads; nil: all the drawer ever reads.
+    init(timeRange: CMTimeRange, kind: Kind, recipe: LayerRecipe, tracks: [CMPersistentTrackID]? = nil) {
+        self.containsTweening = tracks != nil
         self.timeRange = timeRange; self.kind = kind; self.recipe = recipe
         switch kind {
         case .clip(let track, _):
             requiredSourceTrackIDs = [NSNumber(value: track)]
-        case .program(let ids, _):
-            requiredSourceTrackIDs = ids.all.map { NSNumber(value: $0) }
+        case .program(let ids, let composer):
+            requiredSourceTrackIDs = (tracks ?? composer.requiredTracks(ids)).map { NSNumber(value: $0) }
         }
         super.init()
     }
@@ -112,10 +117,38 @@ enum LayerAlphaSplit {
         return alpha
     }
 
+    /// A buffer from a pool kept per size and format: a save makes two of these per camera per frame, and an
+    /// IOSurface allocation each time was a measurable part of a frame (scripts/bench-export.sh).
     private static func make(_ w: Int, _ h: Int, _ format: OSType) -> CVPixelBuffer? {
-        var b: CVPixelBuffer?
-        CVPixelBufferCreate(nil, w, h, format, [kCVPixelBufferIOSurfacePropertiesKey: [:] as CFDictionary] as CFDictionary, &b)
-        return b
+        LayerBufferPools.shared.buffer(w, h, format)
+    }
+}
+
+/// Reusable pixel buffers, one pool per (width, height, format). A buffer goes back to its pool when nothing holds it any more.
+final class LayerBufferPools: @unchecked Sendable {
+    static let shared = LayerBufferPools()
+    private struct Key: Hashable { let w: Int, h: Int, format: OSType }
+    private let lock = NSLock()
+    private var pools: [Key: CVPixelBufferPool] = [:]
+
+    func buffer(_ w: Int, _ h: Int, _ format: OSType) -> CVPixelBuffer? {
+        let key = Key(w: w, h: h, format: format)
+        lock.lock()
+        var pool = pools[key]
+        if pool == nil {
+            var made: CVPixelBufferPool?
+            CVPixelBufferPoolCreate(nil, [kCVPixelBufferPoolMinimumBufferCountKey: 4] as CFDictionary, [
+                kCVPixelBufferWidthKey: w, kCVPixelBufferHeightKey: h, kCVPixelBufferPixelFormatTypeKey: format,
+                kCVPixelBufferIOSurfacePropertiesKey: [:] as CFDictionary,
+            ] as CFDictionary, &made)
+            pool = made
+            if let made { pools[key] = made }
+        }
+        lock.unlock()
+        guard let pool else { return nil }
+        var out: CVPixelBuffer?
+        CVPixelBufferPoolCreatePixelBuffer(nil, pool, &out)
+        return out
     }
 }
 
@@ -123,6 +156,8 @@ enum LayerAlphaSplit {
 
 final class LayerVideoCompositor: NSObject, AVVideoCompositing {
     private let queue = DispatchQueue(label: "greenroom.editor.layers.compositor", qos: .userInitiated)
+    private let renderQueue = DispatchQueue(label: "greenroom.editor.layers.render", qos: .userInitiated, attributes: .concurrent)
+    private static let sRGB = CGColorSpace(name: CGColorSpace.sRGB)!
 
     var sourcePixelBufferAttributes: [String: Any]? {
         [kCVPixelBufferPixelFormatTypeKey as String: [kCVPixelFormatType_32BGRA]]
@@ -148,14 +183,20 @@ final class LayerVideoCompositor: NSObject, AVVideoCompositing {
             case .clip(let track, let segment):
                 picture = Self.clip(request, recipe: recipe, track: track, segment: segment)
             case .program(let ids, let composer):
-                picture = Self.program(request, recipe: recipe, ids: ids, composer: composer)
+                picture = ExportProbe.time("graph (draw, no render)") { Self.program(request, recipe: recipe, ids: ids, composer: composer) }
             }
             let size = recipe.geometry.renderSize
             let finished = recipe.post?(picture, t) ?? picture
-            recipe.renderer.context.render(finished, to: output, bounds: CGRect(origin: .zero, size: size),
-                                           colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!)
             recipe.renderLock.unlock()
-            request.finish(withComposedVideoFrame: output)
+            // The picture is only a description until it is rendered; the render needs none of the drawer's state, so it runs
+            // off this queue (a CIContext is safe to use from several threads) while the next frame's picture is being drawn.
+            self.renderQueue.async {
+                ExportProbe.time("render (CIContext)") {
+                    recipe.renderer.context.render(finished, to: output, bounds: CGRect(origin: .zero, size: size),
+                                                   colorSpace: Self.sRGB)
+                }
+                request.finish(withComposedVideoFrame: output)
+            }
         }
     }
 
@@ -190,7 +231,9 @@ final class LayerVideoCompositor: NSObject, AVVideoCompositing {
         let f = EditSequence.fit(source: source, canvas: geometry.canvas)
         let bottom = geometry.canvas.height - f.ty - source.height * f.scale
         let cropBottom = geometry.canvas.height - geometry.cropOrigin.y - geometry.renderSize.height
-        return CIImage(cvPixelBuffer: frame)
+        var own = CIImage(cvPixelBuffer: frame)
+        if let overlays = recipe.overlays { own = overlays.draw(over: own, segment: segment, at: request.compositionTime.seconds) }
+        return own
             .transformed(by: CGAffineTransform(scaleX: f.scale, y: f.scale))
             .transformed(by: CGAffineTransform(translationX: f.tx - geometry.cropOrigin.x, y: bottom - cropBottom))
             .composited(over: black)

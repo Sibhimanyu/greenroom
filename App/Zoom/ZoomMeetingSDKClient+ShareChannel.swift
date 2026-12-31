@@ -38,7 +38,7 @@ extension ZoomMeetingSDKClient {
 
     /// Start the share channel with `source` (the share plate). Refusals call `onRefused` on the main actor;
     /// nothing is left running when they do. Safe to call while already running (it does nothing).
-    func startShareChannel(source: StageFrameSource, onRefused: @escaping (String) -> Void) {
+    func startShareChannel(source: StageFrameSource, withSound: Bool = true, onRefused: @escaping (String) -> Void) {
         guard !shareChannelActive else { return }
         func refuse(_ key: String, _ detail: String, stopZoom: Bool = false) {
             ZoomShareSender.log("refused (\(key)): \(detail)")
@@ -88,9 +88,9 @@ extension ZoomMeetingSDKClient {
         }
         // The share's sound goes with it (meeting-audio R11.3). If Zoom will not take a share with an audio
         // source, the share is asked for again without one: silent, but there.
-        shareAudio.arm()
-        var set = helper.setExternalShareSource(shareSender, shareAudioSource: shareAudio)
-        if set != ZoomSDKError_Success {
+        if withSound { shareAudio.arm() }
+        var set = helper.setExternalShareSource(shareSender, shareAudioSource: withSound ? shareAudio : nil)
+        if withSound, set != ZoomSDKError_Success {
             ZoomShareSender.log("Shared sound: setExternalShareSource with sound returned \(Self.errorName(set)) (\(set.rawValue)); trying the share without sound.")
             set = helper.setExternalShareSource(shareSender, shareAudioSource: nil)
         }

@@ -24,18 +24,26 @@ enum FinishedVideoRules {
     }
 
     /// `range` is in take seconds (nil: the whole take).
-    static func plan(timeline: ProgramLayoutTimeline?, edits: TimelineEdits, range: ClosedRange<Double>?) -> Plan {
-        overlaysShow(timeline: timeline, edits: edits, range: range) ? .drawOverlays : .asRecorded
+    static func plan(timeline: ProgramLayoutTimeline?, edits: TimelineEdits, range: ClosedRange<Double>?,
+                     floats: RoomFloats = RoomFloats()) -> Plan {
+        overlaysShow(timeline: timeline, edits: edits, range: range, floats: floats) ? .drawOverlays : .asRecorded
     }
 
     /// True when the timeline asks for an overlay at some moment of `range`. A take with its overlays burned in (no timeline, or
     /// a timeline that says so) never does. Content can only APPEAR at an entry (a message shown, a reaction, a style change) and
     /// slides in over `OverlayRules.rowSlide`, so the moments to look at are the start of the range and a beat after each entry
     /// inside it (the end of the range at the latest).
-    static func overlaysShow(timeline: ProgramLayoutTimeline?, edits: TimelineEdits, range: ClosedRange<Double>?) -> Bool {
+    static func overlaysShow(timeline: ProgramLayoutTimeline?, edits: TimelineEdits, range: ClosedRange<Double>?,
+                             floats: RoomFloats = RoomFloats()) -> Bool {
+        // A room\u{2019}s rising reactions: any that is up somewhere in the stretch.
+        let rising = floats.risen.contains { one in
+            range.map { one.t < $0.upperBound && one.t + RoomFloatRules.life > $0.lowerBound } ?? true
+        }
+        if rising, timeline?.overlaysBurnedIn == false { return true }
         guard let timeline, !timeline.overlaysBurnedIn,
-              timeline.entries.contains(where: { $0.chatShown != nil || $0.reaction != nil }) else { return false }
-        func shows(at t: Double) -> Bool { OverlayPlaybackRules.frame(at: t, timeline: timeline, edits: edits) != nil }
+              timeline.entries.contains(where: { $0.chatShown != nil || $0.reaction != nil || $0.layout?.settings.chatPanel == true }) else { return false }
+        // A message from before the take has a time before 0 (R133); the video has no such moment.
+        func shows(at t: Double) -> Bool { OverlayPlaybackRules.frame(at: max(0, t), timeline: timeline, edits: edits) != nil }
         let beat = OverlayRules.rowSlide
         guard let range else { return timeline.entries.contains { shows(at: $0.t + beat) } }
         if shows(at: range.lowerBound) { return true }

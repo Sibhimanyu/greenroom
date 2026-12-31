@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="light">
+<meta name="theme-color" content="#ffffff">
+<title>Join the room - Greenroom</title>
+<link rel="icon" href="/favicon.svg?v=2" type="image/svg+xml">
+<link rel="stylesheet" href="/shared/menu.css">
+<link rel="stylesheet" href="/room/room.css">
+<link rel="stylesheet" href="/shared/composer.css">
+</head>
+<body>
+<header class="top" id="top"><img src="/logo.svg" alt="Greenroom" width="120" height="29"></header>
+
+<main id="gate">
+  <div class="words">
+    <h1 id="title" tabindex="-1">Join the room</h1>
+    <p id="status" role="status">Looking for the room…</p>
+    <div id="dots" class="dots" aria-hidden="true" hidden><i></i><i></i><i></i></div>
+    <form id="join" hidden>
+      <label for="name">Your name</label>
+      <input id="name" autocomplete="name" maxlength="40" required enterkeyhint="go">
+      <p id="mayRecord" class="mayRecord" hidden>The host may record this room.</p>
+      <button type="submit" id="go" class="primary">Join</button>
+    </form>
+    <p id="keepsBefore" class="keepsBefore" hidden>This room keeps the last 5 minutes, so what you say or show may be saved.</p>
+    <div class="acts">
+      <button type="button" id="again" class="primary" hidden>Join again</button>
+      <button type="button" id="now" class="primary" hidden>Try now</button>
+      <a id="open" class="button primary" rel="noreferrer" hidden>Open the call</a>
+      <button type="button" id="cancel" hidden>Stop waiting</button>
+      <button type="button" id="camAlso" hidden>Open the camera page instead</button>
+    </div>
+    <div class="toggles" id="toggles" hidden>
+      <button type="button" id="preMic" class="toggle" aria-pressed="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/><path class="off" d="M4 4l16 16"/></svg>
+        <span>Microphone</span></button>
+      <button type="button" id="preCam" class="toggle" aria-pressed="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="12" height="12" rx="3"/><path d="M15 10.5l6-3.5v10l-6-3.5"/><path class="off" d="M4 4l16 16"/></svg>
+        <span>Camera</span></button>
+    </div>
+  </div>
+  <div class="ready" id="ready" hidden>
+    <div class="self">
+      <video id="mirror" autoplay muted playsinline aria-label="Your camera" hidden></video>
+      <img src="/join/img/p2.webp" alt="" id="photo">
+      <p id="selfSays" class="chip">Starting your camera…</p>
+    </div>
+    <div class="meter" id="meter" role="meter" aria-label="Microphone level" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" hidden><i id="level"></i></div>
+    <div class="picks">
+      <div id="camPick" hidden><span id="camsName">Camera</span><button type="button" id="cams" class="pick" aria-haspopup="listbox" aria-labelledby="camsName cams"></button></div>
+      <div id="micPick" hidden><span id="micsName">Microphone</span><button type="button" id="mics" class="pick" aria-haspopup="listbox" aria-labelledby="micsName mics"></button></div>
+    </div>
+    <div id="trouble" class="trouble" role="alert" hidden>
+      <p id="camTrouble" hidden></p>
+      <p id="micTrouble" hidden></p>
+      <button type="button" id="retry">Try again</button>
+    </div>
+    <p id="phoneNote" class="note" hidden>Phones join muted, so they don’t echo next to another device.</p>
+  </div>
+  <img src="/home/img/talk.webp" alt="" id="place" hidden>
+</main>
+
+<section id="room" hidden aria-labelledby="roomTitle">
+  <h1 id="roomTitle" class="sr" tabindex="-1">The room</h1>
+  <div class="chips">
+    <p id="recording" class="rec" role="status" hidden>Recording</p>
+    <p id="keeps" class="keeps" role="status" hidden>This room keeps the last 5 minutes, so what you say or show may be saved.</p>
+    <p id="sharing" class="sharing" role="status" hidden>Waiting for the host to show your screen.</p>
+  </div>
+  <p id="roomTrouble" class="roomTrouble" role="alert" hidden></p>
+  <div id="ask-card" class="askCard" role="alertdialog" aria-labelledby="askWords" hidden>
+    <p id="askWords"></p>
+    <button type="button" id="askYes" class="primary">Unmute</button>
+    <button type="button" id="askNo">Not now</button>
+  </div>
+  <div class="floor">
+    <div class="stage">
+      <video id="picture" autoplay playsinline aria-label="The room"></video>
+      <video id="me" autoplay muted playsinline aria-label="Your camera" hidden></video>
+      <button type="button" id="meOff" hidden>Turn the camera on</button>
+      <p id="banner" class="banner" role="status" hidden></p>
+      <button type="button" id="sound" class="sound" hidden>Tap to hear the room</button>
+    </div>
+    <aside id="panel" hidden aria-labelledby="panelTitle">
+      <div class="panelHead">
+        <h2 id="panelTitle" tabindex="-1">Chat</h2>
+        <button type="button" id="close" class="icon" aria-label="Close">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
+      </div>
+      <div id="chatPane">
+        <ul id="chat" aria-live="polite" aria-label="Messages"></ul>
+        <p id="chatEmpty">Nothing has been written yet.</p>
+        <div id="replying" hidden>
+          <span id="replyingTo"></span>
+          <button type="button" id="noReply" class="icon" aria-label="Stop replying">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+          </button>
+        </div>
+        <div class="notsent"><p id="sayTrouble" role="alert" hidden></p>
+        <button type="button" id="sayAgain" hidden>Try again</button></div>
+        <button type="button" id="newer" class="grc-new" hidden>New messages</button>
+        <div id="who" hidden>
+          <button type="button" id="to" class="pick" value="" aria-haspopup="listbox" aria-describedby="readers">To everyone</button>
+          <span id="readers">Everyone in the room will read this.</span>
+        </div>
+        <ul id="tray" aria-label="To be sent" hidden></ul>
+        <form id="say">
+          <button type="button" id="attach" class="icon" aria-label="Send a picture or video" title="Send a picture or video" hidden>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11.5l-7.8 7.8a5 5 0 0 1-7-7l8.2-8.3a3.3 3.3 0 0 1 4.7 4.7l-8.2 8.2a1.7 1.7 0 0 1-2.4-2.4l7.5-7.5"/></svg>
+          </button>
+          <input type="file" id="pick" accept="image/jpeg,image/png,image/gif,image/webp,image/heic,image/heif,video/mp4,video/quicktime,video/webm" multiple hidden tabindex="-1">
+          <textarea id="line" rows="1" aria-label="Message everyone" placeholder="Message everyone" maxlength="500" autocomplete="off"></textarea>
+          <button type="submit" id="sendLine" aria-label="Send">Send</button>
+        </form>
+      </div>
+      <iframe id="ask" title="Questions" hidden></iframe>
+    </aside>
+  </div>
+  <div id="foot" hidden>
+    <button type="button" id="peek" hidden><b id="peekWho"></b><span id="peekWhat"></span></button>
+  </div>
+  <div class="bar" role="group" aria-label="Your controls">
+    <button type="button" id="mic" title="Mute" class="ctl" aria-pressed="false">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/><path class="off" d="M4 4l16 16"/></svg>
+      <span>Mic</span></button>
+    <button type="button" id="cam" title="Turn camera off" class="ctl" aria-pressed="false">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="12" height="12" rx="3"/><path d="M15 10.5l6-3.5v10l-6-3.5"/><path class="off" d="M4 4l16 16"/></svg>
+      <span>Camera</span></button>
+    <button type="button" id="flip" title="Turn camera round" aria-label="Turn camera round" class="ctl" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9a8 8 0 0 1 14-3l2 2.5M20 4v4.5h-4.5M20 15a8 8 0 0 1-14 3l-2-2.5M4 20v-4.5h4.5"/></svg>
+      <span>Turn</span></button>
+    <button type="button" id="share" title="Share your screen" class="ctl" aria-pressed="false" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="13" rx="3"/><path d="M12 15V9m-3 3l3-3 3 3"/></svg>
+      <span>Share</span></button>
+    <button type="button" id="chatButton" title="Chat" class="ctl" aria-expanded="false" aria-controls="panel">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H10l-5 4v-4a2 2 0 0 1-1-2z"/></svg>
+      <span>Chat</span><b id="unread" hidden></b></button>
+    <button type="button" id="askButton" title="Ask a question" class="ctl" aria-expanded="false" aria-controls="panel" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.6 2.2c-.8.4-1.1.9-1.1 1.8M12 17v.01"/></svg>
+      <span>Ask a question</span></button>
+    <button type="button" id="leave" title="Leave" class="ctl leave">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4M10 8l-4 4 4 4M6 12h9"/></svg>
+      <span>Leave</span></button>
+  </div>
+  <p class="hint" id="hint">Sitting near the host? Use headphones, or stay muted.</p>
+</section>
+
+<div id="viewer" role="dialog" aria-modal="true" aria-label="Picture" hidden>
+  <img id="viewed" alt="">
+  <button type="button" id="unview" class="icon" aria-label="Close">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+  </button>
+</div>
+
+<noscript><p class="noscript">Greenroom needs JavaScript on this page.</p></noscript>
+<script src="/room/rules.js"></script>
+<script src="/room/files-rules.js"></script>
+<script src="/room/files-wire.js"></script>
+<script src="/shared/video-place.js"></script>
+<script src="/shared/menu.js"></script>
+<script src="/shared/composer.js"></script>
+<script src="/room/files.js"></script>
+<script src="/room/media.js"></script>
+<script src="/room/flow.js"></script>
+<script src="/room/desk.js"></script>
+<script src="/room/link.js"></script>
+<script src="/room/gate.js"></script>
+<script src="/room/preview.js"></script>
+<script src="/room/chat.js"></script>
+<script src="/room/panel.js"></script>
+<script src="/room/phone.js"></script>
+<script src="/room/room.js"></script>
+</body>
+</html>

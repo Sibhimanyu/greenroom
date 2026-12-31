@@ -33,8 +33,8 @@ struct HandsUpPanel: View {
                 header("Raised hands (\(content.hands.count))")
                 if content.hands.isEmpty {
                     VStack(spacing: 6) {
-                        Image(systemName: "hand.raised").font(.system(size: 22)).foregroundStyle(MeetingTheme.secondaryText)
-                        Text("No hands up").font(.system(size: 13)).foregroundStyle(MeetingTheme.secondaryText)
+                        Image(systemName: "hand.raised").panelFont(22).foregroundStyle(MeetingTheme.secondaryText)
+                        Text("No hands up").panelFont(13).foregroundStyle(MeetingTheme.secondaryText)
                     }
                     .frame(maxWidth: .infinity).padding(.vertical, 28)
                 } else {
@@ -47,15 +47,16 @@ struct HandsUpPanel: View {
         }
         .background(MeetingTheme.window)
         .environment(\.colorScheme, .dark)
+        .panelTextSize(.handsUp)
     }
 
     private func header(_ title: String, trailing: (String, () -> Void)? = nil) -> some View {
         HStack {
-            Text(title).font(.system(size: 12, weight: .semibold)).foregroundStyle(MeetingTheme.secondaryText)
+            Text(title).panelFont(12, weight: .semibold).foregroundStyle(MeetingTheme.secondaryText)
             Spacer()
             if let trailing {
                 Button(trailing.0, action: trailing.1)
-                    .buttonStyle(.plain).font(.system(size: 12)).foregroundStyle(.white)
+                    .buttonStyle(.plain).panelFont(12).foregroundStyle(.white)
             }
         }
         .padding(.horizontal, 16).padding(.top, 10).padding(.bottom, 4)
@@ -69,12 +70,12 @@ struct HandsUpPanel: View {
     private func handRow(_ position: Int, _ hand: HandRow) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 10) {
-                Text("\(position)").font(.system(size: 12, weight: .semibold).monospacedDigit())
-                    .foregroundStyle(MeetingTheme.hand).frame(width: 16)
+                Text("\(position)").panelFont(12, weight: .semibold).monospacedDigit()
+                    .foregroundStyle(MeetingTheme.hand).panelFrame(width: 16)
                 Avatar(name: hand.name)
-                Text(hand.name).font(.system(size: 13)).lineLimit(1)
+                Text(hand.name).panelFont(13).lineLimit(1)
                 Spacer(minLength: 4)
-                (Text("up ") + Text(hand.raisedAt, style: .timer)).font(.system(size: 11).monospacedDigit())
+                (Text("up ") + Text(hand.raisedAt, style: .timer)).panelFont(11).monospacedDigit()
                     .foregroundStyle(MeetingTheme.secondaryText).fixedSize()
             }
             HStack(spacing: 8) {
@@ -93,9 +94,9 @@ struct HandsUpPanel: View {
 
     private func pill(_ title: String, fill: Color, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Text(title).font(.system(size: 12, weight: .medium)).foregroundStyle(.white)
+            Text(title).panelFont(12, weight: .medium).foregroundStyle(.white)
                 .lineLimit(1).fixedSize()
-                .padding(.horizontal, 10).frame(height: 24)
+                .padding(.horizontal, 10).panelFrame(height: 24)
                 .background(fill, in: RoundedRectangle(cornerRadius: MeetingTheme.controlRadius))
         }.buttonStyle(.plain).fixedSize()
     }

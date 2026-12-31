@@ -45,7 +45,6 @@ final class SettingsFixtureTests: XCTestCase {
         XCTAssertEqual(SavedSettings.startingShot.load(from: d), .everyone)
         XCTAssertEqual(SavedSettings.recordingCameraShape.load(from: d), .circle)
         XCTAssertEqual(SavedSettings.shareDelivery.load(from: d), .inMyVideo)
-        XCTAssertEqual(SavedSettings.youtubeChannel.load(from: d), YouTubeChannel(name: "Maths", avatarURL: "https://example.com/a.png"))
         XCTAssertEqual(SavedSettings.shotDesigns.load(from: d).first?.id, "custom-a")
         XCTAssertEqual(SavedSettings.meetingViewsEnabled.load(from: d), false)
         XCTAssertEqual(SavedSettings.youtubeMadeForKids.load(from: d), false)

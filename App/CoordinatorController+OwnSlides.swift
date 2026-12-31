@@ -23,7 +23,12 @@ extension CoordinatorController {
         }
     }
 
-    func pickOwnSlide(_ id: String) { OwnSlides.shared.pick(id); applyOwnSlide() }
+    /// A presenter card (`presenter`, `presenter2` ...) puts that presenter on air first (the hot switch, stage-webrtc S28), then the
+    /// presenter's screen is the source; a slide card puts the slide on air.
+    func pickOwnSlide(_ id: String) {
+        if let slot = HotSwitchRules.slot(role: id) { PresenterRTC.shared.putOnAir(slot) }
+        OwnSlides.shared.pick(id); applyOwnSlide()
+    }
     func removeOwnSlide(_ id: String) { OwnSlides.shared.remove(id); applyOwnSlide() }
 
     /// The presenter's screen was chosen as the source: the own slide comes off air.

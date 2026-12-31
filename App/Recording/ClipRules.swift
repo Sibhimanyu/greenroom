@@ -15,6 +15,8 @@ enum ClipOutcome: Equatable {
     case marked(String)
     /// Not recording: the rolling buffer was written out and trimmed to a finished clip.
     case cutFromBuffer(String)
+    /// Greenroom Rooms: the last minutes, saved as a recording of its own. The real length.
+    case keptLast(seconds: Int)
     /// The buffer could not be trimmed, so all of it was kept under its own name.
     case keptWholeBuffer(minutes: Int)
     /// Not recording and the clip buffer is not running.
@@ -29,7 +31,7 @@ enum ClipOutcome: Equatable {
     /// True when a clip now exists (or is marked).
     var succeeded: Bool {
         switch self {
-        case .marked, .cutFromBuffer, .keptWholeBuffer: return true
+        case .marked, .cutFromBuffer, .keptWholeBuffer, .keptLast: return true
         case .bufferOff, .noSession, .notReady, .failed: return false
         }
     }
@@ -39,6 +41,8 @@ enum ClipRules {
 
     /// The lengths a clip can be asked for, in minutes. The shortcuts and the buttons offer these and nothing else.
     static let lengths = [1, 2, 5]
+    /// Greenroom Rooms: every whole minute up to what is kept, so no number key between is dead. The one list for a room.
+    static let roomLengths = [1, 2, 3, 4, 5]
     static func isAllowed(minutes: Int) -> Bool { lengths.contains(minutes) }
 
     static let title = "Clip"
@@ -58,6 +62,7 @@ enum ClipRules {
 
     static let noSessionReason = "No session running. Start the session first."
     static let bufferOffReason = "The clip buffer isn\u{2019}t running. Start recording to clip."
+    static let roomOffReason = "Turn on \u{201C}Keep the last 5 minutes\u{201D} in Room settings, or start recording."
     static let notReadyReason = "The recording hasn\u{2019}t written a picture yet. Try again in a moment."
 
     /// A clip works while recording (it marks the master) or while the rolling buffer is armed (it cuts from the buffer).
@@ -74,6 +79,8 @@ enum ClipRules {
     static func sentence(_ outcome: ClipOutcome) -> String {
         switch outcome {
         case .marked(let label): return "Clipped the last \(label). It\u{2019}s in Recordings after the session."
+        case .keptLast(let seconds):
+            return "Saved the last \(seconds == 60 ? "minute" : seconds % 60 == 0 ? "\(seconds / 60) minutes" : "\(seconds) seconds")."
         case .cutFromBuffer(let label): return "Clipped the last \(label). It\u{2019}s saved with this session."
         case .keptWholeBuffer(let minutes): return "Clipped the whole buffer. It couldn\u{2019}t be trimmed to \(minutes) min, so all of it was kept."
         case .bufferOff: return bufferOffReason

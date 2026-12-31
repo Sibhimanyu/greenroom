@@ -2,7 +2,7 @@
 //  ZoomScopes.swift
 //  Greenroom
 //
-//  The one list of Server-to-Server scopes Greenroom needs. Settings → Zoom
+//  The one list of Server-to-Server scopes Greenroom needs. Settings → Connections → Zoom
 //  shows the names, onboarding's "Check Zoom setup" checks each against the
 //  token's granted scopes, and the edit errors name the one that is missing.
 //

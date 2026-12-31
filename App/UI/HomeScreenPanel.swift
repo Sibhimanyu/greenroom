@@ -52,8 +52,8 @@ struct HomeScreenPanel: View {
                 coordinator.requestShapeApply(rebuild: true)
             },
             setFollows: { coordinator.shareTarget.followsSlideShow = $0 },
-            delivery: coordinator.shareDelivery, showsDeliveryRow: ShareDeliveryRules.showsRow(coordinator.shareDeliveryState),
-            setDelivery: { coordinator.shareDelivery = $0 })
+            delivery: coordinator.shareDeliveryInUse, showsDeliveryRow: ShareDeliveryRules.showsRow(coordinator.shareDeliveryState),
+            setDelivery: { coordinator.chooseShareDelivery($0) })
     }
 
     private func pickWindow(_ row: SharePopoutWindow) {

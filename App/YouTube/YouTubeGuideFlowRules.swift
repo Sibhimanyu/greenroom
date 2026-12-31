@@ -4,13 +4,21 @@
 //
 //  The setup guide's YouTube step as a guided step (owner, 2026-11-26), in
 //  the Zoom step's language: two cards, one open at a time. "Your YouTube
-//  account" (the same choice as Settings, then Sign in, or your own app's
-//  fields) and "After each recording" (Ask / Upload automatically / Do
+//  account" (the account's YouTube connection, as in Settings, and your own
+//  Google app's fields) and "After each recording" (Ask / Upload automatically / Do
 //  nothing, with the Made for Kids answer when Upload automatically needs
 //  it). This file decides each card's state and header label, which card is
 //  open, each mode's one line, and where a deep link lands. Pure: Foundation only.
 //
 import Foundation
+
+/// Where a deep link opens the setup guide's YouTube step.
+enum YouTubeGuideSpot: String, Equatable, Hashable {
+    /// The step's top (its own open card).
+    case step
+    /// The account card, at the own-app part (Client ID, Secret, Google Cloud steps).
+    case ownApp
+}
 
 /// The step's cards, in order.
 enum YouTubeGuideCard: Int, CaseIterable, Equatable, Hashable {
@@ -53,10 +61,10 @@ struct YouTubeGuideFlow: Equatable {
 }
 
 enum YouTubeGuideFlowRules {
-    static func flow(account: YouTubeAccountChoice, mode: YouTubeUploadMode, madeForKids: Bool?) -> YouTubeGuideFlow {
+    static func flow(account: YouTubeServerRules.Page, mode: YouTubeUploadMode, madeForKids: Bool?) -> YouTubeGuideFlow {
         let accountState: YouTubeGuideCardState
         if account.readyToUpload { accountState = .done }
-        else if account.waiting || account.setupTone == .problem || (account.buttons.contains(.signOut) && !account.signedInHere) {
+        else if account.connecting || account.tone == .problem || !account.rows.isEmpty {
             accountState = .inProgress
         } else { accountState = .notStarted }
 
@@ -69,7 +77,7 @@ enum YouTubeGuideFlowRules {
         else { open = nil }
 
         return YouTubeGuideFlow(account: accountState, afterRecording: after, open: open,
-                                accountLabel: account.account,
+                                accountLabel: account.status,
                                 afterLabel: needsAnswer ? "Needs the Made for Kids answer" : mode.label,
                                 showsMadeForKids: mode == .automatic, showsCertify: mode == .automatic)
     }

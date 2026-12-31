@@ -612,3 +612,162 @@ Differences from the design:
 - `scripts/render/editor-p1.sh` and `editor-layers.sh` did not compile before P6 (they miss files the lanes and layers need
   since P4 and P5); they were left as they were.
 
+
+## P7: a save runs on while you do something else
+
+Owner report: a 46 minute Stage take (screen, two cameras, Follow person) took tens of minutes to save and held the owner in
+the editor the whole time (Back did nothing). Pure decisions: `App/Editor/EditorSaveRules.swift`, `StayAwakeRules`
+(`Tests/EditorSaveRulesTests.swift`).
+
+- R91 Done: Leaving the editor is never blocked by a save. Back, the Edit/Watch switch and every other road out work; the
+  save keeps running and keeps its edits (they are in its recipe, and the take's edit file is written when it begins and when
+  the video closes). When the take being saved is the one open, Back closes it without the "unsaved edits" question.
+  Only a second save is refused, with "A save is already running."
+- R92 Done: When a save ends it closes the open video only if that is still the take it saved. If another video was opened
+  meanwhile it is left alone and a toast says "Saved <take>". With nothing open, the saved card is set and shows the next
+  time the editor page is up.
+- R93 Done: While a save runs and the editor is not showing that take, its progress and Cancel are in Activity (toolbar button
+  "Exporting 37%" and the menu bar, background-jobs J6). Opened in the editor again, the take shows its own progress as before.
+  (Was a small card at the window's bottom right; removed 2026-12-22, it covered the page.)
+- R94 Done: A running save holds the Mac awake (idle system and display sleep), reason "Greenroom is saving an edit",
+  released on success, failure and cancel (`EditorViewModel.isExporting` drives it).
+- R95 Done: Quitting while a save runs asks "A save is still running. Quit and stop it?" (Quit and Stop / Keep Saving); a
+  system logout or restart does not ask. Quit and Stop cancels the save and removes its half-made folder.
+- R96 Done: A save that ends while the owner is elsewhere (another page, or Greenroom behind another app) posts a macOS
+  banner "Saved <take>" (or "Could not save <take>" with the reason), through `Notifier.post` (asks for permission the way
+  the rest of the app does). A failure also sets the editor's error message.
+
+Not checked in the running app: all of the above (build and unit tests only).
+
+## P8. Versions instead of edited sessions (R137 to R150)
+
+Owner: for a smooth over-the-cloud experience an edit is stored as versions with a history, not as a new session; Watch shows
+the latest version; saving is instant and a video file is made only to export. This prepares sharing a session folder through
+Zoho WorkDrive (synced file by file, edited from more than one Mac). Pure parts: `App/Recording/TakeVersionRules.swift`; disk:
+`TakeVersionStore.swift`; drawing a version: `App/Editor/VersionRender.swift`; screens: `App/Editor/VersionViews.swift`;
+tests: `Tests/TakeVersionRulesTests.swift`.
+
+- R137 A version is a frozen copy of the take's edit document (`TakeEditDocument`: trim, cuts, splits, speed, crop, joins, text and
+  arrows, music, effects, voice mix, the arrangement with its timed edits, the Timeline removals). It lives in
+  `<take>.versions/`, one file per version, written once and never changed: `<id>.version.json` with `format`, `id`,
+  `created`, `author` (the Mac user's full name), `parent` (the version it was made from), `summary` (length after the edits,
+  counts) and `edit`. `<id>` is `20261218T101500Z-a1b2c3d4` (creation time and eight random hex characters), so two Macs
+  saving at once never write the same file. Names use only [0-9TZ-a-f.-_] and never depend on case.
+- R138 Version numbers (Version 1, 2, 3) are display only: the position by creation time, deleted versions counted so a number
+  never moves. There is NO index file. The list is always built by reading the folder, so there is nothing shared to conflict.
+- R139 A name and note are `<id>.meta.json` (small, replaced whole, the newest `updated` wins when copies exist). Delete writes
+  `<id>.deleted` (a tombstone); nothing is unlinked. Undo removes the tombstone. A version deleted more than 30 days ago goes to
+  the Mac's Trash (never unlinked), when the take is next opened. The recording and its layers are never deleted by any of it.
+- R140 Save (toolbar, ⌘S, and the Save choices in the leave dialogs) keeps the working draft as the next version: instant,
+  nothing is rendered, the toast says "Saved as Version 3". The working draft stays `<take>.edit.json` (autosave, atomic as
+  before). "Unsaved changes" means the draft differs from the latest version (with no version yet: any edit). Saving again with
+  nothing new says "Nothing new to save."
+- R141 Watch plays the latest saved version by default, composed live from the layers and the edit (the export's own
+  composition and drawing, `VersionRender.playerItem`), not the unsaved draft. A take with no versions plays as before.
+  A version that arrives from another Mac becomes "Latest" while Watch is open. A version that cannot be drawn falls back to
+  the plain recording.
+- R142 Watch has a version picker above the timeline: "Version 3 · Latest" with the list (number, name, date) and
+  "Original recording". "Export Video…" sits beside it for the shown version.
+- R143 The editor toolbar has "Versions" (history sheet) and "Export…". The history lists newest first: number, name, a
+  "Latest" mark, date, author, length and counts, the note, and Watch, Restore as Draft and More (Rename…, Delete…).
+  Restore as Draft makes the version the working draft and reopens the take on it; with unsaved changes it asks first ("Replace
+  your unsaved changes?"). Delete asks ("Delete Version 3?"); the only version may be deleted (Watch then plays the original).
+  "Recently deleted" lists tombstoned versions with Undo Delete.
+- R144 Reading is tolerant. A damaged, cut-short or newer-format file is listed as "This version can't be opened" and never stops
+  the others; unknown fields are ignored. A copy made by a sync tool ("x (1).json", "x 2.json", "conflicted copy") is read as
+  the version it holds and ignored when that version is already there. `format` is 1; a newer file is skipped, and a future
+  format 2 reader upgrades by reading format 1 as it is.
+- R145 A video file is made only by Export: the Save panel (starting in Documents/Greenroom/Exports, a file name of letters,
+  digits, dot, dash), format and size as before, in the background with Activity, the notification and the keep-awake of R91
+  to R96 (those now say "Exporting", "Exported"). The editor exports the working draft; Watch exports the shown version
+  (`VersionRender.recipe`, the same recipe the editor builds). No session folder is made, no `editedFrom` link is written.
+- R146 Files are written through `NSFileCoordinator`, atomically (temp file in the same folder, renamed), and `VersionList`
+  presents the session folder (`NSFilePresenter`) so the history and "Latest" refresh when files arrive, and when the app comes
+  to the front.
+- R147 Paths in a version: a joined take or music file inside the session folder, or in a sibling folder, is stored relative to
+  the session folder (`relativePath`, at most one `..`), with the absolute path kept as the fallback; both are read, the
+  relative one first when the file exists. Files elsewhere stay absolute (reported below).
+- R148 Old "– Edited" sessions stay as they are: normal sessions, shown after their source (R88). New saves never make one.
+  `EditOrigin` still opens an old saved video on its original.
+- R149 Everything the old render applied is in the document (checked against `currentRecipe`): trim, cuts, speed, crop, joins,
+  text/arrow/blur marks, background music, effects (clicks, keys, auto-zoom), the voice mix, the arrangement and its timed edits
+  (Follow person is stored as camera edits), the Timeline removals. Not in it, and so not in a version: the export format and
+  size (chosen at Export), the "Edit from layers" switch (a version always draws from the layers when the take has them).
+- R150 Not checked in the running app: all of the above (build and unit tests only).
+
+## Preview matches export
+
+The export is right; the editor follows it. From the 2026-12-22 audit.
+
+- PV1 Blur, text and arrows are drawn and placed through the same auto zoom as the export. `ZoomWindow`
+  (`App/Editor/ZoomRules.swift`) is the one function for the zoom window, used by `EffectsRenderer` and the viewer; the
+  overlay takes its keyframes from the effects the player's picture was built with. Placing, dragging and resizing during
+  a zoom store the position on the un-zoomed picture. A blur on a layer and the camera boxes are zoomed by the export too,
+  so `ViewerSpace` includes the zoom. Cropping never shows the zoom, so the crop box is unchanged.
+- PV2 Music position, length, loops and fades in the editor are in final time, after cuts and speed (`MusicPlacement`,
+  `App/Editor/MusicRules.swift`): the preview player, the Music lane, its trim handles and "Starts in the video at".
+  With "preview edits" off the take plays at 1x, and the music is placed for that.
+- PV3 Playback speed comes from `EditTimeline.speedRanges`, so overlapping speed blocks play as they export.
+
+Tests: `ZoomRulesTests` (there and back, edges, no zoom, the export's pixels against the old lines), `MusicRulesTests`
+(30 s of music over a 60 s stretch at 2x plays whole, overlapping speeds, loops and fades, and against the export's
+own audio mix with cuts and speed). Not checked in the running app.
+
+## Export safety
+
+From the 2026-12-22 audit. Code: `App/Editor/ExportRules.swift`, `SafeOutput.swift`, `ExportRunner.swift`,
+`ExportRecipeBuilder.swift`, `FastExportEngine.swift`. Tests: `Tests/ExportSafetyTests.swift`.
+
+- EX1 An immutable `ExportRequest` is taken at the press of Export: the draft's recipe (or the version's edit), take, output,
+  format, size, length, versionId, whether to send to the session, title. Queued, retried and restarted exports use only it.
+  Whether a draft equals the latest version is decided then.
+- EX2 A video is made in a temporary folder on the destination's volume and swapped into place only when complete; the time map
+  is written after the swap. A failure, a cancel or a quit removes only the temporary file. A file already there survives.
+- EX3 An output that is any file of the edit (take, joined takes, music, voices, layer files) is refused before anything
+  starts: "Choose another name. That file is part of this video." Symlinks and letter case count.
+- EX4 Cancel stops the reader and writer and throws `CancellationError`, also while the recipe is being built and for a queued
+  job. Nothing says Exported and nothing is sent. A failed write stops at once.
+- EX5 A version or draft whose joined take, music, voice or needed editing file is missing is not rendered without it; the
+  reason names the file and is shown by Watch and Export. A voice is needed when separate voices are on and it is not muted. A
+  blur or zoom needs the screen's layer, a camera move that camera's. "Remove the editing files" says which saved versions and
+  blurs will stop working first.
+- EX6 One builder (`ExportRecipeBuilder.build`: edit document and resolved files to recipe) for the editor and saved versions.
+  "Edit from layers" off stays a draft-only switch (R149).
+- EX7 A version uses its own comment removals, not today's.
+- EX8 Joined clips keep their own chat and reactions when the main take has layers, in the preview, exports and versions.
+- EX9 Time maps number takes as the session does (`LiveTruthRules.openTakeNo` over session.json; dates only as the fallback).
+- Not checked in the running app: all of the above (build and unit tests only).
+
+## P9. Edits are never lost (R151 to R162)
+
+Whatever goes wrong (a damaged file, a missing drive, a full disk, fast switching, quitting), the edit is still on disk or still
+open, and the person is told in one plain sentence. Pure rules: `TakeOpenRules.swift`, `TakeVersionRules.swift`, `TakeFolder`.
+
+- R151 One owner for the open take. A load reads everything about the take being opened before it changes anything, then applies
+  it in one step. If it cannot be opened, the take before stays open and keeps saving, and the error is shown. Opening the take
+  that is already open changes nothing.
+- R152 Only the newest load applies. A joined take, an overlay audio length, a Follow result or a section list that arrives after
+  the take has changed is dropped.
+- R153 What cannot be shown is kept: music and voices whose files are gone, marks and camera or screen edits of a kind this
+  version does not know, and layer edits whose layer files are gone. They are written back unchanged, carried into saved versions,
+  not counted as unsaved changes and not dropped by Undo. One line in the editor names what is missing. They come back when the
+  file does. Choosing new music replaces the kept music.
+- R154 A missing or unreadable JOINED take is different, because everything after it is timed on the joined timeline. The edit is
+  not applied or autosaved; a card names the file with "Locate…" (the file must hold the stored trim end), "Remove It" (the join
+  goes; later cuts, speed, splits, marks and music move back; what is wholly inside it goes) and "Close". The draft on disk is
+  unchanged until the person chooses, and Watch still plays the take. A join records its file's length for this.
+- R155 Reading a draft has three answers: missing, readable, unreadable (damaged, or a newer format). An unreadable file is never
+  written over: it is moved to `<take>.edit.unreadable-<stamp>.json` before the first write, and the person is told when the take
+  is opened. The same for the older edit files. These copies go to the Trash with their take and are not uploaded when it is shared.
+- R156 A draft write reports failure, including an empty document whose old file could not be removed. Leaving, switching, Save as
+  a Version, restore and discard then stay where they are. The message stays until a write works. "Restored" is said only after
+  it was.
+- R157 A draft knows the version it started from (`baseVersion`, optional, not an edit). Saving when the latest version is someone
+  else's and the draft did not start from it asks first, with "Save Anyway" and "Keep Editing". A version's `parent` is that base.
+  Your own newer versions, and drafts from before this, do not ask.
+- R158 Quit and logout write the draft at once. If that fails on a quit (not a logout), the person is asked.
+- R159 Watch reads the hidden comments from disk before it changes them, and again on leaving Edit.
+- R160 Click ripples, keystrokes and auto zoom are in Undo.
+- R161 A take trashed or moved while open closes the editor without writing (a drive that is not there does not), and no later
+  save makes its session folder again.
+- R162 Not in this work: export and render code, and sharing.

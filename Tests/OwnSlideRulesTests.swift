@@ -82,4 +82,45 @@ final class OwnSlideRulesTests: XCTestCase {
         XCTAssertNil(OwnSlideRules.canvas(for: CGSize(width: 1920, height: 1080)))
         XCTAssertNil(OwnSlideRules.canvas(for: .zero))
     }
+
+    // MARK: several presenters (stage-webrtc S28)
+
+    func testSeveralPresentersAreEachACardWithTheOnAirOneLit() {
+        let tiles = HotSwitchRules.tiles([.init(slot: 1, name: "Priya"), .init(slot: 2, name: "Marcus"), .init(slot: 3, name: "Lena")], onAir: 2)
+        let slide = OwnSlideRules.Item(id: "s1", name: "Welcome", file: "s1.png")
+        let cards = OwnSlideRules.cards([slide], onAir: nil, presenters: tiles, presenterOnAir: 2)
+        XCTAssertEqual(cards.map(\.id), ["presenter", "presenter2", "presenter3", "s1"])
+        XCTAssertEqual(cards.map(\.title), ["Priya", "Marcus", "Lena", "Welcome"])
+        XCTAssertEqual(cards.map(\.onAir), [false, true, false, false])
+        XCTAssertEqual(cards.map(\.standby), [true, false, true, false])
+        XCTAssertEqual(cards.prefix(3).map(\.isPresenter), [true, true, true])
+        XCTAssertEqual(cards.prefix(3).map(\.slot), [1, 2, 3])
+    }
+
+    func testAnOwnSlideOnTheScreenLightsNoPresenter() {
+        let tiles = HotSwitchRules.tiles([.init(slot: 1, name: "A"), .init(slot: 2, name: "B")], onAir: 1)
+        let slide = OwnSlideRules.Item(id: "s1", name: "Welcome", file: "s1.png")
+        let cards = OwnSlideRules.cards([slide], onAir: .init(id: "s1"), presenters: tiles, presenterOnAir: 1)
+        XCTAssertEqual(cards.map(\.onAir), [false, false, true])
+    }
+
+    func testOnePresenterIsTheOldSingleCard() {
+        let tiles = HotSwitchRules.tiles([.init(slot: 2, name: "Only")], onAir: 2)
+        let cards = OwnSlideRules.cards([], onAir: nil, presenters: tiles, presenterOnAir: 2)
+        XCTAssertEqual(cards.map(\.id), ["presenter"])
+        XCTAssertEqual(cards.first?.title, OwnSlideRules.presenterTitle)
+        XCTAssertNil(cards.first?.slot)
+        XCTAssertEqual(cards.first?.person, "Only", "the person's name rides along for the crew snapshot")
+        var bare = cards[0]; bare.person = nil
+        XCTAssertEqual(OwnSlideRules.cards([], onAir: nil), [bare], "same as the call without presenters, bar the name")
+    }
+
+    func testPickingAnyPresenterCardMakesThePresenterTheSource() {
+        for id in ["presenter", "presenter2", "presenter4"] {
+            XCTAssertNil(OwnSlideRules.picking(id, current: .init(id: "s1")), id)
+            XCTAssertTrue(OwnSlideRules.isPresenterCard(id))
+        }
+        XCTAssertFalse(OwnSlideRules.isPresenterCard("s1"))
+        XCTAssertFalse(OwnSlideRules.isPresenterCard("presenter5"))
+    }
 }

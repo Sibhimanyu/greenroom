@@ -1,0 +1,283 @@
+//
+//  RoomAudienceLayouts.swift
+//  Greenroom Rooms
+//
+//  What the audience screen is set to, chosen like the recording (plans/rooms/briefs/day-27-audience-layouts.md):
+//  the same as the room, a ready-made layout, one of the room\u{2019}s own, or what is recorded. Its tiles, what it says,
+//  the layout a set of parts is when the recording follows it, and which side gives way so that the two never
+//  follow each other. Pure: Foundation and CoreGraphics only; the tests compile this file as it is.
+//
+
+import CoreGraphics
+import Foundation
+
+enum RoomAudienceLayout: Hashable {
+    case room, auto, recording
+    case parts(Set<RoomAudiencePart>)
+    case own(String)
+
+    private static let ownWord = "own:", partsWord = "parts:"
+
+    /// The word a change is written with.
+    var word: String {
+        switch self {
+        case .room: return "room"
+        case .auto: return "auto"
+        case .recording: return "recording"
+        case .own(let id): return Self.ownWord + id
+        case .parts(let parts): return Self.partsWord + parts.map(\.rawValue).sorted().joined(separator: ",")
+        }
+    }
+
+    init?(word: String) {
+        switch word {
+        case "room": self = .room
+        case "auto": self = .auto
+        case "recording": self = .recording
+        default:
+            if word.hasPrefix(Self.ownWord) { self = .own(String(word.dropFirst(Self.ownWord.count))); return }
+            guard word.hasPrefix(Self.partsWord) else { return nil }
+            let names = word.dropFirst(Self.partsWord.count).split(separator: ",").map(String.init)
+            let parts = names.compactMap(RoomAudiencePart.init(rawValue:))
+            guard parts.count == names.count else { return nil }
+            self = .parts(Set(parts))
+        }
+    }
+}
+
+extension RoomAudienceShow {
+    /// Stored beside `wanted`: Auto and an own layout have no parts of their own (`pick`).
+    var layout: RoomAudienceLayout {
+        get {
+            if let pick, let kept = RoomAudienceLayout(word: pick) { return kept }
+            if wanted == [.room] { return .room }
+            if wanted == [.recording] { return .recording }
+            return .parts(wanted)
+        }
+        set {
+            switch newValue {
+            case .room: wanted = [.room]; pick = nil
+            case .recording: wanted = [.recording]; pick = nil
+            case .parts(let parts): wanted = parts; pick = nil
+            case .auto, .own: wanted = []; pick = newValue.word
+            }
+        }
+    }
+}
+
+extension RoomAudienceShow {
+    /// Chat goes beside the slides on a presenter\u{2019}s laptop that has the audience screen: with Auto, with an own
+    /// layout that holds a Chat part, and with a set of parts that has Chat. `own`: the room\u{2019}s layouts.
+    func laptopChat(own: [RoomOwnLayout]) -> Bool {
+        switch layout {
+        case .auto: return true
+        case .own(let id): return own.first { $0.id == id }?.parts.contains { $0.known == .chat } == true
+        default: return wanted.contains(.chat)
+        }
+    }
+}
+
+enum RoomAudienceLayouts {
+    struct Card: Identifiable, Equatable {
+        var layout: RoomAudienceLayout
+        var title: String
+        var tiles: [RoomRecordingViewRules.Tile]
+        /// Never the title: a layout of the room\u{2019}s own may be named as a ready-made one is.
+        var id: String { layout.word }
+    }
+
+    static let title = "Audience layout"
+    static let sameAsRecording = "Same as recording"
+    /// The recording\u{2019}s tile that follows this screen.
+    static let sameAsAudience = "Same as audience screen"
+    static let choose = "Choose a layout"
+    static let useRoom = "Use the room"
+    static let sameSentence = "The audience sees what you see."
+    static let alsoAudience = "Use on the audience screen too"
+    static let alsoRecording = "Record it too"
+    static func saved(_ name: String) -> String { "Saved: \(name)" }
+
+    /// The ready-made sets, in the order they are offered, after Auto, "Same as recording" and the room\u{2019}s own.
+    static let presets: [(title: String, parts: Set<RoomAudiencePart>)] = [
+        ("Screen", [.sharedScreen]), ("Screen + chat", [.sharedScreen, .chat]),
+        ("Screen + people", [.sharedScreen, .people]), ("People", [.people]), ("Chat", [.chat]),
+        ("Questions", [.questions]), ("Picture", [.picture]),
+    ]
+
+    /// What a room can never have, for the lists shown with nothing open.
+    static func never(separate: Bool, questions: Bool) -> Set<RoomAudiencePart> {
+        var out: Set<RoomAudiencePart> = []
+        if !separate { out.insert(.recording) }
+        if !questions { out.insert(.questions) }
+        return out
+    }
+
+    /// The tiles. `facts` nil: nothing is open, so all but what the room can `never` have. Open, a tile is there only
+    /// when it can show something now or is the chosen one; Picture always, as it asks for one. `recording`: the
+    /// drawing of what is recorded now.
+    static func cards(_ facts: RoomAudienceFacts?, chosen: RoomAudienceLayout, own: [RoomOwnLayout],
+                      never: Set<RoomAudiencePart> = [],
+                      recording: [RoomRecordingViewRules.Tile]? = nil) -> [Card] {
+        let there = facts.map(RoomAudienceRules.there)
+        func offered(_ layout: RoomAudienceLayout, _ can: @autoclosure () -> Bool, _ parts: Set<RoomAudiencePart>) -> Bool {
+            if layout == chosen { return true }
+            return there == nil ? parts.isDisjoint(with: never) : can()
+        }
+        var out: [Card] = []
+        if offered(.auto, facts.map { $0.sharing || $0.remote || $0.questionUp } ?? false, []) {
+            out.append(Card(layout: .auto, title: "Auto", tiles: autoDrawing))
+        }
+        if offered(.recording, facts?.separateRecording == true, [.recording]) {
+            out.append(Card(layout: .recording, title: sameAsRecording, tiles: recording ?? tiles(parts: [.recording])))
+        }
+        out += own.map { Card(layout: .own($0.id), title: $0.name, tiles: RoomRecordingViewRules.card($0).tiles) }
+        for preset in presets {
+            let layout = RoomAudienceLayout.parts(preset.parts)
+            // Picture is offered with none kept: its press asks for one.
+            guard offered(layout, preset.parts == [.picture] || preset.parts.isSubset(of: there ?? []), preset.parts)
+            else { continue }
+            out.append(Card(layout: layout, title: preset.title, tiles: tiles(parts: preset.parts)))
+        }
+        // A set kept from before, that is none of these: one tile of its own until another is chosen.
+        if case .parts(let parts) = chosen, !presets.contains(where: { $0.parts == parts }) {
+            out.append(Card(layout: chosen, title: title(chosen, own: own), tiles: tiles(parts: parts)))
+        }
+        return out
+    }
+
+    private static let autoDrawing = [RoomRecordingViewRules.Tile(rect: CGRect(x: 0, y: 0, width: 1, height: 1),
+                                                                  tint: .honey, isAuto: true)]
+
+    /// A set of parts, drawn where the page would put them.
+    static func tiles(parts: Set<RoomAudiencePart>) -> [RoomRecordingViewRules.Tile] {
+        typealias Tile = RoomRecordingViewRules.Tile
+        let page = CGSize(width: 1920, height: 1080)
+        func share(_ r: CGRect) -> CGRect {
+            CGRect(x: r.minX / page.width, y: r.minY / page.height, width: r.width / page.width, height: r.height / page.height)
+        }
+        let made = AudienceScreenLayout.arrange(page: page, parts: parts, people: parts == [.people] ? 9 : 3,
+                                                aspect: page.width / page.height)
+        var out: [Tile] = []
+        if let rect = made.screen {
+            let screen = parts.contains(.sharedScreen)
+            out.append(Tile(rect: share(rect), tint: screen ? .wheat : .sage, isScreen: screen))
+        }
+        let tints = RoomTint.allCases
+        out += made.people.enumerated().map { Tile(rect: share($0.element), tint: tints[$0.offset % tints.count]) }
+        if let rect = made.questions { out.append(Tile(rect: share(rect), tint: .honey)) }
+        if let rect = made.chat { out.append(Tile(rect: share(rect), tint: .oat)) }
+        if let rect = made.code { out.append(Tile(rect: share(rect), tint: .oat)) }
+        // Alone, with a page of its own.
+        if made.page != nil {
+            out.append(Tile(rect: CGRect(x: 0.04, y: 0.06, width: 0.92, height: 0.88),
+                            tint: made.page == .questions ? .honey : .oat))
+        }
+        return out
+    }
+
+    /// The drawing of what is chosen, for the recording\u{2019}s "Same as audience screen" tile.
+    static func tiles(for layout: RoomAudienceLayout, own: [RoomOwnLayout]) -> [RoomRecordingViewRules.Tile] {
+        switch layout {
+        case .auto: return autoDrawing
+        case .room: return tiles(parts: [.room])
+        case .recording: return tiles(parts: [.recording])
+        case .parts(let parts): return tiles(parts: parts)
+        case .own(let id): return own.first { $0.id == id }.map { RoomRecordingViewRules.card($0).tiles } ?? []
+        }
+    }
+
+    static func title(_ layout: RoomAudienceLayout, own: [RoomOwnLayout]) -> String {
+        switch layout {
+        case .room: return RoomAudiencePart.room.title
+        case .auto: return "Auto"
+        case .recording: return sameAsRecording
+        case .own(let id): return own.first { $0.id == id }?.name ?? RoomOwnRules.newName
+        case .parts(let parts):
+            if let preset = presets.first(where: { $0.parts == parts }) { return preset.title }
+            let words = RoomAudiencePart.allCases.filter(parts.contains).map(\.title)
+            guard let first = words.first else { return "Your room\u{2019}s name" }
+            return ([first] + words.dropFirst().map { $0.lowercased() }).joined(separator: " + ")
+        }
+    }
+
+    /// What is on the screen now and why, in the recording sentence\u{2019}s words. `lit`: the parts up; `talker`: who
+    /// Auto has beside the screen.
+    static func sentence(_ layout: RoomAudienceLayout, lit: Set<RoomAudiencePart>, own: [RoomOwnLayout],
+                         separate: Bool = false, talker: String? = nil) -> String {
+        switch layout {
+        case .room: return sameSentence
+        case .recording: return separate ? "The audience sees what is recorded." : sameSentence
+        case .own(let id):
+            guard let found = own.first(where: { $0.id == id }) else {
+                return "That layout was deleted. \(sameSentence)"
+            }
+            return "Your layout \u{201C}\(found.name)\u{201D}"
+        case .auto:
+            var words: String
+            if lit.contains(.sharedScreen) {
+                words = lit.contains(.people) ? (talker.map { "The screen, and \($0) who is talking" } ?? "The screen, and whoever is talking") : "Only the screen"
+            } else if lit.contains(.people) {
+                words = "Only the participants"
+            } else {
+                words = "The room, as you see it"
+            }
+            return lit.contains(.questions) ? words + ", with the question" : words
+        case .parts:
+            let words = RoomAudiencePart.allCases.filter(lit.contains).map(\.title)
+            guard !words.isEmpty else { return "Nothing chosen is here now" }
+            return RoomSetupRules.sentence(words)
+        }
+    }
+}
+
+// MARK: Auto
+
+/// The audience\u{2019}s Auto. The hall sees the presenter already, so it never puts you beside your own slides: a shared
+/// screen alone, with whoever is talking from elsewhere beside it; with nothing shared, the people from elsewhere;
+/// else the room. A question put up is beside whatever is there. Held, so nothing flickers.
+struct RoomAudienceAuto: Equatable {
+    static let talkFor: TimeInterval = 1
+    static let stays: TimeInterval = 6
+    /// A breath inside a sentence does not start the second over.
+    static let pause: TimeInterval = 0.5
+
+    /// Who is beside the screen.
+    private(set) var person: String?
+    private var began: [String: TimeInterval] = [:]
+    private var heard: [String: TimeInterval] = [:]
+    /// The last moment `person` was talking.
+    private var talked: TimeInterval = 0
+
+    /// `talking`: who from elsewhere has their sound on. `present`: those from elsewhere who are here.
+    mutating func parts(_ facts: RoomAudienceFacts, talking: Set<String>, question: Bool, now: TimeInterval,
+                        present: Set<String>? = nil) -> Set<RoomAudiencePart> {
+        for (id, at) in heard where now - at > Self.pause && !talking.contains(id) { heard[id] = nil; began[id] = nil }
+        for id in talking {
+            if began[id] == nil { began[id] = now }
+            heard[id] = now
+        }
+        if let person, present?.contains(person) == false { self.person = nil }
+        if let person, talking.contains(person) { talked = now }
+        if person == nil || now - talked >= Self.stays {
+            let due = talking.filter { now - (began[$0] ?? now) >= Self.talkFor && present?.contains($0) != false }
+            let next = due.min { (began[$0] ?? now, $0) < (began[$1] ?? now, $1) }
+            if let next { person = next; talked = now }
+            else if now - talked >= Self.stays { person = nil }
+        }
+        var out: Set<RoomAudiencePart>
+        if facts.sharing {
+            out = person == nil ? [.sharedScreen] : [.sharedScreen, .people]
+        } else {
+            out = facts.remote ? [.people] : [.room]
+        }
+        if question, facts.questionsOn, facts.questionsReason == nil { out.insert(.questions) }
+        return out
+    }
+
+    /// When it is to be looked at again though nothing changes. Nil: not until something does.
+    func wakes(after now: TimeInterval) -> TimeInterval? {
+        var at = began.values.map { $0 + Self.talkFor }
+        if person != nil { at.append(talked + Self.stays) }
+        return at.filter { $0 > now }.min()
+    }
+}

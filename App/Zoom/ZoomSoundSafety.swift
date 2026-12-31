@@ -7,6 +7,7 @@
 //  call into these, so everything that can crash a long meeting is testable without a meeting:
 //    - `MeetingAudioIntake`: what the SDK's audio callbacks do (any thread, any time, also after stop).
 //    - `SoundTapLifecycle` and `OwnSoundMicCore`: the shared sound mixed into the microphone, and its start/stop races.
+//    - `OwnSoundMicWatch`: when Zoom's microphone may be ours, and when it goes back because no voice reaches Zoom (R105.6).
 //    - `ShareAudioSenderSlot`: Zoom's share-audio sender, taken only while a share channel is armed.
 //  Foundation only; the tests compile this file as it is.
 //
@@ -181,6 +182,7 @@ final class OwnSoundMicCore {
 
     var phase: SoundTapLifecycle.Phase { lock.lock(); defer { lock.unlock() }; return lifecycle.phase }
     var ringCount: Int { lock.lock(); defer { lock.unlock() }; return ring.count }
+    var isSending: Bool { lock.lock(); defer { lock.unlock() }; return sending }
 
     // The shared sound arrives from the router's queue.
     func push(_ samples: [Float]) { lock.lock(); ring.push(samples); lock.unlock() }
@@ -221,11 +223,68 @@ final class OwnSoundMicCore {
     func isCurrent(_ g: Int) -> Bool { lock.lock(); defer { lock.unlock() }; return lifecycle.isCurrent(g) }
 
     /// Anything in flight is stale; what waited is let go; nobody is told (the caller that stops knows).
-    func stop() {
+    /// The reading died: it is not kept (`isReading` turns false), and what the SDK asked of us stands.
+    func readerLost() { stop(keepSending: true) }
+
+    /// `keepSending`: only our reading is replaced; the SDK still has our microphone and will not ask for it again.
+    func stop(keepSending: Bool = false) {
         lock.lock()
-        lifecycle.stop(); ring.clear(); sending = false; waiters = []
+        lifecycle.stop(); ring.clear(); waiters = []
+        if !keepSending { sending = false }
         lock.unlock()
     }
+}
+
+/// When Zoom's microphone may be replaced by ours, looked at about twice a second while the shared sound belongs in it.
+/// Put in before the join, Zoom never asks for its sound and nobody hears the owner (2026-12-24: 8 of 8), so it goes in only
+/// once the owner is in the meeting's audio. If the owner is unmuted and nothing reaches Zoom, Zoom's own microphone comes
+/// back: the voice matters more than the shared sound.
+// Spec: studio-recording R105.6
+struct OwnSoundMicWatch: Equatable {
+    enum Route: Equatable { case off, starting, on }
+    enum Action: Equatable {
+        case none, install
+        /// Out of the meeting's audio (a reconnect): take ours out, and put it in again after the next join.
+        case takeOut
+        /// No voice reaches Zoom: Zoom's own microphone back, and no second try until the choice or the microphone changes.
+        case giveUp
+    }
+
+    static let silenceLimit: TimeInterval = 3
+    static let outLimit: TimeInterval = 2
+
+    private(set) var gaveUp = false
+    private var silentSince: TimeInterval?
+    private var outSince: TimeInterval?
+
+    /// `sentRecently`: a block of our microphone was taken by Zoom within the last second or so.
+    mutating func step(now: TimeInterval, inAudio: Bool, muted: Bool, route: Route, sentRecently: Bool) -> Action {
+        guard !gaveUp else { return .none }
+        guard inAudio else {
+            silentSince = nil
+            guard route == .on else { outSince = nil; return .none }
+            let since = outSince ?? now
+            outSince = since
+            guard now - since >= Self.outLimit else { return .none }
+            outSince = nil
+            return .takeOut
+        }
+        outSince = nil
+        switch route {
+        case .off: silentSince = nil; return .install
+        case .starting: silentSince = nil; return .none
+        case .on:
+            guard !muted, !sentRecently else { silentSince = nil; return .none }
+            let since = silentSince ?? now
+            silentSince = since
+            guard now - since >= Self.silenceLimit else { return .none }
+            gaveUp = true
+            return .giveUp
+        }
+    }
+
+    /// The route could not start, or its microphone was lost.
+    mutating func fail() { gaveUp = true }
 }
 
 // MARK: The share's audio sender

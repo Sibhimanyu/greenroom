@@ -137,6 +137,11 @@ Status: built.
 Acceptance: live follows `reopenIsBar` whatever `windowHidden` says; not live follows `windowHidden`.
 Status: built.
 
+### R22. Two displays: the Bar follows the window, and expanding never leaves neither
+Owner, 2026-12-23: with the Meeting window on an external display, Bar put the Bar on the other screen, and expanding then left neither in sight. (a) Shrinking or closing the window by hand puts the Bar on the window's display, in the same relative place (`MeetingBarPlacement.follow`); a Bar that shows because the window is covered stays where it is. (b) A window asked for whose display is gone (less than a quarter of it on any screen) opens on the Bar's display. (c) macOS sends no occlusion notice for a window that comes back already covered, so the facts are read after the morph, and 0.7 s after it is asked for a window still covered or on a desktop not in view comes to the Bar's display; if it still is not in sight the Bar returns.
+Acceptance: `MeetingBarPlacementTests` for the arithmetic; the rest needs two displays.
+Status: built (not verified live).
+
 ## Wiring (done)
 
 Calls into the model (each is one `apply`, then draw `visible`):

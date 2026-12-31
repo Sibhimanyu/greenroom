@@ -1,30 +1,8 @@
-/* Greenroom presenter page (docs/specs/stage-mode.md S13, S13.6 calm redesign). One centered column on every screen, the same
-   rhythm as the audience page: the mark, a short bold heading, one quiet line, one big lime button. Light only (owner,
-   2026-12-15): off-white page, white cards, lime fill with dark text, lime never as text (green text is --green-text). The
-   stage (the full-screen view shown to a room) is neutral black. */
-:root {
-  --bg: #FAFAF7; --soft: #FFFFFF; --ink: #101828; --body: #475467; --faint: #667085; --line: #EAECF0; --line-strong: #D0D5DD;
-  --deep: #2F6118; --green: #78C000; --green-text: #2F6118; --on-green: #101828; --lime-tint: #EEF6DC;
-  --warn-bg: #FEF6E7; --warn-text: #96600A; --danger: #B42318; --on-danger: #fff;
-  --band: #F4F5EF; --on-green-text: #fff; --warn-line: #F1D9A8; --danger-fill: #B42318; --danger-bg: #FEF3F2; --danger-line: #F1B3AC; --sel-bg: #101828; --sel-fg: #fff; --sel-sub: #D0D5DD; --toast-bg: #101828; --toast-fg: #fff; --focus-bg: #fff; --wash: rgba(0, 0, 0, .05); --scrim: rgba(16, 24, 40, .45); --scrim-hi: rgba(16, 24, 40, .5); --apm-bg: #fff;
-  --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-  --mono: ui-monospace, "SF Mono", Menlo, monospace;
-}
-* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-html { -webkit-text-size-adjust: 100%; overflow-x: clip; }
-body { margin: 0; min-height: 100vh; min-height: 100dvh; background: var(--bg); color: var(--ink); font: 16px/1.6 var(--sans); overflow-x: hidden; }
-[hidden] { display: none !important; }
-.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+/* The presenter page's own rules. Its look (tokens, header, column, title, field, button, code boxes) is /shared/join.css
+   (day 21). The stage (the full-screen view shown to a room) keeps its own black, below. */
+@import url("/shared/join.css");
 .mono { font-family: var(--mono); }
-:focus-visible { outline: 3px solid var(--green-text); outline-offset: 2px; }
-
 /* ---- header: the logo, and a small dot once connected */
-.bar { position: sticky; top: 0; z-index: 5; background: var(--bg); border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 16px; min-height: 52px;
-  padding: calc(10px + env(safe-area-inset-top)) calc(16px + env(safe-area-inset-right)) 10px calc(16px + env(safe-area-inset-left)); }
-.brand, .logo { display: block; }
-.brand { flex: none; overflow: visible; }
-.logo { height: 28px; width: 116px; max-width: none; object-fit: contain; object-position: left center; }
-.grow { flex: 1; }
 .chip { margin: 0; display: inline-flex; align-items: center; padding: 8px; }
 .chip .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--faint); }
 .chip[data-state="live"] .dot { background: var(--green); }
@@ -32,18 +10,15 @@ body { margin: 0; min-height: 100vh; min-height: 100dvh; background: var(--bg); 
 .chip[data-state="problem"] .dot { background: var(--danger); }
 @keyframes blink { 50% { opacity: .35; } }
 
-/* ---- the page: one centered column */
-main { max-width: 420px; margin: 0 auto; padding: 24px calc(20px + env(safe-area-inset-right)) calc(40px + env(safe-area-inset-bottom)) calc(20px + env(safe-area-inset-left)); }
-/* Every screen sits in the vertical middle below the bar (owner, 2026-12-16), like the home page; it still scrolls from the top when taller than the window or under a phone keyboard. */
-#chrome { display: flex; flex-direction: column; min-height: 100vh; min-height: 100dvh; }
-main { flex: 1; display: flex; flex-direction: column; width: 100%; }
-.screen { text-align: center; margin-block: auto; width: 100%; }
-.mark { display: block; height: 56px; width: auto; margin: 0 auto 20px; }
-h1 { text-wrap: balance; font-size: clamp(28px, 7vw, 36px); line-height: 1.1; letter-spacing: -.025em; font-weight: 800; margin: 0 0 8px; overflow-wrap: anywhere; }
+h1 { text-wrap: balance; margin: 0 0 8px; overflow-wrap: anywhere; }
 h1:focus { outline: none; }
 .lede { color: var(--body); font-size: 17px; margin: 0 0 24px; }
 .lede:empty { display: none; }
 .quiet { color: var(--faint); font-size: 14.5px; line-height: 1.5; margin: 12px 0 0; }
+.pop-note::before { content: ""; display: inline-block; width: 16px; height: 16px; margin-right: 6px; vertical-align: -3px; background: url(/present/img/popup-blocked.svg) no-repeat center / contain; }
+/* A short window (1280 x 720): the name screen's picture gives way, so nothing scrolls. */
+@media (max-height: 760px) { #room .gj-pic { max-height: 21vh; } #room:has(#roomSmall:not(:empty)) .gj-pic { max-height: 17vh; } }
+body[data-big] #chatWrap { margin-bottom: 14px; }
 .msg { min-height: 1.5em; margin: 8px 0 0; font-size: 14.5px; font-weight: 600; color: var(--body); }
 .msg.err { color: var(--danger); }
 .error { margin: 24px 0 0; padding: 12px 16px; border-radius: 10px; border: 1px solid var(--danger); color: var(--danger); font-weight: 600; font-size: 15px; line-height: 1.45; text-align: left; }
@@ -52,23 +27,10 @@ h1:focus { outline: none; }
 .textbtn { font: inherit; font-size: 14.5px; font-weight: 600; background: none; border: 0; padding: 8px 4px; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
 .textbtn { color: var(--body); }
 
-/* ---- join: six code boxes (the audience page's), the name, the button */
-.form { display: grid; gap: 16px; justify-items: center; }
-.boxes { display: flex; gap: 8px; justify-content: center; max-width: 100%; }
-.boxes input { width: 48px; height: 60px; min-width: 0; padding: 0; text-align: center;
-  font: 700 28px/1 var(--mono); color: var(--ink); background: var(--bg); border: 1.5px solid var(--line-strong); border-radius: 10px; caret-color: var(--green-text); }
-.boxes input:focus { outline: none; border-color: var(--green-text); box-shadow: 0 0 0 3px color-mix(in srgb, var(--green-text) 28%, transparent); }
-.boxes input:nth-child(3) { margin-right: 10px; } /* 483 920 */
-.boxes input.has { border-color: var(--ink); }
-.boxes.bad input { border-color: var(--danger); }
-@media (max-width: 359px) { .boxes { gap: 6px; } .boxes input:nth-child(3) { margin-right: 6px; } .boxes input { width: 42px; height: 54px; font-size: 24px; } }
-.namefield { display: grid; gap: 6px; width: 100%; max-width: 360px; text-align: left; font-size: 14px; font-weight: 600; color: var(--ink); }
-.namefield em { font-style: normal; font-weight: 400; color: var(--faint); margin-left: 4px; }
-input.text, .namefield input { width: 100%; min-height: 48px; padding: 10px 12px; border-radius: 10px; color: var(--ink); background: var(--bg); border: 1.5px solid var(--line-strong); font: inherit; font-size: 16px; font-weight: 400; }
-input.text:focus, .namefield input:focus { outline: none; border-color: var(--green-text); background: var(--focus-bg); }
-input::placeholder { color: var(--faint); }
-input:disabled { opacity: .6; }
-
+/* the name field: the label is read, not seen */
+.namefield { display: block; width: 100%; }
+.fieldmsg { min-height: 0; font-size: 14px; font-weight: 600; color: var(--danger); }
+.fieldmsg:empty { display: none; }
 .btn { font: inherit; font-weight: 700; font-size: 16px; color: var(--ink); background: var(--bg); border: 1.5px solid var(--line-strong);
   border-radius: 10px; min-height: 48px; padding: 0 20px; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 8px; touch-action: manipulation; text-decoration: none; }
 .btn.wide { width: 100%; max-width: 336px; }
@@ -82,20 +44,6 @@ input:disabled { opacity: .6; }
 [aria-busy="true"] > .spin { display: inline-block; }
 @keyframes turn { to { transform: rotate(360deg); } }
 
-/* ---- waiting and connecting: the mark, breathing; then the mark in a ring that turns into a check */
-.mark.pulse { animation: breathe 1.8s ease-in-out infinite; }
-.mark.still { animation: none; opacity: .5; }
-@keyframes breathe { 0%, 100% { opacity: .35; transform: scale(.96); } 50% { opacity: 1; transform: scale(1); } }
-.orb { position: relative; width: 88px; height: 88px; margin: 0 auto 20px; display: grid; place-items: center; border-radius: 50%; }
-.orb .mark { height: 40px; margin: 0; }
-.orb::before { content: ""; position: absolute; inset: 0; border-radius: 50%; border: 3px solid var(--line); border-top-color: var(--green); animation: turn 1s linear infinite; }
-.orb .tick { display: none; color: var(--on-green); }
-.orb[data-s="done"] { background: var(--green); animation: pop .3s ease-out; }
-.orb[data-s="done"]::before, .orb[data-s="done"] .mark { display: none; }
-.orb[data-s="done"] .tick { display: block; }
-.orb[data-s="bad"]::before { animation: none; border-color: var(--danger); }
-@keyframes pop { from { transform: scale(.85); } to { transform: scale(1); } }
-
 /* ---- ready to present: one button. The connection check (S17) is one calm line above it; it never blocks it. */
 .check { margin: 0 auto 20px; display: grid; justify-items: center; gap: 2px; }
 .ctitle { margin: 0; display: inline-flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 600; color: var(--body); text-wrap: balance; }
@@ -108,23 +56,22 @@ input:disabled { opacity: .6; }
 .check .cline { margin: 0; }
 .check .textbtn { padding: 4px; }
 
-@media (prefers-reduced-motion: reduce) { .spin, .orb::before, .chip[data-state="connecting"] .dot, .check[data-state="busy"] .dot { animation-duration: 3s; } .mark.pulse { animation: none; } .orb[data-s="done"] { animation: none; } }
-@media (prefers-reduced-motion: no-preference) { .btn, .boxes input { transition: background-color .15s, border-color .15s, color .15s, opacity .15s; } }
+@media (prefers-reduced-motion: reduce) { .spin, .chip[data-state="connecting"] .dot, .check[data-state="busy"] .dot { animation-duration: 3s; } }
+@media (prefers-reduced-motion: no-preference) { .btn, .gj-btn, .gj-boxes input { transition: background-color .15s, border-color .15s, color .15s, opacity .15s; } }
 
 /* ---- the guided set-up (2026-12-18): one calm look. One step per window: the step's words big and centred (a thin step row, the
    heading, one short line, the one button), a rendered picture of the step underneath (pictures.js, img/*.webp), and the quiet
    "Use a different code" link last. Flex column, so the picture takes whatever room the words leave and never covers them.
    Only Chrome's own prompt and picker get callouts (arrows and chips, drawn by present.js in window pixels). Tokens only. */
-:root { --soft2: #F2F4F7; --fx: max(clamp(48px, 7vw, 128px), calc((100vw - 1280px) / 2)); --py: clamp(40px, 6vh, 96px); }
-body[data-scr="ready"] main, body[data-scr="ownwin"] main, body[data-scr="start"] main, body[data-scr="trouble"] main { max-width: none; padding: 0; margin: 0; }
-body[data-scr="ready"] .bar, body[data-scr="ownwin"] .bar, body[data-scr="start"] .bar, body[data-scr="trouble"] .bar { position: fixed; left: 0; right: 0; top: 0; background: transparent; border-bottom: 0; z-index: 7; pointer-events: none; min-height: 0; padding: var(--py) var(--fx) 0; }
-body[data-scr="ready"] .bar a, body[data-scr="ready"] .bar button, body[data-scr="ownwin"] .bar a, body[data-scr="ownwin"] .bar button, body[data-scr="start"] .bar a, body[data-scr="trouble"] .bar a { pointer-events: auto; }
+:root { --fx: max(clamp(48px, 7vw, 128px), calc((100vw - 1280px) / 2)); --py: clamp(40px, 6vh, 96px); }
+main { width: 100%; }
+body[data-scr="ready"] .gj-bar { position: fixed; left: 0; right: 0; top: 0; background: transparent; z-index: 7; pointer-events: none; }
+body[data-scr="ready"] .gj-bar a, body[data-scr="ready"] .gj-bar button { pointer-events: auto; }
 #ready { position: fixed; inset: 0; z-index: 1; width: auto; margin: 0; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; text-align: center;
   padding: calc(var(--py) + 46px) var(--fx) calc(var(--py) * .5); overflow-y: auto; overflow-x: hidden; }
 .cap { order: 1; flex: none; width: 100%; display: flex; flex-direction: column; align-items: center; text-align: center; padding-top: clamp(0px, 2.5vh, 36px); }
 .pic { order: 2; flex: 1 1 0; min-height: 0; width: 100%; position: relative; margin-top: clamp(8px, 2vh, 28px); }
 .foot { order: 3; flex: none; margin: 8px 0 0; text-align: center; }
-@media (min-width: 901px) { .foot { z-index: 6; position: fixed; right: var(--fx); bottom: var(--py); margin: 0; } }
 .steps { display: flex; align-items: center; justify-content: center; gap: 6px; margin: 0 0 clamp(14px, 2.6vh, 24px); }
 .steps i { width: 24px; height: 4px; border-radius: 2px; background: var(--line-strong); }
 .steps i[data-s="done"] { background: var(--ink); }
@@ -146,11 +93,14 @@ body[data-scr="ready"] .bar a, body[data-scr="ready"] .bar button, body[data-scr
 #ready .pill[data-state="live"] .dot { background: var(--green); }
 #ready .pill[data-state="connecting"] .dot { background: var(--warn-text); }
 #ready .pill[data-state="problem"] .dot { background: var(--danger); }
+.rolebadge { margin-left: 12px; padding: 2px 10px; border-radius: 999px; font-size: 13px; font-weight: 600; border: 1px solid var(--line-strong); color: var(--body); background: var(--soft); }
+.rolebadge[data-role="onair"] { color: var(--green-text); background: var(--lime-tint); border-color: var(--green-text); }
+.roleline { text-align: center; margin: 8px 0 0; }
 .preview { position: fixed; z-index: 20; right: var(--fx); top: calc(var(--py) + 42px); margin: 0; padding: 6px 14px; border-radius: 999px; background: var(--soft); border: 1px solid var(--line-strong); font-size: 13px; font-weight: 600; color: var(--body); }
 .preview a { margin-left: 10px; color: var(--green-text); text-decoration: underline; text-underline-offset: 3px; }
 @media (max-width: 899px) { .preview { left: 16px; right: 16px; text-align: center; top: 64px; border-radius: 14px; } }
 /* the host's slide, when there is one, shows on every set-up step except live (as before the simple look) */
-body[data-step="live"] #hsInline { display: none; }
+body[data-step="live"] #hsInline, body[data-step="plive"] #hsInline { display: none; }
 
 /* while Chrome's own prompt or picker is open the words shrink to the big line, below the dialog (present.js layoutScene sets the top); they come back when it closes */
 body[data-open] .cap .lede, body[data-open] .cap .btnrow, body[data-open] .cap .check, body[data-open] .cap .fixbtn, body[data-open] .ss { display: none; }
@@ -217,6 +167,8 @@ body.staging { overflow: hidden; background: #000; }
 body.fakeroom.fakefs #stage:not(:fullscreen) { position: fixed; inset: 0; width: auto; height: auto; overflow: hidden; visibility: visible; z-index: 50; }
 #stage:not(:fullscreen) { position: fixed; left: 0; top: 0; width: 1px; height: 1px; overflow: hidden; visibility: hidden; pointer-events: none; }
 #stage:fullscreen { background: #000; }
+/* A Rooms room: a picture that does not fill the display sits on the room's ground (the Mac's `cards.ground`), never on black. */
+#stage[data-room], #stage[data-room] :is(.room, #roomFrame, #roomVideo) { background: var(--ground, #F5F2EC); }
 /* The way out on the big screen (S13.10): a calm glass pill, bottom centre, only after the presenter moves the mouse here. Part of #stage,
    so it is never in the capture (the capture is the laptop screen). Reduced motion: no fade, just on and off. */
 .exitbar { position: fixed; left: 50%; bottom: clamp(24px, 5vh, 64px); transform: translateX(-50%); z-index: 6; display: flex; gap: .3em; padding: .35em;
@@ -292,33 +244,35 @@ body.fakeroom.fakefs #stage:not(:fullscreen) { position: fixed; inset: 0; width:
 /* The PNG has its own white quiet zone: it bleeds out over the card padding so the code spans the inner width. */
 .jcard img { display: block; width: calc(100% + 4.8 * var(--u)); aspect-ratio: 1; image-rendering: pixelated; background: #fff; margin: calc(-2.4 * var(--u)) calc(-2.4 * var(--u)) calc(-1.6 * var(--u)); position: relative; z-index: -1; }
 .jqrcv { position: absolute; z-index: -1; image-rendering: pixelated; pointer-events: none; }
-.jaddr { font-size: calc(1.5 * var(--u)); line-height: 1.3; height: calc(1.95 * var(--u)); overflow: hidden; white-space: nowrap; color: var(--sec); margin-bottom: calc(.8 * var(--u)); }
+.jaddr { font-size: calc(1.5 * var(--u) * var(--fit, 1)); line-height: calc(1.95 * var(--u)); height: calc(1.95 * var(--u)); overflow: hidden; white-space: nowrap; color: var(--sec); margin-bottom: calc(.8 * var(--u)); }
 .jcode { font-size: calc(4.2 * var(--u)); line-height: 1.1; font-weight: 700; letter-spacing: .08em; padding-left: .08em; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; white-space: nowrap; }
 .jcode .d { display: inline-block; }
 @media (prefers-reduced-motion: reduce) { .ocard { transition: none; } }
 
 
-/* DARK MODE (2026-12-17). The page declares `color-scheme: light dark`, so Safari's adaptive dark mode leaves it alone, and follows the
-   device setting with its own redesigned surfaces (DESIGN.md "Dark mode"). Same palette on every page of this site:
-     page #0F1115, raised #171A20, higher #1F232B, band #13161B, lines #2A2F38 / strong #3A404B
-     ink #F2F4F7 (17.2:1 on the page), body #C5CBD5 (11.6), faint #98A2B3 (7.3)
-     lime FILL #72B60C (the logo lime, 12% less saturated), text on it #101828 (7.1); green TEXT #8FD14F (10.3 on the page)
-     red text #F97066, red fill #B42318 with white text, amber text #F0B24A, tints #1E2A12 (green) #2B2210 (amber) #2A1514 (red)
-   QR codes stay black on a white tile. Images and video are never recoloured. */
-:root { color-scheme: light dark; }
-html { background: var(--bg); }
-@media (prefers-color-scheme: dark) {
-  :root {
-  --bg: #0F1115; --soft: #171A20; --soft2: #1F232B; --band: #13161B; --ink: #F2F4F7; --body: #C5CBD5; --faint: #98A2B3; --line: #2A2F38; --line-strong: #3A404B;
-    --deep: #8FD14F; --green: #72B60C; --green-text: #8FD14F; --on-green: #101828; --on-green-text: #101828; --lime-tint: #1E2A12; --lime-fill: #72B60C;
-    --warn-bg: #2B2210; --warn-text: #F0B24A; --net-text: #F0B24A; --warn-line: #4A3A18;
-    --danger: #F97066; --danger-fill: #B42318; --danger-bg: #2A1514; --danger-line: #5A2824; --on-danger: #fff;
-    --sel-bg: #F2F4F7; --sel-fg: #101828; --sel-sub: #475467; --toast-bg: #2A2F38; --toast-fg: #F2F4F7; --focus-bg: #1F232B; --wash: rgba(255, 255, 255, .06);
-    --scrim: rgba(0, 0, 0, .62); --scrim-hi: rgba(0, 0, 0, .7); --apm-bg: #0F1115;
-  }
-  /* The room-screen cards (#stage: question card, join card with its QR) are NOT themed: white cards, black QR on white, in both modes. */
-}
-
+/* Sharing, in a room: the ready screen as the same column as the screens before it (join.css .gj-col). */
+body[data-scr="ready"][data-roomlook] .gj-bar { position: sticky; background: var(--bg); pointer-events: auto; }
+body[data-roomlook] #ready { position: static; display: flex; flex-direction: column; justify-content: flex-start; width: calc(100% - 40px); max-width: 420px; margin: 0 auto; padding: clamp(24px, 11vh, 110px) 0 32px; gap: 0; overflow: visible; }
+body[data-roomlook] #ready .cap { flex: none; width: 100%; max-width: none; margin: 0; padding: 0; align-items: center; text-align: center; }
+body[data-roomlook] #ready h1, body[data-roomlook] #ready h1.long { font-size: 36px; line-height: 1.15; font-weight: 700; letter-spacing: -.03em; margin: 0 0 24px; width: max-content; max-width: min(640px, calc(100vw - 40px)); }
+body[data-roomlook] #ready .lede { font-size: 17px; min-height: 72px; display: flex; align-items: flex-start; justify-content: center; margin: 0 0 16px; text-align: center; color: var(--faint); }
+body[data-roomlook] #ready .quiet, body[data-roomlook] #ready .error { text-align: center; }
+body[data-roomlook] #ready .btnrow { width: 100%; justify-items: stretch; }
+body[data-roomlook] #ready .btnrow .btn.wide { width: 100%; max-width: none; min-height: 60px; font-size: 17px; background: var(--soft2); border-color: transparent; color: var(--ink); }
+body[data-roomlook] #ready .livestatus { justify-items: center; }
+body[data-roomlook] #pic, body[data-roomlook] #hsInline, body[data-roomlook] #steps, body[data-roomlook] #ready .foot { display: none; }
+@media (max-width: 600px) { body[data-roomlook] #ready h1, body[data-roomlook] #ready h1.long { font-size: 30px; } }
+/* The set-up steps are laid out as the audience-screen guide is (day 21): the picture, then the step, its title, one line and the
+   button, in one column, at the guide's sizes. A room's own screens (data-roomlook) and the guide (data-big) have their rules elsewhere. */
+body[data-scr="ready"]:not([data-roomlook]) #ready { justify-content: flex-start; padding-bottom: calc(var(--py) * .4 + 56px); }
+body:not([data-roomlook]):not([data-big]) #pic { order: 1; flex: 1 1 0; min-height: 160px; max-height: 50vh; margin: auto 0 12px; }
+body:not([data-roomlook]) .ss-pic { width: min(760px, max(50vw, 440px), 100cqw, calc(100cqh * 1.5833)); }
+body:not([data-roomlook]) .ss[data-fix="1"] .ss-pic, body:not([data-roomlook]) .ss[data-zoom="1"] .ss-pic { width: min(760px, max(50vw, 440px), 100cqw, calc((100cqh - 60px) * 1.5833)); }
+body:not([data-roomlook]):not([data-big]) #ready .cap { order: 2; flex: none; min-height: 176px; padding-top: 0; margin-bottom: auto; }
+body:not([data-roomlook]):not([data-big]) .steps { margin-bottom: 10px; }
+body:not([data-roomlook]) #ready h1, body:not([data-roomlook]) #ready h1.long { font-size: clamp(34px, min(3.1vw, 5.6vh), 40px); line-height: 1.1; font-weight: 560; letter-spacing: -.035em; max-width: 22em; margin: 6px 0 12px; }
+body:not([data-roomlook]) #ready .lede { font-size: 17.5px; max-width: 46ch; margin: 0 0 12px; }
+body:not([data-roomlook]):not([data-big]) #ready .btnrow .btn.wide { min-height: 54px; min-width: 240px; padding: 0 30px; font-size: 18px; }
 /* Shows the page once this file has loaded (shell.html hides #app until then, so the bare markup never flashes). */
 #app { visibility: visible !important; }
 /* reduced motion: the last frame (or the only one) and every caption as a numbered list */
@@ -329,24 +283,6 @@ html { background: var(--bg); }
   .ss-c { position: static; opacity: 1; text-align: center; }
 }
 
-/* Side by side (owner, 2026-12-18: every step, not only Allow): on windows wider than 900 px the words sit on the left, left-aligned, and the
-   picture on the right, both centred vertically. The picture scales to the height and to its half of the width, so it never pushes the
-   footer or covers the words. Stacked (words first, picture below, centred) at 900 px and narrower. The footer link keeps a strip of its own
-   under the row (the padding), bottom right. */
-@media (min-width: 901px) {
-  #ready { flex-direction: row; align-items: center; justify-content: center; gap: clamp(24px, 4vw, 72px); padding-bottom: calc(var(--py) + 48px); }
-  .cap { order: 1; flex: 0 1 460px; width: auto; padding-top: 0; align-items: flex-start; text-align: left; }
-  #ready h1, #ready h1.long, #ready .lede, #ready .quiet, #ready .error { text-align: left; }
-  .steps { justify-content: flex-start; }
-  .btnrow, .check, .livestatus { justify-items: start; }
-  .check { justify-items: start; text-align: left; }
-  .pic { order: 2; flex: 1 1 0; width: auto; height: 100%; max-height: calc(100vh - var(--py) * 2 - 94px); margin-top: 0; align-self: center; }
-  .ss { align-items: center; }
-  /* while Chrome's prompt or picker is open the one big line sits centred under the dialog, as before */
-  body[data-open] #ready .cap { align-items: center; text-align: center; }
-  body[data-open] #ready h1, body[data-open] #ready h1.long { text-align: center; }
-  body[data-open] .steps { justify-content: center; }
-}
 /* Short windows (a laptop with a browser's toolbars): the words keep their sizes down to 600 px tall, a little less air between them, and the
    title steps down one size below that. */
 #ready h1, #ready h1.long { font-size: clamp(32px, 3.8vw, 54px); }
@@ -365,24 +301,14 @@ html { background: var(--bg); }
 /* the copied link under the Copy link button: small, selectable */
 .copylink { user-select: all; -webkit-user-select: all; word-break: break-all; font-family: var(--mono); font-size: 13px; margin: 10px 0 0; max-width: 100%; }
 
-/* Greenroom is in its own window (S13.9): the original tab's calm screen. */
-/* The original tab once Greenroom has its own window: the guide's frame (same margins as the steps), words centred in the window. */
-#ownwin, #start, #trouble { position: fixed; inset: 0; z-index: 1; width: auto; margin: 0; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; justify-content: center;
-  text-align: center; padding: calc(var(--py) + 46px) var(--fx) var(--py); overflow-y: auto; }
-#ownwin .mark, #start .mark, #trouble .mark { display: none; }
-#ownwin h1, #start h1, #trouble h1 { font-size: clamp(30px, min(3.8vw, 6vh), 54px); line-height: 1.08; font-weight: 700; letter-spacing: -.025em; max-width: 16em; margin: 0 0 clamp(10px, 1.8vh, 18px); text-wrap: balance; }
-#ownwin .lede, #start .lede, #trouble .lede { font-size: clamp(16px, min(1.4vw, 2.4vh), 21px); line-height: 1.5; max-width: 38ch; margin: 0 0 clamp(18px, 3vh, 30px); text-wrap: pretty; }
-#ownwin .row, #trouble .row { margin-top: 0; gap: 6px; flex-direction: column; align-items: center; }
-#ownwin .btn.wide, #start .btn.wide, #trouble .btn { width: auto; min-width: 240px; min-height: 58px; font-size: 18px; border-radius: 14px; margin-bottom: 10px; }
-#ownwin .ownconn { display: inline-flex; align-items: center; gap: 8px; margin: 0 0 clamp(14px, 2.4vh, 24px); font-size: 14.5px; font-weight: 600; color: var(--body); }
+/* Greenroom is in its own window (S13.9): the original tab. */
+#ownwin .ownconn { display: inline-flex; align-items: center; gap: 8px; margin: 8px 0 0; font-size: 15px; font-weight: 600; color: var(--body); }
 #ownwin .ownconn[hidden] { display: none; }
 #ownwin .ownconn .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--faint); flex: none; }
 #ownwin .ownconn[data-dot="ok"] .dot { background: var(--green); }
 #ownwin .ownconn[data-dot="wait"] .dot { background: var(--warn-text); }
 #ownwin .ownconn[data-dot="bad"] .dot { background: var(--danger); }
-#ownwin .ownnote { margin: 0; max-width: 34ch; }
-#ownwin .ownstop { background: var(--ink); border-color: var(--ink); color: var(--bg); }
-#ownwin .btn[hidden], #ownwin .ownstop[hidden], #ownwin .textbtn[hidden], #ownwin .ownnote[hidden] { display: none; }
+#ownwin .gj-btn + .gj-btn { margin-top: 10px; }
 /* the line above Go when the page is still in a tab with other tabs */
 .gowarn { margin: 0 0 14px; max-width: 38ch; padding: 10px 14px; border-radius: 10px; border: 1px solid var(--warn-line); background: var(--warn-bg); color: var(--warn-text); font-size: 14.5px; font-weight: 600; line-height: 1.45; text-align: left; }
 
@@ -398,8 +324,162 @@ html { background: var(--bg); }
 .ss-zc { margin: 0; font-size: 15.5px; line-height: 1.4; font-weight: 600; color: var(--ink); }
 @media (prefers-reduced-motion: reduce) { .ss-set[data-step="allow"], .ss-zoom, .ss-zcaps { transition: none; } }
 
-/* The tab with a valid code (start) and an own window's error (trouble): the guide's frame, like the own-window screen above. */
-#start .form { gap: 10px; width: 100%; max-width: 360px; }
-#start .startcode { font-size: clamp(20px, min(2vw, 3.4vh), 30px); font-weight: 700; color: var(--ink); font-variant-numeric: tabular-nums; letter-spacing: .02em; margin-bottom: clamp(14px, 2.4vh, 22px); }
-#start .namefield { margin-bottom: 8px; }
-#trouble .lede { max-width: 38ch; }
+/* The name screen's code, under the button. */
+.startcode { margin-top: 8px; font-variant-numeric: tabular-nums; }
+/* Invited as a presenter (crew-signin-only.md): a signed-in visitor joins without the code. */
+.invitebox { width: 100%; margin: 24px auto 0; padding-top: 20px; border-top: 1px solid var(--line); }
+.invitebox .lede { font-size: 15.5px; margin: 0 0 12px; }
+
+/* ---- live truth: the host's Mac stopped responding (the share keeps running), and the ended screen */
+.hostlost { position: fixed; left: 50%; top: 12px; transform: translateX(-50%); z-index: 20; margin: 0; max-width: min(640px, calc(100vw - 32px)); padding: 12px 16px; border-radius: 10px;
+  background: var(--warn-bg); border: 1px solid var(--warn-line); color: var(--warn-text); font-size: 15px; font-weight: 600; line-height: 1.45; text-align: left; box-shadow: 0 6px 24px rgba(16, 24, 40, .12); }
+.hostlost[hidden] { display: none; }
+
+/* The set-up's own buttons and title, as on the other screens. */
+#ready h1, #ready h1.long { font-weight: 700; letter-spacing: -.03em; }
+.btn { border-radius: 99px; }
+.btn.primary { background: var(--brand-deep); border-color: var(--brand-deep); color: #fff; }
+#ready .btnrow .btn.wide { border-radius: 99px; min-height: 60px; font-size: 17px; }
+.steps i[data-s="now"] { background: var(--brand-deep); }
+
+/* Pass 2: a light, rounded panel behind the laptop pictures; the Start form as in the mock. */
+.ss-pic { background: var(--band); border-radius: 28px; overflow: hidden; }
+.ss-i { mix-blend-mode: multiply; }
+
+/* The audience screen on this laptop: the guide over the share (rules.js bigMoment). Picture first, then one title, at most one line and
+   one button. The words keep their height, so nothing jumps from one moment to the next. */
+body[data-big] #ready .cap > :not(#bigCard):not(#error):not(#errorAgain):not(#soundBtn):not(#chatWrap):not(#cardLine), body[data-big] #pic, body[data-big] #hsInline { display: none; }
+body[data-big] #ready { flex-direction: column; justify-content: flex-start; padding-bottom: calc(var(--py) * .4); }
+body[data-big] #ready .cap { flex: 1 0 auto; max-width: none; width: 100%; padding-top: 0; }
+/* A browser that cannot drive the audience screen: a request beside the share, never over it. */
+.bigguide[data-moment="browser"] { flex: none; margin: 18px 0; padding: 18px 20px; box-sizing: border-box; max-width: 520px; border: 1px solid var(--line); border-radius: var(--r); }
+.bigguide[data-moment="browser"] .bigpic, .bigguide[data-moment="browser"] .bigshare, .bigguide[data-moment="browser"] .bigmore { display: none; }
+.bigguide[data-moment="browser"] .bigwords { min-height: 0; }
+#ready .bigguide[data-moment="browser"] h2 { font-size: 22px; letter-spacing: -.02em; margin: 0; }
+/* The audience window (audience.html): the stage is the whole of it. */
+body.audience { overflow: hidden; background: #000; }
+/* ...and until then the small window on the laptop: the mark, one title, one button */
+body.audience.waiting { background: var(--bg); }
+.audwait { height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 20px; padding: 24px; box-sizing: border-box; text-align: center; }
+.audwait[hidden] { display: none; }
+.audlogo { width: 140px; height: auto; }
+/* A Rooms room's audience screen with only the logo: as large, and where, the "Hide my screen" card has it. */
+.audwait.bare { padding: 0; gap: 0; background: #fff; }
+.audwait.bare .audlogo { width: 28%; }
+.audtitle { margin: 0; font-size: 22px; line-height: 1.25; letter-spacing: -.02em; }
+body.audience #stage:not(:fullscreen) { position: fixed; left: 0; top: 0; right: 0; bottom: 0; width: auto; height: auto; overflow: hidden; visibility: visible; pointer-events: auto; background: #000; }
+.bigguide[data-moment="live"] .btn.primary { background: transparent; color: var(--ink); border: 1.5px solid var(--line-strong); }
+.bigguide { flex: 1; width: 100%; display: flex; flex-direction: column; align-items: center; gap: 12px; }
+.bigpic { flex: 1 1 0; min-height: 160px; max-height: 50vh; width: 100%; position: relative; margin-top: auto; }
+.bigpic .ss-pic { width: min(760px, max(50vw, 440px), 100cqw, calc(100cqh * 1.5833)); }
+.bigwords { flex: none; min-height: 176px; display: flex; flex-direction: column; align-items: center; gap: 12px; }
+#ready .bigwords h2 { margin: 6px 0 0; font-size: clamp(34px, min(3.1vw, 5.6vh), 40px); line-height: 1.1; font-weight: 560; letter-spacing: -.035em; text-align: center; text-wrap: balance; }
+#ready .bigwords .lede { margin: 0; text-align: center; max-width: 46ch; }
+#ready .bigwords .quiet { margin: 0; text-align: center; overflow-wrap: anywhere; }
+#ready .bigwords .lede, #ready .bigwords .quiet, #ready .bigwords .textbtn, #ready .bigshare, #ready .bigshare .textbtn { font-size: 17.5px; }
+.bigwords .btn { min-height: 54px; min-width: 240px; padding: 0 30px; font-size: 18px; }
+.bigmore { margin: 0; display: flex; gap: 22px; }
+.bigshare { flex: none; margin: auto 0 0; color: var(--faint); }
+.bigshare .textbtn { margin-left: 8px; }
+/* every picture stays in place and the one that shows fades in */
+.bigpic .ss-set[hidden] { display: block !important; opacity: 0; }
+.bigguide[data-moment="live"] .bigpic { flex: 0 0 240px; margin-top: auto; }
+.bigguide[data-moment="live"] .bigwords { margin-bottom: auto; min-height: 0; }
+@media (prefers-reduced-motion: no-preference) {
+  .bigpic .ss-set { transition: opacity .35s ease; }
+  .bigwords.in { animation: bigin .35s ease both; }
+}
+@keyframes bigin { from { opacity: 0; } }
+
+/* Chat beside the slides: its own column on the big screen. The slides (and the host's slide) give it the room; nothing lies over them. */
+#stage { --side: clamp(240px, 22vw, 520px); }
+.sidechat { position: fixed; top: 0; right: 0; bottom: 0; width: var(--side); z-index: 2; display: flex; flex-direction: column; justify-content: flex-end; gap: 1.6vh; padding: 3vh 1.4vw; overflow: hidden; background: #000; }
+.sidechat p { flex: none; margin: 0; padding: .6em .8em; border-radius: var(--r); background: var(--panel); font-size: clamp(15px, 1.25vw, 28px); line-height: 1.35; overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
+.sidechat b { display: block; color: var(--muted); font-size: .8em; font-weight: 600; }
+#stage[data-side] #roomFrame, #stage[data-side] #hsStage { right: var(--side); }
+@media (max-width: 899px) { .sidechat { display: none; } #stage[data-side] #roomFrame, #stage[data-side] #hsStage { right: 0; } }
+
+/* Day 18: in sight for as long as the host records. */
+.rec { position: fixed; z-index: 30; top: 10px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; margin: 0; padding: 7px 14px 7px 12px; border-radius: 999px; background: #B42318; color: #fff; font-size: 14px; font-weight: 700; pointer-events: none; }
+.rec[hidden] { display: none; }
+.rec::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: #fff; }
+/* The room keeps its last five minutes: one quiet line, never over the middle of the page. */
+.keeps { position: fixed; z-index: 30; top: 10px; left: 50%; transform: translateX(-50%); width: max-content; max-width: calc(100% - 24px); margin: 0; padding: 6px 14px; border-radius: 18px; background: #fff; color: #08180E; box-shadow: 0 0 0 1px rgba(8,24,14,.14); font-size: 13px; font-weight: 500; text-align: center; pointer-events: none; }
+.keeps[hidden] { display: none; }
+/* A room says it may record, or does, in a size that is read, with room above the button. */
+#ready #mayRecord, #ready .quiet.roomnote { font-size: 16px; color: var(--ink); margin: 14px 0 22px; }
+/* Asked to open another browser: a card under the share, in the look of the page's other cards. */
+body[data-roomlook] #bigCard[data-moment="browser"] { width: 100%; margin-top: 12px; padding: 24px 24px 18px; background: var(--soft2); border: 0; border-radius: 28px; }
+body[data-roomlook] #bigCard[data-moment="browser"] h2 { font-size: 19px; line-height: 1.25; margin: 0 0 8px; }
+body[data-roomlook] #bigCard[data-moment="browser"] .lede { min-height: 0; margin: 0 0 18px; font-size: 15px; }
+body[data-roomlook] #bigCard[data-moment="browser"] .btn.primary { width: 100%; max-width: none; min-height: 52px; }
+
+/* "Chat with the team" (hostchat.js), shown while a screen is shared and the Mac can chat. */
+.chatrow { margin: 10px 0 0; }
+.chatrow[hidden] { display: none; }
+
+/* The computer's sound going with the screen: one small switch under whatever the step says (day 27). */
+.soundsw { flex: none; display: inline-flex; align-items: center; gap: 9px; margin: 14px auto 0; padding: 6px 8px; font: inherit; font-size: 14.5px; font-weight: 600; color: var(--body); background: none; border: 0; border-radius: 99px; cursor: pointer; }
+.soundsw[hidden] { display: none; }
+.soundsw .knob { position: relative; width: 34px; height: 20px; border-radius: 99px; background: var(--faint); transition: background-color .15s; }
+.soundsw .knob::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: transform .15s; }
+.soundsw[aria-checked="true"] .knob { background: var(--green); }
+.soundsw[aria-checked="true"] .knob::after { transform: translateX(14px); }
+@media (prefers-reduced-motion: reduce) { .soundsw .knob, .soundsw .knob::after { transition: none; } }
+#cardLine { margin: 0 0 16px; }
+/* no forced dark mode: the chat's marks and the card are read by their colours */
+:root { color-scheme: only light; }
+
+/* "This page shows as the Greenroom logo." is part of the one line under the title; alone it shows only under the audience screen's step */
+body:not([data-big]) #cardLine { display: none; }
+/* stopped: sharing again is the one thing to do */
+body[data-roomlook] #ready .btnrow .btn.wide.again { background: var(--brand-deep); color: #fff; }
+
+/* ---- a Rooms room's join card and question on this laptop's audience screen (overlay.js `room`), as the Mac draws them on a
+   screen of its own (RoomOverlayArt): white cards, Mona Sans, deep green ink. --area is the picture's width (not the chat
+   column's), --w one hundredth of the middle 16 by 9 of it. */
+@font-face { font-family: "Mona Sans"; src: url("/rooms/mona-sans.woff2") format("woff2"); font-weight: 200 900; font-display: swap; }
+#stage[data-look="rooms"] { --area: 100vw; --w: min(var(--area) / 100, 1.7778vh); }
+#stage[data-look="rooms"][data-side] { --area: calc(100vw - var(--side)); }
+#stage[data-look="rooms"][data-side] .scrim { right: var(--side); }
+@media (max-width: 899px) { #stage[data-look="rooms"][data-side] { --area: 100vw; } #stage[data-look="rooms"][data-side] .scrim { right: 0; } }
+#stage[data-ground], #stage[data-ground] .room { background: var(--ground); }
+[data-look="rooms"] :is(.qcard, .jcard) { --ink: #0E2416; --sec: #5A6A5E; font-family: "Mona Sans", var(--sans);
+  box-shadow: 0 calc(.6 * var(--w)) calc(2.2 * var(--w)) rgba(8, 24, 14, .32); }
+[data-look="rooms"] :is(.qbar, .qhead, .jhead .gmark) { display: none; }
+[data-look="rooms"] .qcard { padding: calc(2.2 * var(--w)); border-radius: calc(1.4 * var(--w)); }
+[data-look="rooms"] .qtext { display: flex; flex-direction: column; }
+[data-look="rooms"] .qname { order: -1; margin: 0 0 calc(.6 * var(--w)); font-size: calc(1.45 * var(--w)); line-height: calc(2 * var(--w)); }
+[data-look="rooms"] .qname::before { content: none; }
+[data-look="rooms"] .qcard p { font-size: calc(2.6 * var(--w)); line-height: 1.28; }
+[data-look="rooms"] .jlabel { font-size: calc(2.5 * var(--u)); }
+[data-look="rooms"] .jaddr { font-size: calc(1.65 * var(--u) * var(--fit, 1)); line-height: calc(2.2 * var(--u)); height: calc(2.2 * var(--u)); font-weight: 500; }
+[data-look="rooms"] .jcode { font-family: "Mona Sans", var(--sans); font-size: calc(4.4 * var(--u)); line-height: calc(4.6 * var(--u)); letter-spacing: .02em; }
+[data-look="rooms"] .jcode .d { min-width: .62em; }
+/* The code's picture is the card's own width: rounding must not leave a sliver of it outside. */
+[data-look="rooms"] .jcard img { clip-path: inset(0 1px); }
+
+/* Hide my screen (day 29). The button clears the page's corner marks and sits left of the chat panel. */
+.hidebar { position: fixed; top: 14px; right: 44px; z-index: 35; }
+.hidebar[hidden] { display: none; }
+.hidebar .btn { min-height: 44px; padding-top: 0; padding-bottom: 0; }
+body[data-chat] .hidebar { right: 440px; }
+@media (max-width: 899px) { body[data-chat] .hidebar { right: 44px; } }
+/* On the stage it is in place at once, over whatever the video last held. The question and join cards stay over it. */
+.hidecard { display: none; }
+#stage[data-hidden] #roomVideo { visibility: hidden; }
+#stage[data-hidden] .hidecard { display: flex; position: absolute; inset: 0; align-items: center; justify-content: center; background: #fff; }
+.hidecard img { width: 28%; height: auto; }
+/* The drawing while hidden: the logo over the drawn display of live.webp (its four corners, as shares of 1520 by 960). */
+.ss-logo { position: absolute; inset: 0; background: #fff; clip-path: polygon(36% 11.9%, 87.75% 12.35%, 86.8% 58%, 36.45% 56.7%); }
+.ss-logo img { position: absolute; left: 61.8%; top: 34.8%; width: 16%; height: auto; transform: translate(-50%, -50%); }
+
+/* The audience screen as the Mac draws it (laptop-picture.js). The Mac's own frames are read, never shown: the canvas is what is seen. */
+.lap-mac, .lap-pic { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.lap-mac { opacity: .001; pointer-events: none; }
+.lap-pic { background: var(--ground, #000); }
+.lap-pic[hidden] { display: none; }
+/* Under the cards, as on the Mac. */
+.lap-floats { position: absolute; inset: 0; z-index: 2; overflow: hidden; pointer-events: none; }
+.lap-floats span { position: absolute; left: 0; top: 0; line-height: 1; white-space: nowrap; }

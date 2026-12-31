@@ -27,20 +27,18 @@ final class OverlayRulesTests: XCTestCase {
         XCTAssertTrue(cut.hasPrefix(String(repeating: "x", count: 139)))
     }
 
-    // Spec: studio-recording R44.6
+    // Spec: studio-recording R44.6 R149.1
     func testReactionsAreTheirOwnSwitchAndNeverChosenIsOff() {
         var s = OverlaySettings()
         XCTAssertTrue(s.isOff, "a host who never opens the panel gets today's recording")
-        s.chatOn = true
-        XCTAssertFalse(s.reactionsOn, "the chat no longer turns reactions on")
-        s.reactionsChosen = true
-        XCTAssertTrue(s.reactionsOn)
-        s.reactionsChosen = false
-        XCTAssertFalse(s.reactionsOn)
-        s.chatOn = false
+        s.savedChatOn = true
+        XCTAssertTrue(s.isOff, "R149.1: the old chat switch shows nothing by itself")
+        XCTAssertFalse(s.reactionsOn, "and never turns reactions on")
         s.reactionsChosen = true
         XCTAssertTrue(s.reactionsOn)
         XCTAssertFalse(s.isOff)
+        s.reactionsChosen = false
+        XCTAssertFalse(s.reactionsOn)
     }
 
     // Spec: studio-recording R44.6
@@ -51,23 +49,23 @@ final class OverlayRulesTests: XCTestCase {
         XCTAssertNil(S.migratedReactions(saved: nil, chatOn: false), "never chosen, no chat: still off")
         XCTAssertEqual(S.migratedReactions(saved: false, chatOn: true), false, "an explicit choice wins")
         XCTAssertEqual(S.migratedReactions(saved: true, chatOn: false), true)
-        let migrated = S(chatOn: true, reactionsChosen: S.migratedReactions(saved: nil, chatOn: true))
+        let migrated = S(savedChatOn: true, reactionsChosen: S.migratedReactions(saved: nil, chatOn: true))
         XCTAssertTrue(migrated.reactionsOn)
     }
 
     // Spec: studio-recording R44.6
     func testReactionsShowAsRowsWithTheChatOffAndTheChatShowsWithoutReactions() {
         let m = [msg("a", at: 9)], r = [OverlayReaction(id: "r", sender: "B", glyph: "x", arrival: 9)]
-        let reactionsOnly = OverlayFrame(settings: OverlaySettings(chatOn: false, reactionsChosen: true), messages: m, reactions: r, now: 10)
+        let reactionsOnly = OverlayFrame(settings: OverlaySettings(reactionsChosen: true), messages: m, reactions: r, now: 10)
         XCTAssertTrue(R.hasContent(reactionsOnly))
-        let chatOnly = OverlayFrame(settings: OverlaySettings(chatOn: true, reactionsChosen: false), messages: [], reactions: r, now: 10)
+        let chatOnly = OverlayFrame(settings: OverlaySettings(reactionsChosen: false, comments: true), messages: [], reactions: r, now: 10)
         XCTAssertFalse(R.hasContent(chatOnly), "a reaction with reactions off is nothing, whatever the chat")
     }
 
     // Spec: studio-recording R21.6
     func testTimelineFieldsNameTheStyle() {
-        let s = OverlaySettings(chatOn: true, reactionsChosen: nil)
-        XCTAssertEqual(s.timelineFields, ["chat": "on", "reactions": "off"])
+        let s = OverlaySettings(savedChatOn: true, reactionsChosen: nil)
+        XCTAssertEqual(s.timelineFields, ["reactions": "off"], "chat follows the scene (R149.1)")
     }
 
     // Spec: studio-recording R44.6
@@ -76,7 +74,7 @@ final class OverlayRulesTests: XCTestCase {
         XCTAssertFalse(OverlaySettings.migratedChatOn(savedStyle: "off"))
         XCTAssertTrue(OverlaySettings.migratedChatOn(savedStyle: "liveComments"))
         XCTAssertTrue(OverlaySettings.migratedChatOn(savedStyle: "window"), "a Window user gets the comment column")
-        XCTAssertEqual(OverlaySettings(chatOn: true).savedChatStyle, "liveComments")
+        XCTAssertEqual(OverlaySettings(savedChatOn: true).savedChatStyle, "liveComments")
         XCTAssertEqual(OverlaySettings().savedChatStyle, "off")
         XCTAssertFalse(OverlaySettings.migratedChatOn(savedStyle: OverlaySettings().savedChatStyle))
     }
@@ -229,19 +227,19 @@ final class OverlayRulesTests: XCTestCase {
 
     // Spec: studio-recording R21.4 (quiet overlays leave the Stage passing through)
     func testHasContentOnlyWhenSomethingShows() {
-        var f = OverlayFrame(settings: OverlaySettings(chatOn: true, reactionsChosen: nil),
+        var f = OverlayFrame(settings: OverlaySettings(reactionsChosen: nil, comments: true),
                              messages: [], reactions: [], now: 10)
         XCTAssertFalse(R.hasContent(f))
         f.messages = [msg("a", at: 9)]
         XCTAssertTrue(R.hasContent(f))
-        f.settings.chatOn = false
+        f.settings.comments = false
         XCTAssertFalse(R.hasContent(f), "off draws nothing however many messages")
         f.reactions = [OverlayReaction(id: "r", sender: "B", glyph: "x", arrival: 9)]
         f.settings.reactionsChosen = false
         XCTAssertFalse(R.hasContent(f))
         f.settings.reactionsChosen = true
         XCTAssertTrue(R.hasContent(f))
-        f.settings.chatOn = true
+        f.settings.comments = true
         f.settings.reactionsChosen = false
         f.reactions = []
         f.messages = [msg("a", at: 0)]
@@ -254,8 +252,186 @@ final class OverlayRulesTests: XCTestCase {
         for size in R.Metrics.fontSizes { XCTAssertGreaterThanOrEqual(size, 28) }
         XCTAssertLessThan(R.Metrics.rowBubbleMaxWidth + R.Metrics.avatarSize + R.Metrics.avatarGap + R.Metrics.margin, DirectorRules.programSize.width / 2)
     }
+
+    // MARK: R149 the Chat box is the chat
+
+    private let boxRect = CGRect(x: 0, y: 0, width: 400, height: 600)
+
+    // Spec: studio-recording R149.1 R149.2
+    func testChatIsOnExactlyWhenTheSceneHasAChatBox() {
+        for saved in [false, true] {
+            let s = OverlaySettings(savedChatOn: saved).effective(regions: OverlayRegions(chat: boxRect))
+            XCTAssertEqual(s.chatLook, .solid)
+            XCTAssertFalse(s.comments)
+            XCTAssertFalse(s.reactionsOn, "a Chat box says nothing about reactions")
+            XCTAssertTrue(OverlaySettings(savedChatOn: saved).effective(regions: OverlayRegions()).isOff)
+        }
+        let over = OverlaySettings().effective(regions: OverlayRegions(chat: boxRect, chatSeeThrough: true))
+        XCTAssertEqual(over.chatLook, .seeThrough)
+        XCTAssertFalse(over.chatPanel)
+        XCTAssertFalse(over.chatTicker)
+    }
+
+    // Spec: studio-recording R149.9
+    func testTheReactionsSwitchAloneDecidesReactions() {
+        XCTAssertTrue(OverlaySettings(reactionsChosen: true).effective(regions: OverlayRegions()).reactionsOn)
+        XCTAssertFalse(OverlaySettings().effective(regions: OverlayRegions(reactions: boxRect)).reactionsOn)
+        XCTAssertTrue(OverlaySettings(reactionsChosen: true).effective(regions: OverlayRegions()).reactionsRise)
+    }
+
+    // Spec: studio-recording R143
+    func testThePanelFillsFromTheTopThenScrolls() {
+        typealias P = ChatPanelRules
+        let some = P.tops(heights: [50, 50], gaps: [20, 20], entered: [1, 1], list: 300)
+        XCTAssertEqual(some, [0, 70], "from the top down while it fits")
+        let many = P.tops(heights: [100, 100, 100, 100], gaps: [20, 20, 20, 20], entered: [1, 1, 1, 1], list: 300)
+        XCTAssertEqual(many.last! + 100, 300, "the newest sits at the bottom")
+        XCTAssertLessThan(many[0], 0, "the oldest moved out of the top")
+        let arriving = P.tops(heights: [100, 100, 100], gaps: [0, 0, 0], entered: [1, 1, 0], list: 200)
+        XCTAssertEqual(arriving, [0, 100, 200], "a message about to come in has pushed nothing yet")
+        XCTAssertTrue(P.continues(1, in: [msg("a", at: 0), msg("b", at: 1)]) == (msg("a", at: 0).sender == msg("b", at: 1).sender))
+        XCTAssertFalse(P.continues(0, in: [msg("a", at: 0)]))
+        var f = OverlayFrame(settings: OverlaySettings(), messages: [], now: 10)
+        f.settings.chatLook = .solid
+        XCTAssertTrue(R.hasContent(f), "the panel shows before the first message")
+    }
+
+    // Spec: studio-recording R133 R36.3
+    func testWithoutAMeetingChatABoxShowsNothing() {
+        let saved = OverlaySettings(savedChatOn: true, reactionsChosen: true)
+        for mode in [SessionMode.record, .stage] {
+            XCTAssertTrue(RecordModeRules.overlays(saved, mode: mode).effective(regions: OverlayRegions(chat: boxRect)).isOff)
+        }
+    }
+
+    // Spec: studio-recording R149.3 R21.4
+    func testHasContentForASeeThroughBoxAndAPanel() {
+        let f = OverlayFrame(settings: OverlaySettings(), messages: [msg("a", at: 0)], reactions: [], now: 600)
+        XCTAssertFalse(R.hasContent(f.effective(regions: OverlayRegions())), "no box")
+        XCTAssertTrue(R.hasContent(f.effective(regions: OverlayRegions(chat: boxRect))))
+        XCTAssertTrue(R.hasContent(f.effective(regions: OverlayRegions(chat: boxRect, chatSeeThrough: true))), "see-through keeps its messages")
+        var empty = f; empty.messages = []
+        XCTAssertFalse(R.hasContent(empty.effective(regions: OverlayRegions(chat: boxRect, chatSeeThrough: true))), "nothing before the first")
+    }
 }
 
 private extension Double {
     func rounded(toPlaces n: Int) -> Double { let m = pow(10.0, Double(n)); return (self * m).rounded() / m }
+}
+
+/// Day 28: a room\u{2019}s reactions on the audience screen and the recording.
+final class RoomFloatRulesTests: XCTestCase {
+    func testATapFromOutsideATakeIsNeverInIt() {
+        XCTAssertFalse(RoomFloatRules.inTake(came: 9, began: nil, paused: false), "nothing records")
+        XCTAssertFalse(RoomFloatRules.inTake(came: 9.9, began: 10, paused: false), "just before Record")
+        XCTAssertFalse(RoomFloatRules.inTake(came: 12, began: 10, paused: true), "in a pause")
+        XCTAssertTrue(RoomFloatRules.inTake(came: 12, began: 10, paused: false))
+        var floats = RoomFloats()
+        floats.add(id: "a", emoji: "👏", at: 9.9)
+        floats.add(id: "b", emoji: "👏", at: 10.4)
+        XCTAssertEqual(floats.since(10).map(\.id), ["b"], "one still rising from before is not drawn")
+        XCTAssertEqual(floats.risen.count, 2, "the screen keeps both")
+    }
+
+    func testThePreviewShowsAllWithNoTakeAndOnlyTheTakesInOne() {
+        var floats = RoomFloats()
+        floats.add(id: "a", emoji: "👏", at: 9.9)
+        floats.add(id: "b", emoji: "👏", at: 10.4)
+        XCTAssertEqual(floats.preview(began: nil, on: true).map(\.id), ["a", "b"], "no take, or stopped")
+        XCTAssertEqual(floats.preview(began: nil, on: false), [], "the switch off")
+        XCTAssertEqual(floats.preview(began: 10, on: true).map(\.id), ["b"], "Record clears what was up")
+        XCTAssertEqual(floats.preview(began: 11, on: true), [])
+    }
+
+    private let canvas = CGSize(width: 1920, height: 1080)
+    private var whole: CGRect { CGRect(origin: .zero, size: canvas) }
+
+    private func made(_ count: Int, at: Double = 0) -> RoomFloats {
+        var floats = RoomFloats()
+        for i in 0..<count { floats.add(id: "r\(i)", emoji: "👏", at: at) }
+        return floats
+    }
+
+    func testOneStartsEveryFifthOfASecondAndTheRestAreDropped() {
+        let floats = made(40)
+        XCTAssertEqual(floats.risen.count, 11)   // now, and ten that wait up to two seconds
+        for (a, b) in zip(floats.risen, floats.risen.dropFirst()) { XCTAssertEqual(b.t - a.t, 0.2, accuracy: 0.0001) }
+    }
+
+    func testAFloodHasAboutFourteenUp() {
+        var floats = RoomFloats()
+        for i in 0..<2000 { floats.add(id: "r\(i)", emoji: "👏", at: Double(i) / 200) }
+        XCTAssertEqual(RoomFloatRules.shown(floats.risen, at: 8, canvas: canvas, parts: .init()).count, 14)
+    }
+
+    func testPlacesComeFromTheIdAndStandApart() {
+        let a = made(11), b = made(11)
+        XCTAssertEqual(a, b)
+        for (x, y) in zip(a.risen, a.risen.dropFirst()) {
+            XCTAssertGreaterThanOrEqual(abs(x.u - y.u), RoomFloatRules.distance - 0.0001)
+        }
+        XCTAssertTrue(a.risen.allSatisfy { RoomFloatRules.places.contains($0.u) })
+        XCTAssertGreaterThan(Set(a.risen.map { Int($0.u * 10) }).count, 4)
+    }
+
+    func testItRisesFromTheBottomFadesAndGoes() throws {
+        let floats = made(1)
+        func at(_ t: Double) -> RoomFloatRules.Drawn? {
+            RoomFloatRules.shown(floats.risen, at: t, canvas: canvas, parts: .init()).first
+        }
+        let start = try XCTUnwrap(at(0.001)), middle = try XCTUnwrap(at(1)), late = try XCTUnwrap(at(2.7))
+        XCTAssertGreaterThan(start.centre.y + start.size / 2, 1040)
+        XCTAssertLessThan(start.opacity, 0.05)
+        XCTAssertEqual(try XCTUnwrap(at(0.5)).opacity, 0.9, accuracy: 0.001)
+        XCTAssertLessThan(late.opacity, 0.1)
+        XCTAssertLessThan(late.centre.y, middle.centre.y)
+        XCTAssertEqual(start.centre.y - late.centre.y, 0.45 * 1080, accuracy: 10)
+        XCTAssertNil(at(2.81))
+        XCTAssertTrue((0.058 * 0.85 * 1080...0.058 * 1.15 * 1080).contains(Double(start.size)))
+    }
+
+    private func assertClear(_ parts: RoomFloatParts, of taken: [CGRect], file: StaticString = #filePath, line: UInt = #line) {
+        var floats = RoomFloats()
+        for i in 0..<300 { floats.add(id: "x\(i)", emoji: "👏", at: Double(i) / 5) }
+        var seen = 0
+        for step in 0..<600 {
+            for one in RoomFloatRules.shown(floats.risen, at: Double(step) / 10, canvas: canvas, parts: parts) {
+                seen += 1
+                let box = CGRect(x: one.centre.x - one.size / 2, y: one.centre.y - one.size / 2, width: one.size, height: one.size)
+                XCTAssertFalse(taken.contains { $0.intersects(box) }, "over \(box)", file: file, line: line)
+            }
+        }
+        XCTAssertGreaterThan(seen, 100, file: file, line: line)
+    }
+
+    func testNeverOverYourCameraOrTheChat() {
+        let camera = CGRect(x: 1400, y: 700, width: 480, height: 320)
+        assertClear(.init(content: [whole], cameras: [camera]), of: [camera])
+        let share = CGRect(x: 24, y: 24, width: 1400, height: 1032), chat = CGRect(x: 1444, y: 24, width: 452, height: 1032)
+        assertClear(.init(content: [share], words: [chat]), of: [chat])
+        XCTAssertLessThanOrEqual(RoomFloatRules.lanes(canvas: canvas, parts: .init(content: [share], words: [chat])).free
+            .map(\.upperBound).max() ?? 9999, share.maxX)
+    }
+
+    func testOnlyCamerasUsesGapsElseTheSides() {
+        let two = [CGRect(x: 0, y: 270, width: 800, height: 540), CGRect(x: 1120, y: 270, width: 800, height: 540)]
+        assertClear(.init(cameras: two), of: two)
+        for parts in [RoomFloatParts(cameras: [whole]), RoomFloatParts(cameras: grid())] {
+            let lanes = RoomFloatRules.lanes(canvas: canvas, parts: parts)
+            XCTAssertEqual(lanes.free.count, 2)
+            XCTAssertTrue(lanes.free.allSatisfy { $0.upperBound <= 0.12 * 1920 + 20 || $0.lowerBound >= 0.88 * 1920 - 20 })
+        }
+    }
+
+    private func grid() -> [CGRect] {
+        (0..<9).map { CGRect(x: 12 + CGFloat($0 % 3) * 636, y: 12 + CGFloat($0 / 3) * 356, width: 624, height: 344) }
+    }
+
+    func testReduceMotionOnlyFades() {
+        let floats = made(1)
+        let a = RoomFloatRules.shown(floats.risen, at: 0.3, canvas: canvas, parts: .init(), still: true)
+        let b = RoomFloatRules.shown(floats.risen, at: 2, canvas: canvas, parts: .init(), still: true)
+        XCTAssertEqual(a.first?.centre, b.first?.centre)
+        XCTAssertNotEqual(a.first?.opacity, b.first?.opacity)
+    }
 }

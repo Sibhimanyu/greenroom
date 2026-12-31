@@ -47,7 +47,7 @@ enum ScreenroomWhisper {
             case .noBinary:
                 return "whisper-cli was not found. Install it with `brew install whisper-cpp`, or point Greenroom at your own transcriber."
             case .noModel:
-                return "No whisper model was found. Download one into ~/Library/Application Support/Greenroom/whisper/ \u{2014} see the Deep tab for the exact command."
+                return "No whisper model was found. Download one into ~/Library/Application Support/\(AppIdentity.supportFolderName)/whisper/ \u{2014} see the Deep tab for the exact command."
             case .noWords:
                 return "The transcriber produced no words. The recording may have no speech in it."
             case .failed(let reason):
@@ -66,10 +66,7 @@ enum ScreenroomWhisper {
     /// would otherwise silently produce a terrible transcript.
     static var modelSearchPaths: [URL] {
         var paths: [URL] = []
-        if let support = FileManager.default.urls(for: .applicationSupportDirectory,
-                                                  in: .userDomainMask).first {
-            paths.append(support.appendingPathComponent("Greenroom/whisper", isDirectory: true))
-        }
+        paths.append(installFolder)
         paths.append(URL(fileURLWithPath: "/opt/homebrew/share/whisper-cpp"))
         paths.append(URL(fileURLWithPath: "/usr/local/share/whisper-cpp"))
         paths.append(FileManager.default.homeDirectoryForCurrentUser
@@ -78,9 +75,7 @@ enum ScreenroomWhisper {
     }
 
     static var installFolder: URL {
-        (FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
-            ?? FileManager.default.homeDirectoryForCurrentUser)
-            .appendingPathComponent("Greenroom/whisper", isDirectory: true)
+        AppIdentity.supportFolder.appendingPathComponent("whisper", isDirectory: true)
     }
 
     /// One model file on disk, and what it is good for.

@@ -54,7 +54,7 @@ function greenroomPage(g, x, y, w, h, v) {   // the presenter page, inside a bro
   fillRR(g, x + 56 * s, y + 40 * s, 36 * s, 36 * s, 10 * s, T.ink); fillRR(g, x + 76 * s, y + 46 * s, 12 * s, 12 * s, 4 * s, C.lime);
   txt(g, "Greenroom", x + 104 * s, y + 58 * s, 24 * s, 700, T.ink);
   const d = v || {};
-  const title = d.title || "Present on the big screen", line = d.line === undefined ? "Enter the code from Greenroom." : d.line;
+  const title = d.title || "Present on the audience screen", line = d.line === undefined ? "Enter the code from Greenroom." : d.line;
   const ty0 = y + h * (d.top || 0.34);
   txt(g, title, cx, ty0, 64 * s, 700, T.ink, "center");
   if (line) txt(g, line, cx, ty0 + 62 * s, 26 * s, 400, T.body, "center");
@@ -72,7 +72,7 @@ function chromeWindow(g, w, h, v) {   // a Chrome-like browser window, maximised
   g.fillStyle = T.strip; g.fillRect(x, y, ww, tb);
   fillRR(g, x + ww * 0.1, y + tb * 0.22, ww * 0.2, tb * 0.78, tb * 0.3, T.tab);
   txt(g, "Greenroom", x + ww * 0.13, y + tb * 0.62, tb * 0.34, 500, T.tabInk);
-  ["#FF5F57", "#FEBC2E", "#28C840"].forEach((c, i) => { g.fillStyle = c; g.beginPath(); g.arc(x + ww * 0.02 + i * ww * 0.0215, y + tb * 0.52, tb * 0.17, 0, 7); g.fill(); });
+  if (!(v && v.plain)) ["#FF5F57", "#FEBC2E", "#28C840"].forEach((c, i) => { g.fillStyle = c; g.beginPath(); g.arc(x + ww * 0.02 + i * ww * 0.0215, y + tb * 0.52, tb * 0.17, 0, 7); g.fill(); });
   const oy = y + tb + ab * 0.5, ox = x + ww * 0.12, ow = ww * 0.76;
   fillRR(g, ox, oy - ab * 0.32, ow, ab * 0.64, ab * 0.32, T.omni);
   // the site-info icon (round, two sliders) at the start of the address bar: where Chrome's permission bubble hangs from
@@ -147,7 +147,7 @@ function controlsScreen(g, w, h) {   // the laptop while live: a bare desktop an
   fillRR(g, x + 28 * s, y + 62 * s, 30 * s, 30 * s, 9 * s, C.ink); fillRR(g, x + 45 * s, y + 67 * s, 10 * s, 10 * s, 3.5 * s, C.lime); txt(g, "Greenroom", x + 68 * s, y + 77 * s, 20 * s, 700, C.ink);
   txt(g, "You\u2019re live", x + ww / 2, y + 190 * s, 46 * s, 700, C.ink, "center");
   g.fillStyle = C.lime; g.beginPath(); g.arc(x + ww / 2 - 112 * s, y + 244 * s, 7 * s, 0, 7); g.fill();
-  txt(g, "Slides are on the big screen", x + ww / 2 + 10 * s, y + 244 * s, 17 * s, 500, C.body, "center");
+  txt(g, "Slides are on the audience screen", x + ww / 2 + 10 * s, y + 244 * s, 17 * s, 500, C.body, "center");
   const bw = ww - 56 * s, bh = 72 * s; fillRR(g, x + 28 * s, y + wh - bh - 40 * s, bw, bh, 16 * s, C.ink); txt(g, "Stop presenting", x + ww / 2, y + wh - bh / 2 - 40 * s, 22 * s, 700, "#fff", "center");
 }
 
@@ -200,7 +200,7 @@ function drawMac(g, w, h, frame) {
   txt(g, "‹", mx + 24 * k, my + 32 * k, 28 * k, 400, C.ink, "center"); txt(g, "Screen Mirroring", mx + 52 * k, my + 32 * k, 17 * k, 700, C.ink);
   txt(g, "Mirror or Extend to", mx + 22 * k, my + 74 * k, 13 * k, 600, C.faint);
   fillRR(g, mx + 12 * k, my + 90 * k, mw - 24 * k, 52 * k, 12 * k, "rgba(255,255,255,.95)");
-  g.strokeStyle = C.ink; g.lineWidth = 2 * k; g.strokeRect(mx + 28 * k, my + 105 * k, 30 * k, 20 * k); txt(g, "Big screen", mx + 74 * k, my + 116 * k, 15.5 * k, 600, C.ink);
+  g.strokeStyle = C.ink; g.lineWidth = 2 * k; g.strokeRect(mx + 28 * k, my + 105 * k, 30 * k, 20 * k); txt(g, "Audience screen", mx + 74 * k, my + 116 * k, 15.5 * k, 600, C.ink);
   fillRR(g, mx + 12 * k, my + 150 * k, mw - 24 * k, 50 * k, 12 * k, "rgba(255,255,255,.95)"); txt(g, "Mirror", mx + 74 * k, my + 175 * k, 15 * k, 500, C.ink);
   fillRR(g, mx + 12 * k, my + 206 * k, mw - 24 * k, 50 * k, 12 * k, "rgba(255,255,255,.95)"); txt(g, "Use As Separate Display", mx + 74 * k, my + 231 * k, 15 * k, 600, C.ink);
   for (const yy of [175, 231]) { g.strokeStyle = C.body; g.lineWidth = 2 * k; g.strokeRect(mx + 32 * k, my + (yy - 8) * k, 24 * k, 16 * k); }
@@ -263,7 +263,19 @@ const LW = 312.6, LD = 221.2, LH = 10.4, LT = 4.6;   // width, depth, base heigh
 const DISP_W = 301.4, DISP_H = 200.9;   // even black bezel: 5.6 mm at the sides, 6.2 at the top, about 12 at the bottom
 const PORT_Y = 4.6, Z_USBC = -76, Z_HDMI = -50, Z_SD = -17;   // from the back: USB-C, HDMI, SDXC
 
-function keyboard(group) {
+// Legends and the keys to press, for the two keyboard pictures. Key numbers count along the rows from the back, left to right.
+function keyFace(label, w, d, lit) {
+  const [c, g] = mk(Math.round(w * 12), Math.round(d * 12)), h = c.height;
+  if (lit) fillRR(g, 0, 0, c.width, h, 10, C.lime);
+  const lines = label.split("\n"), size = Math.min(h * (lit ? (lines.length > 1 ? 0.4 : 0.5) : (lines.length > 1 ? 0.24 : 0.28)), c.width * 0.9 / Math.max(2, ...lines.map((l) => l.length * 0.62)));
+  lines.forEach((l, i) => txt(g, l, c.width / 2, h / 2 + (i - (lines.length - 1) / 2) * size * 1.15, size, lit ? 800 : 500, lit ? C.ink : "rgba(255,255,255,.72)", "center"));
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
+}
+const KEYS = {
+  mac: { lit: [1, 70], text: ["esc", "\u2600\nF1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10", "F11", "F12", "", "`", "1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "-", "=", "delete", "tab", "Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P", "[", "]", "\\", "caps lock", "A", "S", "D", "F", "G", "H", "J", "K", "L", ";", "'", "return", "shift", "Z", "X", "C", "V", "B", "N", "M", ",", ".", "/", "shift", "fn", "control", "option", "\u2318\ncommand", "", "\u2318", "option"] },
+  win: { lit: [38, 69], text: ["Esc", "F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10", "F11", "F12", "Del", "`", "1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "-", "=", "Backspace", "Tab", "Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P", "[", "]", "\\", "Caps", "A", "S", "D", "F", "G", "H", "J", "K", "L", ";", "'", "Enter", "Shift", "Z", "X", "C", "V", "B", "N", "M", ",", ".", "/", "Shift", "Ctrl", "Fn", "\u229e\nWin", "Alt", "", "Alt", "Ctrl"] },
+};
+function keyboard(group, face) {
   const TOTAL = LW * 0.8, gap = 1.7, HK = 16.3, HF = 8.6, keys = [];
   const rows = [
     { h: HF, w: [1.5, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1.5] },
@@ -288,10 +300,20 @@ function keyboard(group) {
     z += HK + gap;
   }
   const zEnd = z - gap, cache = {};
-  for (const k of keys) {
+  for (const [i, k] of keys.entries()) {
     const id = k.w.toFixed(1) + "x" + k.d.toFixed(1);
     const geo = cache[id] || (cache[id] = new RoundedBoxGeometry(k.w, 1.1, k.d, 2, 0.4));
-    const m = new THREE.Mesh(geo, keyMat); m.position.set(k.x, LH + 0.45, k.z); group.add(m);
+    const lit = !!face && face.lit.includes(i), y = LH + (lit ? 0.05 : 0.45);   // a lit key sits pressed
+    const m = new THREE.Mesh(geo, lit ? new THREE.MeshBasicMaterial({ color: 0x78c000, toneMapped: false }) : keyMat); m.position.set(k.x, y, k.z); group.add(m);
+    if (!face || !face.text[i]) continue;
+    const top = new THREE.Mesh(new THREE.PlaneGeometry(k.w - 0.8, k.d - 0.8), new THREE.MeshBasicMaterial({ map: keyFace(face.text[i], k.w - 0.8, k.d - 0.8, lit), transparent: true, toneMapped: false, depthWrite: false }));
+    top.rotation.x = -Math.PI / 2; top.position.set(k.x, y + 0.6, k.z); group.add(top);
+    if (lit) {   // a soft ring round it
+      const [c, g] = mk(256, 256); g.strokeStyle = C.lime; g.shadowColor = C.lime; g.shadowBlur = 34; g.lineWidth = 12; rr(g, 48, 48, 160, 160, 34); g.stroke(); g.stroke();
+      const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+      const halo = new THREE.Mesh(new THREE.PlaneGeometry((k.w + 3) * 1.6, (k.d + 3) * 1.6), new THREE.MeshBasicMaterial({ map: t, transparent: true, toneMapped: false, depthWrite: false }));
+      halo.rotation.x = -Math.PI / 2; halo.position.set(k.x, LH + 1.3, k.z); group.add(halo);
+    }
   }
   const well = new THREE.Mesh(new THREE.ShapeGeometry(roundedShape(TOTAL + 7, zEnd - z0 + 7, 3)), black);
   well.rotation.x = -Math.PI / 2; well.position.set(0, LH + 0.03, (z0 + zEnd) / 2); group.add(well);
@@ -340,7 +362,7 @@ function laptop(o) {   // o = { open (deg), screen (canvas|null), sidePorts (boo
     portDecal(g, (p, gr = 0) => hdmiPath(p, -Z_HDMI, py, 14.6 + 2 * gr, 5.0 + 2 * gr), py);
     portDecal(g, (p, gr = 0) => rrPath(p, -Z_SD, py, 24.6 + 2 * gr, 2.5 + 2 * gr, 0.6 + gr), py);
   }
-  keyboard(g);
+  keyboard(g, o.keys);
   if (!o.noShadow) { const c = contact(0, 6, LW + 80, LD + 80, 0.55); g.add(c); c.position.set(0, 0.05, 6); }
   // the hinge: a dark cylinder along the back edge between base and lid
   const hz = -LD / 2 + 3.5, hy = LH - 1.4;
@@ -414,12 +436,17 @@ function panelCorners(g, w, h) {   // the panel has rounded top corners (the bez
 function laptopScreen(kind, tw) {
   const [c0, g] = mk(2016, 1344), w = 2016, h = 1344; const c = c0;
   if (kind.startsWith("fix-")) { if (kind === "fix-win") drawWin(g, w, h); else drawMac(g, w, h, +kind.slice(4)); panelCorners(g, w, h); return c; }
-  wallpaper(g, w, h); menubar(g, w, h, true);
+  wallpaper(g, w, h);
+  if (kind === "allow-zoom") {   // shown to Mac and Windows alike: no menu bar, no window buttons, the tab strip up to the top edge
+    const win = chromeWindow(g, w, h, { title: "Let Greenroom use both screens", line: "When your browser asks, choose Allow.", boxes: false, top: 0.6, button: "Allow screens", plain: true });
+    g.fillStyle = T.strip; g.fillRect(0, 0, w, win.y); allowBubble(g, win, true); panelCorners(g, w, h); return tw ? shrink(c, tw) : c;
+  }
+  menubar(g, w, h, true);
   if (kind === "browser") chromeWindow(g, w, h, { button: "Ask to present" });
   else if (kind === "allow-a" || kind === "allow-b") { const win = chromeWindow(g, w, h, { title: "Let Greenroom use both screens", line: "When your browser asks, choose Allow.", boxes: false, top: 0.6, button: "Allow screens" }); allowBubble(g, win, kind === "allow-b"); }
   else if (kind === "share-a" || kind === "share-b") { chromeWindow(g, w, h, { title: "Share your laptop screen", line: "Pick your laptop screen, then press Share.", boxes: false, button: "Share screen" }); sharePicker(g, w, h, kind === "share-b"); }
-  else if (kind === "go") { chromeWindow(g, w, h, { title: "Put Greenroom on the big screen", line: "One tap moves this page there.", boxes: false, button: "Go" }); }
-  else if (kind === "confirm") { chromeWindow(g, w, h, { title: "Is the slide on the big screen?", line: "", boxes: false, button: "Yes" }); }
+  else if (kind === "go") { chromeWindow(g, w, h, { title: " ", line: "", boxes: false, button: " " }); }
+  else if (kind === "confirm") { chromeWindow(g, w, h, { title: "Is the slide on the audience screen?", line: "", boxes: false, button: "Yes" }); }
   else if (kind === "live") controlsScreen(g, w, h);
   else if (kind === "desk") { }
   else if (kind === "fix-1" || kind === "fix-2" || kind === "fix-3") drawMac(g, w, h, +kind.slice(4));
@@ -431,8 +458,8 @@ function shrink(c, tw) { const [o, g] = mk(tw, Math.round(tw * c.height / c.widt
 function bigScreen(kind, tw) {
   const [c, g] = mk(1920, 1080), w = 1920, h = 1080;
   if (kind === "off") { wallpaper(g, w, h, 0.5); menubar(g, w, h, false); }
-  else if (kind === "go") { greenroomPage(g, 0, 0, w, h, { title: "Greenroom is on the big screen", line: "", boxes: false, button: "" }); }
-  else if (kind === "confirm") { greenroomPage(g, 0, 0, w, h, { title: "Greenroom is on the big screen", line: "", boxes: false, button: "" }); }
+  else if (kind === "go") { greenroomPage(g, 0, 0, w, h, { title: "Greenroom is on the audience screen", line: "", boxes: false, button: "" }); }
+  else if (kind === "confirm") { greenroomPage(g, 0, 0, w, h, { title: "Greenroom is on the audience screen", line: "", boxes: false, button: "" }); }
   else if (kind === "slide") slideScreen(g, w, h);
   return tw ? shrink(c, tw) : c;
 }
@@ -461,13 +488,18 @@ function cable(p0, axis, plugY, pts) {
 const shots = {
   browser() { const m = laptop({ open: 110, screen: laptopScreen("browser") }); scene.add(m); ground(0, 0.16); lights(260); look(P("az", 24), P("el", 25), P("r", 1500), [0, 85, -10], P("fov", 15)); },
   extend() { setupExtend("out"); }, "extend-in"() { setupExtend("in"); }, "extend-out"() { setupExtend("out"); }, lost() { setupExtend("lost"); },
-  "allow-zoom"() { fixShot("allow-b", 16, 400, [-74, 166, -148], 15); },
+  "allow-zoom"() { fixShot("allow-zoom", 16, 400, [-74, 166, -148], 15); },
   "allow-a"() { closeLaptop("allow-a"); }, "allow-b"() { closeLaptop("allow-b"); },
   "share-a"() { closeLaptop("share-a"); }, "share-b"() { closeLaptop("share-b"); },
   "go-a"() { pair("go", "go-a"); }, "go-b"() { pair("go", "go-b"); },
   "fix-1"() { fixShot("fix-1", 22, 1000, [40, 128, -105], 15); }, "fix-2"() { fixShot("fix-2", 16, 560, [78, 164, -150], 15); }, "fix-3"() { fixShot("fix-3", 16, 560, [78, 164, -150], 15); }, "fix-win"() { fixShot("fix-win", 18, 900, [30, 120, -90], 15); },
   confirm() { pair("confirm", "confirm"); }, live() { pair("live", "live"); },
+  "keys-mac"() { keysShot("mac", [-74, 8, -30], 430); }, "keys-win"() { keysShot("win", [-12, 8, -34], 400); },
 };
+function keysShot(kind, t, r) {   // close over the keyboard, the two keys to press lit and down
+  const m = laptop({ open: 108, screen: laptopScreen("desk"), keys: KEYS[kind] }); scene.add(m); lights(260);
+  look(P("az", 0), P("el", 62), P("r", r), [P("tx", t[0]), P("ty", t[1]), P("tz", t[2])], P("fov", 19));
+}
 function fixShot(kind, el, r, t, fov) {   // the laptop open, the camera pushing in on the top right of its screen
   const m = laptop({ open: 108, screen: laptopScreen(kind) }); scene.add(m); lights(260);
   look(P("az", 12), P("el", el), P("r", r), [P("tx", t[0]), P("ty", t[1]), P("tz", t[2])], P("fov", fov));

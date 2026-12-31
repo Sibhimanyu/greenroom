@@ -1,0 +1,154 @@
+/* Greenroom Rooms: the phone's camera. White, sand, honey, deep green; over the picture, white on dark glass. */
+@font-face { font-family: "Mona Sans"; src: url("/mona-sans.woff2") format("woff2"); font-weight: 200 900; font-display: swap; }
+:root { --ink: #0E2416; --body: #2B3A2F; --faint: #5A6A5E; --line: #E8E1D5; --sand: #F5F2EC; --honey: #EBC183; --deep: #00401C; --red: #B42318;
+  --glass: rgba(14, 26, 18, .68); --out: cubic-bezier(.16, 1, .3, 1);
+  --sat: env(safe-area-inset-top, 0px); --sar: env(safe-area-inset-right, 0px); --sab: env(safe-area-inset-bottom, 0px); --sal: env(safe-area-inset-left, 0px); }
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body { height: 100%; margin: 0; overflow: hidden; overscroll-behavior: none; }
+html { -webkit-text-size-adjust: 100%; }
+body { background: #0B120D; color: var(--ink); font: 450 16px/1.45 "Mona Sans", system-ui, sans-serif; -webkit-user-select: none; user-select: none; }
+[hidden] { display: none !important; }
+h1, h2 { font-weight: 650; letter-spacing: -.03em; line-height: 1.12; margin: 0; text-wrap: balance; }
+h1:focus { outline: none; }
+p { margin: 0; text-wrap: pretty; }
+button { font: inherit; color: inherit; border: 0; cursor: pointer; touch-action: manipulation; }
+button:focus-visible { outline: 3px solid var(--honey); outline-offset: 3px; }
+button:active { transform: scale(.96); }
+
+/* ---------- the picture */
+#cam { position: fixed; inset: 0; visibility: hidden; color: #fff; }
+body[data-view="ready"] #cam, body[data-view="on"] #cam { visibility: visible; }
+#preview { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; background: #0B120D; }
+#preview.mirror { transform: scaleX(-1); }
+.scrim { position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(to bottom, rgba(0,0,0,.45), transparent 22%), linear-gradient(to top, rgba(0,0,0,.74), rgba(0,0,0,.46) 25%, transparent 44%); transition: opacity .3s; }
+
+#ring { position: absolute; left: 6px; top: 6px; width: calc(100% - 12px); height: calc(100% - 12px); border: 4px solid var(--honey); border-radius: 40px;
+  box-shadow: 0 0 0 1px rgba(0,0,0,.28), inset 0 0 0 1px rgba(0,0,0,.28); opacity: 0; pointer-events: none; transition: opacity .3s, border-width .3s; }
+body[data-view="on"][data-state="used"] #ring { opacity: 1; }
+body[data-view="on"][data-state="wait"] #ring { opacity: .3; border-width: 2px; }
+body[data-view="on"][data-state="linked"] #ring { opacity: .55; border-width: 2px; }
+
+/* ---------- what is said over it */
+.top { position: absolute; left: 0; right: 0; top: 0; display: flex; flex-direction: column; align-items: center; gap: 10px; pointer-events: none;
+  padding: calc(var(--sat) + 20px) calc(var(--sar) + 20px) 0 calc(var(--sal) + 20px); }
+.capsule, .notice, .seg, .peekbar { background: var(--glass); -webkit-backdrop-filter: blur(18px) saturate(1.4); backdrop-filter: blur(18px) saturate(1.4); }
+.capsule { display: flex; align-items: center; gap: 10px; max-width: 100%; min-height: 48px; padding: 6px 20px 6px 16px; border-radius: 999px; }
+.words { display: grid; min-width: 0; line-height: 1.25; }
+.words strong { font-size: 16px; font-weight: 650; letter-spacing: -.01em; }
+.words span { font-size: 13px; color: rgba(255,255,255,.82); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.mark { width: 12px; height: 12px; flex: none; border-radius: 50%; border: 2px solid var(--honey); }
+body[data-state="used"] .mark { background: var(--honey); box-shadow: 0 0 0 4px rgba(235,193,131,.28); }
+body[data-state="wait"] .mark { border-color: var(--honey) var(--honey) transparent transparent; animation: turn .9s linear infinite; }
+@keyframes turn { to { transform: rotate(360deg); } }
+/* The room keeps its last five minutes: one quiet line under the capsule. */
+.keeps { max-width: min(420px, 100%); padding: 6px 14px; border-radius: 18px; font-size: 13px; text-align: center; background: var(--glass); -webkit-backdrop-filter: blur(18px) saturate(1.4); backdrop-filter: blur(18px) saturate(1.4); }
+.keeps[hidden] { display: none; }
+.notice { max-width: min(420px, 100%); padding: 12px 18px; border-radius: 22px; font-size: 14px; text-align: center; pointer-events: auto; }
+.notice button { display: block; min-height: 48px; margin: 10px auto 2px; padding: 0 24px; border-radius: 999px; background: var(--honey); color: var(--ink); font-weight: 650; }
+
+/* ---------- the controls */
+.controls { position: absolute; left: 0; right: 0; bottom: 0; display: flex; flex-direction: column; align-items: center; gap: 18px;
+  padding: 0 calc(var(--sar) + 16px) calc(var(--sab) + 22px) calc(var(--sal) + 16px); transition: opacity .3s, transform .3s var(--out), visibility .3s; }
+.row { display: grid; grid-template-columns: 1fr auto 1fr; align-items: start; width: min(100%, 360px); }
+.seg { display: inline-flex; gap: 4px; padding: 4px; border-radius: 999px; }
+.seg button { min-width: 104px; min-height: 48px; border-radius: 999px; background: transparent; font-size: 15px; font-weight: 600; color: #fff; }
+.seg button[aria-pressed="true"] { background: #fff; color: var(--ink); }
+.round { justify-self: center; display: flex; flex-direction: column; align-items: center; gap: 8px; min-width: 88px; padding: 0; background: none; color: #fff;
+  font-size: 13px; font-weight: 600; line-height: 1.2; text-shadow: 0 1px 4px rgba(0,0,0,.7); margin-top: 10px; }
+.round::before { content: ""; width: 60px; height: 60px; border-radius: 50%; background: var(--glass) center / 28px no-repeat;
+  -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px); }
+.flip { font-size: 0; }                /* cam.js writes "Back" or "Front" in it; the picture shows which, the words say what it does */
+.flip::after { content: "Flip camera"; font-size: 13px; }
+.flip::before { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 11a8 8 0 0 0-14-4L4 9M4 4v5h5M4 13a8 8 0 0 0 14 4l2-2M20 20v-5h-5'/%3E%3C/svg%3E"); }
+.mic::before { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='1.8' stroke-linecap='round'%3E%3Crect x='9' y='3' width='6' height='11' rx='3'/%3E%3Cpath d='M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3'/%3E%3C/svg%3E"); }
+.mic[aria-pressed="false"]::before { background-color: #fff; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%230E2416' stroke-width='1.8' stroke-linecap='round'%3E%3Crect x='9' y='3' width='6' height='11' rx='3'/%3E%3Cpath d='M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3M4 3l16 18'/%3E%3C/svg%3E"); }
+.centre { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.shutter { position: relative; width: 84px; height: 84px; border-radius: 50%; padding: 0; background: transparent; border: 4px solid #fff; }
+.shutter::before { content: ""; position: absolute; border-radius: 50%; transition: inset .3s var(--out), border-radius .3s var(--out); }
+.start::before { inset: 5px; background: var(--honey); }
+.stop::before { inset: 22px; border-radius: 8px; background: #E5483B; }
+.caption { font-size: 14px; font-weight: 650; text-shadow: 0 1px 4px rgba(0,0,0,.7); }
+body[data-view="ready"] .stop, body[data-view="on"] .start { display: none; }
+
+/* resting: the picture is all there is, with a small bar that says how to get the controls back */
+.peekbar { position: absolute; left: 50%; bottom: calc(var(--sab) + 22px); transform: translateX(-50%); padding: 10px 20px; border-radius: 999px; font-size: 14px; font-weight: 600;
+  white-space: nowrap; opacity: 0; pointer-events: none; transition: opacity .3s; }
+body.rest[data-view="on"] .controls { opacity: 0; visibility: hidden; transform: translateY(16px); }
+body.rest[data-view="on"] .peekbar { opacity: 1; }
+body.rest[data-view="on"] .scrim { opacity: .5; }
+
+/* ---------- the other screens */
+#page { position: fixed; inset: 0; overflow-y: auto; background: #fff; display: flex;
+  padding: calc(var(--sat) + 24px) calc(var(--sar) + 24px) calc(var(--sab) + 24px) calc(var(--sal) + 24px); }
+.card { margin: auto; width: 100%; max-width: 400px; display: flex; flex-direction: column; align-items: center; gap: 28px; text-align: center; }
+.art { position: relative; width: 136px; height: 136px; flex: none; display: grid; place-items: center; border-radius: 50%; background: var(--sand); }
+.art::after { content: ""; position: absolute; right: 8px; top: 8px; width: 28px; height: 28px; border-radius: 50%; background: var(--honey); border: 4px solid #fff; }
+.art svg { width: 68px; height: 68px; fill: none; stroke: var(--deep); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.art.busy::before { content: ""; position: absolute; inset: -8px; border-radius: 50%; border: 4px solid var(--honey); border-color: var(--honey) transparent transparent; animation: turn 1.1s linear infinite; }
+.art.busy::after { display: none; }
+.art.photo { width: 100%; height: auto; aspect-ratio: 4 / 3; border-radius: 32px; overflow: hidden; }
+.art.photo::after { display: none; }
+.art.photo img { width: 100%; height: 100%; object-fit: cover; }
+.say { display: flex; flex-direction: column; align-items: center; gap: 12px; width: 100%; }
+h1 { font-size: 30px; }
+#pageLine { color: var(--faint); font-size: 17px; }
+#pageSteps { list-style: none; counter-reset: s; width: 100%; margin: 4px 0 0; padding: 0; display: grid; gap: 8px; text-align: left; }
+#pageSteps li { counter-increment: s; display: flex; align-items: center; gap: 12px; padding: 12px 16px; border-radius: 20px; background: var(--sand); color: var(--body); font-size: 15.5px; }
+#pageSteps li::before { content: counter(s); width: 28px; height: 28px; flex: none; display: grid; place-items: center; border-radius: 50%; background: var(--honey); color: var(--ink); font-weight: 700; font-size: 14px; }
+#pageSteps b { font-weight: 650; color: var(--ink); }
+.acts { width: 100%; display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
+.acts:not(:has(button:not([hidden]))) { display: none; }
+.main, .danger, .quietbtn { min-height: 56px; width: 100%; padding: 0 24px; border-radius: 999px; font-size: 17px; font-weight: 650; }
+.main { background: var(--deep); color: #fff; }
+.danger { background: var(--red); color: #fff; }
+.quietbtn { background: var(--sand); color: var(--ink); }
+.small { font-size: 14px; color: var(--faint); margin-top: 4px; }
+
+/* ---------- the question */
+#sheet { position: fixed; inset: 0; z-index: 5; display: flex; align-items: flex-end; justify-content: center; background: rgba(8, 16, 11, .55);
+  padding: 12px calc(var(--sar) + 12px) calc(var(--sab) + 12px) calc(var(--sal) + 12px); animation: fade .2s ease; }
+.ask { width: min(100%, 420px); max-height: 100%; overflow-y: auto; padding: 28px 20px 20px; border-radius: 32px; background: #fff; text-align: center; animation: rise .3s var(--out); }
+.ask h2 { font-size: 24px; margin-bottom: 8px; }
+.ask p { color: var(--faint); margin-bottom: 8px; }
+@keyframes fade { from { opacity: 0; } }
+@keyframes rise { from { transform: translateY(24px); opacity: 0; } }
+
+/* ---------- small phones */
+@media (max-width: 359px) {
+  .round { min-width: 72px; }
+  .seg button { min-width: 92px; }
+  h1 { font-size: 26px; }
+  .art:not(.photo) { width: 108px; height: 108px; }
+  .art svg { width: 54px; height: 54px; }
+  .card { gap: 20px; }
+}
+
+/* ---------- sideways: the controls stand at the right, as in a camera app; a screen splits into picture and words */
+@media (orientation: landscape) and (max-height: 540px) {
+  .scrim { background: linear-gradient(to bottom, rgba(0,0,0,.4), transparent 30%), linear-gradient(to left, rgba(0,0,0,.76), rgba(0,0,0,.52) 14%, transparent 28%); }
+  .controls { position: static; display: block; }
+  body.rest[data-view="on"] .controls { transform: none; }
+  .row { position: absolute; right: calc(var(--sar) + 18px); top: 0; bottom: 0; width: 104px; display: flex; flex-direction: column-reverse; align-items: center; justify-content: center; gap: 22px; }
+  .round { margin: 0; }
+  .round::before { width: 56px; height: 56px; }
+  .seg { position: absolute; left: calc(50% - 52px); bottom: calc(var(--sab) + 18px); transform: translateX(-50%); }
+  .top { right: 104px; }
+  .peekbar { left: calc(50% - 52px); }
+  .card { max-width: 720px; flex-direction: row; gap: 40px; text-align: left; }
+  .say { align-items: flex-start; flex: 1; min-width: 0; }
+  h1 { font-size: 26px; }
+  .art.photo { width: 44%; }
+  #pageSteps li { padding: 8px 14px; }
+  .acts { flex-direction: row-reverse; justify-content: flex-end; }
+  .main, .quietbtn { width: auto; min-width: 160px; }
+  #sheet { align-items: center; }
+  .ask .acts { flex-direction: row; }
+  .ask .acts button { flex: 1; min-width: 0; }
+}
+/* Turning the phone: the controls arrive softly rather than jumping. */
+@media (orientation: portrait) { .row, .seg, .top { animation: arrive-up .3s var(--out); } }
+@media (orientation: landscape) { .row, .seg, .top { animation: arrive-side .3s var(--out); } }
+@keyframes arrive-up { from { opacity: 0; } }
+@keyframes arrive-side { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }

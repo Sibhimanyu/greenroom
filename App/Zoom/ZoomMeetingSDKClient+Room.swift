@@ -45,6 +45,8 @@ final class RoomEvents: NSObject, ZoomSDKWaitingRoomDelegate, ZoomSDKReactionCon
     var onChange: (() -> Void)?
     /// Someone sent a reaction (their Zoom user id, the glyph); the recording's overlay draws it (R21.3).
     var onReaction: ((UInt32, String) -> Void)?
+    /// The same, for an open room: set for the app\u{2019}s life, whether or not there is a program.
+    var onRoomReaction: ((UInt32, String) -> Void)?
     /// Someone reached the waiting room (name, how many are waiting).
     var onWaitingJoin: ((WaitingPerson, Int) -> Void)?
     /// Someone left the waiting room: admitted, or gone. Zoom's confirm for an Admit.
@@ -108,6 +110,7 @@ final class RoomEvents: NSObject, ZoomSDKWaitingRoomDelegate, ZoomSDKReactionCon
         guard let glyph = ReactionWords.glyph(reactionRaw: Int(type.rawValue)) else { return }
         reactions.reacted(userid, glyph: glyph, at: Date())
         onReaction?(userid, glyph)
+        onRoomReaction?(userid, glyph)
         onChange?()
         // The tile clears three seconds on; redraw then, not at the next poll.
         DispatchQueue.main.asyncAfter(deadline: .now() + ReactionLedger.lifetime + 0.1) { [weak self] in

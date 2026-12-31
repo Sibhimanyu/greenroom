@@ -3,8 +3,8 @@
 // does not know it (404) or cannot be reached, on development. The server that knows the code is used for everything else the
 // page does with that code. Plain JS, no DOM: it runs under node too (server/questions/test/api-rules.test.js).
 // A page served by one of the two AppSail apps (its own address is Api.PROD or Api.DEV) uses ONLY that app: no fallback.
-// Pages on Slate (or localhost) keep the production-first lookup above.
-// Pages load this file themselves with a fresh ?t= (the bootstraps never change; Slate caches files for a year).
+// Pages on localhost keep the production-first lookup above. (greenroom.onslate.in is retired: it only redirects here.)
+// Pages load this file themselves with a fresh ?t= (the bootstraps never change; browsers cache them for a year).
 "use strict";
 (function (root) {
   const Api = {};
@@ -16,9 +16,8 @@
   Api.pin = (origin) => (origin === Api.PROD || origin === Api.DEV ? origin : null);
   Api.PINNED = Api.pin(root.location && root.location.origin);
   // The address links and shown text in a page use for the site itself: the page's own origin when it is served by one of the
-  // AppSail apps, else the Slate address (pure: takes the origin).
-  Api.ONSLATE = "https://greenroom.onslate.in";
-  Api.siteOrigin = (origin) => Api.pin(origin) || Api.ONSLATE;
+  // AppSail apps (or by localhost, for development), else production (pure: takes the origin).
+  Api.siteOrigin = (origin) => Api.pin(origin) || (/^http:\/\/(localhost|127\.0\.0\.1)(:[0-9]+)?$/.test(String(origin || "")) ? origin : Api.PROD);
   Api.siteHost = (origin) => Api.siteOrigin(origin).replace(/^https?:\/\//, "");
   Api.SITE = Api.siteOrigin(root.location && root.location.origin);
 

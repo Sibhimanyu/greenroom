@@ -47,6 +47,19 @@ final class SessionTimelineRulesTests: XCTestCase {
     }
 
     // Spec: studio-recording R63.1
+    /// A `shot` event is also written when the speaker changes: one row per scene picked, not one per speaker.
+    func testASpeakerChangeIsNotANewScene() {
+        func shot(_ t: Double, _ id: String, _ speaker: Double?) -> LayerEvent {
+            var fields: [String: LayerValue] = ["shot": .string(id), "label": .string(id)]
+            if let speaker { fields["speaker"] = .number(speaker) }
+            return LayerEvent(t: t, type: "shot", fields: fields)
+        }
+        let rows = R.moments(from: [
+            shot(0, "Everyone", nil), shot(5, "Everyone", 1), shot(28, "Discussion", nil), shot(42, "Discussion", 1),
+            shot(55, "Discussion", 2), shot(116, "Active speaker", 1), shot(119, "Active speaker", 2), shot(130, "Discussion", 2)])
+        XCTAssertEqual(rows.map(\.time), [28, 116, 130])
+    }
+
     func testLayerMomentsBecomeSceneShareAndPauseRows() {
         let list = R.moments(from: [
             event(0, "share", ["kind": .string("display"), "text": .string("Whole screen")]),

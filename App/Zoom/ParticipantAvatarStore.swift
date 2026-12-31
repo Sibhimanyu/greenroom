@@ -19,6 +19,8 @@ final class ParticipantAvatarStore: ObservableObject {
 
     /// Bumped whenever any photo changes; views that read `image(for:)` redraw.
     @Published private(set) var revision = 0
+    /// Which call the ids belong to: it moves on when one ends.
+    private(set) var visit = 0
 
     /// Where a user's photo file lives. Swappable so a render or a test never
     /// touches the SDK.
@@ -57,6 +59,7 @@ final class ParticipantAvatarStore: ObservableObject {
     /// A meeting ended: user IDs are not stable across meetings.
     func reset() {
         cache.removeAll()
+        visit += 1
         revision += 1
     }
 }

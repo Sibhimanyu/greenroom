@@ -19,7 +19,7 @@ enum ShareDelivery: String, CaseIterable, Identifiable, Codable {
     var title: String {
         switch self {
         case .asShare: return "As a share"
-        case .inMyVideo: return "In my video"
+        case .inMyVideo: return "My scene"   // R136: was "In my video"
         }
     }
 
@@ -27,7 +27,7 @@ enum ShareDelivery: String, CaseIterable, Identifiable, Codable {
     var detail: String {
         switch self {
         case .asShare: return "Sharp, full size. Zoom shows it as a share."
-        case .inMyVideo: return "Your screen and you in one picture, as you lay it out. Softer text."
+        case .inMyVideo: return "Everyone gets the same picture as the recording. Softer text."
         }
     }
 
@@ -52,10 +52,26 @@ enum ShareDeliveryRules {
         var cameraOff = false
         /// The meeting phase is up (the Start sequence reached the meeting). Whether Zoom has joined is a separate fact.
         var inMeeting = false
+        /// A room is showing a question with nothing shared: the video carries the picture with the card until it comes
+        /// down. It changes only what the video carries, never the delivery, the share or the sound.
+        var showsScene = false
+        /// Greenroom Rooms: a share's sound rides in the microphone, never beside the share's picture. Suspected, not
+        /// proven: the call's client plays a sound sent beside the picture out loud on this Mac, so you hear it twice.
+        var soundInMicrophone = false
     }
 
     /// What the choice means right now: Record mode is always as-a-share (nothing goes to a meeting).
     static func effective(_ s: State) -> ShareDelivery { s.session.takesTheRecordPath ? .asShare : s.delivery }
+
+    // MARK: This meeting's answer (R147)
+
+    /// What a meeting that starts now does with a screen. Sharing already when it starts: the saved choice, made with that
+    /// share in front of you (nil: nothing of its own). Not sharing: a share started during the meeting is a normal Zoom
+    /// share, whatever was chosen for an earlier one, until it is changed in the Share menu.
+    static func forNewMeeting(sharesNothing: Bool) -> ShareDelivery? { sharesNothing ? .asShare : nil }
+
+    /// The Share menu offers the choice for the whole of a meeting, so it can be made BEFORE sharing too.
+    static func menuOffers(_ s: State) -> Bool { showsRow(s) || (s.session == .meeting && s.inMeeting) }
 
     // MARK: What the meeting's video carries (R114.4, R69.4, R69.6)
 
@@ -71,9 +87,10 @@ enum ShareDeliveryRules {
     }
 
     static func meetingVideo(_ s: State) -> MeetingVideo {
-        // In my video sends the scene; with the camera off it still does while a screen is shared (R69.6): the screen is
-        // in the picture and the camera simply is not. With nothing shared either, video is off like any camera Off.
-        if effective(s) == .inMyVideo, !(s.cameraOff && s.sharesNothing) { return .yourScene }
+        if s.showsScene { return .yourScene }
+        // My scene is a way of SHARING (R138): with nothing shared the meeting gets the plain camera, whatever the choice says.
+        // While a screen is shared it sends the scene, also with the camera off (R69.6): the screen is in the picture.
+        if effective(s) == .inMyVideo, !s.sharesNothing { return .yourScene }
         return s.cameraOff ? .off : .plainCamera
     }
 
@@ -119,23 +136,28 @@ enum ShareDeliveryRules {
     static func soundDestination(_ s: State, shareChannelRunning: Bool) -> SoundDestination {
         switch effective(s) {
         case .inMyVideo: return s.inMeeting && !s.sharesNothing ? .microphone : .none
-        case .asShare: return shareChannelRunning ? .shareChannel : .none
+        case .asShare:
+            guard shareChannelRunning else { return .none }
+            return s.soundInMicrophone ? .microphone : .shareChannel
         }
+    }
+
+    /// Turning from One picture back to a share where the sound rides in the microphone either way: the microphone
+    /// stays ours for the moment before the share is up, rather than being given back and taken again.
+    static func keepsSoundRoute(_ s: State, wanted: SoundDestination, channelIdle: Bool, microphoneIsOurs: Bool) -> Bool {
+        wanted == .none && s.inMeeting && s.soundInMicrophone && channelIdle && microphoneIsOurs && startsZoomShare(s)
     }
 
     // MARK: Words (R69.2, R69.3, R69.4)
 
     static let rowTitle = "How everyone sees it"
-    static let chipValue = "In my video"
+    static let chipValue = ShareDelivery.inMyVideo.title
     static let onAirLabel = "On air to everyone"
     static let cameraCaption = "The meeting sees your scene, with your screen in it."
 
-    /// The row shows in Meeting mode while something is chosen to share, or while the meeting gets your scene anyway (so
-    /// it can be switched back: In my video with nothing shared still sends the scene). Share off with the plain camera:
-    /// hidden, the setting kept.
-    static func showsRow(_ s: State) -> Bool {
-        s.session == .meeting && (!s.sharesNothing || meetingVideo(s) == .yourScene)
-    }
+    /// The row shows in Meeting mode while something is chosen to share. Share off: hidden, the choice kept for the next
+    /// share; the meeting gets the plain camera meanwhile (R138).
+    static func showsRow(_ s: State) -> Bool { s.session == .meeting && !s.sharesNothing }
 
     /// R106.1: the meeting's video is the program picture (without chat and reactions), so Home's Meeting tab shows that.
     static func meetingSeesProgram(_ s: State) -> Bool { s.session == .meeting && meetingVideo(s) == .yourScene }
@@ -165,7 +187,7 @@ enum ShareDeliveryRules {
     static func sizeLine(width: Int, height: Int) -> String {
         let name = height >= 1080 ? "1080p" : height >= 720 ? "720p" : "\(height)p"
         let note = height >= 1080 ? "" : height >= 720 ? " Zoom did not offer 1080p for this account or meeting." : " Zoom offered less than 720p, so shared text will be soft."
-        return "In my video: the meeting gets \(width)x\(height) (\(name)).\(note)"
+        return "My scene: the meeting gets \(width)x\(height) (\(name)).\(note)"
     }
 
     // MARK: Mixing sound into the microphone (R69.5)

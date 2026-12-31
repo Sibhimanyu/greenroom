@@ -50,10 +50,17 @@ final class CrashSafeRecordingTests: XCTestCase {
 
     // Spec: crash-safe-recording R2
     func testAMarkerWhoseProcessRunsIsLeftAlone() {
-        XCTAssertTrue(CrashRecoveryRules.isOwnedByLiveProcess(markerPID: 10, selfPID: 99, isRunning: { $0 == 10 }))
-        XCTAssertFalse(CrashRecoveryRules.isOwnedByLiveProcess(markerPID: 10, selfPID: 99, isRunning: { _ in false }))
-        // A marker from this very process is from an earlier launch's pid reuse, not a live take.
-        XCTAssertFalse(CrashRecoveryRules.isOwnedByLiveProcess(markerPID: 99, selfPID: 99, isRunning: { _ in true }))
+        let began = Date(timeIntervalSince1970: 1_000_000)
+        func owned(_ marker: Int32, running: Bool, processStart: Date?) -> Bool {
+            CrashRecoveryRules.isOwnedByLiveProcess(markerPID: marker, selfPID: 99, startedAt: began,
+                                                    isRunning: { _ in running }, processStart: { _ in processStart })
+        }
+        XCTAssertTrue(owned(10, running: true, processStart: began.addingTimeInterval(-60)))
+        XCTAssertTrue(owned(10, running: true, processStart: began.addingTimeInterval(0.6)), "the marker's time is kept to the second")
+        XCTAssertTrue(owned(10, running: true, processStart: nil))
+        XCTAssertFalse(owned(10, running: true, processStart: began.addingTimeInterval(30)), "a reused number")
+        XCTAssertFalse(owned(10, running: false, processStart: nil))
+        XCTAssertFalse(owned(99, running: true, processStart: began))
     }
 
     // Spec: crash-safe-recording R3

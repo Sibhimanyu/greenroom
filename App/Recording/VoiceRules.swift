@@ -147,6 +147,13 @@ struct VoiceEntry: Codable, Equatable, Identifiable {
     /// R122: nil for a person's voice. True for the Wi-Fi phone's microphone: its sound is not in the recording's mix, so the
     /// editor plays it beside the recording's own sound (muted until turned on) instead of replacing it.
     var beside: Bool? = nil
+    /// A room's microphones beside the Main one (extra ones and phones) are in the recording's mix too, so their files
+    /// are never played on top of it, and are part of the sound when the voices replace it.
+    var inMix: Bool? = nil
+    /// In the live list of a room take only, for recovery: your own file, kept only if somebody else's voice is.
+    var ifJoined: Bool? = nil
+    /// In the live list only: somebody else's voice.
+    var guest: Bool? = nil
 
     var id: String { file }
 }
@@ -154,6 +161,18 @@ struct VoiceEntry: Codable, Equatable, Identifiable {
 /// Where a take's voices live and the list that names them.
 enum VoiceStore {
     static let listName = "voices.json"
+    /// While a take runs: the files opened so far (crash recovery reads it; a normal end removes it). Not a voice list.
+    static let liveName = "voices-live.json"
+
+    static func saveLive(_ entries: [VoiceEntry], in folder: URL) {
+        try? encode(entries)?.write(to: folder.appendingPathComponent(liveName), options: .atomic)
+    }
+
+    static func loadLive(in folder: URL) -> [VoiceEntry] {
+        (try? Data(contentsOf: folder.appendingPathComponent(liveName))).flatMap(decode) ?? []
+    }
+
+    static func removeLive(in folder: URL) { try? FileManager.default.removeItem(at: folder.appendingPathComponent(liveName)) }
 
     /// `Take.mp4` -> `Take voices/`, beside it.
     static func folder(for recording: URL) -> URL {

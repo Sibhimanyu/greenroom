@@ -123,10 +123,17 @@ extension EditorViewModel {
         selection = nil
         clearObjectSelections()
         selectedLayerEditID = id
-        // A diamond on the Camera lane: the playhead goes to it and the camera shows its ring in the viewer.
-        if let change = takeCompose.edits.edit(id: id).flatMap(CameraChanges.change(from:)) {
-            cameraBoxSelected = true
+        guard let edit = takeCompose.edits.edit(id: id) else { return }
+        // A diamond on the Camera lane: the playhead goes to it and its box shows its ring in the viewer.
+        if let change = CameraChanges.change(from: edit) {
+            selectedLayer = change.piece
             seek(to: LayerEditTimes.timeline(change.time, videoStart: takeCompose.videoStart))
+        } else if edit.kind == .hideBox || edit.kind == .showInBox || edit.kind == .leaveOut {
+            // A change of a box: the box is selected and the playhead is where the change shows.
+            selectedLayer = edit.target
+            if !(edit.start..<edit.end).contains(composeRecordingTime) {
+                seek(to: LayerEditTimes.timeline(edit.start, videoStart: takeCompose.videoStart))
+            }
         }
     }
 
@@ -144,7 +151,7 @@ extension EditorViewModel {
         mutateLayerEdit(id: id) { edit in
             // A placement or zoom keeps its stops where they are in time relative to the edit.
             let shift = range.start - edit.start
-            if edit.kind == .cameraPlacement || edit.kind == .screenZoom {
+            if edit.kind.isPlacement || edit.kind == .screenZoom {
                 edit.keyframes = edit.keyframes.map { RectKeyframe(t: $0.t + shift, rect: $0.rect) }
             }
             edit.start = range.start
@@ -181,7 +188,8 @@ extension EditorViewModel {
     var layerBlocks: [LayerBlock] {
         guard layerAccess.lanesShown else { return [] }
         return LayerBlocks.blocks(from: takeCompose.edits, videoStart: takeCompose.videoStart,
-                                  cuts: cuts.map { (start: $0.start, end: $0.end) }, trimStart: trimStart, trimEnd: trimEnd)
+                                  cuts: cuts.map { (start: $0.start, end: $0.end) }, trimStart: trimStart, trimEnd: trimEnd,
+                                  meeting: isMeetingTake, names: takeCompose.names)
     }
 
     var layerRecordedChanges: [Double] {

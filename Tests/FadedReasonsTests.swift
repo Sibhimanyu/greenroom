@@ -21,7 +21,7 @@ final class FadedReasonsTests: XCTestCase {
     }
 
     func testNoteAndWorkspaceReasons() {
-        XCTAssertEqual(StageConsoleRules.noteReason(draft: "  \n"), "Type a note first.")
+        XCTAssertEqual(StageConsoleRules.noteReason(draft: "  \n"), "Type feedback first.")
         XCTAssertNil(StageConsoleRules.noteReason(draft: "a"))
         XCTAssertNotNil(WorkspaceSwitchRules.tilesReason(locked: true))
         XCTAssertNil(WorkspaceSwitchRules.tilesReason(locked: false))

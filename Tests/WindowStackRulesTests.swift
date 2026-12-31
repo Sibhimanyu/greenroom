@@ -86,6 +86,11 @@ final class WindowStackRulesTests: XCTestCase {
         XCTAssertNil(memory.saved(for: [browser]))
     }
 
+    func testTheWindowServerIsAskedOnlyWithTwoWindowsUp() {
+        XCTAssertFalse(WindowStackRules.worthReading(windowsUp: 1))
+        XCTAssertTrue(WindowStackRules.worthReading(windowsUp: 2))
+    }
+
     func testTheMemoryStaysSmall() {
         var memory = WindowStackMemory()
         for n in 0..<20 { memory.remember([1000 + 2 * n, 1001 + 2 * n]) }

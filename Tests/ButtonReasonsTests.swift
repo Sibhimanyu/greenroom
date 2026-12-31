@@ -96,24 +96,18 @@ final class ButtonReasonsTests: XCTestCase {
     }
 
     func testYouTubeUploadNamesTheFirstMissingThing() {
-        XCTAssertEqual(R.youtubeUpload(title: "T", madeForKids: false, signedIn: false, uploading: false), "Sign in with Google first.")
-        XCTAssertEqual(R.youtubeUpload(title: " ", madeForKids: false, signedIn: true, uploading: false), "Give the video a title first.")
-        XCTAssertEqual(R.youtubeUpload(title: "T", madeForKids: nil, signedIn: true, uploading: false), "Answer \u{201C}Made for kids\u{201D} first.")
-        XCTAssertNil(R.youtubeUpload(title: "T", madeForKids: true, signedIn: true, uploading: false))
-        XCTAssertNotNil(R.youtubeUpload(title: "T", madeForKids: true, signedIn: true, uploading: true))
+        XCTAssertEqual(R.youtubeUpload(title: "T", madeForKids: false, connected: false, uploading: false), "Connect YouTube first.")
+        XCTAssertEqual(R.youtubeUpload(title: " ", madeForKids: false, connected: true, uploading: false), "Give the video a title first.")
+        XCTAssertEqual(R.youtubeUpload(title: "T", madeForKids: nil, connected: true, uploading: false), "Answer \u{201C}Made for kids\u{201D} first.")
+        XCTAssertNil(R.youtubeUpload(title: "T", madeForKids: true, connected: true, uploading: false))
+        XCTAssertNotNil(R.youtubeUpload(title: "T", madeForKids: true, connected: true, uploading: true))
     }
 
     func testYouTubeReasonAgreesWithTheOldRule() {
         for title in ["", " ", "T"] { for kids in [nil, true, false] as [Bool?] { for signed in [false, true] {
-            XCTAssertEqual(R.youtubeUpload(title: title, madeForKids: kids, signedIn: signed, uploading: false) == nil,
+            XCTAssertEqual(R.youtubeUpload(title: title, madeForKids: kids, connected: signed, uploading: false) == nil,
                            YouTubeUploadRules.canUpload(title: title, madeForKids: kids, signedIn: signed))
         } } }
-    }
-
-    func testPostNeedsALink() {
-        XCTAssertEqual(R.postLink(link: "  ", posting: false), "Paste the link first.")
-        XCTAssertNil(R.postLink(link: "https://x.y", posting: false))
-        XCTAssertNotNil(R.postLink(link: "https://x.y", posting: true))
     }
 
     func testListeningAndPermissionReasons() {

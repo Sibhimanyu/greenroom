@@ -158,3 +158,20 @@ final class PauseClock {
         return CMTimeSubtract(time, CMTime(seconds: offset, preferredTimescale: max(time.timescale, 600)))
     }
 }
+
+/// "Not again for so many seconds", on the Mac's own seconds: setting the wall clock back must not put off a disk
+/// check or a retry for as long as the change.
+struct SteadyInterval {
+    private var last = -Double.infinity
+    private static var uptime: Double { ProcessInfo.processInfo.systemUptime }
+
+    func since(now: Double = uptime) -> Double { now - last }
+    mutating func mark(now: Double = uptime) { last = now }
+    mutating func reset() { last = -.infinity }
+    /// True, and counted from now, when more than `seconds` have passed.
+    mutating func due(after seconds: Double, now: Double = uptime) -> Bool {
+        guard now - last > seconds else { return false }
+        last = now
+        return true
+    }
+}

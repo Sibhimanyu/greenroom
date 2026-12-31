@@ -19,6 +19,8 @@
   // R51.1: this page's build, read from the address of its own script (the Mac serves /cam.js?v=<build>).
   const myVersion = (function () { try { return new URL(document.currentScript.src).searchParams.get("v") || ""; } catch (_) { return ""; } })();
   const token = new URLSearchParams(location.search).get("k") || "";
+  // Greenroom Rooms: room-cam.js puts its hooks here before this script. Absent on the everyday page, which behaves as before.
+  const room = window.GreenroomRoomPage || null;
 
   // ---------- elements ----------
   const $ = (id) => document.getElementById(id);
@@ -81,7 +83,7 @@
   // R50.1: always say why before closing, so the Mac can log it.
   function closeWith(sock, code, reason) {
     if (!sock) return;
-    try { if (sock.readyState === 1) sock.send(JSON.stringify({ type: "bye", reason: reason })); } catch (_) {}
+    try { if (sock.readyState === 1) sock.send(JSON.stringify(room && room.leaving() ? { type: "bye", reason: reason, leave: true } : { type: "bye", reason: reason })); } catch (_) {}
     try { sock.close(code, reason); } catch (_) {}
   }
   // R50.2: a script error never closes the socket; it is reported and the page carries on.
@@ -98,7 +100,11 @@
     if (msg && ms) noticeTimer = setTimeout(() => { notice.hidden = true; }, ms);
   }
   function setPill(state, text) { pill.dataset.state = state; pillText.textContent = text; }
+  // The room keeps its last minutes: said in one line, on the page that has a place for it.
+  function keeping(on) { const line = $("keepsLine"); if (line) line.hidden = !on; }
+
   function updatePill() {
+    if (room) room.state(connState, inUse, macName);
     if (connState === "unreachable") return setPill("problem", "Can\u2019t reach " + (macName || "the Mac") + ". Same wifi?");
     if (connState === "notpaired") return setPill("problem", "Not paired: scan the code on the Mac");
     if (connState === "busy") return setPill("problem", "Another phone is the camera right now");
@@ -156,6 +162,7 @@
       video.srcObject = stream;
       try { await video.play(); } catch (_) { /* autoplay muted is normally allowed */ }
       if (!video.videoWidth) await new Promise((res) => { video.onloadedmetadata = res; setTimeout(res, 2000); });
+      if (room && !running) return;                       // Rooms: the preview before Start; nothing is encoded yet
       await setupPipeline();
     } finally { camBusy = false; }
   }
@@ -169,6 +176,7 @@
   function micOff(why) {
     micCfgMsg = JSON.stringify({ type: "audioOff", reason: why });
     note("microphone: " + why); sendAudioConfig();
+    if (room) room.mic(why);
     if (why !== "none") showNotice(Rules.audioNote(why), 8000);
   }
   function sendAudioBlock(kind, tsMicros, payload) {
@@ -214,6 +222,7 @@
     const sendRate = codec === "opus" ? 48000 : rate;
     micCfgMsg = JSON.stringify({ type: "audio", codec: codec, rate: sendRate, channels: 1 });
     sendAudioConfig();
+    if (room) room.mic("on");
     const stops = [];
     const deliver = (f32, frames, tsMicros) => {         // one mono block, the one path for both ways of capturing
       if (myMic !== micGen) return;
@@ -504,21 +513,25 @@
       if (typeof ev.data !== "string") return;
       let m; try { m = JSON.parse(ev.data); } catch (_) { return; }
       if (m.mac) macName = m.mac;
-      if (m.type === "welcome") { checkVersion(m.version); welcomed = true; ended = ""; retry = 0; quickFails = 0; connState = "open"; updatePill(); }
+      if (m.type === "welcome") { checkVersion(m.version); welcomed = true; ended = ""; retry = 0; quickFails = 0; connState = "open"; updatePill(); if (room && hidden) sendAway(true); }
       else if (m.type === "removed") endedByMac("removed");
       else if (m.type === "paused") endedByMac("paused");
+      else if (m.type === "closed") endedByMac("closed");   // Rooms only
       else if (m.type === "refused") endedByMac("notpaired");
       else if (m.type === "busy") endedByMac("busy");
       else if (m.type === "keyframe") { forceKey = true; }
       else if (m.type === "restart") restartPump("the Mac asked: no pictures arriving", true);
       else if (m.type === "inUse") { inUse = !!m.on; updatePill(); }
+      else if (m.type === "keeps") keeping(!!m.on);                        // Rooms only
     };
     sock.onclose = (ev) => {
       if (sock !== ws) return;
       lastClose = { code: ev.code, reason: ev.reason || "", clean: ev.wasClean, secs: Math.round((Date.now() - openedAt) / 1000) };
-      clearInterval(pingTimer); inUse = false;
+      clearInterval(pingTimer); inUse = false; keeping(false);
       if (!running) return;
       if (ended) return;                                  // the Mac said why (removed, paused, busy, not paired): no retry loop
+      if (room && ev.code === 4004) return endedByMac("removed");
+      if (room && ev.code === 4006) return endedByMac("closed");
       if (ev.code === 4000) {
         connState = "replaced"; updatePill();
         showNotice("Another phone took over the Mac's camera.", 0, "Use this phone again", () => { quickFails = 0; retry = 0; showNotice(""); connect(); });
@@ -527,6 +540,8 @@
       if (!welcomed && ++quickFails >= 3) { connState = "unreachable"; updatePill(); }   // R47.8: keeps trying, and says so
       scheduleReconnect();
     };
+    // Rooms: a socket that hangs while opening is given up on, so a short Wi-Fi drop is over before the Mac lets the phone go.
+    if (room) setTimeout(() => { if (ws === sock && sock.readyState === 0) sock.close(); }, 4000);
   }
   // R51.1: the Mac says which build of this page it serves; an older page loads the new one, once per Mac build.
   function checkVersion(server) {
@@ -536,6 +551,7 @@
     if (act !== "reload") return;
     note("page is old (" + (myVersion || "none") + ", the Mac has " + server + "): reloading");
     try { sessionStorage.setItem("greenroomReloadedFor", server); } catch (_) { return; }
+    if (room) room.reloading(running);
     setTimeout(() => location.reload(), 150);
   }
 
@@ -572,6 +588,7 @@
   function endedByMac(why) {
     ended = why; clearTimeout(reconnectTimer);
     const mac = macName || "the Mac";
+    if (room && why !== "busy") { stopAll(); return room.ended(why); }
     if (why === "removed") { stopAll(); showError("Removed from " + mac + ". Scan the code again to reconnect."); return; }
     if (why === "paused") { stopAll(); showError("Paused by " + mac + ". Tap Start camera to connect again."); return; }
     if (why === "notpaired") { stopAll(); showError(mac + " doesn\u2019t know this phone. Scan the code on the Mac to connect."); return; }
@@ -580,7 +597,7 @@
   }
   function scheduleReconnect() {
     connState = "reconnecting"; updatePill();
-    const delay = Math.min(8, 0.5 * Math.pow(2, retry++));   // R50.3: 0.5, 1, 2, 4, 8 s; keeps the same device id
+    const delay = Math.min(room ? 2 : 8, 0.5 * Math.pow(2, retry++));   // R50.3: 0.5, 1, 2, 4, 8 s; keeps the same device id
     reconnectTimer = setTimeout(() => { if (running) connect(); }, delay * 1000);
   }
 
@@ -633,6 +650,7 @@
   // ---------- start / stop ----------
   function fail(e) {                                      // back to the start screen with a plain message
     stopAll(); showError(cameraErrorText(e));
+    if (room) room.failed(e);
   }
   function stopAll() {
     running = false; clearTimeout(reconnectTimer); clearInterval(pingTimer); clearTimeout(noticeTimer); clearInterval(statTimer); clearInterval(watchTimer); stopSettle();
@@ -651,15 +669,15 @@
     clearInterval(watchTimer); watchTimer = setInterval(watchdogTick, WATCHDOG_MS);
     requestWake();                                        // needs this tap on iOS
     showScreen(true); syncQualityUI(); connState = "connecting"; updatePill();
-    try { await startCamera(); } catch (e) { return fail(e); }
-    startMic().catch((e) => micOff("none"));             // R122: after the picture, never in its way
-    showNotice(navigator.wakeLock
+    try { await (room && track && track.readyState === "live" ? setupPipeline() : startCamera()); } catch (e) { return fail(e); }
+    if (!room || room.wantsMic()) startMic().catch((e) => micOff("none"));   // R122: after the picture, never in its way
+    showNotice(room ? room.tip(!!navigator.wakeLock) : navigator.wakeLock
       ? "Keep this page open. The screen stays on while the camera is sending. Turn the phone sideways for a wide picture."
-      : "Keep this page open. This browser cannot keep the screen awake, so turn off Auto-Lock or the picture stops when the screen sleeps.", 9000);
+      : "Keep this page open. This browser cannot keep the screen awake, so turn off Auto-Lock or the picture stops when the screen sleeps.", room ? 5000 : 9000);
     connect();
   }
   async function changeCamera() {
-    if (!running || camBusy) return;
+    if ((!running && !(room && track)) || camBusy) return;
     scaleStep = 0; syncQualityUI();
     try { await startCamera(); } catch (e) { fail(e); }   // hello, config and a key frame follow from setupPipeline
   }
@@ -673,4 +691,16 @@
 
   if (!window.isSecureContext) showError("Open the link from the QR code again. It must start with https.");
   syncQualityUI();
+  // Rooms: what its page may ask of the engine: the picture before Start, a try right now, and the microphone on or off.
+  if (room) room.attach({
+    peek: () => { syncQualityUI(); return startCamera(); },
+    live: () => !!(track && track.readyState === "live"),
+    retryNow: () => { if (!running || ended) return; retry = 0; quickFails = 0; connect(); },
+    online: () => { if (running && !ended && (!ws || ws.readyState !== 1)) { retry = 0; quickFails = 0; connect(); } },
+    setMic: (on) => {
+      if (!running) return;
+      if (on) return void startMic().catch(() => micOff("none"));
+      stopMic(); micCfgMsg = JSON.stringify({ type: "audioOff", reason: "off" }); sendAudioConfig();
+    },
+  });
 })();

@@ -115,6 +115,11 @@ extension CoordinatorController {
         syncVideoToCameraState()
     }
 
+    /// A room's camera is off and the call still shows it: asked again.
+    func stopMyVideoAgain() {
+        _ = sendMyVideoRequest(on: false)
+    }
+
     /// The one place that asks Zoom to change the owner's video (SourceScanTests allows this one call).
     /// A start also tells the picture sender, which then makes sure it is waiting for Zoom's size change
     /// (meeting-video-size R3: Zoom sends none when the meeting began with video off).

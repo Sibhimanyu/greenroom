@@ -52,8 +52,7 @@ struct SharePopout: View {
     let setFollows: (Bool) -> Void
     /// R69.2: how everyone sees the screen (Home, Meeting mode only; nil: the row is not offered, as in Layouts).
     var delivery: ShareDelivery?
-    /// `ShareDeliveryRules.showsRow` for the state in use (R114.4): the row also shows with nothing shared while the meeting
-    /// gets your scene anyway, so it can be switched back.
+    /// `ShareDeliveryRules.showsRow` for the state in use: only while something is shared (R138).
     var showsDeliveryRow = false
     var setDelivery: (ShareDelivery) -> Void = { _ in }
 

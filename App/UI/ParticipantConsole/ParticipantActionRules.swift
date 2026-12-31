@@ -211,6 +211,14 @@ enum ParticipantActionRules {
         }
         return out
     }
+
+    /// The menu on a person's picture, in every window that shows one: their controls, then this Mac's own
+    /// "Spotlight in window". Nothing they may do leaves that one row alone.
+    static func tileMenu(controls: [MenuEntry], spotlightInWindow: (() -> Void)?) -> [MenuEntry] {
+        guard let spotlightInWindow else { return controls }
+        let row = MenuEntry.item("Spotlight in window") { spotlightInWindow() }
+        return controls.isEmpty ? [row] : controls + [.separator, row]
+    }
 }
 
 // MARK: - The footer's "..." (host and co-host)

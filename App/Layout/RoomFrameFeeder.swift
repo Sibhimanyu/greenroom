@@ -22,7 +22,7 @@ import QuartzCore
 /// a busy main thread drops frames instead of queueing them.
 ///
 /// Not an AVSampleBufferDisplayLayer: its image queue stopped being shown on the
-/// room display after 15 to 106 s while frames kept arriving (2026-11-26, system
+/// audience screen after 15 to 106 s while frames kept arriving (2026-11-26, system
 /// stats "enqueued: 180, displayed: 0, evicted: 180"), and the room saw one
 /// frozen picture. Contents set in a CA transaction are part of the window's own
 /// layer tree, which the window server always draws.
@@ -95,7 +95,7 @@ private final class DeliveryStats {
     private let lock = NSLock()
     private var total = 0.0
     private var count = 0
-    private static let log = Logger(subsystem: "com.sibhimanyu.greenroom", category: "RoomScreen")
+    private static let log = Logger(subsystem: AppIdentity.bundleID, category: "RoomScreen")
 
     func record(frameTime: CMTime) {
         guard frameTime.isValid else { return }

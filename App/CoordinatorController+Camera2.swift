@@ -46,7 +46,11 @@ extension CoordinatorController {
         guard let uid = effectiveCamera2UID else { return nil }
         return wifiCamera.name(ofUID: uid) ?? LocalDeviceResolver.cameraName(uid: uid)
     }
-    var effectiveCamera2UID: String? { cameraSetup.effectiveSecond(cameraDevices()) }
+    var effectiveCamera2UID: String? { countedSecond(cameraDevices()) }
+    /// A room of the new interface has its own second camera (`CoordinatorController+RoomSecondCamera.swift`).
+    private func countedSecond(_ devices: CameraSetup.Devices) -> String? {
+        roomOwnsSecondCamera ? roomSecondUID(devices) : cameraSetup.effectiveSecond(devices)
+    }
 
     /// R74: the ONE way the camera setup changes. Home, Settings > Devices and > Studio, the Wi-Fi cameras and the settings
     /// file all come through here; `CameraSetup.apply` keeps the slot rule (R36.1: one device never fills both slots)
@@ -60,6 +64,7 @@ extension CoordinatorController {
         let notice = next.apply(change, devices: devices, nameOf: { LocalDeviceResolver.cameraName(uid: $0) })
         if change.isPick { cameraSlotNotice = notice }
         cameraSetup = next
+        rememberCameraBeforePhone(was: before.main(devices), now: next.main(devices))
         // R113: a new main camera is filmed at once, mid-meeting too (the Stage re-reads the setup), whatever camera it is.
         // This used to hold only for a phone ("other cameras wait for the next Start") while the pick was ticked and named
         // everywhere as if it had taken effect.
@@ -93,15 +98,17 @@ extension CoordinatorController {
     /// (the "My camera" box), says once (log and toast in a meeting) when Two falls back to One, and returns the answer.
     @discardableResult
     func updateCameraPicture(devices: CameraSetup.Devices) -> CameraPictureRules.Resolved {
-        let resolved = cameraSetup.picture(devices)
+        var resolved = cameraSetup.picture(devices)
+        // In a room "My camera" is the first camera alone: the second has a tile of its own.
+        if roomOwnsSecondCamera { resolved = .init(plan: cameraSetup.mode == .auto ? .auto : .one, fallback: nil) }
         if let note = CameraPictureRules.notice(old: cameraPicture.fallback, new: resolved.fallback) {
             log(note)
             if phase.isInMeeting { ToastController.show(note, kind: .info, dismissAfter: 8) }
         }
         if resolved != cameraPicture { cameraPicture = resolved }
-        cameraOnlyCompositor?.setArrangement(resolved.plan.arrangement)
+        cameraOnlyCompositor?.setArrangement(meetingArrangement)
         applyProgramConfiguration()   // R62.3: the program reads the arrangement from `cameraPicture`
-        previewCameraCompositor?.setArrangement(resolved.plan.arrangement)
+        previewCameraCompositor?.setArrangement(meetingArrangement)
         return resolved
     }
 
@@ -111,11 +118,13 @@ extension CoordinatorController {
     func cameraSetupChanged() {
         syncWifiCamera()
         let devices = cameraDevices()
-        let uid = cameraSetup.effectiveSecond(devices)
+        let uid = countedSecond(devices)
         let resolved = updateCameraPicture(devices: devices)
         // R42.2: where the phone's pictures go: the Stage while it is the main camera, else the second camera.
         PhoneCameraFeed.shared.setRoute(PhoneCameraRules.route(mainIsPhone: phoneIsMainCamera, secondIsPhone: Camera2Rules.isWifiPhone(uid)))
-        secondCamera.update(plan: resolved.plan, source: SecondCameraRules.source(uid: uid))
+        // A room's second camera is open whatever the call sees of it: its own tile draws it.
+        let plan = roomOwnsSecondCamera && uid != nil ? CameraPictureRules.Plan.two(.sideBySide) : resolved.plan
+        secondCamera.update(plan: plan, source: SecondCameraRules.source(uid: uid))
         reportWifiCameraInUse(secondCamera.isOpen)
     }
 
@@ -125,7 +134,7 @@ extension CoordinatorController {
     /// R57.3, R66.3: Home's live preview shows its camera picture (`target`) and draws two cameras like Zoom's picture does.
     func previewWantsSecondCamera(target: ChannelCompositor) {
         previewCameraCompositor = target
-        target.setArrangement(cameraPicture.plan.arrangement)
+        target.setArrangement(meetingArrangement)
         secondCamera.want(.preview, target: target)
     }
 
@@ -139,7 +148,7 @@ extension CoordinatorController {
     /// person only while it is a Cutout.
     func applyRecordingCameraShape() {
         applyProgramConfiguration()   // R62.3
-        secondCamera.setWantsPersonMask(CameraShapeRules.wantsPersonMask(recordingCameraShape))
+        secondCamera.setWantsPersonMask(roomCutouts.second || CameraShapeRules.wantsPersonMask(recordingCameraShape))
         requestShapeApply()
     }
 }

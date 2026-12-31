@@ -366,6 +366,7 @@ final class WhiteboardWindowController: NSObject, NSWindowDelegate {
                                    backing: .buffered, defer: false)
             created.title = "Whiteboard"
             created.isReleasedWhenClosed = false
+            RoomsWindows.add(created, .board)
             created.contentAspectRatio = NSSize(width: 16, height: 9)
             created.contentMinSize = NSSize(width: 480, height: 270)
             created.delegate = self

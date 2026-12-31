@@ -7,7 +7,7 @@
 //  from the Debug menu in a meeting with one other person (a phone). It runs
 //  VideoProbeScript against the real SDK, in its own visible window, and writes every
 //  return code, every container callback and the drawing signal to
-//  ~/Library/Logs/Greenroom-video.log, each line starting "VideoProbe".
+//  ~/Library/Logs/Greenroom Rooms/video.log, each line starting "VideoProbe".
 //
 //  The runner (VideoProbeRunner, pure, tested) decides what happens when; this file
 //  only performs it. It makes its own elements and never touches the stage, the tiles
@@ -182,10 +182,10 @@ final class VideoProbe: ObservableObject {
                 for name in slots.keys.sorted() { release(name, label: reason) }
             case .finished:
                 log("FINISHED after \(Self.clock(Date().timeIntervalSince(startedAt)))")
-                scenarioLine = "Finished. The results are in Greenroom-video.log (lines starting VideoProbe)."
+                scenarioLine = "Finished. The results are in video.log (lines starting VideoProbe)."
             case .stopped:
                 log("STOPPED after \(Self.clock(Date().timeIntervalSince(startedAt)))")
-                scenarioLine = "Stopped. What ran is in Greenroom-video.log."
+                scenarioLine = "Stopped. What ran is in video.log."
             }
         }
         status = runner.status

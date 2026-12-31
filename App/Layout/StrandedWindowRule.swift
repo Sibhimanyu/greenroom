@@ -30,6 +30,13 @@ enum StrandedWindowRule {
     /// A newer display change starts the wait again.
     static let settleSeconds: TimeInterval = 1.5
 
+    /// The strip macOS keeps just above a full-screen window's display is its own, parked off every screen on purpose.
+    /// Moved onto one it lies there unseen and takes the presses meant for what is under it.
+    static func isOurs(className: String) -> Bool {
+        !["NSToolbarFullScreenWindow", "NSTitlebar", "_NS"].contains { className.hasPrefix($0) }
+            && !className.contains("FullScreen")
+    }
+
     /// Where a stranded window goes, or nil when it stays. A window whose frame
     /// overlaps any listed screen's frame is never moved, however little of it
     /// shows. One on no screen goes onto `preferred` (else the first screen),

@@ -22,6 +22,27 @@ enum ShotHandle: CaseIterable {
 }
 
 enum ShotEditorRules {
+    // MARK: Boxes with nothing in them
+
+    /// The boxes of `design` with nothing to show now: a picture box whose role has no source and a Chat box with no message
+    /// yet (R133).
+    static func emptyBoxes(_ design: ShotDesign, _ sources: DirectorSources, hasMessages: Bool) -> Set<String> {
+        Set(design.boxes.filter { box in
+            switch box.role {
+            case .chat: return !hasMessages
+            default: return ShotDesignRules.sources(for: box.role, sources, youShown: design.showsYou).isEmpty
+            }
+        }.map(\.id))
+    }
+
+    /// The canvas label of an empty box.
+    static func emptyBoxLabel(_ role: ShotRole) -> String {
+        switch role {
+        case .chat: return "Chat: no messages yet"
+        default: return "\(role.title): nobody now"
+        }
+    }
+
 
     // MARK: Adding and removing (R33.7; the stacking order is automatic, R48.1)
 

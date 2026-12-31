@@ -24,7 +24,9 @@ struct SessionTimelinePanel: View {
     var exporting: (done: Int, total: Int)?
     /// Notes can be added only when a session folder and the analysed take are the ones on screen.
     var canAddNotes = true
-    var disabledReason = "Add a note here"
+    var disabledReason = "Add feedback here"
+    /// Said when there is nothing to list; the Feedback tab says its own.
+    var emptyLine = SessionTimelineRules.emptyLine
     var playhead: Double = 0
     var isPlaying = false
     /// Which clips are already cut to a file.
@@ -96,7 +98,7 @@ struct SessionTimelinePanel: View {
             if SessionTimelineRules.showsExportAll(filter: shownFilter, entries: entries) { exportRow }
             Divider().padding(.top, 4)
             SessionNoteComposer(enabled: canAddNotes,
-                                placeholder: canAddNotes ? "Add a note here" : disabledReason,
+                                placeholder: canAddNotes ? "Add feedback here" : disabledReason,
                                 notePosition: notePosition,
                                 onAdd: onAddNote)
         }
@@ -133,7 +135,7 @@ struct SessionTimelinePanel: View {
     }
 
     private var empty: some View {
-        Text(SessionTimelineRules.emptyLine)
+        Text(emptyLine)
             .font(.callout)
             .foregroundStyle(.secondary)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -236,7 +238,7 @@ struct SessionTimelinePanel: View {
                 .foregroundStyle(entry.kind == .note ? Color(nsColor: .systemTeal) : Color.secondary)
                 .frame(width: 16)
             if editingID == entry.id {
-                TextField("Note", text: $editText, axis: .vertical)
+                TextField("Feedback", text: $editText, axis: .vertical)
                     .textFieldStyle(.plain)
                     .font(.callout)
                     .lineLimit(1...4)
@@ -293,7 +295,7 @@ struct SessionTimelinePanel: View {
                 }
             }
             if entry.kind == .clip || isNote {
-                Button(isNote ? "Delete note" : "Remove clip", role: .destructive) { delete(entry) }
+                Button(isNote ? "Delete feedback" : "Remove clip", role: .destructive) { delete(entry) }
             }
         }
     }
@@ -324,7 +326,7 @@ struct SessionTimelinePanel: View {
         switch entry.kind {
         case .clip: return "Play from the start of this clip"
         case .question: return "Go to when this question came on screen"
-        case .note: return "Play from this note. Double-click to edit."
+        case .note: return "Play from this feedback. Double-click to edit."
         default: return "Go to \(SessionDetailRules.clock(entry.time))"
         }
     }

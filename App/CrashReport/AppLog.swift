@@ -2,7 +2,7 @@
 //  AppLog.swift
 //  Greenroom
 //
-//  Greenroom's own logs are files (~/Library/Logs/Greenroom-*.log), which no
+//  Greenroom's own logs are files (~/Library/Logs/Greenroom Rooms/), which no
 //  tool of Heresay's can see. Every line written to them is also handed here,
 //  redacted, and goes into the unified log under the bundle id: trouble at
 //  `.error`, which Heresay's black box collects into a report's trail, the
@@ -16,7 +16,7 @@ enum AppLog {
         case session, video, menubar
     }
 
-    private static let subsystem = Bundle.main.bundleIdentifier ?? "com.sibhimanyu.greenroom"
+    private static let subsystem = Bundle.main.bundleIdentifier ?? AppIdentity.bundleID
     private static let session = Logger(subsystem: subsystem, category: "session")
     private static let video = Logger(subsystem: subsystem, category: "video")
     private static let menubar = Logger(subsystem: subsystem, category: "menubar")

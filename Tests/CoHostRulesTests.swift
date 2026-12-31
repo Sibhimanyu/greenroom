@@ -21,6 +21,12 @@ final class CoHostRulesTests: XCTestCase {
 
     // MARK: Snapshot
 
+    func testTheHostsNameGoesToTheCrewOnlyWhenKnown() throws {
+        XCTAssertEqual(AccountRules.hostName(.init(name: " Meera S ", email: "")), "Meera S")
+        XCTAssertNil(AccountRules.hostName(.init(name: AccountRules.unknownName, email: "")))
+        XCTAssertNil(AccountRules.hostName(nil))
+    }
+
     func testSnapshotKnockCarriesTheBrowserLineOrNothing() {
         var i = input()
         i.knock = Knock(id: "k1", label: "Sibhi", browser: "Chrome 131 on macOS")
@@ -109,15 +115,15 @@ final class CoHostRulesTests: XCTestCase {
         XCTAssertEqual(R.decode(type: "goToSlide", args: ["to": 4]), .command(.goToSlide(4)))
         XCTAssertEqual(R.decode(type: "allowKnock", args: ["knockId": "k"]), .command(.allowKnock("k")))
         XCTAssertEqual(R.decode(type: "removeSlide", args: ["slideId": "s"]), .command(.removeSlide("s")))
-        XCTAssertEqual(R.decode(type: "removePresenter", args: [:]), .command(.removePresenter))
-        XCTAssertEqual(CoHostRules.Command.removePresenter.logName, "remove the presenter")
+        XCTAssertEqual(R.decode(type: "removePresenter", args: [:]), .command(.removePresenter(nil)))
+        XCTAssertEqual(CoHostRules.Command.removePresenter(nil).logName, "remove the presenter")
         XCTAssertEqual(R.decode(type: "note", args: ["text": "  hi "]), .command(.note("hi")))
         XCTAssertEqual(R.decode(type: "record", args: [:]), .command(.record))
     }
 
     func testClipTakesOneTwoOrFiveMinutesAndNothingElse() {
         for m in [1, 2, 5] { XCTAssertEqual(R.decode(type: "clip", args: ["minutes": m]), .command(.clip(m))) }
-        for bad: Any in [0, 3, 10, -1, "2", 2.5, true] { XCTAssertEqual(R.decode(type: "clip", args: ["minutes": bad]), .refused(R.badArgumentsError), "\(bad)") }
+        for bad: Any in [0, 6, 10, -1, "2", 2.5, true] { XCTAssertEqual(R.decode(type: "clip", args: ["minutes": bad]), .refused(R.badArgumentsError), "\(bad)") }
         XCTAssertEqual(R.decode(type: "clip", args: [:]), .refused(R.badArgumentsError))
         // Straight from JSON: `true` is not 1 minute.
         let json = try? JSONSerialization.jsonObject(with: Data(#"{"minutes":true}"#.utf8)) as? [String: Any]
@@ -310,5 +316,165 @@ final class CoHostRulesTests: XCTestCase {
         let without = R.snapshot(i, clock: nil, nowMs: 5, thumbs: [:])
         XCTAssertNil(without.slideCards.first { $0.isPresenter }?.thumb)
         XCTAssertFalse(with.sameAs(R.snapshot(i, clock: nil, nowMs: 5, thumbs: [key: 5])), "a new revision is a new snapshot")
+    }
+
+    func testPresenterCardCarriesThePersonsNameAndOnAirForTheServer() throws {
+        var i = input()
+        i.slideCards = [.init(id: "presenter", title: "Presenter\u{2019}s screen", onAir: true, isPresenter: true, person: "Asha"),
+                        .init(id: "s1", title: "Slide 1", onAir: false)]
+        let snap = R.snapshot(i, clock: nil, nowMs: 5, thumbs: [:])
+        let json = try JSONSerialization.jsonObject(with: JSONEncoder().encode(snap)) as? [String: Any]
+        let cards = try XCTUnwrap(json?["slideCards"] as? [[String: Any]])
+        XCTAssertEqual(cards[0]["name"] as? String, "Asha")
+        XCTAssertEqual(cards[0]["onAir"] as? Bool, true)
+        XCTAssertEqual(cards[0]["isPresenter"] as? Bool, true)
+        XCTAssertNil(cards[1]["name"], "a slide has no person")
+    }
+
+    /// Closing a room: helpers must never be shown the same run without the room before they hear it ended.
+    func testARunThatShowedARoomSaysNothingOnceTheRoomIsGone() {
+        var input = CoHostRules.Input()
+        XCTAssertFalse(CoHostRules.holdsBack(input, roomTold: false), "an everyday session is told as ever")
+        XCTAssertTrue(CoHostRules.holdsBack(input, roomTold: true))
+        input.room = true
+        XCTAssertFalse(CoHostRules.holdsBack(input, roomTold: true))
+    }
+}
+
+/// Live safety LS4: one ack per action, retried; a repeated id runs nothing.
+/// Day 29 (plans/rooms/briefs/day-29-operator-picture.md): a room\u{2019}s operators look at the recording\u{2019}s picture or the
+/// audience screen\u{2019}s, and the Mac sends only what somebody looks at.
+final class CoHostPictureTests: XCTestCase {
+    private typealias R = CoHostRules
+
+    func testTheAudienceScreenIsOfferedOnlyWhileThisMacDrawsIt() {
+        XCTAssertEqual(R.previews(audienceDrawnHere: false), ["recording"])
+        XCTAssertEqual(R.previews(audienceDrawnHere: true), ["recording", "audience"])
+    }
+
+    func testOnlyWhatSomebodyLooksAtIsSent() {
+        XCTAssertEqual(R.picturesToSend(asked: nil, audienceDrawnHere: true), ["recording"], "an older service")
+        XCTAssertEqual(R.picturesToSend(asked: [], audienceDrawnHere: true), [])
+        XCTAssertEqual(R.picturesToSend(asked: ["audience"], audienceDrawnHere: true), ["audience"])
+        XCTAssertEqual(R.picturesToSend(asked: ["audience", "recording"], audienceDrawnHere: true), ["recording", "audience"])
+        XCTAssertEqual(R.picturesToSend(asked: ["audience"], audienceDrawnHere: false), [], "the screen went, or a laptop has it")
+        XCTAssertEqual(R.picturesToSend(asked: ["mine"], audienceDrawnHere: true), [])
+    }
+
+    func testTheServiceSaysWhatIsLookedAt() throws {
+        let watching = try XCTUnwrap(R.decodeHostEvent(Data(#"{"seq":6,"type":"watching","data":{"count":2,"pictures":["audience"]},"at":1}"#.utf8)))
+        XCTAssertEqual(watching.payload, .watching(2))
+        XCTAssertEqual(watching.pictures, ["audience"])
+        let older = try XCTUnwrap(R.decodeHostEvent(Data(#"{"seq":7,"type":"watching","data":{"count":1},"at":1}"#.utf8)))
+        XCTAssertNil(older.pictures)
+        XCTAssertEqual(R.decodeListing(Data(#"{"watching":1,"pictures":[]}"#.utf8))?.pictures, [])
+        XCTAssertNil(R.decodeListing(Data(#"{"watching":1}"#.utf8))?.pictures)
+    }
+}
+
+final class CoHostAckTests: XCTestCase {
+    private typealias R = CoHostRules
+
+    @MainActor
+    func testADroppedAckIsSentAgain() async {
+        var answers: [Int?] = [nil, 503, 200], waited: [TimeInterval] = []
+        var sends = 0
+        let taken = await R.deliverAck(send: { sends += 1; return answers.removeFirst() }, wait: { waited.append($0) }, sameSession: { true })
+        XCTAssertTrue(taken)
+        XCTAssertEqual(sends, 3)
+        XCTAssertEqual(waited, [1, 2])
+    }
+
+    @MainActor
+    func testTheRetriesEndAndNeverCrossSessions() async {
+        var sends = 0
+        let taken = await R.deliverAck(send: { sends += 1; return nil }, wait: { _ in }, sameSession: { true })
+        XCTAssertFalse(taken)
+        XCTAssertEqual(sends, 4, "the first try and three more")
+        sends = 0
+        var same = true
+        await R.deliverAck(send: { sends += 1; return nil }, wait: { _ in same = false }, sameSession: { same })
+        XCTAssertEqual(sends, 1)
+        sends = 0
+        await R.deliverAck(send: { sends += 1; return 403 }, wait: { _ in }, sameSession: { true })
+        XCTAssertEqual(sends, 1)
+    }
+
+    func testARepeatedIdRunsNothingAndGetsTheKeptAnswer() {
+        var memory = R.ActionMemory()
+        XCTAssertEqual(memory.arrive("a"), .run)
+        XCTAssertEqual(memory.arrive("a"), .running)
+        let answer = Data(#"{"id":"a","ok":true}"#.utf8)
+        memory.finish("a", answer: answer)
+        XCTAssertEqual(memory.arrive("a"), .answered(answer))
+        for i in 0..<400 { _ = memory.arrive("n\(i)") }
+        XCTAssertEqual(memory.arrive("a"), .run, "kept for the last few hundred only")
+    }
+}
+
+/// Live safety LS7: End session is delivered.
+@MainActor
+final class PendingCloseTests: XCTestCase {
+    private typealias R = PendingCloseRules
+
+    private final class World {
+        var stored = ""
+        var now = Date(timeIntervalSince1970: 1_000_000)
+        var closeAnswers: [Int?] = []
+        var saves: [Bool] = []
+        var closes = 0, saved = 0
+    }
+
+    private func queue(_ world: World) -> PendingCloseQueue {
+        PendingCloseQueue(stored: world.stored, write: { world.stored = $0 },
+                          close: { _ in world.closes += 1; return world.closeAnswers.isEmpty ? nil : world.closeAnswers.removeFirst() },
+                          save: { _ in world.saved += 1; return world.saves.isEmpty ? false : world.saves.removeFirst() },
+                          now: { world.now }, wait: { _ in try? await Task.sleep(nanoseconds: 3_600_000_000_000) })
+    }
+
+    private func item(_ world: World, save: Bool = false) -> R.Item {
+        R.Item(code: "ABC234", hostKey: "k", at: world.now,
+               save: save ? R.Save(title: "T", started: world.now, ended: world.now, crew: [["Sam", "operator"]], recording: nil, session: nil, account: "a@b.c") : nil)
+    }
+
+    func testAnUnreachedCloseSurvivesARelaunchAndEndsWhenTheServiceAnswers() async {
+        let world = World()
+        let first = queue(world)
+        first.add(item(world))
+        first.report(code: "ABC234", closeStatus: nil, saved: false)   // offline at End session
+        XCTAssertFalse(world.stored.isEmpty)
+        let next = queue(world)   // the next launch
+        world.closeAnswers = [503]
+        await next.pass()
+        XCTAssertEqual(next.items.count, 1)
+        world.closeAnswers = [404]
+        await next.pass()
+        XCTAssertTrue(next.items.isEmpty)
+        XCTAssertEqual(world.stored, "")
+    }
+
+    func testTheRecordIsKeptUntilItIsSaved() async {
+        let world = World()
+        let q = queue(world)
+        q.add(item(world, save: true))
+        q.report(code: "ABC234", closeStatus: 200, saved: false)
+        XCTAssertEqual(q.items.first?.closed, true)
+        world.saves = [false, true]
+        await q.pass()
+        XCTAssertEqual(q.items.count, 1)
+        await q.pass()
+        XCTAssertTrue(q.items.isEmpty)
+        XCTAssertEqual(world.closes, 0, "closed already")
+        XCTAssertEqual(world.saved, 2)
+    }
+
+    func testNothingIsTriedAfterADay() async {
+        let world = World()
+        let q = queue(world)
+        q.add(item(world))
+        world.now.addTimeInterval(R.maxAge + 1)
+        await q.pass()
+        XCTAssertTrue(q.items.isEmpty)
+        XCTAssertEqual(world.closes, 0)
     }
 }

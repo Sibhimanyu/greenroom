@@ -2,8 +2,8 @@
 //  ZoomSettingsTab.swift
 //  Greenroom
 //
-//  Settings -> Zoom: how Greenroom connects to Zoom, as one choice of two,
-//  then how the meeting appears.
+//  Settings -> Connections -> Zoom (docs/specs/connections-ux.md): the connector header (`ConnectionsTab`), then how
+//  Greenroom connects to Zoom, as one choice of two, then how the meeting appears.
 //
 //  The choice (owner, 2026-11-26: "it should be visible by what we use"):
 //  "Your own Zoom apps" or "Sign in with Zoom", one segmented control at the
@@ -31,9 +31,13 @@ import SwiftUI
 
 struct ZoomSettingsTab: View {
     @EnvironmentObject private var coordinator: CoordinatorController
+    @ObservedObject private var connections = ConnectionsStore.shared
+    /// The connector header (icon, status, the one primary action), put on top by `ConnectionsTab`.
+    var header: AnyView? = nil
 
     var body: some View {
         ZoomPageContent(
+            header: header,
             displayName: $coordinator.userDisplayName,
             hideSelfView: $coordinator.hideSelfView,
             prefersSignIn: $coordinator.zoomPrefersSignIn,
@@ -46,6 +50,8 @@ struct ZoomSettingsTab: View {
                                           onAction: { coordinator.performZoomCheckAction($0, kind: .ownApps) }),
             setupEntry: coordinator.zoomSetupEntry,
             refusedNote: coordinator.zoomRouteNote,
+            ownAppProblem: coordinator.zoomOwnAppProblem,
+            removeOwnApp: { Task { _ = await connections.removeOwnApp(.zoom) } },
             onSignIn: { coordinator.signInWithZoom() },
             onCancelSignIn: { coordinator.cancelZoomSignIn() },
             openGuide: { _ in coordinator.openZoomSetupGuide() },
@@ -72,6 +78,9 @@ struct ZoomSettingsTab: View {
 // MARK: - The page
 
 struct ZoomPageContent: View {
+    /// The connector header, when the page sits in Settings -> Connections. It carries "Set up\u{2026} / Edit setup\u{2026}", so the
+    /// own-app section leaves that button out when there is one.
+    var header: AnyView? = nil
     @Binding var displayName: String
     @Binding var hideSelfView: Bool
     /// The choice: true = Sign in with Zoom, false = your own Zoom apps. It is what Start uses.
@@ -86,6 +95,9 @@ struct ZoomPageContent: View {
     var setupEntry = ZoomSetupEntry(title: "Set up Zoom\u{2026}", spot: .zoomStep)
     /// Zoom refused this account before (error 63): why, and what to do.
     var refusedNote: String? = nil
+    /// Zoom turned down the own app's keys (CM31): the words and Remove, first (the same on the web).
+    var ownAppProblem = false
+    var removeOwnApp: () -> Void = {}
     var onSignIn: () -> Void = {}
     var onCancelSignIn: () -> Void = {}
     /// Opens the setup guide's Zoom step at a spot.
@@ -115,12 +127,13 @@ struct ZoomPageContent: View {
 
     var body: some View {
         Form {
+            if let header { Section { header } }
             Section {
                 ZoomRouteChoiceRow(option: option, choice: choice)
                 Collapsible(hidden: showsSignIn) { ownAppsSection }
                 Collapsible(hidden: !showsSignIn) { signInSection }
             } header: {
-                Text("How Greenroom connects to Zoom")
+                Text(header == nil ? "How Greenroom connects to Zoom" : "Your own app")
             }
 
             Section("Meeting") {
@@ -131,8 +144,8 @@ struct ZoomPageContent: View {
             Section("During the meeting") {
                 Toggle("Copy the invite link when a meeting starts", isOn: $copyInviteOnStart)
                     .help("The link goes on the clipboard as the meeting goes live, ready to paste into a message.")
-                Toggle("Open notes when a session starts", isOn: $notesOnStart)
-                    .help("Notes are timed to the recording and saved with the session. You can still open or close them during a session.")
+                Toggle("Open feedback when a session starts", isOn: $notesOnStart)
+                    .help("Feedback is timed to the recording and saved with the session. You can still open or close them during a session.")
                 Toggle("Hide my own tile", isOn: $hideSelfView)
                     .help("Your own video is left out of the meeting you see. Everyone still sees you.")
             }
@@ -149,12 +162,23 @@ struct ZoomPageContent: View {
     /// results, and one button into the setup guide, where the keys live.
     private var ownAppsSection: some View {
         VStack(alignment: .leading, spacing: 8) {
+            if ownAppProblem {
+                VStack(alignment: .leading, spacing: 6) {
+                    Label(ZoomPresenceRules.brokenTitle, systemImage: "exclamationmark.triangle.fill")
+                        .font(.callout.weight(.semibold)).foregroundStyle(Brand.netText)
+                    Text(ZoomPresenceRules.brokenDetail).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    Button(ZoomPresenceRules.removeTitle, action: removeOwnApp)
+                        .buttonStyle(.borderedProminent).tint(Brand.buttonFill)
+                }
+            }
             ZoomRouteStatusLine(choice: choice)
             if choice.check == .setup, let setupCheck { setupCheck }
             ZoomRouteStartNote(choice: choice)
             HStack(spacing: 16) {
-                Button(setupEntry.title) { openGuide(setupEntry.spot) }
-                    .help("Opens the setup guide\u{2019}s Zoom step, where the keys, scopes and the step-by-step setup live.")
+                if header == nil {
+                    Button(setupEntry.title) { openGuide(setupEntry.spot) }
+                        .help("Opens the setup guide\u{2019}s Zoom step, where the keys, scopes and the step-by-step setup live.")
+                }
                 if let onStartOver {
                     ZoomStartOverButton(disabled: startOverDisabled, action: onStartOver)
                 }

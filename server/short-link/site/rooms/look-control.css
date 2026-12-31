@@ -1,0 +1,252 @@
+/* /rooms/control/: one frame for a Moderator, an Operator and the owner. The head, a strip for what waits for an answer, the
+   picture and the open panels (look-card.css), and one dock at the bottom that opens and closes them. On top of look.css.
+   From the lead's drawings (day 27). */
+:root { --red: #B42318; --redtext: #B42318; --on: #00401C; --soft: #3F4D43; --line: #E3E2D9; }
+@media (prefers-color-scheme: dark) { :root { --redtext: #FFB4AB; --on: #1C7A43; --soft: #C3CEC4; --line: #2A3A2E; } }
+body.control { height: 100vh; height: 100dvh; overflow: hidden; letter-spacing: -.01em; }
+body.control.words { height: auto; overflow: visible; }
+.control button, .control input { letter-spacing: inherit; }
+button, input { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+button:hover:not(:disabled) { filter: brightness(.95); }
+button:disabled { cursor: default; }
+button.busy { cursor: progress; }
+.busy:disabled { opacity: 1; }
+.button { min-height: 46px; }
+.ic { width: 22px; height: 22px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.faint { color: var(--faint); }
+p { overflow-wrap: anywhere; }
+.control #app { display: flex; flex-direction: column; gap: 12px; height: 100%; max-width: 1680px; margin: 0 auto; padding: 8px 24px calc(14px + env(safe-area-inset-bottom)); overflow: hidden; }
+.control.words #app { display: block; height: auto; max-width: none; padding: 0; overflow: visible; }
+#app > .grload { margin: auto; }
+.full .grload { margin-bottom: 22px; }
+
+/* ---------- the head: the mark, the room's name, your role, trouble with the line, and the recording */
+.roomtop { display: flex; align-items: center; column-gap: 14px; row-gap: 6px; min-height: 56px; padding-top: env(safe-area-inset-top); flex: none; }
+.mark { width: 34px; height: 34px; flex: none; }
+.allrooms { display: inline-flex; align-items: center; flex: none; min-height: 44px; margin-right: 6px; color: var(--green); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; white-space: nowrap; }
+.roomtop h1 { min-width: 0; flex: 0 1 auto; font-size: 26px; line-height: 1.2; letter-spacing: -.03em; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.role { flex: none; padding: 3px 12px; border-radius: 99px; background: var(--sage); color: var(--ink); font-size: 13px; font-weight: 620; white-space: nowrap; }
+.role:empty { display: none; }
+.link { display: flex; align-items: center; gap: 10px; min-height: 40px; margin-left: auto; padding: 4px 16px; border-radius: 99px; background: var(--sage); font-size: 14px; font-weight: 600; line-height: 1.15; }
+.link:empty { display: none; }
+.link::before { content: ""; width: 9px; height: 9px; flex: none; border-radius: 50%; background: #3E9B4F; }
+.link[data-tone="wait"] { background: #EBC183; color: #0E2417; }
+.link[data-tone="wait"]::before { background: #7A4D05; }
+.link[data-tone="bad"] { background: var(--red); color: #fff; }
+.link[data-tone="bad"]::before { background: #fff; }
+.rec { display: flex; align-items: center; gap: 10px; flex: none; min-height: 44px; margin-left: auto; padding: 0 18px; border-radius: 99px; background: var(--sand); font-weight: 620; font-variant-numeric: tabular-nums; white-space: pre; }
+.link:not(:empty) ~ .rec { margin-left: 0; }
+.rec .word { margin-right: -10px; }
+.rec .dot { width: 10px; height: 10px; box-shadow: none; }
+.dot.paused { background: #8FA392; }
+
+/* ---------- under the head: the Mac's problem line, what waits for an answer, what became of a recording */
+.notes { display: flex; flex-direction: column; gap: 8px; flex: none; }
+.notes:not(:has(> :not([hidden]))) { display: none; }
+.alertline, .savedline, .quietline { flex: none; align-self: center; max-width: 100%; padding: 10px 20px; border-radius: 20px; font-weight: 600; text-align: center; }
+.alertline, .quietline { background: #EBC183; color: #0E2417; }
+.savedline { background: var(--sage); }
+.waits { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 10px 10px 10px 22px; border-radius: 26px; background: #EBC183; color: #0E2417; }
+.waits .what { flex: 1 1 240px; min-width: 0; }
+.waits h2 { font-size: 18px; line-height: 1.25; }
+.waits h2.asks { display: flex; white-space: nowrap; }
+.waits h2.asks .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; unicode-bidi: isolate; }
+.waits h2.asks span + span { flex: none; white-space: pre; }
+.waits p { font-weight: 600; }
+.waits .faint { color: #4A3D22; font-weight: 450; font-size: 14px; }
+.waits .acts { display: flex; flex-wrap: wrap; gap: 8px; }
+.waits .pill { flex: 1 0 auto; min-height: 44px; padding: 0 20px; background: #fff; color: #0E2417; }
+.waits .pill.primary { background: #00401C; color: #fff; }
+.waits .pill.danger { background: var(--red); color: #fff; }
+
+/* ---------- the stage: the picture, and the panels that are open beside it */
+.stage { flex: 1; min-width: 0; min-height: 0; display: flex; justify-content: center; gap: 12px; position: relative; }
+.stage.below { flex-direction: column; }
+.lead { flex: 1 1 0; display: flex; flex-direction: column; gap: 12px; min-width: 0; min-height: 0; }
+/* The picture is as large as 16:9 allows in what is left, with no bars, and says what it is. */
+.picture { flex: 1; display: grid; place-items: center; min-height: 0; position: relative; container-type: size; font-weight: 600; }
+.frame, .picture > .grload { position: relative; display: grid; place-items: center; width: min(100cqw, 100cqh * 16 / 9); aspect-ratio: 16 / 9; border-radius: 26px; overflow: hidden; background: #12291B; color: #fff; }
+.frame img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.shows { position: absolute; left: 14px; top: 14px; max-width: calc(100% - 28px); padding: 6px 14px; border-radius: 99px; background: rgba(14, 36, 23, .78); color: #fff; font-size: 13px; font-weight: 620; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.shows .recdot, .pics .recdot { display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 99px; background: #FF5A4E; }
+/* A room has two pictures while this Mac draws an audience screen: the name is then a switch, 44px to press. */
+.pics { position: absolute; left: 8px; top: 4px; max-width: calc(100% - 16px); display: flex; }
+.pics button { min-width: 0; min-height: 44px; padding: 0; border: 0; background: none; color: #fff; font: inherit; font-size: 13px; font-weight: 620; white-space: nowrap; cursor: pointer; }
+.pics button span { display: block; padding: 6px 12px; background: rgba(14, 36, 23, .78); }
+.pics button:first-child span { border-radius: 99px 0 0 99px; }
+.pics button:last-child span { border-radius: 0 99px 99px 0; }
+.pics button[aria-pressed="true"] span { background: #fff; color: #0E2417; }
+.pics button[aria-busy="true"] span { text-decoration: underline; }
+.picture > .grload { --gr-room: #fff; min-height: 0; }
+.isoff .picture img { filter: grayscale(1); opacity: .5; }
+/* The questions page\u2019s emoji: a count on the small dark plate, up the picture\u2019s right edge. They cover no press. */
+.crowd { display: flex; align-items: flex-end; gap: 6px; pointer-events: none; font-weight: 620; font-variant-numeric: tabular-nums; }
+.crowd span { padding: 4px 12px; border-radius: 99px; background: rgba(14, 36, 23, .78); color: #fff; font-size: 18px; line-height: 1.5; white-space: nowrap; }
+.crowd.edge { position: absolute; right: 12px; bottom: 12px; z-index: 2; flex-direction: column; }
+.crowd.beside { margin-right: auto; flex-wrap: wrap; }
+.crowd.beside span { padding: 2px 10px; font-size: 14px; }
+.tab b.hands { position: absolute; top: -2px; left: 0; padding: 0 6px; border-radius: 99px; background: #EBC183; color: #0E2417; font-size: 12px; font-weight: 650; line-height: 20px; white-space: nowrap; }
+@media (max-height: 500px), (max-width: 700px) { .crowd.edge { right: 8px; bottom: 8px; gap: 4px; } .crowd.edge span { padding: 1px 9px; font-size: 14px; } .tab b.hands { top: 1px; right: calc(50% + 8px); left: auto; } }
+.panels { display: grid; flex: none; gap: 12px; min-width: 0; min-height: 0; overflow-y: auto; }
+.control #app[data-role="mod"].wide .panels { flex: 1 1 auto; }
+.stage.below .lead { flex: none; }
+.stage.below .picture { flex: none; width: 100%; aspect-ratio: 16 / 9; max-height: 36vh; }
+.stage.below .panels { flex: 1; }
+.nothing { align-self: center; margin: auto; padding: 16px 28px; border-radius: 99px; background: var(--sand); color: var(--faint); font-size: 18px; font-weight: 560; text-align: center; }
+.ghost { position: fixed; z-index: 20; pointer-events: none; margin: 0; }
+
+/* ---------- the dock: the room's buttons, a thin line, the panels' switches, and Leave at the end */
+.dock { flex: none; align-self: center; display: flex; align-items: center; gap: 4px; max-width: 100%; padding: 8px; border: 1px solid var(--line); border-radius: 32px; background: var(--card); box-shadow: 0 8px 28px rgba(14, 36, 23, .10); }
+.tools { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.tools:empty { display: none; }
+.rule { flex: none; width: 1px; height: 32px; margin: 0 6px; background: var(--line); }
+.tabs { display: flex; gap: 4px; min-width: 0; }
+.tool, .status, .dock .tab, .dock .leave { position: relative; display: flex; align-items: center; justify-content: center; gap: 8px; flex: none; min-width: 0; min-height: 52px; margin: 0; padding: 0 16px; border-radius: 99px; font-size: 14px; font-weight: 600; line-height: 1.2; white-space: nowrap; }
+.tool, .status { background: var(--sand); }
+.tool.offair { color: var(--redtext); }
+.tool.t-record, .status.t-record { min-width: 118px; font-size: 16px; }
+.tool.record { background: var(--on); color: #fff; }
+.tool.record .ic { color: #FF6B6F; }
+.tool.stop { background: var(--red); color: #fff; }
+.status { color: var(--faint); }
+.tool:disabled { opacity: .45; }
+.tool[aria-pressed="true"] { background: var(--sage); }
+/* A button and its arrow are one thing. */
+.split { display: flex; align-items: stretch; gap: 1px; min-width: 0; }
+.split .tool { border-radius: 99px 6px 6px 99px; }
+.arrow { display: grid; place-items: center; flex: none; width: 44px; border-radius: 6px 99px 99px 6px; background: var(--sand); }
+.arrow .ic { width: 16px; height: 16px; }
+.arrow.record { background: var(--on); color: #fff; }
+.arrow.stop { background: var(--red); color: #fff; }
+.arrow:disabled { opacity: .45; }
+.arrow[aria-expanded="true"] { filter: brightness(.9); }
+.shut:empty { display: none; }
+.tool.busy:disabled { opacity: 1; }
+.dock .tab { color: var(--soft); }
+.dock .tab:hover { background: var(--sand); }
+.dock .tab[aria-pressed="true"] { background: var(--on); color: #fff; }
+.tab em { position: absolute; top: -2px; right: 2px; min-width: 20px; padding: 0 6px; border-radius: 99px; background: #EBC183; color: #0E2417; font-size: 12px; font-style: normal; font-weight: 650; line-height: 20px; text-align: center; }
+.leave { color: var(--redtext); font-weight: 600; }
+.dock .leave { margin-left: 16px; background: #FBEDEB; }
+.roomtop .leave { display: none; }
+/* An Operator has more in the dock: the word always goes under the icon. */
+.control #app[data-role="op"] .dock { gap: 2px; padding: 6px; border-radius: 26px; flex-wrap: wrap; justify-content: center; }
+.control #app[data-role="op"] .tools, .control #app[data-role="op"] .tabs { gap: 2px; }
+.control #app[data-role="op"] .rule { margin: 0 4px; }
+.control #app[data-role="op"] .tool, .control #app[data-role="op"] .status, .control #app[data-role="op"] .dock .tab, .control #app[data-role="op"] .dock .leave { flex-direction: column; gap: 3px; min-height: 56px; min-width: 66px; padding: 4px 10px; border-radius: 20px; font-size: 12px; }
+.control #app[data-role="op"] .split .tool { border-radius: 20px 6px 6px 20px; }
+.control #app[data-role="op"] .arrow { border-radius: 6px 20px 20px 6px; }
+.control #app[data-role="op"] .dock .leave { margin-left: 8px; }
+.control #app[data-role="op"] .tool.t-record { min-width: 76px; font-size: 13px; }
+@media (max-width: 1150px) {
+  .control #app[data-role="op"] .tool, .control #app[data-role="op"] .status, .control #app[data-role="op"] .dock .tab, .control #app[data-role="op"] .dock .leave { min-width: 58px; padding: 4px 6px; }
+  .control #app[data-role="op"] .rule { margin: 0; }
+  .control #app[data-role="op"] .tool, .control #app[data-role="op"] .status { padding-inline: 4px; }
+}
+/* Narrower: the word goes under the icon. */
+@media (max-width: 1240px) {
+  .dock { gap: 2px; padding: 6px; border-radius: 26px; }
+  .tools, .tabs { gap: 2px; }
+  .rule { margin: 0 4px; }
+  .tool, .status, .dock .tab, .dock .leave { flex: 0 1 auto; flex-direction: column; gap: 3px; min-height: 56px; min-width: 64px; padding: 4px 10px; border-radius: 20px; font-size: 12px; }
+  .tool.t-record, .status.t-record { min-width: 80px; font-size: 13px; }
+  .dock .leave { margin-left: 10px; }
+}
+@media (max-width: 800px) {
+  .tool, .status, .dock .tab, .dock .leave { min-width: 0; padding: 4px 6px; }
+  .dock .tab, .dock .leave { min-width: 44px; }
+  .tool.t-record, .status.t-record { min-width: 64px; }
+  .rule { margin: 0; }
+  .dock .leave { margin-left: 4px; }
+}
+
+.toast { position: fixed; left: 50%; top: 14px; transform: translateX(-50%); z-index: 30; width: max-content; max-width: calc(100% - 32px); padding: 13px 20px; border-radius: 24px; background: #0E2417; color: #fff; font-weight: 600; text-align: center; box-shadow: 0 10px 30px rgba(0, 30, 12, .25); }
+.toast button { min-height: 44px; padding: 0 6px; color: #fff; font-weight: 600; }
+
+/* ---------- asking to join with no account: the name and one press */
+.askbox { display: flex; flex-direction: column; gap: 10px; }
+.askbox input { width: 100%; min-height: 56px; padding: 0 22px; border: 2px solid #C9D6C3; border-radius: 99px; background: #fff; color: #0E2417; font-size: 18px; }
+.askbox .pill { min-height: 54px; }
+
+/* ---------- a phone, either way up: the head keeps the name, the time and Leave; one panel; the dock is the tab row */
+@media (max-width: 700px), (max-height: 500px) {
+  .control #app { gap: 8px; padding: 6px 12px 0; }
+  .roomtop { flex-wrap: wrap; min-height: 48px; column-gap: 8px; }
+  .mark { width: 28px; height: 28px; }
+  .role, .rec .word, .dock .leave { display: none; }
+  .allrooms { font-size: 13px; margin-right: 0; }
+  .roomtop h1 { flex: 1 1 0; font-size: 20px; }
+  .rec { min-height: 40px; padding: 0 12px; }
+  .link { order: 5; flex: 1 0 100%; min-height: 32px; justify-content: center; font-size: 13px; }
+  .roomtop .leave { display: grid; place-items: center; align-self: center; flex: none; width: 44px; height: 44px; padding: 0; border-radius: 50%; background: #FBEDEB; }
+  .roomtop .leave span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .stage { flex-direction: column; gap: 8px; }
+  .lead { flex: none; gap: 8px; }
+  .picture { flex: none; width: 100%; aspect-ratio: 16 / 9; max-height: 34vh; border-radius: 22px; }
+  .tools { gap: 5px; }
+  .control #app[data-role="op"] .tool, .control #app[data-role="op"] .status, .tool, .status { flex: 1 1 0; flex-direction: column; gap: 3px; min-width: 0; min-height: 58px; padding: 0 2px; border-radius: 18px; font-size: 12px; }
+  .split { flex: 1.5 1 0; }   /* room for the word beside its arrow */
+  .split .tool { border-radius: 18px 6px 6px 18px; }
+  .control #app[data-role="op"] .arrow, .arrow { width: 44px; border-radius: 6px 18px 18px 6px; }
+  .tool.t-pause { display: none; }
+  .control #app[data-role="op"] .split .tool, .split .tool { min-width: 44px; }
+  .panels { flex: 1; display: flex; flex-direction: column; overflow: visible; }
+  .dock, .control #app[data-role="op"] .dock { align-self: stretch; flex-wrap: nowrap; margin: 0 -12px; max-width: none; padding: 6px 8px calc(8px + env(safe-area-inset-bottom)); border-width: 1px 0 0; border-radius: 0; box-shadow: none; }
+  .tabs { flex: 1; gap: 4px; }
+  .dock .tab, .control #app[data-role="op"] .dock .tab { flex: 1 1 0; flex-direction: column; gap: 3px; min-width: 0; min-height: 54px; padding: 0; border-radius: 18px; font-size: 12px; }
+  .dock .tab[aria-pressed="true"] { background: var(--sage); color: var(--green); }
+  .tab em { top: 3px; right: auto; left: calc(50% + 8px); }
+  .control #app.asking .picture { max-height: 18vh; }
+  .waits { padding: 10px 10px 10px 16px; border-radius: 22px; }
+  .waits .what { flex-basis: 100%; }
+  .waits h2 { font-size: 16px; }
+  .waits .acts { flex: 1 1 100%; }
+  .waits .pill { flex: 1 1 auto; padding: 0 12px; }
+  .toast { top: calc(8px + env(safe-area-inset-top)); }
+}
+/* A short phone: the tab already names the page, and every row counts. */
+@media (max-width: 700px) and (max-height: 700px) and (orientation: portrait) {
+  .control #app[data-role="op"] .picture { max-height: 26vh; }
+  .control #app[data-role="op"].asking .picture { max-height: 14vh; }
+  .control #app[data-role="op"] .phead { display: none; }
+  .control #app[data-role="op"] .tool, .control #app[data-role="op"] .status, .control #app[data-role="op"] .dock .tab { min-height: 48px; }
+  .control #app[data-role="op"] .dock { padding-block: 4px; border-width: 1px 0 0; border-radius: 0; flex-wrap: nowrap; }
+  .control #app[data-role="op"] .chips { padding-top: 10px; }
+  .control #app[data-role="op"] .say { padding-block: 4px 6px; }
+}
+/* ---------- a phone on its side: the picture and its buttons beside the panel */
+@media (max-height: 500px) and (orientation: landscape) {
+  .stage { flex-direction: row; }
+  .control #app[data-role="op"] .lead { flex: 1 1 0; }
+  .picture { flex: 1; aspect-ratio: auto; max-height: none; border-radius: 20px; }
+  .control #app.asking .picture { max-height: none; }
+  .panels { flex: 1 1 0; }
+  .roomtop { min-height: 44px; }
+  .tool, .status { min-height: 48px; gap: 2px; border-radius: 16px; }
+  .tool .ic { width: 20px; height: 20px; }
+  .dock { padding: 3px 8px; }
+  .dock .tab { min-height: 46px; gap: 1px; }
+  .control #app .phead { display: none; }
+  .waits { padding: 6px 6px 6px 16px; }
+  .waits .what { flex-basis: 240px; }
+  .waits .acts { flex: 0 1 auto; }
+  .alertline, .savedline, .quietline { padding: 4px 16px; font-size: 14px; }
+}
+/* Little height left (a small phone, or a page zoomed to 200 %) while somebody waits at the door: the list keeps its room. */
+@media (max-width: 700px) and (max-height: 780px) and (orientation: portrait) {
+  .control #app[data-role="op"].asking .picture { max-height: 12vh; }
+  .control #app .waits h2 { font-size: 15px; }
+}
+@media (max-width: 700px) and (max-height: 600px) {
+  .control #app[data-role="op"].asking .picture { display: none; }
+  .waits .faint { display: none; }
+}
+/* On its side and narrow: the room's buttons take two rows, never one over another. */
+@media (max-width: 700px) and (max-height: 500px) and (orientation: landscape) {
+  .tools { flex-wrap: wrap; align-content: center; }
+  .control #app[data-role="op"] .tool, .control #app[data-role="op"] .status, .tool, .status { flex: 1 1 58px; }
+  .split { flex: 1 1 108px; }
+  .control #app .waits h2 { font-size: 14px; }
+}
+/* Still: the mark stands drawn (look.css stops every animation, and the mark starts unseen). */
+@media (prefers-reduced-motion: reduce) { .grload, .grload .head { opacity: 1; } .grload .pen { stroke-dashoffset: 0; } .busy::before { opacity: 1; } }

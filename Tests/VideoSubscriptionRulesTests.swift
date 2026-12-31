@@ -79,14 +79,21 @@ final class VideoSubscriptionRulesTests: XCTestCase {
         XCTAssertTrue(lower.resolutionIsDue(at: at(4)))
     }
 
-    /// A new person on the same element: the userid is the one request.
+    /// Speakers change: the last person's element stays warm, going back to them asks nothing, and a third
+    /// person still gets the size the place wants.
     // Spec: video-subscriptions R2.6
-    func testUserSwitchIsOneRequest() {
-        let w = ElementWatch.afterUserSwitch(at: t0)
-        XCTAssertTrue(w.resolutionSet)
-        XCTAssertNil(w.plan)
-        XCTAssertEqual(w.lastRequest, .user)
-        XCTAssertEqual(w.userSetAt, t0)
+    func testANewSpeakerKeepsTheLastOneWarmButNeverShortOfRoom() {
+        func warm(_ handle: Int, _ user: UInt32) -> WarmVideoEntry<Int> {
+            WarmVideoEntry(handle: handle, user: user, tier: .p720, free: false, parkedAt: t0)
+        }
+        let ask = VideoRequest(key: "activeSpeaker/stage", priority: 0, wanted: .p720, floor: .p720, current: nil)
+        var pool = WarmVideoPool<Int>()
+        _ = pool.park(warm(1, 11))
+        XCTAssertEqual(pool.evictions(for: [ask], external: VideoUsage()), [], "one warm and one live fit")
+        _ = pool.park(warm(2, 12))
+        XCTAssertEqual(pool.evictions(for: [ask], external: VideoUsage()), [1], "the oldest gives way")
+        XCTAssertNil(pool.take(user: 11, tier: .p720, at: at(2)), "so theirs is taken before room is made")
+        XCTAssertEqual(pool.take(user: 12, tier: .p720, at: at(2))?.handle, 2)
     }
 
     // MARK: R7.6 code 7 is "slow down"

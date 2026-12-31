@@ -83,7 +83,7 @@ final class ViewsMenuTests: XCTestCase {
         assertNoEmptySection(entries)
         XCTAssertEqual(entries.filter { $0.kind != .separator }.map(\.title),
                        ["Meeting window"] + MeetingView.allCases.filter { $0 != .spotlight }.map(\.title)
-                       + ["Recording", "Projector", "Meeting info", "Open this meeting in the Zoom app\u{2026}"])
+                       + ["Recording", "Audience screen", "Meeting info", "Open this meeting in the Zoom app\u{2026}"])
         for gone in ["Microphone and speaker", "Camera", "Raise hand and react", "Security", "Sharing", "Spotlight person"] {
             XCTAssertNil(entries.entry(titled: gone), gone)
         }
@@ -95,7 +95,7 @@ final class ViewsMenuTests: XCTestCase {
         assertNoEmptySection(entries)
         let at = entries.firstIndex { $0.title == "Whose screen" }!
         XCTAssertEqual(entries[at - 1].kind, .separator)
-        XCTAssertEqual(entries[at - 2].title, "Projector")
+        XCTAssertEqual(entries[at - 2].title, "Audience screen")
         XCTAssertEqual(entries[at + 2].title, "Meeting info")
     }
 
@@ -104,15 +104,15 @@ final class ViewsMenuTests: XCTestCase {
         var ran: [String] = []
         let closed = MeetingMenus.views(.init(), toggleMeetingWindow: {}, toggleView: { _ in },
                                         toggleRecording: { ran.append("rec") }, toggleProjector: { ran.append("proj") })
-        XCTAssertEqual(closed.entry(titled: "Projector")?.enabled, false, "no second display")
-        XCTAssertEqual(closed.entry(titled: "Projector")?.note, MeetingMenus.projectorNeeds)
+        XCTAssertEqual(closed.entry(titled: "Audience screen")?.enabled, false, "no second display")
+        XCTAssertEqual(closed.entry(titled: "Audience screen")?.note, MeetingMenus.projectorNeeds)
         closed.entry(titled: "Recording")?.action?()
         XCTAssertEqual(ran, ["rec"])
         let open = MeetingMenus.views(.init(recordingOpen: true, projectorOpen: true), toggleMeetingWindow: {}, toggleView: { _ in },
                                       toggleRecording: {}, toggleProjector: {})
         XCTAssertEqual(open.entry(titled: "Recording")?.checked, true)
-        XCTAssertEqual(open.entry(titled: "Projector")?.checked, true)
-        XCTAssertEqual(open.entry(titled: "Projector")?.enabled, true, "open: it can always be closed")
+        XCTAssertEqual(open.entry(titled: "Audience screen")?.checked, true)
+        XCTAssertEqual(open.entry(titled: "Audience screen")?.enabled, true, "open: it can always be closed")
         let plain = MeetingMenus.views(.init(), toggleMeetingWindow: {}, toggleView: { _ in })
         XCTAssertNil(plain.entry(titled: "Recording"), "a caller that cannot open them does not offer them")
     }
@@ -127,7 +127,7 @@ final class WindowsSubmenuTests: XCTestCase {
         XCTAssertEqual(windows?.title, "Windows")
         XCTAssertEqual(windows?.kind, .submenu)
         XCTAssertEqual(windows?.children.filter { $0.kind != .separator }.map(\.title),
-                       MeetingView.allCases.filter { $0 != .spotlight }.map(\.title) + ["Recording", "Projector"])
+                       MeetingView.allCases.filter { $0 != .spotlight }.map(\.title) + ["Recording", "Audience screen"])
         XCTAssertNotEqual(windows?.children.first?.kind, .separator)
     }
 

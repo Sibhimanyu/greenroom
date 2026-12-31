@@ -15,7 +15,8 @@ struct ZoomRoomAdapter: RoomSource {
 
     func roomMembers() -> [RoomMember] {
         MainActor.assumeIsolated {
-            client.meetingRoster().map { RoomMember(id: $0.id, name: $0.name, videoOn: $0.videoOn, isMyself: $0.isMyself) }
+            client.meetingRoster().map { RoomMember(id: $0.id, name: $0.name, videoOn: $0.videoOn, isMyself: $0.isMyself,
+                                                  muted: $0.isMuted || !$0.hasJoinedAudio) }
         }
     }
 

@@ -21,6 +21,8 @@ final class SessionsIndex: ObservableObject {
     struct Extras: Equatable {
         var hasVideo = false
         var momentCount = 0
+        /// Saved versions of the edit on this Mac (`<take>.versions/*.version.json`).
+        var versionCount = 0
         var uploadPrivacy: String?
         var lines: [(stamp: String, text: String)] = []
         /// "Course \u{00B7} Topic", when one can be made (SessionTitleSuggester).
@@ -29,7 +31,7 @@ final class SessionsIndex: ObservableObject {
         var customTitle: String?
 
         static func == (a: Extras, b: Extras) -> Bool {
-            a.hasVideo == b.hasVideo && a.momentCount == b.momentCount
+            a.hasVideo == b.hasVideo && a.momentCount == b.momentCount && a.versionCount == b.versionCount
                 && a.uploadPrivacy == b.uploadPrivacy && a.lines.count == b.lines.count
                 && a.suggestedTitle == b.suggestedTitle && a.customTitle == b.customTitle
         }
@@ -45,9 +47,11 @@ final class SessionsIndex: ObservableObject {
             guard let e = extras[card.id] else { return card }
             var out = card
             out.hasVideo = e.hasVideo
+            out.folderRead = true
             out.momentCount = e.momentCount
             out.uploadPrivacy = e.uploadPrivacy
             out.hasTranscript = !e.lines.isEmpty
+            out.cloud.versions = max(out.cloud.versions, e.versionCount)
             out.title = Self.shown(card.title, extras: e)
             return out
         }
@@ -88,7 +92,9 @@ final class SessionsIndex: ObservableObject {
                 let folder = URL(fileURLWithPath: id, isDirectory: true)
                 let modified = (try? folder.resourceValues(forKeys: [.contentModificationDateKey]))?
                     .contentModificationDate?.timeIntervalSince1970 ?? 0
-                let stamp = "\(modified)|\(uploaded)|\(analysed)|\(title)"
+                let metaModified = (try? SessionMetadata.url(in: folder).resourceValues(forKeys: [.contentModificationDateKey]))?
+                    .contentModificationDate?.timeIntervalSince1970 ?? 0
+                let stamp = "\(modified)|\(metaModified)|\(uploaded)|\(analysed)|\(title)"
                 if known[id] == stamp { continue }
                 out.append((id, stamp, Self.read(folder)))
             }
@@ -113,6 +119,10 @@ final class SessionsIndex: ObservableObject {
         }
         // A session with only clips still has something to share.
         if clips > 0 { e.hasVideo = true }
+        for dir in files where dir.pathExtension == "versions" {
+            let inside = (try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []
+            e.versionCount += inside.filter { $0.hasSuffix(".version.json") && !inside.contains(String($0.dropLast(".version.json".count)) + ".deleted") }.count
+        }
         var notes = 0
         if let raw = try? String(contentsOf: ScreenroomNotesFile.url(in: folder), encoding: .utf8) {
             notes = raw.split(separator: "\n").count

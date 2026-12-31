@@ -1,0 +1,84 @@
+/* "Chat with the team": a panel docked beside the presenter's page. Light only.
+   The marks in the page's corners are drawn by hostchat.js (they are read back out of the captured picture). */
+@font-face { font-family: "Mona Sans"; src: url("/rooms/mona-sans.woff2") format("woff2"); font-weight: 200 900; font-display: swap; }
+.hc { --hc-ink: #0E2417; --hc-deep: #00401C; --hc-sand: #F3F2EC; --hc-faint: #68736A; color: var(--hc-ink); background: #fff; color-scheme: light;
+  font: 14px/1.4 "Mona Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; display: flex; flex-direction: column; }
+.hc [hidden] { display: none !important; }
+.hc button { font: inherit; cursor: pointer; border: 0; }
+.hc-panel { position: fixed; top: 28px; right: 28px; bottom: 28px; z-index: 40; width: 340px; box-sizing: border-box; border: 1px solid #E2E0D6; border-radius: 16px; overflow: hidden; text-align: left; }
+/* The page makes room for it; nothing lies under it, and the corners of the page stay clear for the marks. */
+body[data-chat] { padding-right: 396px; }
+body[data-chat] #ready { right: 396px; }
+body[data-chat] .gj-bar { right: 396px; }
+@media (max-width: 899px) {
+  .hc-panel { top: auto; left: 28px; right: 28px; bottom: 28px; width: auto; height: 46vh; min-height: 260px; }
+  body[data-chat] { padding-right: 0; padding-bottom: 50vh; }
+  body[data-chat] #ready { right: 0; bottom: calc(max(46vh, 260px) + 40px); overflow: auto; }
+  body[data-chat] .gj-bar { right: 0; }
+}
+.hc-head { display: grid; grid-template-columns: 1fr auto; align-items: center; padding: 10px 12px 8px; border-bottom: 1px solid var(--hc-sand); }
+.hc-title { margin: 0; font-size: 15px; font-weight: 700; letter-spacing: -.01em; }
+.hc-x { background: none; color: var(--hc-faint); font-size: 20px !important; line-height: 1; width: 28px; height: 28px; border-radius: 50%; }
+.hc-x:hover { background: var(--hc-sand); }
+.hc-under { grid-column: 1 / -1; margin: 2px 0 0; font-size: 12px; color: var(--hc-faint); }
+.hc-lines { flex: 1 1 0; min-height: 0; overflow-y: auto; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+.hc-ask { grid-column: 1 / -1; justify-self: start; margin: 4px 0 0; padding: 0; border: 0; background: none; font: inherit; font-size: 12px; font-weight: 600; color: var(--hc-deep); text-decoration: underline; cursor: pointer; }
+.hc-ask[hidden] { display: none; }
+.hc-empty, .hc-wait { margin: auto; color: var(--hc-faint); }
+.hc-wait { padding: 0 24px; text-align: center; }
+.hc-wait { flex: 1; display: grid; place-items: center; }
+.hc-line { align-self: flex-start; max-width: 86%; }
+.hc-line.mine { align-self: flex-end; }
+.hc-who { display: block; font-size: 12px; font-weight: 600; color: var(--hc-faint); margin: 0 4px 2px; }
+.hc-text { margin: 0; padding: 7px 11px; border-radius: 16px; background: var(--hc-sand); white-space: pre-wrap; overflow-wrap: anywhere; }
+.hc-line.mine .hc-text { background: var(--hc-deep); color: #fff; }
+.hc-failed { display: block; margin: 2px 0 0 auto; background: none; color: #B42318; font-size: 12px !important; font-weight: 600; padding: 2px 4px; }
+.hc-form { display: flex; gap: 8px; align-items: flex-end; padding: 8px 10px 10px; border-top: 1px solid var(--hc-sand); }
+.hc-field { flex: 1; min-width: 0; resize: none; font: inherit; color: inherit; background: var(--hc-sand); border: 0; border-radius: 18px; padding: 8px 12px; height: 36px; box-sizing: border-box; }
+.hc-send { background: var(--hc-deep); color: #fff; font-weight: 600 !important; border-radius: 99px; height: 36px; padding: 0 16px; }
+.hc button:focus-visible, .hc-field:focus-visible { outline: 2px solid var(--hc-deep); outline-offset: 2px; }
+/* A message is waiting (hostchat-notify.js): a dot on the button. */
+#chatBtn[data-dot="1"]::before { content: ""; display: inline-block; width: 10px; height: 10px; margin-right: 8px; border-radius: 50%; background: #D93025; }
+/* Pictures and videos. In the line at most 240px high, in their own shape. */
+.hc-file { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; max-width: 100%; }
+.hc-line.mine .hc-file { align-items: flex-end; }
+.hc-line.mine .hc-file + .hc-text { margin-top: 4px; }
+.hc-pic { padding: 0; background: none; border-radius: 14px; overflow: hidden; line-height: 0; }
+.hc-media { display: block; max-width: 100%; max-height: 240px; width: auto; height: auto; border-radius: 14px; background: var(--hc-sand); }
+.hc-video { position: relative; max-width: 100%; }
+.hc-video video { width: 260px; min-height: 60px; }
+.hc-play { position: absolute; left: 8px; bottom: 8px; width: 34px; height: 34px; border-radius: 50%; background: rgba(14, 36, 23, .78); color: #fff; font-size: 12px !important; }
+.hc-time { position: absolute; right: 8px; bottom: 8px; padding: 1px 7px; border-radius: 99px; background: rgba(14, 36, 23, .78); color: #fff; font-size: 12px; }
+.hc-muted { display: block; max-width: 260px; font-size: 12px; color: var(--hc-faint); }
+.hc-card, .hc-gone { margin: 0; padding: 7px 11px; border-radius: 14px; background: var(--hc-sand); overflow-wrap: anywhere; }
+.hc-gone { color: var(--hc-faint); font-size: 13px; }
+.hc-progress { width: 160px; height: 4px; accent-color: var(--hc-deep); }
+.hc-save, .hc-cancel { background: none; color: var(--hc-deep); font-size: 12px !important; font-weight: 600 !important; padding: 2px 4px; }
+.hc-form { flex-wrap: wrap; }
+.hc-clip { flex: none; width: 36px; height: 36px; display: grid; place-items: center; border-radius: 50%; background: none; color: var(--hc-deep); }
+.hc-clip:hover { background: var(--hc-sand); }
+/* The shared writing box and round Send (shared/composer.css), on this page's sand. */
+.hc textarea.hc-field.grc-field { flex: 1 1 0; height: auto; min-height: 44px; max-height: 136px; padding: 10px 16px; border-radius: 22px; background: var(--hc-sand); }
+.hc button.hc-send.grc-send { width: 44px; height: 44px; min-width: 44px; min-height: 44px; padding: 0; border-radius: 50%; }
+.hc button.hc-send.grc-send.empty { background: #DCDFD8; color: #6B756D; }
+.hc .hc-clip { width: 44px; height: 44px; }
+.hc button.grc-new { font-size: 13px; }
+/* A finger: every press is 44. */
+@media (pointer: coarse) {
+  .hc-x { width: 44px; height: 44px; font-size: 28px !important; }
+  .hc-ask, .hc-failed, .hc-save, .hc-cancel { min-height: 44px; }
+}
+/* Typing on a phone: the panel is what is left above the keyboard. */
+html.typing body .hc-panel { top: 0; bottom: auto; left: 0; right: 0; width: auto; height: var(--seen, 100dvh); min-height: 0; border: 0; border-radius: 0; }
+.hc-tray { flex: 0 0 100%; display: flex; gap: 8px; overflow-x: auto; padding: 6px 2px 2px; }
+.hc-thumb { position: relative; flex: none; width: 56px; height: 56px; border-radius: 10px; background: var(--hc-sand); display: grid; place-items: center; font-size: 12px; color: var(--hc-faint); }
+.hc-thumb img { width: 100%; height: 100%; object-fit: cover; border-radius: 10px; }
+.hc-drop { position: absolute; top: -6px; right: -6px; width: 20px; height: 20px; border-radius: 50%; background: var(--hc-ink); color: #fff; line-height: 1; padding: 0; font-size: 14px !important; }
+.hc-problem { flex: 0 0 100%; margin: 0; font-size: 12px; font-weight: 600; color: #B42318; }
+/* The large view. Inside the page, clear of its corners: the marks stay, and the card goes on covering all of it. */
+.hc-view { position: fixed; inset: 32px; z-index: 41; display: grid; place-items: center; box-sizing: border-box; padding: 48px 16px 16px; border-radius: 16px; background: rgba(14, 36, 23, .94); }
+.hc-viewpic { max-width: 100%; max-height: calc(100vh - 128px); min-height: 0; }
+.hc-viewx, .hc-viewsave { position: absolute; top: 10px; border: 0; cursor: pointer; background: #fff; color: #0E2417; border-radius: 99px; height: 32px; font: 600 14px "Mona Sans", system-ui, sans-serif; }
+.hc-viewx { right: 12px; width: 32px; font-size: 20px; }
+.hc-viewsave { right: 52px; padding: 0 14px; }
+.hc-quote { margin: 0 4px 3px; padding-left: 8px; border-left: 2px solid #C9C6B8; font-size: 12px; color: var(--hc-faint); overflow-wrap: anywhere; }

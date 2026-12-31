@@ -29,7 +29,7 @@ enum EditorTakesLoader {
     static func session(around take: URL) -> [JoinSource] {
         let folder = take.deletingLastPathComponent()
         let fm = FileManager.default
-        guard folder.standardizedFileURL != SessionFolders.recordingsDirectory.standardizedFileURL,
+        guard !SessionFolders.isRoot(folder),
               let files = try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.contentModificationDateKey],
                                                       options: [.skipsHiddenFiles])
         else { return [single(take, kind: .take)] }
@@ -106,6 +106,7 @@ extension EditorViewModel {
         marksByURL = [:]
         questionEventsByURL = [:]
         loadMissingMarks()
+        loadSections()
     }
 
     /// Marks for any piece not read yet (a take just joined).
@@ -115,6 +116,7 @@ extension EditorViewModel {
             marksByURL[url] = SessionClipStore.load(for: url).sorted { $0.startMs < $1.startMs }
         }
         for url in urls where questionEventsByURL[url] == nil { questionEventsByURL[url] = QuestionLogStore.load(for: url) }
+        Task { await TimeMapExport.prime(urls) }   // where each take's first picture sits, for the map a saved version keeps
     }
 
     /// What is known about a file: from this session's list, else other recordings, else the disk.
@@ -155,12 +157,12 @@ extension EditorViewModel {
     }
 
     /// Opens another take for editing (after the question, when there was one).
-    func switchTake(to url: URL) {
+    func switchTake(to url: URL, leaving: TakeLeaving = .keepDraft) {
         pendingTakeSwitch = nil
         if let onSwitchTake {
-            onSwitchTake(url)
+            onSwitchTake(url, leaving)
         } else {
-            Task { await load(url: url) }
+            Task { await load(url: url, leaving: leaving) }
         }
     }
 

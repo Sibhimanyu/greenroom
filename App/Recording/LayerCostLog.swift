@@ -14,7 +14,7 @@ import Foundation
 import os
 
 enum LayerCostLog {
-    private static let logger = Logger(subsystem: "com.sibhimanyu.greenroom", category: "layers-cost")
+    private static let logger = Logger(subsystem: AppIdentity.bundleID, category: "layers-cost")
     private static let lock = NSLock()
     private static var ticks: [Double] = []
     private static var active = false
@@ -51,6 +51,8 @@ enum LayerCostLog {
             }
             let line = "tickP95=\(String(format: "%.1f", p95(tickSamples[...]))) ms mainDroppedBusy=\(dropped - last.dropped) | "
                 + part("screen", screen, last.screen, last.screenLat) + " | " + part("camera", camera, last.camera, last.cameraLat)
+                // R148: the people and the share together (frames and drops since the take began).
+                + " | others files=\(layers.meetingStats().count) frames=\(layers.meetingStats().reduce(0) { $0 + $1.frames }) drops=\(layers.meetingStats().reduce(0) { $0 + $1.dropped })"
                 + " | growth=\(bytes - last.bytes) B cpu=\(String(format: "%.0f", (cpu - last.cpu) / max(now - last.wall, 0.001) * 100))%"
             logger.notice("\(line, privacy: .public)")
             last = (screen, camera, bytes, cpu, now, dropped, screen.latencyCount, camera.latencyCount)

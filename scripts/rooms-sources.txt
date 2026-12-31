@@ -1,0 +1,19 @@
+# Sourced by scripts/render/*rooms*.sh and scripts/rooms-sample.sh (from the repo root): what every build of the
+# rooms screens needs besides Brand. SHARED: the Kit, the Store, and the engine files they name (the Store's types
+# name each other, so they cannot be taken a few at a time). A file is listed once: the sample app compiles the list
+# as it is.
+ROOMS_SHARED="$(ls App/UI/Rooms/Kit/*.swift App/UI/Rooms/Store/*.swift | tr '\n' ' ')
+  App/KeyCombo.swift App/RoomAssistantClaude.swift App/UI/Unavailable.swift App/UI/SetupStepRules.swift App/UI/PeopleField.swift scripts/render/swift/rooms-avatar-stub.swift App/UI/PeopleFieldRules.swift App/Account/DirectoryClient.swift App/Account/PhotoRules.swift App/Account/ServiceClient.swift App/CoHost/CrewInviteRules.swift App/UI/UnavailableNote.swift App/UI/GreenroomPopover.swift App/UI/PopoverPlacement.swift App/UI/Glass.swift App/WifiCam/QRCodeImage.swift
+  App/UI/Rooms/Live/RoomPeopleRules.swift App/UI/Rooms/Live/RoomJoiningRules.swift App/UI/Rooms/Live/RoomTrouble.swift App/RoomSessionRules.swift App/Presentation/PresenterSoundRules.swift App/Recording/ExtraMicRules.swift App/Recording/RecordingSafety.swift App/AppIdentity.swift App/Layout/UnitRect.swift App/Stage/RoomAudienceFeed.swift App/Stage/RoomStageLook.swift App/Stage/RoomOwnPlaces.swift App/Stage/RoomNameList.swift App/Stage/RoomFaceShelf.swift App/Stage/RoomAutoRules.swift App/Stage/CameraBackgroundChoice.swift App/UI/Rooms/RoomsSurface.swift App/UI/MainWindow.swift App/Layout/RoomsWindows.swift App/Layout/RoomWindowKind.swift App/Layout/StrandedWindowRule.swift
+  App/WifiCam/WifiCamWire.swift App/WifiCam/WifiDeviceRules.swift App/Zoom/MeetingEndWords.swift
+  $(echo App/Stage/{ShotDesign,DirectorRules,OverlayRules,CameraShapeRules,ShotStandard,EveryoneSeats,Room,ShotTileRules,RecordModeRules,SessionMode,StudioPageRules,CameraSourceRules,RecordArrangementRules,CameraPictureRules,Camera2Rules,CameraModeRules,PhoneCameraRules,SecondCameraRules,SlideShowFollow,RoomRecordingMode,RoomOwnLayout,RoomPictureLayout,ShotEditorRules,ChatReplyRules,PictureKit,RoomPanelArt,RoomPlaceholderRules,RoomPlaceholderArt,RoomChatMotion}.swift)"
+
+# The whole rooms window on sample data: what every render letter and the sample app compile, so that one list is
+# kept and a new view file needs no change here. A file without a screen or an engine that is not named is found
+# and added at compile time (`render`, scripts/render/lib.sh), so only a new SwiftUI or AppKit file outside the
+# folders below is added here.
+ROOMS_SCREENS="$ROOMS_SHARED App/UI/Rooms/RoomsDialogs.swift App/UI/Rooms/RoomsScreen.swift
+  $(ls App/UI/Rooms/Describe/Live/*.swift | tr '\n' ' ') App/UI/Rooms/Live/RoomLiveHearing.swift App/UI/Rooms/Live/RoomLiveAway.swift App/UI/Rooms/Live/RoomLiveOnThisMac.swift App/UI/Rooms/Live/RoomAssistantRunning.swift App/UI/Rooms/Live/RoomAssistantProcess.swift App/UI/Rooms/Live/RoomAssistantLocal.swift
+  App/UI/Rooms/Live/RoomLiveAppleModel.swift App/Cues/Transcriber.swift App/Cues/MicStream.swift App/Cues/ModelAssets.swift
+  $(ls App/UI/Rooms/{List,Room,People,Chat,Bar,After,Watch,Send,Settings,FirstRun,Recording,Describe}/*.swift | tr '\n' ' ')
+  App/UI/Rooms/PeopleScreen/PeopleScreenView.swift App/UI/Rooms/PeopleScreen/PeopleWindowView.swift App/UI/Rooms/PeopleScreen/FacesWindowView.swift App/UI/Rooms/PeopleScreen/GalleryWindowView.swift App/UI/Rooms/PeopleScreen/AudienceScreenView.swift App/UI/Rooms/PeopleScreen/RoomReactionViews.swift"

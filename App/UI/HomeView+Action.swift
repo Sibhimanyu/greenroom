@@ -81,7 +81,7 @@ extension HomeView {
     func fix(_ fix: Fix) {
         switch fix {
         case .zoomSettings:
-            // Settings -> Zoom, or the setup guide when that is where the fix is.
+            // Settings -> Connections -> Zoom, or the setup guide when that is where the fix is.
             coordinator.openZoomFix()
         case .cameraPrivacy: coordinator.openSetup(at: .camera)
         case .micPrivacy: coordinator.fixMicrophone()
@@ -144,7 +144,7 @@ extension HomeView {
     var primaryButton: some View {
         HStack(spacing: 0) {
             Button {
-                coordinator.start()
+                CrewPlanningState.shared.start(isStage: mode == .stage) { coordinator.start() }   // crew invites: today's plans are offered first
             } label: {
                 HStack(spacing: 6) {
                     primaryGlyph

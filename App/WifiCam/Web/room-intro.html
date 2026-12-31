@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#FFFFFF" id="tint">
+<title>Greenroom camera</title>
+<style>
+  @font-face { font-family: "Mona Sans"; src: url("/mona-sans.woff2") format("woff2"); font-weight: 200 900; font-display: swap; }
+  :root { --ink: #0E2416; --body: #2B3A2F; --faint: #5A6A5E; --line: #E8E1D5; --sand: #F5F2EC; --honey: #EBC183; --deep: #00401C;
+    --sat: env(safe-area-inset-top, 0px); --sar: env(safe-area-inset-right, 0px); --sab: env(safe-area-inset-bottom, 0px); --sal: env(safe-area-inset-left, 0px); }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html { -webkit-text-size-adjust: 100%; color-scheme: light; }
+  body { margin: 0; background: #fff; color: var(--ink); font: 450 16px/1.45 "Mona Sans", system-ui, sans-serif; }
+  [hidden] { display: none !important; }
+  h1 { font-size: 29px; font-weight: 650; letter-spacing: -.035em; line-height: 1.08; margin: 0; text-wrap: balance; }
+  p { margin: 0; text-wrap: pretty; }
+  main { max-width: 460px; margin: 0 auto; padding: calc(var(--sat) + 20px) calc(var(--sar) + 20px) 0 calc(var(--sal) + 20px); }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 18px; letter-spacing: -.03em; color: var(--deep); margin-bottom: 16px; }
+  .brand svg { width: 26px; height: 27px; }
+  .lead { font-size: 16px; color: var(--faint); margin: 8px 0 16px; }
+  ol { list-style: none; counter-reset: s; margin: 0; padding: 0; display: grid; gap: 8px; }
+  li { counter-increment: s; padding: 10px; border-radius: 24px; background: var(--sand); }
+  .cap { display: flex; align-items: center; gap: 10px; margin: 0 2px 8px; font-weight: 600; font-size: 15.5px; line-height: 1.3; }
+  .cap::before { content: counter(s); width: 26px; height: 26px; flex: none; display: grid; place-items: center; border-radius: 50%; background: var(--honey); font-size: 13px; font-weight: 700; }
+
+  /* The browser's own screens, drawn: its font and its colours, so the real ones are recognised. */
+  .screen { border-radius: 16px; background: #fff; padding: 11px 14px 13px; font-family: -apple-system, BlinkMacSystemFont, Roboto, system-ui, sans-serif; color: #1C1C1E; font-size: 13px; line-height: 1.35; }
+  .screen .h { font-size: 14px; font-weight: 700; line-height: 1.25; margin-bottom: 4px; }
+  .screen .txt { color: #62626A; }
+  .screen br + .link { display: inline-block; margin: 9px 0 3px 4px; }
+  .screen .warn { display: inline-block; width: 18px; height: 18px; margin: 0 6px -3px 0; }
+  .press { outline: 4px solid var(--honey); outline-offset: 2px; box-shadow: 0 0 0 8px rgba(235, 193, 131, .3); }
+  .iosbtn { display: flex; gap: 18px; margin: 12px 0 2px 6px; }
+  .iosbtn span, .iosbtn b { white-space: nowrap; padding: 7px 14px; border-radius: 999px; background: #EFEFF4; color: #007AFF; font-weight: 600; }
+  .iosbtn b { background: #007AFF; color: #fff; border-radius: 999px; }
+  .link { color: #007AFF; text-decoration: underline; border-radius: 4px; white-space: nowrap; }
+  .alert { max-width: 270px; margin: 0 auto; padding: 10px 14px; border-radius: 20px; background: #F2F2F7; text-align: center; }
+  .alert .two { display: flex; gap: 14px; margin-top: 10px; padding: 0 4px; }
+  .alert .two span { flex: 1; padding: 6px 0; border-radius: 999px; background: #E2E2E8; font-weight: 600; white-space: nowrap; }
+  .alert .two .press { background: #007AFF; color: #fff; }
+  .crbtns { display: flex; justify-content: space-between; align-items: center; margin: 12px 0 2px 6px; }
+  .crbtns .adv { padding: 7px 16px; border-radius: 999px; border: 1px solid #C4C7C5; font-weight: 500; color: #444746; }
+  .crbtns .safe { padding: 8px 16px; border-radius: 999px; background: #0B57D0; color: #fff; font-weight: 500; }
+  .crlink { color: #444746; text-decoration: underline; border-radius: 4px; }
+
+  .why { margin: 14px 4px 0; font-size: 14px; color: var(--faint); }
+  .other { display: block; margin: 8px auto 0; min-height: 48px; padding: 0 8px; border: 0; background: none; font: inherit; font-size: 15px; font-weight: 600; color: var(--body); text-decoration: underline; text-underline-offset: 3px; }
+  .foot { position: sticky; bottom: 0; padding: 14px 0 calc(var(--sab) + 12px); background: linear-gradient(to top, #fff 72%, rgba(255, 255, 255, 0)); }
+  .go { display: flex; align-items: center; justify-content: center; min-height: 60px; border-radius: 999px; background: var(--deep); color: #fff; font-size: 18px; font-weight: 700; text-decoration: none; }
+  .go:active { transform: scale(.98); }
+
+  /* The first look: the photograph fills the screen, its phone and hands whole, and the words stand on its dark foot. */
+  #hello { position: fixed; inset: 0; max-width: none; padding: 0; overflow-y: auto; display: flex; flex-direction: column; background: #101A0C; color: #fff; }
+  #hello img { flex: 1 0 240px; width: 100%; min-height: 240px; height: 0; object-fit: cover; object-position: 93% 50%;
+    -webkit-mask-image: linear-gradient(to bottom, #000 78%, transparent); mask-image: linear-gradient(to bottom, #000 78%, transparent); animation: arrive .4s ease; }
+  .words { flex: none; width: 100%; max-width: 460px; margin: 0 auto; padding: 0 calc(var(--sar) + 24px) calc(var(--sab) + 20px) calc(var(--sal) + 24px); }
+  .words .brand { color: #fff; font-size: 16px; margin-bottom: 12px; }
+  .words .brand svg { width: 22px; height: 23px; }
+  .words .brand path:first-child { fill: #fff; }
+  .words h1 { font-size: 38px; line-height: 1.05; }
+  .words p { margin: 10px 0 22px; font-size: 17px; color: rgba(255, 255, 255, .84); }
+  button.go { width: 100%; border: 0; font: inherit; font-size: 18px; font-weight: 700; cursor: pointer; }
+  .go.honey { background: var(--honey); color: var(--ink); }
+  .words :focus-visible { outline-color: #fff; }
+  @keyframes arrive { from { opacity: 0; } }
+  @media (prefers-reduced-motion: reduce) { #hello img { animation: none; } }
+  :focus-visible { outline: 3px solid var(--deep); outline-offset: 3px; }
+  /* Sideways, the words stand on the picture's quiet dark side. */
+  @media (orientation: landscape) and (max-height: 540px) {
+    #hello img { position: absolute; inset: 0; height: 100%; object-position: 100% 45%; -webkit-mask-image: none; mask-image: none; }
+    #hello::after { content: ""; position: absolute; inset: 0; background: linear-gradient(to right, rgba(14, 24, 10, .92), rgba(14, 24, 10, .8) 36%, transparent 62%); }
+    .words { position: relative; z-index: 1; margin: auto 0; max-width: calc(var(--sal) + 420px); width: 52%; padding-top: calc(var(--sat) + 16px); }
+    .words h1 { font-size: 34px; }
+  }
+  h1:focus { outline: none; }
+  #bad { min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 12px; padding: 24px; text-align: center; }
+  #bad .art { width: 136px; height: 136px; display: grid; place-items: center; border-radius: 50%; background: var(--sand); margin-bottom: 16px; }
+  #bad svg { width: 68px; height: 68px; fill: none; stroke: var(--deep); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+  @media (max-width: 359px) { h1 { font-size: 27px; } .words h1 { font-size: 31px; } .words p { margin: 8px 0 16px; } .brand { margin-bottom: 16px; } .screen { padding: 12px; } }
+  @media (orientation: landscape) and (min-width: 600px) {
+    main { max-width: 900px; }
+    .brand { margin-bottom: 12px; }
+    ol { grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); grid-auto-flow: column; grid-auto-columns: 1fr; }
+    li { display: flex; flex-direction: column; padding: 12px; }
+    .cap { min-height: 42px; }
+    .screen { flex: 1; }
+    .alert { width: auto; }
+    .why { text-align: center; }
+    .go { max-width: 420px; margin: 0 auto; min-height: 52px; }
+    .foot { padding-top: 14px; }
+  }
+  @media (orientation: landscape) and (max-height: 540px) {
+    main { padding-top: calc(var(--sat) + 12px); }
+    #ok .brand, #ok .lead { display: none; }
+    #ok h1 { font-size: 22px; margin-bottom: 10px; }
+    .cap { min-height: 0; }
+  }
+</style>
+</head>
+<body>
+<!-- First look: the picture, one line, one button. -->
+<main id="hello" hidden>
+  <img src="/room-welcome.jpg" alt="" width="1000" height="600">
+  <div class="words">
+    <div class="brand"><svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true" viewBox="0 0 965 1000"><g><path fill="#00401C" d="M0.000,240.000 C0.000,107.452 107.452,0.000 240.000,0.000 L585.000,0.000 C623.660,0.000 655.000,31.340 655.000,70.000 L655.000,165.000 C655.000,203.660 623.660,235.000 585.000,235.000 L275.000,235.000 C252.909,235.000 235.000,252.909 235.000,275.000 L235.000,725.000 C235.000,747.091 252.909,765.000 275.000,765.000 L690.000,765.000 C712.091,765.000 730.000,747.091 730.000,725.000 L730.000,598.419 C730.000,585.614 718.134,576.107 705.637,578.901 L552.270,613.182 C514.541,621.616 477.119,597.867 468.686,560.138 L468.686,560.138 C460.252,522.409 484.001,484.987 521.730,476.554 L726.768,430.722 C728.916,430.242 731.111,430.000 733.312,430.000 L910.000,430.000 C940.376,430.000 965.000,454.624 965.000,485.000 L965.000,860.000 C965.000,937.320 902.320,1000.000 825.000,1000.000 L240.000,1000.000 C107.452,1000.000 0.000,892.548 0.000,760.000 Z"/><path fill="#78C000" d="M730.000,230.000 C730.000,188.579 763.579,155.000 805.000,155.000 L890.000,155.000 C931.421,155.000 965.000,188.579 965.000,230.000 L965.000,315.000 C965.000,356.421 931.421,390.000 890.000,390.000 L805.000,390.000 C763.579,390.000 730.000,356.421 730.000,315.000 Z"/></g></svg> Greenroom</div>
+    <h1>Make this phone a camera</h1>
+    <p>Its picture shows up in Greenroom on your Mac.</p>
+    <button class="go honey" id="begin" type="button">Continue</button>
+  </div>
+</main>
+
+<main id="ok" hidden>
+  <div class="brand"><svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true" viewBox="0 0 965 1000"><g><path fill="#00401C" d="M0.000,240.000 C0.000,107.452 107.452,0.000 240.000,0.000 L585.000,0.000 C623.660,0.000 655.000,31.340 655.000,70.000 L655.000,165.000 C655.000,203.660 623.660,235.000 585.000,235.000 L275.000,235.000 C252.909,235.000 235.000,252.909 235.000,275.000 L235.000,725.000 C235.000,747.091 252.909,765.000 275.000,765.000 L690.000,765.000 C712.091,765.000 730.000,747.091 730.000,725.000 L730.000,598.419 C730.000,585.614 718.134,576.107 705.637,578.901 L552.270,613.182 C514.541,621.616 477.119,597.867 468.686,560.138 L468.686,560.138 C460.252,522.409 484.001,484.987 521.730,476.554 L726.768,430.722 C728.916,430.242 731.111,430.000 733.312,430.000 L910.000,430.000 C940.376,430.000 965.000,454.624 965.000,485.000 L965.000,860.000 C965.000,937.320 902.320,1000.000 825.000,1000.000 L240.000,1000.000 C107.452,1000.000 0.000,892.548 0.000,760.000 Z"/><path fill="#78C000" d="M730.000,230.000 C730.000,188.579 763.579,155.000 805.000,155.000 L890.000,155.000 C931.421,155.000 965.000,188.579 965.000,230.000 L965.000,315.000 C965.000,356.421 931.421,390.000 890.000,390.000 L805.000,390.000 C763.579,390.000 730.000,356.421 730.000,315.000 Z"/></g></svg> Greenroom</div>
+  <h1 id="warnTitle" tabindex="-1"><span id="browser">Safari</span> will warn you next</h1>
+  <p class="lead">That is expected. Here is what to tap.</p>
+
+  <!-- iPhone and iPad, Safari -->
+  <ol id="ios">
+    <li><div class="cap">Tap Show Details</div>
+      <div class="screen" aria-hidden="true"><div class="h">This Connection Is Not Private</div>
+        <div class="txt">This website may be impersonating another…</div>
+        <div class="iosbtn"><b class="press">Show Details</b><span>Go Back</span></div></div></li>
+    <li><div class="cap">Tap “visit this website”</div>
+      <div class="screen" aria-hidden="true"><div class="txt">If you understand the risk, you can<br><span class="link press">visit this website</span>.</div></div></li>
+    <li><div class="cap">Tap Visit Website</div>
+      <div class="screen" aria-hidden="true"><div class="alert"><div class="h">Visit this website?</div>
+        <div class="two"><span>Cancel</span><span class="press">Visit Website</span></div></div></div></li>
+  </ol>
+
+  <!-- Chrome, on Android (and on iPhone) -->
+  <ol id="chrome" hidden>
+    <li><div class="cap">Tap Advanced</div>
+      <div class="screen" aria-hidden="true"><svg class="warn" viewBox="0 0 24 24" fill="none" stroke="#B3261E" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4 2.5 20h19L12 4ZM12 10v4M12 17v.2"/></svg>
+        <div class="h">Your connection is not private</div>
+        <div class="txt">Attackers might be trying to steal your information.</div>
+        <div class="crbtns"><span class="adv press">Advanced</span><span class="safe">Back to safety</span></div></div></li>
+    <li><div class="cap">Then tap Proceed, at the bottom</div>
+      <div class="screen" aria-hidden="true"><div class="txt">This server could not prove that it is <span class="host">your Mac</span>; its security certificate is not trusted.</div>
+        <div style="margin-top:12px"><span class="crlink press">Proceed to <span class="host">your Mac</span> (unsafe)</span></div></div></li>
+  </ol>
+
+  <p class="why">Why? Your Mac made its own certificate, so your phone doesn’t know it yet.</p>
+  <button class="other" id="other" type="button">Using Chrome?</button>
+  <div class="foot"><a class="go" id="go" href="#">Open the camera</a></div>
+</main>
+
+<main id="bad" hidden>
+  <div class="art" aria-hidden="true"><svg viewBox="0 0 48 48"><path d="M8 17v-6a3 3 0 0 1 3-3h6M31 8h6a3 3 0 0 1 3 3v6M40 31v6a3 3 0 0 1-3 3h-6M17 40h-6a3 3 0 0 1-3-3v-6"/><path d="M17 17h5v5h-5zM27 17h4M31 21v1M17 27v4h5M27 27h4v4h-4z"/></svg></div>
+  <h1>Scan the code again</h1>
+  <p class="lead">Open Greenroom on your Mac and scan its code with this phone.</p>
+</main>
+
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var p = new URLSearchParams(location.search);
+  var k = p.get("k"), s = p.get("s");
+  if (!k || !s || !/^\d{1,5}$/.test(s)) { $("bad").hidden = false; return; }
+  // The first look, then the warning's pictures (#next, so the browser's Back returns to the first look).
+  function step() {
+    var next = location.hash === "#next";
+    $("hello").hidden = next; $("ok").hidden = !next;
+    $("tint").content = next ? "#FFFFFF" : "#101A0C";
+    scrollTo(0, 0);
+    if (next) $("warnTitle").focus({ preventScroll: true, focusVisible: false });
+  }
+  $("begin").onclick = function () { location.hash = "next"; };
+  window.addEventListener("hashchange", step);
+  step();
+  // Same host the phone used to reach this page, on the https port.
+  $("go").href = "https://" + location.hostname + ":" + s + "/cam?k=" + encodeURIComponent(k);
+  var hosts = document.querySelectorAll(".host");
+  for (var i = 0; i < hosts.length; i++) hosts[i].textContent = location.hostname;
+  var ua = navigator.userAgent || "";
+  var apple = /iPhone|iPad|iPod/i.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+  // Which warning this browser draws: Safari's on an iPhone, Chrome's on Android and in Chrome or Edge anywhere.
+  var chrome = apple ? /CriOS|EdgiOS/.test(ua) : /Android|Chrome\//.test(ua);
+  function show() {
+    $("ios").hidden = chrome; $("chrome").hidden = !chrome;
+    $("browser").textContent = chrome ? (/EdgiOS|Edg\//.test(ua) ? "Edge" : "Chrome") : "Safari";
+    $("other").textContent = chrome ? "Using Safari?" : "Using Chrome?";
+  }
+  $("other").onclick = function () { chrome = !chrome; show(); };
+  show();
+})();
+</script>
+</body>
+</html>

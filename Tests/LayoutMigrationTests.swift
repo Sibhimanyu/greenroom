@@ -248,10 +248,10 @@ final class LayoutMigrationTests: XCTestCase {
 
     func testStartersAreTheDocumentedShapes() {
         let s = LayoutLibrary.starters()
-        XCTAssertEqual(s.compactMap(\.starter), [LayoutLibrary.leaveAlone, LayoutLibrary.rajMode, LayoutLibrary.roomLaptop])
+        XCTAssertEqual(s.compactMap(\.starter), [LayoutLibrary.leaveAlone, LayoutLibrary.rajMode, LayoutLibrary.roomLaptop, LayoutLibrary.producer])
         // The one-display speaker is the Active speaker view, never a Meeting window.
         for t in s {
-            XCTAssertFalse(t.oneDisplay.contains { $0.kind.isMeeting }, t.name)
+            XCTAssertEqual(t.oneDisplay.contains { $0.kind.isMeeting }, t.starter == LayoutLibrary.producer, t.name)
             let speakers = t.oneDisplay.filter { $0.kind.view == .activeSpeaker }.count
             XCTAssertEqual(speakers, 0, t.name)
         }
@@ -343,7 +343,7 @@ final class LayoutMigrationTests: XCTestCase {
     func testFreshInstallRecordsKnownStartersSoDeletedOnesStayGone() {
         let d = defaults()
         var lib = LayoutLibrary.loadOrMigrate(from: d, defaultSiteURL: site)
-        XCTAssertEqual(lib.templates.compactMap(\.starter).count, 3)
+        XCTAssertEqual(lib.templates.compactMap(\.starter).count, 4)
         lib.delete(lib.templates.first { $0.starter == LayoutLibrary.rajMode }!.id)
         lib.save(to: d)
         XCTAssertNil(LayoutLibrary.loadOrMigrate(from: d, defaultSiteURL: site).templates.first { $0.starter == LayoutLibrary.rajMode })

@@ -1,0 +1,848 @@
+{
+  "presets" : [
+    {
+      "fields" : {
+        "recordingLayout" : "screenAndSpeaker",
+        "separateRecording" : true,
+        "shareOnOpen" : true
+      },
+      "id" : "teaching",
+      "name" : "Teaching",
+      "title" : "Teaching"
+    },
+    {
+      "fields" : {
+        "guests" : true,
+        "recordingLayout" : "sideBySide",
+        "separateRecording" : true
+      },
+      "id" : "interview",
+      "name" : "Interview",
+      "title" : "Interview"
+    },
+    {
+      "fields" : {
+        "guests" : true,
+        "recordingLayout" : "everyone",
+        "separateRecording" : true
+      },
+      "id" : "panel",
+      "name" : "Panel",
+      "title" : "Panel"
+    },
+    {
+      "fields" : {
+        "recordingLayout" : "screenOnly",
+        "separateRecording" : true,
+        "shareOnOpen" : true
+      },
+      "id" : "demo",
+      "name" : "Demo",
+      "title" : "Demo"
+    },
+    {
+      "fields" : {
+        "guests" : false,
+        "questions" : false,
+        "recordingLayout" : "justMe",
+        "separateRecording" : true,
+        "shareOnOpen" : false
+      },
+      "id" : "justMe",
+      "name" : "My recording",
+      "title" : "Just me recording"
+    },
+    {
+      "fields" : {
+
+      },
+      "id" : "empty",
+      "name" : "New room",
+      "title" : "Start empty"
+    }
+  ],
+  "sections" : [
+    {
+      "id" : "open",
+      "rows" : [
+        {
+          "default" : false,
+          "field" : "guests",
+          "kind" : "switch",
+          "title" : "Participants can join"
+        },
+        {
+          "default" : false,
+          "field" : "autoAdmit",
+          "kind" : "switch",
+          "line" : "They wait until you open the room, then come straight in.",
+          "title" : "Let people in automatically"
+        },
+        {
+          "default" : false,
+          "field" : "saysRunsOn",
+          "kind" : "switch",
+          "line" : "One short chat message, with a link for feedback. People who join later get it privately.",
+          "title" : "Say it runs on Greenroom"
+        },
+        {
+          "default" : false,
+          "field" : "questions",
+          "kind" : "switch",
+          "title" : "Questions"
+        },
+        {
+          "default" : false,
+          "field" : "recordOnOpen",
+          "kind" : "switch",
+          "title" : "Start recording"
+        },
+        {
+          "default" : false,
+          "field" : "shareOnOpen",
+          "kind" : "switch",
+          "title" : "Share my screen"
+        }
+      ],
+      "title" : "When this room opens"
+    },
+    {
+      "id" : "audience",
+      "rows" : [
+        {
+          "default" : false,
+          "field" : "audienceScreen",
+          "kind" : "switch",
+          "line" : "Comes on when you plug in a screen",
+          "title" : "Use an audience screen"
+        },
+        {
+          "default" : false,
+          "field" : "presenterLaptop",
+          "kind" : "switch",
+          "line" : "Comes on by itself when a laptop that can do it joins",
+          "title" : "On a presenter’s laptop"
+        },
+        {
+          "choices" : [
+            {
+              "parts" : [
+                {
+                  "h" : 1,
+                  "w" : 1,
+                  "x" : 0,
+                  "y" : 0
+                }
+              ],
+              "title" : "Same as the room",
+              "value" : "room"
+            },
+            {
+              "parts" : [
+                {
+                  "h" : 1,
+                  "kind" : "auto",
+                  "w" : 1,
+                  "x" : 0,
+                  "y" : 0
+                }
+              ],
+              "title" : "Auto",
+              "value" : "auto"
+            },
+            {
+              "only" : {
+                "field" : "separateRecording",
+                "is" : true
+              },
+              "parts" : [
+                {
+                  "h" : 1,
+                  "w" : 1,
+                  "x" : 0,
+                  "y" : 0
+                }
+              ],
+              "title" : "Same as recording",
+              "value" : "recording"
+            },
+            {
+              "parts" : [
+                {
+                  "h" : 0.9259,
+                  "kind" : "screen",
+                  "w" : 0.9259,
+                  "x" : 0.037,
+                  "y" : 0.037
+                }
+              ],
+              "title" : "Screen",
+              "value" : "parts:sharedScreen"
+            },
+            {
+              "parts" : [
+                {
+                  "h" : 0.7167,
+                  "kind" : "screen",
+                  "w" : 0.7167,
+                  "x" : 0.0208,
+                  "y" : 0.1417
+                },
+                {
+                  "h" : 0.9259,
+                  "w" : 0.225,
+                  "x" : 0.7542,
+                  "y" : 0.037
+                }
+              ],
+              "title" : "Screen + chat",
+              "value" : "parts:chat,sharedScreen"
+            },
+            {
+              "parts" : [
+                {
+                  "h" : 0.7167,
+                  "kind" : "screen",
+                  "w" : 0.7167,
+                  "x" : 0.0208,
+                  "y" : 0.1417
+                },
+                {
+                  "h" : 0.2889,
+                  "w" : 0.225,
+                  "x" : 0.7542,
+                  "y" : 0.037
+                },
+                {
+                  "h" : 0.2889,
+                  "w" : 0.225,
+                  "x" : 0.7542,
+                  "y" : 0.3556
+                },
+                {
+                  "h" : 0.2889,
+                  "w" : 0.225,
+                  "x" : 0.7542,
+                  "y" : 0.6741
+                }
+              ],
+              "title" : "Screen + people",
+              "value" : "parts:people,sharedScreen"
+            },
+            {
+              "parts" : [
+                {
+                  "h" : 0.2889,
+                  "w" : 0.2889,
+                  "x" : 0.05,
+                  "y" : 0.037
+                },
+                {
+                  "h" : 0.2889,
+                  "w" : 0.2889,
+                  "x" : 0.3556,
+                  "y" : 0.037
+                },
+                {
+                  "h" : 0.2889,
+                  "w" : 0.2889,
+                  "x" : 0.6611,
+                  "y" : 0.037
+                },
+                {
+                  "h" : 0.2889,
+                  "w" : 0.2889,
+                  "x" : 0.05,
+                  "y" : 0.3556
+                },
+                {
+                  "h" : 0.2889,
+                  "w" : 0.2889,
+                  "x" : 0.3556,
+                  "y" : 0.3556
+                },
+                {
+                  "h" : 0.2889,
+                  "w" : 0.2889,
+                  "x" : 0.6611,
+                  "y" : 0.3556
+                },
+                {
+                  "h" : 0.2889,
+                  "w" : 0.2889,
+                  "x" : 0.05,
+                  "y" : 0.6741
+                },
+                {
+                  "h" : 0.2889,
+                  "w" : 0.2889,
+                  "x" : 0.3556,
+                  "y" : 0.6741
+                },
+                {
+                  "h" : 0.2889,
+                  "w" : 0.2889,
+                  "x" : 0.6611,
+                  "y" : 0.6741
+                }
+              ],
+              "title" : "People",
+              "value" : "parts:people"
+            },
+            {
+              "parts" : [
+                {
+                  "h" : 0.88,
+                  "w" : 0.92,
+                  "x" : 0.04,
+                  "y" : 0.06
+                }
+              ],
+              "title" : "Chat",
+              "value" : "parts:chat"
+            },
+            {
+              "only" : {
+                "field" : "questions",
+                "is" : true
+              },
+              "parts" : [
+                {
+                  "h" : 0.88,
+                  "w" : 0.92,
+                  "x" : 0.04,
+                  "y" : 0.06
+                }
+              ],
+              "title" : "Questions",
+              "value" : "parts:questions"
+            },
+            {
+              "ifKept" : true,
+              "parts" : [
+                {
+                  "h" : 0.9259,
+                  "w" : 0.9259,
+                  "x" : 0.037,
+                  "y" : 0.037
+                }
+              ],
+              "title" : "Picture",
+              "value" : "parts:picture"
+            }
+          ],
+          "default" : "room",
+          "field" : "audienceLayout",
+          "kind" : "layout",
+          "only" : {
+            "field" : "audienceScreen",
+            "is" : true
+          },
+          "own" : true,
+          "title" : "What the audience sees"
+        }
+      ],
+      "title" : "Audience screen"
+    },
+    {
+      "id" : "second",
+      "rows" : [
+        {
+          "default" : false,
+          "field" : "secondDisplay",
+          "kind" : "switch",
+          "line" : "Comes on when you plug in a screen",
+          "title" : "My screen"
+        },
+        {
+          "choices" : [
+            {
+              "title" : "Gallery",
+              "value" : "everyone"
+            },
+            {
+              "title" : "Participants",
+              "value" : "list"
+            },
+            {
+              "title" : "Recording",
+              "value" : "recording"
+            },
+            {
+              "title" : "Chat",
+              "value" : "chat"
+            },
+            {
+              "title" : "Questions",
+              "value" : "questions"
+            }
+          ],
+          "default" : [
+            "everyone",
+            "chat"
+          ],
+          "field" : "secondPieces",
+          "kind" : "many",
+          "only" : {
+            "field" : "secondDisplay",
+            "is" : true
+          },
+          "title" : "What you see on it"
+        }
+      ],
+      "title" : "My screen"
+    },
+    {
+      "id" : "recording",
+      "rows" : [
+        {
+          "default" : true,
+          "field" : "keepsLastFive",
+          "kind" : "switch",
+          "line" : "So you can save a clip without recording. Kept only on this Mac’s memory, and gone when the room closes.",
+          "offTitle" : "Last 5 minutes not kept",
+          "title" : "Keep the last 5 minutes"
+        },
+        {
+          "choices" : [
+            {
+              "title" : "Same as my view",
+              "value" : false
+            },
+            {
+              "title" : "Separate",
+              "value" : true
+            }
+          ],
+          "default" : false,
+          "field" : "separateRecording",
+          "kind" : "choice",
+          "title" : "Recording layout"
+        },
+        {
+          "choices" : [
+            {
+              "parts" : [
+                {
+                  "h" : 1,
+                  "kind" : "auto",
+                  "w" : 1,
+                  "x" : 0,
+                  "y" : 0
+                }
+              ],
+              "title" : "Auto",
+              "value" : "auto"
+            },
+            {
+              "only" : {
+                "field" : "audienceScreen",
+                "is" : true
+              },
+              "parts" : [
+                {
+                  "h" : 1,
+                  "w" : 1,
+                  "x" : 0,
+                  "y" : 0
+                }
+              ],
+              "title" : "Same as audience screen",
+              "value" : "audience"
+            },
+            {
+              "parts" : [
+                {
+                  "h" : 0.84,
+                  "w" : 0.7,
+                  "x" : 0.03,
+                  "y" : 0.08
+                },
+                {
+                  "h" : 0.26,
+                  "w" : 0.21,
+                  "x" : 0.76,
+                  "y" : 0.08
+                },
+                {
+                  "h" : 0.26,
+                  "w" : 0.21,
+                  "x" : 0.76,
+                  "y" : 0.37
+                },
+                {
+                  "h" : 0.26,
+                  "w" : 0.21,
+                  "x" : 0.76,
+                  "y" : 0.66
+                }
+              ],
+              "title" : "Active speaker",
+              "value" : "activeSpeaker"
+            },
+            {
+              "parts" : [
+                {
+                  "h" : 0.84,
+                  "kind" : "screen",
+                  "w" : 0.65,
+                  "x" : 0.03,
+                  "y" : 0.08
+                },
+                {
+                  "h" : 0.38,
+                  "w" : 0.26,
+                  "x" : 0.71,
+                  "y" : 0.31
+                }
+              ],
+              "title" : "Screen + speaker",
+              "value" : "screenAndSpeaker"
+            },
+            {
+              "parts" : [
+                {
+                  "h" : 0.58,
+                  "w" : 0.46,
+                  "x" : 0.03,
+                  "y" : 0.08
+                },
+                {
+                  "h" : 0.58,
+                  "w" : 0.46,
+                  "x" : 0.51,
+                  "y" : 0.08
+                },
+                {
+                  "h" : 0.22,
+                  "w" : 0.14,
+                  "x" : 0.27,
+                  "y" : 0.7
+                },
+                {
+                  "h" : 0.22,
+                  "w" : 0.14,
+                  "x" : 0.43,
+                  "y" : 0.7
+                },
+                {
+                  "h" : 0.22,
+                  "w" : 0.14,
+                  "x" : 0.59,
+                  "y" : 0.7
+                }
+              ],
+              "title" : "Side by side",
+              "value" : "sideBySide"
+            },
+            {
+              "parts" : [
+                {
+                  "h" : 0.28,
+                  "w" : 0.304,
+                  "x" : 0.03,
+                  "y" : 0.06
+                },
+                {
+                  "h" : 0.28,
+                  "w" : 0.304,
+                  "x" : 0.348,
+                  "y" : 0.06
+                },
+                {
+                  "h" : 0.28,
+                  "w" : 0.304,
+                  "x" : 0.666,
+                  "y" : 0.06
+                },
+                {
+                  "h" : 0.28,
+                  "w" : 0.304,
+                  "x" : 0.03,
+                  "y" : 0.36
+                },
+                {
+                  "h" : 0.28,
+                  "w" : 0.304,
+                  "x" : 0.348,
+                  "y" : 0.36
+                },
+                {
+                  "h" : 0.28,
+                  "w" : 0.304,
+                  "x" : 0.666,
+                  "y" : 0.36
+                },
+                {
+                  "h" : 0.28,
+                  "w" : 0.304,
+                  "x" : 0.03,
+                  "y" : 0.66
+                },
+                {
+                  "h" : 0.28,
+                  "w" : 0.304,
+                  "x" : 0.348,
+                  "y" : 0.66
+                },
+                {
+                  "h" : 0.28,
+                  "w" : 0.304,
+                  "x" : 0.666,
+                  "y" : 0.66
+                }
+              ],
+              "title" : "Gallery",
+              "value" : "everyone"
+            },
+            {
+              "parts" : [
+                {
+                  "h" : 0.88,
+                  "kind" : "screen",
+                  "w" : 0.92,
+                  "x" : 0.04,
+                  "y" : 0.06
+                }
+              ],
+              "title" : "Screen only",
+              "value" : "screenOnly"
+            },
+            {
+              "parts" : [
+                {
+                  "h" : 0.88,
+                  "w" : 0.92,
+                  "x" : 0.04,
+                  "y" : 0.06
+                }
+              ],
+              "title" : "Just me",
+              "value" : "justMe"
+            }
+          ],
+          "default" : "auto",
+          "field" : "recordingLayout",
+          "kind" : "layout",
+          "only" : {
+            "field" : "separateRecording",
+            "is" : true
+          },
+          "own" : true,
+          "title" : "Choose a layout"
+        },
+        {
+          "default" : false,
+          "field" : "includeMe",
+          "kind" : "switch",
+          "only" : {
+            "field" : "separateRecording",
+            "is" : true
+          },
+          "title" : "Always include me"
+        },
+        {
+          "choices" : [
+            {
+              "title" : "Off",
+              "value" : 0
+            },
+            {
+              "title" : "3 seconds",
+              "value" : 3
+            },
+            {
+              "title" : "5 seconds",
+              "value" : 5
+            },
+            {
+              "title" : "10 seconds",
+              "value" : 10
+            }
+          ],
+          "field" : "countdown",
+          "kind" : "choice",
+          "title" : "Count down"
+        }
+      ],
+      "title" : "Recording layout"
+    },
+    {
+      "id" : "you",
+      "rows" : [
+        {
+          "choices" : [
+            {
+              "title" : "Screen and camera",
+              "value" : false
+            },
+            {
+              "title" : "One picture",
+              "value" : true
+            }
+          ],
+          "default" : false,
+          "field" : "onePicture",
+          "kind" : "choice",
+          "title" : "Participants see"
+        },
+        {
+          "choices" : [
+            {
+              "parts" : [
+                {
+                  "h" : 1,
+                  "kind" : "auto",
+                  "w" : 1,
+                  "x" : 0,
+                  "y" : 0
+                }
+              ],
+              "title" : "Same as recording",
+              "value" : "recording"
+            },
+            {
+              "parts" : [
+                {
+                  "h" : 1,
+                  "kind" : "screen",
+                  "w" : 1,
+                  "x" : 0,
+                  "y" : 0
+                },
+                {
+                  "h" : 0.6,
+                  "w" : 0.44,
+                  "x" : 0.56,
+                  "y" : 0.4
+                }
+              ],
+              "title" : "You cut out",
+              "value" : "cutout"
+            },
+            {
+              "parts" : [
+                {
+                  "h" : 1,
+                  "kind" : "screen",
+                  "w" : 1,
+                  "x" : 0,
+                  "y" : 0
+                },
+                {
+                  "h" : 0.27,
+                  "w" : 0.1519,
+                  "x" : 0.83,
+                  "y" : 0.7
+                }
+              ],
+              "title" : "You in the corner",
+              "value" : "corner"
+            },
+            {
+              "parts" : [
+                {
+                  "h" : 0.76,
+                  "kind" : "screen",
+                  "w" : 0.72,
+                  "x" : 0.02,
+                  "y" : 0.12
+                },
+                {
+                  "h" : 0.28,
+                  "w" : 0.225,
+                  "x" : 0.755,
+                  "y" : 0.36
+                }
+              ],
+              "title" : "You beside it",
+              "value" : "beside"
+            }
+          ],
+          "default" : "recording",
+          "field" : "pictureLayout",
+          "kind" : "layout",
+          "only" : {
+            "field" : "onePicture",
+            "is" : true
+          },
+          "title" : "Layout"
+        },
+        {
+          "choices" : [
+            {
+              "title" : "None",
+              "value" : "normal"
+            },
+            {
+              "title" : "Blur",
+              "value" : "blur"
+            },
+            {
+              "title" : "Green room",
+              "value" : "bg-greenroom"
+            },
+            {
+              "title" : "Wood wall",
+              "value" : "bg-wood"
+            },
+            {
+              "title" : "Bookshelves",
+              "value" : "bg-bookshelves"
+            },
+            {
+              "title" : "Brick wall",
+              "value" : "bg-brick"
+            },
+            {
+              "title" : "Terracotta wall",
+              "value" : "bg-terracotta"
+            },
+            {
+              "title" : "Garden window",
+              "value" : "bg-garden"
+            },
+            {
+              "title" : "Plant wall",
+              "value" : "bg-plants"
+            },
+            {
+              "title" : "Meeting room",
+              "value" : "bg-meeting"
+            },
+            {
+              "title" : "Blue room",
+              "value" : "bg-blue"
+            }
+          ],
+          "field" : "background",
+          "kind" : "choice",
+          "title" : "Background"
+        },
+        {
+          "choices" : [
+            {
+              "title" : "Side by side",
+              "value" : "sideBySide"
+            },
+            {
+              "title" : "In the corner",
+              "value" : "corner"
+            },
+            {
+              "title" : "First camera only",
+              "value" : "firstOnly"
+            }
+          ],
+          "default" : "sideBySide",
+          "field" : "callCameras",
+          "ifKept" : true,
+          "kind" : "choice",
+          "title" : "People on the call see"
+        }
+      ],
+      "title" : "Camera, microphone and look"
+    }
+  ],
+  "v" : 1
+}

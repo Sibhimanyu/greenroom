@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="light">
+<meta name="theme-color" content="#F3F2EC">
+<title>Feedback · Greenroom</title>
+<link rel="icon" href="/favicon.svg?v=2" type="image/svg+xml">
+<link rel="stylesheet" href="/feedback/feedback.css">
+</head>
+<body>
+<!-- The page the call's chat links to. The address carries nothing about a room, a host or a person, and neither does the report.
+     Heresay's window stays over the middle (a sheet from the bottom on a phone). The pictures are at the sides, or above the
+     title on a phone. -->
+<header><img src="/mark.svg" alt="" width="26" height="27">Greenroom</header>
+<div class="art" aria-hidden="true">
+  <img class="side left" src="/shared/pictures/helper-at-the-back.webp" alt="">
+  <img class="side right" src="/shared/pictures/raised-hand.webp" alt="">
+</div>
+<main>
+  <img class="card" src="/shared/pictures/helper-at-the-back.webp" alt="">
+  <div class="head">
+    <h1>How is Greenroom for you?</h1>
+    <p>This goes to the Greenroom team, not to your host.</p>
+  </div>
+  <div class="mid">
+    <p id="thanks" role="status" hidden></p>
+    <p id="problem" role="alert" hidden>The feedback form didn’t load. Check your connection.</p>
+    <button type="button" id="write" data-heresay-open hidden>Write feedback</button>
+    <button type="button" id="another" data-heresay-open hidden>Write another</button>
+    <button type="button" id="again" hidden>Try again</button>
+    <noscript><p>This page needs JavaScript.</p></noscript>
+  </div>
+</main>
+<script src="/feedback/feedback.js"></script>
+<!-- Heresay: the Report button (Greenroom web, p_lrO04Muiglcd). The report is Heresay's own window, over this page. -->
+<script src="https://heresay-sibhi.web.app/sdk/v1.js" data-label="App feedback" data-key="pk_8Y6s_bRTEb7alKdqgXUzpnrL" data-layout="steps" data-position="none" data-theme="light" data-backdrop="clear" data-accent="#00401C" defer></script>
+</body>
+</html>

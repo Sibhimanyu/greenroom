@@ -34,6 +34,23 @@ test('a trailing index.html is dropped', () => {
   assert.strictEqual(t('/index.html'), O + '/');
 });
 
+test('every other old path keeps path, query and hash (/m/..., /hop/, /app/, assets)', () => {
+  assert.strictEqual(t('/m/abc123', '?x=1', '#y'), O + '/m/abc123?x=1#y');
+  assert.strictEqual(t('/hop/', '', '#483920'), O + '/hop/#483920');
+  assert.strictEqual(t('/app/signin/'), O + '/app/signin/');
+  assert.strictEqual(t('/ask/ask.css'), O + '/ask/ask.css');
+});
+
+test('Slate serves only redirects: no stale page copy, and the config points at redirect-site', () => {
+  const root = path.join(__dirname, '../../short-link');
+  assert.strictEqual(JSON.parse(fs.readFileSync(path.join(root, 'catalyst.json'), 'utf8')).slate[0].source, 'redirect-site');
+  const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]));
+  for (const f of walk(path.join(root, 'redirect-site'))) {
+    const body = fs.readFileSync(f, 'utf8');
+    if (/\.(js|html|css)$/.test(f)) assert.ok(body.length < 3000, f + ' is bigger than a redirect stub');
+  }
+});
+
 test('never leaves the AppSail production origin', () => {
   for (const p of ['//evil.com/x', '/\\evil.com', 'evil.com', '///evil.com', '', undefined]) {
     assert.ok(slateTarget(p, '', '').startsWith(O + '/'), String(p));

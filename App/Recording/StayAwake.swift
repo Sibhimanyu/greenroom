@@ -13,24 +13,47 @@ final class StayAwake {
         var begin: () -> NSObjectProtocol
         var end: (NSObjectProtocol) -> Void
 
-        static let system = Hold(
-            begin: {
-                ProcessInfo.processInfo.beginActivity(
-                    options: [.userInitiated, .idleSystemSleepDisabled, .idleDisplaySleepDisabled],
-                    reason: "Greenroom is recording")
-            },
-            end: { ProcessInfo.processInfo.endActivity($0) })
+        static func system(reason: String) -> Hold {
+            Hold(
+                begin: {
+                    ProcessInfo.processInfo.beginActivity(
+                        options: [.userInitiated, .idleSystemSleepDisabled, .idleDisplaySleepDisabled],
+                        reason: reason)
+                },
+                end: { ProcessInfo.processInfo.endActivity($0) })
+        }
+
+        static let system = Hold.system(reason: "Greenroom is recording")
+        /// The editor's save (editor-redesign R94).
+        static let editorSave = Hold.system(reason: "Greenroom is saving an edit")
+        /// A shared session going up to WorkDrive (docs/specs/workdrive-sharing.md W23).
+        static let shareUpload = Hold.system(reason: "Greenroom is uploading a shared session")
     }
 
     private let hold: Hold
     private let log: (String) -> Void
+    private let beginLine: String
+    private let endLine: String
     private var token: NSObjectProtocol?
 
     var isHolding: Bool { token != nil }
 
-    init(hold: Hold = .system, log: @escaping (String) -> Void) {
+    init(hold: Hold = .system, log: @escaping (String) -> Void,
+         beginLine: String = "Keeping the Mac awake while recording.",
+         endLine: String = "The Mac may sleep again (the take ended).") {
         self.hold = hold
         self.log = log
+        self.beginLine = beginLine
+        self.endLine = endLine
+    }
+
+    /// The editor's save: held while it runs.
+    func update(editorSaving: Bool) {
+        switch StayAwakeRules.step(holding: isHolding, editorSaving: editorSaving) {
+        case .begin: begin()
+        case .end: end()
+        case .nothing: break
+        }
     }
 
     func update(phase: SessionPhase) {
@@ -44,13 +67,13 @@ final class StayAwake {
     func begin() {
         guard token == nil else { return }
         token = hold.begin()
-        log("Keeping the Mac awake while recording.")
+        log(beginLine)
     }
 
     func end() {
         guard let t = token else { return }
         token = nil
         hold.end(t)
-        log("The Mac may sleep again (the take ended).")
+        log(endLine)
     }
 }

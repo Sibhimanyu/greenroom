@@ -52,14 +52,16 @@ final class ZoomRawRecording {
                 Self.note("\(holder) asked; can start: no (\(ZoomMeetingSDKClient.errorName(can)) = \(can.rawValue)).")
                 return ("canStartRawRecording", can)
             }
+            let asked = ProcessInfo.processInfo.systemUptime
             let started = record.startRawRecording()
+            let took = Int(((ProcessInfo.processInfo.systemUptime - asked) * 1000).rounded())
             guard started == ZoomSDKError_Success else {
                 ledger.startFailed(holder)
                 Self.note("\(holder) asked; start failed (\(ZoomMeetingSDKClient.errorName(started)) = \(started.rawValue)).")
                 return ("startRawRecording", started)
             }
             ledger.started()
-            Self.note("started for \(holder).")
+            Self.note("started for \(holder) (Zoom took \(took) ms on the main thread).")
             observers.values.forEach { $0(true) }
             return nil
         }

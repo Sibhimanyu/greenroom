@@ -177,10 +177,40 @@ struct ProgramCell: Equatable {
     let rect: CGRect
 }
 
+/// Greenroom Rooms: someone with the camera off is a tile all the same, their initials on their colour.
+struct FaceTile: Equatable {
+    struct Colour: Equatable { var red, green, blue: Double }
+    var initials: String
+    var colour: Colour
+    var ink: Colour
+
+    /// The first letters of the first two words that have one ("Sibhi -8A" is SA), or the first two letters: as the
+    /// room's own people list has it.
+    static func initials(_ name: String) -> String {
+        let words = name.split(separator: " ").map { $0.drop { !$0.isLetter } }.filter { !$0.isEmpty }
+        if words.count > 1 { return words.prefix(2).map { String($0.prefix(1)) }.joined().uppercased() }
+        return String((words.first ?? name[...]).prefix(2)).uppercased()
+    }
+}
+
+/// What a room\u{2019}s picture is drawn with: the sand under and around the tiles, the deeper sand of a tile with no
+/// picture, the ink of names and letters, and your name.
+struct RoomLook: Equatable {
+    var ground: FaceTile.Colour
+    var deep: FaceTile.Colour
+    var ink: FaceTile.Colour
+    var owner: String
+    /// The edge round whoever is talking.
+    var talking = FaceTile.Colour(red: 0.373, green: 0.659, blue: 0.235)
+}
+
 /// What there is to draw right now. `people` is every other person with a
 /// camera on, most recent speaker first.
 struct DirectorSources: Equatable {
     var people: [UInt32]
+    /// R140, R141: the other people in an Everyone box, in the grid's own order, hidden ones left out; nil when
+    /// no order is kept (then `people`).
+    var everyone: [UInt32]?
     var ownerCameraOn: Bool
     var ownerScreenOn: Bool
     var shareOn: Bool
@@ -190,15 +220,26 @@ struct DirectorSources: Equatable {
     var recent: [UInt32]
     /// R33: whose share it is (`SpeakerDwell.owner` for the owner's own); nil when nobody shares or it is not known.
     var sharer: UInt32?
-    /// R33: the chat and reactions overlays are on (the Chat and Reactions boxes show only then).
+    /// R33, R133: there is a meeting chat and reactions, so a Chat box resolves (R149.9: no Reactions box is saved). NOT the switches: a box
+    /// shows whatever they say (`OverlaySettings.effective`).
     var chatOn: Bool
     var reactionsOn: Bool
     /// R34: Camera 2 has a fresh frame right now.
     var camera2On: Bool
+    /// In a room with guests your camera being off keeps your place: the Everyone grid draws your name.
+    var keepsOwnerPlace = false
+    /// In a room the Everyone grid's last row is centred, not left with a hole at its end.
+    var centresLastRow = false
+    /// In a room, who is drawn as their initials because their camera is off (you as `SpeakerDwell.owner`). Empty
+    /// everywhere else.
+    var faces: [UInt32: FaceTile] = [:]
+    /// Set in a room: the picture takes the room\u{2019}s look (`RoomStageLook`).
+    var look: RoomLook?
 
     init(people: [UInt32] = [], ownerCameraOn: Bool = false, ownerScreenOn: Bool = false,
          shareOn: Bool = false, speaker: UInt32? = nil, recent: [UInt32] = [], sharer: UInt32? = nil,
-         chatOn: Bool = false, reactionsOn: Bool = false, camera2On: Bool = false) {
+         chatOn: Bool = false, reactionsOn: Bool = false, camera2On: Bool = false, everyone: [UInt32]? = nil) {
+        self.everyone = everyone
         self.camera2On = camera2On
         self.recent = recent
         self.sharer = sharer
@@ -229,14 +270,32 @@ enum ProgramFreshnessRules {
         var reactionsOn = false
     }
 
-    static func sources(room: Room, live: Live) -> DirectorSources {
+    /// `seats` is the program's own Everyone order (R140), brought up to date here.
+    static func sources(room: Room, live: Live, seats: inout EveryoneSeats) -> DirectorSources {
         let onCamera = room.others.filter(\.cameraOn).map(\.id)
-        return DirectorSources(
+        let everyone = seats.update(present: EveryoneSeats.eligible(others: room.others, hidden: room.hidden,
+                                                                    cameraOffToo: room.showsCameraOff),
+                                    speaker: live.speaker, recent: live.recent)
+        var sources = DirectorSources(
             people: DirectorRules.peopleOrder(onCamera: onCamera, recentSpeakers: live.recent),
             ownerCameraOn: room.owner.cameraOn, ownerScreenOn: live.ownerScreenOn,
             shareOn: room.hasRemoteShare && live.sharePictureHeld,
             speaker: live.speaker, recent: live.recent, sharer: room.share?.sharerID,
-            chatOn: live.chatOn, reactionsOn: live.reactionsOn, camera2On: live.camera2On)
+            chatOn: live.chatOn, reactionsOn: live.reactionsOn, camera2On: live.camera2On, everyone: everyone)
+        sources.keepsOwnerPlace = room.showsCameraOff && !room.owner.cameraOn && !room.others.isEmpty
+        sources.centresLastRow = room.showsCameraOff
+        if let faces = room.faces {
+            sources.look = RoomLook(ground: faces.ground, deep: faces.deep, ink: faces.ink, owner: faces.ownerName)
+            sources.look?.talking = faces.talking
+            let mine = room.owner.name == "You" ? faces.ownerName : room.owner.name
+            if !room.owner.cameraOn {
+                sources.faces[SpeakerDwell.owner] = FaceTile(initials: FaceTile.initials(mine), colour: faces.you, ink: faces.ink)
+            }
+            for person in room.others where !person.cameraOn {
+                sources.faces[person.id] = FaceTile(initials: FaceTile.initials(person.name), colour: faces.named[person.name] ?? faces.guest, ink: faces.ink)
+            }
+        }
+        return sources
     }
 
     /// Whether the held share frame is drawn: while the Room has someone else's share, whatever the frame's age.
@@ -250,6 +309,13 @@ enum ProgramFreshnessRules {
     static func frameIsOfTheShare(room: Room, frameSource: UInt32?) -> Bool {
         guard let frameSource, let source = room.shareSourceID else { return true }
         return frameSource == source
+    }
+
+    /// Greenroom Rooms: while a direct guest\u{2019}s screen is the share, the call\u{2019}s share frames wait aside, so
+    /// they never write over it. Everyday rooms have no direct guest: every frame is taken.
+    static func takesShareFrame(room: Room, source: UInt32) -> Bool {
+        guard let shown = room.shareSourceID, GuestLinkRules.isDirect(shown) else { return true }
+        return GuestLinkRules.isDirect(source)
     }
 
     /// Whether the held share frame is kept (false: the share ended, drop it so the next share waits for its own picture).
@@ -274,15 +340,15 @@ enum DirectorRules {
 
     private static var frame: CGRect { CGRect(origin: .zero, size: programSize) }
 
-    /// R13.1: the grid size for `count` cameras: 1, 2, 4, 6 or 9.
-    static func gridCells(for count: Int) -> Int {
-        switch count {
-        case ..<2: return 1
-        case 2: return 2
-        case 3, 4: return 4
-        case 5, 6: return 6
-        default: return 9
+    /// R137: the columns that make `count` 16:9 pictures biggest in a box of this size: two people in a tall box stack, in a
+    /// wide one they sit side by side. A tie goes to more columns, so a full 16:9 frame keeps R13.1's grids.
+    static func gridColumns(for count: Int, in size: CGSize) -> Int {
+        let n = max(count, 1)
+        func width(_ cols: Int) -> CGFloat {
+            let rows = (n + cols - 1) / cols
+            return min(size.width / CGFloat(cols), size.height / CGFloat(rows) * 16 / 9)
         }
+        return (1...n).reduce(1) { best, cols in width(cols) >= width(best) - 0.5 ? cols : best }
     }
 
     /// Share + camera: the camera's rectangle in program space (top-left origin), a margin in from its corner
@@ -301,12 +367,11 @@ enum DirectorRules {
         ShotDesignRules.cells(of: ShotDesignRules.resolve(shot, sources))
     }
 
-    /// R13.1: `list` (at most nine pictures) as the 1, 2, 4, 6 or 9 cell grid inside `area`, each 16:9 and centred
+    /// R13.1, R137: `list` (at most nine pictures) as a grid that suits `area`'s shape, each 16:9 and centred
     /// in its slot. Used by Everyone and by a shot design's Everyone box (R33).
     static func gridCells(of list: [ProgramSource], in area: CGRect) -> [ProgramCell] {
-        let n = gridCells(for: list.count)
-        let cols = n == 1 ? 1 : (n == 2 ? 2 : (n == 4 ? 2 : 3))
-        let rows = n / cols
+        let cols = gridColumns(for: list.count, in: area.size)
+        let rows = (max(list.count, 1) + cols - 1) / cols
         let slotW = area.width / CGFloat(cols)
         let slotH = area.height / CGFloat(rows)
         var w = slotW

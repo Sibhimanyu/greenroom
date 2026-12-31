@@ -107,7 +107,16 @@ final class OwnShareStopLedgerTests: XCTestCase {
         let text = entries.map { "\($0)" }.joined()
         XCTAssertTrue(text.contains(PresentMenu.shareAgainTitle))
         XCTAssertFalse(text.contains(PresentMenu.stopSharingTitle))
+        // studio-recording R145: the recording still has the screen, so it can be turned off.
+        XCTAssertTrue(text.contains(PresentMenu.stopCapturingTitle))
+        var off: Bool?
+        var actions = PresentMenu.Actions(); actions.setShared = { off = !$0 }
+        PresentMenu.entries(s, actions).entry(titled: PresentMenu.stopCapturingTitle)?.action?()
+        XCTAssertEqual(off, true)
+        var nothing = s; nothing.kind = .nothing
+        XCTAssertNil(PresentMenu.entries(nothing, actions).entry(titled: PresentMenu.stopCapturingTitle))
         s.zoomEndedIt = false
+        XCTAssertNil(PresentMenu.entries(s, actions).entry(titled: PresentMenu.stopCapturingTitle))
         let live = PresentMenu.entries(s, PresentMenu.Actions()).map { "\($0)" }.joined()
         XCTAssertTrue(live.contains(PresentMenu.stopSharingTitle))
     }

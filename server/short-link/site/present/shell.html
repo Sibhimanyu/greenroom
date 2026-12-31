@@ -1,91 +1,117 @@
-<meta name="color-scheme" content="light dark">
+<meta name="color-scheme" content="only light">
+<meta name="darkreader-lock">
 <style>/* Hidden until this page's stylesheet arrives: the bootstrap injects this markup before it requests the css, so without this the bare HTML shows first on a slow load. The stylesheet ends with #app { visibility: visible !important; }. If the css fails, the bootstrap replaces #app and this style goes with it. */ #app { visibility: hidden; }</style>
 <div id="chrome">
-<header class="bar">
-  <a class="brand" href="/" aria-label="Greenroom home">
-    <picture><source media="(prefers-color-scheme: dark)" srcset="/logo-dark.svg">
-      <img class="logo" src="/logo.svg" alt="Greenroom" width="120" height="29">
-    </picture>
-  </a>
+<header class="gj-bar bar">
+  <a class="brand" href="/" aria-label="Greenroom home"><img class="logo" src="/logo.svg" alt="Greenroom" width="120" height="29"></a>
   <span class="grow"></span>
   <p id="chip" class="chip" data-state="connecting" role="status" hidden><span class="dot"></span><span id="chipText" class="sr">Connecting</span></p>
 </header>
 
+<p id="hostLost" class="hostlost" role="status" hidden></p>
+
 <main id="main">
-  <section id="codeScreen" class="screen" aria-labelledby="codeTitle">
-    <picture><source media="(prefers-color-scheme: dark)" srcset="/mark-dark.svg"><img class="mark" src="/mark.svg" alt="" width="56" height="58"></picture>
-    <h1 id="codeTitle">Present on the big screen</h1>
-    <p class="lede">Enter the code from Greenroom.</p>
-    <form id="codeForm" class="form" autocomplete="off" novalidate>
-      <div id="boxes" class="boxes" role="group" aria-label="Code, six digits"></div>
+  <p id="recChip" class="rec" role="status" hidden>Recording</p>
+  <p id="keepsLine" class="keeps" role="status" hidden>This room keeps the last 5 minutes, so what you say or show may be saved.</p>
+
+  <!-- While a code from the address is checked: the header alone, so no other form flashes past. -->
+  <section id="hand" class="screen" aria-label="Opening"></section>
+
+  <!-- A Rooms room (rules.js roomStep): one screen that changes in place. -->
+  <section id="room" class="screen gj-col gj-fade" hidden aria-labelledby="roomTitle">
+    <img id="roomPic" class="gj-pic" data-src="/shared/pictures/lectern.jpg" width="1200" height="678" alt="" loading="lazy" hidden>
+    <h1 id="roomTitle" tabindex="-1" role="status">What&rsquo;s your name?</h1>
+    <div class="gj-form">
+      <div class="gj-slot gj-top">
+        <label id="roomField" class="namefield" for="roomName"><span class="sr">Your name</span>
+          <input id="roomName" class="gj-field" type="text" autocomplete="name" maxlength="40" placeholder="Your name" enterkeyhint="go" required aria-required="true">
+          <span id="roomNameMsg" class="fieldmsg" role="alert"></span></label>
+        <p id="roomLine" class="gj-line" hidden></p>
+      </div>
+      <button id="roomShare" class="gj-btn" type="button"><span class="spin" aria-hidden="true"></span><span class="t">Share my screen</span></button>
+      <button id="roomAgain" class="gj-btn" type="button" hidden>Try again</button>
+    </div>
+    <p id="roomSmall" class="gj-under"></p>
+    <button id="roomLeave" class="gj-link" type="button">Use a different code</button>
+    <p id="roomMsg" class="gj-msg" role="status"></p>
+    <a id="roomSettings" class="gj-link" hidden>Open Screen Recording settings</a>
+  </section>
+
+  <section id="codeScreen" class="screen gj-col gj-fade" hidden aria-labelledby="codeTitle">
+    <h1 id="codeTitle">Enter your code</h1>
+    <form id="codeForm" class="gj-form" autocomplete="off" novalidate>
+      <div class="gj-slot"><div id="boxes" class="boxes gj-boxes" role="group" aria-label="Code, six digits"></div></div>
       <input id="pcode" type="hidden">
-      <label class="namefield" for="pname"><span>Your name <em>optional</em></span>
-        <input id="pname" type="text" autocomplete="name" maxlength="40" placeholder="So the host knows it is you" enterkeyhint="go"></label>
-      <button id="codeBtn" class="btn primary wide" type="submit"><span class="spin" aria-hidden="true"></span><span class="t">Ask to present</span></button>
+      <input id="pname" type="hidden"><span id="pnameMsg" hidden></span>
+      <button id="codeBtn" class="gj-btn" type="submit"><span class="spin" aria-hidden="true"></span><span class="t">Continue</span></button>
     </form>
-    <p id="codeMsg" class="msg" role="status"></p>
-  </section>
-
-  <section id="start" class="screen" hidden aria-labelledby="startTitle">
-    <picture><source media="(prefers-color-scheme: dark)" srcset="/mark-dark.svg"><img class="mark" src="/mark.svg" alt="" width="56" height="58"></picture>
-    <h1 id="startTitle" tabindex="-1">Present on the big screen</h1>
-    <p id="startLine" class="lede startcode"></p>
-    <div class="form">
-      <label class="namefield" for="startName"><span>Your name <em>optional</em></span>
-        <input id="startName" type="text" autocomplete="name" maxlength="40" placeholder="So the host knows it is you" enterkeyhint="go"></label>
-      <button id="startBtn" class="btn primary wide" type="button">Start</button>
-      <button id="startOther" class="textbtn" type="button">Use a different code</button>
+    <p id="codeMsg" class="gj-msg" role="status"></p>
+    <div id="inviteBox" class="invitebox" hidden>
+      <p id="inviteLine" class="lede"></p>
+      <button id="inviteBtn" class="gj-btn soft" type="button">Join as presenter</button>
+      <p id="inviteMsg" class="msg" role="status"></p>
     </div>
   </section>
 
-  <section id="trouble" class="screen" hidden aria-labelledby="troubleTitle">
-    <picture><source media="(prefers-color-scheme: dark)" srcset="/mark-dark.svg"><img class="mark still" src="/mark.svg" alt="" width="56" height="58"></picture>
+  <section id="start" class="screen gj-col gj-fade" hidden aria-labelledby="startTitle">
+    <h1 id="startTitle" tabindex="-1">What&rsquo;s your name?</h1>
+    <div class="gj-form">
+      <div class="gj-slot">
+        <label class="namefield" for="startName"><span class="sr">Your name</span>
+          <input id="startName" class="gj-field" type="text" autocomplete="name" maxlength="40" placeholder="Your name" enterkeyhint="go" required aria-required="true">
+          <span id="startNameMsg" class="fieldmsg" role="alert"></span></label>
+      </div>
+      <button id="startBtn" class="gj-btn" type="button">Start</button>
+    </div>
+    <p class="gj-under">Nothing is shown until the host lets you in.</p>
+    <p id="startLine" class="gj-under startcode"></p>
+    <button id="startOther" class="gj-link" type="button">Use a different code</button>
+  </section>
+
+  <section id="trouble" class="screen gj-col gj-fade" hidden aria-labelledby="troubleTitle">
     <h1 id="troubleTitle" tabindex="-1">That didn&rsquo;t work</h1>
-    <p id="troubleLine" class="lede" role="alert"></p>
-    <div class="row">
-      <button id="troubleAgain" class="btn primary" type="button">Try again</button>
-      <button id="troubleOther" class="textbtn" type="button">Use a different code</button>
-    </div>
+    <div class="gj-slot"><p id="troubleLine" class="gj-line" role="alert"></p></div>
+    <button id="troubleAgain" class="gj-btn" type="button">Try again</button>
+    <button id="troubleOther" class="gj-link" type="button">Use a different code</button>
   </section>
 
-  <section id="knock" class="screen" hidden aria-labelledby="knockHead">
-    <picture><source media="(prefers-color-scheme: dark)" srcset="/mark-dark.svg"><img id="knockMark" class="mark pulse" src="/mark.svg" alt="" width="56" height="58"></picture>
+  <section id="knock" class="screen gj-col gj-fade" hidden aria-labelledby="knockHead">
+    <span id="knockMark" hidden></span>
     <h1 id="knockHead" tabindex="-1">Waiting for the host to let you in&hellip;</h1>
-    <p class="quiet"><span id="knockCode" class="mono"></span> &middot; <span id="knockName"></span></p>
-    <div class="row">
-      <button id="knockAgain" class="btn primary" type="button" hidden>Try again</button>
-      <button id="knockCancel" class="textbtn" type="button">Cancel</button>
-    </div>
+    <div class="gj-slot"><p class="gj-line"><span id="knockCode" class="mono"></span> &middot; <span id="knockName"></span></p></div>
+    <button id="knockAgain" class="gj-btn" type="button" hidden>Try again</button>
+    <button id="knockCancel" class="gj-btn soft" type="button">Cancel</button>
   </section>
 
-  <section id="connect" class="screen" hidden aria-labelledby="connectTitle">
-    <div id="orb" class="orb" data-s="busy" aria-hidden="true">
-      <picture><source media="(prefers-color-scheme: dark)" srcset="/mark-dark.svg"><img class="mark" src="/mark.svg" alt="" width="56" height="58"></picture>
-      <svg class="tick" viewBox="0 0 24 24" width="36" height="36"><path d="M6 12.5l4 4 8-9" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>
-    </div>
+  <section id="connect" class="screen gj-col gj-fade" hidden aria-labelledby="connectTitle">
+    <span id="orb" data-s="busy" hidden></span>
     <h1 id="connectTitle" tabindex="-1">Connecting to the Mac&hellip;</h1>
-    <p id="connectLine" class="lede" role="status"></p>
-    <div class="row">
-      <button id="connectAgain" class="btn primary" type="button" hidden>Try again</button>
-      <button id="connectLeave" class="textbtn" type="button">Use a different code</button>
-    </div>
+    <div class="gj-slot"><p id="connectLine" class="gj-line" role="status"></p></div>
+    <button id="connectAgain" class="gj-btn" type="button" hidden>Try again</button>
+    <button id="connectLeave" class="gj-link" type="button">Use a different code</button>
   </section>
 
-  <section id="ownwin" class="screen" hidden aria-labelledby="ownwinTitle">
-    <picture><source media="(prefers-color-scheme: dark)" srcset="/mark-dark.svg"><img class="mark" src="/mark.svg" alt="" width="56" height="58"></picture>
+  <section id="ownwin" class="screen gj-col gj-fade" hidden aria-labelledby="ownwinTitle">
     <h1 id="ownwinTitle" tabindex="-1">Greenroom is in its own window</h1>
-    <p id="ownwinLine" class="lede">So only that window moves to the big screen. Your other tabs stay here.</p>
-    <div class="row">
-      <p id="ownwinConn" class="ownconn" data-dot="wait" hidden><span class="dot"></span><span id="ownwinConnText"></span></p>
-      <button id="ownwinStop" class="btn wide ownstop" type="button" hidden>Stop presenting</button>
-      <button id="ownwinBack" class="btn wide" type="button" hidden>Put it back on the big screen</button>
-      <button id="ownwinCtl" class="textbtn" type="button" hidden>Show controls</button>
-      <button id="ownwinShow" class="btn primary wide" type="button">Show the Greenroom window</button>
-      <button id="ownwinHere" class="textbtn" type="button">Present from this tab instead</button>
-      <p id="ownwinNote" class="quiet ownnote">Go will then move this whole window, with its tabs, to the big screen.</p>
-    </div>
+    <div class="gj-slot"><p id="ownwinLine" class="gj-line">So only that window moves to the audience screen. Your other tabs stay here.</p>
+      <p id="ownwinConn" class="ownconn" data-dot="wait" hidden><span class="dot"></span><span id="ownwinConnText"></span></p></div>
+    <button id="ownwinStop" class="gj-btn soft ownstop" type="button" hidden>Stop presenting</button>
+    <button id="ownwinBack" class="gj-btn soft" type="button" hidden>Put it back on the audience screen</button>
+    <button id="ownwinShow" class="gj-btn" type="button">Show the Greenroom window</button>
+    <button id="ownwinCtl" class="gj-link" type="button" hidden>Show controls</button>
+    <button id="ownwinHere" class="gj-link" type="button">Present from this tab instead</button>
+    <p id="ownwinNote" class="gj-under ownnote">Go will then move this whole window, with its tabs, to the audience screen.</p>
   </section>
 
+  <section id="endedScreen" class="screen gj-col gj-fade" hidden aria-labelledby="endedTitle">
+    <img id="endedPic" class="gj-pic" data-src="/shared/pictures/after-the-talk.jpg" width="1200" height="678" alt="" loading="lazy" hidden>
+    <h1 id="endedTitle" tabindex="-1" role="status">Session ended. Thank you.</h1>
+    <div class="gj-slot"></div>
+    <button id="endedOther" class="gj-btn soft" type="button">Enter a new code</button>
+  </section>
+
+  <!-- "Hide my screen": the same place whenever a screen is shared, clear of the chat panel. -->
+  <div id="hideBar" class="hidebar" hidden><button id="hideBtn" class="btn" type="button">Hide my screen</button></div>
   <section id="ready" class="screen" hidden aria-labelledby="readyTitle">
     <!-- The picture of the step (pictures.js puts the rendered WebP here); the callouts round Chrome's own prompt are drawn over it. -->
     <div id="pic" class="pic" aria-hidden="true">
@@ -95,8 +121,10 @@
 
     <div id="cap" class="cap">
       <div id="steps" class="steps" aria-hidden="true" hidden></div>
-      <h1 id="readyTitle" tabindex="-1">Plug in the big screen</h1>
+      <h1 id="readyTitle" tabindex="-1">Plug in the audience screen</h1>
       <p id="readyLine" class="lede"></p>
+      <p id="pausedLine" class="quiet" role="status" hidden>Your share is paused. It goes on when this window is in full view.</p>
+      <p id="mayRecord" class="quiet" hidden>The host may record this room.</p>
       <button id="fixBtn" class="textbtn fixbtn" type="button" hidden>Show me where</button>
 
       <p id="leftLine" class="quiet leftline" hidden></p>
@@ -111,14 +139,35 @@
         <button id="stepBtn" class="btn primary wide" type="button"><span class="spin" aria-hidden="true"></span><span class="t">Go</span></button>
         <button id="stepNo" class="btn wide" type="button" hidden>No</button>
       </div>
+      <button id="hideStop" class="textbtn" type="button" hidden>Stop sharing</button>
+      <button id="roomStopLeave" class="gj-link" type="button" hidden>Leave</button>
       <p id="copyLink" class="quiet copylink" hidden></p>
-      <p id="liveStatus" class="livestatus" hidden><span id="pill" class="pill" data-state="connecting"><span class="dot"></span><span id="pillText">Connecting&hellip;</span></span></p>
+      <p id="liveStatus" class="livestatus" hidden><span id="pill" class="pill" data-state="connecting"><span class="dot"></span><span id="pillText">Connecting&hellip;</span></span><span id="roleBadge" class="rolebadge" hidden></span></p>
+      <p id="roleLine" class="quiet roleline" hidden></p>
       <p id="allowHelp" class="quiet" hidden></p>
       <button id="ctlBtn" class="textbtn" type="button" hidden>Open controls on this laptop</button>
       <p id="ctlNote" class="quiet" hidden>Your browser blocked the controls window. Allow pop-ups for this page, then press the button.</p>
-      <p id="stoppedLine" class="quiet" hidden>Presentation stopped. Nothing is going to the big screen.</p>
+      <!-- The audience screen on this laptop: the guide over the share while the host asks for it (rules.js bigMoment). -->
+      <div id="bigCard" class="bigguide" hidden>
+        <div id="bigPic" class="bigpic" aria-hidden="true"></div>
+        <div id="bigWords" class="bigwords" role="status">
+          <h2 id="bigTitle"></h2>
+          <p id="bigLine" class="lede" hidden></p>
+          <button id="bigBtn" class="btn primary" type="button" hidden></button>
+          <p id="bigLink" class="quiet" hidden></p>
+          <button id="bigLater" class="textbtn" type="button" hidden>Not now</button>
+          <p class="bigmore"><button id="bigSwap" class="textbtn" type="button" hidden></button></p>
+          <p class="bigmore"><a id="bigSettings" class="textbtn" hidden>Open display settings</a></p>
+        </div>
+        <p id="bigShare" class="bigshare" hidden><span id="bigShareText">Your screen is still being shared</span> <button id="bigStop" class="textbtn" type="button">Stop sharing</button></p>
+      </div>
+      <p id="cardLine" class="quiet" hidden>This page shows as the Greenroom logo.</p>
+      <p id="chatWrap" class="chatrow" hidden><button id="chatBtn" class="textbtn" type="button" hidden>Chat with the team</button></p>
+      <p id="chatSaid" class="quiet" role="status" hidden></p>
+      <p id="stoppedLine" class="quiet" hidden>Presentation stopped. Nothing is going to the audience screen.</p>
       <p id="error" class="error" role="alert" hidden></p>
       <button id="errorAgain" class="btn" type="button" hidden>Share again</button>
+      <button id="soundBtn" class="soundsw" type="button" role="switch" aria-checked="true" hidden><span class="knob" aria-hidden="true"></span><span id="soundText">Sound on</span></button>
     </div>
     <p class="foot"><button id="leaveBtn" class="textbtn" type="button">Use a different code</button></p>
   </section>
@@ -127,16 +176,20 @@
     <figcaption id="hsCaption"></figcaption>
   </figure>
 </main>
+<p class="fbkrow"><button type="button" class="fbk" data-heresay-open><span data-heresay-mark="currentColor"></span>App feedback</button></p>
 </div>
 
 <div id="stage">
-  <section id="room" class="stagescreen room" aria-label="The big screen">
-    <div id="roomFrame"><video id="roomVideo" muted playsinline autoplay disablepictureinpicture></video></div>
+  <section id="room" class="stagescreen room" aria-label="The audience screen">
+    <div id="roomFrame"><video id="roomVideo" muted playsinline autoplay disablepictureinpicture></video><div class="hidecard" aria-hidden="true"><img src="/logo.svg" alt=""></div></div>
   </section>
 
   <div id="hsStage" class="hsl hsfull" hidden aria-hidden="true"></div>
 
-  <!-- The way out on the big screen (S13.10): shown for 2.5 s after the mouse moves here while live and full screen, never in the capture. -->
+  <!-- Chat beside the slides, from the Mac's `side` message. Plain text. -->
+  <aside id="sideChat" class="sidechat" aria-label="Chat" hidden></aside>
+
+  <!-- The way out on the audience screen (S13.10): shown for 2.5 s after the mouse moves here while live and full screen, never in the capture. -->
   <div id="exitBar" class="exitbar" role="toolbar" aria-label="Presenting controls" data-show="0">
     <button id="exitStop" class="xb stop" type="button" tabindex="-1">Stop presenting</button>
     <button id="exitFs" class="xb" type="button" tabindex="-1">Exit full screen</button>

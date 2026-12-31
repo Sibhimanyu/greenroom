@@ -43,6 +43,23 @@ struct CameraLook: Equatable {
         defaults.set(mirror, forKey: Self.mirrorKey)
     }
 
+    // MARK: The wanted look
+
+    /// What an open room asks for behind you, over this Mac\u{2019}s own choice. Never saved as the Mac\u{2019}s.
+    struct RoomChoice: Equatable {
+        var background: CameraBackground
+        var picture: String
+    }
+
+    /// The one answer to "which look is wanted": the room\u{2019}s own choice over this one, the Mac\u{2019}s.
+    func wanted(room: RoomChoice?) -> CameraLook {
+        guard let room else { return self }
+        var look = self
+        look.background = room.background
+        look.backgroundImage = room.picture
+        return look
+    }
+
     // MARK: The Stage
 
     /// Mirror never reaches the Stage: the meeting's picture and the recordings are never flipped (R3.1).

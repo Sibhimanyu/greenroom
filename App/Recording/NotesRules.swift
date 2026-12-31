@@ -16,16 +16,16 @@ import Foundation
 
 enum NotesRules {
 
-    static let startRecordingReason = "Start recording to add notes."
+    static let startRecordingReason = LiveTruthRules.notesOpenFirst
 
-    /// Why a note or marker cannot be taken now; nil when the take is open (rolling or paused).
-    static func block(_ phase: RecordingPhase) -> String? {
-        phase.isRecording ? nil : startRecordingReason
+    /// Why a note or marker cannot be taken now; nil when the take is open (rolling or paused). Between takes (`tookBefore`) it says "restarts".
+    static func block(_ phase: RecordingPhase, tookBefore: Bool = false) -> String? {
+        LiveTruthRules.notesBlock(open: phase.isRecording, tookBefore: tookBefore)
     }
 
     /// Why a button that OPENS notes (menu bar, bar cell, shortcut) cannot run. Closing what is open is always fine.
-    static func openBlock(_ phase: RecordingPhase, isOpen: Bool) -> String? {
-        isOpen ? nil : block(phase)
+    static func openBlock(_ phase: RecordingPhase, isOpen: Bool, tookBefore: Bool = false) -> String? {
+        isOpen ? nil : block(phase, tookBefore: tookBefore)
     }
 
     /// The take closed while words were typed and not sent: they are kept as a note of that take.
@@ -34,5 +34,5 @@ enum NotesRules {
     }
 
     /// What the notes box says before anything is typed: where the note will land.
-    static func prompt(clock: String) -> String { "Type a note. It is saved with the recording at \(clock)." }
+    static func prompt(clock: String) -> String { "Type feedback. It is saved with the recording at \(clock)." }
 }

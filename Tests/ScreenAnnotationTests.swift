@@ -169,3 +169,53 @@ final class ScreenAnnotationTests: XCTestCase {
         return (CGFloat(data[0]) / 255 / a, CGFloat(data[1]) / 255 / a, CGFloat(data[2]) / 255 / a, a)
     }
 }
+
+/// Drawing in a room: the laser, the whiteboard page and a shared window that changes size.
+@MainActor
+final class RoomDrawingTests: XCTestCase {
+    func testTheEverydayToolbarHasNoLaser() {
+        XCTAssertFalse(ScreenAnnotationModel.Tool.allCases.contains(.laser))
+        XCTAssertEqual(ScreenAnnotationModel.Tool.room, [.pen, .highlighter, .arrow, .laser, .eraser])
+    }
+
+    func testTheTrailFadesAndTheDotStays() {
+        var laser = LaserTrail()
+        laser.point(at: CGPoint(x: 1, y: 1), time: 10)
+        laser.point(at: CGPoint(x: 9, y: 9), time: 10.2)
+        XCTAssertTrue(laser.isFading)
+        laser.prune(time: 11.2)
+        XCTAssertFalse(laser.isFading)
+        XCTAssertEqual(laser.head, CGPoint(x: 9, y: 9))
+        laser.lift()
+        XCTAssertTrue(laser.isEmpty)
+    }
+
+    func testTheLaserIsInThePictureAndNotAMark() {
+        let model = ScreenAnnotationModel()
+        model.laser.point(at: CGPoint(x: 50, y: 50), time: 1)
+        XCTAssertTrue(model.marks.isEmpty)
+        XCTAssertFalse(model.canUndo)
+        let frame = CGRect(x: 0, y: 0, width: 200, height: 100)
+        XCTAssertNotNil(AnnotationMarksRenderer.image(of: [], over: frame, laser: model.laser, time: 1))
+        XCTAssertNil(AnnotationMarksRenderer.image(of: [], over: frame))
+        model.reset()
+        XCTAssertTrue(model.laser.isEmpty)
+    }
+
+    func testTheWhiteboardPageIsWhiteWithoutMarks() throws {
+        let page = try XCTUnwrap(AnnotationMarksRenderer.page())
+        XCTAssertEqual(page.width, 1920)
+        XCTAssertEqual(page.height, 1080)
+        let data = try XCTUnwrap(page.dataProvider?.data)
+        let bytes = try XCTUnwrap(CFDataGetBytePtr(data))
+        XCTAssertEqual([bytes[0], bytes[1], bytes[2], bytes[3]], [255, 255, 255, 255])
+    }
+
+    func testMarksKeepTheirPlaceInAResizedWindow() {
+        let model = ScreenAnnotationModel()
+        model.add(.init(tool: .pen, color: .red, points: [CGPoint(x: 150, y: 150)]))
+        model.remap(from: CGRect(x: 100, y: 100, width: 100, height: 100),
+                    to: CGRect(x: 300, y: 0, width: 200, height: 400))
+        XCTAssertEqual(model.marks[0].points[0], CGPoint(x: 400, y: 200))
+    }
+}

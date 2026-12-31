@@ -83,9 +83,18 @@ extension MeetingRootView {
 
     /// The tile's right-click menu, for a tile or the stage. False when there is none.
     private func showPersonMenu(_ id: UInt32, for event: NSEvent) -> Bool {
-        guard MeetingViewPieces.enabled, let name = roster.first(where: { $0.id == id })?.name else { return false }
-        MeetingMenuPanel.show([.item("Spotlight in window") { MeetingViewWindows.spotlight(userID: id, name: name) }], for: event)
+        let entries = Self.personMenu(id)
+        guard !entries.isEmpty else { return false }
+        MeetingMenuPanel.show(entries, for: event)
         return true
+    }
+
+    /// Someone's controls and "Spotlight in window": the same menu as in the Gallery and the other view windows.
+    static func personMenu(_ id: UInt32) -> [MenuEntry] {
+        guard let sdk = ParticipantGridWindowController.sdk, let name = sdk.participantName(userID: id) else { return [] }
+        return ParticipantActionRules.tileMenu(
+            controls: ParticipantActionRunner.menu(userID: id, client: sdk, surface: actionSurface),
+            spotlightInWindow: MeetingViewPieces.enabled ? { MeetingViewWindows.spotlight(userID: id, name: name) } : nil)
     }
 
     /// The selected student's state as words, not colour.
@@ -212,7 +221,7 @@ extension MeetingRootView {
                                               y: (area.midY - size.height / 2).rounded()))
             }
         }
-        let response = alert.runModal()
+        let response = alert.runRoomsModal()
         if let savedLevel { panelWindow?.level = savedLevel }
         return response
     }
@@ -221,7 +230,8 @@ extension MeetingRootView {
         let alert = NSAlert()
         alert.messageText = title
         alert.informativeText = message
-        alert.addButton(withTitle: confirm)
+        // Its one user suspends what everyone is doing.
+        alert.addButton(withTitle: confirm).roomsKind = .destructive
         alert.addButton(withTitle: "Cancel")
         alert.alertStyle = .warning
         // Run modal rather than as a sheet: the host is a non-activating panel,

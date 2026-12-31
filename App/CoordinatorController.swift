@@ -43,7 +43,11 @@ final class CoordinatorController: ObservableObject {
         MeetingViewWindows.closeAll()
         RoomScreen.close()
         zoomChatClient.releaseCustomUIVideo()
-        zoomChatClient.leave() // ends the meeting if we're hosting it
+        if roomMayOnlyLeaveTheMeeting {
+            zoomChatClient.leaveWithoutEnding()   // a room\u{2019}s personal meeting that was not started here
+        } else {
+            zoomChatClient.leave() // ends the meeting if we're hosting it
+        }
     }
 
     /// Graceful infrastructure teardown for app quit, awaited via
@@ -64,7 +68,7 @@ final class CoordinatorController: ObservableObject {
         for window in NSApp.windows { window.orderOut(nil) }
 
         // Quit-cost breakdown, one line per quit to
-        // ~/Library/Logs/Greenroom-quit.log (written at the end of this
+        // ~/Library/Logs/Greenroom Rooms/quit.log (written at the end of this
         // function). scripts/measure-quit.sh drives the whole thing.
         let quitStarted = Date()
         var phases: [String] = []
@@ -81,17 +85,18 @@ final class CoordinatorController: ObservableObject {
             return Date().timeIntervalSince(started)
         }
 
-        // S9: close the audience question session (bounded to 1.5 s) alongside everything else.
-        let questionsClosed = Task { await QuestionsService.shared.closeForQuit(timeout: 1.5) }
-
+        // The room goes from the screen now; its take, its guests and its services are finished below.
+        if RoomsSurface.isOn { RoomVisit.live?.life.close(.quit) }
         // The recorder is the authority on whether a recording is live.
         let recordStart = Date()
         if LiveExit.quitTakeStep(isRecording: isRecording, fileClosing: phase.isSavingRecording) == .stopNow, let recorder {
             zoomChatClient.audioFeed.stop()
             if let url = await Self.boundedStop(recorder, seconds: 8) {
                 _ = adoptPendingClips(recordedAt: url.path)
-                Notifier.post(title: "Recording saved",
-                              body: savedBody("\(url.lastPathComponent) \u{2014} in Documents/Greenroom."))
+                await postRoomSaved(title: "Recording saved",
+                                    body: savedBody(SessionRunRules.plainSavedBody(fileName: url.lastPathComponent,
+                                                                                   folder: SessionRunRules.folderWords(url))),
+                                    file: url)
             }
             apply(.takeDroppedAtQuit)
         } else if LiveExit.quitTakeStep(isRecording: false, fileClosing: phase.isSavingRecording) == .waitForFile {
@@ -100,7 +105,29 @@ final class CoordinatorController: ObservableObject {
             log("Saving\u{2026}")
             await waitForFileToClose(seconds: 8)
         }
+        endRoomSessionForQuit()
         mark("record", from: recordStart)
+
+        // A normal quit counts as End session (live-truth A): the take is whole now, so the final snapshot, rec.stop and the ledger outbox go
+        // first, then the room is closed with `end`. At most `LiveTruthRules.quitWait` seconds for all of it, then the quit goes on anyway.
+        let cloudStart = Date()
+        let cloudClosed = Task { @MainActor in
+            // Rooms: the open room leaves the web app. Nothing to do where no room was ever told.
+            async let gone: Void? = webBeside?.quit()
+            // The open room's guests and phones are told before their lines are cut.
+            async let direct: Void = farewellOneLink()
+            if RoomsSurface.isOn && roomIsOpen {
+                wifiCamera.stop(clearing: secondCamera)
+                try? await Task.sleep(nanoseconds: 300_000_000)
+            }
+            await CoHostService.shared.finishForEnd()
+            await QuestionsService.shared.closeForQuit(timeout: LiveTruthRules.closeTimeout(spent: Date().timeIntervalSince(cloudStart)))
+            _ = await gone
+            await direct
+        }
+        // Waited for here, before the stage is taken down: tearing the stage down ends the co-host run these calls belong to.
+        _ = await Self.boundedWait(seconds: LiveTruthRules.quitWait) { await cloudClosed.value }
+        mark("cloud", from: cloudStart)
 
         let stageStart = Date()
         cameraDirector.stop()
@@ -111,7 +138,6 @@ final class CoordinatorController: ObservableObject {
         stopStage()
         mark("stage", from: stageStart)
 
-        _ = await Self.boundedWait(seconds: 2) { await questionsClosed.value }
         phases.append("meeting-close=\(Int(await meetingClosed.value * 1000))ms")
 
         // Appended to a file rather than NSLog'd: applicationWillTerminate
@@ -121,8 +147,7 @@ final class CoordinatorController: ObservableObject {
         let line = "\(Self.quitLogStamp.string(from: quitStarted)) "
             + phases.joined(separator: " ")
             + " total=\(Int(Date().timeIntervalSince(quitStarted) * 1000))ms\n"
-        let logURL = FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent("Library/Logs/Greenroom-quit.log")
+        let logURL = AppIdentity.logURL("quit.log")
         if let handle = try? FileHandle(forWritingTo: logURL) {
             handle.seekToEndOfFile()
             try? handle.write(contentsOf: Data(line.utf8))
@@ -306,7 +331,7 @@ final class CoordinatorController: ObservableObject {
         ensureMeetingControls()
         // Home only steps aside if it was on screen; a start from the hotkey or
         // the menu bar leaves it alone.
-        if MainWindow.current?.isVisible == true {
+        if MainWindow.current?.isVisible == true, !roomIsOpen {
             applyMainWindow(mainWindowVisibility.handle(.startBegan))
         }
     }
@@ -525,7 +550,8 @@ final class CoordinatorController: ObservableObject {
         didSet {
             if meetingMode.tab == .meeting { lastMeetingMode = meetingMode }
             syncSessionMode()   // R65.1: Home's switch is the session mode while nothing runs
-            if oldValue == .stage, meetingMode != .stage { leaveStage() }
+            // A room that is up keeps its Stage services through a call starting inside it (step 9).
+            if oldValue == .stage, meetingMode != .stage, !(roomIsOpen && phase.isSessionUp) { leaveStage() }
             if oldValue != .stage, meetingMode == .stage { enterStage() }
             syncWifiCamera()   // the presenter page's server listens for as long as the mode is Stage (stage-mode S8)
         }
@@ -552,17 +578,28 @@ final class CoordinatorController: ObservableObject {
     /// Entering Stage mode: the presenter link is a new one (stage-mode S8), so an old tab or a photographed QR is of no use.
     /// Stage has no screen choices: the presenter is the one source of the screen slot (stage-mode S2.1).
     private func enterStage() {
+        // A room with nobody else starts none of this (RoomSessionRules).
+        guard RoomSessionRules.entersStageServices(roomIsOpen: roomIsOpen) else { return }
         if let next = SharePopoutRules.applying(.presentation, to: shareTarget), next != shareTarget { shareTarget = next }
         // S2.4: back within the keep-alive, the presenter, the room and the questions are still up: nothing is re-made.
         stageTeardown?.cancel(); stageTeardown = nil
+        startStageServices()
+    }
+
+    /// The presenter's link, the questions room, the crew's service and sections: Stage mode starts all of them,
+    /// a room only when asked for one (CoordinatorController+RoomPeople.swift).
+    func startStageServices() {
         guard !stageServicesUp else { return }
         stageServicesUp = true
         wifiCamera.newPresenterLink()
+        QuestionsService.shared.savesVisit = !roomIsOpen
+        if roomIsOpen { QuestionsService.shared.setAsking(roomQuestionsOn) }
         QuestionsService.shared.logEvents = { [weak self] events in self?.recorder?.appendQuestionEvents(events) ?? false }   // stage-questions Q2: the take's question log
         QuestionsService.shared.takeClock = { [weak self] in self?.recorder?.questionClock() }   // Q4.6: "Answered 12:48" in recording time
-        QuestionsService.shared.start()   // S9/S14.7: the room is made sure of, not opened; Start Session opens it
+        QuestionsService.shared.start(title: roomIsOpen ? className : nil)   // S9/S14.7: the room is made sure of, not opened; Start Session opens it
         PresenterRTC.shared.start()       // S11: the presenter code and the WebRTC link follow that session
         CoHostService.shared.attach(feed: stageConsoleFeed)   // stage-cohost: it runs while a session and an invite exist
+        SectionWatch.shared.start()       // sections SC5: a new presenter on air starts a section
     }
 
     /// "New code" (stage-webrtc.md S12.1): the Mac's room is replaced by a new one, which also starts the presenter's
@@ -577,9 +614,9 @@ final class CoordinatorController: ObservableObject {
         let alert = NSAlert()
         alert.messageText = StageKnockRules.renewTitle
         alert.informativeText = StageKnockRules.renewMessage
-        alert.addButton(withTitle: StageKnockRules.renewConfirm)
+        alert.addButton(withTitle: StageKnockRules.renewConfirm).roomsKind = .destructive
         alert.addButton(withTitle: StageKnockRules.renewCancel)
-        if alert.runModal() == .alertFirstButtonReturn { renewStageCode() }
+        if alert.runRoomsModal() == .alertFirstButtonReturn { renewStageCode() }
     }
 
     /// Presentation is a Stage-only source (docs/specs/stage-mode.md S2): leaving Stage puts the share back on what it was
@@ -612,12 +649,13 @@ final class CoordinatorController: ObservableObject {
     private var stageTeardown: Task<Void, Never>?
 
     /// S8: throws away everything the presenter brought and closes the questions room.
-    private func stopStageServices() {
+    func stopStageServices() {
         guard stageServicesUp else { return }
         stageServicesUp = false
         wifiCamera.endPresenterSession()
         HostSlideMirror.shared.set(id: nil, image: nil)   // S15.10: the presenter's page is told before it is let go
         PresenterRTC.shared.stop()
+        SectionWatch.shared.stop()
         CoHostService.shared.detach()
         PresentationFeed.shared.clearDeck()
         PresentationFeed.shared.reset()
@@ -644,7 +682,7 @@ final class CoordinatorController: ObservableObject {
     /// Where a check's "Show me where" asked the setup guide to open; the
     /// guide jumps there and clears it.
     @Published var zoomGuideSpot: ZoomGuideSpot?
-    /// Where Settings -> YouTube's "Set up… / Edit setup…" asked the guide to open; cleared once used.
+    /// Where Settings -> Connections -> YouTube's "Set up… / Edit setup…" asked the guide to open; cleared once used.
     @Published var youtubeGuideSpot: YouTubeGuideSpot?
     /// The permission step a fix (Home's "Finish setup", a Mic / Camera / Screen pill, the island) asked the
     /// guide to open on; the guide jumps there and clears it. Also set at launch when the guide was closed by a
@@ -698,13 +736,13 @@ final class CoordinatorController: ObservableObject {
     /// The "Zoom recording" group in Settings, Devices (docs/specs/zoom-recording-settings.md).
     lazy var zoomRecordingSettings = ZoomRecordingSettingsStore(
         access: { [unowned self] in loadSecretsIfNeeded(); return zoomAccess },
-        includeMeetingAudio: { [unowned self] in includeMeetingAudio },
+        includeMeetingAudio: { [unowned self] in roomIsOpen || includeMeetingAudio },
         log: { [unowned self] in log($0) })
 
     /// R8: as Start is pressed, before the meeting begins, make sure the account lets the raw
     /// recording run (the meeting's audio needs it). Waits at most 4 s so Start is never held up.
     func ensureZoomLocalRecordingBeforeStart() async {
-        guard includeMeetingAudio else { return }
+        guard roomIsOpen || includeMeetingAudio else { return }
         await withTaskGroup(of: Void.self) { group in
             group.addTask { @MainActor [weak self] in _ = await self?.zoomRecordingSettings.ensureLocalRecording() }
             group.addTask { try? await Task.sleep(nanoseconds: 4_000_000_000) }
@@ -767,8 +805,10 @@ final class CoordinatorController: ObservableObject {
     var zoomRouteFacts: ZoomRouteFacts { zoomCredentials.routeFacts }
     /// The route Start will use right now.
     var zoomRoute: ZoomRoute { zoomCredentials.route }
-    /// What Settings -> Zoom shows for the chosen way (`ZoomRouteChoiceRules`).
+    /// What Settings -> Connections -> Zoom shows for the chosen way (`ZoomRouteChoiceRules`).
     var zoomRouteChoice: ZoomRouteChoice { zoomCredentials.routeChoice }
+    /// What the last try of the own Zoom app keys said (CM31): set by `ensureZoomSDKReady`, cleared when the keys change.
+    var zoomOwnAppHealth: ZoomPresenceRules.Health = .unknown
     var zoomRESTSource: ZoomCredentialRules.RESTSource { zoomCredentials.restSource }
     /// nil when neither a Zoom sign-in nor pasted S2S credentials exist.
     var zoomAccess: ZoomRESTAccess? { zoomCredentials.access }
@@ -828,6 +868,7 @@ final class CoordinatorController: ObservableObject {
 
     /// Settings on a tab (`SettingsTabs`), e.g. "studio".
     func openSettings(tab: String) {
+        if RoomsSurface.isOn { return RoomsSettingsDoor.open(tab: tab) }
         NSApp.activate(ignoringOtherApps: true)
         if let open = SwiftUIActions.openSettings { open() }
         else { NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil) }
@@ -907,9 +948,10 @@ final class CoordinatorController: ObservableObject {
         zoomSignInChecker.run(user: zoomUser, endpoint: ZoomOAuth.sdkSignatureEndpoint, refused: zoomRefusedAccounts)
     }
 
-    /// The failure card's Open Settings (error 63): Settings -> Zoom with your own Zoom apps chosen.
+    /// The failure card's Open Settings (error 63): Settings -> Connections -> Zoom with your own Zoom apps chosen.
     func openZoomOwnApps() {
         zoomPrefersSignIn = false
+        if RoomsSurface.isOn { return RoomsSettingsDoor.open(tab: "zoom") }
         NSApp.activate(ignoringOtherApps: true)
         if let open = SwiftUIActions.openSettings { open() }
         else { NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil) }
@@ -1053,7 +1095,7 @@ final class CoordinatorController: ObservableObject {
         applySetupEffect(effect, before: before)
     }
 
-    /// Start, Snap Back and the meeting ending. Also what Stop video and the camera bubble's hidden
+    /// Start and the meeting ending. Also what Stop video and the camera bubble's hidden
     /// flag do at the same moments (R49, R6.3). A workspace switch is none of these: it changes no
     /// setup value (layouts-builder R50).
     func applySetupEvent(_ event: MeetingSetup.Event) {
@@ -1062,7 +1104,6 @@ final class CoordinatorController: ObservableObject {
         applySetupEffect(effect, before: before)
         switch event {
         case .start: noteSetupMoment(.start)
-        case .snapBack: noteSetupMoment(.snapBack)
         case .meetingEnded: noteSetupMoment(.end)
         case .keep, .reset: break
         }
@@ -1078,6 +1119,8 @@ final class CoordinatorController: ObservableObject {
         #endif
         let stopped = StopVideoRules.videoStopped(after: moment, was: videoStopped)
         if stopped != videoStopped { videoStopped = stopped }
+        if moment == .start { meetingShareDelivery = ShareDeliveryRules.forNewMeeting(sharesNothing: shareTarget.sharesNothing) }   // R147
+        if moment == .end { meetingShareDelivery = nil }
         if moment == .start || moment == .end {
             ownerStoppedVideoThisMeeting = false
             autoStartedVideoThisMeeting = false
@@ -1137,6 +1180,7 @@ final class CoordinatorController: ObservableObject {
     /// Puts the camera state in use on the stage and the bubble: whether everyone sees
     /// the camera (`cameraIsOff`) and whether it shows on this screen.
     func applyCameraStateLive() {
+        defer { refreshRoomSecondCamera() }   // your camera off stops a room's second one too
         if stage != nil, sceneInUse || isRunning {
             if cameraRuns {
                 stageCameraUIDs = sceneCameraUIDs(limit: sessionCameraUIDs(cameraDirectorSettings).count > 1 ? nil : 1)
@@ -1253,28 +1297,37 @@ final class CoordinatorController: ObservableObject {
     /// mirrors that session's picture instead of starting one of its own.
     var sceneInUse: Bool { phase.sceneInUse }
 
-    /// The camera look, the one stored copy (docs/specs/camera-look.md R5.1). Removal, background,
-    /// picture and mirror are computed reads of it below, so views and `$coordinator.x` bindings
-    /// keep working. Every change is persisted under the old keys; one that reaches the Stage
-    /// (`CameraLook.reachesStage`) asks for a shape apply, as the three loose properties did.
+    /// This Mac\u{2019}s own camera look, the one stored copy (docs/specs/camera-look.md R5.1). Every change is persisted
+    /// under the old keys. What is wanted now is `wantedLook`.
     @Published var look: CameraLook {
         didSet {
             guard look != oldValue else { return }
             look.save(to: defaults)
-            if CameraLook.reachesStage(from: oldValue, to: look) { requestShapeApply() }
+            if CameraLook.reachesStage(from: oldValue.wanted(room: roomLook), to: wantedLook) { requestShapeApply() }
         }
     }
 
-    /// Blur or a picture behind you (Settings -> Devices -> Camera). Applies live.
+    /// The open room\u{2019}s choice of what is behind you (Greenroom Rooms). Held here only: the Mac\u{2019}s own stays as it is.
+    @Published var roomLook: CameraLook.RoomChoice? {
+        didSet {
+            if CameraLook.reachesStage(from: look.wanted(room: oldValue), to: wantedLook) { requestShapeApply() }
+        }
+    }
+
+    /// Which look is wanted: the room\u{2019}s own choice over the Mac\u{2019}s. Every reader reads this, or the two below.
+    var wantedLook: CameraLook { look.wanted(room: roomLook) }
+
+    /// Blur or a picture behind you, as wanted now. Setting it is the person\u{2019}s own choice (Settings -> Devices ->
+    /// Camera): the Mac\u{2019}s, and the open room\u{2019}s picture at once.
     var cameraBackground: CameraBackground {
-        get { look.background }
-        set { look.background = newValue }
+        get { wantedLook.background }
+        set { look.background = newValue; roomLook?.background = newValue }
     }
 
     /// The picture for `.image`: a preset's name, or `custom-<stamp>`.
     var cameraBackgroundImage: String {
-        get { look.backgroundImage }
-        set { look.backgroundImage = newValue }
+        get { wantedLook.backgroundImage }
+        set { look.backgroundImage = newValue; roomLook?.picture = newValue }
     }
 
     /// Mirror my camera: flips only the owner's own view of it .
@@ -1283,20 +1336,22 @@ final class CoordinatorController: ObservableObject {
         set { look.mirror = newValue }
     }
 
-    /// Asks for a picture of the user's own and keeps a copy of it.
-    func chooseCameraBackgroundImage() {
+    /// Asks for a picture of the user's own and keeps a copy of it. False when nothing was chosen.
+    @discardableResult
+    func chooseCameraBackgroundImage() -> Bool {
         let panel = NSOpenPanel()
         panel.title = "Choose a picture to put behind you"
         panel.allowedContentTypes = [.image]
         panel.allowsMultipleSelection = false
         panel.canChooseDirectories = false
-        guard panel.runModal() == .OK, let url = panel.url else { return }
+        guard panel.runModal() == .OK, let url = panel.url else { return false }
         guard let key = CameraBackgroundLibrary.importCustom(from: url) else {
             log("Couldn\u{2019}t use \u{201C}\(url.lastPathComponent)\u{201D} as a background. Pick a JPEG or PNG.")
-            return
+            return false
         }
         Collapse.animate { cameraBackground = .image }
         cameraBackgroundImage = key
+        return true
     }
 
     /// False while background removal finds nobody in the camera, so the
@@ -1314,7 +1369,19 @@ final class CoordinatorController: ObservableObject {
     func sceneCameraUIDs(limit: Int? = nil) -> [String] {
         // Off means none opened. Only me opens it: the bubble mirrors it.
         let uids = cameraSetup.stageCameras(cameraDevices(), cameraRuns: cameraRuns)
-        return limit.map { Array(uids.prefix($0)) } ?? uids
+        return withoutRoomSecond(limit.map { Array(uids.prefix($0)) } ?? uids)
+    }
+
+    /// Microphones turned on besides Main (docs/specs/multiple-mics.md): each is recorded on its own track in a take.
+    /// Changes apply to the next take; a take freezes its list when it starts.
+    @Published var extraMicUIDs: [String] = SavedSettings.extraMicUIDs.load(from: .standard) {
+        didSet { if extraMicUIDs != oldValue { SavedSettings.extraMicUIDs.save(extraMicUIDs, to: .standard) } }
+    }
+
+    /// The extra microphones a take starting now would read: enabled, connected, and not the Main device.
+    func extraMicPicks() -> [ExtraMicRules.Pick] {
+        ExtraMicRules.picks(enabled: extraMicUIDs, main: micDeviceUID, systemDefaultUID: MicrophoneTap.systemDefaultUID,
+                            available: LocalDeviceResolver.availableMicrophones().map { .init(uid: $0.id, name: $0.name) })
     }
 
     /// The microphone the meeting and the recording take. Empty means the
@@ -1556,28 +1623,24 @@ final class CoordinatorController: ObservableObject {
             SecretStore.set(youtubeClientSecret, forKey: "youtubeClientSecret")
         }
     }
-    /// Settings -> YouTube's choice, "Your own Google app" (true) or
-    /// "Greenroom's Google app" (false): what signing in and uploading use
-    /// (YouTubeRouteRules, YouTubeAccountRules).
-    @Published var youtubeUsesOwnApp: Bool {
-        didSet { SavedSettings.youtubeUsesOwnApp.save(youtubeUsesOwnApp, to: defaults) }
-    }
     /// The Made for Kids answer, nil until the person first gives one (the
     /// upload sheet preselects it; automatic uploads need it).
     @Published var youtubeMadeForKids: Bool? = SavedSettings.youtubeMadeForKids.load(from: .standard)
-    /// The signed-in account's channel, for "Signed in as".
-    @Published var youtubeChannel: YouTubeChannel? = SavedSettings.youtubeChannel.load(from: .standard)
+    /// The channel uploads start on and automatic uploads use; the last one an upload went to. Empty: the first.
+    @Published var youtubeDefaultChannelID: String = SavedSettings.youtubeDefaultChannelID.load(from: .standard)
+    /// The account's one YouTube connection, held by the server (YouTubeConnectionStore). Its changes redraw whatever reads
+    /// the coordinator's YouTube properties.
+    let youtubeStore = YouTubeConnectionStore.shared
+    var youtubeBag = Set<AnyCancellable>()
     /// The upload sheet, when it is up (main window).
     @Published var youtubeUploadDraft: YouTubeUploadDraft?
     /// The last upload that failed, with its plain words and buttons.
     @Published var youtubeFailure: YouTubeUploadFailure?
-    @Published var youtubeSigningIn = false
-    @Published var youtubeConnected = YouTubeAuth.isConnected
+    /// Which failed uploads were already tried again after a connect (CM20).
+    var youtubeAutoRetry = ConnectRetryRules.Gate()
     @Published var isUploadingToYouTube = false
     /// 0...1 while an upload runs, for the menu bar; nil otherwise.
     @Published var youtubeUploadProgress: Double?
-    /// The last connect / disconnect outcome, shown under the button.
-    @Published var youtubeStatus = ""
     /// Which display the screen capture shares. Empty means "the main one",
     /// which is what almost everyone wants and what this always did. Stored by
     /// display UUID so the choice survives unplugging and reconnecting.
@@ -1626,7 +1689,7 @@ final class CoordinatorController: ObservableObject {
     /// docs/specs/recording-voices-and-chat.md). Read when a recording starts.
     @Published var saveEachVoice: Bool = SavedSettings.saveEachVoice.load(from: .standard)
     /// Layers (screen and camera files beside the recording) are saved without a setting, about 3 GB an hour
-    /// (studio-recording R64.1 supersedes R37.1's "always off"), but only in Record takes (`TakeLayerPolicy`). The old
+    /// (studio-recording R64.1 supersedes R37.1's "always off"), in every mode (`TakeLayerPolicy`, R148). The old
     /// `saveLayersForEditing` key is ignored, not deleted. The recorder's `recordsLayers` takes this value and the policy.
     var saveLayersForEditing: Bool { true }
     /// R21: chat and reactions drawn on the recording. Changes at any time, mid-take (CoordinatorController+Overlays.swift).
@@ -1656,6 +1719,20 @@ final class CoordinatorController: ObservableObject {
             if case .refused = shareChannelState { shareChannelState = .idle }
         }
     }
+    /// R147: this meeting's own answer; nil: the saved one. Never saved, gone when the meeting ends.
+    @Published var meetingShareDelivery: ShareDelivery? {
+        didSet {
+            guard (meetingShareDelivery ?? shareDelivery) != (oldValue ?? shareDelivery) else { return }
+            if case .refused = shareChannelState { shareChannelState = .idle }
+        }
+    }
+    /// The answer in use: everything but Settings reads this one.
+    var shareDeliveryInUse: ShareDelivery { meetingShareDelivery ?? shareDelivery }
+
+    /// A pick on Home or in the Share menu: before a meeting it is saved; during one it is for this meeting.
+    func chooseShareDelivery(_ delivery: ShareDelivery) {
+        if setupMeetingLive { meetingShareDelivery = delivery } else { shareDelivery = delivery }
+    }
     /// R41.2: Settings > Studio's switch. Off: no studio; the recording is My stage for the whole take and the Studio panel
     /// has nothing to switch. Read by the director (R65).
     @Published var studioOn: Bool = SavedSettings.studioOn.load(from: .standard)
@@ -1670,6 +1747,13 @@ final class CoordinatorController: ObservableObject {
     /// R49.1: what the camera picture counts as right now (what Zoom gets, what "My camera" draws), and the one line
     /// when Two fell back to One.
     @Published var cameraPicture = CameraPictureRules.Resolved(plan: .one, fallback: nil)
+    /// Greenroom Rooms: the open room's second camera, and the one last acted on (`+RoomSecondCamera`).
+    var roomSecond = RoomSecondState()
+    /// The open room\u{2019}s "Participants see" (`CoordinatorController+RoomPicture`).
+    @Published var roomPeopleSee = RoomPeopleSee()
+    /// Just turned back to a share: the video keeps the picture while the share comes up.
+    @Published var roomPictureLingers = false
+    var roomPictureTurn = RoomPictureTurn()
     /// R61.4: where each Record-mode piece sits, per combination (saved; CoordinatorController+RecordArrangement.swift).
     @Published var recordArrangement = SavedSettings.recordArrangement.load(from: .standard)
     /// stage-mode S17: the Screen switch, the chosen layout and the hand-made changes (CoordinatorController+StageLayout.swift).
@@ -1711,17 +1795,20 @@ final class CoordinatorController: ObservableObject {
     let defaults = UserDefaults.standard
 
     init() {
+        StartSteps.shared.reach("engine begins")
         defer {
+            StartSteps.shared.reach("engine")
             savedSettingSubscriptions = Self.boundSettings.map { $0.observe(self, defaults) }   // after every load above: loading is not a change
             preview.connect(self)
             Self.shared = self
+            ConnectionsStore.shared.attach(self)   // own-app credentials follow the Greenroom account (connections.md)
             installStopVideoHooks()
             observeDisplays()
             installProjectorTracking()
             syncSessionMode()   // the saved tab decides the mode from the first frame (no didSet runs for the loaded value)
             startProgramConfigurationPipeline()
             // Opened straight into Stage (the saved mode): the same entry as switching to it, after launch settles.
-            if meetingMode == .stage { DispatchQueue.main.async { [weak self] in self?.enterStage() } }
+            if meetingMode == .stage, !RoomsSurface.isOn { DispatchQueue.main.async { [weak self] in self?.enterStage() } }
         }
         look = CameraLook.load(from: defaults)
         // First launch with this key migrates today's settings into "Your previous
@@ -1756,7 +1843,7 @@ final class CoordinatorController: ObservableObject {
         }
         shotLibrary = SceneLibraryStore.load(from: defaults)
         let savedChatOn = OverlaySettings.migratedChatOn(savedStyle: SavedSettings.overlayChatStyle.load(from: defaults))
-        overlaySettings = OverlaySettings(chatOn: savedChatOn,
+        overlaySettings = OverlaySettings(savedChatOn: savedChatOn,
                                           reactionsChosen: OverlaySettings.migratedReactions(saved: SavedSettings.overlayReactions.load(from: defaults),
                                                                                              chatOn: savedChatOn))
         // ON by default: the point of the built-in browser is that the
@@ -1769,16 +1856,13 @@ final class CoordinatorController: ObservableObject {
         browserSearchSuggestions = searchSuggestions
         BrowserWindowController.searchSuggestions = searchSuggestions
         youtubeClientSecret = "" // loaded lazily via loadSecretsIfNeeded()
-        youtubeUsesOwnApp = YouTubeRouteRules.initialPrefersOwnApp(
-            saved: SavedSettings.youtubeUsesOwnApp.load(from: defaults),
-            ownClientComplete: !SavedSettings.youtubeClientID.load(from: defaults).isEmpty
-                && !(SecretStore.get("youtubeClientSecret") ?? "").isEmpty)
         // On unless the teacher turned it off; Macs that stored the old default
         // (off) are flipped once, so the new default actually reaches them.
         // R23.9: auto-record starts off at every launch; a change this run is saved as usual.
         autoRecordOnStart = LaunchDefaults.autoRecord
         SavedSettings.autoRecordOnStart.save(LaunchDefaults.autoRecord, to: defaults)
-        showOnboarding = !defaults.bool(forKey: "hasCompletedOnboarding")
+        // The second: somebody updating, who is owed the rooms first-run pages (GreenroomApp.init).
+        showOnboarding = !defaults.bool(forKey: "hasCompletedOnboarding") || RoomsSetupProgress.load(defaults)?.update == true
         // Screen Recording applies after a relaunch: the guide comes back on that step, once.
         if let resume = SetupStepRules.resume(defaults.string(forKey: SetupStepRules.resumeKey)) {
             setupGuideSpot = resume
@@ -1875,22 +1959,17 @@ final class CoordinatorController: ObservableObject {
         // Heresay reports say who sent them: the Sign in with Zoom profile when signed in
         // (fires once at launch for a restored sign-in), else the own-apps account from
         // GET /users/me (stored, so it holds from launch), else nobody.
-        zoomUser.$profile
-            .combineLatest(meetingsDirectory.$account)
-            .sink { profile, account in
-                func clean(_ s: String?) -> String? {
-                    let t = s?.trimmingCharacters(in: .whitespaces) ?? ""
-                    return t.isEmpty ? nil : t
-                }
-                var name = clean(profile?.name), email = clean(profile?.email)
-                if name == nil && email == nil {
-                    name = clean(account?.name)
-                    email = clean(account?.email)
-                }
-                if name == nil && email == nil {
-                    Heresay.identify()
+        // Heresay knows the reporter from the Greenroom sign-in (accounts.md A3), not from Zoom (owner, 2026-12-18).
+        // Signed out (or signing in): anonymous.
+        AccountStore.shared.$state
+            .removeDuplicates()
+            .sink { state in
+                guard AppIdentity.heresayEnabled else { return }
+                if case .signedIn(let profile) = state {
+                    let name = profile.name.trimmingCharacters(in: .whitespaces), email = profile.email.trimmingCharacters(in: .whitespaces)
+                    Heresay.identify(label: name.isEmpty ? nil : name, email: email.isEmpty ? nil : email)
                 } else {
-                    Heresay.identify(label: name, email: email)
+                    Heresay.identify()
                 }
             }
             .store(in: &cancellables)
@@ -1949,11 +2028,20 @@ final class CoordinatorController: ObservableObject {
         // R39.1: a phone that connects is one more camera; one that goes while it is the second camera says so once.
         wifiCamera.onAvailabilityChange = { [weak self] was, now in self?.phoneAvailabilityChanged(was: was, now: now) }
         wifiCamera.onMerge = { [weak self] merge in self?.wifiDeviceMerged(merge) }   // R57.1
-        // R122: the phone's microphone goes to the take's own voice file (never into the mix).
+        wifiCamera.onPhoneLeft = { [weak self] uid, device in self?.roomPhoneLeft(uid: uid, device: device) }
+        // R122: the phone's microphone goes to the take's own voice file. In a room, a phone the host turned on is in
+        // the recording's sound too.
         wifiCamera.onMicBlock = { [weak self] samples, time, id, name in
-            MainActor.assumeIsolated { self?.recorder?.appendTrack(.phoneMic(id: id, name: name), samples, at: time, mono: true) }
+            MainActor.assumeIsolated {
+                // In a room, only a phone the host turned on; nothing of another is saved.
+                self?.followRoomPhones()
+                guard let self, RoomMute.hearsPhone(roomIsOpen: self.roomIsOpen, turnedOn: self.roomPhoneMics, id: id) else { return }
+                self.recorder?.appendTrack(.phoneMic(id: id, name: self.roomPhoneTrackName(id) ?? name), samples, at: time, mono: true)
+                if self.roomIsOpen { self.recorder?.appendPhoneMix(id, samples, at: time) }
+            }
         }
         mergeDuplicateWifiDevicesOnce()   // R57.1
+        startYouTube()
         // Own-apps credentials are in but no identity is stored yet: ask once, in the background.
         if zoomAccount == nil && ownS2SComplete && !zoomUser.isSignedIn {
             Task { @MainActor [weak self] in self?.refreshZoomAccount() }
@@ -1975,6 +2063,8 @@ final class CoordinatorController: ObservableObject {
     /// card done, or a Record take running. nil while it is being torn down, so
     /// the window comes back when the teardown ends, not when it begins.
     private var mainWindowLiveSignal: Bool? {
+        // The rooms window is the call's surface: it never steps aside.
+        if roomIsOpen { return nil }
         if isStopping { return nil }
         if recordOnlyActive {
             // Stage (S14.3): the main window never steps aside; it becomes the console page (`openStageConsole`).
@@ -2047,6 +2137,7 @@ final class CoordinatorController: ObservableObject {
     }
 
     private func chatSessionDidEnd() {
+        if roomIsOpen, reconnectingMeeting, !isStopping { return }   // a room waits for Zoom to come back
         resetOverlaysForMeeting()   // R22.7
         MeetingSurfaceOwner.reset()
         MeetingControlBarController.close()
@@ -2071,6 +2162,8 @@ final class CoordinatorController: ObservableObject {
         let over = LiveExit.meetingOver(quitting: quitting, stopping: isStopping,
                                         startInFlight: StartChoreography.meetingEnded(startInFlight: startBarText != nil) == .startReportsIt,
                                         inMeeting: phase.isInMeeting)
+        // A room outlives a call it did not close: it carries on without its guests (step 9).
+        if over == .endSession, roomIsOpen { return roomCallDropped() }
         if let line = over.logLine { log(line) }
         switch over {
         case .ignore, .quitOwnsTeardown: return
@@ -2133,9 +2226,16 @@ final class CoordinatorController: ObservableObject {
     /// The Stage console's own feed (S10.2): the same program, a bigger picture, attached only while the console is open.
     let consolePreview = ProgramPreviewController(width: ProgramPreviewController.consoleWidth,
                                                   framesPerSecond: ProgramPreviewController.consoleFramesPerSecond)
+    /// A room's own view (`RoomViews`): the same size and rate, fed by the program's pictures for this Mac alone.
+    let myViewPreview = ProgramPreviewController(width: ProgramPreviewController.consoleWidth,
+                                                 framesPerSecond: ProgramPreviewController.consoleFramesPerSecond, myView: true,
+                                                 roomWindow: true)
     /// The co-hosts' picture (stage-cohost C3.3): the same program, 640 px and two frames a second, attached only while a
     /// co-host's browser watches (`CoHostService`).
-    let cohostPreview = ProgramPreviewController(width: CoHostRules.previewWidth, framesPerSecond: 2)
+    let cohostPreview = ProgramPreviewController(width: CoHostRules.previewWidth, framesPerSecond: 2, myView: true)
+    /// A Rooms room\u{2019}s operators see the recording\u{2019}s picture instead, never the host\u{2019}s own view.
+    let cohostRecordingPreview = ProgramPreviewController(width: CoHostRules.previewWidth, framesPerSecond: 2)
+    var cohostWantsRecording = true
     var programPreviewWanted = false
     /// R106.2: Home's program preview draws chat and reactions (Recording tab) or not (Meeting tab, In my video).
     var programPreviewChatAndReactions = true
@@ -2162,6 +2262,8 @@ final class CoordinatorController: ObservableObject {
     var cameraOnlyCompositor: ChannelCompositor?
     /// R69.4: what the video sender is attached to: the plain camera, or the program with "In my video".
     var meetingVideoSwitch: MeetingVideoSwitch?
+    /// Between Zoom's Reconnecting and InMeeting (studio-recording R144).
+    var reconnectingMeeting = false
     /// The delivery state `applyMeetingFeed` last saw (the pipeline reapplies only when it changes), and whether the
     /// size line was logged for this In my video stretch (R69.4).
     var lastShareDeliveryState: ShareDeliveryRules.State?
@@ -2175,12 +2277,16 @@ final class CoordinatorController: ObservableObject {
     var sharePlateCompositor: ChannelCompositor?
     /// R13.4: the 0.3 s cross-fade between shots.
     @Published var directorFades = true
+    /// R141: left out of Everyone boxes, for this meeting only (cleared with the program; never saved).
+    @Published var everyoneHidden: Set<UInt32> = []
     /// The recording panel (P7) is open; its previews need the people feed (R12.5).
     @Published var directorPanelOpen = false { didSet { if oldValue != directorPanelOpen { syncDirectorFeed() } } }
     /// The people feed is wanted (the live shot or the open panel needs it); `syncPeopleFeed` runs it on the 0.5 s clock.
     var directorFeedWanted = false
     /// The director's listener on Zoom's people feed (shared with the debug probe).
     var directorFeedToken: Int?
+    /// R142: what the people feed holds, moved a tick at a time (reset whenever the feed lets go).
+    var peopleFeedPlanner = PeopleFeedPlanner()
     /// Recording as a participant (studio-recording R16): the rules for asking the host.
     /// Nothing that needs Zoom's raw data starts until these say allowed.
     @Published var recordPermission = RecordPermissionRules()
@@ -2213,6 +2319,8 @@ final class CoordinatorController: ObservableObject {
     /// (SoundCheckRules). Set once a second by `soundTick` (CoordinatorController+SoundCheck.swift) and
     /// only when it changes. Home's and the menu bar's Mic pill read it.
     @Published var soundVerdict: SoundVerdict = .ready
+    /// R130: a camera or screen that stopped sending during a take (CoordinatorController+PictureOutage.swift).
+    var pictureOutages: [PictureSource: PictureOutageState] = [:]
     /// The microphone's recent level in 10 dB steps below full scale (0 = near full, 7 = under -70), nil when it is not running.
     /// Published only when the step changes, so it does not redraw views every second.
     @Published var micLevelBand: Int?
@@ -2248,20 +2356,28 @@ final class CoordinatorController: ObservableObject {
         if sceneInUse, let stage { stage.update(makeStageConfiguration()) }
     }
 
+    /// The one window a room is sharing (`startRoomWindowShare`), 0 for none.
+    var roomSharedWindow: CGWindowID = 0
+    /// While a slide show is shown in its place (`showRoomSlides`): the window to go back to.
+    var roomShowReturn: ShareTarget.Window?
+    /// Tells a running picture that the choice above changed when nothing else did.
+    func refreshStagePicture() { if sceneInUse, let stage { stage.update(makeStageConfiguration()) } }
+
     /// Everything the compositor is told, from the same settings the Layout
     /// and Webcam pages edit.
     func makeStageConfiguration() -> StageConfiguration {
         StageConfiguration(layout: stageLayout,
-                           share: shareTarget,
+                           share: roomIsOpen ? shareTarget.pinned(to: roomSharedWindow) : shareTarget,
                            displayUUID: effectiveCaptureDisplayUUID,
                            cameraBackground: cameraBackground,
                            cameraBackgroundImage: cameraBackgroundImage,
-                           wantsPersonMask: CameraShapeRules.wantsPersonMask(recordingCameraShape),
+                           wantsPersonMask: roomCutouts.me || CameraShapeRules.wantsPersonMask(recordingCameraShape),
                            // nil is the idle preview: every chosen camera when
                            // switching is on (the director cuts between them),
                            // otherwise the one.
-                           cameraUIDs: stageCameraUIDs
-                               ?? sceneCameraUIDs(limit: phase.isCameraBusy ? 1 : nil),
+                           cameraUIDs: !RoomSessionRules.keepsCameraOpen(roomIsOpen: roomIsOpen, cameraRuns: cameraRuns)
+                               ? []
+                               : stageCameraUIDs.map(withoutRoomSecond) ?? sceneCameraUIDs(limit: phase.isCameraBusy ? 1 : nil),
                            captureSystemAudio: recordsMacSound,
                            captureShareSound: OwnSharedSoundRules.wantsCapture(for: shareTarget.kind.soundKind))
     }
@@ -2367,14 +2483,14 @@ final class CoordinatorController: ObservableObject {
     /// Join somebody else's meeting (R17.3): the Start sequence with a join in place of the host start.
     func joinMeeting(_ request: JoinRules.Request) {
         // Spec: studio-recording R17.3
-        guard phase.canStart else { return }
+        guard !sendStartToRooms(), phase.canStart else { return }
         guestJoin = GuestJoin(number: request.number, passcode: request.passcode)
         beginStart()
     }
 
     /// Home's Start, the menu bar's and the shortcut: always the mode Home is in, never a join.
     func start() {
-        guard phase.canStart else { return }
+        guard !sendStartToRooms(), phase.canStart else { return }
         guestJoin = nil
         beginStart()
     }
@@ -2446,11 +2562,24 @@ final class CoordinatorController: ObservableObject {
         sessionFolder = folder
         sessionStartedAt = startedAt
     }
+    /// The session holds no folder any more, and nothing is said or sent about the one it had.
+    func dropHeldSessionFolder() {
+        sessionFolder = nil
+        sessionStartedAt = nil
+    }
     /// The folder goes (an empty one is removed) and the session's clock stops.
     func releaseSessionFolder() {
+        if holdRoomFolderUntilClosed() { return }
         sessionStartedAt = nil
+        if let folder = sessionFolder, FileManager.default.fileExists(atPath: folder.path), !SessionFolderRules.isEffectivelyEmpty(folder) { SessionLibrary.shared.sessionEnded(folder: folder, closesRow: roomIsOpen) }
         discardEmptySessionFolder()
+        announceFinished(sessionFolder)
         sessionFolder = nil
+    }
+    /// A session folder that kept something is done: "Save new sessions to the cloud automatically" listens (ShareController).
+    func announceFinished(_ folder: URL?) {
+        guard let folder, FileManager.default.fileExists(atPath: folder.path) else { return }
+        NotificationCenter.default.post(name: .sessionFolderFinished, object: folder)
     }
     /// A meeting start's layout: the card chosen in Settings right now, held for the whole meeting.
     func holdMeetingLayout(_ template: LayoutTemplate?) {
@@ -2511,6 +2640,8 @@ final class CoordinatorController: ObservableObject {
     }
     /// The click: Home steps aside, the island takes the start's steps, a reference display's panel opens early.
     func beginStartOnIsland() {
+        // A room's call starts silently: no steps, no island, no bar.
+        if roomIsOpen { return }
         beginStartChoreography()
         resetStartReadiness()
         startPlacementFinished = false
@@ -2603,7 +2734,7 @@ final class CoordinatorController: ObservableObject {
     /// hence a setting rather than an assumption. Held in memory, never on disk:
     /// choosing not to record a class still ends with nothing written down.
     /// Fixed ON, no setting (studio-recording R37); the old `clipBufferEnabled` key is ignored, not deleted.
-    var clipBufferEnabled: Bool { true }
+    var clipBufferEnabled: Bool { !roomIsOpen }   // an open room arms its own (`followRoomLastFive`)
 
     /// Where this session's recording and clips live.
     ///
@@ -2613,11 +2744,11 @@ final class CoordinatorController: ObservableObject {
     /// folder behind every morning.
     private(set) var sessionFolder: URL?
 
-    @Published private(set) var isRecording = false
+    @Published private(set) var isRecording = false { didSet { if !isRecording { dropRoomStopQuestion() } } }
     /// The recording file is paused: it is not growing, and everything after
     /// resume is stitched on with no gap (SessionRecorder / PauseClock). The
     /// meeting, if there is one, carries on and still sees and hears you.
-    @Published private(set) var isRecordingPaused = false
+    @Published private(set) var isRecordingPaused = false { didSet { if isRecordingPaused { dropRoomStopQuestion() } } }
     /// The number on screen while a recording a person started counts down to
     /// its start; nil when no countdown is running.
     @Published var recordingCountdown: Int?
@@ -2655,6 +2786,10 @@ final class CoordinatorController: ObservableObject {
     func reopenStageConsole() { openStageConsole() }
     /// Drawing on the screen and the whiteboard (phase 5, drawing-port-log.md).
     let drawing = ScreenAnnotationController()
+    /// A room\u{2019}s recording view (CoordinatorController+RoomRecordingView.swift).
+    var roomViewChoice = RoomViewChoice()
+    var roomViewReport = RoomViewReport()
+    var roomCutouts = RoomCutouts()
     let whiteboardModel = CameraWhiteboardModel()
     /// The whiteboard as the share target (Home's Screen panel).
     private let whiteboardWindow = WhiteboardWindowController()
@@ -2689,6 +2824,9 @@ final class CoordinatorController: ObservableObject {
     var chatForwarded = 0
     /// R63.6: the overlay messages already kept in the take's layout timeline; a new meeting clears them.
     var loggedChatShown = Set<String>()
+    /// R149.5, R149.6: the file messages already on the recording's chat, and those whose picture has been asked for.
+    var overlayFilesShown = Set<String>()
+    var overlayPicturesAsked = Set<String>()
 
     /// Records the composited picture (screen + webcam bubble/cutout) with
     /// SessionRecorder - the same picture the meeting gets, so what's
@@ -2790,6 +2928,7 @@ final class CoordinatorController: ObservableObject {
     private func wireDrawing() {
         drawing.onClose = { [weak self] in self?.stopDrawing() }
         drawing.onWhiteboard = { [weak self] in self?.whiteboardFromTools() }
+        drawing.onBoardPage = { [weak self] in self?.pushWhiteboardPage() }
         drawing.onOverlay = { [weak self] overlay in self?.stage?.setMarksOverlay(overlay) }
         drawing.capturedFrame = { [weak self] in self?.capturedScreenFrame() }
         // The page is drawn again for the Stage whenever a stroke changes.
@@ -2819,6 +2958,7 @@ final class CoordinatorController: ObservableObject {
 
     /// The Draw button, the pill's Draw, and the Draw shortcut.
     func toggleDrawing() {
+        if roomIsOpen { toggleRoomDrawing(); return }
         if isDrawing { stopDrawing(); return }
         guard canDraw else {
             log("Drawing needs something shared. Pick a screen, app, window or the whiteboard under Behind you, then start the class or the Record view.")
@@ -2850,6 +2990,9 @@ final class CoordinatorController: ObservableObject {
         localWhiteboardWindow.hide()
         isDrawing = false
     }
+
+    /// Room drawing (CoordinatorController+RoomDrawing.swift) keeps the same "tools are up" flag.
+    func noteDrawingUp() { isDrawing = true }
 
     /// The session or the picture ended: nothing can be drawn on any more.
     func endDrawingTools() {
@@ -2906,6 +3049,7 @@ final class CoordinatorController: ObservableObject {
     private func shareKindChanged(to kind: ShareTarget.Kind) {
         defer { lastShareKind = kind }
         guard lastShareKind != nil, lastShareKind != kind else { return }
+        if roomIsOpen { pushWhiteboardPage(); return }   // a room ends its drawing when it changes the share
         switch kind {
         case .whiteboard:
             // The presented whiteboard replaces a locally opened one.
@@ -2960,6 +3104,7 @@ final class CoordinatorController: ObservableObject {
     /// Called when the share changes and whenever the session's phase changes. `reason` decides focus: a window the
     /// start opens never takes it (the start hands focus over once, at its end).
     func syncWhiteboardWindow(_ reason: ShareSurfaceRules.OpenReason) {
+        guard !roomIsOpen else { return }   // a room's whiteboard is its own (`startRoomWhiteboard`)
         let shareIsWhiteboard = shareTarget.kind == .whiteboard
         let live = phase.isSceneFullyLive && !phase.isStopping
         whiteboardOwnerClosed = ShareSurfaceRules.ownerClosedAfter(whiteboardOwnerClosed, shareIsWhiteboard: shareIsWhiteboard,
@@ -3003,8 +3148,12 @@ final class CoordinatorController: ObservableObject {
 
     func pushWhiteboardPage(to stage: StageCompositor) {
         guard shareTarget.kind == .whiteboard else { return }
-        stage.setWhiteboardPage(whiteboardModel.renderPage(width: Int(stage.outputSize.width)))
+        stage.setWhiteboardPage(roomIsOpen ? roomWhiteboardPage
+                                           : whiteboardModel.renderPage(width: Int(stage.outputSize.width)))
     }
+
+    /// Set by the rooms interface: with a room open, a marked clip is said there (the clip's length label) and not by a toast.
+    var clipSaid: ((String) -> Void)?
 
     /// Marks the last `minutes` of the recording, ending now.
     ///
@@ -3022,7 +3171,8 @@ final class CoordinatorController: ObservableObject {
     /// Whether a clip can be made now, and if not why (`ClipRules.availability`). The console's Clip control and the
     /// co-host page's Clip tile read it.
     var clipAvailability: ClipRules.Availability {
-        ClipRules.availability(hasSession: sessionFolder != nil, recording: isRecording,
+        if RoomsSurface.isOn && roomIsOpen { return roomClipAvailability }
+        return ClipRules.availability(hasSession: sessionFolder != nil, recording: isRecording,
                                bufferArmed: recorder?.isClipBufferArmed ?? false)
     }
 
@@ -3030,9 +3180,10 @@ final class CoordinatorController: ObservableObject {
     /// (`ClipRules.sentence`). The toasts and log lines are the same as ever.
     @discardableResult
     func clip(minutes: Int) async -> ClipOutcome {
+        if RoomsSurface.isOn, let outcome = await roomClip(minutes: minutes) { return outcome }
         guard let folder = sessionFolder else {
             log("Nothing to clip \u{2014} start a session first.")
-            ToastController.show("No session running",
+            clipToast("No session running",
                                  detail: "Start the meeting first.", kind: .failure)
             return .noSession
         }
@@ -3056,15 +3207,27 @@ final class CoordinatorController: ObservableObject {
             log("Couldn't clip \u{2014} the mark could not be written to \(folder.lastPathComponent).")
             return .failed("The mark could not be saved.")
         }
+        SessionLibrary.shared.clipMarked(id: clip.id, markedAt: clip.markedAt, startMs: start, endMs: end)
 
         let clipped = clip.durationLabel
         log("Clipped the last \(clipped) (\(Self.offsetLabel(start)) to \(Self.offsetLabel(end))).")
         // Confirmed out loud: the teacher is mid-class looking at the shared
         // screen, not at Greenroom, and a mark that gave no sign of landing
         // would be pressed again and again.
-        ToastController.show("Clipped the last \(clipped)",
-                             detail: "Marked in \(folder.lastPathComponent) \u{2014} in Recordings after the meeting.")
+        if roomIsOpen, let clipSaid {
+            clipSaid(clipped)
+        } else {
+            clipToast("Clipped the last \(clipped)",
+                                 detail: "Marked in \(folder.lastPathComponent) \u{2014} in Recordings after the meeting.")
+        }
         return .marked(clipped)
+    }
+
+    /// An open room says how a clip went itself (`clipSaid`, the clip press's words): a toast too says it twice.
+    private func clipToast(_ title: String, detail: String? = nil, kind: ToastController.Kind = .success,
+                           dismissAfter: TimeInterval? = ToastController.automatic) {
+        guard !roomIsOpen else { return }
+        ToastController.show(title, detail: detail, kind: kind, dismissAfter: dismissAfter)
     }
 
     /// Writes the rolling buffer out and trims it to the minutes asked for.
@@ -3074,18 +3237,18 @@ final class CoordinatorController: ObservableObject {
     private func clipFromBuffer(minutes: Int, into folder: URL) async -> ClipOutcome {
         guard clipBufferEnabled else {
             log("Nothing to clip \u{2014} the clip buffer is off and nothing is recording.")
-            ToastController.show("Nothing to clip",
+            clipToast("Nothing to clip",
                                  detail: "Press Record to capture from here.", kind: .failure)
             return .bufferOff
         }
         guard let recorder, recorder.isClipBufferArmed else {
             log("Nothing to clip \u{2014} the clip buffer is not running. Press Record (\(ShortcutStore.phrase(.toggleRecording))) to capture from here.")
-            ToastController.show("Clip buffer not running",
+            clipToast("Clip buffer not running",
                                  detail: "Press Record to capture from here instead.", kind: .failure)
             return .bufferOff
         }
 
-        ToastController.show("Saving the last \(minutes) min\u{2026}",
+        clipToast("Saving the last \(minutes) min\u{2026}",
                              detail: "Writing the clip buffer out.",
                              kind: .working, dismissAfter: nil)
         let replay: URL
@@ -3093,7 +3256,7 @@ final class CoordinatorController: ObservableObject {
             replay = try await recorder.saveClipBuffer(lastSeconds: minutes * 60)
         } catch {
             log("Couldn't clip \u{2014} \(error.localizedDescription)")
-            ToastController.show("Clip failed", detail: error.localizedDescription, kind: .failure)
+            clipToast("Clip failed", detail: error.localizedDescription, kind: .failure)
             return .failed(error.localizedDescription)
         }
 
@@ -3101,7 +3264,7 @@ final class CoordinatorController: ObservableObject {
             let export = try await SessionClipExporter.exportTail(
                 minutes: minutes, of: replay, markedAt: Date(), into: folder)
             log("Clipped the last \(export.requested.durationLabel) from the buffer \u{2014} \(export.url.lastPathComponent).")
-            ToastController.show("Clipped the last \(export.requested.durationLabel)",
+            clipToast("Clipped the last \(export.requested.durationLabel)",
                                  detail: "Saved to \(folder.lastPathComponent)")
             return .cutFromBuffer(export.requested.durationLabel)
         } catch {
@@ -3114,13 +3277,13 @@ final class CoordinatorController: ObservableObject {
                                                      withIntermediateDirectories: true)
             if (try? FileManager.default.moveItem(at: replay, to: kept)) != nil {
                 log("Clipped, but couldn't trim it to \(minutes) min (\(error.localizedDescription)) \u{2014} kept the whole buffer as \(kept.lastPathComponent).")
-                ToastController.show("Clipped the whole buffer",
+                clipToast("Clipped the whole buffer",
                                      detail: "Couldn't trim to \(minutes) min, so all of it was kept.",
                                      kind: .failure)
                 return .keptWholeBuffer(minutes: minutes)
             } else {
                 log("Couldn't clip \u{2014} \(error.localizedDescription)")
-                ToastController.show("Clip failed", detail: error.localizedDescription, kind: .failure)
+                clipToast("Clip failed", detail: error.localizedDescription, kind: .failure)
                 return .failed(error.localizedDescription)
             }
         }
@@ -3136,6 +3299,8 @@ final class CoordinatorController: ObservableObject {
         // Also counts a folder holding only leftovers as empty (a lone events
         // sidecar, an empty notes.jsonl); see SessionFolderRules for the rule.
         guard SessionFolderRules.isEffectivelyEmpty(folder) else { return }
+        // The session left nothing: its row (made at its start) goes too.
+        SessionLibrary.shared.folderRemoved(path: folder.path, link: SessionMetadata.load(in: folder).library)
         try? FileManager.default.removeItem(at: folder)
         log("Removed empty session folder: \(folder.lastPathComponent)")
     }
@@ -3181,6 +3346,7 @@ final class CoordinatorController: ObservableObject {
         case .startRecordSession:
             // Nothing live and nothing starting: the shortcut records, through the
             // same one flow as Home's Start Recording.
+            if sendStartToRooms() { return }
             startRecordingFlow()
             return
         case .confirmStopTake:
@@ -3196,7 +3362,7 @@ final class CoordinatorController: ObservableObject {
             requestEnd(.stopRecording, from: trigger)
             return
         case .beginMeetingTake:
-            break
+            if roomRefusesTakeForSpace() { return }
         }
         Task {
             do {
@@ -3207,6 +3373,7 @@ final class CoordinatorController: ObservableObject {
                 try sessionRun.beginTake()
             } catch {
                 apply(.takeSaved)
+                if roomIsOpen { roomTakeFailure = error.localizedDescription }
                 log("Recording failed: \(error.localizedDescription) \u{2014} press Start first if the session isn't running.")
             }
         }
@@ -3230,10 +3397,18 @@ final class CoordinatorController: ObservableObject {
         let feed = zoomChatClient.audioFeed
         // Everything the feed hears goes into the sound router, which knows where it belongs (SoundRoutes).
         let router = soundRouter
-        feed.onSamples = { samples, time in router?.deliver(.meeting, SoundBlock(samples: samples, time: time)) }
-        feed.onVoiceSamples = recorder.recordsVoices
-            ? { id, samples, time in router?.deliver(.voice, SoundBlock(samples: samples, time: time, speaker: id)) }
-            : nil
+        // A room also listens for who is talking (`RoomTalking`), whether or not it keeps the voices.
+        let listener = RoomsSurface.isOn && roomIsOpen ? program : nil
+        let keepsVoices = recorder.recordsVoices
+        feed.onSamples = { samples, time in
+            listener?.noteMixedSound(samples)
+            if RoomsSurface.isOn { PresenterSoundCore.shared.heard(.call, samples, at: time) }
+            router?.deliver(.meeting, SoundBlock(samples: samples, time: time))
+        }
+        feed.onVoiceSamples = keepsVoices || listener != nil ? { id, samples, time in
+            listener?.noteVoiceSound(id, samples)
+            if keepsVoices { router?.deliver(.voice, SoundBlock(samples: samples, time: time, speaker: id)) }
+        } : nil
         // Shared sound (meeting-audio R10): handed on only here, where permission has allowed the feeds.
         feed.onShareSamples = { id, samples, time in router?.deliver(.othersShare, SoundBlock(samples: samples, time: time, speaker: id)) }
         feed.onUnusable = { [weak self] refusal in
@@ -3243,12 +3418,15 @@ final class CoordinatorController: ObservableObject {
             reportMeetingAudioRefusal(refusal)
         } else {
             soundFeedFlowing = true
+            roomGuestSoundRefused = false
             refreshSoundRoutes()
         }
     }
 
     /// Lets Zoom's audio go: unsubscribes and stops the raw recording. Safe when nothing runs.
     func stopMeetingAudio() {
+        // A room's buffer goes on hearing the call after a take.
+        if roomKeepsLastFive { meetingAudioWaiting = false; return }
         haltMeetingAudio()
         meetingAudioWaiting = false
         // The need for Zoom's raw data may be over; the rules hear about it once the take has wound down.
@@ -3266,11 +3444,18 @@ final class CoordinatorController: ObservableObject {
 
     /// Hands a new chat message to the recording, which stamps its position in the take.
     private func forwardChat(_ messages: [ChatMessage]) {
+        noteOverlayFiles(messages)   // every message: a file's state changes long after it arrived
         let fresh = ChatIntakeRules.newRange(total: messages.count, forwarded: chatForwarded)
         chatForwarded = messages.count
         for message in messages[fresh] {
-            noteOverlayChat(message)
-            guard let recorder, recorder.isRecording, recorder.recordsChat else { continue }
+            // A direct guest's line, passed on to the call as yours: kept and shown already, as theirs.
+            guard !oneLinkEchoes(message.content, mine: message.isOutgoing) else { continue }
+            // A room's "runs on Greenroom" line is kept nowhere: no overlay, chat log or library.
+            guard !(roomIsOpen && message.isOutgoing && RoomRunsOn.isLine(message.content)) else { continue }
+            if !message.isFile { noteOverlayChat(message) }
+            SessionLibrary.shared.publicChat(id: message.id, from: message.isOutgoing ? "You" : message.senderName, text: message.content, at: message.timestamp, isPrivate: message.isPrivateForRecording)
+            guard let recorder, recorder.isRecording, recorder.recordsChat,
+                  RoomPrivateLines.mayKeep(isPrivate: message.isPrivateForRecording, inRoom: roomIsOpen) else { continue }
             recorder.appendChat(ChatLogEntry(
                 id: message.id,
                 sender: message.isOutgoing ? "You" : message.senderName,
@@ -3297,6 +3482,7 @@ final class CoordinatorController: ObservableObject {
         soundVoicesDropped = true
         refreshSoundRoutes()
         log(refusal.sentence)
+        if roomIsOpen { roomGuestSoundRefused = true; return }   // the room says it, in its own words
         Notifier.post(title: "Recording without the meeting\u{2019}s audio", body: refusal.sentence)
     }
 
@@ -3356,6 +3542,96 @@ final class CoordinatorController: ObservableObject {
         if case .detail(let id) = mainPage { mainPage = .report(id) }
     }
 
+    /// A room with nobody else is open (CoordinatorController+Room.swift). Every difference it makes is behind this.
+    @Published var roomIsOpen = false { didSet { RoomQuiet.roomIsOpen = roomIsOpen; roomMicMuted = false; resetRoomOff()
+        roomPhoneMics = []; roomPhoneCameras = []; roomCameraBeforePhone = nil; roomPhoneSay = nil; roomStoppedForSpace = false; roomSpaceMinutes = nil
+        roomStoppedWords = nil; roomStoppedFile = nil; roomGuestSoundRefused = false; roomWakeWords = nil
+        roomMicLost = nil; roomNothingRecorded = false; roomSleptAt = nil
+        roomFolderWords = nil; roomStoppedOffersDocuments = false; roomNextInDocuments = false } }
+    /// Phones whose microphone the host turned on in the open room: they start off.
+    @Published var roomPhoneMics: Set<String> = []
+    /// The phones that were cameras at the last look (`followRoomPhones`).
+    var roomPhoneCameras: Set<String> = []
+    /// The camera the open room filmed before a phone took its place, and the line for a phone that has left.
+    var roomCameraBeforePhone: String?
+    var roomPhoneSay: String?
+    /// A recording stopped because this Mac is full: said until it is dismissed.
+    @Published var roomStoppedForSpace = false
+    /// Minutes before the rolling recording fills the disk, once that is near; nil otherwise or when dismissed.
+    @Published var roomSpaceMinutes: Int?
+    var roomQuestionsKept = RoomQuestionsKept()
+    var roomSpaceWatch: Task<Void, Never>?
+    var roomSpaceDismissed = false
+    /// A recording stopped by itself: what the room says about it, until dismissed.
+    @Published var roomStoppedWords: String?
+    /// The file of the recording that is stopping by itself, looked at once it is closed.
+    var roomStoppedFile: URL?
+    /// The chosen folder can't take recordings, and this one is in Documents.
+    @Published var roomFolderWords: String?
+    /// The stopped recording's folder failed: its line offers to record again in Documents, once.
+    var roomStoppedOffersDocuments = false
+    var roomNextInDocuments = false
+    var roomHereLooked = Date.distantPast
+    /// The call would not give its sound: the guests are not in this recording.
+    @Published var roomGuestSoundRefused = false
+    /// The shared sound can't be put to the call just now (`sharedSoundWentOut`), and the next try.
+    @Published var roomSharedSoundOut = false
+    var roomSoundRetry = RoomRetry()
+    var roomSoundRetryTask: Task<Void, Never>?
+    /// No microphone could be read for the guests who came by link.
+    @Published var roomGuestsCannotHear = false
+    /// What did not come back after the Mac slept during a recording.
+    @Published var roomWakeWords: String?
+    var roomWakeObserver: NSObjectProtocol?
+    var roomSleepObserver: NSObjectProtocol?
+    var roomSleptAt: Date?
+    /// The main microphone that went away during this recording, until its line is put away.
+    @Published var roomMicLost: String?
+    /// The take that is closing kept nothing.
+    var roomNothingRecorded = false
+    /// Folders the room is done with whose recording is still being written.
+    var roomClosingFolders: Set<URL> = []
+    /// Muted in a room: the call, the recording and your voice file (RoomMute).
+    @Published var roomMicMuted = false { didSet { recorder?.ownerMuted = roomMicMuted } }
+    /// Off here and not yet confirmed off in the call (`followRoomCallMute`).
+    @Published var roomMicOff = RoomOffState.settled
+    @Published var roomCameraOff = RoomOffState.settled
+    /// Unmuted, and the call has not taken your own microphone back.
+    @Published var roomMicReturn = RoomOffState.settled
+    var roomMic = RoomMicKeeper()
+    var roomCameraWatch = RoomOffWatch()
+    /// What the call said about your mute when last looked at.
+    /// Why the room's picture did not come up, for the room to say.
+    @Published var roomStartFailure: String?
+    /// The newest take saved, for the room's saved bar (rooms interface only).
+    @Published var roomTakeFile: URL?
+    /// The folder of the take that has just started in a room: the room keeps it from the start.
+    @Published var roomTakeFolder: URL?
+    /// Why a Record in the open room did not start.
+    @Published var roomTakeFailure: String?
+    /// The open room is a Zoom call (remote people), not a picture of its own.
+    @Published var roomIsCall = false
+    /// What the open room has been asked for (CoordinatorController+RoomPeople.swift).
+    @Published var roomDevicesAsked = false { didSet { if oldValue != roomDevicesAsked { syncWifiCamera() } } }
+    @Published var roomLaptopAsked = false
+    @Published var roomCrewAsked = false
+    /// The open room on the web app (CoordinatorController+RoomWeb.swift); made at the first room.
+    var webBeside: RoomWebBeside?
+    /// The open room's Questions switch.
+    @Published var roomQuestionsOn = false
+    /// The audience code has been up in this session.
+    @Published var roomAudienceHadCode = false
+    /// The room's questions, crew and laptop are being saved and closed.
+    @Published var roomServicesClosing = false
+    /// Each room's own meeting (CoordinatorController+RoomLink.swift); set by the live store.
+    var roomLinks: RoomLinkKeeper?
+    /// The open room's link was replaced, to be said once.
+    @Published var roomLinkReplaced = false
+    /// The open room's meeting has no waiting room, not yet said.
+    @Published var roomLinkOpen = false
+    /// Something about a room's link to say, wherever the person is.
+    @Published var roomLinkSay: String?
+
     /// Which start the failure card's Try again repeats.
     private(set) lazy var recordSession = RecordSession(host: self)
     private(set) var lastStartWasRecordFlow = false
@@ -3393,7 +3669,7 @@ final class CoordinatorController: ObservableObject {
     /// The console's Record (and the record shortcut or menu while the session is up): the countdown, then a take. The
     /// session and its picture stay up whatever happens.
     func startStageTake() {
-        guard stageSessionUp else { return }
+        guard stageSessionUp, !roomIsHushed, !roomRefusesTakeForSpace() else { return }
         recordSession.startTake()
     }
 
@@ -3410,17 +3686,24 @@ final class CoordinatorController: ObservableObject {
     /// `EndTrigger` cases marked exempt.
     func requestEnd(_ intent: EndIntent, from trigger: EndTrigger) {
         assert(trigger.asks, "\(trigger) is exempt from the question and must not call requestEnd")
+        if EndAskRules.roomClosesInstead(intent, from: trigger, roomOpen: roomIsOpen) {
+            return askToCloseRoomFromOutside()
+        }
         switch EndAskRules.resolve(intent, endAskFacts) {
         case .ignore:
             return
         case .endNow:
             performEnd(intent: intent, ask: nil)
         case .ask(let ask, let words):
+            let roomAsks = EndAskRules.roomAsks(intent, roomOpen: roomIsOpen)
             if intent == .closeWindow, exitAsker.isArmed(.closeWindow) { closeAnswered = true }
             exitAskAlternative = EndAskRules.alternative(intent, endAskFacts)
-            exitAskFloating = EndAskRules.placement(ask: ask, trigger: trigger, surfaceVisible: endSurfaceVisible) == .floating
-            pendingEnd = (intent, trigger)
-            if exitAsker.press(ask, words: words) { performEnd(intent: intent, ask: ask) }
+            exitAskFloating = !roomAsks
+                && EndAskRules.placement(ask: ask, trigger: trigger, surfaceVisible: endSurfaceVisible) == .floating
+            // The room's own button confirms with what is kept here, so that is never a trigger that is no answer.
+            pendingEnd = (intent, roomAsks ? .stageConsole : trigger)
+            if exitAsker.isNoAnswer(ask, roomAsks: roomAsks, from: trigger) { return bringRoomStopForward() }
+            if exitAsker.press(ask, words: words, roomAsks: roomAsks, from: trigger) { performEnd(intent: intent, ask: ask) }
         }
     }
 
@@ -3443,6 +3726,7 @@ final class CoordinatorController: ObservableObject {
         f.liveSession = hasLiveSession
         f.uploading = isUploadingToYouTube
         f.canShrink = liveExitState.canShrink
+        f.roomOpen = roomIsOpen
         return f
     }
 
@@ -3458,6 +3742,8 @@ final class CoordinatorController: ObservableObject {
             return sessionMode == .stage ? EndAskRules.consoleVisible(onConsolePage: mainPage == .stageConsole, window: mainWindowFacts)
                                          : isRecording
         }
+        // A room that is a call draws its own questions.
+        if roomIsOpen { return EndAskRules.consoleVisible(onConsolePage: mainPage == .home, window: mainWindowFacts) }
         return MeetingControlBarController.currentFrame != nil || meetingWindowOpen
     }
 
@@ -3542,11 +3828,27 @@ final class CoordinatorController: ObservableObject {
     /// Takes the question away: answered, timed out, Esc, or ended some other way.
     func disarmExit() { exitAsker.disarm() }
 
+    /// The take ended or paused by itself: its question goes with it, so no answer can stop a later take.
+    private func dropRoomStopQuestion() {
+        exitAsker.takeChanged(roomOpen: roomIsOpen)
+    }
+
+    /// A room's Stop question waits for its answer.
+    var stopQuestionWaits: Bool { EndAskRules.roomStopWaits(exitAsker.state?.ask, roomOpen: roomIsOpen) }
+
     /// Finishes the tape, adopts the clip marks and closes the take's
     /// session. Returns the saved file's path.
-    func finishTake() async -> String? {
+    func finishTake(endsSession: Bool = true) async -> String? {
         let saved = await sessionRun.stopTake(.recordTake)
+        // A Stage take that ends while the session goes on keeps the session's folder, clock and row.
+        if !endsSession, sessionMode == .stage {
+            if roomIsOpen { closeRoomQuestions() }
+            return saved
+        }
+        if holdRoomFolderUntilClosed() { return saved }
+        if let folder = sessionFolder, FileManager.default.fileExists(atPath: folder.path), !SessionFolderRules.isEffectivelyEmpty(folder) { SessionLibrary.shared.sessionEnded(folder: folder, closesRow: roomIsOpen) }
         discardEmptySessionFolder()
+        announceFinished(sessionFolder)
         sessionFolder = nil
         sessionStartedAt = nil
         return saved
@@ -3739,7 +4041,7 @@ final class CoordinatorController: ObservableObject {
     /// What every meeting needs before the SDK connects, hosted or joined: the SDK ready, the display
     /// quiet, Greenroom's picture installed as the camera, its size and the microphone told to Zoom.
     private func prepareMeetingClient(signer: ZoomMeetingSDKClient.Signer) async throws {
-        try await zoomChatClient.ensureReady(signer: signer)
+        try await ensureZoomSDKReady(signer: signer)
         await settleBeforeJoining()
 
         try await ensurePictureInstalled()
@@ -3766,7 +4068,7 @@ final class CoordinatorController: ObservableObject {
         var zak: String?
         if let access = zoomAccess {
             zak = try? await withStartTimeout(10, step: "Getting your Zoom key",
-                                              advice: "Check your Zoom account in Settings \u{2192} Zoom.") {
+                                              advice: "Check your Zoom account in Settings \u{2192} Connections \u{2192} Zoom.") {
                 try await access.fetchZAK()
             }
             if zak == nil { log("No Zoom key for this account; joining without one.") }
@@ -3833,7 +4135,7 @@ final class CoordinatorController: ObservableObject {
             } else {
                 mark(.creating, .active)
                 zak = try await withStartTimeout(20, step: "Getting your host key from Zoom",
-                                                 advice: "Check your Zoom account in Settings \u{2192} Zoom.") {
+                                                 advice: "Check your Zoom account in Settings \u{2192} Connections \u{2192} Zoom.") {
                     try await access.fetchZAK()
                 }
                 mark(.creating, .done)
@@ -3921,6 +4223,7 @@ final class CoordinatorController: ObservableObject {
     /// whether or not any single event was missed. One second, because the
     /// roster carries live state - who is talking, whose hand is up.
     func startCustomUIGridFollow() {
+        if roomIsOpen { return }
         // The panel's hooks go in every time: closing the meeting window clears
         // them (ParticipantGridWindowController.close), and the follow loop can
         // outlive it while a view window is open. A reopen with the loop still
@@ -4069,7 +4372,8 @@ final class CoordinatorController: ObservableObject {
     /// arrives a moment after the meeting starts, so it waits for it (up to 10s)
     /// rather than copying nothing. Runs once per start, never on a reconnect.
     func copyInviteWhenReady() {
-        guard SavedSettings.copyInviteOnStart.load(from: .standard) else { return }
+        // A room has one lasting link, copied when somebody asks for it: the clipboard is left alone.
+        guard !RoomsSurface.isOn, SavedSettings.copyInviteOnStart.load(from: .standard) else { return }
         Task { @MainActor [weak self] in
             for _ in 0..<20 {
                 guard let self else { return }
@@ -4105,7 +4409,7 @@ final class CoordinatorController: ObservableObject {
     /// without activating the app: the teacher's slides stay in front of
     /// Greenroom's own main window.
     func openMeetingWindow() {
-        guard zoomChatClient.didInit else { return }
+        guard zoomChatClient.didInit, !roomIsOpen else { return }
         ensureMeetingControls()
         // The chat is a panel inside the window now; a loose chat window would
         // be a second copy of it. (An arranged session keeps its column.)
@@ -4271,6 +4575,7 @@ final class CoordinatorController: ObservableObject {
             customUIGridTask = nil
             zoomChatClient.onParticipantCountChanged = nil
         }
+        if byPerson, let window = ParticipantGridWindowController.frameInScreen { MeetingControlBarController.follow(window: window) }
         ParticipantGridWindowController.close()
         MeetingSurfaceOwner.send(MeetingSurface.closePlan(byPerson: byPerson, facts: MeetingSurface.Facts()).event)
     }
@@ -4341,25 +4646,37 @@ final class CoordinatorController: ObservableObject {
     /// should be the recoverable one.
     ///
     /// Returns true when quitting should proceed.
-    func confirmQuitWhileLive(systemEnding: Bool = false) -> Bool {
+    func confirmQuitWhileLive(systemEnding: Bool = false, workSaid: Bool = false) -> Bool {
         // Logout, shutdown and restart finish cleanly and save; nobody is there
         // to answer a question, and a question would block the system.
         if systemEnding { return true }
         // The countdown question was answered: this is the quit it asked for.
         if quitConfirmed { quitConfirmed = false; return true }
-        guard hasLiveSession || isUploadingToYouTube else { return true }
+        let live = RoomSessionRules.quitIsAsked(live: hasLiveSession, roomIsOpen: roomIsOpen, rolling: isRecording,
+                                                remoteHere: roomHasRemotePeople || roomQuestionsWaiting > 0
+                                                    || roomMeetingIsOpen)
+        // Rooms: changes not saved in the layout editor or a room being set up. Said in the same one question.
+        let unsaved = RoomsSurface.isOn && RoomVisit.live?.unsavedWork == true
+        // Rooms: what the editor is still making, unless the jobs question has said it already.
+        let work = RoomsSurface.isOn && !workSaid ? RoomEditModel.quitLoses : nil
+        guard live || isUploadingToYouTube || unsaved || work != nil else { return true }
         // Something live: the same countdown question as every End and Stop (a floating card; nothing is torn down until
         // it is answered). Only an upload in flight is left to the alert below.
-        if hasLiveSession {
+        if live {
+            // A room asks in its own dialog, with no clock that would quietly cancel the quit.
+            if roomIsOpen && RoomsSurface.isOn { return askToQuitRoom(unsaved: unsaved, work: work) }
             requestEnd(.quit, from: .appQuit)
             return false
         }
         // The quit may have been triggered from the menu bar while another app
         // held focus, so the alert has to come forward with the app.
         NSApp.activate(ignoringOtherApps: true)
+        if !isUploadingToYouTube && (unsaved || work != nil) {
+            return RoomAskFirst.quitLosing(work: work, unsaved: unsaved).run() == 0
+        }
 
         let alert = NSAlert()
-        if let prompt = LiveExit.quitPrompt(liveExitState) {
+        if !roomIsOpen, let prompt = LiveExit.quitPrompt(liveExitState) {
             alert.messageText = prompt.title
             alert.informativeText = prompt.message + (isUploadingToYouTube ? " A YouTube upload in progress is cancelled too." : "")
             Self.addButtons(prompt.choices, to: alert)
@@ -4371,8 +4688,10 @@ final class CoordinatorController: ObservableObject {
             alert.informativeText = "The upload is \(percent)% done. Quitting cancels it; the recording stays in Documents/Greenroom and can be uploaded again from Recordings."
             Self.addButtons([.endMeetingAndQuit, .cancel], to: alert, firstTitle: "Quit Greenroom")
         }
+        if let work { alert.informativeText += " " + work }
+        if unsaved { alert.informativeText += " " + RoomAskFirst.unsavedLost }
         alert.alertStyle = .warning
-        let response = alert.runModal()
+        let response = alert.runRoomsModal()
         return response == .alertFirstButtonReturn
     }
 
@@ -4399,6 +4718,7 @@ final class CoordinatorController: ObservableObject {
             let button = alert.addButton(withTitle: index == 0 ? (firstTitle ?? choice.title) : choice.title)
             button.hasDestructiveAction = choice.isDestructive
             button.keyEquivalent = choice == .cancel ? "\r" : ""
+            button.roomsKind = choice == .cancel ? .wayOut : .destructive
         }
         // Escape reaches Cancel, the last button, as the sheet's cancel button.
         alert.buttons.last?.keyEquivalent = "\r"
@@ -4440,6 +4760,7 @@ final class CoordinatorController: ObservableObject {
     /// live state. A deliberate click, so the app activates.
     @discardableResult
     func bringLiveSessionForward() -> Bool {
+        if roomIsOpen { return false }   // the rooms window is the room's surface
         let state = reopenState
         guard LiveExit.reopenHandledByMeeting(state) else {
             // Record-only, window hidden for it: the recording bar is the way back,
@@ -4528,12 +4849,10 @@ final class CoordinatorController: ObservableObject {
         speakerTileQuickHidden = DisplayChange.hiddenAfterRetile(
             userInitiated: userInitiated, layoutStartsHidden: layoutEngine.startsHidden(template),
             hasPlacedSurface: layoutEngine.hasPlacedSurface(template), wasHidden: speakerTileQuickHidden)
-        if userInitiated {
-            // R5.1: Snap Back drops every for-this-meeting change; the layout's own values return.
-            applySetupEvent(.snapBack)
-        }
+        // meeting-setup R5.1: windows only. What is shared and the camera stay as they are now.
         Task {
             await layoutEngine.apply(template, open: openApps)
+            if trigger == .snapBack, workspaceInUse?.id == template.id { await layoutEngine.raiseWorkspace(template) }
         }
         // Snap Back is also the manual "fix the composite" action: hand the
         // picture its settings again alongside the window re-tiling.
@@ -4545,6 +4864,13 @@ final class CoordinatorController: ObservableObject {
         }
         // The meeting's own windows exist only while a class does.
         guard phase.isInMeeting else { return }
+        // The workspace has a Meeting window and it was folded to the Bar (or closed): a pass the owner asked for
+        // brings it back, by the one model that says which is up (R45.9).
+        if layoutEngine.placesMeeting(template), !speakerTileQuickHidden, MeetingSurfaceOwner.personChoseTheBar || !meetingWindowOpen {
+            meetingWindowWanted = true
+            MeetingSurfaceOwner.send(.expand)
+            if MeetingControlBarController.morphRunning { MeetingControlBarController.morph(toward: 1) }
+        }
         // Our own windows: re-place them.
         presentMeetingSurfaces(trigger: trigger)
     }
@@ -4583,6 +4909,7 @@ final class CoordinatorController: ObservableObject {
             return
         }
         dismissStartFailure()
+        if sendStartToRooms() { return }
         Task {
             for _ in 0..<50 where phase.isStartOrStopInFlight {
                 try? await Task.sleep(nanoseconds: 200_000_000)
@@ -4660,6 +4987,15 @@ final class CoordinatorController: ObservableObject {
     /// The create-mode meeting, made WHILE the picture comes up (see the async
     /// lets in start()). nil in join mode - the guard at the use site is
     /// unreachable by construction.
+    /// The meeting to host for the open room (`meetingForRoom`), as the meeting this session made. Starts nothing.
+    func prepareRoomMeeting() async throws -> ZoomServerToServerClient.CreatedMeeting {
+        let meeting = try await meetingForRoom()
+        meetingNumber = meeting.number
+        meetingPassword = meeting.password
+        meetingCreatedHere = meeting.number
+        return meeting
+    }
+
     func prepareMeetingIfNeeded() async throws -> ZoomServerToServerClient.CreatedMeeting? {
         guard startMeetingMode == .create else { return nil }
         // Both are network calls to Zoom. The clean-up is a courtesy and is
@@ -4671,7 +5007,7 @@ final class CoordinatorController: ObservableObject {
         let created: ZoomServerToServerClient.CreatedMeeting
         do {
             created = try await withStartTimeout(30, step: "Creating the meeting",
-                advice: "Check your internet connection and the Server-to-Server credentials in Settings (\u{2318},) \u{2192} Zoom, then press Try again.") {
+                advice: "Check your internet connection and the Server-to-Server credentials in Settings (\u{2318},) \u{2192} Connections \u{2192} Zoom, then press Try again.") {
                 try await self.createMeetingViaAPI()
             }
         } catch {
@@ -4771,7 +5107,7 @@ final class CoordinatorController: ObservableObject {
     /// path carries the real error to the log.
     func prefetchSDKAuth() async {
         guard let signer = try? zoomSDKSigner() else { return }
-        try? await zoomChatClient.ensureReady(signer: signer)
+        try? await ensureZoomSDKReady(signer: signer)
     }
 
     /// Quietly gets the two slow, silent parts of Start done while idle: the
@@ -4788,7 +5124,7 @@ final class CoordinatorController: ObservableObject {
             await access?.warm()
             guard let self, let signer = try? self.zoomSDKSigner() else { return }
             guard !self.phase.isStartOrStopInFlight, !self.isConnectingChat else { return }
-            try? await self.zoomChatClient.ensureReady(signer: signer)
+            try? await self.ensureZoomSDKReady(signer: signer)
         }
     }
 
@@ -5021,7 +5357,7 @@ final class CoordinatorController: ObservableObject {
             if probe.hasFrame,
                !screenExpected || stage.status.screenLive,
                !wantsCamera || stage.status.camerasLive.first == true { break }
-            try? await Task.sleep(nanoseconds: 100_000_000)
+            try? await Task.sleep(nanoseconds: StartChoreography.pictureLook(rooms: RoomsSurface.isOn))
         }
         // Done only with a picture: no frame at all is a meeting with no video.
         if let reason = StartChoreography.pictureFailure(gotFrame: probe.hasFrame, waitedSeconds: 8) {
@@ -5077,7 +5413,11 @@ final class CoordinatorController: ObservableObject {
     /// The recorder stopped on its own (disk nearly full, the writer failed).
     /// What was written is kept; this tidies up the same way a normal stop
     /// would, and says so.
-    func recorderStoppedItself(_ message: String) { sessionRun.recorderEndedItself(message) }
+    func recorderStoppedItself(_ message: String) {
+        noteRoomStoppedItself()
+        sessionRun.recorderEndedItself(message)
+        if roomIsOpen { closeRoomQuestions() }   // as at Stop
+    }
 
     /// Names shortcuts another app has already claimed, so a dead key is
     /// explained rather than just dead.
@@ -5135,20 +5475,9 @@ final class CoordinatorController: ObservableObject {
     /// the centred readiness card covers - so when a start stalled, the one
     /// stream of text that says WHY was both invisible to the teacher and gone
     /// the moment the app quit. Every diagnosis of a stalled start starts here.
-    static func sessionLog(_ message: String) {
+    nonisolated static func sessionLog(_ message: String) {
         AppLog.mirror(message, to: .session)
-        let stamp = ISO8601DateFormatter()
-        stamp.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        let line = "\(stamp.string(from: Date())) \(message)\n"
-        let url = FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent("Library/Logs/Greenroom-session.log")
-        if let handle = try? FileHandle(forWritingTo: url) {
-            handle.seekToEndOfFile()
-            handle.write(Data(line.utf8))
-            try? handle.close()
-        } else {
-            try? Data(line.utf8).write(to: url)
-        }
+        SessionLogFile.shared.write(message)
     }
 }
 

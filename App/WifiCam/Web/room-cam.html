@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0E2416">
+<!-- The Mac may fill this with its name; left empty, the page uses the name it was told the last time it connected. -->
+<meta name="greenroom-mac" content="">
+<title>Greenroom camera</title>
+<link rel="stylesheet" href="/room-cam.css">
+</head>
+<body data-view="boot">
+
+<!-- The camera: the picture, what is said on top of it, and the controls. -->
+<div id="cam">
+  <video id="preview" playsinline muted autoplay></video>
+  <div class="scrim" aria-hidden="true"></div>
+  <div id="ring" aria-hidden="true"></div>
+
+  <header class="top">
+    <div class="capsule" id="capsule" role="status">
+      <span class="mark" id="capMark" aria-hidden="true"></span>
+      <span class="words"><strong id="capTitle">Ready</strong><span id="capSub"></span></span>
+    </div>
+    <div id="keepsLine" class="keeps" role="status" hidden>This room keeps the last 5 minutes, so what you say or show may be saved.</div>
+    <div id="notice" class="notice" role="status" hidden>
+      <span id="noticeText"></span>
+      <button id="noticeBtn" type="button" hidden></button>
+    </div>
+  </header>
+
+  <div class="controls" id="controls">
+    <div class="seg" role="group" aria-label="Picture quality">
+      <button id="q720" type="button" aria-pressed="true">Standard</button>
+      <button id="q1080" type="button" aria-pressed="false">Sharp</button>
+    </div>
+    <div class="row">
+      <button id="flipBtn" class="round flip" type="button">Back</button>
+      <div class="centre">
+        <button id="startBtn" class="shutter start" type="button" aria-label="Start camera"></button>
+        <button id="askBtn" class="shutter stop" type="button" aria-label="Stop camera"></button>
+        <span class="caption" id="shutterWord" aria-hidden="true">Start</span>
+      </div>
+      <button id="micBtn" class="round mic" type="button" aria-pressed="true">Mic on</button>
+    </div>
+  </div>
+
+  <div class="peekbar" id="peekbar" aria-hidden="true">Tap for controls</div>
+</div>
+
+<!-- Every other screen: one picture, one line or two, and at most one next step. -->
+<main id="page" hidden>
+  <div class="card">
+    <div class="art" id="art" aria-hidden="true"></div>
+    <div class="say">
+      <h1 id="pageTitle" tabindex="-1"></h1>
+      <p id="pageLine"></p>
+      <ol id="pageSteps" hidden></ol>
+      <div class="acts">
+        <button id="pageGo" class="main" type="button" hidden></button>
+        <button id="pageQuiet" class="quietbtn" type="button" hidden></button>
+      </div>
+      <p class="small" id="pageSmall" hidden></p>
+    </div>
+  </div>
+</main>
+
+<!-- Stop asks first. -->
+<div id="sheet" hidden>
+  <div class="ask" role="alertdialog" aria-modal="true" aria-labelledby="askTitle" aria-describedby="askLine">
+    <h2 id="askTitle">Stop this camera?</h2>
+    <p id="askLine">Greenroom stops showing it. To use this phone again, you scan the code.</p>
+    <div class="acts">
+      <button id="stopBtn" class="danger" type="button">Stop</button>
+      <button id="keepBtn" class="quietbtn" type="button">Keep going</button>
+    </div>
+  </div>
+</div>
+
+<!-- What the engine (cam.js) writes into and this page draws its own way. -->
+<div hidden>
+  <section id="start"></section><section id="live"></section><p id="error"></p>
+  <div id="pill"><span id="pillText"></span></div>
+</div>
+
+<script src="/rules.js"></script>
+<script src="/room-cam.js"></script>
+<script src="/cam.js"></script>
+</body>
+</html>

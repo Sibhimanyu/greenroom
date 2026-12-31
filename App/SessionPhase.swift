@@ -71,6 +71,11 @@ struct SessionPhase: Equatable {
         case recordPictureDown
         /// The Record start task ended (finished, failed, cancelled).
         case recordStartTaskFinished(startID: Int)
+        // A room of Greenroom Rooms: the same session gains or loses a call. The take is not touched.
+        /// A settled Record session is now a meeting (guests were added to the open room).
+        case recordBecameMeeting
+        /// A settled meeting is now a Record session (the call ended and the room stays).
+        case meetingBecameRecord
         // Stopping (either kind)
         /// stop() / stopRecordingSession() began.
         case stopRequested
@@ -172,6 +177,10 @@ struct SessionPhase: Equatable {
             if kind == nil || kind == .record { kind = .record; up = true }
         case .recordPictureDown:
             if kind == .record { up = false }
+        case .recordBecameMeeting:
+            if kind == .record, up, !running, !stopping { kind = .meeting }
+        case .meetingBecameRecord:
+            if kind == .meeting, up, !running, !stopping { kind = .record }
         case let .recordStartTaskFinished(id):
             if id == startID, kind == .record { running = false }
         case .stopRequested:

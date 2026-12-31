@@ -105,7 +105,7 @@ enum ScreenroomAnalyst {
     }
 
     static let writtenEngine = "Apple Intelligence (on-device)"
-    static let countedEngine = "Counted from the notes"
+    static let countedEngine = "Counted from the feedback"
 
     // MARK: The pass
 
@@ -123,7 +123,7 @@ enum ScreenroomAnalyst {
         guard !notes.isEmpty else {
             return ScreenroomAnalysis(
                 engine: countedEngine,
-                summary: "No notes were taken during this presentation, so there is nothing to report back.",
+                summary: "No feedback was given during this presentation, so there is nothing to report back.",
                 consistency: consistency)
         }
 
@@ -254,7 +254,7 @@ enum ScreenroomAnalyst {
         let span = notes.map(\.atMs).max() ?? 0
         var patterns: [String] = []
 
-        patterns.append("\(notes.count) \(notes.count == 1 ? "note was" : "notes were") taken, across \(minutesLabel(span)) of the presentation.")
+        patterns.append("\(notes.count) \(notes.count == 1 ? "piece of feedback was" : "pieces of feedback were") given, across \(minutesLabel(span)) of the presentation.")
 
         if let gap = longestGap(in: notes), gap.lengthMs >= 120_000 {
             patterns.append("The longest stretch with nothing written was \(minutesLabel(gap.lengthMs)), from \(offsetLabel(gap.startMs)) to \(offsetLabel(gap.endMs)).")
@@ -264,14 +264,14 @@ enum ScreenroomAnalyst {
             let early = notes.filter { $0.atMs <= half }.count
             let late = notes.count - early
             if early >= 2 * max(late, 1) {
-                patterns.append("Most of the notes land in the first half, which usually means the opening drew more attention than the close.")
+                patterns.append("Most of the feedback lands in the first half, which usually means the opening drew more attention than the close.")
             } else if late >= 2 * max(early, 1) {
-                patterns.append("Most of the notes land in the second half.")
+                patterns.append("Most of the feedback lands in the second half.")
             }
         }
 
-        var summary = "This report lists the notes taken during the presentation. "
-        summary += "It was counted from the notes rather than written, so it describes what was recorded and does not interpret it"
+        var summary = "This report lists the feedback given during the presentation. "
+        summary += "It was counted from the feedback rather than written, so it describes what was recorded and does not interpret it"
         summary += scoring == nil ? "." : ", and the rubric is not marked: counting cannot judge."
 
         var workOn: [String] = []

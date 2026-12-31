@@ -3,56 +3,71 @@
 <div id="chrome">
 <header class="bar">
   <a class="brand" href="/" aria-label="Greenroom home">
-    <picture><source media="(prefers-color-scheme: dark)" srcset="/logo-dark.svg"><img class="logo" src="/logo.svg" alt="Greenroom" width="120" height="29"></picture>
+    <picture><img class="logo" src="/logo.svg" alt="Greenroom" width="120" height="29"></picture>
   </a>
-  <span id="sessionName" class="sname"></span>
-  <span id="hdrPres" class="hpres" hidden></span>
   <span class="grow"></span>
-  <span id="who" class="who" hidden></span>
-  <span id="hdrUp" class="hrec" hidden></span>
-  <span id="hdrRec" class="hrec" hidden></span>
   <p id="chip" class="chip" data-state="connecting" role="status" hidden><span class="dot"></span><span id="chipText" class="chiptext">Connecting</span></p>
 </header>
 
 <main id="main">
-  <section id="joinScreen" class="screen" aria-labelledby="joinTitle" hidden>
-    <picture><source media="(prefers-color-scheme: dark)" srcset="/mark-dark.svg"><img class="mark" src="/mark.svg" alt="" width="56" height="58"></picture>
-    <h1 id="joinTitle" tabindex="-1">Co-host this session</h1>
-    <p id="joinLede" class="lede">Enter the session code and your name. The host lets you in, then you can run the recording from this <span id="deviceWord">device</span>.</p>
-    <form id="joinForm" class="form" autocomplete="off" novalidate>
-      <label id="ccodeField" class="namefield" for="ccode"><span>Code from Greenroom</span>
-        <input id="ccode" class="codein" type="text" inputmode="numeric" pattern="[0-9 ]*" autocomplete="one-time-code" maxlength="7" autocorrect="off" spellcheck="false" placeholder="483 920" aria-describedby="joinMsg"></label>
-      <label class="namefield" for="cname"><span>Your name</span>
-        <input id="cname" type="text" autocomplete="name" maxlength="40" placeholder="So the host knows it is you" enterkeyhint="go"></label>
-      <button id="joinBtn" class="btn primary wide" type="submit"><span class="spin" aria-hidden="true"></span><span class="t">Ask to join</span></button>
-    </form>
-    <p id="joinMsg" class="msg" role="status"></p>
-    <p id="otherCode" class="row" hidden><a class="textbtn" href="/">Use a different code</a></p>
+  <section id="crewScreen" class="screen" hidden aria-labelledby="crewHead">
+    <picture><img class="mark" src="/mark.svg" alt="" width="56" height="58"></picture>
+    <h1 id="crewHead" tabindex="-1">Join the crew</h1>
+    <p id="crewLede" class="lede"></p>
+    <div id="crewSignin" class="signinbox" aria-live="polite" hidden></div>
+    <ul id="crewList" class="crewlist" hidden></ul>
+    <div id="crewAsk" class="crewask" hidden>
+      <p class="crewask-email"><b id="crewEmail"></b></p>
+      <button id="crewCopy" class="btn" type="button">Copy email</button>
+    </div>
+    <p id="crewMsg" class="msg" role="status"></p>
+    <p id="crewPresent" class="lede small" hidden>Presenting instead? <a class="textbtn" href="/present/">Open the presenter page</a></p>
+    <p id="crewOther" class="lede" hidden>Sign-in works on Greenroom&rsquo;s own address. <a id="crewOtherLink" class="textbtn" href="/">Continue there</a></p>
   </section>
 
   <section id="knockScreen" class="screen" hidden aria-labelledby="knockHead">
-    <picture><source media="(prefers-color-scheme: dark)" srcset="/mark-dark.svg"><img id="knockMark" class="mark pulse" src="/mark.svg" alt="" width="56" height="58"></picture>
+    <picture><img id="knockMark" class="mark pulse" src="/mark.svg" alt="" width="56" height="58"></picture>
     <h1 id="knockHead" tabindex="-1">Waiting for the host to let you in&hellip;</h1>
     <p class="quiet"><span id="knockName"></span></p>
     <div class="row"><button id="knockCancel" class="textbtn" type="button">Cancel</button></div>
   </section>
 
   <section id="endScreen" class="screen" hidden aria-labelledby="endHead">
-    <picture><source media="(prefers-color-scheme: dark)" srcset="/mark-dark.svg"><img class="mark still" src="/mark.svg" alt="" width="56" height="58"></picture>
+    <picture><img class="mark still" src="/mark.svg" alt="" width="56" height="58"></picture>
     <h1 id="endHead" tabindex="-1"></h1>
     <p id="endText" class="lede"></p>
-    <div class="row"><button id="endAgain" class="btn primary wide" type="button" hidden>Try again</button></div>
+    <div class="row"><a id="endLink" class="btn primary wide" href="/app/sessions/" hidden>Open in Sessions</a>
+    <button id="endAgain" class="btn primary wide" type="button" hidden>Try again</button></div>
+  </section>
+
+  <section id="signinScreen" class="screen" hidden aria-labelledby="signinHead">
+    <picture><img class="mark still" src="/mark.svg" alt="" width="56" height="58"></picture>
+    <h1 id="signinHead" tabindex="-1">Sign in to run the show</h1>
+    <p id="signinLede" class="lede">Operators sign in with a Zoho account, so the host knows who is running the show.</p>
+    <div id="signinBox" class="signinbox" aria-live="polite"></div>
+    <p id="signinMsg" class="msg" role="status"></p>
+    <p id="signinOther" class="lede" hidden>Sign-in works on Greenroom&rsquo;s own address. <a id="signinOtherLink" class="textbtn" href="/">Continue there</a></p>
+    <div class="row"><button id="signinSkip" class="textbtn" type="button" hidden>Not now</button></div>
   </section>
 
   <section id="connectScreen" class="screen" hidden aria-label="Connecting">
-    <div class="orb" data-s="spin"><picture><source media="(prefers-color-scheme: dark)" srcset="/mark-dark.svg"><img class="mark" src="/mark.svg" alt="" width="40" height="42"></picture></div>
+    <div class="orb" data-s="spin"><picture><img class="mark" src="/mark.svg" alt="" width="40" height="42"></picture></div>
     <h1>Connecting&hellip;</h1>
   </section>
 
   <div id="console" hidden>
-    <div id="desk" class="desk" hidden></div>
-    <div id="tablet" class="tablet" hidden></div>
-    <div id="phone" class="phone" hidden></div>
+    <div class="app" id="xapp">
+      <aside class="side" data-sec="side" aria-label="Crew"></aside>
+      <div class="mainwrap">
+        <header class="topbar" data-sec="top"></header>
+        <p id="hostBanner" class="macb hostb" role="alert" hidden></p>
+        <p id="macBanner" class="macb" role="status" hidden></p>
+        <div class="askw" data-sec="askb"></div>
+        <div id="xmain"></div>
+        <nav class="tabbar" data-sec="tabbar" aria-label="Sections"></nav>
+      </div>
+    </div>
+    <div data-sec="pip"></div>
   </div>
 </main>
 <div id="sheet" class="sheetw" hidden>
@@ -70,7 +85,7 @@
     <svg id="apQr" class="apqr" role="img" aria-label="QR code that lets a presenter join" shape-rendering="crispEdges"><path fill="#101828"/></svg>
     <p id="apCode" class="apcode"></p>
     <div class="aplink"><span class="aplt">Or send the presenter the link</span><span class="aplrow"><span id="apLink" class="mono aplu"></span><button id="apCopy" class="b" type="button" data-local="copy">Copy link</button></span></div>
-    <p class="aphint">Hold this up to the presenter&rsquo;s laptop camera. On their laptop: <span data-site-host>greenroom.onslate.in</span> &rarr; Scan QR code.</p>
+    <p class="aphint">Hold this up to the presenter&rsquo;s laptop camera. On their laptop: <span data-site-host>greenroom.catalystappsail.in</span> &rarr; Scan QR code.</p>
     <p class="aptip">Turn your screen brightness up.</p>
     <div id="apStatus" class="apstatus" role="status" aria-live="polite"></div>
   </div>
@@ -95,6 +110,7 @@
 </div>
 <div id="dropOv" class="dropov" hidden aria-hidden="true"><div class="dropbox"><p id="dropT" class="dropt">Drop to add to Screen</p><p id="dropS" class="drops"></p></div></div>
 <span id="holdSay" class="sr" role="status" aria-live="polite"></span>
+<div id="sentNote" class="toast quiet" role="status" aria-live="polite" hidden>Sent to the Mac</div>
 <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 <input id="photoIn" type="file" multiple accept="image/*" hidden>
 <input id="fileIn" type="file" multiple accept="image/*,application/pdf,.pdf,.heic,.heif" hidden>

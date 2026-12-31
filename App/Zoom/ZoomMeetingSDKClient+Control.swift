@@ -46,6 +46,8 @@ extension ZoomMeetingSDKClient {
         var isPinned: Bool
         /// Zoom says they are recording the meeting on their own computer (participant-recording R5).
         var isRecordingLocally = false
+        /// Lasts the whole meeting, across a rejoin; nil when Zoom gives none.
+        var persistentID: String? = nil
     }
 
     private var actionController: ZoomSDKMeetingActionController? {
@@ -57,8 +59,11 @@ extension ZoomMeetingSDKClient {
     func meetingRoster() -> [RosterEntry] {
         guard let action = actionController else { return [] }
         let ids = (action.getParticipantsList() as? [NSNumber])?.map { $0.uint32Value } ?? []
-        let spotlighted = Set((action.getSpotlightedUserList() as? [NSNumber])?.map { $0.uint32Value } ?? [])
-        let pinned = Set((action.getPinnedUserListFromFirstView() as? [NSNumber])?.map { $0.uint32Value } ?? [])
+        let spotlighted = spotlights.current(list: Self.userIDs(action.getSpotlightedUserList())) { id in
+            var answer = ZoomSDKSpotlightResult_Unknown
+            return action.canUnSpotlight(id, result: &answer) == ZoomSDKError_Success && answer == ZoomSDKSpotlightResult_Success
+        }
+        let pinned = pins.current(list: Self.userIDs(action.getPinnedUserListFromFirstView())) { _ in true }
         return ids.compactMap { id in
             guard let info = action.getUserByUserID(id) else { return nil }
             // Someone held at the door has no video to render and no state
@@ -81,7 +86,8 @@ extension ZoomMeetingSDKClient {
                 isRaisingHand: info.isRaisingHand(),
                 isSpotlighted: spotlighted.contains(id),
                 isPinned: pinned.contains(id),
-                isRecordingLocally: recordingEvents.recorders.isRecording(id)
+                isRecordingLocally: recordingEvents.recorders.isRecording(id),
+                persistentID: info.getPersistentId()
             )
         }
     }
@@ -105,13 +111,36 @@ extension ZoomMeetingSDKClient {
     }
 
     func spotlight(_ on: Bool, userID: UInt32) -> Bool {
-        run { on ? $0.spotlightVideo(userID) : $0.unSpotlightVideo(userID) }
+        let ok = run { on ? $0.spotlightVideo(userID) : $0.unSpotlightVideo(userID) }
+        if ok { spotlights.accepted(on, userID); roomEvents.changed() }
+        return ok
     }
 
-    func clearAllSpotlights() -> Bool { run { $0.unSpotlightAllVideos() } }
+    func clearAllSpotlights() -> Bool {
+        let ok = run { $0.unSpotlightAllVideos() }
+        if ok { spotlights.reset(); roomEvents.changed() }
+        return ok
+    }
 
     func pin(_ on: Bool, userID: UInt32) -> Bool {
-        run { on ? $0.pinVideo(toFirstView: userID) : $0.unPinVideo(fromFirstView: userID) }
+        let ok = run { on ? $0.pinVideo(toFirstView: userID) : $0.unPinVideo(fromFirstView: userID) }
+        if ok {
+            // One pin at a time on this view: a new one takes the last one's place.
+            if on { pins.reset() }
+            pins.accepted(on, userID); roomEvents.changed()
+        }
+        return ok
+    }
+
+    private static func userIDs(_ list: [Any]?) -> Set<UInt32> {
+        PickedPeople.ids(list) { ($0 as? ZoomSDKUserInfo)?.getUserID() }
+    }
+
+    /// Zoom says who is spotlighted changed. The kinds of thing in its list are logged, never who.
+    func noteSpotlightList(_ list: [Any]?) {
+        let kinds = Set((list ?? []).map { String(describing: type(of: $0)) }).sorted().joined(separator: ", ")
+        Self.videoLog("spotlight list changed: \(list?.count ?? 0) [\(kinds)], read as \(Self.userIDs(list).count)")
+        roomEvents.changed()
     }
 
     func makeHost(userID: UInt32) -> Bool { run { $0.makeHost(userID) } }
@@ -138,6 +167,18 @@ extension ZoomMeetingSDKClient {
     /// The panel used to hide every per-person control for `isMyself`, which is
     /// right for "make host" and wrong for the two buttons Zoom puts first.
     var myUserID: UInt32? { actionController?.getMyself()?.getUserID() }
+
+    var iAmMutedByHost: Bool {
+        guard let me = actionController?.getMyself() else { return false }
+        let status = me.getAudioStatus()
+        return status == ZoomSDKAudioStatus_MutedByHost || status == ZoomSDKAudioStatus_MutedAllByHost
+    }
+
+    /// In the meeting with its audio joined, muted or not.
+    var iAmInAudio: Bool {
+        guard isJoined, let me = actionController?.getMyself() else { return false }
+        return me.getAudioStatus() != ZoomSDKAudioStatus_None
+    }
 
     var iAmMuted: Bool {
         guard let me = actionController?.getMyself() else { return false }

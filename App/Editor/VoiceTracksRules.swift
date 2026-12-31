@@ -27,6 +27,9 @@ struct VoiceLaneSetting: Codable, Equatable {
 struct VoiceMixSettings: Codable, Equatable {
     var useSeparate = true
     var lanes: [String: VoiceLaneSetting] = [:]
+    /// Several microphones (docs/specs/multiple-mics.md E3): the track made Main for the whole take, by file name. Nil: the
+    /// take's own Main (the recording's sound, or the owner's voice).
+    var mainFile: String?
 
     func lane(_ file: String) -> VoiceLaneSetting { lanes[file] ?? VoiceLaneSetting() }
 
@@ -54,6 +57,7 @@ struct VoiceMixSettings: Codable, Equatable {
     mutating func prune(to files: [String]) {
         let keep = Set(files)
         lanes = lanes.filter { keep.contains($0.key) }
+        if let main = mainFile, !keep.contains(main) { mainFile = nil }
     }
 
     /// One volume per file, in the order given. R2.2 mute is silent; R2.3 with
@@ -118,7 +122,17 @@ extension VoiceLaneOrder {
     }
 
     /// R122: a beside voice with no saved setting starts muted (it hears the room the main microphone already hears).
-    static func startsMuted(_ entry: VoiceEntry) -> Bool { entry.beside == true }
+    static func startsMuted(_ entry: VoiceEntry) -> Bool { entry.beside == true && entry.inMix != true }
+
+    /// Already heard: the recording's own sound plays, and this microphone is in it.
+    static func isDoubled(_ entry: VoiceEntry, among entries: [VoiceEntry]) -> Bool {
+        entry.inMix == true && besideRecordingSound(entries)
+    }
+
+    /// The volumes a render plays, one for each entry: silent for a file whose sound is already there.
+    static func playing(_ volumes: [Float], of entries: [VoiceEntry]) -> [Float] {
+        zip(entries, volumes).map { isDoubled($0, among: entries) ? 0 : $1 }
+    }
 }
 
 // MARK: - Alignment (R4)

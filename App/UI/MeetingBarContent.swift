@@ -501,12 +501,14 @@ struct MeetingBarContent: View {
             }
             .foregroundStyle(Color.primary)
             .frame(width: L.people, height: 32)
+            .overlay(alignment: .topTrailing) { HandCountBadge(count: s.hands).offset(x: 4, y: -3) }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help("Participants in the meeting: \(s.participants). Click to see who is here.")
+        .help("Participants in the meeting: \(s.participants).\(HandNoticeWords.spoken(s.hands).map { " \($0)." } ?? "") Click to see who is here.")
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(s.participants) \(s.participants == 1 ? "participant" : "participants") in the meeting")
+        .accessibilityValue(HandNoticeWords.spoken(s.hands) ?? "")
         .accessibilityHint("Opens the Participants list in a small window beside the bar, or takes you to the meeting window if it is open on another desktop")
         .accessibilityAddTraits(.isButton)
     }

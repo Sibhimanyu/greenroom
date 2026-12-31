@@ -1,0 +1,12 @@
+/* shared/composer.js: the writing box and its round Send button, the same wherever people write to each other. 16px words,
+   so a phone never zooms into the box; one line to five. */
+textarea.grc-field { display: block; flex: 1 1 0; box-sizing: border-box; width: 100%; min-width: 0; min-height: 48px; max-height: 144px; margin: 0; padding: 12px 18px; resize: none; overflow-y: auto; border: 1.5px solid transparent; border-radius: 24px; font: inherit; font-size: 16px; line-height: 22px; color: inherit; }
+textarea.grc-field:placeholder-shown { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+html.tight textarea.grc-field { max-height: 72px; }
+textarea.grc-field:focus { outline: none; border-color: #2F6118; }
+button.grc-send { display: grid; place-items: center; flex: none; align-self: flex-end; width: 48px; height: 48px; min-width: 48px; min-height: 48px; margin: 0; padding: 0; border: 0; border-radius: 50%; background: #00401C; color: #fff; cursor: pointer; touch-action: manipulation; }
+button.grc-send svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+button.grc-send.empty { background: #DCDFD8; color: #6B756D; cursor: default; }
+/* "New messages": there while older lines are read and newer ones wait below. It moves nothing. */
+button.grc-new { align-self: center; flex: none; min-height: 44px; margin: -52px 0 8px; padding: 0 18px; border: 0; border-radius: 99px; background: #00401C; color: #fff; font: inherit; font-size: 14px; font-weight: 600; box-shadow: 0 8px 20px -8px rgba(14, 36, 23, .55); cursor: pointer; z-index: 2; position: relative; }
+button.grc-new[hidden] { display: none; }

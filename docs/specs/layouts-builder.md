@@ -186,6 +186,14 @@ different order; this table is the authority.
   remembered is put back without activating or taking key, unless the owner clicked or typed first. A window we
   hid that must come back (the meeting window's safety check) goes back above the window that was under it, not
   to the front (`WindowStackRules`, `WindowStackKeeper`; owner, 2026-11-26: Self view went behind the browser).
+- R45.9 **Nothing is held on top** (owner, 2026-12-23: "Once the workspace is open, we should not be holding any window on
+  top ... only bring them back to the top in that same layout if the snap shortcut is pressed"). The Recording panel is an
+  ordinary-level window. Covering the Meeting window moves no other window: the Recording panel changes host only when the
+  person moves between the window and the Bar (`MeetingSurface.windowInUse`). The Meeting coming back raises no view, and a
+  quiet pass neither hides nor shows them. Command-H is not undone by the one-second loop. Snap Back is the one thing that
+  raises: frames first, then the apps, then Greenroom's windows, once (`LayoutEngine.raiseWorkspace`); it also brings back a
+  Meeting window folded to the Bar. Still floating, by design: the Bar, the notes bar, the self-view bubble, the recording
+  outline, drawing tools, menus and the island.
 - R45.7 The stranded-window rescue moves only a window whose frame touches no listed screen, checked once the
   displays have been quiet for 1.5 s (a newer change restarts the wait); a window on a screen still listed never
   moves. Each rescue logs the window, its frame and every listed screen (`StrandedWindowRule`; owner's log,
@@ -735,8 +743,9 @@ with what the meeting sees or what is recorded.
   Projector (never in it). Defaults: Meeting window, Chat and views open shown; the Recording panel opens hidden, and is shown
   if the owner says so. A click on a window's live eye changes only that window, never the workspace, and survives the Meeting
   hiding and showing, a display change and Snap Back. The saved value is pushed to windows that are already open only at Start
-  and when the owner chooses a workspace (`ShareOpening.pushesToOpenWindows`); a window that opens later, a Chat or Recording
-  panel closed and opened again included, takes the workspace's value. Greenroom's own windows start shown in a whole-screen
+  and when the owner chooses a workspace (`ShareOpening.pushesToOpenWindows`); a window that opens later takes the workspace's value.
+  **Changed 2026-12-22 (owner):** closed and opened again in the same session (a shortcut pressed twice), a window keeps the eye
+  the owner clicked (`ShareOpening.EyeMemory`); ending the session, Start and choosing a workspace forget it. Greenroom's own windows start shown in a whole-screen
   share when the workspace says so (`LayoutShareRule.startsShown`). The eye (starts hidden on my screen / opens minimised)
   stays: `Visibility.flippedEye`. A piece is spoken as "Chat, 3 of 12 columns" (+ "Starts hidden on your screen").
 - R50.4 **Deep links.** Home's Look More and the Share pop-out's More link (`SettingsTabs.cameraLookID`, `shareID`) and the old
@@ -752,7 +761,7 @@ with what the meeting sees or what is recorded.
   same on both. Help: "Add an app or the meeting window to this display"; VoiceOver: "Add a window to the main display" / "...second
   display". The Add panel and its behaviour (and forking Leave my windows alone into "My workspace") are unchanged. An empty canvas
   says "Drag a window here, or use Add a window below" (Leave my windows alone: "Your windows stay where they are"). The dashed
-  strip that adds a second display keeps its own words ("Second display", "For a room screen or another monitor") and now uses a
+  strip that adds a second display keeps its own words ("Second display", "For an audience screen or another monitor") and now uses a
   display glyph, not a plus, so the plus belongs to Add a window alone. Words: `LayoutEditorRules.addWindow*`, `emptyCanvasText`.
 - R50.7 **Trivial states, walked.** One display: the main canvas, its Add a window, the Second display strip. Two displays: two canvases
   at one height, each with its own Add a window, the Second menu above the second. A workspace with no pieces: the empty hint, the
@@ -782,7 +791,8 @@ recording control panel is missing, participants is missing, but instead we have
   same passes as the chat: switch, Snap Back, display change) the panel opens as its own window at the rectangle's top left and takes the rectangle's full size
   (2026-12-13: width and height, clamped to the screen's visible area and to the panel's minimum 360 x 400; `RecordingPanelRules.placedSize`). Its
   list layout adapts to the width it gets (R53 of studio-recording: 640 pt and wider is the two-column window; the floating panel is 440 until placed). One the owner moved stays. If the panel is already in the Meeting window's
-  side column or popped out, nothing opens (no second copy), and Greenroom never closes it. Default size 3 x 8 cells, minimum 360 x 400 pt.
+  side column or popped out, nothing opens (no second copy), and Greenroom never closes it (amended by studio-recording R135: a placed panel
+  never moves into the side column, and Start, a workspace choice or Snap Back takes it out of there). Default size 3 x 8 cells, minimum 360 x 400 pt.
 - R51.5 **The Add panel's first row.** The pop-up is held at its very top until the person scrolls, types or arrows (`PopoverPlacement.scrollY`),
   so its first row is never cut off. Short on room (small Settings window), the rest scrolls below.
 - R51.6 Not touched: the Room screen piece (being renamed Projector elsewhere) and the display / slot model.
@@ -1027,7 +1037,7 @@ what everyone sees. Record the date and the R numbers against each line.
 - Hidden-from-everyone look: the page says striped; f5d4b97 says faded.
 - Per-phase flags were planned and not built.
 
-**R50.9 (2026-12-13, studio-recording R54).** The piece "Room screen" is now the **Projector**: the recording without your camera, drawn by the program while a session runs, a calm card otherwise. It has no inspector row ("Show my camera" is gone; an old `showsMyCamera` key is ignored). Saved workspaces keep the piece kind `roomScreen`.
+**R50.9 (2026-12-13, studio-recording R54).** The piece "Room screen" (now "Audience screen") is the **Projector**: the recording without your camera, drawn by the program while a session runs, a calm card otherwise. It has no inspector row ("Show my camera" is gone; an old `showsMyCamera` key is ignored). Saved workspaces keep the piece kind `roomScreen`.
 
 **R55 (2026-12-16): one workspace for both modes (Record mode).** The workspace picked on Home serves a plain Record session as well as a meeting. Stage still has no workspace and never moves a window.
 - R55.1 Record's Get ready holds the workspace with `sessionArranges = movesWindows` (Leave my windows alone: nothing moves), opens its apps that open at start and places app windows and the Recording panel with an explicit `.start` pass, before the picture and countdown. It does not apply the meeting's `.start` setup event (dropping for-this-meeting changes is a meeting's start).
@@ -1035,3 +1045,7 @@ what everyone sees. Record the date and the R numbers against each line.
 - R55.3 Snap Windows Back in a Record session uses the same rule and the same engine call as Get ready. `layoutToolsAvailable` follows the session (`toolsAvailable(inSession:sessionArranges:)`): a Record session whose workspace moves nothing says so; outside any session it is unchanged.
 - R55.4 A Record session's end (and an abandoned start) closes the workspace's "close when I stop" apps, as a meeting's End does.
 - R55.5 The editor marks Zoom-only pieces "Meetings only" (canvas tile caption, Add panel hint). Home's Workspace tile help in Record reads "where your windows go when you record."
+
+
+**R56 (2026-12-22): the Producer workspace.** Owner (screenshot of their own workspace: Meeting window 8 of 12, Recording panel 4 of 12): "and this workspace. This is for people who act as the studio man." A fourth built-in, **Producer**, for whoever runs the recording and does not present: the Meeting window on the left two thirds, the Recording panel full height on the right third. Both open hidden from everyone (owner, later that day: "both meeting window and recording panel toggled to not show to anyone"). One display; more can be added.
+- R56.1 It is added once to libraries that never had it (`addStarters(notIn:)`), after the other built-ins; deleted, it stays deleted. Nothing of the owner's changes.

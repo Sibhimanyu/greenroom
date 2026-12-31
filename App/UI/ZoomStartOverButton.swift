@@ -3,7 +3,7 @@
 //  Greenroom
 //
 //  "Start over\u{2026}" (spec R10): one quiet button and its confirmation, shared by the
-//  setup guide's Zoom step and Settings -> Zoom, so there is one action and one set of words
+//  setup guide's Zoom step and Settings -> Connections -> Zoom, so there is one action and one set of words
 //  (`ZoomStartOverRules`). It only asks; the caller's `action` does the forgetting.
 //
 import SwiftUI

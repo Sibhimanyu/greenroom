@@ -59,3 +59,12 @@ Lab/Agent/target/
 
 # Greenroom Lab session helper (Swift): its project is generated from Lab/Agent/helper/project.yml
 Lab/Agent/helper/LabAgentHelper.xcodeproj/
+
+# Zoho client secret for WorkDrive sharing (docs/specs/workdrive-sharing.md): never committed
+Config/Secrets.xcconfig
+
+# AppSail Development secrets, merged into app-config.json only while deploying (scripts/appsail-deploy-dev.sh)
+scripts/appsail-dev.env
+
+# Installed packages (never commit; worktrees symlink them)
+node_modules

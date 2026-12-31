@@ -92,6 +92,7 @@ struct WaitingRoomSection: View {
     var canDeny = false
     var onDeny: (UInt32) -> Void = { _ in }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.panelTextScale) private var scale
 
     private static let blue = Color(nsColor: NSColor(srgbRed: 0x0E / 255, green: 0x71 / 255, blue: 0xEB / 255, alpha: 1))
 
@@ -101,7 +102,7 @@ struct WaitingRoomSection: View {
             header(all)
             if let notice = model.state.notice {
                 Text(notice)
-                    .font(.system(size: 12)).foregroundStyle(Color(nsColor: MeetingTheme.netNS))
+                    .panelFont(12).foregroundStyle(Color(nsColor: MeetingTheme.netNS))
                     .padding(.horizontal, 16).padding(.bottom, 6)
                     .transition(.opacity)
                     .accessibilityAddTraits(.updatesFrequently)
@@ -119,7 +120,7 @@ struct WaitingRoomSection: View {
     private func header(_ all: AdmitAllButton) -> some View {
         HStack {
             Text("Waiting room (\(everyone.count))")
-                .font(.system(size: 12, weight: .semibold)).foregroundStyle(MeetingTheme.secondaryText)
+                .panelFont(12, weight: .semibold).foregroundStyle(MeetingTheme.secondaryText)
             Spacer()
             if all != .hidden {
                 let busy: Bool = { if case .admitting = all { return true } else { return false } }()
@@ -130,8 +131,8 @@ struct WaitingRoomSection: View {
                         if busy { ProgressView().controlSize(.mini).frame(width: 12, height: 12) }
                         Text(WaitingAdmitWords.allTitle(all))
                     }
-                    .font(.system(size: 12, weight: .medium)).foregroundStyle(.white)
-                    .padding(.horizontal, 10).frame(height: 24)
+                    .panelFont(12, weight: .medium).foregroundStyle(.white)
+                    .padding(.horizontal, 10).panelFrame(height: 24)
                     .background(MeetingTheme.raised, in: RoundedRectangle(cornerRadius: MeetingTheme.controlRadius))
                     .opacity(busy ? 0.7 : 1)
                 }
@@ -143,33 +144,56 @@ struct WaitingRoomSection: View {
         .padding(.horizontal, 16).padding(.top, 10).padding(.bottom, 4)
     }
 
-    private func row(_ person: MeetingWaitingRow) -> some View {
-        let busy = model.state.isAdmitting(person.id)
-        return HStack(spacing: 10) {
-            Avatar(name: person.name)
-            Text(person.name).font(.system(size: 13)).lineLimit(1)
-            Spacer(minLength: 4)
-            if canDeny {
-                Button { onDeny(person.id) } label: {
-                    Text("Deny").font(.system(size: 12, weight: .medium)).foregroundStyle(.white)
-                        .padding(.horizontal, 12).frame(height: 24)
-                        .background(MeetingTheme.raised, in: RoundedRectangle(cornerRadius: MeetingTheme.controlRadius))
-                }
-                .buttonStyle(.meetingControl).disabled(busy)
-                .accessibilityLabel("Deny \(person.name)")
+    /// Past this text size the buttons no longer fit beside the name, so they go under it.
+    private static let stacksAbove: CGFloat = 1.2
+
+    @ViewBuilder private func row(_ person: MeetingWaitingRow) -> some View {
+        if scale > Self.stacksAbove {
+            VStack(alignment: .leading, spacing: 8) {
+                who(person)
+                HStack(spacing: 10) { buttons(person) }
             }
-            Button { model.admit(WaitingPerson(id: person.id, name: person.name)) } label: {
-                HStack(spacing: 5) {
-                    if busy { ProgressView().controlSize(.mini).frame(width: 12, height: 12) }
-                    Text(WaitingAdmitWords.rowTitle(admitting: busy))
-                }
-                .font(.system(size: 12, weight: .medium)).foregroundStyle(.white)
-                .padding(.horizontal, 12).frame(height: 24)
-                .background(Self.blue.opacity(busy ? 0.6 : 1), in: RoundedRectangle(cornerRadius: MeetingTheme.controlRadius))
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 16).padding(.vertical, 7)
+        } else {
+            HStack(spacing: 10) {
+                who(person)
+                Spacer(minLength: 4)
+                buttons(person)
+            }
+            .padding(.horizontal, 16).panelFrame(height: 46)
+        }
+    }
+
+    private func who(_ person: MeetingWaitingRow) -> some View {
+        HStack(spacing: 10) {
+            Avatar(name: person.name)
+            Text(person.name).panelFont(13).lineLimit(1)
+        }
+    }
+
+    @ViewBuilder private func buttons(_ person: MeetingWaitingRow) -> some View {
+        let busy = model.state.isAdmitting(person.id)
+        if canDeny {
+            Button { onDeny(person.id) } label: {
+                Text("Deny").panelFont(12, weight: .medium).foregroundStyle(.white)
+                    .lineLimit(1).fixedSize()
+                    .padding(.horizontal, 12).panelFrame(height: 24)
+                    .background(MeetingTheme.raised, in: RoundedRectangle(cornerRadius: MeetingTheme.controlRadius))
             }
             .buttonStyle(.meetingControl).disabled(busy)
-            .accessibilityLabel(busy ? "Admitting \(person.name)" : "Admit \(person.name)")
+            .accessibilityLabel("Deny \(person.name)")
         }
-        .padding(.horizontal, 16).frame(height: 46)
+        Button { model.admit(WaitingPerson(id: person.id, name: person.name)) } label: {
+            HStack(spacing: 5) {
+                if busy { ProgressView().controlSize(.mini).frame(width: 12, height: 12) }
+                Text(WaitingAdmitWords.rowTitle(admitting: busy)).lineLimit(1).fixedSize()
+            }
+            .panelFont(12, weight: .medium).foregroundStyle(.white)
+            .padding(.horizontal, 12).panelFrame(height: 24)
+            .background(Self.blue.opacity(busy ? 0.6 : 1), in: RoundedRectangle(cornerRadius: MeetingTheme.controlRadius))
+        }
+        .buttonStyle(.meetingControl).disabled(busy)
+        .accessibilityLabel(busy ? "Admitting \(person.name)" : "Admit \(person.name)")
     }
 }

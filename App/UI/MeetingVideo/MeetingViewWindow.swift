@@ -138,7 +138,7 @@ final class MeetingViewWindowController: NSObject, NSWindowDelegate {
         panel.minSize = NSSize(width: view.minimumPoints.width, height: view.minimumPoints.height + title)
         panel.delegate = self
         share = WindowShareController.attach(to: panel, dark: true, accessory: false)
-        share.set(LayoutShareChoice.view(view))
+        share.follow(.view(view.rawValue))
         content.autoresizingMask = [.width, .height]
         panel.contentView = content
         addTitleControls()
@@ -420,7 +420,7 @@ enum MeetingViewWindows {
 
     /// A layout was applied: windows already open follow its "Show to everyone".
     static func applyLayoutShare() {
-        for (view, controller) in controllers { controller.share.set(LayoutShareChoice.view(view)) }
+        for (view, controller) in controllers { controller.share.follow(.view(view.rawValue)) }
     }
 
     static func hide(_ view: MeetingView) {
@@ -428,7 +428,9 @@ enum MeetingViewWindows {
     }
 
     /// ⌃⌥⌘H: every view goes out, or comes back, with the Meeting window.
+    /// Unchanged, it raises nothing: the Meeting coming back must not pull every view to the front (R45.9).
     static func setHiddenTogether(_ hidden: Bool) {
+        guard hidden != hiddenTogether else { return }
         hiddenTogether = hidden
         for controller in controllers.values {
             if hidden { controller.panel.orderOut(nil) } else { controller.panel.orderFrontRegardless() }
@@ -472,7 +474,6 @@ enum MeetingViewWindows {
         }
         let content = controller.content
         content.onChange = { tick() }
-        content.onSpotlight = { person in spotlight(userID: person.id, name: person.name) }
         content.onPickShare = { client.shareViewer.pick($0); tick() }
         content.onUseMeetingWindow = { useMeetingWindow() }
         content.handsActions = HandsUpActions(
@@ -483,6 +484,10 @@ enum MeetingViewWindows {
         // (ParticipantActionRules), as a menu. A click on a row opens it at the
         // pointer; the row's "..." opens it below the button.
         let surface = ParticipantActionRunner.Surface(perform: { sentence, body in perform(sentence, body) })
+        content.tileMenu = { person in
+            ParticipantActionRules.tileMenu(controls: ParticipantActionRunner.menu(userID: person.id, client: client, surface: surface),
+                                            spotlightInWindow: { spotlight(userID: person.id, name: person.name) })
+        }
         content.peopleActions = MeetingParticipantsActions(
             select: { [weak content] id in
                 guard let content else { return }

@@ -239,11 +239,13 @@ enum StageConsoleRules {
         var help: String
         /// Why the button is faded, in one plain sentence (the same condition as `enabled`); nil when it can be pressed.
         var reason: String? = nil
+        /// Nothing to press: the bar shows it as a quiet status (the room screen is on the presenter's laptop or a hop device).
+        var isLabel = false
     }
 
     static let connectScreenReason = "Connect a second screen first."
-    static let extendScreenReason = "Set the room display to extended (not mirrored) first."
-    static let noNoteReason = "Type a note first."
+    static let extendScreenReason = "Set the audience screen to extended (not mirrored) first."
+    static let noNoteReason = "Type feedback first."
     static func noteReason(draft: String) -> String? {
         draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? noNoteReason : nil
     }
@@ -268,9 +270,9 @@ enum StageConsoleRules {
                              reason: mirrored ? extendScreenReason : connectScreenReason)
     }
 
-    static let projectorTitle = "Projector"
-    static let projectorOpenHelp = "Shows just the screen, full frame, on the room display."
-    static let projectorCloseHelp = "Closes the Projector window."
+    static let projectorTitle = "Audience screen"
+    static let projectorOpenHelp = "Shows just the screen, full frame, on the audience screen."
+    static let projectorCloseHelp = "Closes the audience screen window."
 
     // MARK: The bottom bar (S10.9)
 
@@ -305,6 +307,12 @@ enum StageConsoleRules {
     // MARK: Words
 
     static let consoleTitle = "Stage console"
+    /// The status lines under the Presenter card's state (stage-webrtc.md S27, E1 to E9): where the Projector stands while the presenter
+    /// shares, then "No new picture from the presenter for 10 s". Both come from `PresentationFeed`; empty when there is nothing to say.
+    static func presenterStatusLines(projector: String?, quiet: String?) -> [String] {
+        [projector, quiet].compactMap { $0 }.filter { !$0.isEmpty }
+    }
+
     static let presenterTitle = "Presenter"
     /// S10.17 (C4): a presenter is connected in any phase (even before it shares), so the card offers Remove.
     static func presenterConnected(_ phase: PresentationRules.Phase, link: StageHostLink.State) -> Bool {

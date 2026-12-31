@@ -52,7 +52,7 @@ extension CoordinatorController: MeetingStartHost {
             let why = zoomSDKAuthChoice == .notFinished ? ZoomCredentialRules.notFinishedText : zoomRouteMissingText
             reason = "Can't start yet \u{2014} \(why)"
         case .needsMorePermission:
-            reason = "\(zoomAttentionTitle). Settings (\u{2318},) \u{2192} Zoom \u{2192} Sign in again, then press Start."
+            reason = "\(zoomAttentionTitle). Settings (\u{2318},) \u{2192} Connections \u{2192} Zoom \u{2192} Sign in again, then press Start."
         case .cannotCreate:
             reason = "Can't create a meeting yet \u{2014} \(zoomRouteMissingText)"
         case .noMeetingChosen:
@@ -79,7 +79,7 @@ extension CoordinatorController: MeetingStartHost {
         // arranges nothing. The saved camera state, camera piece and share are what the meeting starts with;
         // starting with a workspace never changes the share (layouts-builder R50).
         // Stage (stage-mode S2.2) has no workspaces: it never moves a window.
-        holdMeetingLayout(meetingMode == .stage ? nil : layoutLibrary.active)
+        holdMeetingLayout(meetingMode == .stage || roomIsOpen ? nil : layoutLibrary.active)
         if !sessionArranges { LayoutShareChoice.reset() }
         setSpeakerTileQuickHidden(sessionTemplate.map { layoutEngine.startsHidden($0) } ?? false)
         // The Meeting window opens at Start only where the layout places a Meeting piece; otherwise the Bar is the
@@ -101,6 +101,10 @@ extension CoordinatorController: MeetingStartHost {
         holdSessionFolder(SessionFolders.uniqueSessionFolder(
             named: SessionFolders.sessionFolderName(className: className, started: startedAt),
             in: SessionFolders.recordingsDirectory), startedAt: startedAt)
+        // The session is in the account from its start (one-truth Phase A): the folder is made now, the row too when someone is signed in.
+        if let folder = sessionFolder {
+            SessionLibrary.shared.sessionBegan(folder: folder, mode: .meeting, typedTitle: SessionFolders.sanitizedClassName(className), startedAt: startedAt)
+        }
     }
 
     func showStartOnIsland() { beginStartOnIsland() }
@@ -228,7 +232,9 @@ extension CoordinatorController: MeetingStartHost {
         return ZoomRefusalRules.startFailure(error.localizedDescription, crossAccount: crossAccount, route: route)
     }
 
-    func failReadiness(_ message: String, fix: StartFailureFix?) { failStartReadiness(message, fix: fix) }
+    func failReadiness(_ message: String, fix: StartFailureFix?) {
+        failStartReadiness(message, fix: fix)
+    }
 
     // MARK: Stop
 
@@ -296,7 +302,14 @@ extension CoordinatorController: MeetingStartHost {
     /// logs' seven zVideoUIBridge dealloc SEGVs look like that teardown racing in-flight window manipulation.
     func pauseBeforeLeaving() async { try? await Task.sleep(nanoseconds: 300_000_000) }
 
-    func leaveAndEndMeeting() { endMeetingForEveryone(askedSDKToEnd: zoomChatClient.leave()) }
+    func leaveAndEndMeeting() {
+        guard RoomSessionRules.endsCallOnLeaving(roomIsOpen: roomIsOpen, inTheCall: zoomChatClient.isJoined,
+                                                 notOurs: roomMayOnlyLeaveTheMeeting) else {
+            return zoomChatClient.leaveWithoutEnding()
+        }
+        letGoOfRoomMeeting(ended: true)
+        endMeetingForEveryone(askedSDKToEnd: zoomChatClient.leave())
+    }
 
     /// Stop the tape now, finish the file in the background. Quit still waits for it.
     func finishTapeInBackground() {
@@ -306,7 +319,9 @@ extension CoordinatorController: MeetingStartHost {
     func tearDownThePicture() async { await tearDownStage() }
 
     func resetForNextStart(keepingJoin: Bool) {
+        if roomIsOpen { scheduleRoomRestore() }
         clearSessionMeetingFacts()
+        letGoOfRoomMeeting(ended: false)
         // A failed start keeps its join for Try again; start() clears it for anything new.
         if !keepingJoin { forgetGuestJoin() }
         warmUpForStart()
@@ -323,6 +338,10 @@ extension CoordinatorController: MeetingStartHost {
     }
 
     func presentOutcome() {
+        if roomIsOpen {
+            closeRoomServices()   // helpers, a laptop and questions end with the room, after its take
+            scheduleRoomRestore()
+        }
         if let saving = takeSavingTask() {
             Task { if let path = await saving.value { recordingFinished(path: path) } }
         } else {

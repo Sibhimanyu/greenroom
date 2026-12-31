@@ -71,6 +71,12 @@ enum LayerEditKind: String, Codable, CaseIterable, Equatable {
     case cameraPlacement, hideCamera, blurRegion, screenZoom
     /// R20: the camera cropped to one person, by the crops saved in `follow`.
     case followPerson
+    /// R148.10, R148.11: a box of the scene that is not a layer of its own placed, hidden, given someone else, or people left
+    /// out of Everyone (`SceneBox`). Kinds of their own on purpose: an older Greenroom keeps an edit of a kind it does not
+    /// know exactly as written, while a new word in a `cameraPlacement` would have moved Camera 1 there instead.
+    case boxPlacement, hideBox, showInBox, leaveOut
+
+    var isPlacement: Bool { self == .cameraPlacement || self == .boxPlacement }
 }
 
 enum BlurStyle: String, Codable, Equatable {
@@ -91,8 +97,12 @@ struct LayerEdit: Codable, Equatable, Identifiable {
     /// zoom factor, and the centre matter: the shape of the picture is kept).
     var keyframes: [RectKeyframe] = []
     var ease: LayerEase = .easeInOut
-    /// `cameraPlacement`: the layer it places, a `ComposePiece` word (a camera or the screen); nil is Camera 1.
+    /// The box of the scene it changes (`SceneBox.word`: a camera, the screen or a role); nil is Camera 1.
     var piece: String?
+    /// `showInBox`: who the box shows (`SceneWho` word).
+    var show: String?
+    /// `leaveOut`: who Everyone leaves out (`SceneWho` words).
+    var left: [String] = []
     /// `cameraPlacement` (a layer's place; `piece` may be "screen" too): the shape chosen from this change on (a `LayerShape`
     /// word), and its place in the stacking order (higher is in front of lower; nil: as recorded). Both last until the layer's
     /// next change, like the box.
@@ -113,22 +123,22 @@ struct LayerEdit: Codable, Equatable, Identifiable {
     /// before the editor has the video). `CameraChanges.normalized` replaces it by the take's real end on the next change.
     static let untilTheEnd = 1_000_000.0
 
-    /// The camera a placement moves.
-    var target: ComposePiece { piece.flatMap(ComposePiece.init(rawValue:)) ?? .camera1 }
+    /// The box a change is made to.
+    var target: SceneBox { piece.flatMap(SceneBox.init(word:)) ?? .camera1 }
 
     // MARK: Making each kind
 
     static func placement(_ keyframes: [RectKeyframe], start: Double, end: Double, ease: LayerEase = .easeInOut,
-                          piece: ComposePiece = .camera1, shape: String? = nil, stack: Int? = nil, id: UUID = UUID()) -> LayerEdit {
-        var e = LayerEdit(id: id, kind: .cameraPlacement, start: start, end: end)
+                          piece: SceneBox = .camera1, shape: String? = nil, stack: Int? = nil, id: UUID = UUID()) -> LayerEdit {
+        var e = LayerEdit(id: id, kind: piece.piece == nil ? .boxPlacement : .cameraPlacement, start: start, end: end)
         e.keyframes = keyframes; e.ease = ease
-        e.piece = piece == .camera1 ? nil : piece.rawValue
+        e.piece = piece == .camera1 ? nil : piece.word
         e.shape = shape; e.stack = stack
         return e
     }
 
     /// A box that holds still.
-    static func placement(_ rect: NormRect, start: Double, end: Double, piece: ComposePiece = .camera1, id: UUID = UUID()) -> LayerEdit {
+    static func placement(_ rect: NormRect, start: Double, end: Double, piece: SceneBox = .camera1, id: UUID = UUID()) -> LayerEdit {
         placement([RectKeyframe(t: start, rect: rect)], start: start, end: end, piece: piece, id: id)
     }
 
@@ -188,7 +198,7 @@ struct LayerEdit: Codable, Equatable, Identifiable {
     // MARK: Codable (every field but the identity and the kind may be missing: a later version adds some)
 
     private enum Key: String, CodingKey {
-        case id, kind, start, end, enabled, keyframes, ease, piece, shape, stack, region, strength, style, follow
+        case id, kind, start, end, enabled, keyframes, ease, piece, shape, stack, region, strength, style, follow, show, left
     }
 
     init(from decoder: Decoder) throws {
@@ -207,6 +217,8 @@ struct LayerEdit: Codable, Equatable, Identifiable {
         strength = try c.decodeIfPresent(Double.self, forKey: .strength) ?? 0.6
         style = (try? c.decodeIfPresent(BlurStyle.self, forKey: .style)) ?? .blur
         follow = try? c.decodeIfPresent(FollowTrack.self, forKey: .follow)
+        show = try c.decodeIfPresent(String.self, forKey: .show)
+        left = try c.decodeIfPresent([String].self, forKey: .left) ?? []
     }
 
     func encode(to encoder: Encoder) throws {
@@ -225,6 +237,21 @@ struct LayerEdit: Codable, Equatable, Identifiable {
         try c.encode(strength, forKey: .strength)
         try c.encode(style, forKey: .style)
         try c.encodeIfPresent(follow, forKey: .follow)
+        try c.encodeIfPresent(show, forKey: .show)
+        if !left.isEmpty { try c.encode(left, forKey: .left) }
+    }
+
+    /// Every word in it is one this version knows. An edit that is not is kept as written instead of being drawn as
+    /// something else (a box word read as Camera 1).
+    var isReadable: Bool {
+        switch kind {
+        case .cameraPlacement, .boxPlacement, .hideBox, .showInBox, .leaveOut:
+            if let piece, SceneBox(word: piece) == nil { return false }
+        case .hideCamera, .blurRegion, .screenZoom, .followPerson: break
+        }
+        if kind == .showInBox { return show.map(SceneWho.isValid) ?? false }
+        if kind == .leaveOut { return !left.isEmpty && left.allSatisfy(SceneWho.isValid) }
+        return true
     }
 }
 
@@ -236,10 +263,12 @@ struct LayerEditSet: Codable, Equatable {
 
     var version = LayerEditSet.currentVersion
     var edits: [LayerEdit] = []
+    /// Edits this version cannot draw (R153): kept as they were written and written back.
+    var unknown: [KeptJSON] = []
 
     init(edits: [LayerEdit] = []) { self.edits = edits }
 
-    var isEmpty: Bool { edits.isEmpty }
+    var isEmpty: Bool { edits.isEmpty && unknown.isEmpty }
 
     func edit(id: UUID) -> LayerEdit? { edits.first { $0.id == id } }
 
@@ -266,16 +295,69 @@ struct LayerEditSet: Codable, Equatable {
 
     func edits(of kind: LayerEditKind) -> [LayerEdit] { edits.filter { $0.kind == kind } }
 
-    // Lossy: an edit of a kind this version does not know is left out, the others stay.
-    private struct Lossy: Decodable {
-        let edit: LayerEdit?
-        init(from decoder: Decoder) throws { edit = try? LayerEdit(from: decoder) }
+    // An edit of a kind this version does not know is not drawn, but it is kept; the others are read as usual.
+    private struct Either: Decodable {
+        var edit: LayerEdit?
+        var raw: KeptJSON?
+        init(from decoder: Decoder) throws {
+            let found = try? LayerEdit(from: decoder)
+            // A follow edit whose crops cannot be read would be written back without them.
+            let lostCrops = found?.kind == .followPerson && found?.follow == nil
+                && (try? decoder.container(keyedBy: FollowKey.self))?.contains(.follow) == true
+            if let found, !lostCrops, found.isReadable { edit = found } else { raw = try KeptJSON(from: decoder) }
+        }
+        private enum FollowKey: String, CodingKey { case follow }
     }
     private enum Key: String, CodingKey { case version, edits }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Key.self)
         version = try c.decode(Int.self, forKey: .version)
-        edits = try c.decodeIfPresent([Lossy].self, forKey: .edits)?.compactMap(\.edit) ?? []
+        let all = try c.decodeIfPresent([Either].self, forKey: .edits) ?? []
+        edits = all.compactMap(\.edit)
+        unknown = all.compactMap(\.raw)
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: Key.self)
+        try c.encode(version, forKey: .version)
+        var list = c.nestedUnkeyedContainer(forKey: .edits)
+        for edit in edits { try list.encode(edit) }
+        for raw in unknown { try list.encode(raw) }
+    }
+}
+
+/// Any JSON value, held only so that it can be written back unchanged.
+enum KeptJSON: Codable, Equatable {
+    case null
+    case bool(Bool)
+    case int(Int)
+    case double(Double)
+    case string(String)
+    case array([KeptJSON])
+    case object([String: KeptJSON])
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.singleValueContainer()
+        if c.decodeNil() { self = .null }
+        else if let v = try? c.decode(Bool.self) { self = .bool(v) }
+        else if let v = try? c.decode(Int.self) { self = .int(v) }
+        else if let v = try? c.decode(Double.self) { self = .double(v) }
+        else if let v = try? c.decode(String.self) { self = .string(v) }
+        else if let v = try? c.decode([KeptJSON].self) { self = .array(v) }
+        else { self = .object(try c.decode([String: KeptJSON].self)) }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.singleValueContainer()
+        switch self {
+        case .null: try c.encodeNil()
+        case .bool(let v): try c.encode(v)
+        case .int(let v): try c.encode(v)
+        case .double(let v): try c.encode(v)
+        case .string(let v): try c.encode(v)
+        case .array(let v): try c.encode(v)
+        case .object(let v): try c.encode(v)
+        }
     }
 }
 

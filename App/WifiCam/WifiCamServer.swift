@@ -63,9 +63,12 @@ final class WifiCamServer {
     private var serial = 0
     private var book: WifiDeviceBook
     private var inUse = false
+    private var keeps = false
     private var stats = WifiFeedRules.Stats()
     /// R51.1: fingerprint of the page files in this build (computed once, from the bundle).
-    private lazy var pageVersion: String = WifiFeedRules.pageVersion(of: ["cam.html", "cam.js", "rules.js"].map { Self.bundleData($0) })
+    private lazy var pageVersion: String = WifiFeedRules.pageVersion(of: PhonePageRules.versioned(rooms: rooms).map { Self.bundleData($0) })
+    /// Greenroom Rooms: its own pages for the phone, and a phone is there only while it is (`PhoneLeaving`).
+    private let rooms = RoomsSurface.isOn
     /// R51.2: when the live socket last sent a picture or a hello, and when the Mac last asked it to restart.
     private var feedMark: Double = 0
     // Stage mode's presenter (S3, S4, S6): one socket, apart from the phone's book; its own token and decoder.
@@ -88,6 +91,7 @@ final class WifiCamServer {
 
     init(devices: [WifiPairedDevice] = []) {
         book = WifiDeviceBook(devices: devices)
+        book.forgets = rooms
         presenterDecoder.onPicture = { buffer in PresentationFeed.shared.offerFrame(CIImage(cvPixelBuffer: buffer)) }
         presenterDecoder.onNeedKeyframe = { [weak self] in self?.queue.async { self?.presenter?.sendText(WifiCamWire.keyframeMessage) } }
     }
@@ -161,13 +165,23 @@ final class WifiCamServer {
         netWatch = nil
         let hadLive = book.live != nil
         presenter = nil; deckWatch = nil; PresenterChannel.shared.attach(nil)
-        for c in connections.values { c.cancel() }
+        for c in connections.values {
+            // Rooms: a phone is told the room closed, or its page would look for this Mac for ever. It hangs up itself.
+            if rooms && c.isCameraSocket {
+                c.sendText(WifiCamWire.closedMessage(macName: macName)); c.close(code: 4006, reason: "room closed")
+            } else {
+                c.cancel()
+            }
+        }
         connections.removeAll(); bySerial.removeAll(); book.dropLive()
+        let hadPhones = rooms && !book.devices.isEmpty
+        if rooms { book.removeAll() }
         dropPresenterFiles()
         ip = nil; httpPort = 0; httpsPort = 0; deckPort = 0; inUse = false; uploadBusy = false
         Self.log("stopped")
         DispatchQueue.main.async { PresentationFeed.shared.presenterPageURL = nil }
-        if hadLive { onSessionEnd?(); onBook?(book) }
+        if hadLive { onSessionEnd?() }
+        if hadLive || hadPhones { onBook?(book) }
     }
 
     /// "New code": a fresh token. Devices already paired keep working (R47); only the old QR stops pairing.
@@ -227,20 +241,39 @@ final class WifiCamServer {
 
     /// R47.4: forget a device. If it is connected it is told ("removed") and the socket closes.
     func remove(deviceID: String) {
+        queue.async { [self] in retire(deviceID) }
+    }
+
+    /// Forgets a device; on `queue`. In Rooms the code is replaced too, so a page still open cannot get back in
+    /// without a new scan.
+    private func retire(_ deviceID: String) {
+        let result = book.remove(id: deviceID)
+        guard result.existed else { return }
+        if rooms {
+            token = WifiCamWire.makeToken()
+            if running, let a = address() { announce(a, nil) }
+        }
+        if let n = result.closeConn, let c = bySerial[n] {
+            c.sendText(WifiCamWire.removedMessage(macName: macName)); c.close(code: 4004, reason: "removed")
+            onSessionEnd?()
+        }
+        onBook?(book)
+    }
+
+    /// Rooms, once a second: lets go of an away phone\u{2019}s picture, and removes a phone that is not back in time.
+    func followLeaving() {
         queue.async { [self] in
-            let result = book.remove(id: deviceID)
-            guard result.existed else { return }
-            if let n = result.closeConn, let c = bySerial[n] {
-                c.sendText(WifiCamWire.removedMessage(macName: macName)); c.close(code: 4004, reason: "removed")
-                onSessionEnd?()
-            }
-            onBook?(book)
+            let was = book.letGo
+            let due = book.followLeaving(now: clock)
+            for id in due { Self.log("a phone did not come back: removed"); retire(id) }
+            if due.isEmpty, was != book.letGo { onBook?(book) }
         }
     }
 
     /// R47.6: "Disconnect": the device is told ("paused") and the socket closes; it stays paired.
     func disconnect(deviceID: String) {
         queue.async { [self] in
+            if rooms { retire(deviceID); return }
             guard let n = book.pause(id: deviceID), let c = bySerial[n] else { return }
             c.sendText(WifiCamWire.pausedMessage(macName: macName)); c.close(code: 4005, reason: "paused")
             onSessionEnd?()
@@ -263,6 +296,15 @@ final class WifiCamServer {
             lastRestart = now
             Self.log(String(format: "no picture for %.1f s from a live page: asked it to restart", silent))
             c.sendText(WifiCamWire.keyframeMessage); c.sendText(WifiCamWire.restartMessage)
+        }
+    }
+
+    /// Greenroom Rooms: the room keeps its last five minutes; the phone\u{2019}s page says so.
+    func setKeeps(_ on: Bool) {
+        queue.async { [self] in
+            guard on != keeps else { return }
+            keeps = on
+            live?.sendText(WifiCamWire.keepsMessage(on))
         }
     }
 
@@ -396,38 +438,27 @@ final class WifiCamServer {
             return
         }
         if c.isPresenter { return }   // a replaced presenter: the new one is already in
-        if book.closed(conn: c.serial) != nil { onSessionEnd?(); onBook?(book) }
+        if book.closed(conn: c.serial, now: clock) != nil { onSessionEnd?(); onBook?(book) }
     }
 
     /// A page or file for a path, or nil.
     fileprivate func file(for path: String, secure: Bool) -> (name: String, data: Data)? {
-        let name: String?
-        switch (secure, path) {
-        case (false, "/"): name = "intro.html"
-        case (true, "/cam"): name = "cam.html"
-        case (true, "/cam.js"): name = "cam.js"
-        case (true, "/rules.js"): name = "rules.js"
-        case (true, "/cam.css"): name = "cam.css"
-        default: name = nil
-        }
-        guard let name else { return nil }
-        if secure, name == "cam.html" {
+        guard let wanted = PhonePageRules.file(for: path, secure: secure, rooms: rooms) else { return nil }
+        var name = wanted.name, data = Self.bundleData(name)
+        if data.isEmpty, let everyday = wanted.everyday { name = everyday; data = Self.bundleData(name) }
+        if (name as NSString).pathExtension == "html" {
             // R51.1: the script is asked for by its version, so a cached copy is never reused for a new build.
-            var html = String(decoding: Self.bundleData(name), as: UTF8.self)
-            html = html.replacingOccurrences(of: "/cam.js", with: "/cam.js?v=\(pageVersion)")
-                .replacingOccurrences(of: "/rules.js", with: "/rules.js?v=\(pageVersion)")
-            return (name, Data(html.utf8))
-        }
-        let base = (name as NSString).deletingPathExtension, ext = (name as NSString).pathExtension
-        guard let url = Bundle.main.url(forResource: base, withExtension: ext, subdirectory: "Web"), let data = try? Data(contentsOf: url) else {
-            return (name, Data())
+            let html = PhonePageRules.versionedHTML(String(decoding: data, as: UTF8.self), version: pageVersion, rooms: rooms)
+            return (name, secure ? Data(html.utf8) : data)
         }
         return (name, data)
     }
 
     private static func bundleData(_ file: String) -> Data {
         let base = (file as NSString).deletingPathExtension, ext = (file as NSString).pathExtension
-        return Bundle.main.url(forResource: base, withExtension: ext, subdirectory: "Web").flatMap { try? Data(contentsOf: $0) } ?? Data()
+        // The font is the app's own, not one of the phone's page files.
+        let folder: String? = ext == "woff2" ? nil : "Web"
+        return Bundle.main.url(forResource: base, withExtension: ext, subdirectory: folder).flatMap { try? Data(contentsOf: $0) } ?? Data()
     }
 
     /// The presenter's page files; the token rides on the script and style links so they pass the same check.
@@ -703,7 +734,7 @@ final class WifiCamServer {
         return (root, entry)
     }
 
-    static var presenterFolder: URL { FileManager.default.temporaryDirectory.appendingPathComponent("GreenroomPresenter", isDirectory: true) }
+    static var presenterFolder: URL { AppIdentity.temporaryFolder("GreenroomPresenter") }
 
     private static func freeDiskBytes(at url: URL) -> Int64? {
         (try? url.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]))?.volumeAvailableCapacityForImportantUsage
@@ -785,7 +816,7 @@ final class WifiCamServer {
             case .phone(.config(let cfg)): presenterDecoder.configure(cfg)
             case .phone(.ping): c.sendText(WifiCamWire.pongMessage)
             case .phone(.note(let text)): Self.log("presenter says: \(text)")
-            case .phone(.bye(let why)): c.byeReason = why; Self.log("presenter is closing the socket: \(why)")
+            case .phone(.bye(let why)), .phone(.leave(let why)): c.byeReason = why; Self.log("presenter is closing the socket: \(why)")
             default: break
             }
         case .binary(let d):
@@ -826,13 +857,21 @@ final class WifiCamServer {
             if case .ping = message { c.sendText(WifiCamWire.pongMessage); return }
             if case .note(let text) = message { Self.log("phone says: \(text)"); return }
             if case .bye(let why) = message { c.byeReason = why; Self.log("phone is closing the socket: \(why)"); return }
+            if case .leave(let why) = message {
+                c.byeReason = why; Self.log("phone has left: \(why)")
+                // A goodbye from a socket the same phone has since replaced is not its leaving.
+                if rooms, let id = c.deviceID, book.live?.deviceID != id || book.live?.conn == c.serial { retire(id) }
+                return
+            }
             guard book.live?.conn == c.serial else { return }   // only the live socket may do anything else
             switch message {
             case .config(let cfg): onConfig?(cfg)
             case .audio(let cfg): onAudioConfig?(cfg)
             case .audioOff(let why): Self.log("phone sends no microphone: \(why)"); onAudioConfig?(nil)
-            case .away(let on): Self.log("page \(on ? "went to the background" : "came back")"); book.away(conn: c.serial, on); c.away = on
-            case .hello, .ping, .note, .bye, .unknown: break
+            case .away(let on):
+                Self.log("page \(on ? "went to the background" : "came back")"); book.away(conn: c.serial, on, now: clock); c.away = on
+                if rooms { onBook?(book) }
+            case .hello, .ping, .note, .bye, .leave, .unknown: break
             }
         case .binary(let d):
             guard book.live?.conn == c.serial, let h = WifiCamWire.parseFrameHeader(d) else { return }
@@ -854,6 +893,7 @@ final class WifiCamServer {
         let admission = book.hello(conn: c.serial, id: h.id, device: h.device, kind: h.kind, tokenOK: tokenOK, now: clock)
         switch admission {
         case .accepted(let fresh, let replacing):
+            c.deviceID = h.id ?? WifiDeviceRules.legacyID(device: h.device)
             if let n = replacing, let old = bySerial[n], old !== c { old.close(code: 4000, reason: "replaced") }
             if fresh {
                 c.away = false
@@ -861,6 +901,7 @@ final class WifiCamServer {
                 if WifiFeedRules.pageIsOld(reported: h.pageVersion, current: pageVersion) { Self.log(WifiFeedRules.oldPageLine(reported: h.pageVersion)) }
                 lastRestart = nil
                 if inUse { c.sendText(WifiCamWire.inUseMessage(true)) }
+                if keeps { c.sendText(WifiCamWire.keepsMessage(true)) }
                 stats.reset()
                 Self.log("session starts: \(h.device) \(h.codec) \(h.width)\u{00D7}\(h.height) @ \(h.fps) fps")
                 onSessionStart?(h)
@@ -874,6 +915,7 @@ final class WifiCamServer {
             Self.log("a removed device tried to connect without the code")
             c.sendText(WifiCamWire.removedMessage(macName: macName)); c.close(code: 4004, reason: "removed")
         case .busy(let other):
+            c.deviceID = h.id ?? WifiDeviceRules.legacyID(device: h.device)
             Self.log("\(h.device) waits: \(other) is the camera right now")
             c.sendText(WifiCamWire.busyMessage(macName: macName, other: other)); c.close(code: 4002, reason: "busy")
         }
@@ -927,6 +969,8 @@ private final class Connection {
     /// The code in the socket's URL (an older page sends it there instead of in its hello).
     var urlToken: String?
     var helloed = false
+    /// Who said hello on it.
+    var deviceID: String?
     /// Stage mode's presenter socket (never in the phone book), and one that a newer presenter replaced.
     var isPresenter = false
     var isReplaced = false
@@ -937,6 +981,7 @@ private final class Connection {
     private var head = Data()
     private var parser = WebSocketParser()
     private var isSocket = false
+    var isCameraSocket: Bool { isSocket && !isPresenter }
     private var done = false
     private var lastHeard = Date()
     private let opened = Date()

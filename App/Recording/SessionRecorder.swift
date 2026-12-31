@@ -36,7 +36,7 @@ import AVFoundation
 import CoreMedia
 import Foundation
 
-final class SessionRecorder: StageFrameSink, StageLayerSink, StageOverlayFreeSink {
+final class SessionRecorder: StageFrameSink, StageLayerSink, StageTakeSink {
 
     // MARK: Configuration
 
@@ -72,11 +72,61 @@ final class SessionRecorder: StageFrameSink, StageLayerSink, StageOverlayFreeSin
     /// Needs `recordsMeetingAudio`; Zoom's one-way streams arrive through `appendTrack`, the
     /// owner's voice is the microphone. Read when a recording starts.
     var recordsVoices = false
+    /// A room take: your own voice file starts with the take, so guests who come later have yours beside theirs from
+    /// the beginning. A take nobody else is heard in ends without it (`TakeVoices.ownerOnlyIfJoined`).
+    var recordsOwnerFromStart = false
     /// Record mode (no meeting): only the owner's own shared sound gets a file, "Shared sound - You"
     /// (meeting-audio R11.10). In a meeting it rides with `recordsVoices`.
     var recordsOwnShareTrack = false
     /// R122: a Wi-Fi phone is paired: the take opens its separate voices so the phone's microphone has a file.
     var recordsPhoneMic = false
+    /// A room\u{2019}s second camera is a phone: one voice file is kept for it (`TakeVoices.holdsSecondCameraPlace`).
+    var holdsSecondCameraVoice = false {
+        didSet {
+            let held = holdsSecondCameraVoice
+            queue.async { [weak self] in self?.voices?.holdsSecondCameraPlace = held }
+        }
+    }
+    /// Several microphones (docs/specs/multiple-mics.md): the enabled devices besides Main, each recorded as its own voice
+    /// file for the take. Frozen at the take's start.
+    var extraMics: [ExtraMicRules.Pick] = []
+    /// A room hears its extra microphones in the take's own sound, as it does its phones.
+    var mixesExtraMics = false
+    private let extraMicTaps = ExtraMicTaps()
+    /// A room is muted: your microphones are written as silence.
+    var ownerMuted: Bool {
+        get { lock.lock(); defer { lock.unlock() }; return ownerMuted_ }
+        set {
+            lock.lock()
+            let changed = ownerMuted_ != newValue
+            ownerMuted_ = newValue
+            muteLog.set(newValue, at: Self.hostSeconds())
+            let follows = changed && bufferKeepsThroughTakes && bufferActive && !recordingActive
+            lock.unlock()
+            // Muted with only the buffer wanting it, the microphone is let go.
+            if follows { syncPlumbing(); followExtraMics() }
+        }
+    }
+    private var ownerMuted_ = false
+    private var muteLog = MuteLog()
+    /// Muted now, or when a block starting at `time` was spoken (`MuteLog`).
+    private func mutedSound(at time: Double, seconds: Double) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        return ownerMuted_ || muteLog.muted(from: time, seconds: seconds)
+    }
+    /// Greenroom Rooms: the clip buffer runs on through recordings and hears what a room's recording hears, so a clip
+    /// asked for across Record or Stop is whole. False everywhere else: it sleeps while a take records (R64.6).
+    var bufferKeepsThroughTakes = false
+    /// Under `lock`.
+    private var clipReactions = ClipReactions()
+    /// A room's phone is in the mix of this take, so the take needs the mixer. Set before Record when one is on already.
+    var mixesPhones: Bool {
+        get { lock.lock(); defer { lock.unlock() }; return mixesPhones_ }
+        set { lock.lock(); mixesPhones_ = newValue; lock.unlock() }
+    }
+    private var mixesPhones_ = false
+    /// Where the sound written straight from the microphone ends: the mixer, made later, starts after it.
+    private var directSoundEnd = 0.0
     /// The owner's name for "<name> (you).m4a", and their Zoom user id for `voices.json`.
     var voiceOwnerName = ""
     var voiceOwnerUserID: UInt32 = 0
@@ -94,9 +144,19 @@ final class SessionRecorder: StageFrameSink, StageLayerSink, StageOverlayFreeSin
     var clipBufferFolder: URL?
     /// One line of plain words for the coordinator's log.
     var log: (String) -> Void
-    /// The recording ended without being asked to (disk full, writer failure).
-    /// The file so far is kept. Called on an arbitrary queue.
+    /// The recording is ending without being asked to (disk full, writer failure).
+    /// The file so far is kept and is still closing: `stop()` waits for it.
+    /// Called on an arbitrary queue.
     var onUnexpectedStop: ((String) -> Void)?
+    /// The take's editing layers stopped before the take did (once a take). Called on an arbitrary queue.
+    var onLayersStopped: ((String) -> Void)?
+    /// An extra microphone that was recording went away (its name). Called on an arbitrary queue.
+    var onExtraMicLost: ((String) -> Void)?
+    /// Greenroom Rooms: the main microphone went away (its name); another may be opened. Nil everywhere else.
+    /// Called on an arbitrary queue.
+    var onMicLost: ((String) -> Void)?
+    /// Greenroom Rooms: how free space is asked (`RoomsFolderRules.Probe.real`). Nil everywhere else.
+    var asksFreeSpace: ((URL) -> Int64?)?
     /// A recording has begun (its file is chosen; the first frame may not have
     /// been written yet). On the main thread. For `InputEventTracker`.
     var onRecordingStarted: (@MainActor () -> Void)?
@@ -115,14 +175,27 @@ final class SessionRecorder: StageFrameSink, StageLayerSink, StageOverlayFreeSin
     private var layerSource: StageLayerSource? { source as? StageLayerSource }
     private let queue = DispatchQueue(label: "greenroom.recorder.writer", qos: .userInitiated)
     private let mic = MicrophoneTap()
+    /// A room's microphone with the speakers' sound taken out, while a shared one is recorded (`RoomCleanMic`). On `queue`.
+    private(set) lazy var cleanMic = RoomCleanMic(queue: queue)
+    /// Greenroom Rooms: your own shared sound is going into the mix. Main thread.
+    var sharedSoundInTake = false {
+        didSet {
+            let on = sharedSoundInTake
+            guard on != oldValue else { return }
+            queue.async { [weak self] in self?.cleanMic.share(on) }
+        }
+    }
 
     // MARK: State
     // `lock` guards the flags the render queue reads. Everything else lives on `queue`.
 
     private let lock = NSLock()
     private var recordingActive = false
-    /// stop() has taken the recording and is still closing the file.
+    /// stop() (or the recorder itself) has taken the recording and is still closing the file.
     private var stopping = false
+    /// The close of a take that ended by itself (disk full, writer failure): `stop()` awaits this one and gets its
+    /// URL. Kept until the next start. Under `lock`.
+    private var closing: Task<URL?, Never>?
     private var bufferActive = false
     private var pendingFrames = 0
     private var droppedBusy = 0
@@ -141,6 +214,8 @@ final class SessionRecorder: StageFrameSink, StageLayerSink, StageOverlayFreeSin
     /// The take's separate voices, its chat and the timer that keeps voice files growing. On `queue`.
     private var voices: TakeVoices?
     private var voiceTimer: DispatchSourceTimer?
+    /// Sound from the meeting's feed has reached this take (under `lock`).
+    private var meetingSoundArrived = false
     /// The take's layers, on `queue`; `layersActive` and the hop counters are under `lock`.
     private var layers: TakeLayers?
     private var layersActive = false
@@ -171,7 +246,7 @@ final class SessionRecorder: StageFrameSink, StageLayerSink, StageOverlayFreeSin
     private var bufferEncoder: StageEncoder?
     private var ring: ClipRing?
     private var bufferSeconds = 300
-    private var lastDiskCheck = Date.distantPast
+    private var diskCheck = SteadyInterval()
     private var micRunning = false
     /// The microphone is wanted for a check before any take or buffer needs it (Record mode's pre-check).
     private var micProbe = false
@@ -198,14 +273,14 @@ final class SessionRecorder: StageFrameSink, StageLayerSink, StageOverlayFreeSin
     /// What the last finished take's sound was like, in words (nil when it was fine). Read after `stop()`.
     private(set) var lastTakeSoundNote: String?
     private var micFailures = 0
-    private var micLastAttempt = Date.distantPast
+    private var micAttempt = SteadyInterval()
     private var attached = false
     private var recordingHadAudio = false
     /// Sound waiting to run on the writer queue. A stalled disk must cost a gap in the sound, never a queue that grows
     /// until the app is killed (R104.4). About 10 s of every source together.
     private let soundBacklog = SoundBacklog(limit: 4_000)
     private var sizeMismatches = 0
-    private var bufferFailedAt = Date.distantPast
+    private var bufferFailed = SteadyInterval()
 
     init(source: StageFrameSource, microphoneUID: String? = "", log: @escaping (String) -> Void = { _ in }) {
         self.source = source
@@ -220,6 +295,23 @@ final class SessionRecorder: StageFrameSink, StageLayerSink, StageOverlayFreeSin
             }
         }
         mic.onEvent = { [weak self] event in self?.micEvent(event) }
+        cleanMic.log = { [weak self] line in self?.log(line) }
+        cleanMic.microphone = { [weak self] in self?.recordedMicrophone() }
+        cleanMic.write = { [weak self] pieces in
+            for piece in pieces {
+                let stamp = CMTime(value: Int64((piece.time * AudioMixer.sampleRate).rounded()), timescale: Int32(AudioMixer.sampleRate))
+                if let buffer = AudioMixer.sampleBuffer(samples: piece.samples, at: stamp) { self?.writeMicrophone(buffer) }
+            }
+        }
+    }
+
+    /// The uid being recorded from, nil while no microphone is.
+    private func recordedMicrophone() -> String? {
+        lock.lock(); defer { lock.unlock() }
+        guard recordingActive || bufferActive else { return nil }
+        if hasMadeUpMicrophone { return "" }
+        guard micRunning else { return nil }
+        return MicRules.effectiveUID(chosen: microphoneUID, fellBack: micFellBack)
     }
 
     private static func hostSeconds() -> Double { CMClockGetTime(CMClockGetHostTimeClock()).seconds }
@@ -231,6 +323,9 @@ final class SessionRecorder: StageFrameSink, StageLayerSink, StageOverlayFreeSin
     var isClipBufferArmed: Bool { lock.lock(); defer { lock.unlock() }; return bufferActive }
     /// The file being written (or just finished).
     var recordingURL: URL? { lock.lock(); defer { lock.unlock() }; return recordingURL_ }
+    /// When the take being written began (`ProcessInfo.systemUptime`); nil while nothing records.
+    var takeBegan: Double? { lock.lock(); defer { lock.unlock() }; return recordingActive ? takeBegan_ : nil }
+    private var takeBegan_: Double = 0
 
     /// Where the recording is, in seconds from the start of the file: what
     /// a clip mark is taken against. Measured against the host clock from the
@@ -320,6 +415,7 @@ final class SessionRecorder: StageFrameSink, StageLayerSink, StageOverlayFreeSin
         let withAudio = wantsAudio
         let encoder = try StageEncoder(output: .file(url), size: source.outputSize,
                                        frameRate: source.frameRate, withAudio: withAudio)
+        encoder.fillsSoundGaps = keepsSoundTrack
         if microphoneUID != nil, !MicrophoneTap.isAuthorized {
             log(recordsSystemAudio || recordsMeetingAudio || recordsShareSound
                 ? "Recording without the microphone \u{2014} Greenroom does not have microphone permission. The other sound you asked for is still recorded."
@@ -332,20 +428,23 @@ final class SessionRecorder: StageFrameSink, StageLayerSink, StageOverlayFreeSin
         // Async, never sync: this is called from the main thread, and the
         // queue may be busy. Frames only start once `recordingActive` is set
         // below, and their handlers queue behind this block.
-        let wantsVoices = (recordsVoices && recordsMeetingAudio) || recordsOwnShareTrack || recordsPhoneMic
+        let wantsVoices = (recordsVoices && (recordsMeetingAudio || recordsOwnerFromStart)) || recordsOwnShareTrack
+            || recordsPhoneMic || !extraMics.isEmpty
         let wantsChat = recordsChat
         let wantsReactions = recordsReactions
         let seed = questionSeed
         questionSeed = []
         let wantsLayers = LayerRules.wantsLayers(setting: recordsLayers, fullTake: true, hasLayerSource: layerSource != nil)
         let ownerName = voiceOwnerName, ownerID = voiceOwnerUserID, lookup = voiceNameLookup
+        let ownerIfJoined = recordsOwnerFromStart
         let wantsLayout = overlaysSeparate
         lock.lock(); let startLayout = latestLayout; lock.unlock()
         queue.async { [self] in
             recording = encoder
+            directSoundEnd = 0
             // R64.6: the clip buffer sleeps while a take records (a clip key marks the take instead); what it held ends at the
             // take's start, so it starts over, empty, when the take ends.
-            if ClipBufferRules.dropsBufferWhenTakeStarts(armed: bufferActive_()) { dropClipBufferEncoder() }
+            if !bufferKeepsThroughTakes, ClipBufferRules.dropsBufferWhenTakeStarts(armed: bufferActive_()) { dropClipBufferEncoder() }
             // R63.6: the marker first, so even a take with no change says its chat and reactions are not in the picture.
             if wantsLayout {
                 layoutTimeline = ProgramLayoutTimeline()
@@ -354,7 +453,7 @@ final class SessionRecorder: StageFrameSink, StageLayerSink, StageOverlayFreeSin
                 if let startLayout { appendLayout(layout: startLayout, at: 0) }
             }
             recordingHadAudio = withAudio
-            lastDiskCheck = .distantPast
+            diskCheck.reset()
             sizeMismatches = 0
             chatEntries = []
             chatURL = wantsChat ? url : nil
@@ -367,7 +466,10 @@ final class SessionRecorder: StageFrameSink, StageLayerSink, StageOverlayFreeSin
             if wantsLayers {
                 let made = TakeLayers(folder: LayerStore.folder(for: url), takeName: url.lastPathComponent,
                                       canvas: source.outputSize, frameRate: source.frameRate,
-                                      freeBytes: { [weak self] in self?.freeBytes() }, log: log)
+                                      freeBytes: { [weak self] in self?.freeBytes() }, log: log,
+                                      notify: { [weak self] message in self?.onLayersStopped?(message) },
+                                      // R148.6: asked on this queue, where the layers are offered and `recording` lives.
+                                      mp4Drops: { [weak self] in (self?.droppedFrames ?? 0) + (self?.recording?.videoNotReady ?? 0) })
                 layers = made
                 #if DEBUG
                 LayerCostLog.start(layers: made, mainDropped: { [weak self] in self?.droppedFrames ?? 0 })
@@ -375,13 +477,20 @@ final class SessionRecorder: StageFrameSink, StageLayerSink, StageOverlayFreeSin
             }
             if wantsVoices {
                 voices = TakeVoices(folder: VoiceStore.folder(for: url), ownerName: ownerName,
-                                    ownerUserID: ownerID, queue: queue, lookup: lookup, log: log)
+                                    ownerUserID: ownerID, queue: queue, lookup: lookup, log: log,
+                                    ownerOnlyIfJoined: ownerIfJoined)
+                voices?.besideMicsAreInMix = mixesExtraMics
+                voices?.keepsWaitingBlocks = keepsSoundTrack
+                voices?.holdsSecondCameraPlace = holdsSecondCameraVoice
                 startVoiceTimer()
             }
         }
         lock.lock()
         recordingActive = true
+        takeBegan_ = ProcessInfo.processInfo.systemUptime
         recordingURL_ = url
+        closing = nil
+        meetingSoundArrived = false
         firstFrameTime = nil
         droppedBusy = 0
         mergedAtStart = (source as? StageDropCounting)?.framesMerged ?? 0
@@ -395,6 +504,7 @@ final class SessionRecorder: StageFrameSink, StageLayerSink, StageOverlayFreeSin
         layerSinkAdded = joinsLayerFeed
         lock.unlock()
         beginTakeSoundCheck()
+        startExtraMics()
         refreshMicAtTakeStart()
         syncPlumbing()
         if joinsLayerFeed { layerSource?.addLayerSink(self) }
@@ -407,7 +517,27 @@ final class SessionRecorder: StageFrameSink, StageLayerSink, StageOverlayFreeSin
     /// Sound is wanted when the microphone can be heard, or the Mac's sound or the meeting's audio is on.
     private var wantsAudio: Bool {
         (microphoneUID != nil && MicrophoneTap.isAuthorized) || recordsSystemAudio || recordsMeetingAudio || recordsShareSound
+            || mixesPhones || keepsSoundTrack || hasMadeUpMicrophone
     }
+
+    /// A room's file always has a sound track: a phone turned on in the middle of a take that began with no sound
+    /// source still gets into it. Read when a recording starts.
+    var keepsSoundTrack = false
+    #if DEBUG
+    // Seams for the recording proof (Tests/RoomRecordProofTests.swift): made-up sound and a made-up disk, no device.
+    var hasMadeUpMicrophone = false
+    var freeBytesForTests: (() -> Int64?)?
+    func hearMadeUpMicrophone(_ buffer: CMSampleBuffer) { mic.onSamples?(buffer) }
+    /// Waits for the writer queue; false while the file cannot take more.
+    func settle() -> Bool {
+        queue.sync { (recording.map { $0.isReady && $0.isAudioReady } ?? true) && voices?.isReady != false && bufferEncoder?.isReady != false }
+    }
+    #else
+    private var hasMadeUpMicrophone: Bool { false }
+    #endif
+
+    /// The recording's own file is closed and safe; the files beside it may still be closing. On the main actor.
+    var onMainFileSaved: (@MainActor (URL) -> Void)?
 
     /// A pause still open when the recording ends must not carry on into the clip buffer.
     private func closePause() {
@@ -422,25 +552,29 @@ final class SessionRecorder: StageFrameSink, StageLayerSink, StageOverlayFreeSin
     }
 
     /// Stops the recording and returns the finished file. Nil when nothing was
-    /// recording or no frame ever arrived (the empty file is removed).
+    /// recording or no frame ever arrived (the empty file is removed). When the
+    /// take ended by itself, waits for that close and returns its file.
     @discardableResult
     func stop() async -> URL? {
-        let (was, url): (Bool, URL?) = lock.withLock {
+        let (was, url, ending): (Bool, URL?, Task<URL?, Never>?) = lock.withLock {
             let was = recordingActive
             recordingActive = false
             if was { stopping = true }
-            return (was, recordingURL_)
+            return (was, recordingURL_, closing)
         }
-        guard was else { return nil }
+        guard was else { return await ending?.value }
+        extraMicTaps.stop()
         defer { lock.withLock { stopping = false } }
         guard let url else { await announceEnd(nil); return nil }
         let soundFacts = endTakeSoundCheck()
         lock.withLock { lastTakeSoundNote = nil }
         closePause()
         syncPlumbing()
+        if bufferKeepsThroughTakes { followExtraMics() }
 
         let taken: (StageEncoder?, DetachedTake) = await withCheckedContinuation { cont in
             queue.async { [self] in
+                cleanMic.finish()
                 // The mixer holds back the last 150 ms; hand them over first.
                 mixer?.flush()
                 let e = recording; recording = nil
@@ -456,9 +590,13 @@ final class SessionRecorder: StageFrameSink, StageLayerSink, StageOverlayFreeSin
             await announceEnd(nil)
             return nil
         }
-        // The layers close beside the MP4, on their own clock (R10.4).
-        let layersTask: Task<TakeLayers.Summary, Never>? = detached.layers.map { l in Task { await l.finish() } }
+        // The recording is closed first and alone: nothing the files beside it do can delay or fail it. The layers
+        // close after it, on their own clock and with their own time limits (R10.4).
         let closed = await encoder.finish()
+        // "Saved" is said now; the files beside the recording are finished behind it, and until this call returns the
+        // take still counts as saving, so nothing starts, closes or quits over them.
+        if closed, encoder.framesWritten > 0, let said = onMainFileSaved { await MainActor.run { said(url) } }
+        let layersTask: Task<TakeLayers.Summary, Never>? = detached.layers.map { l in Task { await l.finish() } }
         if !closed {
             log("The recording file did not finish closing within \(Int(StageEncoder.finishTimeout)) s; carrying on. The file is written in fragments, so it still plays.")
         }
@@ -469,8 +607,8 @@ final class SessionRecorder: StageFrameSink, StageLayerSink, StageOverlayFreeSin
         let notReady = encoder.videoNotReady
         let seconds = encoder.startTime.flatMap { start in encoder.lastVideoTime.map { $0.seconds - start.seconds } } ?? 0
         if let failure = encoder.failure { log("The recording hit a problem (\(failure)); what was written so far is kept.") }
-        let layerSummary = await layersTask?.value
         guard written > 0 else {
+            _ = await layersTask?.value
             try? FileManager.default.removeItem(at: url)
             await Self.closeTake(detached, seconds: 0, log: log)
             TakeFolder.removeRecordingLeftovers(of: url)
@@ -497,11 +635,17 @@ final class SessionRecorder: StageFrameSink, StageLayerSink, StageOverlayFreeSin
             line += " " + note
             lock.withLock { lastTakeSoundNote = note }
         }
-        let kept = await Self.closeTake(detached, seconds: seconds, log: log)
+        // The voices close beside the layers, so two hung files are not waited for one after the other.
+        async let voicesKept = Self.closeTake(detached, seconds: seconds, log: log)
+        let layerSummary = await layersTask?.value
+        let kept = await voicesKept
         if kept > 0 { line += " Saved \(kept) separate voice\(kept == 1 ? "" : "s")." }
         if let layerSummary, layerSummary.kept {
             line += " Saved layers: \(layerSummary.screen.frames) screen, \(layerSummary.camera.frames) camera"
                 + (layerSummary.camera2.map { " and \($0.frames) camera 2" } ?? "") + " frames."
+            // R148: counts only, no names in the log.
+            if !layerSummary.people.isEmpty { line += " \(PeopleRules.countText(layerSummary.people.count)) saved for editing." }
+            if layerSummary.share != nil { line += " The shared screen is saved for editing too." }
             // R64.4: the measured size, once.
             if let cost = TakeLayerRules.costLine(bytes: layerSummary.bytes, seconds: seconds) { line += " " + cost }
         }
@@ -518,14 +662,18 @@ final class SessionRecorder: StageFrameSink, StageLayerSink, StageOverlayFreeSin
         lock.lock()
         if bufferActive { lock.unlock(); return }
         bufferActive = true
+        clipReactions.empty()
         lock.unlock()
         bufferClock.reset()
+        // Turned on in the middle of a pause: the pause is not kept.
+        if recordingClock.isPaused { bufferClock.pause(at: Self.hostSeconds()) }
         queue.async { [self] in
             bufferSeconds = seconds
             ring = ClipRing(window: TimeInterval(seconds), segmentInterval: Self.segmentInterval)
             bufferEncoder = nil // made at the first frame, which sets its clock
         }
         syncPlumbing()
+        if bufferKeepsThroughTakes { followExtraMics() }
     }
 
     /// Stops the clip buffer. Forgets everything buffered.
@@ -533,9 +681,11 @@ final class SessionRecorder: StageFrameSink, StageLayerSink, StageOverlayFreeSin
         lock.lock()
         let was = bufferActive
         bufferActive = false
+        clipReactions.empty()
         lock.unlock()
         guard was else { return }
         syncPlumbing()
+        if bufferKeepsThroughTakes { followExtraMics() }
         // Detach at once, then let the writer die elsewhere: cancelling the
         // segmented writer joins a MediaToolbox thread and has taken a minute,
         // and everything else (the next start, stop) queues behind this block.
@@ -587,6 +737,43 @@ final class SessionRecorder: StageFrameSink, StageLayerSink, StageOverlayFreeSin
         return url
     }
 
+    /// Greenroom Rooms: how much is in the buffer now.
+    var clipBufferSeconds: Double { queue.sync { ring?.bufferedSeconds ?? 0 } }
+    var clipBufferBytes: Int { queue.sync { ring?.bufferedBytes ?? 0 } }
+
+    /// Greenroom Rooms: the newest `lastSeconds` as a file in `folder`, how long it is, and the reactions of that time.
+    func saveRoomClip(lastSeconds: Int, into folder: URL) async throws -> (file: URL, seconds: Double, reactions: [ReactionLogEntry]) {
+        let (ring, begun): (ClipRing?, Double?) = await withCheckedContinuation { cont in
+            queue.async { [self] in cont.resume(returning: (self.ring, self.bufferEncoder?.startTime?.seconds)) }
+        }
+        guard isClipBufferArmed, let ring else { throw RecorderError.clipBufferNotArmed }
+        let held = await ring.newestWithThisMoment(Double(lastSeconds))
+        // Where the newest piece held ends, on the buffer\u{2019}s clock: the file stops there.
+        let end = begun.map { $0 + held.end }
+        let file = folder.appendingPathComponent(Self.fileName(for: Date(), prefix: "Replay "))
+        do {
+            let covered = try held.write(to: file)
+            let reactions = lock.withLock { end.map { clipReactions.within(end: $0, seconds: covered) } ?? [] }
+            return (file, covered, reactions)
+        } catch {
+            try? FileManager.default.removeItem(at: file)
+            throw error
+        }
+    }
+
+    /// The extra microphones are open for a take, and for a room's buffer while you are not muted.
+    private func followExtraMics() {
+        let (taking, keeping) = lock.withLock { (recordingActive, bufferActive && bufferKeepsThroughTakes && !ownerMuted_) }
+        if taking || keeping { openExtraMics(extraMics) } else { extraMicTaps.stop() }
+    }
+
+    /// A room's list changed while only the buffer hears it. Main thread.
+    func keepExtraMics(_ picks: [ExtraMicRules.Pick]) {
+        guard picks != extraMics, !isRecording else { return }
+        extraMics = picks
+        followExtraMics()
+    }
+
     // MARK: Plumbing
 
     /// Attach to the stage and start the microphone while either job needs
@@ -597,7 +784,8 @@ final class SessionRecorder: StageFrameSink, StageLayerSink, StageOverlayFreeSin
         // stop that is closing the microphone on another thread.
         lock.lock()
         let needed = recordingActive || bufferActive
-        let micNeeded = needed || micProbe
+        // A room muted while only the buffer wants the microphone: it is not opened for that.
+        let micNeeded = recordingActive || micProbe || (bufferActive && !(bufferKeepsThroughTakes && ownerMuted_))
         var attach = false, detach = false, micOn = false, micOff = false
         if needed, !attached { attached = true; attach = true }
         else if !needed, attached { attached = false; detach = true }
@@ -612,14 +800,20 @@ final class SessionRecorder: StageFrameSink, StageLayerSink, StageOverlayFreeSin
         }
         let uid = MicRules.effectiveUID(chosen: microphoneUID, fellBack: micFellBack)
         let generation = micGeneration
-        let wantsMixer = needed && (recordsSystemAudio || recordsMeetingAudio || recordsShareSound)
+        // A room has its mixer from the start and waits for a phone from the start: made only when one is turned on,
+        // what the microphone had already written left no place for the phone's first, late, half second.
+        let wantsMixer = needed && (recordsSystemAudio || recordsMeetingAudio || recordsShareSound || mixesPhones_ || keepsSoundTrack)
+        let waitsForPhones = mixesPhones_ || keepsSoundTrack
         lock.unlock()
         queue.async { [self] in
             if wantsMixer, mixer == nil {
                 let m = AudioMixer()
                 m.onChunk = { [weak self] chunk in self?.handleMixed(chunk) }
+                m.waitsForPhones = waitsForPhones
                 mixer = m
             } else if !wantsMixer, mixer != nil {
+                // A room's mixer waits up to 0.7 s for a phone: what it still holds goes into the file first.
+                if keepsSoundTrack { mixer?.flush() }
                 mixer = nil
             }
         }
@@ -632,6 +826,34 @@ final class SessionRecorder: StageFrameSink, StageLayerSink, StageOverlayFreeSin
         updateMicPoll()
     }
 
+    // MARK: The meeting's lane, part-way through a take
+
+    /// The first guest came into a take that was recording without them: opens the meeting's lane, and only that,
+    /// in the same file. Nothing when no take is rolling or the lane is open already. Main thread.
+    @discardableResult
+    func openMeetingLane() -> Bool {
+        lock.lock()
+        let opens = AudioMixer.opensMeetingLane(rolling: recordingActive, open: recordsMeetingAudio)
+        if opens { recordsMeetingAudio = true }
+        lock.unlock()
+        if opens { syncPlumbing() }   // makes the mixer if nothing needed one until now
+        return opens
+    }
+
+    /// Guests came into a room recording that began without them: the chat and reactions are kept from now on, on
+    /// the recording's own clock. Nothing when no take is rolling or they are kept already. Main thread.
+    func openChatLog() {
+        lock.lock(); let url = recordingActive ? recordingURL_ : nil; lock.unlock()
+        guard let url, !recordsChat else { return }
+        recordsChat = true
+        recordsReactions = true
+        queue.async { [weak self] in
+            guard let self else { return }
+            if self.chatURL == nil { self.chatEntries = []; self.chatURL = url }
+            if self.reactionsURL == nil { self.reactionEntries = []; self.reactionsURL = url }
+        }
+    }
+
     // MARK: Microphone upkeep
 
     private func micStarted(_ result: MicStartOutcome, generation: Int) {
@@ -640,7 +862,7 @@ final class SessionRecorder: StageFrameSink, StageLayerSink, StageOverlayFreeSin
         guard generation == micGeneration else { lock.unlock(); return }   // a newer attempt owns the answer
         micStarting = false
         micRunning = outcome.isRunning
-        if case .failed = outcome.state { micFailures += 1; micLastAttempt = Date() } else { micFailures = 0 }
+        if case .failed = outcome.state { micFailures += 1; micAttempt.mark() } else { micFailures = 0 }
         lock.unlock()
         flowLock.withLock {
             flowRunningSince = outcome.isRunning ? Self.hostSeconds() : nil
@@ -744,6 +966,31 @@ final class SessionRecorder: StageFrameSink, StageLayerSink, StageOverlayFreeSin
         }
     }
 
+    /// Opens the take's extra microphones; their blocks go to their own voice files, moved by the take's pauses like the rest.
+    private func startExtraMics() {
+        extraMicTaps.stop()
+        openExtraMics(extraMics)
+    }
+
+    /// A room's list changed while it records: heard from now on, or closed from now on. The take must have opened its
+    /// voice files (a room's always does). Main thread.
+    func changeExtraMics(_ picks: [ExtraMicRules.Pick]) {
+        guard lock.withLock({ recordingActive }) else { return }
+        extraMics = picks
+        openExtraMics(picks)
+    }
+
+    private func openExtraMics(_ picks: [ExtraMicRules.Pick]) {
+        extraMicTaps.change(to: picks, deliver: { [weak self] pick, samples, time in
+            let muted = self?.mutedSound(at: time, seconds: Double(samples.count / 2) / AudioMixer.sampleRate) == true
+            let heard = muted ? [Float](repeating: 0, count: samples.count) : samples
+            self?.appendTrack(.extraMic(uid: pick.uid, name: pick.name), heard, at: time)
+            if self?.mixesExtraMics == true {
+                self?.appendPhoneMix("mic:" + pick.uid, ExtraMicRules.mono(heard), at: time)   // its Mute is the phones' too
+            }
+        }, log: log, onLost: { [weak self] pick in self?.onExtraMicLost?(pick.name) })
+    }
+
     /// The current state, for callers that want it now.
     var currentMicState: MicState { lock.withLock { micState } }
 
@@ -755,6 +1002,7 @@ final class SessionRecorder: StageFrameSink, StageLayerSink, StageOverlayFreeSin
         micGeneration += 1
         micFailures = 0
         lock.unlock()
+        queue.async { [weak self] in self?.cleanMic.microphoneChanged() }
         // No reading while it reopens: `micStarted` starts it again.
         if had { mic.stop(); flowLock.withLock { flowRunningSince = nil; flowLastSample = nil; flowLastLoud = nil } }
         syncPlumbing()
@@ -796,9 +1044,12 @@ final class SessionRecorder: StageFrameSink, StageLayerSink, StageOverlayFreeSin
         case .defaultInputChanged:
             guard MicRules.followsDefault(effectiveUID: uid) else { return }
             if let active = mic.activeDeviceUID, active == MicrophoneTap.systemDefaultUID { return }
+            // Unplugged while followed as the system's own: macOS can tell of the new default first.
+            if onMicLost != nil, let active = mic.activeDeviceUID, AVCaptureDevice(uniqueID: active) == nil { noteMicLost() }
             log("The system microphone changed, following it.")
             restartMic()
         case .deviceLost(let why):
+            noteMicLost()
             switch MicRules.lossResponse(chosen: chosen, fellBack: fellBack) {
             case .useSystemDefault:
                 log("The microphone was lost (\(why)); using the system microphone instead.")
@@ -817,12 +1068,16 @@ final class SessionRecorder: StageFrameSink, StageLayerSink, StageOverlayFreeSin
         }
     }
 
+    private func noteMicLost() {
+        if case .running(let name) = currentMicState { onMicLost?(name) }
+    }
+
     /// A slow timer (2 s) that exists only while the microphone is wanted and
     /// not running. It retries once macOS reports permission, or a device has
     /// come back. Never prompts.
     private func updateMicPoll() {
         lock.lock()
-        let needed = recordingActive || bufferActive || micProbe
+        let needed = recordingActive || micProbe || (bufferActive && !(bufferKeepsThroughTakes && ownerMuted_))
         let want = MicRules.shouldPoll(needed: needed, configured: microphoneUID != nil,
                                        running: micRunning || micStarting)
         var stale: DispatchSourceTimer?
@@ -851,7 +1106,7 @@ final class SessionRecorder: StageFrameSink, StageLayerSink, StageOverlayFreeSin
         default: auth = .denied
         }
         lock.lock()
-        let failures = micFailures, since = Date().timeIntervalSince(micLastAttempt)
+        let failures = micFailures, since = micAttempt.since()
         lock.unlock()
         guard MicRules.retryDue(state: currentMicState, auth: auth, failures: failures, sinceLastAttempt: since) else { return }
         syncPlumbing()
@@ -871,7 +1126,16 @@ final class SessionRecorder: StageFrameSink, StageLayerSink, StageOverlayFreeSin
         var lateness: [String]?
         if recordingActive, !firstFrameGate.isOpen {
             switch firstFrameGate.admit(frameTime: time.seconds, now: Self.hostSeconds()) {
-            case .hold: lock.unlock(); return
+            case .hold:
+                // The take waits for its pieces; a room's buffer does not.
+                guard bufferActive && bufferKeepsThroughTakes else { lock.unlock(); return }
+                pendingFrames += 1
+                lock.unlock()
+                queue.async { [self] in
+                    handle(frame, at: time, take: false)
+                    lock.lock(); pendingFrames -= 1; lock.unlock()
+                }
+                return
             case .writeAnyway(let missing): lateness = missing
             case .write: break
             }
@@ -928,14 +1192,14 @@ final class SessionRecorder: StageFrameSink, StageLayerSink, StageOverlayFreeSin
         queue.async { [weak self] in self?.layers?.note(type, fields: fields, at: t) }
     }
 
-    private func handle(_ frame: CVPixelBuffer, at time: CMTime) {
+    private func handle(_ frame: CVPixelBuffer, at time: CMTime, take: Bool = true) {
         let width = CVPixelBufferGetWidth(frame), height = CVPixelBufferGetHeight(frame)
         guard CGFloat(width) == source.outputSize.width, CGFloat(height) == source.outputSize.height else {
             sizeMismatches += 1
             return
         }
 
-        if let encoder = recording {
+        if take, let encoder = recording {
             // Paused: the frame is dropped; after a pause it is moved back by
             // the time paused so the file has no gap (PauseClock).
             if let moved = recordingClock.offset(at: time.seconds) {
@@ -948,12 +1212,13 @@ final class SessionRecorder: StageFrameSink, StageLayerSink, StageOverlayFreeSin
                 }
             }
             if let failure = encoder.failure {
-                recording = nil
                 endUnexpectedly("The recording stopped: \(failure). What was written so far is kept.", encoder: encoder)
-            } else if Date().timeIntervalSince(lastDiskCheck) > 5 {
-                lastDiskCheck = Date()
-                if let free = freeBytes(), free < Self.minimumFreeBytes {
-                    recording = nil
+            } else if diskCheck.due(after: 5) {
+                if let drive = recordingURL.flatMap(Self.driveOf), !FileManager.default.fileExists(atPath: drive) {
+                    // Nothing more can be written, and a still picture would not make the encoder say so.
+                    endUnexpectedly("The recording stopped: the drive was disconnected. What was written so far is on it.",
+                                    encoder: encoder)
+                } else if let free = freeBytes(), free < Self.minimumFreeBytes {
                     endUnexpectedly("The recording stopped: the disk is almost full. What was written so far is kept.",
                                     encoder: encoder)
                 }
@@ -961,30 +1226,43 @@ final class SessionRecorder: StageFrameSink, StageLayerSink, StageOverlayFreeSin
         }
 
         // The clip buffer follows its own copy of the pauses (it outlives a recording).
-        let takeRecording = isRecording
+        let takeRecording = isRecording && !bufferKeepsThroughTakes
         if takeRecording, bufferEncoder != nil { dropClipBufferEncoder() }   // a frame that raced the take's start
         if ClipBufferRules.encodesFrames(armed: bufferActive_(), takeRecording: takeRecording),
            let ring, let moved = bufferClock.offset(at: time.seconds) {
             let mapped = PauseClock.shifted(time, by: moved)
-            if bufferEncoder == nil, Date().timeIntervalSince(bufferFailedAt) > 5 {
+            if bufferEncoder == nil, bufferFailed.since() > 5 {
                 ring.reset()
                 bufferEncoder = try? StageEncoder(
                     output: .segments(interval: Self.segmentInterval, start: mapped, delegate: ring),
                     size: source.outputSize, frameRate: source.frameRate,
                     withAudio: wantsAudio)
+                bufferEncoder?.fillsSoundGaps = bufferKeepsThroughTakes
                 if bufferEncoder == nil {
-                    bufferFailedAt = Date()
+                    bufferFailed.mark()
                     log("The clip buffer could not start; it will try again in a few seconds.")
                 }
             }
             bufferEncoder?.appendVideo(frame, at: mapped)
+            if bufferKeepsThroughTakes { fillBufferSilence(upTo: mapped) }
             if let failure = bufferEncoder?.failure {
                 log("The clip buffer hit a problem (\(failure)); it is starting over.")
                 bufferEncoder?.cancel(label: "clip buffer", keepAlive: ring, log: log)
                 bufferEncoder = nil
-                bufferFailedAt = Date()
+                bufferFailed.mark()
             }
         }
+    }
+
+    /// A room muted with nothing else to hear writes no sound at all; the buffer's sound track is kept going with
+    /// silence, well behind the picture so that nothing real is ever late for it. On `queue`.
+    private func fillBufferSilence(upTo now: CMTime) {
+        guard let encoder = bufferEncoder, let start = encoder.startTime,
+              (now - (encoder.lastAudioEnd ?? start)).seconds > 1.2 else { return }
+        let at = encoder.lastAudioEnd == nil ? start : now - CMTime(value: 1, timescale: 1)
+        let quiet = [Float](repeating: 0, count: Int(AudioMixer.sampleRate / 5))
+        guard let buffer = AudioMixer.sampleBuffer(samples: quiet, at: at) else { return }
+        encoder.appendAudio(buffer)
     }
 
     // MARK: Audio
@@ -997,12 +1275,16 @@ final class SessionRecorder: StageFrameSink, StageLayerSink, StageOverlayFreeSin
     func appendMix(_ lane: AudioMixer.Source, _ samples: [Float], at time: Double) {
         switch lane {
         case .system: guard recordsSystemAudio else { return }
-        case .meeting: guard recordsMeetingAudio else { return }
+        case .presenter: guard keepsSoundTrack else { return }
+        case .meeting, .guests: guard recordsMeetingAudio else { return }
         case .share: guard recordsMeetingAudio || recordsShareSound else { return }
-        case .microphone: return
+        case .microphone, .phone: return   // `appendPhoneMix`
         }
         if lane == .system { noteMacSoundLevel(samples) }   // the meter reads before a take and when the backlog drops a block
-        lock.lock(); let wanted = recordingActive || bufferActive; lock.unlock()
+        lock.lock()
+        let wanted = recordingActive || bufferActive
+        if lane == .meeting, recordingActive { meetingSoundArrived = true }
+        lock.unlock()
         guard wanted else { return }
         guard soundBacklog.enter() else { return }
         queue.async { [weak self] in
@@ -1010,6 +1292,37 @@ final class SessionRecorder: StageFrameSink, StageLayerSink, StageOverlayFreeSin
             self?.mixer?.add(samples, at: time, from: lane)
         }
     }
+
+    /// A room's phone into the mix, in its own lane; `samples` are one channel. Its own file is `appendTrack`'s.
+    /// The room's Mute writes silence, as in its file.
+    func appendPhoneMix(_ id: String, _ samples: [Float], at time: Double) {
+        lock.lock()
+        let wanted = recordingActive || (bufferActive && bufferKeepsThroughTakes)
+        let opens = wanted && !mixesPhones_
+        if opens { mixesPhones_ = true }
+        let muted = ownerMuted_ || muteLog.muted(from: time, seconds: Double(samples.count) / AudioMixer.sampleRate)
+        lock.unlock()
+        guard wanted else { return }
+        if opens { syncPlumbing() }   // makes the mixer if nothing needed one until now
+        guard soundBacklog.enter() else { return }
+        var stereo = [Float](repeating: 0, count: samples.count * 2)
+        if !muted { for (i, v) in samples.enumerated() { stereo[i * 2] = v; stereo[i * 2 + 1] = v } }
+        queue.async { [weak self] in
+            defer { self?.soundBacklog.leave() }
+            self?.mixer?.add(stereo, at: time, from: .phone(id))
+        }
+    }
+
+    /// A room presenter\u{2019}s computer sound: its own file as it came, and the mix (at your volume). A room's take only.
+    func appendPresenterSound(slot: Int, name: String, track: [Float], mix: [Float], at time: Double) {
+        guard keepsSoundTrack else { return }
+        queue.async { [weak self] in self?.cleanMic.presenterSound() }
+        appendMix(.presenter, mix, at: time)
+        appendTrack(.presenterSound(slot: slot, name: name), track, at: time)
+    }
+
+    /// The microphone, opened again: after the Mac slept it can be running and sending nothing.
+    func reopenMic() { restartMic() }
 
     /// The Mac's sound as the Stage console's meter reads it (S10.4): the loudest sample of the latest block, in dBFS, and
     /// when it arrived. Never touches the mix.
@@ -1035,24 +1348,40 @@ final class SessionRecorder: StageFrameSink, StageLayerSink, StageOverlayFreeSin
     /// and when this take has no voice files (`recordsVoices`, `recordsOwnShareTrack`, `dropVoices`).
     /// `mono`: the samples are one channel (the phone's microphone) rather than interleaved stereo.
     func appendTrack(_ speaker: TakeVoices.Speaker, _ samples: [Float], at time: Double, mono: Bool = false) {
-        lock.lock(); let wanted = recordingActive; lock.unlock()
+        lock.lock()
+        let wanted = recordingActive
+        if wanted { switch speaker { case .user, .sharedSound: meetingSoundArrived = true; default: break } }
+        lock.unlock()
         guard wanted, soundBacklog.enter() else { return }
+        var heard = samples
+        if case .phoneMic = speaker {   // a room's Mute
+            heard = RoomMute.samples(samples, muted: mutedSound(at: time, seconds: Double(samples.count) / AudioMixer.sampleRate))
+        }
         queue.async { [weak self] in
             defer { self?.soundBacklog.leave() }
             guard let self, let voices = self.voices, let moved = self.recordingClock.offset(at: time) else { return }
-            voices.add(speaker, stereo: samples, at: time - moved, downmixed: mono)
+            voices.add(speaker, stereo: heard, at: time - moved, downmixed: mono)
         }
     }
 
-    /// The meeting's audio feed is not running: no separate voices for this take
-    /// (docs/specs/recording-voices-and-chat.md R2.1). Whatever was started is deleted.
+    /// The meeting's audio feed stopped or was refused. Once its sound has reached the take (permission lost part
+    /// way), only new meeting sound stops: what was saved while allowed is kept and the owner's track goes on. A
+    /// refusal before any sound: no separate voices for this take (docs/specs/recording-voices-and-chat.md R2.1),
+    /// and whatever was started is deleted.
     func dropVoices() {
+        lock.lock(); let flowed = recordingActive && meetingSoundArrived; lock.unlock()
+        if flowed {
+            queue.async { [weak self] in self?.voices?.closeMeetingVoices() }
+            return
+        }
+        // A room take's own voice goes on: the meeting can still be heard later in the same take.
+        if recordsOwnerFromStart { return }
         recordsVoices = false
         recordsOwnShareTrack = false
         queue.async { [weak self] in
             guard let self else { return }
             // R122: the phone's microphone keeps its voices open; only the meeting's people and the owner's file go.
-            guard !self.recordsPhoneMic else { return }
+            guard !self.recordsPhoneMic, self.extraMics.isEmpty else { return }
             self.voiceTimer?.cancel(); self.voiceTimer = nil
             self.voices?.discard()
             self.voices = nil
@@ -1087,13 +1416,21 @@ final class SessionRecorder: StageFrameSink, StageLayerSink, StageOverlayFreeSin
         queue.async { [weak self] in self?.appendLayout(layout: layout, at: t) }
     }
 
-    /// A chat message went on the overlay (or came off), or a reaction arrived while Reactions were on. Any queue.
-    func noteOverlayEvent(_ entry: ProgramLayoutEntry) {
+    /// A chat message went on the overlay (or came off), or a reaction arrived that could be shown. `age`: seconds it had
+    /// already been up (a message from before the take, R133), so it replays as old as it was. `picture`: the chat picture
+    /// the entry names, written into the take's chat folder first (R149.8). Any queue.
+    func noteOverlayEvent(_ entry: ProgramLayoutEntry, age: Double = 0, picture: OverlayPicture? = nil) {
         guard let t = positionNow() else { return }
         var e = entry
-        e.t = t
+        e.t = t - age
         queue.async { [weak self] in
             guard let self, let url = self.layoutURL, let line = ProgramLayoutStore.jsonLine(e) else { return }
+            if let picture, OverlayRules.isPictureFileName(picture.name) {
+                // A picture that cannot be written leaves the file row on playback.
+                let folder = TakeFiles.chatFolder(for: url)
+                try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                try? picture.data.write(to: folder.appendingPathComponent(picture.name), options: .atomic)
+            }
             self.layoutTimeline?.entries.append(e)
             ProgramLayoutStore.append(line, for: url)
         }
@@ -1150,12 +1487,23 @@ final class SessionRecorder: StageFrameSink, StageLayerSink, StageOverlayFreeSin
 
     /// One Zoom reaction. `positionMs` is stamped here, as for chat (R63.3). Needs `recordsReactions`.
     func appendReaction(_ reaction: ReactionLogEntry) {
+        if bufferKeepsThroughTakes {
+            let now = Self.hostSeconds()
+            // None during a pause: that time is not kept.
+            if let moved = bufferClock.offset(at: now) {
+                lock.lock()
+                if bufferActive { clipReactions.add(reaction, at: now - moved, window: Double(bufferSeconds)) }
+                lock.unlock()
+            }
+        }
         guard recordsReactions else { return }
         lock.lock()
         let wanted = recordingActive
         var entry = reaction
         entry.positionMs = recordingActive && firstFrameTime != nil
             ? Int(fileSeconds(first: firstFrameTime!) * 1000) : 0
+        // A room\u{2019}s entries (they say their source) say so when they came in a pause: kept, never drawn.
+        if entry.source != nil, recordingClock.isPaused { entry.paused = true }
         lock.unlock()
         guard wanted else { return }
         queue.async { [weak self] in
@@ -1167,9 +1515,22 @@ final class SessionRecorder: StageFrameSink, StageLayerSink, StageOverlayFreeSin
 
     /// Microphone buffer, on `queue`. With system sound on it goes through the
     /// mixer; without, straight to the writers as it always did.
-    private func handleMicrophone(_ buffer: CMSampleBuffer) {
+    private func handleMicrophone(_ heard: CMSampleBuffer) {
+        if keepsSoundTrack, cleanMic.plain(AudioMixer.floats(from: heard), frames: CMSampleBufferGetNumSamples(heard),
+                                            at: CMSampleBufferGetPresentationTimeStamp(heard).seconds) { return }
+        writeMicrophone(heard)
+    }
+
+    /// The microphone's block as it goes into the take, plain or cleaned. On `queue`.
+    private func writeMicrophone(_ heard: CMSampleBuffer) {
+        // A room's Mute: silence in the mix, the file and your voice file, in step with the picture.
+        let spoken = CMSampleBufferGetPresentationTimeStamp(heard).seconds, lasts = CMSampleBufferGetDuration(heard).seconds
+        let muted = mutedSound(at: spoken, seconds: lasts.isFinite ? lasts : 0)
+        guard let buffer = muted ? RoomMute.silenced(heard) : heard else { return }
         if mixer != nil || voices != nil {
             if let converted = AudioMixer.floats(from: buffer) {
+                // What a presenter's laptop would send back if it were in the call (`PresenterSoundCore`).
+                if keepsSoundTrack { PresenterSoundCore.shared.heard(.own, converted.samples, at: converted.time) }
                 mixer?.add(converted.samples, at: converted.time, from: .microphone)
                 // The owner's own file: the microphone, moved by the pauses like the MP4's audio.
                 if recordsVoices, let voices, let moved = recordingClock.offset(at: converted.time) {
@@ -1178,11 +1539,15 @@ final class SessionRecorder: StageFrameSink, StageLayerSink, StageOverlayFreeSin
             }
             if mixer != nil { return }
         }
+        let duration = CMSampleBufferGetDuration(buffer).seconds
+        directSoundEnd = CMSampleBufferGetPresentationTimeStamp(buffer).seconds + (duration.isFinite ? duration : 0)
         route(audio: buffer)
     }
 
     /// A 10 ms piece of the mix, on `queue`.
     private func handleMixed(_ chunk: AudioMixer.Chunk) {
+        // Sound stamped before what is already in the file would break it.
+        guard chunk.start >= directSoundEnd - 0.005 else { return }
         let stamp = CMTime(value: Int64((chunk.start * AudioMixer.sampleRate).rounded()),
                            timescale: Int32(AudioMixer.sampleRate))
         guard let buffer = AudioMixer.sampleBuffer(samples: chunk.samples, at: stamp) else { return }
@@ -1273,28 +1638,53 @@ final class SessionRecorder: StageFrameSink, StageLayerSink, StageOverlayFreeSin
 
     private func bufferActive_() -> Bool { lock.lock(); defer { lock.unlock() }; return bufferActive }
 
+    /// "/Volumes/Name" for a file on a drive that can be unplugged; nil for one on this Mac's own disk.
+    static func driveOf(_ file: URL) -> String? {
+        let parts = file.standardizedFileURL.pathComponents
+        return parts.count > 2 && parts[1] == "Volumes" ? "/Volumes/\(parts[2])" : nil
+    }
+
     private func freeBytes() -> Int64? {
+        #if DEBUG
+        if let freeBytesForTests { return freeBytesForTests() }
+        #endif
         guard let url = recordingURL else { return nil }
+        if let asksFreeSpace { return asksFreeSpace(url.deletingLastPathComponent()) }
         let values = try? url.deletingLastPathComponent()
             .resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
         return values?.volumeAvailableCapacityForImportantUsage
     }
 
+    /// On `queue`. A take that ends itself has one owner: this claims it (unless `stop()` already has it), and one
+    /// task closes it. `onUnexpectedStop` is told at once; `stop()` waits for the close.
     private func endUnexpectedly(_ message: String, encoder: StageEncoder) {
-        lock.lock(); recordingActive = false; lock.unlock()
-        let detached = detachTake()
+        lock.lock()
+        guard recordingActive, let url = recordingURL_ else { lock.unlock(); return }   // stop() closes it as usual
+        recordingActive = false
+        stopping = true
+        closing = Task { [self] () -> URL? in
+            let detached: DetachedTake = await withCheckedContinuation { cont in
+                queue.async { [self] in cont.resume(returning: detachTake()) }
+            }
+            await encoder.finish()
+            _ = await detached.layers?.finish()
+            let seconds = encoder.startTime.flatMap { start in encoder.lastVideoTime.map { $0.seconds - start.seconds } } ?? 0
+            await Self.closeTake(detached, seconds: seconds, log: log)
+            Self.takeClosed(url)
+            syncPlumbing()
+            await announceEnd(url)
+            lock.withLock { stopping = false }
+            return url
+        }
+        lock.unlock()
+        // The sound the mixer still holds (up to 0.7 s) goes into the file before it is let go of.
+        cleanMic.finish()
+        mixer?.flush()
+        recording = nil
+        extraMicTaps.stop()
+        if bufferKeepsThroughTakes { followExtraMics() }
         closePause()
         log(message)
-        Task { [weak self] in
-            let layersTask: Task<TakeLayers.Summary, Never>? = detached.layers.map { l in Task { await l.finish() } }
-            await encoder.finish()
-            _ = await layersTask?.value
-            let seconds = encoder.startTime.flatMap { start in encoder.lastVideoTime.map { $0.seconds - start.seconds } } ?? 0
-            await Self.closeTake(detached, seconds: seconds, log: { _ in })
-            if let url = self?.recordingURL { Self.takeClosed(url) }
-            self?.syncPlumbing()
-            await self?.announceEnd(self?.recordingURL)
-            self?.onUnexpectedStop?(message)
-        }
+        onUnexpectedStop?(message)
     }
 }

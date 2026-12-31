@@ -3,7 +3,7 @@
 //  Greenroom
 //
 //  The tile every view window draws: a video view with Zoom's tile chrome
-//  (MeetingTileChrome) over it, and a right-click that says "Spotlight in window".
+//  (MeetingTileChrome) over it. A click or right-click on someone opens their controls.
 //  A tile of the owner (the Self view window) wears the "You" tile's look from the
 //  same rule (SelfViewRules.tile): the camera state's corner mark, or the name and
 //  "Video stopped" while video is stopped.
@@ -40,8 +40,10 @@ struct MeetingViewPerson: Equatable, Identifiable {
 final class MeetingVideoTile: NSView {
 
     private(set) var person: MeetingViewPerson?
-    /// "Spotlight in window", on a right-click.
-    var onSpotlight: ((MeetingViewPerson) -> Void)?
+    /// The person's controls, for a click or a right-click. Never asked for your own tile.
+    var personMenu: ((MeetingViewPerson) -> [MenuEntry])?
+    /// The tile whose menu opened last: a second click on it only closes the menu.
+    private static weak var menuTile: MeetingVideoTile?
 
     private var video: NSView?
     private let chrome = MeetingTileChrome(frame: .zero)
@@ -123,11 +125,20 @@ final class MeetingVideoTile: NSView {
     override func hitTest(_ point: NSPoint) -> NSView? { frame.contains(point) ? self : nil }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
-    /// Right-click: our own panel, since an NSMenu shows nothing while Greenroom is inactive.
+    /// Our own panel, since an NSMenu shows nothing while Greenroom is inactive.
+    override func mouseDown(with event: NSEvent) {
+        if Self.menuTile === self, MeetingMenuPanel.dismissedJustNow { Self.menuTile = nil; return }
+        if !showMenu(for: event) { super.mouseDown(with: event) }
+    }
+
     override func rightMouseDown(with event: NSEvent) {
-        guard let person, !person.isMe, onSpotlight != nil else { return }
-        MeetingMenuPanel.show([.item("Spotlight in window") { [weak self] in
-            if let person = self?.person { self?.onSpotlight?(person) }
-        }], for: event)
+        if !showMenu(for: event) { super.rightMouseDown(with: event) }
+    }
+
+    private func showMenu(for event: NSEvent) -> Bool {
+        guard let person, !person.isMe, let entries = personMenu?(person), !entries.isEmpty else { return false }
+        Self.menuTile = self
+        MeetingMenuPanel.show(entries, for: event)
+        return true
     }
 }

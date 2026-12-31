@@ -42,6 +42,8 @@ struct TakeEditFrame: Equatable {
     /// R21: a camera cropped to the person it follows: the crop of its own picture now (fractions, top-left), made for the box
     /// shape of the analysis; the drawer adapts it to the box's shape now (`FollowRules.adapted`).
     var cameraCrops: [ComposePiece: FollowBox] = [:]
+    /// A person hid a box here: with none left the picture is the bare canvas, not the program's "Me" fallback.
+    var hidBoxes = false
 }
 
 enum TakeEditRules {
@@ -74,33 +76,67 @@ enum TakeEditRules {
         let active = arrangement.edits.active(at: t)
         guard !active.isEmpty else { return TakeEditFrame(layout: layout, screen: ScreenEdits()) }
 
-        // A layer placed for a stretch (the screen or a camera): its box follows the keyframes; its shape and stacking number
-        // are the ones of the change in force.
-        var stacking: [ComposePiece: Int] = [:]
-        for piece in ComposePiece.allCases {
-            guard let edit = active.last(where: { $0.kind == .cameraPlacement && $0.target == piece }) else { continue }
+        // R148.11: someone else in a box, and people left out of Everyone, as sources: drawing and decoding follow.
+        for i in layout.boxes.indices {
+            guard let box = SceneBox.of(layout.boxes[i]) else { continue }
+            let recorded = layout.boxes[i].sources
+            // R148.10: a box stays the box it was whoever is put in it.
+            defer { if layout.boxes[i].sources != recorded { layout.boxes[i].target = box.word } }
+            if box.holdsOnePerson, let who = active.last(where: { $0.kind == .showInBox && $0.target == box })?.show,
+               let source = SceneWho.source(who) {
+                layout.boxes[i].sources = [source]
+            }
+            if box == .everyone, let left = active.last(where: { $0.kind == .leaveOut })?.left {
+                let kept = layout.boxes[i].sources.filter { s in SceneWho.word(source: s).map { !left.contains($0) } ?? true }
+                if !kept.isEmpty { layout.boxes[i].sources = kept }   // at least one stays
+            }
+        }
+
+        // A box placed for a stretch: it follows the keyframes; its shape and stacking number are the ones of the change in force.
+        var stacking: [SceneBox: Int] = [:]
+        var placed: [SceneBox: LayerEdit] = [:]
+        for edit in active where edit.kind.isPlacement { placed[edit.target] = edit }
+        for (target, edit) in placed {
             let rect = edit.rect(at: t).map {
                 TakeComposeRules.clamped(TakeComposeRules.programRect(x: $0.x, y: $0.y, w: $0.width, h: $0.height))
             }
             let shape = edit.shape.flatMap(LayerShape.init(rawValue:))
             layout.boxes = layout.boxes.map { b in
-                guard LayerEditRules.layer(of: b) == piece else { return b }
+                guard LayerEditRules.layer(of: b) == target else { return b }
                 var moved = b
+                // Moving never changes how it is cut: the recorded look is fixed on it first.
+                if rect != nil, moved.shape == nil { moved.shape = LayerEditRules.standardShape(b).rawValue }
                 if let rect { moved.rect = rect }
                 if let shape { moved.shape = shape.rawValue }
                 return moved
             }
-            if let stack = edit.stack { stacking[piece] = stack }
+            if let stack = edit.stack { stacking[target] = stack }
         }
         layout.boxes = LayerEditRules.ordered(layout.boxes, explicit: stacking)
+        // R148.10: a hidden box is not drawn.
+        let hidden = Set(active.filter { $0.kind == .hideBox }.map(\.target))
+        var hidBoxes = false
+        if !hidden.isEmpty {
+            let before = layout.boxes.count
+            layout.boxes.removeAll { box in LayerEditRules.layer(of: box).map(hidden.contains) ?? false }
+            hidBoxes = layout.boxes.count < before
+        }
         // The camera hidden: its boxes are not drawn, the rest of the picture is.
         if active.contains(where: { $0.kind == .hideCamera }) {
-            layout.boxes = layout.boxes.filter { !drawsCamera($0) }
+            // A meeting's Everyone box holds you among others: you leave it, the box stays.
+            layout.boxes = layout.boxes.compactMap { box in
+                guard drawsCamera(box) else { return box }
+                let others = box.sources.filter { $0 == "share" || TakeMeetingTrack.personID($0) != nil }
+                guard !others.isEmpty else { return nil }
+                var kept = box
+                kept.sources = others
+                return kept
+            }
         }
 
         var crops: [ComposePiece: FollowBox] = [:]
-        for piece in ComposePiece.allCases where piece != .screen {
-            if let edit = active.last(where: { $0.kind == .followPerson && $0.target == piece }), let track = edit.follow,
+        for piece in ComposePiece.cameras {
+            if let edit = active.last(where: { $0.kind == .followPerson && $0.target == .piece(piece) }), let track = edit.follow,
                let crop = FollowRules.crop(at: t, in: track.keys) {
                 crops[piece] = crop
             }
@@ -113,7 +149,7 @@ enum TakeEditRules {
         if let edit = active.last(where: { $0.kind == .screenZoom }), let rect = edit.rect(at: t) {
             screen.zoom = LayerEditMath.zoomRect(rect)
         }
-        return TakeEditFrame(layout: layout, screen: screen, cameraCrops: crops)
+        return TakeEditFrame(layout: layout, screen: screen, cameraCrops: crops, hidBoxes: hidBoxes)
     }
 
     // MARK: Where a blur lands on the screen picture
@@ -157,7 +193,8 @@ enum TakeEditRules {
     static func defaultsOn(_ capabilities: TakeCapabilities) -> Bool { capabilities.availability.plan != nil }
 
     static func canHideCamera(_ plan: TakeComposePlan) -> Bool { !plan.movable.isEmpty && plan.needs.contains(.screen) }
-    static func canBlurScreen(_ plan: TakeComposePlan) -> Bool { plan.needs.contains(.screen) }
+    /// Your screen or the one someone else shared (R148).
+    static func canBlurScreen(_ plan: TakeComposePlan) -> Bool { plan.needs.contains(.screen) || plan.share != nil }
 
     /// Why hiding the camera is off for this plan; nil when it works.
     static func hideReason(_ plan: TakeComposePlan) -> String? {

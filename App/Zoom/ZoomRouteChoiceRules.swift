@@ -2,7 +2,7 @@
 //  ZoomRouteChoiceRules.swift
 //  Greenroom
 //
-//  Settings -> Zoom as one choice of two. The person picks "Your own Zoom
+//  Settings -> Connections -> Zoom as one choice of two. The person picks "Your own Zoom
 //  apps" or "Sign in with Zoom" at the top of the page, and the pick IS what
 //  Start uses (`ZoomRouteRules.route` follows `prefersSignIn`). Only the
 //  chosen option's section shows; this file decides what that section says:

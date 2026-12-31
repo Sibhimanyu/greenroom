@@ -18,6 +18,8 @@ struct RecordingPanelState: Equatable {
     var choices = ShotChoices()
     /// Everyone else in the meeting, in roster order.
     var people: [PanelPerson] = []
+    /// R141: left out of Everyone boxes for this meeting.
+    var hidden: Set<UInt32> = []
     /// R20.2: the tiles, in order.
     var tiles: [ShotTile] = []
     /// R53.2: the scenes (their names and order), for the rows of scenes that cannot show right now.
@@ -76,9 +78,11 @@ struct RecordingPanelActions {
     var setCorner: (Corner) -> Void = { _ in }
     var setFades: (Bool) -> Void = { _ in }
     /// R21.1, R21.3: the overlay choices.
-    var setChat: (Bool) -> Void = { _ in }
     var setReactions: (Bool) -> Void = { _ in }
     var askAgain: () -> Void = {}
+    /// R141: hide a person from Everyone boxes (false: show them), and show all.
+    var setHidden: (UInt32, Bool) -> Void = { _, _ in }
+    var showAll: () -> Void = {}
     var close: () -> Void = {}
     /// R33.6: "Edit shots..." opens Settings > Studio > Shots.
     var editShots: () -> Void = {}
@@ -109,6 +113,7 @@ struct RecordingPanelView: View {
     var sideWidth: CGFloat = RecordingPanelRules.sideColumnWidth
 
     @AppStorage("studio.onRecordingOpen") private var onRecordingOpen = true
+    @AppStorage("studio.inEveryoneOpen") private var inEveryoneOpen = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Namespace private var rings
     @State private var gearOpen = false
@@ -184,6 +189,7 @@ struct RecordingPanelView: View {
                     .frame(width: pictureWidth)
                     VStack(spacing: 12) {
                         if s.studioOn { scenesList }
+                        if showsEveryone { inEveryoneSection.fixedSize(horizontal: false, vertical: true).layoutPriority(1) }
                         if showsOnRecording { onRecordingSection.fixedSize(horizontal: false, vertical: true).layoutPriority(2) }
                         if !s.studioOn { Spacer(minLength: 0) }
                     }
@@ -204,6 +210,7 @@ struct RecordingPanelView: View {
                         } else {
                             studioOffNote
                         }
+                        if showsEveryone { inEveryoneSection.fixedSize(horizontal: false, vertical: true) }
                         if showsOnRecording { onRecordingSection.fixedSize(horizontal: false, vertical: true) }
                     }
                     .frame(width: contentWidth)
@@ -310,7 +317,7 @@ struct RecordingPanelView: View {
                     }
                     .buttonStyle(PressScaleStyle(scale: 0.98))
                     .background(PointerCursor())
-                    .help("Press Return to cut to it, or click here")
+                    .help("Press Return to stage it, or click here")
                     .accessibilityLabel(n.text)
                 case .info:
                     HStack(spacing: 8) {
@@ -349,7 +356,7 @@ struct RecordingPanelView: View {
                 timerChip
                 if let onAir = s.onAir {
                     Text(onAir).font(.system(size: 10, weight: .semibold)).foregroundStyle(Brand.link).lineLimit(1)
-                        .help("Your screen is in your video, so every cut here is live for everyone in the meeting.")
+                        .help("Your screen is in your video, so every change here is live for everyone in the meeting.")
                 }
                 Spacer(minLength: 0)
                 if inlineButtons { buttonCluster }
@@ -491,7 +498,7 @@ struct RecordingPanelView: View {
         let on = queued != nil
         return Button { model.actions.cut() } label: {
             HStack(spacing: 6) {
-                Text("Cut").font(.system(size: 14, weight: .semibold))
+                Text("Stage this").font(.system(size: 14, weight: .semibold)).lineLimit(1).fixedSize()
                 Text("\u{23CE}").font(.system(size: 13, weight: .semibold))
             }
             .foregroundStyle(on ? Color.white : Color.secondary)
@@ -501,7 +508,7 @@ struct RecordingPanelView: View {
         }
         .buttonStyle(HoverPressStyle(enabled: on))
         .unavailable(because: on ? nil : RecordingPanelRules.lineUpFirstReason)
-        .help(on ? "Cut to the lined-up scene (Return)" : RecordingPanelRules.lineUpFirstReason)
+        .help(on ? "Put the lined-up scene on the recording now (Return)" : RecordingPanelRules.lineUpFirstReason)
         .accessibilityLabel(SwitcherRules.cutHint(nextLabel: queued?.label))
         .background(on ? PointerCursor() : nil)
     }
@@ -556,7 +563,7 @@ struct RecordingPanelView: View {
             .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
         }
         .buttonStyle(HoverPressStyle(enabled: true))
-        .help("Follow the active speaker on its own (A). A manual cut pauses it.")
+        .help("Follow the active speaker on its own (A). Staging a scene yourself pauses it.")
         .accessibilityLabel("Auto, follows the active speaker")
         .accessibilityValue(s.auto == .on ? "On" : s.auto == .paused ? "Paused" : "Off")
         .accessibilityAddTraits(.isToggle)
@@ -649,11 +656,11 @@ struct RecordingPanelView: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(L.spoken(row, monitor: monitor))
-        .accessibilityHint(row.isEnabled ? "Lines it up next. Cut with Return." : "")
+        .accessibilityHint(row.isEnabled ? "Lines it up next. Stage it with Return." : "")
         .accessibilityAddTraits(.isButton)
         .accessibilityAddTraits(onAir ? .isSelected : [])
         .accessibilityAction { if let id = row.tileID { model.actions.pickTile(id) } }
-        .accessibilityAction(named: "Cut to this scene") { if let id = row.tileID { model.actions.hotCutTile(id) } }
+        .accessibilityAction(named: "Stage this scene") { if let id = row.tileID { model.actions.hotCutTile(id) } }
         .accessibilityAction(named: "Edit scene") { if let id = row.tileID { model.actions.editShot(id) } }
         .contextMenu {
             if hasCorner(row) {
@@ -702,7 +709,9 @@ struct RecordingPanelView: View {
 
     // MARK: On the recording (R35.14)
 
-    private var overlaysOff: Bool { !s.overlays.chatOn && !s.overlays.reactionsOn }
+    /// R133: what the scene on air really adds, its boxes included.
+    private var shownOverlays: OverlaySettings { s.overlays.effective(in: s.shot.design) }
+    private var overlaysOff: Bool { shownOverlays.isOff }
 
     /// R36.3: the chat and reactions section is a meeting thing.
     private var showsOnRecording: Bool { RecordModeRules.showsOnTheRecording(mode: s.mode) }
@@ -736,8 +745,7 @@ struct RecordingPanelView: View {
     private var sectionBody: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 6) {
-                chatChip
-                chip("Reactions", on: s.overlays.reactionsOn, help: R.overlayCaption) { model.actions.setReactions(!s.overlays.reactionsOn) }
+                chip("Reactions", on: shownOverlays.reactionsOn, help: R.overlayCaption) { model.actions.setReactions(!s.overlays.reactionsOn) }
                 Spacer(minLength: 0)
                 Button { model.actions.openStudioSettings() } label: {
                     Text("Settings\u{2026}").font(.system(size: 11, weight: .medium)).foregroundStyle(Brand.link)
@@ -773,9 +781,86 @@ struct RecordingPanelView: View {
             .background(PointerCursor())
     }
 
-    /// R44.6: Chat and Reactions are two plain chips.
-    private var chatChip: some View {
-        chip("Chat", on: s.overlays.chatOn, help: R.overlayCaption) { model.actions.setChat(!s.overlays.chatOn) }
+    // MARK: In Everyone (R141)
+
+    private static let everyoneRowHeight: CGFloat = 28
+    /// Rows shown before the list scrolls.
+    private static let everyoneRowsShown = 5
+
+    private var showsEveryone: Bool {
+        s.studioOn && R.showsEveryone(mode: s.mode, people: s.people, onAir: s.shot.design, next: queued?.shot.design)
+    }
+
+    private var inEveryoneSection: some View {
+        let rows = R.everyoneRows(people: s.people, hidden: s.hidden)
+        let note = R.hiddenNote(rows)
+        return VStack(alignment: .leading, spacing: 8) {
+            Button {
+                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { inEveryoneOpen.toggle() }
+            } label: {
+                HStack(spacing: 6) {
+                    Text("IN EVERYONE").font(.system(size: 10, weight: .semibold)).tracking(0.6).foregroundStyle(.secondary)
+                    Spacer(minLength: 0)
+                    if !inEveryoneOpen, let note { Text(note).font(.system(size: 11)).foregroundStyle(.secondary) }
+                    Image(systemName: inEveryoneOpen ? "chevron.down" : "chevron.right")
+                        .font(.system(size: 9, weight: .bold)).foregroundStyle(.secondary)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .background(PointerCursor())
+            .accessibilityLabel("In Everyone")
+            .accessibilityValue((inEveryoneOpen ? "Expanded" : "Collapsed") + (note.map { ", \($0)" } ?? ""))
+            .accessibilityHint("Choose who shows in the Everyone box")
+            Collapsible(hidden: !inEveryoneOpen) { everyoneBody(rows) }
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.primary.opacity(0.05)))
+        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5))
+    }
+
+    private func everyoneBody(_ rows: [RecordingPanelRules.EveryoneRow]) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if let line = R.everyoneNote(rows) {
+                Text(line).font(.system(size: 11.5)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            if !rows.isEmpty {
+                ScrollView {
+                    LazyVStack(spacing: 0) {
+                        ForEach(rows) { everyoneRow($0) }
+                    }
+                }
+                .scrollBounceBehavior(.basedOnSize)
+                .frame(height: CGFloat(min(rows.count, Self.everyoneRowsShown)) * Self.everyoneRowHeight)
+            }
+            if rows.contains(where: \.hidden) {
+                Button { model.actions.showAll() } label: {
+                    Text("Show all").font(.system(size: 11, weight: .medium)).foregroundStyle(Brand.link)
+                }
+                .buttonStyle(.plain).background(PointerCursor())
+                .accessibilityLabel("Show everyone in the Everyone box")
+            }
+        }
+    }
+
+    private func everyoneRow(_ row: RecordingPanelRules.EveryoneRow) -> some View {
+        HStack(spacing: 8) {
+            Text(row.name).font(.system(size: 12)).lineLimit(1)
+                .foregroundStyle(row.hidden ? Color.secondary : Color.primary)
+            Spacer(minLength: 4)
+            Button { model.actions.setHidden(row.id, !row.hidden) } label: {
+                Image(systemName: VisibilitySymbol.everyoneSees(!row.hidden).name).font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(row.hidden ? Color.secondary : Color.primary.opacity(0.85))
+                    .frame(width: 24, height: 24)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(PressScaleStyle(scale: 0.9))
+            .help(row.hidden ? R.showHelp : R.hideHelp)
+            .accessibilityLabel(R.everyoneSpoken(row))
+            .background(PointerCursor())
+        }
+        .frame(height: Self.everyoneRowHeight)
     }
 
     // MARK: Key map (R35.2)
@@ -846,7 +931,7 @@ struct RecordingPanelView: View {
             }
             HomeTileToggleRow(title: "Fade between speakers",
                               isOn: Binding(get: { s.fades }, set: { model.actions.setFades($0) }),
-                              help: "Active speaker fades for 0.3 s when the person changes. Cut and Fade always do what they say.")
+                              help: "Active speaker fades for 0.3 s when the person changes. Stage this and Fade always do what they say.")
         }
     }
 }
@@ -903,9 +988,6 @@ extension RecordingPanelView {
     /// R21.1, R21.3: chat and reactions on the recording. The corner folds away with the chat Off.
     fileprivate var overlayChoices: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HomeTileToggleRow(title: "Chat on the recording",
-                              isOn: Binding(get: { s.overlays.chatOn }, set: { model.actions.setChat($0) }),
-                              help: RecordingPanelRules.overlayCaption)
             HomeTileToggleRow(title: "Reactions on the recording",
                               isOn: Binding(get: { s.overlays.reactionsOn }, set: { model.actions.setReactions($0) }),
                               help: RecordingPanelRules.overlayCaption)

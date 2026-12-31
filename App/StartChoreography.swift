@@ -157,6 +157,9 @@ enum StartChoreography {
         return "Greenroom can\u{2019}t share your screen yet: Screen Recording is off. Turn Greenroom on in System Settings \u{2192} Privacy & Security \u{2192} Screen Recording, then press Try again. If it still says this, quit and reopen Greenroom first. To start with your camera only, set What\u{2019}s shared to Nothing or Whiteboard."
     }
 
+    /// How often the first picture is looked for. A room\u{2019}s page waits on it, so it looks sooner.
+    static func pictureLook(rooms: Bool) -> UInt64 { rooms ? 20_000_000 : 100_000_000 }
+
     /// No composited frame at all came within the wait: the meeting would get nothing.
     static func pictureFailure(gotFrame: Bool, waitedSeconds: Int) -> String? {
         guard !gotFrame else { return nil }

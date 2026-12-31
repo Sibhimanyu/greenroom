@@ -200,16 +200,10 @@ final class DirectorRulesTests: XCTestCase {
 
     func testGridSizes() {
         // Spec: studio-recording R13.1
-        XCTAssertEqual(DirectorRules.gridCells(for: 0), 1)
-        XCTAssertEqual(DirectorRules.gridCells(for: 1), 1)
-        XCTAssertEqual(DirectorRules.gridCells(for: 2), 2)
-        XCTAssertEqual(DirectorRules.gridCells(for: 3), 4)
-        XCTAssertEqual(DirectorRules.gridCells(for: 4), 4)
-        XCTAssertEqual(DirectorRules.gridCells(for: 5), 6)
-        XCTAssertEqual(DirectorRules.gridCells(for: 6), 6)
-        XCTAssertEqual(DirectorRules.gridCells(for: 7), 9)
-        XCTAssertEqual(DirectorRules.gridCells(for: 9), 9)
-        XCTAssertEqual(DirectorRules.gridCells(for: 20), 9)
+        // A full frame keeps the 1, 2, 4, 6 and 9 grids (columns).
+        let full = CGSize(width: 1920, height: 1080)
+        XCTAssertEqual((1...9).map { DirectorRules.gridColumns(for: $0, in: full) }, [1, 2, 2, 2, 3, 3, 3, 3, 3])
+        XCTAssertEqual(DirectorRules.gridColumns(for: 0, in: full), 1)
     }
 
     func testEveryoneCellsAreSixteenByNineInsideTheFrame() {
@@ -469,5 +463,23 @@ private extension Shot {
     static var allShotsForTest: [Shot] {
         [.activeSpeaker, .onePerson(1), .shareAndCamera(personID: nil, corner: .bottomRight, widthFraction: 0.25),
          .sideBySide(1, 2), .everyone, .myStage]
+    }
+
+    // Spec: studio-recording R137 (owner, 2026-12-22: a tall Everyone box put two people side by side, tiny)
+    func testTheGridSuitsTheShapeOfItsBox() {
+        let tall = CGRect(x: 960, y: 80, width: 895, height: 945)
+        let two = DirectorRules.gridCells(of: [.ownerCamera, .person(1)], in: tall)
+        XCTAssertEqual(two[0].rect.midX, two[1].rect.midX, accuracy: 0.5, "stacked")
+        XCTAssertGreaterThan(two[0].rect.width, 800)
+        XCTAssertEqual(DirectorRules.gridColumns(for: 2, in: CGSize(width: 900, height: 300)), 2, "a wide box: side by side")
+        for n in 1...9 {
+            let cells = DirectorRules.gridCells(of: (0..<n).map { .person(UInt32($0)) }, in: tall)
+            XCTAssertEqual(cells.count, n)
+            for (i, c) in cells.enumerated() {
+                XCTAssertTrue(tall.insetBy(dx: -0.5, dy: -0.5).contains(c.rect), "\(n) people: inside the box")
+                XCTAssertEqual(c.rect.width / c.rect.height, 16.0 / 9.0, accuracy: 0.01)
+                for other in cells[(i + 1)...] { XCTAssertTrue(c.rect.insetBy(dx: 0.5, dy: 0.5).intersection(other.rect).isEmpty, "\(n): no overlap") }
+            }
+        }
     }
 }

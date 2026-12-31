@@ -99,4 +99,17 @@ extension RecordingPanelRulesTests {
         XCTAssertTrue(R.surfaceChanged(surfaceIsWindow: true, sideOpen: true, floatingOpen: false).isNothing)
         XCTAssertTrue(R.surfaceChanged(surfaceIsWindow: false, sideOpen: false, floatingOpen: true).isNothing)
     }
+
+    // Spec: studio-recording R135 (owner, 2026-12-22: the panel was placed, then pulled into the Meeting window)
+    func testAPanelTheWorkspacePlacesStaysItsOwnWindow() {
+        XCTAssertTrue(R.surfaceChanged(surfaceIsWindow: true, workspacePlaces: true, sideOpen: false, floatingOpen: true).isNothing)
+        XCTAssertTrue(R.surfaceChanged(surfaceIsWindow: true, workspacePlaces: true, sideOpen: false, floatingOpen: false).isNothing,
+                      "closed stays closed")
+    }
+
+    // Spec: studio-recording R135
+    func testItsButtonOpensAndClosesThatWindowNotTheSideColumn() {
+        XCTAssertEqual(R.toggle(surfaceIsWindow: true, workspacePlaces: true, sideOpen: false, floatingOpen: true), .init(closeFloating: true))
+        XCTAssertEqual(R.toggle(surfaceIsWindow: true, workspacePlaces: true, sideOpen: false, floatingOpen: false), .init(openFloating: true))
+    }
 }

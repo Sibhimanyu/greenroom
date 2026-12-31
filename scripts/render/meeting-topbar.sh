@@ -20,9 +20,9 @@ write_brand
 MODEL="App/Layout/UnitRect.swift App/Layout/LayoutTemplate.swift App/Layout/LayoutBuiltIns.swift App/Layout/LayoutGeometry.swift App/Layout/DisplayAssignment.swift App/Layout/LayoutCamera.swift
   App/Layout/Visibility.swift App/Layout/ShareOpening.swift App/Layout/LayoutPlacementRules.swift App/Layout/RoomScreenRules.swift App/Layout/WindowListRules.swift App/Layout/DisplayResolver.swift App/Layout/AppCatalog.swift
   App/Stage/CameraState.swift App/Stage/WebcamShape.swift App/Stage/ShareTargetModel.swift App/Stage/PresenceGeometry.swift
-  App/Stage/CameraEffects.swift App/Stage/CameraBackgroundChoice.swift App/Stage/StageLayout.swift App/Stage/StageFrame.swift
+  App/Stage/CameraEffects.swift App/Stage/CameraBackgroundChoice.swift App/UI/Rooms/RoomsSurface.swift App/Stage/StageLayout.swift App/Stage/StageFrame.swift
   App/Stage/MainPersonSelector.swift App/Zoom/MeetingShareRules.swift
-  App/ShareVisibilityRules.swift App/MeetingCollapseRules.swift App/ShortcutStore.swift App/ShortcutModel.swift App/LiveExitRules.swift"
+  App/ShareVisibilityRules.swift App/MeetingCollapseRules.swift App/ShortcutStore.swift App/ShortcutModel.swift App/KeyCombo.swift App/LiveExitRules.swift"
 render topbar-render meeting-topbar-main.swift $MODEL "$STAGE/Brand.swift" "$STAGE/ShareStub.swift" "$STAGE/MenuStub.swift" \
   App/UI/MeetingTopBar.swift App/UI/MeetingTopBarLayout.swift App/UI/MeetingTheme.swift App/MeetingShrinkRules.swift \
   App/UI/Glass.swift App/UI/MeetingMenuSpec.swift App/UI/MeetingVideo/ShowOnShareViews.swift App/UI/ClosureButton.swift \

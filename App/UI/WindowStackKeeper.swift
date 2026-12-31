@@ -64,12 +64,12 @@ final class WindowStackKeeper {
 
     // MARK: Reading and remembering
 
-    /// Greenroom's ordinary-level windows on the desktop in view, front to back.
+    /// Our ordinary-level windows on the desktop in view (`RoomsWindows.inStack`), front to back.
     private static func currentOrder() -> [Int] {
         let pid = Int(ProcessInfo.processInfo.processIdentifier)
         guard let info = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
                 as? [[String: Any]] else { return [] }
-        let ours = Set(NSApp.windows.filter { $0.isVisible && $0.level == .normal }.map(\.windowNumber))
+        let ours = Set(RoomsWindows.inStack().map(\.windowNumber))
         return info.compactMap { entry in
             guard entry[kCGWindowOwnerPID as String] as? Int == pid,
                   entry[kCGWindowLayer as String] as? Int == 0,
@@ -80,6 +80,8 @@ final class WindowStackKeeper {
 
     private func remember() {
         guard Date() >= frozenUntil else { return }
+        // Rooms mostly has one window up: its once-a-second look found nothing to keep.
+        if RoomsSurface.isOn, !WindowStackRules.worthReading(windowsUp: RoomsWindows.inStack().count) { return }
         let order = Self.currentOrder()
         memory.remember(order)
         if order.count >= 2 { for window in order { lastOrderWith[window] = order } }

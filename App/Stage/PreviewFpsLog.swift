@@ -16,7 +16,7 @@ import os
 enum PreviewFpsLog {
     enum Counter { case tick, picture, camera }
 
-    private static let logger = Logger(subsystem: "com.sibhimanyu.greenroom", category: "preview-fps")
+    private static let logger = Logger(subsystem: AppIdentity.bundleID, category: "preview-fps")
     private static let lock = NSLock()
     private static var counts: [Counter: Int] = [:]
     private static var windowStart = ProcessInfo.processInfo.systemUptime

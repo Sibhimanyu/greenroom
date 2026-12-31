@@ -154,7 +154,7 @@ struct AnalysisProgressPopover: View {
             }
 
             HStack {
-                Text("Stopping keeps the steps that finished. Your recording and notes are never touched.")
+                Text("Stopping keeps the steps that finished. Your recording and feedback are never touched.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -256,11 +256,6 @@ struct AnalysisReadyView: View {
                 transcriberRow
                 if !transcribeOnly {
                     HStack {
-                        if agentUsable {
-                            Text("Leaves this Mac")
-                                .font(.caption)
-                                .foregroundStyle(Brand.netText)
-                        }
                         Spacer(minLength: 0)
                         quietLink("More settings\u{2026}") { review.openSetup() }
                     }

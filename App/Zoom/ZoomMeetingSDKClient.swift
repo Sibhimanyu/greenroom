@@ -35,6 +35,9 @@ final class ZoomMeetingSDKClient: NSObject, ObservableObject {
     /// How the current (or last) meeting ended, as Zoom said: set at Ended or
     /// Failed, before `isJoined` drops; cleared at each start. Plain values only.
     private(set) var lastEnd: MeetingEnd?
+    /// When the meeting's free time runs out, from the SDK's own count of what is left; nil while it gives none.
+    private var freeCountdown = FreeCountdown()
+    var freeTimeEnds: Date? { freeCountdown.ends }
     /// `leave()` was called for this meeting: End, Leave or quit, the owner's own.
     private(set) var leaveRequested = false
     /// True when this SDK connection STARTED the meeting (New Meeting
@@ -72,9 +75,28 @@ final class ZoomMeetingSDKClient: NSObject, ObservableObject {
     /// R69.5: where that sound goes with "In my video" (no share): into the microphone sent to Zoom (ZoomOwnSoundRoute.swift).
     lazy var ownSound = ZoomOwnSoundRoute(shareAudio: shareAudio)
     var sharedSoundMicInstalled = false
+    /// A room's Mute while the shared sound is in your microphone (R11.12), and the wait to let that microphone go.
+    var soundMute = RoomSoundMute()
+    var soundMuteWait: Task<Void, Never>?
+    var soundRoomClosed = false
+    /// The shared sound's microphone, its reading or its route was lost in a room: the coordinator tries again.
+    var onSharedSoundLost: (() -> Void)?
+    /// A room's unconfirmed Mute: a microphone that sends nothing is in the SDK's (`holdMyMicrophone`).
+    var silentMicInstalled = false
+    let silentMic = ZoomSilentMicrophone()
+    /// The SDK's "mute my microphone when joining" while a room has it (`muteMicOnJoin`): what it was, and what it is.
+    var micOnJoinBefore: Bool?
+    var micOnJoinSet: Bool?
+    var sharedSoundMicWatch: OwnSoundMicWatch?   // R105.6
+    var sharedSoundMicTimer: Timer?
+    /// Who is told how the watched microphone went, and which microphone, so the watch can start again.
+    var sharedSoundMicWanted: (uid: String, event: (SharedSoundMicEvent) -> Void)?
     var shareChannelActive = false
     /// R90: every ask to Zoom to stop the owner's share is written here (`askZoomToStopOwnShare`), so "stopped" is read against who asked.
     var ownShareStops = OwnShareStopLedger()
+    /// Zoom lost the meeting's connection and is getting back in (studio-recording R144). Called before this client lets its
+    /// own hold on the old connection go; `onJoined` follows when the meeting is back.
+    var onReconnecting: (() -> Void)?
     /// The meeting is up (Zoom said InMeeting, every time, a reconnect included). The coordinator re-attaches the chat listener and starts the share channel from here.
     var onJoined: (() -> Void)?
     /// Render elements for the view windows, keyed by window and slot.
@@ -82,8 +104,10 @@ final class ZoomMeetingSDKClient: NSObject, ObservableObject {
     let roomEvents = RoomEvents()
     /// Other people's local recording: their requests and who is recording (+Recording.swift).
     let recordingEvents = ParticipantRecordingEvents()
+    /// Who is spotlighted and pinned, as this Mac asked (`meetingRoster` reads them).
+    var spotlights = PickedPeople(), pins = PickedPeople()
 
-    /// Appends one line to ~/Library/Logs/Greenroom-video.log.
+    /// Appends one line to ~/Library/Logs/Greenroom Rooms/video.log.
     ///
     /// A file, not the status log, for the same reason the quit path uses one:
     /// the status log is not reachable from outside the app, and a black tile
@@ -92,8 +116,7 @@ final class ZoomMeetingSDKClient: NSObject, ObservableObject {
     static func videoLog(_ message: String) {
         AppLog.mirror(message, to: .video)
         let line = "\(ISO8601DateFormatter().string(from: Date())) \(message)\n"
-        let url = FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent("Library/Logs/Greenroom-video.log")
+        let url = AppIdentity.logURL("video.log")
         if let handle = try? FileHandle(forWritingTo: url) {
             handle.seekToEndOfFile()
             handle.write(Data(line.utf8))
@@ -599,16 +622,12 @@ final class ZoomMeetingSDKClient: NSObject, ObservableObject {
         }
         let now = Date()
         if stageUserID != userID, now >= nextStageSwitchAt {
-            // Same element, new userid: that re-subscribes it, with no blank
-            // gap while a fresh element waits out its grace.
-            let old = stageUserID ?? 0
-            element.userid = userID
-            stageUserID = userID
-            stageWatch = ElementWatch.afterUserSwitch(at: now)
+            // A new person gets an element of their own (video-subscriptions R2.6): a new `userid` on this one
+            // could leave the last speaker's picture under the new speaker's name.
+            retireStage(why: "new speaker \(userID)")
+            stageRetiredAt = .distantPast   // another person's subscription: nothing to wait out
             resetStageRecovery()
-            nextStageSwitchAt = now.addingTimeInterval(2)
-            Self.videoLog("stage \(Self.tag(element)) switched user \(old) -> \(userID) on same element")
-            return element.getVideoView()
+            return makeStageElement(userID: userID, frame: frame)
         }
         if stageWatch.freshPending {
             // VideoArrival: video came to an element subscribed while it drew an
@@ -900,6 +919,7 @@ final class ZoomMeetingSDKClient: NSObject, ObservableObject {
     /// The freed budget slot matters as much as the stale tile.
     func noteUsersLeft(_ ids: [UInt32]) {
         recordingEvents.usersLeft(ids)
+        spotlights.left(ids); pins.left(ids)
         for id in ids {
             if let element = participantElements.removeValue(forKey: id) {
                 _ = element.subscribeVideo(false)
@@ -933,6 +953,7 @@ final class ZoomMeetingSDKClient: NSObject, ObservableObject {
         shareViewer.reset()
         roomEvents.reset()
         recordingEvents.reset()
+        spotlights.reset(); pins.reset()
         if let element = railSelfElement {
             _ = videoContainer?.clean(element)
             element.getVideoView().removeFromSuperview()
@@ -1078,7 +1099,15 @@ final class ZoomMeetingSDKClient: NSObject, ObservableObject {
         try await task.value
     }
 
+    /// Rooms only: what the call client\u{2019}s start costs, for the session log.
+    private static func logRoomWait(_ what: String, from: TimeInterval) {
+        guard RoomsSurface.isOn else { return }
+        let ms = Int(((ProcessInfo.processInfo.systemUptime - from) * 1000).rounded())
+        CoordinatorController.sessionLog("Wait: \(what), \(ms) ms.")
+    }
+
     private func authenticate(signer: Signer) async throws {
+        var askedAt: TimeInterval = 0
         // A failed recheck must not leave the previous credentials marked valid.
         isAuthed = false
         if !didInit {
@@ -1089,7 +1118,9 @@ final class ZoomMeetingSDKClient: NSObject, ObservableObject {
             // hands us NSViews to render video into instead (see
             // participantView). An INIT param: the SDK initialises once per process.
             params.needCustomizedUI = true
+            let from = ProcessInfo.processInfo.systemUptime
             let result = ZoomSDK.shared().initSDK(with: params)
+            Self.logRoomWait("meeting client set up (main thread)", from: from)
             guard result == ZoomSDKError_Success else {
                 throw ZoomMeetingSDKError.initFailed(result)
             }
@@ -1118,7 +1149,9 @@ final class ZoomMeetingSDKClient: NSObject, ObservableObject {
             authService.delegate = self
             let context = ZoomSDKAuthContext()
             context.jwtToken = jwt
+            askedAt = ProcessInfo.processInfo.systemUptime
             let result = authService.sdkAuth(context)
+            Self.logRoomWait("meeting client sign-in asked (main thread)", from: askedAt)
             if result != ZoomSDKError_Success {
                 continuation.resume(throwing: ZoomMeetingSDKError.authCallFailed(result))
                 authCompletion = nil
@@ -1127,6 +1160,9 @@ final class ZoomMeetingSDKClient: NSObject, ObservableObject {
         }
         isAuthed = true
         authedIdentity = signer.identity
+        Self.logRoomWait("meeting client signed in", from: askedAt)
+        let signedInAt = ProcessInfo.processInfo.systemUptime
+        defer { Self.logRoomWait("meeting client after sign-in (main thread)", from: signedInAt) }
         checkRawVideoLicence(when: "after sign-in")
         #if DEBUG
         startDebugTestPatternIfEnabled()
@@ -1137,7 +1173,7 @@ final class ZoomMeetingSDKClient: NSObject, ObservableObject {
     /// Piece 0 of docs/drop-obs-plan.md: does this SDK app have the raw-data
     /// licence? Logged in every build, in plain words, because it is the
     /// evidence the go / no-go decision needs. Reads with
-    /// `log show --predicate 'subsystem == "com.sibhimanyu.greenroom"'`.
+    /// `log show --predicate 'subsystem == "com.sibhimanyu.greenroom.rooms"'`.
     private func checkRawVideoLicence(when: String) {
         guard let controller = ZoomSDK.shared().getRawDataController() else {
             Self.logLicenceLine("Raw video licence (\(when)): unknown (the SDK gave no raw data controller)")
@@ -1199,7 +1235,7 @@ final class ZoomMeetingSDKClient: NSObject, ObservableObject {
     /// os_log under the app's bundle id.
     nonisolated static func logLicenceLine(_ message: String) {
         Task { @MainActor in CoordinatorController.sessionLog(message) }
-        Logger(subsystem: "com.sibhimanyu.greenroom", category: "zoom").notice("\(message, privacy: .public)")
+        Logger(subsystem: AppIdentity.bundleID, category: "zoom").notice("\(message, privacy: .public)")
     }
 
     // MARK: Stage video (docs/drop-obs-plan.md, piece 2)
@@ -1504,6 +1540,7 @@ final class ZoomMeetingSDKClient: NSObject, ObservableObject {
             throw ZoomMeetingSDKError.invalidMeetingNumber
         }
         lastEnd = nil
+        freeCountdown.clear()
         leaveRequested = false
         joinedAsGuest = false
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
@@ -1616,6 +1653,7 @@ final class ZoomMeetingSDKClient: NSObject, ObservableObject {
             throw ZoomMeetingSDKError.invalidMeetingNumber
         }
         lastEnd = nil
+        freeCountdown.clear()
         leaveRequested = false
         joinedAsGuest = false
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
@@ -1665,6 +1703,16 @@ final class ZoomMeetingSDKClient: NSObject, ObservableObject {
     /// The End / Leave words read this so they always match the action.
     var endsForAll: Bool {
         !joinedAsGuest && (isHosting || (ZoomSDK.shared().getMeetingService()?.getMeetingActionController().getMyself()?.isHost() ?? false))
+    }
+
+    /// Leaves and never ends, host or not: the meeting may be running on the host's other device, or guests may be
+    /// waiting in it (a room of Greenroom Rooms whose call dropped). Safe to call when not in one.
+    func leaveWithoutEnding() {
+        leaveRequested = true
+        ZoomSDK.shared().getMeetingService()?.leaveMeeting(with: LeaveMeetingCmd_Leave)
+        isJoined = false
+        isHosting = false
+        joinedAsGuest = false
     }
 
     @discardableResult
@@ -1872,6 +1920,14 @@ enum ZoomMeetingSDKError: LocalizedError {
         return false
     }
 
+    /// Zoom says there is no such meeting, or it is over.
+    var isMeetingGone: Bool {
+        if case .joinRejected(let reason, _) = self {
+            return reason == ZoomSDKMeetingError_MeetingNotExist || reason == ZoomSDKMeetingError_MeetingOver
+        }
+        return false
+    }
+
     /// Says what actually happened, in words a teacher can act on.
     ///
     /// This used to print the raw enum, which produced
@@ -1883,7 +1939,7 @@ enum ZoomMeetingSDKError: LocalizedError {
                                 status: ZoomSDKMeetingStatus) -> String {
         switch error {
         case ZoomSDKMeetingError_PasswordError:
-            return "Zoom rejected the meeting passcode. Check it in Settings \u{2192} Zoom."
+            return "Zoom rejected the meeting passcode. Check it in Settings \u{2192} Connections \u{2192} Zoom."
         case ZoomSDKMeetingError_MeetingNotStart:
             return "That meeting has not been started yet by its host."
         case ZoomSDKMeetingError_MeetingNotExist:
@@ -1953,6 +2009,17 @@ extension ZoomMeetingSDKClient: ZoomSDKAuthDelegate {
 // implementing it is enough, no other methods on this protocol are required.
 
 extension ZoomMeetingSDKClient: ZoomSDKMeetingServiceDelegate {
+    // A free plan's time limit, as the SDK counts it (Greenroom Rooms warns before it).
+    func onFreeMeetingRemainTime(_ seconds: UInt32) {
+        freeCountdown.said(seconds, now: Date())
+        Self.logLicenceLine("Free meeting: \(seconds) seconds left.")
+    }
+    func onFreeMeetingRemainTimeStopCountDown() {
+        freeCountdown.clear()
+        Self.logLicenceLine("Free meeting: the countdown was withdrawn.")
+    }
+    func onFreeMeetingUpgradedToProMeeting() { freeCountdown.clear() }
+
     // Confirmed by the compiler itself (a "nearly matches" note surfaced
     // the real bridged signature) - the third label is `end`, not
     // `endReason` as guessed in an earlier draft.
@@ -2014,6 +2081,19 @@ extension ZoomMeetingSDKClient: ZoomSDKMeetingServiceDelegate {
             onParticipantCountChanged?()
             scheduleJoinVideoRead()
             onJoined?()
+        case ZoomSDKMeetingStatus_Reconnecting:
+            // R144: everything of the old connection is gone with it, though Zoom says nothing about it: the raw recording
+            // (so no sound or picture of anyone reached the recording again), the video container's elements (black
+            // tiles) and your own user id. All of it is let go here, as at the end of a meeting, and made again when
+            // Connecting / InMeeting come (the container above; the feeds from `onJoined`).
+            onReconnecting?()
+            isJoined = false
+            ownSound.distrust()
+            peopleFeed.stop()
+            rawRecording.meetingEnded()
+            stopShareChannel()
+            releaseCustomUIVideo()
+            Self.videoLog("reconnecting: video elements, raw recording and share let go; made again when the meeting is back")
         case ZoomSDKMeetingStatus_Disconnecting:
             // Transitional, not terminal - it sits between InMeeting and Ended,
             // and the SDK also passes through it while tearing the PREVIOUS
@@ -2023,7 +2103,8 @@ extension ZoomMeetingSDKClient: ZoomSDKMeetingServiceDelegate {
             isJoined = false
         case ZoomSDKMeetingStatus_Failed, ZoomSDKMeetingStatus_Ended:
             lastEnd = MeetingEnd(failed: state == ZoomSDKMeetingStatus_Failed, error: Int(error.rawValue),
-                                 reason: Int(reason.rawValue), byOwner: leaveRequested)
+                                 reason: Int(reason.rawValue), byOwner: leaveRequested,
+                                 freeLeft: freeCountdown.left(now: Date()))
             if !isJoined {
                 joinCompletion?(.failure(ZoomMeetingSDKError.joinRejected(error, status: state)))
                 joinCompletion = nil

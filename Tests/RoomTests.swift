@@ -47,7 +47,7 @@ final class RoomTests: XCTestCase {
     // Spec: studio-recording R115.4
     func testChatAndReactionsAreNotOnInRecordMode() {
         var saved = OverlaySettings()
-        saved.chatOn = true
+        saved.savedChatOn = true
         saved.reactionsChosen = true
         let zoom = FakeZoom()
         let record = RoomRules.make(zoom, facts { $0.mode = .record; $0.overlaySettings = saved })
@@ -168,5 +168,13 @@ final class RoomTests: XCTestCase {
                        "the box stays; drawing falls to the owner's name card")
         let sourcesOff = ProgramFreshnessRules.sources(room: off, live: live())
         XCTAssertNil(ShotDesignRules.resolve(design, sourcesOff).boxes.first { $0.role == .myCamera })
+    }
+}
+
+private extension ProgramFreshnessRules {
+    /// These tests are about what exists, not the Everyone order: a fresh one each time.
+    static func sources(room: Room, live: Live) -> DirectorSources {
+        var seats = EveryoneSeats()
+        return sources(room: room, live: live, seats: &seats)
     }
 }

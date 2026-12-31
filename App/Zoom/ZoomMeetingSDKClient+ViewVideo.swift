@@ -26,7 +26,7 @@
 //    - setting `userid` already subscribes (ElementRecovery, SubscribeBackoff.swift):
 //      an explicit subscribeVideo(true) on such an element is refused with code
 //      7 (88 of 88 on 2026-11-23), so it is made only while dataType is None.
-//      A new person is the same element with a new userid; at most two seconds apart per slot,
+//      A new person gets an element of their own (R2.6); at most two seconds apart per slot,
 //      half a second apart across slots, and capped;
 //    - a second element asking for a remote user another element already
 //      holds is refused (code 7) too: every such subscription on 2026-11-13
@@ -163,20 +163,22 @@ extension ZoomMeetingSDKClient {
         }
         let now = Date()
         if entry.userID != userID, now >= entry.nextSwitchAt {
-            // A different person: same element, new userid (that re-subscribes
-            // it). No fresh element, so no blank gap. The resolution stays.
+            // A different person: their own element (R2.6). A new `userid` on this one could leave the last
+            // person's picture under the new name. This one stays warm, so going back to them is instant.
             let old = entry.userID
-            entry.element.userid = userID
-            entry.userID = userID
-            entry.watch = ElementWatch.afterUserSwitch(at: now)
-            entry.draw = VideoDrawWatch(since: now)
-            entry.loggedNoDrawing = false
-            entry.gotVideo = false
-            entry.warnedNoVideo = false
-            entry.nextSwitchAt = now.addingTimeInterval(2)
-            viewVideo.forget(key)
-            Self.viewLog("switched user \(old) -> \(userID) on same element key=\(key.text) \(Self.tag(entry.element))")
-            return entry.element.getVideoView()
+            parkViewVideo(key)
+            Self.viewLog("new person \(old) -> \(userID) key=\(key.text): their own element")
+            // Theirs first, if it is still warm: making room could release the very one wanted.
+            var view = takeWarmViewElement(key, userID: userID, frame: frame, tier: tier, scale: scale)
+            if view == nil {
+                var others = meetingWindowVideoUsage()
+                for (tier, n) in viewVideo.liveUsage.counts { for _ in 0..<n { others.take(tier) } }
+                let ask = VideoRequest(key: key.text, priority: 0, wanted: tier, floor: tier, current: nil)
+                releaseWarm(viewVideo.warm.evictions(for: [ask], external: others), why: "the new person's place needs the budget")
+                view = makeViewElement(key, userID: userID, frame: frame, tier: tier)
+            }
+            viewVideo.entries[key]?.nextSwitchAt = now.addingTimeInterval(2)
+            return view
         }
         if entry.watch.freshPending {
             // VideoArrival: video came to an element subscribed while it drew an avatar.

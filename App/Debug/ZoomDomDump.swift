@@ -4,7 +4,7 @@
 //  Greenroom
 //
 //  DEBUG-only: with the launch argument `-zoomDomDump YES`, the Zoom window writes the
-//  STRUCTURE of Marketplace's page to ~/Library/Logs/Greenroom/zoom-dom.jsonl on every
+//  STRUCTURE of Marketplace's page to ~/Library/Logs/Greenroom Rooms/zoom-dom.jsonl on every
 //  refresh: dialog headings, and each button, link, menu item, tab, switch, checkbox,
 //  radio and input's tag, role, aria state, type, checked and disabled state, visible
 //  text (any key-like run of 16+ characters is replaced by its length) and a short
@@ -30,7 +30,7 @@ enum ZoomDomDump {
         return u
     }
 
-    static let logURL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/Greenroom/zoom-dom.jsonl")
+    static let logURL = AppIdentity.logURL("zoom-dom.jsonl")
 
     static func append(kind: String, json: String) {
         let line = "{\"ts\":\"\(ISO8601DateFormatter().string(from: Date()))\",\"page\":\"\(kind)\",\"dom\":\(json)}\n"
@@ -46,7 +46,7 @@ enum ZoomDomDump {
 
     // MARK: A whitelist of look-only commands (open and close things, never create or save)
 
-    static let commandURL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/Greenroom/zoom-probe-cmd")
+    static let commandURL = AppIdentity.logURL("zoom-probe-cmd")
     private static var timer: Timer?
 
     /// The ONLY things the probe may do on the real account: open the + menu, open the Build dialog, Cancel a dialog or
@@ -141,7 +141,7 @@ enum ZoomDomDump {
     // MARK: End-to-end run helpers (DEBUG). The owner's Zoom keys are backed up to their own Keychain
     // item before a run that saves test apps' keys, and put back after. Values never logged.
 
-    private static let backupService = "com.sibhimanyu.greenroom.e2e-backup", backupAccount = "zoom"
+    private static let backupService = AppIdentity.e2eBackupService, backupAccount = "zoom"
     @MainActor private static func e2e(_ word: String) -> String {
         guard let c = CoordinatorController.shared else { return "no coordinator" }
         c.loadSecretsIfNeeded()
@@ -181,7 +181,7 @@ enum ZoomDomDump {
         }
     }
 
-    static let driverLogURL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/Greenroom/zoom-driver.log")
+    static let driverLogURL = AppIdentity.logURL("zoom-driver.log")
     static func log(_ text: String) { report("run", text) }
     private static func report(_ word: String, _ result: String) {
         let shown = word.hasPrefix("type ") ? word.split(separator: " ").prefix(2).joined(separator: " ") + " …" : word

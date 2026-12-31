@@ -503,7 +503,7 @@ extension BrowserTab: WKUIDelegate {
         alert.messageText = frame.request.url?.host ?? "This page says"
         alert.informativeText = message
         alert.addButton(withTitle: "OK")
-        alert.runModal()
+        alert.runRoomsModal()
         completionHandler()
     }
 
@@ -516,7 +516,7 @@ extension BrowserTab: WKUIDelegate {
         alert.informativeText = message
         alert.addButton(withTitle: "OK")
         alert.addButton(withTitle: "Cancel")
-        completionHandler(alert.runModal() == .alertFirstButtonReturn)
+        completionHandler(alert.runRoomsModal() == .alertFirstButtonReturn)
     }
 
     func webView(_ webView: WKWebView,
@@ -532,7 +532,7 @@ extension BrowserTab: WKUIDelegate {
         alert.accessoryView = field
         alert.addButton(withTitle: "OK")
         alert.addButton(withTitle: "Cancel")
-        completionHandler(alert.runModal() == .alertFirstButtonReturn ? field.stringValue : nil)
+        completionHandler(alert.runRoomsModal() == .alertFirstButtonReturn ? field.stringValue : nil)
     }
 }
 

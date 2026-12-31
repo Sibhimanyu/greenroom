@@ -69,7 +69,7 @@ protocol RecordSessionHost: AnyObject {
     func discardTakeFolder()
     /// The take holds the microphone now.
     func micProbeOff()
-    func finishTake() async -> String?
+    func finishTake(endsSession: Bool) async -> String?
     /// A take that is already closing its file (the console's Stop recording pressed a moment before End session) is waited
     /// for, so the picture is never put away under a writer that is still finishing. Returns at once when no file is closing.
     func waitForTakeFileToClose() async
@@ -303,7 +303,7 @@ final class RecordSession {
         Task { @MainActor [weak self] in
             guard let self, let host = self.host else { return }
             host.log("Stopping the recording\u{2026}")
-            let saved = await host.finishTake()
+            let saved = await host.finishTake(endsSession: false)
             self.endingTake = false
             host.reconcileWindow()
             if let saved { host.recordingFinished(path: saved) }
@@ -336,7 +336,7 @@ final class RecordSession {
             // finished (writer closed, sidecars final), and only then the picture and the capture sources put away.
             await host.waitForTakeFileToClose()
             host.log("Stopping\u{2026}")
-            let saved = await host.finishTake()
+            let saved = await host.finishTake(endsSession: true)
             // A start that failed has already torn down (and closed the workspace); this one has not.
             if host.phase.recordOnlyActive { await host.closeWorkspace() }
             if host.phase.recordOnlyActive { await host.tearDownRecordingScene() }

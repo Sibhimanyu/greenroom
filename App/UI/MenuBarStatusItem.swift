@@ -18,7 +18,7 @@
 //  it needs, turns the items into MenuEntry rows when the icon is clicked and
 //  runs the actions. The shortcut hints are only hints: the hotkeys are global
 //  (ShortcutRuntime) and swallow the key first. Clicks and Space changes are
-//  logged to ~/Library/Logs/Greenroom-menubar.log.
+//  logged to ~/Library/Logs/Greenroom Rooms/menubar.log.
 //
 import AppKit
 import AVFoundation
@@ -45,7 +45,9 @@ struct MenuBarActionBridge: Commands {
     var body: some Commands {
         let _ = capture()
         CommandGroup(after: .appInfo) {
-            Button("Check for Updates\u{2026}") { checkForUpdates() }
+            if AppIdentity.updatesEnabled {
+                Button("Check for Updates\u{2026}") { checkForUpdates() }
+            }
         }
     }
 
@@ -101,6 +103,12 @@ final class MenuBarStatusItem: NSObject {
         Publishers.CombineLatest3(coordinator.$cuesListening, coordinator.$cuesPaused, coordinator.$cuesOnRail)
             .sink { [weak self] _ in DispatchQueue.main.async { self?.renderLabel() } }
             .store(in: &bag)
+        // The icon shows a progress line while jobs run; redrawn on a visible change only (a few percent).
+        JobCenter.shared.$items
+            .map { JobActivityRules.iconFraction($0).map { Int($0 * 20) } }
+            .removeDuplicates()
+            .sink { [weak self] _ in DispatchQueue.main.async { self?.renderLabel() } }
+            .store(in: &bag)
         Publishers.CombineLatest(coordinator.$stageLive, coordinator.$recordOnlyActive)
             .map { $0 || $1 }.removeDuplicates()
             .sink { [weak self] _ in self?.loadLastSession() }
@@ -115,7 +123,7 @@ final class MenuBarStatusItem: NSObject {
     private func renderLabel() {
         guard let button = item.button else { return }
         let mark = NSImage(named: "MenuBarMark")
-        let image: NSImage?
+        var image: NSImage?
         if coordinator.cuesListening && coordinator.cuesOnRail, let mark {
             let symbol = coordinator.cuesPaused ? "waveform.slash" : "waveform"
             let wave = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
@@ -134,8 +142,21 @@ final class MenuBarStatusItem: NSObject {
         } else {
             image = mark
         }
+        // Jobs running (JobCenter): a thin progress line under the mark, drawn in the same template colour.
+        if let base = image, let fraction = JobCenter.shared.iconFraction {
+            let bar: CGFloat = 2, gap: CGFloat = 1
+            let size = NSSize(width: base.size.width, height: base.size.height + bar + gap)
+            image = NSImage(size: size, flipped: false) { _ in
+                base.draw(in: NSRect(x: 0, y: bar + gap, width: base.size.width, height: base.size.height))
+                NSColor.black.withAlphaComponent(0.3).setFill()
+                NSBezierPath(roundedRect: NSRect(x: 0, y: 0, width: size.width, height: bar), xRadius: 1, yRadius: 1).fill()
+                NSColor.black.setFill()
+                NSBezierPath(roundedRect: NSRect(x: 0, y: 0, width: max(bar, size.width * fraction), height: bar), xRadius: 1, yRadius: 1).fill()
+                return true
+            }
+        }
         image?.isTemplate = true
-        image?.accessibilityDescription = "Greenroom"
+        image?.accessibilityDescription = JobActivityRules.iconDescription(JobCenter.shared.items)
         button.image = image
     }
 
@@ -205,6 +226,15 @@ final class MenuBarStatusItem: NSObject {
             MenuBarLog.write("Panel failed: the status item has no button")
             return
         }
+        if RoomsSurface.isOn {
+            RoomsStatusPanel.toggle(below: button,
+                                    rows: RoomsStatusRules.rows(recording: coordinator.recordingPhase,
+                                                                updates: AppIdentity.updatesEnabled,
+                                                                share: RoomShareMenu.words)) { [weak self] row in
+                self?.runRooms(row)
+            }
+            return
+        }
         let entries = menuEntries()
         if MeetingMenuPanel.show(entries, belowStatusButton: button) {
             MenuBarLog.write("Panel shown or toggled (\(entries.count) entries)")
@@ -214,12 +244,30 @@ final class MenuBarStatusItem: NSObject {
         loadLastSession()
     }
 
+    private func runRooms(_ row: RoomsStatusRules.Row) {
+        switch row {
+        case .open: run(.showGreenroom)
+        case .share:
+            coordinator.showRooms()
+            LiveRoomStore.shared(coordinator).actions.showRoom()
+        case .pause, .resume: run(.togglePause)
+        case .stop: run(.toggleRecording)
+        case .settings: openSettings()
+        case .updates: run(.checkForUpdates)
+        case .quit: run(.quit)
+        }
+    }
+
     // MARK: Items as entries
 
     private func menuEntries() -> [MenuEntry] {
-        MenuBarModel.items(state: state(), problems: problems(),
-                           lastSession: lastSession, shortcuts: shortcuts.shownBindings)
+        let rows = MenuBarModel.items(state: state(), problems: problems(),
+                                      lastSession: lastSession, shortcuts: shortcuts.shownBindings,
+                                      nextPlan: CrewInviteClient.shared.signedIn ? CrewUpcomingRules.menuLine(CrewInviteClient.shared.plans, now: Date(), me: CrewInviteClient.shared.me) : nil)
             .map(entry(for:))
+        // Activity first, while anything runs or finished lately (JobViews).
+        let jobs = JobCenter.shared
+        return jobs.activity.isEmpty && jobs.recentlyFinished.isEmpty ? rows : [.activity, .separator] + rows
     }
 
     private func entry(for item: MenuBarItem) -> MenuEntry {
@@ -260,6 +308,7 @@ final class MenuBarStatusItem: NSObject {
     }
 
     private func openSettings() {
+        if RoomsSurface.isOn { return RoomsSettingsDoor.open() }
         NSApp.activate(ignoringOtherApps: true)
         if let open = SwiftUIActions.openSettings {
             open()
@@ -275,16 +324,27 @@ final class MenuBarStatusItem: NSObject {
     }
 
     private func run(_ action: MenuBarAction) {
+        // The rooms window has no Home: what would start something, or go there, shows Rooms (`sendStartToRooms`).
+        if RoomsSurface.isOn {
+            switch action {
+            case .newMeeting, .joinMeeting, .record, .stage, .startPlan, .openGreenroomWindow:
+                coordinator.showRooms()
+                return
+            default:
+                break
+            }
+        }
         switch action {
         case .newMeeting:
             // The same click as Home's button in New mode. Without credentials
             // Start refuses, so go where the fix is instead of doing nothing.
             coordinator.meetingMode = .create
-            if coordinator.startActionDisabled { home(.create) } else { coordinator.start() }
+            if coordinator.startActionDisabled { home(.create) } else { CrewPlanningState.shared.startDirectly { [coordinator] in coordinator.start() } }
         case .joinMeeting: home(.join)
         // Never starts silently: Home's Record mode, where its button gets ready.
         case .record: home(.record)
         case .stage: home(.stage)
+        case .startPlan(let id): CrewPlanningState.shared.startPlan(id, coordinator: coordinator); showMain()
         case .sessions:
             coordinator.mainPage = .sessions
             showMain()
@@ -314,7 +374,7 @@ final class MenuBarStatusItem: NSObject {
         case .fix(let fix):
             switch fix {
             case .zoomSettings:
-                // Settings -> Zoom, or the setup guide when that is where the fix is.
+                // Settings -> Connections -> Zoom, or the setup guide when that is where the fix is.
                 coordinator.openZoomFix()
             case .cameraPrivacy: coordinator.openSetup(at: .camera)
             case .micPrivacy: coordinator.fixMicrophone()
@@ -325,12 +385,11 @@ final class MenuBarStatusItem: NSObject {
     }
 }
 
-/// ~/Library/Logs/Greenroom-menubar.log, one ISO-time line per event, appended.
+/// ~/Library/Logs/Greenroom Rooms/menubar.log, one ISO-time line per event, appended.
 enum MenuBarLog {
     static func write(_ line: String) {
         AppLog.mirror(line, to: .menubar)
-        let url = FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent("Library/Logs/Greenroom-menubar.log")
+        let url = AppIdentity.logURL("menubar.log")
         let text = "\(ISO8601DateFormatter().string(from: Date())) \(line)\n"
         guard let data = text.data(using: .utf8) else { return }
         if let handle = try? FileHandle(forWritingTo: url) {

@@ -22,4 +22,16 @@ enum StayAwakeRules {
         default: return .nothing
         }
     }
+
+    /// The editor's save holds the Mac awake too (a long save must not be cut short by sleep): held exactly while it runs.
+    // Spec: editor-redesign R94
+    static func shouldStayAwake(editorSaving: Bool) -> Bool { editorSaving }
+
+    static func step(holding: Bool, editorSaving: Bool) -> Step {
+        switch (holding, shouldStayAwake(editorSaving: editorSaving)) {
+        case (false, true): return .begin
+        case (true, false): return .end
+        default: return .nothing
+        }
+    }
 }

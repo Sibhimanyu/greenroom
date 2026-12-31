@@ -79,6 +79,7 @@ final class MeetingControlsModel: ObservableObject {
     /// Someone asking to record the meeting: the island's Allow / Deny (participant-recording R2).
     private var recordNotice: RecordRequestNotice?
     private var waitingNotice: WaitingNotice?
+    private var handNotice: HandNotice?
     private var ticks = 0
     /// Incoming messages the teacher has had the chance to read.
     private var seenIncoming = 0
@@ -127,6 +128,7 @@ final class MeetingControlsModel: ObservableObject {
         client.roomEvents.onWaitingLeft = { id in admitter.waitingLeft(id) }
         let doorNotice = WaitingNotice(model: admitter)
         waitingNotice = doorNotice
+        handNotice = HandNotice(lower: { client.lowerHand(userID: $0) }, log: { [weak self] in self?.coordinator.log($0) })
         client.roomEvents.onWaitingJoin = { person, _ in
             let waiting = client.waitingRoomNames().map { WaitingPerson(id: $0.id, name: $0.name) }
             // The newcomer may not be in Zoom's list yet when the callback fires.
@@ -153,6 +155,8 @@ final class MeetingControlsModel: ObservableObject {
         client.roomEvents.onWaitingLeft = nil
         waitingNotice?.hide()
         waitingNotice = nil
+        handNotice?.hide()
+        handNotice = nil
         WaitingAdmitModel.shared.reset()
         client.recordingEvents.onRequestsChanged = nil
         client.recordingEvents.onNote = nil
@@ -184,7 +188,9 @@ final class MeetingControlsModel: ObservableObject {
                 security = client.securityState()
                 cannotShare = client.cannotShareReason()
             }
-            raisedHands = client.meetingRoster().filter { $0.isRaisingHand && !$0.isMyself }.count
+            let hands = client.meetingRoster().filter { $0.isRaisingHand && !$0.isMyself }.map { RaisedHand(id: $0.id, name: $0.name) }
+            raisedHands = hands.count
+            handNotice?.sync(raised: hands, canLower: isHost)
             if PeoplePopOutController.isOpen || PoppedPanels.shared.isOpen(.people) { PeoplePopOutController.feedWithoutWindow(client: client, controls: self) }
             // Device lists are not worth asking for every second.
             if ticks % 5 == 1 { refreshDevices() }
@@ -655,6 +661,7 @@ struct MeetingToolbarView: View {
         s.isHost = model.isHost
         s.participants = model.participantCount
         s.waiting = model.waitingCount
+        s.hands = model.raisedHands
         s.peopleOpen = model.sidePanel == .people || model.poppedOut.contains(.people)
         s.chatOpen = model.sidePanel == .chat || model.poppedOut.contains(.chat) || (model.chatOpen && model.sidePanel == nil)
         s.unread = model.unread
@@ -667,6 +674,7 @@ struct MeetingToolbarView: View {
         s.drawing = coordinator.isDrawing
         s.canDraw = coordinator.canDraw
         s.shotsOpen = model.sidePanel == .shots || model.poppedOut.contains(.shots)
+            || (LayoutShareChoice.placesRecordingPanel && RecordingPanelController.shared.isOpen)
         let overlay = coordinator.overlayIndicator
         s.overlayLine = overlay?.text
         let host = coordinator.liveExitState.kind == .host
@@ -902,6 +910,7 @@ private struct MeetingPuckView: View {
         var parts: [String] = []
         if recording { parts.append(coordinator.recordingPhase == .paused ? "Recording paused" : "Recording") }
         if muted { parts.append("Muted") }
+        if let hands = HandNoticeWords.spoken(model.raisedHands) { parts.append(hands) }
         return parts.joined(separator: ", ")
     }
 
@@ -923,6 +932,16 @@ private struct MeetingPuckView: View {
                     .overlay(Circle().strokeBorder(Color(nsColor: .windowBackgroundColor), lineWidth: 2))
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                     .padding(.top, 6).padding(.trailing, 6)
+            }
+            if model.raisedHands > 0 {
+                Image(systemName: "hand.raised.fill")
+                    .font(.system(size: 8, weight: .bold))
+                    .foregroundStyle(Color.black)
+                    .frame(width: 15, height: 15)
+                    .background(MeetingTheme.hand, in: Circle())
+                    .overlay(Circle().strokeBorder(Color(nsColor: .windowBackgroundColor), lineWidth: 2))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    .padding(.top, 5).padding(.leading, 5)
             }
             if muted {
                 Image(systemName: "mic.slash.fill")
@@ -1066,6 +1085,7 @@ private struct MeetingControlBarView: View {
         s.videoButtons = model.videoButtons
         s.unread = model.unread
         s.participants = model.participantCount
+        s.hands = model.raisedHands
         s.phase = coordinator.recordingPhase
         s.classSeconds = coordinator.sessionStartedAt.map { max(0, Date().timeIntervalSince($0)) } ?? 0
         // Paused time is not recording time: the same clock as the file.
@@ -1413,6 +1433,7 @@ enum MeetingControlBarController {
             if let next = MeetingMorph.retarget(current, toward: target, at: now) { morphTimeline = next }
             return
         }
+        if target == 0, let window = ParticipantGridWindowController.frameInScreen { follow(window: window) }
         guard let shot = ParticipantGridWindowController.morphSnapshot() else {
             // Nothing to draw: do it plainly.
             if target == 1 { ParticipantGridWindowController.show(); panel.orderOut(nil) }
@@ -1490,6 +1511,8 @@ enum MeetingControlBarController {
         }
         // Tells the model, which draws.
         MeetingSurfaceOwner.send(.morphFinished)
+        // A window that comes back already covered sends no notice of it, so it is asked (R22).
+        MeetingSurfaceOwner.syncWindowFacts()
     }
 
     // MARK: Collapse and expand
@@ -1526,6 +1549,18 @@ enum MeetingControlBarController {
         let target = MeetingBarPlacement.drop(panel.frame, areas: screenAreas)
         move(to: target)
         avoidBar(target)
+    }
+
+    /// The Meeting window is going away: the bar comes up on the display the window was on, in the
+    /// same place there, so it is never on a screen the person is not looking at (R22).
+    static func follow(window: CGRect) {
+        guard let panel, !isStarting,
+              let target = MeetingBarPlacement.follow(bar: panel.frame, window: window, areas: screenAreas) else { return }
+        cancelSettling()
+        panel.setFrame(target, display: true)
+        saveFrame(target, collapsed: isCollapsed)
+        avoidBar(target)
+        coordinator?.log("Bar: moved to the display the Meeting window was on, at \(StrandedWindowRule.describe(target)).")
     }
 
     /// A press began while the frame was still settling: stop where it is.

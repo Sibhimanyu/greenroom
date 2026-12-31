@@ -22,6 +22,9 @@ struct SessionMetadata: Codable {
         var privacy: String
         var title: String
         var uploadedAt: Date
+        /// The channel it went to (`YouTubeConnectedChannel.id`); nil on records from before several channels,
+        /// which use the default channel.
+        var channelID: String?
         var id: String { videoID }
     }
 
@@ -50,13 +53,18 @@ struct SessionMetadata: Codable {
     /// (docs/specs/editor-redesign.md R88), so that session's list shows this edit right after its take.
     /// Optional: older edits and every recorded session have none.
     var editedFrom: EditSource?
-    /// The Thriveni course this session belongs to, when something reliable
-    /// says so. Nothing writes it yet (the post sheet is a mock and does not
-    /// know its session); the suggested title reads it when present.
+    /// The course this session belongs to, when something reliable says so.
+    /// Nothing writes it yet; the suggested title reads it when present.
     var course: String?
     /// Takes that were recovered after the app stopped unexpectedly, by file name, with when
     /// (docs/specs/crash-safe-recording.md R9). Optional so older folders still read.
     var recovered: [String: Date]?
+    /// A Greenroom Rooms recording, so its account row is saved as one (the rooms web app lists those). Nil
+    /// everywhere else.
+    var roomRecording: Bool?
+    /// The number the service gave each take (its `rec.start` answer), by file name (live-truth D). The editor numbers takes by it.
+    /// Optional so older folders still read.
+    var takes: [LiveTruthRules.TakeRef]?
     var uploads: [Upload] = []
     var links: [Link] = []
 
@@ -83,6 +91,14 @@ struct SessionMetadata: Codable {
     var kind: String?
     /// "meeting" | "record" | "stage": the Home tab the take was made in (studio-recording R125). Older folders lack it.
     var mode: String?
+    /// The account's row for this folder (one-truth Phase A): set when the row is made, so the grid joins by it, not by guessing.
+    var library: LibraryLink?
+    /// The person chose to keep this session only on this Mac (the adoption sheet): never asked again.
+    var localOnly: Bool?
+    /// A cloud deletion left this folder on the Mac.
+    var deletedFromCloud: Bool?
+    /// The former cloud link, kept only to recognize a later restore.
+    var deletedCloudLink: LibraryLink?
 
     enum Kind: String {
         case screen
@@ -125,13 +141,13 @@ struct SessionMetadata: Codable {
 
     /// Remembers an upload against the recording's folder. Loose legacy files
     /// at the root have no folder of their own and are not recorded.
-    static func recordUpload(of recording: URL, videoID: String, url: String, privacy: String, title: String) {
+    static func recordUpload(of recording: URL, videoID: String, url: String, privacy: String, title: String, channelID: String? = nil) {
         let folder = recording.deletingLastPathComponent()
-        guard folder != SessionFolders.recordingsDirectory else { return }
+        guard !SessionFolders.isRoot(folder) else { return }
         var metadata = load(in: folder)
         metadata.uploads.removeAll { $0.file == recording.lastPathComponent }
         metadata.uploads.append(Upload(file: recording.lastPathComponent, videoID: videoID, url: url,
-                                       privacy: privacy, title: title, uploadedAt: Date()))
+                                       privacy: privacy, title: title, uploadedAt: Date(), channelID: channelID))
         metadata.save(in: folder)
     }
 
@@ -154,7 +170,7 @@ struct SessionMetadata: Codable {
     /// Remembers a link the teacher opened or sent during the class. The
     /// folder is created if the session has not written anything else yet.
     static func recordLink(in folder: URL, kind: String, title: String, url: String, action: String) {
-        guard folder != SessionFolders.recordingsDirectory else { return }
+        guard !SessionFolders.isRoot(folder) else { return }
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         var metadata = load(in: folder)
         // The same link opened and then sent is one entry with the later action.
@@ -170,7 +186,7 @@ struct SessionMetadata: Codable {
     /// folder it sits in. Loose legacy files at the root have no session.json and keep their defaults.
     static func setName(_ typed: String, for file: URL) {
         let folder = file.deletingLastPathComponent()
-        guard folder != SessionFolders.recordingsDirectory else { return }
+        guard !SessionFolders.isRoot(folder) else { return }
         var metadata = load(in: folder)
         metadata.names = TakeNames.setting(typed, for: file.lastPathComponent, in: metadata.names)
         metadata.save(in: folder)

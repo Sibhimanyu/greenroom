@@ -63,7 +63,7 @@ private final class FakeRecordHost: RecordSessionHost {
     func takeIsRolling(in folder: URL) { calls.append("rolling") }
     func discardTakeFolder() { calls.append("discard") }
     func micProbeOff() { calls.append("micProbeOff") }
-    func finishTake() async -> String? {
+    func finishTake(endsSession: Bool) async -> String? {
         calls.append("finishTake")
         guard phase.isRecording else { return nil }
         phase.apply(.takeFinishing); phase.apply(.takeSaved)

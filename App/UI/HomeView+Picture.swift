@@ -231,7 +231,7 @@ extension HomeView {
         let room = template.flatMap {
             RoomDisplayNote.note(for: $0, connectedDisplays: displays.count, isMirrored: DisplayResolver.hasMirroredDisplay())
         }
-        // R36.2: one note at a time: the room display, then the share hint, then the second display. The room
+        // R36.2: one note at a time: the audience screen, then the share hint, then the second display. The room
         // note stands on its own, so a layout that places no window still says its Projector has no display.
         if let template, let footer = ShareHintRules.footer(
             hasRow: previewRow != nil, room: room?.text,
@@ -257,7 +257,7 @@ extension HomeView {
                     Label(note, systemImage: "display")
                         .font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
                 case nil:
-                    EmptyView()
+                    meetingSceneLine
                 }
                 Spacer(minLength: 0)
                 sceneResetLink
@@ -277,7 +277,16 @@ extension HomeView {
             }
             .frame(height: Self.footerHeight)
         } else {
-            HStack { Spacer(minLength: 0); sceneResetLink }.frame(height: Self.footerHeight)
+            HStack { meetingSceneLine; Spacer(minLength: 0); sceneResetLink }.frame(height: Self.footerHeight)
+        }
+    }
+
+    /// R136: which scene everyone in the meeting gets, while they get one.
+    @ViewBuilder var meetingSceneLine: some View {
+        if let line = PreviewModeRules.sceneLine(shownMode, meetingSeesProgram: ShareDeliveryRules.meetingSeesProgram(coordinator.shareDeliveryState),
+                                                 sceneName: coordinator.recordingStart.name) {
+            Text(line).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.tail)
+                .help("Share is set to \(ShareDelivery.inMyVideo.title): \(ShareDelivery.inMyVideo.detail)")
         }
     }
 
@@ -407,7 +416,7 @@ extension HomeView {
         .shadow(color: .black.opacity(0.18), radius: 14, y: 6)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: liveFrameReady)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel(showLive ? "Live preview. \(PreviewModeRules.summary(shownMode, modeInputs, startingSceneName: coordinator.recordingStart.name))" : "Picture people will see: \(lookText)")
+        .accessibilityLabel(showLive ? "Live preview. \(PreviewModeRules.summary(shownMode, modeInputs, startingSceneName: coordinator.recordingStart.name, meetingSeesProgram: ShareDeliveryRules.meetingSeesProgram(coordinator.shareDeliveryState)))" : "Picture people will see: \(lookText)")
     }
 
     /// What the card says in words, for VoiceOver and the tooltip.

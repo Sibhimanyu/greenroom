@@ -11,7 +11,7 @@ final class ProgramConfigurationTests: XCTestCase {
     // Spec: studio-recording R62.3
     func testEverySettingReachesTheConfiguration() {
         var chat = OverlaySettings()
-        chat.chatOn = true
+        chat.savedChatOn = true
         let config = ProgramConfigurationRules.make(inputs {
             $0.shot = .everyone
             $0.cameraShape = .cutout
@@ -27,7 +27,7 @@ final class ProgramConfigurationTests: XCTestCase {
         })
         XCTAssertEqual(config.shot, .everyone)
         XCTAssertEqual(config.cameraShape, .cutout)
-        XCTAssertTrue(config.overlays.chatOn)
+        XCTAssertTrue(config.overlays.savedChatOn)
         XCTAssertEqual(config.arrangement, .sideBySide)
         XCTAssertTrue(config.wantsSecondCamera)
         XCTAssertFalse(config.speakerFades)
@@ -55,10 +55,10 @@ final class ProgramConfigurationTests: XCTestCase {
     // Spec: studio-recording R62.3, R36.3
     func testRecordModeTakesChatAndReactionsOffButMeetingKeepsThem() {
         var saved = OverlaySettings()
-        saved.chatOn = true
+        saved.savedChatOn = true
         saved.reactionsChosen = true
         let meeting = ProgramConfigurationRules.make(inputs { $0.overlaySettings = saved; $0.inMeeting = true })
-        XCTAssertTrue(meeting.overlays.chatOn)
+        XCTAssertTrue(meeting.overlays.savedChatOn)
         XCTAssertTrue(meeting.overlays.reactionsOn)
         XCTAssertFalse(meeting.recordMode)
         let record = ProgramConfigurationRules.make(inputs { $0.overlaySettings = saved; $0.mode = .record })
@@ -77,7 +77,7 @@ final class ProgramConfigurationTests: XCTestCase {
         XCTAssertFalse(demo { $0.recording = true; $0.inMeeting = true })
         XCTAssertFalse(demo { $0.mode = .record }, "Record mode has no chat")
         XCTAssertFalse(demo { $0.mode = .stage }, "Stage never plays the sample: it is its own session mode")
-        XCTAssertFalse(ProgramConfigurationRules.make(inputs()).demoOverlays, "the Projector or the panel watching: no sample chat")
+        XCTAssertFalse(ProgramConfigurationRules.make(inputs()).demoOverlays, "the audience screen or the panel watching: no sample chat")
     }
 
     // Spec: studio-recording R62.2

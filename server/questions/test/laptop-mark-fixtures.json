@@ -1,0 +1,63 @@
+{
+ "about": "The mark under the laptop's picture: 96 cells, 1 is white. Checked by RoomLaptopAudienceTests (Swift) and laptop-picture-page.test.js, so the two cannot drift apart. Numbers are the raw ones (places in 4096ths).",
+ "marks": [
+  {
+   "name": "their screen has a place",
+   "bits": "101010110000010101010001011000001011000001111101001111110100000000000111000100100011010011110101",
+   "says": {
+    "whole": false,
+    "holdsYours": true,
+    "fit": true,
+    "x": 85,
+    "y": 352,
+    "w": 2823,
+    "h": 3391,
+    "radius": 64,
+    "picture": 7,
+    "frame": 4660
+   }
+  },
+  {
+   "name": "a finished picture with theirs in it",
+   "bits": "101011100000000000000000000000000000000000000000000000000000000000001000111111111111111110001011",
+   "says": {
+    "whole": true,
+    "holdsYours": true,
+    "fit": false,
+    "x": 0,
+    "y": 0,
+    "w": 0,
+    "h": 0,
+    "radius": 0,
+    "picture": 8,
+    "frame": 65535
+   }
+  },
+  {
+   "name": "a finished picture without theirs",
+   "bits": "101011000000000000000000000000000000000000000000000000000000000011111111000000000000000111101100",
+   "says": {
+    "whole": true,
+    "holdsYours": false,
+    "fit": false,
+    "x": 0,
+    "y": 0,
+    "w": 0,
+    "h": 0,
+    "radius": 0,
+    "picture": 255,
+    "frame": 1
+   }
+  },
+  {
+   "name": "one cell wrong",
+   "bits": "101010110000010101010001011000101011000001111101001111110100000000000111000100100011010011110101",
+   "says": null
+  },
+  {
+   "name": "a version this page does not know",
+   "bits": "101100110000010101010001011000001011000001111101001111110100000000000111000100100011010011111010",
+   "says": null
+  }
+ ]
+}

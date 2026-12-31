@@ -49,6 +49,7 @@ final class OnboardingWindowController: NSObject, NSWindowDelegate {
         made.title = "Set up Greenroom"
         made.titleVisibility = .hidden // the guide's own header carries the name
         made.isReleasedWhenClosed = false
+        RoomsWindows.add(made, .everyday)
         made.delegate = self
         // Visible to other apps' captures like any Greenroom window (decision 2026-11-25): its
         // secret fields are SecureFields, dotted. Our own capture excludes it through the app-wide filter.

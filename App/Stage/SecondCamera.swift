@@ -21,6 +21,15 @@ protocol SecondCameraTarget: AnyObject {
     func offerSecondCamera(_ buffer: CVPixelBuffer, mask: CVPixelBuffer?)
     /// The camera closed: let go of its last picture.
     func clearSecondCamera()
+    /// It would draw the person mask now. Any thread.
+    var takesSecondCameraMask: Bool { get }
+    /// A picture nobody worked on: there is no mask because nobody took one, not because nobody was found.
+    func offerRestingSecondCamera(_ buffer: CVPixelBuffer)
+}
+
+extension SecondCameraTarget {
+    var takesSecondCameraMask: Bool { false }
+    func offerRestingSecondCamera(_ buffer: CVPixelBuffer) { offerSecondCamera(buffer, mask: nil) }
 }
 
 /// An open Mac camera.
@@ -28,9 +37,16 @@ protocol SecondCameraCapture: AnyObject {
     /// On the capture queue, for every frame: the picture and the person mask (nil unless asked for).
     var onFrame: ((CVPixelBuffer, CVPixelBuffer?) -> Void)? { get set }
     func setWantsPersonMask(_ on: Bool)
+    /// While `wanted` is false no person is looked for, and the untouched picture goes to `unseen` instead of `onFrame`.
+    /// Both are called on the capture queue. Set before `start`.
+    func rest(unless wanted: @escaping () -> Bool, unseen: @escaping (CVPixelBuffer) -> Void)
     func start()
     /// May block on the capture session: the adapter takes it off the main thread.
     func stop()
+}
+
+extension SecondCameraCapture {
+    func rest(unless wanted: @escaping () -> Bool, unseen: @escaping (CVPixelBuffer) -> Void) {}
 }
 
 enum SecondCameraOpening {
@@ -81,6 +97,11 @@ final class SecondCamera {
     private let isBlack: (CVPixelBuffer) -> Bool
     /// Under `lock`: the last frame was black (the log says so on a change only).
     private var sendingBlack = false
+
+    /// While on, an opening that fails says nothing: a Greenroom Rooms room trying a busy camera again. Main thread.
+    var quietFailures = false
+    /// Greenroom Rooms: the person in front of it is not looked for while nobody would draw the mask. Set before it opens.
+    var restsWhenUnseen = RoomsSurface.isOn
 
     /// Told on the main thread when it opens or closes (the phone is told whether it is on air).
     var onChange: (() -> Void)?
@@ -141,6 +162,7 @@ final class SecondCamera {
         guard open else { return }
         // R67.6: with a Cutout asked for, a phone in front of a green screen gets the key's mask; otherwise none, as before.
         if wantsMask, let phoneKey {
+            guard maskIsTaken() else { deliver(buffer, mask: nil, resting: true); return }
             let keyed = phoneKey.key(buffer)
             deliver(keyed.picture, mask: keyed.mask)
         } else {
@@ -161,7 +183,10 @@ final class SecondCamera {
         return SecondCameraConsumer.allCases.compactMap { slots[$0]?.target }
     }
 
-    private func deliver(_ buffer: CVPixelBuffer, mask: CVPixelBuffer?) {
+    /// Any thread.
+    private func maskIsTaken() -> Bool { !restsWhenUnseen || targets().contains { $0.takesSecondCameraMask } }
+
+    private func deliver(_ buffer: CVPixelBuffer, mask: CVPixelBuffer?, resting: Bool = false) {
         let black = isBlack(buffer)
         lock.lock()
         let changed = black != sendingBlack
@@ -175,7 +200,9 @@ final class SecondCamera {
             for target in targets() { target.clearSecondCamera() }
             return
         }
-        for target in targets() { target.offerSecondCamera(buffer, mask: mask) }
+        for target in targets() {
+            if resting { target.offerRestingSecondCamera(buffer) } else { target.offerSecondCamera(buffer, mask: mask) }
+        }
     }
 
     /// The consumers whose target is still there (a target that is gone is no consumer).
@@ -204,10 +231,12 @@ final class SecondCamera {
         case .device(let uid):
             switch opener.open(uid: uid, wantsPersonMask: wantsPersonMask) {
             case .failed(let line):
-                log(line)
+                if !quietFailures { log(line) }
                 return
             case .opened(let made):
                 made.onFrame = { [weak self] buffer, mask in self?.deliver(buffer, mask: mask) }
+                made.rest(unless: { [weak self] in self?.maskIsTaken() ?? true },
+                          unseen: { [weak self] in self?.deliver($0, mask: nil, resting: true) })
                 capture = made
                 made.start()
             }

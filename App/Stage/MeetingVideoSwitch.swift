@@ -11,13 +11,14 @@
 //  has arrived (until then the plain camera keeps going, so there is no black frame, R69.6). The program is attached
 //  only while the state wants it, which is also the program's "meeting video" viewer (R62.2); with no sinks of its own this
 //  object holds nothing. The program frames come as an overlay-free sink: chat and reactions are not drawn into
-//  everyone's video (Zoom has its own chat; the recording draws them from the timeline, R63.6).
+//  everyone's video (Zoom has its own chat; the recording draws them from the timeline, R63.6). It is a viewer's
+//  sink: in a room whose recording has its own layout, the meeting keeps getting my view.
 //
 import CoreMedia
 import CoreVideo
 import Foundation
 
-final class MeetingVideoSwitch: StageFrameSource {
+final class MeetingVideoSwitch: StageFrameSource, StagePacedSource {
     private let plain: StageFrameSource
     private let sinks = StageSinkList()
     /// All of this under `lock`.
@@ -28,6 +29,8 @@ final class MeetingVideoSwitch: StageFrameSource {
     private var state = ShareDeliveryRules.State()
     private var programHasFrame = false
     private var plainAttached = false
+    /// Paced: whether the last picture asked for was the plain camera.
+    private var drewPlain = true
 
     private lazy var plainSink = PlainTap(owner: self)
     private lazy var programSink = ProgramTap(owner: self)
@@ -60,6 +63,23 @@ final class MeetingVideoSwitch: StageFrameSource {
     func stop() {
         lock.lock(); program = nil; state = ShareDeliveryRules.State(); lock.unlock()
         sync()
+    }
+
+    // MARK: The sender's clock (Greenroom Rooms): it paces the plain camera; the program keeps its own.
+
+    func setPaced(_ paced: Bool) { (plain as? StagePacedSource)?.setPaced(paced) }
+
+    func rest() { (plain as? StagePacedSource)?.rest() }
+
+    func drawNow(fitting size: CGSize, again: Bool) -> Bool {
+        lock.lock()
+        let plainGoes = ShareDeliveryRules.channelPicture(state, programHasFrame: programHasFrame) != .program
+        // Back from the program: the sender still holds the program's last picture, so draw though the camera is still.
+        let back = plainGoes && !drewPlain
+        drewPlain = plainGoes
+        lock.unlock()
+        guard plainGoes, let paced = plain as? StagePacedSource else { return true }
+        return paced.drawNow(fitting: size, again: again || back)
     }
 
     /// True while program frames are what goes out.
@@ -110,7 +130,7 @@ final class MeetingVideoSwitch: StageFrameSource {
         func stageDidRender(_ frame: CVPixelBuffer, at time: CMTime) { owner.deliver(frame, at: time, fromProgram: false) }
     }
 
-    private final class ProgramTap: StageOverlayFreeSink {
+    private final class ProgramTap: StagePictureSink {
         unowned let owner: MeetingVideoSwitch
         init(owner: MeetingVideoSwitch) { self.owner = owner }
         func stageDidRender(_ frame: CVPixelBuffer, at time: CMTime) { owner.deliver(frame, at: time, fromProgram: true) }

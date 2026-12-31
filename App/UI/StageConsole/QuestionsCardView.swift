@@ -43,6 +43,7 @@ struct QuestionsCardView: View {
     @State private var editNote: String?
     @State private var expanded: Set<String>
     @State private var undo: QuestionsCardRules.Undo?
+    @State private var audienceQR = false
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 20)) { context in
@@ -56,6 +57,10 @@ struct QuestionsCardView: View {
         let rows = pile == .open ? card.open : card.answered
         return VStack(alignment: .leading, spacing: 8) {
             header(started: started)
+            audienceRow
+            ForEach([model.joinCardByLine, model.shownByLine, model.slotNote].compactMap { $0 }, id: \.self) { line in
+                Text(line).font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
             if started, adding { addBox }
             if let note = model.questionsNote {
                 Text(note).font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -83,10 +88,6 @@ struct QuestionsCardView: View {
     private func header(started: Bool) -> some View {
         ConsoleEyebrow(title: "Questions", minHeight: 24) {
             HStack(spacing: 8) {
-                // DESIGN.md: anything sent to a hosted service reads amber.
-                Image(systemName: "arrow.up.right.circle.fill").foregroundStyle(Brand.net).imageScale(.small)
-                    .help("Questions and the session code go through a hosted service, so phones on any network can reach them.")
-                    .accessibilityLabel("Goes through a hosted service")
                 if started {
                     Button { Collapse.animate { adding.toggle() } } label: {
                         Label(QuestionsCardRules.addTitle, systemImage: adding ? "xmark" : "plus")
@@ -95,6 +96,43 @@ struct QuestionsCardView: View {
                     .help(adding ? "Close the box" : "Type a question of your own")
                     menu
                 }
+            }
+        }
+    }
+
+    // MARK: The audience's code (stage-mode S9.14, moved here 2026-12-18)
+
+    /// One tidy box under the header: the code (left, copies on click) with its QR button at the right, a hairline, then the Join card
+    /// switch on its own line. Same fill as the question rows below, so the card reads as one column at any width.
+    @ViewBuilder private var audienceRow: some View {
+        if let code = model.code {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(alignment: .center, spacing: 8) {
+                    CopyHoverButton(label: QuestionsRules.audienceLabel, labelFont: .system(size: 11, weight: .semibold), labelColor: nil, showsIcon: true,
+                                    alignment: .leading,
+                                    choices: QuestionsRules.copyChoices(.audience, code: code),
+                                    accessibility: QuestionsRules.copyAccessibilityLabel(.audience),
+                                    help: QuestionsRules.audienceHelp + " " + QuestionsRules.copyHelp(.audience) + ".") {
+                        Text(StageSignalRules.displayCode(code))
+                            .font(.system(size: 20, weight: .bold, design: .monospaced)).monospacedDigit().tracking(1)
+                            .minimumScaleFactor(0.7).lineLimit(1)
+                    }
+                    Button(QuestionsRules.audienceQRButton) { audienceQR = true }
+                        .controlSize(.small).fixedSize().help(QuestionsRules.audienceQRHelp)
+                }
+                Divider().opacity(0.6)
+                HStack(spacing: 8) {
+                    Text(StageConsoleRules.joinCardTitle).font(.system(size: 12))
+                    Spacer(minLength: 4)
+                    ConsoleSwitch(title: StageConsoleRules.joinCardTitle, isOn: model.showJoinCard) { model.actions.setJoinCard($0) }
+                }
+                .help(StageConsoleRules.joinCardHelp)
+            }
+            .padding(10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.primary.opacity(0.05)))
+            .sheet(isPresented: $audienceQR) {
+                AudienceJoinSheet(code: code) { audienceQR = false }
             }
         }
     }

@@ -129,7 +129,7 @@ final class OneArrangementMigrationTests: XCTestCase {
         defer { d.removePersistentDomain(forName: suite) }
         let lib = load(d)
         XCTAssertEqual(lib.templates.map(\.name), [
-            "Leave my windows alone", "Raj San Mode", "Room + laptop",
+            "Leave my windows alone", "Raj San Mode", "Room + laptop", "Producer",
             "My teaching", "My teaching (old two-display)", "Mine two", "Mine two (old two-display)", "Just meeting",
         ])
         let raj = try XCTUnwrap(lib.templates.first { $0.starter == LayoutLibrary.rajMode })

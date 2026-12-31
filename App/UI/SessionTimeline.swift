@@ -304,7 +304,7 @@ struct SessionTimeline: View {
             Color.clear.preference(key: TrackFrameKey.self, value: proxy.frame(in: .named("sessionTimeline")))
         })
         .onPreferenceChange(TrackFrameKey.self) { trackFrame = $0 }
-        .help("Click or drag to jump. Green blocks are clips, tall ticks are notes.")
+        .help("Click or drag to jump. Green blocks are clips, tall ticks are feedback.")
         .accessibilityElement()
         .accessibilityLabel("Timeline")
         .accessibilityValue("\(SessionDetailRules.clock(playhead)) of \(SessionDetailRules.clock(duration))")

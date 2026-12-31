@@ -48,7 +48,7 @@
 //  all - see `Chooser`.
 //
 //  IT WATCHES THE COMPOSITOR'S OWN CAMERAS. The frames come from
-//  `StageCompositor.latestCameraFrame(slot:)`, the same capture sessions that
+//  `StageCompositor.latestCameraRaw(slot:)`, the same capture sessions that
 //  feed the picture, so there is exactly one opener of each camera and no
 //  question of macOS handing one device to two processes. A hidden camera
 //  keeps delivering, which is what lets this look through it. Cuts go back the
@@ -579,7 +579,7 @@ final class CameraDirector: ObservableObject {
     /// the same picture twice (sensor noise alone sees to that), so a repeat
     /// means the camera has stopped delivering.
     static func grab(stage: StageCompositor, slot: Int) -> (image: CGImage, hash: Int)? {
-        guard let buffer = stage.latestCameraFrame(slot: slot) else { return nil }
+        guard let buffer = stage.latestCameraRaw(slot: slot)?.forDirectorMeasuring() else { return nil }
         let source = CIImage(cvPixelBuffer: buffer)
         let scale = 320 / max(source.extent.width, 1)
         let small = source.transformed(by: CGAffineTransform(scaleX: scale, y: scale))

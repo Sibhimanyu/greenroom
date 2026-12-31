@@ -44,6 +44,11 @@ enum ShareSurfaceRules {
         var drawsInWhiteboardWindow: Bool { content == .page }
     }
 
+    /// The status's one error line once nothing is shared.
+    static func errorAfterNothingShared(_ error: String?, screenPermission: String) -> String? {
+        error == screenPermission ? nil : error
+    }
+
     static func plan(kind: ShareTarget.Kind) -> Plan {
         switch kind {
         case .display, .app, .window: return Plan(content: .capture)

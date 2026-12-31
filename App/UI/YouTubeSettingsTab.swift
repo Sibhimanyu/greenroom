@@ -2,17 +2,12 @@
 //  YouTubeSettingsTab.swift
 //  Greenroom
 //
-//  Settings -> YouTube: uploading recordings, and the YouTube account.
+//  Settings -> Connections -> YouTube (docs/specs/connections-ux.md): the connector header (`ConnectionsTab`), the YouTube
+//  account and its channels, then what happens to recordings.
 //
-//  The account is one choice of two (owner, 2026-11-26), like Settings ->
-//  Zoom: "Greenroom's Google app | Your own Google app", one segmented
-//  control bound to `youtubeUsesOwnApp`. The pick IS what signing in and
-//  uploading use, and only its section shows; the other folds away. Your own
-//  app's section is a summary (setup status, the account, one "Set up… /
-//  Edit setup…" button into the setup guide); the Client ID, Secret and the
-//  Google Cloud steps live only in the guide's YouTube step. The words come
-//  from `YouTubeAccountRules`; the choice row and the account line are shared
-//  with the guide (YouTubeAccountViews.swift).
+//  The account's YouTube connection is held by the Greenroom server (docs/specs/youtube-server.md), so this page only shows it:
+//  `YouTubeConnectionView` (shared with the setup guide). Signed out of Greenroom it says "Sign in to Greenroom to connect
+//  YouTube". Opening the page lists the channels from the server and keeps listing every 30 seconds while it is on screen.
 //
 //  The one feature that sends meeting content off the Mac, so the page opens on
 //  a picture of exactly that: this Mac, an arrow, YouTube. The arrow is amber
@@ -30,132 +25,79 @@ import SwiftUI
 
 struct YouTubeSettingsTab: View {
     @EnvironmentObject private var coordinator: CoordinatorController
+    @ObservedObject private var store = YouTubeConnectionStore.shared
+    /// The connector header (icon, status, the channels), put on top by `ConnectionsTab`.
+    var header: AnyView? = nil
 
     var body: some View {
         YouTubePageContent(
+            header: header,
             uploadMode: $coordinator.youtubeUploadMode,
             privacy: $coordinator.youtubePrivacy,
             madeForKids: $coordinator.youtubeMadeForKids,
-            usesOwnApp: $coordinator.youtubeUsesOwnApp,
-            account: coordinator.youtubeAccountFacts,
-            channel: coordinator.youtubeChannel,
+            page: coordinator.youtubePage,
+            message: store.message,
             uploading: coordinator.isUploadingToYouTube,
-            status: coordinator.youtubeStatus,
-            signIn: { await coordinator.signInToYouTube() },
-            signOut: { await coordinator.signOutOfYouTube() },
+            signIn: { coordinator.openSettings(tab: "account") },
+            connect: { Task { await store.connect() } },
+            makeDefault: { coordinator.makeYouTubeChannelDefault($0) },
+            disconnect: { id in Task { await coordinator.disconnectYouTubeChannel(id) } },
+            removeOwnApp: { Task { await coordinator.removeYouTubeOwnApp() } },
             openSetup: { coordinator.openYouTubeSetupGuide(at: $0) })
-            .onAppear { coordinator.loadSecretsIfNeeded() }
-            .task {
-                // A sign-in from before the channel line existed: read it once.
-                if coordinator.youtubeConnected, coordinator.youtubeChannel == nil {
-                    await coordinator.refreshYouTubeChannel()
-                }
-            }
+            // Lists on opening and every 30 s while visible; ends with the page.
+            .task { await store.watch() }
     }
 }
 
 // MARK: - The page
 
 struct YouTubePageContent: View {
+    /// The connector header, when the page sits in Settings -> Connections: the account comes first, then the recordings.
+    var header: AnyView? = nil
     @Binding var uploadMode: YouTubeUploadMode
     @Binding var privacy: String
     @Binding var madeForKids: Bool?
-    /// The choice: true = your own Google app, false = Greenroom's. It is what signing in and uploading use.
-    @Binding var usesOwnApp: Bool
-    /// The sign-in, the stored token's app and the own app's fields, for `YouTubeAccountRules`.
-    let account: YouTubeAccountFacts
-    let channel: YouTubeChannel?
+    let page: YouTubeServerRules.Page
+    var message: String? = nil
     let uploading: Bool
-    /// The coordinator's last word on the account, or empty.
-    let status: String
-    let signIn: () async -> Void
-    let signOut: () async -> Void
+    var signIn: () -> Void = {}
+    var connect: () -> Void = {}
+    var makeDefault: (String) -> Void = { _ in }
+    var disconnect: (String) -> Void = { _ in }
+    var removeOwnApp: () -> Void = {}
     /// Opens the setup guide's YouTube step at a spot (your own app's part).
     var openSetup: (YouTubeGuideSpot) -> Void = { _ in }
 
-    /// What an option's section says. Each section reads its own option, so the
-    /// one folding away keeps its words while it goes.
-    private func choice(_ option: YouTubeAppOption) -> YouTubeAccountChoice {
-        var f = account
-        f.route.prefersOwnApp = option.prefersOwnApp
-        return YouTubeAccountRules.choice(f)
-    }
-
-    private var current: YouTubeAccountChoice { choice(YouTubeAppOption(prefersOwnApp: usesOwnApp)) }
-
-    /// A failed sign-in, or a signed-in account with no channel: in the chosen section.
-    private var problem: String? {
-        if !account.signedIn && !account.signingIn && status.hasPrefix("Not connected:") {
-            return String(status.dropFirst("Not connected: ".count))
-        }
-        if account.signedIn && channel == nil && !status.isEmpty { return status }
-        return nil
-    }
-
     var body: some View {
         Form {
-            #if DEBUG
-            Section("Upload to") { SharedChannelRow(ownChannelConnected: current.readyToUpload) }
-            #endif
-
-            Section("Recordings") {
-                UploadFlowPicture(mode: uploadMode, connected: current.readyToUpload, uploading: uploading)
-                uploadChoices
-                // Do nothing: no upload, so no visibility or audience to choose.
-                Collapsible(hidden: uploadMode == .off) { uploadDefaults }
-            }
-
+            if let header { Section { header } }
+            if header == nil { recordingsSection }
             Section {
-                YouTubeAppChoiceRow(usesOwnApp: $usesOwnApp)
-                Collapsible(hidden: usesOwnApp) { greenroomSection }
-                Collapsible(hidden: !usesOwnApp) { ownSection }
+                YouTubeConnectionView(page: page, message: message, signIn: signIn, connect: connect,
+                                      makeDefault: makeDefault, reconnect: connect, disconnect: disconnect,
+                                      removeOwnApp: removeOwnApp, setUpOwnApp: { openSetup(.ownApp) })
+                    .padding(.vertical, 4)
             } header: {
-                Text("How Greenroom connects to YouTube")
+                Text(header == nil ? "YouTube" : "Channels")
             } footer: {
                 Text("Upload in YouTube Studio needs no sign-in: it is on every upload sheet.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
+            if header != nil { recordingsSection }
         }
         .formStyle(.grouped)
         .scrollContentBackground(.hidden)
     }
 
-    // MARK: Account
-
-    /// Greenroom's Google app: the account line and its buttons.
-    private var greenroomSection: some View {
-        accountLine(choice(.greenroom))
-            .padding(.vertical, 4)
-    }
-
-    /// Your own Google app: its setup status, the account line, and one button
-    /// into the setup guide, where the Client ID, Secret and Google Cloud steps live.
-    private var ownSection: some View {
-        let c = choice(.own)
-        return VStack(alignment: .leading, spacing: 10) {
-            if let status = c.setupStatus, let tone = c.setupTone {
-                HStack(spacing: 12) {
-                    StatusBadge(text: status, tone: StatusBadge.Tone(tone))
-                    Spacer(minLength: 8)
-                    if let entry = c.setupEntry {
-                        Button(entry.title) { openSetup(entry.spot) }
-                            .help("Opens the setup guide\u{2019}s YouTube step, where the Client ID, Client Secret and the Google Cloud steps live.")
-                    }
-                }
-            }
-            Divider()
-            accountLine(c)
+    private var recordingsSection: some View {
+        Section("Recordings") {
+            UploadFlowPicture(mode: uploadMode, connected: page.readyToUpload, uploading: uploading)
+            uploadChoices
+            // Do nothing: no upload, so no visibility or audience to choose.
+            Collapsible(hidden: uploadMode == .off) { uploadDefaults }
         }
-        .padding(.vertical, 4)
-    }
-
-    private func accountLine(_ c: YouTubeAccountChoice) -> some View {
-        YouTubeAccountLine(choice: c, avatarURL: channel?.avatarURL, uploading: uploading,
-                           problem: c.selected == current.selected ? problem : nil,
-                           signIn: { Task { await signIn() } },
-                           signOut: { Task { await signOut() } })
     }
 
     private var uploadChoices: some View {
@@ -365,34 +307,5 @@ private struct VisibilityPicker: View {
             }
         }
         .padding(.vertical, 4)
-    }
-}
-
-// MARK: - Shared channel (through Thriveni)
-
-private struct SharedChannelRow: View {
-    @ObservedObject private var account = AccountStore.shared
-    /// The Google sign-in below. Only used to say where uploads go.
-    let ownChannelConnected: Bool
-
-    var body: some View {
-        // One status, one action: where uploads go right now. The Thriveni
-        // sign-in wins when present; otherwise the channel connected below;
-        // otherwise nothing, and the one action is to sign in.
-        if account.has(.youtubeUpload) {
-            StatusBadge(text: "Zoho Schools channel (through your Thriveni account)", tone: .good)
-        } else if ownChannelConnected {
-            StatusBadge(text: "Your own YouTube channel", tone: .good)
-        } else {
-            HStack {
-                StatusBadge(text: "Not set up", tone: .waiting)
-                Spacer()
-                Button("Open Account") {
-                    NotificationCenter.default.post(name: .showSettingsTab, object: "account")
-                }
-                .foregroundStyle(Brand.text)
-                .help("Sign in with a Thriveni account that has YouTube access to upload to the Zoho Schools channel, or connect your own channel below.")
-            }
-        }
     }
 }

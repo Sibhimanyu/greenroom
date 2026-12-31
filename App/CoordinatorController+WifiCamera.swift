@@ -44,6 +44,19 @@ final class WifiCameraModel: ObservableObject {
     var onAvailabilityChange: ((_ was: String?, _ now: String?) -> Void)?
     /// R57.1: a new pairing replaced an older entry of the same device (main thread, before the list is published).
     var onMerge: ((WifiDeviceBook.Merge) -> Void)?
+    /// Rooms: a phone that was a camera has left (main thread): its camera id and what it calls itself.
+    var onPhoneLeft: ((_ uid: String, _ device: String) -> Void)?
+    /// Rooms: the phone is there, or still waited for.
+    func holds(uid: String) -> Bool { book.devices.contains { Camera2Rules.wifiDeviceUID($0.id) == uid } }
+    /// Rooms: phones that are waited for, or have not sent anything to be listed yet.
+    var waitedFor: [String] {
+        guard rooms else { return [] }
+        let listed = Set(book.listed.map(\.id))
+        return book.devices.filter { !listed.contains($0.id) }.map { Camera2Rules.wifiDeviceUID($0.id) }
+    }
+    private let rooms = RoomsSurface.isOn
+    /// Rooms: the phones that have been in the lists, by id, with what each calls itself.
+    private var shownPhones: [String: String] = [:]
     /// R39.3: the pairing sheet is open: the server listens so a device can be added.
     var pairing = false
     /// A device has the live socket (Ready or Connected).
@@ -86,9 +99,11 @@ final class WifiCameraModel: ObservableObject {
     private static let savedKey = "wifiPairedDevices"
 
     init() {
-        let devices = WifiDeviceRules.decode(UserDefaults.standard.data(forKey: Self.savedKey))
+        // Rooms remember no phone from one run to the next.
+        let devices = RoomsSurface.isOn ? [] : WifiDeviceRules.decode(UserDefaults.standard.data(forKey: Self.savedKey))
         saved = devices
         book = WifiDeviceBook(devices: devices)
+        book.forgets = RoomsSurface.isOn
         server = WifiCamServer(devices: devices)
         WifiCamLog.sink = { CoordinatorController.sessionLog($0) }
         PresentationFeed.shared.onNewLink = { [server] in server.rotatePresenter() }
@@ -172,11 +187,18 @@ final class WifiCameraModel: ObservableObject {
     /// The server's book changed (on the main thread): rows, saved list, state.
     private func take(_ new: WifiDeviceBook) {
         book = new
-        if new.devices != saved {
+        if !rooms, new.devices != saved {
             saved = new.devices
             UserDefaults.standard.set(WifiDeviceRules.encode(new.devices), forKey: Self.savedKey)
         }
         commit(rebuilt(state))
+        guard rooms else { return }
+        for device in new.listed { shownPhones[device.id] = device.device }
+        let there = Set(new.devices.map(\.id))
+        for (id, device) in shownPhones where !there.contains(id) {
+            shownPhones[id] = nil
+            onPhoneLeft?(Camera2Rules.wifiDeviceUID(id), device)
+        }
     }
 
     /// A finished picture, on the decoder's queue.
@@ -280,6 +302,7 @@ final class WifiCameraModel: ObservableObject {
         server.stop()
         decoder.reset()
         book.dropLive()
+        if rooms { book.removeAll(); shownPhones.removeAll() }
         var next = rebuilt(state)
         next.address = nil; next.problem = nil; next.liveHello = nil; next.sending = false; next.addressChanged = false
         lastIP = nil
@@ -309,6 +332,7 @@ final class WifiCameraModel: ObservableObject {
     /// R47.4: "Remove": forgotten here; if it is connected its page is told and stops.
     func remove(uid: String) { if let id = Camera2Rules.wifiDeviceID(fromUID: uid) { server.remove(deviceID: id) } }
     func setInUse(_ on: Bool) { server.setInUse(on) }
+    func setKeeps(_ on: Bool) { server.setKeeps(on) }
 
     /// Stage mode (S8): a new presenter token (the old page and QR stop working, a live presenter is dropped).
     func newPresenterLink() { server.rotatePresenter() }
@@ -317,6 +341,7 @@ final class WifiCameraModel: ObservableObject {
 
     /// "Sending" means a picture arrived in the last two seconds.
     private func tick() {
+        if rooms { server.followLeaving() }
         sinkLock.lock(); let last = lastPicture; sinkLock.unlock()
         let sending = isPhoneConnected && ProcessInfo.processInfo.systemUptime - last < 2
         if sending != state.sending {
@@ -358,9 +383,13 @@ extension CoordinatorController {
     }
 
     private var wifiShouldListen: Bool {
-        WifiCamRules.shouldListen(saved: camera2UID, mainChoices: cameraDirectorSettings.cameraUIDs, pairing: wifiCamera.pairing,
+        // The rooms interface listens only when a room asked for its devices.
+        if RoomsSurface.isOn { return RoomPeopleRules.deviceServerRuns(askedInRoom: roomDevicesAsked, pairing: wifiCamera.pairing) }
+        return WifiCamRules.shouldListen(saved: camera2UID, mainChoices: cameraDirectorSettings.cameraUIDs, pairing: wifiCamera.pairing,
                                   phoneConnected: wifiCamera.isPhoneConnected, paired: wifiCamera.pairedCount,
-                                  stageMode: meetingMode == .stage || stageServicesUp)   // S2.4: the presenter page outlives a quick tab switch
+                                  stageMode: RoomSessionRules.stageWantsDeviceServer(stageMode: meetingMode == .stage,   // S2.4: the presenter page outlives a quick tab switch
+                                                                             roomsInterface: RoomsSurface.isOn,
+                                                                             stageServicesUp: stageServicesUp))
     }
 
     /// R39.7, R42.2: tells the phone whether it is on air: the Stage films it as the main camera, or the recording or the
@@ -431,7 +460,8 @@ extension CoordinatorController {
         migrateLegacyPhoneChoice()
         let name = wifiCamera.lastName ?? "The phone"
         let second = camera2UID
-        if was != now, Camera2Rules.isWifiPhone(second), was == second, now != second {
+        // Rooms say nothing of a short drop, and have a line of their own for a phone that left (`roomPhoneLeft`).
+        if !RoomsSurface.isOn, was != now, Camera2Rules.isWifiPhone(second), was == second, now != second {
             let note = WifiCamRules.lostLine(name: name)
             cameraSlotNotice = note
             log(note)
@@ -439,7 +469,9 @@ extension CoordinatorController {
         let savedMain = cameraDirectorSettings.cameraUIDs.first
         let change = PhoneCameraRules.mainChange(phoneIsSavedMain: Camera2Rules.isWifiPhone(savedMain),
                                                  wasConnected: was != nil && was == savedMain, isConnected: now != nil && now == savedMain)
-        if change != .none {
+        if change != .none, RoomsSurface.isOn {
+            applyCameraStateLive()
+        } else if change != .none {
             let note = change == .lost
                 ? PhoneCameraRules.lostMainLine(phoneName: name, fallbackName: mainCameraUID.flatMap { LocalDeviceResolver.cameraName(uid: $0) })
                 : PhoneCameraRules.backMainLine(phoneName: name)

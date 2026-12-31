@@ -78,6 +78,23 @@ enum ChatLogRules {
 }
 
 /// The three files of a take's chat, beside its MP4.
+/// Rooms: what was written to one person stays between the two. It is not saved with a recording, and a file from
+/// before that rule which holds such lines does not leave this Mac.
+enum RoomPrivateLines {
+    static func mayKeep(isPrivate: Bool, inRoom: Bool) -> Bool { !(isPrivate && inRoom) }
+
+    static func holds(_ url: URL) -> Bool {
+        let name = url.lastPathComponent
+        // Feedback is for the people who can edit: they read it from the service, never from a copy that was sent.
+        if name == "crew.json" || name == "notes.jsonl" { return true }
+        guard name.hasSuffix(".chat.json") || name.hasSuffix(".chat.txt") else { return false }
+        // The text says what the list beside it does.
+        guard let data = try? Data(contentsOf: url.deletingPathExtension().appendingPathExtension("json")),
+              let lines = (try? JSONSerialization.jsonObject(with: data)) as? [[String: Any]] else { return true }
+        return lines.contains { $0["isPrivate"] as? Bool != false }
+    }
+}
+
 enum ChatLogStore {
     static func textURL(for recording: URL) -> URL { TakeFiles.url(.chatText, for: recording) }
     static func jsonURL(for recording: URL) -> URL { TakeFiles.url(.chatJSON, for: recording) }
@@ -131,13 +148,14 @@ enum ChatLogStore {
     /// Nothing is written when there are no entries (and a stray `.jsonl` goes).
     /// `entries` empty falls back to the `.jsonl` (a take that was cut short).
     static func finish(_ entries: [ChatLogEntry], for recording: URL) {
-        let fm = FileManager.default
         var all = entries
         if all.isEmpty, let data = try? Data(contentsOf: linesURL(for: recording)) { all = parseLines(data) }
-        defer { try? fm.removeItem(at: linesURL(for: recording)) }
-        guard !all.isEmpty else { return }
-        if let data = encodeList(all) { try? data.write(to: jsonURL(for: recording), options: .atomic) }
-        try? ChatLogRules.text(all).write(to: textURL(for: recording), atomically: true, encoding: .utf8)
+        TakeFiles.finishLog(lines: linesURL(for: recording)) {
+            guard !all.isEmpty else { return true }
+            try? ChatLogRules.text(all).write(to: textURL(for: recording), atomically: true, encoding: .utf8)
+            guard let data = encodeList(all) else { return false }
+            return (try? data.write(to: jsonURL(for: recording), options: .atomic)) != nil
+        }
     }
 
     /// The take's kept chat, in position order; falls back to the `.jsonl` of a take that never finished.

@@ -17,13 +17,12 @@ final class QuestionsRulesTests: XCTestCase {
     func testTeamCopyChoices() {
         XCTAssertEqual(QuestionsRules.copyChoices(.team, code: "375 168"), [
             .init(title: "Copy code", text: "375168"),
-            .init(title: "Copy presenter link", text: QuestionsRules.serviceOrigin + "/present/#375168"),
-            .init(title: "Copy co-host link", text: QuestionsRules.serviceOrigin + "/cohost/#375168")])
+            .init(title: "Copy presenter link", text: QuestionsRules.serviceOrigin + "/present/#375168")])
     }
 
     func testCopyLabelsAndAddress() {
         XCTAssertEqual(QuestionsRules.copyAccessibilityLabel(.audience), "Copy audience code")
-        XCTAssertEqual(QuestionsRules.copyAccessibilityLabel(.team), "Copy team code")
+        XCTAssertEqual(QuestionsRules.copyAccessibilityLabel(.team), "Copy presenter code")
         XCTAssertEqual(QuestionsRules.copyAddressChoice.text, QuestionsRules.serviceOrigin)
     }
 
@@ -124,11 +123,10 @@ final class QuestionsRulesTests: XCTestCase {
         XCTAssertNil(QuestionsRules.shownTeamCode(code: "483920", teamCode: "483920"), "one code is not shown as two")
         XCTAssertEqual(QuestionsRules.shownTeamCode(code: "483920", teamCode: "481903"), "481903")
         XCTAssertEqual(QuestionsRules.presentLink(teamCode: "481903"), QuestionsRules.serviceOrigin + "/present/#481903")
-        XCTAssertEqual(QuestionsRules.cohostLink(teamCode: "481903"), QuestionsRules.serviceOrigin + "/cohost/#481903")
-        XCTAssertEqual(QuestionsRules.TeamLinkRole.cohost.link(teamCode: "481903"), QuestionsRules.cohostLink(teamCode: "481903"))
-        XCTAssertEqual(QuestionsRules.TeamLinkRole.allCases, [.presenter, .cohost], "Presenter is the default, first")
-        XCTAssertEqual(QuestionsRules.TeamLinkRole.allCases.map(\.qrButton), ["Presenter QR", "Co-host QR"], "one button per role, no switch")
-        XCTAssertEqual(QuestionsRules.TeamLinkRole.cohost.sheetTitle, "Invite a co-host")
+        XCTAssertEqual(QuestionsRules.TeamLinkRole.allCases, [.presenter], "the crew joins by invite: no co-host code or QR")
+        XCTAssertEqual(QuestionsRules.TeamLinkRole.allCases.map(\.qrButton), ["Presenter QR"])
+        XCTAssertEqual(QuestionsRules.TeamLinkRole.presenter.sheetTitle, "Invite a presenter")
+        XCTAssertEqual(QuestionsRules.teamLabel, "Presenter code")
         XCTAssertNil(QuestionsRules.decodeSession(Data(#"{"code":"AB"}"#.utf8)))
     }
 
@@ -259,6 +257,17 @@ final class QuestionsRulesTests: XCTestCase {
         XCTAssertEqual(create["teamCode"] as? Bool, true, "the service gives two codes only with this flag")
         XCTAssertEqual(create["title"] as? String, "Talk")
         XCTAssertEqual(QuestionsRules.addBody(text: "Hi", deviceId: id), ["text": "Hi", "name": "", "deviceId": id])
+        XCTAssertEqual(QuestionsRules.addBody(text: "Hi", deviceId: id, name: "Mira"), ["text": "Hi", "name": "Mira", "deviceId": id])
+        XCTAssertEqual(QuestionsRules.askerName("  Mira\n K  "), "Mira K")
+        XCTAssertEqual(QuestionsRules.askerName(String(repeating: "a", count: 60)).count, 40)
+        XCTAssertEqual(QuestionsRules.askerName(String(repeating: "\u{1F600}", count: 30)).utf16.count, 40, "whole characters, as the service counts")
+        for recording in [false, true] {
+            XCTAssertEqual(QuestionsRules.takesChatQuestion(sessionStarted: true, takesAnytime: false, asking: true, recording: recording), recording)
+            XCTAssertTrue(QuestionsRules.takesChatQuestion(sessionStarted: true, takesAnytime: true, asking: true, recording: recording), "before Record too")
+            XCTAssertFalse(QuestionsRules.takesChatQuestion(sessionStarted: false, takesAnytime: true, asking: true, recording: recording))
+        }
+        XCTAssertFalse(QuestionsRules.takesChatQuestion(sessionStarted: true, takesAnytime: true, asking: false, recording: false), "Questions off")
+        XCTAssertFalse(QuestionsRules.takesChatQuestion(sessionStarted: true, takesAnytime: false, asking: false, recording: true), "Questions off in a take")
         XCTAssertEqual(QuestionsRules.decodeCreatedId(Data(#"{"id":"123456"}"#.utf8)), "123456")
         XCTAssertNil(QuestionsRules.decodeCreatedId(Data("{}".utf8)))
         XCTAssertNil(QuestionsRules.addOutcome(status: 201))
@@ -333,6 +342,15 @@ final class QuestionsRulesTests: XCTestCase {
         XCTAssertEqual(QuestionsRules.teamCodeChange(heldKey: "k", heldCode: "111111", nowKey: "k", nowCode: "111111"), .none)
         XCTAssertEqual(QuestionsRules.teamCodeChange(heldKey: "k", heldCode: "111111", nowKey: "other", nowCode: "222222"), .restart, "a different session")
         XCTAssertEqual(QuestionsRules.teamCodeChange(heldKey: nil, heldCode: nil, nowKey: "k", nowCode: "222222"), .restart)
+    }
+
+    func testALongAddressShrinksToTheCardAndAShortOneDoesNot() {
+        XCTAssertEqual(StageCardLayout.fit(needs: 200, room: 400), 1)
+        XCTAssertEqual(StageCardLayout.fit(needs: 400, room: 400), 1)
+        let scale = StageCardLayout.fit(needs: 800, room: 400)
+        XCTAssertLessThanOrEqual(800 * scale, 400)
+        XCTAssertGreaterThan(800 * scale, 390)
+        XCTAssertEqual(StageCardLayout.fit(needs: 10, room: 0), 1)
     }
 
     func testAQuestionDimsThePictureLikeTheJoinCardOnceAndWithNoBlinkBetweenQuestions() {

@@ -6,7 +6,7 @@
 //  and secret, then the Server-to-Server app, its scopes, the meeting list and
 //  the host key) and fills one ZoomCheckLine per check. Nothing is created or
 //  ended. One checker, owned by the coordinator, so the setup guide and
-//  Settings -> Zoom run and show the same thing (it lived inside the setup
+//  Settings -> Connections -> Zoom run and show the same thing (it lived inside the setup
 //  guide's view until Settings needed it too, owner 2026-11-26).
 //
 import Foundation

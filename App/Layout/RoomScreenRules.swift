@@ -38,7 +38,7 @@ enum RoomScreenRules {
 
     /// The hint under the tile in the Add panel.
     static let hint = "Just the screen, full frame, for a screen in the room"
-    static let title = "Projector"
+    static let title = "Audience screen"
     static let symbol = "tv"
 
     /// At most one per layout, and only on an extra display's arrangement (any of them, R51): on the main
@@ -54,7 +54,7 @@ enum RoomScreenRules {
         if existing.contains(where: { $0.isRoomScreen }) { return "Already in this workspace" }
         if slot == .main {
             return hasSecondDisplay
-                ? "The Projector goes on another display, not the main one"
+                ? "The audience screen goes on another display, not the main one"
                 : "Needs a second display, set as extended, not mirrored. Add a second display first."
         }
         return "Put it on another display: on the main display it would show itself."

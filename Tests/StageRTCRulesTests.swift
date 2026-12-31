@@ -401,4 +401,46 @@ final class StageRTCRulesTests: XCTestCase {
         XCTAssertEqual(StageRTCRules.reconnectCardGrace, 3)
         XCTAssertGreaterThan(StageRTCRules.reconnectCardGrace, 1)
     }
+
+    // MARK: several presenters (S28)
+
+    func testASignalFromSlotThreeCarriesItsSlot() {
+        let s = StageSignalRules.decode(data(#"{"seq":9,"to":"host","from":"presenter3","type":"joined","data":{}}"#))
+        XCTAssertEqual(s, StageSignal(payload: .joined, seq: 9, from: .presenter, slot: 3))
+        let one = StageSignalRules.decode(data(#"{"seq":9,"to":"host","type":"joined","data":{}}"#))
+        XCTAssertEqual(one?.slot, 1, "slot 1 and an older service carry no mark")
+        let hop = StageSignalRules.decode(data(#"{"seq":9,"to":"host","from":"hop","type":"joined","data":{}}"#))
+        XCTAssertEqual(hop?.from, .hop); XCTAssertEqual(hop?.slot, 1)
+        XCTAssertEqual(StageSignalRules.decode(data(#"{"seq":9,"to":"host","from":"presenter9","type":"bye","data":{}}"#))?.slot, 1)
+    }
+
+    func testASignalToSlotTwoIsAddressedToIt() throws {
+        let body = StageSignalRules.encode(.answer(sdp: "v=0"), slot: 2)
+        let obj = try XCTUnwrap(try JSONSerialization.jsonObject(with: body) as? [String: Any])
+        XCTAssertEqual(obj["to"] as? String, "presenter2")
+        let first = try XCTUnwrap(try JSONSerialization.jsonObject(with: StageSignalRules.encode(.answer(sdp: "v=0"))) as? [String: Any])
+        XCTAssertEqual(first["to"] as? String, "presenter")
+    }
+
+    func testAdmitSaysTheSlotOnlyWhenItIsNotTheFirst() throws {
+        func obj(_ d: Data) throws -> [String: Any] { try XCTUnwrap(try JSONSerialization.jsonObject(with: d) as? [String: Any]) }
+        XCTAssertEqual(try obj(StageSignalRules.admitBody(id: "k", allow: true, slot: 3))["slot"] as? Int, 3)
+        XCTAssertNil(try obj(StageSignalRules.admitBody(id: "k", allow: true, slot: 1))["slot"])
+        XCTAssertNil(try obj(StageSignalRules.admitBody(id: "k", allow: true))["slot"])
+        XCTAssertNil(try obj(StageSignalRules.admitBody(id: "k", allow: false, slot: 3))["slot"])
+    }
+
+    func testKickNamesTheSlotAndTheReason() throws {
+        func obj(_ d: Data) throws -> [String: String] { try XCTUnwrap(try JSONSerialization.jsonObject(with: d) as? [String: String]) }
+        XCTAssertEqual(try obj(StageSignalRules.kickPresenterBody(slot: 3, reason: "room-screen")), ["role": "presenter3", "reason": "room-screen"])
+        XCTAssertEqual(try obj(StageSignalRules.kickPresenterBody(slot: 1, reason: "removed")), ["reason": "removed"])
+    }
+
+    func testCapsSaysStandbyOnlyWhenAsked() {
+        XCTAssertFalse(StageControlWords.capsAsking(fps: 30, projector: true).contains("standby"))
+        XCTAssertTrue(StageControlWords.capsAsking(fps: 30, projector: true, standby: true).contains(#""standby":true"#))
+        XCTAssertTrue(StageControlWords.capsAsking(fps: 30, projector: true, standby: false).contains(#""standby":false"#))
+        let json = StageControlWords.capsAsking(fps: 60, projector: true, reason: "off", standby: true)
+        XCTAssertNotNil(try? JSONSerialization.jsonObject(with: Data(json.utf8)), "still valid JSON")
+    }
 }

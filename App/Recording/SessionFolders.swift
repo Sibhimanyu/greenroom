@@ -14,11 +14,28 @@ enum SessionFolders {
     /// and 5 minutes, so five is the most that can be asked for.
     static let clipBufferSeconds = 300
 
-    /// Where recordings land on every Mac: ~/Documents/Greenroom, created
+    /// Where recordings land on every Mac: ~/Documents/Greenroom Rooms, created
     /// on demand.
     static var recordingsDirectory: URL {
-        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("Greenroom", isDirectory: true)
+        AppIdentity.recordingsFolder
+    }
+
+    /// Where recordings are looked for. With the rooms interface off it is the one folder it always was.
+    static func roots(rooms: Bool, defaults: UserDefaults = .standard) -> [URL] {
+        rooms ? AppIdentity.allRecordingsFolders(defaults) : [AppIdentity.recordingsFolder(defaults)]
+    }
+
+    /// The folders directly inside each of them; one that can't be reached gives none.
+    static func folders(in roots: [URL]) -> [URL] {
+        roots.flatMap {
+            ((try? FileManager.default.contentsOfDirectory(at: $0, includingPropertiesForKeys: [.isDirectoryKey])) ?? [])
+                .filter { (try? $0.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true }
+        }
+    }
+
+    /// One of those folders itself, not a session's folder inside it.
+    static func isRoot(_ folder: URL, among roots: [URL] = AppIdentity.allRecordingsFolders) -> Bool {
+        roots.contains { $0.standardizedFileURL.path == folder.standardizedFileURL.path }
     }
 
     /// One folder per session, holding that class's recording and its clips.
@@ -103,9 +120,19 @@ enum SessionFolders {
     /// really let a foreground write consume, because it counts purgeable
     /// caches the system is willing to evict. The raw count understates what
     /// is available and would cry wolf.
+    /// The free space where the folder is, making it first if it is the one in Documents.
+    static func recordingsFreeBytesIn(_ folder: URL) -> Int64? {
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        return (try? folder.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]))?
+            .volumeAvailableCapacityForImportantUsage
+    }
+
     static var recordingsFreeBytes: Int64? {
         let directory = recordingsDirectory
-        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        // Only the one in Documents is made here: a chosen folder that has gone stays gone until it is back.
+        if directory == AppIdentity.defaultRecordingsFolder {
+            try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        }
         let values = try? directory.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
         return values?.volumeAvailableCapacityForImportantUsage
     }

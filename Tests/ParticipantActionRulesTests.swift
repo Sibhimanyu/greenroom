@@ -122,6 +122,19 @@ final class ParticipantActionRulesTests: XCTestCase {
         XCTAssertFalse(ParticipantActionRules.isDestructive(.putInWaitingRoom))
     }
 
+    /// Owner, 2026-12-23: a click on someone in the Gallery gives the same controls as Zoom.
+    func testAPersonsPictureOffersTheirControlsThenSpotlightInWindow() {
+        var shown = false
+        let controls = ParticipantActionRules.menu([.mute, .remove]) { _ in }
+        let menu = ParticipantActionRules.tileMenu(controls: controls) { shown = true }
+        XCTAssertEqual(menu.flatTitles, ["Mute", "Remove\u{2026}", "Spotlight in window"])
+        XCTAssertEqual(menu.map { $0.kind == .separator }, [false, true, false, true, false])
+        menu.entry(titled: "Spotlight in window")?.action?()
+        XCTAssertTrue(shown)
+        XCTAssertEqual(ParticipantActionRules.tileMenu(controls: []) {}.flatTitles, ["Spotlight in window"], "no divider on its own")
+        XCTAssertEqual(ParticipantActionRules.tileMenu(controls: controls, spotlightInWindow: nil).flatTitles, ["Mute", "Remove\u{2026}"])
+    }
+
     func testPersonMenuGroupsAndRuns() {
         var ran: [A] = []
         let actions: [A] = [.mute, .stopVideo, .spotlight, .pin, .rename, .makeCoHost, .putInWaitingRoom, .makeHost, .remove]

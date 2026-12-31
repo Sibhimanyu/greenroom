@@ -15,8 +15,8 @@ enum WifiCamWire {
 
     // MARK: Ports
 
-    static let preferredHTTPPort: UInt16 = 8742
-    static let preferredHTTPSPort: UInt16 = 8743
+    static let preferredHTTPPort = AppIdentity.httpPort
+    static let preferredHTTPSPort = AppIdentity.httpsPort
 
     // MARK: Token
 
@@ -204,6 +204,8 @@ enum WifiCamWire {
         case note(String)
         /// R50.1: the page says why it is about to close the socket.
         case bye(String)
+        /// Rooms: the goodbye of a phone that is leaving for good (the Stop button, or the page left).
+        case leave(String)
         /// R122: the page will send its microphone in this format (sent before the first audio block, and again after a reconnect).
         case audio(AudioConfig)
         /// R122: the page has no microphone to send ("denied", "unsupported", "none"); video is unaffected.
@@ -237,7 +239,9 @@ enum WifiCamWire {
         case "ping": return .ping
         case "away": return .away((obj["on"] as? Bool) ?? true)
         case "note": return .note(String(((obj["text"] as? String) ?? "").prefix(300)))
-        case "bye": return .bye(String(((obj["reason"] as? String) ?? "").prefix(120)))
+        case "bye":
+            let why = String(((obj["reason"] as? String) ?? "").prefix(120))
+            return (obj["leave"] as? Bool) == true ? .leave(why) : .bye(why)
         case "audio":
             let cfg = AudioConfig(codec: (obj["codec"] as? String) ?? "", rate: int("rate"), channels: max(1, int("channels")))
             return cfg.kind != nil && cfg.rate >= 8000 && cfg.rate <= 96000 ? .audio(cfg) : .unknown
@@ -260,6 +264,8 @@ enum WifiCamWire {
     static func removedMessage(macName: String) -> String { json(["type": "removed", "mac": macName]) }
     /// R47.6: "Disconnect" on the Mac: the device stays paired and can connect again when its person taps Start.
     static func pausedMessage(macName: String) -> String { json(["type": "paused", "mac": macName]) }
+    /// Rooms: the room closed (or the app is quitting). The page stops its camera and says so.
+    static func closedMessage(macName: String) -> String { json(["type": "closed", "mac": macName]) }
     /// R47.5: another device is the camera right now.
     static func busyMessage(macName: String, other: String) -> String { json(["type": "busy", "mac": macName, "other": other]) }
     /// R51.2: the feed went quiet on a live socket: rebuild the encoder and start from a key frame (no page reload).
@@ -268,6 +274,8 @@ enum WifiCamWire {
     /// R50.3: the answer to the page's ping, so the page can tell a dead socket from a quiet Mac.
     static let pongMessage = #"{"type":"pong"}"#
     static func inUseMessage(_ on: Bool) -> String { #"{"type":"inUse","on":\#(on ? "true" : "false")}"# }
+
+    static func keepsMessage(_ on: Bool) -> String { #"{"type":"keeps","on":\#(on ? "true" : "false")}"# }
 
     private static func json(_ obj: [String: Any]) -> String {
         let d = (try? JSONSerialization.data(withJSONObject: obj, options: [.sortedKeys])) ?? Data("{}".utf8)

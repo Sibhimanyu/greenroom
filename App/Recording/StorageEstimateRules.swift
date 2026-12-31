@@ -7,8 +7,8 @@
 //
 //  The cost of an hour is MEASURED when there are takes to measure (the newest sessions' folder bytes over their
 //  video seconds, for the same kind of take), and otherwise worked out from what the recorder is configured to write:
-//  the flat copy (`StageEncoderRules`), the layers a Record or Stage take saves (`LayerEncoderRules`, `TakeLayerPolicy`),
-//  a second camera, and the per-person voices (`VoiceRules`). Spec: studio-recording R125.
+//  the flat copy (`StageEncoderRules`), the layers a take saves (`LayerEncoderRules`, `TakeLayerPolicy`; a meeting's
+//  other people and shared screen too, R148), a second camera, and the per-person voices (`VoiceRules`). Spec: studio-recording R125.
 //
 import CoreGraphics
 import Foundation
@@ -28,8 +28,6 @@ enum StorageEstimateRules {
     enum Kind: String, Equatable, CaseIterable {
         case meeting, record, stage
         var word: String { rawValue.capitalized }
-        /// Record and Stage write the screen and camera layers; a meeting writes the flat copy (and voices).
-        var writesLayers: Bool { self != .meeting }
 
         /// A session's mode: what session.json says (`mode`), else its `kind` (Record wrote "recording" before `mode`
         /// existed), else a meeting.
@@ -42,12 +40,14 @@ enum StorageEstimateRules {
     /// What the current settings write, as plain facts.
     struct Settings: Equatable {
         var kind: Kind
-        /// A Record or Stage take saves the owner's screen as its own file (when one is shared).
+        /// A take saves the owner's screen as its own file (when one is shared).
         var savesScreenLayer = true
         var cameras = 1
         /// Meeting only: one file per person, as `VoiceRules` writes them; `voices` is a guess at how many people talk.
         var savesEachVoice = false
         var voices = 4
+        /// Meeting only (R148): a guess at how many others have their camera on, and whether someone shares a screen.
+        var people = 4
         var canvas = CGSize(width: 1920, height: 1080)
     }
 
@@ -74,11 +74,11 @@ enum StorageEstimateRules {
     /// From the encoder's configured bitrates; the real files are usually a little smaller.
     static func configuredBytesPerSecond(_ s: Settings) -> Double {
         var bits = Double(StageEncoderRules.averageBitrate(for: s.canvas) + StageEncoderRules.audioBitrate)
-        if s.kind.writesLayers {
-            if s.savesScreenLayer { bits += Double(LayerEncoderRules.screen.averageBitrate) }
-            bits += Double(max(0, s.cameras) * LayerEncoderRules.camera.averageBitrate)
-        } else if s.savesEachVoice {
-            bits += Double(max(0, s.voices) * 64_000)
+        if s.savesScreenLayer { bits += Double(LayerEncoderRules.screen.averageBitrate) }
+        bits += Double(max(0, s.cameras) * LayerEncoderRules.camera.averageBitrate)
+        if s.kind == .meeting {
+            bits += Double(max(0, s.people) * LayerEncoderRules.personBitrate)
+            if s.savesEachVoice { bits += Double(max(0, s.voices) * 64_000) }
         }
         return bits / 8
     }
@@ -91,6 +91,17 @@ enum StorageEstimateRules {
         let bytes = usable.reduce(0.0) { $0 + Double($1.bytes) }
         let seconds = usable.reduce(0.0) { $0 + $1.seconds }
         return Rate(bytesPerSecond: bytes / seconds, basis: .measured(sessions: usable.count))
+    }
+
+    /// Rooms warns when a recording has about this long before it stops itself.
+    static let roomWarnMinutes = 15
+
+    /// Whole minutes until a rolling recording fills the disk, at the rate it has been writing. Nil before there is
+    /// enough of it to say.
+    static func minutesUntilStop(freeBytes: Int64, stopsAt: Int64, recordedBytes: Int64, recordedSeconds: Double) -> Int? {
+        guard recordedSeconds >= 20, recordedBytes > 0 else { return nil }
+        let rate = Double(recordedBytes) / recordedSeconds
+        return Int(Double(max(0, freeBytes - stopsAt)) / rate / 60)
     }
 
     static func secondsLeft(freeBytes: Int64, rate: Rate) -> Double {

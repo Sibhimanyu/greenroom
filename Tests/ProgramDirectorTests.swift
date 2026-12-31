@@ -271,7 +271,7 @@ final class ProgramDirectorTests: XCTestCase {
         var d = started(meetingLive: true).director
         _ = d.tick(room(others: [ana, ben]), now: 1)
         XCTAssertNil(d.shareStarted(by: 10, now: 2))
-        XCTAssertEqual(d.state.switcher.notice?.text, "Ana started sharing \u{00B7} \u{23CE} to cut")
+        XCTAssertEqual(d.state.switcher.notice?.text, "Ana started sharing \u{00B7} \u{23CE} to stage it")
     }
 
     // Spec: studio-recording R35.9, R65.5

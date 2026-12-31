@@ -93,7 +93,7 @@ enum PresenterNetworkRules {
 /// The second HTTPS listener: decks and mirrored sites live on their own origin, so they are cross-origin to the
 /// presenter page and cannot reach it, its token, its socket or its upload.
 enum DeckOriginRules {
-    static let preferredPort: UInt16 = 8744
+    static let preferredPort = AppIdentity.deckPort
     static let cookieName = "gr_deck"
     static let enterPath = "/__enter"
     static let pingPath = "/__ping"

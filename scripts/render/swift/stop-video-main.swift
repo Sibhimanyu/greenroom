@@ -83,7 +83,7 @@ struct MenuDrawing: View {
                             .font(.system(size: 12, weight: .medium)).frame(width: 190, alignment: .leading)
                         let snap: MeetingBarSnapshot = {
                             var s = MeetingBarSnapshot(); s.cameraState = state; s.videoStopped = stopped
-                            s.participants = 4; s.classSeconds = 754; return s
+                            s.participants = 4; s.hands = 2; s.classSeconds = 754; return s
                         }()
                         MeetingBarContent(s: snap, bindings: ShortcutBindings(), a: MeetingBarActions(),
                                           grip: AnyView(Color.clear.frame(width: 14)))
@@ -119,7 +119,7 @@ struct MenuDrawing: View {
         let toolbars = VStack(alignment: .leading, spacing: 8) {
             ForEach(Array(toolbarCases.enumerated()), id: \.offset) { _, pair in
                 let s: MeetingToolbarState = {
-                    var t = MeetingToolbarState(); t.cameraState = pair.0; t.videoStopped = pair.1; t.participants = 4
+                    var t = MeetingToolbarState(); t.cameraState = pair.0; t.videoStopped = pair.1; t.participants = 4; t.hands = 12
                     t.isHost = true; t.clock = "12:34"; return t
                 }()
                 VStack(alignment: .leading, spacing: 2) {

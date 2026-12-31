@@ -42,6 +42,7 @@ extension CoordinatorController {
     func soundFacts(router: SoundRouter? = nil) -> SoundRoutes.Facts {
         var f = SoundRoutes.Facts()
         f.recording = recorder?.isRecording ?? false
+        f.buffering = roomKeepsLastFive
         f.paused = recorder?.isPaused ?? false
         f.recordOnly = soundTake.recordOnly
         f.recordsMacSound = soundTake.recordsMacSound
@@ -59,13 +60,20 @@ extension CoordinatorController {
 
     /// Re-route from the facts now. Call whenever one changes.
     func refreshSoundRoutes() {
-        soundRouter?.update(soundFacts())
+        let facts = soundFacts()
+        soundRouter?.update(facts)
+        // A room takes your shared sound out of its recording's microphone (day 30, `RoomCleanMic`).
+        recorder?.sharedSoundInTake = roomIsOpen && SoundRoutes.routes(facts)[.ownShare]?.contains(.mixShare) == true
     }
 
     /// The take's flags for the recorder, from the same decision the routes are made from.
-    func freezeTakeSounds() -> SoundRoutes.TakePlan {
-        soundTake = SoundTakeSettings(recordsMacSound: recordsMacSound, includeMeetingAudio: includeMeetingAudio,
-                                      saveEachVoice: saveEachVoice, recordOnly: recordOnlyActive, meetingLive: phase.stageLive)
+    /// `expectingGuests`: Record was pressed while a guest was being added, so the take is made ready for them.
+    func freezeTakeSounds(expectingGuests: Bool = false) -> SoundRoutes.TakePlan {
+        let sounds = RoomSessionRules.takeSounds(roomIsOpen: roomIsOpen, includeMeetingAudio: includeMeetingAudio,
+                                                 saveEachVoice: saveEachVoice)
+        soundTake = SoundTakeSettings(recordsMacSound: recordsMacSound, includeMeetingAudio: sounds.meetingAudio,
+                                      saveEachVoice: sounds.eachVoice, recordOnly: recordOnlyActive && !expectingGuests,
+                                      meetingLive: phase.stageLive || expectingGuests)
         soundFeedFlowing = false
         soundVoicesDropped = false
         return SoundRoutes.takePlan(soundFacts())

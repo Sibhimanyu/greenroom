@@ -124,10 +124,7 @@ extension MeetingRootView {
                     self.selected = (self.selected == id) ? nil : id
                     self.selectionChanged()
                 }
-                made.onSpotlightInWindow = OwnShareTileRules.isOwn(entry.id) ? nil : { [weak self] id in
-                    guard let name = self?.roster.first(where: { $0.id == id })?.name else { return }
-                    MeetingViewWindows.spotlight(userID: id, name: name)
-                }
+                made.personMenu = OwnShareTileRules.isOwn(entry.id) ? nil : { Self.personMenu($0) }
                 tiles[entry.id] = made
                 gridHost.addSubview(made)
                 return made

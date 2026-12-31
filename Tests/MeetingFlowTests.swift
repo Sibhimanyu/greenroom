@@ -125,6 +125,8 @@ final class MeetingFlowTests: XCTestCase {
     // Spec: meeting-surface R19
     func testToggleWithoutAMorphFollowsTheSize() {
         XCTAssertEqual(M.togglePlan(facts: facts()), .collapse)
+        var covered = facts(); covered.windowInSight = false
+        XCTAssertEqual(M.togglePlan(facts: covered), .expandFromBar, "the Bar is what shows: one click brings the window up")
         XCTAssertEqual(M.togglePlan(facts: facts(open: false)), .expandFromBar)
     }
 

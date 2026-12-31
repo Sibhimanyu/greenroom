@@ -36,6 +36,12 @@ enum ShownShareRules {
         feedRunning && sharesWithMeeting
     }
 
+    /// Whether the picture of your own share is made at all. A room has no window that shows it (its Meeting window
+    /// is never opened), so there it is made only while one of its views is in a window.
+    static func takesFrames(running: Bool, roomsSurface: Bool, viewInAWindow: Bool) -> Bool {
+        running && (!roomsSurface || viewInAWindow)
+    }
+
     /// `preferOwn`: the person chose "Your screen" in the picker; it counts only while it is shown.
     static func decide(other: Other?, ownShown: Bool, preferOwn: Bool) -> ShownShare {
         if ownShown, preferOwn || other == nil { return .own }

@@ -28,6 +28,7 @@ final class ClipRing: NSObject, AVAssetWriterDelegate {
     private var initialization: Data?
     private var segments: [Segment] = []
     private var received = 0
+    private var receivedLength = 0.0
     private let window: Double
     private let fallbackDuration: Double
 
@@ -48,6 +49,7 @@ final class ClipRing: NSObject, AVAssetWriterDelegate {
             let duration = (reported?.isFinite == true && reported! > 0) ? reported! : fallbackDuration
             segments.append(Segment(data: segmentData, duration: duration))
             received += 1
+            receivedLength += duration
             // Keep the window, plus enough that the oldest kept segment still
             // reaches back to it.
             var total = segments.reduce(0) { $0 + $1.duration }
@@ -63,6 +65,15 @@ final class ClipRing: NSObject, AVAssetWriterDelegate {
     /// How many media segments have ever arrived; lets a caller wait for a flush.
     var receivedCount: Int { lock.lock(); defer { lock.unlock() }; return received }
 
+    /// Everything that has arrived since the last `reset`, the parts since forgotten included: where the newest ends.
+    var receivedSeconds: Double { lock.lock(); defer { lock.unlock() }; return receivedLength }
+
+    /// What is held takes this much memory.
+    var bufferedBytes: Int {
+        lock.lock(); defer { lock.unlock() }
+        return segments.reduce(initialization?.count ?? 0) { $0 + $1.data.count }
+    }
+
     var bufferedSeconds: Double {
         lock.lock(); defer { lock.unlock() }
         return segments.reduce(0) { $0 + $1.duration }
@@ -70,15 +81,38 @@ final class ClipRing: NSObject, AVAssetWriterDelegate {
 
     func reset() {
         lock.lock(); defer { lock.unlock() }
-        initialization = nil; segments = []
+        initialization = nil; segments = []; receivedLength = 0
     }
 
     /// The newest segments covering at least `seconds` (or all there are),
     /// with the initialisation segment, written to `url`. Returns the length
     /// of what was written.
     func write(lastSeconds seconds: Double, to url: URL) throws -> Double {
-        lock.lock()
-        let head = initialization
+        try newest(seconds).write(to: url)
+    }
+
+    /// What `write` would write, held by itself: emptying the buffer does not take it.
+    struct Held {
+        let head: Data?
+        let segments: [Segment]
+        let seconds: Double
+        /// `receivedSeconds` as it was taken.
+        let end: Double
+
+        func write(to url: URL) throws -> Double {
+            guard let head, !segments.isEmpty else { throw RecorderError.nothingBuffered }
+            try? FileManager.default.removeItem(at: url)
+            FileManager.default.createFile(atPath: url.path, contents: nil)
+            let handle = try FileHandle(forWritingTo: url)
+            defer { try? handle.close() }
+            try handle.write(contentsOf: head)
+            for segment in segments { try handle.write(contentsOf: segment.data) }
+            return seconds
+        }
+    }
+
+    func newest(_ seconds: Double) -> Held {
+        lock.lock(); defer { lock.unlock() }
         var picked: [Segment] = []
         var covered = 0.0
         for segment in segments.reversed() {
@@ -86,15 +120,16 @@ final class ClipRing: NSObject, AVAssetWriterDelegate {
             covered += segment.duration
             if covered >= seconds { break }
         }
-        lock.unlock()
+        return Held(head: initialization, segments: picked, seconds: covered, end: receivedLength)
+    }
 
-        guard let head, !picked.isEmpty else { throw RecorderError.nothingBuffered }
-        try? FileManager.default.removeItem(at: url)
-        FileManager.default.createFile(atPath: url.path, contents: nil)
-        let handle = try FileHandle(forWritingTo: url)
-        defer { try? handle.close() }
-        try handle.write(contentsOf: head)
-        for segment in picked { try handle.write(contentsOf: segment.data) }
-        return covered
+    /// The newest `seconds` with the moment of asking in it: the piece being written then, and the one before it that
+    /// may still be on its way, have arrived. If they never do, or the buffer is emptied meanwhile, what there was.
+    func newestWithThisMoment(_ seconds: Double, patience: TimeInterval = 2.5) async -> Held {
+        let early = newest(seconds), wanted = receivedCount + 2
+        let until = Date().addingTimeInterval(patience)
+        while receivedCount < wanted, Date() < until { try? await Task.sleep(for: .milliseconds(50)) }
+        let late = newest(seconds)
+        return late.segments.isEmpty || late.end < early.end ? early : late
     }
 }

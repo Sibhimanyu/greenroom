@@ -41,47 +41,41 @@ func sampleAvatar() -> String {
 }
 
 struct Guide: View {
-    var signedIn = false
-    var tokenApp: YouTubeGoogleApp = .shared
-    var channel: YouTubeChannel? = nil
-    var jumpTo: YouTubeGuideSpot? = nil
+    var page: YouTubeServerRules.Page
     var openCard: YouTubeGuideCard? = nil
-    @State var ownApp = false
     @State var clientID = ""
     @State var secret = ""
     @State var mode: YouTubeUploadMode = .ask
     @State var kids: Bool? = nil
     @State var jump: YouTubeGuideSpot? = nil
 
-    init(signedIn: Bool = false, tokenApp: YouTubeGoogleApp = .shared, channel: YouTubeChannel? = nil,
-         ownApp: Bool = false, mode: YouTubeUploadMode = .ask, kids: Bool? = nil, jumpTo: YouTubeGuideSpot? = nil,
-         openCard: YouTubeGuideCard? = nil) {
+    init(signedIn: Bool = false, channels: [YouTubeConnectedChannel] = [], own: Bool = false,
+         mode: YouTubeUploadMode = .ask, kids: Bool? = nil, jumpTo: YouTubeGuideSpot? = nil, openCard: YouTubeGuideCard? = nil) {
         self.openCard = openCard
-        self.signedIn = signedIn; self.tokenApp = tokenApp; self.channel = channel; self.jumpTo = jumpTo
-        _ownApp = State(initialValue: ownApp); _mode = State(initialValue: mode); _kids = State(initialValue: kids)
+        page = YouTubeServerRules.page(.init(
+            signedIn: signedIn,
+            listing: signedIn ? YouTubeListing(configured: true, channels: channels, ownApp: own, clientIdTail: "\u{2026}a1b2c3", problem: nil) : nil))
+        _mode = State(initialValue: mode); _kids = State(initialValue: kids)
         _jump = State(initialValue: jumpTo)
     }
 
     var body: some View {
-        let facts = YouTubeAccountFacts(
-            route: YouTubeRouteFacts(prefersOwnApp: ownApp, sharedClientID: "123-sample.apps.googleusercontent.com",
-                                     ownClientID: clientID, ownClientSecret: secret),
-            signedIn: signedIn, tokenApp: tokenApp, channelName: channel?.name, signingIn: false)
-        YouTubeGuideStep(usesOwnApp: $ownApp, clientID: $clientID, clientSecret: $secret, uploadMode: $mode,
-                         madeForKids: $kids, account: facts, channel: channel, jump: $jump, initiallyOpen: openCard)
+        YouTubeGuideStep(clientID: $clientID, clientSecret: $secret, uploadMode: $mode,
+                         madeForKids: $kids, page: page, jump: $jump, initiallyOpen: openCard)
     }
 }
 
 MainActor.assumeIsolated {
-    let channel = YouTubeChannel(name: "Sample Classroom", avatarURL: sampleAvatar())
+    let channel = YouTubeConnectedChannel(id: "c1", name: "Sample Classroom", avatarURL: sampleAvatar())
     for dark in [false, true] {
         let tag = dark ? "dark" : "light"
-        shoot(Guide(), "guide-1-not-signed-in-\(tag)", dark: dark, height: 640)
-        shoot(Guide(signedIn: true, channel: channel), "guide-2-signed-in-greenroom-\(tag)", dark: dark, height: 640)
-        shoot(Guide(signedIn: true, channel: channel, openCard: .account),
-              "guide-2b-signed-in-greenroom-open-\(tag)", dark: dark, height: 640)
-        shoot(Guide(ownApp: true, jumpTo: .ownApp), "guide-3-own-app-not-set-up-\(tag)", dark: dark, height: 900)
-        shoot(Guide(signedIn: true, channel: channel, mode: .automatic, kids: nil),
-              "guide-4-upload-automatically-\(tag)", dark: dark, height: 640)
+        shoot(Guide(), "guide-1-signed-out-\(tag)", dark: dark, height: 640)
+        shoot(Guide(signedIn: true), "guide-2-no-channel-\(tag)", dark: dark, height: 640)
+        shoot(Guide(signedIn: true, channels: [channel]), "guide-3-connected-\(tag)", dark: dark, height: 640)
+        shoot(Guide(signedIn: true, channels: [channel], openCard: .account),
+              "guide-3b-connected-open-\(tag)", dark: dark, height: 900)
+        shoot(Guide(signedIn: true, jumpTo: .ownApp), "guide-4-own-app-\(tag)", dark: dark, height: 900)
+        shoot(Guide(signedIn: true, channels: [channel], mode: .automatic, kids: nil),
+              "guide-5-upload-automatically-\(tag)", dark: dark, height: 640)
     }
 }

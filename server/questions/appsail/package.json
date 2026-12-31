@@ -4,6 +4,8 @@
   "main": "app.js",
   "private": true,
   "dependencies": {
-    "zcatalyst-sdk-node": "^3.4.0"
+    "zcatalyst-sdk-node": "^3.4.0",
+    "@zcatalyst/auth": "^1.0.1",
+    "@zcatalyst/datastreams": "^1.0.1"
   }
 }

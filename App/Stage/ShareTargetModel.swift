@@ -70,6 +70,10 @@ struct ShareTarget: Codable, Equatable {
     /// user's saved window or app choice survives. Set by `LayoutRefineRules.applying(.presentation, ...)`.
     var kindBeforePresentation: Kind?
 
+    /// A room's window share: this window and no other, ever. 0 is none chosen, which shares nothing. In memory only;
+    /// nil everywhere outside a room, where the app and title decide as before.
+    var onlyWindowID: CGWindowID?
+
     private enum CodingKeys: String, CodingKey {
         case kind, appBundleID, appName, windowTitle, followsSlideShow, kindBeforeOff
     }

@@ -42,6 +42,8 @@ struct StageConsoleActions {
     var usePresentation: () -> Void = {}
     var stopPresenting: () -> Void = {}
     var removePresenter: () -> Void = {}
+    /// Hot switch: remove one presenter of several (its card's menu).
+    var removePresenterSlot: (Int) -> Void = { _ in }
     var goToSlide: (Int) -> Void = { _ in }
     var setJoinCard: (Bool) -> Void = { _ in }
     var clearQuestion: () -> Void = {}
@@ -51,6 +53,8 @@ struct StageConsoleActions {
     var editQuestion: (String, String) -> Void = { _, _ in }
     var setEveryoneSees: (Bool) -> Void = { _ in }
     var startFresh: () -> Void = {}
+    var setProjectorPlace: (HopRules.Place) -> Void = { _ in }
+    var removeHop: () -> Void = {}
     var allowKnock: (String) -> Void = { _ in }
     var declineKnock: (String) -> Void = { _ in }
     var copyQuestionsLink: () -> Void = {}
@@ -58,6 +62,11 @@ struct StageConsoleActions {
     var setMacSound: (Bool) -> Void = { _ in }
     /// Saves the note being typed, at the moment its first key was pressed.
     var commitNote: () -> Void = {}
+    /// Crew messages (C9): send one (crew id, words; nil back means sent, else the sentence to show), mark a conversation read.
+    var sendMessage: (String, String) async -> String? = { _, _ in nil }
+    var markMessagesRead: (String) -> Void = { _ in }
+    /// The host's reaction to a note: the note's service id, the reaction key, on or off. Nil back means done.
+    var reactToNote: (String, String, Bool) async -> String? = { _, _, _ in nil }
     /// Clip the last N minutes (1, 2 or 5; `ClipRules`): marks the recording, or cuts from the clip buffer. Says how it went.
     var clip: (Int) async -> ClipOutcome = { _ in .noSession }
     /// The Projector button (S10.8): opens or closes the Projector on the extended display.
@@ -67,12 +76,20 @@ struct StageConsoleActions {
     var dropSlides: ([URL]) -> Void = { _ in }
     var pickSlide: (String) -> Void = { _ in }
     var removeSlide: (String) -> Void = { _ in }
-    /// The Co-hosts section (docs/specs/stage-cohost.md C2). Mac-only: a co-host cannot reach these.
+    /// The Crew section (docs/specs/stage-cohost.md C2). Mac-only: a co-host cannot reach these. The knock actions serve old admitted tokens only (crew-signin-only).
     var cohostAllow: (String) -> Void = { _ in }
     var cohostDecline: (String) -> Void = { _ in }
     var cohostRemove: (String) -> Void = { _ in }
+    /// Allow as an operator (C10); `cohostAllow` makes a moderator. And promote or demote someone who is in: id, then the new role.
+    var cohostAllowAsOperator: (String) -> Void = { _ in }
+    var cohostSetRole: (String, String) -> Void = { _, _ in }
+    /// "Allow owner remote control" (L11).
+    var cohostSetOwnerControl: (Bool) -> Void = { _ in }
     /// "New code" on the team QR window (S9.14): a new TEAM code in the same session.
     var newTeamCode: () -> Void = {}
+    /// Sections (SC7): New section with a name (empty: "Section N") and the presenter's slot when picked; the auto-start switch.
+    var newSection: (String, Int?) -> Void = { _, _ in }
+    var setAutoSection: (Bool) -> Void = { _ in }
 }
 
 struct StageConsoleModel {
@@ -103,11 +120,19 @@ struct StageConsoleModel {
     /// The session has started: the audience can ask (S14.7); before that the Questions card waits.
     var sessionStarted = true
     var phase: PresentationRules.Phase = .waiting
-    /// The AUDIENCE code (questions only) and the TEAM code (presenters and co-hosts only; S9.14).
+    /// The AUDIENCE code (questions only) and the PRESENTER code (the old TEAM code; presenters only, S9.14).
     var code: String?
     var teamCode: String?
     /// The presenter waiting longest at the door (S12.4); the rest wait behind it.
     var knock: Knock?
+    /// The Projector's place and the hop device's state, its knock waiting at the door, and the code its link carries (docs/specs/stage-hop.md).
+    var hopKnock: Knock?
+    var hopPlace: HopRules.Place = .presenterLaptop
+    /// The second display for the room screen, and whether the Projector window is open (the Room screen card's note).
+    var roomDisplay: RoomScreenChoice.DisplayState = .none
+    var projectorWindowOpen = false
+    var hopLink: HopRules.Link = .off
+    var hopCode: String?
 
     // Program
     var layoutCards: [StageLayoutRules.Card] = []
@@ -119,12 +144,21 @@ struct StageConsoleModel {
     /// S15: the host's own slides, after the layout cards, and their small pictures.
     var slideCards: [OwnSlideRules.Card] = []
     var slideThumbnails: [String: CGImage] = [:]
+    /// Hot switch (stage-webrtc S28): each presenter's small live picture, by slot (only while two or more are in).
+    var presenterImages: [Int: CGImage] = [:]
+    /// The knock card's Allow words ("Allow as presenter 2" while others are in), and why it cannot run (nil when a slot is free).
+    var knockAllowTitle = StageKnockRules.allow
+    var knockAllowBlock: String?
     /// The presenter's screen right now (small, about every 3 s); nil while there is no picture.
     var presenterThumbnail: CGImage?
 
     // On the screen
     var showJoinCard = false
     var shownQuestion: AudienceQuestion?
+    /// Two people at once: who showed the question and the join card, and the note when someone got there first.
+    var shownByLine: String?
+    var joinCardByLine: String?
+    var slotNote: String?
 
     // Questions
     var questions: [AudienceQuestion] = []
@@ -138,8 +172,10 @@ struct StageConsoleModel {
     var hasQuestionsLink = false
     /// S9.9: a line under the Questions controls when the cards may not reach the room (`CardOwnerRules.Note`).
     var questionsNote: String?
-    /// "Room screen: on the presenter's laptop" while the presenter plays the picture on the room display.
+    /// "Room screen: on the presenter's laptop" while the presenter plays the picture on the audience screen.
     var presenterRoomLine: String?
+    /// Two presenters on laptops: the room screen goes dark while cables are swapped (`HotSwitchRules.laptopHint`); nil otherwise.
+    var switchHint: String?
 
     // Notes
     /// Where a note typed now lands ("12:48").
@@ -147,6 +183,12 @@ struct StageConsoleModel {
     var notesSaved = 0
     /// Why no note can be taken now (`NotesRules.block`, the one rule); nil while a take is open.
     var notesBlock: String? = nil
+    /// The notes thread, oldest first, each with its author (the host's own as "You"), clock, take time and reactions.
+    var noteLines: [NoteLine] = []
+    /// Private messages with the crew (C9).
+    var messages = CrewMessagesState()
+    /// Where the Messages panel begins (the render's way to show it open, or inside a thread; the app leaves it alone).
+    var messagesStart: (showing: Bool, thread: String?) = (false, nil)
     /// Whether Clip works now, and why not (`ClipRules.availability`).
     var clip = ClipRules.Availability.ready
 
@@ -170,10 +212,13 @@ struct StageConsoleModel {
     var micName = "System default"
 
     /// The Projector button's words and state (`StageConsoleRules.projectorButton`).
-    var projector = StageConsoleRules.projectorButton(open: false, displays: 1, mirrored: false)
+    var projector = RoomScreenChoice.bar(place: .presenterLaptop, windowOpen: false, display: .none, link: .off)
 
-    /// The Co-hosts section: the invite, who waits at the door, who is in.
+    /// The Crew section: the invite, who is in.
     var cohost = CoHostRules.Panel()
+
+    /// The New section card (sections.md SC5 to SC8).
+    var sections = SectionConsoleState()
 
     var actions = StageConsoleActions()
 }
@@ -193,6 +238,46 @@ extension View {
         background(RoundedRectangle(cornerRadius: radius, style: .continuous).fill(Color.primary.opacity(fill)))
             .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous)
                 .strokeBorder(Color.primary.opacity(ConsoleSurfaceStyle.hairline), lineWidth: 1))
+    }
+}
+
+/// One choice in the Room screen list: a hollow ring (a clear stroke) or, selected, a Brand.green ring with a solid dot, the label,
+/// and its own one-line explanation beneath. The whole row is the button; hover tints it; keyboard focus draws a ring.
+private struct RoomPlaceRow: View {
+    let place: HopRules.Place
+    let selected: Bool
+    /// The one short line under the chosen option (nil: none).
+    var line: String?
+    let action: () -> Void
+    @State private var hovering = false
+    @FocusState private var focused: Bool
+    var body: some View {
+        Button(action: action) {
+            HStack(alignment: .top, spacing: 8) {
+                ZStack {
+                    Circle().strokeBorder(selected ? AnyShapeStyle(Brand.green) : AnyShapeStyle(Color.primary.opacity(0.55)), lineWidth: 1.5)
+                    if selected { Circle().fill(Brand.green).padding(4) }
+                }
+                .frame(width: 16, height: 16).padding(.top, 1)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(place.title).font(.system(size: 13, weight: .semibold))
+                    if selected, let line {
+                        Text(line).font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.vertical, 6).padding(.horizontal, 6)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.primary.opacity(hovering ? 0.08 : (selected ? 0.05 : 0))))
+            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Brand.green, lineWidth: 2).opacity(focused ? 1 : 0))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .focused($focused)
+        .onHover { hovering = $0 }
+        .accessibilityLabel(place.title)
+        .accessibilityAddTraits(selected ? [.isSelected] : [])
     }
 }
 
@@ -358,17 +443,23 @@ struct StageConsoleBar: View {
     }
 
     /// Lit (the brand green, from the token) while the Projector is open; disabled with the reason as its help otherwise.
-    private func projectorButton(compact: Bool) -> some View {
+    private func projectorButton(compact: Bool) -> AnyView {
         let p = model.projector
         let title = compact ? p.compactTitle : p.title
-        return Button { model.actions.toggleProjector() } label: {
+        if p.isLabel {
+            // Nothing to press (the laptop or a hop device owns the room screen): a quiet status, with the hop state's dot.
+            return AnyView(Label(title, systemImage: "rectangle.on.rectangle")
+                .font(.system(size: 12)).foregroundStyle(p.lit ? AnyShapeStyle(Brand.green) : AnyShapeStyle(.secondary))
+                .help(p.help).accessibilityElement(children: .ignore).accessibilityLabel(p.title))
+        }
+        return AnyView(Button { model.actions.toggleProjector() } label: {
             Label(title, systemImage: "rectangle.on.rectangle")
         }
         .tint(p.lit ? Brand.green : nil)
         .unavailable(because: p.reason)
         .help(p.help)
         .accessibilityLabel(p.title)
-        .accessibilityValue(p.lit ? "On" : "Off")
+        .accessibilityValue(p.lit ? "On" : "Off"))
     }
 
     private func askRow(_ ask: StageConsoleModel.EndAsk) -> some View {
@@ -385,6 +476,7 @@ struct StageConsoleSidebar: View {
     let model: StageConsoleModel
     @State private var confirmingRemove = false
     @State private var teamQR: QuestionsRules.TeamLinkRole?
+    @State private var hopQR = false
     @State private var fullScreen = false
 
     var body: some View {
@@ -401,6 +493,8 @@ struct StageConsoleSidebar: View {
             VStack(alignment: .leading, spacing: 18) {
                 codeBanner
                 presenterSection
+                projectorSection
+                SectionStartCard(state: model.sections, start: model.actions.newSection, setAuto: model.actions.setAutoSection)
                 cohostSection
                 camerasSection
                 soundSection
@@ -424,9 +518,11 @@ struct StageConsoleSidebar: View {
         if let code = model.code {
             ConsoleCard(radius: 10, padding: 10) {
                 VStack(spacing: 8) {
-                    codeRow(model.teamCode == nil ? QuestionsRules.oneCodeLabel : QuestionsRules.audienceLabel, code, kind: .audience,
-                            help: model.teamCode == nil ? "Everyone types this code at \(QuestionsRules.shortAddress): the audience, presenters and co-hosts."
-                                                        : "The code the audience types at \(QuestionsRules.shortAddress) to ask questions.")
+                    // The audience's code lives in the Questions panel; here only the team's (or the one code for everyone).
+                    if model.teamCode == nil {
+                        codeRow(QuestionsRules.oneCodeLabel, code, kind: .audience,
+                                help: "Everyone types this code at \(QuestionsRules.shortAddress): the audience and presenters.")
+                    }
                     if let team = model.teamCode {
                         codeRow(QuestionsRules.teamLabel, team, kind: .team, help: QuestionsRules.teamHelp) {
                             HStack(spacing: 6) {
@@ -460,10 +556,10 @@ struct StageConsoleSidebar: View {
             return ScanToJoinKnock(text: StageKnockRules.wantsToPresent(k.label),
                                    detail: StageKnockRules.browserLine(label: k.label, browser: k.browser),
                                    allow: { model.actions.allowKnock(k.id); teamQR = nil }, decline: { model.actions.declineKnock(k.id) })
-        case .cohost:
-            guard let r = model.cohost.requests.first else { return nil }
-            return ScanToJoinKnock(text: CoHostRules.knockLine(r.label),
-                                   allow: { model.actions.cohostAllow(r.id); teamQR = nil }, decline: { model.actions.cohostDecline(r.id) })
+        case .hop:
+            guard let k = model.hopKnock else { return nil }
+            return ScanToJoinKnock(text: HopRules.wantsToProject, detail: HopRules.knockDetail(label: k.label, browser: k.browser),
+                                   allow: { model.actions.allowKnock(k.id); hopQR = false }, decline: { model.actions.declineKnock(k.id) })
         }
     }
 
@@ -508,7 +604,10 @@ struct StageConsoleSidebar: View {
                         Button("Put the slides in the recording") { model.actions.usePresentation() }
                             .controlSize(.small)
                     }
+                    PresenterStatusLines()
                     if let knock = model.knock { knockRow(knock) }
+                    // A presenter is not crew: their invite lives here, not in the Crew card.
+                    if model.cohost.ready { CrewInviteSection(presenters: true) }
                     // S17: the screen slot is one of the sources of the layout; off leaves it out of every layout.
                     HStack(spacing: 10) {
                         Text(StageLayoutRules.screenSwitchTitle).font(.system(size: 12))
@@ -546,22 +645,69 @@ struct StageConsoleSidebar: View {
     private func knockRow(_ knock: Knock) -> some View {
         KnockRow(text: StageKnockRules.wantsToPresent(knock.label),
                  detail: StageKnockRules.browserLine(label: knock.label, browser: knock.browser),
+                 allowTitle: model.knockAllowTitle, allowBlock: model.knockAllowBlock,
                  allow: { model.actions.allowKnock(knock.id) }, decline: { model.actions.declineKnock(knock.id) })
     }
 
-    // MARK: Co-hosts (docs/specs/stage-cohost.md C2)
+    // MARK: Room screen (docs/specs/stage-hop.md)
+
+    /// "Room screen": who drives the screen in the room. Presenter's laptop (the old guided flow; the Mac only records), This Mac
+    /// (the Projector window on a screen plugged into it) or Hop device (a laptop at the room screen). One short line explains the
+    /// choice. This Mac without a usable display says so in that one line. With the hop device:
+    /// its state, the link and QR, a knock to Allow, a quiet Remove.
+    private var projectorSection: some View {
+        let link = model.hopLink
+        let note = RoomScreenChoice.cardNote(place: model.hopPlace, display: model.roomDisplay, windowOpen: model.projectorWindowOpen)
+        return VStack(alignment: .leading, spacing: 8) {
+            ConsoleEyebrow(title: HopRules.sectionTitle) {}
+            ConsoleCard(radius: 10, padding: 10) {
+                VStack(alignment: .leading, spacing: 8) {
+                    // Three titles never fit one segmented row in a rail 280pt wide: a list does, drawn by hand so the ring reads on the dark card.
+                    VStack(alignment: .leading, spacing: 2) {
+                        ForEach(HopRules.Place.allCases) { place in
+                            RoomPlaceRow(place: place, selected: model.hopPlace == place,
+                                         line: place == .hopDevice ? nil : (place == .thisMac ? note?.text : nil) ?? place.help) { model.actions.setProjectorPlace(place) }
+                        }
+                    }
+                    .accessibilityElement(children: .contain)
+                    .accessibilityLabel(HopRules.pickerLabel)
+                    if model.hopPlace == .hopDevice {
+                        HStack(spacing: 8) {
+                            Circle().fill(link == .live ? AnyShapeStyle(Brand.green) : AnyShapeStyle(.secondary)).frame(width: 7, height: 7)
+                            Text(HopRules.statusLine(link)).font(.system(size: 13, weight: .semibold)).fixedSize(horizontal: false, vertical: true)
+                            Spacer(minLength: 4)
+                            if link.isPaired {
+                                ConsoleQuietButton(title: HopRules.removeTitle, help: HopRules.removeHelp) { model.actions.removeHop() }
+                            }
+                        }
+                        if let detail = HopRules.detailLine(link) {
+                            Text(detail).font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        }
+                        if let k = model.hopKnock {
+                            KnockRow(text: HopRules.wantsToProject, detail: HopRules.knockDetail(label: k.label, browser: k.browser),
+                                     allow: { model.actions.allowKnock(k.id) }, decline: { model.actions.declineKnock(k.id) })
+                        }
+                        if model.hopCode != nil {
+                            Button(HopRules.showQRTitle) { hopQR = true }.controlSize(.small).help(HopRules.showQRHelp)
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .sheet(isPresented: $hopQR) {
+            if let code = model.hopCode {
+                TeamCodeJoinSheet(code: code, role: .hop, knock: sheetKnock(.hop), newCode: model.actions.newTeamCode) { hopQR = false }
+            }
+        }
+    }
+
+    // MARK: Crew (docs/specs/stage-cohost.md C2)
 
     private var cohostSection: some View {
         let c = model.cohost
         return VStack(alignment: .leading, spacing: 8) {
-            ConsoleEyebrow(title: CoHostRules.sectionTitle) {
-                HStack(spacing: 8) {
-                    // DESIGN.md: anything sent to a hosted service reads amber.
-                    Image(systemName: "arrow.up.right.circle.fill").foregroundStyle(Brand.net).imageScale(.small)
-                        .help(CoHostRules.serviceHelp)
-                        .accessibilityLabel("Goes through a hosted service")
-                }
-            }
+            ConsoleEyebrow(title: CoHostRules.sectionTitle) {}
             ConsoleCard(radius: 10, padding: 10) {
                 CoHostCard(panel: c, actions: model.actions)
             }
@@ -668,13 +814,6 @@ struct StageConsoleSidebar: View {
             ConsoleEyebrow(title: StageConsoleRules.onTheScreenTitle) { EmptyView() }
             ConsoleCard(radius: 10, padding: 10) {
                 VStack(alignment: .leading, spacing: 10) {
-                    HStack(spacing: 8) {
-                        Text(StageConsoleRules.joinCardTitle).font(.system(size: 13))
-                        Spacer(minLength: 4)
-                        ConsoleSwitch(title: StageConsoleRules.joinCardTitle, isOn: model.showJoinCard) { model.actions.setJoinCard($0) }
-                    }
-                    .help(StageConsoleRules.joinCardHelp)
-                    Divider()
                     if let q = model.shownQuestion {
                         HStack(alignment: .top, spacing: 8) {
                             VStack(alignment: .leading, spacing: 2) {
@@ -697,15 +836,20 @@ struct StageConsoleSidebar: View {
 
 // MARK: - A knock that gets noticed
 
-/// Someone asks to present or to co-host. The whole sentence on as many lines as it needs, then Allow and Decline. It slides and
+/// Someone asks to present. The whole sentence on as many lines as it needs, then Allow and Decline. It slides and
 /// fades in (250ms ease-out), and its amber edge breathes about every 2 s until a button is pressed (the row is gone then).
 /// Reduce Motion: no slide, no breathing, a steady edge. Amber is the token `Brand.net`.
 struct KnockRow: View {
     let text: String
     /// A quiet line under the sentence (the presenter's browser); nil for none.
     var detail: String? = nil
+    /// "Allow", or "Allow as presenter 2" when it matters which slot; says why not when four presenters are already in.
+    var allowTitle = StageKnockRules.allow
+    var allowBlock: String?
     let allow: () -> Void
     let decline: () -> Void
+    /// A second way to let them in ("Make operator", C10); nil for none.
+    var secondaryAllow: (title: String, action: () -> Void)? = nil
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var arrived = false
     @State private var glow = false
@@ -718,7 +862,8 @@ struct KnockRow: View {
             }
             HStack(spacing: 8) {
                 Spacer(minLength: 0)
-                Button(StageKnockRules.allow, action: allow).buttonStyle(.borderedProminent).tint(Brand.buttonFill)
+                if let secondaryAllow { Button(secondaryAllow.title, action: secondaryAllow.action) }
+                Button(allowTitle, action: allow).buttonStyle(.borderedProminent).tint(Brand.buttonFill).unavailable(because: allowBlock)
                 Button(StageKnockRules.decline, action: decline)
             }
         }
@@ -739,10 +884,9 @@ struct KnockRow: View {
     }
 }
 
-// MARK: - The Co-hosts card
+// MARK: - The Crew card
 
-/// How to join (the session code, at the one address), who waits at the door (Allow / Decline, like the presenter's knock) and
-/// who is in (Remove). Co-hosts join with the same code as everyone; the Allow is the safety.
+/// The crew: who is in (Remove) and the Invite row. Crew sign in and join only by invite (crew-signin-only), so nobody knocks here.
 private struct CoHostCard: View {
     let panel: CoHostRules.Panel
     let actions: StageConsoleActions
@@ -752,11 +896,12 @@ private struct CoHostCard: View {
             if !panel.ready && panel.problem == nil {
                 Text(CoHostRules.startingText).font(.system(size: 12)).foregroundStyle(.secondary)
             }
-            ForEach(panel.requests) { request in knockRow(request) }
-            if panel.ready && panel.people.isEmpty && panel.requests.isEmpty {
+            if panel.ready && panel.people.isEmpty {
                 Text(CoHostRules.nobodyText).font(.system(size: 11)).foregroundStyle(.secondary)
             }
             ForEach(panel.people) { person in personRow(person) }
+            if panel.ready { ownerControlRow }
+            if panel.ready { CrewInviteSection() }   // crew invites: the Invite button, the sheet, who is invited
             if let problem = panel.problem {
                 Text(problem).font(.system(size: 11)).foregroundStyle(Brand.netText).fixedSize(horizontal: false, vertical: true)
             }
@@ -764,20 +909,31 @@ private struct CoHostCard: View {
         .frame(maxWidth: .infinity, alignment: .leading)   // as wide as the other cards, whatever it says
     }
 
-    private func knockRow(_ request: CoHostRules.Request) -> some View {
-        KnockRow(text: CoHostRules.knockLine(request.label),
-                 allow: { actions.cohostAllow(request.id) }, decline: { actions.cohostDecline(request.id) })
+    /// L11: the owner may run this session's console from the web with no code. On by default.
+    private var ownerControlRow: some View {
+        HStack(spacing: 10) {
+            Text(CoHostRules.ownerControlTitle).font(.system(size: 12)).lineLimit(1)
+            Spacer(minLength: 4)
+            ConsoleSwitch(title: CoHostRules.ownerControlTitle, isOn: panel.ownerControl, set: { actions.cohostSetOwnerControl($0) })
+        }
+        .help(CoHostRules.ownerControlHelp)
+        .accessibilityElement(children: .combine)
     }
 
     private func personRow(_ person: CoHostRules.Person) -> some View {
         HStack(spacing: 10) {
-            ConsoleGlyph(symbol: person.kind == "phone" ? "iphone" : "laptopcomputer")
+            ConsoleGlyph(symbol: person.isOwner ? "globe" : person.kind == "phone" ? "iphone" : "laptopcomputer")
             VStack(alignment: .leading, spacing: 1) {
-                Text(person.label).font(.system(size: 13, weight: .medium)).lineLimit(1)
-                Text(CoHostRules.personDetail(person)).font(.system(size: 11)).foregroundStyle(.secondary)
+                Text(CoHostRules.personLabel(person)).font(.system(size: 13, weight: .medium)).lineLimit(1)
+                Text(CoHostRules.personStatus(person)).font(.system(size: 11)).foregroundStyle(.secondary)
             }
             Spacer(minLength: 4)
-            ConsoleLinkButton(title: CoHostRules.removeTitle, help: CoHostRules.removeHelp(person.name)) { actions.cohostRemove(person.id) }
+            VStack(alignment: .trailing, spacing: 2) {
+                if let change = CoHostRules.roleChange(of: person, among: panel.people) {
+                    ConsoleLinkButton(title: change.title, help: "Changes what \(person.name) can do in the session.") { actions.cohostSetRole(person.id, change.role) }
+                }
+                ConsoleLinkButton(title: CoHostRules.removeTitle(for: person), help: person.isOwner ? CoHostRules.ownerRemoveHelp(person.name) : CoHostRules.removeHelp(person.name)) { actions.cohostRemove(person.id) }
+            }
         }
     }
 }
@@ -788,6 +944,13 @@ struct StageConsoleContent: View {
     let model: StageConsoleModel
     let program: ProgramPreviewFeed
     @Binding var draft: String
+    /// The notes card shows Messages instead of Notes (C9).
+    @State private var showsMessages: Bool
+
+    init(model: StageConsoleModel, program: ProgramPreviewFeed, draft: Binding<String>) {
+        self.model = model; self.program = program; _draft = draft
+        _showsMessages = State(initialValue: model.messagesStart.showing)
+    }
 
     private static let gap: CGFloat = 16
     private static let cardsHeight: CGFloat = 214   // two rows: layouts, then the screen (S15.8)
@@ -801,9 +964,9 @@ struct StageConsoleContent: View {
                     questionsCard.frame(maxHeight: .infinity)
                     // Notes fold to their title while nothing records: then the card is only as tall as that (no gap under
                     // Questions, which takes the room), and it opens to its height when a take starts.
-                    notesCard.frame(height: model.notesBlock == nil ? max(220, geo.size.height * 0.44) : nil)
+                    notesCard.frame(height: model.notesBlock == nil || showsMessages ? max(220, geo.size.height * 0.44) : nil)
                 }
-                .animation(Collapse.animation, value: model.notesBlock == nil)
+                .animation(Collapse.animation, value: model.notesBlock == nil || showsMessages)
                 .frame(width: right)
             }
             .padding(Self.gap)
@@ -862,6 +1025,9 @@ struct StageConsoleContent: View {
             if model.screenOn {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(OwnSlideRules.rowTitle).font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
+                    if let hint = model.switchHint {
+                        Text(hint).font(.system(size: 11)).foregroundStyle(Brand.netText).fixedSize(horizontal: false, vertical: true)
+                    }
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 10) {
                             ForEach(model.slideCards) { card in slideCard(card, width: each) }
@@ -918,7 +1084,9 @@ struct StageConsoleContent: View {
                 ZStack {
                     RoundedRectangle(cornerRadius: 4)
                         .fill(Color(.sRGB, red: PictureLook.backdrop.red, green: PictureLook.backdrop.green, blue: PictureLook.backdrop.blue))
-                    if card.isPresenter, let live = model.presenterThumbnail {
+                    if let slot = card.slot, let live = model.presenterImages[slot] {
+                        Image(decorative: live, scale: 1).resizable().scaledToFit()
+                    } else if card.isPresenter, card.slot == nil, let live = model.presenterThumbnail {
                         Image(decorative: live, scale: 1).resizable().scaledToFit()
                     } else if card.isPresenter {
                         Image(systemName: "display").font(.system(size: 16, weight: .medium)).foregroundStyle(.secondary)
@@ -931,16 +1099,32 @@ struct StageConsoleContent: View {
                     .font(.system(size: 11, weight: card.onAir ? .semibold : .regular))
                     .foregroundStyle(card.onAir ? .primary : .secondary)
                     .lineLimit(1).minimumScaleFactor(0.8)
+                if let slot = card.slot {
+                    // Hot switch: who feeds the room now and who stands by; the number is the key that picks it.
+                    Text("\(slot) \u{00B7} \(card.standby ? HotSwitchRules.standingByWord : HotSwitchRules.onAirWord)")
+                        .font(.system(size: 10)).foregroundStyle(card.standby ? AnyShapeStyle(.secondary) : AnyShapeStyle(Brand.link))
+                        .lineLimit(2).minimumScaleFactor(0.85).multilineTextAlignment(.center)
+                }
             }
             .padding(6)
             .frame(width: width)
         }
         .greenroomTile(role: .choice(selected: card.onAir), radius: 10)
-        .help(card.isPresenter ? OwnSlideRules.presenterHelp : OwnSlideRules.cardHelp(card.title))
-        .accessibilityLabel(card.title)
+        .help(card.slot.map { HotSwitchRules.tileHelp(title: card.title, onAir: !card.standby, slot: $0) } ?? (card.isPresenter ? OwnSlideRules.presenterHelp : OwnSlideRules.cardHelp(card.title)))
+        .accessibilityLabel(card.slot.map { "\(card.title), presenter \($0), \(card.standby ? HotSwitchRules.standingByWord : HotSwitchRules.onAirWord)" } ?? card.title)
         .accessibilityAddTraits(card.onAir ? .isSelected : [])
+        .background {
+            // The number keys 1 to 4 pick a presenter by slot (no modifier; a text field in front keeps its own keys).
+            if let slot = card.slot {
+                Button("") { model.actions.pickSlide(card.id) }
+                    .keyboardShortcut(KeyEquivalent(Character("\(slot)")), modifiers: [])
+                    .opacity(0).accessibilityHidden(true)
+            }
+        }
         .contextMenu {
-            if !card.isPresenter {
+            if let slot = card.slot {
+                Button(StageConsoleRules.removePresenterTitle, role: .destructive) { model.actions.removePresenterSlot(slot) }
+            } else if !card.isPresenter {
                 Button(OwnSlideRules.removeTitle, role: .destructive) { model.actions.removeSlide(card.id) }
             }
         }
@@ -989,26 +1173,39 @@ struct StageConsoleContent: View {
         let block = model.notesBlock
         return ConsoleCard {
             VStack(alignment: .leading, spacing: 8) {
-                ConsoleEyebrow(title: "Notes", minHeight: 22) { clipControl }
-                if let block {
-                    // Not recording: the card folds to its title and this one quiet line (NotesRules).
-                    Text(block).font(.system(size: 12)).foregroundStyle(.secondary)
+                HStack(spacing: 6) {
+                    CrewTabs(showsMessages: $showsMessages, unread: model.messages.unread)
+                    Spacer(minLength: 6)
+                }
+                .frame(minHeight: 22)
+                if !showsMessages { clipControl }
+                if showsMessages {
+                    CrewMessagesPanel(state: model.messages, send: model.actions.sendMessage, markRead: model.actions.markMessagesRead, open: model.messagesStart.thread)
                 } else {
-                    ConsoleTextArea(placeholder: NotesRules.prompt(clock: model.noteStamp), text: $draft)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    HStack {
-                        Text(model.notesSaved == 0 ? "Nothing saved yet" : "\(model.notesSaved) saved")
-                            .font(.system(size: 11)).foregroundStyle(.secondary)
-                        Spacer(minLength: 0)
-                        Button("Save note") { model.actions.commitNote() }
-                            .controlSize(.small)
-                            .keyboardShortcut(.return, modifiers: .command)
-                            .unavailable(because: StageConsoleRules.noteReason(draft: draft), shortcut: KeyboardShortcut(.return, modifiers: .command))
-                            .help("Saves the note at the moment you began typing (\u{2318}Return).")
+                    if !model.noteLines.isEmpty {
+                        CrewNotesThread(lines: model.noteLines, react: model.actions.reactToNote)
+                            .frame(maxWidth: .infinity, maxHeight: block == nil ? 150 : 110)
+                    }
+                    if let block {
+                        // Not recording: the card folds to its title and this one quiet line (NotesRules).
+                        Text(block).font(.system(size: 12)).foregroundStyle(.secondary)
+                    } else {
+                        ConsoleTextArea(placeholder: NotesRules.prompt(clock: model.noteStamp), text: $draft)
+                            .frame(maxWidth: .infinity, minHeight: 56, maxHeight: .infinity)
+                        HStack {
+                            Text(model.notesSaved == 0 ? "Nothing saved yet" : "\(model.notesSaved) saved")
+                                .font(.system(size: 11)).foregroundStyle(.secondary)
+                            Spacer(minLength: 0)
+                            Button("Save feedback") { model.actions.commitNote() }
+                                .controlSize(.small)
+                                .keyboardShortcut(.return, modifiers: .command)
+                                .unavailable(because: StageConsoleRules.noteReason(draft: draft), shortcut: KeyboardShortcut(.return, modifiers: .command))
+                                .help("Saves the feedback at the moment you began typing (\u{2318}Return).")
+                        }
                     }
                 }
             }
-            .frame(maxWidth: .infinity, maxHeight: block == nil ? .infinity : nil, alignment: .topLeading)
+            .frame(maxWidth: .infinity, maxHeight: block == nil || showsMessages ? .infinity : nil, alignment: .topLeading)
             .animation(Collapse.animation, value: block == nil)
         }
     }
@@ -1025,6 +1222,24 @@ struct ConsoleMeter: NSViewRepresentable {
     }
 
     func updateNSView(_ view: LevelMeterView, context: Context) { view.level = level }
+}
+
+/// The Projector's state and "No new picture from the presenter for 10 s" (S27), amber small text (`Brand.netText`, DESIGN.md). A
+/// once-a-second clock re-reads them, because "quiet for 10 s" begins with the passing of time, not with a change.
+private struct PresenterStatusLines: View {
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { _ in
+            let feed = PresentationFeed.shared
+            let lines = StageConsoleRules.presenterStatusLines(projector: feed.projectorLine, quiet: feed.quietNote)
+            if !lines.isEmpty {
+                VStack(alignment: .leading, spacing: 2) {
+                    ForEach(lines, id: \.self) { line in
+                        Text(line).font(.system(size: 11)).foregroundStyle(Brand.netText).fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+        }
+    }
 }
 
 /// The Presenter card while a picture streams (S10.27): three labelled facts in a fixed grid (so a changing value never moves
@@ -1076,11 +1291,13 @@ private struct PresenterFactsView: View {
 
 /// A plain button that copies its first choice: pointer cursor on hover, a copy icon beside the label that fades in, and the
 /// label reading "Copied" for a moment after. The label swap is an overlay swap, so nothing changes size. Right-click lists all choices.
-private struct CopyHoverButton<Content: View>: View {
+struct CopyHoverButton<Content: View>: View {
     let label: String
     let labelFont: Font
     let labelColor: Color?
     let showsIcon: Bool
+    /// Where the words sit in the width the button is given: centred (the Team card) or at the leading edge (the Questions card).
+    var alignment: HorizontalAlignment = .center
     let choices: [QuestionsRules.CopyChoice]
     let accessibility: String
     let help: String
@@ -1091,11 +1308,11 @@ private struct CopyHoverButton<Content: View>: View {
 
     var body: some View {
         Button { copy(choices.first) } label: {
-            VStack(spacing: 2) {
+            VStack(alignment: alignment, spacing: 2) {
                 labelView
                 content()
             }
-            .frame(maxWidth: .infinity)
+            .frame(maxWidth: .infinity, alignment: alignment == .leading ? .leading : .center)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -1115,7 +1332,7 @@ private struct CopyHoverButton<Content: View>: View {
     /// Both words are laid out (one hidden) so the width is the wider of the two; the icon sits outside the centred label.
     private var labelView: some View {
         ZStack {
-            Text(label).opacity(copied ? 0 : 1)
+            Text(label).lineLimit(1).truncationMode(.middle).opacity(copied ? 0 : 1)
             Text(QuestionsRules.copiedLabel).foregroundStyle(Brand.green).opacity(copied ? 1 : 0)
         }
         .font(labelFont)

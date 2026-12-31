@@ -27,13 +27,15 @@ extension CoordinatorController {
             recording: phase.isRecording,
             onlyHomePreviewWatches: programViewers == [.homePreview],
             camera2Name: secondCameraName,
-            room: programInputs.room))
+            room: programInputs.room,
+            secondTile: roomOwnsSecondCamera && effectiveCamera2UID != nil))
     }
 
     /// Hands the program the configuration as it is now. Idempotent, so any change anywhere may call it. `transition` is the
     /// switcher's choice for a changed shot (Cut is instant, Fade is 0.5 s); nil is every other change, which keeps the 0.3 s
     /// fade the Fades switch turns off (R35.4).
     func applyProgramConfiguration(transition: SwitcherTransition? = nil) {
+        applyRoomView()
         syncProgramViewers()
         guard let program else { return }
         let fadeSeconds: TimeInterval?
@@ -74,8 +76,8 @@ extension CoordinatorController {
     private func syncProgramViewers() {
         setProgramViewer(.take, present: phase.isSessionUp || phase.isRecording)
         setProgramViewer(.recordingPanel, present: directorPanelOpen)
-        setProgramViewer(.projector, present: RoomScreen.isOpen)
-        PresentationFeed.shared.setProjectorOpen(RoomScreen.isOpen)
+        setProgramViewer(.projector, present: projectorIsOpen)
+        PresentationFeed.shared.setProjectorOpen(projectorIsOpen)
         setProgramViewer(.meetingVideo, present: meetingVideoSwitch != nil && ShareDeliveryRules.wantsProgram(shareDeliveryState))
     }
 
@@ -83,8 +85,23 @@ extension CoordinatorController {
     func syncProgramPreview() {
         programPreview.sync(program: program, wanted: programViewers.contains(.homePreview) && programPreviewWanted,
                             chatAndReactions: programPreviewChatAndReactions)
-        consolePreview.sync(program: program, wanted: programViewers.contains(.console))
-        cohostPreview.sync(program: program, wanted: programViewers.contains(.cohost))
+        // A room has two pictures of the program; each is made only while it is the one on screen.
+        let feeds = RoomsSurface.isOn ? LiveRoomPictureDemand.shared.feeds : (recorded: true, mine: false)
+        consolePreview.sync(program: program, wanted: programViewers.contains(.console) && feeds.recorded)
+        myViewPreview.sync(program: program, wanted: programViewers.contains(.console) && feeds.mine)
+        let roomsCrew = RoomsSurface.isOn && roomIsOpen
+        cohostPreview.sync(program: program, wanted: programViewers.contains(.cohost) && !roomsCrew)
+        cohostRecordingPreview.sync(program: program, wanted: programViewers.contains(.cohost) && roomsCrew && cohostWantsRecording)
+    }
+
+    /// A Rooms room: whether an operator is looking at the recording\u{2019}s picture just now.
+    func wantCohostRecording(_ wanted: Bool) {
+        cohostWantsRecording = wanted
+        let crew = programViewers.contains(.cohost) && program != nil
+        let rooms = RoomsSurface.isOn && roomIsOpen
+        if cohostRecordingPreview.isAttached != (crew && rooms && wanted) || cohostPreview.isAttached != (crew && !rooms) {
+            syncProgramPreview()
+        }
     }
 
     /// Home's preview is up (a viewer), and what its tab draws (R106): the program, with or without chat and reactions,

@@ -53,6 +53,13 @@ struct LayerTimeMap: Equatable {
         return max(0, piece.sourceStart + (edited - piece.editedStart) - videoStart)
     }
 
+    /// Where a moment of the take lands in the finished video: once for each kept piece that holds it, none when it was cut.
+    func finalTimes(atRecording t: Double) -> [Double] {
+        let source = t + videoStart
+        return pieces.filter { source >= $0.sourceStart && source <= $0.sourceStart + $0.length }
+            .map { EditTimeline.finalTime(fromEdited: $0.editedStart + (source - $0.sourceStart), ranges: speed) }
+    }
+
     /// The preview plays whole files, no speed, so its map is the file's own time (R4.3).
     static func whole(duration: Double, videoStart: Double) -> LayerTimeMap {
         LayerTimeMap(pieces: [Piece(editedStart: 0, length: duration, sourceStart: 0)], speed: [], videoStart: videoStart)

@@ -39,6 +39,10 @@ enum WindowStackRules {
     /// undone is never saved as the owner's.
     static let freezeSeconds: TimeInterval = 1.0
 
+    /// An order of one is never kept (`WindowStackMemory.remember`), so with fewer than two windows up there is
+    /// nothing to ask the window server for.
+    static func worthReading(windowsUp: Int) -> Bool { windowsUp >= 2 }
+
     /// The fewest moves that put the windows both lists share back in the saved
     /// order. Windows only in one list are left alone. Each window is checked
     /// from the back: it stays if it is already in front of the one that should

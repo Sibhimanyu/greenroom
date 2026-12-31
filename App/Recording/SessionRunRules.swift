@@ -88,12 +88,21 @@ enum SessionRunRules {
     }
 
     /// The notification body after a meeting's take is stopped by hand: names the marks when there are some.
-    static func savedBody(fileName: String, marks: Int) -> String {
+    static func savedBody(fileName: String, marks: Int, folder: String) -> String {
         marks > 0
             ? "\(fileName) \u{2014} \(marks) clip\(marks == 1 ? "" : "s") marked."
-            : "\(fileName) \u{2014} in Documents/Greenroom."
+            : plainSavedBody(fileName: fileName, folder: folder)
     }
 
     /// The notification body everywhere else a take ends.
-    static func plainSavedBody(fileName: String) -> String { "\(fileName) \u{2014} in Documents/Greenroom." }
+    static func plainSavedBody(fileName: String, folder: String) -> String {
+        "\(fileName) \u{2014} in \(folder)."
+    }
+
+    /// The recordings folder a take went into, as said to people: the one that holds its session's folder, from the
+    /// home folder when it is inside it.
+    static func folderWords(_ recording: URL, home: URL = FileManager.default.homeDirectoryForCurrentUser) -> String {
+        let folder = recording.deletingLastPathComponent().deletingLastPathComponent().path
+        return folder.hasPrefix(home.path + "/") ? String(folder.dropFirst(home.path.count + 1)) : folder
+    }
 }

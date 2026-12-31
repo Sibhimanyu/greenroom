@@ -136,7 +136,7 @@ func saveFloating(_ st: RecordingPanelState, dark: Bool, height: CGFloat? = nil,
 
 func withChat(_ st: RecordingPanelState) -> RecordingPanelState {
     var st = st
-    st.overlays = OverlaySettings(chatOn: true, reactionsChosen: true)
+    st.overlays = OverlaySettings( reactionsChosen: true)
     return st
 }
 
@@ -172,7 +172,7 @@ narrow.canGoBack = true
 saveColumn(narrow, width: 360, height: 1000, "side-narrow-stacked")
 // 5. Someone started sharing: banner, their shot lined up (the share is not live).
 var banner = state(live: .activeSpeaker, queued: shareShot, recording: true)
-banner.notice = SwitcherNotice(kind: .sharing, text: "Cy Tran started sharing \u{00B7} \u{23CE} to cut", until: 8)
+banner.notice = SwitcherNotice(kind: .sharing, text: "Cy Tran started sharing \u{00B7} \u{23CE} to stage it", until: 8)
 banner.auto = .on
 saveColumn(banner, width: 400, height: 760, "side-someone-started-sharing")
 // 6. Key map overlay.
@@ -188,6 +188,18 @@ saveColumn(cleared, width: 400, height: 640, "side-next-cleared")
 // 8. Popped out: three columns at 700; the section beside the shots at 1100.
 saveColumn(withChat(state(live: .activeSpeaker, queued: shareShot, recording: true)), width: 700, height: 820, "popped-three-columns")
 saveColumn(withChat(state(live: .activeSpeaker, queued: shareShot, recording: true)), width: 1100, height: 820, "popped-wide")
+// R141: Everyone on air, one hidden; then folded, and a big meeting with everyone hidden.
+var everyone = state(live: .everyone, recording: true, sharing: false)
+everyone.hidden = [12]
+saveColumn(everyone, width: 400, height: 900, "side-in-everyone")
+UserDefaults.standard.set(false, forKey: "studio.inEveryoneOpen")
+saveColumn(everyone, width: 400, height: 760, "side-in-everyone-folded")
+UserDefaults.standard.set(true, forKey: "studio.inEveryoneOpen")
+var crowd = everyone
+crowd.people = (1...100).map { PanelPerson(id: UInt32($0), name: "Person \($0)") }
+crowd.hidden = Set(1...100)
+saveColumn(crowd, width: 400, height: 900, "side-in-everyone-crowd")
+saveColumn(everyone, width: 1100, height: 820, "popped-wide-in-everyone")
 // 9. The section folded.
 UserDefaults.standard.set(false, forKey: "studio.onRecordingOpen")
 saveColumn(withChat(state(live: .activeSpeaker, recording: true)), width: 400, height: 700, "side-section-collapsed")
@@ -207,4 +219,4 @@ func saveGear(_ overlays: OverlaySettings, dark: Bool, _ name: String) {
     let probe = NSHostingView(rootView: content)
     render(content, size: NSSize(width: 300, height: ceil(probe.fittingSize.height)), dark: dark, name)
 }
-saveGear(OverlaySettings(chatOn: true, reactionsChosen: nil), dark: true, "gear-popover-dark")
+saveGear(OverlaySettings( reactionsChosen: nil), dark: true, "gear-popover-dark")

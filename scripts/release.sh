@@ -1,13 +1,15 @@
 #!/bin/bash
 # The whole release ritual in one command:
-#   scripts/release.sh 0.3.1 "notes.md"
+#   scripts/release.sh 0.3.1 "notes.md" [--critical <minimum-build>]
+# --critical marks this release critical and sets Sparkle minimumAutoupdateVersion
+# to the given CFBundleVersion (build number); it does not enforce a server minimum.
 # - bumps MARKETING_VERSION / CURRENT_PROJECT_VERSION in project.yml
 # - Release build, signature verify, ditto zip, round-trip verify
 # - EdDSA-signs the zip and regenerates docs/appcast.xml (Sparkle),
 #   so installed copies self-update
 # - packages the drag-to-install DMG (scripts/make-dmg.sh)
-# - commits the bump + appcast, pushes, creates the GitHub release
-#   with both the zip and the DMG attached
+# - commits the bump + appcast, publishes the GitHub release with the zip
+#   and the DMG, and only then pushes main (the feed and the site)
 #
 # Requires: xcodegen, gh (authed), (create-dmg and Pillow only for a
 # styled DMG, GREENROOM_DMG_STYLE=styled), the Sparkle EdDSA private key in the login Keychain
@@ -15,8 +17,14 @@
 set -euo pipefail
 
 VERSION="${1:?usage: release.sh <version> <notes-file>}"
-[ -s "$HOME/.greenroom-google-oauth-secret" ] || { echo "Missing ~/.greenroom-google-oauth-secret (Google desktop client secret for YouTube sign-in)"; exit 1; }
 NOTES="${2:?usage: release.sh <version> <notes-file>}"
+CRITICAL_MIN=""
+if [ "${3:-}" = "--critical" ] && [ -n "${4:-}" ] && [ "$#" -eq 4 ]; then
+  CRITICAL_MIN="$4"
+  [[ "$CRITICAL_MIN" =~ ^[0-9]+([.][0-9]+)*$ ]] || { echo "Invalid minimum build number" >&2; exit 1; }
+elif [ "$#" -ne 2 ]; then
+  echo "usage: release.sh <version> <notes-file> [--critical <minimum-build>]" >&2; exit 1
+fi
 REPO_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 TOOLS="$REPO_DIR/.sparkle-tools"
 DIST="$REPO_DIR/dist"
@@ -33,6 +41,8 @@ fi
 # Version bump (build number = monotonically increasing count of releases)
 BUILD=$(( $(grep -o 'CURRENT_PROJECT_VERSION: "[0-9]*"' project.yml | grep -o '[0-9]*') + 1 ))
 sed -i '' "s/MARKETING_VERSION: \"[^\"]*\"/MARKETING_VERSION: \"$VERSION\"/" project.yml
+# The oldest version the server accepts (DEFAULT_MIN_MAC_VERSION in server/questions/appsail/mac-version.js) is raised by hand, only
+# when the service stops working with older apps: raising it here would lock out the release before this one.
 sed -i '' "s/CURRENT_PROJECT_VERSION: \"[0-9]*\"/CURRENT_PROJECT_VERSION: \"$BUILD\"/" project.yml
 
 xcodegen generate
@@ -92,6 +102,10 @@ KEY_FILE="$HOME/.greenroom-sparkle-ed25519"
   --embed-release-notes \
   -o docs/appcast.xml "$DIST"
 
+if [ -n "$CRITICAL_MIN" ]; then
+  python3 "$REPO_DIR/scripts/mark-critical-appcast.py" docs/appcast.xml "$BUILD" "$CRITICAL_MIN"
+fi
+
 # Drag-to-install disk image. Built AFTER generate_appcast on purpose:
 # generate_appcast scans $DIST and treats a .dmg as another update archive,
 # so a DMG sitting there beforehand lands in the appcast as an enclosure.
@@ -103,11 +117,9 @@ KEY_FILE="$HOME/.greenroom-sparkle-ed25519"
 # download, so a missing DMG must not sink the whole release; it can be
 # built on another machine and uploaded later. Only the zip is required.
 if "$REPO_DIR/scripts/make-dmg.sh" "$APP" "$VERSION" "$DIST"; then
-  DMG_ARG=("$DIST/Greenroom-$VERSION.dmg#Greenroom $VERSION (macOS app, dmg)")
   DOWNLOAD_EXT=dmg
 else
   echo "WARNING: DMG packaging failed (hdiutil blocked?) - releasing zip only."
-  DMG_ARG=()
   DOWNLOAD_EXT=zip
 fi
 
@@ -128,17 +140,10 @@ else
   echo "Download buttons left on the previous DMG (this release is zip-only)."
 fi
 
-git add project.yml docs/appcast.xml docs/*.html docs/*/*.html
+git add project.yml server/questions/appsail/mac-version.js docs/appcast.xml docs/*.html docs/*/*.html
 git commit -m "Version $VERSION"
-git push
 
-# The "${DMG_ARG[@]+...}" form is required: under `set -u`, expanding an
-# empty array as "${DMG_ARG[@]}" is an "unbound variable" error in macOS's
-# bash 3.2, which previously aborted the release AFTER the version bump was
-# already pushed (v0.3.3 shipped that way and had to be finished by hand).
-gh release create "v$VERSION" \
-  "$DIST/Greenroom-$VERSION.zip#Greenroom $VERSION (macOS app, zip)" \
-  ${DMG_ARG[@]+"${DMG_ARG[@]}"} \
-  --title "Greenroom $VERSION" --latest --notes-file "$NOTES"
+# The files first, main last (scripts/publish-release.sh says why). If it stops part way, run that script again.
+"$REPO_DIR/scripts/publish-release.sh" "$VERSION" "$NOTES"
 
 echo "Released v$VERSION - installed copies will see it once GitHub Pages serves the new appcast."

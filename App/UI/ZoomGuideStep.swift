@@ -16,7 +16,7 @@
 //  to use the page's keys and "Keys removed" show on the part's status line.
 //
 //  Every key field, the scopes and Check Zoom setup live here and only here;
-//  Settings -> Zoom shows the status and one button into this step. Which part
+//  Settings -> Connections -> Zoom shows the status and one button into this step. Which part
 //  the button opens, the wording and when the check row shows come from
 //  `ZoomConnect` and `ZoomGuideFlowRules`.
 //

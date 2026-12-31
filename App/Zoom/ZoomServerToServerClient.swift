@@ -470,7 +470,7 @@ enum ZoomServerToServerError: LocalizedError {
         case .meetingEditFailed(let key, let body):
             if body.contains("scopes") {
                 let scope = ZoomScopes.scope(key)
-                return "Zoom didn\u{2019}t allow that: add \(scope.name) (\u{201C}\(scope.purpose)\u{201D}) on your Server-to-Server app\u{2019}s Scopes page at marketplace.zoom.us. Settings \u{2192} Zoom \u{2192} Check Zoom setup lists them all."
+                return "Zoom didn\u{2019}t allow that: add \(scope.name) (\u{201C}\(scope.purpose)\u{201D}) on your Server-to-Server app\u{2019}s Scopes page at marketplace.zoom.us. Settings \u{2192} Connections \u{2192} Zoom \u{2192} Check Zoom setup lists them all."
             }
             return "Zoom couldn\u{2019}t do that: \(Self.plainMessage(body))"
         case .listMeetingsFailed(let body):

@@ -1,0 +1,296 @@
+/* The page a direct guest sees. The site's own look: Mona Sans, white, sand, honey, deep green. */
+@font-face { font-family: "Mona Sans"; src: url("/app/fonts/mona-sans.woff2") format("woff2"); font-weight: 200 900; font-display: swap; }
+:root { --ink: #0E2416; --body: #2B3A2F; --faint: #5A6A5E; --line: #E8E1D5; --sand: #F5F2EC; --honey: #EBC183;
+  --deep: #00401C; --green: #2F6118; --danger: #B42318; --stage: #1B2A20; }
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; min-height: 100vh; min-height: 100dvh; font: 16px/1.5 "Mona Sans", system-ui, sans-serif; color: var(--ink); background: #fff; }
+[hidden] { display: none !important; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+:focus-visible { outline: 3px solid var(--green); outline-offset: 2px; }
+body.touched button:focus-visible { outline: none; }
+/* This page is light only: the shared menu keeps its light look here. */
+.grm { border-color: #E3E2D9; background: #fff; color: var(--ink); }
+.grm .grm-row.at, .grm .grm-row:hover { background: var(--sand); }
+.grm .grm-face { background: #DDE8D8; }
+h1:focus, h2:focus { outline: none; }
+
+button, .button, input { font: inherit; color: inherit; }
+button, .button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px; padding: 0 22px;
+  border: 0; border-radius: 999px; background: var(--sand); font-weight: 600; cursor: pointer; text-decoration: none; touch-action: manipulation; }
+button:hover, .button:hover { filter: brightness(.96); }
+.primary { background: var(--deep); color: #fff; }
+button:disabled { opacity: .45; cursor: default; filter: none; }
+input { width: 100%; min-height: 52px; padding: 0 18px; border: 1.5px solid transparent; border-radius: 18px; background: var(--sand); }
+input:focus { border-color: var(--green); }
+svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.icon { width: 44px; min-height: 44px; padding: 0; background: transparent; }
+
+.top { padding: calc(14px + env(safe-area-inset-top)) calc(24px + env(safe-area-inset-right)) 6px calc(24px + env(safe-area-inset-left)); }
+.top img { display: block; width: auto; height: 26px; }
+
+/* Before and between: words on the left, you or a picture on the right. */
+#gate { max-width: 1120px; margin: 0 auto; padding: 24px calc(24px + env(safe-area-inset-right)) calc(40px + env(safe-area-inset-bottom)) calc(24px + env(safe-area-inset-left));
+  display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 48px; align-items: start; }
+#place { display: block; width: 100%; height: clamp(260px, calc(100vh - 140px), 660px); object-fit: cover; border-radius: 32px; }
+.words { padding-top: 28px; min-width: 0; }
+h1 { text-wrap: balance; font-size: clamp(30px, 5vw, 44px); line-height: 1.06; letter-spacing: -.035em; font-weight: 600; margin: 0 0 12px; overflow-wrap: anywhere; }
+#status { font-size: 17px; color: var(--body); margin: 0 0 24px; text-wrap: pretty; }
+#join label { display: block; font-size: 14px; font-weight: 600; color: var(--faint); margin: 0 0 6px 4px; }
+#join input { margin-bottom: 14px; }
+#go { min-width: 130px; }
+.acts { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; }
+.dots { display: flex; gap: 8px; margin: -8px 0 16px; }
+.dots i { width: 9px; height: 9px; border-radius: 50%; background: var(--green); }
+
+.self { position: relative; aspect-ratio: 4 / 3; border-radius: 32px; overflow: hidden; background: var(--stage); }
+.self video, .self img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.self video { transform: scaleX(-1); }
+.self img { object-position: 72% 50%; }
+.chip { position: absolute; left: 14px; bottom: 14px; margin: 0; max-width: calc(100% - 28px); padding: 7px 14px; border-radius: 999px; background: #fff; font-size: 14px; font-weight: 600; }
+.toggles { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
+.toggle { gap: 8px; padding: 0 18px; }
+.toggle svg { width: 19px; height: 19px; }
+.toggle[aria-pressed="true"] .off { display: none; }
+.meter { height: 8px; margin: 14px 4px 0; border-radius: 9px; background: var(--line); overflow: hidden; }
+.meter i { display: block; height: 100%; width: 0; background: var(--deep); border-radius: 9px; }
+.picks { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; margin-top: 12px; }
+.picks span { display: block; font-size: 13px; font-weight: 600; color: var(--faint); margin: 0 0 4px 4px; }
+.pick { justify-content: space-between; border-radius: 14px; }
+.pick::after { content: ""; flex: none; width: 7px; height: 7px; margin-top: -4px; border: solid currentColor; border-width: 0 1.8px 1.8px 0; transform: rotate(45deg); }
+.picks .pick { width: 100%; min-height: 46px; padding: 0 18px; overflow: hidden; white-space: nowrap; }
+.trouble { margin-top: 14px; padding: 16px 18px; border-radius: 22px; background: var(--honey); }
+.trouble p { margin: 0 0 10px; font-weight: 500; line-height: 1.4; }
+.trouble button { background: #fff; min-height: 44px; }
+.note { font-size: 14px; color: var(--faint); margin: 12px 4px 0; }
+.noscript { padding: 24px; }
+
+/* In the room: the stage large, one pill under it. */
+body.in { overflow: hidden; }
+body.in .top { display: none; }
+#room { display: flex; flex-direction: column; gap: 10px; height: 100vh; height: 100dvh;
+  padding: calc(12px + env(safe-area-inset-top)) calc(12px + env(safe-area-inset-right)) calc(10px + env(safe-area-inset-bottom)) calc(12px + env(safe-area-inset-left)); }
+.floor { flex: 1; min-height: 0; display: flex; gap: 12px; }
+.stage { position: relative; flex: 1; min-width: 0; min-height: 0; border-radius: 28px; overflow: hidden; background: var(--sand); container-type: size; }
+#picture { position: absolute; inset: 0; margin: auto; width: 100%; height: 100%; object-fit: contain; border-radius: 28px; }
+@supports (width: 1cqw) {
+  #picture { width: min(100cqw, calc(100cqh * var(--ar, 1.7778))); height: min(100cqh, calc(100cqw / var(--ar, 1.7778))); }
+}
+.banner { position: absolute; left: 50%; top: 14px; transform: translateX(-50%); width: max-content; max-width: calc(100% - 28px); margin: 0; padding: 9px 18px; border-radius: 22px; background: var(--honey); font-weight: 600; font-size: 15px; text-align: center; }
+.sound { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); white-space: nowrap; background: #fff; box-shadow: 0 16px 34px -14px #0009; }
+.bar { display: flex; flex-wrap: wrap; justify-content: center; align-self: center; gap: 4px; max-width: 100%; padding: 6px; border-radius: 32px; background: #fff; box-shadow: 0 0 0 1px var(--line), 0 18px 40px -22px rgba(8,24,14,.55); }
+.ctl { position: relative; min-width: 48px; padding: 0 16px; background: transparent; }
+.ctl:hover { background: var(--sand); filter: none; }
+.ctl .off { display: none; }
+.ctl[aria-pressed="true"]:not(#share) { background: var(--ink); color: #fff; }
+.ctl[aria-pressed="true"]:not(#share) .off { display: inline; }
+.ctl[aria-expanded="true"] { background: var(--deep); color: #fff; }
+/* Sharing is something going out, not something off: never the dark of a muted Mic. */
+#share[aria-pressed="true"] { background: var(--honey); color: var(--ink); }
+/* In sight for as long as they are true, over whatever is open: the recording, then your own share. */
+.chips { position: fixed; z-index: 30; top: calc(10px + env(safe-area-inset-top)); left: calc(10px + env(safe-area-inset-left)); right: 10px; display: flex; flex-wrap: wrap; gap: 8px; pointer-events: none; }
+/* The chips are fixed over the top left: what the room says goes under them. */
+#room:has(.chips > :not([hidden])) .banner { top: 46px; }
+#room:has(.chips > :not([hidden])) .roomTrouble { margin-top: 40px; }
+.rec, .sharing { display: flex; align-items: center; gap: 8px; margin: 0; padding: 7px 14px 7px 12px; border-radius: 999px; font-size: 14px; font-weight: 700; }
+.rec { background: var(--danger); color: #fff; }
+.sharing { background: var(--honey); color: var(--ink); }
+.rec::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: #fff; }
+.mayRecord { margin: 0 4px 16px; font-size: 16px; color: var(--ink); }
+/* One quiet line while the room keeps its last minutes: before you come in, and while you are in. */
+.keepsBefore { margin: 10px 4px; font-size: 14.5px; color: var(--ink); }
+.keeps { margin: 0; padding: 6px 14px; border-radius: 18px; background: #fff; color: var(--ink); box-shadow: 0 0 0 1px var(--line); font-size: 13px; font-weight: 500; }
+.ctl.leave { background: var(--danger); color: #fff; }
+#unread { position: absolute; top: -2px; right: -2px; min-width: 22px; height: 22px; padding: 0 6px; border-radius: 99px; background: var(--honey); color: var(--ink); font-size: 13px; line-height: 22px; }
+.hint { margin: 0; text-align: center; font-size: 13px; color: var(--faint); }
+.roomTrouble { margin: 0 auto; max-width: 40rem; padding: 10px 18px; border-radius: 18px; background: var(--honey); font-size: 14.5px; font-weight: 500; }
+.askCard { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 10px; margin: 0 auto; max-width: 40rem; padding: 10px 12px 10px 20px; border-radius: 28px; background: var(--honey); font-weight: 600; }
+.askCard[hidden] { display: none; }
+.askCard p { margin: 0; }
+.askCard #askNo { background: #fff; }
+
+#panel { flex: 0 0 360px; min-width: 0; min-height: 0; display: flex; flex-direction: column; border-radius: 28px; background: var(--sand); overflow: hidden; }
+.panelHead { display: flex; align-items: center; justify-content: space-between; padding: 8px 8px 4px 20px; }
+h2 { font-size: 20px; font-weight: 640; letter-spacing: -.02em; margin: 0; }
+#chatPane { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 0 12px 12px; }
+#chat { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; list-style: none; margin: 0; padding: 0; }
+#chat li:first-child { margin-top: auto; }
+#chat li { display: flex; flex-direction: column; align-items: flex-start; margin-bottom: 10px; }
+#chat li.mine { align-items: flex-end; }
+.who { font-size: 13px; font-weight: 600; color: var(--faint); margin: 0 4px 2px; overflow-wrap: anywhere; }
+.who.secret { color: #8A5A0B; }
+.who time { font-weight: 400; margin-left: 6px; }
+button.quote { display: flex; align-items: center; gap: 6px; min-height: 0; padding: 0; border: 0; background: transparent; text-align: left; cursor: pointer; }
+button.quote img { width: 28px; height: 28px; object-fit: cover; border-radius: 6px; flex: none; }
+li.marked { background: rgba(235, 193, 131, .45); border-radius: 12px; }
+.quote { font-size: 13px; color: var(--faint); margin: 0 8px 3px; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.said { display: flex; align-items: center; gap: 2px; max-width: 100%; }
+.mine .said { flex-direction: row-reverse; }
+.text { margin: 0; padding: 8px 14px; border-radius: 18px; background: #fff; white-space: pre-wrap; overflow-wrap: anywhere; min-width: 0; }
+.mine .text { background: #E7E1D5; }
+.text a { color: var(--green); }
+.reply { flex: none; width: 44px; min-height: 44px; padding: 0; background: transparent; color: var(--faint); opacity: .55; }
+.reply svg { width: 18px; height: 18px; }
+li:hover .reply, .reply:focus-visible { opacity: 1; }
+#chatEmpty { margin: auto 8px 12px; color: var(--faint); font-size: 14px; }
+#chat:empty { display: none; }
+#replying { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 13px; color: var(--faint); padding-left: 6px; }
+#replyingTo { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; min-width: 0; }
+#sayTrouble { margin: 0 6px 6px; color: var(--danger); font-size: 13.5px; font-weight: 600; }
+#who { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 0 6px 6px; font-size: 13px; color: var(--faint); }
+#who[hidden] { display: none; }
+#to { max-width: 100%; min-height: 44px; gap: 8px; padding: 0 14px; border: 1px solid var(--line); border-radius: 999px; background: #fff; }
+#say { display: flex; gap: 8px; align-items: flex-end; }
+#say textarea { background: #fff; }
+.notsent { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.notsent #sayTrouble { margin: 0 0 0 6px; }
+.notsent:has(#sayAgain:not([hidden])) { margin-bottom: 8px; }
+#sayAgain { min-height: 44px; padding: 0 18px; background: #fff; }
+/* Leave is apart from what is pressed often. */
+.ctl.leave { margin-left: 12px; }
+#replying .icon { flex: none; }
+/* Pictures and videos: their own shape, never taller than about 240 px. */
+.with { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; min-width: 0; }
+.mine .with { align-items: flex-end; }
+.media { display: flex; flex-direction: column; gap: 4px; min-width: 0; max-width: 100%; }
+.mine .media { align-items: flex-end; }
+.photo { display: block; max-width: 100%; min-height: 0; padding: 0; border-radius: 16px; background: none; }
+.photo img, .film video { display: block; width: auto; height: auto; max-width: 100%; max-height: 240px; border-radius: 16px; background: #fff; }
+.film { position: relative; max-width: 100%; }
+.film video { min-width: 180px; min-height: 100px; background: var(--stage); }
+.play { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 52px; min-height: 52px; padding: 0; background: #fff; }
+.length { position: absolute; right: 8px; bottom: 8px; padding: 1px 8px; border-radius: 99px; background: #000a; color: #fff; font-size: 12px; font-weight: 600; }
+.card { display: flex; flex-direction: column; padding: 8px 14px; border-radius: 16px; background: #fff; overflow-wrap: anywhere; font-weight: 600; }
+.fsize, .note { font-size: 13px; font-weight: 400; color: var(--faint); margin: 0; }
+.status { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; font-size: 13px; color: var(--faint); margin: 0 4px; }
+.status:empty { display: none; }
+.status progress { width: 90px; height: 6px; accent-color: var(--deep); }
+.status .bad { color: var(--danger); font-weight: 600; }
+.text-button { min-height: 44px; padding: 0 6px; background: none; color: var(--green); font-size: 13px; text-decoration: underline; }
+#tray { display: flex; gap: 8px; overflow-x: auto; list-style: none; margin: 0 0 8px; padding: 6px 6px 0 0; flex: none; }
+#tray li { position: relative; flex: none; }
+#tray img, #tray video { display: block; width: 64px; height: 64px; object-fit: cover; border-radius: 12px; background: #fff; }
+#tray .icon { position: absolute; top: -6px; right: -6px; width: 30px; min-height: 30px; background: var(--ink); color: #fff; }
+#tray .icon svg { width: 13px; height: 13px; }
+#say #attach { flex: none; width: 48px; min-height: 48px; padding: 0; }
+#chatPane.dropping { outline: 2px dashed var(--green); outline-offset: -6px; }
+#viewer { position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center; padding: 56px 16px 16px; background: #000e; }
+#viewed { max-width: 100%; max-height: 100%; object-fit: contain; }
+#unview { position: absolute; top: calc(8px + env(safe-area-inset-top)); right: 8px; background: #fff; }
+#ask { flex: 1; min-height: 0; width: 100%; border: 0; background: #fff; }
+
+/* Phones upright and narrow windows: one column, the panel under a smaller stage. */
+@media (max-width: 760px) {
+  #gate { grid-template-columns: minmax(0, 1fr); gap: 18px; padding-top: 4px; }
+  .words { padding-top: 8px; display: contents; }
+  .words > * { order: 0; }
+  #gate:not(.alone) > .words > #status { margin-bottom: -4px; }
+  .ready { order: 1; }
+  #place { order: 1; height: clamp(180px, 38vh, 360px); border-radius: 24px; }
+  #gate > .words > .acts, #gate > .words > .toggles { margin-top: 0; }
+  #gate > .words > .acts:not(:has(> :not([hidden]))) { display: none; }
+  .self { border-radius: 24px; }
+  #join input { margin-bottom: 10px; }
+  #go { width: 100%; }
+  .floor { flex-direction: column; }
+  #panel { flex: 1 1 66%; }
+  #room.panelled .stage { flex: 1 1 34%; }
+  #room.panelled .hint { display: none; }
+  .ctl { flex-direction: column; gap: 2px; min-height: 54px; min-width: 52px; padding: 4px 6px; border-radius: 22px; font-size: 11.5px; line-height: 1.15; }
+  #askButton span { max-width: 6em; }
+}
+@media (max-width: 380px) {
+  .top, #gate { padding-left: 16px; padding-right: 16px; }
+  .toggle { padding: 0 12px; font-size: 14px; gap: 6px; }
+  #room.panelled .stage { flex: 0 0 26%; }
+  #panel { flex: 1; }
+  #room { padding-left: 8px; padding-right: 8px; }
+  .bar { gap: 0; padding: 4px; }
+  .ctl { min-width: 46px; padding: 4px 3px; font-size: 11px; }
+  #askButton span { max-width: 4.5em; }
+}
+/* A phone sideways: the controls stand beside the stage's foot, the panel beside the stage. */
+@media (max-height: 500px) and (orientation: landscape) {
+  .hint { display: none; }
+  #room { gap: 6px; padding-top: calc(6px + env(safe-area-inset-top)); padding-bottom: calc(6px + env(safe-area-inset-bottom)); }
+  .floor { flex-direction: row; }
+  .stage { border-radius: 18px; }
+  #panel { flex: 0 0 min(320px, 46%); border-radius: 18px; }
+  .panelHead { padding: 0 4px 0 14px; }
+  #chatPane { padding: 0 8px 8px; }
+  .ctl { flex-direction: row; min-height: 44px; min-width: 44px; padding: 0 12px; font-size: 13px; }
+  .ctl span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  #gate { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; padding-top: 0; }
+  .words { display: block; padding-top: 8px; }
+  h1 { font-size: 28px; }
+  #status, #gate:not(.alone) > .words > #status { margin-bottom: 14px; }
+  .dots { margin-top: 0; }
+  #gate > .words > .acts, #gate > .words > .toggles { margin-top: 10px; }
+  #place { height: calc(100vh - 90px); height: calc(100dvh - 90px); min-height: 200px; }
+}
+/* A wide, tall window: the controls stand over the picture's foot, as drawn. */
+@media (min-width: 1000px) and (min-height: 600px) {
+  #room:not(.panelled) .bar { position: relative; z-index: 2; margin: -88px 0 18px; }
+}
+/* With the panel open the stage is narrower: only a wide window holds the controls in one line there. */
+@media (min-width: 1200px) and (min-height: 600px) {
+  #room.panelled .bar { position: relative; z-index: 2; margin: -88px 372px 18px 0; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .dots i { animation: wait 1.2s ease-in-out infinite; }
+  .dots i:nth-child(2) { animation-delay: .2s; }
+  .dots i:nth-child(3) { animation-delay: .4s; }
+  @keyframes wait { 0%, 80%, 100% { opacity: .25; } 40% { opacity: 1; } }
+}
+
+/* ---- typing on a phone (shared/composer.js): the box stands on the keyboard, the buttons step aside and the newest
+   line stays in sight ---- */
+html.typing body.in #room { height: var(--seen, 100dvh); gap: 6px; padding-top: calc(6px + env(safe-area-inset-top)); padding-bottom: 6px; }
+html.typing body.in .bar, html.typing body.in .hint, html.typing body.in .panelHead { display: none; }
+html.typing body.in #chatPane { padding-top: 8px; }
+html.typing body.in:not(.phone) #room.panelled .stage { flex: 0 0 18%; border-radius: 16px; }
+html.tight body.in:not(.phone) #room.panelled .stage { display: none; }
+html.tight body.in #who { margin-bottom: 4px; }
+html.tight body.in #chatPane { padding-bottom: 6px; }
+html.tight body.in .chips { display: none; }
+html.tight body.in #room.panelled #panel { flex: 1; }
+/* Little height under a keyboard: who reads it shares no line with words nobody needs twice. */
+html.typing #readers { display: none; }
+
+/* ---- a phone that scanned the code on the Mac (phone.js): it is the camera ---- */
+
+body.phone.in { background: var(--stage); }
+body.phone.in #room { position: relative; gap: 0; padding: 0; }
+body.phone.in .hint { display: none; }
+body.phone #to { display: none; }
+body.phone.in .floor { display: flex; }
+body.phone.in #room .stage, body.phone.in #room.panelled .stage { flex: 1; border-radius: 0; background: var(--stage); }
+#me { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+#me.mirrored { transform: scaleX(-1); }
+#meOff { position: absolute; z-index: 2; left: 50%; top: 50%; transform: translate(-50%, -50%); width: max-content; max-width: calc(100% - 32px); min-height: 52px; margin: 0; padding: 0 26px; border-radius: 99px; background: #fff; color: var(--ink); font-weight: 600; box-shadow: 0 12px 30px -14px #000a; }
+/* The second camera: no camera switch, nothing to share or ask, and nothing from the room is shown or heard. */
+body.phone #cam, body.phone #share, body.phone #askButton, body.phone #picture, body.phone #sound { display: none; }
+body.phone.in #banner { top: calc(64px + env(safe-area-inset-top)); z-index: 3; }
+body.phone.in .roomTrouble, body.phone.in .askCard { position: absolute; z-index: 6; left: 12px; right: 12px; top: calc(64px + env(safe-area-inset-top)); margin: 0 auto; }
+#foot { position: absolute; z-index: 4; left: 12px; right: 12px; bottom: calc(86px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; align-items: center; gap: 8px; pointer-events: none; }
+#foot button { pointer-events: auto; max-width: 100%; }
+#peek { flex-direction: column; align-items: flex-start; gap: 0; width: 100%; max-width: 30rem; padding: 8px 16px; border-radius: 20px; background: #fff; text-align: left; line-height: 1.35; box-shadow: 0 12px 30px -14px #000a; }
+#peek b { font-size: 12.5px; color: var(--faint); }
+#peek span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; font-weight: 500; }
+body.phone.in #room .bar { position: absolute; z-index: 5; left: 50%; bottom: calc(10px + env(safe-area-inset-bottom)); transform: translateX(-50%); width: max-content; max-width: calc(100% - 12px); margin: 0; flex-wrap: nowrap; }
+/* Chat: a half sheet, the picture still in sight above it. */
+body.phone.in #panel { position: absolute; z-index: 20; left: 0; right: 0; bottom: var(--kb, 0px); height: min(56%, calc(100% - var(--kb, 0px) - 60px)); border-radius: 24px 24px 0 0; padding-bottom: env(safe-area-inset-bottom); box-shadow: 0 -10px 30px -16px #000a; }
+body.phone.in #room.panelled #foot { display: none; }
+
+@media (max-width: 380px) {
+  body.phone.in .ctl { min-width: 48px; }
+}
+@media (max-height: 500px) and (orientation: landscape) {
+  body.phone.in #foot { bottom: calc(66px + env(safe-area-inset-bottom)); }
+  body.phone.in #peek { max-width: 24rem; }
+  body.phone.in .roomTrouble, body.phone.in .askCard, body.phone.in #banner { top: calc(56px + env(safe-area-inset-top)); }
+  /* Beside the picture: the sheet takes the right half, the controls move left of it. */
+  body.phone.in #panel { left: auto; top: 0; height: auto; width: min(360px, 52%); border-radius: 24px 0 0 24px; padding-right: env(safe-area-inset-right); }
+  body.phone.in #room.panelled .bar { left: calc((100% - min(360px, 52%)) / 2); gap: 0; }
+}
+body.phone.in .ctl { border-radius: 18px; }

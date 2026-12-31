@@ -111,6 +111,85 @@ func makeCameraFrames(_ count: Int) -> [(raw: CVPixelBuffer, mask: CVPixelBuffer
     }
 }
 
+// MARK: The other people (studio-recording R148)
+
+/// LAYERS_PEOPLE=n: n other people as the Zoom feed gives them (planar 420), at 640x360 and 1280x720 in turn, 15 to
+/// 25 pictures a second each, the first of them changing size half way. LAYERS_SHARE=1: a shared screen too, 5 a second.
+let peopleCount = Int(ProcessInfo.processInfo.environment["LAYERS_PEOPLE"] ?? "0") ?? 0
+let shares = ProcessInfo.processInfo.environment["LAYERS_SHARE"] == "1"
+
+/// A textured room, a swaying head and shoulders, and a little grain.
+func makePersonFrames(_ w: Int, _ h: Int, seed: Int, count: Int = 30) -> [CVPixelBuffer] {
+    var state = UInt64(seed &* 2654435761 &+ 7)
+    func rnd() -> Int { state = state &* 6364136223846793005 &+ 1442695040888963407; return Int((state >> 33) % 1000) }
+    let texture = (0..<(w * h / 64 + w)).map { _ in UInt8(60 + rnd() % 90) }
+    return (0..<count).map { i in
+        let b = makeBuffer(w, h, format: kCVPixelFormatType_420YpCbCr8Planar)
+        CVPixelBufferLockBaseAddress(b, [])
+        let sway = Int(sin(Double(i) / 9 + Double(seed)) * Double(w) / 20)
+        let y = CVPixelBufferGetBaseAddressOfPlane(b, 0)!.assumingMemoryBound(to: UInt8.self)
+        let stride = CVPixelBufferGetBytesPerRowOfPlane(b, 0)
+        for row in 0..<h {
+            let line = y + row * stride
+            for col in 0..<w {
+                let dx = col - (w / 2 + sway), head = row - h * 2 / 5, body = row - h
+                let inHead = dx * dx + head * head < (h / 5) * (h / 5)
+                let inBody = dx * dx + body * body < (h * 2 / 5) * (h * 2 / 5)
+                line[col] = inHead ? 170 : inBody ? 80 : texture[(row / 8) * (w / 8) + col / 8]
+            }
+            for _ in 0..<(w / 40) { line[rnd() * w / 1000] &+= 6 }
+        }
+        for plane in 1...2 {
+            let c = CVPixelBufferGetBaseAddressOfPlane(b, plane)!
+            memset(c, Int32(plane == 1 ? 110 + seed % 30 : 140 - seed % 30),
+                   CVPixelBufferGetBytesPerRowOfPlane(b, plane) * CVPixelBufferGetHeightOfPlane(b, plane))
+        }
+        CVPixelBufferUnlockBaseAddress(b, [])
+        return b
+    }
+}
+
+struct FakePerson {
+    var id: UInt32
+    var rate: Double
+    var small: [CVPixelBuffer]
+    var large: [CVPixelBuffer]
+    var startsLarge: Bool
+    var changes: Bool
+}
+
+let fakes: [FakePerson] = (0..<peopleCount).map { i in
+    let large = i % 2 == 1
+    return FakePerson(id: UInt32(100 + i), rate: 15 + Double(i * 10 / max(peopleCount - 1, 1)),
+                      small: large && i != 0 ? [] : makePersonFrames(640, 360, seed: i + 1),
+                      large: large || i == 0 ? makePersonFrames(1280, 720, seed: i + 1) : [],
+                      startsLarge: large, changes: i == 0)
+}
+let sharedScreen = shares ? makePersonFrames(1920, 1080, seed: 77, count: 10) : []
+
+/// The pictures the program holds at `elapsed` seconds: each person's newest, stamped when it "arrived".
+func meetingPictures(_ elapsed: Double) -> MeetingLayerPictures? {
+    guard peopleCount > 0 || shares else { return nil }
+    var out = MeetingLayerPictures()
+    for p in fakes {
+        let n = Int(elapsed * p.rate)
+        let large = p.changes && elapsed > seconds / 2 ? !p.startsLarge : p.startsLarge
+        let buffers = large ? p.large : p.small
+        let buffer = buffers[n % buffers.count]
+        out.people.append(PeopleFrame(userID: p.id, isShare: false, pixelBuffer: buffer,
+                                      hostTime: CMTime(value: Int64(n), timescale: 600), width: CVPixelBufferGetWidth(buffer),
+                                      height: CVPixelBufferGetHeight(buffer)))
+        out.names[p.id] = "Person \(p.id)"
+    }
+    if shares {
+        let n = Int(elapsed * 5)
+        out.share = PeopleFrame(userID: 9, isShare: true, pixelBuffer: sharedScreen[n % sharedScreen.count],
+                                hostTime: CMTime(value: Int64(n), timescale: 600), width: 1920, height: 1080)
+    }
+    out.onAir = fakes.isEmpty ? [] : [fakes[Int(elapsed / 3) % fakes.count].id]
+    return out
+}
+
 // MARK: The feed
 
 struct Stats { var cpu = 0.0; var wall = 0.0; var ticks = 0 }
@@ -153,7 +232,7 @@ func fileBytes(_ url: URL) -> Int { (try? url.resourceValues(forKeys: [.fileSize
 
 try? FileManager.default.removeItem(at: outDir)
 try FileManager.default.createDirectory(at: outDir, withIntermediateDirectories: true)
-say("measure-layers: \(Int(seconds)) s at \(fps) fps, screen \(screenMode), output \(outDir.path)")
+say("measure-layers: \(Int(seconds)) s at \(fps) fps, screen \(screenMode), people \(ProcessInfo.processInfo.environment["LAYERS_PEOPLE"] ?? "0"), output \(outDir.path)")
 say("  machine: \(ProcessInfo.processInfo.processorCount) cores, macOS \(ProcessInfo.processInfo.operatingSystemVersionString)")
 
 // 1. The format check (R5.2).
@@ -261,7 +340,7 @@ let mainURL = outDir.appendingPathComponent("take.mp4")
 let main = try StageEncoder(output: .file(mainURL), size: canvas, frameRate: fps, withAudio: false)
 let layersFolder = LayerStore.folder(for: mainURL)
 let layers = TakeLayers(folder: layersFolder, takeName: mainURL.lastPathComponent, canvas: canvas, frameRate: fps,
-                        freeBytes: { nil }, log: { say("  log: \($0)") })
+                        freeBytes: { nil }, log: { say("  log: \($0)") }, mp4Drops: { main.videoNotReady })
 var firstStamp: CMTime?
 var mainFirst: CMTime?
 // The recorder's own pause arithmetic: a pause a quarter of the way in, two seconds long (when the run is long enough).
@@ -294,12 +373,14 @@ let layerStats = feed(duration: seconds) { i, stamp in
     let ls = LayerScene(scene: s, contentRect: CGRect(origin: .zero, size: canvas), cameraRect: CGRect(x: 1400, y: 700, width: 360, height: 360),
                         screenSize: CGSize(width: 1920, height: 1080), cameraSize: showsCamera ? CGSize(width: 1920, height: 1080) : nil,
                         whiteboardMode: false, marksPresent: false, canvas: canvas)
-    layers.offer(StageLayerFrame(time: stamp, screen: screenPic, screenSeq: seq, marks: nil,
-                                 camera: showsCamera ? cam.raw : nil,
-                                 cameraPTS: showsCamera ? CMTime(value: Int64(camIndex), timescale: 30) : nil,
-                                 mask: showsCamera ? cam.mask : nil, scene: ls), mapped: mapped)
+    var tick = StageLayerFrame(time: stamp, screen: screenPic, screenSeq: seq, marks: nil,
+                               camera: showsCamera ? cam.raw : nil,
+                               cameraPTS: showsCamera ? CMTime(value: Int64(camIndex), timescale: 30) : nil,
+                               mask: showsCamera ? cam.mask : nil, scene: ls)
+    tick.meeting = meetingPictures(elapsed)
+    layers.offer(tick, mapped: mapped)
 }
-let (screenStatsLive, cameraStatsLive) = layers.stats()
+let othersLive = layers.meetingStats()
 let sem = DispatchSemaphore(value: 0)
 var summary: TakeLayers.Summary?
 Task.detached {
@@ -320,6 +401,20 @@ func report(_ name: String, _ s: TakeLayers.LayerStats) {
         + "append latency p50 \(String(format: "%.1f", percentile(ms, 0.5))) ms, p95 \(String(format: "%.1f", percentile(ms, 0.95))) ms, max \(String(format: "%.1f", ms.max() ?? 0)) ms")
 }
 if let summary { report("screen layer", summary.screen); report("camera layer", summary.camera) }
+if let summary, !summary.people.isEmpty || summary.share != nil {
+    let ms = othersLive.flatMap(\.latencies).map { $0 * 1000 }
+    let infos = summary.people.map(\.info) + (summary.share.map { [$0] } ?? [])
+    say("  others: \(summary.people.count) people\(summary.share == nil ? "" : " and the share"), frames \(infos.reduce(0) { $0 + ($1.frames ?? 0) }), repeated \(infos.reduce(0) { $0 + ($1.repeated ?? 0) }), dropped \(infos.reduce(0) { $0 + ($1.dropped ?? 0) }), not ok \(infos.filter { $0.status != "ok" }.count); "
+        + "append latency p50 \(String(format: "%.1f", percentile(ms, 0.5))) ms, p95 \(String(format: "%.1f", percentile(ms, 0.95))) ms, max \(String(format: "%.1f", ms.max() ?? 0)) ms")
+    var total = 0
+    for info in infos {
+        let url = layersFolder.appendingPathComponent(info.file)
+        let length = AVURLAsset(url: url).duration.seconds
+        total += fileBytes(url)
+        say("    \(info.file): \(info.status), \(info.frames ?? 0) frames (\(info.repeated ?? 0) repeats), \(info.dropped ?? 0) dropped, \(String(format: "%.2f", length)) s, \(String(format: "%.1f", Double(fileBytes(url)) / (layerStats.wall / 60) / 1_000_000)) MB a minute")
+    }
+    say("  others together: \(String(format: "%.1f", Double(total) / (layerStats.wall / 60) / 1_000_000)) MB a minute")
+}
 say("  main MP4: \(main.framesWritten) frames, not-ready drops \(main.videoNotReady), failure \(main.failure ?? "none")")
 let minutes = layerStats.wall / 60
 say("  process CPU: composite + MP4 alone \(baseline.map { String(format: "%.0f%% of one core", $0.cpu / $0.wall * 100) } ?? "not measured"); "

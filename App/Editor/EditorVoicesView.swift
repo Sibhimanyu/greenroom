@@ -18,7 +18,10 @@ struct EditorVoicesSection: View {
         if voices.availability != .none {
             EditorVoicesContent(people: voices.entries.count,
                                 availability: voices.availability,
-                                settings: $voices.settings)
+                                settings: $voices.settings,
+                                mainChoices: voices.mainChoices,
+                                mainFile: voices.mainFile,
+                                chooseMain: { voices.makeMain($0) })
         }
     }
 }
@@ -29,6 +32,10 @@ struct EditorVoicesContent: View {
     let people: Int
     let availability: VoiceAvailability
     @Binding var settings: VoiceMixSettings
+    /// Several microphones (docs/specs/multiple-mics.md E2): the tracks that can be Main; empty when the take has one microphone.
+    var mainChoices: [MainMicChoice] = []
+    var mainFile: String? = nil
+    var chooseMain: (String?) -> Void = { _ in }
 
     private var usable: Bool { availability.isUsable }
 
@@ -41,6 +48,14 @@ struct EditorVoicesContent: View {
                 .controlSize(.small)
                 .disabled(!usable)
                 .help("On: each person is their own sound, so you can mute, solo or turn one up. Off: the recording's own mixed sound.")
+            if usable, settings.useSeparate, mainChoices.count > 1 {
+                Picker("Main microphone", selection: Binding(get: { mainFile }, set: chooseMain)) {
+                    ForEach(mainChoices) { choice in Text(choice.name).tag(choice.file) }
+                }
+                .pickerStyle(.menu)
+                .controlSize(.small)
+                .help("The track that carries the take. The others stay on their own lanes: turn each on or off and set its volume there.")
+            }
             if case .fallback(let line) = availability {
                 Label(line, systemImage: "exclamationmark.triangle")
                     .font(.caption)

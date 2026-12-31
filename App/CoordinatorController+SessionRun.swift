@@ -14,7 +14,22 @@ extension CoordinatorController: SessionRunHost {
 
     func notify(title: String, body: String) { Notifier.post(title: title, body: body) }
 
+    /// A room never says saved of a file that plays nothing: it looks first, then says which.
+    func notifySaved(title: String, body: String, file: URL) {
+        guard RoomsSurface.isOn else { return notify(title: title, body: body) }
+        Task { @MainActor in await postRoomSaved(title: title, body: body, file: file) }
+    }
+
+    func postRoomSaved(title: String, body: String, file: URL) async {
+        var said = (title: title, body: body)
+        if RoomsSurface.isOn {
+            said = RoomTakeRules.savedNotice(seconds: await Self.playableSeconds(file), title: title, body: body)
+        }
+        Notifier.post(title: said.title, body: said.body)
+    }
+
     func announceTakeStarted() {
+        if roomIsOpen, let sessionFolder { roomTakeFolder = sessionFolder }
         Notifier.post(title: "Recording started",
                       body: "Greenroom is recording the composite. \(ShortcutStore.phrase(.toggleRecording)) stops it.")
     }
@@ -23,7 +38,10 @@ extension CoordinatorController: SessionRunHost {
     /// recording, but blocking the button loses the whole thing, and only the teacher knows whether this class is worth
     /// the risk. Auto-record comes through here too.
     func checkFreeSpace() {
-        guard let free = SessionFolders.recordingsFreeBytes else { return }
+        // A room asks about the folder this recording will really go into.
+        let room = roomIsOpen ? roomPlace().folder : nil
+        guard let free = room.flatMap({ RoomsFolderRules.Probe.real.freeBytes($0) }) ?? SessionFolders.recordingsFreeBytes
+        else { return }
         let readable = ByteCountFormatter.string(fromByteCount: free, countStyle: .file)
         switch SessionFolders.spaceLevel(freeBytes: free) {
         case .critical:
@@ -41,26 +59,32 @@ extension CoordinatorController: SessionRunHost {
         var settings = TakeSettings()
         settings.microphoneUID = micDeviceUID
         // One decision for what the take keeps (SoundRoutes.takePlan); the router routes from the same facts.
-        let plan = freezeTakeSounds()
+        let guestsComing = roomIsOpen && !roomIsCall && (roomIsAddingCall || oneLinkGuestCount > 0)
+        let plan = freezeTakeSounds(expectingGuests: guestsComing)
         settings.recordsSystemAudio = recordsMacSound
         settings.recordsMeetingAudio = plan.meetingAudio
         // The owner's own shared sound (meeting-audio R11): with the same setting, in a meeting and in Record mode.
         settings.recordsShareSound = plan.shareSoundMix
         // Separate voices and the chat (docs/specs/recording-voices-and-chat.md).
-        settings.recordsVoices = plan.voices
+        // A room keeps every voice from the first second, yours too, whether or not anybody else comes.
+        settings.recordsVoices = plan.voices || roomIsOpen
+        settings.ownerVoiceFromStart = roomIsOpen
         settings.recordsOwnShareTrack = plan.ownShareTrackAlone
-        settings.recordsPhoneMic = PhoneMicRules.takeWantsPhoneMic(pairedPhones: wifiCamera.pairedCount)   // R122
-        settings.voiceOwnerName = zoomChatClient.myName ?? ""
+        // R122. In a room a phone may pair and be turned on mid-take, so it always has somewhere to go.
+        settings.recordsPhoneMic = roomIsOpen || PhoneMicRules.takeWantsPhoneMic(pairedPhones: wifiCamera.pairedCount)
+        settings.extraMics = extraMicPicks()   // docs/specs/multiple-mics.md
+        settings.voiceOwnerName = zoomChatClient.myName
+            ?? (roomIsOpen ? (userDisplayName.isEmpty ? NSFullUserName() : userDisplayName) : "")
         settings.voiceOwnerUserID = zoomChatClient.myUserID ?? 0
         settings.voiceNameLookup = { [weak self] id, done in
-            DispatchQueue.main.async { MainActor.assumeIsolated { done(self?.zoomChatClient.participantName(userID: id)) } }
+            DispatchQueue.main.async { MainActor.assumeIsolated { done(self?.oneLinkName(id) ?? self?.zoomChatClient.participantName(userID: id)) } }
         }
-        settings.recordsChat = saveChatWithRecording && phase.stageLive && !recordOnlyActive
-        settings.recordsReactions = settings.recordsChat   // R63.3: kept like the chat
-        settings.questionSeed = QuestionsService.shared.beginTakeLog()   // stage-questions Q2.3
-        // A screen file, a camera file and the layout (docs/specs/recording-layers.md), only where they can be used
-        // (studio-recording R64.1): Record takes. A meeting take with another person or Zoom's share in the picture cannot
-        // compose from layers, so it keeps the flat copy and the small data files.
+        settings.recordsChat = saveChatWithRecording && (guestsComing || phase.stageLive && !recordOnlyActive)
+        // R63.3: kept like the chat. A room keeps its reactions whatever is chosen about chat.
+        settings.recordsReactions = settings.recordsChat || (RoomsSurface.isOn && roomIsOpen)
+        settings.questionSeed = QuestionsService.shared.beginTakeLog(room: roomIsOpen)   // stage-questions Q2.3
+        // A screen file, a camera file and the layout (docs/specs/recording-layers.md), in every mode (studio-recording
+        // R64.1); a meeting take also saves each other person and the screen someone else shares (R148).
         settings.recordsLayers = saveLayersForEditing
             && TakeLayerPolicy.wantsLayers(mode: sessionMode, layerSource: true)
         // R78: the first frame waits for what the picture is going to show: the screen while sharing one, the first
@@ -72,13 +96,22 @@ extension CoordinatorController: SessionRunHost {
         settings.firstFramePieces.camera = layout.showsCamera && !picture.cameraUIDs.isEmpty
         settings.firstFramePieces.camera2 = settings.firstFramePieces.camera && program?.drawsTwoCameras == true
         meetingAudioRefusalShown = false
+        roomGuestSoundRefused = false
+        recorder?.mixesExtraMics = roomIsOpen
+        recorder?.mixesPhones = roomIsOpen && (!roomPhoneMics.isEmpty || !settings.extraMics.isEmpty)
+        recorder?.keepsSoundTrack = roomIsOpen
+        recorder?.holdsSecondCameraVoice = roomHoldsSecondCameraVoice
         return settings
     }
 
     func takeIsRolling(wantsMeetingAudio: Bool) {
+        SessionLibrary.shared.takeClock = { [weak self] in self?.recorder?.elapsedMilliseconds }
+        SessionLibrary.shared.takeBegan()
+        logChatAtTakeStart()
         refreshSoundRoutes()
         if let recorder { startLayerEvents(recorder) }
-        if wantsMeetingAudio, let recorder { startMeetingAudio(for: recorder) }
+        // A room not yet in its call has no meeting sound to start: the call starts it when it is up.
+        if wantsMeetingAudio, !(roomIsOpen && !roomIsCall), let recorder { startMeetingAudio(for: recorder) }
     }
 }
 
@@ -90,8 +123,24 @@ extension CoordinatorController {
         let recorder = SessionRecorder(source: program ?? stage, microphoneUID: micDeviceUID, log: { [weak self] line in
             Task { @MainActor in self?.log(line) }
         })
+        recorder.ownerMuted = roomMicMuted
         recorder.onUnexpectedStop = { [weak self] message in
             Task { @MainActor in self?.recorderStoppedItself(message) }
+        }
+        recorder.onLayersStopped = { [weak self] message in
+            Task { @MainActor in self?.notify(title: "Editing layers stopped", body: message) }
+        }
+        recorder.onExtraMicLost = { [weak self] name in
+            Task { @MainActor in
+                if RoomsSurface.isOn, self?.roomIsOpen == true, self?.isRecording != true { return }
+                self?.notify(title: "Microphone disconnected", body: "\(name) stopped. The recording goes on, and it joins again when it is back.")
+            }
+        }
+        if RoomsSurface.isOn {
+            recorder.asksFreeSpace = RoomsFolderRules.Probe.real.freeBytes
+            recorder.onMicLost = { [weak self] name in
+                Task { @MainActor in self?.noteRoomMicLost(name) }
+            }
         }
         recorder.onMicState = { [weak self] state in
             MainActor.assumeIsolated { self?.micState = state }
@@ -103,7 +152,13 @@ extension CoordinatorController {
         sessionRun.attach(recorder)
         let router = makeSoundRouter(for: recorder)
         soundRouter = router
-        stage.onSound = { [weak router] source, buffer in router?.deliver(source, capture: buffer) }
+        stage.onSound = { [weak router] source, buffer in
+            router?.deliver(source, capture: buffer)
+            // Guests who came by link hear the sound you share, apart from what your microphone picks up of it.
+            if source == .ownShare, RoomsSurface.isOn, let block = AudioMixer.floats(from: buffer) {
+                GuestShareFeed.shared.push(block.samples)
+            }
+        }
         wireInputEvents(recorder, stage: stage)
     }
 
@@ -129,6 +184,19 @@ extension CoordinatorController {
         }
         recorder.onRecordingEnded = { [weak self] url in
             self?.inputEvents.stopAndSave(nextTo: url)
+            if RoomsSurface.isOn { RoomsEditorDoor.shared.stillWriting = nil }
+            if RoomsSurface.isOn, url == nil, self?.roomIsOpen == true { self?.roomNothingRecorded = true }
+        }
+        // A room says "Saved" as soon as its file is safe. Editing waits until everything beside it is written.
+        recorder.onMainFileSaved = { [weak self] url in
+            // The main queue keeps its order, so this runs before the end of the same stop clears `stillWriting`.
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    guard let self, RoomsSurface.isOn, self.roomIsOpen else { return }
+                    RoomsEditorDoor.shared.stillWriting = url
+                    self.roomTakeFile = url
+                }
+            }
         }
     }
 }
@@ -207,6 +275,7 @@ extension CoordinatorController: ExitAskHost {
     func exitAskNow() -> Date { Date() }
 
     func scheduleExitAsk(after seconds: TimeInterval, _ action: @escaping @MainActor () -> Void) -> () -> Void {
+        if stopQuestionWaits { return {} }
         let task = Task { @MainActor in
             try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
             guard !Task.isCancelled else { return }
@@ -222,15 +291,22 @@ extension CoordinatorController: ExitAskHost {
     func watchForExitDismissal(_ dismiss: @escaping @MainActor () -> Void) -> () -> Void {
         var monitors: [Any] = []
         if let local = NSEvent.addLocalMonitorForEvents(matching: .keyDown, handler: { [weak self] event in
-            guard event.keyCode == 53, self?.exitAsk != nil else { return event }
+            guard event.keyCode == 53, let self, self.exitAsk != nil,
+                  !EndAskRules.escapeIsTheDialogs(stopWaits: self.stopQuestionWaits, dialogUp: NSApp.modalWindow != nil)
+            else { return event }
             dismiss()
             return nil
         }) { monitors.append(local) }
         if AXIsProcessTrusted(),
-           let global = NSEvent.addGlobalMonitorForEvents(matching: .keyDown, handler: { event in
+           let global = NSEvent.addGlobalMonitorForEvents(matching: .keyDown, handler: { [weak self] event in
                guard event.keyCode == 53 else { return }
-               MainActor.assumeIsolated { dismiss() }
+               MainActor.assumeIsolated {
+                   if !EndAskRules.escapeIsTheDialogs(stopWaits: self?.stopQuestionWaits == true,
+                                                      dialogUp: NSApp.modalWindow != nil) { dismiss() }
+               }
            }) { monitors.append(global) }
+        // A room's Stop question is a sheet with its own two buttons: only they and Esc answer it.
+        if stopQuestionWaits { return { for m in monitors { NSEvent.removeMonitor(m) } } }
         if let local = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .leftMouseUp], handler: { event in
             if event.type == .leftMouseUp {
                 // A beat later: SwiftUI may run a button's action after the event.

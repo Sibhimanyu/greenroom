@@ -7,7 +7,7 @@
 //  account that owns the app (error 63 on every other account), so it shows
 //  as Coming soon and everyone uses their own Zoom apps. Every surface reads
 //  `isComingSoon` through `ZoomRouteFacts.signInComingSoon`: the route,
-//  Settings -> Zoom, Home, the menu bar and the setup guide. All the sign-in
+//  Settings -> Connections -> Zoom, Home, the menu bar and the setup guide. All the sign-in
 //  code stays; nothing is signed out and no token is deleted.
 //
 //  DEBUG builds only: Settings -> Debug can turn the sign-in back on for

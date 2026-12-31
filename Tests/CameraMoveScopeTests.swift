@@ -83,7 +83,7 @@ final class CameraMoveScopeTests: XCTestCase {
         XCTAssertEqual(late.boxes.first { TakeComposeRules.piece(of: $0) == .camera2 }?.rect.x ?? -1, 0.02 * 1920, accuracy: 1e-6,
                        "camera 2's whole-take move was not ended by camera 1's move")
         XCTAssertEqual(late.boxes.first { TakeComposeRules.piece(of: $0) == .camera1 }?.rect.x ?? -1, 0.5 * 1920, accuracy: 1e-6)
-        XCTAssertEqual(CameraChanges.changes(in: set).map(\.piece).sorted { $0.rawValue < $1.rawValue }, [.camera1, .camera2])
+        XCTAssertEqual(CameraChanges.changes(in: set).map(\.piece).sorted { $0.word < $1.word }, [.camera1, .camera2])
     }
 
     func testAnOldWholeTakeBoxReadsAsAKeyAtZeroToTheEnd() throws {

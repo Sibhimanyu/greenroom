@@ -46,7 +46,7 @@ struct CameraBackgroundControl: View {
     }
 }
 
-/// The five bundled pictures, then the user's own, then Choose.
+/// The bundled pictures offered here, then the user's own, then Choose.
 private struct BackgroundImageRow: View {
     @Binding var selection: String
     let choose: () -> Void
@@ -55,9 +55,9 @@ private struct BackgroundImageRow: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            ForEach(CameraBackgroundPreset.allCases) { preset in
+            ForEach(CameraBackgroundPreset.offered) { preset in
                 BackgroundThumb(url: preset.url, title: preset.label,
-                                selected: selection == preset.rawValue) {
+                                selected: CameraBackgroundPreset.shown(selection) == preset.rawValue) {
                     selection = preset.rawValue
                 }
             }

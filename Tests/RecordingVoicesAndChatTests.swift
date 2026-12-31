@@ -341,9 +341,9 @@ final class SessionTabsForVoicesAndChatTests: XCTestCase {
     // Spec: recording-voices-and-chat R9.1 (the Chat tab is the Timeline's Chat filter since studio-recording R63.1)
     func testVoicesTabShowsOnlyWhenTheTakeHasVoices() {
         let none = SessionDetailRules.sideTabs(takeCount: 1, clipCount: 0, showsLinks: false, hasVoices: false)
-        XCTAssertEqual(none.map(\.rawValue), ["Timeline", "Transcript"])
+        XCTAssertEqual(none.map(\.rawValue), ["Timeline", "Feedback", "Transcript"])
         let both = SessionDetailRules.sideTabs(takeCount: 2, clipCount: 1, showsLinks: true, hasVoices: true)
-        XCTAssertEqual(both.map(\.rawValue), ["Timeline", "Transcript", "Takes and clips", "Voices", "Links"])
+        XCTAssertEqual(both.map(\.rawValue), ["Timeline", "Feedback", "Transcript", "Takes and clips", "Voices", "Links"])
     }
 
     // Spec: recording-voices-and-chat R9.2

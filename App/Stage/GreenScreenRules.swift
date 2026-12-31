@@ -3,16 +3,10 @@
 //  Greenroom
 //
 //  Pure (Foundation only; tested by GreenScreenRulesTests). Studio-recording R67: a camera finds by itself whether
-//  there is a green screen behind the person. When there is, the person mask comes from the key; when there is not,
-//  from person finding (Vision), as before. This file holds the decisions and the small arithmetic, never a picture:
-//
-//   - which pixels are screen green (`isScreenGreen`) and how much of the background is (`summarize`), measured on a
-//     ~64x36 copy about once a second (`measureInterval`);
-//   - found / lost with hysteresis (`GreenScreenWatch`: about 2 s each way, found >= 0.6, lost <= 0.35);
-//   - how often person finding runs as a guard while keying (`personFindingInterval`, about 5 a second);
-//   - how the key's alpha and the guard's person mask become one mask (`combine`).
-//
-//  The drawing side (Core Image) is `GreenScreenKey` / `GreenScreenTracker`.
+//  there is a green screen behind the person. This file holds the small decisions: which pixels are screen green
+//  (`isScreenGreen`), how much of it there must be, found and lost (`GreenScreenWatch`), whether the screen fills the
+//  picture (`ScreenFill`, R67.9), and the line Settings shows.
+//  What is known about the screen itself is `ScreenModel`; the cutting is `PersonMatte`'s.
 //
 
 import Foundation
@@ -30,25 +24,70 @@ enum GreenScreenRules {
 
     // MARK: Numbers (R67.1)
 
-    /// Found when at least this share of the background is screen green...
-    static let foundAt = 0.6
+    /// Found when at least this share of the background round the person is one green...
+    static let foundAt = 0.45
     /// ...and lost when it falls to this share or below. The gap is the hysteresis.
-    static let lostAt = 0.35
-    /// How long a camera must hold to one side before switching.
-    static let switchSeconds = 2.0
-    /// The check runs about once a second per camera, never per frame.
-    static let measureInterval: TimeInterval = 1.0
-    /// The measuring copy.
-    static let measureWidth = 64, measureHeight = 36
-    /// Fewer background samples than this and the picture says nothing.
+    static let lostAt = 0.2
+    /// A remembered screen is taken up on the first frame at this share of its colour.
+    static let rememberedAt = 0.35
+    /// A screen is at least this much of the frame: less is a plant or a mug.
+    static let leastOfFrame = 0.08
+    /// Looks without a screen are this far apart; three in a row find one (about a quarter of a second).
+    static let lookInterval: TimeInterval = 0.1
+    static let looksToFind = 3
+    /// How long a screen must be gone before person finding takes over.
+    static let lostSeconds = 1.0
+    /// Fewer samples than this and the picture says nothing.
     static let minimumSamples = 20
-    /// With no person mask, the frame's border band: this share of the width and height on each side.
-    static let borderBand = 0.12
     /// A person mask covering less of the frame than this found nobody.
     static let minimumPersonCoverage = 0.01
 
-    /// R67.3, R67.5: person finding runs every frame until a green screen is in use, then as a guard about 5 a second.
-    static func personFindingInterval(keying: Bool) -> TimeInterval { keying ? 0.2 : 0 }
+    // MARK: Does the screen fill the picture (R67.9)
+
+    /// Going plain: this share of everything clearly not the person must be green. A 5% strip of room fails it.
+    static let fillsAt = 0.97
+    /// ...and this share of each of the top, left and right edges, the person included. Staying plain asks less, so a
+    /// picture near the limit never goes to and fro.
+    static let edgeFillsAt = 0.85, edgeStaysAt = 0.75
+    /// How long the answer must hold, without a break, to go plain and to come back.
+    static let plainAfter: TimeInterval = 2, guardedAfter: TimeInterval = 1
+    /// The change is faded in over this long.
+    static let plainFade: TimeInterval = 0.5
+    /// The picture is asked whether the screen fills it this often.
+    static let coverageInterval: TimeInterval = 0.1
+
+    /// The top edge, and the left and right edges down to two thirds (below that the person's arms often reach the side).
+    static func fillsEdges(bgra: [UInt8], width: Int, height: Int, share: Double) -> Bool {
+        guard width > 0, height > 0, bgra.count >= width * height * 4 else { return false }
+        let bandX = max(1, width / 16), bandY = max(1, height / 16)
+        func green(_ xs: Range<Int>, _ ys: Range<Int>) -> Bool {
+            var n = 0
+            for y in ys {
+                for x in xs {
+                    let i = (y * width + x) * 4
+                    if isScreenGreen(r: bgra[i + 2], g: bgra[i + 1], b: bgra[i]) { n += 1 }
+                }
+            }
+            return Double(n) >= Double(xs.count * ys.count) * share
+        }
+        let sides = 0..<max(1, height * 2 / 3)
+        return green(0..<width, 0..<bandY) && green(0..<bandX, sides) && green((width - bandX)..<width, sides)
+    }
+
+    /// Everything round the person is screen green. Pixels close to the person are left out: Vision's edge is loose and
+    /// a small copy mixes the two there. Nobody found says nothing.
+    static func fillsAround(bgra: [UInt8], width: Int, height: Int, person: Plane) -> Bool {
+        guard width > 0, height > 0, bgra.count >= width * height * 4, person.coverage >= minimumPersonCoverage else { return false }
+        var outside = Plane(width: width, height: height)
+        for y in 0..<height { for x in 0..<width where person.sample(x: x, y: y, in: width, height) <= 128 { outside[x, y] = 255 } }
+        let clear = eroded(outside, radius: max(2, width / 32))
+        var green = 0, samples = 0
+        for i in 0..<(width * height) where clear.bytes[i] > 128 {
+            samples += 1
+            if isScreenGreen(r: bgra[i * 4 + 2], g: bgra[i * 4 + 1], b: bgra[i * 4]) { green += 1 }
+        }
+        return samples >= minimumSamples && Double(green) >= Double(samples) * fillsAt
+    }
 
     // MARK: Which pixels are screen green
 
@@ -56,9 +95,9 @@ enum GreenScreenRules {
     static func isScreenGreen(r: UInt8, g: UInt8, b: UInt8) -> Bool {
         let rf = Double(r) / 255, gf = Double(g) / 255, bf = Double(b) / 255
         let hi = max(rf, gf, bf), lo = min(rf, gf, bf)
-        guard hi >= 0.2, gf == hi, hi > 0 else { return false }
+        guard hi >= 0.12, gf == hi, hi > 0 else { return false }
         let delta = hi - lo
-        guard delta / hi >= 0.35 else { return false }
+        guard delta / hi >= 0.3 else { return false }
         let hue = 60 * (2 + (bf - rf) / delta)      // green is the largest, so the hue is 60...180
         return hue >= 75 && hue <= 165
     }
@@ -91,145 +130,132 @@ enum GreenScreenRules {
         }
     }
 
-    // MARK: Measuring (R67.1)
+    // MARK: Shrinking a mask
 
-    /// What one look at the background found.
-    struct Summary: Equatable {
-        /// 0...1: the share of the background samples that are screen green.
-        var greenFraction: Double
-        /// How many background samples there were.
-        var samples: Int
-    }
-
-    /// The background of a small BGRA copy (rows packed, 4 bytes a pixel): outside the person mask when one found somebody,
-    /// else the frame's border band.
-    static func summarize(bgra: [UInt8], width: Int, height: Int, personMask: Plane?) -> Summary {
-        guard width > 0, height > 0, bgra.count >= width * height * 4 else { return Summary(greenFraction: 0, samples: 0) }
-        let useMask = (personMask?.coverage ?? 0) >= minimumPersonCoverage
-        let bandX = max(1, Int((Double(width) * borderBand).rounded())), bandY = max(1, Int((Double(height) * borderBand).rounded()))
-        var green = 0, samples = 0
-        for y in 0..<height {
-            for x in 0..<width {
-                if useMask, let personMask {
-                    guard personMask.sample(x: x, y: y, in: width, height) < 64 else { continue }
-                } else {
-                    guard x < bandX || x >= width - bandX || y < bandY || y >= height - bandY else { continue }
-                }
-                samples += 1
-                let i = (y * width + x) * 4
-                if isScreenGreen(r: bgra[i + 2], g: bgra[i + 1], b: bgra[i]) { green += 1 }
-            }
-        }
-        return Summary(greenFraction: samples == 0 ? 0 : Double(green) / Double(samples), samples: samples)
-    }
-
-    // MARK: The mask (R67.2, R67.3)
-
-    /// One mask from the key and the guard. `key` is the key's alpha: 255 keeps (not green), 0 removes (screen green).
-    /// Inside the screen's reach (between its green pixels along the row or the column) the key decides, united with the
-    /// guard so green clothes never cut the person; outside it (the frame edges the screen does not cover) the guard alone
-    /// decides, because there the key would keep the whole room. No guard: the key alone inside the reach, nothing outside.
-    static func combine(key: Plane, personGuard: Plane?) -> Plane {
-        let w = key.width, h = key.height
-        var out = Plane(width: w, height: h)
-        guard w > 0, h > 0 else { return out }
-        // Where is the screen: green pixels (alpha low), counted per row and per column; stray ones are noise.
-        let minRow = max(3, w / 40), minCol = max(3, h / 40)
-        var rowCount = [Int](repeating: 0, count: h), colCount = [Int](repeating: 0, count: w)
-        var rowMin = [Int](repeating: w, count: h), rowMax = [Int](repeating: -1, count: h)
-        var colMin = [Int](repeating: h, count: w), colMax = [Int](repeating: -1, count: w)
-        for y in 0..<h {
-            for x in 0..<w where key.bytes[y * w + x] < 128 {
-                rowCount[y] += 1; colCount[x] += 1
-                if x < rowMin[y] { rowMin[y] = x }
-                if x > rowMax[y] { rowMax[y] = x }
-                if y < colMin[x] { colMin[x] = y }
-                if y > colMax[x] { colMax[x] = y }
-            }
-        }
-        // The guard on the key's grid, and shrunk a little: Vision's mask is coarse and loose at the edge, so inside the
-        // screen only its interior may override the key (green clothes), never its edge (which would bring the green back).
-        var full = Plane(width: w, height: h)
-        if let personGuard {
-            for y in 0..<h { for x in 0..<w { full.bytes[y * w + x] = personGuard.sample(x: x, y: y, in: w, h) } }
-        }
-        let inner = personGuard == nil ? full : eroded(full, radius: max(2, w / 100))
-        for y in 0..<h {
-            let rowOn = rowCount[y] >= minRow
-            for x in 0..<w {
-                let reach = (rowOn && x >= rowMin[y] && x <= rowMax[y])
-                    || (colCount[x] >= minCol && y >= colMin[x] && y <= colMax[x])
-                let i = y * w + x
-                out.bytes[i] = reach ? max(key.bytes[i], inner.bytes[i]) : full.bytes[i]
-            }
-        }
-        return out
-    }
-
-    /// The plane with every bright region (above half) shrunk by `radius` pixels, as 0 or 255 (a two-pass distance to the
-    /// nearest dark pixel, so it costs the same at any radius; outside the picture counts as bright, so a person cut by the
-    /// frame's edge stays whole there).
+    /// The plane with every bright region (above half) shrunk by `radius` pixels, as 0 or 255: a pixel stays bright when
+    /// no dark pixel is within `radius` of it across and down (a square). Outside the picture counts as bright, so a
+    /// person cut by the frame's edge stays whole there. One pass along the rows and one down the columns, each way, so
+    /// it costs the same at any radius.
     static func eroded(_ plane: Plane, radius: Int) -> Plane {
         let w = plane.width, h = plane.height
         guard w > 0, h > 0, radius > 0 else { return plane }
-        let far = Int32(Int16.max)
-        var dist = [Int32](repeating: far, count: w * h)
-        for i in 0..<(w * h) where plane.bytes[i] <= 128 { dist[i] = 0 }
-        dist.withUnsafeMutableBufferPointer { d in
-            for y in 0..<h { for x in 0..<w {
-                var m = d[y * w + x]
-                if x > 0 { m = min(m, d[y * w + x - 1] + 1) }
-                if y > 0 {
-                    m = min(m, d[(y - 1) * w + x] + 1)
-                    if x > 0 { m = min(m, d[(y - 1) * w + x - 1] + 1) }
-                    if x < w - 1 { m = min(m, d[(y - 1) * w + x + 1] + 1) }
-                }
-                d[y * w + x] = m
-            } }
-            for y in stride(from: h - 1, through: 0, by: -1) { for x in stride(from: w - 1, through: 0, by: -1) {
-                var m = d[y * w + x]
-                if x < w - 1 { m = min(m, d[y * w + x + 1] + 1) }
-                if y < h - 1 {
-                    m = min(m, d[(y + 1) * w + x] + 1)
-                    if x < w - 1 { m = min(m, d[(y + 1) * w + x + 1] + 1) }
-                    if x > 0 { m = min(m, d[(y + 1) * w + x - 1] + 1) }
-                }
-                d[y * w + x] = m
-            } }
-        }
+        // 1 where the row has no dark pixel within `radius`.
+        var row = [UInt8](repeating: 0, count: w * h)
         var out = Plane(width: w, height: h)
-        for i in 0..<(w * h) where dist[i] > Int32(radius) { out.bytes[i] = 255 }
+        row.withUnsafeMutableBufferPointer { row in
+            plane.bytes.withUnsafeBufferPointer { source in
+                for y in 0..<h {
+                    let at = y * w
+                    var since = radius + 1
+                    for x in 0..<w {
+                        since = source[at + x] <= 128 ? 0 : since + 1
+                        row[at + x] = since > radius ? 1 : 0
+                    }
+                    since = radius + 1
+                    for x in stride(from: w - 1, through: 0, by: -1) {
+                        since = source[at + x] <= 128 ? 0 : since + 1
+                        if since <= radius { row[at + x] = 0 }
+                    }
+                }
+            }
+            // The same down the columns, a row at a time so memory is read in order.
+            var since = [Int](repeating: radius + 1, count: w)
+            since.withUnsafeMutableBufferPointer { since in
+                out.bytes.withUnsafeMutableBufferPointer { o in
+                    for y in 0..<h {
+                        for x in 0..<w {
+                            since[x] = row[y * w + x] == 0 ? 0 : since[x] + 1
+                            o[y * w + x] = since[x] > radius ? 255 : 0
+                        }
+                    }
+                    for x in 0..<w { since[x] = radius + 1 }
+                    for y in stride(from: h - 1, through: 0, by: -1) {
+                        for x in 0..<w {
+                            since[x] = row[y * w + x] == 0 ? 0 : since[x] + 1
+                            if since[x] <= radius { o[y * w + x] = 0 }
+                        }
+                    }
+                }
+            }
+        }
         return out
     }
 }
 
 // MARK: Found and lost (R67.1)
 
-/// One camera's green screen state. Fed one `Summary` about once a second; it switches only after the picture has been
-/// on the other side of the threshold for `switchSeconds` without a break, so lighting flicker never toggles it.
+/// One camera's green screen state: found after `looksToFind` looks in a row that see it, lost once it has been gone for
+/// `lostSeconds` without a break, so a flicker never toggles it.
 struct GreenScreenWatch {
     enum Change: Equatable { case found, lost }
 
     private(set) var isFound = false
-    private var since: TimeInterval?
+    /// Whether anything has been looked at since it last started afresh.
+    private(set) var looked = false
+    private var seen = 0
+    private var goneSince: TimeInterval?
 
-    static var found: GreenScreenWatch { var w = GreenScreenWatch(); w.isFound = true; return w }
+    static var found: GreenScreenWatch { var w = GreenScreenWatch(); w.take(); return w }
 
-    mutating func ingest(_ summary: GreenScreenRules.Summary, now: TimeInterval) -> Change? {
-        guard summary.samples >= GreenScreenRules.minimumSamples else { since = nil; return nil }
-        let toward = isFound ? summary.greenFraction <= GreenScreenRules.lostAt
-                             : summary.greenFraction >= GreenScreenRules.foundAt
-        guard toward else { since = nil; return nil }
-        let start = since ?? now
-        since = start
-        guard now - start >= GreenScreenRules.switchSeconds else { return nil }
-        isFound.toggle()
-        since = nil
-        return isFound ? .found : .lost
+    /// The remembered screen is there: no waiting.
+    mutating func take() { isFound = true; looked = true; seen = 0; goneSince = nil }
+
+    mutating func ingest(found: Bool, gone: Bool, now: TimeInterval) -> Change? {
+        looked = true
+        if isFound {
+            guard gone else { goneSince = nil; return nil }
+            let since = goneSince ?? now
+            goneSince = since
+            guard now - since >= GreenScreenRules.lostSeconds else { return nil }
+            isFound = false; goneSince = nil; seen = 0
+            return .lost
+        }
+        seen = found ? seen + 1 : 0
+        guard seen >= GreenScreenRules.looksToFind else { return nil }
+        isFound = true; seen = 0
+        return .found
     }
 
     /// The camera restarted or its picture went away: forget it all.
-    mutating func reset() { isFound = false; since = nil }
+    mutating func reset() { self = GreenScreenWatch() }
+}
+
+// MARK: Plain removal (R67.9)
+
+/// Whether a found screen fills the picture: then the key works alone, hands and things held far from the body are
+/// kept, and person finding does not run. The answer must hold for a while to change, and the change is faded.
+struct ScreenFill {
+    private(set) var plain = false
+    /// 0: the key with person finding. 1: the key alone.
+    private(set) var level: Float = 0
+    private var since: TimeInterval?
+    private var steppedAt: TimeInterval?
+
+    /// Person finding has something to say: always, but for a plain picture that has finished fading.
+    var findsPerson: Bool { !(plain && level >= 1) }
+
+    /// One look at the picture. True when the answer changed.
+    mutating func ingest(full: Bool, now: TimeInterval) -> Bool {
+        guard full != plain else { since = nil; return false }
+        let from = since ?? now
+        since = from
+        guard now - from >= (plain ? GreenScreenRules.guardedAfter : GreenScreenRules.plainAfter) - 0.0001 else { return false }
+        plain = full
+        since = nil
+        return true
+    }
+
+    /// One frame of the fade.
+    mutating func step(now: TimeInterval) -> Float {
+        // A gap in the frames is not a jump in the picture.
+        let passed = min(0.1, max(0, now - (steppedAt ?? now)))
+        steppedAt = now
+        let step = Float(passed / GreenScreenRules.plainFade)
+        level = plain ? min(1, level + step) : max(0, level - step)
+        return level
+    }
+
+    mutating func reset() { self = ScreenFill() }
 }
 
 // MARK: Rate

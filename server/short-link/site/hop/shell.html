@@ -1,0 +1,74 @@
+<meta name="color-scheme" content="light">
+<style>/* Hidden until this page's stylesheet arrives (see present/shell.html). The stylesheet ends with #app { visibility: visible !important; }. */ #app { visibility: hidden; }</style>
+<div id="chrome">
+<header class="bar">
+  <a class="brand" href="/" aria-label="Greenroom home"><img class="logo" src="/logo.svg" alt="Greenroom" width="120" height="29"></a>
+  <span class="grow"></span>
+  <p id="chip" class="chip" data-state="connecting" role="status" hidden><span class="dot"></span><span id="chipText" class="sr">Connecting</span></p>
+</header>
+
+<main id="main">
+  <section id="codeScreen" class="screen" aria-labelledby="codeTitle">
+    <img class="mark" src="/mark.svg" alt="" width="56" height="58">
+    <h1 id="codeTitle">Show the audience screen here</h1>
+    <p class="lede">Enter the code from Greenroom. This laptop then shows what the room sees.</p>
+    <form id="codeForm" class="form" autocomplete="off" novalidate>
+      <input id="codeInput" class="codebox" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="7" autocomplete="off" placeholder="000 000" aria-label="Code, six digits" enterkeyhint="go">
+      <button id="codeBtn" class="btn primary wide" type="submit"><span class="spin" aria-hidden="true"></span><span class="t">Ask to show it</span></button>
+    </form>
+    <p id="codeMsg" class="msg" role="status"></p>
+  </section>
+
+  <section id="start" class="screen" hidden aria-labelledby="startTitle">
+    <img class="mark" src="/mark.svg" alt="" width="56" height="58">
+    <h1 id="startTitle" tabindex="-1">Show the audience screen here</h1>
+    <p id="startLine" class="lede"></p>
+    <div class="form">
+      <button id="startBtn" class="btn primary wide" type="button">Ask to show it</button>
+      <button id="startOther" class="textbtn" type="button">Use a different code</button>
+    </div>
+    <p class="quiet">Plug this laptop into the audience screen first. Nothing to install.</p>
+  </section>
+
+  <section id="knock" class="screen" hidden aria-labelledby="knockHead">
+    <img id="knockMark" class="mark pulse" src="/mark.svg" alt="" width="56" height="58">
+    <h1 id="knockHead" tabindex="-1">Waiting for the host to let this device in&hellip;</h1>
+    <p class="quiet"><span id="knockCode" class="mono"></span></p>
+    <div class="row">
+      <button id="knockAgain" class="btn primary" type="button" hidden>Try again</button>
+      <button id="knockCancel" class="textbtn" type="button">Cancel</button>
+    </div>
+  </section>
+
+  <section id="connect" class="screen" hidden aria-labelledby="connectTitle">
+    <img class="mark pulse" src="/mark.svg" alt="" width="56" height="58">
+    <h1 id="connectTitle" tabindex="-1">Connecting to the Mac&hellip;</h1>
+    <p id="connectLine" class="lede">Both need to be on the same Wi-Fi.</p>
+    <div class="row"><button id="connectLeave" class="textbtn" type="button">Cancel</button></div>
+  </section>
+
+  <section id="ended" class="screen" hidden aria-labelledby="endedTitle" data-kind="ended">
+    <img class="mark still" src="/mark.svg" alt="" width="56" height="58">
+    <h1 id="endedTitle" tabindex="-1"></h1>
+    <p id="endedLine" class="lede" role="status"></p>
+    <div class="row"><button id="endedAgain" class="btn primary" type="button" hidden>Enter a code</button></div>
+  </section>
+
+  <section id="trouble" class="screen" hidden aria-labelledby="troubleTitle">
+    <img class="mark still" src="/mark.svg" alt="" width="56" height="58">
+    <h1 id="troubleTitle" tabindex="-1">That didn&rsquo;t work</h1>
+    <p id="troubleLine" class="lede" role="alert"></p>
+    <div class="row">
+      <button id="troubleAgain" class="btn primary" type="button">Try again</button>
+      <button id="troubleOther" class="textbtn" type="button">Use a different code</button>
+    </div>
+  </section>
+</main>
+</div>
+
+<!-- The room: black, the audience screen's picture fitted, no cursor. -->
+<div id="stage" hidden>
+  <video id="video" autoplay muted playsinline disablepictureinpicture></video>
+  <div id="veil" hidden><p id="veilText" role="status"></p></div>
+  <button id="fsBtn" class="btn primary fsbtn" type="button" hidden>Go full screen</button>
+</div>

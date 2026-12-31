@@ -99,9 +99,9 @@ final class OneArrangementModelTests: XCTestCase {
         XCTAssertTrue(main[1].kind.isChat)
         XCTAssertEqual(main[1].rect, UnitRect(x: 0.75, y: 0, w: 0.25, h: 7.0 / 12))
         XCTAssertEqual(raj.pieces(for: .second).count, 2, "the Recording panel and the Gallery (2026-12-13)")
-        XCTAssertEqual(raj.pieces(for: .extra(1)).count, 1, "the Projector")
+        XCTAssertEqual(raj.pieces(for: .extra(1)).count, 1, "the audience screen")
         XCTAssertEqual(LayoutLibrary.description(forStarter: LayoutLibrary.rajMode),
-                       "Share the browser with chat; your Recording panel and everyone on the second screen; the Projector on the third.")
+                       "Share the browser with chat; your Recording panel and everyone on the second screen; the audience screen on the third.")
     }
 
     // R28.1 (revised 2026-11-27): the owner's own layout has no speaker piece, so on the laptop alone it is the browser and Chat.
@@ -202,7 +202,7 @@ final class OneArrangementModelTests: XCTestCase {
         let w = LayoutEditorRules.stripWidth(panelWidth: 760)
         XCTAssertGreaterThan(760 - w - 6, 3.5 * w, "the main canvas is clearly the larger at 760pt")
         XCTAssertEqual(LayoutEditorRules.stripTitle, "Second display")
-        XCTAssertEqual(LayoutEditorRules.stripDetail, "For a room screen or another monitor")
+        XCTAssertEqual(LayoutEditorRules.stripDetail, "For an audience screen or another monitor")
     }
 
     // R29.4

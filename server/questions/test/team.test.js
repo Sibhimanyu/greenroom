@@ -71,6 +71,6 @@ test('S9.14 New code: a fresh team code on the same session, host only; the old 
   assert.notStrictEqual(r.body.teamCode, made.body.teamCode);
   assert.notStrictEqual(r.body.teamCode, made.body.code);
   assert.strictEqual((await handle({ method: 'GET', path: `/api/questions/code/${made.body.teamCode}`, store, now: 1003 })).status, 404);
-  assert.strictEqual((await handle({ method: 'GET', path: `/api/questions/code/${r.body.teamCode}`, store, now: 1003 })).body.kind, 'team');
+  assert.strictEqual((await handle({ method: 'GET', path: `/api/questions/code/${r.body.teamCode}`, store, now: 1003 })).body.kind, 'presenter');
   assert.strictEqual(store.sessions[made.body.code].code, made.body.code, 'the audience code is untouched');
 });

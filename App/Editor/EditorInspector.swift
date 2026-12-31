@@ -88,6 +88,12 @@ struct InspectorPage: View {
                 ?? InspectorRules.title(subject)
         case .markedClip:
             return vm.selectedMarked?.placed.label ?? InspectorRules.title(subject)
+        case .section:
+            return vm.selectedSection?.name ?? InspectorRules.title(subject)
+        case .layer(let kind) where kind == .boxPlacement || kind == .hideBox || (kind == .cameraPlacement && vm.isMeetingTake):
+            // A box's change is named by its box: "Active speaker: moved".
+            guard let edit = vm.selectedLayerEdit else { return InspectorRules.title(subject) }
+            return SceneBoxWords.label(edit, meeting: vm.isMeetingTake, names: vm.takeCompose.names)
         default:
             return InspectorRules.title(subject)
         }
@@ -119,6 +125,9 @@ struct InspectorPage: View {
         case .markedClip:
             guard let marked = vm.selectedMarked else { return "" }
             return "\(vm.joinSource(for: marked.take).name) \u{00B7} \(InspectorRules.rangeLine(marked.placed.start, marked.placed.end))"
+        case .section:
+            guard let s = vm.selectedSection else { return "" }
+            return InspectorRules.rangeLine(Double(s.startMs) / 1000, Double(s.endMs) / 1000)
         case .layer:
             if let change = vm.selectedCameraChange {
                 return "At \(LaneWords.clock(LayerEditTimes.timeline(change.time, videoStart: vm.takeCompose.videoStart))) \u{00B7} \(CameraChanges.style(change))"
@@ -174,6 +183,7 @@ struct InspectorPage: View {
         case .voice: VoiceSections()
         case .clip: JoinedTakeSections()
         case .markedClip: MarkedClipSections()
+        case .section: SectionInspectorPage()
         case .layer: LayerEditSections(compose: vm.takeCompose)
         }
     }
@@ -356,12 +366,23 @@ private struct ThisVideoSections: View {
     private var showsPicture: Bool { vm.takeCompose.showsLayerControls || InspectorRules.showsRecordedInput(hasEvents: vm.hasRecordedEvents) }
 
     var body: some View {
-        if let piece = vm.selectedLayer, piece.isCamera, vm.takeCompose.showsLayerControls { FollowSection(follow: vm.follow, piece: piece) }
+        if let box = vm.selectedSceneBox, vm.takeCompose.showsLayerControls {
+            SceneBoxSection(compose: vm.takeCompose, box: box)
+            if let camera = box.piece, camera.isCamera { FollowSection(follow: vm.follow, piece: camera) }
+        }
         let rows = InspectorRules.editRows(facts)
+        AddSectionRow()
         InspectorSection(title: "Edits") {
-            if rows.isEmpty {
+            let boxes = vm.boxEditRows
+            if rows.isEmpty && boxes.isEmpty {
                 Text("Nothing edited yet.").font(.callout).foregroundStyle(.secondary)
             } else {
+                ForEach(boxes, id: \.id) { row in
+                    InspectorRow(icon: row.icon, title: row.title, detail: row.detail,
+                                 trailing: (icon: "xmark", help: "Delete this change", action: { vm.removeBoxEdit(id: row.id) })) {
+                        vm.selectLayerEdit(id: row.id)
+                    }
+                }
                 ForEach(rows, id: \.title) { row in
                     InspectorRow(icon: icon(row.target), title: row.title, detail: row.detail,
                                  trailing: trailing(row.target)) { open(row.target) }
@@ -675,7 +696,7 @@ private struct MusicSections: View {
                 }
             }
             InspectorSection(title: "Where") {
-                Text("Starts in the video at \(TimeFormatting.clock(vm.overlayAudioStart)). Drag the green clip on the Music lane to move it.")
+                Text("Starts in the video at \(TimeFormatting.clock(vm.timeline.finalTime(fromEdited: vm.overlayAudioStart))). Drag the green clip on the Music lane to move it.")
                     .font(.caption).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }

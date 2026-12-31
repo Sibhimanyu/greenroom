@@ -87,7 +87,7 @@ func config(_ shape: RecordingCameraShape, shot: Shot = shareCamera, two: Bool =
     c.ownerName = "Ms Rao"
     c.demoOverlays = demo
     c.sharer = shot == .myStage ? nil : SpeakerDwell.owner   // I am sharing
-    if chat { c.overlays.chatOn = true; c.overlays.reactionsChosen = true }
+    if chat { c.overlays.reactionsChosen = true }
     return c
 }
 let cases: [Case] = [
@@ -112,7 +112,8 @@ let cases: [Case] = [
     if c.two { program.offerCamera2(second.0, mask: c.masks ? second.1 : nil) }
     var buffer: CVPixelBuffer?
     CVPixelBufferCreate(nil, 1920, 1080, kCVPixelFormatType_32BGRA, [kCVPixelBufferIOSurfacePropertiesKey: [:]] as CFDictionary, &buffer)
-    var layers = StageLayerFrame(time: .zero, screen: c.sharing ? screen() : nil, screenSeq: 1, marks: nil, camera: first.0, cameraPTS: nil, mask: nil, scene: LayerScene())
+    var layers = StageLayerFrame(time: .zero, screen: c.sharing ? screen() : nil, screenSeq: 1, marks: nil, camera: first.0.map(CameraRaw.init), cameraPTS: nil, mask: nil, scene: LayerScene(),
+                                picture: first.0.map { CameraPicture.finished($0, mask: nil, mode: .normal, background: nil) })
     layers.personMask = c.masks ? first.1 : nil
     if c.config.shot != .myStage || c.sharing { }
     // The demo chat is a function of the time since it started: the program's clock is real, so wait that long, then draw.

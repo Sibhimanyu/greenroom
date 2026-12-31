@@ -27,6 +27,8 @@ enum SessionSideTab: String, CaseIterable {
     /// Everything that happened in the take, one list with a filter (docs/specs/studio-recording.md R63):
     /// clips, notes, chat, reactions, scene cuts, shares and pauses. Replaces Notes and Chat.
     case timeline = "Timeline"
+    /// The written feedback and the crew's timed feedback, one section (owner, 2026-12-19; formerly "Get feedback" and Notes).
+    case feedback = "Feedback"
     case transcript = "Transcript"
     /// Every video of the session in one list: takes in time order, each
     /// take's clips under it (docs/specs/editor-redesign.md R7).
@@ -141,7 +143,7 @@ enum SessionDetailRules {
     /// back to the take). Links is the Cues rule above.
     static func sideTabs(takeCount: Int, clipCount: Int, showsLinks: Bool,
                          hasVoices: Bool = false) -> [SessionSideTab] {
-        var tabs: [SessionSideTab] = [.timeline, .transcript]
+        var tabs: [SessionSideTab] = [.timeline, .feedback, .transcript]
         if clipCount > 0 || takeCount > 1 { tabs.append(.takesAndClips) }
         if hasVoices { tabs.append(.voices) }
         if showsLinks { tabs.append(.links) }

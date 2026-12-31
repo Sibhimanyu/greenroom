@@ -1018,7 +1018,7 @@ Replaces the R20 layout and the click-to-cut rule (R20.3), R20.4 (hover enlarge)
 - R35.1. Header: "Studio" (floating only; the side column has its native title), the timer (red dot and 12:04 while recording, amber "Paused 12:04" frozen when paused, "Not recording" otherwise), a "?" key-map button, the gear (chat moderation, Fades), close (floating) and the native Pop out.
 - R35.2. Two 16:9 monitors side by side, **Next** (green label; "Click a shot to line it up" until something is queued) and **Recording** (exactly what records, overlays included). Not recording: the label reads "Recording starts on" and nothing is red. Under 380 pt wide they stack, Recording on top. Cuts work with nothing recording (they choose the starting shot).
 - R35.3. Click a tile lines it up in Next; clicking the tile already in Next un-queues it; clicking the live tile does nothing; double-click cuts straight to it. Keys: 1-9 line up, Shift+1-9 hot cut, Return cuts Next, F fades Next, B or Delete goes back to the previous shot (a hot cut; up to 8 cuts, shots no longer offered are skipped), S lines up the sharer (again: cut), A Auto, ? key map (Esc closes it). Keys work in all three hosts, never while a text field has focus (the side/popped monitor checks the field editor; the gear popover is its own window), and a key that would do nothing is not taken. Cut Return with nothing in Next does nothing.
-- R35.4. **Cut** is instant (the very next frame is the new shot). **Fade** is a 0.5 s cross-fade of two whole pictures (`ProgramCompositor.setShot(fadeSeconds:)`, `ShotFade.mix(duration:)`); it already was a Core Image blend of two pictures, so it costs the same as the old 0.3 s fade, only for half a second; no dip was needed. The recording never holds a half-drawn frame: each frame is a complete picture of the old shot, the new shot, or a mix of both. A change during a fade restarts from the new target (the old target pops in; not tried live). Cuts from the switcher only happen with the panel open, where the people feed and the layer feed are already running, so a cut shot's sources are warm. The Fades switch now governs only Active speaker's own change of person (0.3 s), labelled "Fade between speakers"; every other automatic change (share ended, saved design, starting shot) keeps the 0.3 s fade unless that switch is off.
+- R35.4. **Cut** is instant (the very next frame is the new shot). **Fade** is a 0.5 s cross-fade of two whole pictures (`ProgramCompositor.setShot(fadeSeconds:)`, `ShotFade.mix(duration:)`); it already was a Core Image blend of two pictures, so it costs the same as the old 0.3 s fade, only for half a second; no dip was needed. The recording never holds a half-drawn frame: each frame is a complete picture of the old shot, the new shot, or a mix of both. A change during a fade restarts from the new target (the old target pops in; not tried live). Cuts from the switcher only happen with the panel open, where the people feed and the layer feed are already running, so a cut shot's sources are warm. The Fades switch now governs only Active speaker's own change of person (0.3 s), labelled "Fade between speakers"; every other automatic change (share ended, saved design, starting shot) keeps the 0.3 s fade unless that switch is off. The button and every hint in the panel say **Stage this** instead of Cut (owner, 2026-12-24); the code keeps `cut`.
 - R35.5. **Auto** (off by default, R12.2) follows the active speaker: turning it on fades to Active speaker. A manual cut to a shot that does not follow the speaker pauses it, showing "Auto paused . Resume" (Resume fades back). Auto never resumes by itself with time: no automatic surprises. It is on again when the recording lands on Active speaker by any route (a manual cut to it, the share-ended cut-back). Decision: the brief's "never fights a manual choice for 10 seconds" is met by the stronger rule that a pause lasts until the owner resumes; no timer exists.
 - R35.6. **Someone starts sharing** (another person; the owner's own share is silent): their Share + camera shot is lined up in Next, never cut, under a green banner "Ana started sharing . Return to cut", gone after 8 s or when the share ends; clicking the banner cuts. If Next already holds something else it is not replaced; the banner then says "S to line it up". Fires on a change from no sharer to a sharer, so a panel opened mid-share lines it up once.
 - R35.7. **A live share that ends** (R30.8 cuts back) says so in one line for 8 s: "Ana stopped sharing . back to Active speaker" (the name is kept from while the share ran; without it, "The share ended . back to ...").
@@ -1611,12 +1611,12 @@ shapes, R37.3's Presenter panel, the Home preview camera drag, and layouts-build
   and rounding, thin border); no camera and not sharing, a calm card with your name. The Scenes-off recording (R41.2) is the same Me. The
   program no longer passes the Stage frame through: it draws every shot, the Stage is its clock. The Stage still composes a screen-and-camera
   frame (fixed rounded corner look) for Home's preview and the Start gate.
-- R54.4. **Projector** (was "Room screen"; saved workspaces keep the piece kind `roomScreen`): for the people in the room, **the screen only, full
+- R54.4. **Projector** (was "Audience screen"; saved workspaces keep the piece kind `roomScreen`): for the people in the room, **the screen only, full
   frame, like an HDMI feed** (owner, 2026-12-15; earlier it drew the recording's layout minus your camera, which left a framed, blurred slide
   and a hole). The picture is whatever the program puts in the screen slot (`ShotDrawing.screenPicture`: your screen or, in Stage, the
   presentation feed with its cards, else a screen someone shares), fitted whole and centred on pure black corner to corner
   (`RoomScreenRules.fitRect`): never cropped, never stretched, no frame, rounding, blur, background, lower-thirds or chat. No screen yet:
-  a calm card, "Waiting for the screen." Your camera is never drawn. Wording: tile "Projector", hint "Just the screen, full frame, for a
+  a calm card, "Waiting for the screen." Your camera is never drawn. Wording: tile "Audience screen", hint "Just the screen, full frame, for a
   screen in the room". Rendered only while a Projector window is placed and not hidden and a session runs (`ProjectorRenderer`, its own queue, 30 fps).
   **Outside a session** it shows a calm placeholder card, never the desktop (the old own capture could show notes; the calmer choice).
 - R54.5. **Old recordings** still open and play: the Editor keeps decoding camera layers, `presenceBox` and shapes from old layer timelines
@@ -1804,6 +1804,9 @@ Owner: "Can we make it so that it automatically switches from using greenscreen 
 - R67.4. One line in the log each way ("Camera 1: green screen found; cutting out with it." / "...gone; finding the person instead."). Settings > Devices shows a quiet note "Green screen in use" under the camera's look while that camera's screen is found (with two cameras: "Camera 1: green screen in use" and so on); it goes when the screen is lost.
 - R67.5. Cost: keying is cheaper than person finding; with a green screen, person finding drops to the guard rate. Measured on this Mac and logged like R60.6.
 - R67.6. A phone over wifi has no mask today (R60.3); the key works on its picture too, so a phone in front of a green screen gets Cutout.
+- R67.7. The cutout never trails (owner, 2026-12-23: green round a waving hand). While keying, the guard is up to 0.2 s old, so it may only add green CLOTHES: pixels that were green and inside the guard on the guard's own frame, in pieces wide enough to be clothing. The key's mask is not smoothed over time. Person finding's mask still is, but a pixel that changed a lot follows at once.
+- R67.9. **Plain removal when the screen fills the picture** (owner, 2026-12-23, amends R67.3). Once everything round the person is green for two looks (about 2 s), person finding stops and the key alone makes the cutout; green clothes then turn see-through, which the owner accepted. When the room shows at the top or a side again, person finding comes back as the guard. One log line each way.
+- R67.8. A found screen is remembered while no scene uses the mask, so the next cutout is keyed from its first frame.
 - Status (2026-12-14): built, `check.sh` green (`GreenScreenRulesTests`, `SecondCameraTests`); renders `.context/green-screen-*.png` (generated figures: full screen, green clothes, partial screen, corner of room, no green; `scripts/render/green-screen.sh`). **Not tried with a real green screen** (thresholds, the key's similarity on a real lit screen, Vision's real guard mask and its edge looseness are all unmeasured). Design: `GreenScreenRules` (pure) + `GreenScreenTracker` per camera inside `CutoutPublisher` (the one place the mask source switches; Cutout, Blur/Image and layers all read the same `personMask`). Inside the screen's reach the guard is eroded (~1% of the width) so Vision's loose edge never brings the green back; spill is pulled only in a band just inside the mask edge and only where the key itself saw the person, so green clothes keep their colour. The despilled picture replaces `Frame.raw`, so Zoom's plain camera also has a clean person edge (the screen itself stays as the camera saw it). Cost on a generated 720p frame, optimised build: about 5 to 10 ms a frame for the key (mask, union, refine, spill render), against Vision's ~12 ms (R60), and Vision drops to ~5 a second; real numbers come from the "green screen key costs" log lines. No setting. R67.4's note is built (2026-12-14, `GreenScreenRules.noteLines`, `CutoutPublisher.onGreenScreen` -> `StageStatus.greenScreenFound` -> `CoordinatorController.greenScreenFound` -> `CameraPictureContent` under Mirror; tested as pure lines only; **not seen live**: it shows only while the picture runs, so it needs a real screen and a meeting or Record session).
 
 ### R68. The camera's background on Home (owner, 2026-12-14)
@@ -2211,6 +2214,7 @@ Audit of the sound coming in from the meeting and going back to it, beyond R103'
 - R105.3. The shared sound in the microphone (`ZoomOwnSoundRoute`) starts the tap asynchronously, so a stop or a second start could land in between. `SoundTapLifecycle` gives each start a generation: an answer, a block or a lost-device event from an older tap is ignored; a second start while one is in flight joins it (it used to answer "running" at once and Zoom's microphone was replaced before ours read anything); a release before the answer cancels the start (`sharedSoundMicBusy`, used by `syncSharedSound` and `remakeSharedSoundMicrophone`, so a share turned off or a mic changed mid-start is not missed). The tap, the sender, the lost handler and the failure count were touched from main, the tap's queue and Zoom's threads; they are behind one lock now, and the ring, the lifecycle and "Zoom asked" in `OwnSoundMicCore`.
 - R105.4. Zoom's share-audio sender is kept only while a share channel is armed (`ShareAudioSenderSlot`); `onStartSendAudio` after the channel ended (or before it began) is ignored, so a dead share is never fed sound. `arm()` when the channel starts, `disarm()` when it is cleared.
 - R105.5. Soak (`ZoomSoundSoakTests`): about an hour of synthetic Zoom sound in all (summed over the mixed stream, four people's voices, a shared sound, the ring and the microphone) at real 10 ms block sizes, compressed in time, from six threads on 512 KB stacks (mixed stream, one-way voices, shared sound, the shared-sound ring and the microphone mixing) while handlers are swapped, the intake restarted and the route stopped and remade; asserts no crash, the ring stays under its limit, under 10 s.
+- R105.6 (2026-12-24, owner: "others cannot hear me"). Zoom's microphone is replaced only once the owner is in the meeting's audio. Put in before the join (any meeting started with My scene chosen), Zoom never called `onMicStartSend`, so every block was dropped and the owner was silent: 8 of 8 installs that day, while 2 of 2 made mid-meeting worked. `OwnSoundMicWatch` looks twice a second: it installs after the join, takes ours out when the audio is left for 2 s (a reconnect) and puts it in again after the next join, and if the owner is unmuted and Zoom takes no block for about 3 s it gives Zoom's own microphone back, says so in a notification, and does not try again until the share choice or the microphone changes. The voice comes before the shared sound. With the system's microphone in use, a change of the Mac's input takes ours out and puts it in again on the new one; a lost microphone gives Zoom's back; a refusal to give it back is asked again (5 times, half a second apart). Tried in a real meeting 2026-12-24 (started with My scene): Zoom asked for ours in the second after the join and the owner was heard. The reconnect, the input change and the lost microphone are not tried live.
 - Left alone on purpose: `ZoomRawRecording` is main-thread only and its ledger is balanced by `release` of a non-holder doing nothing (tested in R28). `ZoomSoundSink` and `ZoomShareAudioSource.send` take a lock only to read the sender and call Zoom outside it. `int16Bytes` already skips NaN and clips.
 
 Status (2026-12-15): R105.1 to R105.5 built and tested (`ZoomSoundSafetyRulesTests`, `MeetingAudioIntakeTests`, `OwnSoundMicTests`, `ZoomSoundSoakTests`). Untested live: the real SDK callbacks, a mic change or share toggle during a live meeting, Zoom offering the share-audio sender late.
@@ -2405,3 +2409,169 @@ The test app crashed twice while the owner switched quickly between Meeting, Rec
 - R126.4. Sidecars are crash-safe by shape: `.questions.jsonl`, `.layout.jsonl`, `.reactions.jsonl`, chat and `layers.jsonl` are append-only lines (a torn last line is skipped on read); finals and `session.json` are written atomically.
 - R126.5. Recovery at the next launch (`CrashRecovery.run`, crash-safe-recording R5 to R11): the marker or an unfinished sidecar names the take; the video, layer files and voice files are left as they are (they play to the last fragment), layers and voices lists are rebuilt from what reads, sidecars finished, and the take is marked in `session.json` `recovered`. It then lists in Sessions like any take. The `recovered` mark is not drawn anywhere yet.
 - R126.6. Tests: `RecordingSafetyTests` (every writer config uses the constant: a source scan that fails on a take writer not calling `RecordingSafety.apply`, or a hand-set interval; and a real AVAssetWriter written for 7 s and abandoned with no `finishWriting` still reads a duration above 0). Status: built, checked by `scripts/check.sh`; the kill -9 of the whole app is `scripts/crash-test.sh`, not run here. Untested: a Stage take recovered after a crash opened in the editor.
+
+
+### R127 to R132. What was recorded is kept when something later fails (2026-12-22)
+
+Nothing already recorded is deleted because something later failed.
+
+- R127. A take the writer ends by itself is **saving** until its file, layers and voices are closed. A Stop, a new start, End session and quit during that time wait for the one shared close (`SessionRecorder.closing`, `SessionRun.closing`); the start is refused. The finished-take steps run once, after the close.
+- R128. A layer that stops early (under 2 GB of disk, or its writer failing) is **finished**, never cancelled, and listed as `short` in `layers.json` with how many seconds it holds. A take that needs a short layer is edited from the recording. One notification per take. The MP4 carries on.
+- R129. Voices: losing the meeting's audio after it has delivered sound closes the meeting's voice files with the take and keeps them; a voice writer that fails keeps its file and is listed with the length that reads; `voices-live.json` names the tracks while the take runs, so recovery can.
+- R130. A chosen camera, or a shared screen capture, without a picture for 5 s while a take rolls posts one notification for that outage and shows the same line on the island until it is back. A still screen is not an outage: the screen counts only when its capture is lost or has never delivered (`PictureOutageRules`).
+- R131. An extra microphone that goes away, or was busy when the take began, is tried again by uid with the main microphone's backoff and goes on in the same file, silence between. One notification for each loss. The retries stop with the take.
+- R132. A live `.jsonl` (chat, reactions, questions, layout) is removed only once its final `.json` is written (`TakeFiles.finishLog`); otherwise readers fall back to it and the next launch tries again. A crash marker's process number counts only if that process started before the take did.
+- Status: built, unit-tested. Untested in the running app; a real `AVAssetWriter` failure, a real camera or microphone unplug and the recorder's own shared close (R127, tested with a fake recorder) have not been exercised.
+
+### R134. Home offers every scene to start on (owner, 2026-12-22)
+
+Owner (screenshot of Home's Recording pop-out, four tiles, "New scene" chosen but not among them): "I want it scrollable and show the new ones we create too, allowing us to start on that."
+
+- R134.1. The pop-out's "Starting scene" row lists the whole library (`StartingScene.choices`), in the same order as Settings and the Recording panel. It replaces R24.7's four tiles. The row scrolls (`CardStrip`), opens on the selected scene, and cuts the last visible tile so more is expected. Arrow keys keep the focused tile in view.
+- R134.2. An untouched built-in keeps its symbol. A scene you made, or a built-in you changed, is drawn as its boxes (`SceneSchematic`).
+- R134.3. A tile picks through `startRecordingsHere`, as before.
+
+### R135. A Recording panel the workspace places stays where it was placed (owner, 2026-12-22)
+
+Owner (screenshots: Workspace 4 with the Meeting window at 8 of 12 and the Recording panel at 4 of 12; in the meeting the panel was inside the Meeting window and its third of the screen was empty): "this is what it opened but this is what I had as the layout". Start placed the panel, then the Meeting window became the live surface and R14.6 moved the panel into its side column.
+
+- R135.1. While the workspace in use places the Recording panel, its host is always its own window (`RecordingPanelRules.host(workspacePlaces:)`, `LayoutShareChoice.placesRecordingPanel`). Amends R14.6, which holds for every other workspace.
+- R135.2. The Meeting toolbar's Recording button, the shortcut and the menus open and close that window. Closed by the owner, it stays closed until Start, a workspace choice or Snap Back.
+- R135.3. Those three also move a panel out of the side column to its place (amends layouts-builder R51.4). A popped-out panel is left alone.
+
+### R133. A Chat or Reactions box always shows (2026-12-22, amends R44.6)
+
+A meeting scene with a Chat box showed no chat because "Chat on the recording" was off and overrode the box.
+
+- R133. While its scene is on air, a **Chat box** shows the chat and a **Reactions box** shows reactions, whatever the switches say. The switches (R44.6) decide only the scenes without that box. In a Chat box messages stay until newer ones push them out (no 7 s fade); scenes without one keep the fade. Reactions float away as before. Private messages never appear (R21.2), and Record and Stage takes, which have no meeting chat, show nothing. One rule decides it (`OverlaySettings.effective(regions:)`); the two facts behind it (`available`, `chatStays`) are never saved.
+  - The take's layout entries say what showed (`chatOn`, `reactionsOn`, and the optional `chatStays`; a file without it replays with the fade). Reactions that could show are logged to every meeting take, and a take that starts logs the newest messages already held, each with its age (a negative time), so a staying box replays as it looked.
+  - The marks that say what is on the recording (R30.6) and the panel's Chat and Reactions chips count the scene's boxes; a chip kept on by a box says so and cannot be turned off there.
+  - The scene editor says "Chat: no messages yet" and "Reactions: none yet" for empty boxes.
+- Status: built, unit-tested. Untested in the running app with a real meeting.
+
+### R136. "In my video" is now called "My scene" (owner, 2026-12-22)
+
+Owner: the Meeting preview "still shows the recording view" with In my video on. Asked whether the meeting should get its own picture: "this should be same as recording, as it is right now. You can rename it maybe?"
+
+- R136.1. What it sends is unchanged (R69, R106): the meeting gets the same scene as the recording, without chat and reactions.
+- R136.2. The name everywhere people see it is **My scene**, with "Everyone gets the same picture as the recording. Softer text." The saved value stays `inMyVideo`; older rules in this file say "In my video" for the same thing.
+- R136.3. Under Home's Meeting preview, while the meeting gets the scene: "Everyone sees your scene: <name>". VoiceOver says the same. A display or share note takes that line's place when there is one.
+
+### R137. The Everyone grid suits the shape of its box (owner, 2026-12-22)
+
+Owner (screenshot: a nearly square Everyone box): "say two people enter, then even though vertical space is given it would show side by side, right?" It did: the grid was fixed for a wide frame.
+
+- R137.1. The grid uses the columns and rows that make each 16:9 picture biggest in its box (`DirectorRules.gridColumns(for:in:)`). A tie goes to more columns, so the full-frame Everyone scene is unchanged (R13.1). Still nine pictures at most: you first, then whoever spoke most recently.
+
+### R138. My scene applies only while something is shared (owner, 2026-12-22)
+
+Owner (screenshots: Not sharing, the Meeting preview the same as the recording): "why is the meeting still showing the same as recording? When screen share is off then it should default to different meeting and recording".
+
+- R138.1. With nothing shared, the meeting gets the plain camera (or no video with the camera off), whatever "How everyone sees it" says. Amends R69.6 and R114.4, which kept sending the scene. One rule: `ShareDeliveryRules.meetingVideo`; the preview, the meeting's video, the labels and the scene line follow it.
+- R138.2. "How everyone sees it" shows only while something is shared. The choice is kept, so the next share uses it again. Starting or stopping a share in a meeting swaps the picture without dropping the video.
+
+### R143. A Chat box holds a chat panel; the switch is live comments (owner, 2026-12-22; amends R133, R44.4, R44.6)
+
+Owner (screenshot: a message popping up from the bottom of a Chat box): "This is the wrong logic. If I have a chat box then the chat window type thing should show (without the type interface, a recording optimized chat box) and not the coming from underneath like live chat. The toggle should only be if I want the livestream. And if I have the chat on the screen it can default to off."
+
+- R143.1. **The panel.** A Chat box draws a chat window made for a recording: a plate with every box's look (rounding, border, square at the canvas edge), the title "Chat", then the messages from the top down with avatar and name (a person's next message continues without them), whole, 28 px text. When they fill it the newest stays at the bottom and the older ones move up and out. No typing area, no fading. Before the first message it says "No messages yet". Pure: `ChatPanelRules`; drawn by `OverlayDrawing`.
+- R143.2. **The switch is "Live comments"**: messages that pop up bottom left over the picture and fade (R44). It has its own answer in scenes with a Chat box: off at the start of each meeting, and can be turned on there, over the whole picture. The saved switch is for the scenes without one.
+- R143.3. A take keeps `chatPanel` in its layout entries, and at its start the messages already held (up to 40), so edits and exports show the same panel. Older takes replay as they were; takes made earlier on 2026-12-22 (`chatStays`) get the panel.
+
+### R144. The recording and the tiles come back after Zoom reconnects (2026-12-22)
+
+Owner, live: both videos went blank, and the recording had a name card for the other person. Zoom had reconnected; Greenroom still believed the raw recording was running, so every request was refused (NoLicense) and nobody's sound or picture reached the recording again; the tile of your own picture still belonged to the user id from before.
+
+- R144.1. On Reconnecting everything tied to the old connection is let go, as at the end of a meeting: raw recording, people video, the meeting's sound, the share channel, every video element and the container. The take keeps going with your own picture and sound.
+- R144.2. When the meeting is back they start again by themselves, in the same take; what was shared is shared again. One notification while recording, and a log line each way.
+- Untested live: a real reconnect cannot be made in the unit tests. To try: in a test meeting, turn Wi-Fi off for 10 seconds and on again.
+
+### R145. A screen Zoom refused can be turned off (owner, 2026-12-22)
+
+Owner, live (green border on, macOS saying "Greenroom ... Stop Sharing", Zoom not sharing): "I am not sharing the screen right now but I see a green box and it says the screen is being shared. Why?" Snap Back had turned the share on again (meeting-setup R5.0); Zoom refused it; the recording still captured the screen (R29.7), and the Share menu offered only "Share again".
+
+- R145.1. When a screen is chosen but the meeting does not get it, the Share menu has **Stop recording my screen** under Share again. It turns the screen off everywhere.
+
+### R139. You are in a scene once (owner, 2026-12-22)
+
+- R139. A scene with a box that already shows you (My camera, Camera 1, Camera 2, or Me) leaves you out of its Everyone box. A scene without one still starts with you. With nobody else to show, the Everyone box is empty and hidden (R33.2). The rule is in the one resolver (`ShotDesignRules.resolve`). Your camera in a Sharer's camera box is not on that list.
+
+### R140. Places in Everyone stay put (owner, 2026-12-22; amends R137.1)
+
+- R140. People keep their place. Someone new (joined, or camera on) goes at the end; someone gone is removed and the rest close up. With more people than fit, the dwelled speaker who is not among the first eight swaps with the one of those eight who has been quiet longest (never spoke counts as longest; a tie takes the later place). One value holds the order (`EveryoneSeats`, held by the program); it starts again each meeting. Speaker scenes still follow recency.
+
+### R141. Choose who is in Everyone (owner, 2026-12-22)
+
+- R141. In a meeting with someone else in it, while the scene on air or lined up has an Everyone box, the Recording panel has a folding section **In Everyone**: a row for each other person with a camera on (and anyone hidden), with an eye button. Folded it says how many are hidden; "Show all" brings everyone back. Hidden people are left out of Everyone boxes only, not the speaker scenes, the meeting or the Meeting window. It lasts for the meeting and is not saved. Someone who leaves and comes back has a new Zoom id, so they show again.
+
+### R142. The recording asks Zoom only for who it needs (owner, 2026-12-22; amends R6.1 for the people feed)
+
+- R142. Zoom allows two 720p, four 360p, 17 180p and 34 90p from a shared pool of 34 units (360p costs 8, 180p 2, 90p 1). One rule (`PeopleFeedRules`) decides who and at what size.
+  - Up to eight others with a camera on: all of them, as before. More: the people drawn by the scene on air, then the lined-up scene, the speakers (dwelled, pending, two most recent) and the previews, at most ten. People with the camera off are not asked for.
+  - Size from the tallest box that draws them: 500 px or more 720p, 250 360p, 120 180p, else 90p. With more than four others on camera the total is kept inside the budget by lowering the least important first.
+  - No churn: someone no longer needed is kept 5 s unless the room is needed; a size is raised after 1 s and lowered after 5 s; at most four new subscribes in a 0.5 s tick.
+  - A refusal is retried only while the person is wanted, one size lower.
+  - The log says `People video: wants N (720:a 360:b 180:c 90:d), windows use U units, share yes/no`, on change and with each refusal, with no names.
+- Status for R139 to R142: built, unit-tested, the panel section rendered off screen. **Untested live**: a real meeting of more than eight, what Zoom actually grants, how the windows' units and the recording's requests add up (only the recording's own are held to the budget), how quickly a swapped-in picture arrives, and the eye buttons in the running app.
+
+### R146. A built-in Discussion scene (owner, 2026-12-22)
+
+Owner (screenshot of their own scene: shared screen top left, chat under it, Active speaker and Second speaker on the right): "Add something like this as a default layout. Arrange it in a neater way, but everything should be like that in proper ratios."
+
+- R146.1. **Discussion** is the sixth built-in scene. The screen and both speakers are 16:9, the chat is as wide as the screen, every gap is the standard one and all outer edges line up (`ShotStandard.discussion`).
+- R146.2. It is offered like your own scenes: in Settings, Home's Starting scene (drawn as its boxes), and the Recording panel in a meeting. Like every built-in it can be edited, reset and duplicated, not deleted. A Record take does not offer it (its people and chat need a meeting).
+- R146.3. In an untouched order it takes key 6; scenes you made follow it.
+
+### R147. A share started in a meeting is a separate share (owner, 2026-12-22)
+
+Owner: "Right now when I share it becomes recording and meeting while I am in a meeting. While I'm in a meeting the default should be a separate screen share, but if I chose it before then it is fine, and I should be able to change that during a meeting as well from that Share menu."
+
+- R147.1. A meeting that starts with nothing shared uses **As a share** for shares started in it, whatever was chosen for an earlier share. One that starts while you are sharing keeps what you chose (`ShareDeliveryRules.forNewMeeting`, `CoordinatorController.meetingShareDelivery`).
+- R147.2. "How everyone sees it" is in the Share menu all through a meeting, before you share as well, with a line saying what each does. A pick there is for this meeting and applies at once; the saved choice (Home) is untouched and back after the meeting.
+
+### R148. A meeting take is saved as layers too (owner, 2026-12-23)
+
+"why are we not storing separate layers and everything like the recording and stage ones? Can we not edit the positions of the video afterward?" Supersedes the R64.1 decision that a meeting take saves no layers. The bar is the one Record and Stage takes meet: crash-safe, in sync, and never at the recording's cost.
+
+**What is saved**
+- R148.1. A meeting take saves the owner's screen and cameras as R64.1 does, and besides: **each other person** whose picture the people feed holds (R142, at most 10), as `person-<id>.mp4` (`<id>` is Zoom's id; someone who rejoins is a new id and a new file), and **the screen someone else shares** as `share.mp4`. Everyone the feed holds is saved, not only who is on air, so the editor can put someone else in a box. Never more is asked of Zoom for this: the feed's plan (R142) and the meeting windows' video do not change.
+- R148.2. A person's file is 1280 x 720, whatever size Zoom sends (it changes during a meeting): the picture is fitted, centred and scaled up if small. Where it sits in the file is an event each time it changes, so composing cuts the bars off. The share's file has the shape of its first picture (`TakeLayerRules.screenFileSize`), later shapes fitted.
+- R148.3. A picture is written when a new one came, and the last one again at least once a second, not on every tick: a camera at 15 fps costs 15. The file starts at the take's first frame like every layer (time before the person came is their first picture held; the events say they were not there).
+- R148.4. Presence is an event: a person is `on` while the program had a fresh picture of them. Off, a box draws their name card, as it did live.
+
+**The format** (additive; older takes read as before)
+- `layers.json` `tracks.people`: a list of `{ id, name, info }` (`info` is a `LayerTrackInfo`), and `tracks.share` (a `LayerTrackInfo`). Absent: none.
+- Events in `layers.jsonl` and `events`: `person` `{ id, on, x, y, width, height }` (the rectangle in file pixels, top-left origin; only with `on: true`), `zoomShare` `{ on, x, y, width, height }`, `personName` `{ id, name }` for everyone a box can show, also people with no camera, and `ownerName` `{ name }`.
+- The layout snapshot gains `cameraArrangement` (how two cameras sit in the camera picture; absent: one camera), so "My camera" of a take with two cameras composes too.
+
+**Never at the recording's cost**
+- R148.5. Each file has its own queue and at most 2 pictures waiting; a full one drops and counts. A file that fails stops alone. The MP4, sound, voices and chat go on in every case.
+- R148.6. **People go first when the Mac is behind.** If the MP4 drops frames, or people files keep dropping, saving stops for people one at a time, first those never on air, then the longest off air; the owner's own layers are stopped only by the rules they have. A stopped file ends properly and says `short`. Said once in the log and as the one calm notice.
+- R148.7. Low disk (R10.2), pause, crash recovery, Remove editing files (R64.7), the storage estimate (R125), cloud upload and sharing treat these files as they do the other layers.
+
+**Composing**
+- R148.8. A meeting take composes when every picture its boxes draw has its layer. A box draws the sources RECORDED for it (never worked out again from who speaks), an Everyone box the recorded people in their recorded order. A person with no file and no `on` event is their name card, and does not stop composing. A person ON AIR whose file failed, stopped short or is missing sends the take to the recording with one line naming them; one never on air does not.
+- R148.9. With no edits, the composed picture is the recording's, but for encoding, fades between scenes, and where one stale picture was held.
+
+**Editing**
+- R148.10. What a person moves in a meeting take is a **box of the scene** (Active speaker, Second speaker, Everyone, a person, the share, your camera), not whoever is in it: moved, resized, reshaped, stacked or hidden with the same tools, scopes and undo as Camera 1 has. A move applies wherever that box appears.
+- R148.11. **Show someone else**: a box of one person can be given another recorded person, or you, from the playhead on or for the whole take, and put back to as recorded. Only people with a picture at that time are offered; past their picture it shows their name card. An Everyone box can leave people out.
+- R148.12. Takes from before say why they cannot (`otherPeopleLine`).
+- Status R148.1 to R148.12, all halves merged (2026-12-23, branch meeting-layers). **Built and tested, all with made-up pictures**: (a) recording, small real files from the real writers read back (`Tests/MeetingLayersTests.swift`); (b) composing and editing, from hand-written takes (`Tests/MeetingComposeRulesTests.swift`, `MeetingComposeEndToEndTests.swift`, `SceneBoxEditsTests.swift`); (c) both together (`Tests/MeetingRecordComposeTests.swift`): a meeting written by the real `TakeLayers` and writers, read by `TakeFolder.read`, exported by the saved-version recipe and compared with the program's own drawing. It covers two people and one with no camera, a camera going 16:9 to 4:3, a person leaving and rejoining under a new id, a share starting mid-take, a pause, your camera going off, a file stopped short off air (composes) and on air (falls back with its line), and a crash (only the live files; rebuilt by `LayerRebuild`, then composed). R148.11 "you" is offered only while your camera had a picture. Measured off screen (`scripts/measure-layers.sh`, `LAYERS_PEOPLE`, 36 s, a busy Mac: process CPU 15% of one core with no people, 33% with 4, 45% with 8, 49% with 8 and a shared screen; people files 15 MB a minute for 4, 30 for 8; no drops at 8 without the share). The editor's page was rendered off screen (`scripts/render/meeting-edit.sh`). **Nothing was tried live**: no real meeting, Zoom picture or Zoom share, no shedding on a Mac that is really behind, no low disk, no real app crash, and nobody has used the editor controls in the running app. The tests drive the layers directly, not through `SessionRecorder`, `ProgramCompositor` or `CrashRecovery`. Choices: a person's file is 1.5 Mbps HEVC; a take opens at most 24 people's files; shedding needs two bad 2 s windows in a row (MP4 lost 3 or more, or the people files 6 or more) and then stops one person each two windows, those on air last.
+
+### R149. The Chat box is the only chat; reactions rise anywhere (owner, 2026-12-23; replaces R143.2, R44.6's chat switch, R52.2's lanes, R52.4 and R133's Reactions box)
+
+Owner: "remove the toggle, the chat on or off toggle ... if the chat window is placed on top of another screen or another window, then it can turn into a transparent type that will mimic that livestream action ... Whatever size I adjust that window to, that will equate to the number of messages that stay in screen ... persistent unless the window is minimized to a specific size ... what if photos or links are sent there? ... reactions should come from random places on the screen on the entire recording, and that is a normal toggle".
+
+- R149.1. **No chat switch.** Chat is on the recording exactly when the scene has a Chat box. The "Live comments" / "Chat on the recording" switches go from the Recording panel, Home and Settings > Studio. The saved key is still read and written untouched, so an older build keeps its answer, but nothing acts on it.
+- R149.2. **Two looks, chosen by where the box is.** *Solid*: the panel of R143. *See-through*: no plate, no title, the comment rows of R44.1 over the picture. See-through when other boxes that are drawing now lie under at least 15% of the Chat box's area (their union, not their sum); solid otherwise. Pure rule; recomputed when the layout changes, never per message.
+- R149.3. **See-through keeps its messages.** The newest sits at the bottom left of the box; older ones move up and stay until pushed out at the top. As many rows show as fit the box's height, with no fixed limit. Nothing fades with time. Only what crosses the top edge fades, over the top 48 px. A bubble is never wider than its box. Before the first message nothing is drawn.
+- R149.4. **A small box is a ticker.** Under 320 px tall in the 1920x1080 frame (fewer than 3 rows), see-through messages stay 7 s and fade (R44.2), so an old message never sits there for the whole class. A small solid box keeps its messages.
+- R149.5. **Photos.** A picture sent to everyone shows in the chat as a rounded thumbnail under the name: whole, never cropped or enlarged, at most the bubble's width and 260 px tall (180 px see-through), and never more than 60% of the box's height. It appears once downloaded (Zoom's pictures up to 25 MB download by themselves). A larger one, one that cannot be read, or one the owner has not accepted shows as a file row until it can. An animated picture shows its first frame.
+- R149.6. **Files.** Any other file sent to everyone is one row: a document symbol and the file's name, cut in the middle so the ending shows.
+- R149.7. **Links.** A link is shown short and underlined: no "https://" or "www.", no query, cut to 40 characters. Nothing is fetched: no page previews. Links are shortened before the 140-character cut of R21.2.
+- R149.8. **Kept with the take.** Each shown picture is saved small (long side at most 1280 px, JPEG or PNG) in the take's folder and named in its timeline event, so the editor, the finished video and the cloud copy draw the same chat without the original. A missing picture falls back to a file row. Removing the message in the editor removes its picture from the video. Private messages and private files never appear and are never copied (R21.2).
+- R149.9. **Reactions rise from anywhere.** With the switch on, each starts at a place picked from its id (so a replay matches), anywhere in the picture inside the 48 px margin, rises about a quarter of the picture's height, swaying, and fades. One that would start within 160 px of another still in the air takes another place. At most 12 at once. There is no Reactions box any more: it is gone from the editor's boxes and the built-in scenes, and is dropped from saved scenes when they load.
+- R149.10. **Older takes replay as they were made.** The two looks and the new reaction motion are marked in the layout entries by new, optional fields; an entry without them draws as before, Reactions box included.
+
+**Status (2026-12-23): built, unit tested and rendered off screen (`scripts/render/overlays.sh`); not tried in a real meeting.** As built: a file of the owner's own appears once Zoom says it was sent; pictures are kept in `<take> chat/` and left out of a share without chat; a see-through row that does not quite fit fades in over the first 12 px past the edge, and a single message taller than the box is shrunk; boxes under 360 px wide drop the initials circle. Older builds show a see-through take's chat as comments and a file as its name. Untested live: Zoom's file transfer events (downloaded and sent), the player's still redrawing when a picture arrives, sharing a take with pictures, the settings screens in the running app, and performance with many pictures and reactions.

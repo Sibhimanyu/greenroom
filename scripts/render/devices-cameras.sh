@@ -22,7 +22,7 @@ enum CameraBackgroundLibrary {
 }
 extension View { func greenroomPopover<C: View>(isPresented: Binding<Bool>, @ViewBuilder content: () -> C) -> some View { self } }
 SWIFT
-sed 's|Bundle.main.url(forResource: fileName, withExtension: "jpg")|ProcessInfo.processInfo.environment["RENDER_BG"].map { URL(fileURLWithPath: $0).appendingPathComponent(fileName + ".jpg") }|' App/Stage/CameraBackgroundChoice.swift > "$STAGE/CameraBackgroundChoice.swift"
+sed 's|Bundle.main.url(forResource: fileName, withExtension: "jpg")|ProcessInfo.processInfo.environment["RENDER_BG"].map { URL(fileURLWithPath: $0).appendingPathComponent(fileName + ".jpg") }|' App/Stage/CameraBackgroundChoice.swift App/UI/Rooms/RoomsSurface.swift > "$STAGE/CameraBackgroundChoice.swift"
 export RENDER_BG="$ROOT/App/Stage/Backgrounds"
 cp "$RENDER_BG/bg-3-ocean.jpg" "$STAGE/sample-custom.jpg"; export RENDER_CUSTOM="$STAGE/sample-custom.jpg"
 render devices-cameras-render devices-cameras-main.swift "$STAGE/Brand.swift" "$STAGE/Collapse.swift" "$STAGE/DevicesCameraContent.swift" "$STAGE/Stubs.swift" \

@@ -16,11 +16,14 @@ final class TakeFolderTests: XCTestCase {
         let names = TakeFiles.Sidecar.allCases.map { TakeFiles.url($0, for: take).lastPathComponent }
         XCTAssertEqual(Set(names), ["Morning.chat.txt", "Morning.chat.json", "Morning.chat.jsonl", "Morning.reactions.json",
                                     "Morning.reactions.jsonl", "Morning.questions.json", "Morning.questions.jsonl", "Morning.layout.json", "Morning.layout.jsonl", "Morning.arrange.json",
-                                    "Morning.timeline-edits.json", "Morning.edit.json", "Morning.clips.json", "Morning.events.json"])
+                                    "Morning.timeline-edits.json", "Morning.edit.json", "Morning.clips.json", "Morning.events.json",
+                                    "Morning.rooms-edit.json", "Morning.rooms-words.json"])
         XCTAssertEqual(TakeFiles.layersFolder(for: take).lastPathComponent, "Morning layers")
         XCTAssertEqual(TakeFiles.voicesFolder(for: take).lastPathComponent, "Morning voices")
         XCTAssertTrue(TakeFiles.isLayersFolder(name: "Morning layers"))
-        XCTAssertEqual(TakeFiles.owned(by: take).count, 2 + TakeFiles.Sidecar.allCases.count)
+        XCTAssertEqual(TakeFiles.versionsFolder(for: take).lastPathComponent, "Morning.versions")
+        XCTAssertEqual(TakeFiles.chatFolder(for: take).lastPathComponent, "Morning chat")
+        XCTAssertEqual(TakeFiles.owned(by: take).count, 4 + TakeFiles.Sidecar.allCases.count)
     }
 
     // Spec: studio-recording R64
@@ -182,19 +185,17 @@ final class TakeFolderTests: XCTestCase {
 
 // Spec: studio-recording R64.1, R64.6, R64.7
 final class TakeStoragePolicyTests: XCTestCase {
-    func testRecordTakesKeepLayersMeetingTakesDoNot() {
-        XCTAssertEqual(TakeLayerPolicy.layers(mode: .record, layerSource: true), .own)
-        XCTAssertEqual(TakeLayerPolicy.layers(mode: .meeting, layerSource: true), .none)
-        XCTAssertFalse(TakeLayerPolicy.wantsLayers(mode: .meeting, layerSource: true))
+    // Spec: studio-recording R148.1 (supersedes R64.1's "a meeting takes none")
+    func testEveryModeKeepsLayers() {
+        for mode in [SessionMode.record, .stage, .meeting] {
+            XCTAssertEqual(TakeLayerPolicy.layers(mode: mode, layerSource: true), .own)
+            XCTAssertTrue(TakeLayerPolicy.wantsLayers(mode: mode, layerSource: true))
+        }
     }
 
     func testNoLayerSourceMeansNoLayersInAnyMode() {
         XCTAssertEqual(TakeLayerPolicy.layers(mode: .record, layerSource: false), .none)
-        XCTAssertEqual(TakeLayerPolicy.layers(mode: .meeting, layerSource: false, othersSavedAsLayers: true), .none)
-    }
-
-    func testMeetingTakesKeepLayersOnceOthersAreSavedAsLayers() {
-        XCTAssertEqual(TakeLayerPolicy.layers(mode: .meeting, layerSource: true, othersSavedAsLayers: true), .own)
+        XCTAssertEqual(TakeLayerPolicy.layers(mode: .meeting, layerSource: false), .none)
     }
 
     func testTheClipBufferSleepsWhileATakeRecordsAndNeverWhenDisarmed() {

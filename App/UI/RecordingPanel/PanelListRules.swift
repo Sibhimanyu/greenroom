@@ -69,7 +69,7 @@ enum PanelListRules {
         let id = design.id
         if tiles.contains(where: { $0.id == id || $0.id == "design-\(id)" }) { return nil }
         switch id {
-        case ShotBuiltIns.activeSpeakerID, ShotBuiltIns.everyoneID:
+        case ShotBuiltIns.activeSpeakerID, ShotBuiltIns.everyoneID, ShotBuiltIns.discussionID:
             return mode.takesTheRecordPath ? nil : "Needs someone else"
         case ShotBuiltIns.shareCameraID:
             return tiles.contains { $0.shot.isShareScene && !$0.shot.cast.isEmpty } ? nil : "Needs a shared screen"
@@ -112,7 +112,7 @@ enum PanelListRules {
     }
 
     static let nextEmpty = "Click a scene to line it up"
-    static let listHint = "Click to line up, double-click to cut"
+    static let listHint = "Click to line up, double-click to stage"
     /// One line shown instead of the list while the Studio switch is off (R41.2).
     static let studioOffNote = StudioSwitchRules.panelOffNote
 

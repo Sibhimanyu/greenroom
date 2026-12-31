@@ -105,6 +105,8 @@ enum MenuBarAction: Equatable {
     /// The live header: brings the meeting (or the control bar) forward.
     case showMeeting
     case stopCues
+    /// Start the planned session with this plan id (Stage mode, the plan bound).
+    case startPlan(String)
     case fix(MenuBarProblem.Fix)
 }
 
@@ -145,7 +147,8 @@ enum MenuBarModel {
     static func items(state: MenuBarState,
                       problems: [MenuBarProblem],
                       lastSession: MenuBarLastSession?,
-                      shortcuts: ShortcutBindings) -> [MenuBarItem] {
+                      shortcuts: ShortcutBindings,
+                      nextPlan: CrewUpcomingRules.MenuLine? = nil) -> [MenuBarItem] {
         func key(_ a: ShortcutAction) -> KeyCombo? { shortcuts.combo(for: .action(a)) }
         func action(_ a: MenuBarAction, _ title: String, _ symbol: String,
                     _ combo: KeyCombo? = nil, destructive: Bool = false) -> MenuBarItem {
@@ -187,7 +190,7 @@ enum MenuBarModel {
                                     state.videoStopped ? VisibilitySymbol.cameraOn.name : VisibilitySymbol.videoStopped.name,
                                     key(.toggleVideoStopped)))
             }
-            tools.append(action(.toggleNotes, state.notesShown ? "Hide Notes" : "Show Notes",
+            tools.append(action(.toggleNotes, state.notesShown ? "Hide Feedback" : "Show Feedback",
                                 "note.text", key(.toggleNotes)))
             if state.layoutToolsAvailable {
                 tools.append(action(.snapBack, "Snap Windows Back",
@@ -228,6 +231,11 @@ enum MenuBarModel {
             out.append(MenuBarItem(kind: .action(.fix(p.fix)), title: p.text,
                                    symbol: "exclamationmark.triangle", attention: true))
         }
+        // A planned session: "Next: Friday review \u{00B7} In 2 hours", and from 10 minutes before, a line that starts it.
+        if let plan = nextPlan {
+            out.append(plan.startable ? action(.startPlan(plan.planID), "\(plan.text) \u{00B7} Start", "play.fill")
+                                      : status(plan.text, "calendar"))
+        }
         out.append(.separator)
         out.append(action(.newMeeting, "New Meeting", "video.badge.plus", key(.startClass)))
         out.append(action(.joinMeeting, "My Meetings\u{2026}", "person.crop.rectangle.badge.plus"))
@@ -244,7 +252,7 @@ enum MenuBarModel {
         out.append(.separator)
         out.append(action(.showGreenroom, "Show Greenroom", "macwindow", key(.openGreenroom)))
         out.append(action(.settings, "Settings\u{2026}", "gearshape", settingsCombo))
-        out.append(action(.checkForUpdates, "Check for Updates\u{2026}", "arrow.triangle.2.circlepath"))
+        if AppIdentity.updatesEnabled { out.append(action(.checkForUpdates, "Check for Updates\u{2026}", "arrow.triangle.2.circlepath")) }
         out.append(action(.howItWorks, "How It Works & Privacy\u{2026}", "lock.shield"))
         out.append(.separator)
         out.append(action(.quit, "Quit Greenroom", "power"))

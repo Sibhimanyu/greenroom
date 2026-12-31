@@ -261,6 +261,8 @@ enum SavedSettings {
     static let userDisplayName = SavedSetting<String>.string(key: "userDisplayName", default: NSFullUserName(), file: .travels("userDisplayName", \.userDisplayName), catalogDefault: .derived("NSFullUserName()"))
     static let className = SavedSetting<String>.string(key: "className", default: "", file: .travels("className", \.className))
     static let micDeviceUID = SavedSetting<String>.string(key: "micDeviceUID", default: "", file: .travels("micDeviceUID", \.micDeviceUID, note: "Applied only if that microphone is connected to the importing Mac."))
+    /// docs/specs/multiple-mics.md: microphones turned on besides Main, each recorded on its own track, in the order they were turned on.
+    static let extraMicUIDs = SavedSetting<[String]>.json(key: "extraMicUIDs", default: [String](), other: ["mic-a"], file: .excluded("Ids of microphones on this Mac; they mean nothing on another Mac."), catalogDefault: .derived("[]"))
     static let screenCaptureDisplayUUID = SavedSetting<String>.string(key: "screenCaptureDisplayUUID", default: "", file: .travels("screenCaptureDisplayUUID", \.screenCaptureDisplayUUID))
     /// R34.1: the second camera (recording only); empty is None.
     static let camera2UID = SavedSetting<String>.string(key: "camera2UID", default: "", file: .excluded("A camera on this Mac; its id means nothing on another Mac."))
@@ -339,15 +341,20 @@ enum SavedSettings {
     static let youtubeUploadMode = SavedSetting<YouTubeUploadMode>.choice(key: "youtubeUploadMode", default: YouTubeUploadMode.off, file: .travels("youtubeUploadMode", raw: \.youtubeUploadMode))
     static let youtubePrivacy = SavedSetting<String>.string(key: "youtubePrivacy", default: "unlisted", file: .travels("youtubePrivacy", \.youtubePrivacy))
     static let youtubeClientID = SavedSetting<String>.string(key: "youtubeClientID", default: "", file: .travels("youtubeClientID", \.youtubeClientID))
-    /// Absent until chosen; `YouTubeRouteRules.initialPrefersOwnApp` decides what absent means.
-    static let youtubeUsesOwnApp = SavedSetting<Bool?>.optionalBool(key: "youtubeUsesOwnApp", file: .excluded("Picks between Greenroom's Google app and the pasted one for this Mac's sign-in; the sign-in does not travel, so neither does the choice."), catalogDefault: .derived("your own Google app when one was pasted before, else Greenroom's"))
     static let youtubeMadeForKids = SavedSetting<Bool?>.optionalBool(key: "youtubeMadeForKids", file: .excluded("An answer the person gives about their own videos, on their own Mac."))
-    static let youtubeChannel = SavedSetting<YouTubeChannel?>.optionalJSON(key: "youtubeChannel", other: YouTubeChannel(name: "A", avatarURL: nil), file: .excluded("The signed-in account's channel name and picture; each Mac signs in itself."))
+    /// The channels the old Mac-only sign-in knew (ids only are read): where its Keychain tokens are found, to revoke them
+    /// once the account holds a channel (YouTubeServerRules.migration). Nothing writes it any more.
+    static let youtubeChannels = SavedSetting<[YouTubeLegacyChannel]>.json(
+        key: "youtubeChannels", default: [YouTubeLegacyChannel](),
+        other: [YouTubeLegacyChannel(id: "UC1")],
+        file: .excluded("The channels this Mac was signed in to before YouTube moved to the Greenroom account; kept only to clean up the old sign-in."))
+    static let youtubeDefaultChannelID = SavedSetting<String>.string(key: "youtubeDefaultChannelID", default: "",
+        file: .excluded("Which channel uploads start on; it follows the channels of this Mac's account."))
 
     /// Every setting above, for the tests: no shared key, every key round-trips, nothing missing.
     static let all: [SavedSettingInfo] = [
         meetingMode.info, meetingPresets.info, sdkClientID.info, s2sAccountID.info, s2sClientID.info,
-        userDisplayName.info, className.info, micDeviceUID.info, screenCaptureDisplayUUID.info, camera2UID.info, meetingCameraDesignID.info, cameraArrangement.info, startingLookID.info, startingSceneID.info,
+        userDisplayName.info, className.info, micDeviceUID.info, extraMicUIDs.info, screenCaptureDisplayUUID.info, camera2UID.info, meetingCameraDesignID.info, cameraArrangement.info, startingLookID.info, startingSceneID.info,
         copyInviteOnStart.info, meetingViewsEnabled.info,
         cameraShownOnMyScreen.info, hideSelfView.info, speakerTileShortcutEnabled.info,
         autoRecordOnStart.info, recordingCountdownSeconds.info, recordSystemAudio.info, includeMeetingAudio.info,
@@ -358,7 +365,7 @@ enum SavedSettings {
         browserRestoresTabs.info, browserSearchSuggestions.info,
         cuesEnabled.info, cuesVideoSearch.info, cuesUseModel.info, cuesSaveTranscript.info,
         cuesUseWhisper.info, cuesLocaleIdentifier.info,
-        youtubeUploadMode.info, youtubePrivacy.info, youtubeClientID.info, youtubeUsesOwnApp.info,
-        youtubeMadeForKids.info, youtubeChannel.info,
+        youtubeUploadMode.info, youtubePrivacy.info, youtubeClientID.info,
+        youtubeMadeForKids.info, youtubeChannels.info, youtubeDefaultChannelID.info,
     ]
 }

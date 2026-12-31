@@ -19,4 +19,12 @@ function slateTarget(pathname, search, hash) {
   if (h === '#') h = '';
   return ORIGIN + p + s + h;
 }
-if (typeof module !== 'undefined' && module.exports) module.exports = { slateTarget: slateTarget };
+// A room's own link (greenroom.onslate.in/book-reading): its name, or '' for anything else. The first folder of every page
+// the site has (`pages`, written in by the build) is not a room, and neither is a code of digits alone.
+function roomName(pathname, pages) {
+  var n = String(pathname || '');
+  try { n = decodeURIComponent(n); } catch (e) { return ''; }
+  n = n.replace(/^\/+|\/+$/g, '').toLowerCase();
+  return /^[a-z0-9]+(-[a-z0-9]+)*$/.test(n) && n.length >= 3 && n.length <= 40 && /[a-z]/.test(n) && pages.indexOf(n) < 0 ? n : '';
+}
+if (typeof module !== 'undefined' && module.exports) module.exports = { slateTarget: slateTarget, roomName: roomName };

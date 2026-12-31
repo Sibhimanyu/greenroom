@@ -33,6 +33,9 @@ final class HotkeyManager {
 
     private var actions: [UInt32: () -> Void] = [:]
     private var hotKeyRefs: [EventHotKeyRef?] = []
+    /// Rooms' own set: kept apart, so that letting go of one set leaves the other.
+    private var roomRefs: [EventHotKeyRef?] = []
+    private var roomIDs: [UInt32] = []
     private var eventHandler: EventHandlerRef?
     private var nextID: UInt32 = 1
 
@@ -46,7 +49,10 @@ final class HotkeyManager {
     /// tolerable while these used three modifiers and collisions were unlikely;
     /// it is not tolerable now they use two.
     @discardableResult
-    private func register(_ hotkeys: [Hotkey]) -> [String] {
+    private func register(_ hotkeys: [Hotkey], forRoom: Bool = false) -> [String] {
+        // The everyday app's set is off in this app: macOS gives a global shortcut to one app. Nothing is reported
+        // as taken. A room's keys are its own (`replaceRoomKeys`).
+        guard forRoom || AppIdentity.globalShortcutsEnabled else { return [] }
         installHandlerIfNeeded()
         var unavailable: [String] = []
         for hotkey in hotkeys {
@@ -64,7 +70,12 @@ final class HotkeyManager {
             // Only recorded once the registration actually succeeded, so a
             // failed key cannot leave an orphaned action behind.
             actions[id] = hotkey.action
-            hotKeyRefs.append(ref)
+            if forRoom {
+                roomRefs.append(ref)
+                roomIDs.append(id)
+            } else {
+                hotKeyRefs.append(ref)
+            }
         }
         return unavailable
     }
@@ -83,7 +94,20 @@ final class HotkeyManager {
     func unregisterAll() {
         for ref in hotKeyRefs { if let ref { UnregisterEventHotKey(ref) } }
         hotKeyRefs.removeAll()
-        actions.removeAll()
+        actions = actions.filter { roomIDs.contains($0.key) }
+    }
+
+    /// The keys of an open room (`RoomShortcuts`), in place of any it had. Returns the ids that could not be claimed.
+    func replaceRoomKeys(_ hotkeys: [Hotkey]) -> [String] {
+        releaseRoomKeys()
+        return register(hotkeys, forRoom: true)
+    }
+
+    func releaseRoomKeys() {
+        for ref in roomRefs { if let ref { UnregisterEventHotKey(ref) } }
+        for id in roomIDs { actions[id] = nil }
+        roomRefs.removeAll()
+        roomIDs.removeAll()
     }
 
     private func installHandlerIfNeeded() {

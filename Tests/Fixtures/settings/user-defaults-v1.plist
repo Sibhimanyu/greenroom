@@ -95,11 +95,6 @@
 	<false/>
 	<key>userDisplayName</key>
 	<string>Ms Rao</string>
-	<key>youtubeChannel</key>
-	<data>
-	eyJuYW1lIjoiTWF0aHMiLCJhdmF0YXJVUkwiOiJodHRwczovL2V4YW1wbGUuY29tL2Eu
-	cG5nIn0=
-	</data>
 	<key>youtubeClientID</key>
 	<string>yt-id</string>
 	<key>youtubeMadeForKids</key>
@@ -108,8 +103,6 @@
 	<string>private</string>
 	<key>youtubeUploadMode</key>
 	<string>automatic</string>
-	<key>youtubeUsesOwnApp</key>
-	<true/>
 	<key>zoomS2SAccountID</key>
 	<string>acct</string>
 	<key>zoomS2SClientID</key>

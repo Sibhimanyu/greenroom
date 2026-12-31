@@ -49,7 +49,7 @@ final class ZoomCredentials {
     /// The route Start will use right now.
     var route: ZoomRoute { ZoomRouteRules.route(routeFacts) }
 
-    /// What Settings -> Zoom shows for the chosen way (`ZoomRouteChoiceRules`).
+    /// What Settings -> Connections -> Zoom shows for the chosen way (`ZoomRouteChoiceRules`).
     var routeChoice: ZoomRouteChoice {
         let k = keys()
         return ZoomRouteChoiceRules.choice(ZoomRouteChoiceFacts(
@@ -86,7 +86,7 @@ final class ZoomCredentials {
 
     /// Why Start can't run, in the route's words.
     var missingText: String {
-        ZoomRouteWords.line(route) + " Settings (\u{2318},) \u{2192} Zoom."
+        ZoomRouteWords.line(route) + " Settings (\u{2318},) \u{2192} Connections \u{2192} Zoom."
     }
 
     /// How the SDK gets its JWT, or the plain-words reason it can't.

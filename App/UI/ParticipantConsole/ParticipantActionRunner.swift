@@ -30,7 +30,7 @@ enum ParticipantActionRunner {
     /// the one moment a question needs an answer.
     static func plainAlert(_ alert: NSAlert) -> NSApplication.ModalResponse {
         NSApp.activate(ignoringOtherApps: true)
-        return alert.runModal()
+        return alert.runRoomsModal()
     }
 
     // MARK: Facts
@@ -119,7 +119,7 @@ enum ParticipantActionRunner {
             let alert = NSAlert()
             alert.messageText = ask.title
             alert.informativeText = ask.message
-            alert.addButton(withTitle: ask.confirm)
+            alert.addButton(withTitle: ask.confirm).roomsKind = ParticipantActionRules.isDestructive(action) ? .destructive : .main
             alert.addButton(withTitle: "Cancel")
             alert.alertStyle = .warning
             guard surface.runAlert(alert) == .alertFirstButtonReturn else { return }

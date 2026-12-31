@@ -95,12 +95,13 @@ enum QuestionLogStore {
     /// Writes `.questions.json` from what was kept and removes the `.jsonl`. Nothing is written without events (and a stray
     /// `.jsonl` goes). An empty `events` falls back to the `.jsonl` (a take that was cut short).
     static func finish(_ events: [QuestionLogEvent], for recording: URL) {
-        let fm = FileManager.default
         var all = events
         if all.isEmpty, let data = try? Data(contentsOf: linesURL(for: recording)) { all = parseLines(data) }
-        defer { try? fm.removeItem(at: linesURL(for: recording)) }
-        guard !all.isEmpty, let data = encodeList(all) else { return }
-        try? data.write(to: jsonURL(for: recording), options: .atomic)
+        TakeFiles.finishLog(lines: linesURL(for: recording)) {
+            guard !all.isEmpty else { return true }
+            guard let data = encodeList(all) else { return false }
+            return (try? data.write(to: jsonURL(for: recording), options: .atomic)) != nil
+        }
     }
 
     /// The take's events in time order (ties keep their order); falls back to the `.jsonl` of a take that never finished.

@@ -23,7 +23,7 @@ struct ScreenroomExportMenu: View {
                 Button("Save my copy, with the consistency check\u{2026}") { saveMarkdown(.evaluator) }
             }
             Section("The recording") {
-                Button("Video with the notes on it\u{2026}") { saveVideo() }
+                Button("Video with the feedback on it\u{2026}") { saveVideo() }
                     .disabled(review.selected?.hasRecording != true)
                 Button("Subtitles\u{2026}") { saveSubtitles() }
                     .disabled(review.selected?.hasRecording != true)

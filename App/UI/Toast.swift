@@ -29,6 +29,7 @@ enum ToastController {
                      kind: Kind = .success,
                      dismissAfter: TimeInterval? = ToastController.automatic,
                      action: (() -> Void)? = nil) {
+        if RoomQuiet.drops(title, detail) { return }
         MainActor.assumeIsolated {
             let duration = dismissAfter == automatic
                 ? IslandRules.toastDuration(kind: kind, hasAction: action != nil)

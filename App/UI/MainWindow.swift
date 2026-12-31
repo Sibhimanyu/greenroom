@@ -25,7 +25,5 @@ enum MainWindow {
     }
 
     @MainActor
-    static var current: NSWindow? {
-        NSApp.windows.first { matches(identifier: $0.identifier?.rawValue) }
-    }
+    static var current: NSWindow? { RoomsWindows.main }
 }

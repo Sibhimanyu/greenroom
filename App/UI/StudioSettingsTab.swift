@@ -44,8 +44,6 @@ struct StudioSettingsTab: View {
         StudioPageContent(
             studioOn: $coordinator.studioOn,
             startWithMeeting: $coordinator.autoRecordOnStart,
-            chatOn: Binding(get: { coordinator.overlaySettings.chatOn },
-                            set: { coordinator.overlaySettings = RecordLiteRules.settingChat($0, from: coordinator.overlaySettings) }),
             reactionsOn: Binding(get: { coordinator.overlaySettings.reactionsOn },
                                  set: { coordinator.overlaySettings = RecordLiteRules.settingReactions($0, from: coordinator.overlaySettings) }),
             cameraShape: $coordinator.recordingCameraShape,

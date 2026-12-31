@@ -149,10 +149,16 @@ enum PreviewModeRules {
         i.screenReady ? .picture : .card("No screen", "Allow Screen Recording in System Settings")
     }
 
+    /// R136: the line under the Meeting tab when the meeting gets the scene, so it is clear why it looks like the recording.
+    static func sceneLine(_ mode: PreviewMode, meetingSeesProgram: Bool, sceneName: String) -> String? {
+        mode == .meeting && meetingSeesProgram ? "Everyone sees your scene: \(sceneName)" : nil
+    }
+
     /// VoiceOver and the tooltip: one sentence for what the preview says.
-    static func summary(_ mode: PreviewMode, _ i: Inputs, startingSceneName: String = "Me") -> String {
+    static func summary(_ mode: PreviewMode, _ i: Inputs, startingSceneName: String = "Me", meetingSeesProgram: Bool = false) -> String {
         switch mode {
         case .meeting:
+            if let line = sceneLine(mode, meetingSeesProgram: meetingSeesProgram, sceneName: startingSceneName) { return line + "." }
             let video = i.camera == .live ? "your camera as your video" : (i.camera == .videoOff ? "no video from you" : "no camera")
             return i.sharing ? "Everyone sees your screen as a share and, separately, \(video)." : "Everyone sees \(video)."
         case .recording:

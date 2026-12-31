@@ -1,0 +1,11 @@
+/* "Anyone with the link": one video, in the site's own style (site.css). */
+main { max-width: 960px; }
+#line { margin: 0 0 16px; }
+#problem { margin: 0 0 16px; }
+video { display: block; width: 100%; aspect-ratio: 16 / 9; max-height: 75vh; border-radius: 14px; background: var(--ink); }
+/* Text follows the size the person set in their browser (site.css is in pixels). */
+body { font-size: 1rem; }
+h1 { font-size: clamp(1.75rem, 7vw, 2.25rem); }
+.msg, .error { font-size: 0.9375rem; }
+.btn { font-size: 1rem; }
+@media (prefers-reduced-motion: reduce) { .btn:active:not(:disabled) { transform: none; } }

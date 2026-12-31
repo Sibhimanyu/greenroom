@@ -37,7 +37,7 @@ Why a folder for voices and sidecars for chat: a take can have up to 16 voices; 
 
 ### R2. When voices run
 
-- R2.1. Voices run only when a take starts in a live meeting, not Record-only, with "Include the meeting's audio" on, "Save each person's voice separately" on, and the meeting audio feed running (Zoom's recording notice is already showing). If Zoom refuses the feed, there are no voices and the existing one-sentence refusal stands.
+- R2.1. Voices run only when a take starts in a live meeting, not Record-only, with "Include the meeting's audio" on, "Save each person's voice separately" on, and the meeting audio feed running (Zoom's recording notice is already showing). If Zoom refuses the feed, there are no voices and the existing one-sentence refusal stands. A feed lost after it has delivered sound keeps the meeting's voice files and closes them with the take; a voice whose writer fails keeps its file (studio-recording R129).
 - R2.2. Nothing changes for others in the meeting. No extra Zoom call is made beyond the feed's own: the one-way streams arrive on the subscription the feed already holds.
 - R2.3. The MP4 is unchanged: picture, microphone and Zoom's mixed audio.
 

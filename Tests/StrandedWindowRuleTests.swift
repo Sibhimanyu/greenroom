@@ -58,4 +58,11 @@ final class StrandedWindowRuleTests: XCTestCase {
     func testTheRescueWaitsForTheDisplaysToSettle() {
         XCTAssertEqual(StrandedWindowRule.settleSeconds, 1.5)
     }
+
+    func testTheStripMacOSParksAboveAFullScreenWindowIsLeftThere() {
+        XCTAssertFalse(StrandedWindowRule.isOurs(className: "NSToolbarFullScreenWindow"))
+        XCTAssertFalse(StrandedWindowRule.isOurs(className: "_NSFullScreenTransitionOverlayWindow"))
+        XCTAssertTrue(StrandedWindowRule.isOurs(className: "NSWindow"))
+        XCTAssertTrue(StrandedWindowRule.isOurs(className: "SwiftUI.AppKitWindow"))
+    }
 }

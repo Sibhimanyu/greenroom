@@ -21,6 +21,9 @@ enum ProjectorPacing {
     static let minInterval: TimeInterval = 1.0 / 60 - 0.001
     /// With no new picture at all, the Projector still redraws this often (cards, placeholders, a stale-share check).
     static let fallbackInterval: TimeInterval = 0.5
+    /// Greenroom Rooms: a room's audience screen draws this often while something on it moves (a fade, the share
+    /// gliding, a camera on the page). Never used without a room.
+    static let movingInterval: TimeInterval = 1.0 / 30 - 0.001
 
     /// The frame rate the Mac asks the presenter page for (the `fps` of `caps`).
     static func targetFPS(projectorOpen: Bool, verdict: ConnectionCheckRules.Verdict?) -> Int {
@@ -42,10 +45,34 @@ enum ProjectorPacing {
     }
 
     /// `arrived`: a new screen picture has come since the last draw. `lastDraw` and `now` are on one clock (seconds).
-    static func decide(now: TimeInterval, lastDraw: TimeInterval?, arrived: Bool) -> Decision {
+    static func decide(now: TimeInterval, lastDraw: TimeInterval?, arrived: Bool, moving: Bool = false) -> Decision {
         guard let lastDraw else { return .now }
         let since = now - lastDraw
         if arrived { return since >= minInterval ? .now : .wait(minInterval - since) }
+        if moving { return since >= movingInterval ? .now : .wait(movingInterval - since) }
         return since >= fallbackInterval ? .now : .idle
+    }
+}
+
+/// Greenroom Rooms: what the log says of the audience screen while it is on. Numbers only.
+struct AudienceScreenMeter {
+    static let first: TimeInterval = 2
+    static let every: TimeInterval = 60
+    private var since: TimeInterval?
+    private var due: TimeInterval = 0
+    private var frames = 0
+    private var ages: [TimeInterval] = []
+
+    /// One picture drawn. `age` is how long ago its shared screen came in, when it was drawn for a new one.
+    mutating func drew(at now: TimeInterval, age: TimeInterval?) -> String? {
+        guard let from = since else { since = now; due = now + Self.first; return nil }
+        frames += 1
+        if let age { ages.append(age) }
+        guard now >= due else { return nil }
+        let rate = Double(frames) / max(now - from, 0.001)
+        let picture = ages.isEmpty ? "no new shared picture" :
+            "shared picture \(Int((ages.reduce(0, +) / Double(ages.count) * 1000).rounded())) ms old (most \(Int((ages.max()! * 1000).rounded())) ms)"
+        since = now; due = now + Self.every; frames = 0; ages = []
+        return "Audience screen: \(Int(rate.rounded())) frames a second, \(picture)."
     }
 }

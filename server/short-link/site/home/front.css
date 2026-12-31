@@ -1,0 +1,36 @@
+/* The front page while ROOMS_FRONT is on: a photo and the code boxes, the two of them. home.js draws the boxes. */
+.page { padding-top: 0; }
+.hero { min-height: calc(100vh - 160px); min-height: calc(100dvh - 160px); }
+.hero > .photo { justify-content: flex-end; align-items: flex-start; }
+.hero h2 { font-size: 60px; line-height: 1; max-width: 9em; }
+.hero .photo p { margin: 14px 0 26px; font-size: 18px; }
+.join h1 { font-size: 36px; }
+.join form { margin-top: auto; }
+#hboxes { padding-top: 24px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) 0 repeat(3, minmax(0, 1fr)); gap: 8px; }
+#hboxes input { width: 100%; height: 78px; border: 0; border-radius: 18px; background: #fff; color: #0E2417; text-align: center; font-size: 32px; font-weight: 560; padding: 0; }
+#hboxes input:nth-child(4) { grid-column: 5; }
+#hboxes.bad input { box-shadow: 0 0 0 2px #B42318; }
+.join form .pill, .join .scan-wrap .pill { width: 100%; margin-top: 16px; min-height: 54px; }
+.join .scan-wrap .pill { margin-top: 10px; background: #fff; color: #0E2417; }
+.join .gj-msg { margin-top: 8px; min-height: 22px; }
+.join .gj-msg.err { color: #7A1A10; font-weight: 620; }
+.foot { display: flex; justify-content: center; margin-top: 20px; }
+.sheet { position: fixed; inset: 0; z-index: 20; background: #000; color: #fff; display: grid; place-items: center; overflow: hidden; }
+.sheet video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.finder { position: relative; width: min(70vmin, 320px); aspect-ratio: 1; box-shadow: 0 0 0 100vmax rgba(0, 0, 0, .55); border-radius: 18px; }
+.finder i { position: absolute; width: 36px; height: 36px; border: 0 solid #fff; }
+.finder i:nth-child(1) { top: 0; left: 0; border-width: 4px 0 0 4px; border-top-left-radius: 18px; }
+.finder i:nth-child(2) { top: 0; right: 0; border-width: 4px 4px 0 0; border-top-right-radius: 18px; }
+.finder i:nth-child(3) { bottom: 0; left: 0; border-width: 0 0 4px 4px; border-bottom-left-radius: 18px; }
+.finder i:nth-child(4) { bottom: 0; right: 0; border-width: 0 4px 4px 0; border-bottom-right-radius: 18px; }
+.scan-msg { position: absolute; left: 24px; right: 24px; top: calc(env(safe-area-inset-top) + 32px); margin: 0; text-align: center; font-weight: 600; font-size: 16px; text-shadow: 0 1px 8px rgba(0, 0, 0, .7); }
+.scan-msg.err { color: #FFB4AB; }
+.sheet .cancel { position: absolute; bottom: calc(env(safe-area-inset-bottom) + 32px); min-width: 160px; min-height: 48px; border: 1.5px solid rgba(255, 255, 255, .7); border-radius: 99px; background: rgba(0, 0, 0, .45); color: #fff; font-weight: 600; }
+@media (max-width: 760px) {
+  .page { padding-bottom: 24px; }
+  .hero { min-height: 0; }
+  .hero h2 { font-size: 40px; }
+  .join h1 { font-size: 34px; }
+  #hboxes { gap: 6px; }
+  #hboxes input { height: 56px; border-radius: 14px; font-size: 24px; }
+}

@@ -99,18 +99,20 @@ test('a pinned page asks only its own server, whatever it answers', async () => 
   }
 });
 
-test('a page that is not pinned (Slate, localhost) keeps production first', async () => {
+test('a page that is not pinned (localhost) keeps production first', async () => {
   const r = await Api.lookup('483920', A(404, 200), { pin: null });
   assert.equal(r.origin, Api.DEV);
 });
 
-test('the site address links use: the page\'s own AppSail origin, else Slate', () => {
-  assert.equal(Api.ONSLATE, 'https://greenroom.onslate.in');
+test('the site address links use: the page\'s own origin (AppSail or localhost), else production, never onslate', () => {
+  assert.equal(Api.ONSLATE, undefined);
   assert.equal(Api.siteOrigin(Api.PROD), Api.PROD);
   assert.equal(Api.siteOrigin(Api.DEV), Api.DEV);
-  for (const o of ['https://greenroom.onslate.in', 'http://localhost:8080', '', null, undefined]) assert.equal(Api.siteOrigin(o), Api.ONSLATE, String(o));
+  assert.equal(Api.siteOrigin('http://localhost:8080'), 'http://localhost:8080');
+  for (const o of ['https://greenroom.onslate.in', 'https://evil.example', '', null, undefined]) assert.equal(Api.siteOrigin(o), Api.PROD, String(o));
   assert.equal(Api.siteHost(Api.PROD), 'greenroom.catalystappsail.in');
   assert.equal(Api.siteHost(Api.DEV), 'greenroom-50047860247.development.catalystappsail.in');
-  assert.equal(Api.siteHost('https://elsewhere.example'), 'greenroom.onslate.in');
-  assert.equal(Api.SITE, Api.ONSLATE, 'under node there is no location');
+  assert.equal(Api.siteHost('https://elsewhere.example'), 'greenroom.catalystappsail.in');
+  assert.equal(Api.siteHost('https://greenroom.onslate.in'), 'greenroom.catalystappsail.in');
+  assert.equal(Api.SITE, Api.PROD, 'under node there is no location');
 });

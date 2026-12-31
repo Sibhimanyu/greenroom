@@ -73,7 +73,7 @@ struct ZoomGuideFlow: Equatable {
     }
 }
 
-/// Settings -> Zoom's one button into the guide.
+/// Settings -> Connections -> Zoom's one button into the guide.
 struct ZoomSetupEntry: Equatable {
     var title: String
     var spot: ZoomGuideSpot
@@ -168,7 +168,7 @@ enum ZoomGuideFlowRules {
                                   meetingAppNeedsFix: fixesIn(.sdk) && filled(sdkFields) > 0, hostingAppNeedsFix: fixesIn(.s2s) && filled(s2sFields) > 0)
     }
 
-    static let notConnectedNote = "Zoom isn\u{2019}t connected yet; you can finish this later in Settings \u{2192} Zoom."
+    static let notConnectedNote = "Zoom isn\u{2019}t connected yet; you can finish this later in Settings \u{2192} Connections \u{2192} Zoom."
     static let notCheckedNote = "Zoom is set up. Run Check Zoom setup to make sure it works."
 
     private static func appState(filled: Int, of total: Int, needsFix: Bool) -> ZoomGuidePartState {

@@ -1,41 +1,30 @@
-<meta name="color-scheme" content="light dark">
+<meta name="color-scheme" content="light">
 <style>/* Hidden until this page's stylesheet arrives: the bootstrap injects this markup before it requests the css, so without this the bare HTML shows first on a slow load. The stylesheet ends with #app { visibility: visible !important; }. If the css fails, the bootstrap replaces #app and this style goes with it. */ #app { visibility: hidden; }</style>
 <div id="chrome">
-<header class="bar">
+<header class="gj-bar">
   <a class="brand" href="/" aria-label="Greenroom home">
-    <picture><source media="(prefers-color-scheme: dark)" srcset="/logo-dark.svg"><img class="logo" src="/logo.svg" alt="Greenroom" width="120" height="29"></picture>
+    <img class="logo" src="/logo.svg" alt="Greenroom" width="120" height="29">
   </a>
+  <nav id="acct" class="acct right" aria-label="Account"><a id="signinLink" class="signin" href="/app/signin/">Sign in</a></nav>
 </header>
 <main id="main">
-  <section class="screen" aria-labelledby="homeTitle">
-    <picture><source media="(prefers-color-scheme: dark)" srcset="/mark-dark.svg"><img class="mark" src="/mark.svg" alt="" width="56" height="58"></picture>
-    <h1 id="homeTitle" tabindex="-1">What brings you here?</h1>
-    <p id="homeLede" class="lede">Type the code shown in Greenroom.</p>
-    <form id="hform" class="hform" autocomplete="off" novalidate>
-      <div id="hboxes" class="boxes" role="group" aria-label="Code, six digits"></div>
+  <section class="gj-col gj-fade" aria-labelledby="homeTitle">
+    <h1 id="homeTitle" tabindex="-1">Enter your code</h1>
+    <form id="hform" class="gj-form" autocomplete="off" novalidate>
+      <div class="gj-slot"><div id="hboxes" class="gj-boxes" role="group" aria-label="Code, six digits"></div></div>
       <input id="hcode" type="hidden" name="team">
-      <button id="hgo" class="hgo" type="submit">Continue</button>
+      <button id="hgo" class="gj-btn" type="submit">Continue</button>
     </form>
-    <p id="hmsg" class="hmsg" role="status"></p>
+    <p id="hmsg" class="gj-msg" role="status"></p>
     <div id="scanWrap" class="scan-wrap" hidden>
-      <button type="button" class="scanbtn" id="scan">
+      <button type="button" class="gj-btn soft" id="scan">
         <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"/><path d="M8 12h8"/></svg>
         Scan QR code
       </button>
     </div>
-    <nav id="teamPick" class="picks" aria-label="Choose how to join" hidden>
-      <a id="pickPresent" class="pick" href="/present/">
-        <span class="pt">Present</span>
-        <span class="pl">Show your laptop on the room screen, with audience questions on top.</span>
-      </a>
-      <a id="pickCohost" class="pick" href="/cohost/">
-        <span class="pt">Co-host</span>
-        <span class="pl">Help run the session: layouts, slides, questions and recording.</span>
-      </a>
-      <button id="teamBack" class="back" type="button">Use a different code</button>
-    </nav>
   </section>
 </main>
+<p class="fbkrow"><button type="button" class="fbk" data-heresay-open><span data-heresay-mark="currentColor"></span>App feedback</button></p>
 <div id="sheet" class="sheet" role="dialog" aria-modal="true" aria-label="Scan a QR code" hidden>
   <video id="cam" playsinline muted></video>
   <div class="finder" aria-hidden="true"><i></i><i></i><i></i><i></i></div>

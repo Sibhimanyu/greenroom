@@ -80,6 +80,8 @@ final class ZoomUserAuthRulesTests: XCTestCase {
         XCTAssertEqual(ZoomDeepLink.route(url("greenroom://zoom/connect")), .connect)
         XCTAssertEqual(ZoomDeepLink.route(url("greenroom://zoom/callback?code=1&state=2")), .callback)
         XCTAssertEqual(ZoomDeepLink.route(url("greenroom://zoom/else")), .unknown)
+        XCTAssertEqual(ZoomDeepLink.route(url("greenroom-rooms://zoom/connect")), .connect)
+        XCTAssertEqual(ZoomDeepLink.route(url("greenroom-rooms://zoom/callback?code=1&state=2")), .callback)
         XCTAssertEqual(ZoomDeepLink.route(url("https://zoom/connect")), .unknown)
     }
 

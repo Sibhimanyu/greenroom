@@ -61,12 +61,16 @@ final class MicrophoneTap: NSObject, AVCaptureAudioDataOutputSampleBufferDelegat
     /// Starts reading. Never prompts: asking for permission is the app's
     /// job (the meeting already does), and a recorder that pops a dialog
     /// mid-class is worse than one that records silence and says so.
-    func start(uid: String, completion: @escaping (StartResult) -> Void) {
+    ///
+    /// `strict`: an extra microphone (docs/specs/multiple-mics.md) must be that device; one that is not there is
+    /// `.noDevice`, never the system's input (which Main already reads).
+    func start(uid: String, strict: Bool = false, completion: @escaping (StartResult) -> Void) {
         controlQueue.async { [self] in
             guard AVCaptureDevice.authorizationStatus(for: .audio) == .authorized else {
                 completion(.denied); return
             }
-            let device = (uid.isEmpty ? nil : AVCaptureDevice(uniqueID: uid)) ?? AVCaptureDevice.default(for: .audio)
+            let pinned = uid.isEmpty ? nil : AVCaptureDevice(uniqueID: uid)
+            let device = pinned ?? (strict ? nil : AVCaptureDevice.default(for: .audio))
             guard let device else { completion(.noDevice); return }
             if session.isRunning { session.stopRunning() }
             for input in session.inputs { session.removeInput(input) }

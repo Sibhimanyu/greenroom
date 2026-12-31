@@ -56,6 +56,20 @@ enum ShotStandard {
         return (0..<count).map { UnitRect(x: x0 + Double($0) * (side + gap), y: y, w: side, h: side) }
     }
 
+    /// R146: two columns that fill the safe area exactly: a screen with a box under it on the left, two people on the right.
+    /// The screen and both people are 16:9, every gap is the standard one and all the outer edges line up. The two people
+    /// share the height, which sets their size; the screen takes the width that is left; the box under it takes the rest.
+    static var discussion: (screen: UnitRect, under: UnitRect, first: UnitRect, second: UnitRect) {
+        let a = safeArea
+        let person = (a.h - gapY) / 2
+        let screen = a.w - gap - person
+        let right = a.x + screen + gap
+        return (screen: UnitRect(x: a.x, y: a.y, w: screen, h: screen),
+                under: UnitRect(x: a.x, y: a.y + screen + gapY, w: screen, h: a.h - screen - gapY),
+                first: UnitRect(x: right, y: a.y, w: person, h: person),
+                second: UnitRect(x: right, y: a.y + person + gapY, w: person, h: person))
+    }
+
     /// A box that touches the canvas edge is flush, so it is square and has no border (a picture meeting the edge).
     static func isFlush(_ rect: UnitRect) -> Bool {
         let e = 0.002

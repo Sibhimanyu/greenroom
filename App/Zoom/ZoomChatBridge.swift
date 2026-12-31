@@ -21,109 +21,6 @@ import Foundation
 import SwiftUI
 import ZoomSDK
 
-/// Where a file has got to. Receiving is deliberately not automatic: the SDK
-/// hands over a `ZoomSDKFileReceiver` and waits for `startReceive(path)`, so
-/// nothing a pupil sends reaches the teacher's disk until the teacher says so.
-enum ChatAttachmentState: Equatable {
-    /// Arrived, waiting for the teacher to accept it.
-    case offered
-    case receiving(Int)
-    case sending(Int)
-    case saved(URL)
-    case sent
-    case failed(String)
-
-    var isBusy: Bool {
-        switch self {
-        case .receiving, .sending: return true
-        default: return false
-        }
-    }
-    var percent: Int {
-        switch self {
-        case .receiving(let value), .sending(let value): return value
-        case .saved, .sent: return 100
-        default: return 0
-        }
-    }
-}
-
-struct ChatAttachment: Equatable {
-    var name: String
-    var sizeBytes: Int
-    var state: ChatAttachmentState
-
-    /// Only what AppKit can actually draw a thumbnail of. Anything else is
-    /// shown as a file row, which is honest rather than a broken image well.
-    var isImage: Bool {
-        ["png", "jpg", "jpeg", "gif", "heic", "heif", "tiff", "bmp", "webp"]
-            .contains((name as NSString).pathExtension.lowercased())
-    }
-
-    var sizeLabel: String {
-        ByteCountFormatter.string(fromByteCount: Int64(sizeBytes), countStyle: .file)
-    }
-
-    /// The saved file, once there is one.
-    var url: URL? {
-        if case .saved(let url) = state { return url }
-        return nil
-    }
-}
-
-/// The message a reply is answering, resolved for display.
-struct ChatQuote: Equatable {
-    var sender: String
-    var snippet: String
-}
-
-struct ChatMessage: Identifiable {
-    let id: String
-    let senderName: String
-    var content: String
-    let isOutgoing: Bool
-    let timestamp: Date
-    var attachment: ChatAttachment?
-    var quote: ChatQuote?
-    /// Nil when the message went to everyone. Set to the recipient's name for
-    /// a private one, because "did the whole class see that" is a question a
-    /// teacher needs answered at a glance.
-    var privateTo: String?
-    /// The message this one replies to, when the SDK reported a thread.
-    var threadID: String?
-    /// The sender's Zoom user ID, which keys their profile photo. 0 when the
-    /// SDK did not say.
-    var senderUserID: UInt32 = 0
-    /// For a private message, the person on the other side (the sender when it
-    /// came to you, the receiver when you sent it). A reply goes back to them.
-    var privatePartnerID: UInt32 = 0
-    /// Zoom's type is `To_All`. False for a panelist-only or waiting-room chat: shown in the meeting window's chat,
-    /// but never on the recording (`ChatIntakeRules.isPrivateForRecording`).
-    var toEveryone = true
-    /// The recording's reading of "private".
-    var isPrivateForRecording: Bool { ChatIntakeRules.isPrivateForRecording(privateTo: privateTo, toEveryone: toEveryone) }
-
-    var isFile: Bool { attachment != nil }
-
-    /// The photo, when there is one, comes from `ParticipantAvatarStore`
-    /// (`ZoomSDKUserInfo.getAvatarPath`); these two are the fallback for
-    /// anyone without a picture set, which is also what a real client shows.
-    var initials: String { AvatarStyle.initials(for: senderName) }
-
-    /// Stable per-person colour, derived from the name so the same person
-    /// always gets the same swatch across sessions.
-    var avatarColor: SwiftUI.Color { AvatarStyle.color(for: senderName) }
-}
-
-/// What is being typed in the chat composer, kept apart from the view so it survives the chat moving
-/// between the side panel, a popped-out window and the Bar's chat (side-panels R4).
-@MainActor
-final class ChatComposerState: ObservableObject {
-    @Published var draft = ""
-    @Published var replyingTo: ChatMessage?
-    func clear() { draft = ""; replyingTo = nil }
-}
-
 @MainActor
 final class ZoomChatBridge: NSObject, ObservableObject {
 
@@ -134,10 +31,32 @@ final class ZoomChatBridge: NSObject, ObservableObject {
     /// Set while a file is on its way out, so the composer can show it.
     @Published private(set) var lastError: String?
 
+    /// Every message of this meeting by id, files too: what can be answered, and what an answer names.
+    private var known: [ChatReplyRules.Known] = []
+
+    /// A Greenroom Rooms room takes the call's files itself: each answers true for what it took, and that never
+    /// becomes a message here. Nil everywhere else.
+    struct FileHooks {
+        var sending: (ZoomSDKFileSender) -> Bool
+        var offered: (ZoomSDKFileReceiver) -> Bool
+        var progress: (ZoomSDKFileTransferInfo) -> Bool
+    }
+    var fileHooks: FileHooks?
+
+    /// One person's copy of a file, or everyone's (0). False when the call would not take it.
+    func transferFile(_ path: String, to userID: UInt32) -> Bool {
+        guard let controller, controller.isFileTransferEnabled() else { return false }
+        let result = userID == 0 ? controller.transferFile(toAll: path) : controller.transferFile(path, toUser: userID)
+        return result == ZoomSDKError_Success
+    }
+
     /// Where accepted files are written. The coordinator points this at the
     /// session folder, so a lesson's attachments end up beside its recording
     /// and clips rather than loose in Downloads.
     var saveDirectory: URL?
+    /// Small pictures save by themselves, for the meeting window's previews. A room turns it off: there a file is
+    /// saved only when the host says so.
+    var autoSavesImages = true
 
     private weak var controller: ZoomSDKMeetingChatController?
     /// Where the lines about chats arriving go (the coordinator's log). Never carries message text.
@@ -145,6 +64,8 @@ final class ZoomChatBridge: NSObject, ObservableObject {
     /// Receivers held until the teacher accepts. The SDK gives one object per
     /// offered file and it is the only handle to that transfer.
     private var pendingReceivers: [String: ZoomSDKFileReceiver] = [:]
+    /// The files being sent, by name, until Zoom reports the send and it has a message.
+    private var pendingSends: [String: [URL]] = [:]
 
     var fileTransferEnabled: Bool { controller?.isFileTransferEnabled() ?? false }
     var maxFileBytes: UInt64 { controller?.getMaxTransferFileSizeBytes() ?? 0 }
@@ -176,6 +97,8 @@ final class ZoomChatBridge: NSObject, ObservableObject {
         messages.removeAll()
         Task { @MainActor in ParticipantAvatarStore.shared.reset() }
         pendingReceivers.removeAll()
+        known = []
+        pendingSends.removeAll()
         lastError = nil
         composer.clear()
     }
@@ -186,39 +109,51 @@ final class ZoomChatBridge: NSObject, ObservableObject {
     /// one person (`To_Individual`) when `partnerID` is set - used to answer a
     /// private message privately instead of in front of the class.
     ///
-    /// A reply carries two things: the SDK's own thread ID, so Zoom clients
-    /// thread it properly, and a quoted first line marked with
-    /// `setQuotePosition` so it reads as a reply in clients that do not thread.
-    /// The quote range is measured in UTF-16 units because that is what the
-    /// builder's positions count, and a name with an emoji in it would
-    /// otherwise shift every offset after it.
-    func send(_ content: String, replyingTo parent: ChatMessage? = nil, privatelyTo partnerID: UInt32 = 0) {
-        guard let controller else { return }
+    /// An answer is Zoom's own thread, so Zoom shows it as a reply by itself. With no thread to use, or a refused
+    /// one, a quoted first line marked with `setQuotePosition` goes instead (`ChatReplyRules.attempts`): the words
+    /// are never lost, and never sent as if they answered nothing. `trying` hears each text before it goes, since
+    /// Zoom may echo it back before this returns.
+    @discardableResult
+    func send(_ content: String, answering: ChatReplyRules.Answered?, privatelyTo partnerID: UInt32 = 0,
+              trying: (String) -> Void = { _ in }) -> Bool {
+        guard let controller else { return false }
         let trimmed = content.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
-
-        var body = trimmed
-        var quoteRange: (start: UInt32, end: UInt32)?
-        if let parent {
-            let quoted = "\(parent.senderName): \(Self.snippet(of: parent))\n"
-            body = quoted + trimmed
-            quoteRange = (0, UInt32(quoted.utf16.count))
+        guard !trimmed.isEmpty else { return false }
+        var attempts = ChatReplyRules.attempts(trimmed, answering: answering, to: partnerID)
+        // A file is a message of the call only if the chat says so: a thread on anything else could go unshown.
+        if let id = answering?.callID, known.contains(where: { $0.id == id && $0.isFile }),
+           controller.getChatMessage(byId: id) == nil {
+            attempts.removeAll { $0.threadID != nil }
         }
-
-        let builder = ZoomSDKChatMsgInfoBuilder()
-            .setContent(body)
-            .setReceiver(partnerID)
-            .setMessageType(partnerID == 0 ? ZoomSDKChatMessageType_To_All : ZoomSDKChatMessageType_To_Individual)
-        if let parent { _ = builder.setThreadId(parent.threadID ?? parent.id) }
-        if let quoteRange {
-            _ = builder.setQuotePosition(quoteRange.start, positionEnd: quoteRange.end)
-        }
-
         // Deliberately NO optimistic append: the SDK echoes our own sent
         // messages back through onChatMessageNotification, so appending
         // here too showed every message twice (once as "You", once under
         // our real display name). The echo is the single source of truth.
-        _ = controller.sendChatMsg(to: builder.build())
+        let went = ChatReplyRules.send(attempts) { attempt in
+            let builder = ZoomSDKChatMsgInfoBuilder()
+                .setContent(attempt.body)
+                .setReceiver(partnerID)
+                .setMessageType(partnerID == 0 ? ZoomSDKChatMessageType_To_All : ZoomSDKChatMessageType_To_Individual)
+            if let thread = attempt.threadID { _ = builder.setThreadId(thread) }
+            if let end = attempt.quoteEnd { _ = builder.setQuotePosition(0, positionEnd: UInt32(end)) }
+            trying(attempt.body)
+            return controller.sendChatMsg(to: builder.build()) == ZoomSDKError_Success
+        }
+        return went != nil
+    }
+
+    /// The meeting window's and Cues' way: the message answered is one of this list.
+    @discardableResult
+    func send(_ content: String, replyingTo parent: ChatMessage? = nil, privatelyTo partnerID: UInt32 = 0) -> Bool {
+        let answered = parent.map { message in
+            known.last { $0.id == message.id }?.answered
+                ?? ChatReplyRules.Answered(callID: message.id, threadID: message.threadID, name: message.senderName,
+                                           snippet: Self.says(of: message).first ?? "", open: !message.isPrivateForRecording,
+                                           partner: message.privatePartnerID)
+        }
+        let went = send(content, answering: answered, privatelyTo: partnerID)
+        lastError = went ? nil : "Not sent. Try again."
+        return went
     }
 
     /// Sends a file to everyone. Checked against the SDK's own limits first,
@@ -242,8 +177,10 @@ final class ZoomChatBridge: NSObject, ObservableObject {
             return
         }
         lastError = nil
+        pendingSends[url.lastPathComponent, default: []].append(url)
         let result = controller.transferFile(toAll: url.path)
         if result != ZoomSDKError_Success {
+            _ = pendingSends[url.lastPathComponent]?.popLast()
             lastError = "Couldn't send \(url.lastPathComponent)."
         }
     }
@@ -285,11 +222,43 @@ final class ZoomChatBridge: NSObject, ObservableObject {
         change(&messages[index])
     }
 
-    /// A short version of a message, for the quoted line of a reply.
-    private static func snippet(of message: ChatMessage) -> String {
-        if let attachment = message.attachment { return attachment.name }
-        let flat = message.content.replacingOccurrences(of: "\n", with: " ")
-        return flat.count <= 80 ? flat : String(flat.prefix(79)) + "\u{2026}"
+    private static func says(of message: ChatMessage) -> [String] {
+        message.attachment.map { says(file: $0.name) } ?? [message.words]
+    }
+
+    /// What a quote of a file may say, the best first.
+    private static func says(file name: String) -> [String] {
+        switch (name as NSString).pathExtension.lowercased() {
+        case "png", "jpg", "jpeg", "gif", "heic", "webp": return ["Picture", name, "a picture"]
+        case "mp4", "m4v", "mov", "webm": return ["Video", name, "a video"]
+        default: return [name, "a file"]
+        }
+    }
+
+    private func keep(_ one: ChatReplyRules.Known) {
+        known.removeAll { $0.id == one.id }
+        known.append(one)
+        if known.count > 2000 { known.removeFirst(known.count - 2000) }
+    }
+
+    /// A file of the meeting, kept before anyone takes it, so an answer to it can name it.
+    private func keep(file info: ZoomSDKFileTransferInfo, from userID: UInt32, mine: Bool) {
+        let sender = displayName(userID: userID) ?? "Someone"
+        keep(ChatReplyRules.Known(id: info.messageId, name: sender, says: Self.says(file: info.fileName),
+                                  open: info.isSendToAll, partner: info.isSendToAll || mine ? 0 : userID,
+                                  mine: mine, isFile: true))
+    }
+
+    /// Something answered that was said before this Mac was listening, if Zoom still has it.
+    private func lookUp(_ id: String) {
+        guard !known.contains(where: { $0.id == id }), let info = controller?.getChatMessage(byId: id) else { return }
+        let type = info.getChatMessageType()
+        let mine = isSelf(userID: info.getSenderUserID())
+        let isPrivate = type == ZoomSDKChatMessageType_To_Individual || type == ZoomSDKChatMessageType_To_Individual_Panelist
+        keep(ChatReplyRules.Known(id: id, name: info.getSenderDisplayName(), says: [info.getMsgContent()],
+                                  open: type == ZoomSDKChatMessageType_To_All,
+                                  partner: isPrivate ? (mine ? info.getReceiverUserID() : info.getSenderUserID()) : 0,
+                                  mine: mine))
     }
 
     /// Never overwrite. Two pupils sending `photo.png` is the ordinary case,
@@ -327,8 +296,21 @@ extension ZoomChatBridge: ZoomSDKMeetingChatControllerDelegate {
         guard !repeated else { return }
         let id = ChatIntakeRules.effectiveID(rawID)
 
-        let threadID = chatInfo.getThreadID()
-        let parent = threadID.isEmpty ? nil : messages.first { $0.id == threadID }
+        // Only an answer is in a thread here: the headers don't promise a thread's first message has no thread ID.
+        let thread = chatInfo.getThreadID()
+        let threadID = thread == rawID ? "" : thread
+        if !threadID.isEmpty { lookUp(threadID) }
+        let partner = isPrivate ? (fromMe ? chatInfo.getReceiverUserID() : chatInfo.getSenderUserID()) : 0
+        var mine = ChatReplyRules.Known(id: id, name: chatInfo.getSenderDisplayName(), says: [],
+                                        threadID: threadID.isEmpty ? nil : threadID,
+                                        open: type == ZoomSDKChatMessageType_To_All, partner: partner, mine: fromMe)
+        let read = ChatReplyRules.read(chatInfo.getMsgContent(), of: mine, known: known)
+        mine.says = [read.words]
+        keep(mine)
+        let quote = read.answered.map {
+            ChatQuote(sender: $0.mine ? "You" : $0.name, snippet: ChatReplyRules.snippet($0.says.first ?? ""),
+                      answeredID: $0.id, open: $0.open)
+        } ?? (read.earlier ? ChatQuote(sender: "", snippet: ChatReplyRules.earlier) : nil)
 
         messages.append(ChatMessage(
             id: id,
@@ -336,12 +318,13 @@ extension ZoomChatBridge: ZoomSDKMeetingChatControllerDelegate {
             content: chatInfo.getMsgContent(),
             isOutgoing: fromMe,
             timestamp: Date(timeIntervalSince1970: TimeInterval(chatInfo.getTimeStamp())),
-            quote: parent.map { ChatQuote(sender: $0.senderName, snippet: Self.snippet(of: $0)) },
+            quote: quote,
             privateTo: isPrivate ? chatInfo.getReceiverDisplayName() : nil,
             threadID: threadID.isEmpty ? nil : threadID,
             senderUserID: chatInfo.getSenderUserID(),
-            privatePartnerID: isPrivate ? (fromMe ? chatInfo.getReceiverUserID() : chatInfo.getSenderUserID()) : 0,
-            toEveryone: type == ZoomSDKChatMessageType_To_All
+            privatePartnerID: partner,
+            toEveryone: type == ZoomSDKChatMessageType_To_All,
+            shown: read.words
         ))
     }
 
@@ -369,14 +352,23 @@ extension ZoomChatBridge: ZoomSDKMeetingChatControllerDelegate {
     }
 
     func onChatMessageEditNotification(_ chatInfo: ZoomSDKChatInfo) {
-        update(chatInfo.getMessageID()) { $0.content = chatInfo.getMsgContent() }
+        let id = chatInfo.getMessageID(), content = chatInfo.getMsgContent()
+        var words = content
+        if let index = known.firstIndex(where: { $0.id == id }) {
+            words = ChatReplyRules.read(content, of: known[index], known: Array(known[..<index])).words
+            known[index].says = [words]
+        }
+        update(id) { $0.content = content; $0.shown = words }
     }
 
     // MARK: File transfer
 
     func onFileSendStart(_ sender: ZoomSDKFileSender) {
+        keep(file: sender.transferInfo, from: mySelfUserID(), mine: true)
+        if fileHooks?.sending(sender) == true { return }
         let info = sender.transferInfo
         guard !ChatIntakeRules.isRepeat(id: info.messageId, known: messages.lazy.map(\.id)) else { return }
+        let sent = pendingSends[info.fileName]?.isEmpty == false ? pendingSends[info.fileName]?.removeFirst() : nil
         messages.append(ChatMessage(
             id: info.messageId,
             senderName: "You",
@@ -385,7 +377,7 @@ extension ZoomChatBridge: ZoomSDKMeetingChatControllerDelegate {
             timestamp: Date(timeIntervalSince1970: TimeInterval(info.timeStamp)),
             attachment: ChatAttachment(name: info.fileName,
                                        sizeBytes: Int(info.fileSizeBytes),
-                                       state: .sending(0)),
+                                       state: .sending(0), localCopy: sent),
             privateTo: info.isSendToAll ? nil : "one person",
             senderUserID: mySelfUserID()
         ))
@@ -401,6 +393,8 @@ extension ZoomChatBridge: ZoomSDKMeetingChatControllerDelegate {
     private static let autoDownloadImageLimit = 25 * 1024 * 1024
 
     func onFileReceived(_ receiver: ZoomSDKFileReceiver) {
+        keep(file: receiver.transferInfo, from: receiver.senderUserId, mine: false)
+        if fileHooks?.offered(receiver) == true { return }
         let info = receiver.transferInfo
         pendingReceivers[info.messageId] = receiver
         guard !ChatIntakeRules.isRepeat(id: info.messageId, known: messages.lazy.map(\.id)) else { return }
@@ -419,12 +413,13 @@ extension ZoomChatBridge: ZoomSDKMeetingChatControllerDelegate {
             privatePartnerID: info.isSendToAll ? 0 : receiver.senderUserId
         )
         messages.append(message)
-        if attachment.isImage, attachment.sizeBytes <= Self.autoDownloadImageLimit {
+        if autoSavesImages, attachment.isImage, attachment.sizeBytes <= Self.autoDownloadImageLimit {
             accept(message)
         }
     }
 
     func onFileTransferProgress(_ info: ZoomSDKFileTransferInfo) {
+        if fileHooks?.progress(info) == true { return }
         update(info.messageId) { message in
             guard var attachment = message.attachment else { return }
             let outgoing = message.isOutgoing

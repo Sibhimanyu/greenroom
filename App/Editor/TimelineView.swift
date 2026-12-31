@@ -14,7 +14,7 @@ struct EditorTimelineView: View {
     @StateObject private var thumbs = TimelineThumbnails()
     @StateObject private var clipThumbs = MergeClipThumbnails()
 
-    @State private var musicBase: (start: Double, clipStart: Double, clipEnd: Double)?
+    @State private var musicBase: (start: Double, clipStart: Double, clipEnd: Double, end: Double)?
 
     private let tileHeight: CGFloat = LanePlan.videoHeight
 
@@ -68,6 +68,7 @@ struct EditorTimelineView: View {
         d.layerBlocks = vm.layerBlocks
         d.recordedChanges = vm.layerRecordedChanges
         d.cameraMarks = vm.cameraMarks
+        d.meeting = vm.isMeetingTake
         d.selectedLayerEdit = vm.selectedLayerEditID
         d.mainTiles = LaneTiles(images: thumbs.images, count: thumbs.count)
         // P6: every take's marks on the one Clips row, and a chip at each join (R81, R85).
@@ -81,10 +82,9 @@ struct EditorTimelineView: View {
         }
         d.stretches = vm.joinStretches
         d.questions = vm.placedQuestions
-        if vm.overlayAudioURL != nil, vm.overlayClipLength > 0 {
-            let start = vm.timelineTime(forEdited: vm.overlayAudioStart)
-            let end = vm.timelineTime(forEdited: min(vm.overlayAudioStart + vm.overlayEffectiveLength, vm.totalEditedDuration))
-            d.music = .init(start: start, end: end,
+        d.sections = vm.placedSections
+        if let span = vm.overlayTimelineSpan {
+            d.music = .init(start: span.start, end: span.end,
                             name: vm.overlayAudioURL?.deletingPathExtension().lastPathComponent ?? "",
                             loops: vm.overlayAudioLoops)
         }
@@ -163,6 +163,8 @@ struct EditorTimelineView: View {
         a.selectVoice = { vm.selectVoice(file: $0) }
         a.selectMark = { vm.selectMarkedClip(id: $0) }
         a.selectQuestion = { vm.selectQuestion(start: $0, end: $1) }
+        a.selectSection = { vm.selectSection(id: $0) }
+        a.moveSectionEdge = { vm.moveSectionEdge(id: $0, isLead: $1, to: $2) }
         a.selectJoin = { index in
             vm.selectJoin(index: index)
             vm.seek(to: vm.mergeOffset(upTo: index) + (vm.mergeClips.indices.contains(index) ? vm.mergeClips[index].trimStart : 0) + 0.01)
@@ -172,21 +174,30 @@ struct EditorTimelineView: View {
         a.setNote = { id, s, e in vm.setAnnotationRange(id: id, start: s, end: e) }
         a.selectLayerEdit = { vm.selectLayerEdit(id: $0) }
         a.setLayerEdit = { id, s, e in vm.setLayerEditRange(id: id, start: s, end: e) }
-        a.musicBegin = { musicBase = (vm.overlayAudioStart, vm.overlayAudioClipStart, vm.overlayAudioClipEnd) }
+        a.musicBegin = {
+            musicBase = (vm.overlayAudioStart, vm.overlayAudioClipStart, vm.overlayAudioClipEnd,
+                         vm.editedTime(forTimeline: vm.overlayTimelineSpan?.end ?? 0))
+        }
         a.musicEnd = { musicBase = nil }
         a.musicMove = { delta in
-            let base = musicBase ?? (vm.overlayAudioStart, vm.overlayAudioClipStart, vm.overlayAudioClipEnd)
+            let base = musicBase ?? (vm.overlayAudioStart, vm.overlayAudioClipStart, vm.overlayAudioClipEnd, 0)
             let maxStart = max(0, vm.totalEditedDuration - 0.5)
             vm.overlayAudioStart = min(max(0, base.start + delta), maxStart)
         }
         a.musicTrim = { lead, delta in
             guard let base = musicBase else { return }
+            // The drag is in timeline seconds; the file's seconds are the saved video's (PV2).
+            let time = vm.timeline
             if lead {
-                let d = max(-min(base.start, base.clipStart), min(delta, base.clipEnd - base.clipStart - 0.5))
-                vm.overlayAudioStart = base.start + d
-                vm.overlayAudioClipStart = base.clipStart + d
+                let baseFinal = time.finalTime(fromEdited: base.start)
+                let shift = MusicPlacement.leadTrim(
+                    wanted: time.finalTime(fromEdited: max(0, base.start + delta)) - baseFinal,
+                    baseStart: baseFinal, clipStart: base.clipStart, clipEnd: base.clipEnd)
+                vm.overlayAudioStart = time.editedTime(fromFinal: baseFinal + shift)
+                vm.overlayAudioClipStart = base.clipStart + shift
             } else {
-                let wanted = base.clipEnd + delta
+                let wanted = base.clipEnd + time.finalTime(fromEdited: max(0, base.end + delta))
+                    - time.finalTime(fromEdited: base.end)
                 vm.overlayAudioClipEnd = min(max(wanted, base.clipStart + 0.5), max(vm.overlayAudioDuration, 0.5))
             }
         }

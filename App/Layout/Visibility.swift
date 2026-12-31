@@ -75,7 +75,7 @@ enum Visibility {
     }
 
     static let browserReason = "The Greenroom Browser is always in the picture"
-    static let roomScreenReason = "The Projector shows the recording; it is never in it"
+    static let roomScreenReason = "The audience screen shows the recording; it is never in it"
     static let whiteboardReason = "The whiteboard is the whole picture"
     static let presentationReason = "The slides are the whole picture"
     static let justMeReason = "Only your camera is shared"
@@ -144,7 +144,7 @@ enum Visibility {
             if app.bundleID == builtInBrowserID { return .fixedOn(onYourScreenReason) }
             return app.opensMinimised ? .off : .on
         case .chat, .recordingPanel: return .fixedOn(onYourScreenReason)
-        case .roomScreen: return .fixedOn("It sits on the room display")
+        case .roomScreen: return .fixedOn("It sits on the audience screen")
         }
     }
 

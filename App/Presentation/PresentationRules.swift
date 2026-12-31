@@ -16,7 +16,7 @@ enum PresentationRules {
     /// PDF presenter comes back (the card, not the slide, is what is on the screen).
     static func keepsStateOnRejoin(card: StatusCard?, slideDrawn: Bool) -> Bool {
         switch card {
-        case .stopped, .waiting: return true
+        case .stopped, .waiting, .blank: return true
         case .disconnected: return false
         // The blip card is not a verdict on the slide under it: a Mac-drawn PDF slide stays.
         case .reconnecting, nil: return slideDrawn
@@ -131,6 +131,8 @@ enum PresentationRules {
         case waiting
         /// The link dropped for a moment while a picture was up (ICE `disconnected`): a card, never a frozen last frame (S13.5).
         case reconnecting
+        /// The presenter's screen went away (display unplugged, capture ended or muted): nothing is showing (stage-webrtc S29.9).
+        case blank
 
         var line: String {
             self == .reconnecting ? PresentationRules.reconnectingCardLine : PresentationRules.statusCardLine
@@ -142,9 +144,19 @@ enum PresentationRules {
             case .waiting: return "Waiting for the presenter"
             case .stopped: return "The presentation has stopped"
             case .disconnected: return "The presenter disconnected"
+            case .blank: return "Nothing is showing"
             }
         }
     }
+
+    /// What the screen slot LOOKS like under any status card (owner 2026-12-20, "what the people see is what the recording should see"):
+    /// black, never a held picture and never a stand-in card in the recording. The words ("Presenter stopped...", `noScreenLine`) live
+    /// in the console's status line, which is UI and not the recording.
+    enum SlotLook: Equatable { case black }
+    static func slotLook(for card: StatusCard) -> SlotLook { .black }
+
+    /// The console's line while the presenter's screen is not showing (display gone, capture ended or muted).
+    static let noScreenLine = "Presenter\u{2019}s screen: nothing showing"
 
     // MARK: The slot with no presenter yet (stage-mode S2.6)
 

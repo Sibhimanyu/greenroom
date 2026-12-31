@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="light">
+<meta name="theme-color" content="#FFFFFF">
+<title>Sign in - Greenroom Rooms</title>
+<script src="/rooms/guard.js"></script>
+<link rel="icon" href="/favicon.svg?v=2" type="image/svg+xml">
+<link rel="stylesheet" href="/rooms/look.css">
+<link rel="stylesheet" href="/shared/loading.css">
+</head>
+<body>
+<main class="photo full entry">
+  <img class="back" src="/shared/pictures/speaker.webp" alt="" width="1200" height="600">
+  <a class="brand" href="/" aria-label="Greenroom home"><img src="/logo.svg" alt="Greenroom" width="100" height="24"></a>
+  <div class="sheet">
+    <h1 id="title" tabindex="-1">Sign in to Greenroom</h1>
+    <p id="lede">Use the same account as on your Mac.</p>
+    <div id="signinBox" class="signin" data-state="loading" aria-live="polite"></div>
+    <p id="msg" role="status"></p>
+    <a id="code" class="textlink" href="/">Have a code? Join a room</a>
+  </div>
+</main>
+<script src="/shared/signin.js" defer></script>
+<script src="/rooms/front-rules.js" defer></script>
+<script src="/rooms/signin/signin.js" defer></script>
+</body>
+</html>

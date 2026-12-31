@@ -108,6 +108,116 @@ final class FinishedVideoExportTests: XCTestCase {
 
     // MARK: Tests
 
+    // MARK: A room\u{2019}s reactions (day 28): never in the MP4, drawn by every way out
+
+    /// A 6 s take with the room\u{2019}s recording switch on and one tap at 1 s, up until 3.8 s.
+    private func reactedTake() async throws -> URL {
+        let take = try await makeTake("Room.mp4", seconds: 6)
+        var layout = ProgramLayoutSnapshot(shot: "My stage", cameraShape: "rounded", chatOn: false, reactionsOn: false,
+                                           chatRegion: nil, reactionsRegion: nil)
+        layout.floats = true
+        ProgramLayoutStore.finish(ProgramLayoutTimeline(overlaysBurnedIn: false, entries: [
+            ProgramLayoutEntry(t: 0, layout: layout)]), for: take)
+        ReactionLogStore.finish([ReactionLogEntry(id: "r1", sender: "", glyph: "\u{1F44F}", time: Date(timeIntervalSince1970: 0),
+                                                  positionMs: 1000, source: ReactionLogRules.page)], for: take)
+        return take
+    }
+
+    private func emoji(_ url: URL, at seconds: Double) async throws -> Int {
+        try await frame(of: url, at: seconds).changed(from: base).count
+    }
+
+    func testReactionsAreInNoRecordingAndInEveryCopyOfIt() async throws {
+        let take = try await reactedTake()
+        var seen = try await emoji(take, at: 1.5)
+        XCTAssertEqual(seen, 0, "the recording itself has none")
+        let needs = await RoomEditRender.needsMaking(take: take)
+        let edited = await RoomEditRender.hasEdit(take: take)
+        XCTAssertTrue(needs)
+        XCTAssertFalse(edited, "a take with reactions is not an edited one")
+
+        let upload = try await FinishedVideo.of(take).finishedFile()
+        defer { upload.discard() }
+        XCTAssertTrue(upload.isCopy)
+        seen = try await emoji(upload.url, at: 0.5)
+        XCTAssertEqual(seen, 0, "not before it was tapped")
+        seen = try await emoji(upload.url, at: 1.5)
+        XCTAssertGreaterThan(seen, 50)
+        seen = try await emoji(upload.url, at: 5)
+        XCTAssertEqual(seen, 0, "gone")
+
+        let clip = directory.appendingPathComponent("Clip.mp4")
+        _ = try await FinishedVideo.of(take).cut(range: 1...3, to: clip)
+        seen = try await emoji(clip, at: 0.5)
+        XCTAssertGreaterThan(seen, 50, "take 1.5 s, in a clip")
+
+        // Save a copy and Send, saying how far they are.
+        let copy = directory.appendingPathComponent("Copy.mp4")
+        let said = Said()
+        try await RoomEditRender.writeCopy(of: take, to: copy) { said.add($0) }
+        XCTAssertFalse(said.values.isEmpty, "progress, as an edited one shows")
+        seen = try await emoji(copy, at: 1.5)
+        XCTAssertGreaterThan(seen, 50)
+    }
+
+    func testTheEditorsSwitchAndATrimAreSeenInTheFile() async throws {
+        let take = try await reactedTake()
+        var doc = RoomEditDocument()
+        doc.apply { $0.changes = [RoomEditChange(kind: .remove, spans: [RoomEditSpan(start: 0, end: 0.5)])] }
+        XCTAssertTrue(RoomEditStore.save(doc, for: take))
+        let trimmed = directory.appendingPathComponent("Trimmed.mp4")
+        try await RoomEditRender.export(take: take, to: trimmed)
+        var seen = try await emoji(trimmed, at: 0.3)
+        XCTAssertEqual(seen, 0, "take 0.8 s")
+        seen = try await emoji(trimmed, at: 1)
+        XCTAssertGreaterThan(seen, 50, "take 1.5 s, half a second earlier in the edit")
+
+        doc.apply { $0.reactions = false }
+        XCTAssertTrue(RoomEditStore.save(doc, for: take))
+        let off = directory.appendingPathComponent("Off.mp4")
+        try await RoomEditRender.export(take: take, to: off)
+        for t in [0.3, 1, 2] {
+            seen = try await emoji(off, at: t)
+            XCTAssertEqual(seen, 0, "switched off, at \(t) s")
+        }
+
+        let choices = await RoomEditRender.reactionChoices(take: take, choice: nil)
+        XCTAssertEqual(choices, [RoomEditReaction(emoji: "\u{1F44F}", count: 1, on: true)])
+        doc.apply { $0.reactions = nil; $0.reactionsShown = RoomShownReactions(list: []) }
+        XCTAssertTrue(RoomEditStore.save(doc, for: take))
+        let none = directory.appendingPathComponent("None.mp4")
+        try await RoomEditRender.export(take: take, to: none)
+        seen = try await emoji(none, at: 1)
+        XCTAssertEqual(seen, 0, "the one emoji taken out in \u{201C}Choose which\u{201D}")
+    }
+
+    private final class Said: @unchecked Sendable {
+        private let lock = NSLock()
+        private var held: [Double] = []
+        func add(_ value: Double) { lock.lock(); held.append(value); lock.unlock() }
+        var values: [Double] { lock.lock(); defer { lock.unlock() }; return held }
+    }
+
+    // Spec: workdrive-sharing SV13
+    func testAChatBoxIsDrawnIntoTheFinishedRecording() async throws {
+        let take = try await makeTake("Box.mp4")
+        var layout = ProgramLayoutSnapshot(shot: "Discussion", cameraShape: "rounded", chatOn: false, reactionsOn: false,
+                                           chatRegion: LayerRect(x: 1200, y: 100, width: 640, height: 880), reactionsRegion: nil)
+        layout.chatPanel = true
+        ProgramLayoutStore.finish(ProgramLayoutTimeline(overlaysBurnedIn: false, entries: [
+            ProgramLayoutEntry(t: 0, layout: layout),
+            ProgramLayoutEntry(t: 1, chatShown: "m1", sender: "Priya", text: "Can you go back one slide?"),
+        ]), for: take)
+
+        let finished = try await FinishedVideo.of(take).finishedFile()
+        defer { finished.discard() }
+        XCTAssertTrue(finished.isCopy)
+        let early = try await frame(of: finished.url, at: 0.5)
+        let late = try await frame(of: finished.url, at: 3)
+        let changed = zip(early.pixels, late.pixels).filter { abs(Int($0) - Int($1)) > 40 }.count
+        XCTAssertGreaterThan(changed, 100, "the message appears in the Chat box")
+    }
+
     // Spec: studio-recording R63.6
     func testAnUploadCopyHasTheChatDrawnInAndIsTakenAwayAfterwards() async throws {
         let take = try await makeTake("Take.mp4", chatAt: 0.5)

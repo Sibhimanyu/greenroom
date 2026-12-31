@@ -261,7 +261,7 @@ enum EditorShortcuts {
         EditorShortcutRow(group: "The timeline", keys: ["\u{2318}="], does: "Zoom in"),
         EditorShortcutRow(group: "The timeline", keys: ["\u{2318}-"], does: "Zoom out"),
         EditorShortcutRow(group: "The timeline", keys: ["\u{21E7}Z"], does: "Fit the whole video"),
-        EditorShortcutRow(group: "The page", keys: ["\u{2318}S"], does: "Save as a new recording"),
+        EditorShortcutRow(group: "The page", keys: ["\u{2318}S"], does: "Save a version"),
         EditorShortcutRow(group: "The page", keys: ["?"], does: "Show this list"),
     ]
 

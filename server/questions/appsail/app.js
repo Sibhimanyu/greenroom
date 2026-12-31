@@ -3,132 +3,26 @@
 // environment (development, production) has its own pages talking to its own API.
 //   /, /ask/, /present/, /cohost/, ...  the pages (static.js; files copied into ./public by scripts/appsail-site.sh)
 //   /<CODE>      302 to /ask/#<CODE> (the old audience links)
-//   /api/questions/...  the JSON API (core.js), /api/questions/session/:code/stream is SSE
-//   /api/stage/...      the presenter path: knock, admit, WebRTC signals (stage.js), link check (the presenter code is the questions code)
+//   /api/questions/...  the JSON API (core.js), /api/questions/session/:code/stream is SSE; POST /api/questions/<code>/react is an audience reaction (reactions.js)
+//   /api/stage/...      the presenter path and the hop device's: knock, admit, WebRTC signals (stage.js), link check (the presenter code is the questions code)
 //   /api/cohost/...     the co-host path: join with the session code, knock, state relay, actions, preview, uploads (cohost.js)
+//   /api/account/...   who is signed in (me), the Mac's device link and the devices list (auth.js); the crew's POST /api/cohost/<code>/signin binds a crew session to that user
+//   /api/library/...   saved sessions: mine and shared with me (library.js); packages (a full session in the owner's WorkDrive, packages.js)
+//   /api/plans/..., /api/invite/...   planned sessions and crew invites: the owner's routes and the invitee's link page and join (plans.js; crew-invites.md)
+//   /api/schedule/upcoming       One Upcoming: plans + own Zoom meetings (upcoming.js)
+//   /api/account/connections/... Connections: WorkDrive's state and the encrypted own-app credentials (connections.js)
+//   /api/workdrive/... connect WorkDrive once per account (the server-side Zoho client), short-lived tokens for the Mac (workdrive.js)
 //   /health      health check
 // Data lives in the Data Store; nothing here is the truth.
+// This file only builds the real backends and listens; every route and module is wired in server-app.js (makeApp), which tests load with fakes.
 
 const http = require('node:http');
-const { handle } = require('./core');
 const { storeFor } = require('./store');
-const { makeBus } = require('./bus');
-const { makeViewCache } = require('./viewcache');
-const { makeLimits, clientIp } = require('./limits');
-const { makeStage } = require('./stage');
-const { serveStatic } = require('./static');
-const { readBody, readRaw } = require('./body');
-const { makeCohost, limitsFor: cohostLimits } = require('./cohost');
+const { makeApp } = require('./server-app');
 
 const PORT = process.env.X_ZOHO_CATALYST_LISTEN_PORT || 9000;
-const cache = makeViewCache();
-const bus = makeBus({ payload: (code) => ({ v: cache.version(code) }) });
-const limits = makeLimits();
-const stage = makeStage();
-const cohost = makeCohost();
-// Allow-Origin * is deliberate: the Mac app calls from no origin at all, and the pages still on Slate (greenroom.onslate.in)
-// call this API cross-origin. Do NOT also turn on Catalyst "Authorized Domains" for this app: the gateway would add its own
-// Access-Control-Allow-Origin and browsers refuse a response that carries the header twice (catalyst-appsail reference,
-// appsail-crossorigin.md). If that is ever wanted, delete this function first.
-function cors(res) {
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Host-Key, X-Presenter-Token, X-Cohost-Token, Last-Event-ID');
-  res.setHeader('Access-Control-Max-Age', '600');
-}
+const app = makeApp({ storeFor });
+const server = http.createServer(app.handler);
 
-function json(res, status, body) {
-  res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
-  res.end(JSON.stringify(body));
-}
-
-async function api(req, res, url) {
-  cors(res);
-  if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
-  const isStage = url.pathname === '/api/stage' || url.pathname.startsWith('/api/stage/');
-  const isCohost = url.pathname === '/api/cohost' || url.pathname.startsWith('/api/cohost/');
-  const lim = isCohost ? cohostLimits(req.method, url.pathname) : null;
-  const rawBody = lim && lim.raw ? await readRaw(req, lim.raw) : null;
-  const body = lim && lim.raw ? {} : req.method === 'POST' ? await readBody(req, isCohost ? lim.json : isStage ? 48000 : 10000) : {};
-  if (body === null) return json(res, 400, { error: 'bad request' });
-  try {
-    if (isCohost) {
-      const result = await cohost.handle({
-        method: req.method, path: url.pathname, headers: req.headers, query: Object.fromEntries(url.searchParams),
-        body, raw: rawBody, store: storeFor(req), ip: clientIp(req), limits,
-      });
-      if (result.stream) {
-        res.writeHead(200, {
-          'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store, no-transform',
-          Connection: 'keep-alive', 'X-Accel-Buffering': 'no',
-        });
-        res.write('retry: 3000\n\n');
-        if (!cohost.subscribe(res, result.stream, { ip: clientIp(req) })) res.end();
-        return;
-      }
-      if (result.raw) {
-        res.writeHead(result.status, { 'Content-Type': result.contentType, 'Content-Length': result.raw.length, 'Cache-Control': 'no-store', ...(result.headers || {}) });
-        return res.end(result.raw);
-      }
-      return json(res, result.status, result.body);
-    }
-    if (isStage) {
-      const result = await stage.handle({
-        method: req.method, path: url.pathname, headers: req.headers, query: Object.fromEntries(url.searchParams),
-        body, store: storeFor(req), ip: clientIp(req), limits,
-      });
-      if (result.stream) {
-        res.writeHead(200, {
-          'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store, no-transform',
-          Connection: 'keep-alive', 'X-Accel-Buffering': 'no',
-        });
-        res.write('retry: 3000\n\n');
-        if (!stage.subscribe(res, result.stream, { ip: clientIp(req) })) res.end();
-        return;
-      }
-      return json(res, result.status, result.body);
-    }
-    const result = await handle({
-      method: req.method, path: url.pathname, headers: req.headers,
-      query: Object.fromEntries(url.searchParams), body, store: storeFor(req), notify: bus.notify, ip: clientIp(req), limits, cache,
-    });
-    if (result.stream) {
-      res.writeHead(200, {
-        'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store, no-transform',
-        Connection: 'keep-alive', 'X-Accel-Buffering': 'no',
-      });
-      res.write('retry: 4000\n\n');
-      if (!bus.subscribe(result.stream.code, res, { ip: clientIp(req), host: result.stream.host })) return res.end();
-      return;
-    }
-    // Leaving Stage ends the visit: nobody stays allowed and no knock waits (S12.5).
-    if (req.method === 'POST' && result.status === 200 && /^\/api\/questions\/session\/[^/]+\/close\/?$/.test(url.pathname)) {
-      // {"reason":"rotated"} (the host made a New code) tells every co-host `bye rotated`; otherwise `bye closed`.
-      const why = body && body.reason === 'rotated' ? 'rotated' : 'closed';
-      // The stage and co-host rooms are keyed by the TEAM code, which the close answer carries.
-      const team = result.body && result.body.teamCode;
-      if (team) { stage.closeRoom(team, Date.now(), why); cohost.closeRoom(team, Date.now(), why); }
-    }
-    // New code: the rooms keep everyone who is in and learn the new way in (core.js answers {teamCode, previous}).
-    if (req.method === 'POST' && result.status === 200 && /^\/api\/questions\/session\/[^/]+\/team-code\/?$/.test(url.pathname) && result.body && result.body.previous) {
-      stage.rotate(result.body.previous, result.body.teamCode);
-      cohost.rotate(result.body.previous, result.body.teamCode);
-    }
-    json(res, result.status, result.body);
-  } catch (e) {
-    console.error('api error', e && e.message ? e.message : String(e));
-    json(res, 500, { error: 'internal error' });
-  }
-}
-
-const server = http.createServer((req, res) => {
-  const url = new URL(req.url, 'http://localhost');
-  const p = url.pathname;
-  if (p === '/health') return json(res, 200, { status: 'ok' });
-  if (p === '/api' || p.startsWith('/api/')) return api(req, res, url);
-  // Everything else is a page (static.js): GET and HEAD only, /<CODE> redirects to /ask/#<CODE>.
-  serveStatic(req, res, url);
-});
-
-process.on('SIGTERM', () => server.close(() => process.exit(0)));
+process.on('SIGTERM', () => { app.drain.start({ server }); });   // drain.js: flush, end every stream with `moved`, close at 3 s, hard exit at 8 s
 server.listen(PORT, () => console.log(`questions listening on ${PORT}`));

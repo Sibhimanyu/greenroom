@@ -1,0 +1,63 @@
+/* Greenroom's loading mark tells what the logo means: a room is drawn, somebody comes in and puts a hand on the desk; then
+   they work at it, raise the hand, and what they show lights up in the room (the lead's design, day 27). Nothing shows before 300 ms, so a quick answer never flashes it, and no answer ever waits for it.
+   .grload        a whole page        .grload.small  inside a card or a line
+   .ghosts/.ghost page shapes while a page inside the app fetches          .busy  a pressed button: the head hops */
+.grload { --room: var(--gr-room, #00401C); --head: #78C000; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; min-height: 60vh; opacity: 0; animation: gr-in 220ms ease-out 300ms forwards; }
+.grload svg { width: 88px; height: auto; overflow: visible; }
+.grload.small { min-height: 0; gap: 6px; }
+.grload.small svg { width: 36px; }
+.grload .still { margin: 0; font-size: 15px; opacity: 0; visibility: hidden; animation: gr-still 220ms ease-out 8s forwards; }
+.grload.small .still { display: none; }
+.grload .room, .grload .arm { fill: var(--room); }
+.grload .arm { transform-origin: 740px 500px; opacity: 0; animation: gr-hand 620ms cubic-bezier(.3,1.2,.4,1) 1060ms forwards, gr-work 4200ms ease-in-out 1900ms infinite; }
+.grload .screen { fill: var(--head); opacity: 0; transform-box: fill-box; transform-origin: 100% 100%; animation: gr-show 4200ms ease-in-out 1900ms infinite; }
+.grload.small .screen { display: none; }
+.grload .pen { fill: none; stroke: #fff; stroke-width: 252; stroke-linejoin: round; stroke-dasharray: 1; stroke-dashoffset: 1; animation: gr-draw 720ms cubic-bezier(.65,0,.25,1) 300ms forwards; }
+.grload .head { fill: var(--head); transform-box: fill-box; transform-origin: 50% 100%; opacity: 0; animation: gr-arrive 560ms cubic-bezier(.3,1.3,.5,1) 820ms forwards, gr-look 4200ms ease-in-out 1900ms infinite; }
+/* The answer came: the page is under it already, and the mark fades away over it. */
+.grload.leaving { position: fixed; top: 0; right: 0; bottom: 0; left: 0; min-height: 0; margin: 0; z-index: 40; pointer-events: none; animation: gr-out 180ms ease-in forwards; }
+.grload.leaving .pen { animation: none; stroke-dashoffset: 0; }
+.grload.leaving .head, .grload.leaving .arm { animation: none; opacity: 1; }
+.grload.leaving .screen { display: none; }
+.grload.leaving .still { display: none; }
+@keyframes gr-in { to { opacity: 1; } }
+@keyframes gr-still { to { opacity: 1; visibility: visible; } }
+@keyframes gr-out { from { opacity: 1; } to { opacity: 0; transform: scale(1.04); } }
+@keyframes gr-draw { to { stroke-dashoffset: 0; } }
+/* In by the doorway, the gap in the G. */
+@keyframes gr-arrive { 0% { opacity: 0; translate: 210px -190px; } 40% { opacity: 1; } 100% { opacity: 1; translate: 0 0; } }
+@keyframes gr-hand { 0% { opacity: 0; rotate: 46deg; scale: .5; } 35% { opacity: 1; } 100% { opacity: 1; rotate: 0deg; scale: 1; } }
+/* One turn: two strokes at the desk, then the hand goes up, they look into the room, and the screen lights. */
+@keyframes gr-work { 0%, 12%, 24%, 100% { transform: none; } 6%, 18% { transform: rotate(-9deg); } 38%, 70% { transform: rotate(24deg); } 84% { transform: none; } }
+@keyframes gr-show { 0%, 32% { opacity: 0; transform: scale(.4); } 44%, 68% { opacity: 1; transform: none; } 78%, 100% { opacity: 0; transform: scale(.7); } }
+@keyframes gr-look {
+  0%, 24%, 100% { transform: translate(-16px,8px) rotate(-5deg); }
+  38%, 70% { transform: translate(-6px,-26px) rotate(3deg); }
+  84% { transform: translate(-16px,8px) rotate(-5deg); }
+}
+.ghosts { opacity: 0; animation: gr-in 220ms ease-out 300ms forwards; }
+.ghost { position: relative; overflow: hidden; border-radius: 28px; background: #EFEDE7; }
+.ghost::after { content: ""; position: absolute; top: 0; right: 0; bottom: 0; left: 0; translate: -100% 0; background: linear-gradient(100deg, transparent 20%, rgba(255,255,255,.65) 50%, transparent 80%); animation: gr-light 1700ms ease-in-out infinite; }
+.ghost.d1::after { animation-delay: 110ms; }
+.ghost.d2::after { animation-delay: 220ms; }
+.ghost.d3::after { animation-delay: 330ms; }
+@keyframes gr-light { 60%, 100% { translate: 100% 0; } }
+/* The invite page: the loading mark stands where the logo will. */
+#box:has(#loading) picture { display: none; }
+#loading .grload { min-height: 180px; }
+/* A pressed button keeps its width and its words. */
+.busy { position: relative; }
+.busy::before { content: ""; position: absolute; left: 8px; top: 50%; width: 9px; height: 9px; margin-top: -4px; border-radius: 3px; background: #78C000; opacity: 0; animation: gr-in 1ms 400ms forwards, gr-hop 900ms ease-in-out 400ms infinite; }
+@keyframes gr-hop { 0%, 60%, 100% { transform: none; } 30% { transform: translateY(-6px); } }
+@media (prefers-color-scheme: dark) {
+  .grload { --room: var(--gr-room, #E9F1E4); --head: #9BD63C; }
+  .ghost { background: #16241B; }
+  .ghost::after { background: linear-gradient(100deg, transparent 20%, rgba(255,255,255,.07) 50%, transparent 80%); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .grload .pen { animation: none; stroke-dashoffset: 0; }
+  .grload .head, .grload .arm { animation: gr-in 220ms 300ms forwards; }
+  .grload .screen { display: none; }
+  .ghost::after { animation: none; }
+  .busy::before { animation: gr-in 1ms 400ms forwards; }
+}

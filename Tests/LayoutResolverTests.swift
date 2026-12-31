@@ -3,7 +3,7 @@ import CoreGraphics
 
 final class LayoutResolverTests: XCTestCase {
     private let main = LayoutScreen(id: "MAIN", name: "Built-in", visibleFrame: CGRect(x: 0, y: 0, width: 1440, height: 875), isMain: true)
-    private let second = LayoutScreen(id: "SECOND", name: "Projector", visibleFrame: CGRect(x: 1440, y: 100, width: 1920, height: 1050), isMain: false)
+    private let second = LayoutScreen(id: "SECOND", name: "Audience screen", visibleFrame: CGRect(x: 1440, y: 100, width: 1920, height: 1050), isMain: false)
     private let other = LayoutScreen(id: "OTHER", name: "Dell", visibleFrame: CGRect(x: -1920, y: 0, width: 1920, height: 1050), isMain: false)
     private let primaryHeight: CGFloat = 900
 

@@ -109,6 +109,8 @@ final class NotchStatusController {
     /// `onDismiss` the cross.
     func update(_ input: NotchInput, onAction: @escaping () -> Void, onDismiss: @escaping () -> Void,
                 onCancel: (() -> Void)? = nil) {
+        // Rooms say for themselves how a start is going; the island's panel stays out of it.
+        guard !RoomsSurface.isOn else { return }
         model.onAction = onAction
         model.onDismiss = onDismiss
         model.onCancelStart = onCancel
@@ -407,10 +409,13 @@ final class NotchStatusController {
         teardownTask = nil
         model.reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         let opening = panel == nil
+        // Nothing to draw (rooms say it themselves): no empty panel over the menu bar.
+        if opening && RoomsSurface.isOn && RoomsIslandWords.from(content) == nil { return }
         if opening {
             let target = Self.workingScreen()
             screen = target
-            model.notch = Self.notchRect(of: target)
+            // Rooms: a card below the menu bar, never the notch's island.
+            model.notch = RoomsSurface.isOn ? nil : Self.notchRect(of: target)
             model.shown = false
             model.content = content
             panel = makePanel()
@@ -470,13 +475,16 @@ final class NotchStatusController {
     }
 
     private func makePanel() -> StatusPanel {
-        let frame = NotchGeometry.panelFrame(screenFrame: screen?.frame ?? .zero,
+        var frame = NotchGeometry.panelFrame(screenFrame: screen?.frame ?? .zero,
                                              visibleFrame: screen?.visibleFrame ?? .zero,
                                              notch: model.notch)
+        // The rooms card is taller than the pill; the top edge stays where it was.
+        if RoomsSurface.isOn { frame = CGRect(x: frame.minX, y: frame.maxY - 240, width: frame.width, height: 240) }
         let created = StatusPanel(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel],
                                   backing: .buffered, defer: false)
         created.title = "Status"
         created.isReleasedWhenClosed = false
+        RoomsWindows.add(created, .island)
         created.isOpaque = false
         created.backgroundColor = .clear
         created.hasShadow = false
@@ -485,7 +493,8 @@ final class NotchStatusController {
         created.level = NSWindow.Level(rawValue: NSWindow.Level.statusBar.rawValue + 1)
         created.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
         created.ignoresMouseEvents = true
-        let host = NSHostingView(rootView: NotchPillView(model: model))
+        let host = NSHostingView(rootView: RoomsSurface.isOn
+            ? AnyView(RoomsIslandView(model: model)) : AnyView(NotchPillView(model: model)))
         host.sizingOptions = []
         created.contentView = host
         created.setFrame(frame, display: false)
@@ -893,15 +902,16 @@ private struct NotchPillView: View {
     }
 
     private func promptRow(_ prompt: IslandPrompt) -> some View {
-        // The upload leaves this Mac: amber, not green (DESIGN.md). A confirm
+        // A confirm
         // ends something for other people: red, like Zoom's End.
         let confirm = prompt.style == .confirm
         let request = prompt.style == .request
         let warning = prompt.style == .warning
         let waiting = prompt.style == .waiting
-        let tint: Color = confirm ? Color(nsColor: .systemRed) : (waiting ? Brand.fill : Brand.net)
+        let hand = prompt.style == .hand
+        let tint: Color = confirm ? Color(nsColor: .systemRed) : (hand ? MeetingTheme.hand : (waiting ? Brand.fill : (warning || request ? Brand.net : Brand.green)))
         return HStack(spacing: 12) {
-            Image(systemName: confirm ? "phone.down.fill" : (request ? "record.circle" : (warning ? "mic.slash.fill" : (waiting ? "person.crop.circle.badge.clock" : "play.rectangle.fill"))))
+            Image(systemName: confirm ? "phone.down.fill" : (request ? "record.circle" : (warning ? "mic.slash.fill" : (hand ? "hand.raised.fill" : waiting ? "person.crop.circle.badge.clock" : "play.rectangle.fill"))))
                 .font(.system(size: confirm ? 22 : 26))
                 .foregroundStyle(tint)
                 .frame(width: 32)

@@ -152,11 +152,12 @@ test('clientIp takes the last X-Forwarded-For hop (the one our proxy wrote)', ()
   assert.equal(clientIp({ headers: {}, socket: { remoteAddress: '9.9.9.9' } }), '9.9.9.9');
 });
 
-test('per-IP limits: 11th question and 121st vote in a minute are refused', async () => {
+test('per-IP limits: 61st question and 121st vote in a minute are refused (a venue shares one address)', async () => {
   const { call, code } = await setup();
   const limits = makeLimits();
-  let r;
-  for (let i = 0; i < 11; i++) r = await call('POST', `/api/questions/session/${code}/question`, { now: 5000 + i, ip: '1.1.1.1', limits, body: { text: 'q' + i, deviceId: 'device-' + String(i).padStart(4, '0') + 'xx' } });
+  for (let i = 0; i < 60; i++) assert.ok(limits.allow('question', '1.1.1.1', 5000 + i), 'question ' + i);
+  assert.ok(!limits.allow('question', '1.1.1.1', 5100));
+  const r = await call('POST', `/api/questions/session/${code}/question`, { now: 5100, ip: '1.1.1.1', limits, body: { text: 'q', deviceId: 'device-aaaa0000' } });
   assert.equal(r.status, 429);
   const other = await call('POST', `/api/questions/session/${code}/question`, { now: 5100, ip: '2.2.2.2', limits, body: { text: 'ok', deviceId: 'device-zzzz9999' } });
   assert.equal(other.status, 201);
@@ -192,14 +193,14 @@ test('host list keeps shown and upvoted questions beyond the newest 300', async 
   assert.equal(pub.body.questions[0].id, 'old');
 });
 
-test('bus: 4 audience streams per IP; host is never counted and always admitted', () => {
+test('bus: 50 audience streams per IP; host is never counted and always admitted', () => {
   const bus = makeBus({ setTimer: () => {}, heartbeatMs: 1e9 });
   const rs = [];
   for (let i = 0; i < MAX_PER_IP; i++) { rs.push(fakeRes()); assert.ok(bus.subscribe('482015', rs[i], { ip: '1.1.1.1' })); }
   assert.ok(!bus.subscribe('482015', fakeRes(), { ip: '1.1.1.1' }));
   assert.ok(bus.subscribe('482015', fakeRes(), { ip: '2.2.2.2' }));
   for (let i = 0; i < 6; i++) assert.ok(bus.subscribe('482015', fakeRes(), { ip: '1.1.1.1', host: true }));
-  assert.equal(bus.count(), 5);
+  assert.equal(bus.count(), MAX_PER_IP + 1);
   rs[0].end();
   assert.ok(bus.subscribe('482015', fakeRes(), { ip: '1.1.1.1' }));
 });
@@ -250,7 +251,7 @@ test('S12.8 each visit starts empty: the public list, the host list and the cap 
   await call('POST', `/api/questions/session/${code}/close`, { headers: H(hostKey), now: 3000 });
   // closed: the audience sees nothing, the host can still read this visit
   const closedPub = await call('GET', `/api/questions/session/${code}/public`, { now: 3100 });
-  assert.deepEqual(closedPub.body, { open: false, everyoneSees: true, questions: [] });
+  assert.deepEqual(closedPub.body, { open: false, everyoneSees: true, title: 'Q&A', questions: [] });
   assert.equal((await call('GET', `/api/questions/session/${code}/questions`, { headers: H(hostKey), now: 3100 })).body.questions.length, 1);
   await call('POST', `/api/questions/session/${code}/open`, { headers: H(hostKey), now: 10000 });
   const pub = await call('GET', `/api/questions/session/${code}/public`, { now: 10500 });
@@ -312,7 +313,7 @@ test('S9.14 each code opens only its own role: the audience code finds no stage 
   assert.equal((await call('GET', `/api/questions/session/${teamCode}`)).status, 404, 'a team code never asks or reads questions');
   assert.equal((await call('POST', `/api/questions/session/${teamCode}/question`, { body: { text: 'x', deviceId: 'device-aaaa1111' } })).status, 404);
   assert.deepEqual((await call('GET', `/api/questions/code/${code}`)).body, { kind: 'audience' });
-  assert.deepEqual((await call('GET', `/api/questions/code/${teamCode}`)).body, { kind: 'team' });
+  assert.deepEqual((await call('GET', `/api/questions/code/${teamCode}`)).body, { kind: 'presenter' });
   assert.equal((await call('GET', `/api/questions/code/111111`)).status, 404);
   assert.equal((await call('GET', `/api/questions/session/${code}/questions`, { headers: { 'x-host-key': hostKey } })).body.teamCode, teamCode);
 });

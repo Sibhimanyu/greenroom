@@ -43,6 +43,8 @@ enum ShareVisibleWindows {
         /// The hidden apps that have a running process right now (`ExclusionResolution` compares
         /// them with what ScreenCaptureKit lists).
         var runningHiddenIDs: Set<String> = []
+        /// Raised by `askAgain`, so a capture builds its filter afresh though nothing else changed.
+        var again = 0
     }
 
     static var filterState: FilterState {
@@ -57,8 +59,43 @@ enum ShareVisibleWindows {
             running.insert(id)
             pids.formUnion(processes.map(\.processIdentifier))
         }
-        return FilterState(windowNumbers: effectiveNumbers, hiddenAppIDs: hidden, hiddenPIDs: pids, runningHiddenIDs: running)
+        return FilterState(windowNumbers: effectiveNumbers, hiddenAppIDs: hidden, hiddenPIDs: pids, runningHiddenIDs: running, again: asked)
     }
+
+    // MARK: What the running captures really let in
+
+    /// One display capture's filter: what it has, and what it is changing to and has not yet confirmed.
+    struct CaptureList: Equatable {
+        var lets: Set<Int> = []
+        var trying: Set<Int> = []
+    }
+
+    /// Posted when what any running capture lets in, or may, changes. Apart from `didChange`, which is what was asked.
+    static let captureDidChange = Notification.Name("ShareVisibleWindowsCaptureDidChange")
+
+    /// One entry for each display capture that runs or is starting; none, and no window of ours is in a picture.
+    private static var captures: [UUID: CaptureList] = [:]
+    private static var asked = 0
+
+    /// In the picture, confirmed by ScreenCaptureKit.
+    static var captureLets: Set<Int> { captures.values.reduce(into: []) { $0.formUnion($1.lets) } }
+    /// In the picture, or possibly: a filter that has it is on its way.
+    static var captureMayLet: Set<Int> { captures.values.reduce(into: []) { $0.formUnion($1.lets.union($1.trying)) } }
+
+    /// nil: that capture runs no more.
+    static func setCapture(_ capture: UUID, _ list: CaptureList?) {
+        guard captures[capture] != list else { return }
+        captures[capture] = list
+        NotificationCenter.default.post(name: captureDidChange, object: nil)
+    }
+
+    static func tryingCapture(_ capture: UUID, _ numbers: Set<Int>) {
+        var list = captures[capture] ?? CaptureList()
+        list.trying = numbers
+        setCapture(capture, list)
+    }
+
+    static func askAgain() { asked += 1 }
 
     static func contains(_ number: Int) -> Bool { windowNumbers.contains(number) }
 
@@ -145,7 +182,7 @@ extension ShareVisibleWindows {
         }
         let bad = Visibility.mismatches(windows: live, target: target, exceptionList: effectiveNumbers)
         guard !bad.isEmpty else { return }
-        Logger(subsystem: "com.greenroom", category: "Visibility")
+        Logger(subsystem: AppIdentity.bundleID, category: "Visibility")
             .error("Preview: Everyone disagrees with the capture's exception list for \(bad.count, privacy: .public) piece(s)")
         assertionFailure("Visibility rule and the capture's exception list disagree")
     }

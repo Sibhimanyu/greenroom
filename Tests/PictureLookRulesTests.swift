@@ -28,12 +28,6 @@ final class PictureLookRulesTests: XCTestCase {
         XCTAssertEqual(big.borderWidth / small.borderWidth, 10, accuracy: 0.001)
     }
 
-    func testAnOverlayBoxIsSquareWithoutBorder() {
-        let look = PictureLookRules.boxLook(rect: UnitRect(x: 0.1, y: 0.1, w: 0.3, h: 0.3), canvas: canvas, overlay: true)
-        XCTAssertEqual(look.radius, 0)
-        XCTAssertEqual(look.borderWidth, 0)
-    }
-
     func testCameraOfOtherShapeIsFitOverBlurNeverBars() {
         XCTAssertEqual(PictureLookRules.way(.camera, source: CGSize(width: 1920, height: 1080), box: CGSize(width: 320, height: 180)), .fill)
         XCTAssertEqual(PictureLookRules.way(.camera, source: CGSize(width: 1080, height: 1920), box: CGSize(width: 320, height: 180)), .fitOverBlur)

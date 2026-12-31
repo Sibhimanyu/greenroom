@@ -104,5 +104,5 @@ input[type=url]:focus-visible, .drop:focus-visible, button:focus-visible { outli
 .jcard { right: 2.5vw; bottom: 4vh; width: 17vw; padding: 1.1vw; border-radius: 1.2vw; text-align: center; }
 .jlabel { font-size: 1.1vw; font-weight: 600; line-height: 1.3; margin-bottom: .6vw; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .jcard img { display: block; width: 100%; aspect-ratio: 1; border-radius: 4%; image-rendering: pixelated; background: #fff; margin-bottom: .6vw; }
-.jaddr { font-size: 1.15vw; line-height: 1.3; height: 1.495vw; overflow: hidden; white-space: nowrap; color: var(--muted); margin-bottom: .6vw; }
+.jaddr { font-size: calc(1.15vw * var(--fit, 1)); line-height: 1.495vw; height: 1.495vw; overflow: hidden; white-space: nowrap; color: var(--muted); margin-bottom: .6vw; }
 .jcode { font-size: 3vw; line-height: 1.3; font-weight: 700; letter-spacing: .08em; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; white-space: nowrap; }

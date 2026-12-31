@@ -24,6 +24,7 @@ import SwiftUI
 
 struct YouTubeUploadSheet: View {
     @EnvironmentObject private var coordinator: CoordinatorController
+    @ObservedObject private var store = YouTubeConnectionStore.shared
     let draft: YouTubeUploadDraft
 
     var body: some View {
@@ -31,29 +32,33 @@ struct YouTubeUploadSheet: View {
             draft: draft,
             privacy: coordinator.youtubePrivacy,
             madeForKids: coordinator.youtubeMadeForKids,
-            signedIn: coordinator.youtubeAccountChoice.readyToUpload,
+            page: coordinator.youtubePage,
             channel: coordinator.youtubeChannel,
-            signingIn: coordinator.youtubeSigningIn,
-            route: coordinator.youtubeSignInRoute,
             uploading: coordinator.isUploadingToYouTube,
-            signIn: { Task { await coordinator.signInToYouTube() } },
+            channels: coordinator.youtubeChannels,
+            defaultChannelID: coordinator.youtubeDefaultChannelID,
+            signIn: { coordinator.openSettings(tab: "account") },
+            connect: { Task { await store.connect() } },
             upload: { details in coordinator.startYouTubeUpload(draft.file, details: details) },
             openStudio: { title, description in
                 coordinator.uploadInYouTubeStudio(draft.file, title: title, description: description)
             },
             cancel: { coordinator.youtubeUploadDraft = nil })
+            // The channels, fresh when the sheet opens and while it is up.
+            .task { await store.watch() }
     }
 }
 
 // MARK: - The content
 
 struct YouTubeUploadSheetContent: View {
-    let signedIn: Bool
+    let page: YouTubeServerRules.Page
     let channel: YouTubeChannel?
-    let signingIn: Bool
-    let route: YouTubeRoute
     let uploading: Bool
+    /// The account's connected channels, for the picker.
+    let channels: [YouTubeConnectedChannel]
     let signIn: () -> Void
+    let connect: () -> Void
     let upload: (YouTubeUploadDetails) -> Void
     let openStudio: (_ title: String, _ description: String) -> Void
     let cancel: () -> Void
@@ -62,17 +67,20 @@ struct YouTubeUploadSheetContent: View {
     @State private var description: String
     @State private var privacy: String
     @State private var madeForKids: Bool?
+    /// The channel this upload goes to; starts on the default.
+    @State private var channelID: String
 
-    init(draft: YouTubeUploadDraft, privacy: String, madeForKids: Bool?, signedIn: Bool,
-         channel: YouTubeChannel?, signingIn: Bool, route: YouTubeRoute, uploading: Bool,
-         signIn: @escaping () -> Void, upload: @escaping (YouTubeUploadDetails) -> Void,
+    init(draft: YouTubeUploadDraft, privacy: String, madeForKids: Bool?, page: YouTubeServerRules.Page,
+         channel: YouTubeChannel?, uploading: Bool,
+         channels: [YouTubeConnectedChannel] = [], defaultChannelID: String = "",
+         signIn: @escaping () -> Void, connect: @escaping () -> Void, upload: @escaping (YouTubeUploadDetails) -> Void,
          openStudio: @escaping (String, String) -> Void, cancel: @escaping () -> Void) {
-        self.signedIn = signedIn
+        self.page = page
         self.channel = channel
-        self.signingIn = signingIn
-        self.route = route
         self.uploading = uploading
+        self.channels = channels
         self.signIn = signIn
+        self.connect = connect
         self.upload = upload
         self.openStudio = openStudio
         self.cancel = cancel
@@ -80,11 +88,12 @@ struct YouTubeUploadSheetContent: View {
         _description = State(initialValue: draft.description)
         _privacy = State(initialValue: privacy == "private" ? "private" : YouTubeUploadRules.defaultPrivacy)
         _madeForKids = State(initialValue: madeForKids)
+        _channelID = State(initialValue: YouTubeServerRules.initialSelection(channels, defaultID: defaultChannelID) ?? "")
     }
 
     /// Why Upload cannot run yet, in words; nil when it can (ButtonReasons).
     private var uploadBlock: String? {
-        ButtonReasons.youtubeUpload(title: title, madeForKids: madeForKids, signedIn: signedIn, uploading: uploading)
+        ButtonReasons.youtubeUpload(title: title, madeForKids: madeForKids, connected: page.readyToUpload, uploading: uploading)
     }
 
     var body: some View {
@@ -105,13 +114,10 @@ struct YouTubeUploadSheetContent: View {
         HStack(spacing: 10) {
             Image(systemName: "play.rectangle.fill")
                 .font(.system(size: 20))
-                .foregroundStyle(Brand.net)
+                .foregroundStyle(Brand.green)
             Text("Upload to YouTube")
                 .font(.title3.weight(.semibold))
             Spacer()
-            Text("Leaves this Mac")
-                .font(.caption)
-                .foregroundStyle(Brand.netText)
         }
     }
 
@@ -119,40 +125,55 @@ struct YouTubeUploadSheetContent: View {
 
     @ViewBuilder
     private var account: some View {
-        if signedIn {
-            HStack(spacing: 10) {
-                YouTubeChannelAvatar(url: channel?.avatarURL, size: 28)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(channel?.name ?? "Your YouTube channel").font(.callout.weight(.medium))
-                    Text("Uploads go to this channel").font(.caption).foregroundStyle(.secondary)
-                }
-            }
+        if page.readyToUpload {
+            channelPicker
         } else {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 12) {
-                    Text(route.app == nil
-                         ? "Uploading from Greenroom isn\u{2019}t set up."
-                         : "Sign in with Google to upload from Greenroom.")
-                        .font(.callout)
-                    Spacer()
-                    if route.app != nil {
-                        Button(signingIn ? "Waiting for Google\u{2026}" : "Sign in with Google", action: signIn)
-                            .disabled(signingIn)
-                    }
-                }
-                Text(accountNote)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+            YouTubeConnectionView(page: page, signIn: signIn, connect: connect, reconnect: connect)
         }
     }
 
-    private var accountNote: String {
-        switch route {
-        case .none(let gap): return gap.message
-        case .shared: return YouTubeSettingsWords.unverifiedNote
-        case .own: return "Signs in through your own Google app."
+    /// The channel the recording goes to. Several: a menu of the ones that can take it, then "Add a channel". One: its name as
+    /// plain text, and a small Add a channel link.
+    private var channelPicker: some View {
+        let usable = channels.filter { !$0.needsReconnect }
+        let picked = usable.first { $0.id == channelID }
+        let name = picked.map(YouTubeServerRules.displayName) ?? channel?.name ?? "Your YouTube channel"
+        return HStack(spacing: 10) {
+            YouTubeChannelAvatar(url: picked?.avatarURL ?? channel?.avatarURL, size: 28)
+            VStack(alignment: .leading, spacing: 1) {
+                if usable.count > 1 {
+                    Menu {
+                        ForEach(usable) { item in
+                            Button { channelID = item.id } label: {
+                                if item.id == channelID { Label(YouTubeServerRules.displayName(item), systemImage: "checkmark") }
+                                else { Text(YouTubeServerRules.displayName(item)) }
+                            }
+                        }
+                        Divider()
+                        Button("Add a channel\u{2026}", action: connect)
+                    } label: {
+                        Text(name).font(.callout.weight(.medium))
+                    }
+                    .menuStyle(.borderlessButton)
+                    .fixedSize()
+                    .accessibilityLabel("Channel: \(name)")
+                } else {
+                    Text(name).font(.callout.weight(.medium))
+                }
+                Text("Uploads go to this channel").font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer()
+            if usable.count < 2 {
+                Button("Add a channel", action: connect)
+                    .buttonStyle(.link)
+                    .font(.caption)
+                    .unavailable(because: page.connect?.reason)
+                    .help(YouTubeServerRules.addHint)
+            }
+        }
+        // A channel added from this sheet is the one to upload to.
+        .onChange(of: channels.map(\.id)) { old, new in
+            if let added = new.first(where: { !old.contains($0) }) { channelID = added }
         }
     }
 
@@ -213,7 +234,7 @@ struct YouTubeUploadSheetContent: View {
             Button("Upload") {
                 guard let madeForKids else { return }
                 upload(YouTubeUploadDetails(title: title, description: description,
-                                            privacy: privacy, madeForKids: madeForKids))
+                                            privacy: privacy, madeForKids: madeForKids, channelID: channelID))
             }
             .buttonStyle(.borderedProminent)
             .tint(Brand.net)
@@ -224,7 +245,7 @@ struct YouTubeUploadSheetContent: View {
     }
 }
 
-// MARK: - Shared pieces (the sheet and Settings → YouTube)
+// MARK: - Shared pieces (the sheet and Settings → Connections → YouTube)
 
 /// Made for kids: No / Yes, nothing chosen until the person answers.
 struct MadeForKidsChoice: View {
@@ -266,9 +287,6 @@ struct YouTubeChannelAvatar: View {
 
 /// Words the sheet and Settings share.
 enum YouTubeSettingsWords {
-    /// Shown wherever Sign in with Google is offered through the shared app.
-    static let unverifiedNote = "Google may show \u{201C}Google hasn\u{2019}t verified this app\u{201D}. Click Advanced, then Go to Greenroom."
-
     /// The §9.1 line with its address as a link, and the guidelines linked too.
     static var certifyAttributed: AttributedString {
         var text = AttributedString(YouTubeUploadRules.certifyLine)

@@ -87,7 +87,7 @@ final class SidePanelRulesTests: XCTestCase {
         XCTAssertEqual(R.title(.chat, people: 4), "Chat")
         XCTAssertEqual(R.title(.people, people: 4), "Participants (4)")
         XCTAssertEqual(R.title(.shots, people: 4), "Recording")
-        XCTAssertEqual(R.title(.notes, people: 4), "Notes")
+        XCTAssertEqual(R.title(.notes, people: 4), "Feedback")
         XCTAssertEqual(R.windowTitle(.people), "Participants")
         XCTAssertEqual(R.windowTitle(.shots), "Recording")
         XCTAssertEqual(R.popOutLabel, "Pop out")

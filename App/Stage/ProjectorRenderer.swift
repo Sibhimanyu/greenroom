@@ -44,6 +44,14 @@ final class ProjectorRenderer {
     private var lastDraw: TimeInterval?          // queue only
     private var arrivedSinceDraw = false         // queue only
     private var waitTimer: DispatchSourceTimer?  // queue only
+    private var waitDue: TimeInterval = 0        // queue only
+    private var screenCameAt: TimeInterval?      // flagLock
+    private var meter = AudienceScreenMeter()    // queue only
+    private var guests: [UInt32: (time: Int64, picture: CIImage)] = [:]   // queue only
+    /// Greenroom Rooms: the audience screen's own line for the session log.
+    var report: (String) -> Void = { line in
+        DispatchQueue.main.async { MainActor.assumeIsolated { CoordinatorController.sessionLog(line) } }
+    }
     private var running = false                  // queue only
     private var drawn = 0, drawnSince = ProcessInfo.processInfo.systemUptime   // flagLock: achieved fps, for the health log
 
@@ -58,9 +66,12 @@ final class ProjectorRenderer {
         t.resume()
         timer = t
         program?.startProjectorFeed { [weak self] in self?.arrived() }
+        // A room's new words, switch or glide are drawn at once.
+        RoomAudienceFeed.shared.listen(self) { [weak self] in self?.changed() }
     }
 
     func stop() {
+        RoomAudienceFeed.shared.listen(self, nil)
         program?.stopProjectorFeed()
         timer?.cancel(); timer = nil
         queue.async { [self] in running = false; waitTimer?.cancel(); waitTimer = nil }
@@ -71,15 +82,32 @@ final class ProjectorRenderer {
     /// Any thread, on every new picture: one flag and one hop, however many arrive before the queue runs.
     private func arrived() {
         flagLock.lock()
+        screenCameAt = ProcessInfo.processInfo.systemUptime
         let hop = !arrivalQueued
         arrivalQueued = true
         flagLock.unlock()
         if hop { queue.async { [self] in handleArrival() } }
     }
 
+    private func changed() {
+        queue.async { [self] in
+            guard running else { return }
+            arrivedSinceDraw = true
+            pace()
+        }
+    }
+
     private func handleArrival() {
         flagLock.lock(); arrivalQueued = false; flagLock.unlock()
         guard running else { return }
+        // Greenroom Rooms: a page that neither shows the shared screen nor moves is the same picture however the screen
+        // changes. What does change it says so itself (`changed`).
+        if let page = RoomAudienceFeed.shared.content, !page.wantsScreen, !page.moves,
+           RoomAudienceFeed.shared.overlay?.moves(at: ProcessInfo.processInfo.systemUptime) != true,
+           !RoomAudienceFeed.shared.isFading(at: ProcessInfo.processInfo.systemUptime) {
+            flagLock.lock(); screenCameAt = nil; flagLock.unlock()
+            return
+        }
         arrivedSinceDraw = true
         pace()
     }
@@ -91,11 +119,17 @@ final class ProjectorRenderer {
 
     private func pace() {
         let now = ProcessInfo.processInfo.systemUptime
-        switch ProjectorPacing.decide(now: now, lastDraw: lastDraw, arrived: arrivedSinceDraw) {
+        let moving = RoomAudienceFeed.shared.content.map {
+            $0.moves || RoomAudienceFeed.shared.isFading(at: now) || RoomAudienceFeed.shared.overlay?.moves(at: now) == true
+        } ?? false
+        switch ProjectorPacing.decide(now: now, lastDraw: lastDraw, arrived: arrivedSinceDraw, moving: moving) {
         case .now: draw(at: now)
         case .idle: break
         case .wait(let seconds):
-            guard waitTimer == nil else { return }
+            // A new picture does not wait for a later steady tick.
+            guard waitTimer == nil || now + seconds < waitDue - 0.001 else { return }
+            waitTimer?.cancel()
+            waitDue = now + seconds
             let t = DispatchSource.makeTimerSource(queue: queue)
             t.schedule(deadline: .now() + seconds, leeway: .microseconds(500))
             t.setEventHandler { [weak self] in
@@ -121,20 +155,25 @@ final class ProjectorRenderer {
         lastDraw = now; arrivedSinceDraw = false
         flagLock.lock(); drawn += 1; flagLock.unlock()
         waitTimer?.cancel(); waitTimer = nil   // a draw already served the picture a pending wait was for
-        guard let program, var raw = program.previewInputs(), let buffer = pool?.make() else { return }
+        // Greenroom Rooms says what its audience screen holds; nil outside a room.
+        var room = RoomAudienceFeed.shared.content
+        flagLock.lock(); let cameAt = screenCameAt; screenCameAt = nil; flagLock.unlock()
+        guard let program, var raw = program.previewInputs(), let buffer = pagePool(room?.size)?.make() else { return }
         // The picture comes from the Stage now, not from the tick that built `raw` (up to 33 ms older); the layout still
         // decides whether a screen shows at all.
         if raw.layers?.screen != nil, let fresh = program.projectorScreen() { raw.layers?.screen = fresh }
         let size = DirectorRules.programSize
-        let canvas = CGRect(origin: .zero, size: size)
+        let canvas = CGRect(origin: .zero, size: room?.size ?? size)
         let black = CIImage(color: CIColor(red: 0, green: 0, blue: 0)).cropped(to: canvas)
-        let image: CIImage
+        var image: CIImage
         // S15.8: an own slide on air in the recording is the room screen's picture too, read from the same feed.
         // The cards are on top of it, and they show even when the layout has no screen (owner, 2026-12-16).
         let layoutScreen = drawing.screenPicture(raw)
         let fromFeed = PresentationFeed.shared.projectorPicture(layoutShowsScreen: layoutScreen != nil)
         let choice = RoomScreenRules.picture(feedPictureFirst: fromFeed != nil, layoutShowsScreen: layoutScreen != nil)
-        let picked = choice == .feed ? fromFeed : (choice == .screen ? layoutScreen : nil)
+        var picked = choice == .feed ? fromFeed : (choice == .screen ? layoutScreen : nil)
+        // A room's shared screen shows even when its recording's layout leaves it out.
+        if picked == nil, room?.wantsScreen == true { picked = program.projectorScreen() }
         if let screen = picked, screen.extent.width > 0, screen.extent.height > 0 {
             let fit = RoomScreenRules.fitRect(content: screen.extent.size, in: size)
             let k = fit.width / screen.extent.width
@@ -146,8 +185,65 @@ final class ProjectorRenderer {
         } else {
             image = waiting ?? black
         }
-        context.render(image, to: buffer, bounds: canvas, colorSpace: sRGB)
+        var whole: CVPixelBuffer?
+        if var held = room {
+            // Read once, so the picture copied is the one a later fade starts from.
+            whole = held.wholeRecording()
+            if let whole { held.recording = { whole } }
+            let room = withGuests(held, frames: program.newestPeopleFrames())
+            let composed = RoomAudienceFeed.compose(room, screen: picked,
+                                                    me: raw.layers?.picture ?? room.ownCamera?())
+            image = RoomAudienceFeed.shared.faded(composed, key: room.key, at: now)
+            if RoomAudienceFeed.shared.isFading(at: now) { whole = nil }
+            // Last, over everything: the join card and a question the layout has no place for.
+            if let covered = RoomAudienceFeed.shared.overlay?.over(image, at: now) { image = covered; whole = nil }
+        }
+        if !(whole.map { RoomAudienceFeed.copy($0, into: buffer) } ?? false) {
+            context.render(image, to: buffer, bounds: canvas, colorSpace: sRGB)
+        }
+        if room != nil { RoomAudienceFeed.shared.drew(buffer) }
         onFrame?(buffer, CMClockGetTime(CMClockGetHostTimeClock()))
+        guard room != nil else { meter = AudienceScreenMeter(); guests = [:]; return }
+        let done = ProcessInfo.processInfo.systemUptime
+        if let line = meter.drew(at: done, age: cameAt.map { done - $0 }) { report(line) }
+        room = nil
+        pace()   // the next steady tick, when something moves
+    }
+
+    private var roomPool: (size: CGSize, pool: StageBufferPool?)?   // queue only
+
+    /// The usual buffers, or a room's page of another shape.
+    private func pagePool(_ page: CGSize?) -> StageBufferPool? {
+        guard let page, page != DirectorRules.programSize else { roomPool = nil; return pool }
+        if roomPool?.size != page { roomPool = (page, StageBufferPool(size: page)) }
+        return roomPool?.pool
+    }
+
+    /// The guests' places filled with their newest frames, each turned into a picture once.
+    private func withGuests(_ content: RoomAudienceFeed.Content, frames: [UInt32: PeopleFrame]) -> RoomAudienceFeed.Content {
+        Self.withGuests(content, frames: frames, held: &guests) { [weak program] in program?.newestSecondCamera() }
+    }
+
+    /// Also a presenter\u{2019}s laptop\u{2019}s picture (`RoomLaptopFeed`), with its own `held`.
+    static func withGuests(_ content: RoomAudienceFeed.Content, frames: [UInt32: PeopleFrame],
+                           held guests: inout [UInt32: (time: Int64, picture: CIImage)],
+                           second: () -> CVPixelBuffer?) -> RoomAudienceFeed.Content {
+        var out = content
+        for (index, slot) in content.slots.enumerated() {
+            guard case .person(let id) = slot.source else { continue }
+            if id == RoomSecondTile.id {
+                if let newest = second() { out.slots[index].source = .picture(CIImage(cvPixelBuffer: newest)) }
+                continue
+            }
+            // Core Image cannot read the call's three-plane frames (as in `ShotDrawing`).
+            if let newest = frames[id], guests[id]?.time != newest.hostTime.value,
+               let bgra = I420Conversion.bgra(from: newest.pixelBuffer) {
+                guests[id] = (newest.hostTime.value, CIImage(cvPixelBuffer: bgra))
+            }
+            // A gap in the frames keeps the last picture, not a hole.
+            if let held = guests[id] { out.slots[index].source = .picture(held.picture) }
+        }
+        return out
     }
 
     /// The calm card for a session with no screen picture yet (made once).
@@ -171,7 +267,7 @@ final class ProjectorRenderer {
         defer { NSGraphicsContext.restoreGraphicsState() }
         NSColor(srgbRed: StageFrame.ink.red, green: StageFrame.ink.green, blue: StageFrame.ink.blue, alpha: 1).setFill()
         NSRect(origin: .zero, size: size).fill()
-        let title = NSAttributedString(string: "Projector", attributes: [
+        let title = NSAttributedString(string: "Audience screen", attributes: [
             .font: NSFont.systemFont(ofSize: 64, weight: .semibold), .foregroundColor: NSColor.white])
         let caption = NSAttributedString(string: text, attributes: [
             .font: NSFont.systemFont(ofSize: 26), .foregroundColor: NSColor(srgbRed: 152.0 / 255, green: 162.0 / 255, blue: 179.0 / 255, alpha: 1)])

@@ -183,7 +183,7 @@ final class SwitcherRulesTests: XCTestCase {
         let s = R.observeShare(sharer: 10, name: "Ana", shot: share, in: SwitcherState(), live: .myStage, now: 100)
         XCTAssertEqual(s.next, share)
         XCTAssertEqual(s.notice?.kind, .sharing)
-        XCTAssertEqual(s.notice?.text, "Ana started sharing \u{00B7} \u{23CE} to cut")
+        XCTAssertEqual(s.notice?.text, "Ana started sharing \u{00B7} \u{23CE} to stage it")
         XCTAssertEqual(s.notice?.until, 108, "the banner fades after 8 seconds")
         XCTAssertEqual(s.knownSharer, 10)
     }
@@ -340,8 +340,8 @@ final class SwitcherRulesTests: XCTestCase {
         XCTAssertEqual(R.tileSpoken(label: "Everyone", key: 2, isLive: false, isQueued: true, monitor: .recording),
                        "Scene 2, Everyone, lined up next")
         XCTAssertEqual(R.tileSpoken(label: "Everyone", key: nil, isLive: false, isQueued: false, monitor: .recording), "Scene, Everyone")
-        XCTAssertEqual(R.cutHint(nextLabel: "Active speaker"), "Cut to Active speaker")
-        XCTAssertEqual(R.cutHint(nextLabel: nil), "Line up a scene to cut")
+        XCTAssertEqual(R.cutHint(nextLabel: "Active speaker"), "Stage this: Active speaker")
+        XCTAssertEqual(R.cutHint(nextLabel: nil), "Stage this, line up a scene first")
     }
 
     // Spec: studio-recording R35.1

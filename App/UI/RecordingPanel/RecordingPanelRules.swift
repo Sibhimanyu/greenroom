@@ -21,7 +21,44 @@ enum RecordingPanelRules {
 
     /// R21: under the overlay choices.
     /// R29.4: the meeting never sees the program, so the caption no longer says it might.
-    static let overlayCaption = "Only messages to everyone appear, never private ones. They are on the recording only."
+    static let overlayCaption = "Reactions are on the recording only. To show the chat, add a Chat box to a scene: messages to everyone appear, never private ones."
+
+    // MARK: In Everyone (R141)
+
+    struct EveryoneRow: Equatable, Identifiable {
+        let id: UInt32
+        let name: String
+        let hidden: Bool
+    }
+
+    /// The section shows in a meeting with someone else in it, while the scene on air or lined up has an Everyone box.
+    static func showsEveryone(mode: SessionMode, people: [PanelPerson], onAir: ShotDesign, next: ShotDesign?) -> Bool {
+        mode == .meeting && !people.isEmpty
+            && [onAir, next].contains { $0?.boxes.contains { $0.role == .everyoneGrid } == true }
+    }
+
+    /// One row for each other person with a camera on, and for anyone hidden, in the roster's order.
+    static func everyoneRows(people: [PanelPerson], hidden: Set<UInt32>) -> [EveryoneRow] {
+        people.filter { $0.cameraOn || hidden.contains($0.id) }.map { EveryoneRow(id: $0.id, name: $0.name, hidden: hidden.contains($0.id)) }
+    }
+
+    /// What the folded section says; nil with nobody hidden.
+    static func hiddenNote(_ rows: [EveryoneRow]) -> String? {
+        let n = rows.filter(\.hidden).count
+        return n == 0 ? nil : "\(n) hidden"
+    }
+
+    /// The line in place of the box's people when there is nothing to show; nil otherwise.
+    static func everyoneNote(_ rows: [EveryoneRow]) -> String? {
+        if rows.isEmpty { return "Nobody else has a camera on." }
+        return rows.allSatisfy(\.hidden) ? "Everyone is hidden from the Everyone box." : nil
+    }
+
+    static let hideHelp = "Hide from the Everyone box", showHelp = "Show in the Everyone box"
+
+    static func everyoneSpoken(_ row: EveryoneRow) -> String {
+        row.hidden ? "Show \(row.name) in the Everyone box" : "Hide \(row.name) from the Everyone box"
+    }
 
     // MARK: Size (R30.17)
 
@@ -51,8 +88,11 @@ enum RecordingPanelRules {
 
     enum Host: Equatable { case sidePanel, floating }
 
-    /// The Meeting window carries the panel as a side panel; the Bar, as the floating panel.
-    static func host(surfaceIsWindow: Bool) -> Host { surfaceIsWindow ? .sidePanel : .floating }
+    /// The Meeting window carries the panel as a side panel; the Bar, as the floating panel. R135: a workspace that gives
+    /// the panel a place of its own keeps it a window there, whatever the surface.
+    static func host(surfaceIsWindow: Bool, workspacePlaces: Bool = false) -> Host {
+        surfaceIsWindow && !workspacePlaces ? .sidePanel : .floating
+    }
 
     /// What to do to the two hosts, as one value, so no caller can leave both open.
     struct Opening: Equatable {
@@ -65,9 +105,9 @@ enum RecordingPanelRules {
 
     /// The shortcut: open the host the live surface uses, or close it when it is open.
     /// A stray open copy on the other host is closed in the same step.
-    static func toggle(surfaceIsWindow: Bool, sideOpen: Bool, floatingOpen: Bool) -> Opening {
+    static func toggle(surfaceIsWindow: Bool, workspacePlaces: Bool = false, sideOpen: Bool, floatingOpen: Bool) -> Opening {
         var out = Opening()
-        switch host(surfaceIsWindow: surfaceIsWindow) {
+        switch host(surfaceIsWindow: surfaceIsWindow, workspacePlaces: workspacePlaces) {
         case .sidePanel:
             if sideOpen { out.closeSide = true } else { out.openSide = true }
             out.closeFloating = floatingOpen
@@ -80,9 +120,9 @@ enum RecordingPanelRules {
 
     /// The surface changed while the panel was open: it moves to the other host, so the
     /// shot and choices (which live in the coordinator) carry over. A closed panel stays closed.
-    static func surfaceChanged(surfaceIsWindow: Bool, sideOpen: Bool, floatingOpen: Bool) -> Opening {
+    static func surfaceChanged(surfaceIsWindow: Bool, workspacePlaces: Bool = false, sideOpen: Bool, floatingOpen: Bool) -> Opening {
         var out = Opening()
-        switch host(surfaceIsWindow: surfaceIsWindow) {
+        switch host(surfaceIsWindow: surfaceIsWindow, workspacePlaces: workspacePlaces) {
         case .sidePanel:
             if floatingOpen { out.closeFloating = true; out.openSide = !sideOpen }
         case .floating:
@@ -178,11 +218,11 @@ enum RecordingPanelRules {
     /// The key map overlay's rows (R35.2), the same words the buttons use.
     static let keyMap: [(keys: String, does: String)] = [
         ("1 \u{2013} 9", "Line a scene up in Next"),
-        ("\u{21E7} 1 \u{2013} 9", "Cut straight to a scene"),
-        ("\u{21A9}", "Cut Next onto the recording"),
+        ("\u{21E7} 1 \u{2013} 9", "Stage a scene straight away"),
+        ("\u{21A9}", "Stage this: Next goes on the recording"),
         ("F", "Fade Next onto the recording"),
         ("B  or  \u{232B}", "Back to the scene before"),
-        ("S", "Line up whoever is sharing; again to cut"),
+        ("S", "Line up whoever is sharing; again to stage it"),
         ("A", "Auto on or off"),
         ("?", "This key map"),
     ]

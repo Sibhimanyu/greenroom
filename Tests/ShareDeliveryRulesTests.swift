@@ -55,9 +55,15 @@ final class ShareDeliveryRulesTests: XCTestCase {
         XCTAssertEqual(Rules.channelPicture(s, programHasFrame: true), .program)
     }
 
-    // Spec: studio-recording R69.6
-    func testNothingSharedTheProgramShowsTheCameraSceneOnTheSameChannel() {
-        XCTAssertEqual(Rules.channelPicture(state(.inMyVideo, sharing: false), programHasFrame: true), .program)
+    // Spec: studio-recording R138 (owner, 2026-12-22): with sharing off, the meeting and the recording are different pictures.
+    func testNothingSharedTheMeetingGetsThePlainCameraWhateverTheChoice() {
+        let s = state(.inMyVideo, sharing: false)
+        XCTAssertEqual(Rules.meetingVideo(s), .plainCamera)
+        XCTAssertEqual(Rules.channelPicture(s, programHasFrame: true), .plainCamera)
+        XCTAssertFalse(Rules.wantsProgram(s))
+        XCTAssertTrue(Rules.zoomVideoShouldBeOn(s))
+        XCTAssertNil(Rules.onAirLabel(s), "the recording's cuts are not live for everyone")
+        XCTAssertEqual(PreviewModeRules.picture(.meeting, meetingSeesProgram: Rules.meetingSeesProgram(s)), .board)
     }
 
     // Spec: studio-recording R69.6
@@ -91,6 +97,10 @@ final class ShareDeliveryRulesTests: XCTestCase {
     func testSharedSoundGoesToTheShareChannelAsAShare() {
         XCTAssertEqual(Rules.soundDestination(state(.asShare), shareChannelRunning: true), .shareChannel)
         XCTAssertEqual(Rules.soundDestination(state(.asShare), shareChannelRunning: false), .none)
+        // Greenroom Rooms: a share's sound is never sent beside its picture.
+        var rooms = state(.asShare); rooms.soundInMicrophone = true
+        XCTAssertEqual(Rules.soundDestination(rooms, shareChannelRunning: true), .microphone)
+        XCTAssertEqual(Rules.soundDestination(rooms, shareChannelRunning: false), .none)
     }
 
     // Spec: studio-recording R69.5
@@ -113,12 +123,25 @@ final class ShareDeliveryRulesTests: XCTestCase {
         XCTAssertFalse(Rules.showsRow(state(.asShare, record: true)))
     }
 
-    // Spec: studio-recording R114.4: with nothing shared but In my video on, the meeting still gets your scene, so the row
-    // stays and the owner can switch back.
-    func testTheRowStaysWhileTheMeetingGetsYourSceneEvenWithNothingShared() {
-        XCTAssertTrue(Rules.showsRow(state(.inMyVideo, sharing: false)))
-        XCTAssertFalse(Rules.showsRow(state(.inMyVideo, sharing: false, cameraOff: true)), "video is off: nothing to switch")
+    // Spec: studio-recording R138
+    func testTheRowGoesWithTheShare() {
+        XCTAssertTrue(Rules.showsRow(state(.inMyVideo)))
+        XCTAssertFalse(Rules.showsRow(state(.inMyVideo, sharing: false)))
         XCTAssertFalse(Rules.showsRow(state(.inMyVideo, sharing: false, record: true)))
+    }
+
+    // Spec: studio-recording R147 (owner, 2026-12-22)
+    func testAShareStartedInAMeetingIsASeparateShareUnlessChosenBefore() {
+        XCTAssertEqual(Rules.forNewMeeting(sharesNothing: true), .asShare, "an old choice does not decide a share started now")
+        XCTAssertNil(Rules.forNewMeeting(sharesNothing: false), "already sharing at Start: what was chosen stands")
+    }
+
+    // Spec: studio-recording R147
+    func testTheMenuOffersTheChoiceAllThroughAMeeting() {
+        XCTAssertTrue(Rules.menuOffers(state(.asShare, sharing: false)), "before sharing too")
+        XCTAssertTrue(Rules.menuOffers(state(.inMyVideo)))
+        XCTAssertFalse(Rules.menuOffers(state(.asShare, sharing: false, inMeeting: false)))
+        XCTAssertFalse(Rules.menuOffers(state(.asShare, sharing: false, record: true)))
     }
 
     // MARK: R114.4 one meeting video
@@ -128,7 +151,7 @@ final class ShareDeliveryRulesTests: XCTestCase {
         for delivery in ShareDelivery.allCases { for sharing in [true, false] { for cameraOff in [true, false] {
             let s = state(delivery, sharing: sharing, cameraOff: cameraOff)
             let expected: Rules.MeetingVideo
-            if delivery == .inMyVideo, sharing || !cameraOff { expected = .yourScene }
+            if delivery == .inMyVideo, sharing { expected = .yourScene }
             else { expected = cameraOff ? .off : .plainCamera }
             XCTAssertEqual(Rules.meetingVideo(s), expected, "\(delivery) sharing=\(sharing) cameraOff=\(cameraOff)")
         } } }
@@ -170,20 +193,20 @@ final class ShareDeliveryRulesTests: XCTestCase {
         XCTAssertEqual(Rules.rowTitle, "How everyone sees it")
         XCTAssertEqual(ShareDelivery.asShare.title, "As a share")
         XCTAssertEqual(ShareDelivery.asShare.detail, "Sharp, full size. Zoom shows it as a share.")
-        XCTAssertEqual(ShareDelivery.inMyVideo.title, "In my video")
-        XCTAssertEqual(ShareDelivery.inMyVideo.detail, "Your screen and you in one picture, as you lay it out. Softer text.")
+        XCTAssertEqual(ShareDelivery.inMyVideo.title, "My scene")
+        XCTAssertEqual(ShareDelivery.inMyVideo.detail, "Everyone gets the same picture as the recording. Softer text.")
     }
 
     // Spec: studio-recording R106.1
     func testTheMeetingSeesTheProgramOnlyInMyVideo() {
         XCTAssertTrue(Rules.meetingSeesProgram(state(.inMyVideo)))
-        XCTAssertTrue(Rules.meetingSeesProgram(state(.inMyVideo, sharing: false)))
+        XCTAssertFalse(Rules.meetingSeesProgram(state(.inMyVideo, sharing: false)))
         XCTAssertFalse(Rules.meetingSeesProgram(state(.asShare)))
     }
 
     // Spec: studio-recording R69.3
     func testTheShareChipSaysInMyVideoOnlyWhileSharingThatWay() {
-        XCTAssertEqual(Rules.shareChipValue(state(.inMyVideo), usual: "Whole screen"), "In my video")
+        XCTAssertEqual(Rules.shareChipValue(state(.inMyVideo), usual: "Whole screen"), "My scene")
         XCTAssertEqual(Rules.shareChipValue(state(.inMyVideo, sharing: false), usual: "Off"), "Off")
         XCTAssertEqual(Rules.shareChipValue(state(.asShare), usual: "Whole screen"), "Whole screen")
         XCTAssertEqual(Rules.shareChipValue(state(.inMyVideo, record: true), usual: "Whole screen"), "Whole screen")
@@ -207,7 +230,7 @@ final class ShareDeliveryRulesTests: XCTestCase {
 
     // Spec: studio-recording R69.4
     func testTheSizeLineSaysWhichSizeZoomTakes() {
-        XCTAssertEqual(Rules.sizeLine(width: 1920, height: 1080), "In my video: the meeting gets 1920x1080 (1080p).")
+        XCTAssertEqual(Rules.sizeLine(width: 1920, height: 1080), "My scene: the meeting gets 1920x1080 (1080p).")
         XCTAssertTrue(Rules.sizeLine(width: 1280, height: 720).contains("720p"))
         XCTAssertTrue(Rules.sizeLine(width: 1280, height: 720).contains("did not offer 1080p"))
         XCTAssertTrue(Rules.sizeLine(width: 640, height: 360).contains("soft"))

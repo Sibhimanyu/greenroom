@@ -210,7 +210,7 @@ enum PieceInspectorRules {
         switch kind {
         case .roomScreen:
             return "Just the screen, full frame, on the screen in the room. Set that screen as an extended display, not mirrored."
-        case .recordingPanel: return "The Recording panel: what is recorded, the scenes, Cut. It opens in this space when the meeting starts."
+        case .recordingPanel: return "The Recording panel: what is recorded, the scenes, Stage this. It opens in this space when the meeting starts."
         case .chat: return "The meeting chat window. It opens in this space when the meeting starts."
         case .meeting: return "The meeting window, in this space."
         case .view: return "One part of the meeting in its own window."

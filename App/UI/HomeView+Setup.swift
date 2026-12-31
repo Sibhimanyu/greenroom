@@ -63,6 +63,7 @@ extension HomeView {
                 if coordinator.scheduledMeetings.isEmpty && coordinator.zoomHostingReady {
                     coordinator.refreshScheduledMeetings()
                 }
+                Task { await crewClient.refreshUpcoming() }
             }
         } else {
             nameField
@@ -163,6 +164,6 @@ extension HomeView {
     /// Return in a field starts, as the button does.
     func submit() {
         guard !startDisabled else { return }
-        coordinator.start()
+        CrewPlanningState.shared.startDirectly { coordinator.start() }   // crew invites: an early scheduled meeting asks first
     }
 }

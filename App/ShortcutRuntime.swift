@@ -73,7 +73,11 @@ final class ShortcutRuntime {
         let slots = ShortcutCatalog.slots(layouts: layouts)
         // Window-scoped rows are answered by their own window (MeetingControlPanel), never
         // registered system-wide.
-        let resolved = store.bindings.resolved(among: slots).filter { $0.slot.scope == .global }
+        // Rooms: Active speaker's default key is not claimed, as it opens a window of the old interface. A key the person
+        // set on it themselves still is.
+        let old = ShortcutSlot.action(.viewActiveSpeaker)
+        let skip = RoomsSurface.isOn && !store.bindings.isCustomised(old)
+        let resolved = store.bindings.resolved(among: slots).filter { $0.slot.scope == .global && !(skip && $0.slot == old) }
         let hotkeys = resolved.map { entry in
             HotkeyManager.Hotkey(id: entry.slot.id, keyCode: entry.combo.keyCode,
                                  modifiers: entry.combo.modifiers) {
@@ -97,6 +101,7 @@ final class ShortcutRuntime {
     // MARK: - Actions
 
     static func perform(_ slot: ShortcutSlot) {
+        guard !MandatoryUpdateScreen.shared.isBlocking else { return }
         guard let c = CoordinatorController.shared else { return }
         switch slot {
         case .layout(let id):
@@ -106,7 +111,7 @@ final class ShortcutRuntime {
             case .startClass:
                 // The same answer that fades Home's Start says why nothing happens (ButtonReasons.start).
                 if let why = c.startUnavailableReason { ToastController.show(why, kind: .failure); return }
-                c.start()
+                CrewPlanningState.shared.startDirectly { c.start() }   // crew invites: an early scheduled meeting asks first
             case .endSession:
                 guard c.phase.isCameraBusy else { return }
                 c.requestEnd(.endSession, from: .shortcut) // destructive - always asks
@@ -132,12 +137,14 @@ final class ShortcutRuntime {
             case .clip1: c.markClip(minutes: 1)
             case .clip2: c.markClip(minutes: 2)
             case .clip5: c.markClip(minutes: 5)
+            case .newSection: c.newSection()
             case .snapBack:
                 c.snapWindowsBack()
             case .toggleMeeting:
                 // Gated in the action: needs a placed Meeting piece in the layout.
                 c.toggleSpeakerTile()
             case .toggleMic:
+                if c.roomIsOpen { return c.setRoomMic(on: !c.roomMicIsOn) }
                 guard let controls = c.meetingControls, controls.inMeeting else { return }
                 controls.toggleMute()
                 ToastController.show(controls.muted ? "Microphone muted" : "Microphone on", kind: .success)

@@ -141,7 +141,7 @@ enum YouTubeUploader {
     /// Permanent: YouTube has no bin to restore from. A video that is
     /// already gone - deleted in YouTube Studio, say - counts as success,
     /// because the caller's only job afterwards is to forget the link.
-    static func delete(videoID: String, token: () async throws -> String) async throws {
+    static func delete(videoID: String, acceptNotFound: Bool = true, token: () async throws -> String) async throws {
         var components = URLComponents(string: "https://www.googleapis.com/youtube/v3/videos")!
         components.queryItems = [URLQueryItem(name: "id", value: videoID)]
         var request = URLRequest(url: components.url!)
@@ -149,7 +149,7 @@ enum YouTubeUploader {
         request.setValue("Bearer \(try await token())", forHTTPHeaderField: "Authorization")
         let (data, response) = try await URLSession.shared.data(for: request)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-        guard (200..<300).contains(status) || status == 404 else {
+        guard (200..<300).contains(status) || (acceptNotFound && status == 404) else {
             throw apiError(status, data)
         }
     }

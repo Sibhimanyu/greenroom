@@ -33,6 +33,14 @@ final class ScreenAnnotationController {
     private var overlayPending = false
     private var followsWindow = false
     private var lastFrame: CGRect?
+    /// Drawing for a room: no toolbar of its own (the room's bar has the tools), no old whiteboard.
+    private var isRoom = false
+    /// A room's whiteboard: the canvas is a white sheet, in global points. Nil when drawing over the screen.
+    private var boardFrame: CGRect?
+    private var laserTimer: Timer?
+    /// The whiteboard as it is now; nil when nobody is drawing on it (the sheet is blank).
+    private(set) var boardPage: CGImage?
+    var onBoardPage: (() -> Void)?
 
     /// Done (Esc, the Done button, the Draw button again).
     var onClose: (() -> Void)?
@@ -44,32 +52,104 @@ final class ScreenAnnotationController {
     /// or the followed window.
     var capturedFrame: () -> CGRect? = { nil }
 
-    var isActive: Bool { canvasPanel?.isVisible ?? false }
+    var isActive: Bool { roomBoard != nil || canvasPanel?.isVisible ?? false }
+
+    // MARK: A room's whiteboard: a view inside the room's window, no window of its own
+
+    /// Its own space, so a stroke keeps its place whatever size the board is shown at.
+    static let roomBoardSize = CGSize(width: 1280, height: 720)
+    private(set) var roomBoard: AnnotationCanvasView?
+    /// What was on the board, for the rest of this visit.
+    private var keptBoard: [ScreenAnnotationModel.Mark] = []
+    private var clearUndo = RoomClearUndo<ScreenAnnotationModel.Mark>()
+    var canUndoRoomDrawing: Bool { model.canUndo || clearUndo.canRestore }
+
+    func beginRoomBoard() {
+        guard roomBoard == nil else { return }
+        if isActive { end() }
+        isRoom = true
+        boardFrame = CGRect(origin: .zero, size: Self.roomBoardSize)
+        observe()
+        let view = AnnotationCanvasView(model: model)
+        view.isPage = true
+        view.isRoom = true
+        // Nothing draws the hovered mark's box here, so marks are not picked up and moved.
+        view.editsMarks = false
+        view.onUndo = { [weak self] in self?.undoRoomDrawing() }
+        roomBoard = view
+        keptBoard.forEach(model.add)
+        model.tool = .pen
+        if model.color == .white {
+            colorBeforeBoard = model.color
+            model.color = Self.boardInk
+        }
+        scheduleOverlay()
+    }
+
+    /// White cannot be seen on the board, so it is not offered there and a white pen draws dark.
+    static var roomBoardColors: [NSColor] { ScreenAnnotationModel.colors.filter { $0 != .white } }
+    private static var boardInk: NSColor { ScreenAnnotationModel.colors.last ?? .black }
+    private var colorBeforeBoard: NSColor?
+
+    func clearRoomDrawing() {
+        clearUndo.clear(model.marks)
+        model.clear()
+    }
+
+    func undoRoomDrawing() {
+        if let back = clearUndo.restore(boardIsEmpty: model.marks.isEmpty) { back.forEach(model.add) } else { model.undo() }
+    }
+
+    /// The room closed: the next visit starts with a clean board.
+    func forgetRoomBoard() {
+        keptBoard = []
+        clearUndo = RoomClearUndo()
+    }
 
     // MARK: Begin and end
 
     /// `followsWindow`: a window share. Drawing is then confined to the
     /// captured window, and the marks move with it.
     func begin(on screen: NSScreen, followsWindow: Bool) {
+        isRoom = false
+        boardFrame = nil
+        open(on: screen, followsWindow: followsWindow)
+    }
+
+    /// A room draws over the screen or window it shares.
+    func beginRoom(on screen: NSScreen, followsWindow: Bool) {
+        isRoom = true
+        boardFrame = nil
+        open(on: screen, followsWindow: followsWindow)
+        model.tool = .pen
+    }
+
+    private func open(on screen: NSScreen, followsWindow: Bool) {
         if canvasPanel == nil { build() }
         guard let canvasPanel, let toolbarPanel, let canvasView else { return }
         self.screen = screen
         self.followsWindow = followsWindow
         model.drawableArea = nil
         lastFrame = nil
+        canvasView.isRoom = isRoom
         canvasPanel.setFrame(screen.frame, display: true)
         canvasView.origin = Self.cgOrigin(of: screen)
         canvasPanel.orderFrontRegardless()
         chromePanel?.setFrame(screen.frame, display: true)
         chromePanel?.orderFrontRegardless()
-        place(toolbarPanel, on: screen)
-        toolbarPanel.orderFrontRegardless()
+        if isRoom {
+            toolbarPanel.orderOut(nil)
+        } else {
+            place(toolbarPanel, on: screen)
+            toolbarPanel.orderFrontRegardless()
+        }
         syncCapturedFrame()
         applyTool()
         canvasPanel.makeKey()
         canvasPanel.makeFirstResponder(canvasView)
         canvasView.needsDisplay = true
         startPolling()
+        scheduleOverlay()
     }
 
     /// Puts the canvas and toolbar away but keeps the marks: the whiteboard
@@ -92,11 +172,25 @@ final class ScreenAnnotationController {
         toolbarPanel?.orderOut(nil)
         chromePanel?.orderOut(nil)
         chromeView?.box = nil
+        laserTimer?.invalidate(); laserTimer = nil
+        if roomBoard != nil {
+            keptBoard = model.marks
+            // A colour picked on the board is the newer choice.
+            if let before = colorBeforeBoard, model.color == Self.boardInk { model.color = before }
+            colorBeforeBoard = nil
+            roomBoard?.removeFromSuperview()
+            roomBoard = nil
+        }
         model.drawableArea = nil
         model.reset()
         lastFrame = nil
         canvasView?.needsDisplay = true
         onOverlay?(nil)
+        if boardFrame != nil {
+            boardFrame = nil
+            boardPage = nil
+            onBoardPage?()
+        }
     }
 
     // MARK: Following the capture
@@ -117,10 +211,14 @@ final class ScreenAnnotationController {
     /// window and keeps drawing inside it; a display share follows the
     /// display (the recording switched screens).
     private func syncCapturedFrame() {
-        guard isActive, let frame = capturedFrame(), frame.width > 1, frame.height > 1 else { return }
+        guard isActive, boardFrame == nil, let frame = capturedFrame(), frame.width > 1, frame.height > 1 else { return }
         defer { lastFrame = frame }
         if followsWindow {
-            if let last = lastFrame, last.origin != frame.origin {
+            if isRoom {
+                // A room's marks stay with the window through a move, a new size and a move to another screen.
+                if let last = lastFrame, last != frame { model.remap(from: last, to: frame) }
+                if let target = Self.screen(holdingCG: frame), target != screen { move(to: target) }
+            } else if let last = lastFrame, last.origin != frame.origin {
                 model.translateAll(by: CGSize(width: frame.minX - last.minX, height: frame.minY - last.minY))
             }
             if model.drawableArea != frame {
@@ -139,7 +237,7 @@ final class ScreenAnnotationController {
         canvasPanel.setFrame(screen.frame, display: true)
         canvasView.origin = Self.cgOrigin(of: screen)
         chromePanel?.setFrame(screen.frame, display: true)
-        place(toolbarPanel, on: screen)
+        if !isRoom { place(toolbarPanel, on: screen) }
         canvasView.needsDisplay = true
     }
 
@@ -163,6 +261,32 @@ final class ScreenAnnotationController {
         }
     }
 
+    static func screen(holdingCG frame: CGRect) -> NSScreen? {
+        NSScreen.screens.first {
+            CGRect(origin: cgOrigin(of: $0), size: $0.frame.size).contains(CGPoint(x: frame.midX, y: frame.midY))
+        }
+    }
+
+    private static func cocoa(_ frame: CGRect) -> NSRect {
+        NSRect(x: frame.minX, y: primaryHeight - frame.maxY, width: frame.width, height: frame.height)
+    }
+
+    // MARK: The laser
+
+    /// The trail fades while the mouse is still, so it is drawn again until it has gone.
+    private func fadeLaser() {
+        guard model.laser.isFading, laserTimer == nil else { return }
+        let timer = Timer(timeInterval: 1.0 / 30, repeats: true) { [weak self] timer in
+            MainActor.assumeIsolated {
+                guard let self, self.laserTimer === timer else { return timer.invalidate() }
+                self.model.laser.prune(time: ProcessInfo.processInfo.systemUptime)
+                if !self.model.laser.isFading { timer.invalidate(); self.laserTimer = nil }
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        laserTimer = timer
+    }
+
     // MARK: Overlay for the Stage
 
     /// Called whenever a mark changes. Coalesced to ~30 Hz so a stroke under
@@ -179,11 +303,19 @@ final class ScreenAnnotationController {
 
     private func publishOverlay() {
         guard isActive else { return }
+        let all = model.marks + (model.inProgress.map { [$0] } ?? [])
+        let now = ProcessInfo.processInfo.systemUptime
+        if let boardFrame {
+            boardPage = AnnotationMarksRenderer.page(of: all, over: boardFrame, laser: model.laser,
+                                                     laserColor: model.color, time: now)
+            onBoardPage?()
+            return
+        }
         let frame = capturedFrame() ?? lastFrame
             ?? screen.map { CGRect(origin: Self.cgOrigin(of: $0), size: $0.frame.size) }
         guard let frame else { onOverlay?(nil); return }
-        let all = model.marks + (model.inProgress.map { [$0] } ?? [])
-        onOverlay?(AnnotationMarksRenderer.image(of: all, over: frame, clip: followsWindow ? frame : nil))
+        onOverlay?(AnnotationMarksRenderer.image(of: all, over: frame, clip: followsWindow ? frame : nil,
+                                                 laser: model.laser, laserColor: model.color, time: now))
     }
 
     // MARK: Pointer mode
@@ -205,7 +337,9 @@ final class ScreenAnnotationController {
     /// the drawing tools take the mouse.
     private func applyTool() {
         guard let canvasPanel else { return }
-        let drawing = model.tool != .pointer
+        // The whiteboard never lets clicks through: there is a white sheet in the way.
+        let drawing = model.tool != .pointer || boardFrame != nil
+        if model.tool != .laser, !model.laser.isEmpty { model.laser = LaserTrail() }
         if drawing || !isActive {
             removePointerMonitors()
         } else if pointerMonitors.isEmpty {
@@ -219,7 +353,7 @@ final class ScreenAnnotationController {
             }) { pointerMonitors.append(local) }
         }
         if drawing { canvasPanel.ignoresMouseEvents = false } else { trackPointer() }
-        if model.tool == .eraser { chromeView?.box = nil }
+        if model.tool == .eraser || model.tool == .laser { chromeView?.box = nil }
         if drawing, !canvasPanel.isKeyWindow { canvasPanel.makeKey() }
         if let canvasView { canvasPanel.invalidateCursorRects(for: canvasView) }
         canvasView?.needsDisplay = true
@@ -300,15 +434,25 @@ final class ScreenAnnotationController {
         chrome.contentView = chromeContent
         chromeView = chromeContent
         chromePanel = chrome
+        observe()
+    }
 
+    private func observe() {
+        guard observation == nil else { return }
         model.onMarksChanged = { [weak self] in
             self?.canvasView?.needsDisplay = true
+            self?.roomBoard?.needsDisplay = true
             self?.scheduleOverlay()
+            self?.fadeLaser()
         }
         observation = model.objectWillChange.sink { [weak self] _ in
             DispatchQueue.main.async {
                 self?.applyTool()
                 self?.canvasView?.needsDisplay = true
+                if let board = self?.roomBoard {
+                    board.needsDisplay = true
+                    board.window?.invalidateCursorRects(for: board)
+                }
             }
         }
     }
@@ -339,6 +483,14 @@ final class AnnotationCanvasView: NSView {
     /// The hovered mark's box in screen coordinates (nil = none), drawn by
     /// the chrome window.
     var onChrome: ((NSRect?) -> Void)?
+    /// The canvas is the room's whiteboard: white, and nothing shows through.
+    var isPage = false
+    /// A room's keys: L is the laser, and W opens nothing.
+    var isRoom = false
+    var editsMarks = true
+    var onUndo: (() -> Void)?
+    /// A drag on the board draws; it never moves the room's window.
+    override var mouseDownCanMoveWindow: Bool { false }
 
     private enum Edit { case move(from: CGPoint, original: ScreenAnnotationModel.Mark)
                         case resize(original: ScreenAnnotationModel.Mark, box: CGRect) }
@@ -404,7 +556,15 @@ final class AnnotationCanvasView: NSView {
 
     /// Marks can be edited with any tool except the eraser; with the Pointer
     /// the controller hands the canvas the mouse only while it's over one.
-    private var canEdit: Bool { tool != .eraser }
+    private var canEdit: Bool { editsMarks && tool != .eraser && tool != .laser }
+
+    /// The dot goes where the pointer is; off the shared window it goes out.
+    private func point(_ location: CGPoint) {
+        MainActor.assumeIsolated {
+            if let area = model.drawableArea, !area.contains(location) { model.laser.lift() }
+            else { model.laser.point(at: location, time: ProcessInfo.processInfo.systemUptime) }
+        }
+    }
 
     private static let eraserRadius: CGFloat = 14
     private var lastErase: CGPoint?
@@ -460,6 +620,7 @@ final class AnnotationCanvasView: NSView {
     }
 
     override func mouseMoved(with event: NSEvent) {
+        if tool == .laser { return point(globalPoint(of: event)) }
         guard canEdit, edit == nil, !hasStroke else { return }
         let point = globalPoint(of: event)
         let index = markAt(point)
@@ -469,6 +630,7 @@ final class AnnotationCanvasView: NSView {
 
     override func mouseExited(with event: NSEvent) {
         if edit == nil { setHovered(nil) }
+        if tool == .laser { MainActor.assumeIsolated { model.laser.lift() } }
     }
 
     /// Clicked on a hovered mark: delete, start resizing, or start moving.
@@ -512,11 +674,12 @@ final class AnnotationCanvasView: NSView {
 
     override func resetCursorRects() {
         let drawCursor: NSCursor = tool == .eraser ? Self.eraserCursor : .crosshair
-        if tool != .pointer { addCursorRect(bounds, cursor: drawCursor) }
+        if tool != .pointer, tool != .laser { addCursorRect(bounds, cursor: drawCursor) }
     }
 
     override func mouseDown(with event: NSEvent) {
         let point = globalPoint(of: event)
+        if tool == .laser { setHovered(nil); return self.point(point) }
         if tool == .eraser {
             setHovered(nil)
             lastErase = nil
@@ -539,6 +702,7 @@ final class AnnotationCanvasView: NSView {
     }
 
     override func mouseDragged(with event: NSEvent) {
+        if tool == .laser { return point(globalPoint(of: event)) }
         if edit != nil {
             continueEdit(to: globalPoint(of: event))
             return
@@ -592,16 +756,18 @@ final class AnnotationCanvasView: NSView {
     /// undo, Esc done. No global key monitor.
     override func keyDown(with event: NSEvent) {
         let key = event.charactersIgnoringModifiers?.lowercased() ?? ""
-        if event.keyCode == 53 { onDone?(); return }   // Esc
+        // Esc; the room's own board has no Done, so it goes on to the room.
+        if event.keyCode == 53 { if let onDone { onDone() } else { super.keyDown(with: event) }; return }
         MainActor.assumeIsolated {
-            if event.modifierFlags.contains(.command), key == "z" { model.undo(); return }
+            if event.modifierFlags.contains(.command), key == "z" { if let onUndo { onUndo() } else { model.undo() }; return }
             switch key {
             case "v": model.tool = .pointer
             case "p": model.tool = .pen
             case "h": model.tool = .highlighter
             case "a": model.tool = .arrow
             case "e": model.tool = .eraser
-            case "w": onWhiteboard?()
+            case "l" where isRoom: model.tool = .laser
+            case "w" where !isRoom: onWhiteboard?()
             default: super.keyDown(with: event)
             }
         }
@@ -609,6 +775,11 @@ final class AnnotationCanvasView: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         guard let context = NSGraphicsContext.current?.cgContext else { return }
+        if isPage {
+            NSColor.white.setFill()
+            bounds.fill()
+        }
+        let (laser, color) = MainActor.assumeIsolated { (model.laser, model.color) }
         let (drawing, area, all) = MainActor.assumeIsolated {
             (model.tool != .pointer, model.drawableArea,
              model.marks + (model.inProgress.map { [$0] } ?? []))
@@ -616,7 +787,7 @@ final class AnnotationCanvasView: NSView {
         // The screen dims while a tool is picked, so it is plain that clicks
         // now draw. A window share dims the rest of the screen more (it isn't
         // in the picture) and leaves the window clear.
-        if drawing {
+        if drawing, !isPage {
             let outside = NSBezierPath(rect: bounds)
             if let area {
                 outside.append(NSBezierPath(rect: CGRect(origin: local(area.origin), size: area.size)))
@@ -631,6 +802,7 @@ final class AnnotationCanvasView: NSView {
         context.translateBy(x: -origin.x, y: -origin.y)
         if let area { context.clip(to: area) }
         for mark in all { AnnotationPainter.draw(mark) }
+        AnnotationPainter.draw(laser, color: color, at: ProcessInfo.processInfo.systemUptime)
         context.restoreGState()
     }
 }

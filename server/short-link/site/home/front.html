@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="light">
+<meta name="theme-color" content="#FFFFFF">
+<title>Greenroom Rooms</title>
+<script src="/rooms/guard.js"></script>
+<link rel="icon" href="/favicon.svg?v=2" type="image/svg+xml">
+<link rel="stylesheet" href="/rooms/look.css">
+<link rel="stylesheet" href="/home/front.css">
+</head>
+<body>
+<!-- The front page while ROOMS_FRONT is on: the same code boxes (home/home.js), and the way to Your rooms. -->
+<div id="app">
+<div id="chrome">
+<header class="top">
+  <a class="logo" href="/" aria-label="Greenroom Rooms home"><img src="/logo.svg" alt="Greenroom" width="108" height="26"></a>
+  <div class="right"><button type="button" class="fbk" data-heresay-open>App feedback</button></div>
+</header>
+<main id="main" class="page">
+  <div class="hero">
+    <section class="photo" aria-label="Greenroom Rooms">
+      <img class="back" src="/shared/pictures/speaker.webp" alt="" width="1200" height="600" fetchpriority="low">
+      <h2>Your rooms, from anywhere</h2>
+      <p>Set them up here. Open them on your Mac.</p>
+      <div class="row"><a id="roomsLink" class="pill white" href="/app/signin/?next=%2Frooms%2F">Sign in</a></div>
+    </section>
+    <section class="join" aria-labelledby="homeTitle">
+      <h1 id="homeTitle" tabindex="-1">Join a room</h1>
+      <p>Type the six-digit code on the screen.</p>
+      <form id="hform" autocomplete="off" novalidate>
+        <div id="hboxes" role="group" aria-label="Code, six digits"></div>
+        <input id="hcode" type="hidden" name="team">
+        <p id="hmsg" class="gj-msg" role="status"></p>
+        <button id="hgo" class="pill" type="submit">Continue</button>
+      </form>
+      <div id="scanWrap" class="scan-wrap" hidden><button type="button" class="pill" id="scan">Scan QR code</button></div>
+    </section>
+  </div>
+</main>
+<div id="sheet" class="sheet" role="dialog" aria-modal="true" aria-label="Scan a QR code" hidden>
+  <video id="cam" playsinline muted></video>
+  <div class="finder" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+  <p id="scanMsg" class="scan-msg" role="status">Point the camera at the QR code on the screen.</p>
+  <button type="button" class="cancel" id="scanCancel">Cancel</button>
+</div>
+</div>
+</div>
+<script src="/shared/signin.js" defer></script>
+<script src="/home/rules.js" defer></script>
+<script src="/shared/api.js" defer></script>
+<script src="/shared/flow.js" defer></script>
+<script src="/shared/enter.js" defer></script>
+<script src="/rooms/code.js" defer></script>
+<script src="/home/front.js" defer></script>
+<script src="/home/home.js" defer></script>
+<script src="https://heresay-sibhi.web.app/sdk/v1.js" data-label="App feedback" data-key="pk_8Y6s_bRTEb7alKdqgXUzpnrL" data-layout="steps" data-position="none" data-intro="auto" defer></script>
+</body>
+</html>

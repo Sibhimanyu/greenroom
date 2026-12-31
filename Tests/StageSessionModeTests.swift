@@ -18,7 +18,7 @@ final class StageSessionModeTests: XCTestCase {
         XCTAssertEqual(first?.shot, .design(RecordArrangementRules.design(combo: screenOne, arrangement: RecordArrangement())))
         XCTAssertEqual(ShareDeliveryRules.effective(.init(delivery: .inMyVideo, session: .stage)), .asShare)
         XCTAssertEqual(TakeLayerPolicy.layers(mode: .stage, layerSource: true), .own)
-        XCTAssertFalse(RecordModeRules.overlays(OverlaySettings(), mode: .stage).chatOn, "a stage has no meeting chat")
+        XCTAssertFalse(RecordModeRules.overlays(OverlaySettings(), mode: .stage).available, "a stage has no meeting chat")
         XCTAssertFalse(RecordingStartRules.startsWithMeeting(autoRecord: true, session: .stage))
     }
 

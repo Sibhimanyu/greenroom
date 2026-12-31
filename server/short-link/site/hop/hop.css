@@ -1,0 +1,84 @@
+/* Greenroom hop device page (docs/specs/stage-hop.md). The set-up screens are the presenter page's calm column (one centered
+   column, the mark, a short heading, one quiet line, one lime button; light only). The stage is neutral black and nothing else:
+   the audience screen's picture fitted on black, no cursor. Lime is a fill, never text (green text is --green-text). */
+:root {
+  --bg: #FAFAF7; --soft: #FFFFFF; --ink: #101828; --body: #475467; --faint: #667085; --line: #EAECF0; --line-strong: #D0D5DD;
+  --green: #78C000; --green-text: #2F6118; --on-green: #101828; --warn-text: #96600A; --danger: #B42318;
+  --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, monospace;
+}
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html { -webkit-text-size-adjust: 100%; overflow-x: clip; }
+body { margin: 0; min-height: 100vh; min-height: 100dvh; background: var(--bg); color: var(--ink); font: 16px/1.6 var(--sans); overflow-x: hidden; }
+body.onstage { background: #000; overflow: hidden; }
+[hidden] { display: none !important; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.mono { font-family: var(--mono); }
+:focus-visible { outline: 3px solid var(--green-text); outline-offset: 2px; }
+
+.bar { position: sticky; top: 0; z-index: 5; background: var(--bg); border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 16px; min-height: 52px; padding: 10px 16px; }
+.brand, .logo { display: block; }
+.logo { height: 28px; width: 116px; max-width: none; object-fit: contain; object-position: left center; }
+.grow { flex: 1; }
+.chip { margin: 0; display: inline-flex; align-items: center; padding: 8px; }
+.chip .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--faint); }
+.chip[data-state="live"] .dot { background: var(--green); }
+.chip[data-state="connecting"] .dot { background: var(--warn-text); animation: blink 1.2s ease-in-out infinite; }
+.chip[data-state="problem"] .dot { background: var(--danger); }
+@keyframes blink { 50% { opacity: .35; } }
+
+#chrome { display: flex; flex-direction: column; min-height: 100vh; min-height: 100dvh; }
+main { flex: 1; display: flex; flex-direction: column; width: 100%; max-width: 440px; margin: 0 auto; padding: 24px 20px 40px; }
+.screen { text-align: center; margin-block: auto; width: 100%; }
+.mark { display: block; height: 56px; width: auto; margin: 0 auto 20px; }
+h1 { text-wrap: balance; font-size: clamp(28px, 7vw, 36px); line-height: 1.1; letter-spacing: -.025em; font-weight: 800; margin: 0 0 8px; overflow-wrap: anywhere; }
+h1:focus { outline: none; }
+.lede { color: var(--body); font-size: 17px; margin: 0 0 24px; }
+.lede:empty { display: none; }
+.quiet { color: var(--faint); font-size: 14.5px; line-height: 1.5; margin: 12px 0 0; }
+.msg { min-height: 1.5em; margin: 8px 0 0; font-size: 14.5px; font-weight: 600; color: var(--body); }
+.msg.err { color: var(--danger); }
+.row { display: flex; gap: 12px; flex-direction: column; align-items: center; margin-top: 24px; }
+.textbtn { font: inherit; font-size: 14.5px; font-weight: 600; color: var(--body); background: none; border: 0; padding: 8px 4px; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+.form { display: grid; gap: 16px; justify-items: center; }
+.codebox { width: 100%; max-width: 260px; height: 64px; text-align: center; font: 700 30px/1 var(--mono); letter-spacing: .08em; color: var(--ink); background: var(--bg); border: 1.5px solid var(--line-strong); border-radius: 10px; caret-color: var(--green-text); }
+.codebox:focus { outline: none; border-color: var(--green-text); box-shadow: 0 0 0 3px color-mix(in srgb, var(--green-text) 28%, transparent); }
+.codebox.bad { border-color: var(--danger); }
+.codebox::placeholder { color: var(--line-strong); }
+
+.btn { font: inherit; font-weight: 700; font-size: 16px; color: var(--ink); background: var(--bg); border: 1.5px solid var(--line-strong); border-radius: 12px; min-height: 52px; padding: 0 22px; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 10px; }
+.btn.wide { width: 100%; max-width: 336px; }
+.btn.primary { background: var(--green); border-color: var(--green); color: var(--on-green); }
+.btn.primary:hover:not(:disabled) { filter: brightness(1.06); }
+.btn:disabled { cursor: default; opacity: .45; }
+.btn:disabled[aria-busy="true"] { opacity: 1; }
+.spin { display: none; width: 16px; height: 16px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; animation: spin .8s linear infinite; }
+.btn[aria-busy="true"] .spin { display: inline-block; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.mark.pulse { animation: pulse 1.6s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity: .45; transform: scale(.96); } }
+@media (prefers-reduced-motion: reduce) { .mark.pulse, .chip .dot, .spin { animation: none; } }
+
+/* ---- the room: black, the picture fitted, no cursor, nothing else */
+#stage { position: fixed; inset: 0; background: #000; z-index: 10; cursor: default; }
+/* Not display:none while waiting: a hidden video element is not decoded or played by Chrome (autoplay of a muted video waits for it to be visible), so the
+   first picture would never "play" and the page would wait forever. Hidden here means laid out, transparent, behind everything, no clicks. */
+#stage[hidden] { display: block !important; opacity: 0; pointer-events: none; z-index: -1; }
+#stage.nocursor, #stage:fullscreen { cursor: none; }
+#video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; }
+#veil { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(0, 0, 0, .55); }
+#veil p { margin: 0; padding: 14px 26px; border-radius: 999px; color: #fff; background: rgba(16, 24, 40, .85); font-size: 22px; font-weight: 600; }
+.fsbtn { position: absolute; left: 50%; bottom: 36px; transform: translateX(-50%); min-width: 220px; min-height: 58px; font-size: 18px; border-radius: 14px; }
+#app { visibility: visible !important; }
+
+/* Hop setup follows the approved entry styling; the received picture stays black-backed. */
+@font-face { font-family: "Mona Sans"; src: url("/app/fonts/mona-sans.woff2") format("woff2"); font-weight: 200 900; font-display: swap; }
+:root { color-scheme: light; --bg: #FCFAF6; --soft: #fff; --ink: #0E2416; --body: #2B3A2F; --faint: #5A6A5E; --line: #E8E1D5; --line-strong: #DCD2C2; --brand-deep: #00401C; --brand-green: #2F6118; --accent-lime: #78C000; --net-text: #96600A; --green: var(--accent-lime); --green-text: var(--brand-green); --on-green: var(--ink); --warn-text: var(--net-text); --danger: #B42318; --sans: "Mona Sans", system-ui, sans-serif; }
+body { font-weight: 450; }
+.bar { min-height: 68px; padding: 0 28px; background: var(--soft); border: 0; }
+h1 { font-weight: 560; letter-spacing: -.035em; }
+.btn { border-radius: 99px; font-weight: 560; }
+.btn.primary { background: var(--brand-deep); border-color: var(--brand-deep); color: #fff; }
+.codebox { width: 100%; max-width: 380px; height: 72px; border-radius: 18px; background: var(--soft); font: 620 34px/1 var(--sans); letter-spacing: .12em; }
+.form .btn.wide { max-width: 380px; }
+@media(max-width: 860px) { .bar { min-height: 60px; padding: 0 16px; } .codebox { font-size: 30px; } }

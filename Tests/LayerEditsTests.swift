@@ -153,6 +153,11 @@ final class LayerEditsTests: XCTestCase {
         // Spec: editor-layers R17.1 (one document with the arrangement)
         var arrangement = TakeArrangement()
         arrangement.edits = everyKind
+        // The changes of a scene's boxes (studio-recording R148.10, R148.11).
+        arrangement.edits.add(.placement(NormRect(x: 0, y: 0, width: 0.5, height: 0.5), start: 0, end: 1, piece: .activeSpeaker))
+        arrangement.edits = SceneBoxEdits.hide(true, .everyone, at: 1, scope: .fromHere, set: arrangement.edits, takeEnd: 30).set
+        arrangement.edits = SceneBoxEdits.show("you", in: .sharer, at: 1, scope: .fromHere, set: arrangement.edits, takeEnd: 30).set
+        arrangement.edits = SceneBoxEdits.leaveOut(["person.2"], at: 1, scope: .fromHere, set: arrangement.edits, takeEnd: 30).set
         arrangement.look = "Blur"
         XCTAssertFalse(arrangement.isEmpty)
         let data = try JSONEncoder().encode(arrangement)

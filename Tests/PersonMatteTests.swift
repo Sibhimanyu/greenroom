@@ -119,13 +119,23 @@ final class PersonMatteTests: XCTestCase {
         let alone = try person(PersonMatte(label: "Camera 1", cameraID: "test", memory: .none, log: { _ in }).matte(there, now: 0).mask)
         var first = try person(m.matte(here, now: 0).mask)
         for n in 1...5 { first = try person(m.matte(here, now: Double(n) / 30).mask) }
-        let after = try person(m.matte(there, now: 0.2).mask)
+        let after = try person(m.matte(there, now: 0.5).mask)
         let found = alone.filter { $0 }.count
         XCTAssertGreaterThan(found, 20_000, "a person is found at all")
         let differs = zip(after, alone).filter { $0 != $1 }.count
         XCTAssertLessThan(Double(differs) / Double(found), 0.02, "the frame after a jump looks as if it were the first")
         let left = zip(zip(after, alone), first).filter { $0.0.0 && !$0.0.1 && $0.1 }.count
         XCTAssertLessThan(Double(left) / Double(found), 0.01, "nothing left where they were")
+    }
+
+    /// Day 31: 30 frames a second look for the person 15 times, each frame between has a mask, and a restart looks at once.
+    func testThePersonIsLookedForAtMostFifteenTimesASecond() {
+        let camera = Camera()
+        camera.show(drawn(Scene(screen: 0..<0)), seconds: 2) { XCTAssertNotNil($0.mask) }
+        XCTAssertEqual(camera.finder.asked, 30)
+        camera.matte.reset()
+        camera.show(drawn(Scene(screen: 0..<0)), seconds: 1.0 / 30)
+        XCTAssertEqual(camera.finder.asked, 31)
     }
 
     // MARK: Plain removal (studio-recording R67.9)
@@ -224,7 +234,7 @@ final class PersonMatteTests: XCTestCase {
         var frames = 0
         let r = camera.show(drawn(Scene(screen: 100..<540, held: true)), seconds: 4) { _ in frames += 1 }
         XCTAssertFalse(camera.matte.removingPlainly)
-        XCTAssertEqual(camera.finder.asked, frames, "person finding on every frame")
+        XCTAssertEqual(camera.finder.asked, frames / 2, "person finding still helps, at 15 a second")
         XCTAssertEqual(r.way, .greenScreen)
         XCTAssertLessThan(shown(r.mask, 30, 60), 20, "the room beside the screen")
         XCTAssertGreaterThan(shown(r.mask, 320, 240), 235)

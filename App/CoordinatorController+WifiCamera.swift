@@ -94,7 +94,6 @@ final class WifiCameraModel: ObservableObject {
     private var lastIP: String?
     private var ticker: Timer?
     private var stopWork: DispatchWorkItem?
-    private var firewallTimer: Timer?
     private var firewallBurst: Timer?
     private var checkingFirewall = false
     private static let savedKey = "wifiPairedDevices"
@@ -226,10 +225,8 @@ final class WifiCameraModel: ObservableObject {
         ticker = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.tick() }
         }
+        // Once here, and again when the phone's sheet is up: never on a timer, as it starts command-line tools.
         recheckFirewall()
-        firewallTimer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { if self?.isPhoneConnected == false { self?.recheckFirewall() } }
-        }
     }
 
     /// R121: asks the Application Firewall about this app, off the main thread (no root needed); logs once per change.
@@ -300,7 +297,6 @@ final class WifiCameraModel: ObservableObject {
         stopWork?.cancel(); stopWork = nil
         running = false
         ticker?.invalidate(); ticker = nil
-        firewallTimer?.invalidate(); firewallTimer = nil
         firewallBurst?.invalidate(); firewallBurst = nil
         server.stop()
         decoder.reset()

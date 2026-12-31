@@ -20,8 +20,10 @@ extension LiveRoomStore {
             }.store(in: &bag)
         reacting.changed = { [weak self] in self?.sync() }
 
+        // Four times a second at most: the engine says something many times a second in a call, and each beat reads
+        // the whole room. Your own presses call `sync` themselves.
         coordinator.objectWillChange
-            .throttle(for: .milliseconds(100), scheduler: DispatchQueue.main, latest: true)
+            .throttle(for: .milliseconds(250), scheduler: DispatchQueue.main, latest: true)
             .sink { [weak self] _ in DispatchQueue.main.async { self?.sync() } }
             .store(in: &bag)
         // At once, not on a later turn: a quit or a crash mid-take still leaves the session in its room.

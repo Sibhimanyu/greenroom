@@ -174,14 +174,49 @@ struct RoomWindowGrab: NSViewRepresentable {
     func updateNSView(_ view: NSView, context: Context) {}
 }
 
-/// The live pictures of one window, apart from everything else it shows: a new frame draws the tiles again and
-/// nothing more. A page that drew itself for every frame could lose a press on its buttons.
-@MainActor final class RoomLivePictures: ObservableObject {
-    @Published var all: [String: CGImage]
+/// The live pictures of one window, apart from everything else it shows. A new frame goes straight to its tile's
+/// layer; SwiftUI hears only when a picture comes, goes or changes its size, and then the tiles alone are drawn again.
+/// A page that drew itself for every frame could lose a press on its buttons.
+@MainActor final class RoomLivePictures: ObservableObject, LiveSurfaceSource {
+    /// Still pictures, drawn by SwiftUI: what the renders and samples give.
+    let all: [String: CGImage]
+    /// Whose live picture there is, and its size in pixels.
+    @Published private(set) var sizes: [String: CGSize] = [:]
+    private(set) var frames: [String: CVPixelBuffer] = [:]
+    private var views: [String: NSHashTable<LiveSurfaceView>] = [:]
+
     init(_ all: [String: CGImage] = [:]) { self.all = all }
+
+    func join(_ view: LiveSurfaceView, key: String) {
+        for (other, table) in views where other != key { table.remove(view) }
+        let table = views[key] ?? .weakObjects()
+        views[key] = table
+        table.add(view)
+        if let frame = frames[key] { view.show(frame) }
+    }
+
+    /// The newest frames of some of them.
+    func show(_ made: [String: CVPixelBuffer]) {
+        var next = sizes
+        for (id, frame) in made {
+            frames[id] = frame
+            next[id] = CGSize(width: CVPixelBufferGetWidth(frame), height: CVPixelBufferGetHeight(frame))
+            views[id]?.allObjects.forEach { $0.show(frame) }
+        }
+        if next != sizes { sizes = next }
+    }
+
+    /// Those no longer here lose theirs.
+    func keep(_ ids: Set<String>) {
+        guard sizes.keys.contains(where: { !ids.contains($0) }) else { return }
+        frames = frames.filter { ids.contains($0.key) }
+        sizes = sizes.filter { ids.contains($0.key) }
+    }
+
+    func clear() { keep([]) }
 }
 
-/// A person's tile with their live picture: the only view that is drawn again when a frame comes. Pages pass
+/// A person's tile with their live picture: the only view that is drawn again as pictures come and go. Pages pass
 /// `RoomLivePictures` on and never observe it.
 struct LivePeopleTile: View {
     @ObservedObject var pictures: RoomLivePictures
@@ -189,7 +224,10 @@ struct LivePeopleTile: View {
 
     var body: some View {
         var now = tile
-        now.picture = tile.person.hasCamera ? pictures.all[tile.person.id] : nil
+        if tile.person.hasCamera {
+            if pictures.sizes[tile.person.id] != nil { now.live = pictures }
+            else { now.picture = pictures.all[tile.person.id] }
+        }
         return now
     }
 }
@@ -199,6 +237,8 @@ struct LivePeopleTile: View {
 struct PeopleTile: View {
     let person: RoomPeopleScreenPerson
     var picture: CGImage? = nil
+    /// Their picture as it moves, in place of `picture`.
+    var live: RoomLivePictures? = nil
     let height: CGFloat
     var corner: CGFloat = 26
     var mirrored = false
@@ -215,7 +255,11 @@ struct PeopleTile: View {
         let shape = RoundedRectangle(cornerRadius: corner, style: .continuous)
         Color.clear
             .overlay {
-                if let picture, let focus {
+                if let live {
+                    RoomsLiveSurface(source: live, key: person.id, fit: .fill(fromTop: focus ?? 0.5),
+                                     mirrored: mirrored, corner: corner)
+                        .allowsHitTesting(false)
+                } else if let picture, let focus {
                     RoomsFilledPicture(picture, fromTop: focus, mirrored: mirrored)
                 } else if let picture {
                     RoomsFilledPicture(Image(decorative: picture, scale: 1), mirrored: mirrored)

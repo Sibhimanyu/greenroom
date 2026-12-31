@@ -771,7 +771,7 @@ final class PresenterPeer: NSObject, @unchecked Sendable {
         var mode = PresentationFeed.shared.capsMode
         mode = StageCapsRules.mode(mode, wish: bigWish, report: bigReport)
         if bigWish != nil && mode == .room { facts = (false, nil) }
-        let fps = ProjectorPacing.targetFPS(projectorOpen: open, verdict: lastVerdict)
+        let fps = ProjectorPacing.targetFPS(projectorOpen: open, verdict: lastVerdict, room: RoomsSurface.isOn)
         let reason = facts.reason?.rawValue ?? ""
         let now = CapsSnapshot(fps: fps, open: open, projector: facts.projector, reason: reason, standby: capsStandby, mode: mode,
                                bigWant: bigWish?.want, bigAsk: bigWish?.ask ?? 0, room: bigWish?.room)

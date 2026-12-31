@@ -8,7 +8,6 @@
 
 import AppKit
 import SwiftUI
-import VideoToolbox
 
 @MainActor final class LiveRoomFaces {
     /// The room draws again.
@@ -16,7 +15,7 @@ import VideoToolbox
     private let coordinator: CoordinatorController
     private let window = RoomFloatingWindow(RoomFloatingWindow.faces)
     private let state = RoomFacesWindowState()
-    private let converter = RoomFrameConverter<CGImage> { LiveRoomFaces.image($0) }
+    private let converter = RoomFrameConverter<CVPixelBuffer> { $0 }
     private var model: RoomModel?
     private var keep: (UUID, RoomFacesKept) -> Void = { _, _ in }
     private var room: UUID?
@@ -32,12 +31,6 @@ import VideoToolbox
     /// Inside `open` or `end`: the room may draw again from what Faces asks of the call, and that draw must not
     /// open one more.
     private var busy = false
-
-    nonisolated private static func image(_ buffer: CVPixelBuffer) -> CGImage? {
-        var made: CGImage?
-        VTCreateCGImageFromCVPixelBuffer(buffer, options: nil, imageOut: &made)
-        return made
-    }
 
     init(coordinator: CoordinatorController) {
         self.coordinator = coordinator
@@ -185,7 +178,7 @@ import VideoToolbox
         clock?.stop()
         clock = nil
         converter.reset()
-        state.pictures.all = [:]
+        state.pictures.clear()
         state.people = []
         LiveRoomStore.shared(coordinator).reacting.sees("faces", [])
         ask([])
@@ -220,7 +213,7 @@ import VideoToolbox
         if !window.isUp || RoomsSeenTicks.isSeen(window.panelWindow) { draw(shown, numbers: numbers) }
 
         shapes = shown.map { person in
-            RoomFacesRules.aspect(state.pictures.all[person.id].map { CGSize(width: $0.width, height: $0.height) })
+            RoomFacesRules.aspect(state.pictures.sizes[person.id])
         }
         let more = kept.one == true ? 0 : max(0, others.count - shown.count)
         if more != state.more { state.more = more }
@@ -249,18 +242,19 @@ import VideoToolbox
         LiveRoomStore.shared(coordinator).reacting.sees("faces", window.isUp ? Set(shown.map(\.id)) : [])
 
         let seen = shown.filter(\.hasCamera)
-        for key in state.pictures.all.keys where !seen.contains(where: { $0.id == key }) { state.pictures.all[key] = nil }
+        state.pictures.keep(Set(seen.map(\.id)))
         var wanted: [UInt32: String] = [:]
         for person in seen { if let number = numbers[person.id] { wanted[number] = person.id } }
         converter.offer(coordinator.program?.newestPeopleFrames() ?? [:], wanted: Set(wanted.keys)) { [weak self] made in
             guard let self else { return }
-            var pictures = self.state.pictures.all
+            var pictures: [String: CVPixelBuffer] = [:]
             for (number, picture) in made {
                 if let person = wanted[number], self.state.people.contains(where: { $0.id == person }) {
                     pictures[person] = picture
                 }
             }
-            self.state.pictures.all = pictures
+            self.state.pictures.show(pictures)
+            RoomPictureCount.shared.add(.people, pictures.count)
         }
     }
 }

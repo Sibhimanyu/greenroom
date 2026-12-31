@@ -56,9 +56,9 @@ enum RoomWindowKind: CaseIterable {
         case .mediaViewer:   .init(.centred, .floating, .byPixels, .asMacOS, true, false, false, false)
         case .bar:           .init(.person, .statusBar, .byPixels, .everywhere, false, false, false, false)
         case .barMorph:      .init(.anotherWindow, .statusBar, .through, .everywhere, false, false, false, false)
-        case .audience:      .init(.itsDisplay, .normal, .byPixels, .fullScreen, true, true, false, false)
-        case .audienceCopy:  .init(.itsDisplay, .statusBar, .through, .covering, false, false, false, false)
-        case .screenNumber:  .init(.itsDisplay, .floating, .through, .asMacOS, false, false, false, false)
+        case .audience:      .init(.itsDisplay, .overMenuBar, .whole, .covering, false, false, false, false)
+        case .audienceCopy:  .init(.itsDisplay, .overMenuBar, .through, .covering, false, false, false, false)
+        case .screenNumber:  .init(.itsDisplay, .popUpMenu, .through, .asMacOS, false, false, false, false)
         case .myScreen:      .init(.person, .normal, .byPixels, .fullScreen, false, true, false, false)
         case .shownEdge:     .init(.anotherWindow, .ofTheOneUnder, .through, .ofTheOneUnder, false, false, false, false)
         case .shownControls: .init(.anotherWindow, .ofTheOneUnder, .whole, .ofTheOneUnder, false, false, false, false)
@@ -95,6 +95,8 @@ struct RoomWindowRules: Equatable {
 
     enum Level {
         case normal, belowNormal, floating, statusBar, modal, popUpMenu
+        /// Over the menu bar, its icons and the Dock: a display that is the audience\u{2019}s.
+        case overMenuBar
         /// Added to the register, not made by it: its maker's.
         case asMade
         /// Whatever the window it sits on has: its owner sets it.
@@ -108,6 +110,7 @@ struct RoomWindowRules: Equatable {
             case .statusBar: .statusBar
             case .modal: .modalPanel
             case .popUpMenu: .popUpMenu
+            case .overMenuBar: RoomWindowRules.audience
             case .ofTheOneUnder, .asMade: nil
             }
         }
@@ -161,6 +164,10 @@ struct RoomWindowRules: Equatable {
         self.frosts = frosts
     }
 
-    /// The room window put in front of a picture, with no screen free.
+    /// Above the menu bar and its icons (which are one over it), under the island.
+    static let audience = NSWindow.Level(rawValue: NSWindow.Level.mainMenu.rawValue + 2)
+    static let island = NSWindow.Level(rawValue: audience.rawValue + 1)
+
+    /// The room window put in front of a picture, with no screen free. The audience\u{2019}s windows step down under it.
     static let raisedRoom = NSWindow.Level(rawValue: NSWindow.Level.floating.rawValue + 1)
 }

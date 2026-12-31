@@ -480,7 +480,7 @@ final class NotchStatusController {
         created.hasShadow = false
         created.hidesOnDeactivate = false
         // Above the menu bar, so the pill can cover the notch's strip of it.
-        created.level = NSWindow.Level(rawValue: NSWindow.Level.statusBar.rawValue + 1)
+        created.level = RoomWindowRules.island
         created.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
         created.ignoresMouseEvents = true
         let host = NSHostingView(rootView: RoomsSurface.isOn

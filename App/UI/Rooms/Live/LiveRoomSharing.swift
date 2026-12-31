@@ -95,7 +95,7 @@ import SwiftUI
         // on every beat.
         guard asked else { return RoomShareWatch.Facts() }
         let status = coordinator.stage?.status
-        let locked = (CGSessionCopyCurrentDictionary() as? [String: Any])?["CGSSessionScreenIsLocked"] as? Bool == true
+        let locked = screenIsLocked()
         let display = coordinator.shareTarget.kind == .display ? coordinator.stage?.capturedDisplayUUID : nil
         return RoomShareWatch.Facts(
             // The whiteboard is a sheet of our own: nothing has to come in before it is shared.
@@ -105,6 +105,17 @@ import SwiftUI
             permissionLost: status?.screenLive != true && status?.lastError == StageScreenSource.permissionMessage,
             display: display,
             connected: display == nil ? [] : LocalDeviceResolver.activeDisplays().map(\.id))
+    }
+
+    private static var lockRead: (at: TimeInterval, locked: Bool)?
+
+    /// A round trip to the window server, so asked once a second at most while the beat runs ten times.
+    private static func screenIsLocked() -> Bool {
+        let now = ProcessInfo.processInfo.systemUptime
+        if let lockRead, now - lockRead.at < 1 { return lockRead.locked }
+        let locked = (CGSessionCopyCurrentDictionary() as? [String: Any])?["CGSSessionScreenIsLocked"] as? Bool == true
+        lockRead = (now, locked)
+        return locked
     }
 
     /// The window on screen matches the stand.

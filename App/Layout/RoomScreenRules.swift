@@ -87,6 +87,32 @@ enum RoomScreenRules {
         return rect.x <= t && rect.y <= t && rect.maxX >= 1 - t && rect.maxY >= 1 - t
     }
 
+    /// A room\u{2019}s audience screen: a window of ours over the whole display, never macOS full screen.
+    enum Cover {
+        /// The window as it is.
+        struct Seen: Equatable {
+            var frame: CGRect
+            var level: Int
+            var display: String?
+            var shown: Bool
+        }
+
+        /// What is wrong with it, for the log; nothing when it is right. `display` and `frame` are the chosen
+        /// display\u{2019}s, whole, wherever it sits beside the main one.
+        static func wrong(_ now: Seen, display: String, frame: CGRect, level: Int) -> [String] {
+            var out: [String] = []
+            if !now.shown { out.append("not shown") }
+            if LayoutResolver.differs(now.frame, from: frame, tolerance: 0.5) { out.append("frame \(words(now.frame)), not \(words(frame))") }
+            if now.level != level { out.append("level \(now.level), not \(level)") }
+            if now.shown, let on = now.display, on != display { out.append("on another display") }
+            return out
+        }
+
+        private static func words(_ r: CGRect) -> String {
+            "\(Int(r.width))\u{00D7}\(Int(r.height)) at \(Int(r.minX)),\(Int(r.minY))"
+        }
+    }
+
     /// One thing `RoomScreen.place` does to the window.
     enum PlaceStep: Equatable {
         case setFrame(CGRect)

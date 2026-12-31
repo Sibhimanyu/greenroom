@@ -289,6 +289,7 @@ targets:
       - path: App/UI/Rooms/Store/RoomScreenRoles.swift
       - path: App/UI/Rooms/Store/RoomDisplaysRules+Screens.swift
       - path: App/UI/Rooms/Store/RoomScreensValues.swift
+      - path: App/UI/Rooms/Store/RoomMineFull.swift
       - path: App/UI/Rooms/Store/RoomScreensRules+Roles.swift
       - path: App/UI/Rooms/Store/RoomPersonal.swift
       - path: App/UI/Rooms/Store/RoomArtRules.swift
@@ -412,6 +413,7 @@ targets:
       - path: App/UI/Rooms/Live/RoomAudienceScreens.swift
       - path: App/UI/Rooms/Store/RoomAudienceLayout.swift
       - path: App/Stage/RoomAudienceFeed.swift
+      - path: App/Stage/RoomPictureCount.swift
       - path: App/Stage/RoomOverlayRules.swift
       - path: App/Stage/RoomOverlayArt.swift
       - path: App/Stage/RoomOverlay.swift

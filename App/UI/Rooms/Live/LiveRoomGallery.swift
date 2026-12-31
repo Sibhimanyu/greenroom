@@ -8,7 +8,6 @@
 
 import AppKit
 import SwiftUI
-import VideoToolbox
 
 extension RoomFloatingWindow {
     nonisolated static let galleryIdentifier = "rooms.gallery"
@@ -25,7 +24,7 @@ extension RoomFloatingWindow {
     private let window = RoomFloatingWindow(RoomFloatingWindow.gallery)
     private let state = RoomGalleryWindowState()
     private let card = RoomWindowCard()
-    private let converter = RoomFrameConverter<CGImage> { LiveRoomGallery.image($0) }
+    private let converter = RoomFrameConverter<CVPixelBuffer> { $0 }
     private let ownQueue = DispatchQueue(label: "rooms.gallery.own", qos: .userInitiated)
     private var makingOwn = false
     private var model: RoomModel?
@@ -40,12 +39,6 @@ extension RoomFloatingWindow {
     /// Where it was before it filled its display.
     private var unfilled: CGRect?
     private var opening = false
-
-    nonisolated private static func image(_ buffer: CVPixelBuffer) -> CGImage? {
-        var made: CGImage?
-        VTCreateCGImageFromCVPixelBuffer(buffer, options: nil, imageOut: &made)
-        return made
-    }
 
     init(coordinator: CoordinatorController) {
         self.coordinator = coordinator
@@ -153,7 +146,7 @@ extension RoomFloatingWindow {
     private func letGo() {
         converter.reset()
         makingOwn = false
-        if !state.pictures.all.isEmpty { state.pictures.all = [:] }
+        state.pictures.clear()
         LiveRoomStore.shared(coordinator).reacting.sees("gallery", [])
         ask([])
     }
@@ -237,29 +230,30 @@ extension RoomFloatingWindow {
 
     private func draw(_ shown: [RoomPeopleScreenPerson], numbers: [String: UInt32]) {
         let seen = shown.filter(\.hasCamera)
-        for key in state.pictures.all.keys where !seen.contains(where: { $0.id == key }) { state.pictures.all[key] = nil }
+        state.pictures.keep(Set(seen.map(\.id)))
         var wanted: [UInt32: String] = [:]
         for person in seen where !person.isYou { if let number = numbers[person.id] { wanted[number] = person.id } }
         converter.offer(coordinator.program?.newestPeopleFrames() ?? [:], wanted: Set(wanted.keys)) { [weak self] made in
             guard let self else { return }
-            var pictures = self.state.pictures.all
+            var pictures: [String: CVPixelBuffer] = [:]
             for (number, picture) in made {
                 if let person = wanted[number], self.state.people.contains(where: { $0.id == person }) {
                     pictures[person] = picture
                 }
             }
-            self.state.pictures.all = pictures
+            self.state.pictures.show(pictures)
+            RoomPictureCount.shared.add(.people, pictures.count)
         }
         if let you = seen.first(where: \.isYou), !makingOwn, let stage = coordinator.stage {
             makingOwn = true
             nonisolated(unsafe) let source = stage
             ownQueue.async { [weak self] in
-                let picture = source.latestCameraPicture(slot: 0).flatMap { Self.image($0) }
+                nonisolated(unsafe) let picture = source.latestCameraPicture(slot: 0)
                 DispatchQueue.main.async {
                     MainActor.assumeIsolated {
                         guard let self, self.makingOwn else { return }
                         self.makingOwn = false
-                        self.state.pictures.all[you.id] = picture
+                        if let picture { self.state.pictures.show([you.id: picture]); RoomPictureCount.shared.add(.people) }
                     }
                 }
             }

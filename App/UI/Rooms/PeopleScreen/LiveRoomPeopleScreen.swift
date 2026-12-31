@@ -4,13 +4,13 @@
 //
 //  A screen of yours: an ordinary window (title bar, macOS's three buttons) that opens filling its display, without
 //  taking the keyboard or coming in front. After that only you move or size it, and where you leave it is kept per
-//  room, screen and display. One a display, each with its own pieces. The recording and the share leave it out, as
+//  room, screen and display. A full screen left that way is asked back only once the displays are still
+//  (`RoomMineFull`). One a display, each with its own pieces. The recording and the share leave it out, as
 //  all of Greenroom's windows.
 //
 
 import AppKit
 import SwiftUI
-import VideoToolbox
 
 /// Every private display\u{2019}s window, kept as the rules say.
 @MainActor final class LiveRoomPeopleScreens {
@@ -140,7 +140,7 @@ import VideoToolbox
 
     /// Who is talking, from the room's own clock.
     var talking: () -> Set<String> = { [] }
-    private let converter = RoomFrameConverter<CGImage> { LiveRoomPeopleScreen.image($0) }
+    private let converter = RoomFrameConverter<CVPixelBuffer> { $0 }
     private let ownQueue = DispatchQueue(label: "rooms.secondDisplay.own", qos: .userInitiated)
     private var makingOwn = false
     private let coordinator: CoordinatorController
@@ -154,12 +154,9 @@ import VideoToolbox
     static let bar: CGFloat = 44
     private var clock: RoomsSeenTicks?
     private var screen: NSScreen?
-
-    nonisolated private static func image(_ buffer: CVPixelBuffer) -> CGImage? {
-        var made: CGImage?
-        VTCreateCGImageFromCVPixelBuffer(buffer, options: nil, imageOut: &made)
-        return made
-    }
+    /// Set while a kept full screen is being put back: what macOS does to the window meanwhile is not remembered.
+    private var restoring: Task<Void, Never>?
+    fileprivate var enteredFull = false
 
     /// Which display this is, and what it holds.
     var display: RoomMineDisplay
@@ -255,7 +252,9 @@ import VideoToolbox
             if let id = Self.uuid(one) { free[id] = one.visibleFrame }
         }
         free[display.id] = screen.visibleFrame
-        let frame = RoomMineWindowRules.opening(kept, own: display.id, free: free) ?? screen.visibleFrame
+        // Kept full: an ordinary window filling the display it was on, until it is asked into full screen.
+        let filled = kept.flatMap { $0.full ? free[$0.on] ?? screen.visibleFrame : nil }
+        let frame = filled ?? RoomMineWindowRules.opening(kept, own: display.id, free: free) ?? screen.visibleFrame
         let made = RoomsWindows.window(.myScreen, contentRect: frame,
                                        styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView])
         made.identifier = NSUserInterfaceItemIdentifier("rooms.peopleScreen")
@@ -274,8 +273,51 @@ import VideoToolbox
         made.order(.below, relativeTo: 0)
         NSApp.addWindowsItem(made, title: made.title, filename: false)
         name(made, model)
-        if kept?.full == true { made.toggleFullScreen(nil) }
+        if kept?.full == true { restoreFullScreen(made) }
         clock = RoomsSeenTicks(made) { [weak self] in self?.refresh() }
+    }
+
+    private func restoreFullScreen(_ made: NSWindow) {
+        enteredFull = false
+        restoring = Task { @MainActor [weak self, weak made] in
+            let pause = { try? await Task.sleep(nanoseconds: UInt64(RoomMineFull.check * 1_000_000_000)) }
+            await pause()
+            guard await DisplayMonitor.shared.awaitQuiet(quietFor: RoomMineFull.still, timeout: 60),
+                  !Task.isCancelled, let self, let window = made else { self?.restoring = nil; return }
+            let home = window.frame
+            var asks = 0, waits = 0
+            var step = RoomMineFull.Step.ask
+            while true {
+                switch step {
+                case .ask:
+                    asks += 1
+                    waits = 0
+                    self.enteredFull = false
+                    // You got there first.
+                    if !window.styleMask.contains(.fullScreen) { window.toggleFullScreen(nil) } else { self.enteredFull = true }
+                case .wait: waits += 1
+                case .leave, .putBack:
+                    if step == .putBack {
+                        if window.styleMask.contains(.fullScreen) { window.toggleFullScreen(nil) }
+                        window.setFrame(home, display: true)
+                        self.state.isFull = false
+                        CoordinatorController.sessionLog("Screens: full screen did not take; my screen is an ordinary window.")
+                    }
+                    self.restoring = nil
+                    return
+                }
+                await pause()
+                if Task.isCancelled { return }
+                step = RoomMineFull.after(full: window.styleMask.contains(.fullScreen), entered: self.enteredFull,
+                                          home: !LayoutResolver.differs(window.frame, from: home, tolerance: 0.5), asks: asks, waits: waits)
+            }
+        }
+    }
+
+    /// You moved, sized or left it yourself: what you do stands.
+    fileprivate func stopRestoring() {
+        restoring?.cancel()
+        restoring = nil
     }
 
     /// Asked for from its card.
@@ -287,6 +329,7 @@ import VideoToolbox
 
     private func close() {
         demand(false)
+        stopRestoring()
         guard let window else { return }
         clock?.stop()
         clock = nil
@@ -296,7 +339,7 @@ import VideoToolbox
         NSApp.removeWindowsItem(window)
         window.close()
         state.isFull = false
-        state.pictures.all = [:]
+        state.pictures.clear()
         state.shown = [:]
         converter.reset()
         makingOwn = false
@@ -304,6 +347,7 @@ import VideoToolbox
 
     /// Where it was left, for the next time. `full` nil: as it is kept, with the place it now has.
     fileprivate func remember(full: Bool? = nil) {
+        if restoring != nil && full != true { return }
         // With its display going, macOS moves it: that is nobody\u{2019}s choice either.
         guard let window, window.isVisible, !window.isMiniaturized, DisplayResolver.screen(forUUID: display.id) != nil,
               let screen = window.screen,
@@ -339,8 +383,21 @@ import VideoToolbox
         func windowDidMove(_ notification: Notification) { owner?.remember() }
         func windowDidResize(_ notification: Notification) { owner?.remember() }
         func windowWillEnterFullScreen(_ notification: Notification) { owner?.state.isFull = true }
-        func windowDidEnterFullScreen(_ notification: Notification) { owner?.remember(full: true) }
-        func windowWillExitFullScreen(_ notification: Notification) { owner?.state.isFull = false }
+        func windowDidEnterFullScreen(_ notification: Notification) {
+            owner?.enteredFull = true
+            owner?.remember(full: true)
+        }
+        func windowDidFailToEnterFullScreen(_ window: NSWindow) { owner?.state.isFull = false }
+        func windowWillMove(_ notification: Notification) { owner?.stopRestoring() }
+        func windowWillStartLiveResize(_ notification: Notification) { owner?.stopRestoring() }
+        func windowWillExitFullScreen(_ notification: Notification) {
+            owner?.state.isFull = false
+            // A press or a key just now: your own leaving, not macOS dropping it.
+            if let event = NSApp.currentEvent, [.leftMouseDown, .leftMouseUp, .keyDown].contains(event.type),
+               ProcessInfo.processInfo.systemUptime - event.timestamp < 1 {
+                owner?.stopRestoring()
+            }
+        }
         func windowDidExitFullScreen(_ notification: Notification) {
             owner?.remember(full: false)
             owner?.remember()
@@ -371,7 +428,7 @@ import VideoToolbox
         guard RoomsSeenTicks.isSeen(window) else { return }
 
         let seen = demanding ? next.people.filter { $0.hasCamera && state.shown[$0.id, default: 0] > 0 } : []
-        for key in state.pictures.all.keys where !seen.contains(where: { $0.id == key }) { state.pictures.all[key] = nil }
+        state.pictures.keep(Set(seen.map(\.id)))
         // Night 6, 5: a direct guest's number is the one link's to give.
         var asked: [UInt32: String] = [:]
         for person in seen where !person.isYou {
@@ -379,20 +436,21 @@ import VideoToolbox
         }
         converter.offer(coordinator.program?.newestPeopleFrames() ?? [:], wanted: Set(asked.keys)) { [weak self] made in
             guard let self else { return }
-            var pictures = self.state.pictures.all
+            var pictures: [String: CVPixelBuffer] = [:]
             for (id, picture) in made { if let person = asked[id] { pictures[person] = picture } }
-            self.state.pictures.all = pictures
+            self.state.pictures.show(pictures)
+            RoomPictureCount.shared.add(.people, pictures.count)
         }
         if let you = seen.first(where: \.isYou), !makingOwn, let stage = coordinator.stage {
             makingOwn = true
             nonisolated(unsafe) let source = stage
             ownQueue.async { [weak self] in
-                let picture = source.latestCameraPicture(slot: 0).flatMap { Self.image($0) }
+                nonisolated(unsafe) let picture = source.latestCameraPicture(slot: 0)
                 DispatchQueue.main.async {
                     MainActor.assumeIsolated {
                         guard let self, self.makingOwn else { return }
                         self.makingOwn = false
-                        self.state.pictures.all[you.id] = picture
+                        if let picture { self.state.pictures.show([you.id: picture]); RoomPictureCount.shared.add(.people) }
                     }
                 }
             }

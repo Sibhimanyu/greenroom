@@ -106,15 +106,6 @@ final class AudioMixer {
         phones = [:]; gain = 1; limits = false; doubled = RoomDoubledVoice()
     }
 
-    private subscript(source: Source) -> Lane {
-        get {
-            switch source { case .microphone: return mic; case .system: return system; case .meeting: return meeting; case .share: return share; case .guests: return guests; case .presenter: return presenter; case .phone(let id): return phones[id] ?? Lane() }
-        }
-        set {
-            switch source { case .microphone: mic = newValue; case .system: system = newValue; case .meeting: meeting = newValue; case .share: share = newValue; case .guests: guests = newValue; case .presenter: presenter = newValue; case .phone(let id): phones[id] = newValue }
-        }
-    }
-
     private var latestEnd: Int64 { phones.values.reduce(max(mic.end, system.end, meeting.end, share.end, guests.end, presenter.end)) { max($0, $1.end) } }
 
     /// Adds interleaved stereo samples whose first frame is stamped `time` (host seconds).
@@ -135,26 +126,37 @@ final class AudioMixer {
             restarts += 1
         }
         if case .phone = source { limits = true }
-        var lane = self[source]
-        var input = samples[..<whole]
-        var start = startFrame
+        let input = samples[..<whole]
+        // In place: a copy of the lane held here while it is drained would have the whole of it copied, twice a block.
+        switch source {
+        case .microphone: Self.put(input, at: startFrame, out: out, into: &mic)
+        case .system: Self.put(input, at: startFrame, out: out, into: &system)
+        case .meeting: Self.put(input, at: startFrame, out: out, into: &meeting)
+        case .share: Self.put(input, at: startFrame, out: out, into: &share)
+        case .guests: Self.put(input, at: startFrame, out: out, into: &guests)
+        case .presenter: Self.put(input, at: startFrame, out: out, into: &presenter)
+        case .phone(let id): Self.put(input, at: startFrame, out: out, into: &phones[id, default: Lane()])
+        }
+        drain(until: latestEnd - (phones.isEmpty && !waitsForPhones ? Self.latencyFrames : Self.phoneLatencyFrames))
+    }
 
+    /// A block on the end of its lane, stamped `startFrame`; `out` is the next frame to be emitted.
+    private static func put(_ samples: ArraySlice<Float>, at startFrame: Int64, out: Int64, into lane: inout Lane) {
+        var input = samples
         if lane.samples.isEmpty {
             // Nothing pending: begin at the stamp, minus whatever was already emitted.
-            start = max(startFrame, out)
+            let start = max(startFrame, out)
             input = input.dropFirst(Int(start - startFrame) * 2)
             lane.start = start
         } else {
             let gap = startFrame - lane.end
-            if gap > Self.toleranceFrames {
+            if gap > toleranceFrames {
                 lane.samples.append(contentsOf: repeatElement(0, count: Int(gap) * 2))
-            } else if gap < -Self.toleranceFrames {
+            } else if gap < -toleranceFrames {
                 input = input.dropFirst(Int(-gap) * 2)       // overlap: keep what we have
             }
         }
         lane.samples.append(contentsOf: input)
-        self[source] = lane
-        drain(until: latestEnd - (phones.isEmpty && !waitsForPhones ? Self.latencyFrames : Self.phoneLatencyFrames))
     }
 
     private static func frame(of time: Double, origin: Double) -> Int64 {

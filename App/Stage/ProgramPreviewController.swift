@@ -60,12 +60,12 @@ final class ProgramPreviewController {
         if let old = attached { if roomNext { old.removeRoomNextSink(sink) } else if roomDraft { old.removeRoomDraftSink(sink) } else if myView { old.removeMyViewSink(sink) } else { old.removePreviewSink(sink) } }
         attached = nil
         if let target {
-            sink.onPicture = { [weak self] image, _ in self?.feed.image = image }
+            sink.onFrame = { [weak self] frame in if self?.attached != nil { self?.feed.show(frame) } }
             if roomNext { target.addRoomNextSink(sink) } else if roomDraft { target.addRoomDraftSink(sink) } else if roomWindow { target.addRoomWindowSink(sink) } else if myView { target.addMyViewSink(sink) } else { target.addPreviewSink(sink, chatAndReactions: chatAndReactions) }
             attached = target
             attachedWithOverlays = chatAndReactions
         } else {
-            feed.image = nil
+            feed.show(nil)
         }
     }
 }

@@ -126,7 +126,6 @@ import SwiftUI
     }
 
     func isThere(_ id: String) -> Bool { DisplayResolver.screen(forUUID: id) != nil }
-
     func openProjector(on id: String) {
         guard let screen = DisplayResolver.screen(forUUID: id) else { return }
         if HopProjector.shared.place != .thisMac {
@@ -207,6 +206,7 @@ import SwiftUI
         guard up != raised, let room else { return }
         raised = up
         room.level = up ? RoomWindowRules.raisedRoom : .normal
+        RoomAudienceCover.roomRaised = up; RoomScreen.keepCovering(); current?.copies.keepLevel()
     }
 
     /// The room's window never stays under the audience or people picture: a free screen, else in front of the
@@ -439,7 +439,9 @@ import SwiftUI
 @MainActor private final class RoomAudienceCopies {
     private var windows: [String: NSWindow] = [:]
 
+    func keepLevel() { for window in windows.values { window.level = RoomAudienceCover.level } }
     func show(on ids: [String]) {
+        defer { keepLevel() }
         for (id, window) in windows where !ids.contains(id) {
             window.orderOut(nil)
             window.contentView = nil

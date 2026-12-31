@@ -809,7 +809,7 @@ final class StageCompositor: StageFrameSource, StageLayerSource, StageScreenFeed
         }
         let source = StageScreenSource(target: target, displayUUID: displayUUID, maxSize: outputSize,
                                        captureAudio: cfg.captureSystemAudio || cfg.captureShareSound)
-        source.framesPerSecond = Int32(ProjectorPacing.captureFPS(projectorOpen: fastScreenCapture.load()))
+        source.framesPerSecond = Int32(ProjectorPacing.captureFPS(projectorOpen: fastScreenCapture.load(), room: idlesWhenUnseen))
         let sharesSound = cfg.captureShareSound
         source.exactWindowOnly = cfg.share.onlyWindowID != nil
         source.quietFailures = true   // `recovery` logs the first loss and the return, nothing between
@@ -991,7 +991,7 @@ final class StageCompositor: StageFrameSource, StageLayerSource, StageScreenFeed
     func setScreenFastCapture(_ on: Bool) {
         fastScreenCapture.store(on)
         lock.lock(); let sources = Array(screenSources.values); lock.unlock()
-        let fps = Int32(ProjectorPacing.captureFPS(projectorOpen: on))
+        let fps = Int32(ProjectorPacing.captureFPS(projectorOpen: on, room: idlesWhenUnseen))
         sources.forEach { $0.setFramesPerSecond(fps) }
     }
 

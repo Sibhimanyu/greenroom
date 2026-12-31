@@ -219,7 +219,9 @@ extension CoordinatorController: RoomAttachHost {
         meetingShareDelivery = intoCall ? roomShareDelivery : nil
         roomIsCall = intoCall
         apply(intoCall ? .recordBecameMeeting : .meetingBecameRecord)
-        preview.studioWants = !intoCall
+        // The shape preview is Home's, which Rooms never shows: kept attached for the studio it drew a picture and a
+        // camera mask on every frame of the call, for nobody.
+        preview.studioWants = !intoCall && !RoomsSurface.isOn
         soundTake.meetingLive = intoCall
         soundTake.recordOnly = !intoCall
         refreshSoundRoutes()

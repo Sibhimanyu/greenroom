@@ -1205,6 +1205,7 @@ final class SessionRecorder: StageFrameSink, StageLayerSink, StageTakeSink {
             if let moved = recordingClock.offset(at: time.seconds) {
                 let mapped = PauseClock.shifted(time, by: moved)
                 let first = encoder.startTime == nil
+                RoomPictureCount.shared.add(.recorder)
                 if encoder.appendVideo(frame, at: mapped), first {
                     lock.lock(); firstFrameTime = mapped; lock.unlock()
                     voices?.setFirstFrame(mapped.seconds)

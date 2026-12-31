@@ -26,14 +26,15 @@ enum ProjectorPacing {
     static let movingInterval: TimeInterval = 1.0 / 30 - 0.001
 
     /// The frame rate the Mac asks the presenter page for (the `fps` of `caps`).
-    static func targetFPS(projectorOpen: Bool, verdict: ConnectionCheckRules.Verdict?) -> Int {
-        guard projectorOpen else { return normalFPS }
+    /// `room`: Greenroom Rooms draws its audience screen 30 times a second at most, so more is never asked for.
+    static func targetFPS(projectorOpen: Bool, verdict: ConnectionCheckRules.Verdict?, room: Bool = false) -> Int {
+        guard projectorOpen, !room else { return normalFPS }
         guard let verdict else { return fastFPS }   // not judged yet: the page's own ladder steps down if the link cannot take it
         return verdict == .great ? fastFPS : normalFPS
     }
 
     /// The rate of the owner's own screen capture. The program and the recording read it at their own 30.
-    static func captureFPS(projectorOpen: Bool) -> Int { projectorOpen ? fastFPS : normalFPS }
+    static func captureFPS(projectorOpen: Bool, room: Bool = false) -> Int { projectorOpen && !room ? fastFPS : normalFPS }
 
     enum Decision: Equatable {
         /// Draw now.
@@ -45,10 +46,13 @@ enum ProjectorPacing {
     }
 
     /// `arrived`: a new screen picture has come since the last draw. `lastDraw` and `now` are on one clock (seconds).
-    static func decide(now: TimeInterval, lastDraw: TimeInterval?, arrived: Bool, moving: Bool = false) -> Decision {
+    /// `room`: a room's audience screen is drawn 30 times a second at most, whatever arrives.
+    static func decide(now: TimeInterval, lastDraw: TimeInterval?, arrived: Bool, moving: Bool = false,
+                       room: Bool = false) -> Decision {
         guard let lastDraw else { return .now }
         let since = now - lastDraw
-        if arrived { return since >= minInterval ? .now : .wait(minInterval - since) }
+        let soonest = room ? movingInterval : minInterval
+        if arrived { return since >= soonest ? .now : .wait(soonest - since) }
         if moving { return since >= movingInterval ? .now : .wait(movingInterval - since) }
         return since >= fallbackInterval ? .now : .idle
     }

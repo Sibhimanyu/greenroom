@@ -160,6 +160,7 @@ final class RoomStallWatch: @unchecked Sendable {   // lock-guarded
         if say { log(line) }
         lock.lock(); let at = now(); lock.unlock()
         if let cost = threads.line(at: at, read: RoomThreadCost.read) { log(cost) }
+        if let drawn = RoomPictureCount.shared.line(at: at) { log(drawn) }
         energy?.tick()
     }
 

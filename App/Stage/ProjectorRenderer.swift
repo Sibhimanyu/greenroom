@@ -122,7 +122,8 @@ final class ProjectorRenderer {
         let moving = RoomAudienceFeed.shared.content.map {
             $0.moves || RoomAudienceFeed.shared.isFading(at: now) || RoomAudienceFeed.shared.overlay?.moves(at: now) == true
         } ?? false
-        switch ProjectorPacing.decide(now: now, lastDraw: lastDraw, arrived: arrivedSinceDraw, moving: moving) {
+        switch ProjectorPacing.decide(now: now, lastDraw: lastDraw, arrived: arrivedSinceDraw, moving: moving,
+                                      room: RoomAudienceFeed.shared.content != nil) {
         case .now: draw(at: now)
         case .idle: break
         case .wait(let seconds):
@@ -201,7 +202,7 @@ final class ProjectorRenderer {
         if !(whole.map { RoomAudienceFeed.copy($0, into: buffer) } ?? false) {
             context.render(image, to: buffer, bounds: canvas, colorSpace: sRGB)
         }
-        if room != nil { RoomAudienceFeed.shared.drew(buffer) }
+        if room != nil { RoomAudienceFeed.shared.drew(buffer); RoomPictureCount.shared.add(.audience) }
         onFrame?(buffer, CMClockGetTime(CMClockGetHostTimeClock()))
         guard room != nil else { meter = AudienceScreenMeter(); guests = [:]; return }
         let done = ProcessInfo.processInfo.systemUptime

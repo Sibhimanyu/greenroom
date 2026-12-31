@@ -173,7 +173,7 @@ private struct IslandRecordedPicture: View {
     init(coordinator: CoordinatorController) { feed = coordinator.consolePreview.feed }
 
     var body: some View {
-        if let image = feed.image { RoomsFilledPicture(Image(nsImage: image)) }
+        if feed.shape != nil { RoomsLiveSurface(source: feed, fit: .fill(fromTop: 0.5)).allowsHitTesting(false) }
         else { Brand.stageDark }
     }
 }

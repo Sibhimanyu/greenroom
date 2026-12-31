@@ -12,8 +12,8 @@ import SwiftUI
 struct LiveRoomPicture: View {
     let coordinator: CoordinatorController
     @ObservedObject private var feed: ProgramPreviewFeed
-    /// Kept while the engine changes under the room, so the picture never goes blank.
-    @State private var last: NSImage?
+    /// It has had a picture: that one may stay up while there is none.
+    @State private var had = false
     /// This picture\u{2019}s own word to `LiveRoomPictureDemand`.
     @State private var token = UUID()
 
@@ -41,10 +41,11 @@ struct LiveRoomPicture: View {
     }
 
     var body: some View {
-        ProgramPicture(image: feed.image ?? last) { EmptyView() }
+        // The last picture stays while the engine changes under the room, so it never goes blank.
+        ProgramPicture(feed: feed, keeps: had) { EmptyView() }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             // The picture of the window taken for the bar cannot see the video: it is put in from here.
-            .background { if !callVideo { RoomMorphMark(kind: .live({ [weak feed, last] in feed?.image ?? last })) } }
+            .background { if !callVideo { RoomMorphMark(kind: .live({ [weak feed] in feed?.lastImage })) } }
             // Over it, never instead of it: the program keeps a watcher, so the guest's video can still arrive.
             .overlay {
                 if callVideo {
@@ -58,9 +59,9 @@ struct LiveRoomPicture: View {
                     RoomProgramMarks(coordinator: coordinator, store: LiveRoomStore.shared(coordinator))
                 }
             }
-            .onChange(of: feed.image, initial: true) { _, image in
-                guard let image else { return }
-                last = image
+            .onChange(of: feed.shape, initial: true) { _, shape in
+                guard shape != nil else { return }
+                had = true
                 RoomsOpening.shared.pictureIsUp()
             }
             // Drawn only while the window can be seen, or the sharing bar shows it.

@@ -11,6 +11,9 @@
 //     of the owner's left out, only while this window is placed and not hidden;
 //   - otherwise a calm placeholder card (never a capture of the desktop, which could show notes).
 //
+//  In a room (`placedByRoom`) the window is instead a borderless one over the whole display
+//  (RoomAudienceCover.swift), never macOS full screen; the rest below is the everyday Greenroom\u{2019}s.
+//
 //  Speed: no CGImage, no copy on the way to the window. The newest IOSurface-backed CVPixelBuffer's surface
 //  becomes a plain CALayer's contents, once per main-queue turn (`RoomFrameFeeder`). Not an
 //  AVSampleBufferDisplayLayer: its image queue froze on the audience screen (2026-11-26). Health goes to os_log
@@ -29,7 +32,7 @@ import os
 
 // MARK: - The view
 
-final class RoomScreenView: NSView {
+class RoomScreenView: NSView {
     let displayLayer = CALayer()
 
     override init(frame: NSRect) {
@@ -67,6 +70,8 @@ private final class RoomWindowWatcher: NSObject, NSWindowDelegate {
 enum RoomScreen {
     private static var window: NSWindow?
     private static var watcher: RoomWindowWatcher?
+    /// Set when the window is a room\u{2019}s.
+    private static var cover: RoomAudienceCover?
     /// The owner's changes vs ours (R46); a fresh window starts as Greenroom's again.
     fileprivate static var ownership = RoomScreenRules.Ownership()
     /// A frame to set once our own exit from full screen ends (it is ignored mid-animation).
@@ -101,7 +106,10 @@ enum RoomScreen {
     }
     /// Where the window really is.
     static var screen: NSScreen? { window?.screen }
-    static var isFullScreen: Bool { window?.styleMask.contains(.fullScreen) ?? false }
+    /// It has its display to itself: a room\u{2019}s window covers it, another is in full screen.
+    static var isFullScreen: Bool { cover?.fills ?? window?.styleMask.contains(.fullScreen) ?? false }
+    /// The room\u{2019}s window was put in front of a picture, or back: the audience\u{2019}s windows step down or up.
+    static func keepCovering() { cover?.keep() }
     /// S27 (E2): the audience screen is gone and the Projector waits for one. The window is closed (never moved onto the main
     /// screen); `roomScreenID` keeps the display it was on, so it goes back there, else to the first one that is not the main screen.
     private static var waitingForDisplay = false
@@ -124,6 +132,9 @@ enum RoomScreen {
         guard !HopProjector.shared.blocksWindow else { return }   // the audience screen is on a hop device: never both (stage-hop.md)
         guard DisplayResolver.screen(forUUID: screenID) != nil else { close(waiting: waitingForDisplay); return }
         roomScreenID = screenID
+        // A window of the other sort is never turned into this one.
+        if window != nil, (cover != nil) != placedByRoom { close() }
+        if placedByRoom { return placeCovering(hidden: hidden) }
         let win = window ?? makeWindow()
         let fullScreen = win.styleMask.contains(.fullScreen)
         let holds = LayoutPlacementRules.ownerMoveHolds(trigger, ownerTookOver: ownership.ownerTookOver)
@@ -146,6 +157,12 @@ enum RoomScreen {
             win.toggleFullScreen(nil)
         }
         watchDisplays()
+    }
+
+    private static func placeCovering(hidden: Bool) {
+        _ = window ?? makeWindow()
+        setHidden(hidden)
+        cover?.place(on: roomScreenID, hidden: hidden)
     }
 
     /// Only `place` calls this, with `RoomScreenRules.isHidden`: the layout's hide never reaches it.
@@ -199,6 +216,8 @@ enum RoomScreen {
         healthTimer?.invalidate()
         healthTimer = nil
         guard let panel = window else { return }
+        cover?.stop()
+        cover = nil
         window = nil
         feeder = nil
         panel.delegate = nil
@@ -214,10 +233,33 @@ enum RoomScreen {
     // MARK: Window
 
     private static func makeWindow() -> NSWindow {
-        // Titled so it is a real window: native full screen, drag, resize, ⌃⌘F. Not closable: the
-        // layout opens and closes it with the meeting.
+        let view: RoomScreenView
+        let panel: NSWindow
+        if placedByRoom, let screen = DisplayResolver.screen(forUUID: roomScreenID) {
+            let made = RoomAudienceCover(screen: screen, log: log)
+            cover = made
+            (panel, view) = (made.window, made.view)
+        } else {
+            (panel, view) = makeTitledWindow()
+        }
+        let made = RoomFrameFeeder(layer: view.displayLayer)
+        feeder = made
+        window = panel
+        OwnerClosed.ledger.opened(.projector)
+        log("opened.")
+        watchHealth(panel, made)
+        onOpenChange?()
+        return panel
+    }
+
+    /// The everyday Greenroom\u{2019}s: titled, so it is a real window (native full screen, drag, resize, \u{2303}\u{2318}F). Not
+    /// closable: the layout opens and closes it with the meeting.
+    private static func makeTitledWindow() -> (NSWindow, RoomScreenView) {
         let panel = RoomsWindows.window(.audience, contentRect: NSRect(x: 0, y: 0, width: 640, height: 360),
                                         styleMask: [.titled, .miniaturizable, .resizable, .fullSizeContentView])
+        // The table\u{2019}s row is the room\u{2019}s window: this one is an ordinary window.
+        panel.level = .normal
+        panel.collectionBehavior = [.fullScreenPrimary, .managed]
         panel.title = RoomScreenRules.title
         panel.titleVisibility = .hidden
         panel.titlebarAppearsTransparent = true
@@ -232,14 +274,7 @@ enum RoomScreen {
         // Greenroom's own capture excludes the whole app, so it never films itself.
         let view = RoomScreenView(frame: NSRect(x: 0, y: 0, width: 640, height: 360))
         panel.contentView = view
-        let made = RoomFrameFeeder(layer: view.displayLayer)
-        feeder = made
-        window = panel
-        OwnerClosed.ledger.opened(.projector)
-        log("opened.")
-        watchHealth(panel, made)
-        onOpenChange?()
-        return panel
+        return (panel, view)
     }
 
     /// So the next freeze is diagnosable: the window server hiding the window, and

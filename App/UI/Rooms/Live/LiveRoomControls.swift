@@ -120,7 +120,7 @@ enum RoomScreenRefusal {
         m.keyAsks = keyAsks
         m.slideShowOffer = slides.offer != nil
         let devices = LiveRoomDevices.shared.microphones
-        let main = coordinator.micDeviceUID.isEmpty ? (MicrophoneTap.systemDefaultUID ?? "") : coordinator.micDeviceUID
+        let main = coordinator.micDeviceUID.isEmpty ? (MicrophoneTap.shownDefault.uid ?? "") : coordinator.micDeviceUID
         m.extraMics = devices.filter { $0.id != main }.map {
             RoomDeviceChoice(id: $0.id, name: Self.short($0.name), isChosen: coordinator.extraMicUIDs.contains($0.id))
         }
@@ -238,14 +238,14 @@ enum RoomScreenRefusal {
 
     /// `""` is "Same as the Mac".
     func level(_ uid: String) -> Double? {
-        let key = uid.isEmpty ? (MicrophoneTap.systemDefaultUID ?? "") : uid
+        let key = uid.isEmpty ? (MicrophoneTap.shownDefault.uid ?? "") : uid
         guard let last = heard.load()[key], ProcessInfo.processInfo.systemUptime - last.at < 0.5 else { return nil }
         return last.level
     }
 
     private func follow(_ coordinator: CoordinatorController) {
         guard menus > 0 || card else { return stop() }
-        let main = coordinator.micDeviceUID.isEmpty ? (MicrophoneTap.systemDefaultUID ?? "") : coordinator.micDeviceUID
+        let main = coordinator.micDeviceUID.isEmpty ? (MicrophoneTap.shownDefault.uid ?? "") : coordinator.micDeviceUID
         let wanted = ([main] + coordinator.extraMicUIDs.filter { $0 != main }).filter { id in
             LiveRoomDevices.shared.microphones.contains { $0.id == id }
         }

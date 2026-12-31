@@ -51,7 +51,7 @@ struct LiveRoomNextPicture: View {
         @ObservedObject var feed: ProgramPreviewFeed
 
         var body: some View {
-            ProgramPicture(image: feed.image) { EmptyView() }
+            ProgramPicture(feed: feed) { EmptyView() }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }

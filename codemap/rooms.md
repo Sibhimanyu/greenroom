@@ -358,6 +358,7 @@ Renders: `scripts/render/rooms.sh <A|B|C|D|E|S|ALL|J|chat|late|questions|second|
 **Edit layout** (day 28): a display’s card and a screen’s card open the editor for the screen (`RoomDisplaysRules.request`; `RoomLayoutEditRequest.screen` is which of yours Save gives the layout to, `display` the name in the bar). A ready-made one opens as a copy; the audience screen edits the audience’s one layout. `alsoOn` says where else it shows; `useLine` whether a screen can be clicked.
 
 **Private displays** (step 20 P, then day 27): `Store/RoomScreensRules` (`.mine` in `DisplayShow`, `RoomScreens.mine`), one window a display (`LiveRoomPeopleScreens` in `LiveRoomPeopleScreen.swift`, each with its own pieces); since day 30 an ordinary window (title bar, full screen, any level neighbours; kind `.myScreen`) that opens filling its display behind what you work in and is never moved after that; place and full screen kept per room, screen and display (`rooms.myScreen.places`); closed stays closed until "Open window" on its card, the room is reopened or the display replugged (`RoomMineWindowRules`, `RoomMineShut` in `Store/RoomScreensValues`); too small, the page is drawn smaller (`SecondDisplayLayout.fit`); its keys never press the room’s (`Live/RoomKeyCommands`); render `scripts/render/rooms-mine-window.sh`; the audience screen stays fixed, `Store/RoomPeopleScreenRules` (`SecondDisplayRules`: which pieces are on it), `Store/RoomSecondDisplayLayout` (`SecondDisplayLayout.arrange`: where they go, by kind, and `tiles` for Everyone, via `PeoplePiece(fills:)`; `RecordingFit`: the Recording panel’s side, row or tall form; tests `RoomSecondDisplayLayoutTests`), `People/ScreenQuestion` (question and `SecondDisplayStep`), `PeopleScreen/PeopleScreenView` (`SecondDisplayView`, `PeopleTile`) + `LiveRoomPeopleScreen` (window `rooms.peopleScreen`, below ordinary windows, driven by `LiveRoomAudience`), `App/Stage/RoomPeopleScreenDemand` (adds everyone's camera to the program's people feed in `syncPeopleFeed`; frames via `ProgramCompositor.newestPeopleFrames`, converted with `I420Conversion`). Only the audience's screen is kept clear of our other windows.
+**Full screen on the displays** (day 31, `reports/d31-W.md`): the audience screen and its copies are never macOS full screen (`App/Layout/RoomAudienceCover.swift`; level over the menu bar in the table, screen numbers above that). A screen of yours opens as an ordinary window; a kept full screen is asked for once the displays are still for 2 s, looked at 2 s later, asked once more if dropped, never left half way (`Store/RoomMineFull.swift`).
 
 ## One link (step 20 L, behind `rooms.oneLink`, off)
 
@@ -758,6 +759,13 @@ While a room is open its codes and host key are kept (`App/Questions/RoomLeftove
 
 
 **Away.** Whoever was let in and is not here stays listed under Team ("… · Away", Remove only, never counted): helpers from `away` of `POST /api/rooms/helpers` (Remove = `cancel`), presenters from `PresenterRTC.away` (Remove = `kick`). `RoomPerson.away` marks them.
+
+**Light in a call (day 31, `reports/d31-P.md`).** Moving pictures never go through SwiftUI as `Image`s: a layer takes the
+pixels (`Kit/RoomsLiveSurface.swift`; `RoomLivePictures` for people, `ProgramPreviewFeed` for your own), and only a
+change of size or of who has a picture publishes. A room's audience screen and screen capture stay at 30
+(`ProjectorPacing`, `room:`). The beat asks nothing slow: cameras cached, the shown system microphone
+(`MicrophoneTap.shownDefault`) asked off main, screen lock read once a second. Once a minute the log says what was drawn
+(`App/Stage/RoomPictureCount.swift`, written by `RoomStallWatch`'s look).
 
 **session.log** is `App/CrashReport/SessionLogFile.swift` (one open file; in rooms `session.old.log` past 5 MB, the everyday Greenroom's only grows). In rooms a co-host line is written once, a held stream's routine 45 s reopening only the first time (`App/CoHost/StreamReopenLog.swift`), the Cutout cost every 5 minutes. rooms.json and its backup are not written when nothing in them changes (`RoomLibrary.write`).
 

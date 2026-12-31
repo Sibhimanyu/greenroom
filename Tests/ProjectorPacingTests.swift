@@ -106,6 +106,15 @@ final class ProjectorPacingTests: XCTestCase {
         XCTAssertLessThanOrEqual(after.count, 7)
     }
 
+    /// Day 31: a room's audience screen is drawn 30 times a second at most, and 60 is not asked of anybody for it.
+    func testARoomIsDrawnThirtyASecondAtMost() {
+        XCTAssertEqual(ProjectorPacing.decide(now: 1.02, lastDraw: 1, arrived: true), .now)
+        XCTAssertNotEqual(ProjectorPacing.decide(now: 1.02, lastDraw: 1, arrived: true, room: true), .now)
+        XCTAssertEqual(ProjectorPacing.decide(now: 1.034, lastDraw: 1, arrived: true, room: true), .now)
+        XCTAssertEqual(ProjectorPacing.captureFPS(projectorOpen: true, room: true), 30)
+        XCTAssertEqual(ProjectorPacing.targetFPS(projectorOpen: true, verdict: .great, room: true), 30)
+    }
+
     func testTheMeterSaysRateAndAge() {
         var meter = AudienceScreenMeter()
         var lines: [(Double, String)] = []

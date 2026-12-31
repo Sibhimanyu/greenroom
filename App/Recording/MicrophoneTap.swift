@@ -56,6 +56,12 @@ final class MicrophoneTap: NSObject, AVCaptureAudioDataOutputSampleBufferDelegat
     /// Today's system input, by uid.
     static var systemDefaultUID: String? { AVCaptureDevice.default(for: .audio)?.uniqueID }
 
+    /// The system input as the screens show it, by uid and name. CoreAudio answers on the asking thread and can hold it
+    /// for long while a display or a device comes or goes, so what is asked every beat is the last answer, asked again
+    /// off the main thread at most every two seconds. The recorder asks `systemDefaultUID` itself.
+    static var shownDefault: (uid: String?, name: String?) { shownInput.read() }
+    private static let shownInput = ShownInput()
+
     static var isAuthorized: Bool { AVCaptureDevice.authorizationStatus(for: .audio) == .authorized }
 
     /// Starts reading. Never prompts: asking for permission is the app's
@@ -174,5 +180,39 @@ final class MicrophoneTap: NSObject, AVCaptureAudioDataOutputSampleBufferDelegat
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer,
                        from connection: AVCaptureConnection) {
         onSamples?(sampleBuffer)
+    }
+}
+
+/// The last answer about the system input. The first asking waits; the rest are answered at once.
+private final class ShownInput: @unchecked Sendable {
+    private let lock = NSLock()
+    private var last: (uid: String?, name: String?)?
+    private var askedAt: TimeInterval = 0
+    private var asking = false
+
+    func read() -> (uid: String?, name: String?) {
+        let now = ProcessInfo.processInfo.systemUptime
+        lock.lock()
+        guard let known = last else {
+            lock.unlock()
+            let first = Self.ask()
+            lock.lock(); last = first; askedAt = now; lock.unlock()
+            return first
+        }
+        let due = !asking && now - askedAt >= 2
+        if due { asking = true; askedAt = now }
+        lock.unlock()
+        if due {
+            DispatchQueue.global(qos: .utility).async { [self] in
+                let fresh = Self.ask()
+                lock.lock(); last = fresh; asking = false; lock.unlock()
+            }
+        }
+        return known
+    }
+
+    private static func ask() -> (uid: String?, name: String?) {
+        let device = AVCaptureDevice.default(for: .audio)
+        return (device?.uniqueID, device?.localizedName)
     }
 }

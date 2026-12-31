@@ -100,8 +100,9 @@ extension RoomScreenFacts {
         f.chosenMicUID = coordinator.micDeviceUID
         f.speakers = LiveRoomDevices.shared.speakers
         f.chosenSpeakerUID = coordinator.speakerDeviceUID
-        f.systemMicUID = AVCaptureDevice.default(for: .audio)?.uniqueID
-        f.systemMicName = AVCaptureDevice.default(for: .audio)?.localizedName
+        let systemMic = MicrophoneTap.shownDefault
+        f.systemMicUID = systemMic.uid
+        f.systemMicName = systemMic.name
         f.knownCameras = cameras.map { RoomDeviceChoice(id: $0.id, name: $0.name) }
         f.cameras = coordinator.recordCameraSources(from: cameras).map { RoomDeviceChoice(id: $0.id, name: $0.name) }
         f.engineCameraUID = engineCameraNeeded && f.isUp ? coordinator.mainCameraUID : nil

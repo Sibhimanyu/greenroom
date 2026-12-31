@@ -54,10 +54,10 @@ struct LiveRoomDraftPicture: View {
             Group {
                 // An audience layout\u{2019}s draft has the screen\u{2019}s shape, as the canvas has: it fills it. The program\u{2019}s
                 // picture view holds everything to 16:9.
-                if let image = feed.image, image.size.height > 0, abs(image.size.width / image.size.height - 16.0 / 9) > 0.01 {
-                    Image(nsImage: image).resizable()
+                if let shape = feed.shape, shape.height > 0, abs(shape.width / shape.height - 16.0 / 9) > 0.01 {
+                    RoomsLiveSurface(source: feed)
                 } else {
-                    ProgramPicture(image: feed.image) { EmptyView() }
+                    ProgramPicture(feed: feed) { EmptyView() }
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)

@@ -62,7 +62,7 @@ import SwiftUI
         link.log = { [unowned store] in store.coordinator.log($0) }
         store.visit.shareRoom = { [weak self] in self?.share($0) }
         store.visit.libraryChanged = { [weak self] in
-            DispatchQueue.main.async { self?.changed() }
+            self?.checkSoon()
         }
         AccountStore.shared.$owner.receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.signInChanged() }.store(in: &bag)
@@ -118,6 +118,18 @@ import SwiftUI
                       self?.names.didCopy(id)
                   },
                   signIn: { [weak self] in self?.signIn() })
+    }
+
+    private var checking = false
+
+    /// The library says it changed on many beats: every card is read once for a burst of them.
+    private func checkSoon() {
+        guard !checking else { return }
+        checking = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+            self?.checking = false
+            self?.changed()
+        }
     }
 
     /// Two seconds after the last change to what a card holds.

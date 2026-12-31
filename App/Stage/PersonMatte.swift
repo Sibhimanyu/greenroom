@@ -11,8 +11,9 @@
 //   - else person finding, its mask of this frame fitted to this frame's picture. Nothing is mixed over time (only where
 //     the picture did not move, against flicker), so nothing trails.
 //
-//  The frame queue is held while a frame is worked: a camera drops what arrives meanwhile, so a mask is never put on a
-//  frame it was not made from. Used from one queue only.
+//  The person is looked for at most 15 times a second (10 while a look costs over 20 ms), and the last look's mask is
+//  fitted to each frame between, to that frame's own edges. The frame queue is held while a frame is worked: a camera
+//  drops what arrives meanwhile. Used from one queue only.
 //
 
 import CoreVideo
@@ -69,6 +70,14 @@ final class PersonMatte {
     private var coverageGate = IntervalGate()
     private var costMeter = SegmentationCostMeter()
 
+    /// The last mask found and the size of the frame it was found in, reused until the next look is due.
+    private var lastFound: (mask: CVPixelBuffer, width: Int, height: Int)?
+    private var findGate = IntervalGate()
+    private var findTook: TimeInterval = 0
+    /// Looks no closer together than this; the slack lets a camera's own clock wobble without losing a turn.
+    static let findInterval: TimeInterval = 1.0 / 15 - 0.005, slowFindInterval: TimeInterval = 1.0 / 10 - 0.005
+    static let slowFind: TimeInterval = 0.020
+
     init(label: String, cameraID: String, findsPerson: Bool = true, finder: PersonFinding? = nil, memory: Memory = .standard,
          log: @escaping (String) -> Void) {
         self.label = label
@@ -89,6 +98,7 @@ final class PersonMatte {
     func reset() {
         if watch.isFound { log("\(label): green screen forgotten (nothing uses the mask now).") }
         watch.reset(); model = nil; lookGate.reset(); costMeter.reset(); fill.reset(); coverageGate.reset()
+        forgetFound()
         finder?.reset(); gpu?.reset()
     }
 
@@ -98,7 +108,7 @@ final class PersonMatte {
         guard let gpu else { return Result(picture: frame, mask: nil, way: way) }
         // R67.9: a plain picture asks nobody where the person is.
         let asked = fill.findsPerson
-        var found = asked ? finder?.find(frame) : nil
+        var found = asked ? maskOfPerson(in: frame, now: now) : nil
         var person = found.flatMap(Self.plane(from:))
         let width = ScreenModel.width
         let height = ScreenModel.height(for: CVPixelBufferGetWidth(frame), CVPixelBufferGetHeight(frame))
@@ -117,7 +127,8 @@ final class PersonMatte {
         // The guard is wanted again (the room shows, or the screen has gone): on this very frame, with a fresh memory.
         if !asked, fill.findsPerson {
             finder?.reset()
-            found = finder?.find(frame)
+            forgetFound()
+            found = maskOfPerson(in: frame, now: now)
             person = found.flatMap(Self.plane(from:))
         }
 
@@ -137,6 +148,24 @@ final class PersonMatte {
             }
         } else { costMeter.reset() }
         return Result(picture: made.picture, mask: made.mask, way: screen == nil ? .personFinding : .greenScreen)
+    }
+
+    /// The person's mask for this frame: found now, or the last one while the next look is not due.
+    private func maskOfPerson(in frame: CVPixelBuffer, now: TimeInterval) -> CVPixelBuffer? {
+        guard let finder else { return nil }
+        let width = CVPixelBufferGetWidth(frame), height = CVPixelBufferGetHeight(frame)
+        let due = findGate.due(now: now, interval: findTook > Self.slowFind ? Self.slowFindInterval : Self.findInterval)
+        if !due, let last = lastFound, last.width == width, last.height == height { return last.mask }
+        let began = CFAbsoluteTimeGetCurrent()
+        let found = finder.find(frame)
+        findTook = CFAbsoluteTimeGetCurrent() - began
+        RoomPictureCount.shared.add(.matte)
+        lastFound = found.map { ($0, width, height) }
+        return found
+    }
+
+    private func forgetFound() {
+        lastFound = nil; findGate.reset(); findTook = 0
     }
 
     /// Found, lost, or as before.

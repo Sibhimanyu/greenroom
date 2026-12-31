@@ -97,29 +97,7 @@ enum LocalDeviceResolver {
     /// Every real camera attached RIGHT NOW, built-in first.
     ///
     static func availableCameras() -> [Camera] {
-        var deviceTypes: [AVCaptureDevice.DeviceType] = [.builtInWideAngleCamera]
-        if #available(macOS 14.0, *) {
-            deviceTypes.append(.external)
-        } else {
-            deviceTypes.append(.externalUnknown)
-        }
-        // R34.2: an iPhone through Continuity Camera is a camera too (macOS 14+).
-        if #available(macOS 14.0, *) {
-            deviceTypes.append(.continuityCamera)
-        }
-        // R36.1: Desk View (the iPhone's overhead view of the desk) is a camera source too.
-        if #available(macOS 13.0, *) {
-            deviceTypes.append(.deskViewCamera)
-        }
-        let devices = AVCaptureDevice.DiscoverySession(deviceTypes: deviceTypes,
-                                                mediaType: .video,
-                                                position: .unspecified)
-            .devices
-            .filter { CameraDeviceFilterRules.isListable(uniqueID: $0.uniqueID, modelID: $0.modelID, name: $0.localizedName) }
-            .map { Camera(id: $0.uniqueID,
-                          name: $0.localizedName,
-                          isBuiltIn: $0.deviceType == .builtInWideAngleCamera,
-                          kind: CameraSourceRules.classify(deviceTypeRaw: $0.deviceType.rawValue, name: $0.localizedName)) }
+        let devices = attachedCameras.read()
         // Built-in first, the rest in the order found (an explicit stable order: `sorted` does not promise one).
         var cameras = devices.filter(\.isBuiltIn) + devices.filter { !$0.isBuiltIn }
         // R42: a connected phone (Settings > Devices > Add a phone) is one more camera, last in the list. It is a camera
@@ -130,6 +108,48 @@ enum LocalDeviceResolver {
             cameras.append(Camera(id: phone.uid, name: phone.name, isBuiltIn: false, kind: .phoneOverWiFi))
         }
         return cameras
+    }
+
+    private static let attachedCameras = AttachedCameras()
+
+    /// The Mac's own cameras, read from AVFoundation once and again only when the set of them changes. Asked from
+    /// getters inside a room's beat, a new search and each device's name cost the main thread every time.
+    private final class AttachedCameras: @unchecked Sendable {   // lock-guarded
+        private let lock = NSLock()
+        /// Kept: AVFoundation keeps its `devices` current, so asking it again costs nothing.
+        private lazy var search: AVCaptureDevice.DiscoverySession = {
+            var types: [AVCaptureDevice.DeviceType] = [.builtInWideAngleCamera]
+            if #available(macOS 14.0, *) {
+                types.append(.external)
+            } else {
+                types.append(.externalUnknown)
+            }
+            // R34.2: an iPhone through Continuity Camera is a camera too (macOS 14+).
+            if #available(macOS 14.0, *) {
+                types.append(.continuityCamera)
+            }
+            // R36.1: Desk View (the iPhone's overhead view of the desk) is a camera source too.
+            if #available(macOS 13.0, *) {
+                types.append(.deskViewCamera)
+            }
+            return AVCaptureDevice.DiscoverySession(deviceTypes: types, mediaType: .video, position: .unspecified)
+        }()
+        private var kept: (of: [String], cameras: [Camera])?
+
+        func read() -> [Camera] {
+            lock.lock(); defer { lock.unlock() }
+            let found = search.devices
+            let ids = found.map(\.uniqueID)
+            if let kept, kept.of == ids { return kept.cameras }
+            let cameras = found
+                .filter { CameraDeviceFilterRules.isListable(uniqueID: $0.uniqueID, modelID: $0.modelID, name: $0.localizedName) }
+                .map { Camera(id: $0.uniqueID,
+                              name: $0.localizedName,
+                              isBuiltIn: $0.deviceType == .builtInWideAngleCamera,
+                              kind: CameraSourceRules.classify(deviceTypeRaw: $0.deviceType.rawValue, name: $0.localizedName)) }
+            kept = (ids, cameras)
+            return cameras
+        }
     }
 
     struct Microphone: Identifiable, Hashable {

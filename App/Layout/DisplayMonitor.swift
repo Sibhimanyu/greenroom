@@ -41,6 +41,9 @@ final class DisplayMonitor {
     /// A reconfiguration has begun and its "done" has not arrived.
     private(set) var reconfiguring = false
     private var known: [String] = []
+    private var shapes: [DisplayChange.Shape] = []
+    /// A display was added or taken away in this burst: acted on even if all is as before at its end.
+    private var plugged = false
 
     /// Called on the main thread once per settled burst.
     func onChange(_ handler: @escaping (Change) -> Void) {
@@ -52,10 +55,12 @@ final class DisplayMonitor {
         guard !started else { return }
         started = true
         known = Self.connectedUUIDs()
+        shapes = Self.currentShapes()
         CGDisplayRegisterReconfigurationCallback({ _, flags, _ in
             let beginning = flags.contains(.beginConfigurationFlag)
+            let plug = !flags.intersection([.addFlag, .removeFlag]).isEmpty
             DispatchQueue.main.async {
-                MainActor.assumeIsolated { DisplayMonitor.shared.noteEvent(beginning: beginning) }
+                MainActor.assumeIsolated { DisplayMonitor.shared.noteEvent(beginning: beginning, plug: plug) }
             }
         }, nil)
         NotificationCenter.default.addObserver(
@@ -64,7 +69,10 @@ final class DisplayMonitor {
         }
     }
 
-    private func noteEvent(beginning: Bool) {
+    private func noteEvent(beginning: Bool, plug: Bool = false) {
+        // macOS says so with nothing different: not an event at all.
+        if !beginning, !plug, !reconfiguring, settleTask == nil, DisplayChange.same(Self.currentShapes(), shapes) { return }
+        if plug { plugged = true }
         lastEvent = Date()
         if beginning { reconfiguring = true }
         settleTask?.cancel()
@@ -72,6 +80,12 @@ final class DisplayMonitor {
             try? await Task.sleep(nanoseconds: UInt64(Self.settleSeconds * 1_000_000_000))
             guard !Task.isCancelled, let self else { return }
             self.reconfiguring = false
+            self.settleTask = nil
+            let shapes = Self.currentShapes()
+            let plugged = self.plugged
+            self.plugged = false
+            guard plugged || !DisplayChange.same(shapes, self.shapes) else { return }
+            self.shapes = shapes
             let now = Self.connectedUUIDs()
             let change = Change(before: self.known, after: now)
             self.known = now
@@ -87,7 +101,9 @@ final class DisplayMonitor {
     func awaitQuiet(quietFor: TimeInterval = 1.5, timeout: TimeInterval = 6) async -> Bool {
         let deadline = Date().addingTimeInterval(timeout)
         while Date() < deadline {
-            if !reconfiguring, Date().timeIntervalSince(lastEvent) >= quietFor { return true }
+            if DisplayChange.isStill(reconfiguring: reconfiguring, since: Date().timeIntervalSince(lastEvent), quietFor: quietFor) {
+                return true
+            }
             try? await Task.sleep(nanoseconds: 150_000_000)
         }
         return false
@@ -97,6 +113,21 @@ final class DisplayMonitor {
 
     static func connectedUUIDs() -> [String] {
         DisplayResolver.connectedDisplays().map(\.id)
+    }
+
+    static func currentShapes() -> [DisplayChange.Shape] {
+        var ids = [CGDirectDisplayID](repeating: 0, count: 16)
+        var count: UInt32 = 0
+        CGGetOnlineDisplayList(16, &ids, &count)
+        return ids.prefix(Int(count)).map { id in
+            let mode = CGDisplayCopyDisplayMode(id)
+            let of = CGDisplayMirrorsDisplay(id)
+            return DisplayChange.Shape(
+                id: DisplayResolver.uuidString(for: id) ?? String(id), frame: CGDisplayBounds(id),
+                scale: mode.map { Double($0.pixelWidth) / Double(max($0.width, 1)) } ?? 1,
+                mirrors: of == kCGNullDirectDisplay ? nil : DisplayResolver.uuidString(for: of),
+                main: id == CGMainDisplayID())
+        }
     }
 
     static func connectedForCapture() -> [DisplayPlan.Display] {

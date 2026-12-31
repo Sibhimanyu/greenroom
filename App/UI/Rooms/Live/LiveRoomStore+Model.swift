@@ -82,7 +82,7 @@ extension LiveRoomStore {
         var page = RoomSetupRules.filled(coordinator.appLook, RoomModel.setupPage(room, cameras: coordinator.recordCameraSources(from: cameras).map { RoomDeviceChoice(id: $0.id, name: $0.name) },
                                    microphones: microphones.map { RoomDeviceChoice(id: $0.id, name: $0.name) },
                                    macMic: coordinator.micDeviceUID, macExtras: coordinator.extraMicUIDs,
-                                   systemMic: MicrophoneTap.systemDefaultUID, main: room.id == openID ? coordinator.mainCameraUID : room.cameraUID ?? coordinator.mainCameraUID,
+                                   systemMic: MicrophoneTap.shownDefault.uid, main: room.id == openID ? coordinator.mainCameraUID : room.cameraUID ?? coordinator.mainCameraUID,
                                    herePhones: room.id == openID ? coordinator.roomHerePhoneChoices : [],
                                    speakers: LiveRoomDevices.shared.speakers))
         page.personal = personalRow(room)
@@ -121,7 +121,7 @@ extension LiveRoomStore {
     /// Another microphone to offer: the Mac's own first.
     var otherMic: RoomDeviceChoice? {
         RoomModel.otherMic(microphones.map { RoomDeviceChoice(id: $0.id, name: $0.name) },
-                           chosen: coordinator.micDeviceUID, system: AVCaptureDevice.default(for: .audio)?.uniqueID)
+                           chosen: coordinator.micDeviceUID, system: MicrophoneTap.shownDefault.uid)
     }
 
     func readDevices() {

@@ -24,6 +24,27 @@ enum DisplayChange {
         return "Displays changed (\(parts.joined(separator: ", "))). Now: \(now)."
     }
 
+    /// One display as far as a change of it matters.
+    struct Shape: Equatable {
+        var id: String
+        var frame: CGRect
+        var scale: Double
+        /// The display it shows the same picture as.
+        var mirrors: String?
+        var main: Bool
+    }
+
+    /// The same displays, set the same way: macOS says \u{201C}settings changed\u{201D} for much else (nothing to do, and
+    /// nothing to log).
+    static func same(_ a: [Shape], _ b: [Shape]) -> Bool {
+        a.sorted { $0.id < $1.id } == b.sorted { $0.id < $1.id }
+    }
+
+    /// No display event for `quietFor` seconds, and none half done.
+    static func isStill(reconfiguring: Bool, since: TimeInterval, quietFor: TimeInterval) -> Bool {
+        !reconfiguring && since >= quietFor
+    }
+
     enum FollowUp: Equatable {
         /// A start or stop is running: note it, the start re-tiles at its end.
         case deferToStart

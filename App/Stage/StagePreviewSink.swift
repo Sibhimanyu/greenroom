@@ -22,6 +22,10 @@ final class StagePreviewSink: StageFrameSink {
     /// opaque everywhere the cameras did not draw (nil when none drew over
     /// shared content).
     var onPicture: ((NSImage, NSImage?) -> Void)?
+    /// In place of `onPicture`, for who shows the picture on a layer (`LiveSurfaceView`): a small buffer with a
+    /// surface, drawn on the GPU and never read back. Called on the main thread.
+    var onFrame: ((CVPixelBuffer) -> Void)?
+    private var pool: StageBufferPool?   // queue only
     /// The camera alpha of the frame being delivered; read on the render
     /// queue inside `stageDidRender`, so it matches that frame.
     var coverage: (() -> CIImage?)?
@@ -77,6 +81,20 @@ final class StagePreviewSink: StageFrameSink {
             let image = CIImage(cvPixelBuffer: frame)
             let scale = self.width / image.extent.width
             let small = image.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
+            if let onFrame {
+                let size = CGSize(width: small.extent.width.rounded(.down), height: small.extent.height.rounded(.down))
+                if pool?.size != size { pool = StageBufferPool(size: size, minimumBuffers: 3) }
+                guard let out = pool?.make() else { return }
+                context.render(small, to: out, bounds: CGRect(origin: .zero, size: size),
+                               colorSpace: CGColorSpace(name: CGColorSpace.sRGB))
+                #if DEBUG
+                PreviewFpsLog.count(.picture)
+                #endif
+                if coverage == nil { RoomPictureCount.shared.add(.myView) }
+                nonisolated(unsafe) let made = out
+                DispatchQueue.main.async { onFrame(made) }
+                return
+            }
             guard let cg = context.createCGImage(small, from: small.extent) else { return }
             let picture = NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
             // Everything but the cameras: white, with the cameras' alpha cut

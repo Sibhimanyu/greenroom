@@ -19,12 +19,14 @@ final class Host: NSHostingView<AnyView> {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
 
-@MainActor func image(_ n: Int) -> CGImage {
-    let c = CGContext(data: nil, width: 320, height: 240, bitsPerComponent: 8, bytesPerRow: 0,
-                      space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
-    c.setFillColor(CGColor(red: CGFloat(n % 10) / 10, green: 0.4, blue: 0.4, alpha: 1))
-    c.fill(CGRect(x: 0, y: 0, width: 320, height: 240))
-    return c.makeImage()!
+@MainActor func picture(_ n: Int) -> CVPixelBuffer {
+    var made: CVPixelBuffer?
+    CVPixelBufferCreate(nil, 320, 240, kCVPixelFormatType_32BGRA, [kCVPixelBufferIOSurfacePropertiesKey: [:]] as CFDictionary, &made)
+    let buffer = made!
+    CVPixelBufferLockBaseAddress(buffer, [])
+    memset(CVPixelBufferGetBaseAddress(buffer)!, Int32(n % 10 * 25), CVPixelBufferGetBytesPerRow(buffer) * 240)
+    CVPixelBufferUnlockBaseAddress(buffer, [])
+    return buffer
 }
 
 MainActor.assumeIsolated {
@@ -56,7 +58,7 @@ MainActor.assumeIsolated {
             panel.orderFrontRegardless()
             var n = 0
             let timer = Timer(timeInterval: 1.0 / 15, repeats: true) { _ in
-                MainActor.assumeIsolated { n += 1; if moving { tick.live.all = ["zoom:1": image(n)] } }
+                MainActor.assumeIsolated { n += 1; if moving { tick.live.show(["zoom:1": picture(n)]) } }
             }
             RunLoop.main.add(timer, forMode: .common)
             wait(0.5)

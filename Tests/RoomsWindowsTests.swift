@@ -37,8 +37,8 @@ import XCTest
         XCTAssertEqual(kinds { $0.mayBeShared }, [.sharedPanel], "a share shows only a window with a pill")
         XCTAssertEqual(kinds { $0.frosts }, [.room, .panel, .sharedPanel])
         XCTAssertEqual(kinds { $0.broughtBack },
-                       [.room, .panel, .sharedPanel, .dialog, .mediaViewer, .audience, .everyday, .notes, .board])
-        XCTAssertEqual(kinds { $0.keepsOrder }, [.room, .dialogShade, .audience, .myScreen, .everyday, .notes, .board])
+                       [.room, .panel, .sharedPanel, .dialog, .mediaViewer, .everyday, .notes, .board])
+        XCTAssertEqual(kinds { $0.keepsOrder }, [.room, .dialogShade, .myScreen, .everyday, .notes, .board])
         for kind in kinds({ $0.broughtBack }) {
             XCTAssertLessThan(kind.rules.level.value?.rawValue ?? 0, NSWindow.Level.statusBar.rawValue, "\(kind)")
         }
@@ -50,8 +50,8 @@ import XCTest
             .room: normal, .panel: NSWindow.Level.floating.rawValue, .sharedPanel: NSWindow.Level.floating.rawValue,
             .dialog: NSWindow.Level.modalPanel.rawValue, .dialogShade: normal,
             .mediaViewer: NSWindow.Level.floating.rawValue, .bar: NSWindow.Level.statusBar.rawValue,
-            .barMorph: NSWindow.Level.statusBar.rawValue, .audience: normal,
-            .audienceCopy: NSWindow.Level.statusBar.rawValue, .screenNumber: NSWindow.Level.floating.rawValue,
+            .barMorph: NSWindow.Level.statusBar.rawValue, .audience: RoomWindowRules.audience.rawValue,
+            .audienceCopy: RoomWindowRules.audience.rawValue, .screenNumber: NSWindow.Level.popUpMenu.rawValue,
             .myScreen: normal, .shownEdge: nil, .shownControls: nil,
             .menuCard: NSWindow.Level.popUpMenu.rawValue, .island: nil, .everyday: nil, .notes: nil, .board: nil]
         for kind in RoomWindowKind.allCases {

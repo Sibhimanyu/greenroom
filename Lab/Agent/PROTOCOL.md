@@ -737,7 +737,7 @@ Protocol, puts `web/recorder.js` in every page and frame, and passes on what it 
 
 | kind | fields |
 |---|---|
-| `visit.start` | `url`, `title`, `via`: `open link back forward reload route typed new_tab`, `from` (visit), `page` [w, h] |
+| `visit.start` | `url`, `title`, `via`: `open link back forward reload route typed new_tab`, `from` (visit), `page` [w, h] (left out when the page was too slow to say; its first `view` has it) |
 | `visit.end` | `how`: `link back forward reload route typed closed_tab closed_browser crashed ended`, `to` (url, if known) |
 | `view` | `rect` [x, y, w, h] of the page now visible, `page` [w, h], `screen` [x, y, w, h] where that sits on the display (0 to 1), `on` (tab visible and window in front). With `box` (an element print), `rect` is [scrollLeft, scrollTop, visible width, visible height] of that scrolling box: sent when it moves, and for every scrolling box at each `layout`, so what it hides does not count as seen |
 | `layout` | `els`: up to 400 of `{"el":print,"rect":[x,y,w,h],"fixed":bool,"scroll":true}`: links, buttons, fields, headings, sections, frames, open suggestion lists, scrolling boxes. `rect` is in page coordinates as things stand at that moment, a fixed or sticky element's (`fixed`) too. `scroll` (only when true): a box that scrolls inside itself; its `rect` is the part that scrolls, its `path` starts the `path` of everything in it, and what it has scrolled out of sight is listed where it would be. Editable areas and rich editors have `role` `textbox`, an open suggestion list `listbox`. When the page settles and when it has changed |

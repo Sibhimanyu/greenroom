@@ -47,6 +47,8 @@ const FIRST_OFFSET_LIMIT: Duration = Duration::from_millis(500);
 const FIRST_TRIES: u32 = 10;
 const HEALTH_PER_VISIT: u32 = 60;
 const BROWSER_CALL: Duration = Duration::from_secs(1);
+/// How long after going back or forward Chrome's history may still show the page that was left.
+const HISTORY_CATCHES_UP: Duration = Duration::from_millis(500);
 
 #[derive(Debug, Clone)]
 pub struct Options {
@@ -436,7 +438,16 @@ impl Engine {
             return;
         }
         self.deliver_tab(&tab);
-        let history = self.history(session).await;
+        let mut history = self.history(session).await;
+        if !same_document {
+            // On a slow PC Chrome says the page is back before its history does: read then, "back" looks like a reload.
+            let was = self.tabs.get(&tab).filter(|t| t.had_visit && went_through_history(restored, t.navigation_type.as_deref())).map(|t| t.entry);
+            let until = Instant::now() + HISTORY_CATCHES_UP;
+            while was.is_some() && history.as_ref().map(|h| h.entry) == was && Instant::now() < until {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+                history = self.history(session).await;
+            }
+        }
         let Some(t) = self.tabs.get_mut(&tab) else { return };
         let traversed = history.as_ref().filter(|h| h.entry != t.entry && t.known.contains(&h.entry)).map(|h| if h.index < t.index { "back" } else { "forward" });
         let via = if same_document {
@@ -1071,8 +1082,22 @@ impl Engine {
     }
 }
 
+/// Back or forward to another document: Chrome says so itself, or took the page out of its back-forward cache.
+fn went_through_history(restored: bool, navigation_type: Option<&str>) -> bool {
+    restored || navigation_type.is_some_and(|n| n.starts_with("history"))
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn only_back_and_forward_wait_for_the_history() {
+        assert!(super::went_through_history(true, None));
+        assert!(super::went_through_history(false, Some("historyDifferentDocument")));
+        for other in [None, Some("reload"), Some("reloadBypassingCache"), Some("differentDocument"), Some("restore")] {
+            assert!(!super::went_through_history(false, other), "{other:?}");
+        }
+    }
+
     use super::same_page;
 
     #[test]

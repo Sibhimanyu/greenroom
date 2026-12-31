@@ -210,7 +210,10 @@ async fn every_way_of_arriving_and_leaving() {
     let open = t.visit("open", "/?token=").await;
     assert_eq!(open["title"], "Home");
     assert_eq!(open["tab"], "t1");
-    assert!(open["page"][0].as_f64().unwrap() > 0.0, "{open}");
+    // The start does not wait for a slow page's size: the first view has it then.
+    let id = open["visit"].clone();
+    let sized = t.nth("the page's size", 0, move |e| e["visit"] == id && e["page"][0].is_number()).await;
+    assert!(sized["page"][0].as_f64().unwrap() > 0.0, "{sized}");
     assert!(t.states.lock().unwrap().contains(&Out::Open));
     let page = t.attach("page", &base).await;
     t.loaded(&open).await;

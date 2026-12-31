@@ -212,7 +212,7 @@ async fn pairing_then_mutual_tls_hello_clock_marks_and_media() {
     helper.next_text_matching("control.start").await;
     helper.send(Frame::Text(FromHelper::Relay { message: Message::ControlStarted { control_id: "c1".into() } }.to_json())).await;
     c.recv_until(|m| matches!(m, Message::ControlStarted { .. }).then_some(())).await.unwrap();
-    c.send(&Message::ControlClick { x: 0.5, y: 0.25, button: MouseButton::Left, action: ButtonAction::Click }).await.unwrap();
+    c.send(&Message::ControlClick { x: 0.5, y: 0.25, button: MouseButton::Left, action: ButtonAction::Click, modifiers: vec![] }).await.unwrap();
     let t = helper.next_text_matching("control.click").await;
     assert!(t.contains("0.25"));
     c.send(&Message::ControlEnd { control_id: Some("c1".into()) }).await.unwrap();

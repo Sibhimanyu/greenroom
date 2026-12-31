@@ -87,7 +87,7 @@ enum HostMessage: Equatable {
     case controlStart(controlID: String)
     case controlStarted(controlID: String)
     case controlDenied(controlID: String, reason: String)
-    case controlClick(x: Double, y: Double, button: HostMouseButton, action: HostButtonAction)
+    case controlClick(x: Double, y: Double, button: HostMouseButton, action: HostButtonAction, modifiers: [String] = [])
     case controlMove(x: Double, y: Double)
     case controlScroll(x: Double, y: Double, dx: Double, dy: Double)
     case controlKey(key: String, down: Bool, modifiers: [String])
@@ -170,7 +170,8 @@ extension HostMessage: Codable {
         case "control.click":
             self = .controlClick(x: try c.decode(Double.self, forKey: key("x")), y: try c.decode(Double.self, forKey: key("y")),
                                  button: try c.decode(HostMouseButton.self, forKey: key("button")),
-                                 action: try c.decodeIfPresent(HostButtonAction.self, forKey: key("action")) ?? .click)
+                                 action: try c.decodeIfPresent(HostButtonAction.self, forKey: key("action")) ?? .click,
+                                 modifiers: try c.decodeIfPresent([String].self, forKey: key("modifiers")) ?? [])
         case "control.move": self = .controlMove(x: try c.decode(Double.self, forKey: key("x")), y: try c.decode(Double.self, forKey: key("y")))
         case "control.scroll":
             self = .controlScroll(x: try c.decode(Double.self, forKey: key("x")), y: try c.decode(Double.self, forKey: key("y")),
@@ -233,8 +234,9 @@ extension HostMessage: Codable {
         case let .controlStart(id): try put("type", "control.start"); try put("control_id", id)
         case let .controlStarted(id): try put("type", "control.started"); try put("control_id", id)
         case let .controlDenied(id, reason): try put("type", "control.denied"); try put("control_id", id); try put("reason", reason)
-        case let .controlClick(x, y, button, action):
+        case let .controlClick(x, y, button, action, modifiers):
             try put("type", "control.click"); try put("x", x); try put("y", y); try put("button", button); try put("action", action)
+            if !modifiers.isEmpty { try put("modifiers", modifiers) }
         case let .controlMove(x, y): try put("type", "control.move"); try put("x", x); try put("y", y)
         case let .controlScroll(x, y, dx, dy):
             try put("type", "control.scroll"); try put("x", x); try put("y", y); try put("dx", dx); try put("dy", dy)
@@ -289,6 +291,8 @@ enum ToHelper: Equatable {
     case captureStart(sessionID: String, screen: Bool, camera: Bool, mic: Bool, fps: Int?, maxDimension: Int?, agentClockUS: UInt64, preview: Bool = false, sound: Bool = false, resumeAfterUserStop: Bool = true)
     case captureStop
     case keyframe(stream: String)
+    /// The average rate this video stream's encoder should make, for a web session (0: its own).
+    case bitrate(stream: String, bps: Int)
     case forward(HostMessage)
     /// Draw the pairing code on this screen (`expiresAt` in Unix seconds); take it down again with `pairingHide`.
     case pairingShow(code: String, hostName: String, expiresAt: UInt64)
@@ -325,6 +329,7 @@ extension ToHelper: Codable {
                                  resumeAfterUserStop: try c.decodeIfPresent(Bool.self, forKey: key("resume_after_user_stop")) ?? true)
         case "capture.stop": self = .captureStop
         case "keyframe": self = .keyframe(stream: try c.decode(String.self, forKey: key("stream")))
+        case "bitrate": self = .bitrate(stream: try c.decode(String.self, forKey: key("stream")), bps: try c.decode(Int.self, forKey: key("bps")))
         case "forward": self = .forward(try c.decode(HostMessage.self, forKey: key("message")))
         case "pairing.show":
             self = .pairingShow(code: try c.decode(String.self, forKey: key("code")), hostName: try c.decode(String.self, forKey: key("host_name")),
@@ -359,6 +364,7 @@ extension ToHelper: Codable {
             if !resume { try put("resume_after_user_stop", false) }
         case .captureStop: try put("type", "capture.stop")
         case let .keyframe(stream): try put("type", "keyframe"); try put("stream", stream)
+        case let .bitrate(stream, bps): try put("type", "bitrate"); try put("stream", stream); try put("bps", bps)
         case let .forward(message): try put("type", "forward"); try put("message", message)
         case let .pairingShow(code, hostName, expiresAt):
             try put("type", "pairing.show"); try put("code", code); try put("host_name", hostName); try put("expires_at", expiresAt)
@@ -423,6 +429,8 @@ enum FromHelper: Equatable {
     /// with whether it is being started again) or came back (`resumed`).
     case captureChange(device: String, status: HelperCaptureStatus, detail: String?, code: String, resuming: Bool)
     case streamText(stream: String, text: HelperMediaText)
+    /// Whether the tester is talking now, on change.
+    case voice(speaking: Bool)
     case relay(HostMessage)
     /// Which permissions are allowed; sent after `helper.hello` and whenever that changes.
     case permissions(HelperPermissions)
@@ -456,6 +464,7 @@ extension FromHelper: Codable {
             } else {
                 self = .captureState(device: device, status: status, detail: detail)
             }
+        case "voice": self = .voice(speaking: try c.decode(Bool.self, forKey: key("speaking")))
         case "stream.text": self = .streamText(stream: try c.decode(String.self, forKey: key("stream")), text: try c.decode(HelperMediaText.self, forKey: key("text")))
         case "helper.permissions": self = .permissions(try HelperPermissions(from: decoder))
         case "device.rename": self = .rename(name: try c.decode(String.self, forKey: key("name")))
@@ -487,6 +496,7 @@ extension FromHelper: Codable {
             if let detail { try put("detail", detail) }
             try put("code", code)
             if resuming { try put("resuming", true) }
+        case let .voice(speaking): try put("type", "voice"); try put("speaking", speaking)
         case let .streamText(stream, text): try put("type", "stream.text"); try put("stream", stream); try put("text", text)
         case let .relay(message): try put("type", "relay"); try put("message", message)
         case let .permissions(p): try put("type", "helper.permissions"); try p.encode(to: encoder)

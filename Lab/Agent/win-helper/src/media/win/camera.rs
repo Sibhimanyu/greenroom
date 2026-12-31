@@ -114,7 +114,7 @@ impl Drop for Camera {
     }
 }
 
-pub fn run(options: VideoOptions, sink: VideoSink, stop: Arc<AtomicBool>, key: Arc<AtomicBool>) {
+pub fn run(options: VideoOptions, sink: VideoSink, stop: Arc<AtomicBool>, key: Arc<AtomicBool>, rate: Arc<std::sync::atomic::AtomicU32>) {
     if !privacy_allowed(Privacy::Camera) {
         return sink.base.state(SourceState::Denied(DENIED.into()));
     }
@@ -124,7 +124,7 @@ pub fn run(options: VideoOptions, sink: VideoSink, stop: Arc<AtomicBool>, key: A
         Err(e) if e.code() == E_ACCESSDENIED => return sink.base.state(SourceState::Denied(DENIED.into())),
         Err(e) => return sink.base.state(SourceState::Failed(format!("The camera did not start: {e}"))),
     };
-    let mut stage = Stage::new(sink, options.fps);
+    let mut stage = Stage::new(sink, options.fps, rate);
     let mut pacer = Pacer::new(options.fps);
     let mut running = false;
     let mut pixels = Vec::new();

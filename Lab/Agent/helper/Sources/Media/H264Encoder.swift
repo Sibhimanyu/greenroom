@@ -42,6 +42,8 @@ final class H264Encoder {
     private let lock = NSLock()
     private var forceKey = true
     private var lastConfig: Config?
+    /// The average rate asked for while running; nil is `StageEncoderRules`' own.
+    private(set) var bitrate: Int?
 
     init?(width: Int, height: Int, fps: Int) {
         self.width = width
@@ -75,7 +77,23 @@ final class H264Encoder {
         set(kVTCompressionPropertyKey_YCbCrMatrix, kCVImageBufferYCbCrMatrix_ITU_R_709_2)
         VTCompressionSessionPrepareToEncodeFrames(s)
         session = s
+        if let bitrate { apply(bitrate, to: s) }
         return true
+    }
+
+    /// Changes the running encoder's average (and its one second cap, in the same proportion); nil or 0 restores its own.
+    func setBitrate(_ bps: Int?) {
+        bitrate = bps.flatMap { $0 > 0 ? $0 : nil }
+        if let session { apply(bitrate, to: session) }
+    }
+
+    private func apply(_ bps: Int?, to s: VTCompressionSession) {
+        let size = CGSize(width: width, height: height)
+        let normal = StageEncoderRules.averageBitrate(for: size)
+        let average = min(max(bps ?? normal, 100_000), normal)
+        let peak = Int(Double(average) * StageEncoderRules.peakToAverage)
+        VTSessionSetProperty(s, key: kVTCompressionPropertyKey_AverageBitRate, value: average as CFNumber)
+        VTSessionSetProperty(s, key: kVTCompressionPropertyKey_DataRateLimits, value: [peak / 8, 1] as CFArray)
     }
 
     var keyframePending: Bool { lock.lock(); defer { lock.unlock() }; return forceKey }

@@ -138,6 +138,9 @@ pub enum ToHelper {
     /// Make the next frame of this stream a key frame.
     #[serde(rename = "keyframe")]
     Keyframe { stream: StreamKind },
+    /// The average rate this video stream's encoder should make, for a web session (0: its own).
+    #[serde(rename = "bitrate")]
+    Bitrate { stream: StreamKind, bps: u32 },
     /// A host message for the helper to act on, unchanged: `mark.*` (draw on the overlay),
     /// `talk.on` / `talk.off` (open or close the speaker path), `control.start` / `control.end`
     /// (take control), and `control.click|move|scroll|key` (inject input).
@@ -223,6 +226,9 @@ pub enum FromHelper {
     /// A `config` / `audio` / `audioOff` text message for a media stream, sent before frames and after any encoder restart.
     #[serde(rename = "stream.text")]
     StreamText { stream: StreamKind, text: MediaText },
+    /// Whether the tester is talking now (from the microphone being captured), on change.
+    #[serde(rename = "voice")]
+    Voice { speaking: bool },
     /// The website test's Chrome is up, listening on 127.0.0.1:`port`.
     #[serde(rename = "web.launched")]
     WebLaunched { test_id: String, port: u16, pid: u32, version: String },

@@ -35,7 +35,7 @@ pub(super) fn claim(shared: &Arc<Shared>, update: bool) -> Option<Claim> {
         let session = shared.session.lock().unwrap();
         let in_test = session.as_ref().is_some_and(|s| !s.preview);
         let installing = shared.updating.load(Ordering::SeqCst) || shared.cfg.updater.as_ref().is_some_and(|u| u.busy());
-        if in_test || installing || shared.caring.load(Ordering::SeqCst) || shared.recorder.is_recording() {
+        if in_test || installing || shared.caring.load(Ordering::SeqCst) || shared.recorder.is_recording() || shared.live_on.load(Ordering::SeqCst) {
             return None;
         }
         shared.caring.store(true, Ordering::SeqCst);
@@ -51,7 +51,7 @@ pub(super) fn claim(shared: &Arc<Shared>, update: bool) -> Option<Claim> {
 
 /// What `here` says of this computer. What it cannot know is left out.
 pub(super) fn health(shared: &Shared) -> serde_json::Value {
-    let mut health = serde_json::json!({ "session": shared.real_session() });
+    let mut health = serde_json::json!({ "session": shared.real_session() || shared.live_on.load(Ordering::SeqCst) });
     if let Some(p) = shared.permissions() {
         // A PC has a switch for the camera and the microphone only.
         health["permissions"] = if cfg!(windows) {

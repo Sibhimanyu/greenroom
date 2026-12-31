@@ -42,6 +42,9 @@ use crate::web;
 mod care_run;
 #[path = "agent_record.rs"]
 mod record_run;
+#[cfg(any(target_os = "macos", windows))]
+#[path = "agent_live.rs"]
+mod live_run;
 
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
 const FIRST_MESSAGE_TIMEOUT: Duration = Duration::from_secs(5);
@@ -77,6 +80,10 @@ pub struct AgentConfig {
     pub record_tool: Option<PathBuf>,
     /// A test's full or slow disk; all off otherwise.
     pub record_faults: Arc<crate::record::Faults>,
+    /// The UDP address browsers in a web session reach (`PROTOCOL-live.md`).
+    pub live_bind: SocketAddr,
+    /// A test's lossy or slow path to the browsers; all off otherwise.
+    pub live_faults: Arc<crate::live::Faults>,
 }
 
 impl AgentConfig {
@@ -98,6 +105,8 @@ impl AgentConfig {
             lab: None,
             record_tool: None,
             record_faults: Arc::default(),
+            live_bind: (std::net::Ipv4Addr::LOCALHOST, 0).into(),
+            live_faults: Default::default(),
         }
     }
 }
@@ -187,6 +196,13 @@ struct WebTest {
     after: Arc<Mutex<Option<Message>>>,
 }
 
+/// What the helper says that only a web session hears.
+#[cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
+enum LiveSays {
+    Gaze(serde_json::Value),
+    Voice(bool),
+}
+
 /// How long the helper has to start Chrome.
 const WEB_LAUNCH_LIMIT: Duration = Duration::from_secs(30);
 
@@ -229,6 +245,10 @@ struct Shared {
     /// Take control is on (the helper said `control.started`).
     taken_control: AtomicBool,
     media: broadcast::Sender<MediaItem>,
+    /// A web session has this computer (`agent_live.rs`).
+    live_on: AtomicBool,
+    /// What the helper says that only a web session hears.
+    live_says: mpsc::UnboundedSender<LiveSays>,
     bus: broadcast::Sender<Bus>,
     next_conn: AtomicU64,
     /// An update is being applied; no session may start. Set only while the `session` lock is held.
@@ -478,6 +498,13 @@ impl Shared {
     fn send_to_host(&self, m: Message) {
         if let Some(c) = self.control.lock().unwrap().as_ref() {
             let _ = c.tx.send(m);
+        }
+    }
+
+    /// A web session's browser is not a paired host's business.
+    fn tell_host_of_test(&self, m: Message) {
+        if !self.live_on.load(Ordering::SeqCst) {
+            self.send_to_host(m);
         }
     }
 
@@ -736,6 +763,7 @@ pub async fn start(mut cfg: AgentConfig) -> Result<RunningAgent> {
     let (bus, _) = broadcast::channel(64);
     let listener = transport::bind_listener(&cfg.bind)?;
     let local_addr = listener.local_addr()?;
+    let (live_says, live_hears) = mpsc::unbounded_channel();
     let shared = Arc::new(Shared {
         cfg: cfg.clone(),
         identity: identity.clone(),
@@ -765,6 +793,8 @@ pub async fn start(mut cfg: AgentConfig) -> Result<RunningAgent> {
         limiter: Mutex::new(CommandLimiter::default()),
         taken_control: AtomicBool::new(false),
         media,
+        live_on: AtomicBool::new(false),
+        live_says,
         bus,
         next_conn: AtomicU64::new(1),
         updating: AtomicBool::new(false),
@@ -848,6 +878,10 @@ pub async fn start(mut cfg: AgentConfig) -> Result<RunningAgent> {
     if let Some(lab) = shared.lab.clone() {
         let (asks_tx, asks) = mpsc::unbounded_channel();
         let seen = shared.clone();
+        #[cfg(any(target_os = "macos", windows))]
+        tasks.push(tokio::spawn(live_run::live_loop(shared.clone(), lab.clone(), live_hears, shutdown_rx.clone())));
+        #[cfg(not(any(target_os = "macos", windows)))]
+        drop(live_hears);
         tasks.push(tokio::spawn(care_run::care_loop(shared.clone(), lab.clone(), asks, shutdown_rx.clone())));
         tasks.push(tokio::spawn(lab.here_loop(shutdown_rx.clone(), |m| log(m), Arc::new(move || care_run::health(&seen)), asks_tx)));
     }
@@ -1666,6 +1700,9 @@ fn run_command(shared: &Arc<Shared>, req: CommandRequest) -> Vec<Message> {
     if control::ENDS_RECORDING.contains(&name) && shared.recorder.is_recording() {
         return no("busy", "This computer is recording. Stop the recording first.");
     }
+    if (destructive || control::ENDS_RECORDING.contains(&name)) && shared.live_on.load(Ordering::SeqCst) {
+        return no("busy", "This computer is in a session run from the web.");
+    }
     let service = control::SERVICE_COMMANDS.contains(&name);
     if !service && !shared.helper_connected() {
         return no("helper_unavailable", "The session helper is not running on this device.");
@@ -1731,7 +1768,7 @@ fn start_update(shared: &Arc<Shared>, req: update::Request) -> Vec<Message> {
     }
     {
         let session = shared.session.lock().unwrap();
-        if session.is_some() || shared.recorder.is_recording() {
+        if session.is_some() || shared.recorder.is_recording() || shared.live_on.load(Ordering::SeqCst) {
             return refuse("A session is running on this device. Try again when it ends.".into());
         }
         if env.is_none() {
@@ -1796,6 +1833,11 @@ fn open_web(shared: &Arc<Shared>, test_id: String, url: String, salt: String) ->
     if !shared.capabilities().iter().any(|c| c == "web") {
         return vec![Message::error("unsupported", "this device cannot test a website", false)];
     }
+    launch_web(shared, test_id, url, salt)
+}
+
+/// Asks the helper for a Chrome of its own and drives it; the reply is what a host is told.
+fn launch_web(shared: &Arc<Shared>, test_id: String, url: String, salt: String) -> Vec<Message> {
     {
         let mut slot = shared.web.lock().unwrap();
         if let Some(w) = slot.as_ref() {
@@ -1829,7 +1871,7 @@ fn web_failed(shared: &Shared, test_id: &str, reason: &str) {
         slot.take();
     }
     shared.send_to_helper(&ToHelper::WebQuit { test_id: test_id.into() });
-    shared.send_to_host(shared.web_state(test_id, "failed", Some(reason)));
+    shared.tell_host_of_test(shared.web_state(test_id, "failed", Some(reason)));
 }
 
 /// The helper's Chrome is up: drive it, and pass on what happens until it is over.
@@ -1860,7 +1902,7 @@ fn web_launched(shared: &Arc<Shared>, test_id: String, port: u16) {
             let (state, reason) = match o {
                 web::Out::Event(e) => {
                     shared.recorder.web(&test_id, &link, &e);
-                    shared.send_to_host(Message::WebEvent { test_id: test_id.clone(), e });
+                    shared.tell_host_of_test(Message::WebEvent { test_id: test_id.clone(), e });
                     continue;
                 }
                 web::Out::Open => {
@@ -1882,7 +1924,7 @@ fn web_launched(shared: &Arc<Shared>, test_id: String, port: u16) {
                 drop(slot);
                 shared.send_to_helper(&ToHelper::WebQuit { test_id: test_id.clone() });
             }
-            shared.send_to_host(shared.web_state(&test_id, state, reason.as_deref()));
+            shared.tell_host_of_test(shared.web_state(&test_id, state, reason.as_deref()));
             if over {
                 if let Some(m) = after.lock().unwrap().take() {
                     shared.send_to_host(m);
@@ -1917,6 +1959,9 @@ fn start_session(
         }
         (c.id.clone(), c.preview, c.streams.clone(), left_over, c.local)
     });
+    if shared.live_on.load(Ordering::SeqCst) {
+        return vec![Message::error("session_active", "this device is in a session run from the web", false)];
+    }
     // A recording holds the capture: a host takes it over if it asks for all that is being recorded.
     let taking_over = running.as_ref().is_some_and(|r| r.4);
     if taking_over {
@@ -1961,6 +2006,9 @@ fn start_session(
     }
     // Held until the session is stored, so an update or a lab's request cannot slip in between.
     let mut session = shared.session.lock().unwrap();
+    if shared.live_on.load(Ordering::SeqCst) {
+        return vec![Message::error("session_active", "this device is in a session run from the web", false)];
+    }
     if shared.updating.load(Ordering::SeqCst) {
         return vec![Message::error("updating", "this device is installing an update", false)];
     }
@@ -2240,7 +2288,25 @@ fn on_helper_message(shared: &Arc<Shared>, m: FromHelper) {
             }
         }
     }
+    let live = shared.live_on.load(Ordering::SeqCst);
+    if let FromHelper::Relay { message } = &m {
+        match message {
+            Message::GazeCalibrated { .. } if live => {
+                if let Ok(v) = serde_json::to_value(message) {
+                    let _ = shared.live_says.send(LiveSays::Gaze(v));
+                }
+                return;
+            }
+            // Answers to what the web session asked, and take control under it, are no host's business.
+            Message::CommandResult(o) if o.request_id.starts_with("live-") => return,
+            Message::ControlStarted { .. } | Message::ControlDenied { .. } | Message::GazeSkipped { .. } if live => return,
+            _ => {}
+        }
+    }
     match m {
+        FromHelper::Voice { speaking } => {
+            let _ = shared.live_says.send(LiveSays::Voice(speaking));
+        }
         FromHelper::HelperHello { capabilities, .. } => {
             if let Some(h) = shared.helper.lock().unwrap().as_mut() {
                 h.capabilities = capabilities;
@@ -2492,6 +2558,7 @@ fn admin_command(shared: &Arc<Shared>, line: &str) -> AdminReply {
                 "pairing": { "open": open, "remaining_s": remaining },
                 "paired_hosts": peers,
                 "lab": shared.lab.as_ref().and_then(|l| l.membership()).map(|m| m.lab),
+                "live": { "on": shared.live_on.load(Ordering::SeqCst), "key": shared.lab.as_ref().and_then(|l| l.server_key()).map(|k| k.kid().to_string()) },
             }))
         }
         "setup.show" => match shared.show_setup() {

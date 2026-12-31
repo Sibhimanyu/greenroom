@@ -60,10 +60,12 @@ impl Shared {
 
     /// After a take stops: the capture goes too, unless a host's session is using it.
     pub(super) fn release_capture(&self) {
-        let own = self.session.lock().unwrap().as_ref().is_some_and(|s| s.local);
-        if own && !self.recorder.is_recording() {
+        let own = self.session.lock().unwrap().as_ref().filter(|s| s.local).map(|s| s.id.clone());
+        // A web session keeps watching its own capture; one a recording started is ended, and it starts its own.
+        let watched = self.live_on.load(Ordering::SeqCst) && own.as_deref() == Some("live");
+        if own.is_some() && !watched && !self.recorder.is_recording() {
             self.stop_session();
-            if self.control.lock().unwrap().is_none() {
+            if self.control.lock().unwrap().is_none() && !self.live_on.load(Ordering::SeqCst) {
                 self.send_to_helper(&ToHelper::HostGone {});
             }
         }

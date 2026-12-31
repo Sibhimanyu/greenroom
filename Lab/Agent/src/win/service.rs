@@ -31,6 +31,8 @@ pub const WATCH_TASK: &str = "GreenroomLab Update";
 const HELPER_EXE: &str = "grlab-helper.exe";
 const FIREWALL_TCP: &str = "Greenroom Lab agent";
 const FIREWALL_MDNS: &str = "Greenroom Lab discovery";
+/// The browsers of a live web session (`PROTOCOL-live.md`).
+const FIREWALL_LIVE: &str = "Greenroom Lab web sessions";
 const ENVIRONMENT_KEY: &str = r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment";
 
 #[derive(Debug, Clone)]
@@ -100,7 +102,7 @@ fn netsh(args: &[&str]) -> Command {
 }
 
 fn firewall_remove() -> Vec<Step> {
-    [FIREWALL_TCP, FIREWALL_MDNS]
+    [FIREWALL_TCP, FIREWALL_MDNS, FIREWALL_LIVE]
         .iter()
         .map(|name| Step::Run(netsh(&["advfirewall", "firewall", "delete", "rule", &format!("name={name}")]).tolerant()))
         .collect()
@@ -117,6 +119,7 @@ fn firewall_add() -> Vec<Step> {
     let mut steps = firewall_remove();
     steps.push(rule(FIREWALL_TCP, "TCP", DEFAULT_PORT));
     steps.push(rule(FIREWALL_MDNS, "UDP", 5353));
+    steps.push(rule(FIREWALL_LIVE, "UDP", crate::live::PORT));
     steps
 }
 
@@ -432,6 +435,7 @@ mod tests {
         assert!(shown.last().unwrap().starts_with("start the GreenroomLab service"));
         assert!(shown.iter().any(|s| s.contains("localport=8770") && s.contains("protocol=TCP")));
         assert!(shown.iter().any(|s| s.contains("localport=5353") && s.contains("protocol=UDP")));
+        assert!(shown.iter().any(|s| s.contains("localport=8771") && s.contains("protocol=UDP")));
         assert!(shown.iter().any(|s| s.contains("run --service --name Lab PC")));
     }
 

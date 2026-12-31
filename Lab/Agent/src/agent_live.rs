@@ -1,0 +1,1074 @@
+//! A live web session on this laptop (`PROTOCOL-live.md`, `server/lab/API-live.md`; a child of `agent.rs`): the poll,
+//! the offers, the one UDP socket, the recording the server orders, and what the helper is told. The rules are in
+//! `live/` (pure, tested there). Nothing here logs a permit, an SDP, a key, text or a name.
+//!
+//! **Who holds the capture.** One owner at a time: while a paired Mac host's real session (or a lab's request, or an
+//! update) runs, a web session is refused (`busy`); while a web session is on, a host's session, preview, update,
+//! power command and the lab's requests are refused. A recording started at the laptop itself (`grlab record`) stays,
+//! and a web session watches the same capture.
+
+use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
+use std::net::{IpAddr, SocketAddr};
+
+use serde_json::{json, Value};
+use tokio::net::UdpSocket;
+
+use super::*;
+use crate::awake::AwakeGuard;
+use crate::live::engine::{Engine, Happened, Refused};
+use crate::live::media::annexb;
+use crate::live::permit::{self, About, ServerKey};
+use crate::live::rules::{Act, Link, Standing};
+use crate::live::takes::{self, Takes};
+use crate::live::rate;
+use crate::media::{parse_avcc, parse_header, AvcConfig, FrameKind};
+use crate::protocol::{CommandRequest, Point};
+use crate::record::{Command as Record, StartRequest, Want};
+
+/// The capture a web session holds.
+const CAPTURE: &str = "live";
+const IDLE_POLL: Duration = Duration::from_secs(5);
+const SLOWEST_IDLE: Duration = Duration::from_secs(60);
+const SLOWEST_IN_SESSION: Duration = Duration::from_secs(15);
+/// A poll asked for early (control or talk just changed hands) still waits this long after the last.
+const POLL_GAP: Duration = Duration::from_millis(250);
+/// The calibration's dots, and how long each stays.
+const DOTS: [f64; 3] = [0.1, 0.5, 0.9];
+const DWELL_MS: u32 = 1_500;
+
+struct Conn {
+    person: String,
+    role: String,
+    fingerprint: [u8; 32],
+    expires_ms: u64,
+    link: Link,
+    strokes: BTreeSet<String>,
+    ready: bool,
+    last_state: String,
+}
+
+/// The session the server says wants this laptop.
+struct Session {
+    id: String,
+    laptop: String,
+    key: ServerKey,
+    crew: Vec<(String, String)>,
+    control: String,
+    talk: String,
+    tester: String,
+    /// The server's clock at the last answer.
+    server_ms: u64,
+    heard: tokio::time::Instant,
+    newest_order_ms: u64,
+    takes: Takes,
+    /// A start or stop is with the recorder.
+    recorder_busy: bool,
+    round: Option<u64>,
+    site: String,
+    camera: bool,
+    /// Something here is shown to a browser or recorded: the capture is ours to start.
+    capture: bool,
+    handled: HashSet<String>,
+    got: VecDeque<String>,
+    /// Open the browser, and calibrate, at these times.
+    open_at: Option<tokio::time::Instant>,
+    calibrate_at: Option<tokio::time::Instant>,
+    calibration: Option<Value>,
+    _awake: AwakeGuard,
+}
+
+impl Session {
+    fn now_ms(&self) -> u64 {
+        self.server_ms + self.heard.elapsed().as_millis() as u64
+    }
+
+    fn about(&self) -> About<'_> {
+        About { laptop: &self.laptop, session: &self.id, now_ms: self.now_ms() }
+    }
+
+    fn role(&self, person: &str) -> Option<&str> {
+        self.crew.iter().find(|(p, _)| p == person).map(|(_, r)| r.as_str())
+    }
+}
+
+enum Done {
+    Polled(Vec<String>, lab::Live),
+    Started(String, u64, Result<(), &'static str>),
+    Stopped(String),
+    Signalled,
+}
+
+struct Live {
+    shared: Arc<Shared>,
+    lab: Arc<LabService>,
+    done: mpsc::UnboundedSender<Done>,
+    engine: Engine,
+    socket: Option<Arc<UdpSocket>>,
+    /// Which of our addresses a browser's datagrams reach.
+    routes: HashMap<SocketAddr, SocketAddr>,
+    conns: HashMap<u64, Conn>,
+    session: Option<Session>,
+    configs: HashMap<StreamKind, (AvcConfig, u32, u32)>,
+    controlling: bool,
+    talking: bool,
+    speaking: bool,
+    /// What the encoders were last told (screen, camera); 0 is their own rate.
+    told: (u32, u32),
+    /// What the server said last failed to be reached.
+    failures: u32,
+    polling: bool,
+    last_poll: tokio::time::Instant,
+    next_poll: tokio::time::Instant,
+    clock: tokio::time::Instant,
+    numbered: u64,
+    said_refused: Option<permit::Refusal>,
+    /// Datagrams a test's slow path is holding: when, which way (`true`: out), who, what.
+    held: VecDeque<(tokio::time::Instant, bool, SocketAddr, Vec<u8>)>,
+}
+
+/// The addresses a browser on the same network can reach this laptop on.
+fn addresses(socket: &UdpSocket) -> Vec<SocketAddr> {
+    let Ok(local) = socket.local_addr() else { return Vec::new() };
+    if !local.ip().is_unspecified() {
+        return vec![local];
+    }
+    if_addrs::get_if_addrs()
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|i| match i.ip() {
+            IpAddr::V4(ip) if !ip.is_loopback() && !ip.is_link_local() && !ip.is_unspecified() => Some(SocketAddr::new(ip.into(), local.port())),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The local address the system would answer `peer` from. Connecting a UDP socket sends nothing.
+fn route_to(peer: SocketAddr) -> Option<IpAddr> {
+    let socket = std::net::UdpSocket::bind("0.0.0.0:0").ok()?;
+    socket.connect(peer).ok()?;
+    Some(socket.local_addr().ok()?.ip())
+}
+
+/// A blocking call to the recorder or the server, off the runtime; its result comes back to the loop.
+fn aside(done: &mpsc::UnboundedSender<Done>, f: impl FnOnce() -> Done + Send + 'static) {
+    let done = done.clone();
+    std::thread::spawn(move || {
+        let _ = done.send(f());
+    });
+}
+
+fn problem(shared: &Shared, why: &str) -> &'static str {
+    if why.contains("disk") {
+        "disk"
+    } else if shared.permissions().is_some_and(|p| !p.screen) {
+        "permission"
+    } else {
+        "other"
+    }
+}
+
+/// Stops the take only if it is still the one this session started.
+fn stop_take(shared: &Shared, session: &str, take: u64) {
+    let now = shared.recorder.state();
+    if now["session"] == session && now["take"] == take {
+        let _ = shared.record(Record::Stop);
+    }
+}
+
+impl Shared {
+    pub(super) fn live_on(&self) -> bool {
+        self.live_on.load(Ordering::SeqCst)
+    }
+
+    /// The web session takes the laptop, unless a paired host, a lab's request or an update has it.
+    fn begin_live(self: &Arc<Self>) -> bool {
+        if self.preview_session() {
+            self.end_session(EndReason::Replaced);
+        }
+        let session = self.session.lock().unwrap();
+        let installing = self.updating.load(Ordering::SeqCst) || self.cfg.updater.as_ref().is_some_and(|u| u.busy());
+        if session.as_ref().is_some_and(|s| !s.local) || installing || self.caring.load(Ordering::SeqCst) {
+            return false;
+        }
+        self.live_on.store(true, Ordering::SeqCst);
+        true
+    }
+
+    /// Starts the capture a web session shows and records, unless one is running.
+    fn live_capture(&self) {
+        if !self.helper_connected() {
+            return;
+        }
+        let own = {
+            let mut slot = self.session.lock().unwrap();
+            if slot.is_some() {
+                return;
+            }
+            let sound = self.capabilities().iter().any(|c| c == "system_audio");
+            let mut own = record_run::own_session(Want { screen: true, camera: true, mic: true, sound });
+            own.id = CAPTURE.into();
+            *slot = Some(own.clone());
+            own
+        };
+        self.start_own_capture(&own);
+    }
+
+    /// The web session is over: its capture goes, unless a recording still uses it.
+    fn release_live(&self) {
+        let own = self.session.lock().unwrap().as_ref().is_some_and(|s| s.local);
+        if own && !self.recorder.is_recording() {
+            self.stop_session();
+            if self.control.lock().unwrap().is_none() {
+                self.send_to_helper(&ToHelper::HostGone {});
+            }
+        }
+    }
+
+    fn forward(&self, message: Message) {
+        self.send_to_helper(&ToHelper::Forward { message });
+    }
+}
+
+impl Live {
+    fn ms(&self) -> u64 {
+        self.clock.elapsed().as_millis() as u64
+    }
+
+    fn say(&mut self, id: u64, message: Value) {
+        self.engine.send(std::time::Instant::now(), id, &message.to_string());
+    }
+
+    // ---- the poll ----
+
+    fn poll(&mut self) {
+        let now = tokio::time::Instant::now();
+        let (rec, got) = match &self.session {
+            Some(s) => (s.takes.report(&s.id), s.got.iter().cloned().collect::<Vec<_>>()),
+            None => (None, Vec::new()),
+        };
+        let mut body = json!({});
+        if let Some(rec) = rec {
+            body["rec"] = json!(rec);
+        }
+        if !got.is_empty() {
+            body["got"] = json!(got);
+        }
+        self.polling = true;
+        self.last_poll = now;
+        let lab = self.lab.clone();
+        aside(&self.done, move || Done::Polled(got, lab.live(body)));
+    }
+
+    fn answered(&mut self, sent: Vec<String>, answer: lab::Live) {
+        self.polling = false;
+        let in_session = self.session.is_some();
+        let (mut wait, slowest) = if in_session { (Duration::from_secs(1), SLOWEST_IN_SESSION) } else { (IDLE_POLL, SLOWEST_IDLE) };
+        match answer {
+            lab::Live::Failed => {
+                if self.failures == 0 {
+                    log("live: the lab's server did not answer");
+                }
+                self.failures = self.failures.saturating_add(1);
+                wait = wait.saturating_mul(1 << self.failures.min(6)).min(slowest);
+            }
+            lab::Live::NotSent => {
+                // Left the lab from this computer.
+                if self.lab.membership().is_none_or(|m| self.session.as_ref().is_some_and(|s| s.laptop != m.laptop)) {
+                    self.end();
+                }
+                wait = IDLE_POLL;
+            }
+            lab::Live::Removed => {
+                self.failures = 0;
+                log("this computer was removed from its lab");
+                self.end();
+            }
+            lab::Live::Linked { time_ms, every_ms, session } => {
+                self.failures = 0;
+                wait = Duration::from_millis(every_ms.clamp(500, 10_000));
+                if let Some(s) = &mut self.session {
+                    s.got.retain(|id| !sent.contains(id));
+                }
+                match session {
+                    Some(v) => self.wanted(time_ms, &v),
+                    None => self.end(),
+                }
+            }
+        }
+        self.next_poll = self.last_poll + wait;
+    }
+
+    /// The session the server names: take it on, or bring it up to date.
+    fn wanted(&mut self, time_ms: u64, v: &Value) {
+        let Some(id) = v["id"].as_str().filter(|i| !i.is_empty() && i.len() <= 64 && i.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')) else { return };
+        if self.session.as_ref().is_some_and(|s| s.id != id) {
+            self.end();
+        }
+        if self.session.is_none() {
+            let (Some(key), Some(m)) = (self.lab.server_key(), self.lab.membership()) else { return };
+            log("live: a session wants this computer");
+            self.session = Some(Session {
+                id: id.to_string(),
+                laptop: m.laptop,
+                key,
+                crew: Vec::new(),
+                control: String::new(),
+                talk: String::new(),
+                tester: String::new(),
+                server_ms: time_ms,
+                heard: tokio::time::Instant::now(),
+                newest_order_ms: 0,
+                takes: Takes::default(),
+                recorder_busy: false,
+                round: None,
+                site: String::new(),
+                camera: true,
+                capture: false,
+                handled: HashSet::new(),
+                got: VecDeque::new(),
+                open_at: None,
+                calibrate_at: None,
+                calibration: None,
+                _awake: crate::awake::hold(),
+            });
+        }
+        let was_on = self.shared.live_on();
+        let free = was_on || self.shared.begin_live();
+        if free && !was_on {
+            self.shared.say_live("Session on");
+            // The first order after being busy opens the site.
+            if let Some(s) = &mut self.session {
+                s.round = None;
+            }
+        }
+        let text = |k: &str| v[k].as_str().unwrap_or("").to_string();
+        let Some(s) = self.session.as_mut() else { return };
+        s.server_ms = time_ms;
+        s.heard = tokio::time::Instant::now();
+        s.crew = v["crew"].as_array().into_iter().flatten().filter_map(|c| Some((c["person"].as_str()?.to_string(), c["role"].as_str()?.to_string()))).collect();
+        s.control = text("control");
+        s.talk = text("talk");
+        // The tester is never shown the label or the tasks (CR35); the label is the recording's title.
+        s.tester = crate::lab::clean_name(&text("tester"));
+        self.order(v);
+        self.crew_changed();
+        for signal in v["signals"].as_array().cloned().unwrap_or_default() {
+            self.signal(&signal, free);
+        }
+    }
+
+    /// The signed order: what starts a recording, opens the site or clears the browser. Only `record: false` is obeyed
+    /// without one.
+    fn order(&mut self, v: &Value) {
+        let Some(s) = self.session.as_mut() else { return };
+        let order = permit::order(&s.key, v["order"].as_str().unwrap_or(""), s.about(), s.newest_order_ms);
+        let (record, take) = match &order {
+            Ok(o) => {
+                s.newest_order_ms = o.issued_ms;
+                s.camera = o.camera;
+                s.site = o.site.clone();
+                (o.record, o.take)
+            }
+            Err(why) => {
+                if self.said_refused != Some(*why) {
+                    self.said_refused = Some(*why);
+                    log(format!("live: an order was not obeyed ({why:?})"));
+                }
+                if v["record"] != false {
+                    return;
+                }
+                (false, v["take"].as_u64().unwrap_or(0))
+            }
+        };
+        if let Ok(o) = &order {
+            if self.shared.live_on() {
+                let now = tokio::time::Instant::now();
+                match s.round {
+                    None => s.open_at = Some(now),
+                    Some(seen) if o.round > seen => {
+                        // Next tester: a clean browser, then a new calibration. No recording is touched.
+                        s.calibration = None;
+                        self.shared.close_web(web::Control::End);
+                        s.open_at = Some(now + Duration::from_millis(1_500));
+                        s.calibrate_at = Some(now + Duration::from_millis(3_000));
+                    }
+                    Some(_) => {}
+                }
+                s.round = Some(s.round.map_or(o.round, |seen| seen.max(o.round)));
+            }
+        }
+        if record && !self.shared.live_on() {
+            // Somebody else has the capture: said as a failure, not ignored.
+            if s.takes.want(true, take) == Some(takes::Act::Start(take)) {
+                s.takes.started(take, Err("other"));
+            }
+            return;
+        }
+        let act = if s.recorder_busy { None } else { s.takes.want(record, take) };
+        if let Some(act) = act {
+            self.record(act);
+        }
+    }
+
+    fn record(&mut self, act: takes::Act) {
+        let Some(s) = self.session.as_mut() else { return };
+        let (shared, session) = (self.shared.clone(), s.id.clone());
+        s.recorder_busy = true;
+        match act {
+            takes::Act::Start(take) => {
+                s.capture = true;
+                // Before the recorder, which would otherwise start a capture without what it does not record.
+                shared.live_capture();
+                let want = Want { camera: s.camera, ..Want::default() };
+                let name = Some(s.tester.clone()).filter(|t| !t.is_empty());
+                let request = StartRequest { session: session.clone(), take: u32::try_from(take).unwrap_or(0), name, want };
+                let calibration = s.calibration.clone();
+                aside(&self.done, move || {
+                    let result = shared.record(Record::Start(request)).map(|_| ()).map_err(|why| {
+                        log(format!("live: take {take} did not start"));
+                        problem(&shared, &why)
+                    });
+                    if let (Ok(()), Some(c)) = (&result, calibration) {
+                        shared.recorder.note("gaze.calibration", c);
+                    }
+                    Done::Started(session, take, result)
+                });
+            }
+            takes::Act::Stop => {
+                let take = s.takes.ending().unwrap_or(0);
+                aside(&self.done, move || {
+                    stop_take(&shared, &session, take);
+                    Done::Stopped(session)
+                });
+            }
+        }
+    }
+
+    /// Every second: what the recorder is doing now.
+    fn watch_recorder(&mut self) {
+        let Some(s) = self.session.as_mut().filter(|s| !s.recorder_busy) else { return };
+        let state = self.shared.recorder.state();
+        let ours = |v: &Value| v["session"] == s.id.as_str();
+        let recording = state["take"].as_u64().filter(|_| ours(&state));
+        let ending = s.takes.ending().or(s.takes.recording());
+        let finishing = state["finishing"].as_array().is_some_and(|a| a.iter().any(|f| ours(f) && f["take"].as_u64() == ending));
+        let stopped_by_disk = ours(&state["last"]) && state["last"]["take"].as_u64() == ending && state["last"]["stopped_by_disk"] == true;
+        s.takes.saw(takes::Seen { recording, finishing, stopped_by_disk });
+    }
+
+    // ---- connections ----
+
+    fn signal(&mut self, signal: &Value, free: bool) {
+        let text = |k: &str| signal[k].as_str().unwrap_or("").to_string();
+        let (signal_id, person, conn) = (text("id"), text("person"), text("conn"));
+        let Some(s) = self.session.as_mut() else { return };
+        if signal_id.is_empty() || !s.handled.insert(signal_id.clone()) {
+            return;
+        }
+        s.got.push_back(signal_id);
+        while s.got.len() > 64 {
+            s.got.pop_front();
+        }
+        // The laptop is ICE-lite: it learns a browser's addresses from the checks that arrive, so `address` is not needed.
+        if signal["kind"] != "offer" || conn.is_empty() || conn.len() > 64 || self.engine.has_conn(&person, &conn) {
+            return;
+        }
+        let answer = match self.accept(&person, &conn, &text("data"), free) {
+            Ok(sdp) => {
+                let Some(s) = self.session.as_ref() else { return };
+                match self.lab.sign(&permit::answer_text(&s.id, &s.laptop, &conn, &sdp)) {
+                    Some(sig) => json!({"v": 1, "sdp": sdp, "sig": sig}),
+                    None => return,
+                }
+            }
+            Err(why) => {
+                log(format!("live: a connection was refused ({why})"));
+                json!({"v": 1, "refused": why})
+            }
+        };
+        let Some(s) = self.session.as_ref() else { return };
+        let body = json!({"session": s.id, "person": person, "conn": conn, "kind": "answer", "data": answer.to_string()});
+        let lab = self.lab.clone();
+        aside(&self.done, move || {
+            if !lab.signal(body) {
+                log("live: an answer did not reach the lab's server");
+            }
+            Done::Signalled
+        });
+    }
+
+    fn accept(&mut self, person: &str, conn: &str, data: &str, free: bool) -> Result<String, &'static str> {
+        if !free {
+            return Err("busy");
+        }
+        let data: Value = serde_json::from_str(data).map_err(|_| "offer")?;
+        let sdp = data["sdp"].as_str().filter(|_| data["v"] == 1).ok_or("offer")?;
+        let s = self.session.as_mut().ok_or("permit")?;
+        let permit = permit::permit(&s.key, data["permit"].as_str().unwrap_or(""), s.about()).map_err(|_| "permit")?;
+        permit::fits(&permit, person, s.crew.iter().map(|(p, r)| (p.as_str(), r.as_str()))).map_err(|_| "permit")?;
+        if !permit::offer_names_only(sdp, &permit.fingerprint) {
+            return Err("permit");
+        }
+        s.capture = true;
+        let socket = self.socket.as_ref().ok_or("network")?;
+        let addrs = addresses(socket);
+        if addrs.is_empty() {
+            return Err("network");
+        }
+        let (id, answer) = self.engine.offer(std::time::Instant::now(), person, conn, sdp, permit.fingerprint, &addrs).map_err(|e| match e {
+            Refused::Full => "full",
+            Refused::Offer => "offer",
+        })?;
+        self.conns.insert(id, Conn { person: person.into(), role: permit.role, fingerprint: permit.fingerprint, expires_ms: permit.expires_ms, link: Link::default(), strokes: BTreeSet::new(), ready: false, last_state: String::new() });
+        self.shared.live_capture();
+        Ok(answer)
+    }
+
+    /// What a connection does, carried out.
+    fn act(&mut self, id: u64, acts: Vec<Act>) {
+        for act in acts {
+            match act {
+                Act::Input(message) => {
+                    self.control_state();
+                    self.shared.forward(message);
+                }
+                Act::Mark(message) => {
+                    if let Some(c) = self.conns.get_mut(&id) {
+                        match &message {
+                            Message::MarkBegin { id, .. } => {
+                                c.strokes.insert(id.clone());
+                            }
+                            Message::MarkEnd { id } => {
+                                c.strokes.remove(id);
+                            }
+                            Message::MarkClear {} => c.strokes.clear(),
+                            _ => {}
+                        }
+                    }
+                    self.shared.forward(message);
+                }
+                Act::Denied { of, reason } => self.say(id, json!({"type": "denied", "of": of, "reason": reason})),
+                Act::Permit(text) => self.renew(id, &text),
+                Act::Streams { screen, camera, sound } => self.engine.wants(id, screen, camera, sound),
+                Act::Keyframe(screen) => self.keyframe(screen),
+                Act::Calibrate => self.calibrate(),
+                Act::Ask(permission) => {
+                    self.numbered += 1;
+                    let request = CommandRequest { request_id: format!("live-{}", self.numbered), name: "permissions.ask".into(), permission: Some(permission.into()), ..Default::default() };
+                    if self.shared.capabilities().iter().any(|c| c == "permissions.ask") {
+                        self.shared.forward(Message::Command(Box::new(request)));
+                    }
+                }
+                Act::PollNow => self.next_poll = self.next_poll.min(self.last_poll + POLL_GAP),
+            }
+        }
+        self.talk_state();
+    }
+
+    fn renew(&mut self, id: u64, text: &str) {
+        let Some(s) = &self.session else { return };
+        let Some(c) = self.conns.get_mut(&id) else { return };
+        let Ok(permit) = permit::permit(&s.key, text, s.about()) else { return };
+        // The same person on the same certificate. A new role is the crew's to say, and ends the connection there.
+        if permit.person == c.person && permit.role == c.role && permit.fingerprint == c.fingerprint {
+            c.expires_ms = c.expires_ms.max(permit.expires_ms);
+        }
+    }
+
+    fn keyframe(&mut self, screen: bool) {
+        let stream = if screen { StreamKind::Screen } else { StreamKind::Camera };
+        self.shared.send_to_helper(&ToHelper::Keyframe { stream });
+    }
+
+    fn calibrate(&mut self) {
+        if !self.shared.display_available() {
+            return;
+        }
+        self.numbered += 1;
+        let points = DOTS.iter().flat_map(|&y| DOTS.iter().map(move |&x| Point { x, y })).collect();
+        self.shared.forward(Message::GazeCalibrate { calibration_id: format!("live-{}", self.numbered), points, dwell_ms: DWELL_MS });
+    }
+
+    /// Releases what a connection holds and ends its strokes.
+    fn let_go(&mut self, id: u64) {
+        let Some(c) = self.conns.get_mut(&id) else { return };
+        c.link.talk_wanted = false;
+        let acts = c.link.release_all();
+        let strokes = std::mem::take(&mut c.strokes);
+        for act in acts {
+            if let Act::Input(message) = act {
+                self.shared.forward(message);
+            }
+        }
+        for stroke in strokes {
+            self.shared.forward(Message::MarkEnd { id: stroke });
+        }
+    }
+
+    fn bye(&mut self, id: u64, reason: &str) {
+        self.let_go(id);
+        self.say(id, json!({"type": "bye", "reason": reason}));
+        self.engine.close(std::time::Instant::now(), id);
+        self.conns.remove(&id);
+        self.talk_state();
+        self.control_state();
+    }
+
+    fn crew_changed(&mut self) {
+        let Some(s) = &self.session else { return };
+        let gone: Vec<(u64, &str)> = self
+            .conns
+            .iter()
+            .filter_map(|(&id, c)| match s.role(&c.person) {
+                None => Some((id, "removed")),
+                Some(role) if role != c.role => Some((id, "role")),
+                Some(_) => None,
+            })
+            .collect();
+        for (id, reason) in gone {
+            self.bye(id, reason);
+        }
+        // Control moved: what the last controller held is let go before anyone else types.
+        let control = self.session.as_ref().map(|s| s.control.clone()).unwrap_or_default();
+        let stale: Vec<u64> = self.conns.iter().filter(|(_, c)| c.person != control && c.link.holds_anything()).map(|(&id, _)| id).collect();
+        for id in stale {
+            self.let_go(id);
+        }
+        self.control_state();
+        self.talk_state();
+    }
+
+    /// The helper takes input only between `control.start` and `control.end`.
+    fn control_state(&mut self) {
+        let on = self.session.as_ref().is_some_and(|s| self.conns.values().any(|c| c.person == s.control && matches!(c.role.as_str(), "host" | "operator")));
+        if on == self.controlling {
+            return;
+        }
+        self.controlling = on;
+        if on {
+            self.numbered += 1;
+            self.shared.forward(Message::ControlStart { control_id: format!("live-{}", self.numbered) });
+        } else {
+            self.shared.forward(Message::ControlEnd { control_id: None });
+        }
+    }
+
+    /// The speaker is open while the talker holds "talk".
+    fn talk_state(&mut self) {
+        let on = self.session.as_ref().is_some_and(|s| self.conns.values().any(|c| c.person == s.talk && c.link.talk_wanted));
+        if on != self.talking {
+            self.talking = on;
+            self.shared.forward(if on { Message::TalkOn {} } else { Message::TalkOff {} });
+        }
+    }
+
+    fn happened(&mut self, happened: Happened) {
+        match happened {
+            Happened::Opened(id) => {
+                let overlay = self.shared.display_available();
+                let mut caps = Vec::new();
+                if overlay {
+                    caps.extend(["draw", "calibrate"]);
+                }
+                if self.shared.capabilities().iter().any(|c| c == "permissions.ask") {
+                    caps.push("ask");
+                }
+                self.say(id, json!({"type": "ready", "caps": caps}));
+                if let Some(c) = self.conns.get_mut(&id) {
+                    c.ready = true;
+                }
+                self.send_state();
+            }
+            Happened::Message(id, channel, bytes) => {
+                let Some(s) = &self.session else { return };
+                let Some(c) = self.conns.get_mut(&id) else { return };
+                let standing = Standing { role: &c.role, controller: s.control == c.person, talker: s.talk == c.person };
+                let now = self.clock.elapsed().as_millis() as u64;
+                let acts = c.link.message(channel, now, standing, &bytes);
+                self.act(id, acts);
+            }
+            Happened::Talk(id, opus, time_us) => {
+                let talker = self.session.as_ref().map(|s| s.talk.as_str());
+                if self.conns.get(&id).is_some_and(|c| c.link.talk_wanted && Some(c.person.as_str()) == talker) && !opus.is_empty() {
+                    let frame = crate::media::encode_frame(FrameKind::Opus, time_us, &opus);
+                    if let Some(h) = self.shared.helper.lock().unwrap().as_ref() {
+                        let _ = h.tx.send(Frame::Binary(helper_ipc::encode_media(MediaStream::Talk, &frame)));
+                    }
+                }
+            }
+            Happened::Keyframe(screen) => self.keyframe(screen),
+            Happened::Unsteady(id) => self.let_go(id),
+            Happened::Closed(id) => {
+                self.let_go(id);
+                self.conns.remove(&id);
+                self.talk_state();
+                self.control_state();
+            }
+        }
+    }
+
+    // ---- what is said and sent ----
+
+    fn state_message(&self) -> Value {
+        let mut m = json!({"type": "state", "speaking": self.speaking});
+        let (permissions, can) = {
+            let h = self.shared.helper.lock().unwrap();
+            (h.as_ref().and_then(|h| h.permissions), h.as_ref().map(|h| h.capabilities.clone()))
+        };
+        for (name, has, allowed) in [("screen", can.as_ref().map(|c| c.screen), permissions.map(|p| p.screen)), ("camera", can.as_ref().map(|c| c.camera), permissions.map(|p| p.camera)), ("mic", can.as_ref().map(|c| c.mic), permissions.map(|p| p.mic))] {
+            match (has, allowed) {
+                (Some(false), _) | (None, _) => m[name] = json!("missing"),
+                (_, Some(false)) => m[name] = json!("denied"),
+                (_, Some(true)) => m[name] = json!("ok"),
+                _ => {}
+            }
+        }
+        let open = self.shared.web.lock().unwrap().as_ref().is_some_and(|w| w.open);
+        m["browser"] = json!(if open { "ok" } else { "missing" });
+        m
+    }
+
+    fn send_state(&mut self) {
+        let message = self.state_message();
+        let text = message.to_string();
+        let stale: Vec<u64> = self.conns.iter().filter(|(_, c)| c.ready && c.last_state != text).map(|(&id, _)| id).collect();
+        for id in stale {
+            self.say(id, message.clone());
+            if let Some(c) = self.conns.get_mut(&id) {
+                c.last_state = text.clone();
+            }
+        }
+    }
+
+    fn frame(&mut self, stream: MediaStream, data: &[u8]) {
+        let Some(header) = parse_header(data) else { return };
+        let payload = &data[crate::media::HEADER_LEN..];
+        let now = std::time::Instant::now();
+        match (stream, header.kind) {
+            (MediaStream::Screen | MediaStream::Camera, FrameKind::H264Key | FrameKind::H264Delta) => {
+                let screen = stream == MediaStream::Screen;
+                if !self.engine.watching(usize::from(!screen)) {
+                    return;
+                }
+                let kind = if screen { StreamKind::Screen } else { StreamKind::Camera };
+                let key = header.kind == FrameKind::H264Key;
+                if let Some(data) = self.configs.get(&kind).and_then(|(c, ..)| annexb(c, payload, key)) {
+                    self.engine.video(now, screen, &data, key, header.timestamp_us);
+                }
+            }
+            (MediaStream::Mic, FrameKind::Opus) => self.engine.sound(now, payload, header.timestamp_us),
+            _ => {}
+        }
+    }
+
+    fn text(&mut self, stream: StreamKind, text: &MediaText) {
+        if let MediaText::Config { width, height, description, .. } = text {
+            let config = base64::Engine::decode(&base64::engine::general_purpose::STANDARD, description).ok().and_then(|d| parse_avcc(&d));
+            if let Some(config) = config {
+                self.configs.insert(stream, (config, *width, *height));
+            }
+        }
+    }
+
+    /// Follows the slowest healthy browser, the recording first (`live/rate.rs`).
+    fn rates(&mut self) {
+        let size = |k| self.configs.get(&k).map(|&(_, w, h)| rate::normal(w, h));
+        let Some(screen) = size(StreamKind::Screen) else { return };
+        let camera = size(StreamKind::Camera).unwrap_or(1_000_000);
+        let estimate = self.engine.estimate();
+        let recording = self.shared.recorder.is_recording();
+        let (mut s, mut c) = rate::targets(estimate, screen, camera, recording);
+        let was = (if self.told.0 == 0 { screen } else { self.told.0 }, if self.told.1 == 0 { camera } else { self.told.1 });
+        // Up a quarter at a time; down at once.
+        s = s.min(was.0.saturating_add(was.0 / 4));
+        c = c.min(was.1.saturating_add(was.1 / 4));
+        for (stream, new, old, normal) in [(StreamKind::Screen, s, was.0, screen), (StreamKind::Camera, c, was.1, camera)] {
+            if new.abs_diff(old) * 10 > old || (new == normal && old != normal) {
+                let bps = if new == normal { 0 } else { new };
+                self.shared.send_to_helper(&ToHelper::Bitrate { stream, bps });
+                if stream == StreamKind::Screen {
+                    self.told.0 = bps;
+                } else {
+                    self.told.1 = bps;
+                }
+            }
+        }
+        self.engine.rates(std::time::Instant::now(), s.saturating_add(c), (screen.saturating_add(camera)).saturating_mul(6) / 5);
+    }
+
+    /// Every second while in a session.
+    fn second(&mut self) {
+        self.watch_recorder();
+        let Some(s) = self.session.as_mut() else { return };
+        let now = tokio::time::Instant::now();
+        let capture = s.capture && self.shared.live_on();
+        let open = s.open_at.filter(|&t| now >= t).map(|_| s.site.clone());
+        if open.is_some() {
+            s.open_at = None;
+        }
+        let calibrate = s.calibrate_at.is_some_and(|t| now >= t);
+        if calibrate {
+            s.calibrate_at = None;
+        }
+        let server_now = s.now_ms();
+        if capture {
+            self.shared.live_capture();
+        }
+        if let Some(site) = open.filter(|u| u.starts_with("https://") || u.starts_with("http://")) {
+            if self.shared.capabilities().iter().any(|c| c == "web") {
+                self.numbered += 1;
+                let salt = hex::encode(rand::random::<[u8; 16]>());
+                launch_web(&self.shared, format!("live-{}", self.numbered), site, salt);
+            }
+        }
+        if calibrate {
+            self.calibrate();
+        }
+        let expired: Vec<u64> = self.conns.iter().filter(|(_, c)| server_now > c.expires_ms.saturating_add(permit::ALLOWANCE_MS)).map(|(&id, _)| id).collect();
+        for id in expired {
+            self.bye(id, "permit_expired");
+        }
+        let ready: Vec<u64> = self.conns.iter().filter(|(_, c)| c.ready).map(|(&id, _)| id).collect();
+        for id in ready {
+            self.say(id, json!({"type": "alive"}));
+        }
+        self.send_state();
+        self.rates();
+    }
+
+    /// No session wants this laptop: stop and save its recording, close every connection, give everything back.
+    fn end(&mut self) {
+        if self.session.is_none() {
+            return;
+        }
+        let ids: Vec<u64> = self.conns.keys().copied().collect();
+        for id in ids {
+            self.bye(id, "session_over");
+        }
+        let Some(mut s) = self.session.take() else { return };
+        log("live: the session is over");
+        let stop = s.takes.over().map(|_| s.takes.ending().unwrap_or(0));
+        let was_on = self.shared.live_on.swap(false, Ordering::SeqCst);
+        if was_on {
+            self.shared.forward(Message::MarkClear {});
+            self.shared.send_to_helper(&ToHelper::Bitrate { stream: StreamKind::Screen, bps: 0 });
+            self.shared.send_to_helper(&ToHelper::Bitrate { stream: StreamKind::Camera, bps: 0 });
+            let ours = self.shared.web.lock().unwrap().as_ref().is_some_and(|w| w.test_id.starts_with("live-"));
+            if ours {
+                self.shared.close_web(web::Control::End);
+            }
+        }
+        (self.told, self.speaking) = ((0, 0), false);
+        let (shared, id, starting) = (self.shared.clone(), s.id.clone(), s.recorder_busy);
+        aside(&self.done, move || {
+            // A start still on its way is waited for, so it is not left running.
+            if starting {
+                std::thread::sleep(Duration::from_secs(2));
+            }
+            let take = stop.or_else(|| shared.recorder.state()["take"].as_u64().filter(|_| shared.recorder.state()["session"] == id.as_str()));
+            if let Some(take) = take {
+                stop_take(&shared, &id, take);
+            }
+            if was_on {
+                shared.release_live();
+                shared.say_live("Session ended");
+            }
+            Done::Signalled
+        });
+    }
+
+    fn done(&mut self, done: Done) {
+        match done {
+            Done::Polled(sent, answer) => self.answered(sent, answer),
+            Done::Started(session, take, result) => {
+                if let Some(s) = self.session.as_mut().filter(|s| s.id == session) {
+                    s.recorder_busy = false;
+                    s.takes.started(take, result);
+                }
+                self.next_poll = self.next_poll.min(self.last_poll + POLL_GAP);
+            }
+            Done::Stopped(session) => {
+                if let Some(s) = self.session.as_mut().filter(|s| s.id == session) {
+                    s.recorder_busy = false;
+                }
+            }
+            Done::Signalled => {}
+        }
+    }
+
+    /// A browser's datagram, through whatever a test puts in its way.
+    fn arrived(&mut self, from: SocketAddr, data: &[u8]) {
+        match self.shared.cfg.live_faults.pass() {
+            None => {}
+            Some(d) if d.is_zero() => self.datagram(from, data),
+            Some(d) => self.held.push_back((tokio::time::Instant::now() + d, false, from, data.to_vec())),
+        }
+    }
+
+    fn datagram(&mut self, from: SocketAddr, data: &[u8]) {
+        let Some(socket) = &self.socket else { return };
+        let Ok(local) = socket.local_addr() else { return };
+        let to = if local.ip().is_unspecified() {
+            if self.routes.len() > 256 {
+                self.routes.clear();
+            }
+            match self.routes.get(&from) {
+                Some(&to) => to,
+                None => {
+                    let Some(ip) = route_to(from) else { return };
+                    let to = SocketAddr::new(ip, local.port());
+                    self.routes.insert(from, to);
+                    to
+                }
+            }
+        } else {
+            local
+        };
+        self.engine.datagram(std::time::Instant::now(), from, to, data);
+    }
+
+    /// Runs the connections' timers and sends what they want sent.
+    async fn pump(&mut self) {
+        while self.held.front().is_some_and(|h| h.0 <= tokio::time::Instant::now()) {
+            let Some((_, out, addr, data)) = self.held.pop_front() else { break };
+            match (out, &self.socket) {
+                (true, Some(socket)) => {
+                    let _ = socket.send_to(&data, addr).await;
+                }
+                (false, _) => self.datagram(addr, &data),
+                _ => {}
+            }
+        }
+        let now = self.ms();
+        let held: Vec<(u64, Vec<Act>)> = self.conns.iter_mut().map(|(&id, c)| (id, c.link.tick(now))).filter(|(_, a)| !a.is_empty()).collect();
+        for (id, acts) in held {
+            self.act(id, acts);
+        }
+        self.engine.tick(std::time::Instant::now());
+        loop {
+            let (out, happened) = self.engine.drain();
+            if out.is_empty() && happened.is_empty() {
+                break;
+            }
+            for (to, data) in out {
+                match self.shared.cfg.live_faults.pass() {
+                    None => {}
+                    Some(d) if d.is_zero() => {
+                        if let Some(socket) = &self.socket {
+                            let _ = socket.send_to(&data, to).await;
+                        }
+                    }
+                    Some(d) => self.held.push_back((tokio::time::Instant::now() + d, true, to, data)),
+                }
+            }
+            for h in happened {
+                self.happened(h);
+            }
+        }
+    }
+}
+
+impl Shared {
+    /// The tester is told on the identify card the helper has. Never a name, a task or a label (CR35).
+    fn say_live(&self, words: &str) {
+        if !self.recorder.is_recording() {
+            self.send_to_helper(&ToHelper::Identify { device_name: card_text(&self.device_name()), tester_label: words.into() });
+        }
+    }
+}
+
+pub(super) async fn live_loop(shared: Arc<Shared>, lab: Arc<LabService>, mut said: mpsc::UnboundedReceiver<LiveSays>, mut stop: watch::Receiver<bool>) {
+    let (done, mut results) = mpsc::unbounded_channel();
+    let start = tokio::time::Instant::now();
+    let mut live = Live {
+        shared: shared.clone(),
+        lab,
+        done,
+        engine: Engine::new(),
+        socket: None,
+        routes: HashMap::new(),
+        conns: HashMap::new(),
+        session: None,
+        configs: HashMap::new(),
+        controlling: false,
+        talking: false,
+        speaking: false,
+        told: (0, 0),
+        failures: 0,
+        polling: false,
+        last_poll: start,
+        next_poll: start + Duration::from_millis(500),
+        clock: start,
+        numbered: 0,
+        said_refused: None,
+        held: VecDeque::new(),
+    };
+    let mut media: Option<broadcast::Receiver<MediaItem>> = None;
+    let mut second = tokio::time::interval(Duration::from_secs(1));
+    second.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    let mut buf = vec![0u8; 2048];
+    loop {
+        // The socket and the media are held only while there is a session or a connection still closing.
+        if live.session.is_some() && media.is_none() {
+            media = Some(shared.media.subscribe());
+            let latest = shared.last_text.lock().unwrap().clone();
+            latest.iter().for_each(|(k, t)| live.text(*k, t));
+            match UdpSocket::bind(shared.cfg.live_bind).await {
+                Ok(s) => live.socket = Some(Arc::new(s)),
+                Err(e) => log(format!("live: the port for browsers is not free ({})", e.kind())),
+            }
+        } else if live.session.is_none() && live.engine.is_empty() && media.is_some() {
+            media = None;
+            live.socket = None;
+            live.routes.clear();
+            live.configs.clear();
+        }
+        let mut timer = tokio::time::Instant::from_std(live.engine.next(std::time::Instant::now())).min(tokio::time::Instant::now() + Duration::from_millis(if live.session.is_some() { 100 } else { 1_000 }));
+        if let Some(h) = live.held.front() {
+            timer = timer.min(h.0);
+        }
+        let poll_at = live.next_poll;
+        let socket = live.socket.clone();
+        tokio::select! {
+            _ = stop.changed() => break,
+            _ = tokio::time::sleep_until(timer) => {}
+            _ = tokio::time::sleep_until(poll_at), if !live.polling => live.poll(),
+            Some(result) = results.recv() => live.done(result),
+            Some(word) = said.recv() => match word {
+                LiveSays::Gaze(v) => {
+                    if let Some(s) = live.session.as_mut() {
+                        shared.recorder.note("gaze.calibration", v.clone());
+                        s.calibration = Some(v);
+                    }
+                }
+                LiveSays::Voice(speaking) => {
+                    live.speaking = speaking;
+                    live.send_state();
+                }
+            },
+            r = async { match &socket { Some(s) => s.recv_from(&mut buf).await, None => std::future::pending().await } } => {
+                if let Ok((n, from)) = r {
+                    live.arrived(from, &buf[..n]);
+                }
+            }
+            item = async { match &mut media { Some(m) => m.recv().await, None => std::future::pending().await } } => match item {
+                Ok(MediaItem::Frame(stream, data)) => live.frame(stream, &data),
+                Ok(MediaItem::Text(stream, text)) => live.text(stream, &text),
+                // Frames were lost on the way here: pictures start again at a key frame.
+                Err(broadcast::error::RecvError::Lagged(_)) => {
+                    live.keyframe(true);
+                    live.keyframe(false);
+                }
+                Err(broadcast::error::RecvError::Closed) => break,
+            },
+            _ = second.tick() => live.second(),
+        }
+        live.pump().await;
+    }
+    // The agent is stopping: nothing stays held, and the browsers are told. A recording is left to the recorder.
+    let ids: Vec<u64> = live.conns.keys().copied().collect();
+    for id in ids {
+        live.bye(id, "session_over");
+    }
+    live.pump().await;
+}

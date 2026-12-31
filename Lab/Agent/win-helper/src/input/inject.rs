@@ -82,11 +82,18 @@ impl Injector {
                     "middle" => Button::Middle,
                     _ => Button::Left,
                 };
-                match message["action"].as_str().unwrap_or("click") {
-                    "down" => vec![mv, self.press(button, true)],
-                    "up" => vec![mv, self.press(button, false)],
-                    _ => vec![mv, self.press(button, true), self.press(button, false)],
+                // Modifiers held while clicking are pressed around it, as around a key.
+                let mut out = vec![mv];
+                let action = message["action"].as_str().unwrap_or("click");
+                if action != "up" {
+                    out.extend(self.hold(message));
+                    out.push(self.press(button, true));
                 }
+                if action != "down" {
+                    out.push(self.press(button, false));
+                    out.extend(self.let_modifiers_go());
+                }
+                out
             }
             "control.scroll" => {
                 let Some(mv) = at() else { return Vec::new() };
@@ -108,22 +115,34 @@ impl Injector {
         Action::Button { button, down }
     }
 
+    /// Presses the message's modifiers that are not down yet.
+    fn hold(&mut self, message: &Value) -> Vec<Action> {
+        let wanted: Vec<u16> = message["modifiers"].as_array().map(|m| m.iter().filter_map(|v| v.as_str().and_then(keys::modifier)).collect()).unwrap_or_default();
+        let mut out = Vec::new();
+        for m in wanted {
+            if !self.modifiers.contains(&m) {
+                self.modifiers.push(m);
+                out.push(Action::Key { vk: m, extended: false, down: true });
+            }
+        }
+        out
+    }
+
+    /// Lets the modifiers go once no key or button needs them.
+    fn let_modifiers_go(&mut self) -> Vec<Action> {
+        if !self.keys.is_empty() || !self.buttons.is_empty() {
+            return Vec::new();
+        }
+        self.modifiers.drain(..).rev().map(|m| Action::Key { vk: m, extended: false, down: false }).collect()
+    }
+
     /// Windows has no flags on a key event: the modifiers are pressed before the key and let go after it.
     fn key(&mut self, message: &Value) -> Vec<Action> {
         let Some((vk, extended)) = message["key"].as_str().and_then(keys::key) else { return Vec::new() };
         let down = message["down"].as_bool().unwrap_or(true);
-        let wanted: Vec<u16> = message["modifiers"]
-            .as_array()
-            .map(|m| m.iter().filter_map(|v| v.as_str().and_then(keys::modifier)).collect())
-            .unwrap_or_default();
         let mut out = Vec::new();
         if down {
-            for m in wanted {
-                if !self.modifiers.contains(&m) {
-                    self.modifiers.push(m);
-                    out.push(Action::Key { vk: m, extended: false, down: true });
-                }
-            }
+            out.extend(self.hold(message));
             if !self.keys.contains(&(vk, extended)) {
                 self.keys.push((vk, extended));
             }
@@ -131,9 +150,7 @@ impl Injector {
         } else {
             self.keys.retain(|k| *k != (vk, extended));
             out.push(Action::Key { vk, extended, down });
-            if self.keys.is_empty() {
-                out.extend(self.modifiers.drain(..).rev().map(|m| Action::Key { vk: m, extended: false, down: false }));
-            }
+            out.extend(self.let_modifiers_go());
         }
         out
     }
@@ -291,6 +308,16 @@ mod tests {
         );
         let scroll = i.actions(&json!({"type":"control.scroll","x":0.5,"y":0.5,"dx":2.0,"dy":-3.0}));
         assert_eq!(scroll[1], Action::Wheel { vertical: 120, horizontal: 80 });
+        assert!(i.release_all().is_empty());
+    }
+
+    #[test]
+    fn a_click_with_a_modifier_holds_it_until_the_button_is_up() {
+        let mut i = Injector::default();
+        let down = i.actions(&json!({"type":"control.click","x":0,"y":0,"action":"down","modifiers":["shift"]}));
+        assert_eq!(down[1], Action::Key { vk: 0x10, extended: false, down: true });
+        let up = i.actions(&json!({"type":"control.click","x":0,"y":0,"action":"up"}));
+        assert_eq!(up.last(), Some(&Action::Key { vk: 0x10, extended: false, down: false }));
         assert!(i.release_all().is_empty());
     }
 

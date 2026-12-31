@@ -41,6 +41,16 @@ pub fn bitrates(width: u32, height: u32) -> (u32, u32) {
     (average as u32, (average * 6_000_000.0 / 3_500_000.0) as u32)
 }
 
+/// The average and peak for a rate asked for while running (0: the normal ones); never above normal.
+pub fn asked(width: u32, height: u32, bps: u32) -> (u32, u32) {
+    let (average, peak) = bitrates(width, height);
+    if bps == 0 {
+        return (average, peak);
+    }
+    let wanted = bps.clamp(100_000, average);
+    (wanted, (f64::from(wanted) * 6_000_000.0 / 3_500_000.0) as u32)
+}
+
 /// A screen that stops changing sends nothing: re-encode the last picture after 1 s idle, or after 250 ms when a key
 /// frame is waiting.
 pub fn should_repeat(idle_seconds: f64, key_frame_waiting: bool) -> bool {
@@ -116,6 +126,13 @@ pub fn consent_allowed(values: &[Option<String>]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_rate_asked_for_stays_at_or_under_the_normal_one() {
+        assert_eq!(asked(1920, 1080, 0), bitrates(1920, 1080));
+        assert_eq!(asked(1920, 1080, 9_000_000).0, 3_500_000);
+        assert_eq!(asked(1920, 1080, 1_750_000), (1_750_000, 3_000_000));
+    }
 
     #[test]
     fn sizes_are_even_and_never_grow() {

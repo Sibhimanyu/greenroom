@@ -59,6 +59,7 @@ It does not show what only the deployed server can: see "What is NOT tested".
 | `network` | the comms watchdog that keeps Wi-Fi on and on the lab network (pure decisions, and the `networksetup` words) |
 | `netlock`, `known_networks`, `netsh` | the network lock (6.21): the lab network, the WLAN filters or `airportd prefs`, macOS's saved networks |
 | `lab` | joining a lab: signed requests through `curl`, `lab.json`, the "here" loop (PROTOCOL.md 14) |
+| `live`, `agent_live` | a live web session (below): permits and orders, the channel rules, bitrate, takes and the WebRTC engine (pure, `live/`); the poll, the socket and the capture (`agent_live.rs`) |
 | `care`, `agent_care` | what a lab may ask of this laptop (six requests): `care.json` so each runs once; carrying them out through the power commands, the updater and the helper |
 | `control` | machine controls: command names and checks, rate limits, confirm tokens, the service's power commands, the MAC address |
 | `service` | LaunchDaemon / LaunchAgent plists, install and uninstall plans |
@@ -200,6 +201,22 @@ Lab/Agent/pairing-ffi/build-universal.sh       # -> Lab/Agent/target/universal/l
   Swift drives the FFI host against `pairing-ffi/examples/agent_oracle.rs`, which is the agent side built from `labagent::pairing`
   (`helper/Tests/LabPairingFFITests.swift`).
 
+## Live web sessions
+
+A host runs a test from a browser (`PROTOCOL-live.md`; the server's half `server/lab/API-live.md`). A laptop in a lab says `"live": 1`, keeps the first
+`permit_key` the server names, and asks `POST /api/labs/agent/live` every 5 s (every second in a session, slower after errors). Browsers on the same
+network then connect straight to it over WebRTC, on **UDP 8771**: screen, camera and sound out; input, marks and talk in; takes recorded to the
+laptop's disk as `grlab record` does. `grlab status` says whether a session is on and which server key is kept. A release build refuses every
+permit and order not signed with that key. `grlab leave` and joining again is the way to take a new one. Windows: `grlab install` opens the port.
+On a Mac with the application firewall on, it may have to be allowed.
+
+```sh
+cargo test --test live_engine                        # the connection, on loopback
+LABHELPER_BIN=… cargo test --test live -- --ignored   # server/lab, agent, synthetic helper, the real page in headless Chrome (needs Node, Chrome)
+```
+
+`tests/live.rs` captures and types nothing on the machine: the helper runs `--selftest`.
+
 ## Updates
 
 A host updates an installed agent from Greenroom Lab (a machine's ⋯ menu > Agent > Update, or its window's inspector), or an admin runs `sudo grlab update`. Both use
@@ -217,6 +234,9 @@ A host updates an installed agent from Greenroom Lab (a machine's ⋯ menu > Age
   Windows `restart-service`; `done` after a real reboot; an update and a rollback asked for by the lab; a reset quitting
   real apps with unsaved work and emptying the real clipboard. `tests/care.rs` uses stand-ins for `launchctl`, the power
   commands and the machine.
+* Live sessions on real machines: a browser on another computer over Wi-Fi (only loopback was tried, with 10 % loss, 60 ms delay and two seconds of
+  nothing made inside the agent), real capture and a real H.264 encoder changing its rate, real injected input and held keys, the talk path through a
+  speaker, several viewers at once, a slow viewer while recording, firewalls, Safari and Firefox, and any of it on Windows (it only compiles).
 * The round trip with the **deployed** lab server. Its `LAB_ORIGIN` must name the same host as `lab::SERVER`, or every
   signature is refused; the gateway must pass the `x-lab-*` headers and the body's bytes unchanged; the real Data Store
   needs the `LabCare` table and `LabLaptop`'s two health columns. The server keeps used nonces, rate counts and the names

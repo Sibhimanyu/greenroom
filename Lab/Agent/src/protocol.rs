@@ -336,6 +336,9 @@ pub enum Message {
         button: MouseButton,
         #[serde(default = "click")]
         action: ButtonAction,
+        /// Modifier keys held while clicking (only a web session sends them).
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        modifiers: Vec<String>,
     },
     #[serde(rename = "control.move")]
     ControlMove { x: f64, y: f64 },

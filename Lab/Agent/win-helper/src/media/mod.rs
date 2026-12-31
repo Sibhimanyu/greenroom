@@ -85,6 +85,8 @@ pub enum MediaCmd {
     Start(StartCapture),
     Stop { announce: bool },
     Keyframe(Device),
+    /// An encoder's average rate (0: its own).
+    Bitrate(Device, u32),
     /// Privacy switches that are on now: whatever was refused starts again.
     Allowed { camera: bool, mic: bool },
     TalkOn,
@@ -98,6 +100,7 @@ pub enum MediaCmd {
 /// A running capture; dropping it stops it.
 pub trait Source: Send {
     fn request_keyframe(&self) {}
+    fn set_bitrate(&self, _bps: u32) {}
 }
 
 /// The open talk-back path; dropping it closes it. Mono 48 kHz.
@@ -231,6 +234,11 @@ impl Engine {
             MediaCmd::Keyframe(device) => {
                 if let Some(live) = self.session.as_ref().and_then(|s| s.live.get(&device)) {
                     live.source.request_keyframe();
+                }
+            }
+            MediaCmd::Bitrate(device, bps) => {
+                if let Some(live) = self.session.as_ref().and_then(|s| s.live.get(&device)) {
+                    live.source.set_bitrate(bps);
                 }
             }
             MediaCmd::Allowed { camera, mic } => {

@@ -23,6 +23,7 @@ use tokio::sync::{mpsc, watch, Notify};
 use crate::care::{self, Ask, Ledger};
 use crate::commands::{Command, CommandRunner, SystemRunner};
 use crate::identity::{write_private, Identity};
+use crate::live::permit::ServerKey;
 
 /// Stands for "no server". `.invalid` never resolves, and nothing is sent to it anyway.
 pub const PLACEHOLDER_SERVER: &str = "https://greenroom-lab.invalid";
@@ -39,10 +40,17 @@ pub const CONFIRM_PATH: &str = "/api/labs/agent/confirm";
 pub const HERE_PATH: &str = "/api/labs/agent/here";
 pub const LEAVE_PATH: &str = "/api/labs/agent/leave";
 pub const DID_PATH: &str = "/api/labs/agent/did";
+/// Live web sessions (`server/lab/API-live.md`).
+pub const LIVE_PATH: &str = "/api/labs/agent/live";
+pub const SIGNAL_PATH: &str = "/api/labs/agent/signal";
+/// This build can run them: WebRTC is built for macOS and Windows.
+const CAN_LIVE: bool = cfg!(any(target_os = "macos", windows));
 
 const SIGNATURE_VERSION: &str = "greenroom-lab-agent-v1";
 /// The largest answer read.
 const ANSWER_CAP: usize = 8 * 1024;
+/// The live poll's answer carries the offers.
+const LIVE_ANSWER_CAP: usize = 64 * 1024;
 const CONNECT_SECS: &str = "10";
 const TOTAL_SECS: &str = "15";
 /// A code is good for this long.
@@ -115,6 +123,9 @@ pub struct Membership {
     /// The `--server` of a debug build. A release build does not read it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub server: Option<String>,
+    /// The key the server signs permits and orders with (base64 SPKI DER, Ed25519). Taken once, never replaced.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub permit_key: Option<String>,
 }
 
 impl Membership {
@@ -186,11 +197,11 @@ fn quoted(value: &str) -> String {
 }
 
 /// One POST. The arguments carry only limits; the address, headers and body go in on standard input.
-fn curl_command(url: &str, headers: &[(&str, &str)], body: &str) -> Command {
+fn curl_command(url: &str, headers: &[(&str, &str)], body: &str, cap: usize) -> Command {
     let local = url.starts_with("http://");
     // `-q` must be first: it stops a `.curlrc` changing where this goes or what is written down.
     // No `-L`: a redirect is an answer like any other, and is not followed.
-    let max = ANSWER_CAP.to_string();
+    let max = cap.to_string();
     let mut c = Command::new(
         &curl(),
         &["-q", "-s", "--globoff", "--proto", if local { "=http" } else { "=https" }, "--connect-timeout", CONNECT_SECS, "--max-time", TOTAL_SECS, "--max-filesize", &max, "--write-out", r"\n%{http_code}", "--config", "-"],
@@ -205,7 +216,7 @@ fn curl_command(url: &str, headers: &[(&str, &str)], body: &str) -> Command {
     config.push_str(&format!("data-binary = {}\n", quoted(body)));
     c.input = Some(config);
     // The status line that `--write-out` adds is on top of the answer's own limit.
-    c.max_output = Some(ANSWER_CAP + 8);
+    c.max_output = Some(cap + 8);
     c
 }
 
@@ -235,6 +246,8 @@ impl LabClient {
 
     /// The status and body, or nothing when the server was not reached (or said too much).
     fn post(&self, server: &str, key: &LabKey, path: &str, body: &str) -> Option<(u16, String)> {
+        // Only the live poll may be answered at length.
+        let cap = if path == LIVE_PATH { LIVE_ANSWER_CAP } else { ANSWER_CAP };
         let time = SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_millis() as u64;
         let mut nonce = [0u8; 16];
         rand::rngs::OsRng.fill_bytes(&mut nonce);
@@ -242,13 +255,13 @@ impl LabClient {
         let signature = key.sign(&signed_text(&signed_host(server), "POST", path, time, &nonce, body.as_bytes())).ok()?;
         let time = time.to_string();
         let headers = [("content-type", "application/json"), ("x-lab-time", time.as_str()), ("x-lab-nonce", nonce.as_str()), ("x-lab-signature", signature.as_str())];
-        let command = curl_command(&format!("{server}{path}"), &headers, body);
+        let command = curl_command(&format!("{server}{path}"), &headers, body, cap);
         let out = self.runner.lock().ok()?.run(&command).ok()?;
         if !out.success {
             return None;
         }
         let (answer, status) = out.output.rsplit_once('\n')?;
-        (answer.len() <= ANSWER_CAP).then_some(())?;
+        (answer.len() <= cap).then_some(())?;
         Some((status.trim().parse().ok()?, answer.to_string()))
     }
 }
@@ -258,6 +271,11 @@ fn ok_json(answer: &Option<(u16, String)>) -> Option<Value> {
     let (status, body) = answer.as_ref()?;
     (200..300).contains(status).then_some(())?;
     serde_json::from_str(body).ok()
+}
+
+/// The `permit_key` of an answer, when it is a key.
+fn usable_key(answer: &Value) -> Option<String> {
+    answer["permit_key"].as_str().filter(|k| CAN_LIVE && ServerKey::parse(k).is_some()).map(str::to_string)
 }
 
 /// The `code` of an error answer.
@@ -305,6 +323,17 @@ pub enum Here {
     Failed,
 }
 
+/// What the live poll said.
+#[derive(Debug, PartialEq)]
+pub enum Live {
+    /// Nothing was sent: in no lab, or no key to check orders with.
+    NotSent,
+    /// The answer: the server's time, when to ask again, and the session that wants this laptop.
+    Linked { time_ms: u64, every_ms: u64, session: Option<Value> },
+    Removed,
+    Failed,
+}
+
 /// The agent's side of labs. Every method blocks (curl); the service calls them off the runtime.
 pub struct LabService {
     client: Arc<LabClient>,
@@ -320,12 +349,14 @@ pub struct LabService {
     sending: Mutex<()>,
     /// The version this agent runs.
     version: String,
+    /// The server offered a key that is not the pinned one: said once.
+    other_key: std::sync::atomic::AtomicBool,
 }
 
 impl LabService {
     pub fn new(client: Arc<LabClient>, identity: &Identity, file: PathBuf) -> Result<LabService> {
         let care = Mutex::new(Ledger::load(file.with_file_name("care.json")));
-        Ok(LabService { client, key: LabKey::from_identity(identity)?, file, changing: Mutex::new(()), pending: Mutex::new(None), joined: Notify::new(), care, sending: Mutex::new(()), version: env!("CARGO_PKG_VERSION").into() })
+        Ok(LabService { client, key: LabKey::from_identity(identity)?, file, changing: Mutex::new(()), pending: Mutex::new(None), joined: Notify::new(), care, sending: Mutex::new(()), version: env!("CARGO_PKG_VERSION").into(), other_key: Default::default() })
     }
 
     /// The version `here` and the once-only record go by (the updater's, which tests set).
@@ -461,7 +492,11 @@ impl LabService {
         if self.membership().is_some() {
             return Err("This computer is already in a lab.".into());
         }
-        let body = json!({ "fingerprint": self.key.fingerprint(), "yes": yes }).to_string();
+        let mut body = json!({ "fingerprint": self.key.fingerprint(), "yes": yes });
+        if CAN_LIVE && yes {
+            body["live"] = json!(1);
+        }
+        let body = body.to_string();
         // The same yes twice answers the same laptop, so a lost answer is asked for once more.
         let answer = self.client.post(&server, &self.key, CONFIRM_PATH, &body).or_else(|| self.client.post(&server, &self.key, CONFIRM_PATH, &body));
         *self.pending.lock().unwrap() = None;
@@ -470,7 +505,8 @@ impl LabService {
         }
         let fields = ok_json(&answer).ok_or_else(|| trouble(&answer))?;
         let laptop = fields["laptop"].as_str().filter(|s| is_laptop_id(s)).ok_or("The lab's server sent an answer this version does not understand.")?;
-        let membership = Membership { v: 1, laptop: laptop.into(), lab: lab.clone(), server: (server != self.client.server).then_some(server) };
+        let permit_key = usable_key(&fields);
+        let membership = Membership { v: 1, laptop: laptop.into(), lab: lab.clone(), server: (server != self.client.server).then_some(server), permit_key };
         let saved = {
             let _guard = self.changing.lock().unwrap();
             self.care.lock().unwrap().clear();
@@ -509,17 +545,88 @@ impl LabService {
         if let Some(code) = self.with_care(Some(&m.laptop), |l, _| l.update_failed(&self.version)).flatten() {
             health["update_failed"] = json!(code);
         }
-        let body = json!({ "laptop": m.laptop, "version": self.version, "care": 1, "health": health }).to_string();
+        let mut body = json!({ "laptop": m.laptop, "version": self.version, "care": 1, "health": health });
+        if CAN_LIVE {
+            // With `care`, this is how the server learns this laptop can be put in a session.
+            body["live"] = json!(1);
+        }
+        let body = body.to_string();
         let answer = self.client.post(&server, &self.key, HERE_PATH, &body);
         let state = answer.as_ref().filter(|(status, _)| *status == 200).and_then(|(_, b)| serde_json::from_str::<Value>(b).ok());
         match state.as_ref().and_then(|v| v["state"].as_str()) {
-            Some("linked") => state.as_ref().and_then(care::ask_of).map_or(Here::Linked, Here::Asked),
+            Some("linked") => {
+                if let Some(v) = &state {
+                    self.pin(&m.laptop, v);
+                }
+                state.as_ref().and_then(care::ask_of).map_or(Here::Linked, Here::Asked)
+            }
             Some("removed") => {
                 self.forget(&m.laptop);
                 Here::Removed
             }
             _ => Here::Failed,
         }
+    }
+
+    /// Keeps the first key the server names; a different one later changes nothing.
+    fn pin(&self, laptop: &str, answer: &Value) {
+        let Some(offered) = usable_key(answer) else { return };
+        let _guard = self.changing.lock().unwrap();
+        let Some(mut m) = self.membership().filter(|m| m.laptop == laptop) else { return };
+        match &m.permit_key {
+            None => {
+                m.permit_key = Some(offered);
+                let _ = m.save(&self.file);
+            }
+            Some(pinned) if *pinned != offered => self.other_key.store(true, std::sync::atomic::Ordering::SeqCst),
+            Some(_) => {}
+        }
+    }
+
+    /// The pinned key of the lab this computer is in.
+    pub fn server_key(&self) -> Option<ServerKey> {
+        ServerKey::parse(self.membership()?.permit_key.as_deref()?)
+    }
+
+    /// The live poll (`server/lab/API-live.md`). `body` is completed with the laptop's id.
+    pub fn live(&self, mut body: Value) -> Live {
+        let Some(m) = self.membership().filter(|m| m.permit_key.is_some()) else { return Live::NotSent };
+        let server = self.server_for(m.server.as_deref());
+        if server == PLACEHOLDER_SERVER {
+            return Live::NotSent;
+        }
+        body["laptop"] = json!(m.laptop);
+        body["live"] = json!(1);
+        let answer = self.client.post(&server, &self.key, LIVE_PATH, &body.to_string());
+        let Some(mut v) = answer.as_ref().filter(|(status, _)| *status == 200).and_then(|(_, b)| serde_json::from_str::<Value>(b).ok()) else { return Live::Failed };
+        match v["state"].as_str() {
+            Some("linked") => Live::Linked {
+                time_ms: v["time"].as_u64().unwrap_or(0),
+                every_ms: v["every"].as_u64().unwrap_or(5_000),
+                session: Some(v["session"].take()).filter(|s| s.is_object()),
+            },
+            Some("removed") => {
+                self.forget(&m.laptop);
+                Live::Removed
+            }
+            _ => Live::Failed,
+        }
+    }
+
+    /// One signal to a browser. False when the server did not take it.
+    pub fn signal(&self, mut body: Value) -> bool {
+        let Some(m) = self.membership() else { return false };
+        let server = self.server_for(m.server.as_deref());
+        if server == PLACEHOLDER_SERVER {
+            return false;
+        }
+        body["laptop"] = json!(m.laptop);
+        ok_json_status(&self.client.post(&server, &self.key, SIGNAL_PATH, &body.to_string()))
+    }
+
+    /// The laptop's signature over `text`, with the key it joined with.
+    pub fn sign(&self, text: &str) -> Option<String> {
+        self.key.sign(text).ok()
     }
 
     /// Says "here" until the agent stops. A thread of its own carries each request, so nothing else waits on the
@@ -561,7 +668,12 @@ impl LabService {
                     log("this computer was removed from its lab");
                     failures = 0;
                 }
-                Here::Linked | Here::NotSent => failures = 0,
+                Here::Linked | Here::NotSent => {
+                    failures = 0;
+                    if self.other_key.swap(false, std::sync::atomic::Ordering::SeqCst) {
+                        log("the lab's server offered a different signing key; it is ignored (grlab leave and join again to change it)");
+                    }
+                }
                 Here::Asked(ask) => {
                     failures = 0;
                     if let Some(laptop) = laptop {
@@ -636,7 +748,7 @@ mod tests {
     }
 
     fn member(dir: &Path) -> Membership {
-        let m = Membership { v: 1, laptop: "lp_1".into(), lab: "Acme lab".into(), server: None };
+        let m = Membership { v: 1, laptop: "lp_1".into(), lab: "Acme lab".into(), server: None, permit_key: None };
         m.save(&dir.join("lab.json")).unwrap();
         m
     }
@@ -765,7 +877,7 @@ mod tests {
             lab.confirm(yes).unwrap();
             assert_eq!(lab.membership().is_some(), yes);
         }
-        assert_eq!(lab.membership().unwrap(), Membership { v: 1, laptop: "lp_9".into(), lab: "Acme".into(), server: None });
+        assert_eq!(lab.membership().unwrap(), Membership { v: 1, laptop: "lp_9".into(), lab: "Acme".into(), server: None, permit_key: None });
         let before = stand_in.count();
         assert_eq!(lab.join("Mac", None).unwrap()["already"], "Acme");
         assert_eq!(stand_in.count(), before, "already in a lab: nothing is sent");
@@ -852,6 +964,50 @@ mod tests {
             assert_eq!(lab.leave().unwrap(), json!({ "lab": "Acme lab", "told": told }));
             assert!(lab.membership().is_none());
         }
+    }
+
+    #[test]
+    fn the_first_key_the_server_names_is_the_one_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let (lab, stand_in) = service(dir.path(), SERVER_UNDER_TEST);
+        member(dir.path());
+        assert_eq!(lab.live(json!({})), Live::NotSent, "no key to check an order with");
+        assert_eq!(stand_in.count(), 0);
+        let (first, second) = (crate::live::permit::tests::Server::new(), crate::live::permit::tests::Server::new());
+        stand_in.answer(200, r#"{"state":"linked","permit_key":"not a key"}"#);
+        lab.say_here(json!({}));
+        assert!(lab.membership().unwrap().permit_key.is_none());
+        for key in [&first, &second] {
+            stand_in.answer(200, &json!({"state": "linked", "permit_key": key.public_b64()}).to_string());
+            lab.say_here(json!({}));
+        }
+        if CAN_LIVE {
+            assert_eq!(lab.server_key().unwrap().kid(), first.key().kid(), "a different key later changes nothing");
+        }
+    }
+
+    #[cfg(any(target_os = "macos", windows))]
+    #[test]
+    fn only_the_live_poll_may_be_answered_at_length_and_it_can_remove_the_laptop() {
+        let dir = tempfile::tempdir().unwrap();
+        let (lab, stand_in) = service(dir.path(), SERVER_UNDER_TEST);
+        let mut m = member(dir.path());
+        m.permit_key = Some(crate::live::permit::tests::Server::new().public_b64());
+        m.save(&dir.path().join("lab.json")).unwrap();
+        let long = json!({"state": "linked", "time": 5, "every": 1000, "session": {"id": "s", "pad": "x".repeat(40_000)}}).to_string();
+        stand_in.answer(200, &long);
+        let Live::Linked { time_ms: 5, every_ms: 1000, session: Some(session) } = lab.live(json!({})) else { panic!("a long answer is read") };
+        assert_eq!(session["id"], "s");
+        assert!(stand_in.asked.lock().unwrap()[0].display().contains("--max-filesize 65536"));
+        stand_in.answer(200, &format!(r#"{{"state":"linked","pad":"{}"}}"#, "x".repeat(LIVE_ANSWER_CAP)));
+        assert_eq!(lab.live(json!({})), Live::Failed);
+        stand_in.answer(200, r#"{"state":"linked","session":null}"#);
+        assert!(matches!(lab.live(json!({})), Live::Linked { session: None, .. }));
+        stand_in.answer(503, r#"{"state":"removed"}"#);
+        assert_eq!(lab.live(json!({})), Live::Failed);
+        stand_in.answer(200, r#"{"state":"removed"}"#);
+        assert_eq!(lab.live(json!({})), Live::Removed);
+        assert!(lab.membership().is_none());
     }
 
     #[test]

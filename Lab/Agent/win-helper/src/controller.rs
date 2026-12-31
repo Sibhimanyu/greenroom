@@ -120,6 +120,11 @@ impl Controller {
                     self.media.send(MediaCmd::Keyframe(device));
                 }
             }
+            ToHelper::Bitrate { stream, bps } => {
+                if let Some(device) = Device::from_name(&stream) {
+                    self.media.send(MediaCmd::Bitrate(device, bps));
+                }
+            }
             ToHelper::Forward { message } => self.forward(message),
             ToHelper::PairingShow { code, host_name, expires_at } => {
                 let _ = self.ui.send(UiCmd::PairingShow { code, host_name, expires_at: i64::try_from(expires_at).unwrap_or(i64::MAX) });

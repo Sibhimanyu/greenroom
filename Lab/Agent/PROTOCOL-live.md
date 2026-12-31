@@ -2,7 +2,8 @@
 
 What a crew member's browser and a lab laptop's agent say to each other in a live session (docs/specs/lab-crew.md CR18, CR31, CR34). The server's half is
 `server/lab/API-live.md`: who is in a session, who has control, and the small messages that introduce the two. The page's half is built
-(`server/lab/web/live/live-link.js`, `live-input.js`). **The agent's half is not: this file is what it must do.**
+(`server/lab/web/live/live-link.js`, `live-input.js`), and so is the agent's (`src/agent_live.rs`, `src/live/`; tested end to end by `tests/live.rs`).
+What the agent added or settled is in section 6.
 
 The page hides what a person may not do. **The laptop is what enforces it.**
 
@@ -18,7 +19,7 @@ The page hides what a person may not do. **The laptop is what enforces it.**
    not be able to resolve). The laptop must put its real addresses, on one UDP port, in the answer. It may send more later as `kind: "address"`.
 6. The browser connects to the laptop's addresses; the laptop learns the browser's from the checks that arrive.
 
-`data` of an offer, at most 8000 characters (about 7300 from Chrome, because the page offers only H.264 and Opus):
+`data` of an offer, at most 8000 characters (about 7200 from headless Chrome with one network interface; section 6 has the limit):
 
 ```json
 {"v": 1, "permit": "<payload>.<signature>", "sdp": "v=0\r\n…"}
@@ -57,6 +58,8 @@ The offer's lines, in this order:
 | 1 | laptop | video H.264 | the camera |
 | 2 | laptop | audio Opus | the laptop's microphone |
 | 3 | page | audio Opus | hold to talk; silent until `talk.on` |
+
+The agent finds its lines by these numbers (`mid` 0 to 3), which is what a browser gives them in this order.
 
 H.264 is the helper's own stream, packetization-mode 1, not encoded twice. Frames are paced, the bitrate follows the estimate (RTCP), and a key frame is
 sent on a PLI and on `keyframe`. A line the laptop has nothing for sends nothing: the page then shows no camera picture. The page's buffer starts at 0 and
@@ -142,3 +145,36 @@ The lobby's checks show only what `state` says.
 | a message it cannot read, or an unknown `type` | ignores it | ignores it |
 
 Neither side writes input, text, the permit or the SDP to a log.
+
+## 6. The agent, as built
+
+**The connection.** str0m, ICE-lite, one UDP socket on port **8771** (bound at the first session) for every browser, the system's own crypto (no
+OpenSSL, no aws-lc). Answers name the laptop's IPv4 addresses (not loopback or link-local); no `kind: "address"` is sent, and the page's are not
+needed. At most **16 connections**, 3 for one person; the next gets `refused: "full"`. A connection not up in 20 s, disconnected for 5 s or silent for
+15 s is dropped. Other refusals: `busy`, `permit`, `offer`, `network`.
+
+**One owner of the capture.** A web session is refused (`busy`) while a paired Mac host's session, a lab's request or an update runs; a running preview
+is ended. While a web session is on, a host's session, preview, update and power commands and the lab's requests are refused. A recording started at the
+laptop (`grlab record`) stays, and the session watches the same capture.
+
+**Bitrate: the recording first.** Browsers and the recording share the same encoded frames. The encoders follow the lowest estimate of the healthy
+connections (500 kbit/s or more; 85 % of it, less 150 kbit/s), the camera giving way before the screen, never above normal. While a recording runs the
+screen is never below **70 %** of its normal rate (2.45 Mbit/s at 1080p) and the camera never below normal: a browser that cannot take that loses
+frames. With no recording the floors are 800 and 400 kbit/s. `streams.max` is not acted on: the laptop never scales a picture for one viewer.
+
+**Channels.** `ready.caps` lists `draw` and `calibrate` when the helper has an overlay, `ask` when it can ask for permissions. Messages from the page
+over 16 KB, or more than 16 keys or buttons held at once, are not obeyed. `state.speaking` comes from the Mac helper's microphone level; the Windows
+helper does not send it (always `false`). Modifiers on a click are pressed around it.
+
+**Orders.** `record: false` in a poll answer is obeyed without an order (stopping is always safe); starting a take, the site and a new round come only
+from a signed order for this laptop and session, newer than the last one. A session that is gone stops and saves its take. The tester's screen shows the
+existing identify card ("Session on", "Session ended"), never the tasks or the tester's label, and not while a take is recorded.
+
+**Known limits.**
+
+* The page's offer can be **over 8000 characters**, and then it cannot connect ("This browser's connection offer is too long to send"). Chrome repeats
+  its candidates on all five lines: two or three network interfaces (Wi-Fi, Ethernet, VPN) are likely enough. Measured in headless Chrome: 6,832
+  characters with one interface, 7,957 with loopback candidates added, plus about 400 of permit. `bundlePolicy: "max-bundle"` in `live-link.js` brought
+  the second to 6,069. `tests/live.rs` adds that policy from outside; the page is not changed.
+* The page is not told when the laptop's helper refuses control (no Accessibility permission): there is no message for it.
+* The first second or so of talk can be cut: the laptop learns who the talker is from its one-second poll.

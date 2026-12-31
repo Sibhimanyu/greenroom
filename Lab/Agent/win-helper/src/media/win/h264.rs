@@ -61,6 +61,16 @@ fn hardware_transforms() -> Vec<IMFTransform> {
 }
 
 impl H264 {
+    /// Changes the running encoder's average and peak rates. An encoder that will not is left as it is.
+    pub fn set_bitrate(&self, (average, peak): (u32, u32)) {
+        let Some(codec) = &self.codec else { return };
+        // SAFETY: setting two properties on the codec interface of a transform we own.
+        unsafe {
+            let _ = codec.SetValue(&CODECAPI_AVEncCommonMeanBitRate, &VARIANT::from(average));
+            let _ = codec.SetValue(&CODECAPI_AVEncCommonMaxBitRate, &VARIANT::from(peak));
+        }
+    }
+
     /// The encoder and its sequence header (SPS and PPS), when it has one before the first frame.
     pub fn new(width: u32, height: u32, fps: u32, software_only: bool) -> Result<(H264, Option<Vec<u8>>), String> {
         if !software_only {

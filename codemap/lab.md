@@ -161,6 +161,8 @@ Recording to the laptop's disk (`docs/specs/lab-crew.md` CR30 to CR35, local onl
 
 Joining a lab (PROTOCOL.md 14, `docs/specs/lab-admin.md` LA5): `Agent/src/lab.rs` (signed requests through the system curl, `lab.json` membership, the join steps, the "here" loop), wired in `agent.rs` on `AgentConfig.lab` (admin socket `lab.*`; None for `--this-mac`), `main.rs` `join` (`grlab join | leave`, the lab's name in `status`). The service makes the requests because only it can read the key on Windows. Server address: `lab::SERVER`, a placeholder for now.
 
+Live web sessions on the laptop (`Agent/PROTOCOL-live.md`, `server/lab/API-live.md`): `Agent/src/live/` (pure: `permit.rs` permits, orders and the answer's text, `rules.rs` what each channel message may do, lateness and held keys, `rate.rs` bitrate with the recording first, `takes.rs` ordered recordings, `media.rs` Annex B; `engine.rs` str0m on one UDP socket, no I/O of its own), `Agent/src/agent_live.rs` (child of `agent.rs`: the poll, signals, capture ownership, helper messages), `lab.rs` `live`/`signal`/pinned `permit_key`; helper `bitrate` and `voice`. Poll → offer → permit check → answer signed with the laptop key → media from the helper's own H.264/Opus; input → `forward` to the helper; order → `Recorder`. Tests `Agent/tests/live_engine.rs` (a str0m browser stand-in), `Agent/tests/live.rs` (ignored: real server, page, agent and `--selftest` helper, through `Agent/tests/server/live_server.js`).
+
 Looking after a laptop (LA7, PROTOCOL.md 14): `here` carries health and may bring one of six requests. `Agent/src/care.rs` (the verbs, reports and `care.json`, so each runs once), `Agent/src/agent_care.rs` (child of `agent.rs`: busy under the session lock, `did`, after a restart), through `control::power_command`, `update.rs` (`busy`, `restart_agent`) and the helper's `power.lock` / `test.prepare` (`clear_clipboard`, in both helpers). Tests `Agent/tests/care.rs` (its ignored test runs the real `server/lab` app too, through `Agent/tests/server/lab_server.js`).
 
 Tests: `Agent/tests/lab.rs` (a stand-in server on this computer), shared signature vector `Agent/tests/data/lab-signature.json`.
@@ -333,7 +335,7 @@ Tests `server/lab/test/live*.test.js`, `helpers-live.js`.
 ### Live sessions, the pages (`/live/`)
 
 Drawings 9 to 9k and 10 to 10d. `/live/?place=<place>` starts a session, `/live/?id=<session>` is it (lobby, live, ask to join, ended); Today
-(`web/today.js`) has **Start a session** and **Live now**. The laptop's half of the connection is written, not built: `Lab/Agent/PROTOCOL-live.md`.
+(`web/today.js`) has **Start a session** and **Live now**. The laptop's half of the connection is `Lab/Agent/PROTOCOL-live.md`, built in the Rust agent (below).
 
 | File (`server/lab/web/live/`) | Role |
 |---|---|

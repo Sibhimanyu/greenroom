@@ -1,7 +1,8 @@
 //! The part screen and camera share: convert to NV12, encode, hand the sink the result, start again on the software
 //! encoder if the hardware one fails.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::Arc;
 
 use super::h264::{Encoded, H264};
 use crate::media::convert::{bgra_to_nv12, Bgra};
@@ -12,6 +13,9 @@ pub struct Stage {
     fps: u32,
     encoder: Option<H264>,
     software_only: bool,
+    /// The rate asked for, and what the encoder was last told.
+    rate: Arc<AtomicU32>,
+    told: u32,
     nv12: Vec<u8>,
     size: (u32, u32),
     /// Monotonic seconds of the last picture given to the encoder.
@@ -20,8 +24,8 @@ pub struct Stage {
 }
 
 impl Stage {
-    pub fn new(sink: VideoSink, fps: u32) -> Stage {
-        Stage { sink, fps, encoder: None, software_only: false, nv12: Vec::new(), size: (0, 0), submitted_at: 0.0, last_time: 0 }
+    pub fn new(sink: VideoSink, fps: u32, rate: Arc<AtomicU32>) -> Stage {
+        Stage { sink, fps, encoder: None, software_only: false, rate, told: 0, nv12: Vec::new(), size: (0, 0), submitted_at: 0.0, last_time: 0 }
     }
 
     pub fn has_picture(&self) -> bool {
@@ -56,10 +60,16 @@ impl Stage {
                     self.sink.sequence_header(&h);
                 }
                 self.encoder = Some(encoder);
+                self.told = 0;
                 key.store(true, Ordering::SeqCst);
             }
             let Some(encoder) = self.encoder.as_mut() else { return Ok(()) };
             let force = key.swap(false, Ordering::SeqCst);
+            let wanted = self.rate.load(Ordering::SeqCst);
+            if wanted != self.told {
+                self.told = wanted;
+                encoder.set_bitrate(crate::media::rules::asked(width, height, wanted));
+            }
             let mut out: Vec<Encoded> = Vec::new();
             let result = encoder.encode(&self.nv12, time, force, &mut out);
             if let Some(h) = encoder.take_header() {

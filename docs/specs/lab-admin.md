@@ -66,7 +66,7 @@ As drawn: the lab and its laptops, ask, waiting, other account; create a lab (sm
 shared components, the house menus and dialogs; works at phone width, by keyboard and with a screen reader. No dead controls: buttons that belong to step 3 (Start session, Record) are left out, not greyed.
 "Add laptop" shows two commands: the install command, then `sudo grlab join` (Windows: `grlab join` as administrator).
 
-## LA7. Looking after a laptop from the admin panel (asked for 2026-12-31; screens to be approved before building)
+## LA7. Looking after a laptop from the admin panel (asked for and screens approved 2026-12-31: `.context/lab-admin-look`, 6 to 6g)
 Owner and admins of the lab only; never a host. This changes LA5: the agent does take requests from the server, from one fixed list and nothing else.
 
 | Request | What the laptop does | If the laptop is off |
@@ -88,6 +88,21 @@ Owner and admins of the lab only; never a host. This changes LA5: the agent does
 - Update all: one request per laptop that is behind; each shows its own result.
 - Not here, only in a session: seeing the screen, typing, opening apps or pages, network and permission switches.
 - Ships before the next agent release, so a laptop needs the old way of updating once more only.
+
+**LA7 in detail**
+- **Table `LabCare`:** `care_id` Varchar 32, `place` Varchar 32, `laptop` Varchar 32, `verb` Varchar 16, `state` Varchar 12 (`waiting`, `started`, `done`, `failed`, `dropped`, `cancelled`), `by_email` Varchar 254, `asked_ms`, `expires_ms`,
+  `started_ms`, `done_ms` bigint, `reason` Varchar 24. `LabLaptop` gains `health` Text (JSON) and `health_ms` bigint.
+- **Routes** (owner, admin): `POST /:place/laptops/:laptop/care {verb}`; `DELETE /:place/laptops/:laptop/care/:id` (only while `waiting`); `POST /:place/care/update-all`; `GET /:place/laptops/:laptop` (the laptop's page: laptop, health, next booking,
+  what is waiting or running, its last history rows). `GET /:place/laptops` also gives version, `behind`, and the first health problem.
+- **`here`** sends `{laptop, version, care: 1, health: {permissions: {screen, camera, mic, accessibility, input}, battery?, charging?, disk_free?, session, update_failed?}}` and may get `do: {id, name}`. What a laptop does not report (a PC has other permissions) is left out and
+  not shown. An agent without `care: 1` gets no `do`; its page gives the install command instead of Update.
+- **`did`** `{laptop, id, state, reason?, left_open?}`. `busy` puts an `update` back to `waiting` and drops the others. `left_open`: at most 5 app names of 60 characters, only after `reset`, shown with that result for an hour, held in memory, never in History or a log.
+- **Reasons:** `download`, `checksum`, `start` (did not start, went back), `newest` (nothing newer), `not_installed`, `no_helper`, `unknown`, `other`, and the server's `no_answer` (15 minutes after `started`).
+- **Once only.** The agent writes the `id` to its state folder before it acts, and after a restart answers `done` for the one it was carrying out (`update`: `done` only when the running version is newer, else `failed` with `start`).
+- One request at a time for a laptop: while one is started, others are refused with 409 `care_running`. A waiting `update` does not block the rest.
+- An admin's own booking does not stop their request; a session running on the laptop always does.
+- **Newest version:** the server reads the public `docs/lab/latest` (at most every 10 minutes, 5 seconds at most). When it cannot, nothing is marked behind and Update is not offered. The agent never takes a version from the server.
+- The hour limits and same-site checks of the other admin writes apply; at most 20 requests per laptop in an hour.
 
 ## Decided while building the server (`server/lab/API-labs.md` has the shapes)
 - LA3: "lowest `updated` wins" alone lets two servers both keep a time (the later write can carry the earlier stamp). So a row stays only when no other

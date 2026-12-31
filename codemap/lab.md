@@ -311,3 +311,18 @@ Spec `docs/specs/lab-admin.md`; every request and answer `server/lab/API-labs.md
 
 Mounted in `lab-app.js`; `app.js` hands it the ordered read for history. Tests `server/lab/test/labs*.test.js`, `helpers-labs.js`, vector `test/data/lab-signature.json`.
 
+### Live sessions (`/api/labs/live`, the server half)
+
+Spec `docs/specs/lab-crew.md`; every request and answer, the four tables and the signed permissions `server/lab/API-live.md`. A session is an
+append-only log (`LabLiveEvent`, one unique number per row, so the server decides races); its state is that log read in order. No pages or agent
+code yet.
+
+| File (`server/lab/appsail/`) | Role |
+|---|---|
+| `live.js` | routes for the crew and the laptop (`agentLive`, `agentSignal`, reached through `labs-agent.js`): who may do what, settling what has run out, endings; `labs.js` asks it who holds a laptop and tells it what a lab takes away |
+| `live-fold.js` | pure: the events, control, talk, tester, recording, limits, the night end |
+| `live-log.js` | the four tables, appending with a unique slot, one-session-per-laptop claims, who was last seen, introductions, short per-server memory |
+| `live-permit.js` | Ed25519 permissions and orders under `LAB_PERMIT_KEY` |
+
+Tests `server/lab/test/live*.test.js`, `helpers-live.js`.
+

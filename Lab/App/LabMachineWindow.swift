@@ -247,6 +247,11 @@ private struct LabMachineContent: View {
                 // Narrow: the state alone, whole, over state and round trip cut off (the tooltip has both).
                 ViewThatFits(in: .horizontal) {
                     Text(subtitle).fixedSize()
+                    Text(subtitle.components(separatedBy: " \u{00B7} ").first ?? subtitle).fixedSize()
+                    // Narrower still while recording: the time says more than half the word, and Stop says the rest.
+                    if tile.recorded, fleet.state == .recording {
+                        Text(LabConsoleRules.clock(ms: fleet.clockMs)).fixedSize().accessibilityLabel(subtitle)
+                    }
                     Text(subtitle.components(separatedBy: " \u{00B7} ").first ?? subtitle).lineLimit(1)
                 }
                 .font(.lab(.caption)).foregroundStyle(LabColor.muted).monospacedDigit()

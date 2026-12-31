@@ -1,5 +1,5 @@
 // "/" (docs/specs/lab-admin.md LA6). With nothing to use: each lab and its laptops, with Ask to use. With a role, or a laptop allowed now: today's laptops, what is coming and my
-// recordings; labs others a role follow. Data: GET /api/labs, /api/labs/<place>/mine, /api/lab/sessions.
+// recordings; labs others a role follow. My open live sessions, and Start a session (/live/). Data: GET /api/labs, /api/labs/live, /api/labs/<place>/mine, /api/lab/sessions.
 "use strict";
 (function () {
   const S = window.GreenroomSignin, R = window.AppRules, Sh = window.GreenroomShell, L = window.LabRules, U = window.LabUI, el = S.el;
@@ -10,7 +10,7 @@
     const ctx = await Sh.boot({ page: "home", title: "Today", nav: undefined });
     const c = ctx.content;
     c.classList.add("lb-page");
-    let labs = ctx.labs, offers = (ctx.data && ctx.data.offers) || [], mine = {}, sessions = null, error = ctx.labsError, said = "";
+    let labs = ctx.labs, offers = (ctx.data && ctx.data.offers) || [], mine = {}, sessions = null, live = [], error = ctx.labsError, said = "";
 
     async function load() {
       const r = await U.call(ctx.me, "", "GET");
@@ -19,7 +19,8 @@
       await details(); draw();
     }
     async function details() {
-      const got = await Promise.all(labs.map((l) => U.api("/" + U.enc(l.place) + "/mine")));
+      const [running, ...got] = await Promise.all([U.api("/live"), ...labs.map((l) => U.api("/" + U.enc(l.place) + "/mine"))]);
+      live = running.status === 200 ? running.body.sessions || [] : [];
       mine = {};
       got.forEach((r, i) => { mine[labs[i].place] = r.status === 200 ? r.body.requests || [] : null; });
       if (labs.some(L.usable)) { const s = await S.api("/api/lab/sessions"); sessions = s.status === 200 ? (s.body.sessions || []).filter((x) => x.mine) : null; }
@@ -116,6 +117,15 @@
           return el("li", { class: "lb-row lb-book" }, U.named(names, when), tag, el("div", { class: "acts" }, cancel));
         })));
     }
+    // Sessions I am in that are running now: mine to host or invited to.
+    function liveNow() {
+      if (!live.length) return null;
+      return el("section", { class: "lb-block", "aria-label": "Live now" }, el("h3", null, "Live now"),
+        el("ul", { class: "lb-rows" }, ...live.map((s) => el("li", { class: "lb-row lb-book" },
+          U.named(s.name, [s.lab, "hosted by " + (s.host || "somebody"), (s.laptops || []).join(", ")].filter(Boolean).join(" · ")),
+          U.tag(s.role === "host" ? "You host" : s.role === "operator" ? "Operator" : "Moderator", "g"),
+          el("div", { class: "acts" }, U.link("Open", "/live/?id=" + U.enc(s.session), "white small"))))));
+    }
     function recordings(now) {
       const list = (sessions || []).slice(0, 4);
       return el("section", { class: "lb-block", "aria-label": "My recordings" },
@@ -147,6 +157,8 @@
       if (error && !labs.length) return c.replaceChildren(U.failed(error, "the labs", load));
       const current = labs.filter(L.usable), others = labs.filter((l) => !L.usable(l));
       const parts = offers.map(offerCard);
+      const running = liveNow();
+      if (running && !current.length) parts.push(running);
       if (!labs.length) {
         ctx.setTitle("Greenroom Lab");
         parts.push(U.empty("laptop", "There is no lab yet", "A lab is a set of test laptops and the people who use them. Create one and you are its owner.", U.link("Create a lab", "/new/", "primary")));
@@ -154,7 +166,8 @@
         ctx.setTitle("Labs");
         parts.push(...others.map((l) => labSection(l, others.length === 1, now)), createLink());
       } else {
-        parts.push(U.head("Today", L.longDay(now), U.link("Ask for more time", askHref(current[0].place), "soft")));
+        parts.push(U.head("Today", L.longDay(now), U.link("Ask for more time", askHref(current[0].place), "soft"),
+          U.link("Start a session", "/live/" + (current.length === 1 ? "?place=" + U.enc(current[0].place) : ""), "primary")), running);
         for (const l of current) parts.push(todayCard(l, current.length > 1, now));
         for (const l of current) parts.push(bookings(l, current.length > 1));
         parts.push(recordings(now));

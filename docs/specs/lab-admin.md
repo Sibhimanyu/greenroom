@@ -98,7 +98,7 @@ Owner and admins of the lab only; never a host. This changes LA5: the agent does
   not shown. An agent without `care: 1` gets no `do`; its page gives the install command instead of Update.
 - **`did`** `{laptop, id, state, reason?, left_open?}`. `busy` puts an `update` back to `waiting` and drops the others. `left_open`: at most 5 app names of 60 characters, only after `reset`, shown with that result for an hour, held in memory, never in History or a log.
 - **Reasons:** `download`, `checksum`, `start` (did not start, went back), `newest` (nothing newer), `not_installed`, `no_helper`, `unknown`, `other`, and the server's `no_answer` (15 minutes after `started`).
-- **Once only.** The agent writes the `id` to its state folder before it acts, and after a restart answers `done` for the one it was carrying out (`update`: `done` only when the running version is newer, else `failed` with `start`).
+- **Once only.** The agent writes the `id` to its state folder before it acts, and after a restart answers for the one it was carrying out: `restart` and `restart_agent` are `done`; `update` is `done` only when the running version is newer, else `failed` with `start`; `lock`, `sleep` and `reset` are `failed` with `other`, because it is not known that they finished.
 - One request at a time for a laptop: while one is started, others are refused with 409 `care_running`. A waiting `update` does not block the rest.
 - An admin's own booking does not stop their request; a session running on the laptop always does.
 - **Newest version:** the server reads the public `docs/lab/latest` (at most every 10 minutes, 5 seconds at most). When it cannot, nothing is marked behind and Update is not offered. The agent never takes a version from the server.

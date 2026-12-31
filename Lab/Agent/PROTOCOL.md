@@ -1131,6 +1131,7 @@ nothing is done. An id seen before is not carried out again. `started` is sent f
 goes again before the next `here`, oldest first; a 400, 404, 409, 410 or 413 drops it. Leaving, or being removed,
 clears everything.
 
-**After a restart.** The request that was under way is `done`. `update` is `done` only when the running version is
-newer than the one it began from (asked once the new version has confirmed itself), else `failed` / `start`. A
+**After a restart.** A `restart` or `restart_agent` that was under way is `done`: the agent came back. `update` is
+`done` only when the running version is newer than the one it began from (asked once the new version has confirmed
+itself), else `failed` / `start`. A `lock`, `sleep` or `reset` is `failed` / `other`: it is not known that it finished. A
 `restart` or `restart_agent` or update that has not ended the service after 120 s is `failed` / `other`.

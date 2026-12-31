@@ -30,6 +30,19 @@ The workspace has two crates: `labagent` (this folder; its binary is `grlab`) an
 Lab/Agent/helper/build.sh          # pairing-ffi (universal .a + test oracle), helper build, helper tests, then swift_helper.rs
 ```
 
+**Both halves of laptop care** (PROTOCOL.md 14): one ignored test in `tests/care.rs` runs the real `server/lab` app
+(in-memory store and made-up accounts, `tests/server/lab_server.js`) against the real agent over the system `curl`, on
+127.0.0.1 only, with the Swift helper's pretend machine and stand-ins for the power commands, `launchctl` and GitHub.
+About 20 s. It needs `node`, the built helper and the server's packages (not in git):
+
+```sh
+(cd server/lab/appsail && npm ci)                                      # once
+cd Lab/Agent && LABHELPER_BIN=$PWD/../../.build/LabHelperDerivedData/Build/Products/Debug/GreenroomLabHelper.app/Contents/MacOS/GreenroomLabHelper \
+  cargo test --test care -- --ignored
+```
+
+It does not show what only the deployed server can: see "What is NOT tested".
+
 ## Modules (`src/`)
 
 | Module | What it is |
@@ -154,8 +167,13 @@ A host updates an installed agent from Greenroom Lab (a machine's ⋯ menu > Age
 
 * What a lab asks of a laptop, for real (PROTOCOL.md 14): restart, sleep and lock; `restart_agent` under launchd and the
   Windows `restart-service`; `done` after a real reboot; an update and a rollback asked for by the lab; a reset quitting
-  real apps with unsaved work and emptying the real clipboard; the round trip with the real server. `tests/care.rs` uses
-  stand-ins for the server, `launchctl`, the power commands and the machine.
+  real apps with unsaved work and emptying the real clipboard. `tests/care.rs` uses stand-ins for `launchctl`, the power
+  commands and the machine.
+* The round trip with the **deployed** lab server. Its `LAB_ORIGIN` must name the same host as `lab::SERVER`, or every
+  signature is refused; the gateway must pass the `x-lab-*` headers and the body's bytes unchanged; the real Data Store
+  needs the `LabCare` table and `LabLaptop`'s two health columns. The server keeps used nonces, rate counts and the names
+  a reset left open in one instance's memory. It reads the newest version from the published `docs/lab/latest` while the
+  agent asks GitHub, so the two can differ for a moment around a release.
 * A real update: replacing the installed files as root, `launchctl kickstart`, the watchdog LaunchDaemon and a rollback
   under launchd, and whether macOS keeps the helper's privacy permissions across the swap.
 * `grlab install` / `uninstall` for real, `launchctl bootstrap/bootout`, the service starting at boot.

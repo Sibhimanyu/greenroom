@@ -6,6 +6,7 @@
 
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -34,6 +35,9 @@ struct Script {
     /// What `did` is answered with; None: it cannot be reached.
     did_status: Option<u16>,
     seen: Vec<(String, Value)>,
+    /// The newest agent. One that was shut down may still have a `here` on its way: its answer is thrown away, so
+    /// it is given no request.
+    agent: u32,
 }
 
 #[derive(Clone)]
@@ -76,7 +80,21 @@ impl Lab {
     }
 }
 
-impl CommandRunner for Lab {
+/// One agent's `curl`.
+struct LabRunner {
+    lab: Lab,
+    agent: u32,
+}
+
+impl Lab {
+    fn runner(&self) -> LabRunner {
+        let mut s = self.0.lock().unwrap();
+        s.agent += 1;
+        LabRunner { lab: self.clone(), agent: s.agent }
+    }
+}
+
+impl CommandRunner for LabRunner {
     fn run(&mut self, cmd: &Command) -> anyhow::Result<CommandOutput> {
         // What the computer is (`join`) is left unanswered.
         anyhow::ensure!(cmd.program.ends_with("curl"), "not here");
@@ -87,13 +105,13 @@ impl CommandRunner for Lab {
         };
         let path = value("url").strip_prefix("https://lab.test").unwrap().to_string();
         let body: Value = serde_json::from_str(&value("data-binary")).unwrap();
-        let mut s = self.0.lock().unwrap();
+        let mut s = self.lab.0.lock().unwrap();
         s.seen.push((path.clone(), body));
         let (status, answer) = match path.as_str() {
             lab::HERE_PATH if s.removed => (200, json!({ "state": "removed", "do": { "id": "late", "name": "restart" } })),
             lab::HERE_PATH => {
                 let mut answer = json!({ "state": "linked", "url": "https://evil.example", "version": "9.9.9" });
-                if let Some(ask) = s.asks.pop_front() {
+                if let Some(ask) = (self.agent == s.agent).then(|| s.asks.pop_front()).flatten() {
                     answer["do"] = ask;
                 }
                 (200, answer)
@@ -218,7 +236,7 @@ impl Laptop {
     fn config(&self) -> AgentConfig {
         let mut cfg = AgentConfig::loopback(StateDir::new(self.state.path()));
         cfg.bind.addr.set_port(0);
-        cfg.lab = Some(Arc::new(LabClient::for_tests("https://lab.test", Box::new(self.lab.clone()), Duration::from_millis(30))));
+        cfg.lab = Some(Arc::new(LabClient::for_tests("https://lab.test", Box::new(self.lab.runner()), Duration::from_millis(30))));
         cfg
     }
 
@@ -416,6 +434,27 @@ async fn a_restart_is_done_when_the_agent_is_back() {
         laptop.lab.heard(id, &["started", "done", "done"]).await;
         assert_eq!(laptop.powered().len() + install.launchctl.lock().unwrap().len() / 2, 1, "carried out once");
         agent.shutdown().await;
+    }
+}
+
+#[tokio::test]
+async fn a_lock_or_reset_cut_short_by_a_restart_of_the_agent_failed() {
+    for (name, id) in [("lock", "l1"), ("reset", "l2")] {
+        let laptop = Laptop::new();
+        let install = Install::new();
+        let agent = laptop.start(install.env("0.1.0", "0.1.0")).await;
+        let helper = laptop.helper().await;
+        laptop.lab.a_while().await;
+        laptop.lab.ask(id, name);
+        helper.command(0).await;
+        laptop.lab.heard(id, &["started"]).await;
+        agent.shutdown().await;
+
+        let agent = laptop.start(install.env("0.1.0", "0.1.0")).await;
+        laptop.lab.heard(id, &["started", "failed/other"]).await;
+        agent.shutdown().await;
+        // Only now: the first agent's end of this connection closes with the helper's, not with its shutdown.
+        helper.quit();
     }
 }
 
@@ -699,4 +738,280 @@ async fn swift_helper_carries_out_lock_and_reset() {
     agent.shutdown().await;
     let actions = tokio::task::spawn_blocking(move || lines.join().unwrap()).await.unwrap();
     assert_eq!(actions, ["terminate 101", "clipboard_set"], "one polite quit and the clipboard: no force, no files");
+}
+
+// ---- the real lab server ----
+
+/// `server/lab` itself on 127.0.0.1 (tests/server/lab_server.js). Stopped when dropped.
+struct LabServer {
+    node: std::process::Child,
+    base: String,
+}
+
+impl Drop for LabServer {
+    fn drop(&mut self) {
+        let _ = self.node.kill();
+        let _ = self.node.wait();
+    }
+}
+
+impl LabServer {
+    fn start(newest: &str) -> LabServer {
+        use std::io::BufRead;
+        use std::process::{Command, Stdio};
+        let here = Path::new(env!("CARGO_MANIFEST_DIR"));
+        // Lab's server runs some of Greenroom's modules, copied in by its build (not in git).
+        assert!(Command::new("bash").arg(here.join("../../server/lab/build.sh")).stdout(Stdio::null()).status().unwrap().success(), "server/lab/build.sh");
+        let mut node = Command::new("node").arg(here.join("tests/server/lab_server.js")).env("LAB_NEWEST", newest).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().expect("node");
+        let mut lines = std::io::BufReader::new(node.stdout.take().unwrap()).lines();
+        let port = lines.find_map(|l| l.unwrap().strip_prefix("PORT ").map(str::to_string)).expect("the lab server did not start");
+        std::thread::spawn(move || lines.for_each(drop));
+        LabServer { node, base: format!("http://127.0.0.1:{port}") }
+    }
+
+    /// A page's call, signed in as the made-up owner: (status, body).
+    async fn admin(&self, method: &str, path: &str, body: Option<Value>) -> (u16, Value) {
+        let mut curl = std::process::Command::new("/usr/bin/curl");
+        curl.args(["-q", "-s", "--noproxy", "*", "--max-time", "10", "-X", method, "-H", "x-test-user: ada", "-H", "x-greenroom: 1", "-H", "content-type: application/json", "--write-out", r"\n%{http_code}"]);
+        if let Some(body) = body {
+            curl.args(["--data-binary", &body.to_string()]);
+        }
+        curl.arg(format!("{}{path}", self.base));
+        let out = tokio::task::spawn_blocking(move || curl.output().unwrap()).await.unwrap();
+        let text = String::from_utf8(out.stdout).unwrap();
+        let (body, status) = text.rsplit_once('\n').unwrap();
+        (status.parse().unwrap(), serde_json::from_str(body).unwrap_or(Value::Null))
+    }
+
+    async fn page(&self, path: &str) -> Value {
+        let (status, body) = self.admin("GET", path, None).await;
+        assert_eq!(status, 200, "{path}: {body}");
+        body
+    }
+
+    /// Reads `path` until `want` says so.
+    async fn until(&self, path: &str, what: &str, want: impl Fn(&Value) -> bool) -> Value {
+        let mut last = Value::Null;
+        for _ in 0..600 {
+            last = self.page(path).await;
+            if want(&last) {
+                return last;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        panic!("never: {what}: {last}");
+    }
+
+    async fn ask(&self, laptop: &str, verb: &str) -> String {
+        let (status, body) = self.admin("POST", &format!("{laptop}/care"), Some(json!({ "verb": verb }))).await;
+        assert_eq!(status, 200, "{verb}: {body}");
+        body["id"].as_str().unwrap().into()
+    }
+
+    /// Waits for a request to be in `state` on the laptop's page, and returns it.
+    async fn request(&self, laptop: &str, id: &str, state: &str) -> Value {
+        let found = |page: &Value| page["requests"].as_array().unwrap().iter().find(|r| r["id"] == id).cloned();
+        let page = self.until(laptop, &format!("{id} {state}"), |p| found(p).is_some_and(|r| r["state"] == state)).await;
+        found(&page).unwrap()
+    }
+}
+
+/// The agent's real curl, to 127.0.0.1 only. While `hold`, an answer that carries a request waits before the agent
+/// sees it, so that a session can begin in between.
+#[derive(Clone, Default)]
+struct Wire {
+    hold: Arc<AtomicBool>,
+    held: Arc<AtomicBool>,
+}
+
+impl CommandRunner for Wire {
+    fn run(&mut self, cmd: &Command) -> anyhow::Result<CommandOutput> {
+        // What the computer is (`join`) is left unanswered.
+        anyhow::ensure!(cmd.program.ends_with("curl"), "not here");
+        assert!(cmd.input.as_deref().unwrap().contains("url = \"http://127.0.0.1:"), "a test tried to leave this computer");
+        let out = SystemRunner.run(cmd)?;
+        if self.hold.load(Ordering::SeqCst) && out.output.contains("\"do\":") {
+            self.held.store(true, Ordering::SeqCst);
+            for _ in 0..1000 {
+                if !self.hold.load(Ordering::SeqCst) {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        }
+        Ok(out)
+    }
+}
+
+/// The real Swift helper with its pretend machine. Ended when dropped.
+struct SwiftHelper(std::process::Child);
+
+impl SwiftHelper {
+    fn start(state: &Path) -> SwiftHelper {
+        let bin = std::env::var_os("LABHELPER_BIN").expect("set LABHELPER_BIN to the built helper (README.md)");
+        let child = std::process::Command::new(bin).arg("--selftest").arg("--socket").arg(StateDir::new(state).helper_socket()).stdout(std::process::Stdio::null()).spawn().unwrap();
+        SwiftHelper(child)
+    }
+}
+
+impl Drop for SwiftHelper {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+/// Both real halves of looking after a laptop: run with `-- --ignored` (needs node and LABHELPER_BIN).
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs node, server/lab and LABHELPER_BIN"]
+async fn the_real_server_and_the_real_agent() {
+    let server = LabServer::start("0.2.0");
+    let wire = Wire::default();
+    let laptop = Laptop::new();
+    std::fs::remove_file(laptop.state.path().join("lab.json")).unwrap();
+    let install = Install::new();
+    install.publish("0.2.0");
+    let socket = StateDir::new(laptop.state.path()).admin_socket();
+    let start = |current: &'static str| {
+        let mut cfg = laptop.config();
+        cfg.lab = Some(Arc::new(LabClient::for_tests(&server.base, Box::new(wire.clone()), Duration::from_millis(200))));
+        cfg.updater = Some(Arc::new(install.env(current, "0.2.0")));
+        cfg.power = Some(PowerRunner::new(RecordingRunner { log: laptop.power.clone() }));
+        async move { agent::start(cfg).await.unwrap() }
+    };
+    let kickstarts = || install.launchctl.lock().unwrap().iter().filter(|c| c.contains(" kickstart ")).count();
+
+    // ---- joining: a code, typed by an admin, and a yes on the laptop ----
+    let mut agent = start("0.1.0").await;
+    let (status, made) = server.admin("POST", "/api/labs", Some(json!({ "name": "Design lab" }))).await;
+    assert_eq!(status, 200, "{made}");
+    let lab_at = format!("/api/labs/{}", made["place"].as_str().unwrap());
+    let laptops = format!("{lab_at}/laptops");
+    let admin = |cmd: Value| {
+        let socket = socket.clone();
+        async move {
+            let r = agent::admin_ask(&socket, cmd).await.unwrap();
+            assert!(r.ok, "{:?}", r.error);
+            r.data.unwrap()
+        }
+    };
+    let join = async || {
+        let code = admin(json!({ "cmd": "lab.join" })).await["code"].as_str().unwrap().to_string();
+        assert_eq!(admin(json!({ "cmd": "lab.joined" })).await["state"], "waiting");
+        let (status, claimed) = server.admin("POST", &format!("{laptops}/claim"), Some(json!({ "code": code }))).await;
+        assert_eq!(status, 200, "{claimed}");
+        assert_eq!(admin(json!({ "cmd": "lab.joined" })).await, json!({ "state": "claimed", "lab": "Design lab" }));
+        assert_eq!(admin(json!({ "cmd": "lab.confirm", "yes": true })).await["lab"], "Design lab");
+        let list = server.until(&laptops, "the laptop", |l| l["laptops"].as_array().unwrap().len() == 1).await;
+        format!("{laptops}/{}", list["laptops"][0]["laptop"].as_str().unwrap())
+    };
+    let at = join().await;
+
+    // ---- health ----
+    let mut helper = SwiftHelper::start(laptop.state.path());
+    let page = server.until(&at, "health", |p| p["health"]["battery"].is_number() && p["health"]["permissions"].is_object()).await;
+    assert_eq!(page["health"]["session"], false, "{page}");
+    assert!(page["health"]["disk_free"].is_number() && page["health"]["charging"].is_boolean(), "{page}");
+    assert_eq!((&page["laptop"]["care"], &page["laptop"]["behind"], &page["laptop"]["version"]), (&json!(true), &json!(true), &json!("0.1.0")), "{page}");
+
+    // ---- lock, sleep, reset ----
+    let id = server.ask(&at, "lock").await;
+    server.request(&at, &id, "done").await;
+    let id = server.ask(&at, "sleep").await;
+    server.request(&at, &id, "done").await;
+    assert_eq!(laptop.powered(), ["/usr/bin/pmset sleepnow"]);
+    let id = server.ask(&at, "reset").await;
+    assert_eq!(server.request(&at, &id, "done").await["leftOpen"], json!(["Notes"]));
+
+    // ---- restart, restart_agent: done once the agent is back ----
+    let id = server.ask(&at, "restart").await;
+    server.request(&at, &id, "started").await;
+    until("restart", || laptop.powered().len() == 2).await;
+    assert_eq!(laptop.powered()[1], "/sbin/shutdown -r now");
+    drop(helper);
+    agent.shutdown().await;
+    agent = start("0.1.0").await;
+    helper = SwiftHelper::start(laptop.state.path());
+    server.request(&at, &id, "done").await;
+
+    let id = server.ask(&at, "restart_agent").await;
+    server.request(&at, &id, "started").await;
+    until("kickstart", || kickstarts() == 2).await;
+    drop(helper);
+    agent.shutdown().await;
+    agent = start("0.1.0").await;
+    helper = SwiftHelper::start(laptop.state.path());
+    server.request(&at, &id, "done").await;
+    server.until(&at, "the helper again", |p| p["health"]["permissions"].is_object()).await;
+
+    // ---- busy during a session: the request was handed out just before the session began ----
+    let mut control = host(&agent).await;
+    let handed_then_session = async |verb: &str, control: &mut Connection, session: &str| {
+        wire.held.store(false, Ordering::SeqCst);
+        wire.hold.store(true, Ordering::SeqCst);
+        let id = server.ask(&at, verb).await;
+        until("handed out", || wire.held.load(Ordering::SeqCst)).await;
+        assert_eq!(try_session(control, session).await, "started");
+        wire.hold.store(false, Ordering::SeqCst);
+        id
+    };
+    let id = handed_then_session("lock", &mut control, "s1").await;
+    assert_eq!(server.request(&at, &id, "dropped").await["reason"], "busy");
+    server.until(&at, "in a session", |p| p["health"]["session"] == true).await;
+    let (status, refused) = server.admin("POST", &format!("{at}/care"), Some(json!({ "verb": "restart" }))).await;
+    assert_eq!((status, &refused["code"]), (409, &json!("session")), "{refused}");
+    control.send(&Message::SessionStop { session_id: "s1".into() }).await.unwrap();
+    server.until(&at, "out of the session", |p| p["health"]["session"] == false).await;
+
+    // ---- an update: busy, waiting through the session, then carried out ----
+    let update = handed_then_session("update", &mut control, "s2").await;
+    server.request(&at, &update, "waiting").await;
+    server.until(&at, "in a session", |p| p["health"]["session"] == true).await;
+    tokio::time::sleep(Duration::from_millis(600)).await;
+    server.request(&at, &update, "waiting").await;
+    assert_eq!(install.installed(), fake_grlab("0.1.0"));
+    control.send(&Message::SessionStop { session_id: "s2".into() }).await.unwrap();
+    server.request(&at, &update, "started").await;
+    until("installed", || install.installed() == fake_grlab("0.2.0") && kickstarts() == 4).await;
+    drop(helper);
+    agent.shutdown().await;
+    agent = start("0.2.0").await;
+    helper = SwiftHelper::start(laptop.state.path());
+    server.request(&at, &update, "done").await;
+    let page = server.until(&at, "the new version", |p| p["laptop"]["version"] == "0.2.0").await;
+    assert_eq!((&page["laptop"]["behind"], &page["health"]["update_failed"]), (&json!(false), &Value::Null), "{page}");
+
+    // ---- History ----
+    let history = server.page(&format!("{lab_at}/history")).await;
+    let care: Vec<String> = history["items"].as_array().unwrap().iter().filter(|i| i["what"] == "care").map(|i| format!("{} {} {}", i["about"]["verb"].as_str().unwrap(), i["about"]["result"].as_str().unwrap(), i["about"]["reason"].as_str().unwrap_or("")).trim_end().to_string()).collect();
+    let count = |line: &str| care.iter().filter(|l| *l == line).count();
+    for (line, times) in [("lock asked", 2), ("lock done", 1), ("lock dropped busy", 1), ("sleep done", 1), ("reset done", 1), ("restart done", 1), ("restart_agent done", 1), ("update asked", 1), ("update done", 1)] {
+        assert_eq!(count(line), times, "{line}: {care:?}");
+    }
+    assert!(!history.to_string().contains("Notes"), "app names are never kept");
+
+    // ---- a request for a laptop that is then removed ----
+    drop(helper);
+    agent.shutdown().await;
+    let id = server.ask(&at, "restart").await;
+    assert!(!id.is_empty());
+    assert_eq!(server.admin("DELETE", &at, None).await.0, 200);
+    let (status, gone) = server.admin("POST", &format!("{at}/care"), Some(json!({ "verb": "lock" }))).await;
+    assert_eq!((status, &gone["code"]), (404, &json!("not_found")), "{gone}");
+    agent = start("0.2.0").await;
+    until("forgotten", || !laptop.state.path().join("lab.json").exists() && laptop.care_file().is_none()).await;
+    assert_eq!(laptop.powered().len(), 2, "nothing was carried out");
+
+    // ---- joining again, and leaving ----
+    let at = join().await;
+    server.until(&at, "health", |p| p["health"].is_object()).await;
+    let id = server.ask(&at, "sleep").await;
+    server.request(&at, &id, "done").await;
+    assert_eq!(admin(json!({ "cmd": "lab.leave" })).await["told"], true);
+    assert!(laptop.care_file().is_none());
+    assert_eq!(server.page(&laptops).await["laptops"], json!([]));
+    assert_eq!(server.admin("POST", &format!("{at}/care"), Some(json!({ "verb": "lock" }))).await.0, 404);
+    let history = server.page(&format!("{lab_at}/history")).await;
+    assert!(history["items"].as_array().unwrap().iter().any(|i| i["what"] == "laptop_left"), "{history}");
+    agent.shutdown().await;
 }

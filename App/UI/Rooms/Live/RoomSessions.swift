@@ -186,6 +186,7 @@ enum RoomSessions {
 
     static func cloudRow(_ row: AccountRules.Row, rooms: [SavedRoom], now: Date = Date(),
                          calendar: Calendar = .current) -> RoomRecording {
+        if !row.mine { return sharedRow(row, now: now, calendar: calendar) }
         let key = row.cloud?.key ?? ""
         let room = key.isEmpty ? nil : rooms.first { $0.sessionIDs.contains { CarrierRules.packageKey(folderName: $0) == key } }
         // Nothing of it is on this Mac, so there is nothing to upload again.
@@ -206,7 +207,7 @@ enum RoomSessions {
         let index = byFolder(rooms)
         let local = all.map { ($0.date, row($0, room: index[$0.folderName], facts: facts, now: now, calendar: calendar)) }
         let away = cloud.map { ($0.started, cloudRow($0, rooms: rooms, now: now, calendar: calendar)) }
-        let bare = RoomHeld.shown(held, besides: cloud)
+        let bare = RoomHeld.shown(held, besides: cloud.filter(\.mine))
             .map { ($0.date, RoomHeld.row($0, rooms: rooms, now: now, calendar: calendar)) }
         return (local + away + bare).sorted { ($0.0, $0.1.id) > ($1.0, $1.1.id) }.map { $0.1 }
     }

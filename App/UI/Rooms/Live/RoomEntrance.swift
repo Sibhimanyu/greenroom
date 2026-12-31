@@ -452,6 +452,8 @@ import Foundation
         a.personMenu = { [weak self] in self?.press(on: $0, $1) }
         a.removeConfirmed = { [weak self] in self?.removeConfirmed($0) }
         a.muteEveryone = { [weak self] in self?.muteEveryone() }
+        a.setLocked = { [weak self] in self?.setLocked($0) }
+        a.setOnlyYouShare = { [weak self] in self?.setOnlyYouShare($0) }
         a.retryGuest = { [weak self] in self?.joinGuests(); self?.redraw() }
         a.copyQuestionsLink = { [weak self] in
             if let link = self?.shown()?.questionsLink { self?.copy(link) }

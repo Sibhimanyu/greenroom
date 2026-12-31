@@ -44,6 +44,8 @@ import Foundation
 
     /// Edits being made into the video a link plays, by recording.
     var making: [URL: (run: UUID, task: Task<Void, Never>)] = [:]
+    /// Edits handed over to go back to somebody else\u{2019}s recording.
+    var sentBack: Set<URL> = []
     /// Whole per cent of the edit being written.
     var written: [URL: Int] = [:]
     /// People a first link waits for: they are added when the edited video is ready, and not before, and only by
@@ -154,6 +156,7 @@ import Foundation
 
     /// A recording's edit changed. A link that exists, or one being made, gets the latest.
     func edited(_ subject: Subject) {
+        sentBack.remove(subject.file)
         follow(subject)
         guard follows(subject) else { return }
         waiting[subject.file]?.subject = subject

@@ -19,12 +19,13 @@ extension RoomModel {
     static func setupPage(_ room: SavedRoom, cameras: [RoomDeviceChoice], microphones: [RoomDeviceChoice],
                           macMic: String = "", macExtras: [String] = [], systemMic: String? = nil,
                           awayPhones: [RoomDeviceChoice] = [], main: String? = nil,
-                          herePhones: [RoomDeviceChoice] = []) -> RoomSetupPage {
+                          herePhones: [RoomDeviceChoice] = [], speakers: [RoomDeviceChoice] = []) -> RoomSetupPage {
         var page = RoomSetupPage(room: room)
         page.secondCamera = secondCamera(room, cameras: cameras + herePhones, away: awayPhones, main: main)
         page.awayPhones = awayPhones
         page.cameras = cameras.map { RoomDeviceChoice(id: $0.id, name: $0.name, isChosen: $0.id == room.cameraUID) }
         page.mics = microphones.map { RoomDeviceChoice(id: $0.id, name: $0.name, isChosen: $0.id == room.micUID) }
+        page.speakers = speakers.map { RoomDeviceChoice(id: $0.id, name: $0.name, isChosen: $0.id == room.speakerUID) }
         let main = room.micUID ?? macMic
         let extras = room.setup?.extraMics ?? macExtras
         page.extraMics = microphones.filter { $0.id != (main.isEmpty ? systemMic : main) }.map {
@@ -79,6 +80,10 @@ extension RoomModel {
         micName = Self.shortDevice(facts.microphones.first { $0.id == uid }?.name ?? facts.systemMicName ?? "Mac")
         micChoices = [RoomDeviceChoice(id: "", name: "Same as the Mac", isChosen: uid.isEmpty)]
             + facts.microphones.map { RoomDeviceChoice(id: $0.id, name: $0.name, isChosen: $0.id == uid) }
+        let speaker = facts.chosenSpeakerUID
+        speakerChoices = facts.speakers.count < 2 && facts.speakers.contains { $0.id == speaker } == !speaker.isEmpty ? []
+            : [RoomDeviceChoice(id: "", name: "Same as the Mac", isChosen: speaker.isEmpty)]
+            + facts.speakers.map { RoomDeviceChoice(id: $0.id, name: $0.name, isChosen: $0.id == speaker) }
         let main = facts.mainCameraID
         cameraName = Self.shortDevice(facts.cameras.first { $0.id == main }?.name ?? "No camera")
         cameraChoices = facts.cameras.map { RoomDeviceChoice(id: $0.id, name: $0.name, isChosen: $0.id == main) }

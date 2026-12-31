@@ -36,7 +36,9 @@ extension RoomSessionsReader {
         }
         a.watch = { [weak self] in self?.open($0) }
         fillSend(&a)
+        youtube.fill(&a)
         fillClips(&a)
+        fillAccount(&a)
         a.leaveWatch = { [weak self] in
             guard let self else { return }
             self.watchingAway = nil
@@ -93,6 +95,11 @@ extension RoomSessionsReader {
             guard let self, let subject = self.sender.subject else { return }
             self.uploadAgain(subject)
         }
+        a.sendYouTubeAgain = { [weak self] in
+            guard let self, let subject = self.sender.subject else { return }
+            self.sender.close()
+            self.youtube.open(subject.file.path)
+        }
         a.uploadAgain = { [weak self] id in
             guard let self, let found = self.find(id) else { return }
             self.make(id)
@@ -141,8 +148,9 @@ extension RoomSessionsReader {
         }
         a.stopAnyoneLink = { [weak self] _ in self?.stopAwayLink() }
         a.downloadRecording = { [weak self] id in
-            guard let self, let row = self.watchingAway, RoomSessions.cloudPrefix + row.id == id,
-                  let cloud = row.cloud else { return }
+            guard let self, let row = self.watchingAway, RoomSessions.cloudPrefix + row.id == id else { return }
+            if !row.mine { return self.downloadShared(row) }
+            guard let cloud = row.cloud else { return }
             self.askedDownload = row.id
             // Into the recordings folder, then an ordinary recording that already knows its cloud copy.
             ShareController.shared.downloadOwn(sessionID: row.id, title: row.title, cloud: cloud)

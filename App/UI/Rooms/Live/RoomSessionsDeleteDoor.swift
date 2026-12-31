@@ -18,8 +18,13 @@ import Foundation
         // A copy waiting its turn counts: run against a folder that is gone, it would empty the cloud copy.
         let copying = ShareController.loaded?.uploadFraction(for: path) != nil
             || JobCenter.shared.isActive(ShareController.jobID(path)) || (held && coordinator.isUploadingToYouTube)
+            || Self.goingToYouTube(path)
         return RoomFolderUse(held: held, roomIsOpen: coordinator.roomIsOpen, busy: coordinator.roomSessionIsBusy,
                              copying: copying)
+    }
+
+    static func goingToYouTube(_ folder: String) -> Bool {
+        JobCenter.shared.items.contains { $0.kind == .youtube && $0.isActive && $0.sessionPath == folder }
     }
 
     let clipFiles: @Sendable (URL) -> [URL] = { take in

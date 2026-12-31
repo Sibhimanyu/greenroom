@@ -25,6 +25,7 @@ struct RoomChangeFacts: Equatable {
     /// The first camera: the second cannot be the same one.
     var firstCamera: String? = nil
     var mics: [RoomDeviceChoice] = []
+    var speakers: [RoomDeviceChoice] = []
     /// The microphones that can be recorded beside the main one.
     var alsoMics: [RoomDeviceChoice] = []
     /// What is ticked of those while the room has never chosen.
@@ -57,6 +58,7 @@ struct RoomChangeFacts: Equatable {
         cameras = page.cameras
         awayPhones = page.awayPhones
         mics = page.mics
+        speakers = page.speakers
         alsoMics = page.extraMics
         pictures = page.pictures
         questionsReason = page.questionsReason
@@ -71,7 +73,7 @@ struct RoomChangeFacts: Equatable {
 /// What the engine has to be told. The values are read off the room as it is after.
 enum RoomEffect: String, CaseIterable, Comparable {
     // Told before the room is saved.
-    case camera, microphone, alsoRecord, countdown, background
+    case camera, microphone, speaker, alsoRecord, countdown, background
     // And after it, in this order.
     case linkHeld, layouts, screens, swapScreens, recording, secondCamera, questions, personalLinkLookUp, sessionName
     static func < (a: RoomEffect, b: RoomEffect) -> Bool { allCases.firstIndex(of: a)! < allCases.firstIndex(of: b)! }
@@ -212,6 +214,15 @@ enum RoomChangeRules {
             }
             room.micUID = uid
             if facts.onOpenRoom { effects.insert(.microphone) }
+
+        case .speaker(let uid):
+            if strict, let uid, !uid.isEmpty, !facts.speakers.contains(where: { $0.id == uid }) {
+                return no("That speaker is not connected")
+            }
+            room.speakerUID = uid
+            if facts.onOpenRoom { effects.insert(.speaker) }
+
+        case .onlyYouShare(let on): room.onlyYouShare = on
 
         case .alsoRecord(let mic, let on):
             if strict, on, !facts.alsoMics.contains(where: { $0.id == mic }) { return no("That microphone is not connected") }
@@ -423,7 +434,7 @@ enum RoomChangeRules {
         func take<V: Equatable>(_ path: WritableKeyPath<SavedRoom, V>) {
             if before[keyPath: path] != after[keyPath: path] { out[keyPath: path] = before[keyPath: path] }
         }
-        take(\.name); take(\.cameraUID); take(\.micUID); take(\.questionsOn); take(\.remotePeople)
+        take(\.name); take(\.cameraUID); take(\.micUID); take(\.speakerUID); take(\.onlyYouShare); take(\.questionsOn); take(\.remotePeople)
         take(\.webControl); take(\.recordOnOpen); take(\.keepsLastFive); take(\.autoAdmit); take(\.saysRunsOn); take(\.personalLink)
         guard before.setup != after.setup else { return out }
         if before.setup == nil && current.setup == after.setup {
@@ -457,6 +468,7 @@ enum RoomChangeRules {
         if from.name != to.name { out.insert(.sessionName) }
         if from.cameraUID != to.cameraUID { out.insert(.camera) }
         if from.micUID != to.micUID { out.insert(.microphone) }
+        if from.speakerUID != to.speakerUID { out.insert(.speaker) }
         if a.extraMics != b.extraMics { out.insert(.alsoRecord) }
         if a.countdown != b.countdown { out.insert(.countdown) }
         if a.background != b.background { out.insert(.background) }

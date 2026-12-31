@@ -15,6 +15,9 @@ struct RoomOpening: Equatable {
     var name: String
     var cameraUID: String?
     var micUID: String?
+    var speakerUID: String? = nil
+    /// "Only you may share your screen", as the room keeps it; nil was never chosen.
+    var onlyYouShare: Bool? = nil
     var layoutID: String?
     /// The room opens with the camera off and none is opened: refused, missing or taken by another app.
     var withoutCamera = false
@@ -108,6 +111,8 @@ struct RoomVisitState {
     var door = RoomDoor()
     /// "Let people in automatically": who has been asked for, and who was put back in this meeting.
     var straightIn = RoomStraightIn()
+    /// "Lock the room": this meeting\u{2019}s only, and the call\u{2019}s own word as last seen.
+    var locked = false, callLockSeen = false
     /// "Say it runs on Greenroom": who has been told in this opening.
     var runsOn = RoomRunsOn()
     var trouble = RoomTrouble()
@@ -279,7 +284,9 @@ struct RoomVisitState {
         }
         setup = settlePictures(room.id, setup)
         let opened = engine.openRoom(RoomOpening(name: room.name, cameraUID: room.withoutCamera ? nil : room.cameraUID,
-                                                 micUID: room.micUID, layoutID: room.layoutID,
+                                                 micUID: room.micUID, speakerUID: room.speakerUID,
+                                                 onlyYouShare: room.onlyYouShare,
+                                                 layoutID: room.layoutID,
                                                  withoutCamera: room.withoutCamera,
                                                  extraMicUIDs: setup.extraMics,
                                                  countdown: setup.countdown, background: setup.background,

@@ -18,6 +18,9 @@ enum RoomChange: Equatable {
     case secondCamera(String?)
     case callCameras(RoomCallCameras)
     case microphone(String?)
+    case speaker(String?)
+    /// Who may share in the call: only you, or everyone.
+    case onlyYouShare(Bool)
     case alsoRecord(mic: String, on: Bool)
     /// "normal", "blur", "own" (this Mac\u{2019}s picture), a built-in picture\u{2019}s name or a room picture\u{2019}s key.
     case background(String)
@@ -69,7 +72,7 @@ enum RoomChange: Equatable {
 
     /// The stable names.
     enum Kind: String, CaseIterable {
-        case name, camera, secondCamera, callCameras, microphone, alsoRecord, background, countdown, audiencePart,
+        case name, camera, secondCamera, callCameras, microphone, speaker, onlyYouShare, alsoRecord, background, countdown, audiencePart,
              audiencePicture, audienceLayout, secondPiece, screenUse, swapScreens, askAboutScreen, separateRecording, recordingLayout,
              includeMe, saveLayout, makeLayout, renameLayout, duplicateLayout, deleteLayout, questions, guests,
              webControl, recordOnOpen, keepsLastFive, autoAdmit, saysRunsOn, shareOnOpen, presenterLaptop, personalLink, display, mineLayout, myScreens, displayRole,
@@ -83,6 +86,8 @@ enum RoomChange: Equatable {
         case .secondCamera: return .secondCamera
         case .callCameras: return .callCameras
         case .microphone: return .microphone
+        case .speaker: return .speaker
+        case .onlyYouShare: return .onlyYouShare
         case .alsoRecord: return .alsoRecord
         case .background: return .background
         case .picture: return .picture
@@ -139,7 +144,7 @@ extension RoomChange: Codable {
         switch self {
         case .name(let name): try box.encode(name, forKey: .to)
         // Written as null, so that a missing value is not taken for "Same as in Settings" or Off.
-        case .camera(let uid), .secondCamera(let uid), .microphone(let uid): try box.encode(uid, forKey: .to)
+        case .camera(let uid), .secondCamera(let uid), .microphone(let uid), .speaker(let uid): try box.encode(uid, forKey: .to)
         case .callCameras(let call): try box.encode(call.rawValue, forKey: .to)
         case .alsoRecord(let mic, let on): try box.encode(mic, forKey: .mic); try box.encode(on, forKey: .on)
         case .background(let choice), .picture(let choice): try box.encode(choice, forKey: .to)
@@ -164,7 +169,7 @@ extension RoomChange: Codable {
         case .deleteLayout(let id): try box.encode(id, forKey: .id)
         case .separateRecording(let on), .includeMe(let on), .questions(let on), .guests(let on), .webControl(let on),
              .recordOnOpen(let on), .keepsLastFive(let on), .autoAdmit(let on), .saysRunsOn(let on), .shareOnOpen(let on), .presenterLaptop(let on), .personalLink(let on),
-             .audienceReactions(let on), .recordingReactions(let on), .onePicture(let on):
+             .audienceReactions(let on), .recordingReactions(let on), .onePicture(let on), .onlyYouShare(let on):
             try box.encode(on, forKey: .on)
         case .shownReactions(let shown): try box.encode(shown, forKey: .to)
         case .pictureLayout(let word): try box.encode(word, forKey: .to)
@@ -195,6 +200,8 @@ extension RoomChange: Codable {
         case .camera: self = .camera(try uid())
         case .secondCamera: self = .secondCamera(try uid())
         case .microphone: self = .microphone(try uid())
+        case .speaker: self = .speaker(try uid())
+        case .onlyYouShare: self = .onlyYouShare(try get(.on))
         case .callCameras: self = .callCameras(try known(.to))
         case .alsoRecord: self = .alsoRecord(mic: try get(.mic), on: try get(.on))
         case .background: self = .background(try get(.to))

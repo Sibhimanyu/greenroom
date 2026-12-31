@@ -38,6 +38,7 @@ final class RoomChangeTests: XCTestCase {
         facts.cameras = [.init(id: "cam1", name: "Built in"), .init(id: "cam2", name: "Desk"), .init(id: "cam3", name: "Wide")]
         facts.firstCamera = "cam1"
         facts.mics = [.init(id: "mic1", name: "Built in"), .init(id: "mic2", name: "Lapel")]
+        facts.speakers = [.init(id: "pods", name: "AirPods")]
         facts.alsoMics = [.init(id: "mic2", name: "Also Lapel")]
         facts.pictures = [RoomPictureItem(id: "p1", url: URL(fileURLWithPath: "/p1.jpg"))]
         facts.ownPicture = "custom-1"
@@ -56,6 +57,8 @@ final class RoomChangeTests: XCTestCase {
         case .secondCamera: return .secondCamera("cam3")
         case .callCameras: return .callCameras(.corner)
         case .microphone: return .microphone("mic2")
+        case .speaker: return .speaker("pods")
+        case .onlyYouShare: return .onlyYouShare(true)
         case .alsoRecord: return .alsoRecord(mic: "mic2", on: true)
         case .background: return .background("blur")
         case .picture: return .picture("planner")

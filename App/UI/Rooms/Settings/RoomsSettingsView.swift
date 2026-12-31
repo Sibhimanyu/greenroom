@@ -9,7 +9,7 @@
 import SwiftUI
 
 struct RoomsSettingsView: View {
-    enum Picker: String, Equatable { case camera, mic, background, countdown }
+    enum Picker: String, Equatable { case camera, mic, speaker, background, countdown }
     enum Dialog: Equatable { case shortcuts, about, signOut, help }
 
     let values: RoomsSettingsValues
@@ -58,6 +58,7 @@ struct RoomsSettingsView: View {
                             you
                             guests
                             recordings
+                            RoomsPhonesCard()
                             feet
                         }
                     }
@@ -148,6 +149,7 @@ struct RoomsSettingsView: View {
                     .background(place(.camera))
             }
             if showsMic { micRow }
+            if !values.speakers.isEmpty { speakerRow }
             if showsBackgrounds {
                 let grid = RoomsTileGrid(tiles: backgrounds, columns: columns)
                 // Three rows in a short window would leave the picture no room: two, and the rest scroll.
@@ -178,7 +180,7 @@ struct RoomsSettingsView: View {
         let label = HStack(spacing: RoomsSpace.x2) {
             Text("Microphone").font(.rooms(.body, .semibold)).layoutPriority(1)
             Spacer(minLength: RoomsSpace.x2)
-            if !blocked { MicLevel(meter: meter) }
+            if !blocked { RoomsMicLevel(meter: meter) }
             Text(answer).font(.rooms(.body)).foregroundStyle(Brand.muted).lineLimit(1).truncationMode(.middle)
             if blocked || asksMic {
                 Image(systemName: "chevron.right").font(.rooms(.small, .semibold)).imageScale(.small)
@@ -201,6 +203,26 @@ struct RoomsSettingsView: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Microphone, \(answer)")
         .accessibilityAddTraits(blocked || asksMic ? .isButton : .isStaticText)
+    }
+
+    private var speakerRow: some View {
+        RoomsMenuButton(name: "Speaker", rows: { rows(.speaker) }) {
+            HStack(spacing: RoomsSpace.x2) {
+                Text("Speaker").font(.rooms(.body, .semibold)).layoutPriority(1)
+                Spacer(minLength: RoomsSpace.x2)
+                Text(values.speakerName).font(.rooms(.body)).foregroundStyle(Brand.muted).lineLimit(1).truncationMode(.middle)
+                Image(systemName: "chevron.right").font(.rooms(.small, .semibold)).imageScale(.small)
+                    .foregroundStyle(Brand.muted).accessibilityHidden(true)
+            }
+            .padding(.horizontal, 14)
+            .frame(height: Self.askRowHeight)
+            .contentShape(Rectangle())
+        }
+        .modifier(RoomsRowHover())
+        .background(place(.speaker))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Speaker, \(values.speakerName)")
+        .accessibilityAddTraits(.isButton)
     }
 
     private static let askRowHeight: CGFloat = 44
@@ -316,18 +338,34 @@ struct RoomsSettingsView: View {
         }
     }
 
+    /// The column is as narrow as 372: there the last one goes under the others, or it would push the cards wider.
     private var feet: some View {
-        HStack(spacing: RoomsSpace.x6) {
-            RoomsLinkButton("Keyboard shortcuts") { dialog = .shortcuts }
-            RoomsLinkButton("Help") { dialog = .help }
-            RoomsLinkButton("About") { dialog = .about }
-            Spacer(minLength: 0)
-            if values.picture != .room {
-                RoomsLinkButton("Run setup again", action: actions.runSetup)
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: RoomsSpace.x5) {
+                pages
+                Spacer(minLength: 0)
+                again
             }
+            VStack(alignment: .leading, spacing: RoomsSpace.x2) {
+                HStack(spacing: RoomsSpace.x5) { pages }
+                again
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(.horizontal, 28)
         .padding(.vertical, RoomsSpace.x2)
+    }
+
+    @ViewBuilder private var pages: some View {
+        RoomsLinkButton("Keyboard shortcuts") { dialog = .shortcuts }
+        RoomsLinkButton("Help") { dialog = .help }
+        RoomsLinkButton("About") { dialog = .about }
+    }
+
+    @ViewBuilder private var again: some View {
+        if values.picture != .room {
+            RoomsLinkButton("Run setup again", action: actions.runSetup)
+        }
     }
 
     private func sand<Inside: View>(@ViewBuilder _ inside: () -> Inside) -> some View {
@@ -368,6 +406,7 @@ struct RoomsSettingsView: View {
         switch kind {
         case .camera: return values.cameras
         case .mic: return values.mics
+        case .speaker: return values.speakers
         case .background: return values.backgrounds
         case .countdown: return values.countdownChoices
         }
@@ -383,6 +422,7 @@ struct RoomsSettingsView: View {
         switch kind {
         case .camera: actions.chooseCamera(id)
         case .mic: actions.chooseMic(id)
+        case .speaker: actions.chooseSpeaker(id)
         case .background: actions.chooseBackground(id)
         case .countdown: actions.setCountdown(Int(id) ?? 0)
         }
@@ -430,34 +470,5 @@ struct RoomsSettingsView: View {
     /// Nothing to answer: one press puts it away.
     private func close(_ title: String, _ text: String = "") -> RoomPrompt {
         RoomPrompt(title: title, text: text, presses: [RoomPress("Close", .main)])
-    }
-}
-
-/// The highlight of a row under the pointer: white on sand, sand on a white card.
-struct RoomsRowHover: ViewModifier {
-    var fill = Brand.surface
-    @State private var inside = false
-    func body(content: Content) -> some View {
-        content
-            .background(inside ? fill : Color.clear, in: RoundedRectangle(cornerRadius: 19, style: .continuous))
-            .onHover { inside = $0 }
-    }
-}
-
-/// Five bars that rise with your voice.
-private struct MicLevel: View {
-    @ObservedObject var meter: RoomsSettingsMeter
-    private static let shape: [Double] = [0.5, 0.85, 0.65, 1, 0.55]
-
-    var body: some View {
-        HStack(spacing: 3) {
-            ForEach(Self.shape.indices, id: \.self) { i in
-                RoundedRectangle(cornerRadius: 2).fill(Brand.live)
-                    .frame(width: 4, height: max(4, 18 * Self.shape[i] * meter.level))
-            }
-        }
-        .frame(height: 18)
-        .animation(.linear(duration: 0.1), value: meter.level)
-        .accessibilityHidden(true)
     }
 }

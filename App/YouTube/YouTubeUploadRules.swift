@@ -72,6 +72,12 @@ struct YouTubeChannel: Equatable, Codable {
 }
 
 enum YouTubeUploadRules {
+    /// Why an upload did not finish, without the offer to do it by hand, for a screen that has no such button.
+    static func withoutOtherWay(_ words: String) -> String {
+        [", or use Upload in YouTube Studio", ", or upload in YouTube Studio", " Upload in YouTube Studio."]
+            .reduce(words) { $0.replacingOccurrences(of: $1, with: "") }
+    }
+
 
     static let defaultPrivacy = "unlisted"
 

@@ -78,6 +78,11 @@ struct RoomsFirstRunHost<Page: View>: View {
         coordinator.micDeviceUID = uid
     }
 
+    static func speaker(_ uid: String, _ coordinator: CoordinatorController, _ store: LiveRoomStore) {
+        if coordinator.roomIsOpen { return store.actions.chooseSpeaker(uid) }
+        coordinator.speakerDeviceUID = uid
+    }
+
     static func lists(sources: [CameraSource], camera: String?, mics: [LocalDeviceResolver.Microphone], mic: String)
         -> RoomsSetupDevices {
         RoomsSetupDevices(

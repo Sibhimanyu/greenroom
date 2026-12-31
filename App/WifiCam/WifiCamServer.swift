@@ -91,7 +91,7 @@ final class WifiCamServer {
 
     init(devices: [WifiPairedDevice] = []) {
         book = WifiDeviceBook(devices: devices)
-        book.forgets = rooms
+        book.onlyWhileHere = rooms
         presenterDecoder.onPicture = { buffer in PresentationFeed.shared.offerFrame(CIImage(cvPixelBuffer: buffer)) }
         presenterDecoder.onNeedKeyframe = { [weak self] in self?.queue.async { self?.presenter?.sendText(WifiCamWire.keyframeMessage) } }
     }
@@ -165,23 +165,16 @@ final class WifiCamServer {
         netWatch = nil
         let hadLive = book.live != nil
         presenter = nil; deckWatch = nil; PresenterChannel.shared.attach(nil)
-        for c in connections.values {
-            // Rooms: a phone is told the room closed, or its page would look for this Mac for ever. It hangs up itself.
-            if rooms && c.isCameraSocket {
-                c.sendText(WifiCamWire.closedMessage(macName: macName)); c.close(code: 4006, reason: "room closed")
-            } else {
-                c.cancel()
-            }
-        }
-        connections.removeAll(); bySerial.removeAll(); book.dropLive()
-        let hadPhones = rooms && !book.devices.isEmpty
-        if rooms { book.removeAll() }
+        // No goodbye: a phone stays paired, so its page keeps looking and is back by itself when this listens again.
+        for c in connections.values { c.cancel() }
+        connections.removeAll(); bySerial.removeAll()
+        if rooms { book.leaveAll() } else { book.dropLive() }
         dropPresenterFiles()
         ip = nil; httpPort = 0; httpsPort = 0; deckPort = 0; inUse = false; uploadBusy = false
         Self.log("stopped")
         DispatchQueue.main.async { PresentationFeed.shared.presenterPageURL = nil }
         if hadLive { onSessionEnd?() }
-        if hadLive || hadPhones { onBook?(book) }
+        if hadLive { onBook?(book) }
     }
 
     /// "New code": a fresh token. Devices already paired keep working (R47); only the old QR stops pairing.
@@ -244,15 +237,33 @@ final class WifiCamServer {
         queue.async { [self] in retire(deviceID) }
     }
 
+    /// Rooms, "Remove from the room": it stays paired, is told, and needs a new scan to come back.
+    func sendAway(deviceID: String) {
+        queue.async { [self] in turnAway(deviceID) }
+    }
+
+    private func turnAway(_ deviceID: String) {
+        let close = book.sendAway(id: deviceID)
+        newToken()
+        if let n = close, let c = bySerial[n] {
+            c.sendText(WifiCamWire.removedMessage(macName: macName)); c.close(code: 4004, reason: "removed")
+            onSessionEnd?()
+        }
+        onBook?(book)
+    }
+
+    /// The code a page still open holds stops working; on `queue`.
+    private func newToken() {
+        token = WifiCamWire.makeToken()
+        if running, let a = address() { announce(a, nil) }
+    }
+
     /// Forgets a device; on `queue`. In Rooms the code is replaced too, so a page still open cannot get back in
     /// without a new scan.
     private func retire(_ deviceID: String) {
         let result = book.remove(id: deviceID)
         guard result.existed else { return }
-        if rooms {
-            token = WifiCamWire.makeToken()
-            if running, let a = address() { announce(a, nil) }
-        }
+        if rooms { newToken() }
         if let n = result.closeConn, let c = bySerial[n] {
             c.sendText(WifiCamWire.removedMessage(macName: macName)); c.close(code: 4004, reason: "removed")
             onSessionEnd?()
@@ -265,15 +276,15 @@ final class WifiCamServer {
         queue.async { [self] in
             let was = book.letGo
             let due = book.followLeaving(now: clock)
-            for id in due { Self.log("a phone did not come back: removed"); retire(id) }
-            if due.isEmpty, was != book.letGo { onBook?(book) }
+            for id in due { Self.log("a phone did not come back"); book.leave(id: id) }
+            if !due.isEmpty || was != book.letGo { onBook?(book) }
         }
     }
 
     /// R47.6: "Disconnect": the device is told ("paused") and the socket closes; it stays paired.
     func disconnect(deviceID: String) {
         queue.async { [self] in
-            if rooms { retire(deviceID); return }
+            if rooms { turnAway(deviceID); return }
             guard let n = book.pause(id: deviceID), let c = bySerial[n] else { return }
             c.sendText(WifiCamWire.pausedMessage(macName: macName)); c.close(code: 4005, reason: "paused")
             onSessionEnd?()
@@ -860,7 +871,7 @@ final class WifiCamServer {
             if case .leave(let why) = message {
                 c.byeReason = why; Self.log("phone has left: \(why)")
                 // A goodbye from a socket the same phone has since replaced is not its leaving.
-                if rooms, let id = c.deviceID, book.live?.deviceID != id || book.live?.conn == c.serial { retire(id) }
+                if rooms, let id = c.deviceID, book.live?.deviceID != id || book.live?.conn == c.serial { book.leave(id: id); onBook?(book) }
                 return
             }
             guard book.live?.conn == c.serial else { return }   // only the live socket may do anything else
@@ -909,10 +920,8 @@ final class WifiCamServer {
             if c.serial == book.live?.conn { feedMark = clock }   // a rebuilt encoder gets a grace period
             onHello?(h)
         case .notPaired:
-            Self.log("a device was not paired and had no valid code")
             c.sendText(WifiCamWire.notPairedMessage(macName: macName)); c.close(code: 4003, reason: "not paired")
         case .removed:
-            Self.log("a removed device tried to connect without the code")
             c.sendText(WifiCamWire.removedMessage(macName: macName)); c.close(code: 4004, reason: "removed")
         case .busy(let other):
             c.deviceID = h.id ?? WifiDeviceRules.legacyID(device: h.device)
@@ -920,7 +929,6 @@ final class WifiCamServer {
             c.sendText(WifiCamWire.busyMessage(macName: macName, other: other)); c.close(code: 4002, reason: "busy")
         }
         if let merge = book.lastMerge {
-            Self.log(WifiDeviceRules.mergeLine(device: merge.device, oldID: merge.oldID, newID: merge.newID))
             onMerge?(merge)
         }
         if book.devices.count > pairedBefore || book.lastMerge != nil {

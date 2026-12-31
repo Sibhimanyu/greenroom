@@ -540,6 +540,8 @@ import XCTest
     // MARK: The presses
 
     private final class Engine: RoomEngine, RoomListEngine, RoomSetupEngine {
+        func chooseRoomSpeaker(_ uid: String) {}
+        func useSettingsSpeaker() {}
         var roomFacts = RoomEngineFacts(isOpen: true, isLive: true, isSettled: true)
         var roomPeopleHere = RoomPeopleHere()
         var roomMeetingIsOpen = false

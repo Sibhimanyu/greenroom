@@ -37,7 +37,6 @@ struct RoomReactionArrival {
     private var take: (began: Double, count: Int)?
     private var said = false
     private var dirty = false
-    private var news = RoomHandNews()
     private var timer: Timer?
     /// Writes every one of them beside the take.
     private var keeper: RoomReactionKeeper?
@@ -127,8 +126,8 @@ struct RoomReactionArrival {
         soon()
     }
 
-    /// What is up, on the people and the room as drawn. Gives back the line to say for hands that just went up.
-    func write(into m: inout RoomModel, hands up: [String], inCall: Bool, canLower: Bool, listIsOpen: Bool) -> String? {
+    /// What is up, on the people and the room as drawn.
+    func write(into m: inout RoomModel, hands up: [String], canLower: Bool) {
         filter = m.room.setup?.shownReactions ?? .standard
         m.shownReactions = filter
         for person in m.people { names[person.id] = person.isYou ? "You" : person.name }
@@ -138,15 +137,11 @@ struct RoomReactionArrival {
             m.recordingReactionCount = take.flatMap { $0.began == coordinator?.recorder?.takeBegan ? $0.count : nil } ?? 0
         }
         if !m.offersReact { m.reactCardOpen = false }
-        let new = truth.raised(up)
-        let named = news.step(new: new, up: truth.hands, inCall: inCall, listIsOpen: listIsOpen, now: now)
+        _ = truth.raised(up)
         if reactions.hands != truth.hands { reactions = truth }
         m.react(reactions, canLower: canLower)
         keeper?.hands(truth.hands, people: m.people)
         m.inSight = inSight
-        return named.flatMap { ids in
-            RoomHandWords.said(ids.compactMap { id in m.people.first { $0.id == id }?.name })
-        }
     }
 
     /// The room has closed.
@@ -155,7 +150,6 @@ struct RoomReactionArrival {
         timer?.invalidate()
         timer = nil
         truth = RoomReactions()
-        news = RoomHandNews()
         (feed, names, own, take, said, filter) = (RoomReactionFeed(), [:], RoomOwnReactions(), nil, false, .standard)
         if reactions != truth { reactions = truth }
         tiles = [:]

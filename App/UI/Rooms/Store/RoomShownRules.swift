@@ -50,15 +50,18 @@ enum RoomShownRules {
         return nil
     }
 
-    enum RecordingOffer: Equatable { case edit, send, saveCopy, copyLink, rename, finder, delete }
+    enum RecordingOffer: Equatable { case edit, send, saveCopy, copyLink, report, rename, finder, delete }
 
     /// What a recording offers, on its Watch page and on its row alike. Saving: nothing. Damaged: what helps.
-    static func recordingOffers(_ problem: RoomWatchProblem?, canEdit: Bool, hasLink: Bool, canDelete: Bool) -> [RecordingOffer] {
+    static func recordingOffers(_ problem: RoomWatchProblem?, canEdit: Bool, hasLink: Bool, canDelete: Bool,
+                                hasReport: Bool = false) -> [RecordingOffer] {
         let delete: [RecordingOffer] = canDelete ? [.delete] : []
+        let report: [RecordingOffer] = hasReport ? [.report] : []
         switch problem {
         case nil:
-            return (canEdit ? [.edit] : []) + [.send, .saveCopy] + (hasLink ? [.copyLink] : []) + [.rename, .finder] + delete
-        case .damaged, .otherPlayer: return [.finder] + delete
+            return (canEdit ? [.edit] : []) + [.send, .saveCopy] + (hasLink ? [.copyLink] : []) + report + [.rename, .finder] + delete
+        // The report is words: a video that will not play takes nothing from it.
+        case .damaged, .otherPlayer: return report + [.finder] + delete
         // Gone: there is nothing left to delete. Its page has Back.
         case .missing: return []
         case .saving, .cloudOnly, .downloading, .away: return []
@@ -68,13 +71,15 @@ enum RoomShownRules {
     /// The More menu of one recording, on its row and on its Watch page. `asButtons`: the Watch page, where Edit and
     /// Send are buttons beside it.
     static func recordingMenu(_ problem: RoomWatchProblem?, canEdit: Bool, hasLink: Bool, canDelete: Bool,
-                              asButtons: Bool) -> [RecordingOffer] {
-        recordingOffers(problem, canEdit: canEdit, hasLink: hasLink, canDelete: canDelete)
+                              asButtons: Bool, hasReport: Bool = false) -> [RecordingOffer] {
+        recordingOffers(problem, canEdit: canEdit, hasLink: hasLink, canDelete: canDelete, hasReport: hasReport)
             .filter { !asButtons || ($0 != .edit && $0 != .send) }
     }
 
     /// A session with no full video: what is there to do with a folder.
-    static func heldMenu(canDelete: Bool) -> [RecordingOffer] { [.finder] + (canDelete ? [.delete] : []) }
+    static func heldMenu(canDelete: Bool, hasReport: Bool = false) -> [RecordingOffer] {
+        (hasReport ? [.report] : []) + [.finder] + (canDelete ? [.delete] : [])
+    }
 
     /// The card after Stop: only what works on what was saved. Edit under the Watch page's own rule.
     static func savedCard(_ problem: RoomWatchProblem?, canEdit: Bool) -> (watch: Bool, edit: Bool, send: Bool, finder: Bool) {

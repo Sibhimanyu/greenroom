@@ -23,6 +23,7 @@ MAIN_ONLY = {
     "retry": "JobCenter is @MainActor and calls a job's Controls closures only from its own methods (Try again, a network return)",
     "onConnected": "YouTubeConnectionStore is @MainActor and fires it from refresh(), on main",
     "legacyCredentials": "YouTubeConnectionStore and its token lookup are @MainActor; the provider is @MainActor too",
+    "cancel": "JobCenter is @MainActor and calls a job's cancel closure only from its own cancel, on main",
     "start": "JobCenter is @MainActor and calls a job's start closure only from schedule(), on main",
     "onSelfViewPlaced": "LayoutEngine is @MainActor and fires it from placeRecordWindows, a main-thread placing pass",
     "beforeRevoke": "AccountStore is @MainActor and calls it from its own sign-out, on main",

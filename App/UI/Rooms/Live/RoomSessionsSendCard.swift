@@ -10,6 +10,9 @@ import Foundation
 struct RoomSendFacts {
     var name: String
     var received = false
+    /// Set for one you were given "can edit" on.
+    var back: RoomSendBack? = nil
+    var sentBack = false
     var beingWritten = false
     var signedIn = true
     var connection = RoomSendConnection.connected
@@ -59,8 +62,11 @@ struct RoomSendFacts {
         // Left on by an earlier switch: still shown, so it can be turned off.
         if anyoneOffered || anyoneLink != nil { card.anyone = .init(on: anyoneLink != nil, working: anyoneWorking) }
         if received {
-            card.stage = .blocked("Someone sent you this. Only they can send it on.")
-            return saved(card)
+            guard let back else {
+                card.stage = .blocked("Someone sent you this. Only they can send it on.")
+                return saved(card)
+            }
+            return saved(sendingBack(back, into: card))
         }
         if beingWritten {
             card.stage = .blocked("It is still being recorded or saved. Send it once that is done.")
@@ -140,6 +146,35 @@ struct RoomSendFacts {
         card.linkCopied = linkCopied
         if card.stage == .ready { card.team = team }
         return onlyReactions() ? Self.withoutEdit(card) : card
+    }
+
+    /// Somebody else\u{2019}s recording that you can edit: your edit goes back to it.
+    private func sendingBack(_ back: RoomSendBack, into card: RoomSend) -> RoomSend {
+        var card = card
+        let owner = back.owner.isEmpty ? "Someone" : back.owner
+        if beingWritten {
+            card.stage = .blocked("It is still being recorded or saved. Send it once that is done.")
+        } else if let why = refusal() ?? back.why {
+            card.stage = .blocked(why)
+        } else if !edited() {
+            card.stage = .blocked("\(owner) shared this with you, and you can edit it. After you edit it, you can send "
+                                  + "your edit back from here.")
+        } else if connection == .notConnected || connection == .connecting {
+            card.stage = .connect(waiting: connection == .connecting)
+            card.connectLine = "Connect your cloud first. Your edit goes back through it."
+        } else if sentBack {
+            card.stage = .blocked("Your edit is on its way to \(owner == "Someone" ? "their" : owner + "\u{2019}s") "
+                                  + "recording. You can leave this page.")
+        } else {
+            card.stage = .blocked("\(owner) shared this with you. You can send your edit back to their recording.")
+            card.offersEdit = !preparing
+        }
+        if preparing {
+            let far = written.map { $0 < 100 ? ", \($0)%" : "" } ?? ""
+            card.progress = "Getting your edit ready\(far). You can leave this page."
+        }
+        card.problem = wrong ?? problem
+        return card
     }
 
     private static func withoutEdit(_ card: RoomSend) -> RoomSend {
@@ -224,7 +259,7 @@ extension RoomSender {
         guard let subject else { return nil }
         let backend = backend()
         let file = subject.file
-        return RoomSendFacts(
+        var facts = RoomSendFacts(
             name: subject.name, received: subject.received, beingWritten: backend.isBeingWritten(file),
             signedIn: backend.signedIn, connection: backend.connection, others: owns(subject) ? 0 : subject.others,
             anothersCopy: anothersCopy(subject), gaveUp: unmade[file] != nil,
@@ -246,6 +281,9 @@ extension RoomSender {
             looking: looking.contains(file), wrong: wrong,
             problem: trouble(file) ?? backend.problem(subject.folder), linkCopied: linkCopied,
             saving: copying(file), team: teamNow,
-            onlyReactions: { backend.isEdited(file) && !backend.hasOwnEdit(file) }).card
+            onlyReactions: { backend.isEdited(file) && !backend.hasOwnEdit(file) })
+        facts.back = subject.received ? backend.sendBack(folder: subject.folder) : nil
+        facts.sentBack = sentBack.contains(file)
+        return facts.card
     }
 }

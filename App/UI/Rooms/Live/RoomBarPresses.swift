@@ -15,6 +15,7 @@ import Foundation
     func setRoomPhoneMic(_ uid: String, on: Bool)
     func chooseRoomCamera(_ uid: String)
     func chooseRoomMic(_ uid: String)
+    func chooseRoomSpeaker(_ uid: String)
     var cameraIsOff: Bool { get }
     var extraMicUIDs: [String] { get }
     func chooseRoomExtraMics(_ uids: [String])
@@ -109,6 +110,11 @@ import Foundation
             guard let self, let id = self.visit.openID else { return }
             self.engine.chooseRoomMic(uid)
             self.change { RoomChanger.press(.microphone(uid), in: id, of: self.visit) }   // "" is "Same as the Mac"
+        }
+        a.chooseSpeaker = { [weak self] uid in
+            guard let self, let id = self.visit.openID else { return }
+            self.engine.chooseRoomSpeaker(uid)
+            self.change { RoomChanger.press(.speaker(uid), in: id, of: self.visit) }
         }
         a.setExtraMic = { [weak self] uid, on in
             guard let self, let id = self.visit.openID else { return }

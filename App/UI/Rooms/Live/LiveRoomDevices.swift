@@ -13,6 +13,7 @@ import AVFoundation
 
     private var attached: [LocalDeviceResolver.Camera]?
     private var mics: [LocalDeviceResolver.Microphone]?
+    private var outputs: [RoomSpeaker.Output]?
 
     private init() {
         for name in [AVCaptureDevice.wasConnectedNotification, AVCaptureDevice.wasDisconnectedNotification] {
@@ -23,7 +24,7 @@ import AVFoundation
         }
     }
 
-    func forget() { attached = nil; mics = nil }
+    func forget() { attached = nil; mics = nil; outputs = nil }
 
     /// Attached cameras, then paired phones that are away (`availableCamerasWithPaired`, with the attached ones kept).
     var cameras: [LocalDeviceResolver.Camera] {
@@ -38,6 +39,12 @@ import AVFoundation
         let now = mics ?? LocalDeviceResolver.availableMicrophones().filter { RoomMicList.isListed(uid: $0.id, name: $0.name) }
         mics = now
         return now
+    }
+
+    var speakers: [RoomDeviceChoice] {
+        let now = outputs ?? RoomSpeaker.outputs().filter { RoomSpeakerRules.isListed(uid: $0.uid, name: $0.name) }
+        outputs = now
+        return now.map { RoomDeviceChoice(id: $0.uid, name: $0.name) }
     }
 
     /// Why the room's camera can't be used, or nil. Asking macOS for nothing: with the camera not yet asked for,

@@ -952,6 +952,7 @@ final class ZoomMeetingSDKClient: NSObject, ObservableObject {
         releaseStage()
         shareViewer.reset()
         roomEvents.reset()
+        meetingIsLocked = false   // a lock ends with its meeting
         recordingEvents.reset()
         spotlights.reset(); pins.reset()
         if let element = railSelfElement {
@@ -1614,6 +1615,14 @@ final class ZoomMeetingSDKClient: NSObject, ObservableObject {
         let devices = list.map { (id: $0.getDeviceID() ?? "", name: $0.getDeviceName() ?? "Speaker") }
         let selected = list.first { $0.isSelectedDevice() }?.getDeviceID()
         return (devices, selected)
+    }
+
+    /// Points the meeting's sound at a Mac output, matched as `selectMicrophone(uid:)` matches.
+    func selectSpeaker(uid: String, name: String?) -> Bool {
+        let devices = speakerDevices().devices
+        guard let device = devices.first(where: { $0.id == uid }) ?? name.flatMap({ wanted in devices.first { $0.name == wanted } })
+        else { return false }
+        return selectSpeaker(id: device.id, name: device.name)
     }
 
     /// Picks where the meeting's sound plays, matched by the id the list gave.

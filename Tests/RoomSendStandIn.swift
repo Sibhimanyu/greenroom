@@ -101,6 +101,15 @@ import Foundation
         return team
     }
 
+    /// A recording shared with you: whose it is, and the edits handed back (`RoomAfterTests`).
+    var back: RoomSendBack?
+    var sentBack: [URL] = []
+    func sendBack(folder: String) -> RoomSendBack? { back }
+    func sendBack(folder: String, take: URL, video: URL, length: Double?) async -> Bool {
+        sentBack.append(take)
+        return true
+    }
+
     static func record(_ folder: String, session: String) -> ShareRecord {
         var record = ShareRecord(folderPath: folder, title: "Talk", recipients: [], role: .viewer, note: "",
                                  options: ShareOptions())

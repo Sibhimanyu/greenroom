@@ -284,6 +284,8 @@ import XCTest
     func chooseRoomSecondCamera(_ uid: String?, call: RoomCallCameras) { told.append("second \(uid ?? "off") \(call.rawValue)") }
     func chooseRoomMic(_ uid: String) { told.append("mic \(uid)") }
     func useSettingsMic() { told.append("settings mic") }
+    func chooseRoomSpeaker(_ uid: String) { told.append("speaker \(uid)") }
+    func useSettingsSpeaker() { told.append("settings speaker") }
     func chooseRoomExtraMics(_ uids: [String]) { told.append("also \(uids.joined(separator: ","))") }
     var onName: () -> Void = {}
     func nameRoomSession(_ name: String) { onName(); told.append("name \(name)") }

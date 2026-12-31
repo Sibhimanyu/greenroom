@@ -173,6 +173,9 @@ struct RoomsSettingsValues: Equatable {
     var cameras: [RoomsSettingsChoice] = []
     var micName = "Same as the Mac"
     var mics: [RoomsSettingsChoice] = []
+    var speakerName = "Same as the Mac"
+    /// Empty where there is only one speaker: no question.
+    var speakers: [RoomsSettingsChoice] = []
     var micBlocked = false
     var background = "None"
     var backgrounds: [RoomsSettingsChoice] = []
@@ -226,6 +229,7 @@ struct RoomsSettingsActions {
     var connectGuests: () -> Void = {}
     var chooseCamera: (String) -> Void = { _ in }
     var chooseMic: (String) -> Void = { _ in }
+    var chooseSpeaker: (String) -> Void = { _ in }
     var chooseBackground: (String) -> Void = { _ in }
     var showFolder: () -> Void = {}
     var changeFolder: () -> Void = {}

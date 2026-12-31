@@ -33,6 +33,11 @@ struct RoomModel: Equatable {
     var people: [RoomPerson] = []
     /// The call lets you mute its people: you host it.
     var callMutable = false
+    /// You host the people here: the room can be locked, and who may share chosen.
+    var offersSecurity = false
+    var locked = false, onlyYouShare = false
+    /// Those at a locked door, who are not asked about until it is unlocked.
+    var waitingOutside = 0
     var audienceCount = 0
     /// Set by samples only (SamplePictures).
     var sample = SampleLook()
@@ -63,6 +68,8 @@ struct RoomModel: Equatable {
     var cameraName = "MacBook"
     /// The mics and cameras to pick from (`actions.chooseMic`, `actions.chooseCamera`).
     var micChoices: [RoomDeviceChoice] = []
+    /// "Same as the Mac" and this Mac\u{2019}s outputs; empty where there is only one, which is no question.
+    var speakerChoices: [RoomDeviceChoice] = []
     var cameraChoices: [RoomDeviceChoice] = []
     var secondCamera = RoomSecondCamera()
     /// Seconds left before recording starts, else nil (`actions.cancelCountdown`).

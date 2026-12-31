@@ -56,6 +56,9 @@ extension RoomScreenFacts {
                   persistentID: $0.persistentID, handUp: $0.isRaisingHand)
         }
         f.canMuteCall = f.isCall && !guests.isEmpty && coordinator.zoomChatClient.roomFlags().iAmHostOrCoHost
+        f.hostsCall = f.isCall && coordinator.zoomChatClient.roomFlags().iAmHostOrCoHost
+        f.callLocked = f.isCall && coordinator.zoomChatClient.meetingIsLocked
+        f.callOnlyHostShares = f.hostsCall && coordinator.zoomChatClient.shareRule()?.who == .hostOnly
         f.callWaiting = waiting.map { Waiting(id: $0.id, name: $0.name) }
         f.helperCode = coordinator.roomHelperCode?.page
         f.helperCodeMissing = coordinator.roomHelperCode?.missing
@@ -94,6 +97,8 @@ extension RoomScreenFacts {
         f.guestsCannotHear = coordinator.roomGuestsCannotHear
         f.microphones = microphones.map { RoomDeviceChoice(id: $0.id, name: $0.name) }
         f.chosenMicUID = coordinator.micDeviceUID
+        f.speakers = LiveRoomDevices.shared.speakers
+        f.chosenSpeakerUID = coordinator.speakerDeviceUID
         f.systemMicUID = AVCaptureDevice.default(for: .audio)?.uniqueID
         f.systemMicName = AVCaptureDevice.default(for: .audio)?.localizedName
         f.knownCameras = cameras.map { RoomDeviceChoice(id: $0.id, name: $0.name) }

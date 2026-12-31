@@ -107,6 +107,7 @@ struct RoomBarMenuEntry: Identifiable {
 
 enum RoomBarMenus {
     static let camera = "Camera", microphone = "Microphone", alsoRecord = "Also record"
+    static let speaker = "Speaker", away = "Not connected"
     static let background = "Background", addPicture = "Add a picture", noCamera = "None"
     static let countDown = "Count down"
 
@@ -134,7 +135,7 @@ enum RoomBarMenus {
         let chosen = model.micChoices.first(where: \.isChosen)
         let real = model.micChoices.filter { !$0.id.isEmpty }
         // One microphone: no question, only its level.
-        if real.count <= 1 && model.extraMics.isEmpty {
+        if real.count <= 1 && model.extraMics.isEmpty && model.speakerChoices.isEmpty {
             guard let pick = chosen ?? real.first else { return [] }
             return [RoomBarMenuEntry(title: real.first?.name ?? model.micName, action: { actions.chooseMic(pick.id) },
                                      deviceID: "mic:only", levelOf: pick.id)]
@@ -155,6 +156,15 @@ enum RoomBarMenus {
                                          answer: RoomSetupRules.alsoRecordAnswer(model.extraMics.map {
                                              RoomDeviceChoice(id: $0.id, name: short($0.name), isChosen: $0.isChosen)
                                          }), choices: { extras }))
+        }
+        if !model.speakerChoices.isEmpty {
+            let outputs = model.speakerChoices.map { speaker in
+                RoomBarMenuEntry(title: speaker.name, isChosen: speaker.isChosen,
+                                 action: { actions.chooseSpeaker(speaker.id) }, deviceID: "speaker:\(speaker.id)")
+            }
+            rows.append(RoomBarMenuEntry(title: speaker, deviceID: "speaker",
+                                         answer: model.speakerChoices.first(where: \.isChosen).map { short($0.name) } ?? away,
+                                         choices: { outputs }))
         }
         return rows
     }

@@ -26,7 +26,9 @@ struct RoomsScreen<Store: RoomStore>: View {
     }
 
     /// Send or a delete question, over whatever page is up.
-    private var cardUp: Bool { store.send != nil || store.deleteQuestion != nil }
+    private var cardUp: Bool { store.send != nil || store.youtubeCard != nil || store.deleteQuestion != nil || store.report != nil || adopting != nil }
+    /// Asked on Recordings alone.
+    private var adopting: RoomAdoption? { store.page == .recordings ? store.adoption : nil }
     /// The room's own sheet. The laptop's card is beside the picture and blocks nothing.
     private var sheetUp: Bool { store.current.map { $0.sheet != nil } ?? false }
 
@@ -70,6 +72,19 @@ struct RoomsScreen<Store: RoomStore>: View {
                 }
             }
             .overlay {
+                if let report = store.report { RoomReportCard(report: report, actions: actions) }
+                else if let adopting, store.send == nil, store.deleteQuestion == nil {
+                    RoomAdoptCard(adoption: adopting, actions: actions)
+                }
+            }
+            .overlay {
+                if let card = store.youtubeCard {
+                    RoomYouTubeCardView(card: card, questionUp: store.deleteQuestion != nil, actions: actions)
+                        .id(card.id)
+                        .roomsBehind(store.deleteQuestion != nil)
+                }
+            }
+            .overlay {
                 if let chooser = store.current?.windowChooser { WindowChooser(chooser: chooser, actions: actions) }
             }
             // "Past questions", as the list\u{2019}s settings panel is: the page waits behind, and a press there closes.
@@ -88,7 +103,7 @@ struct RoomsScreen<Store: RoomStore>: View {
             // What was just said, where neither the room\u{2019}s line nor the list is seen.
             .overlay(alignment: .bottom) {
                 if store.deleteQuestion == nil,
-                   let toast = RoomListToast.elsewhere(page: store.page, sending: store.send != nil,
+                   let toast = RoomListToast.elsewhere(page: store.page, sending: store.send != nil || store.youtubeCard != nil,
                                                        room: store.current?.toast, list: store.list.message) {
                     RoomsToast(toast: toast, press: actions.toastButton, close: actions.dismissMessage)
                         .id(toast.id)
@@ -124,7 +139,7 @@ struct RoomsScreen<Store: RoomStore>: View {
                 .overlay { RoomOverlays(model: model, actions: actions) }
         case (.watch, _):
             if let watch = store.watch {
-                RoomWatchPage(watch: watch, questionUp: store.deleteQuestion != nil || store.send != nil, actions: actions)
+                RoomWatchPage(watch: watch, questionUp: cardUp, actions: actions)
             } else {
                 RecordingsPage(recordings: store.recordings, actions: actions, isRead: store.recordingsAreRead,
                                away: store.recordingsAway)

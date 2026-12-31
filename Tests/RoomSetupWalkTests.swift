@@ -43,6 +43,8 @@ import XCTest
     func useSettingsCamera() { camera = settings.camera; cameraIsOff = false }
     func chooseRoomMic(_ uid: String) { if roomFacts.isOpen { mic = uid } }
     func useSettingsMic() { mic = settings.mic }
+    func chooseRoomSpeaker(_ uid: String) {}
+    func useSettingsSpeaker() {}
     func chooseRoomExtraMics(_ uids: [String]) { if roomFacts.isOpen { extraMicUIDs = uids } }
     func applyRoomExtraMics() {}
     func setRoomMic(on: Bool) {}

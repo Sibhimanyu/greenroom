@@ -42,6 +42,8 @@ import XCTest
         a.letAllIn = { self.did.append("let all \($0.joined(separator: " "))") }
         a.notNow = { self.did.append("not now \($0)") }
         a.muteEveryone = { self.did.append("mute everyone") }
+        a.setLocked = { self.did.append("locked \($0)") }
+        a.setOnlyYouShare = { self.did.append("only you \($0)") }
         a.removeConfirmed = { self.did.append("remove \($0)") }
         a.shareStep = { self.did.append("share \($0)") }
         a.stopShare = { self.did.append("stop share") }
@@ -75,6 +77,7 @@ import XCTest
     private func room() -> RoomModel {
         var m = RoomModel(room: SavedRoom(name: "Hall"))
         m.phase = .live
+        m.offersSecurity = true
         m.recording = RoomTake(seconds: 5, paused: false)
         m.people = [
             RoomPerson(id: "you", name: "You", tint: .sage, place: "This Mac", isYou: true),
@@ -128,6 +131,7 @@ import XCTest
         counting.countdown = 2
         return [
             (.mic(false), "mic false"), (.door(allow: true, ids: ["zoom:8"]), "let in zoom:8"), (.muteEveryone, "mute everyone"),
+            (.lock(true), "locked true"), (.onlyHostShares(true), "only you true"),
             (.remove("zoom:1"), "remove zoom:1"), (.personMedia("zoom:1", "mute"), "zoom:1 mute"),
             (.shareStart(now.share!.id), "share screen(\"d1\")"), (.shareStop, "stop share"),
             (.layout("auto"), "layout auto"), (.audience(true), "audience on tv"), (.audiencePart("chat", true), "part chat"),
@@ -152,7 +156,7 @@ import XCTest
             .appendingPathComponent("server/questions/test/rooms-actions-fixtures.json")
         let shared = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
         let commands = try XCTUnwrap(shared["commands"] as? [String: [String: Any]])
-        XCTAssertEqual(commands.count, 31)
+        XCTAssertEqual(commands.count, 33)
         for (type, want) in commands {
             let command = Command.decode(type: type, args: try XCTUnwrap(want["args"] as? [String: Any]))
             XCTAssertNotNil(command, type)
@@ -329,11 +333,12 @@ import XCTest
         quiet.knocks = []
         quiet.waiting = []
         quiet.micBlocked = true
+        quiet.offersSecurity = false
         quiet.questionsSignIn = "Sign in"
         quiet.people = [m.people[0]]
         quiet.audience = nil
         for command: Command in [.mark, .cancelCountdown, .door(allow: true, ids: ["zoom:8"]), .mic(true), .questions(true),
-                                 .muteEveryone, .remove("zoom:1"), .audience(true), .audiencePart("chat", true), .shareStop] {
+                                 .muteEveryone, .lock(true), .onlyHostShares(false), .remove("zoom:1"), .audience(true), .audiencePart("chat", true), .shareStop] {
             XCTAssertEqual(press(command, in: quiet), .refused(RoomWebControls.cannot), command.logName)
         }
         XCTAssertEqual(press(.door(allow: true, ids: ["zoom:77"])), .refused(RoomWebControls.nobodyWaiting))

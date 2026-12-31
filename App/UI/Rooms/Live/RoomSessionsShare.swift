@@ -31,6 +31,32 @@ import Foundation
         return sharing.record(for: folder) != nil
     }
 
+    func sendBack(folder: String) -> RoomSendBack? {
+        guard let kept = sharing.receivedRecord(forFolder: folder),
+              let row = LibraryClient.shared.rows.first(where: { $0.id == kept.sessionID }), !row.mine, row.canEdit
+        else { return nil }
+        var why = sharing.editLine(forSession: row.id)
+        if why == nil && row.edit?.state != .active { why = "Your editing access is not ready yet. Try again in a moment." }
+        if why == nil && row.cloud?.ready != true { why = "Their recording is still uploading. Try again in a moment." }
+        return RoomSendBack(owner: row.ownerName, why: why)
+    }
+
+    func sendBack(folder: String, take: URL, video: URL, length: Double?) async -> Bool {
+        if sharing.connection == .unknown { await sharing.refreshConnection() }
+        let held = SharedVideoUpdater.folder.appendingPathComponent("\(UUID().uuidString).mp4")
+        do {
+            try FileManager.default.createDirectory(at: SharedVideoUpdater.folder, withIntermediateDirectories: true)
+            try FileManager.default.moveItem(at: video, to: held)
+        } catch { return false }
+        let number = TimeMapRules.takeNumber(of: take, takes: TimeMapExport.sessionTakes(around: take),
+                                             mapping: TimeMapExport.takeMapping(around: take))
+        // Kept and resumed by the upload itself until it is there.
+        if sharing.sendRender(file: held, folder: folder, lengthSeconds: length,
+                              auto: RenderAuto(takeFile: take.lastPathComponent, takeNo: number ?? 1)) { return true }
+        try? FileManager.default.removeItem(at: held)
+        return false
+    }
+
     func refreshConnection() { Task { await sharing.refreshConnection() } }
     func lookAgain() async -> String? {
         // A reason left from earlier would be read as this look's.

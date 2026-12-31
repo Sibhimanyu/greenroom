@@ -269,23 +269,27 @@ private struct PeopleFooter: View {
 
     var body: some View {
         VStack(spacing: RoomsSpace.x2) {
-            if on {
+            if model.locked {
+                HStack(spacing: RoomsSpace.x2) {
+                    line(RoomSecurityWords.locked(waiting: model.waitingOutside))
+                    QuietButton("Unlock", size: .small, spoken: "Unlock the room") { actions.setLocked(false) }
+                }
+            } else if on {
                 HStack(spacing: RoomsSpace.x2) {
                     line(RoomSetupRules.comeStraightIn)
                     QuietButton("Turn off", size: .small, spoken: "Stop letting people in automatically") {
                         actions.chooseAutoAdmit(false)
                     }
                 }
+            }
+            // The panel\u{2019}s menu, beside what it changes or beside Mute everyone.
+            HStack(spacing: RoomsSpace.x2) {
                 if model.offersMuteEveryone { muteEveryone }
-            } else {
-                // The panel\u{2019}s menu, beside what it changes or beside Mute everyone.
-                HStack(spacing: RoomsSpace.x2) {
-                    if model.offersMuteEveryone { muteEveryone } else { line(RoomSetupRules.youLetIn) }
-                    RoomsMenuButton(name: "More for Participants", rows: { [row] }) {
-                        RoomsIcon(RoomsSymbol.more).frame(width: 30, height: 36).contentShape(Rectangle())
-                    }
-                    .accessibilityLabel("More for Participants")
+                else { line(model.locked || on ? "" : RoomSetupRules.youLetIn) }
+                RoomsMenuButton(name: "More for Participants", rows: { rows }) {
+                    RoomsIcon(RoomsSymbol.more).frame(width: 30, height: 36).contentShape(Rectangle())
                 }
+                .accessibilityLabel("More for Participants")
             }
         }
     }
@@ -300,7 +304,16 @@ private struct PeopleFooter: View {
             .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private var row: RoomsMenuRow {
-        RoomsMenuRow(id: "autoAdmit", title: RoomSetupRules.autoAdmitSwitch, isOn: on) { actions.chooseAutoAdmit(!on) }
+    private var rows: [RoomsMenuRow] {
+        var rows = [RoomsMenuRow(id: "autoAdmit", title: RoomSetupRules.autoAdmitSwitch, isOn: on) { actions.chooseAutoAdmit(!on) }]
+        if model.offersSecurity {
+            rows.append(RoomsMenuRow(id: "lock", title: RoomSecurityWords.lock, isOn: model.locked) {
+                actions.setLocked(!model.locked)
+            })
+            rows.append(RoomsMenuRow(id: "onlyYouShare", title: RoomSecurityWords.onlyYou, isOn: model.onlyYouShare) {
+                actions.setOnlyYouShare(!model.onlyYouShare)
+            })
+        }
+        return rows
     }
 }

@@ -76,6 +76,7 @@ extension RoomSender {
     /// The card's button: a copy that was stopped or failed goes again only when the person says.
     func sendEdit() {
         guard let subject, card?.offersEdit == true else { return }
+        if subject.received { return sendBack(subject) }
         wrong = nil
         // People an earlier run was still waiting to add go with it.
         if let account = backend().account, let held = Self.held(of: subject.file)[account], waiting[subject.file] == nil {

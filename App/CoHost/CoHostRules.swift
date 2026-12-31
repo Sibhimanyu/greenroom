@@ -1336,6 +1336,9 @@ extension CoHostRules {
         var door: [Waiting]? = nil
         /// The Mac lets guests in by itself.
         var straightIn: Bool? = nil
+        /// The room is locked, and only the host may share; each said while you host the people.
+        var locked: Bool? = nil
+        var onlyHostShares: Bool? = nil
         /// The questions page\u{2019}s emoji now up (day 28).
         var crowd: [Crowd]? = nil
         /// The two "Reactions" switches, while the Mac offers them.
@@ -1407,6 +1410,7 @@ extension CoHostRules {
         case mic(Bool)
         case door(allow: Bool, ids: [String])
         case muteEveryone
+        case lock(Bool), onlyHostShares(Bool)
         case remove(String)
         /// One person\u{2019}s sound or camera: who, and "mute", "askUnmute", "stopVideo" or "askVideo".
         case personMedia(String, String)
@@ -1441,6 +1445,8 @@ extension CoHostRules {
             case .mic: return ("mic", .operatorRole)
             case .door: return ("door", .moderator)
             case .muteEveryone: return ("muteEveryone", .operatorRole)
+            case .lock: return ("lock", .operatorRole)
+            case .onlyHostShares: return ("whoShares", .operatorRole)
             case .remove: return ("remove", .moderator)
             case .personMedia: return ("personMedia", .operatorRole)
             case .shareStart: return ("shareStart", .operatorRole)
@@ -1477,6 +1483,8 @@ extension CoHostRules {
             case .mic(let on): return "microphone \(on ? "on" : "off")"
             case .door(let allow, _): return allow ? "let in" : "not now"
             case .muteEveryone: return "mute everyone"
+            case .lock(let on): return "\(on ? "lock" : "unlock") the room"
+            case .onlyHostShares(let on): return "who may share: \(on ? "only the host" : "everyone")"
             case .remove: return "remove a person"
             case .personMedia(_, let what): return "a person\u{2019}s sound or camera: \(what)"
             case .shareStart: return "share the screen"
@@ -1522,6 +1530,8 @@ extension CoHostRules {
                       ids.allSatisfy({ CoHostRules.ident(["id": $0], "id") != nil }) else { return nil }
                 return .door(allow: allow, ids: ids)
             case "muteEveryone": return .muteEveryone
+            case "lockRoom": return on.map { .lock($0) }
+            case "setOnlyHostShares": return on.map { .onlyHostShares($0) }
             case "lowerHand": return id("personId").map { .lowerHand($0) }
             case "setAudienceReactions": return on.map { .audienceReactions($0) }
             case "setRecordingReactions": return on.map { .recordingReactions($0) }

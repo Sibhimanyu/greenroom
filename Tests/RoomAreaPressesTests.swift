@@ -5,6 +5,8 @@ import XCTest
 @MainActor final class RoomAreaPressesTests: XCTestCase {
 
     private final class Engine: RoomEngine, RoomListEngine, RoomSetupEngine, RoomBarEngine, RoomSayingEngine, RoomQuestionEngine {
+        func chooseRoomSpeaker(_ uid: String) {}
+        func useSettingsSpeaker() {}
         var roomFacts = RoomEngineFacts(isOpen: true, isLive: true, isSettled: true, isRecording: true)
         var roomPeopleHere = RoomPeopleHere()
         var roomMeetingIsOpen = false

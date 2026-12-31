@@ -78,6 +78,10 @@ final class RoomPressTests: XCTestCase {
         let gallery = try XCTUnwrap(store.range(of: "struct RoomGalleryActions"))
         let audience = try text("App/UI/Rooms/Store/RoomAudienceRules.swift")
         let other = try XCTUnwrap(audience.range(of: "struct RoomAudienceActions"))
+        let after = try text("App/UI/Rooms/Store/RoomAfterValues.swift")
+        let afterPresses = try XCTUnwrap(after.range(of: "struct RoomAfterActions"))
+        let youtube = try text("App/UI/Rooms/Store/RoomYouTubeValues.swift")
+        let youtubePresses = try XCTUnwrap(youtube.range(of: "struct RoomYouTubeActions"))
         let press = #"^    var (\w+)(?:: [^=\n]*->| = \{)"#
         let groups = ["": try matches(press, in: String(store[main.lowerBound...])),
                       "pictures.": try matches(press, in: String(store[pictures.lowerBound...])
@@ -88,15 +92,21 @@ final class RoomPressTests: XCTestCase {
                         .components(separatedBy: "\n}")[0]),
                       "gallery.": try matches(press, in: String(store[gallery.lowerBound...])
                         .components(separatedBy: "\n}")[0]),
+                      "after.": try matches(press, in: String(after[afterPresses.lowerBound...])
+                        .components(separatedBy: "\n}")[0]),
+                      "youtube.": try matches(press, in: String(youtube[youtubePresses.lowerBound...])
+                        .components(separatedBy: "\n}")[0]),
                       "audience.": try matches(press, in: String(audience[other.lowerBound...])
                         .components(separatedBy: "\n}")[0])]
-        // Nothing read past: not presses are the six groups themselves (`own` is in Room settings too) and `overOtherApps`.
-        XCTAssertEqual(groups[""]?.count, Mirror(reflecting: RoomActions()).children.count - 7)
+        // Nothing read past: not presses are the eight groups themselves (`own` is in Room settings too) and `overOtherApps`.
+        XCTAssertEqual(groups[""]?.count, Mirror(reflecting: RoomActions()).children.count - 9)
         XCTAssertEqual(groups["pictures."]?.count, Mirror(reflecting: RoomPictureActions()).children.count)
         XCTAssertEqual(groups["setup."]?.count, Mirror(reflecting: RoomSetupActions()).children.count - 1)
         XCTAssertEqual(groups["own."]?.count, Mirror(reflecting: RoomOwnActions()).children.count)
         XCTAssertEqual(groups["faces."]?.count, Mirror(reflecting: RoomFacesActions()).children.count)
         XCTAssertEqual(groups["gallery."]?.count, Mirror(reflecting: RoomGalleryActions()).children.count)
+        XCTAssertEqual(groups["after."]?.count, Mirror(reflecting: RoomAfterActions()).children.count)
+        XCTAssertEqual(groups["youtube."]?.count, Mirror(reflecting: RoomYouTubeActions()).children.count)
         XCTAssertEqual(groups["audience."]?.count, Mirror(reflecting: RoomAudienceActions()).children.count)
         let declared = Set(groups.flatMap { prefix, names in names.map { prefix + $0 } })
         let live = try swift(under: "App/UI/Rooms/Live") + text("App/UI/Rooms/RoomsScreen.swift")
@@ -106,12 +116,12 @@ final class RoomPressTests: XCTestCase {
         let presses = try text("App/UI/Rooms/Live/RoomSetupPresses.swift")
         let ownFill = try XCTUnwrap(presses.range(of: "var a = RoomOwnActions()"))
         let ownPresses = try matches(#"(?<![\w.])a\.(\w+) = "#, in: String(presses[ownFill.lowerBound...]).components(separatedBy: "return a")[0])
-        let connected = try matches(#"(?<![\w.])a(?:ctions)?\.((?:setup\.|audience\.|pictures\.|faces\.|gallery\.)?\w+) = "#, in: live)
+        let connected = try matches(#"(?<![\w.])a(?:ctions)?\.((?:setup\.|audience\.|pictures\.|faces\.|gallery\.|after\.|youtube\.)?\w+) = "#, in: live)
             .union(matches(#"(?<![\w.])a\.(\w+) = "#, in: theirs).map { "audience." + $0 })
             .union(ownPresses.map { "own." + $0 })
         XCTAssertEqual(declared.subtracting(connected).subtracting(Self.unconnected.keys).sorted(), [],
                        "a press nobody answers: its area connects it")
-        XCTAssertEqual(try matches(#"(?<![\w.])a(?:ctions)?\.((?:setup\.|audience\.|pictures\.|faces\.|gallery\.)?\w+) = \{(?: *_(?:, _)* in)? *\}"#, in: live),
+        XCTAssertEqual(try matches(#"(?<![\w.])a(?:ctions)?\.((?:setup\.|audience\.|pictures\.|faces\.|gallery\.|after\.|youtube\.)?\w+) = \{(?: *_(?:, _)* in)? *\}"#, in: live),
                        [], "a press that is answered with nothing")
         XCTAssertEqual(Set(Self.unconnected.keys).intersection(connected).sorted(), [], "connected now: delete from `unconnected`")
     }

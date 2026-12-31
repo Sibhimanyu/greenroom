@@ -28,11 +28,15 @@ enum RoomOutputRules {
 
     static func code(_ text: String) -> UInt32 { text.utf8.reduce(0) { $0 << 8 | UInt32($1) } }
 
-    /// The Mac's default output, now.
+    /// The Mac's default output, or the speaker chosen for the room (`RoomSpeaker`), now.
     static func now() -> Bool {
         var device = AudioDeviceID(0)
         guard read(AudioObjectID(kAudioObjectSystemObject), kAudioHardwarePropertyDefaultOutputDevice,
                    kAudioObjectPropertyScopeGlobal, &device), device != 0 else { return true }
+        return RoomSpeakerRules.loud(macs: loudspeakers(device), chosen: RoomSpeaker.device(RoomSpeaker.inUse).map(loudspeakers))
+    }
+
+    private static func loudspeakers(_ device: AudioDeviceID) -> Bool {
         var transport: UInt32 = 0, source: UInt32 = 0
         _ = read(device, kAudioDevicePropertyTransportType, kAudioObjectPropertyScopeGlobal, &transport)
         let hasSource = read(device, kAudioDevicePropertyDataSource, kAudioDevicePropertyScopeOutput, &source)

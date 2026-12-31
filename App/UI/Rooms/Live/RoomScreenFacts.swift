@@ -132,6 +132,8 @@ struct RoomScreenFacts: Equatable {
     var callGuests: [Guest] = []
     /// You host the call, so its people can be muted.
     var canMuteCall = false
+    /// You host the call, what it says of its lock, and whether only the host may share there.
+    var hostsCall = false, callLocked = false, callOnlyHostShares = false
     var callWaiting: [Waiting] = []
     var crewAsked = false
     var crew: [CoHostRules.Person] = []
@@ -174,6 +176,8 @@ struct RoomScreenFacts: Equatable {
     /// Microphones plugged into this Mac.
     var microphones: [RoomDeviceChoice] = []
     var chosenMicUID = ""
+    var speakers: [RoomDeviceChoice] = []
+    var chosenSpeakerUID = ""
     var systemMicUID: String?
     var systemMicName: String?
     var cameras: [RoomDeviceChoice] = []

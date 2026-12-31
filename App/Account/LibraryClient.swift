@@ -120,6 +120,12 @@ final class LibraryClient: ObservableObject {
         if video != (row.cloud?.gone ?? false) || youtube != row.youtubeGone { await refresh() }
     }
 
+    /// A YouTube video put where a deleted one was: the recording’s page is told, and the list read again.
+    func replaceYouTube(_ id: String, url: URL) async {
+        guard let body = try? JSONSerialization.data(withJSONObject: ["youtube": url.absoluteString]) else { return }
+        if case .ok = await service.call("/api/library/sessions/\(id)/video", method: "POST", json: body) { await refresh() }
+    }
+
     /// A new copy has just been published: its row is not gone, ahead of the next list.
     func noteCopied(id: String) {
         for i in rows.indices where rows[i].id == id && rows[i].cloud?.gone == true { rows[i].cloud?.gone = false }

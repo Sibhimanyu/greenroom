@@ -35,7 +35,8 @@ extension RoomModel {
         if page == .roomSettings { m.setupPage = RoomSetupRules.filled(facts.appLook, setupPage(m.room, cameras: facts.cameras, microphones: facts.microphones,
                                                               awayPhones: facts.phones.filter { !$0.connected }
                                                                   .map { RoomDeviceChoice(id: $0.uid, name: $0.name) },
-                                                              main: facts.mainCameraID, herePhones: facts.herePhones)) }
+                                                              main: facts.mainCameraID, herePhones: facts.herePhones,
+                                                              speakers: facts.speakers)) }
         m.setupPage?.videoSmall = facts.callVideoSmall
         m.setupPage?.secondCamera.isBusy = m.secondCamera.isBusy
         m.setupPage?.secondCamera.isReturning = m.secondCamera.isReturning

@@ -70,6 +70,10 @@ enum RoomSendConnection: Equatable { case unknown, notSetUp, notConnected, conne
     /// Lets go of the deleted copy, so the next `update` sends everything afresh, to the same people. False when
     /// that cannot be done now.
     func startNewCopy(folder: String, title: String, length: Double?) async -> Bool
+    /// Nil unless this folder is a download of somebody\u{2019}s recording that you can edit.
+    func sendBack(folder: String) -> RoomSendBack?
+    /// Hands your edited video over to go to that recording. False when it may not go now.
+    func sendBack(folder: String, take: URL, video: URL, length: Double?) async -> Bool
 }
 
 extension RoomSendBackend {
@@ -84,6 +88,8 @@ extension RoomSendBackend {
     func isBeingWritten(_ file: URL) -> Bool { false }
     func anyoneState(sessionID: String) async -> Bool? { nil }
     func adopt(session: String, folder: String) -> Bool { false }
+    func sendBack(folder: String) -> RoomSendBack? { nil }
+    func sendBack(folder: String, take: URL, video: URL, length: Double?) async -> Bool { false }
     func team(sessionID: String) async -> [RoomSend.Teammate] { [] }
 }
 

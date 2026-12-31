@@ -44,6 +44,12 @@ import SwiftUI
     var recordingsAreRead: Bool { shelf.isRead }
     var watch: RoomWatch? { shelf.watch }
     var send: RoomSend? { shelf.send }
+    var report: RoomReport? { shelf.report }
+    /// Never while a room is open.
+    var adoption: RoomAdoption? { openID == nil ? shelf.adoption : nil }
+    /// The web\u{2019}s "Edit in Greenroom".
+    func openLibrary(_ id: String) { shelf.openLibrary(id) }
+    var youtubeCard: RoomYouTubeCard? { shelf.youtube.card }
     /// Made when a page first asks, so it reads nothing before then.
     lazy var shelf = RoomSessionsReader(coordinator: coordinator, pages: $page.eraseToAnyPublisher(), store: .init(
         rooms: { [weak self] in self?.library.rooms ?? [] },

@@ -27,6 +27,7 @@ extension CoordinatorController {
         .bind(SavedSettings.cameraShownOnMyScreen, \.cameraShownOnMyScreen, \.$cameraShownOnMyScreen),
         .bind(SavedSettings.hideSelfView, \.hideSelfView, \.$hideSelfView),
         .bind(SavedSettings.micDeviceUID, \.micDeviceUID, \.$micDeviceUID),
+        .bind(SavedSettings.speakerDeviceUID, \.speakerDeviceUID, \.$speakerDeviceUID),
         .bind(SavedSettings.browserRestoresTabs, \.browserRestoresTabs, \.$browserRestoresTabs),
         .bind(SavedSettings.browserSearchSuggestions, \.browserSearchSuggestions, \.$browserSearchSuggestions),
         .bind(SavedSettings.cuesEnabled, \.cuesEnabled, \.$cuesEnabled),

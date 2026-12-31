@@ -223,7 +223,7 @@ extension CoordinatorController: RoomAttachHost {
         soundTake.meetingLive = intoCall
         soundTake.recordOnly = !intoCall
         refreshSoundRoutes()
-        if intoCall { ensureMeetingControls() }
+        if intoCall { ensureMeetingControls(); tellCallTheSpeaker(); tellCallWhoShares() }
     }
 
     /// A take that was rolling before the call has no lane for the guests yet: it is opened now, and only now, so a

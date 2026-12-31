@@ -62,6 +62,7 @@ struct RoomSetupPage: Equatable {
     /// The devices there are; the chosen one is the room\u{2019}s own, none while it is the same as in Settings.
     var cameras: [RoomDeviceChoice] = []
     var mics: [RoomDeviceChoice] = []
+    var speakers: [RoomDeviceChoice] = []
     /// The microphones that can be recorded beside the main one, ticked as the room has them.
     var extraMics: [RoomDeviceChoice] = []
     var guestsCanWork = true
@@ -132,7 +133,7 @@ enum RoomsTileRules {
 
 /// The questions on "Camera, microphone and look", in their order: one row each, and none where there is nothing
 /// to choose between.
-enum RoomYouRow: Equatable { case camera, secondCamera, callView, mic, alsoRecord, background }
+enum RoomYouRow: Equatable { case camera, secondCamera, callView, mic, speaker, alsoRecord, background }
 
 extension RoomSetupRules {
     static func youRows(_ page: RoomSetupPage) -> [RoomYouRow] {
@@ -143,6 +144,7 @@ extension RoomSetupRules {
         if !page.cameras.isEmpty || page.secondCamera.chosen != nil { rows.append(.secondCamera) }
         if page.secondCamera.chosen != nil { rows.append(.callView) }
         if page.mics.count > 1 || isElsewhere(page.room.micUID, page.mics) { rows.append(.mic) }
+        if page.speakers.count > 1 || isElsewhere(page.room.speakerUID, page.speakers) { rows.append(.speaker) }
         if !page.extraMics.isEmpty { rows.append(.alsoRecord) }
         rows.append(.background)
         return rows
@@ -342,7 +344,7 @@ enum RoomSetupRules {
     }
 
     static func youLine(_ page: RoomSetupPage) -> String {
-        var own = [(page.cameras, page.room.cameraUID), (page.mics, page.room.micUID)].compactMap { list, uid in
+        var own = [(page.cameras, page.room.cameraUID), (page.mics, page.room.micUID), (page.speakers, page.room.speakerUID)].compactMap { list, uid in
             uid.map { uid in
                 uid.isEmpty ? macs : list.first { $0.id == uid }?.name
                     ?? page.awayPhones.first { $0.id == uid }.map { "Waiting for \($0.name)" }

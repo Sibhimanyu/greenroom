@@ -152,6 +152,8 @@ import Foundation
                 if let uid = room.cameraUID { engine.chooseRoomCamera(uid) } else { engine.useSettingsCamera() }
             case .microphone:
                 if let uid = room.micUID { engine.chooseRoomMic(uid) } else { engine.useSettingsMic() }
+            case .speaker:
+                if let uid = room.speakerUID { engine.chooseRoomSpeaker(uid) } else { engine.useSettingsSpeaker() }
             case .alsoRecord: engine.chooseRoomExtraMics(setup.extraMics ?? facts.extraMics)
             case .countdown: engine.chooseRoomCountdown(setup.countdown ?? facts.appCountdown)
             case .background: engine.chooseRoomBackground(setup.background ?? facts.appBackground)

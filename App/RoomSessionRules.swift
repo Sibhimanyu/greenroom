@@ -229,7 +229,7 @@ enum RoomSettingsSnapshot {
 
     /// The defaults keys a room may write. Share and camera state are changed only for the session, and are
     /// held as a second guard.
-    static let keys = ["meetingMode", "className", "micDeviceUID", "stageLayoutState", "cameraDirectorSettings",
+    static let keys = ["meetingMode", "className", "micDeviceUID", "speakerDeviceUID", "stageLayoutState", "cameraDirectorSettings",
                        "camera2UID", "cameraArrangement", "meetingSetup.cameraState", "shareTarget", "roomScreenPlace",
                        "extraMicUIDs", "recordingCountdownSeconds", "cameraBackground", "cameraBackgroundImage",
                        "camera.mirrorSelfView", "screenCaptureDisplayUUID"]

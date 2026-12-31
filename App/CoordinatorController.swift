@@ -1398,6 +1398,11 @@ final class CoordinatorController: ObservableObject {
         }
     }
 
+    /// The speaker the call plays through; empty is the Mac's own (CoordinatorController+RoomSpeaker).
+    @Published var speakerDeviceUID: String = SavedSettings.speakerDeviceUID.load(from: .standard) {
+        didSet { followSpeaker() }
+    }
+
     /// The meeting toolbar's microphone menu picked a device from Zoom's list (R98.1). The microphone is one choice, so a
     /// device the Mac knows becomes `micDeviceUID` (the recorder and the shared-sound route follow, and Zoom is told by
     /// the same path); one it does not know is only Zoom's, as before. Returns whether Zoom took it.
@@ -1417,6 +1422,8 @@ final class CoordinatorController: ObservableObject {
         let name = LocalDeviceResolver.availableMicrophones().first { $0.id == micDeviceUID }?.name
         if zoomChatClient.selectMicrophone(uid: micDeviceUID, name: name) {
             log("Microphone: \(name ?? "same as the system").")
+            // "Same as the system" takes the speaker back too.
+            tellCallTheSpeaker()
             remakeSharedSoundMicrophone()
         } else if !micDeviceUID.isEmpty {
             log("Couldn\u{2019}t switch the meeting to \u{201C}\(name ?? "that microphone")\u{201D} \u{2014} pick it from the meeting\u{2019}s audio menu.")
@@ -1639,6 +1646,8 @@ final class CoordinatorController: ObservableObject {
     /// Which failed uploads were already tried again after a connect (CM20).
     var youtubeAutoRetry = ConnectRetryRules.Gate()
     @Published var isUploadingToYouTube = false
+    /// The running YouTube uploads by job id, so that one can be stopped.
+    var youtubeTasks: [String: Task<Void, Never>] = [:]
     /// 0...1 while an upload runs, for the menu bar; nil otherwise.
     @Published var youtubeUploadProgress: Double?
     /// Which display the screen capture shares. Empty means "the main one",

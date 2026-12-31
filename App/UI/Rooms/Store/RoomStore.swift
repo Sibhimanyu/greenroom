@@ -29,8 +29,13 @@ import Foundation
     var watch: RoomWatch? { get }
     /// The Send card, over whichever page is up.
     var send: RoomSend? { get }
+    var youtubeCard: RoomYouTubeCard? { get }
     /// Set while a delete is being asked about, over whichever page is up.
     var deleteQuestion: RoomDeleteQuestion? { get }
+    /// An old feedback report being read.
+    var report: RoomReport? { get }
+    /// What was made before signing in, while that is asked about.
+    var adoption: RoomAdoption? { get }
     /// The layout editor, while it is up.
     var layoutDoor: RoomLayoutDoor { get }
     /// The "Past questions" panel, over whichever page is up.
@@ -39,6 +44,9 @@ import Foundation
 
 extension RoomStore {
     var pastQuestions: RoomPastPage? { nil }
+    var youtubeCard: RoomYouTubeCard? { nil }
     var recordingsAreRead: Bool { true }
+    var report: RoomReport? { nil }
+    var adoption: RoomAdoption? { nil }
     var recordingsAway: [String] { [] }
 }

@@ -74,9 +74,12 @@ struct WifiDeviceBook: Equatable {
     private(set) var live: Live?
     /// R57.1: set by the last `hello` when a NEW pairing replaced an older entry of the same device (same label, not connected).
     private(set) var lastMerge: Merge?
-    /// Greenroom Rooms: a phone is there only while it is. Nothing is remembered for another day, one that is not
-    /// connected is not listed, and an id that is not known is refused as removed until the code is scanned again.
-    var forgets = false
+    /// Greenroom Rooms: a phone is in the lists only while it is here. It stays paired (and comes back by itself) until it
+    /// is forgotten; one that stopped or did not come back leaves the picture (`leave`). An id that is not known is
+    /// refused as removed until the code is scanned.
+    var onlyWhileHere = false
+    /// Rooms: paired phones that left the picture while the server ran: stopped, not back in time, or removed from the room.
+    private(set) var left: Set<String> = []
     /// Rooms: the phones that are being waited for (`PhoneLeaving`).
     private(set) var leaving = PhoneLeaving()
     /// Rooms: away phones whose picture has been let go.
@@ -84,8 +87,11 @@ struct WifiDeviceBook: Equatable {
 
     /// The devices the camera lists show.
     var listed: [WifiPairedDevice] {
-        forgets ? devices.filter { $0.id == live?.deviceID && !letGo.contains($0.id) } : devices
+        onlyWhileHere ? devices.filter { $0.id == live?.deviceID && !letGo.contains($0.id) } : devices
     }
+
+    /// Rooms: paired, and not gone: here, waited for, or not seen yet. A room that names it keeps it as its camera.
+    func holds(id: String) -> Bool { devices.contains { $0.id == id } && !left.contains(id) }
 
     /// Rooms: which pictures are let go now, and which phones are not back in time and are to be removed.
     mutating func followLeaving(now: Double) -> [String] {
@@ -98,6 +104,37 @@ struct WifiDeviceBook: Equatable {
     private mutating func settle(_ id: String) {
         leaving.settle(id)
         letGo.remove(id)
+        left.remove(id)
+    }
+
+    /// Rooms: the phone leaves the picture and stays paired. Its socket, if it has one, is left alone: an away phone
+    /// that wakes on it is back by itself.
+    mutating func leave(id: String) {
+        guard devices.contains(where: { $0.id == id }) else { return }
+        leaving.settle(id)
+        left.insert(id)
+        if live?.deviceID == id { letGo.insert(id) } else { letGo.remove(id) }
+    }
+
+    /// Rooms, "Remove from the room": it leaves, stays paired, and is refused until the code is scanned again (or the
+    /// app is opened again). Returns the socket to tell and close.
+    mutating func sendAway(id: String) -> Int? {
+        guard devices.contains(where: { $0.id == id }) else { return nil }
+        leave(id: id)
+        removed.insert(id)
+        guard live?.deviceID == id else { return nil }
+        let conn = live?.conn
+        live = nil
+        letGo.remove(id)
+        return conn
+    }
+
+    /// Rooms, the server stopping (the room closed): nothing is waited for, and every phone stays paired.
+    mutating func leaveAll() {
+        leaving = PhoneLeaving()
+        letGo = []
+        left = []
+        live = nil
     }
 
     struct Merge: Equatable {
@@ -125,15 +162,19 @@ struct WifiDeviceBook: Equatable {
                         wall: Double = Date().timeIntervalSince1970) -> Admission {
         let did = (id?.isEmpty == false ? id : nil) ?? WifiDeviceRules.legacyID(device: device)
         lastMerge = nil
+        // Removed from the room and still remembered: only a new scan brings it back.
+        if !tokenOK, removed.contains(did) { return .removed }
+        if tokenOK { removed.remove(did) }
         if let at = devices.firstIndex(where: { $0.id == did }) {
             devices[at].device = device; devices[at].kind = kind; devices[at].lastSeen = wall
         } else {
-            guard tokenOK else { return forgets || removed.contains(did) ? .removed : .notPaired }
+            guard tokenOK else { return onlyWhileHere || removed.contains(did) ? .removed : .notPaired }
             let fresh = WifiPairedDevice(id: did, device: device, kind: kind, lastSeen: wall)
             // R57.1: the same phone with a page that lost its id (another browser, a cleared site, a private tab) is not a
             // second phone: it takes the place of the entry with the same label that is not connected now.
-            if !forgets, let old = devices.firstIndex(where: { $0.device == device && $0.kind == kind && $0.id != did && live?.deviceID != $0.id }) {
+            if let old = devices.firstIndex(where: { $0.device == device && $0.kind == kind && $0.id != did && live?.deviceID != $0.id }) {
                 lastMerge = Merge(oldID: devices[old].id, newID: did, device: device)
+                settle(devices[old].id)
                 devices[old] = fresh
             } else {
                 devices.append(fresh)
@@ -151,7 +192,7 @@ struct WifiDeviceBook: Equatable {
         }
         let replacing = live?.conn
         // Another phone takes the place of one that is not sending: that one has to come back, or go.
-        if forgets, let current = live, current.deviceID != did { leaving.lineEnded(current.deviceID, now: now) }
+        if onlyWhileHere, let current = live, current.deviceID != did, !left.contains(current.deviceID) { leaving.lineEnded(current.deviceID, now: now) }
         live = Live(conn: conn, deviceID: did)
         return .accepted(fresh: true, replacing: replacing)
     }
@@ -169,7 +210,7 @@ struct WifiDeviceBook: Equatable {
     mutating func away(conn: Int, _ on: Bool, now: Double = 0) {
         guard let current = live, current.conn == conn else { return }
         live?.away = on
-        guard forgets else { return }
+        guard onlyWhileHere else { return }
         if on { leaving.wentAway(current.deviceID, now: now) } else { settle(current.deviceID) }
     }
 
@@ -177,7 +218,8 @@ struct WifiDeviceBook: Equatable {
     @discardableResult
     mutating func closed(conn: Int, wall: Double = Date().timeIntervalSince1970, now: Double = 0) -> String? {
         guard let current = live, current.conn == conn else { return nil }
-        if forgets { leaving.lineEnded(current.deviceID, now: now) }
+        if left.contains(current.deviceID) { letGo.remove(current.deviceID) }
+        else if onlyWhileHere { leaving.lineEnded(current.deviceID, now: now) }
         if let at = devices.firstIndex(where: { $0.id == current.deviceID }) { devices[at].lastSeen = wall }
         live = nil
         return current.deviceID
@@ -185,11 +227,6 @@ struct WifiDeviceBook: Equatable {
 
     /// The server stopped: nobody is connected any more.
     mutating func dropLive() { live = nil }
-
-    /// Rooms, the server stopping: every phone has left.
-    mutating func removeAll() {
-        for device in devices { _ = remove(id: device.id) }
-    }
 
     struct Removal: Equatable {
         var existed: Bool
@@ -350,11 +387,6 @@ enum WifiDeviceRules {
             }
         }
         return DuplicateCleanup(devices: devices.filter { !drop.contains($0.id) }, merged: merged)
-    }
-
-    /// R57.1: the log line for a merge.
-    static func mergeLine(device: String, oldID: String, newID: String) -> String {
-        "\(device) paired again with a new page id: it replaces the earlier one (\(oldID.prefix(8)) -> \(newID.prefix(8))) and keeps its camera slots"
     }
 
     // MARK: Saving

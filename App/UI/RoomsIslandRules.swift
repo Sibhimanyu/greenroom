@@ -49,7 +49,7 @@ struct RoomsIslandWords: Equatable {
             choices.append(Choice(label: prompt.dismissTitle, press: .notNow(prompt.id)))
             if let cancel = prompt.cancelTitle { choices.append(Choice(label: cancel, press: .promptCancel(prompt.id))) }
             return RoomsIslandWords(title: prompt.title, detail: prompt.detail.isEmpty ? prompt.help : prompt.detail,
-                                    symbol: "questionmark.circle", choices: choices)
+                                    symbol: prompt.style == .hand ? "hand.raised.fill" : "questionmark.circle", choices: choices)
         }
     }
 }

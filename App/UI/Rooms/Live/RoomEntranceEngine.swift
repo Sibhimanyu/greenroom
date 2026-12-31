@@ -45,6 +45,9 @@ enum RoomKnockAnswer { case notOurs, done, needsCall }
     func askInCall(_ id: UInt32, _ entry: RoomPersonMenu) -> Bool
     /// Every one of the call\u{2019}s people but you; false when the call refused.
     func muteEveryoneInCall() -> Bool
+    /// Nobody new may join, or may again; false when the call refused.
+    func lockCall(_ locked: Bool) -> Bool
+    func chooseRoomOnlyYouShare(_ on: Bool)
     func removeFromCall(_ id: UInt32)
     /// `refused` hears when a presenter could not be let in: at once when all four places are taken (true), else later.
     func answerRoomLaptop(_ key: String, allow: Bool, refused: @escaping (_ full: Bool) -> Void)

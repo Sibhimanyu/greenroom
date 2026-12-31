@@ -21,6 +21,7 @@ final class PresenterSoundEars: @unchecked Sendable {
         lock.lock(); defer { lock.unlock() }
         if engine?.isRunning != true {
             let made = AVAudioEngine(), node = AVAudioPlayerNode()
+            RoomSpeaker.route(made.outputNode.audioUnit)
             made.attach(node)
             made.connect(node, to: made.mainMixerNode, format: format)
             guard (try? made.start()) != nil else { return }
@@ -51,6 +52,9 @@ final class PresenterSoundEars: @unchecked Sendable {
             DispatchQueue.global(qos: .userInitiated).async { self.lock.withLock { self.queued = max(0, self.queued - 1) } }
         }
     }
+
+    /// Another speaker: the running one is let go, and the next block makes one there.
+    @MainActor static func restart() { PresenterSoundState.ears.stop() }
 
     func stop() {
         lock.lock()

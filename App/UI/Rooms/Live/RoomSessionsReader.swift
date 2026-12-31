@@ -71,6 +71,8 @@ import Combine
     var watchingHeld: String?
     private lazy var backend = RoomShareBackend()
     let clips = RoomClipMaker()
+    private lazy var youtubeDoor = RoomYouTubeAppDoor(coordinator: coordinator)
+    lazy var youtube = RoomYouTubeUploads { [unowned self] in youtubeDoor }
     lazy var sender = RoomSender { [unowned self] in backend }
     private let lengths = RoomEditedLengths { file in
         // Looked at off the main thread.
@@ -81,6 +83,8 @@ import Combine
     }
     private var sharingWatch: AnyCancellable?
     var askedDownload: String?
+    /// The old feedback report being read.
+    var report: RoomReport?
 
     let coordinator: CoordinatorController
     private(set) var store: Store
@@ -146,6 +150,7 @@ import Combine
         }
         list.changed = { [weak self] in
             self?.made.clear()
+            self?.youtube.forget()
             self?.freed.outdated()
         }
         freed.changed = { [weak self] in self?.store.changed() }
@@ -222,6 +227,8 @@ import Combine
             .sink { [weak self] _ in self?.followSharing() }
             .store(in: &bag)
         followClips(pages: pages, in: &bag)
+        followAccount(in: &bag)
+        followYouTube(youtubeDoor, in: &bag)
         followSharing()
         resumeOwed()
     }
@@ -251,9 +258,10 @@ import Combine
     private func arrived(first: Bool) {
         if let id = watching?.id, let now = find(id) { watching = now }
         // A download that has arrived takes the cloud page's place.
-        if let row = watchingAway, RoomSessions.cloudOnly([row], local: recordings).isEmpty,
-           let here = recordings.last(where: { $0.libraryID == row.id
-               || CarrierRules.packageKey(folderName: $0.folderName) == row.cloud?.key }) {
+        if let row = watchingAway, !row.mine || RoomSessions.cloudOnly([row], local: recordings).isEmpty,
+           let here = recordings.last(where: { row.mine
+               ? $0.libraryID == row.id || CarrierRules.packageKey(folderName: $0.folderName) == row.cloud?.key
+               : ShareController.loaded?.downloadedShares[row.id] == $0.folder.path }) {
             watchingAway = nil
             watching = here
         }
@@ -318,7 +326,10 @@ import Combine
     /// What is known of lengths, pictures and places, from memory and the last read: no file is looked at here.
     func gather() {
         let thumbnails = SessionThumbnails.shared
-        let share = ShareController.loaded
+        let account = LibraryClient.shared.gridRows
+        // Sharing keeps what was downloaded, so it is asked for once something is shared with you.
+        let share = account.contains { !$0.mine && $0.hasPackage } ? ShareController.shared : ShareController.loaded
+        if share != nil { followSharing() }
         var next = RoomRecordingFacts()
         var stills: [String: NSImage] = [:]
         let records = records(share)
@@ -347,7 +358,9 @@ import Combine
         for held in list.disk.held where onScreen.contains(held.id) {
             stills[held.id] = held.videos.first.flatMap { thumbnails.images[$0] }
         }
-        let cloud = isRead ? RoomSessions.cloudOnly(LibraryClient.shared.gridRows, local: recordings) : []
+        let cloud = isRead ? RoomSessions.cloudOnly(account, local: recordings) + RoomSessions.sharedOnly(
+            account, localFolders: Set(recordings.map(\.folder.path) + list.held.map(\.folder.path)),
+            downloaded: share?.downloadedShares ?? [:], hidden: share?.hiddenSessionIDs ?? []) : []
         var changed = false
         if next != facts { facts = next; changed = true }
         if cloud != away { away = cloud; changed = true }
@@ -364,7 +377,7 @@ import Combine
         }
     }
 
-    private func records(_ share: ShareController?) -> [String: ShareRecord] {
+    func records(_ share: ShareController?) -> [String: ShareRecord] {
         RoomRecordingPlaces.records(share?.records ?? [], owner: AccountStore.shared.owner?.id,
                                     deletedLinks: list.disk.deletedLinks)
     }
@@ -411,11 +424,12 @@ import Combine
             }
             if let folder = item.folder,
                folder == held || list.disk.markers[folder] != nil
-                   || share?.uploadFraction(for: folder) != nil || JobCenter.shared.isActive(ShareController.jobID(folder)) {
+                   || share?.uploadFraction(for: folder) != nil || JobCenter.shared.isActive(ShareController.jobID(folder))
+                   || RoomDeleteAppDoor.goingToYouTube(folder) {
                 if let file = find(row.id) { row.deleteBlocked = deleter.blocked(file) }
                 else if let bare = list.held(row.id), !bare.loose { row.deleteBlocked = deleter.blocked(bare.folder) }
             }
-            return saving(row)
+            return youtube.dress(saving(row))
         }
     }
 
@@ -431,6 +445,9 @@ import Combine
     private func looked(_ row: RoomRecording) -> RoomRowsCache.Row {
         var row = row
         let file = find(row.id)
+        if let folder = file?.folder ?? list.held(row.id).flatMap({ $0.loose ? nil : $0.folder }) {
+            row.hasReport = RoomReports.has(folder)
+        }
         if let file {
             row.problem = problem(of: file)
             row.hasLink = row.problem != .away && link(file) != nil

@@ -128,6 +128,7 @@
         p.team.map(person),
         p.empty && el("p", { class: "said" }, p.empty),
         p.muteAll && action(p.muteAll, "pill wide"),
+        p.security.map((x) => action(x, "pill wide")),
       ] };
     }
 

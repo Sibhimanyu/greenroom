@@ -112,6 +112,10 @@ import XCTest
     func removeRoomCrew(_ id: String) { asked.append("remove crew \(id)") }
     var roomHelperCode: RoomHelperCodeLink?
     var refusesMuteAll = false
+    var lockRefused = false
+    var lockedCall: Bool?, onlyYouShares: Bool?
+    func lockCall(_ locked: Bool) -> Bool { if !lockRefused { lockedCall = locked }; return !lockRefused }
+    func chooseRoomOnlyYouShare(_ on: Bool) { onlyYouShares = on }
     func muteEveryoneInCall() -> Bool { asked.append("mute everyone"); return !refusesMuteAll }
     func actOnOneLink(_ person: String, _ entry: RoomPersonMenu) -> Bool {
         guard person.hasPrefix("direct:"), [.mute, .askUnmute, .askVideo].contains(entry) else { return false }

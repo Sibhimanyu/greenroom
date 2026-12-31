@@ -16,6 +16,8 @@ enum RoomChangeWords {
         case .secondCamera: return RoomSecondCameraRules.heading
         case .callCameras: return RoomCallCameras.heading
         case .microphone: return "Microphone"
+        case .speaker: return "Speaker"
+        case .onlyYouShare: return "Who may share"
         case .alsoRecord: return "Also record"
         case .background: return "Background"
         case .picture: return RoomArtRules.title
@@ -106,6 +108,8 @@ enum RoomChangeWords {
             return facts.cameraName(uid) ?? setup.secondCameraName ?? RoomSecondCameraRules.unknown
         case .callCameras: return RoomCallCameras(kept: setup.callCameras).title
         case .microphone: return device(room.micUID, facts.mics, away: [])
+        case .speaker: return device(room.speakerUID, facts.speakers, away: [])
+        case .onlyYouShare: return room.onlyYouShare == true ? "Only you" : "Everyone"
         case .alsoRecord(let mic, _): return onOff((setup.extraMics ?? facts.extraMics).contains(mic))
         case .background: return background(setup.background ?? facts.appBackground, facts)
         case .picture:

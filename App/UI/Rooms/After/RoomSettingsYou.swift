@@ -60,6 +60,13 @@ extension RoomSettingsView {
                 deviceRows(page.mics, chosen: page.room.micUID, macs: true, choose: actions.setup.mic)
             }
             .modifier(RoomsRowHover(fill: Brand.quiet))
+        case .speaker:
+            RoomsPickRow(question: "Speaker",
+                         answer: RoomSetupRules.deviceAnswer(page.room.speakerUID, page.speakers, away: []),
+                         height: Self.pickHeight) {
+                deviceRows(page.speakers, chosen: page.room.speakerUID, macs: true, choose: actions.setup.speaker)
+            }
+            .modifier(RoomsRowHover(fill: Brand.quiet))
         case .alsoRecord:
             RoomsPickRow(question: "Also record", answer: RoomSetupRules.alsoRecordAnswer(page.extraMics),
                          height: Self.pickHeight) {

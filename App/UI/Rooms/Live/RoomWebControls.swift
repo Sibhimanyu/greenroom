@@ -84,6 +84,11 @@ enum RoomWebControls {
         if up && !door.isEmpty { can("door"); out.door = Array(door) }
         if up && m.room.autoAdmit == true { out.straightIn = true }
         if up && m.offersMuteEveryone { can("muteEveryone") }
+        if up && m.offersSecurity {
+            can("lock"); can("whoShares")
+            out.locked = m.locked
+            out.onlyHostShares = m.onlyYouShare
+        }
 
         // Hands first, in the order they went up.
         let others = byHand(listed(m)).map { person in
@@ -278,6 +283,10 @@ enum RoomWebControls {
             else { actions.letAllIn(there) }
         case .muteEveryone:
             actions.muteEveryone()
+        case .lock(let on):
+            actions.setLocked(on)
+        case .onlyHostShares(let on):
+            actions.setOnlyYouShare(on)
         case .remove(let id):
             guard let person = listed(m).first(where: { wire($0.id) == id }), !person.isYourDevice,
                   person.place != RoomHelperCodeRules.joining, person.menu?.contains(.remove) == true

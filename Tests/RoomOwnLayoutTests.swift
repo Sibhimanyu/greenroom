@@ -484,6 +484,8 @@ final class RoomOwnLayoutTests: XCTestCase {
 }
 
 @MainActor private final class OwnMac: FakeRoom, RoomSetupEngine, RoomListEngine {
+    func chooseRoomSpeaker(_ uid: String) {}
+    func useSettingsSpeaker() {}
     var layouts: [RoomOwnLayout] = []
     var draft: RoomOwnLayout?
     var extraMicUIDs: [String] = []

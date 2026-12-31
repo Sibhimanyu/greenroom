@@ -6,6 +6,8 @@
     "setRoomMic": { "can": "mic", "who": "op", "args": { "on": false }, "wrong": { "type": "setRoomMic", "on": "no" } },
     "door": { "can": "door", "who": "mod", "args": { "allow": true, "ids": ["d1"] }, "wrong": { "type": "door", "allow": true, "ids": [] } },
     "muteEveryone": { "can": "muteEveryone", "who": "op", "args": {}, "wrong": { "type": "muteAll" } },
+    "lockRoom": { "can": "lock", "who": "op", "args": { "on": true }, "wrong": { "type": "lockRoom", "on": "yes" } },
+    "setOnlyHostShares": { "can": "whoShares", "who": "op", "args": { "on": true }, "wrong": { "type": "setOnlyHostShares" } },
     "removePerson": { "can": "remove", "who": "mod", "args": { "personId": "u2" }, "wrong": { "type": "removePerson", "person": "u2" } },
     "personMedia": { "can": "personMedia", "who": "op", "args": { "personId": "u2", "what": "askUnmute" }, "wrong": { "type": "personMedia", "personId": "u2", "what": "unmute" } },
     "shareStart": { "can": "shareStart", "who": "op", "args": { "shareId": "s1" }, "wrong": { "type": "shareStart", "id": "s1" } },

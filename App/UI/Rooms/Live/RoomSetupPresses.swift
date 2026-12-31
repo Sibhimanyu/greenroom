@@ -27,6 +27,8 @@ extension RoomPersonalLooking {
     func chooseRoomSecondCamera(_ uid: String?, call: RoomCallCameras)
     func chooseRoomMic(_ uid: String)
     func useSettingsMic()
+    func chooseRoomSpeaker(_ uid: String)
+    func useSettingsSpeaker()
     var extraMicUIDs: [String] { get }
     func chooseRoomExtraMics(_ uids: [String])
     var appCountdown: Int { get }
@@ -358,6 +360,7 @@ extension RoomSetupEngine {
         a.setup.camera = { [weak self] in self?.make(.camera($0)) }
         wireSecondCamera(&a)
         a.setup.mic = { [weak self] in self?.make(.microphone($0)) }
+        a.setup.speaker = { [weak self] in self?.make(.speaker($0)) }
         a.setup.extraMic = { [weak self] in self?.extraMic($0, $1) }
         a.setup.countdown = { [weak self] in self?.countdown($0) }
         a.setup.background = { [weak self] in self?.background($0, in: self?.lookID) }

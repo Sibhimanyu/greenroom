@@ -142,6 +142,9 @@ const ROOM_ACTIONS = {
     check: (c, st) => { c.ids = c.ids.filter((id) => byId(st.door, id)); return c.ids.length ? null : { status: 409, error: 'Nobody is waiting any more.' }; },
   },
   muteEveryone: { can: 'muteEveryone', who: 'op', args: none },
+  // Lock the room, and who may share their screen: the owner\u2019s and an Operator\u2019s, never a Moderator\u2019s.
+  lockRoom: { can: 'lock', who: 'op', args: onOff },
+  setOnlyHostShares: { can: 'whoShares', who: 'op', args: onOff },
   removePerson: {
     can: 'remove', who: 'mod', args: (a) => { const personId = idv(a.personId); return personId ? { personId } : null; },
     check: (c, st, who) => {

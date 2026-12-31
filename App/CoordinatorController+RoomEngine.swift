@@ -101,6 +101,7 @@ extension CoordinatorController: RoomEntranceEngine {
         }
     }
     func muteEveryoneInCall() -> Bool { zoomChatClient.muteEveryone() }
+    func lockCall(_ locked: Bool) -> Bool { zoomChatClient.setMeetingLocked(locked) }
     func removeFromCall(_ id: UInt32) { _ = zoomChatClient.expel(userID: id) }
     func answerRoomLaptop(_ key: String, allow: Bool, refused: @escaping (_ full: Bool) -> Void) {
         if allow { PresenterRTC.shared.allow(key, refused: refused) } else { PresenterRTC.shared.decline(key) }

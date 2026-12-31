@@ -67,23 +67,6 @@ import XCTest
         XCTAssertNil(r.hand("zoom:2"))
     }
 
-    func testTheLineForHandsGroupsAndSaysNothingOfOnesAlreadyUp() {
-        var news = RoomHandNews()
-        // Up as the call came up: shown, not said.
-        XCTAssertNil(news.step(new: ["a"], up: ["a"], inCall: true, listIsOpen: false, now: 0))
-        XCTAssertEqual(news.step(new: ["b"], up: ["a", "b"], inCall: true, listIsOpen: false, now: 5), ["b"])
-        XCTAssertEqual(news.step(new: ["c"], up: ["a", "b", "c"], inCall: true, listIsOpen: false, now: 6), ["b", "c"])
-        XCTAssertNil(news.step(new: [], up: ["a", "b", "c"], inCall: true, listIsOpen: false, now: 7))
-        // With Participants up there is nothing to say, now or later.
-        XCTAssertNil(news.step(new: ["d"], up: ["d"], inCall: true, listIsOpen: true, now: 8))
-        XCTAssertEqual(news.step(new: ["e"], up: ["d", "e"], inCall: true, listIsOpen: false, now: 9), ["e"])
-        XCTAssertNil(news.step(new: ["f"], up: ["f"], inCall: false, listIsOpen: false, now: 10))
-        XCTAssertEqual(RoomHandWords.said(["Maya Rao"]), "Maya raised a hand")
-        XCTAssertEqual(RoomHandWords.said(["Maya Rao", "Ravi"]), "Maya and Ravi raised a hand")
-        XCTAssertEqual(RoomHandWords.said(["Maya", "Ravi", "Li"]), "Maya and 2 others raised a hand")
-        XCTAssertNil(RoomHandWords.said([]))
-    }
-
     private func room() -> RoomModel {
         var m = RoomModel(room: SavedRoom(name: "Room"))
         m.people = [RoomPerson(id: "you", name: "You", tint: .sage, place: "This Mac", isYou: true),

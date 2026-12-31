@@ -3,9 +3,9 @@ import XCTest
 /// When a phone that is a camera counts as gone, in Greenroom Rooms (day 27).
 final class PhoneLeavingRulesTests: XCTestCase {
 
-    private func book(forgets: Bool = true) -> WifiDeviceBook {
+    private func book(onlyWhileHere: Bool = true) -> WifiDeviceBook {
         var book = WifiDeviceBook()
-        book.forgets = forgets
+        book.onlyWhileHere = onlyWhileHere
         return book
     }
 
@@ -101,13 +101,95 @@ final class PhoneLeavingRulesTests: XCTestCase {
         XCTAssertEqual(b.followLeaving(now: 60), ["a"])
     }
 
-    func testTheServerStoppingLeavesNoPhone() {
+    // MARK: Remembered (day 31): leaving the picture is not being forgotten
+
+    func testTheRoomClosingKeepsEveryPhoneAndOneComesBackWithNoCode() {
         var b = book()
         join(&b, "a", conn: 1)
-        b.dropLive()
-        b.removeAll()
-        XCTAssertEqual(b.devices, [])
+        b.leaveAll()
+        XCTAssertEqual(listed(b), [])
+        XCTAssertEqual(b.devices.map(\.id), ["a"])
+        XCTAssertTrue(b.holds(id: "a"), "a room that names it keeps it")
+        XCTAssertEqual(join(&b, "a", conn: 2, code: false), .accepted(fresh: true, replacing: nil))
+        XCTAssertEqual(listed(b), ["a"])
+    }
+
+    func testAPhoneRememberedFromAnEarlierRunIsHeldButNotListedUntilItConnects() {
+        var b = WifiDeviceBook(devices: [WifiPairedDevice(id: "a", device: "iPhone", kind: .phone)])
+        b.onlyWhileHere = true
+        XCTAssertTrue(b.holds(id: "a"))
+        XCTAssertEqual(listed(b), [])
+        XCTAssertEqual(join(&b, "a", conn: 1, code: false), .accepted(fresh: true, replacing: nil))
+        XCTAssertEqual(listed(b), ["a"])
+    }
+
+    func testAStoppedPhoneLeavesThePictureStaysRememberedAndCanComeBack() {
+        var b = book()
+        join(&b, "a", conn: 1)
+        b.leave(id: "a")
+        XCTAssertEqual(listed(b), [])
+        XCTAssertFalse(b.holds(id: "a"))
+        XCTAssertEqual(b.closed(conn: 1, wall: 0, now: 100), "a")
+        XCTAssertEqual(b.followLeaving(now: 500), [], "nothing is waited for")
+        XCTAssertEqual(b.devices.map(\.id), ["a"])
+        XCTAssertEqual(join(&b, "a", conn: 2, code: false, now: 600), .accepted(fresh: true, replacing: nil))
+        XCTAssertTrue(b.holds(id: "a"))
+    }
+
+    func testAPhoneNotBackInTimeLeavesAndIsBackByItselfLater() {
+        var b = book()
+        join(&b, "a", conn: 1)
+        b.away(conn: 1, true, now: 100)
+        XCTAssertEqual(b.followLeaving(now: 145), ["a"])
+        b.leave(id: "a")
+        XCTAssertFalse(b.holds(id: "a"))
+        XCTAssertEqual(b.followLeaving(now: 146), [], "said once")
+        b.away(conn: 1, false, now: 200)   // it woke on the same line
+        XCTAssertEqual(listed(b), ["a"])
+        XCTAssertTrue(b.holds(id: "a"))
+    }
+
+    func testRemovedFromTheRoomNeedsANewScanAndIsStillRemembered() {
+        var b = book()
+        join(&b, "a", conn: 1)
+        XCTAssertEqual(b.sendAway(id: "a"), 1)
+        XCTAssertEqual(b.devices.map(\.id), ["a"])
         XCTAssertEqual(join(&b, "a", conn: 2, code: false), .removed)
+        b.leaveAll()
+        XCTAssertEqual(join(&b, "a", conn: 3, code: false), .removed, "nor at the next room")
+        XCTAssertEqual(join(&b, "a", conn: 4), .accepted(fresh: true, replacing: nil))
+        b.leaveAll()
+        XCTAssertEqual(join(&b, "a", conn: 5, code: false), .accepted(fresh: true, replacing: nil))
+    }
+
+    func testForgottenIsGoneAndRefused() {
+        var b = book()
+        join(&b, "a", conn: 1)
+        _ = b.remove(id: "a")
+        XCTAssertEqual(b.devices, [])
+        XCTAssertFalse(b.holds(id: "a"))
+        XCTAssertEqual(join(&b, "a", conn: 2, code: false), .removed)
+    }
+
+    func testTheSamePhoneWithANewPageTakesTheOldEntrysPlace() {
+        var b = book()
+        join(&b, "a", conn: 1)
+        b.leaveAll()
+        join(&b, "new", conn: 2)
+        XCTAssertEqual(b.devices.map(\.id), ["new"])
+        XCTAssertEqual(b.lastMerge?.oldID, "a")
+    }
+
+    /// What 1.19.1 saved is read as it is, and listed for Settings.
+    func testTheSavedListOfTheOlderAppIsReadAsItIs() {
+        let saved = Data(#"[{"id":"a","device":"iPhone","kind":"phone","lastSeen":1},{"id":"b","device":"iPhone","kind":"phone","lastSeen":2}]"#.utf8)
+        let devices = WifiDeviceRules.decode(saved)
+        XCTAssertEqual(devices.map(\.id), ["a", "b"])
+        let rows = RoomRememberedPhone.list(devices)
+        XCTAssertEqual(rows.map(\.id), devices.map { Camera2Rules.wifiDeviceUID($0.id) })
+        XCTAssertNotEqual(rows[0].name, rows[1].name)
+        let ask = rows[0].forgetPrompt
+        XCTAssertEqual(ask.presses.map(\.kind), [.destructive, .wayOut])
     }
 
     func testAPageNeverSeenBeforeIsAskedToScan() {
@@ -116,7 +198,7 @@ final class PhoneLeavingRulesTests: XCTestCase {
     }
 
     func testTheEverydayAppRemembersAsBefore() {
-        var b = book(forgets: false)
+        var b = book(onlyWhileHere: false)
         XCTAssertEqual(join(&b, "x", conn: 9, code: false), .notPaired)
         join(&b, "a", conn: 1)
         b.away(conn: 1, true, now: 100)

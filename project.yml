@@ -284,6 +284,7 @@ targets:
       - path: App/Migration/RoomsImport.swift
       - path: App/UI/Rooms/RoomsSurface.swift
       - path: App/UI/Rooms/Store/RoomValues.swift
+      - path: App/UI/Rooms/Store/RoomRememberedPhones.swift
       - path: App/UI/Rooms/Store/RoomScreenRoles.swift
       - path: App/UI/Rooms/Store/RoomDisplaysRules+Screens.swift
       - path: App/UI/Rooms/Store/RoomScreensValues.swift
@@ -296,6 +297,7 @@ targets:
       - path: App/UI/Rooms/Store/RoomClipRules.swift
       - path: App/UI/Rooms/Store/RoomHabitRules.swift
       - path: App/UI/Rooms/Store/RoomGoneRules.swift
+      - path: App/UI/Rooms/Store/RoomYouTubeValues.swift
       - path: App/UI/Rooms/Store/RoomGuestLinkValue.swift
       - path: App/UI/Rooms/Store/RoomModel.swift
       - path: App/UI/Rooms/Store/RoomReactions.swift
@@ -321,6 +323,7 @@ targets:
       - path: App/UI/Rooms/Store/RoomPrompts.swift
       - path: App/UI/Rooms/Store/RoomAskingRules.swift
       - path: App/UI/Rooms/Store/RoomShownRules.swift
+      - path: App/UI/Rooms/Store/RoomAfterValues.swift
       - path: App/UI/Rooms/Store/RoomRecordingViewRules.swift
       - path: App/UI/Rooms/Store/RoomRecordingNext.swift
       - path: App/UI/Rooms/Store/RoomLayoutEditRules.swift
@@ -499,6 +502,7 @@ targets:
       - path: App/UI/Rooms/Live/RoomModelMaking+Recording.swift
       - path: App/UI/Rooms/Live/RoomEntrance.swift
       - path: App/UI/Rooms/Live/RoomEntrance+StraightIn.swift
+      - path: App/UI/Rooms/Live/RoomEntrance+Security.swift
       - path: App/UI/Rooms/Live/RoomEntranceEngine.swift
       - path: App/UI/Rooms/Live/RoomLaptops.swift
       - path: App/UI/Rooms/Live/RoomLinkPresses.swift
@@ -514,6 +518,14 @@ targets:
       - path: App/UI/Rooms/Live/RoomModelMaking.swift
       - path: App/UI/Rooms/Live/RoomModelMaking+Screens.swift
       - path: App/UI/Rooms/Live/RoomSessions.swift
+      - path: App/UI/Rooms/Live/RoomSessionsShared.swift
+      - path: App/UI/Rooms/Live/RoomSessionsReport.swift
+      - path: App/UI/Rooms/Live/RoomSessionsSendBack.swift
+      - path: App/Screenroom/ScreenroomReport.swift
+      - path: App/Screenroom/ScreenroomAnalysis.swift
+      - path: App/Screenroom/ScreenroomRubric.swift
+      - path: App/Screenroom/ScreenroomPresence.swift
+      - path: App/Screenroom/ScreenroomInsights.swift
       - path: App/UI/Rooms/Live/RoomSessionsScan.swift
       - path: App/UI/Rooms/Live/RoomSessionsHeld.swift
       - path: App/UI/Rooms/Live/RoomSessionsList.swift
@@ -535,6 +547,8 @@ targets:
       - path: App/UI/Rooms/Store/RoomPlugRule.swift
       - path: App/UI/Rooms/Live/RoomSessionsSaveCopy.swift
       - path: App/UI/Rooms/Live/RoomShareEditedOnly.swift
+      - path: App/UI/Rooms/Live/RoomYouTubeVideo.swift
+      - path: App/UI/Rooms/Live/RoomYouTubeUploads.swift
       - path: App/UI/Rooms/Live/RoomSessionsEditedLength.swift
       - path: App/UI/Rooms/Edit/RoomEditDocument.swift
       - path: App/UI/Rooms/Edit/RoomEditStore.swift
@@ -1103,6 +1117,7 @@ targets:
       - path: App/Recording/ExtraMicTaps.swift
       - path: App/Recording/SessionRecorder.swift
       - path: App/Recording/RoomCleanMic.swift
+      - path: App/Audio/RoomSpeaker.swift
       - path: App/UI/MenuBarModel.swift
       - path: App/UI/SidebarRules.swift
       - path: App/Shelved.swift

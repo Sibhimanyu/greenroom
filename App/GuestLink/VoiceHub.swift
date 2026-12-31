@@ -172,4 +172,14 @@ final class VoiceHub: @unchecked Sendable {
     }
 
     fileprivate func play(_ block: [Int16]) { lock.withLock { engine }?.play(block) }
+
+    /// Another speaker: what is running is started again, so it plays there. Nothing to do while nobody sits.
+    func speakerChanged() {
+        work.async { [self] in
+            guard let old = lock.withLock({ engine }) else { return }
+            old.stop()
+            guard let made = try? started(reading) else { return dropAll() }
+            lock.withLock { engine = made }
+        }
+    }
 }

@@ -211,6 +211,9 @@
       const people = hostRows.concat(byHand(others.filter((p) => p.tier !== "team").map(listRow)));
       const team = byHand(crewRows.concat(others.filter((p) => p.tier === "team").map(listRow)));
       const muteAll = op && has("muteEveryone") ? press("Mute everyone", "muteEveryone", {}) : null;
+      const security = [];
+      if (op && has("lock")) security.push(press(st.locked === true ? "Unlock the room" : "Lock the room", "lockRoom", { on: st.locked !== true }));
+      if (op && has("whoShares")) security.push(press(st.onlyHostShares === true ? "Let everyone share" : "Only the host may share", "setOnlyHostShares", { on: st.onlyHostShares !== true }));
 
       const chat = has("chat") ? R.chat(st) : null;
       const talks = R.talks(m.messages, m.myId, m.seen);
@@ -427,7 +430,7 @@
       }
       function peoplePanel() {
         const alone = !door.length && !wanting.length && !knock && !laptops.length && !team.some((p) => !p.self) && people.every((p) => p.self);
-        return { id: "people", title: "Participants", count: visitors.length > 1 ? visitors.length + " waiting" : "", door, doorAll, wanting, knock, laptops, people, team, muteAll, note: st.straightIn === true ? "People come straight in" : "", empty: alone ? "Nobody else is here." : "" };
+        return { id: "people", title: "Participants", count: visitors.length > 1 ? visitors.length + " waiting" : "", door, doorAll, wanting, knock, laptops, people, team, muteAll, security, note: st.locked === true ? "Locked. Nobody new can join." : st.straightIn === true ? "People come straight in" : "", empty: alone ? "Nobody else is here." : "" };
       }
 
       // Somebody at the door and somebody wanting to help are answered under the head, one at a time: the rest wait in People.

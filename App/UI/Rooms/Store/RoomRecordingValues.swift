@@ -49,6 +49,10 @@ struct RoomRecording: Identifiable, Equatable {
     var offersUploadAgain = false
     /// False for one only in the cloud whose video was deleted there: nothing opens it.
     var watchable = true
+    /// Its YouTube state; nil where it cannot go there.
+    var youtube: RoomYouTube? = nil
+    /// An old feedback report is in its folder.
+    var hasReport = false
     /// A session with no full video: what it holds instead ("2 clips", "Notes and chat"). Empty for a recording.
     var holds = ""
 }
@@ -72,6 +76,8 @@ struct RoomWatch: Equatable {
     /// Where Back goes: "Recordings", or the room's name.
     var backTitle = "Recordings"
     var problem: RoomWatchProblem? = nil
+    /// One somebody shared with you, not downloaded yet: who. Empty when not known.
+    var sharedBy: String? = nil
     /// A link to it exists already.
     var canCopyLink = false
     var linkCopied = false
@@ -172,6 +178,8 @@ struct RoomSend: Equatable {
     var offersEdit = false
     /// A copy of it is being saved: the button stops that.
     var savingCopy = false
+    /// In place of the usual words while the cloud is not connected.
+    var connectLine: String? = nil
     /// Deleted from the cloud (the card is blocked with those words): a button uploads it again.
     var offersUploadAgain = false
     /// Said on a card that works: the YouTube video was deleted.

@@ -14,7 +14,10 @@ extension RoomSessionsReader {
         if let id = watchingHeld {
             guard let held = list.held(id) else { return nil }
             var row = RoomHeld.row(held, rooms: store.rooms())
-            if !held.loose { row.deleteBlocked = deleter.blocked(held.folder) }
+            if !held.loose {
+                row.deleteBlocked = deleter.blocked(held.folder)
+                row.hasReport = RoomReports.has(held.folder)
+            }
             var watch = RoomWatch(recording: row, backTitle: backTitle)
             watch.clips = RoomHeld.clipRows(held)
             watch.isRead = true
@@ -27,6 +30,7 @@ extension RoomSessionsReader {
             var watch = RoomWatch(recording: RoomSessions.cloudRow(row, rooms: store.rooms()), backTitle: backTitle,
                                   problem: .cloudOnly)
             watch.anyoneLine = sender.awayLine(session: row.id)
+            if !row.mine { watch.sharedBy = row.ownerName }
             if row.cloud?.gone == true { watch.gone = RoomGoneRules.cloudWords }
             if let done = share?.downloadProgress[row.id] {
                 watch.problem = .downloading
@@ -41,7 +45,8 @@ extension RoomSessionsReader {
         let recording = find(kept.id) ?? kept
         var row = RoomSessions.row(recording, rooms: store.rooms(), facts: facts)
         row.deleteBlocked = deleter.blocked(recording)
-        var watch = RoomWatch(recording: saving(row), file: recording.file,
+        row.hasReport = RoomReports.has(recording.folder)
+        var watch = RoomWatch(recording: youtube.dress(saving(row)), file: recording.file,
                               size: recording.bytes > 0 ? ByteCountFormatter.string(fromByteCount: recording.bytes, countStyle: .file) : "",
                               backTitle: backTitle, canCopyLink: link(recording) != nil, linkCopied: linkCopied)
         if let story, story.id == recording.id {
@@ -124,6 +129,8 @@ extension RoomSessionsReader {
         watchingHeld = nil
         watchingAway = row
         store.show(.watch)
+        // A link for anyone is the owner\u{2019}s to see and turn off.
+        guard row.mine else { return }
         checkGone(row: row.id)
         Task { [weak self] in
             await self?.sender.lookAway(session: row.id)

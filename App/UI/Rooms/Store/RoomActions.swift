@@ -88,6 +88,7 @@ struct RoomSetupActions {
     var onePicture: (Bool) -> Void = { _ in }
     var pictureLayout: (String?) -> Void = { _ in }
     var mic: (String?) -> Void = { _ in }
+    var speaker: (String?) -> Void = { _ in }
     var extraMic: (String, Bool) -> Void = { _, _ in }
     var duplicate: () -> Void = {}
     var delete: () -> Void = {}
@@ -125,6 +126,8 @@ enum RoomUnsaved { case layout, builder, draft, builderLayout }
 
 struct RoomActions {
     var own = RoomOwnActions()
+    /// Old reports, and what was made before signing in.
+    var after = RoomAfterActions()
     /// The layout editor, from the Recording panel or Room settings.
     var editLayout: (RoomLayoutEditRequest) -> Void = { _ in }
     /// The editor or "Describe changes" has changes not saved: closing the room says so.
@@ -201,6 +204,8 @@ struct RoomActions {
     var setMic: (Bool) -> Void = { _ in }
     var setCamera: (Bool) -> Void = { _ in }
     var chooseMic: (String) -> Void = { _ in }
+    /// The speaker the call plays through; "" is "Same as the Mac".
+    var chooseSpeaker: (String) -> Void = { _ in }
     var chooseCamera: (String) -> Void = { _ in }
     /// The open room\u{2019}s second camera (nil is Off), and what the call sees of the two.
     var chooseSecondCamera: (String?) -> Void = { _ in }
@@ -277,6 +282,8 @@ struct RoomActions {
     var muteTheirSound: (String, Bool) -> Void = { _, _ in }
     var theirSoundVolume: (String, Float) -> Void = { _, _ in }
     var muteEveryone: () -> Void = {}
+    var setLocked: (Bool) -> Void = { _ in }
+    var setOnlyYouShare: (Bool) -> Void = { _ in }
     var setAudienceReactions: (Bool) -> Void = { _ in }
     var setRecordingReactions: (Bool) -> Void = { _ in }
     /// The Reactions panel: which are shown, and what is coming in.
@@ -339,6 +346,7 @@ struct RoomActions {
     var setPhoneMic: (String, Bool) -> Void = { _, _ in }
 
     // MARK: Send (W-watch, step 20)
+    var youtube = RoomYouTubeActions()         // upload a recording (day 31)
     var openSend: (String) -> Void = { _ in }
     var closeSend: () -> Void = {}
     var sendAdd: (String) -> Void = { _ in }      // one address or several
@@ -347,6 +355,7 @@ struct RoomActions {
     var sendEdit: () -> Void = {}                 // the cloud does not hold the edit yet
     var sendRetry: () -> Void = {}                // a copy to the cloud failed
     var sendUploadAgain: () -> Void = {}          // on the card, after its video was deleted from the cloud
+    var sendYouTubeAgain: () -> Void = {}         // the same, after it was deleted on YouTube
     var uploadAgain: (String) -> Void = { _ in }  // the same, from a recording's row
     var sendAnyone: (Bool) -> Void = { _ in }     // turning it off asks first
     var sendCopyLink: () -> Void = {}

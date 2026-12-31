@@ -215,7 +215,8 @@ struct RoomWatchPage: View {
                                 button: "Back", action: actions.leaveWatch)
         case .cloudOnly:
             // Deleted there: there is nothing to download.
-            RoomsPictureMessage(title: watch.gone ?? "This recording is only in your cloud",
+            RoomsPictureMessage(title: watch.gone ?? watch.sharedBy.map { $0.isEmpty ? "This recording was shared with you" : "\($0) shared this with you" }
+                                    ?? "This recording is only in your cloud",
                                 text: watch.gone != nil ? "There is no copy of it on this Mac." : watch.note.isEmpty ? "Download it to watch it here." : watch.note,
                                 button: watch.gone == nil ? "Download" : "Back", buttonIsMain: watch.gone == nil) { watch.gone == nil ? actions.downloadRecording(recording.id) : actions.leaveWatch() }
                 .overlay(alignment: .bottom) {
@@ -368,6 +369,7 @@ struct RoomWatchPage: View {
                 }
             }
             Spacer(minLength: 0)
+            RoomYouTubeLine(recording: recording, actions: actions)
             if clipsShut && !clips.isEmpty {
                 QuietButton("Clips") { clipsShut = false }
             }
@@ -393,7 +395,7 @@ struct RoomWatchPage: View {
     }
 
     private var buttons: [RoomShownRules.RecordingOffer] {
-        held ? RoomShownRules.heldMenu(canDelete: recording.deleteBlocked == nil) : RoomShownRules.recordingOffers(problem, canEdit: door.page != nil && watch.file != nil, hasLink: watch.canCopyLink,
+        held ? RoomShownRules.heldMenu(canDelete: recording.deleteBlocked == nil, hasReport: recording.hasReport) : RoomShownRules.recordingOffers(problem, canEdit: door.page != nil && watch.file != nil, hasLink: watch.canCopyLink,
                                        canDelete: recording.deleteBlocked == nil)
     }
 

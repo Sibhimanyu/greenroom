@@ -402,6 +402,8 @@ struct SavedRoom: Codable, Identifiable, Equatable {
     var layoutID: String? = nil
     var cameraUID: String? = nil
     var micUID: String? = nil
+    /// The call\u{2019}s speaker (`RoomSpeaker`), and "Only you may share" there: nil leaves each as it is.
+    var speakerUID: String? = nil, onlyYouShare: Bool? = nil
     /// "Carry on without a camera" was chosen here, and the camera still can't be used.
     var withoutCamera: Bool = false
     var keptPeople: [KeptPerson] = []
@@ -468,6 +470,7 @@ struct SavedRoom: Codable, Identifiable, Equatable {
         layoutID = c.kept(.layoutID)
         cameraUID = c.kept(.cameraUID)
         micUID = c.kept(.micUID)
+        (speakerUID, onlyYouShare) = (c.kept(.speakerUID), c.kept(.onlyYouShare))
         withoutCamera = c.kept(.withoutCamera) ?? false
         keptPeople = c.list(.keptPeople)
         displays = c.kept(.displays) ?? DisplaySetups()

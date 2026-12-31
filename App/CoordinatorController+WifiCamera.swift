@@ -46,13 +46,13 @@ final class WifiCameraModel: ObservableObject {
     var onMerge: ((WifiDeviceBook.Merge) -> Void)?
     /// Rooms: a phone that was a camera has left (main thread): its camera id and what it calls itself.
     var onPhoneLeft: ((_ uid: String, _ device: String) -> Void)?
-    /// Rooms: the phone is there, or still waited for.
-    func holds(uid: String) -> Bool { book.devices.contains { Camera2Rules.wifiDeviceUID($0.id) == uid } }
-    /// Rooms: phones that are waited for, or have not sent anything to be listed yet.
+    /// Rooms: the paired phone has not gone: here, waited for, or not seen yet.
+    func holds(uid: String) -> Bool { Camera2Rules.wifiDeviceID(fromUID: uid).map(book.holds) ?? false }
+    /// Rooms: paired phones that are not listed and have not left: waited for, or not seen yet.
     var waitedFor: [String] {
         guard rooms else { return [] }
         let listed = Set(book.listed.map(\.id))
-        return book.devices.filter { !listed.contains($0.id) }.map { Camera2Rules.wifiDeviceUID($0.id) }
+        return paired.filter { !listed.contains($0.id) && book.holds(id: $0.id) }.map { Camera2Rules.wifiDeviceUID($0.id) }
     }
     private let rooms = RoomsSurface.isOn
     /// Rooms: the phones that have been in the lists, by id, with what each calls itself.
@@ -87,7 +87,8 @@ final class WifiCameraModel: ObservableObject {
     private let sinkLock = NSLock()
     private nonisolated(unsafe) var lastPicture: TimeInterval = 0
     private var book: WifiDeviceBook
-    private var saved: [WifiPairedDevice]
+    /// The remembered phones (`wifiPairedDevices`), here or not.
+    @Published private(set) var paired: [WifiPairedDevice] = []
     private var running = false
     /// The Mac address the code last carried (to tell when it moved).
     private var lastIP: String?
@@ -99,12 +100,11 @@ final class WifiCameraModel: ObservableObject {
     private static let savedKey = "wifiPairedDevices"
 
     init() {
-        // Rooms remember no phone from one run to the next.
-        let devices = RoomsSurface.isOn ? [] : WifiDeviceRules.decode(UserDefaults.standard.data(forKey: Self.savedKey))
-        saved = devices
+        let devices = WifiDeviceRules.decode(UserDefaults.standard.data(forKey: Self.savedKey))
         book = WifiDeviceBook(devices: devices)
-        book.forgets = RoomsSurface.isOn
+        book.onlyWhileHere = RoomsSurface.isOn
         server = WifiCamServer(devices: devices)
+        paired = devices
         WifiCamLog.sink = { CoordinatorController.sessionLog($0) }
         PresentationFeed.shared.onNewLink = { [server] in server.rotatePresenter() }
         decoder.onNeedKeyframe = { [server] in server.sendKeyframeRequest() }
@@ -159,7 +159,10 @@ final class WifiCameraModel: ObservableObject {
         let live = new.devices.first { $0.uid == WifiDeviceRules.liveUID(new.devices) }
         sinkLock.lock(); micIdentity = live.map { ($0.id, PhoneMicRules.voiceName(cardName: $0.name)) }; sinkLock.unlock()
         state = new
-        for line in WifiDeviceRules.transitions(old: old.devices, new: new.devices) { WifiCamServer.log(line) }
+        // Pairing and forgetting are not written down.
+        for line in WifiDeviceRules.transitions(old: old.devices, new: new.devices) where !line.hasSuffix(" paired") && !line.hasSuffix(" removed") {
+            WifiCamServer.log(line)
+        }
         let was = WifiDeviceRules.liveUID(old.devices), now = WifiDeviceRules.liveUID(new.devices)
         let changed = old.devices.map(\.id) != new.devices.map(\.id)
         if let changedRow = new.devices.first(where: { r in old.devices.first { $0.id == r.id }?.link != r.link }) ?? old.devices.first(where: { r in !new.devices.contains { $0.id == r.id } }) {
@@ -187,14 +190,14 @@ final class WifiCameraModel: ObservableObject {
     /// The server's book changed (on the main thread): rows, saved list, state.
     private func take(_ new: WifiDeviceBook) {
         book = new
-        if !rooms, new.devices != saved {
-            saved = new.devices
+        if new.devices != paired {
+            paired = new.devices
             UserDefaults.standard.set(WifiDeviceRules.encode(new.devices), forKey: Self.savedKey)
         }
         commit(rebuilt(state))
         guard rooms else { return }
         for device in new.listed { shownPhones[device.id] = device.device }
-        let there = Set(new.devices.map(\.id))
+        let there = Set(new.devices.map(\.id)).subtracting(new.left)
         for (id, device) in shownPhones where !there.contains(id) {
             shownPhones[id] = nil
             onPhoneLeft?(Camera2Rules.wifiDeviceUID(id), device)
@@ -302,7 +305,7 @@ final class WifiCameraModel: ObservableObject {
         server.stop()
         decoder.reset()
         book.dropLive()
-        if rooms { book.removeAll(); shownPhones.removeAll() }
+        if rooms { book.leaveAll(); shownPhones.removeAll() }
         var next = rebuilt(state)
         next.address = nil; next.problem = nil; next.liveHello = nil; next.sending = false; next.addressChanged = false
         lastIP = nil
@@ -311,7 +314,7 @@ final class WifiCameraModel: ObservableObject {
     }
 
     /// R57.1: the saved list as it is now (for the one-time cleanup).
-    var pairedDevices: [WifiPairedDevice] { saved }
+    var pairedDevices: [WifiPairedDevice] { paired }
     /// R57.1: drops entries without telling their pages (the cleanup of one phone paired twice).
     func dropDevices(ids: [String]) { for id in ids { server.remove(deviceID: id) } }
 
@@ -331,6 +334,8 @@ final class WifiCameraModel: ObservableObject {
     func disconnect(uid: String) { if let id = Camera2Rules.wifiDeviceID(fromUID: uid) { server.disconnect(deviceID: id) } }
     /// R47.4: "Remove": forgotten here; if it is connected its page is told and stops.
     func remove(uid: String) { if let id = Camera2Rules.wifiDeviceID(fromUID: uid) { server.remove(deviceID: id) } }
+    /// Rooms, "Remove from the room": it stays remembered.
+    func sendAway(uid: String) { if let id = Camera2Rules.wifiDeviceID(fromUID: uid) { server.sendAway(deviceID: id) } }
     func setInUse(_ on: Bool) { server.setInUse(on) }
     func setKeeps(_ on: Bool) { server.setKeeps(on) }
 
@@ -406,12 +411,15 @@ extension CoordinatorController {
     }
 
     /// R47.4: "Remove this phone": it is forgotten, leaves any slot (the main camera falls back per R42.4, the second
-    /// camera becomes none), and its page is told and stops.
-    func removeWifiDevice(uid: String) {
-        let name = wifiCamera.name(ofUID: uid) ?? "The phone"
+    /// camera becomes none), and its page is told and stops. In a room, "Remove from the room" keeps it remembered.
+    func removeWifiDevice(uid: String) { dropWifiDevice(uid: uid, forgetting: !RoomsSurface.isOn) }
+
+    /// Rooms, Settings: "Forget". It is out of the remembered list and needs a new scan.
+    func forgetWifiPhone(uid: String) { dropWifiDevice(uid: uid, forgetting: true) }
+
+    private func dropWifiDevice(uid: String, forgetting: Bool) {
         applyCameraSetup(.wifiRemoved(uid))
-        wifiCamera.remove(uid: uid)
-        log("\(name) removed. It leaves the camera list and any slot it had.")
+        if forgetting { wifiCamera.remove(uid: uid) } else { wifiCamera.sendAway(uid: uid) }
         if stage != nil { applyCameraStateLive() }
         cameraSetupChanged()
     }
@@ -434,7 +442,6 @@ extension CoordinatorController {
         let result = WifiDeviceRules.mergeDuplicates(wifiCamera.pairedDevices, slotIDs: slots)
         guard !result.merged.isEmpty else { return }
         for m in result.merged {
-            log("\(m.device) was paired twice: the older entry (\(m.old.prefix(8))) is merged into \(m.keeper.prefix(8))")
             remapSlots(from: Camera2Rules.wifiDeviceUID(m.old), to: Camera2Rules.wifiDeviceUID(m.keeper))
         }
         wifiCamera.dropDevices(ids: result.merged.map(\.old))

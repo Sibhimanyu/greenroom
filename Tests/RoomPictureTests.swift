@@ -657,6 +657,8 @@ final class RoomPictureRuleTests: XCTestCase {
     func useSettingsCamera() {}
     func chooseRoomMic(_ uid: String) {}
     func useSettingsMic() {}
+    func chooseRoomSpeaker(_ uid: String) {}
+    func useSettingsSpeaker() {}
     func chooseRoomExtraMics(_ uids: [String]) {}
     func nameRoomSession(_ name: String) {}
     func roomLinkIsOurs(_ link: RoomGuestLink) -> Bool { false }

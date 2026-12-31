@@ -49,7 +49,7 @@ async function service(t) {
 }
 
 
-const CAN = ['mic', 'door', 'muteEveryone', 'remove', 'personMedia', 'shareStart', 'shareStop', 'layout', 'audience', 'audiencePart', 'chat', 'questions', 'cancelCountdown', 'mark', 'close', 'shareAsk', 'shareAgain', 'presenterChat',
+const CAN = ['mic', 'door', 'muteEveryone', 'lock', 'whoShares', 'remove', 'personMedia', 'shareStart', 'shareStop', 'layout', 'audience', 'audiencePart', 'chat', 'questions', 'cancelCountdown', 'mark', 'close', 'shareAsk', 'shareAgain', 'presenterChat',
   'display', 'sharePick', 'countdown', 'micPick', 'cameraPick', 'secondCamera', 'background', 'stopSecondCamera',
   'lowerHand', 'audienceReactions', 'recordingReactions', 'shownReactions'];
 // The Mac's card waiting for an answer, as it sends it.
@@ -200,7 +200,7 @@ function presses(o) {
     const v = R.view(model({ ...o, panel }));
     for (const p of v.cards || [v.panel]) {
       const rows = [].concat(v.bar.filter((b) => !b.choose), ...v.bar.map((b) => ((b.menu || {}).items || []).map((i) => i.press).filter(Boolean)), ...(p.groups || []).flatMap((g) => (g.displays || []).map((d) => d.choices)), p.door || [], p.people || [], p.team || [], p.laptops || [], ...(p.groups || []).map((g) => g.rows));
-      for (const x of rows.concat(...rows.map((y) => y.presses || []), ...rows.map((y) => (y.presses || []).flatMap((z) => (z.menu ? z.menu.items.map((i) => i.press) : []))), p.doorAll || [], p.muteAll || [], rows.flatMap((y) => (y.which ? y.dots.concat(y.more, y.all ? { press: y.all } : []).map((d) => d.press) : [])), (v.ask && v.ask.presses) || [])) if (x && x.type) out.push(x);
+      for (const x of rows.concat(...rows.map((y) => y.presses || []), ...rows.map((y) => (y.presses || []).flatMap((z) => (z.menu ? z.menu.items.map((i) => i.press) : []))), p.doorAll || [], p.muteAll || [], p.security || [], rows.flatMap((y) => (y.which ? y.dots.concat(y.more, y.all ? { press: y.all } : []).map((d) => d.press) : [])), (v.ask && v.ask.presses) || [])) if (x && x.type) out.push(x);
       if (p.id === 'chat' && p.canWrite) out.push(p.presenter ? { type: 'presenterChat', args: { presenter: p.talk, text: 'Hi' } } : { type: 'chatSend', args: { text: 'Hi' } });
     }
   }

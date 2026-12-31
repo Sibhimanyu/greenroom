@@ -78,7 +78,8 @@ extension LiveRoomStore {
                                    microphones: microphones.map { RoomDeviceChoice(id: $0.id, name: $0.name) },
                                    macMic: coordinator.micDeviceUID, macExtras: coordinator.extraMicUIDs,
                                    systemMic: MicrophoneTap.systemDefaultUID, main: room.id == openID ? coordinator.mainCameraUID : room.cameraUID ?? coordinator.mainCameraUID,
-                                   herePhones: room.id == openID ? coordinator.roomHerePhoneChoices : []))
+                                   herePhones: room.id == openID ? coordinator.roomHerePhoneChoices : [],
+                                   speakers: LiveRoomDevices.shared.speakers))
         page.personal = personalRow(room)
         return page
     }
@@ -182,6 +183,7 @@ extension LiveRoomStore {
         var door = self.door
         m.seatDirectGuests(directIDs, facts: facts, door: &door)
         self.door = door
+        entrance.security(&m, facts: facts)
         entrance.comeStraightIn(&m, facts: facts)   // before the door is drawn anywhere
         pickedHelpers(&m, facts: facts, room: room)
         sayRunsOn(m, facts: facts)
@@ -206,17 +208,9 @@ extension LiveRoomStore {
         return m
     }
 
-    /// Emoji and hands on the people as made; a hand just gone up is said once, while Participants is not up.
+    /// Emoji and hands on the people as made. A hand going up is said by one card (HandNotice), over any app.
     private func react(_ m: inout RoomModel, facts: RoomScreenFacts) {
         let hands = facts.isCall ? facts.callGuests.filter(\.handUp).map { "zoom:\($0.id)" } : []
-        let said = reacting.write(into: &m, hands: hands, inCall: facts.onCallAndJoined, canLower: facts.canMuteCall,
-                                  listIsOpen: m.panelShows(.people) || m.peopleIsOut)
-        // Never over a message that waits for an answer.
-        guard let said, visit.state.toast?.passes != false else { return }
-        let mark = visit.life.mark
-        DispatchQueue.main.async { [weak self] in
-            guard self?.visit.life.isStill(mark) == true else { return }
-            self?.saying.offer(said, button: RoomHandWords.show) { self?.actions.chooseTab(.people) }
-        }
+        reacting.write(into: &m, hands: hands, canLower: facts.canMuteCall)
     }
 }

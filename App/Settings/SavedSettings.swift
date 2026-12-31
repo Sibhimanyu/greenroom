@@ -261,6 +261,8 @@ enum SavedSettings {
     static let userDisplayName = SavedSetting<String>.string(key: "userDisplayName", default: NSFullUserName(), file: .travels("userDisplayName", \.userDisplayName), catalogDefault: .derived("NSFullUserName()"))
     static let className = SavedSetting<String>.string(key: "className", default: "", file: .travels("className", \.className))
     static let micDeviceUID = SavedSetting<String>.string(key: "micDeviceUID", default: "", file: .travels("micDeviceUID", \.micDeviceUID, note: "Applied only if that microphone is connected to the importing Mac."))
+    /// The speaker the call plays through in a room (`RoomSpeaker`); empty is the Mac's own.
+    static let speakerDeviceUID = SavedSetting<String>.string(key: "speakerDeviceUID", default: "", file: .excluded("A speaker on this Mac; its id means nothing on another Mac."))
     /// docs/specs/multiple-mics.md: microphones turned on besides Main, each recorded on its own track, in the order they were turned on.
     static let extraMicUIDs = SavedSetting<[String]>.json(key: "extraMicUIDs", default: [String](), other: ["mic-a"], file: .excluded("Ids of microphones on this Mac; they mean nothing on another Mac."), catalogDefault: .derived("[]"))
     static let screenCaptureDisplayUUID = SavedSetting<String>.string(key: "screenCaptureDisplayUUID", default: "", file: .travels("screenCaptureDisplayUUID", \.screenCaptureDisplayUUID))
@@ -354,7 +356,7 @@ enum SavedSettings {
     /// Every setting above, for the tests: no shared key, every key round-trips, nothing missing.
     static let all: [SavedSettingInfo] = [
         meetingMode.info, meetingPresets.info, sdkClientID.info, s2sAccountID.info, s2sClientID.info,
-        userDisplayName.info, className.info, micDeviceUID.info, extraMicUIDs.info, screenCaptureDisplayUUID.info, camera2UID.info, meetingCameraDesignID.info, cameraArrangement.info, startingLookID.info, startingSceneID.info,
+        userDisplayName.info, className.info, micDeviceUID.info, speakerDeviceUID.info, extraMicUIDs.info, screenCaptureDisplayUUID.info, camera2UID.info, meetingCameraDesignID.info, cameraArrangement.info, startingLookID.info, startingSceneID.info,
         copyInviteOnStart.info, meetingViewsEnabled.info,
         cameraShownOnMyScreen.info, hideSelfView.info, speakerTileShortcutEnabled.info,
         autoRecordOnStart.info, recordingCountdownSeconds.info, recordSystemAudio.info, includeMeetingAudio.info,

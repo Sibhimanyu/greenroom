@@ -40,6 +40,10 @@ extension CoordinatorController {
             micDeviceUID = uid
             markRoomSettings(["micDeviceUID"])
         }
+        // Kept even while it is unplugged: `RoomSpeaker` plays on the Mac\u{2019}s own until it is back.
+        if let uid = opening.speakerUID { chooseRoomSpeaker(uid) }
+        followSpeaker()
+        RoomWhoMayShare.onlyYou = opening.onlyYouShare
         if let uids = opening.extraMicUIDs {
             extraMicUIDs = uids
             markRoomSettings(["extraMicUIDs"])
@@ -58,6 +62,7 @@ extension CoordinatorController {
             return false
         }
         if let stage { applyRoomFace(stage) }
+        if !wifiCamera.paired.isEmpty { roomDevicesAsked = true }   // a remembered phone comes back by itself
         // The session is up, so this is for this session only and is never saved. The picture is built on a
         // later turn of the main thread and sees it, so macOS is not asked for Screen Recording here.
         stopRoomDrawing()
@@ -100,7 +105,7 @@ extension CoordinatorController {
     /// it is only the room's choice (LiveRoomStore saves it), never the person's own main camera.
     func chooseRoomCamera(_ uid: String) {
         guard roomIsOpen, phase.isSessionUp,
-              RoomEngineRules.takesCamera(uid, listed: LocalDeviceResolver.availableCamerasWithPaired().map(\.id))
+              RoomEngineRules.takesCamera(uid, listed: LocalDeviceResolver.availableCamerasWithPaired().map(\.id) + wifiCamera.waitedFor)
         else { return }
         // A paired phone is listened for, or it could never connect.
         if Camera2Rules.isWifiPhone(uid) { roomDevicesAsked = true }
@@ -122,6 +127,19 @@ extension CoordinatorController {
         guard roomIsOpen, phase.isSessionUp, putBackForRoom(["micDeviceUID"]) else { return }
         micDeviceUID = SavedSettings.micDeviceUID.load(from: defaults)
         markRoomSettings(["micDeviceUID"])
+    }
+
+    func chooseRoomSpeaker(_ uid: String) {
+        guard roomIsOpen, phase.isSessionUp else { return }
+        speakerDeviceUID = uid
+        markRoomSettings(["speakerDeviceUID"])
+    }
+
+    /// "Same as in Settings" in an open room.
+    func useSettingsSpeaker() {
+        guard roomIsOpen, phase.isSessionUp, putBackForRoom(["speakerDeviceUID"]) else { return }
+        speakerDeviceUID = SavedSettings.speakerDeviceUID.load(from: defaults)
+        markRoomSettings(["speakerDeviceUID"])
     }
 
     func useSettingsCamera() {
@@ -440,6 +458,7 @@ extension CoordinatorController {
         let due = RoomSettingsSnapshot.due(in: defaults)
         RoomSettingsSnapshot.write(due, to: defaults)
         micDeviceUID = SavedSettings.micDeviceUID.load(from: defaults)
+        speakerDeviceUID = SavedSettings.speakerDeviceUID.load(from: defaults)
         extraMicUIDs = SavedSettings.extraMicUIDs.load(from: defaults)
         recordingCountdownSeconds = SavedSettings.recordingCountdownSeconds.load(from: defaults)
         look = CameraLook.load(from: defaults)

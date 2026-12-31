@@ -14,10 +14,11 @@ import SwiftUI
                                    rename: @escaping () -> Void) -> [RoomsMenuRow] {
     let door = RoomsEditorDoor.shared
     let file = URL(fileURLWithPath: recording.id)
-    let offers = !recording.holds.isEmpty ? RoomShownRules.heldMenu(canDelete: recording.deleteBlocked == nil)
+    let offers = !recording.holds.isEmpty ? RoomShownRules.heldMenu(canDelete: recording.deleteBlocked == nil, hasReport: recording.hasReport)
         : RoomShownRules.recordingMenu(recording.problem, canEdit: door.page != nil, hasLink: recording.hasLink,
-                                       canDelete: recording.deleteBlocked == nil, asButtons: asButtons)
-    return offers.map { offer in
+                                       canDelete: recording.deleteBlocked == nil, asButtons: asButtons,
+                                       hasReport: recording.hasReport)
+    let rows: [RoomsMenuRow] = offers.map { offer in
         switch offer {
         case .edit:
             return RoomsMenuRow(title: "Edit", icon: "pencil") {
@@ -39,6 +40,8 @@ import SwiftUI
             return RoomsMenuRow(title: "Copy link", icon: RoomsSymbol.link) {
                 copied(actions.copyRecordingLink(recording.id))
             }
+        case .report:
+            return RoomsMenuRow(title: RoomReport.menu, icon: RoomsSymbol.notes) { actions.after.openReport(recording.id) }
         case .rename: return RoomsMenuRow(title: "Rename", icon: "textformat", action: rename)
         case .finder:
             return RoomsMenuRow(title: "Show in Finder", icon: "folder") { actions.showInFinder(recording.id) }
@@ -48,6 +51,7 @@ import SwiftUI
             }
         }
     }
+    return RoomYouTube.rows(rows, recording, actions: actions)
 }
 
 struct RecordingRow: View {
@@ -104,6 +108,7 @@ struct RecordingRow: View {
                     Text(problemWords ?? (copied ?? recording.place)).font(.rooms(.small))
                         .foregroundStyle(problemWords == nil && !(recording.gone && copied == nil) ? Brand.muted : Brand.amber)
                         .lineLimit(1)
+                    RoomYouTubeLine(recording: recording, actions: actions)
                     if recording.offersUploadAgain && recording.problem == nil {
                         RoomsLinkButton(RoomGoneRules.again) { actions.uploadAgain(recording.id) }
                             .accessibilityLabel("\(RoomGoneRules.again), \(spoken)")

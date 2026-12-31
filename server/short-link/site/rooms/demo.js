@@ -29,7 +29,7 @@
     const s = demo.state, mod = s === "moderator" || demo.role === "moderator";
     const now = () => Date.now();
     // "older": a Mac that says nothing of these controls. "helper": an operator who is not the owner.
-    const all = ["display", "sharePick", "countdown", "micPick", "cameraPick", "secondCamera", "background", "pause", "mic", "door", "muteEveryone", "remove", "personMedia", "stopSecondCamera", "shareStart", "shareStop", "layout", "audience", "audiencePart", "chat", "questions", "cancelCountdown", "mark", "close", "shareAsk"];
+    const all = ["display", "sharePick", "countdown", "micPick", "cameraPick", "secondCamera", "background", "pause", "mic", "door", "muteEveryone", "lock", "whoShares", "remove", "personMedia", "stopSecondCamera", "shareStart", "shareStop", "layout", "audience", "audiencePart", "chat", "questions", "cancelCountdown", "mark", "close", "shareAsk"];
     const rolling = ["reacting", "recording", "paused", "quiet", "reconnecting", "moderator", "saving", "helper", "older"].indexOf(s) >= 0 || /^(stop|close)$/.test(demo.sheet || "");
     const started = now() - 724000;
     let on = () => {}, rev = 1, noteSeq = 2;

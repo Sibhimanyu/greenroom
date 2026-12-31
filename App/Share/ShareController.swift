@@ -1225,6 +1225,33 @@ final class ShareController: ObservableObject {
     /// The receiver's record for a folder on this Mac, when that folder was downloaded from a share.
     func receivedRecord(forFolder path: String) -> SharedRecord? { received.first { $0.localFolder == path && $0.downloadedUpdated != nil } }
 
+    /// Sessions shared with you that were downloaded, by id: the folder each went to.
+    var downloadedShares: [String: String] {
+        received.reduce(into: [:]) { if $1.downloadedUpdated != nil { $0[$1.sessionID] = $1.localFolder } }
+    }
+
+    /// Downloads one library row that is shared with you. Nil once it has started, else why it did not.
+    func downloadShared(_ row: AccountRules.Row) async -> String? {
+        do {
+            guard let info = try await carrier.packageInfo(sessionID: row.id), info.ready else {
+                return "It is not ready to download yet. Ask whoever shared it."
+            }
+            let entry = SharedEntry(sessionID: row.id, title: info.title.isEmpty ? row.title : info.title,
+                                    fromName: info.ownerName.isEmpty ? row.ownerName : info.ownerName,
+                                    sharedAt: info.updated,
+                                    updated: info.updated.map { String(Int64($0.timeIntervalSince1970 * 1000)) } ?? "",
+                                    lengthSeconds: info.lengthSeconds, sizeBytes: info.size,
+                                    canEdit: row.canEdit || info.canEdit)
+            packageInfos[row.id] = info
+            download(SharedRow(entry: entry, state: .notDownloaded, localFolder: nil))
+            return nil
+        } catch {
+            let problem = ShareProblemRules.map(error: error)
+            note(problem)
+            return problem.message
+        }
+    }
+
     /// Library sessions the person hid from the Shared list.
     var hiddenSessionIDs: Set<String> { Set(received.filter(\.hidden).map(\.sessionID)) }
 

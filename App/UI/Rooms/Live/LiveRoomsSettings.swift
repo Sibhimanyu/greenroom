@@ -56,9 +56,11 @@ struct LiveRoomsSettingsPage: View {
                           picker: store.settingsPart == .background ? .background : nil,
                           dialog: store.settingsPart == .shortcuts ? .shortcuts : store.settingsPart == .help ? .help : nil) { AnyView(picture) }
             .id(store.settingsPart)
+            .roomsRememberedPhones(coordinator)
             .background(WindowVisibility { devices.visible = $0; run() })
             .onAppear {
                 devices.read()
+                coordinator.followSpeaker()   // a speaker plugged in or out redraws the page
                 readSpace()
                 refresh()
             }
@@ -164,6 +166,13 @@ struct LiveRoomsSettingsPage: View {
         let sources = coordinator.recordCameraSources(from: devices.cameras)
         let lists = RoomsDevicePick.lists(sources: sources, camera: uid, mics: devices.mics, mic: coordinator.micDeviceUID)
         (v.cameras, v.cameraName, v.mics, v.micName) = (lists.cameras, lists.cameraName, lists.mics, lists.micName)
+        let outputs = LiveRoomDevices.shared.speakers
+        let speaker = coordinator.speakerDeviceUID
+        if outputs.count > 1 || (!speaker.isEmpty && !outputs.contains { $0.id == speaker }) {
+            v.speakers = [RoomsSettingsChoice(id: "", name: "Same as the Mac", isChosen: speaker.isEmpty)]
+                + outputs.map { RoomsSettingsChoice(id: $0.id, name: $0.name, isChosen: $0.id == speaker) }
+            v.speakerName = v.speakers.first(where: \.isChosen)?.name ?? "Not connected"
+        }
         let audio = AVCaptureDevice.authorizationStatus(for: .audio)
         v.micBlocked = audio == .denied || audio == .restricted
 
@@ -218,6 +227,7 @@ struct LiveRoomsSettingsPage: View {
             RoomsDevicePick.camera(uid, coordinator, store)
         }
         a.chooseMic = { uid in RoomsDevicePick.mic(uid, coordinator, store) }
+        a.chooseSpeaker = { uid in RoomsDevicePick.speaker(uid, coordinator, store) }
         a.chooseBackground = { id in
             // In a room the choice is the room\u{2019}s, and the room says what is wanted.
             if coordinator.roomIsOpen {

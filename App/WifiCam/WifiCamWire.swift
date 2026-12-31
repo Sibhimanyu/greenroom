@@ -264,8 +264,6 @@ enum WifiCamWire {
     static func removedMessage(macName: String) -> String { json(["type": "removed", "mac": macName]) }
     /// R47.6: "Disconnect" on the Mac: the device stays paired and can connect again when its person taps Start.
     static func pausedMessage(macName: String) -> String { json(["type": "paused", "mac": macName]) }
-    /// Rooms: the room closed (or the app is quitting). The page stops its camera and says so.
-    static func closedMessage(macName: String) -> String { json(["type": "closed", "mac": macName]) }
     /// R47.5: another device is the camera right now.
     static func busyMessage(macName: String, other: String) -> String { json(["type": "busy", "mac": macName, "other": other]) }
     /// R51.2: the feed went quiet on a live socket: rebuild the encoder and start from a key frame (no page reload).

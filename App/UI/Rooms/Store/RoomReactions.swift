@@ -124,42 +124,20 @@ struct RoomReactions: Equatable {
     }
 }
 
-/// The one quiet line when a hand goes up while Participants is closed.
-enum RoomHandWords {
-    static let lower = "Lower hand"
-    static let raised = "Hand raised"
-    static let show = "Show"
+/// The words of "Lock the room" and who may share (day 31).
+enum RoomSecurityWords {
+    static let lock = "Lock the room"
+    static let onlyYou = "Only you may share"
 
-    static func said(_ names: [String]) -> String? {
-        let firsts = names.map { String($0.split(separator: " ").first ?? "") }.filter { !$0.isEmpty }
-        switch firsts.count {
-        case 0: return nil
-        case 1: return "\(firsts[0]) raised a hand"
-        case 2: return "\(firsts[0]) and \(firsts[1]) raised a hand"
-        default: return "\(firsts[0]) and \(firsts.count - 1) others raised a hand"
-        }
+    static func locked(waiting: Int) -> String {
+        "Locked. Nobody new can join." + (waiting > 0 ? " \(waiting) waiting outside." : "")
     }
 }
 
-/// When the line is said: a hand already up as the call comes up is only shown, and several close together are one line.
-struct RoomHandNews {
-    /// A hand seen this soon after the call came up was up before.
-    static let settles: TimeInterval = 3
-    static let groups: TimeInterval = 10
-
-    private var began: TimeInterval?
-    private var recent: [(id: String, at: TimeInterval)] = []
-
-    /// `new`: the hands that just went up; `up`: all up now. Gives the ids to name, nil for nothing to say.
-    mutating func step(new: [String], up: [String], inCall: Bool, listIsOpen: Bool, now: TimeInterval) -> [String]? {
-        guard inCall else { began = nil; recent = []; return nil }
-        if began == nil { began = now }
-        recent.removeAll { now - $0.at > Self.groups || !up.contains($0.id) }
-        guard !new.isEmpty, now - (began ?? now) >= Self.settles else { return nil }
-        if listIsOpen { recent = []; return nil }
-        recent += new.map { ($0, now) }
-        return recent.map(\.id)
-    }
+/// The words for a raised hand in the room.
+enum RoomHandWords {
+    static let lower = "Lower hand"
+    static let raised = "Hand raised"
 }
 
 extension RoomModel {

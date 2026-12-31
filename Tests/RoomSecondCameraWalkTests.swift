@@ -15,6 +15,8 @@ private final class BusyOpener: SecondCameraOpener {
 /// The engine\u{2019}s side as `CoordinatorController+RoomSecondCamera` has it: the same `RoomSecondState` rules and the real
 /// `SecondCamera` over a made-up capture, with cameras and a phone that come and go.
 @MainActor private final class Mac: FakeRoom, RoomSetupEngine, RoomBarEngine, RoomSayingEngine, RoomListEngine {
+    func chooseRoomSpeaker(_ uid: String) {}
+    func useSettingsSpeaker() {}
     static let phone = Camera2Rules.wifiDeviceUID("p")
     /// The built-in one is never unplugged.
     var plugged: Set<String> = ["mac", "desk", "hall"]

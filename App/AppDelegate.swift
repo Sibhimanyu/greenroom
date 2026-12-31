@@ -62,7 +62,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             PeopleFieldHooks.connect = { ShareController.shared.connectWorkDrive() }
             Task { await ProfilePhotoStore.shared.refreshSession() }   // is a Zoho sign-in for colleague photos already there?
             AccountChangeFeed.shared.start()   // one stream says which list moved; the lists re-read on it (one-truth 3b)
-            CrewPlanWatch.shared.start()   // crew invites: plans read at launch and kept fresh; the 10-minute notice
+            // Rooms has no scheduling, so nothing reads plans or says one starts in 10 minutes.
+            if !RoomsSurface.isOn { CrewPlanWatch.shared.start() }
             // The Sessions page opens on this, so its window can grow without
             // waiting on a walk of the recordings folder.
             if !RoomsSurface.isOn { RecordingsView.prewarm() }   // Rooms has no such page
@@ -115,6 +116,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     Self.showRoom(room)
                     continue
                 }
+                // The same link in Rooms: the recording itself opens (`RoomSessionsAccount`).
+                if RoomsSurface.isOn, let id = SessionLinkRules.sessionID(from: url) {
+                    NSApp.activate(ignoringOtherApps: true)
+                    Self.openRecording(id)
+                    continue
+                }
                 // greenroom://session?id=<library session id>: the web page's "Edit in Greenroom" (W155). The id waits in the share
                 // controller; the Sessions page opens it once the sign-in and the library are there (or says why it cannot).
                 if url.host?.lowercased() == "session" {
@@ -127,6 +134,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 }
                 CoordinatorController.shared?.handleZoomURL(url)
             }
+        }
+    }
+
+    @MainActor private static func openRecording(_ id: String, tries: Int = 50) {
+        if let coordinator = CoordinatorController.shared {
+            LiveRoomStore.shared(coordinator).openLibrary(id)
+        } else if tries > 0 {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { openRecording(id, tries: tries - 1) }
         }
     }
 

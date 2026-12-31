@@ -374,6 +374,7 @@ final class VoiceProcessedAudio: VoiceEngine, @unchecked Sendable {
     private(set) var voiceTime: Double?
     private let microphone: String
     private let processed: Bool
+    private var useSpeaker = true
     private var keeper: GuestEngineKeeper?
     /// Started and stopped on the hub’s queue, started again (a device changed) on the main thread: one at a time.
     private let turn = NSLock()
@@ -406,7 +407,14 @@ final class VoiceProcessedAudio: VoiceEngine, @unchecked Sendable {
             engine.inputNode.voiceProcessingOtherAudioDuckingConfiguration = .init(enableAdvancedDucking: false, duckingLevel: .min)
         }
         engine.attach(player)
-        try run()
+        do { try run() } catch {
+            guard useSpeaker else { throw error }
+            useSpeaker = false
+            halt()
+            try run()
+        }
+        // Some pairs of devices will not run together: the Mac's own output then, rather than silence.
+        if useSpeaker && !engine.isRunning { useSpeaker = false; halt(); try? run() }
         // No microphone at all: said, rather than sit here reading nothing.
         guard engine.isRunning else {
             halt()
@@ -424,6 +432,8 @@ final class VoiceProcessedAudio: VoiceEngine, @unchecked Sendable {
 
     private func run() throws {
         useChosenMicrophone()
+        // After the microphone: with voice processing the two share one unit.
+        if useSpeaker { RoomSpeaker.route(engine.outputNode.audioUnit) }
         engine.connect(player, to: engine.mainMixerNode, format: format)
         let input = engine.inputNode.outputFormat(forBus: 0)
         // No microphone at all for a moment: a tap on that format would crash.

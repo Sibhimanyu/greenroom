@@ -174,6 +174,8 @@ final class RoomGuestLinkTests: XCTestCase {
 // plans/rooms/briefs/day-26-personal-link.md. A fake account: nothing is asked of any service.
 
 @MainActor private final class PersonalMac: FakeRoom, RoomSetupEngine, RoomListEngine {
+    func chooseRoomSpeaker(_ uid: String) {}
+    func useSettingsSpeaker() {}
     var extraMicUIDs: [String] = []
     var ownBackgroundPicture: String?
     var roomPersonalLink: RoomGuestLink?

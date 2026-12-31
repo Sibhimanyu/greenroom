@@ -126,13 +126,16 @@ struct RoomSendCard: View {
             line("Links are not set up on the Greenroom service yet. You can still save a copy.")
         case .connect(let waiting):
             line(waiting ? "Finish connecting in your browser."
-                 : "Connect your cloud first. People watch the recording from there.")
+                 : send.connectLine ?? "Connect your cloud first. People watch the recording from there.")
         case .blocked(let why):
             line(why)
             if listing { people }
         case .ready:
             line(send.intro)
-            if send.youtubeGone { line(RoomGoneRules.youtubeWords, color: Brand.amber) }
+            if send.youtubeGone {
+                line(RoomGoneRules.youtubeWords, color: Brand.amber)
+                RoomsLinkButton(RoomGoneRules.again, action: actions.sendYouTubeAgain)
+            }
             if let note = send.note { line(note) }
             // The one main button until it is done: the link still plays what was there.
             if send.offersEdit {
@@ -235,6 +238,7 @@ struct RoomSendCard: View {
                 }
             case .blocked:
                 if send.offersUploadAgain { MainButton(RoomGoneRules.again, action: actions.sendUploadAgain) }
+                if send.offersEdit { MainButton("Send your edit", action: actions.sendEdit) }
             case .notSetUp: EmptyView()
             }
             QuietButton(send.savingCopy ? "Stop saving the copy" : "Save a copy", action: actions.sendSaveFile)

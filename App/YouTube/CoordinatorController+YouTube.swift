@@ -124,7 +124,8 @@ extension CoordinatorController {
         lastFinishedRecording = file
         if RoomsSurface.isOn, roomTakeFile != file { roomTakeFile = file }   // a room may have said it already
         if !phase.isSessionUp { presentFinishedSession() }
-        guard youtubeUploadMode == .automatic else { return }
+        // Rooms: nothing goes to YouTube unless it is asked for; the old app's setting has no switch here.
+        guard youtubeUploadMode == .automatic, !RoomsSurface.isOn else { return }
         if YouTubeServerRules.warnAutomaticUpload(automatic: true, ready: youtubeReadyToUpload) {
             ToastController.show("Automatic YouTube upload did not start", detail: "YouTube isn’t connected. Open Settings → Connections → YouTube.", kind: .failure, dismissAfter: nil, action: { [weak self] in Task { @MainActor in self?.openSettings(tab: "connections") } })
             return
@@ -151,7 +152,7 @@ extension CoordinatorController {
 
     /// The sheet's starting title and description: the session's name (or the
     /// meeting name and the date), and the day it was recorded.
-    private func youtubeDraft(for file: URL) -> YouTubeUploadDraft {
+    func youtubeDraft(for file: URL) -> YouTubeUploadDraft {
         let recorded = (try? file.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? Date()
         let saved = SessionMetadata.load(in: file.deletingLastPathComponent()).title?
             .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -171,6 +172,8 @@ extension CoordinatorController {
     /// kept, so its times would be wrong: it gets none.
     private func chapterMarkers(for file: URL, duration: Double) -> [YouTubeChapterMarker] {
         guard SessionMetadata.load(in: file.deletingLastPathComponent()).editedFrom == nil else { return [] }
+        // Rooms edits move the times too, and a question asked in a removed part must not go in the description.
+        if RoomsSurface.isOn, RoomEditRender.needsMaking(take: file) || RoomYouTubeVideo.refusal(for: file) != nil { return [] }
         let clips = SessionClipStore.load(for: file).map {
             YouTubeChapterMarker(time: $0.startSeconds, kind: .clip, text: "", asker: "")
         }
@@ -223,7 +226,9 @@ extension CoordinatorController {
         item.ownsFailureToast = true
         var controls = JobCenter.Controls()
         controls.retry = { [weak self] in Task { await self?.uploadToYouTube(file, details: details) } }
-        controls.start = { [weak self] in Task { await self?.runYouTubeUpload(file, details: details) } }
+        controls.start = { [weak self] in self?.youtubeTasks[id] = Task { await self?.runYouTubeUpload(file, details: details) } }
+        // A running upload ends itself and leaves the list; nothing of a stopped one stays on YouTube.
+        controls.cancel = { [weak self] in self?.youtubeTasks[id]?.cancel() }
         JobCenter.shared.add(item, controls: controls)
         if isUploadingToYouTube { log("Another upload is still running \u{2014} this one waits its turn (see Activity).") }
     }
@@ -232,6 +237,7 @@ extension CoordinatorController {
 
     private func runYouTubeUpload(_ file: URL, details: YouTubeUploadDetails) async {
         let jobID = Self.youtubeJobID(file)
+        defer { youtubeTasks[jobID] = nil }
         isUploadingToYouTube = true
         youtubeUploadProgress = 0
         if youtubeFailure?.file == file { youtubeFailure = nil }
@@ -252,24 +258,37 @@ extension CoordinatorController {
         let channel = youtubeChannel(for: details.channelID)
         let channelNote = channel.map { " to \(YouTubeServerRules.displayName($0))" } ?? ""
         log("Uploading to YouTube\(channelNote) (\(privacy), made for kids: \(details.madeForKids ? "yes" : "no")): \(details.title)\u{2026} Progress is in the menu bar.")
-        ToastController.show("Uploading to YouTube in the background", detail: "\(details.title) \u{2014} progress in the menu bar, a notification when it is done.", kind: .working, dismissAfter: 4)
+        let where_ = RoomsSurface.isOn ? "progress is on its row in Recordings" : "progress in the menu bar"
+        ToastController.show("Uploading to YouTube in the background", detail: "\(details.title) \u{2014} \(where_), a notification when it is done.", kind: .working, dismissAfter: 4)
 
         var lastLoggedQuarter = 0
         // R63.6: what is sent is the take's finished picture. Chat and reactions are not in the recording's own file, so when
         // any show in it `FinishedVideo` draws them into a copy (sent, then deleted); an older take is sent as it is.
         var picture = FinishedVideo.Finished(url: file, isCopy: false)
         do {
-            do {
-                if FinishedVideo.of(file).overlays != nil { log("Adding chat and reactions to the video before it is uploaded\u{2026}") }
-                picture = try await FinishedVideo.of(file).finishedFile()
-            } catch {
-                log("Couldn't add chat and reactions to the upload (\(error.localizedDescription)) \u{2014} uploading the recording as recorded.")
+            var token = youtubeTokenProvider(channelID: details.channelID)
+            var edited: URL?
+            if RoomsSurface.isOn {
+                // An edited recording goes edited or not at all, and stops if it is edited again on the way.
+                token = RoomYouTubeVideo.unchanged(file, since: RoomYouTubeVideo.stamp(file), token: token)
+                edited = try await RoomYouTubeVideo.made(for: file)
+            }
+            if let edited {
+                picture = FinishedVideo.Finished(url: edited, isCopy: true)
+            } else {
+                do {
+                    if FinishedVideo.of(file).overlays != nil { log("Adding chat and reactions to the video before it is uploaded\u{2026}") }
+                    picture = try await FinishedVideo.of(file).finishedFile()
+                } catch {
+                    log("Couldn't add chat and reactions to the upload (\(error.localizedDescription)) \u{2014} uploading the recording as recorded.")
+                }
             }
             defer { picture.discard() }
+            try Task.checkCancellation()
             let result = try await YouTubeUploader.upload(
                 file: picture.url,
                 details: details,
-                token: youtubeTokenProvider(channelID: details.channelID),
+                token: token,
                 progress: { fraction in
                     Task { @MainActor [weak self] in
                         guard let self else { return }
@@ -293,7 +312,12 @@ extension CoordinatorController {
             log("Uploaded to YouTube (\(privacy)): \(result.url.absoluteString) \u{2014} link copied, and kept with the session.")
             youtubeAutoRetry.reset(file.path)
             JobCenter.shared.finish(jobID, note: "The \(privacy) link is on your clipboard.")
+            if RoomsSurface.isOn { await RoomYouTubeAppDoor.replaced(file, url: result.url) }
         } catch {
+            if Task.isCancelled {
+                log("YouTube upload stopped: \(details.title).")
+                return JobCenter.shared.remove(jobID)
+            }
             log("YouTube upload failed: \(error.localizedDescription) \u{2014} the recording is still in Documents/Greenroom.")
             let problem = youtubeProblem(for: error, channel: channel)
             reportYouTubeFailure(file, details, problem, notify: false)
@@ -334,9 +358,10 @@ extension CoordinatorController {
         let failure = YouTubeUploadFailure(file: file, details: details, problem: problem)
         youtubeFailure = failure
         // The toast's click is the first way on; the session page shows all of them.
-        let first = problem.actions.first
+        // In rooms the row has the ways on, and YouTube Studio is never offered: it would show the unedited file.
+        let first = RoomsSurface.isOn ? nil : problem.actions.first
         ToastController.show(problem.title,
-                             detail: "\(problem.detail) \(YouTubeErrorRules.savedNote)"
+                             detail: "\(RoomsSurface.isOn ? YouTubeUploadRules.withoutOtherWay(problem.detail) : problem.detail) \(YouTubeErrorRules.savedNote)"
                                 + (first.map { " Click to \($0.title.lowercased())." } ?? ""),
                              kind: .failure,
                              action: first.map { action in { [weak self] in self?.performYouTubeAction(action, failure: failure) } })

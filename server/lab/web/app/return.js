@@ -1,4 +1,4 @@
-// /app/ is where sign-in comes back to (shared/signin.js HOME): on to the page that asked for it, else the list.
+// /app/ is where sign-in comes back to (shared/signin.js HOME): on to the page that asked for it, else the first page.
 "use strict";
 (function () {
   const S = window.GreenroomSignin;

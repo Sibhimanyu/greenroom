@@ -7,6 +7,9 @@
 import Foundation
 import XCTest
 
+/// Stands for Lab's server, which has no address yet.
+let labTestOrigin = "https://lab.example.test"
+
 final class LabMemoryTokens: LabTokenStore, @unchecked Sendable {
     private let lock = NSLock()
     private var token: String?
@@ -18,7 +21,7 @@ final class LabMemoryTokens: LabTokenStore, @unchecked Sendable {
 
 /// The routes Lab calls, answered from memory.
 final class LabFakeService: ServiceTransport, @unchecked Sendable {
-    struct Call { var method: String; var path: String; var body: [String: Any]; var headers: [String: String] }
+    struct Call { var method: String; var host: String; var path: String; var body: [String: Any]; var headers: [String: String] }
     private let lock = NSLock()
     private var _calls: [Call] = []
     var calls: [Call] { lock.lock(); defer { lock.unlock() }; return _calls }
@@ -40,7 +43,7 @@ final class LabFakeService: ServiceTransport, @unchecked Sendable {
         if offline { throw URLError(.notConnectedToInternet) }
         let body = request.httpBody.flatMap { (try? JSONSerialization.jsonObject(with: $0)) as? [String: Any] } ?? [:]
         lock.lock()
-        _calls.append(Call(method: request.httpMethod ?? "GET", path: url.path, body: body, headers: request.allHTTPHeaderFields ?? [:]))
+        _calls.append(Call(method: request.httpMethod ?? "GET", host: url.host ?? "", path: url.path, body: body, headers: request.allHTTPHeaderFields ?? [:]))
         let (status, answer) = route(url.path, body: body)
         lock.unlock()
         let data = (answer as? String).map { Data($0.utf8) } ?? (try? JSONSerialization.data(withJSONObject: answer)) ?? Data()
@@ -104,6 +107,9 @@ final class LabFakeDrive: WorkDriveClient, @unchecked Sendable {
     private var contents: [String: Data] = [:]
     private var next = 0
     private var _uploaded: [String] = []
+    private var _sent: [String] = []
+    /// Where each file was sent, as `paths` writes it, in order.
+    var sent: [String] { locked { _sent } }
     /// Names sent, in order (each send, also repeated ones).
     var uploaded: [String] { lock.lock(); defer { lock.unlock() }; return _uploaded }
     /// An upload of this name waits until it is let go or the job is stopped.
@@ -115,10 +121,11 @@ final class LabFakeDrive: WorkDriveClient, @unchecked Sendable {
 
     /// "Greenroom Lab/<folder>/web/a.mp4" for every file.
     var paths: [String] {
-        locked {
-            func path(_ i: WDItem) -> String { items[i.parentID].map { path($0) + "/" + i.name } ?? i.name }
-            return items.values.filter { !$0.isFolder }.map(path).sorted()
-        }
+        locked { items.values.filter { !$0.isFolder }.map { path(of: $0.name, in: $0.parentID) }.sorted() }
+    }
+
+    private func path(of name: String, in parent: String) -> String {
+        items[parent].map { path(of: $0.name, in: $0.parentID) + "/" + name } ?? name
     }
 
     private func put(_ name: String, _ parent: String, folder: Bool, data: Data) -> WDItem {
@@ -151,7 +158,7 @@ final class LabFakeDrive: WorkDriveClient, @unchecked Sendable {
             try await Task.sleep(nanoseconds: 2_000_000)
         }
         let data = try Data(contentsOf: fileURL)
-        locked { _uploaded.append(name) }
+        locked { _uploaded.append(name); _sent.append(path(of: name, in: parentID)) }
         progress(Int64(data.count))
         return put(name, parentID, folder: false, data: data)
     }

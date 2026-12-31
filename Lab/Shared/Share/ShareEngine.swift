@@ -67,7 +67,7 @@ struct ShareScan {
 
 enum ShareScanner {
     /// The files that go, by their path from the folder, with their sizes.
-    private static func walk(_ folder: URL, fm: FileManager) -> [(path: String, url: URL, size: Int64)] {
+    private static func walk(_ folder: URL, skip: Set<String>, fm: FileManager) -> [(path: String, url: URL, size: Int64)] {
         let base = folder.standardizedFileURL.resolvingSymlinksInPath()
         guard let walker = fm.enumerator(at: base, includingPropertiesForKeys: [.isRegularFileKey, .fileSizeKey],
                                          options: [.skipsHiddenFiles]) else { return [] }
@@ -76,16 +76,17 @@ enum ShareScanner {
             let v = try? url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
             guard v?.isRegularFile == true else { continue }
             let rel = url.standardizedFileURL.resolvingSymlinksInPath().pathComponents.dropFirst(base.pathComponents.count).joined(separator: "/")
-            guard ShareIncludeRules.decide(rel) == .include else { continue }
+            guard ShareIncludeRules.decide(rel) == .include, !skip.contains(rel) else { continue }
             out.append((rel, url, Int64(v?.fileSize ?? 0)))
         }
         return out
     }
 
-    static func scan(folder: URL, fm: FileManager = .default) -> ShareScan {
+    /// `skip` is what must not be sent (hidden layers: `LabWebCopies.pathsNotToUpload`).
+    static func scan(folder: URL, skip: Set<String> = [], fm: FileManager = .default) -> ShareScan {
         var scan = ShareScan()
         scan.folderGone = !ShareEngine.hasFolder(folder.path)
-        for f in walk(folder, fm: fm) {
+        for f in walk(folder, skip: skip, fm: fm) {
             scan.files.append(ShareFile(path: f.path, size: f.size, hash: hash(f.url, size: f.size)))
             scan.sources[f.path] = f.url
         }
@@ -94,16 +95,19 @@ enum ShareScanner {
     }
 
     /// A quick size for the Upload sheet: no hashing, no reading. Copies made for the web are not there yet and not counted.
-    static func estimate(folder: URL, fm: FileManager = .default) -> Int64 {
-        walk(folder, fm: fm).filter { !ShareIncludeRules.isMadeForWeb($0.path) }.reduce(0) { $0 + $1.size }
+    static func estimate(folder: URL, skip: Set<String> = [], fm: FileManager = .default) -> Int64 {
+        walk(folder, skip: skip, fm: fm).filter { !ShareIncludeRules.isMadeForWeb($0.path) }.reduce(0) { $0 + $1.size }
     }
 
     /// Whether the recording is not what `uploaded` holds: something new, changed or gone. The copies made for the web and
-    /// the manifest are left out.
-    static func changed(folder: URL, since uploaded: [ShareFile], fm: FileManager = .default) -> Bool {
+    /// the manifest are left out, except that a copy which may no longer be sent, or is no longer here, is a change.
+    static func changed(folder: URL, since uploaded: [ShareFile], skip: Set<String> = [], fm: FileManager = .default) -> Bool {
         guard ShareEngine.hasFolder(folder.path) else { return false }
+        if uploaded.contains(where: { f in
+            skip.contains(f.path) || (ShareIncludeRules.isMadeForWeb(f.path) && !fm.fileExists(atPath: folder.appendingPathComponent(f.path).path))
+        }) { return true }
         let own = { (path: String) in path != ShareManifest.fileName && !ShareIncludeRules.isMadeForWeb(path) }
-        let now = walk(folder, fm: fm).filter { own($0.path) }
+        let now = walk(folder, skip: skip, fm: fm).filter { own($0.path) }
         let then = Dictionary(uploaded.filter { own($0.path) }.map { ($0.path, $0) }, uniquingKeysWith: { a, _ in a })
         if now.count != then.count { return true }
         return now.contains { f in
@@ -168,7 +172,10 @@ final class ShareEngine {
 
     /// Uploads what is new or changed, writes the manifest last, then commits the package to the service.
     /// Throws `ShareProblem` (the record keeps what was done, so the next call carries on) or `CancellationError`.
+    /// `skip` is what `scan` left out because it is hidden. `stillCurrent` is asked before each file, the manifest and
+    /// the commit: false (something was hidden or shown since the scan) puts the job aside, to be scanned again.
     func run(record start: ShareRecord, scan: ShareScan, identity: ShareIdentity, control: TransferControl,
+             skip: Set<String> = [], stillCurrent: @escaping () -> Bool = { true },
              progress: @escaping @Sendable (ShareProgress) -> Void) async throws -> ShareRecord {
         var record = start
         record.jobOpen = true
@@ -192,12 +199,17 @@ final class ShareEngine {
             do { try await service.beginUpload(sessionID: sessionID, folderID: folderID, totalBytes: total) }
             catch { throw ShareProblemRules.map(error: error) }
             begun = true
+            func checkCurrent() throws {
+                guard stillCurrent() else { control.suspend(); throw CancellationError() }
+            }
+            try await removeWithheld(record, scan: scan, skip: skip, root: folderID)
             reporter.start(sessionID: sessionID, total: total)
             progress(ShareProgress(doneBytes: 0, totalBytes: total, currentName: ""))
             var done: Int64 = 0
             for file in plan.upload {
                 if control.isCancelled { throw CancellationError() }
                 try Task.checkCancellation()
+                try checkCurrent()
                 let parent = try await ensureSubfolders(&record, path: file.path, root: folderID)
                 let base = done
                 let item = try await uploadWithRetry(file, scan: scan, parent: parent, record: record, control: control) { sent in
@@ -221,6 +233,7 @@ final class ShareEngine {
             let first = !record.uploaded.contains { $0.path == ShareManifest.fileName }
             if !plan.isEmpty || first || cloud?.title != record.title
                 || cloud?.files.sorted(by: { $0.path < $1.path }) != scan.files.sorted(by: { $0.path < $1.path }) {
+                try checkCurrent()
                 try await writeManifest(&record, scan: scan, identity: identity, parent: folderID)
             }
             // Ready is only ever set by this call, after everything is in WorkDrive; the service checks WorkDrive first.
@@ -228,6 +241,7 @@ final class ShareEngine {
                                                lengthSeconds: scan.lengthSeconds, title: record.title)
             if control.isCancelled { throw CancellationError() }
             try Task.checkCancellation()
+            try checkCurrent()
             do { try await service.commitUpload(sessionID: sessionID, commit: commit) }
             catch { throw ShareProblemRules.map(error: error) }
             record.jobOpen = false
@@ -277,6 +291,28 @@ final class ShareEngine {
     }
 
     // MARK: pieces
+
+    /// Takes out of WorkDrive what may no longer be there: a hidden file, and any copy made for the web that the package
+    /// does not list. It goes by what WorkDrive holds, not by the record, so that a send that was cut off is caught too.
+    /// A removal that fails stops the upload.
+    private func removeWithheld(_ record: ShareRecord, scan: ShareScan, skip: Set<String>, root: String) async throws {
+        let keep = Set(scan.files.map(\.path))
+        let folders = [("", root)] + record.remoteFolders.sorted { $0.key < $1.key }.map { ($0.key + "/", $0.value) }
+        for (prefix, id) in folders {
+            let web = prefix.hasPrefix("web/")
+            guard web || prefix.isEmpty || skip.contains(where: { $0.hasPrefix(prefix) }) else { continue }
+            do {
+                for item in try await client.listChildren(folderID: id) where !item.isFolder {
+                    let path = prefix + item.name
+                    guard !keep.contains(path), skip.contains(path) || (ShareIncludeRules.isMadeForWeb(path)) else { continue }
+                    try await client.trash(id: item.id)
+                }
+            } catch {
+                let problem = ShareProblemRules.map(error: error)
+                if problem != .accessRemoved { throw problem }
+            }
+        }
+    }
 
     /// The manifest the cloud copy holds now; nil when there is none or it cannot be read (then it is written again).
     private func cloudManifest(folderID: String, control: TransferControl) async throws -> ShareManifest? {

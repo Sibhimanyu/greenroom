@@ -1,6 +1,29 @@
 import XCTest
 
 final class LabTakeFilesTests: XCTestCase {
+    /// Every per-device name, live and final, for names an extension cannot carry; no two machines share a file.
+    func testEveryDeviceHasItsOwnFilesWhateverItIsCalled() {
+        let take = URL(fileURLWithPath: "/tmp/A session/Take 1.mp4")
+        func files(_ d: String) -> [String] {
+            [LabTakeFiles.eventsURL(device: d, for: take),
+             LabTakeFiles.pointerURL(device: d, for: take), LabTakeFiles.pointerURL(device: d, for: take, live: true),
+             LabTakeFiles.webURL(device: d, for: take), LabTakeFiles.webURL(device: d, for: take, live: true),
+             LabTakeFiles.activityURL(device: d, for: take), LabTakeFiles.activityURL(device: d, for: take, live: true),
+             LabTakeFiles.gazeURL(device: d, for: take), LabTakeFiles.screensURL(device: d, for: take),
+             LabTakeFiles.newbieURL(device: d, for: take)].map(\.lastPathComponent)
+        }
+        let suffixes = ["events.json", "pointer.json", "pointer.jsonl", "web.json", "web.jsonl", "activity.json", "activity.jsonl",
+                        "gaze.json", "screens.json", "newbie.json"]
+        let names = ["This Mac", "Other Mac", "Lab Mac (2)", "v1.2 build", "a.b", "a", "QA Mac \u{1F389}", "Priya\u{2019}s Mac"]
+        var all: [String] = []
+        for name in names {
+            XCTAssertEqual(files(name), suffixes.map { "Take 1.\(name).\($0)" })
+            all += files(name)
+        }
+        XCTAssertEqual(Set(all).count, all.count)
+        XCTAssertEqual(LabTakeFiles.pointerURL(device: "This Mac", for: take).deletingLastPathComponent().path, "/tmp/A session")
+    }
+
     private let session = URL(fileURLWithPath: "/tmp/Greenroom Lab/Session A", isDirectory: true)
 
     func testSidecarsSitBesideTheVirtualTake() {

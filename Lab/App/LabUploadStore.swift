@@ -14,6 +14,8 @@ final class LabUploadStore: ObservableObject {
     @Published private(set) var records: [ShareRecord] = []
     @Published private(set) var active: LabActiveUpload?
     @Published private(set) var recording = false
+    /// False while there is no Lab server: nothing is uploaded and nothing is asked of it.
+    var available = true
     /// Uploaded recordings whose folder is no longer what was uploaded.
     @Published private(set) var changedFolders = Set<String>()
 
@@ -100,7 +102,7 @@ final class LabUploadStore: ObservableObject {
 
     /// A copy removed on the web is forgotten here. Nothing changes when the service cannot say.
     func reconcile() async {
-        guard let id = account.userID, id == storeAccount, let mine = try? await listMine(), account.userID == id, let store else { return }
+        guard available, let id = account.userID, id == storeAccount, let mine = try? await listMine(), account.userID == id, let store else { return }
         for r in store.load() where !r.jobOpen && r.lastUpdated != nil && r.sessionID.map({ !mine.contains($0) }) == true {
             store.remove(folderPath: r.folderPath)
         }
@@ -117,7 +119,7 @@ final class LabUploadStore: ObservableObject {
 
     /// Upload, Upload again and Try again.
     func press(folder: URL, title: String) {
-        guard let store, account.userID != nil, account.userID == storeAccount else { return }
+        guard available, let store, account.userID != nil, account.userID == storeAccount else { return }
         var r = store.load().first { $0.folderPath == folder.path } ?? ShareRecord(folderPath: folder.path, title: title)
         r.title = title
         r.jobOpen = true
@@ -189,13 +191,22 @@ final class LabUploadStore: ObservableObject {
         wake.release()
     }
 
+    // MARK: Hiding
+
+    /// A camera or screen was hidden or shown: a running upload of it starts over, so that nothing hidden goes up.
+    func hiddenChanged(_ folderPath: String) {
+        if active?.folderPath == folderPath { stopRunning() }
+        Task { await checkChanged(folderPath) }
+    }
+
     // MARK: Changed since upload
 
     func checkChanged(_ folderPath: String) async {
         guard let r = record(folderPath), !r.jobOpen, r.lastUpdated != nil else { changedFolders.remove(folderPath); return }
         let uploaded = r.uploaded
         let changed = await Task.detached(priority: .utility) {
-            ShareScanner.changed(folder: URL(fileURLWithPath: folderPath), since: uploaded)
+            let folder = URL(fileURLWithPath: folderPath)
+            return ShareScanner.changed(folder: folder, since: uploaded, skip: Set(LabWebCopies.pathsNotToUpload(session: folder)))
         }.value
         if changed { changedFolders.insert(folderPath) } else { changedFolders.remove(folderPath) }
     }
@@ -204,7 +215,7 @@ final class LabUploadStore: ObservableObject {
 
     /// Starts the next job, if one may go.
     private func pump() {
-        guard task == nil, !recording, let id = account.userID, id == storeAccount, let store,
+        guard available, task == nil, !recording, let id = account.userID, id == storeAccount, let store,
               let next = store.load().first(where: { $0.jobOpen && !$0.stopped && $0.paused != true && $0.lastProblem == nil }) else { return }
         let control = TransferControl()
         self.control = control
@@ -228,19 +239,28 @@ final class LabUploadStore: ObservableObject {
         let folder = URL(fileURLWithPath: folderPath)
         do {
             guard ShareEngine.hasFolder(folderPath) else { throw ShareProblem.other(ShareEngine.folderGoneLine) }
+            // What is hidden as this run begins: a choice made during it puts the run aside.
+            let views: @Sendable () -> [String: LabTakeView]? = {
+                LabSessionStore(root: folder.deletingLastPathComponent()).file(in: folder.lastPathComponent)?.takeViews
+            }
+            let hidden = views()
             try await webCopies.prepare(session: folder) { [weak self] fraction in
                 Task { @MainActor in
                     if self?.active?.folderPath == folderPath, self?.active?.preparing != nil { self?.active?.preparing = fraction }
                 }
             }
             try Task.checkCancellation()
-            var scan = await Task.detached(priority: .utility) { ShareScanner.scan(folder: folder) }.value
+            var (scan, skip) = await Task.detached(priority: .utility) {
+                let skip = Set(LabWebCopies.pathsNotToUpload(session: folder))
+                return (ShareScanner.scan(folder: folder, skip: skip), skip)
+            }.value
             scan.lengthSeconds = Self.lengthSeconds(folder: folder)
             try Task.checkCancellation()
             guard let record = store.load().first(where: { $0.folderPath == folderPath }), record.jobOpen, record.paused != true else { return }
             active = LabActiveUpload(folderPath: folderPath, total: scan.totalBytes)
             let engine = ShareEngine(client: drive, service: service, store: store, sleep: sleep)
-            _ = try await engine.run(record: record, scan: scan, identity: identity, control: control) { [weak self] p in
+            _ = try await engine.run(record: record, scan: scan, identity: identity, control: control, skip: skip,
+                                     stillCurrent: { views() == hidden }) { [weak self] p in
                 Task { @MainActor in
                     guard let self, self.active?.folderPath == folderPath, self.active?.preparing == nil else { return }
                     self.active?.done = max(self.active?.done ?? 0, p.doneBytes)

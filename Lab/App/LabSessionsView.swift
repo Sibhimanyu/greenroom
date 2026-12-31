@@ -242,7 +242,8 @@ struct LabSessionsView: View {
             cloudItems: { id in
                 guard let s = session(id) else { return [] }
                 return LabCloudRules.actions(cloud.uploads.state(path(s)), hasCopy: cloud.uploads.hasCopy(path(s)),
-                                             recording: cloud.uploads.recording, hasTakes: !model.takeNames(s).isEmpty)
+                                             recording: cloud.uploads.recording, hasTakes: !model.takeNames(s).isEmpty,
+                                             available: cloud.available)
             },
             perform: { id, action in
                 if let s = session(id) { cloud.perform(action, folder: model.sessionFolder(s), title: s.title) }

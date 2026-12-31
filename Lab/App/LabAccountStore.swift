@@ -16,7 +16,7 @@ protocol LabTokenStore: Sendable {
 }
 
 struct LabKeychainTokenStore: LabTokenStore {
-    var key = AccountRules.tokenKey(origin: LabService.origin)
+    var key = AccountRules.tokenKey(origin: LabService.accountOrigin)
     func read() -> String? { SecretStore.get(key) }
     func save(_ token: String) -> Bool { SecretStore.set(token, forKey: key) }
     func remove() { SecretStore.remove(key) }
@@ -56,13 +56,13 @@ final class LabAccountStore: ObservableObject {
     private var profileKey: String { AccountRules.key("labAccountProfile", origin: origin) }
     private var ownerKey: String { AccountRules.key("labAccountOwner", origin: origin) }
 
-    init(origin: String = LabService.origin, transport: ServiceTransport = URLSessionServiceTransport(),
+    init(origin: String = LabService.accountOrigin, labOrigin: String = LabService.labOrigin, transport: ServiceTransport = URLSessionServiceTransport(),
          tokens: LabTokenStore = LabKeychainTokenStore(), defaults: UserDefaults = .standard,
          openURL: @escaping (URL) -> Void, copy: @escaping (String) -> Void, deviceName: String,
          sleep: @escaping (TimeInterval) async -> Void = { try? await Task.sleep(nanoseconds: UInt64($0 * 1_000_000_000)) }) {
         self.origin = origin; self.tokens = tokens; self.defaults = defaults
         self.openURL = openURL; self.copy = copy; self.deviceName = deviceName; self.sleep = sleep
-        client = ServiceClient(origin: origin, transport: transport, token: { tokens.read() },
+        client = ServiceClient(origin: origin, labOrigin: labOrigin, transport: transport, token: { tokens.read() },
                                onSignedOut: { [weak self] in Task { @MainActor in self?.lost() } })
         signedIn = tokens.read() != nil
         if signedIn { profile = savedProfile() }

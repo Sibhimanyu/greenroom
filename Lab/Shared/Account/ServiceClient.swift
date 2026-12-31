@@ -1,8 +1,8 @@
 //
 //  ServiceClient.swift
 //
-//  Lab's copy of Greenroom's one door to the service (App/Account/ServiceClient.swift): the base address
-//  (`LabService.origin`), the device token as `Authorization: Bearer`, the JSON headers, the timeout, and the one rule
+//  Lab's copy of Greenroom's one door to the service (App/Account/ServiceClient.swift): the two base addresses
+//  (`LabService.accountOrigin`, `labOrigin`), the device token as `Authorization: Bearer`, the JSON headers, the timeout, and the one rule
 //  for a 401. Cut from the original: the required-update screen and its URLSession helpers. Foundation only: the tests
 //  drive it with a fake `ServiceTransport`.
 //
@@ -13,13 +13,21 @@ protocol ServiceTransport: Sendable {
     func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse)
 }
 
+/// A redirect is never followed: the token would go along to wherever it points.
+final class ServiceNoRedirects: NSObject, URLSessionTaskDelegate, Sendable {
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+        completionHandler(nil)
+    }
+}
+
 struct URLSessionServiceTransport: ServiceTransport {
     private let session: URLSession
 
     init(timeout: TimeInterval = 20) {
         let c = URLSessionConfiguration.ephemeral
         c.timeoutIntervalForRequest = timeout
-        session = URLSession(configuration: c)
+        session = URLSession(configuration: c, delegate: ServiceNoRedirects(), delegateQueue: nil)
     }
 
     func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
@@ -59,22 +67,25 @@ enum ServiceAuth {
 
 final class ServiceClient: Sendable {
     private let origin: String
+    private let labOrigin: String
     private let transport: ServiceTransport
     private let token: @Sendable () -> String?
     private let onSignedOut: @Sendable () -> Void
 
     /// - token: this Mac's device token, read at each call (nil when signed out).
     /// - onSignedOut: called once for each account call the service answered with 401.
-    init(origin: String, transport: ServiceTransport = URLSessionServiceTransport(),
+    init(origin: String, labOrigin: String = LabService.labOrigin, transport: ServiceTransport = URLSessionServiceTransport(),
          token: @escaping @Sendable () -> String?, onSignedOut: @escaping @Sendable () -> Void) {
         self.origin = origin
+        self.labOrigin = labOrigin
         self.transport = transport
         self.token = token
         self.onSignedOut = onSignedOut
     }
 
     func call(_ path: String, method: String = "GET", json: Data? = nil, hostKey: String? = nil, headers: [String: String] = [:], as auth: ServiceAuth = .account) async -> ServiceAnswer {
-        guard let url = URL(string: origin + path) else { return .unreachable(URLError(.badURL)) }
+        guard let base = LabService.origin(for: path, account: origin, lab: labOrigin),
+              let url = URL(string: base + path) else { return .unreachable(URLError(.badURL)) }
         var r = URLRequest(url: url)
         LabService.identify(&r)
         r.httpMethod = method

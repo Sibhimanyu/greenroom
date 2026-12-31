@@ -45,6 +45,8 @@ struct LabCloudMenuItem: Equatable {
 enum LabCloudRules {
     static let recordingReason = "Uploads wait until the recording is stopped."
     static let emptyReason = "There is nothing recorded to upload."
+    static let unavailableReason = "Not available yet"
+    static let unavailableLine = "Upload and sharing are not available yet"
     static let restrictedNote = "Only you and people who can edit see what testers clicked and typed."
 
     static func needsConnect(_ message: String) -> Bool {
@@ -73,7 +75,12 @@ enum LabCloudRules {
     static func hasCopy(_ record: ShareRecord?) -> Bool { record?.lastUpdated != nil && record?.sessionID != nil }
 
     /// What can be done now, for the session page's strip and the card's menu alike.
-    static func actions(_ state: LabUploadState, hasCopy: Bool, recording: Bool, hasTakes: Bool) -> [LabCloudMenuItem] {
+    static func actions(_ state: LabUploadState, hasCopy: Bool, recording: Bool, hasTakes: Bool,
+                        available: Bool = true) -> [LabCloudMenuItem] {
+        guard available else {
+            return [LabCloudMenuItem(action: .upload, title: "Upload to WorkDrive\u{2026}", reason: unavailableReason),
+                    LabCloudMenuItem(action: .share, title: "Share\u{2026}", reason: unavailableReason)]
+        }
         let blocked: String? = recording ? recordingReason : hasTakes ? nil : emptyReason
         func item(_ a: LabCloudAction, _ title: String, _ reason: String? = nil) -> LabCloudMenuItem {
             LabCloudMenuItem(action: a, title: title, reason: reason)

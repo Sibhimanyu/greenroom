@@ -41,10 +41,11 @@ The session folder as it is (so a download opens in Lab), without live `.jsonl` 
 ```json
 {"v": 1, "takes": [{"no": 1, "name": "Take 1", "seconds": 20.4, "log": "Take 1.lab.json", "transcript": "Take 1.transcript.json", "controlRoom": "Take 1 voices/Control room.m4a",
   "devices": [{"name": "This Mac", "screen": "web/Take 1 - This Mac.mp4", "camera": "web/cameras/Take 1 - This Mac.mp4",
-    "mic": {"path": "Take 1 voices/This Mac mic.m4a", "offset": 0.12}, "sound": {"path": "Take 1 voices/This Mac sound.m4a", "offset": 0.1},
+    "mic": {"path": "Take 1 voices/This Mac mic.m4a", "offset": 0.12},
     "data": {"pointer": "...", "events": "...", "web": "...", "gaze": "...", "screens": "...", "activity": "...", "newbie": "..."}}]}],
  "notes": "notes.jsonl"}
 ```
+A device's `sound` (the same `{path, offset}` shape) is listed only when that sound is not already inside its screen MP4, so a page can never play it twice, and before a layer's first picture its web copy is black.
 `controlRoom` has the same `{path, offset}` shape as `mic`. `offset` = seconds after the take's zero at which the file starts (may be negative).
 
 ## LW5. Server

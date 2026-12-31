@@ -45,16 +45,19 @@ final class LabCloud: ObservableObject {
     @Published var confirm: LabCloudConfirm?
 
     private let open: (URL) -> Void
-    private let origin: String
+    private let labOrigin: String
+    /// Whether there is a Lab server to upload to and share from.
+    var available: Bool { LabService.hasLabServer(labOrigin) }
     private var bag = Set<AnyCancellable>()
     /// Whose connectors are held.
     private var connectionsFor: String?
     private var network: NWPathMonitor?
     private var online = true
 
-    init(account: LabAccountStore, connections: LabConnectionsStore, uploads: LabUploadStore, origin: String, open: @escaping (URL) -> Void) {
+    init(account: LabAccountStore, connections: LabConnectionsStore, uploads: LabUploadStore, labOrigin: String, open: @escaping (URL) -> Void) {
         self.account = account; self.connections = connections; self.uploads = uploads
-        self.origin = origin; self.open = open
+        self.labOrigin = labOrigin; self.open = open
+        uploads.available = LabService.hasLabServer(labOrigin)
         account.changed = { [weak self] in self?.accountChanged() }
         connections.connected = { [weak uploads] in uploads?.workDriveConnected() }
         uploads.needsConnection = { [weak connections] in Task { await connections?.refresh() } }
@@ -63,7 +66,7 @@ final class LabCloud: ObservableObject {
         }
     }
 
-    static func live(webCopies: LabWebCopying = LabNoWebCopies()) -> LabCloud {
+    static func live(webCopies: LabWebCopying = LabWebCopies()) -> LabCloud {
         let open: (URL) -> Void = { NSWorkspace.shared.open($0) }
         let account = LabAccountStore(openURL: open, copy: { text in
             NSPasteboard.general.clearContents()
@@ -73,7 +76,7 @@ final class LabCloud: ObservableObject {
         let connections = LabConnectionsStore(account: account, carrier: carrier, openURL: open)
         let uploads = LabUploadStore(account: account, carrier: carrier, drive: LiveWorkDriveClient(tokens: carrier), webCopies: webCopies,
                                      directory: LabIdentity.supportDirectory().appendingPathComponent("Sharing", isDirectory: true))
-        return LabCloud(account: account, connections: connections, uploads: uploads, origin: LabService.origin, open: open)
+        return LabCloud(account: account, connections: connections, uploads: uploads, labOrigin: LabService.labOrigin, open: open)
     }
 
     /// Once, when the app is up and crash recovery is done: resumes what the person had started.
@@ -132,6 +135,7 @@ final class LabCloud: ObservableObject {
     }
 
     func perform(_ action: LabCloudAction, folder: URL, title: String) {
+        guard available else { return }
         let path = folder.path
         switch action {
         case .upload, .uploadAgain:
@@ -147,11 +151,11 @@ final class LabCloud: ObservableObject {
         case .share:
             if let id = uploads.record(path)?.sessionID { shareRequest = LabShareRequest(folder: folder, title: title, sessionID: id) }
         case .openWeb:
-            if let url = uploads.record(path)?.sessionID.flatMap({ LabService.sessionLink($0, origin: origin) }) { open(url) }
+            if let url = uploads.record(path)?.sessionID.flatMap({ LabService.sessionLink($0, origin: labOrigin) }) { open(url) }
         }
     }
 
-    func link(_ sessionID: String) -> URL? { LabService.sessionLink(sessionID, origin: origin) }
+    func link(_ sessionID: String) -> URL? { LabService.sessionLink(sessionID, origin: labOrigin) }
 
     func shareModel(_ request: LabShareRequest) -> LabShareModel {
         let model = LabShareModel(sessionID: request.sessionID, carrier: connections.carrier)

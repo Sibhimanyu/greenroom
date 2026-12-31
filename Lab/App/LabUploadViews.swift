@@ -12,12 +12,13 @@ import SwiftUI
 struct LabUploadStrip: View {
     let state: LabUploadState
     let items: [LabCloudMenuItem]
+    var available = true
     var perform: (LabCloudAction) -> Void = { _ in }
 
     var body: some View {
         HStack(spacing: 10) {
             Image(systemName: symbol).labIcon(14, .semibold).foregroundStyle(tint).accessibilityHidden(true)
-            Text(LabCloudRules.line(state)).font(.lab(.small, .semibold)).lineLimit(2)
+            Text(available ? LabCloudRules.line(state) : LabCloudRules.unavailableLine).font(.lab(.small, .semibold)).lineLimit(2)
                 .foregroundStyle(isError ? LabColor.red : LabColor.ink)
                 .fixedSize(horizontal: false, vertical: true)
                 .layoutPriority(1)
@@ -107,7 +108,8 @@ struct LabSessionCloudStrip: View {
         let state = cloud.uploads.state(path)
         LabUploadStrip(state: state,
                        items: LabCloudRules.actions(state, hasCopy: cloud.uploads.hasCopy(path),
-                                                    recording: cloud.uploads.recording, hasTakes: hasTakes)) {
+                                                    recording: cloud.uploads.recording, hasTakes: hasTakes, available: cloud.available),
+                       available: cloud.available) {
             cloud.perform($0, folder: folder, title: title)
         }
         // Looked at again now and then: notes and names change while the page is open.
@@ -182,7 +184,7 @@ struct LabUploadSheet: View {
                            openAgain: { cloud.account.openAgain() }, copyLink: { cloud.account.copyLink() })
             .task {
                 let folder = request.folder
-                bytes = await Task.detached { ShareScanner.estimate(folder: folder) }.value
+                bytes = await Task.detached { ShareScanner.estimate(folder: folder, skip: Set(LabWebCopies.pathsNotToUpload(session: folder))) }.value
                 await cloud.connections.refresh()
             }
             .onChange(of: step) { _, new in

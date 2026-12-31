@@ -1,19 +1,35 @@
 //
 //  LabService.swift
 //
-//  Where Lab's web calls go (docs/specs/lab-web.md LW5): the two addresses Greenroom uses (Debug is the Development
-//  service, Release the real one) and what a request says about itself. Foundation only.
+//  Where Lab's web calls go (docs/specs/lab-web.md LW5): the account and WorkDrive routes go to Greenroom's service
+//  (Debug is the Development one, Release the real one), Lab's own routes and the pages people open go to Lab's. The
+//  device token goes to these two hosts and no other (`ServiceClient`). Foundation only.
 //
 import Foundation
 
 enum LabService {
     static let productionOrigin = "https://greenroom.catalystappsail.in"
     static let developmentOrigin = "https://greenroom-50047860247.development.catalystappsail.in"
+    /// Stands in until Lab's web app has its address. While it does, nothing is sent to it, and Upload and Share say
+    /// they are not available yet.
+    static let placeholderLabOrigin = "https://greenroom-lab.invalid"
 #if DEBUG
-    static let origin = developmentOrigin
+    static let accountOrigin = developmentOrigin
+    static let labOrigin = placeholderLabOrigin
 #else
-    static let origin = productionOrigin
+    static let accountOrigin = productionOrigin
+    static let labOrigin = placeholderLabOrigin
 #endif
+
+    /// Whether `origin` is a real address for Lab's server.
+    static func hasLabServer(_ origin: String) -> Bool { origin != placeholderLabOrigin }
+
+    /// Which of the two a route belongs to; nil for any other, which is not sent at all.
+    static func origin(for path: String, account: String, lab: String) -> String? {
+        if path.hasPrefix("/api/lab/") { return hasLabServer(lab) ? lab : nil }
+        if path.hasPrefix("/api/account/") || path.hasPrefix("/api/workdrive/") { return account }
+        return nil
+    }
 
     /// Lab says which Lab it is, and nothing about Greenroom's versions: the service's Mac-version gate knows this header.
     static var appVersion: String { Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0" }
@@ -25,9 +41,10 @@ enum LabService {
     /// Said when the service answers 426: it does not know this Lab yet.
     static let oldServerLine = "The server needs an update before Lab can sign in."
 
-    /// The page for one uploaded recording.
-    static func sessionLink(_ sessionID: String, origin: String = LabService.origin) -> URL? {
-        var c = URLComponents(string: origin + "/app/lab/session/")
+    /// The page for one uploaded recording; nil while Lab's server has no address.
+    static func sessionLink(_ sessionID: String, origin: String = LabService.labOrigin) -> URL? {
+        guard hasLabServer(origin) else { return nil }
+        var c = URLComponents(string: origin + "/session/")
         c?.queryItems = [URLQueryItem(name: "id", value: sessionID)]
         return c?.url
     }

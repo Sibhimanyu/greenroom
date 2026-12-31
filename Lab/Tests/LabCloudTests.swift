@@ -47,7 +47,7 @@ final class LabCloudTests: XCTestCase {
     }
 
     private func makeCloud(webCopies: LabWebCopying = LabFakeWebCopies()) -> LabCloud {
-        let account = LabAccountStore(origin: LabService.developmentOrigin, transport: service, tokens: tokens, defaults: defaults,
+        let account = LabAccountStore(origin: LabService.developmentOrigin, labOrigin: labTestOrigin, transport: service, tokens: tokens, defaults: defaults,
                                       openURL: { [unowned self] in opened.append($0) }, copy: { _ in }, deviceName: "Test",
                                       sleep: { _ in await Task.yield() })
         let carrier = CarrierClient(service: account.client)
@@ -55,7 +55,7 @@ final class LabCloudTests: XCTestCase {
                                               defaults: defaults, sleep: { _ in try? await Task.sleep(nanoseconds: 5_000_000) })
         let uploads = LabUploadStore(account: account, carrier: carrier, drive: drive, webCopies: webCopies,
                                      directory: root.appendingPathComponent("Sharing"), wake: wake, sleep: { _ in })
-        return LabCloud(account: account, connections: connections, uploads: uploads, origin: LabService.developmentOrigin,
+        return LabCloud(account: account, connections: connections, uploads: uploads, labOrigin: labTestOrigin,
                         open: { [unowned self] in opened.append($0) })
     }
 
@@ -467,8 +467,8 @@ final class LabCloudTests: XCTestCase {
 
     func testRestrictedNoteAndLink() {
         XCTAssertEqual(LabCloudRules.restrictedNote, "Only you and people who can edit see what testers clicked and typed.")
-        XCTAssertEqual(LabService.sessionLink("s 1", origin: LabService.productionOrigin)?.absoluteString,
-                       "https://greenroom.catalystappsail.in/app/lab/session/?id=s%201")
+        XCTAssertEqual(LabService.sessionLink("s 1", origin: labTestOrigin)?.absoluteString,
+                       "https://lab.example.test/session/?id=s%201")
     }
 
     // MARK: Rules

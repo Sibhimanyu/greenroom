@@ -38,6 +38,8 @@ final class LabMenus: ObservableObject {
     /// The pages gone into, by row id.
     @Published var path: [String] = []
     @Published var lit: String?
+    /// The last card was closed with Escape: what was typed in it is not wanted.
+    private(set) var escaped = false
 
     private var host: NSView?
     private var monitor: Any?
@@ -56,6 +58,7 @@ final class LabMenus: ObservableObject {
         guard let window = view.window, let frame = window.contentView?.superview ?? window.contentView else { return }
         if case .rows(let rows) = content, rows().isEmpty { return }
         close()
+        escaped = false
         let host = LabMenuHost(rootView: LabMenuLayer(menus: self))
         host.frame = frame.bounds
         host.autoresizingMask = [.width, .height]
@@ -150,7 +153,7 @@ final class LabMenus: ObservableObject {
     func key(code: UInt16, characters: String) -> Bool {
         guard let open else { return false }
         if code == 53 {
-            if path.isEmpty { close() } else { back() }
+            if path.isEmpty { escaped = true; close() } else { back() }
             return true
         }
         if case .view = open.content { return false }

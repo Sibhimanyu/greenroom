@@ -336,11 +336,11 @@ final class LabControlRoomModel: ObservableObject {
     /// How long a talk (held or latched) waits for a machine that stopped answering, after the link rules have said so.
     static let talkLinkGrace = 3.0
     private var talkLostAt: [String: Double] = [:]
-    /// The tasks of a test (LW9): one list for every laptop, kept for the next tester, and each recorded laptop's own
-    /// times in the running take, by device id. Nothing about them is ever sent to a laptop or logged.
-    @Published private(set) var taskList = LabTaskList()
-    @Published private(set) var taskTrackers: [String: LabTaskTracker] = [:]
-    private let taskStore: LabTaskListStore
+    /// Sections of the running take (LW9): each recorded laptop's own, by device id. Nothing about them is ever sent to
+    /// a laptop or logged.
+    @Published private(set) var sectionRuns: [String: LabSectionRun] = [:]
+    /// The name field that is open.
+    @Published private(set) var sectionNaming: LabSectionNaming?
     /// True in an off-screen render: nothing is connected, no timer runs, and the state is set by hand (`applyPreview`).
     let isPreview: Bool
 
@@ -412,12 +412,7 @@ final class LabControlRoomModel: ObservableObject {
     init(hub: LabDeviceHub, store: LabSessionStore = LabSessionStore(), preview: Bool = false,
          options: @escaping () -> LabSessionOptions = { LabSessionOptions() },
          talkMic: LabTalkMicSource = LabTalkMic(), connections: ((String) -> LabAgentConnection?)? = nil,
-         freeBytes: @escaping () -> Int64? = { LabRecorder.freeBytes(at: LabIdentity.recordingsDirectory()) },
-         taskStore: LabTaskListStore? = nil) {
-        // Beside `devices.json`; a test's own sessions folder keeps its own list.
-        let tasks = taskStore ?? LabTaskListStore(directory: store.root == LabIdentity.recordingsDirectory() ? LabIdentity.supportDirectory() : store.root)
-        self.taskStore = tasks
-        self.taskList = tasks.load()
+         freeBytes: @escaping () -> Int64? = { LabRecorder.freeBytes(at: LabIdentity.recordingsDirectory()) }) {
         self.freeBytes = freeBytes
         self.talkMic = talkMic
         self.connectionOverride = connections
@@ -1038,7 +1033,6 @@ final class LabControlRoomModel: ObservableObject {
         let host = LabTakeClock.hostNow()
         if let clock, state.isRunning { clockMs = Int((clock.position(at: host) * 1000).rounded()) }
         pointerLog?.flush()
-        expireTaskUndo(now: host)
         for (id, until) in suspended where until <= Date() { suspended[id] = nil; applyStreams() }
         for tile in tiles {
             lookAtGaze(tile, nowMs: Int((host * 1000).rounded()))
@@ -1219,7 +1213,8 @@ final class LabControlRoomModel: ObservableObject {
         }
         self.clock = clock; self.recorder = recorder
         takeName = name
-        taskTrackers = [:]
+        sectionRuns = [:]
+        sectionNaming = nil
         takeGaze = [:]
         takeStartHostMs = Int((LabTakeClock.hostNow() * 1000).rounded())
         let away = recording.filter { !isAnswering($0) }
@@ -1411,84 +1406,111 @@ final class LabControlRoomModel: ObservableObject {
         }
     }
 
-    // MARK: Tasks (LW9)
+    // MARK: Sections (LW9)
 
-    /// The strip belongs to a laptop of the running take, and only while there are tasks.
-    func showsTaskStrip(for tile: LabTile) -> Bool { tile.recorded && state.isRunning && !taskList.isEmpty }
+    /// Sections belong to a laptop of the running take.
+    func showsSections(for tile: LabTile) -> Bool { tile.recorded && state.isRunning }
 
-    /// What this laptop's strip says now.
-    func taskStrip(for tile: LabTile, now: Double = LabTakeClock.hostNow()) -> LabTaskStrip? {
-        guard showsTaskStrip(for: tile) else { return nil }
-        return LabTaskStrip.make(list: taskList, tracker: taskTrackers[tile.id] ?? LabTaskTracker(), at: Double(clockMs) / 1000, now: now)
+    /// The recorded laptops.
+    var sectionTiles: [LabTile] { tiles.filter(showsSections) }
+
+    func addSectionBlockReason(on tile: LabTile) -> String? {
+        sectionRuns[tile.id]?.isFull == true ? "\(LabSectionRun.maxSections) sections is the most a recording holds." : nil
     }
 
-    /// The main button (start, next, end the last) or the quiet End task, for one laptop. Pause holds the take's time,
+    /// Begins a section now, on this laptop or on every recorded one, and opens its name. Pause holds the take's time,
     /// so a press in a pause lands where the pause began.
-    func pressTask(_ press: LabTaskTracker.Press, on tile: LabTile, now: Double = LabTakeClock.hostNow()) {
-        guard showsTaskStrip(for: tile), let clock else { return }
-        var tracker = taskTrackers[tile.id] ?? LabTaskTracker()
-        guard tracker.press(press, list: taskList, at: clock.position(at: now), now: now) else { return }
-        clockMs = Int((clock.position(at: now) * 1000).rounded())
-        taskTrackers[tile.id] = tracker
-        saveTasks(of: tile.id)
+    func addSection(on tile: LabTile, everywhere: Bool = false, surface: UUID, now: Double = LabTakeClock.hostNow()) {
+        guard showsSections(for: tile), let clock else { return }
+        finishSectionNaming()
+        let seconds = clock.position(at: now)
+        clockMs = Int((seconds * 1000).rounded())
+        var refs: [LabSectionRef] = []
+        // The one being looked at first: its names are what the field shows.
+        for one in [tile] + (everywhere ? sectionTiles.filter { $0.id != tile.id } : []) {
+            var run = sectionRuns[one.id] ?? LabSectionRun()
+            guard let id = run.add(at: seconds) else { continue }
+            sectionRuns[one.id] = run
+            saveSections(of: one.id)
+            refs.append(LabSectionRef(device: one.id, id: id))
+        }
+        nameSections(refs, surface: surface, isNew: true)
     }
 
-    func undoTask(on tile: LabTile, now: Double = LabTakeClock.hostNow()) {
-        guard state.isRunning, var tracker = taskTrackers[tile.id], tracker.takeBack(now: now) else { return }
-        taskTrackers[tile.id] = tracker
-        saveTasks(of: tile.id)
+    func renameSection(_ id: String, on tile: LabTile, surface: UUID) {
+        guard state.isRunning else { return }
+        finishSectionNaming()
+        nameSections([LabSectionRef(device: tile.id, id: id)], surface: surface, isNew: false)
     }
 
-    func addTask(_ name: String) {
-        guard taskList.add(name) else { return }
-        taskStore.save(taskList)
+    private func nameSections(_ refs: [LabSectionRef], surface: UUID, isNew: Bool) {
+        guard let first = refs.first, let section = sectionRuns[first.device]?.section(first.id) else { return }
+        let placeholder = LabSectionRun.defaultName(section.n)
+        sectionNaming = LabSectionNaming(surface: surface, refs: refs, draft: section.name == placeholder ? "" : section.name,
+                                         placeholder: placeholder, isNew: isNew)
     }
 
-    /// Renames it in the list and in the take being recorded, never in earlier takes.
-    func renameTask(_ id: String, to raw: String) {
-        guard let name = taskList.rename(id, to: raw) else { return }
-        taskStore.save(taskList)
-        for device in taskTrackers.keys {
-            taskTrackers[device]?.rename(id, to: name)
-            saveTasks(of: device)
+    func typeSectionName(_ words: String) { sectionNaming?.draft = words }
+
+    /// Closes the name field. `keep` false: Escape, the names stay as they were.
+    func finishSectionNaming(keep: Bool = true) {
+        guard let naming = sectionNaming else { return }
+        sectionNaming = nil
+        guard keep else { return }
+        for ref in naming.refs where sectionRuns[ref.device]?.rename(ref.id, to: naming.draft) == true {
+            saveSections(of: ref.device)
         }
     }
 
-    func moveTask(_ id: String, to index: Int) {
-        taskList.move(id, to: index)
-        taskStore.save(taskList)
+    func removeSection(_ id: String, on tile: LabTile) {
+        guard state.isRunning, sectionRuns[tile.id]?.section(id) != nil else { return }
+        finishSectionNaming()
+        sectionRuns[tile.id]?.remove(id)
+        saveSections(of: tile.id)
     }
 
-    /// Removing asks first only when the take being recorded has a time for it.
-    func taskRemovalLosesTime(_ id: String) -> Bool { state.isRunning && taskTrackers.values.contains { $0.run.has(id) } }
-
-    func removeTask(_ id: String) {
-        taskList.remove(id)
-        taskStore.save(taskList)
-        for device in taskTrackers.keys {
-            taskTrackers[device]?.remove(id)
-            saveTasks(of: device)
+    /// The menu beside Add section.
+    func sectionRows(on tile: LabTile, surface: UUID) -> [LabMenuRow] {
+        guard showsSections(for: tile) else { return [] }
+        var all: [LabMenuRow] = []
+        if sectionTiles.count > 1 {
+            all.append(LabMenuRow("Add to all recordings", symbol: "plus.square.on.square") { [weak self, weak tile] in
+                MainActor.assumeIsolated { if let self, let tile { self.addSection(on: tile, everywhere: true, surface: surface) } }
+            })
         }
-    }
-
-    private func saveTasks(of device: String) {
-        guard let folder, let takeName, let tile = tile(device), let run = taskTrackers[device]?.run else { return }
-        run.save(to: LabTakeFiles.tasksURL(device: tile.folderName, for: LabTakeFiles.takeURL(name: takeName, in: folder)))
-    }
-
-    /// Stop ends every running task and keeps the times with the take.
-    private func stopTasks(at seconds: Double) {
-        for device in taskTrackers.keys {
-            taskTrackers[device]?.stop(at: seconds)
-            saveTasks(of: device)
+        let list: [LabMenuRow] = (sectionRuns[tile.id]?.sections ?? []).enumerated().map { index, section in
+            var row = LabMenuRow(section.name, id: section.id)
+            row.keys = LabConsoleRules.clock(ms: Int((section.from * 1000).rounded()))
+            let after = index == 0 ? "Its time then belongs to no section." : "Its time goes to the section before it."
+            row.page = { [weak self, weak tile] in
+                var remove = LabMenuRow("Remove section", id: "removeNow-\(section.id)") {
+                    MainActor.assumeIsolated { if let self, let tile { self.removeSection(section.id, on: tile) } }
+                }
+                remove.destructive = true
+                var ask = LabMenuRow("Remove\u{2026}", id: "remove-\(section.id)")
+                ask.page = { [.note(after), remove] }
+                return [LabMenuRow("Rename", id: "rename-\(section.id)") {
+                    MainActor.assumeIsolated { if let self, let tile { self.renameSection(section.id, on: tile, surface: surface) } }
+                }, ask]
+            }
+            return row
         }
-        taskTrackers = [:]
+        return LabMenuRules.groups([(nil, all), ("This recording", list)])
     }
 
-    private func expireTaskUndo(now: Double) {
-        for device in taskTrackers.keys where taskTrackers[device]?.undo != nil && !(taskTrackers[device]?.canUndo(now: now) ?? false) {
-            taskTrackers[device]?.expire(now: now)
+    private func saveSections(of device: String) {
+        guard let folder, let takeName, let tile = tile(device), let run = sectionRuns[device] else { return }
+        run.save(to: LabTakeFiles.sectionsURL(device: tile.folderName, for: LabTakeFiles.takeURL(name: takeName, in: folder)))
+    }
+
+    /// Stop keeps a name being typed, ends every running section and leaves the times with the take.
+    private func stopSections(at seconds: Double) {
+        finishSectionNaming()
+        for device in sectionRuns.keys {
+            sectionRuns[device]?.end(at: seconds)
+            saveSections(of: device)
         }
+        sectionRuns = [:]
     }
 
     func stop() { stop(reason: nil) }
@@ -1501,7 +1523,7 @@ final class LabControlRoomModel: ObservableObject {
         if talkTarget != nil { endTalk() }
         for tile in tiles where tile.recorded && (tile.inControl || tile.controlPending) { setControl(false, on: tile) }
         log(LabEventRules.simple(.recordingStop, at: nowMs(), reason: reason))
-        stopTasks(at: clock.position(at: host))
+        stopSections(at: clock.position(at: host))
         lastMark = nil
         router.webLog.stop(at: host)
         pointerLog?.finish()
@@ -1792,10 +1814,10 @@ final class LabControlRoomModel: ObservableObject {
 
     /// Off-screen renders: sets what a live fleet would have learned from the agents. Not used by the app.
     func applyPreview(state: LabTakeState = .idle, clockMs: Int = 0, takeName: String? = nil, notes: [ScreenroomNote] = [], storage: StorageEstimateRules.Line? = nil,
-                      tasks: LabTaskList? = nil, trackers: [String: LabTaskTracker]? = nil) {
+                      sections: [String: LabSectionRun]? = nil, naming: LabSectionNaming? = nil) {
         guard isPreview else { return }
-        if let tasks { taskList = tasks }
-        if let trackers { taskTrackers = trackers }
+        if let sections { sectionRuns = sections }
+        sectionNaming = naming
         self.state = state; self.clockMs = clockMs; self.takeName = takeName
         takeNotes = notes
         storageLine = storage

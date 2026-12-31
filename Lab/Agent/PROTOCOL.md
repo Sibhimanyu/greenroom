@@ -854,6 +854,7 @@ Service to helper:
 {"type":"service.hello","v":1}
 {"type":"capture.start","session_id":"s1","screen":true,"camera":false,"mic":true,"fps":30,"max_dimension":1920,"agent_clock_us":48300000}
 {"type":"capture.stop"}
+{"type":"bitrate","stream":"screen","bps":2450000}
 {"type":"host.gone"}
 {"type":"keyframe","stream":"screen"}
 {"type":"pairing.show","code":"123456","host_name":"Control room A","expires_at":1766400000}
@@ -877,6 +878,9 @@ Service to helper:
   `pairing.hide` removes it at once, with no message: the admin command `grlab pair` replacing the window, or shutdown. The service also hides it if the
   helper link closes. In `--selftest` the synthetic overlay prints `SELFTEST {"event":"pairing.show","code":...}` (for tests only; a
   real helper never prints or logs the code).
+* `bitrate` (live web sessions): the average rate for the `screen` or `camera` encoder from now on, never above its normal one; `bps: 0` gives it back.
+  The Mac helper also sends `voice` when the tester starts or stops talking (microphone level; the Windows helper does not).
+  A forwarded `control.click` may carry `modifiers`, pressed around it.
 * `device.state`: the name the control room sees and whether any host is paired; sent after the helper connects and when either changes. The set-up window uses it for its Pair and Ready steps. It is sent after a mid-session `capture.start`, so the window cannot open over a session.
 * `setup.show` (6.12, or `grlab setup`): open the set-up window.
 * `permissions.ask` (6.19) comes as a `forward`ed `command`; on `capture.start` without `preview` and on `control.start` the helper asks by itself.
@@ -904,6 +908,7 @@ Helper to service:
 ```json
 {"type":"helper.hello","v":1,"helper_version":"0.1","uid":501,"display_width":2560,"display_height":1440,
  "capabilities":{"screen":true,"camera":true,"mic":true,"speaker":true,"overlay":true,"input_log":true,"input_inject":true}}
+{"type":"voice","speaking":true}
 {"type":"capture.state","device":"screen","status":"running","detail":"Built-in Retina Display"}
 {"type":"capture.state","device":"camera","status":"denied"}
 {"type":"capture.state","device":"screen","status":"unavailable","detail":"The screen capture stopped: ...","code":"user_stopped","resuming":true}
@@ -963,7 +968,7 @@ microseconds since the agent process started. The host maps them onto its take c
 `grlab pair | status | setup | unpair <host>` talk to the running agent over an owner-only Unix socket
 (`/var/run/greenroomlab/admin.sock`) with one JSON line each way: `{"cmd":"pair.open"}`, `{"cmd":"status"}`,
 `{"cmd":"unpair","host":"Control room A"}` `{"cmd":"setup.show"}` answered by `{"ok":true,"data":{...}}` or `{"ok":false,"error":"..."}`.
-`status` includes `permissions` when known, `lab` (the lab's name, or null) and `care` (true while a request of the lab's is being carried out; `grlab update` then waits). `grlab join | leave` use `lab.*` (section 14). `grlab setup` run without root cannot reach the socket, so it asks the helper directly (`GreenroomLabHelper --show-setup`).
+`status` includes `permissions` when known, `live` (`{on, key}`: a web session, and the kept server key's id), `lab` (the lab's name, or null) and `care` (true while a request of the lab's is being carried out; `grlab update` then waits). `grlab join | leave` use `lab.*` (section 14). `grlab setup` run without root cannot reach the socket, so it asks the helper directly (`GreenroomLabHelper --show-setup`).
 This is not a network interface; the host never uses it.
 
 **Recording to the laptop** (README, "Recording to the laptop's disk") is asked for here only, as `record::Command`:
@@ -986,7 +991,7 @@ permissions to grant but the camera and microphone switches in Settings.
 `irm https://sibhimanyu.github.io/greenroom/lab/install.ps1 | iex` in an administrator PowerShell (`docs/lab/install.ps1`).
 `grlab install` puts `grlab.exe` and `grlab-helper.exe` in `C:\Program Files\Greenroom Lab` (added to PATH), keeps state in
 `C:\ProgramData\Greenroom Lab` (SYSTEM and Administrators; the key SYSTEM only), creates the auto-start LocalSystem service
-`GreenroomLab` (restarted on failure) and allows TCP 8770 and UDP 5353 in the firewall. `grlab uninstall [--purge]` reverses it.
+`GreenroomLab` (restarted on failure) and allows TCP 8770, UDP 5353 and UDP 8771 (live web sessions) in the firewall. `grlab uninstall [--purge]` reverses it.
 `grlab join` and `grlab leave` run in the same administrator PowerShell (section 14).
 Updates (6.11) take `grlab-windows-<x86_64|arm64>-<v>.zip`: the files are staged beside the install folder, a detached copy of
 the old `grlab.exe` (`update-apply`) stops the service, swaps them, starts it and rolls back as above.
@@ -1069,10 +1074,14 @@ an administrator's and ask it over the admin socket: `lab.join {server?}` → `{
 |---|---|---|
 | `join` | `key` (SPKI DER, base64), `fingerprint`, `name`, `kind` ("MacBook Air"; `Mac`/`PC` when unknown), `os` ("macOS 15.2", "Windows 11"), `version` | `code` (six digits, or refused), `expires` (ms) |
 | `joined` | `fingerprint` | `state`: `waiting`, `expired`, `claimed` with `lab` |
-| `confirm` | `fingerprint`, `yes` | with yes: `laptop` (1 to 64 of `A-Za-z0-9_-`). A lost answer is asked for once more |
-| `here` | `laptop`, `version`, `care` (1), `health` | `state`: `linked`, or `removed`; with `linked`, maybe `do: {id, name}` |
+| `confirm` | `fingerprint`, `yes`, `live` (1, on macOS and Windows) | with yes: `laptop` (1 to 64 of `A-Za-z0-9_-`) and maybe `permit_key`. A lost answer is asked for once more |
+| `here` | `laptop`, `version`, `care` (1), `live` (1), `health` | `state`: `linked`, or `removed`; with `linked`, maybe `do: {id, name}` and `permit_key` |
 | `did` | `laptop`, `id`, `state`, `reason?`, `left_open?` | the status only |
 | `leave` | `laptop` | the status only |
+| `live` | `laptop`, `live` (1), `got`, `rec?` | the live session, if one wants this laptop (`server/lab/API-live.md`; up to 64 KB) |
+| `signal` | `laptop`, `session`, `person`, `conn`, `kind`, `data` | the status only |
+
+The last two and `permit_key` (kept once, never replaced) are for live web sessions: `PROTOCOL-live.md`.
 
 Error answers are read for their `code` only (`clock`, `expired`); the server's words are never shown.
 
@@ -1085,7 +1094,7 @@ ECDSA P-256 / SHA-256 signature) over these seven lines, joined with `\n`, none 
 `tests/data/lab-signature.json` is a shared vector (throwaway key).
 
 **HTTPS** is the system `curl`: `-q` (no `.curlrc`), https only, no redirects, 10 s to connect, 15 s in all, answer
-at most 8 KB. The address, headers and body go in as a config on standard input, never as arguments.
+at most 8 KB (64 KB for `live` only). The address, headers and body go in as a config on standard input, never as arguments.
 
 **Membership** is `lab.json` in the state folder, written like the trust store (0600; Windows: SYSTEM). It survives
 updates; `uninstall` removes it, with or without `--purge`, after asking the running service for one `lab.leave`

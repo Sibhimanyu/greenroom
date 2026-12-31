@@ -88,6 +88,11 @@ The screens 9 to 9k and 10 to 10d are approved. Sessions started from the web re
   connection fingerprint is the one named in it. Roles are enforced in the agent as well as on the server.
 - **CR35.** The person at the laptop always sees that a session is on, and that it is being recorded.
 
+- **CR37. Gaps found while building the pages (2026-12-31).** Server and page, contract in `server/lab/API-live.md`: the snapshot's `laptops[]` gets `key` (the laptop's public key, SPKI DER base64) so the
+  page checks the laptop's signed answer; crew entries get `starter: true`, who cannot be changed or removed; `/record` takes `camera: false`, and the signed order then carries `"camera": false`; changing
+  or removing a crew member moves the email from the address to the body. The laptop's half of the connection is `Lab/Agent/PROTOCOL-live.md`.
+- **CR38.** Still to draw and approve: a lasting "being recorded" mark on the tester's screen (CR35), and starting and ending tasks during a web session (each tester their own times, as LW9).
+
 ## Order
 1. Lab's web app, sign-in, upload and recordings (built, on Development).
 2. Labs, people, laptops joining, requests, calendar, admin panel, looking after laptops: [lab-admin.md](lab-admin.md) (built, on Development).

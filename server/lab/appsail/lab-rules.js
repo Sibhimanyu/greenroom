@@ -1,7 +1,8 @@
 'use strict';
 // lab-web.json and the files it names (docs/specs/lab-web.md LW4, LW6), decided without any I/O. The file comes from the owner's WorkDrive and
 // is read as untrusted input: only the shapes below survive, and only paths that name a file really in the package.
-//   parse(json, files)      -> {takes, notes} with every path resolved to its file, or null when this is not a lab-web.json
+//   parse(json, files)      -> {takes, notes} with every path resolved to its file, or null when this is not a lab-web.json. A take's
+//                             `tasks` (LW8) are kept when they are in order and do not overlap; a bad one is left out.
 //   named(plan)             -> Map(path -> file) of the data files the `file` route may serve
 //   restricted(json)        -> (path) => true for a file that is for the owner and Can edit people only
 //   logs(json)              -> (path) => true for an event log (Can view gets it without typed or clicked detail)
@@ -13,6 +14,8 @@ const MANIFEST = 'lab-web.json';
 const MAX_MANIFEST_BYTES = 1024 * 1024;
 const MAX_TAKES = 50;
 const MAX_DEVICES = 16;
+const MAX_TASKS = 100;
+const MAX_TASK_NAME = 200;
 const MAX_FILE_BYTES = 25 * 1024 * 1024;   // LW5: the most one data file may weigh
 const MAX_LOG_BYTES = 8 * 1024 * 1024;     // a log is held in memory to be cleaned
 const DATA_KEYS = ['pointer', 'events', 'web', 'gaze', 'screens', 'activity', 'newbie'];
@@ -26,6 +29,21 @@ const list = (v) => (Array.isArray(v) ? v : []);
 const name = (v) => (typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 80) : '');
 const fold = (p) => String(p).normalize('NFC').toLowerCase();
 const seconds = (v, min) => (typeof v === 'number' && Number.isFinite(v) && v >= min && v <= 7 * 24 * 3600 ? v : null);
+
+function tasksOf(raw) {
+  const out = [];
+  let after = 0;
+  for (const t of list(raw)) {
+    if (out.length >= MAX_TASKS) break;
+    if (!isObject(t) || typeof t.name !== 'string') continue;
+    const text = t.name.replace(/[\u0000-\u001f\u007f]/g, ' ').trim();
+    const from = seconds(t.from, 0), to = seconds(t.to, 0);
+    if (!text || text.length > MAX_TASK_NAME || from === null || to === null || !(from < to) || from < after) continue;
+    out.push({ name: text, from, to });
+    after = to;
+  }
+  return out;
+}
 
 function parse(json, files) {
   if (!isObject(json) || json.v !== 1 || !Array.isArray(json.takes)) return null;
@@ -48,6 +66,8 @@ function parse(json, files) {
     put(take, 'log', file(t.log, 'data'));
     put(take, 'transcript', file(t.transcript, 'data'));
     put(take, 'controlRoom', sound(t.controlRoom));
+    const tasks = tasksOf(t.tasks);
+    if (tasks.length) take.tasks = tasks;
     take.devices = [];
     for (const d of list(t.devices).slice(0, MAX_DEVICES)) {
       if (!isObject(d)) continue;

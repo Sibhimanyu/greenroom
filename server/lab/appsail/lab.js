@@ -6,11 +6,12 @@
 //   GET|PATCH|DELETE sessions/<id>            detail, rename, delete for good from Recently deleted
 //   POST sessions/<id>/trash|restore|share|unshare, DELETE sessions/<id>/share/<email>
 //   GET sessions/<id>/package, POST .../package/begin|progress|commit|cancel|fail|access
-//   GET sessions/<id>/preview, preview/stream, thumb, view, file?path=
+//   GET sessions/<id>/preview, preview/stream, thumb, view, file?path=, heat?take=&device=
 // Never log what a recording holds, an email, a token or a title.
 const { Readable, Transform } = require('node:stream');
 const R = require('./packages-rules');
 const LR = require('./lab-rules');
+const H = require('./lab-heat-rules');
 const LS = require('./library-sync-rules');
 const SM = require('./share-mail');
 const { makeLabLib } = require('./lab-lib');
@@ -34,6 +35,8 @@ const STREAMS_TOTAL = 12;
 const FILES_PER_USER = 8;          // data files are fetched several at once, and are small
 const FILES_TOTAL = 16;
 const CLEANING_TOTAL = 2;          // a log being cleaned is held whole in memory (MAX_LOG_BYTES each)
+const HEAT_PER_USER = 2;           // a heatmap holds several data files in memory while it is worked out
+const HEAT_TOTAL = 3;
 const FILE_MS = 60000;
 const HOUR = 3600000;
 const GRANTS_EVERY_MS = 10 * 60 * 1000;
@@ -229,7 +232,7 @@ function makeLab({ auth, libFor, workdrive, env = process.env, fetch = globalThi
       const soundOf = (s) => (s ? media(s.file, 'a', { offset: s.offset }) : undefined);
       // JSON leaves out whatever is undefined: a missing thing is left out, never null.
       const takes = plan.takes.map((t) => ({
-        no: t.no, name: t.name, seconds: t.seconds, log: data(t.log), transcript: data(t.transcript), controlRoom: soundOf(t.controlRoom),
+        no: t.no, name: t.name, seconds: t.seconds, tasks: t.tasks, log: data(t.log), transcript: data(t.transcript), controlRoom: soundOf(t.controlRoom),
         devices: t.devices.map((d) => {
           const kept = Object.fromEntries(Object.entries(d.data || {}).map(([k, f]) => [k, data(f)]).filter(([, v]) => v));
           return { name: d.name, screen: media(d.screen, 'v'), camera: media(d.camera, 'v'), mic: soundOf(d.mic), sound: soundOf(d.sound), data: Object.keys(kept).length ? kept : undefined };
@@ -289,6 +292,67 @@ function makeLab({ auth, libFor, workdrive, env = process.env, fetch = globalThi
         const buf = Buffer.from(text, 'utf8');
         return { status: 200, headers: { ...headers, 'Content-Length': buf.length }, body: Readable.from([buf]), done() {}, stream: true };
       } catch (_) { return err(502, WD_TROUBLE); } finally { done(); }
+    });
+  }
+
+  // ---- the heatmaps (LW8): for everyone who may view, worked out here from files a view-only person may not read. Only what
+  // lab-heat-rules.js builds leaves; nothing of a file is logged or passed on.
+  const heating = new Map();   // userId -> heatmaps being worked out now
+  let heatTotal = 0;
+  const TOO_BIG = 'That file is too large to open here.';
+  // A data file's text, never more than the limit whatever size the folder listing claimed. {text} or {res}.
+  async function textOf(f, fetchFile, signal) {
+    try { return await readText(f, fetchFile, signal); } catch (_) { return { res: err(502, WD_TROUBLE) }; }
+  }
+  async function readText(f, fetchFile, signal) {
+    if (num(f.size) > LR.MAX_FILE_BYTES) return { res: err(413, TOO_BIG) };
+    const up = await fetchFile(f, signal);
+    if (!up.ok || !up.body) return { res: err(502, WD_TROUBLE) };
+    const parts = [];
+    let seen = 0;
+    for await (const chunk of up.body) {
+      seen += chunk.length;
+      if (seen > LR.MAX_FILE_BYTES) return { res: err(413, TOO_BIG) };
+      parts.push(Buffer.from(chunk));
+    }
+    return { text: Buffer.concat(parts).toString('utf8') };
+  }
+  async function heat(ctx) {
+    const { take, device } = ctx.query;
+    if (!/^[0-9]{1,3}$/.test(String(take)) || !/^[0-9]{1,2}$/.test(String(device))) return err(404, 'not found');
+    const answer = (body) => ({ status: 200, body, headers: { 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' } });
+    return packages.openCopy(ctx, async ({ files, read, fetchFile }) => {
+      const plan = LR.parse(await manifestOf(files, read), files);
+      if (!plan) return err(404, 'This recording has nothing to show here yet.', 'no_view');
+      const t = plan.takes.find((x) => x.no === Number(take));
+      const d = t && t.devices[Number(device)];
+      if (!d) return err(404, 'not found');
+      if (!d.screen) return answer(H.empty());   // no screen picture (hidden, or none): nothing to lay a map on
+      const who = String(ctx.me.userId), mine = heating.get(who) || 0;
+      if (mine >= HEAT_PER_USER || heatTotal >= HEAT_TOTAL) return { status: 429, body: { error: 'Too many files at once. Try again in a moment.' }, headers: { 'Retry-After': '1' } };
+      heating.set(who, mine + 1); heatTotal++;
+      const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), FILE_MS);
+      try {
+        const data = d.data || {};
+        const texts = {};
+        for (const [key, f] of [['pointer', data.pointer], ['web', data.web], ['activity', data.activity], ['log', t.log], ['session', files.find((x) => x.path === 'lab-session.json')]]) {
+          if (!f) continue;
+          // A log or session file too large to read only leaves `inputOff` unsaid; the others would make the map say something untrue.
+          const got = await textOf(f, fetchFile, ctl.signal);
+          if (got.res && !(got.res.status === 413 && (key === 'log' || key === 'session'))) return got.res;
+          texts[key] = got.text;
+        }
+        // The clicks of a take whose pointer log has none are in events.json.
+        if (data.events && !H.pointerOf(texts.pointer).clicks.length) {
+          const got = await textOf(data.events, fetchFile, ctl.signal);
+          if (got.res) return got.res;
+          texts.events = got.text;
+        }
+        return answer(H.heat({ ...texts, device: d.name, seconds: t.seconds }));
+      } finally {
+        clearTimeout(timer); ctl.abort();
+        heating.set(who, Math.max(0, (heating.get(who) || 1) - 1)); heatTotal = Math.max(0, heatTotal - 1);
+      }
     });
   }
 
@@ -385,6 +449,7 @@ function makeLab({ auth, libFor, workdrive, env = process.env, fetch = globalThi
       }
       if (what === 'preview' && parts.length === 2) return method === 'GET' ? await packages.preview(ctx) : err(405, 'method not allowed');
       if (what === 'view' && parts.length === 2) return method === 'GET' ? await view(ctx) : err(405, 'method not allowed');
+      if (what === 'heat' && parts.length === 2) return method === 'GET' ? await heat(ctx) : err(405, 'method not allowed');
       if (what === 'file' && parts.length === 2) return method === 'GET' ? await file(ctx, query.path) : err(405, 'method not allowed');
       return err(404, 'not found');
     } catch (e) { return failed(e); }

@@ -1,0 +1,800 @@
+//! The lab this computer is in (docs/specs/lab-admin.md LA5; PROTOCOL.md 14).
+//!
+//! The agent sends five signed requests to the lab's server and takes no commands from the answers: an answer can
+//! only give a code to show, a lab name to ask about, a laptop id to keep, or say that this laptop was removed.
+//! HTTPS is the system `curl`, run through a `CommandRunner` with the body and headers on its standard input. The
+//! requests are made by the service, which alone can read the identity key on every platform; `grlab join` and
+//! `grlab leave` ask it over the admin socket. Nothing here logs a key, a signature, a code or an address.
+
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use anyhow::Result;
+use base64::Engine;
+use rand::{Rng, RngCore};
+use rcgen::{KeyPair, PublicKeyData, SigningKey};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+use tokio::sync::{watch, Notify};
+
+use crate::commands::{Command, CommandRunner, SystemRunner};
+use crate::identity::{write_private, Identity};
+
+/// The server until there is one. `.invalid` never resolves, and nothing is sent to it anyway.
+pub const PLACEHOLDER_SERVER: &str = "https://greenroom-lab.invalid";
+/// The lab server's address: scheme and host, no path.
+pub const SERVER: &str = PLACEHOLDER_SERVER;
+pub const NOT_YET: &str = "Labs are not available yet";
+
+pub const JOIN_PATH: &str = "/api/labs/agent/join";
+pub const JOINED_PATH: &str = "/api/labs/agent/joined";
+pub const CONFIRM_PATH: &str = "/api/labs/agent/confirm";
+pub const HERE_PATH: &str = "/api/labs/agent/here";
+pub const LEAVE_PATH: &str = "/api/labs/agent/leave";
+
+const SIGNATURE_VERSION: &str = "greenroom-lab-agent-v1";
+/// The largest answer read.
+const ANSWER_CAP: usize = 8 * 1024;
+const CONNECT_SECS: &str = "10";
+const TOTAL_SECS: &str = "15";
+/// A code is good for this long.
+pub const CODE_LIFE: Duration = Duration::from_secs(10 * 60);
+const HERE_EVERY: Duration = Duration::from_secs(60);
+const HERE_SLOWEST: Duration = Duration::from_secs(10 * 60);
+const NAME_LIMIT: usize = 60;
+
+/// LA5's `fingerprint`: lower-case hex SHA-256 of the public key's SPKI DER. NOT `identity::fingerprint`, which is
+/// that of the certificate and is what a paired host pins.
+pub fn key_fingerprint(spki: &[u8]) -> String {
+    hex::encode(Sha256::digest(spki))
+}
+
+/// The exact text a request's signature covers.
+pub fn signed_text(method: &str, path: &str, time_ms: u64, nonce: &str, body: &[u8]) -> String {
+    format!("{SIGNATURE_VERSION}\n{method}\n{path}\n{time_ms}\n{nonce}\n{}", hex::encode(Sha256::digest(body)))
+}
+
+/// The identity's own key, as the lab knows it.
+pub struct LabKey {
+    pair: KeyPair,
+    spki: Vec<u8>,
+}
+
+impl LabKey {
+    pub fn from_identity(identity: &Identity) -> Result<LabKey> {
+        let pair = KeyPair::from_der_and_sign_algo(&identity.key, &rcgen::PKCS_ECDSA_P256_SHA256)?;
+        let spki = pair.subject_public_key_info();
+        Ok(LabKey { pair, spki })
+    }
+
+    pub fn public_key_base64(&self) -> String {
+        base64::engine::general_purpose::STANDARD.encode(&self.spki)
+    }
+
+    pub fn fingerprint(&self) -> String {
+        key_fingerprint(&self.spki)
+    }
+
+    /// Base64 of an ASN.1 DER ECDSA signature.
+    pub fn sign(&self, text: &str) -> Result<String> {
+        Ok(base64::engine::general_purpose::STANDARD.encode(self.pair.sign(text.as_bytes())?))
+    }
+}
+
+/// A name that came from somewhere else, safe to print: no control or direction characters, not long.
+pub fn clean_name(raw: &str) -> String {
+    let hidden = |c: char| c.is_control() || matches!(c, '\u{ad}' | '\u{61c}' | '\u{180e}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}' | '\u{e0000}'..='\u{e007f}');
+    raw.chars().filter(|c| !hidden(*c)).take(NAME_LIMIT).collect::<String>().trim().to_string()
+}
+
+fn is_laptop_id(s: &str) -> bool {
+    !s.is_empty() && s.len() <= 64 && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
+/// `lab.json`: the lab this computer is in.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct Membership {
+    pub v: u32,
+    pub laptop: String,
+    pub lab: String,
+    /// The `--server` of a debug build. A release build does not read it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub server: Option<String>,
+}
+
+impl Membership {
+    /// A missing, unreadable or damaged file is "in no lab".
+    pub fn load(path: &Path) -> Option<Membership> {
+        let mut m: Membership = serde_json::from_slice(&std::fs::read(path).ok()?).ok()?;
+        m.lab = clean_name(&m.lab);
+        (m.v == 1 && is_laptop_id(&m.laptop) && !m.lab.is_empty()).then_some(m)
+    }
+
+    fn save(&self, path: &Path) -> Result<()> {
+        write_private(path, &serde_json::to_vec_pretty(self)?)
+    }
+}
+
+/// An address a `--server` may name: https, or plain http to this computer (debug builds only).
+pub fn debug_server(raw: &str) -> Option<String> {
+    let s = raw.trim_end_matches('/');
+    let (rest, local_only) = match (s.strip_prefix("https://"), s.strip_prefix("http://")) {
+        (Some(rest), _) => (rest, false),
+        (None, Some(rest)) => (rest, true),
+        _ => return None,
+    };
+    let plain = !rest.is_empty() && rest.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b':'));
+    let local = rest.split(':').next().is_some_and(|h| h == "127.0.0.1" || h == "localhost");
+    (plain && (!local_only || local)).then(|| s.to_string())
+}
+
+/// The system's curl (the one `update` uses too).
+fn curl() -> String {
+    #[cfg(windows)]
+    return crate::win::system32("curl.exe");
+    #[cfg(not(windows))]
+    "/usr/bin/curl".into()
+}
+
+/// The model and system as the lab's pages show them ("MacBook Air", "macOS 15.2"), or plain words.
+fn machine(runner: &mut dyn CommandRunner) -> (String, String) {
+    let mut ask = |program: &str, args: &[&str]| runner.run(&Command::new(program, args)).ok().filter(|o| o.success).map(|o| o.output);
+    #[cfg(windows)]
+    let found = {
+        let reg = crate::win::system32("reg.exe");
+        let mut value = |key: &str, name: &str| ask(&reg, &["query", key, "/v", name]).and_then(|t| reg_value(&t, name));
+        let model = value(r"HKLM\HARDWARE\DESCRIPTION\System\BIOS", "SystemFamily");
+        let build = value(r"HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion", "CurrentBuildNumber").and_then(|b| b.parse::<u32>().ok());
+        (model, build.map(|b| if b >= 22000 { "Windows 11".to_string() } else { "Windows 10".to_string() }))
+    };
+    #[cfg(not(windows))]
+    let found = {
+        let model = ask("/usr/sbin/system_profiler", &["SPHardwareDataType"]).and_then(|t| Some(t.lines().find_map(|l| l.trim().strip_prefix("Model Name:"))?.to_string()));
+        let version = ask("/usr/bin/sw_vers", &["-productVersion"]).map(|v| format!("macOS {}", v.trim())).filter(|v| v != "macOS ");
+        (model, version)
+    };
+    let (kind, os) = if cfg!(windows) { ("PC", "Windows") } else { ("Mac", "macOS") };
+    let or = |found: Option<String>, plain: &str| found.map(|f| clean_name(&f)).filter(|f| !f.is_empty()).unwrap_or_else(|| plain.into());
+    (or(found.0, kind), or(found.1, os))
+}
+
+/// One value out of what `reg query` prints.
+#[cfg(windows)]
+fn reg_value(text: &str, name: &str) -> Option<String> {
+    let line = text.lines().find_map(|l| l.trim().strip_prefix(name))?;
+    Some(line.trim().split_once(char::is_whitespace)?.1.trim().to_string())
+}
+
+/// A value in a curl config file, quoted.
+fn quoted(value: &str) -> String {
+    format!("\"{}\"", value.replace('\\', "\\\\").replace('"', "\\\"").replace('\n', "\\n").replace('\r', "\\r"))
+}
+
+/// One POST. The arguments carry only limits; the address, headers and body go in on standard input.
+fn curl_command(url: &str, headers: &[(&str, &str)], body: &str) -> Command {
+    let local = url.starts_with("http://");
+    // `-q` must be first: it stops a `.curlrc` changing where this goes or what is written down.
+    // No `-L`: a redirect is an answer like any other, and is not followed.
+    let max = ANSWER_CAP.to_string();
+    let mut c = Command::new(
+        &curl(),
+        &["-q", "-s", "--globoff", "--proto", if local { "=http" } else { "=https" }, "--connect-timeout", CONNECT_SECS, "--max-time", TOTAL_SECS, "--max-filesize", &max, "--write-out", r"\n%{http_code}", "--config", "-"],
+    );
+    let mut config = format!("url = {}\nrequest = \"POST\"\n", quoted(url));
+    if local {
+        config.push_str("noproxy = \"*\"\n");
+    }
+    for (name, value) in headers {
+        config.push_str(&format!("header = {}\n", quoted(&format!("{name}: {value}"))));
+    }
+    config.push_str(&format!("data-binary = {}\n", quoted(body)));
+    c.input = Some(config);
+    // The status line that `--write-out` adds is on top of the answer's own limit.
+    c.max_output = Some(ANSWER_CAP + 8);
+    c
+}
+
+/// How the lab server is reached. One per agent.
+pub struct LabClient {
+    server: String,
+    runner: Mutex<Box<dyn CommandRunner>>,
+    here_every: Duration,
+}
+
+impl std::fmt::Debug for LabClient {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("LabClient").finish_non_exhaustive()
+    }
+}
+
+impl LabClient {
+    pub fn system() -> LabClient {
+        LabClient { server: SERVER.into(), runner: Mutex::new(Box::new(SystemRunner)), here_every: HERE_EVERY }
+    }
+
+    /// Tests only: a stand-in for curl.
+    #[cfg(debug_assertions)]
+    pub fn for_tests(server: &str, runner: Box<dyn CommandRunner>, here_every: Duration) -> LabClient {
+        LabClient { server: server.into(), runner: Mutex::new(runner), here_every }
+    }
+
+    /// The status and body, or nothing when the server was not reached (or said too much).
+    fn post(&self, server: &str, key: &LabKey, path: &str, body: &str) -> Option<(u16, String)> {
+        let time = SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_millis() as u64;
+        let mut nonce = [0u8; 16];
+        rand::rngs::OsRng.fill_bytes(&mut nonce);
+        let nonce = hex::encode(nonce);
+        let signature = key.sign(&signed_text("POST", path, time, &nonce, body.as_bytes())).ok()?;
+        let time = time.to_string();
+        let headers = [("content-type", "application/json"), ("x-lab-time", time.as_str()), ("x-lab-nonce", nonce.as_str()), ("x-lab-signature", signature.as_str())];
+        let command = curl_command(&format!("{server}{path}"), &headers, body);
+        let out = self.runner.lock().ok()?.run(&command).ok()?;
+        if !out.success {
+            return None;
+        }
+        let (answer, status) = out.output.rsplit_once('\n')?;
+        (answer.len() <= ANSWER_CAP).then_some(())?;
+        Some((status.trim().parse().ok()?, answer.to_string()))
+    }
+}
+
+/// The fields of a 2xx answer; anything else is no answer.
+fn ok_json(answer: &Option<(u16, String)>) -> Option<Value> {
+    let (status, body) = answer.as_ref()?;
+    (200..300).contains(status).then_some(())?;
+    serde_json::from_str(body).ok()
+}
+
+/// The `code` of an error answer.
+fn error_code(answer: &Option<(u16, String)>) -> Option<String> {
+    serde_json::from_str::<Value>(&answer.as_ref()?.1).ok()?["code"].as_str().map(str::to_string)
+}
+
+/// What to tell the person when a request they are waiting on did not work. The server's own words are not shown.
+fn trouble(answer: &Option<(u16, String)>) -> String {
+    let clock = "This computer's date or time is wrong. Set them right, then try again.";
+    match answer {
+        Some(_) if error_code(answer).as_deref() == Some("clock") => clock.into(),
+        Some(_) if error_code(answer).as_deref() == Some("expired") => "The code ran out. Start again for a new one.".into(),
+        None => "Could not reach the lab's server. Check the internet connection and try again.".into(),
+        Some((429, _)) => "Too many tries. Wait a few minutes and try again.".into(),
+        Some((401 | 403, _)) => "The lab's server did not accept this computer.".into(),
+        Some((status, _)) => format!("The lab's server could not do that (error {status}). Try again later."),
+    }
+}
+
+/// How long until the next "here": about `every`, doubling with each failure up to ten minutes, never in step with
+/// other laptops (`random` is in 0..1).
+fn here_delay(every: Duration, failures: u32, random: f64) -> Duration {
+    let slow = every.saturating_mul(1u32 << failures.min(10)).min(HERE_SLOWEST.max(every));
+    slow.mul_f64(0.85 + 0.3 * random).min(HERE_SLOWEST.max(every))
+}
+
+/// A join that is under way.
+struct Pending {
+    server: String,
+    until: Instant,
+    /// Set once an admin has typed the code.
+    lab: Option<String>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Here {
+    /// In no lab: nothing was sent.
+    NotSent,
+    Linked,
+    /// The lab removed this computer, which has now forgotten it.
+    Removed,
+    Failed,
+}
+
+/// The agent's side of labs. Every method blocks (curl); the service calls them off the runtime.
+pub struct LabService {
+    client: Arc<LabClient>,
+    key: LabKey,
+    file: PathBuf,
+    /// Held while `lab.json` is read and changed.
+    changing: Mutex<()>,
+    pending: Mutex<Option<Pending>>,
+    joined: Notify,
+}
+
+impl LabService {
+    pub fn new(client: Arc<LabClient>, identity: &Identity, file: PathBuf) -> Result<LabService> {
+        Ok(LabService { client, key: LabKey::from_identity(identity)?, file, changing: Mutex::new(()), pending: Mutex::new(None), joined: Notify::new() })
+    }
+
+    pub fn membership(&self) -> Option<Membership> {
+        Membership::load(&self.file)
+    }
+
+    #[cfg_attr(not(debug_assertions), allow(unused_variables))]
+    fn server_for(&self, asked: Option<&str>) -> String {
+        #[cfg(debug_assertions)]
+        if let Some(s) = asked.and_then(debug_server) {
+            return s;
+        }
+        self.client.server.clone()
+    }
+
+    fn forget(&self, laptop: &str) {
+        let _guard = self.changing.lock().unwrap();
+        // Not a lab joined while the question about the old one was out.
+        if self.membership().is_some_and(|m| m.laptop == laptop) {
+            let _ = std::fs::remove_file(&self.file);
+        }
+    }
+
+    /// Asks for a code. `{already}` when in a lab, else `{code, expires_in_s}`.
+    pub fn join(&self, name: &str, server: Option<&str>) -> Result<Value, String> {
+        if let Some(m) = self.membership() {
+            return Ok(json!({ "already": m.lab }));
+        }
+        let server = self.server_for(server);
+        if server == PLACEHOLDER_SERVER {
+            return Err(NOT_YET.into());
+        }
+        let (kind, os) = machine(self.client.runner.lock().map_err(|_| "The lab request failed.")?.as_mut());
+        let name = Some(clean_name(name)).filter(|n| !n.is_empty()).unwrap_or_else(|| kind.clone());
+        let body = json!({
+            "key": self.key.public_key_base64(),
+            "fingerprint": self.key.fingerprint(),
+            "name": name,
+            "kind": kind,
+            "os": os,
+            "version": env!("CARGO_PKG_VERSION"),
+        });
+        *self.pending.lock().unwrap() = None;
+        let answer = self.client.post(&server, &self.key, JOIN_PATH, &body.to_string());
+        let fields = ok_json(&answer).ok_or_else(|| trouble(&answer))?;
+        let code = fields["code"].as_str().filter(|c| c.len() == 6 && c.bytes().all(|b| b.is_ascii_digit())).ok_or("The lab's server sent an answer this version does not understand.")?;
+        // By this computer's clock, which may be a little off the server's: never longer than a code lives.
+        let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
+        let left = fields["expires"].as_u64().and_then(|at| at.checked_sub(now)).map(Duration::from_millis).filter(|d| !d.is_zero() && *d <= CODE_LIFE).unwrap_or(CODE_LIFE);
+        *self.pending.lock().unwrap() = Some(Pending { server, until: Instant::now() + CODE_LIFE, lab: None });
+        Ok(json!({ "code": code, "expires_in_s": left.as_secs() }))
+    }
+
+    fn pending_server(&self) -> Option<String> {
+        self.pending.lock().unwrap().as_ref().filter(|p| Instant::now() < p.until).map(|p| p.server.clone())
+    }
+
+    /// Has an admin typed the code? `{state: "waiting" | "expired" | "claimed", lab?, trouble?}`.
+    pub fn joined(&self) -> Value {
+        let Some(server) = self.pending_server() else { return json!({ "state": "expired" }) };
+        let answer = self.client.post(&server, &self.key, JOINED_PATH, &json!({ "fingerprint": self.key.fingerprint() }).to_string());
+        let Some(fields) = ok_json(&answer) else { return json!({ "state": "waiting", "trouble": true }) };
+        match fields["state"].as_str() {
+            Some("expired") => {
+                *self.pending.lock().unwrap() = None;
+                json!({ "state": "expired" })
+            }
+            Some("claimed") => {
+                let lab = clean_name(fields["lab"].as_str().unwrap_or(""));
+                if lab.is_empty() {
+                    return json!({ "state": "waiting" });
+                }
+                if let Some(p) = self.pending.lock().unwrap().as_mut() {
+                    p.lab = Some(lab.clone());
+                    // The server counts its ten minutes again from when the code was typed.
+                    p.until = Instant::now() + CODE_LIFE;
+                }
+                json!({ "state": "claimed", "lab": lab })
+            }
+            _ => json!({ "state": "waiting" }),
+        }
+    }
+
+    /// The person's answer to "Join <lab>?". Only a yes, answered with a laptop id, joins.
+    pub fn confirm(&self, yes: bool) -> Result<Value, String> {
+        let Some((server, lab)) = self.pending.lock().unwrap().as_ref().and_then(|p| Some((p.server.clone(), p.lab.clone()?))) else {
+            return Err("There is no join waiting for an answer.".into());
+        };
+        if self.membership().is_some() {
+            return Err("This computer is already in a lab.".into());
+        }
+        let body = json!({ "fingerprint": self.key.fingerprint(), "yes": yes }).to_string();
+        // The same yes twice answers the same laptop, so a lost answer is asked for once more.
+        let answer = self.client.post(&server, &self.key, CONFIRM_PATH, &body).or_else(|| self.client.post(&server, &self.key, CONFIRM_PATH, &body));
+        *self.pending.lock().unwrap() = None;
+        if !yes {
+            return Ok(json!({}));
+        }
+        let fields = ok_json(&answer).ok_or_else(|| trouble(&answer))?;
+        let laptop = fields["laptop"].as_str().filter(|s| is_laptop_id(s)).ok_or("The lab's server sent an answer this version does not understand.")?;
+        let membership = Membership { v: 1, laptop: laptop.into(), lab: lab.clone(), server: (server != self.client.server).then_some(server) };
+        let saved = {
+            let _guard = self.changing.lock().unwrap();
+            membership.save(&self.file)
+        };
+        saved.map_err(|_| "Could not save the lab on this computer.")?;
+        self.joined.notify_one();
+        Ok(json!({ "lab": lab }))
+    }
+
+    /// Leaves, telling the server when it can be told. `{lab: null}` when in no lab.
+    pub fn leave(&self) -> Result<Value, String> {
+        let Some(m) = self.membership() else { return Ok(json!({ "lab": null })) };
+        let server = self.server_for(m.server.as_deref());
+        let told = server != PLACEHOLDER_SERVER && ok_json_status(&self.client.post(&server, &self.key, LEAVE_PATH, &json!({ "laptop": m.laptop }).to_string()));
+        {
+            let _guard = self.changing.lock().unwrap();
+            match std::fs::remove_file(&self.file) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err("Could not remove the lab from this computer.".into()),
+                _ => {}
+            }
+        }
+        Ok(json!({ "lab": m.lab, "told": told }))
+    }
+
+    /// One "here". Only a 200 saying `removed` changes anything.
+    pub fn say_here(&self) -> Here {
+        let Some(m) = self.membership() else { return Here::NotSent };
+        let server = self.server_for(m.server.as_deref());
+        if server == PLACEHOLDER_SERVER {
+            return Here::NotSent;
+        }
+        let body = json!({ "laptop": m.laptop, "version": env!("CARGO_PKG_VERSION") }).to_string();
+        let answer = self.client.post(&server, &self.key, HERE_PATH, &body);
+        let state = answer.as_ref().filter(|(status, _)| *status == 200).and_then(|(_, b)| serde_json::from_str::<Value>(b).ok());
+        match state.as_ref().and_then(|v| v["state"].as_str()) {
+            Some("linked") => Here::Linked,
+            Some("removed") => {
+                self.forget(&m.laptop);
+                Here::Removed
+            }
+            _ => Here::Failed,
+        }
+    }
+
+    /// Says "here" until the agent stops. A thread of its own carries each request, so nothing else waits on the
+    /// server and stopping the agent does not either.
+    pub async fn here_loop(self: Arc<Self>, mut stop: watch::Receiver<bool>, log: fn(&str)) {
+        let every = self.client.here_every;
+        let mut failures = 0u32;
+        let first = every.mul_f64(rand::thread_rng().gen::<f64>() / 10.0);
+        let mut delay = first;
+        loop {
+            tokio::select! {
+                _ = stop.changed() => return,
+                _ = tokio::time::sleep(delay) => {}
+                _ = self.joined.notified() => failures = 0,
+            }
+            let me = self.clone();
+            let said = off_runtime(move || me.say_here());
+            let said = tokio::select! {
+                _ = stop.changed() => return,
+                r = said => r.unwrap_or(Here::Failed),
+            };
+            match said {
+                Here::Failed => {
+                    if failures == 0 {
+                        log("the lab's server did not answer; trying less often until it does");
+                    }
+                    failures = failures.saturating_add(1);
+                }
+                Here::Removed => {
+                    log("this computer was removed from its lab");
+                    failures = 0;
+                }
+                Here::Linked | Here::NotSent => failures = 0,
+            }
+            delay = here_delay(every, failures, rand::thread_rng().gen());
+        }
+    }
+}
+
+fn ok_json_status(answer: &Option<(u16, String)>) -> bool {
+    answer.as_ref().is_some_and(|(status, _)| (200..300).contains(status))
+}
+
+/// Runs a blocking call on a thread nothing waits for. None when it panicked.
+pub async fn off_runtime<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Option<T> {
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(f());
+    });
+    rx.await.ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::commands::CommandOutput;
+    use std::collections::VecDeque;
+
+    /// Answers each request with the next of `answers` (None: curl failed) and keeps what was asked.
+    type Answers = VecDeque<Option<(u16, String)>>;
+
+    #[derive(Clone, Default)]
+    struct StandIn {
+        answers: Arc<Mutex<Answers>>,
+        asked: Arc<Mutex<Vec<Command>>>,
+    }
+
+    impl CommandRunner for StandIn {
+        fn run(&mut self, cmd: &Command) -> Result<CommandOutput> {
+            // Only curl is scripted; what the computer is, is left unanswered.
+            if !cmd.program.ends_with("curl") && !cmd.program.ends_with("curl.exe") {
+                anyhow::bail!("not here");
+            }
+            self.asked.lock().unwrap().push(cmd.clone());
+            let (status, body) = self.answers.lock().unwrap().pop_front().flatten().ok_or_else(|| anyhow::anyhow!("no route"))?;
+            Ok(CommandOutput { success: true, output: format!("{body}\n{status}") })
+        }
+    }
+
+    impl StandIn {
+        fn answer(&self, status: u16, body: &str) {
+            self.answers.lock().unwrap().push_back(Some((status, body.into())));
+        }
+        fn fail(&self) {
+            self.answers.lock().unwrap().push_back(None);
+        }
+        fn count(&self) -> usize {
+            self.asked.lock().unwrap().len()
+        }
+    }
+
+    const SERVER_UNDER_TEST: &str = "https://lab.test";
+
+    fn service(dir: &Path, server: &str) -> (LabService, StandIn) {
+        let stand_in = StandIn::default();
+        let client = LabClient::for_tests(server, Box::new(stand_in.clone()), Duration::from_secs(60));
+        let identity = Identity::generate("test").unwrap();
+        (LabService::new(Arc::new(client), &identity, dir.join("lab.json")).unwrap(), stand_in)
+    }
+
+    fn member(dir: &Path) -> Membership {
+        let m = Membership { v: 1, laptop: "lp_1".into(), lab: "Acme lab".into(), server: None };
+        m.save(&dir.join("lab.json")).unwrap();
+        m
+    }
+
+    fn verifies(spki: &[u8], text: &str, signature: &str) -> bool {
+        // The point is the last 65 bytes of a P-256 SPKI.
+        let point = &spki[spki.len() - 65..];
+        let sig = base64::engine::general_purpose::STANDARD.decode(signature).unwrap();
+        ring::signature::UnparsedPublicKey::new(&ring::signature::ECDSA_P256_SHA256_ASN1, point).verify(text.as_bytes(), &sig).is_ok()
+    }
+
+    #[test]
+    fn the_shared_vector_is_what_this_agent_signs() {
+        let v: Value = serde_json::from_str(include_str!("../tests/data/lab-signature.json")).unwrap();
+        let text = |k: &str| v[k].as_str().unwrap().to_string();
+        let b64 = |k: &str| base64::engine::general_purpose::STANDARD.decode(text(k)).unwrap();
+        let body = text("body");
+        assert_eq!(signed_text(&text("method"), &text("path"), v["time"].as_u64().unwrap(), &text("nonce"), body.as_bytes()), text("signed_text"));
+        assert_eq!(hex::encode(Sha256::digest(body.as_bytes())), text("body_sha256"));
+        assert_eq!(key_fingerprint(&b64("public_key_spki")), text("fingerprint"));
+        assert!(verifies(&b64("public_key_spki"), &text("signed_text"), &text("signature")));
+        // The private key in the file is the same pair.
+        let mut identity = Identity::generate("vector").unwrap();
+        identity.key = rustls::pki_types::PrivateKeyDer::Pkcs8(b64("private_key_pkcs8").into());
+        let key = LabKey::from_identity(&identity).unwrap();
+        assert_eq!(key.public_key_base64(), text("public_key_spki"));
+        assert!(verifies(&b64("public_key_spki"), &text("signed_text"), &key.sign(&text("signed_text")).unwrap()));
+    }
+
+    #[test]
+    fn the_key_fingerprint_is_not_the_certificate_fingerprint() {
+        let identity = Identity::generate("test").unwrap();
+        let key = LabKey::from_identity(&identity).unwrap();
+        assert_ne!(key.fingerprint(), identity.fingerprint);
+        let cert = identity.cert.as_ref();
+        assert!(cert.windows(key.spki.len()).any(|w| w == key.spki), "it is the key in the certificate");
+    }
+
+    #[test]
+    fn a_request_is_signed_limited_and_keeps_its_body_and_headers_off_the_command_line() {
+        let dir = tempfile::tempdir().unwrap();
+        let (lab, stand_in) = service(dir.path(), SERVER_UNDER_TEST);
+        stand_in.answer(200, r#"{"code":"123456","expires":0}"#);
+        lab.join("Lab \"Mac\" \\ one", None).unwrap();
+        let cmd = stand_in.asked.lock().unwrap()[0].clone();
+        let shown = cmd.display();
+        assert_eq!(cmd.args[0], "-q", "no .curlrc");
+        for part in ["--proto =https", "--connect-timeout 10", "--max-time 15", "--max-filesize 8192", "--config -"] {
+            assert!(shown.contains(part), "{shown}");
+        }
+        assert!(!cmd.args.iter().any(|a| a == "-L" || a == "--location"));
+        for secret in ["lab.test", "x-lab", "fingerprint"] {
+            assert!(!shown.contains(secret), "{shown}");
+        }
+        assert_eq!(cmd.max_output, Some(ANSWER_CAP + 8));
+
+        let input = cmd.input.unwrap();
+        let value = |line: &str| -> String {
+            let quoted = line.split_once(" = ").unwrap().1;
+            quoted[1..quoted.len() - 1].replace("\\\"", "\"").replace("\\\\", "\\")
+        };
+        let lines: Vec<&str> = input.lines().collect();
+        assert_eq!(value(lines[0]), format!("{SERVER_UNDER_TEST}{JOIN_PATH}"));
+        let header = |name: &str| lines.iter().filter(|l| l.starts_with("header")).map(|l| value(l)).find_map(|h| h.strip_prefix(&format!("{name}: ")).map(str::to_string)).unwrap();
+        let body = value(lines.iter().find(|l| l.starts_with("data-binary")).unwrap());
+        let sent: Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(sent["name"], "Lab \"Mac\" \\ one");
+        assert_eq!(sent.as_object().unwrap().keys().map(String::as_str).collect::<std::collections::BTreeSet<_>>(), ["fingerprint", "key", "kind", "name", "os", "version"].into());
+        assert_eq!(header("x-lab-nonce").len(), 32);
+        let text = signed_text("POST", JOIN_PATH, header("x-lab-time").parse().unwrap(), &header("x-lab-nonce"), body.as_bytes());
+        assert!(verifies(&lab.key.spki, &text, &header("x-lab-signature")));
+    }
+
+    #[test]
+    fn with_no_server_yet_nothing_is_sent() {
+        let dir = tempfile::tempdir().unwrap();
+        let (lab, stand_in) = service(dir.path(), SERVER);
+        assert_eq!(lab.join("x", None).unwrap_err(), NOT_YET);
+        member(dir.path());
+        assert_eq!(lab.say_here(), Here::NotSent);
+        assert_eq!(lab.leave().unwrap()["told"], false);
+        assert_eq!(stand_in.count(), 0);
+        assert!(lab.membership().is_none());
+    }
+
+    #[test]
+    fn joining_takes_a_code_a_name_a_yes_and_a_laptop_id() {
+        let dir = tempfile::tempdir().unwrap();
+        let (lab, stand_in) = service(dir.path(), SERVER_UNDER_TEST);
+        assert_eq!(lab.joined()["state"], "expired", "nothing asked yet");
+        assert!(lab.confirm(true).is_err());
+
+        stand_in.answer(200, r#"{"code":"000123","expires":1}"#);
+        let offer = lab.join("Mac", None).unwrap();
+        assert_eq!((offer["code"].as_str(), offer["expires_in_s"].as_u64()), (Some("000123"), Some(600)));
+        stand_in.answer(200, r#"{"state":"waiting"}"#);
+        assert_eq!(lab.joined()["state"], "waiting");
+        stand_in.fail();
+        assert_eq!(lab.joined()["trouble"], true);
+        assert!(lab.confirm(true).is_err(), "nobody has typed the code");
+        stand_in.answer(200, "{\"state\":\"claimed\",\"lab\":\"\\u001b[2JAcme\\u202e lab\\r\\n\"}");
+        assert_eq!(lab.joined()["lab"], "[2JAcme lab");
+        stand_in.answer(200, r#"{"laptop":"../../etc"}"#);
+        assert!(lab.confirm(true).is_err());
+        assert!(lab.membership().is_none());
+
+        for yes in [false, true] {
+            stand_in.answer(200, r#"{"code":"000123"}"#);
+            lab.join("Mac", None).unwrap();
+            stand_in.answer(200, r#"{"state":"claimed","lab":"Acme"}"#);
+            lab.joined();
+            stand_in.answer(200, r#"{"laptop":"lp_9","extra":{"run":"rm"}}"#);
+            lab.confirm(yes).unwrap();
+            assert_eq!(lab.membership().is_some(), yes);
+        }
+        assert_eq!(lab.membership().unwrap(), Membership { v: 1, laptop: "lp_9".into(), lab: "Acme".into(), server: None });
+        let before = stand_in.count();
+        assert_eq!(lab.join("Mac", None).unwrap()["already"], "Acme");
+        assert_eq!(stand_in.count(), before, "already in a lab: nothing is sent");
+    }
+
+    #[test]
+    fn odd_codes_and_refusals_are_not_shown() {
+        let dir = tempfile::tempdir().unwrap();
+        let (lab, stand_in) = service(dir.path(), SERVER_UNDER_TEST);
+        stand_in.answer(401, r#"{"code":"clock","error":"x","time":1}"#);
+        assert!(lab.join("Mac", None).unwrap_err().contains("date or time"));
+        for (status, body) in [(200, r#"{"code":"12345"}"#), (200, r#"{"code":"1234567"}"#), (200, "<html>"), (302, r#"{"code":"123456"}"#), (429, "{}"), (401, "{}"), (500, "secret words")] {
+            stand_in.answer(status, body);
+            let e = lab.join("Mac", None).unwrap_err();
+            assert!(!e.contains("secret") && lab.pending_server().is_none(), "{status} {body}: {e}");
+        }
+        stand_in.answer(200, &format!(r#"{{"code":"123456","pad":"{}"}}"#, "x".repeat(ANSWER_CAP)));
+        assert!(lab.join("Mac", None).is_err(), "too long an answer");
+    }
+
+    #[test]
+    fn a_lost_answer_to_yes_is_asked_for_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let (lab, stand_in) = service(dir.path(), SERVER_UNDER_TEST);
+        stand_in.answer(200, r#"{"code":"000123"}"#);
+        lab.join("", None).unwrap();
+        stand_in.answer(200, r#"{"state":"claimed","lab":"Acme"}"#);
+        lab.joined();
+        stand_in.fail();
+        stand_in.answer(200, r#"{"laptop":"lp_9"}"#);
+        lab.confirm(true).unwrap();
+        assert_eq!((stand_in.count(), lab.membership().unwrap().laptop.as_str()), (4, "lp_9"));
+    }
+
+    #[test]
+    fn the_computer_is_described_or_named_plainly() {
+        struct Says(&'static str);
+        impl CommandRunner for Says {
+            fn run(&mut self, cmd: &Command) -> Result<CommandOutput> {
+                let output = if cmd.program.ends_with("sw_vers") { "15.2\n".to_string() } else { self.0.to_string() };
+                Ok(CommandOutput { success: true, output })
+            }
+        }
+        #[cfg(not(windows))]
+        assert_eq!(machine(&mut Says("Hardware:\n      Model Name: MacBook Air\n")), ("MacBook Air".into(), "macOS 15.2".into()));
+        let (kind, _) = machine(&mut Says(""));
+        assert_eq!(kind, if cfg!(windows) { "PC" } else { "Mac" });
+    }
+
+    #[test]
+    fn only_a_200_saying_removed_forgets_the_lab() {
+        let dir = tempfile::tempdir().unwrap();
+        let (lab, stand_in) = service(dir.path(), SERVER_UNDER_TEST);
+        assert_eq!(lab.say_here(), Here::NotSent);
+        assert_eq!(stand_in.count(), 0);
+        let m = member(dir.path());
+        stand_in.fail();
+        for (status, body) in [(201, r#"{"state":"removed"}"#), (404, r#"{"state":"removed"}"#), (500, ""), (200, ""), (200, "removed"), (200, r#"["removed"]"#), (200, r#"{"state":"Removed"}"#), (200, r#"{"removed":true}"#)] {
+            stand_in.answer(status, body);
+        }
+        for _ in 0..9 {
+            assert_eq!(lab.say_here(), Here::Failed);
+            assert_eq!(lab.membership().as_ref(), Some(&m));
+        }
+        stand_in.answer(200, r#"{"state":"linked"}"#);
+        assert_eq!(lab.say_here(), Here::Linked);
+        stand_in.answer(200, r#"{"state":"removed","command":"restart"}"#);
+        assert_eq!(lab.say_here(), Here::Removed);
+        assert!(lab.membership().is_none());
+    }
+
+    #[test]
+    fn leaving_forgets_the_lab_even_when_the_server_cannot_be_told() {
+        let dir = tempfile::tempdir().unwrap();
+        let (lab, stand_in) = service(dir.path(), SERVER_UNDER_TEST);
+        assert!(lab.leave().unwrap()["lab"].is_null());
+        for told in [true, false] {
+            member(dir.path());
+            if told {
+                stand_in.answer(200, "{}");
+            } else {
+                stand_in.fail();
+            }
+            assert_eq!(lab.leave().unwrap(), json!({ "lab": "Acme lab", "told": told }));
+            assert!(lab.membership().is_none());
+        }
+    }
+
+    #[test]
+    fn a_damaged_file_means_in_no_lab() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("lab.json");
+        assert!(Membership::load(&path).is_none());
+        for text in ["", "{", "null", r#"{"v":2,"laptop":"a","lab":"b"}"#, r#"{"v":1,"laptop":"a b","lab":"b"}"#, r#"{"v":1,"laptop":"a","lab":""}"#, "\u{0}\u{1}"] {
+            std::fs::write(&path, text).unwrap();
+            assert!(Membership::load(&path).is_none(), "{text:?}");
+        }
+        std::fs::remove_file(&path).unwrap();
+        member(dir.path());
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
+        }
+    }
+
+    #[test]
+    fn names_are_made_safe_to_print() {
+        assert_eq!(clean_name("  Acme\u{7}\u{9b}31m \u{2066}lab\u{feff}\n"), "Acme31m lab");
+        assert_eq!(clean_name(&"é".repeat(500)).chars().count(), NAME_LIMIT);
+    }
+
+    #[test]
+    fn a_debug_server_is_https_or_this_computer() {
+        assert_eq!(debug_server("https://lab.example.com/").as_deref(), Some("https://lab.example.com"));
+        assert_eq!(debug_server("http://127.0.0.1:8080").as_deref(), Some("http://127.0.0.1:8080"));
+        for bad in ["http://lab.example.com", "http://127.0.0.1.example.com", "ftp://x", "https://", "https://a/b", "https://u@h", "https://a b", "lab.example.com"] {
+            assert_eq!(debug_server(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn here_slows_down_to_ten_minutes_with_jitter() {
+        let at = |failures, random| here_delay(HERE_EVERY, failures, random);
+        assert_eq!(at(0, 0.0), Duration::from_secs(51));
+        assert!(at(0, 0.999) < Duration::from_secs(70));
+        assert!(at(1, 0.0) > Duration::from_secs(100));
+        for failures in [4, 10, 1000, u32::MAX] {
+            assert!(at(failures, 0.999) <= HERE_SLOWEST);
+            assert!(at(failures, 0.0) >= HERE_SLOWEST.mul_f64(0.85));
+        }
+    }
+}

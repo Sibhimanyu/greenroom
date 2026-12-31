@@ -55,6 +55,10 @@ impl StateDir {
     pub fn trust_file(&self) -> PathBuf {
         self.root.join("trust.json")
     }
+    /// Which lab this computer is in (`lab.rs`); no file means none.
+    pub fn lab_file(&self) -> PathBuf {
+        self.root.join("lab.json")
+    }
     pub fn device_file(&self) -> PathBuf {
         self.root.join("device.json")
     }

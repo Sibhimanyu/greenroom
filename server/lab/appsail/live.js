@@ -158,13 +158,13 @@ function makeLive({ auth, store, log, permits, env = process.env, clock = Date.n
   function snapshot(id, s, seen, me, now) {
     const role = F.roleOf(s, me);
     const rank = { host: 0, operator: 1, moderator: 2 };
-    const crew = [...s.crew.values()].map((c) => ({ email: c.email, name: c.name, role: F.roleOf(s, c.email), here: hereAt(seen, c, now) }))
+    const crew = [...s.crew.values()].map((c) => ({ email: c.email, name: c.name, role: F.roleOf(s, c.email), here: hereAt(seen, c, now), ...(c.email === s.starter.email ? { starter: true } : {}) }))
       .sort((a, b) => rank[a.role] - rank[b.role] || a.email.localeCompare(b.email));
     const laptops = [...s.laptops.values()].map((l) => {
       const last = seen.get(l.laptop) || 0, connected = now - last < F.AWAY_MS;
       const control = F.controlOf(l, now), ask = F.askOf(l, now), talk = F.talkOf(l, now);
       return {
-        laptop: l.laptop, name: l.name, kind: l.kind || '', connected, lostAt: connected ? 0 : last, tester: l.tester, round: l.round,
+        laptop: l.laptop, name: l.name, kind: l.kind || '', ...(l.key ? { key: l.key } : {}), connected, lostAt: connected ? 0 : last, tester: l.tester, round: l.round,
         rec: { state: l.rec.state, take: l.rec.take, since: l.rec.since, problem: l.rec.problem },
         control: control ? { ...personOf(s, control.email), until: control.at + F.CONTROL_IDLE } : null,
         ask: ask ? personOf(s, ask.email) : null, talk: talk ? personOf(s, talk.email) : null, finishing: l.finishing,
@@ -331,7 +331,7 @@ function makeLive({ auth, store, log, permits, env = process.env, clock = Date.n
         event: 'start',
         about: {
           place: place.place, lab: place.name, name, site, tasks: tasks.map((t) => L.clean(t, F.TASK_MAX)).filter(Boolean), host,
-          laptops: chosen.map((l) => ({ laptop: l.laptop, name: l.name, kind: l.kind || '' })), nightAt: F.nightAfter(now, body.tz),
+          laptops: chosen.map((l) => ({ laptop: l.laptop, name: l.name, kind: l.kind || '', key: l.public_key })), nightAt: F.nightAfter(now, body.tz),
         },
       }));
     } catch (e) {
@@ -408,8 +408,9 @@ function makeLive({ auth, store, log, permits, env = process.env, clock = Date.n
     },
     record: (ctx, id) => {
       const wanted = L.parseLaptops(ctx.body.laptops, F.MAX_LAPTOPS);
-      const on = ctx.body.on;
+      const on = ctx.body.on, camera = ctx.body.camera;
       if (wanted.error || !wanted.value.length || typeof on !== 'boolean') return bad('Which laptops, and on or off?');
+      if (camera !== undefined && typeof camera !== 'boolean') return bad('With the camera or without?');
       if (on && !permits.ready) return notReady();
       // The bookings are looked at again first, so that one that has just run out starts nothing.
       return answerOf(act(ctx, id, async (s, role, now) => {
@@ -431,7 +432,7 @@ function makeLive({ auth, store, log, permits, env = process.env, clock = Date.n
         // The server's own idea of the host, at this number of the log: never anything the page sent.
         const host = s.crew.get(s.host) || {};
         if (!await hasWorkDrive(ctx.v, host.user)) return { answer: noWorkDrive() };
-        return { event: 'rec', about: { laptops: change, on, owner: { email: s.host, user: host.user, name: host.name } } };
+        return { event: 'rec', about: { laptops: change, on, owner: { email: s.host, user: host.user, name: host.name }, ...(camera === false ? { camera } : {}) } };
       }, { sweep: on }));
     },
     control: (ctx, id) => {
@@ -510,8 +511,8 @@ function makeLive({ auth, store, log, permits, env = process.env, clock = Date.n
   }
 
   // Change a role or remove somebody (the host's).
-  async function member(ctx, id, email, remove) {
-    const role = ctx.body.role;
+  async function member(ctx, id, remove) {
+    const role = ctx.body.role, email = L.lower(ctx.body.email);
     if (!remove && !F.ROLES.includes(role)) return bad('Crew are operators or moderators.');
     return answerOf(act(ctx, id, (s, mineRole) => {
       if (mineRole !== 'host') return { answer: notYours() };
@@ -621,7 +622,8 @@ function makeLive({ auth, store, log, permits, env = process.env, clock = Date.n
     const userOf = (held) => (held ? (s.crew.get(held.email) || {}).user || '' : '');
     const crew = [...s.crew.values()].filter((p) => p.user && mayUseLabs(p.email, domains())).map((p) => ({ person: p.user, role: F.roleOf(s, p.email) }));
     const record = l.rec.state === 'starting' || l.rec.state === 'on';
-    const order = permits.sign('order', { laptop: laptop.laptop, session: id, person: userOf({ email: s.host }) || s.starter.user, role: 'host', record, take: l.rec.take, round: l.round, site: s.site }, now);
+    const noCamera = record && l.rec.camera === false ? { camera: false } : {};   // said only when it was asked (CR37)
+    const order = permits.sign('order', { laptop: laptop.laptop, session: id, person: userOf({ email: s.host }) || s.starter.user, role: 'host', record, take: l.rec.take, round: l.round, site: s.site, ...noCamera }, now);
 
     const got = new Set(Array.isArray(body.got) ? body.got.slice(0, 100).filter(L.isId) : []);
     const mine = (await log.signals(v, id)).filter((x) => x.direction === 'laptop' && x.laptop === laptop.laptop);
@@ -633,7 +635,7 @@ function makeLive({ auth, store, log, permits, env = process.env, clock = Date.n
     return {
       every: 1000,
       session: {
-        id, ...(order ? { order } : {}), record, take: l.rec.take, tester: l.tester, tasks: s.tasks, crew,
+        id, ...(order ? { order } : {}), record, ...noCamera, take: l.rec.take, tester: l.tester, tasks: s.tasks, crew,
         control: userOf(F.controlOf(l, now)), talk: userOf(F.talkOf(l, now)), signals,
       },
     };
@@ -701,10 +703,8 @@ function makeLive({ auth, store, log, permits, env = process.env, clock = Date.n
     if (parts.length === 1) return method === 'GET' ? view(ctx, id) : wrongMethod();
     if (what === 'changes' && parts.length === 2) return method === 'GET' ? changes(ctx, id) : wrongMethod();
     if (what === 'log' && parts.length === 2) return method === 'GET' ? fullLog(ctx, id) : wrongMethod();
-    if (what === 'crew' && parts.length === 3) {
-      let email = '';
-      try { email = L.lower(decodeURIComponent(extra)); } catch (_) { return notFound(); }
-      return method === 'PATCH' ? member(ctx, id, email, false) : method === 'DELETE' ? member(ctx, id, email, true) : wrongMethod();
+    if (what === 'crew' && parts.length === 3 && (extra === 'change' || extra === 'remove')) {   // the email is in the body, not the address
+      return method === 'POST' ? member(ctx, id, extra === 'remove') : wrongMethod();
     }
     if (parts.length === 2 && Object.hasOwn(WRITES, what)) return method === 'POST' ? WRITES[what](ctx, id) : wrongMethod();
     return notFound();

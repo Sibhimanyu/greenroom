@@ -147,3 +147,93 @@ test('a session from start to end, with a pretend laptop', { skip: !CHROME && 'n
   assert.match(await ada.text(), /The crew no longer has access/);
   assert.deepEqual(ada.errors.filter((e) => !/ERR_BLOCKED|heresay|status of (404|409)/i.test(e)), []);
 });
+
+test('the lobby without a camera, the crew dialog, the host taking over and back, giving control', { skip: !CHROME && 'no Chrome here', timeout: 120000 }, async (t) => {
+  const s = await studio({ laptops: 2, hosts: ['sam'] });
+  const b = await browser();
+  let fakes = null;
+  t.after(async () => { if (fakes) await fakes.stop(); await b.close(); await s.w.close(); });
+  await s.begin();
+  s.extras = [{ forged: true }, { state: { camera: 'denied' } }];
+  fakes = await laptops(b, s);
+
+  const ada = await b.page({ who: 'ada' });
+  const open = () => ada.goto(s.w.base + '/live/?id=' + s.id);
+  const of = async (type) => (await fakes.got()).filter((x) => x.msg.type === type).map((x) => x.msg);
+  const card = (i) => `document.querySelectorAll('.lv-card')[${i}]`;
+  // An answer the laptop did not sign is refused.
+  await open();
+  await ada.until(`!!${card(0)} && ${card(0)}.innerText.includes('Couldn’t connect to Lab-01')`, 30000);
+  await ada.click('Open Lab-01');
+  await ada.until('document.body.innerText.includes("The answer did not come from this laptop.")');
+  s.extras[0] = {};
+  await open();
+
+  // Lab-02 has no camera: ask on it, or record without (9d). Calibrate on Lab-01.
+  await ada.until(`!!${card(1)} && ${card(1)}.innerText.includes('The camera is not allowed. Allow it on the laptop.')`, 30000);
+  await ada.until(`!!${card(0)}.querySelector('[data-k="cal"]')`, 30000);
+  assert.equal(await ada.eval(`!!${card(1)}.querySelector('[data-k="rec"]')`), false);
+  assert.equal(await ada.eval(`!!${card(0)}.querySelector('[data-k="blind"]')`), false);
+  assert.equal(await ada.eval(`!!${card(1)}.querySelector('[data-k="cal"]')`), false, 'eyes need a camera');
+  await fakes.forget();
+  await ada.eval(`${card(0)}.querySelector('[data-k="cal"]').click()`);
+  await ada.click('Ask on Lab-02');
+  await sleep(300);
+  assert.equal((await of('calibrate')).length, 1);
+  assert.deepEqual((await of('permission.ask')).map((m) => m.permission), ['camera']);
+  await ada.click('Record without camera');
+  await ada.until('!!document.querySelector(".lv-rail")');
+  assert.equal((await s.agent(1)).session.camera, false);
+  assert.equal('camera' in (await s.agent(0)).session, false);
+
+  // Crew: add, change, remove (9f). The one who started has no menu.
+  const row = (who) => `[...document.querySelectorAll('.lv-members li')].find((li) => li.innerText.includes(${JSON.stringify(emailOf(who))}))`;
+  const pick = async (p, who, label) => {
+    await p.until(`!!(${row(who)})`);
+    await p.eval(`(${row(who)}).querySelector('.choicebtn').click()`);
+    await p.eval(`[...document.querySelectorAll('[role="menuitem"]')].find((x) => x.querySelector('b').textContent === ${JSON.stringify(label)} && x.getClientRects().length).click()`);
+  };
+  const roleOf = async (who) => ((await s.state('ada')).crew.find((c) => c.email === emailOf(who)) || {}).role;
+  await ada.click('Invite');
+  await ada.eval(`(() => { const d = document.querySelector('dialog[open]'); d.querySelector('input[type="email"]').value = ${JSON.stringify(emailOf('sam'))}; d.querySelector('form').requestSubmit(); })()`);
+  await ada.until(`!!(${row('sam')})`);
+  assert.equal(await roleOf('sam'), 'moderator');
+  await pick(ada, 'sam', 'Operator');
+  await ada.until(`(${row('sam')}).querySelector('.choicebtn').innerText.includes('Operator')`);
+  assert.equal(await roleOf('sam'), 'operator');
+  await pick(ada, 'sam', 'Remove from session');
+  await ada.click('Remove', 'dialog');
+  await ada.until(`!(${row('sam')})`);
+  assert.equal(await roleOf('sam'), undefined);
+
+  // The host goes away; grace takes over, and cannot change or remove the one who started.
+  const grace = await b.page({ who: 'grace' });
+  await grace.goto(s.w.base + '/live/?id=' + s.id);
+  await grace.until('!!document.querySelector(".lv-rail")');
+  await ada.goto(s.w.base + '/health');
+  s.w.tick(45000);
+  await grace.click('Take over as host');
+  await grace.until('document.body.innerText.includes("End session")');
+  assert.equal((await s.state('grace')).host.email, emailOf('grace'));
+  await grace.click('Invite');
+  await grace.until(`!!(${row('lin')}) && !!(${row('lin')}).querySelector('.choicebtn')`);
+  assert.equal(await grace.eval(`!!(${row('ada')}).querySelector('.choicebtn')`), false);
+  await grace.eval('document.querySelector("dialog[open]").close()');
+
+  // Back: the starter takes hosting back.
+  await open();
+  await ada.click('Take back hosting');
+  await ada.until('document.body.innerText.includes("End session")');
+  assert.equal((await s.state('ada')).host.email, emailOf('ada'));
+
+  // Give control: ada has it, grace asks, ada gives it.
+  await grace.until('!document.body.innerText.includes("End session")');
+  await ada.click('Take control');
+  await ada.until('!!document.querySelector(".lv-pic.control")', 30000);
+  await grace.click('Ask for control');
+  await ada.click('Give control');
+  await ada.until('!document.querySelector(".lv-pic.control")');
+  await grace.until('!!document.querySelector(".lv-controls .lv-segbtn")', 30000);
+  assert.equal((await s.laptop(0)).control.email, emailOf('grace'));
+  for (const p of [ada, grace]) assert.deepEqual(p.errors.filter((e) => !/ERR_BLOCKED|heresay|status of (404|409)/i.test(e)), []);
+});

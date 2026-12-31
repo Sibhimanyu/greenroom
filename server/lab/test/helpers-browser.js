@@ -154,8 +154,12 @@ async function laptops(b, s) {
       if (sig.kind !== 'offer') continue;
       const offer = JSON.parse(sig.data);
       offers.push({ laptop: i, conn: sig.conn, length: sig.data.length, ...offer });
-      const sdp = await tab.eval(`window.fake.answer(${JSON.stringify(sig.conn)}, ${JSON.stringify(offer.sdp)}, ${JSON.stringify(s.extra || {})})`);
-      const body = { laptop: s.ids[i], session: session.id, person: sig.person, conn: sig.conn, kind: 'answer', data: JSON.stringify({ v: 1, sdp }) };
+      const extra = (s.extras && s.extras[i]) || s.extra || {};
+      const sdp = await tab.eval(`window.fake.answer(${JSON.stringify(sig.conn)}, ${JSON.stringify(offer.sdp)}, ${JSON.stringify(extra)})`);
+      // Signed as the agent signs it, with the laptop's own key (forged: with somebody else's).
+      const signer = extra.forged ? crypto.generateKeyPairSync('ec', { namedCurve: 'prime256v1' }).privateKey : s.laptops[i].privateKey;
+      const signature = crypto.sign('sha256', Buffer.from(['greenroom-lab-answer-v1', session.id, s.ids[i], sig.conn, sdp].join('\n')), signer).toString('base64');
+      const body = { laptop: s.ids[i], session: session.id, person: sig.person, conn: sig.conn, kind: 'answer', data: JSON.stringify({ v: 1, sdp, sig: signature }) };
       must(await s.laptops[i].post(s.laptops[i].sign('signal', body)));
     }
   };

@@ -318,7 +318,8 @@ Mounted in `lab-app.js`; `app.js` hands it the ordered read for history. Tests `
 
 Spec `docs/specs/lab-crew.md`; every request and answer, the four tables and the signed permissions `server/lab/API-live.md`. A session is an
 append-only log (`LabLiveEvent`, one unique number per row, so the server decides races); its state is that log read in order. The pages are below; no
-agent code yet.
+agent code yet. The snapshot carries each laptop's public key (copied into the `start` event) and marks who started (`starter`); `record` with
+`camera: false` is kept in the `rec` event and reaches the laptop in its order; crew are changed and removed by `POST crew/change` and `crew/remove`.
 
 | File (`server/lab/appsail/`) | Role |
 |---|---|

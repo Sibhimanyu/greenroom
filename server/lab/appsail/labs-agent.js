@@ -1,12 +1,16 @@
 'use strict';
-// What a laptop's agent calls (docs/specs/lab-admin.md LA5, LA7): join, joined, confirm, here, did, leave. No account and no cookie: only the
-// signature of the laptop's own key. Only the answer to `here` carries a request, by name, from the fixed list of LA7.
+// What a laptop's agent calls (docs/specs/lab-admin.md LA5, LA7): join, joined, confirm, here, did, leave, and for live sessions (../API-live.md)
+// live and signal, which live.js answers once the signature is checked. No account and no cookie: only the signature of the laptop's own key.
+// Only the answer to `here` carries a request, by name, from the fixed list of LA7.
 // Never log a code, a key, a name or what a laptop reports.
 const L = require('./labs-rules');
 const C = require('./labs-care-rules');
 const { joinId } = require('./labs-codes');
 
 const BODY_MAX = 8192;
+const SIGNAL_BODY_MAX = 16384;     // one WebRTC description
+const LIVE_CALLS_A_MINUTE = 3000;  // per address: live and signal, every second from each laptop in a session
+const LAPTOP_KEPT_MS = 10000;      // how long a laptop's row is held in memory for those two
 const CALLS_A_MINUTE = 600;        // per address: a lab's laptops share one and ask every 3 seconds while joining
 const JOINS_A_MINUTE = 10;         // per address
 const MAX_JOINING = 500;           // codes live at once
@@ -15,11 +19,24 @@ const HEX64 = /^[0-9a-f]{64}$/;
 
 const { num } = L;
 
-function makeLabsAgent({ store, care, codes, env = process.env, clock = Date.now }) {
+function makeLabsAgent({ store, care, codes, live, env = process.env, clock = Date.now }) {
   // What a signature is for: this server and no other. From the setting only, never from the request's Host header.
   const host = L.hostOf(env.LAB_ORIGIN);
   const hits = new Map();          // name -> [ms]
   const nonces = new Map();        // fingerprint:nonce -> until
+  const laptops = new Map();       // laptop id -> {row, linked, until}: a laptop in a session asks every second
+  async function laptopRow(v, id, now) {
+    const kept = laptops.get(id);
+    if (kept && kept.until > now) return kept;
+    const row = await v.one('LabLaptop', { laptop: id });
+    if (!row) return null;
+    if (laptops.size > 2000) laptops.clear();
+    const next = { row, linked: row.state === 'linked' && !!(await v.place(row.place)), until: now + LAPTOP_KEPT_MS };
+    laptops.set(id, next);
+    return next;
+  }
+  // The server's public key, for an agent that can run sessions to pin (API-live.md). Others are answered as they always were.
+  const permitKey = (body) => (body.live === 1 && live.publicKey() ? { permit_key: live.publicKey() } : {});
 
   function allow(name, max, now) {
     const arr = (hits.get(name) || []).filter((t) => now - t < L.MINUTE);
@@ -38,7 +55,7 @@ function makeLabsAgent({ store, care, codes, env = process.env, clock = Date.now
   }
 
   async function handle({ method, path, req, headers = (req && req.headers) || {}, raw, ip = 'unknown', now = clock() }) {
-    const m = /^\/api\/labs\/agent\/(join|joined|confirm|here|did|leave)\/?$/.exec(path || '');
+    const m = /^\/api\/labs\/agent\/(join|joined|confirm|here|did|leave|live|signal)\/?$/.exec(path || '');
     if (!m) return null;
     const answer = (status, body) => ({ status, body: { ...body, time: now } });
     const err = (status, error, code) => answer(status, { error, code });
@@ -48,9 +65,10 @@ function makeLabsAgent({ store, care, codes, env = process.env, clock = Date.now
     try {
       if (method !== 'POST') return err(405, 'method not allowed', 'method');
       if (!host) return err(503, 'Labs are not available yet.', 'not_ready');
-      if (!allow(ip, CALLS_A_MINUTE, now)) return err(429, 'Too many calls.', 'slow_down');
+      const often = what === 'live' || what === 'signal';
+      if (!(often ? allow('live:' + ip, LIVE_CALLS_A_MINUTE, now) : allow(ip, CALLS_A_MINUTE, now))) return err(429, 'Too many calls.', 'slow_down');
       const time = String(headers['x-lab-time'] || ''), nonce = String(headers['x-lab-nonce'] || ''), signature = headers['x-lab-signature'];
-      if (!Buffer.isBuffer(raw) || raw.length > BODY_MAX || !/^[0-9]{1,16}$/.test(time) || !/^[0-9a-f]{32}$/.test(nonce)) return badRequest();
+      if (!Buffer.isBuffer(raw) || raw.length > (what === 'signal' ? SIGNAL_BODY_MAX : BODY_MAX) || !/^[0-9]{1,16}$/.test(time) || !/^[0-9a-f]{32}$/.test(nonce)) return badRequest();
       let body;
       try { body = JSON.parse(raw.toString('utf8')); } catch (_) { return badRequest(); }
       if (!body || typeof body !== 'object') return badRequest();
@@ -105,11 +123,24 @@ function makeLabsAgent({ store, care, codes, env = process.env, clock = Date.now
             if (live && row.state === 'waiting') return answer(200, { state: 'waiting' });
             return answer(200, live && row.state === 'claimed' && place ? { state: 'claimed', lab: place.name } : { state: 'expired' });
           }
-          return confirm(v, row, place, body.yes, answer, gone, now);
+          const said = await confirm(v, row, place, body.yes, answer, gone, now);
+          if (said.body.laptop) Object.assign(said.body, permitKey(body));
+          return said;
         });
       }
 
       if (what === 'did' && !(L.isId(body.id) && C.ANSWERS.includes(body.state))) return badRequest();
+      if (often) {
+        const known = L.isId(body.laptop) ? await laptopRow(v, body.laptop, now) : null;
+        if (!known) return err(404, 'not found', 'not_found');
+        const no = refused(L.parseKey(known.row.public_key), known.row.fingerprint);
+        if (no) return no;
+        if (!known.linked) return answer(200, { state: 'removed' });
+        if (what === 'live') return answer(200, { state: 'linked', ...(await live.agentLive(v, known.row, body)) });
+        const wrong = await live.agentSignal(v, known.row, body);
+        return wrong ? err(wrong.status, wrong.error, wrong.code) : answer(200, { state: 'linked' });
+      }
+
       // here, did, leave: a laptop that is in a lab, or was. Rows are never deleted, so an id that is not there is not one of ours.
       const laptop = L.isId(body.laptop) ? await v.one('LabLaptop', { laptop: body.laptop }) : null;
       if (!laptop) return err(404, 'not found', 'not_found');
@@ -123,14 +154,18 @@ function makeLabsAgent({ store, care, codes, env = process.env, clock = Date.now
         // Written apart, so that a table without these two columns yet still has the laptop as seen.
         const health = C.parseHealth(body);
         await v.lib.update('LabLaptop', laptop.id, { health: JSON.stringify(health), health_ms: now });
-        const next = await care.hand(v, { ...laptop, seen: now }, health, now);
-        return answer(200, { state: 'linked', ...(next ? { do: next } : {}) });
+        // LA7 "never during a test": a session holding the laptop counts, whatever the agent says.
+        const held = health.care === 1 && !!(await live.holds(v, laptop.place, laptop.laptop));
+        const next = await care.hand(v, { ...laptop, seen: now }, held ? { ...health, session: true } : health, now);
+        return answer(200, { state: 'linked', ...(next ? { do: next } : {}), ...permitKey(body) });
       }
       if (what === 'did') {
         const known = await care.did(v, laptop, body, now);
         return known ? answer(200, { state: 'linked' }) : err(404, 'not found', 'not_found');
       }
       await v.lib.update('LabLaptop', laptop.id, { state: 'removed' });
+      laptops.delete(laptop.laptop);
+      await live.laptopGone(v, laptop.place, laptop.laptop);
       await v.cancel({ place: laptop.place, laptop: laptop.laptop });
       await care.forget(v, laptop, now);
       await v.record(laptop.place, '', 'laptop_left', { laptop: laptop.laptop, name: laptop.name });
@@ -158,6 +193,8 @@ function makeLabsAgent({ store, care, codes, env = process.env, clock = Date.now
     // A laptop belongs to one lab: whatever it was before ends here.
     for (const old of await mine()) {
       await v.lib.update('LabLaptop', old.id, { state: 'removed' });
+      laptops.delete(old.laptop);
+      await live.laptopGone(v, old.place, old.laptop);
       await v.cancel({ place: old.place, laptop: old.laptop });
       await care.forget(v, old, now);
       await v.record(old.place, '', 'laptop_left', { laptop: old.laptop, name: old.name });
@@ -177,4 +214,4 @@ function makeLabsAgent({ store, care, codes, env = process.env, clock = Date.now
   return { handle, joinId };
 }
 
-module.exports = { makeLabsAgent, BODY_MAX };
+module.exports = { makeLabsAgent, BODY_MAX, SIGNAL_BODY_MAX };

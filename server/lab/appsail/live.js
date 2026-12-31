@@ -1,0 +1,727 @@
+'use strict';
+// Live sessions (docs/specs/lab-crew.md CR11 to CR35): everything under /api/labs/live for the pages, the laptops' two calls (handed over by
+// labs-agent.js once it has checked the signature), and what the rest of labs tells a session (freed, removed). The requests and answers are
+// written out in ../API-live.md; the rules of the log are live-fold.js, the tables live-log.js. Who is calling is only ever the account the
+// SERVER signed in. Never log an email, a name, a title, chat, a note, a permit or a key.
+const crypto = require('node:crypto');
+const F = require('./live-fold');
+const L = require('./labs-rules');
+const C = require('./labs-care-rules');
+const M = require('./labs-mail');
+const { mayUseLabs, labDomains } = require('./lab-who');
+const { fromOurPage } = require('./auth');
+const { originOf } = require('./sessions');
+
+const API = '/api/labs/live';
+const WRITES_A_MINUTE = 240;
+const SIGNALS_A_MINUTE = 600;
+const SWEEP_MS = 15000;            // how often a session's laptops are checked against the bookings and roles
+const SIGNAL_LIFE = 60000;
+const SIGNAL_MAX = 8000;
+const SIGNALS_WAITING = 40;
+const SIGNALS_AN_ANSWER = 5;
+const KINDS = ['offer', 'answer', 'address'];
+
+const out = (status, body) => ({ status, body });
+const err = (status, error, code, extra = {}) => out(status, { error, code, ...extra });
+const ok = (body = { ok: true }) => out(200, body);
+const notFound = () => err(404, 'not found', 'not_found');
+const bad = (error) => err(400, error, 'bad_request');
+const wrongMethod = () => err(405, 'method not allowed', 'method');
+const over = () => err(409, 'The session has ended.', 'ended');
+const notYours = () => err(403, 'Your role in this session cannot do that.', 'role');
+const gone = () => err(409, 'That laptop is not in this session.', 'gone');
+const finishing = () => err(409, 'That laptop is being handed back: nothing new starts on it.', 'finishing');
+const notReady = () => err(503, 'Live sessions are not available yet.', 'not_ready');
+
+const { num } = L;
+
+function makeLive({ auth, store, log, permits, env = process.env, clock = Date.now, deliver = null }) {
+  const domains = () => labDomains(env.LAB_EMAIL_DOMAINS);
+  const link = (req, id) => (String(env.LAB_ORIGIN || '').replace(/\/+$/, '') || originOf(req)) + '/live/?id=' + id;
+  const hits = new Map();          // name -> [ms]
+  function tooMany(name, max, now) {
+    const arr = (hits.get(name) || []).filter((t) => now - t < L.MINUTE);
+    if (arr.length >= max) { hits.set(name, arr); return true; }
+    arr.push(now); hits.set(name, arr);
+    if (hits.size > 20000) hits.clear();
+    return false;
+  }
+
+  async function mail({ req, me, to, kind, lab, id, tz, laptop = '' }) {
+    let sent = null;
+    try {
+      const content = M.mailFor(kind, { lab, by: me.name || me.email, link: link(req, id), tz, laptop });
+      sent = deliver ? await deliver({ req, me, to, what: 'lab', quiet: true, content }) : null;
+    } catch (_) { sent = null; }
+    return !!sent && sent.mail === 'sent';
+  }
+
+  // ---- what a session needs of the lab's own tables
+  const linkedLaptops = (v, place) => v.lib.select('LabLaptop', { place, state: 'linked' });
+  // Whose time a laptop is (CR6): a booking of theirs running now, or their role and nobody else's booking. -> {may, until}
+  async function rights(v, place, person) {
+    const now = clock();
+    const member = (await v.members(place.place)).find((m) => (m.user_id ? String(m.user_id) === String(person.user) : L.lower(m.email) === person.email)) || null;
+    const running = (await v.heldOf(place.place)).filter((b) => num(b.starts) <= now && num(b.ends) > now);
+    const may = mayUseLabs(person.email, domains());
+    return (laptop) => {
+      const here = running.filter((b) => b.laptop === laptop);
+      const mine = here.filter((b) => String(b.user_id) === String(person.user));
+      if (may && mine.length) return { may: true, until: Math.max(...mine.map((b) => num(b.ends))) };
+      return { may: may && !here.length && L.covers(place, member, [laptop], now), until: 0 };
+    };
+  }
+
+  // ---- the session's own upkeep: there are no timers, so whoever looks first settles what time and the lab have changed
+  const system = (v, id, decide) => log.append(v, id, '', decide);
+  const lastHeard = (seen, l) => Math.max(seen.get(l.laptop) || 0, l.rec.at || 0);
+
+  async function outOf(v, id, laptop, why, by = '') {
+    const r = await system(v, id, (s) => (!s.ended && s.laptops.has(laptop) ? { event: 'out', about: { laptop, why, by } } : null));
+    if (r.wrote) await log.release(v, r.c.state.place, laptop, id);
+  }
+  // Ended sessions keep nothing beside their log.
+  async function tidy(v, id) {
+    const c = log.entry(id, clock());
+    if (c.tidied || !c.state.ended) return;
+    const row = await v.one('LabLive', { live_id: id });
+    if (row && row.state !== 'ended') await v.lib.update('LabLive', row.id, { state: 'ended', host_email: c.state.host, ended_ms: c.state.ended });
+    await log.clear(v, id, c.state.place);
+    c.tidied = true;
+  }
+
+  async function settle(v, id, { sweep = false } = {}) {
+    const c = await log.refresh(v, id);
+    const s = c.state;
+    if (!s.n) return c;
+    if (s.ended) { await tidy(v, id); return c; }
+    const now = clock();
+
+    if (sweep || now - c.sweptAt >= SWEEP_MS) {
+      c.sweptAt = now;
+      const place = await v.place(s.place);
+      if (!place) await system(v, id, (x) => (x.ended ? null : { event: 'end', about: { why: 'lab' } }));
+      else {
+        const linked = await linkedLaptops(v, s.place);
+        const may = await rights(v, place, s.starter);
+        for (const l of [...s.laptops.values()]) {
+          if (!linked.some((x) => x.laptop === l.laptop)) { await outOf(v, id, l.laptop, 'removed'); continue; }
+          const allowed = may(l.laptop).may;
+          if (!allowed && !l.finishing) await system(v, id, (x) => { const y = x.laptops.get(l.laptop); return !x.ended && y && !y.finishing ? { event: 'finishing', about: { laptop: l.laptop, why: 'time' } } : null; });
+          if (allowed && l.finishing === 'time') await system(v, id, (x) => { const y = x.laptops.get(l.laptop); return !x.ended && y && y.finishing === 'time' ? { event: 'stay', about: { laptop: l.laptop } } : null; });
+        }
+      }
+    }
+    if (s.ended) { await tidy(v, id); return c; }
+
+    // A laptop being handed back leaves once its recording is saved (or nothing has been heard of it for a long while).
+    for (const l of [...s.laptops.values()]) {
+      if (!l.finishing) continue;
+      if (F.recording(l) && now - lastHeard(await log.seen(v, id), l) < F.SILENT_MS) continue;
+      await outOf(v, id, l.laptop, l.finishing);
+    }
+    if (!s.laptops.size) await system(v, id, (x) => (!x.ended && !x.laptops.size ? { event: 'end', about: { why: 'laptops' } } : null));
+
+    // CR14: nobody connected for 30 minutes, or overnight; never during a recording.
+    const due = async (x, fresh) => {
+      const seen = await log.seen(v, id, { fresh });
+      if ([...x.laptops.values()].some((l) => F.recording(l) && clock() - lastHeard(seen, l) < F.SILENT_MS)) return '';
+      const last = Math.max(x.started, ...[...x.crew.values()].map((p) => (p.user && seen.get(p.user)) || 0));
+      if (clock() >= x.nightAt) return 'night';
+      return clock() - last >= F.IDLE_END ? 'idle' : '';
+    };
+    if (!s.ended && await due(s, false)) {
+      await system(v, id, async (x) => { const why = !x.ended && await due(x, true); return why ? { event: 'end', about: { why } } : null; });
+    }
+    if (s.ended) await tidy(v, id);
+    return c;
+  }
+
+  // Every open session of a lab, or of all.
+  async function openSessions(v, place = '') {
+    const rows = await v.lib.select('LabLive', place ? { place, state: 'open' } : { state: 'open' });
+    const list = [];
+    for (const row of rows) {
+      const c = await settle(v, row.live_id);
+      if (c.state.n && !c.state.ended) list.push({ id: row.live_id, s: c.state });
+    }
+    return list;
+  }
+
+  // ---- what a page is shown. Nothing here moves by itself, so that `h` changes only when something did.
+  const personOf = (s, email) => ({ email, name: (s.crew.get(email) || {}).name || '' });
+  const hereAt = (seen, c, now) => !!c && !!c.user && now - (seen.get(c.user) || 0) < F.AWAY_MS;
+  const hostAway = (s, seen, now) => !hereAt(seen, s.crew.get(s.host), now) && now - Math.max(s.hostAt, s.started) >= F.AWAY_MS;
+
+  function snapshot(id, s, seen, me, now) {
+    const role = F.roleOf(s, me);
+    const rank = { host: 0, operator: 1, moderator: 2 };
+    const crew = [...s.crew.values()].map((c) => ({ email: c.email, name: c.name, role: F.roleOf(s, c.email), here: hereAt(seen, c, now) }))
+      .sort((a, b) => rank[a.role] - rank[b.role] || a.email.localeCompare(b.email));
+    const laptops = [...s.laptops.values()].map((l) => {
+      const last = seen.get(l.laptop) || 0, connected = now - last < F.AWAY_MS;
+      const control = F.controlOf(l, now), ask = F.askOf(l, now), talk = F.talkOf(l, now);
+      return {
+        laptop: l.laptop, name: l.name, kind: l.kind || '', connected, lostAt: connected ? 0 : last, tester: l.tester, round: l.round,
+        rec: { state: l.rec.state, take: l.rec.take, since: l.rec.since, problem: l.rec.problem },
+        control: control ? { ...personOf(s, control.email), until: control.at + F.CONTROL_IDLE } : null,
+        ask: ask ? personOf(s, ask.email) : null, talk: talk ? personOf(s, talk.email) : null, finishing: l.finishing,
+      };
+    });
+    const knocks = [...s.knocks.values()].filter((k) => k.state === 'asked').map((k) => ({ email: k.email, name: k.name, at: k.at }));
+    return {
+      session: id, place: s.place, lab: s.lab, name: s.name, website: s.site, tasks: s.tasks, started: s.started,
+      you: { email: me, role, starter: me === s.starter.email, mayTakeOver: role === 'operator' && hostAway(s, seen, now), mayTakeBack: me === s.starter.email && s.host !== me },
+      host: { ...personOf(s, s.host), away: hostAway(s, seen, now) },
+      crew, ...(role === 'host' ? { knocks } : {}), laptops,
+      left: s.left.map((x) => ({ laptop: x.laptop, name: x.name, reason: x.reason, ...(role === 'host' && x.by ? { by: x.by } : {}), at: x.at })),
+    };
+  }
+  const everyOf = (s, now) => (now - s.changedAt < L.MINUTE || [...s.laptops.values()].some((l) => F.recording(l) || F.talkOf(l, now)) ? 1000 : 3000);
+  const takesOf = (s) => s.takes.filter((t) => t.started).map(({ round, ...t }) => t);
+  const messagesSince = (s, n) => s.messages.filter((m) => m.n > n);
+  const mayKeep = (s, who) => who === s.starter.email || who === s.host;   // after the end (CR15)
+  const endedView = (id, s) => ({ session: id, place: s.place, lab: s.lab, name: s.name, started: s.started, ended: s.ended, reason: s.reason, takes: takesOf(s) });
+  // What somebody gets once it is over: all of it for the starter and the last host, the fact alone for the crew.
+  const afterEnd = (id, s, who) => (mayKeep(s, who) ? ok({ ended: endedView(id, s) }) : s.crew.has(who) ? ok({ ended: {} }) : notFound());
+
+  // A crew member who is looking: their account is noted the first time, and that they are here.
+  async function arrive(v, id, c, me, who) {
+    const mine = c.state.crew.get(who);
+    if (mine.user !== me.userId) {
+      await log.append(v, id, me.userId, (s) => { const x = s.crew.get(who); return !s.ended && x && x.user !== me.userId ? { event: 'seen', about: { email: who, user: me.userId, name: L.clean(me.name, L.NAME_MAX) } } : null; });
+    }
+    await log.touch(v, id, me.userId);
+  }
+
+  async function answerFull({ v, me, who, now }, id, c, since, h) {
+    const s = c.state;
+    const state = snapshot(id, s, await log.seen(v, id), who, now);
+    const mine = crypto.createHash('sha1').update(JSON.stringify(state)).digest('hex').slice(0, 16);
+    return { n: s.n, h: mine, every: everyOf(s, now), now, ...(mine === h ? {} : { state }), items: messagesSince(s, since) };
+  }
+
+  async function view(ctx, id) {
+    const c = await settle(ctx.v, id);
+    const s = c.state;
+    if (!s.n) return notFound();
+    if (s.ended) return afterEnd(id, s, ctx.who);
+    if (s.crew.has(ctx.who)) {
+      await arrive(ctx.v, id, c, ctx.me, ctx.who);
+      return ok(await answerFull(ctx, id, c, 0, ''));
+    }
+    // Somebody with the link who is not crew: what to ask for, and nothing more (CR27).
+    const k = s.knocks.get(ctx.who);
+    if (k && k.state === 'removed') return notFound();
+    return ok({ session: id, you: k ? k.state : 'outside', name: s.name, lab: s.lab, host: (s.crew.get(s.host) || {}).name || '' });
+  }
+
+  async function changes(ctx, id) {
+    const { v, me, who, query } = ctx;
+    const c = await settle(v, id);
+    const s = c.state;
+    if (!s.n) return notFound();
+    if (s.ended) return afterEnd(id, s, who);
+    if (!s.crew.has(who)) return notFound();
+    await arrive(v, id, c, me, who);
+    const since = Number(query.since);
+    const body = await answerFull(ctx, id, c, Number.isSafeInteger(since) && since > 0 ? since : 0, String(query.h || ''));
+    if (query.signals === '1' || query.got) {
+      const got = new Set(String(query.got || '').split(',').filter(L.isId));
+      const mine = (await log.signals(v, id)).filter((x) => x.direction === 'page' && x.person === me.userId && s.laptops.has(x.laptop));
+      await log.drop(v, id, mine.filter((x) => got.has(x.signal_id)));
+      body.signals = mine.filter((x) => !got.has(x.signal_id)).map((x) => ({ id: x.signal_id, laptop: x.laptop, conn: x.conn, kind: x.kind, data: x.about }));
+    }
+    return ok(body);
+  }
+
+  async function fullLog({ v, who, now }, id) {
+    const c = await settle(v, id);
+    const s = c.state;
+    if (!s.n || !(s.ended ? mayKeep(s, who) : s.crew.has(who))) return notFound();
+    const talk = s.talks.map((t, i) => {
+      const l = s.laptops.get(t.laptop);
+      return { ...t, to: t.to || Math.min(now, l && l.talk && l.talk.span === i ? l.talk.until : now) };
+    });
+    return ok({ items: s.messages, talk, takes: takesOf(s) });
+  }
+
+  // ---- the list, and starting one
+  async function mine({ v, me, who }) {
+    const sessions = [];
+    for (const { id, s } of await openSessions(v)) {
+      if (!s.crew.has(who)) continue;
+      sessions.push({ session: id, place: s.place, lab: s.lab, name: s.name, host: (s.crew.get(s.host) || {}).name || '', role: F.roleOf(s, who), started: s.started, laptops: [...s.laptops.values()].map((l) => l.name) });
+    }
+    return ok({ sessions });
+  }
+
+  // Why a laptop cannot be put in a session, or ''.
+  const unready = (laptop, now) => {
+    if (!L.online(laptop, now)) return 'offline';
+    const health = C.readHealth(laptop.health);
+    return health && health.live === 1 ? '' : 'old_agent';
+  };
+  async function startable({ v, me, who, query, now }) {
+    const place = await v.place(query.place);
+    if (!place) return notFound();
+    const may = await rights(v, place, { user: me.userId, email: who });
+    const busy = await log.held(v, place.place, { fresh: true });
+    const open = new Set((await openSessions(v, place.place)).flatMap(({ s }) => [...s.laptops.keys()]));
+    const laptops = (await linkedLaptops(v, place.place)).filter((l) => may(l.laptop).may).map((l) => {
+      const why = busy.has(l.laptop) && open.has(l.laptop) ? 'busy' : unready(l, now);
+      return { laptop: l.laptop, name: l.name, kind: l.kind || '', online: L.online(l, now), ready: !why, why, until: may(l.laptop).until };
+    }).sort((a, b) => a.name.localeCompare(b.name));
+    return ok({ laptops });
+  }
+
+  async function start(ctx) {
+    const { v, me, who, body, now, req } = ctx;
+    const place = await v.place(body.place);
+    if (!place) return notFound();
+    const name = L.clean(body.name, L.NAME_MAX);
+    if (!name) return bad('Give the session a name.');
+    const site = F.website(body.website);
+    if (site === null) return bad('The website must be an http or https address.');
+    const tasks = body.tasks === undefined ? [] : body.tasks;
+    if (!Array.isArray(tasks) || tasks.length > F.MAX_TASKS || !tasks.every((t) => typeof t === 'string' && t.length <= F.TASK_MAX)) return bad(`At most ${F.MAX_TASKS} tasks of ${F.TASK_MAX} characters.`);
+    const wanted = L.parseLaptops(body.laptops, F.MAX_LAPTOPS);
+    if (wanted.error) return bad(wanted.error);
+    if (!wanted.value.length) return bad('Choose at least one laptop.');
+    const crew = body.crew === undefined ? [] : body.crew;
+    if (!Array.isArray(crew) || crew.length > F.MAX_CREW) return bad(`At most ${F.MAX_CREW} people in the crew.`);
+    const invited = new Map();
+    for (const person of crew) {
+      const email = L.memberEmail(person && person.email, domains());
+      if (!email) return bad('Use email addresses of your company.');
+      if (!F.ROLES.includes(person.role)) return bad('Crew are operators or moderators.');
+      if (email !== who) invited.set(email, person.role);
+    }
+    if (!permits.ready) return notReady();
+
+    const linked = await linkedLaptops(v, place.place);
+    const chosen = wanted.value.map((id) => linked.find((l) => l.laptop === id));
+    if (chosen.some((l) => !l)) return notFound();
+    const may = await rights(v, place, { user: me.userId, email: who });
+    const denied = wanted.value.filter((id) => !may(id).may);
+    if (denied.length) return err(409, 'You may not use every one of those laptops now.', 'no_access', { laptops: denied });
+    for (const why of ['offline', 'old_agent']) {
+      const list = chosen.filter((l) => unready(l, now) === why).map((l) => l.laptop);
+      if (list.length) return err(409, why === 'offline' ? 'A laptop is not connected.' : 'A laptop needs a newer agent for live sessions.', why, { laptops: list });
+    }
+
+    const id = L.newId();
+    const claimed = [];
+    const letGo = async () => { for (const l of claimed) await log.release(v, place.place, l, id); };
+    try {
+      const busy = [];
+      for (const l of chosen) {
+        if (await log.claim(v, place.place, l.laptop, id)) claimed.push(l.laptop); else busy.push(l.laptop);
+      }
+      if (busy.length) { await letGo(); return err(409, 'A laptop is in another session.', 'busy', { laptops: busy }); }
+      await v.lib.insert('LabLive', { live_id: id, place: place.place, state: 'open', host_email: who, started_ms: now, ended_ms: 0 });
+      const host = { user: me.userId, email: who, name: L.clean(me.name, L.NAME_MAX) };
+      await log.append(v, id, me.userId, (s) => (s.n ? null : {
+        event: 'start',
+        about: {
+          place: place.place, lab: place.name, name, site, tasks: tasks.map((t) => L.clean(t, F.TASK_MAX)).filter(Boolean), host,
+          laptops: chosen.map((l) => ({ laptop: l.laptop, name: l.name, kind: l.kind || '' })), nightAt: F.nightAfter(now, body.tz),
+        },
+      }));
+    } catch (e) {
+      try { await letGo(); } catch (_) { /* found stale by the next start */ }
+      throw e;
+    }
+    await log.touch(v, id, me.userId);
+    let all = true;
+    for (const [email, role] of invited) {
+      await log.append(v, id, me.userId, () => ({ event: 'invite', about: { email, role } }));
+      if (!await mail({ req, me, to: email, kind: 'invited', lab: place.name, id, tz: body.tz })) all = false;
+    }
+    return ok(invited.size ? { session: id, mail: all ? 'sent' : 'not_sent' } : { session: id });
+  }
+
+  // ---- everything a crew member does: checked against the log as it is at that moment. `then(s, role, now)` answers {event, about} or {answer}.
+  async function act(ctx, id, then, { sweep = false } = {}) {
+    const { v, me, who } = ctx;
+    const c = await settle(v, id, { sweep });
+    if (!c.state.n) return { answer: notFound() };
+    if (c.state.crew.has(who) && !c.state.ended) await arrive(v, id, c, me, who);
+    const r = await log.append(v, id, me.userId, async (s, now) => {
+      if (!s.crew.has(who)) return { answer: notFound() };
+      if (s.ended) return { answer: over() };
+      return then(s, F.roleOf(s, who), now);
+    });
+    await tidy(v, id);
+    return r;
+  }
+  const answerOf = async (p, body) => { const r = await p; return r.answer || ok(body); };
+  const done = () => ({ answer: ok() });
+
+  // One laptop of the session that may still be worked on.
+  const onLaptop = (s, id, then) => {
+    const l = L.isId(id) ? s.laptops.get(id) : null;
+    if (!l) return { answer: gone() };
+    return l.finishing === 'freed' ? { answer: finishing() } : then(l);
+  };
+
+  const WRITES = {
+    crew: (ctx, id) => invite(ctx, id),
+    ask: (ctx, id) => knock(ctx, id),
+    answer: (ctx, id) => answerKnock(ctx, id),
+    leave: (ctx, id) => answerOf(act(ctx, id, (s, role) => {
+      if (role === 'host') return { answer: err(409, 'The host ends the session instead of leaving it.', 'role') };
+      if (ctx.who === s.starter.email) return { answer: err(409, 'You started this session: the laptops are yours. You cannot leave it.', 'role') };
+      return { event: 'remove', about: { email: ctx.who, left: true } };
+    })),
+    host: (ctx, id) => {
+      const what = ctx.body.do;
+      if (what !== 'takeover' && what !== 'takeback') return bad('Take over, or take back?');
+      return answerOf(act(ctx, id, async (s, role, now) => {
+        if (s.host === ctx.who) return done();
+        if (what === 'takeback') return ctx.who === s.starter.email ? { event: 'host', about: { email: ctx.who } } : { answer: notYours() };
+        if (role !== 'operator') return { answer: notYours() };
+        const seen = await log.seen(ctx.v, id, { fresh: true });
+        if (!hostAway(s, seen, now)) return { answer: err(409, 'The host is connected.', 'not_away') };
+        return { event: 'host', about: { email: ctx.who } };
+      }));
+    },
+    tester: (ctx, id) => {
+      const label = L.clean(ctx.body.label, F.LABEL_MAX);
+      if (!label) return bad('Give the tester a name.');
+      return answerOf(act(ctx, id, (s, role) => (!F.mayOperate(role) ? { answer: notYours() } : onLaptop(s, ctx.body.laptop, (l) => (l.tester === label ? done() : { event: 'tester', about: { laptop: l.laptop, label } })))));
+    },
+    next: (ctx, id) => {
+      if (!Number.isInteger(ctx.body.round)) return bad('Which tester is there now?');
+      const label = L.clean(ctx.body.label, F.LABEL_MAX);
+      return answerOf(act(ctx, id, (s, role) => (!F.mayOperate(role) ? { answer: notYours() } : onLaptop(s, ctx.body.laptop, (l) => {
+        if (l.finishing) return { answer: finishing() };
+        if (l.round !== ctx.body.round) return { answer: err(409, 'Somebody else already moved on to the next tester.', 'changed') };
+        return { event: 'next', about: { laptop: l.laptop, label } };
+      })), { sweep: true }));
+    },
+    record: (ctx, id) => {
+      const wanted = L.parseLaptops(ctx.body.laptops, F.MAX_LAPTOPS);
+      const on = ctx.body.on;
+      if (wanted.error || !wanted.value.length || typeof on !== 'boolean') return bad('Which laptops, and on or off?');
+      if (on && !permits.ready) return notReady();
+      // The bookings are looked at again first, so that one that has just run out starts nothing.
+      return answerOf(act(ctx, id, async (s, role, now) => {
+        if (!F.mayOperate(role)) return { answer: notYours() };
+        const seen = await log.seen(ctx.v, id);
+        const change = [];
+        for (const laptop of wanted.value) {
+          const l = s.laptops.get(laptop);
+          if (!l) return { answer: gone() };
+          if (!on) { if (F.recording(l) && l.rec.state !== 'stopping') change.push(laptop); continue; }
+          if (l.finishing) return { answer: finishing() };
+          if (l.rec.state === 'stopping') return { answer: err(409, 'The last recording is still being saved.', 'stopping') };
+          if (F.recording(l)) continue;
+          if (now - (seen.get(laptop) || 0) >= F.AWAY_MS) return { answer: err(409, 'That laptop is not connected.', 'offline', { laptops: [laptop] }) };
+          change.push(laptop);
+        }
+        return change.length ? { event: 'rec', about: { laptops: change, on } } : done();
+      }, { sweep: on }));
+    },
+    control: (ctx, id) => {
+      const what = ctx.body.do;
+      if (!['take', 'ask', 'yes', 'no', 'release', 'use'].includes(what)) return bad('What about the control?');
+      return answerOf(act(ctx, id, (s, role, now) => (!F.mayOperate(role) ? { answer: notYours() } : onLaptop(s, ctx.body.laptop, (l) => {
+        const holder = F.controlOf(l, now), mineNow = !!holder && holder.email === ctx.who;
+        const event = (w) => ({ event: 'control', about: { laptop: l.laptop, do: w, email: ctx.who } });
+        const held = () => ({ answer: err(409, holder ? 'Somebody else has control.' : 'You do not have control.', 'held', holder ? { by: personOf(s, holder.email).name } : {}) });
+        if (what === 'take') return mineNow ? done() : holder && role !== 'host' ? held() : event('take');
+        if (what === 'ask') {
+          if (mineNow) return done();
+          if (!holder) return event('take');
+          const asked = F.askOf(l, now);
+          if (asked) return asked.email === ctx.who ? done() : { answer: err(409, 'Somebody else is already asking.', 'asked') };
+          return event('ask');
+        }
+        if (what === 'release') return mineNow ? event('release') : done();
+        if (!mineNow) return held();
+        if (what === 'use') return now - holder.at < 20000 ? done() : event('use');
+        return F.askOf(l, now) ? event(what) : done();
+      }))));
+    },
+    talk: (ctx, id) => {
+      const on = ctx.body.on;
+      if (typeof on !== 'boolean') return bad('Talking or not?');
+      return answerOf(act(ctx, id, (s, role, now) => {
+        const l = L.isId(ctx.body.laptop) ? s.laptops.get(ctx.body.laptop) : null;
+        if (!l) return { answer: gone() };
+        const talking = F.talkOf(l, now);
+        const event = { event: 'talk', about: { laptop: l.laptop, email: ctx.who, on } };
+        if (!on) return l.talk && l.talk.email === ctx.who ? event : done();
+        if (l.finishing === 'freed') return { answer: finishing() };
+        if (talking && talking.email !== ctx.who) return { answer: err(409, 'Somebody else is talking.', 'talking', { by: personOf(s, talking.email).name }) };
+        return talking && talking.until - now > 6000 ? done() : event;
+      }));
+    },
+    say: (ctx, id) => {
+      const { kind, laptop } = ctx.body;
+      if (kind !== 'chat' && kind !== 'note') return bad('Chat or note?');
+      if (typeof ctx.body.text !== 'string' || ctx.body.text.length > F.TEXT_MAX) return bad(`At most ${F.TEXT_MAX} characters.`);
+      const text = L.clean(ctx.body.text, F.TEXT_MAX);
+      if (!text) return bad('Write something.');
+      return answerOf(act(ctx, id, (s) => {
+        if (!s.laptops.has(laptop) && !s.left.some((x) => x.laptop === laptop)) return { answer: gone() };
+        if (s.messages.length >= F.MAX_MESSAGES) return { answer: err(409, 'This session has as many messages as it can hold.', 'full') };
+        return { event: 'say', about: { kind, laptop, text, email: ctx.who } };
+      }));
+    },
+    end: async (ctx, id) => {
+      const r = await act(ctx, id, (s, role) => (role === 'host' ? { event: 'end', about: { why: 'host' } } : { answer: notYours() }));
+      // Ending twice is fine for whoever could have ended it.
+      if (r.answer && r.answer.body.code === 'ended') return r.c.state.host === ctx.who ? ok() : r.answer;
+      return r.answer || ok();
+    },
+    signal: (ctx, id) => signal(ctx, id),
+    permit: (ctx, id) => permit(ctx, id),
+  };
+
+  async function invite(ctx, id) {
+    const { me, body, req } = ctx;
+    const email = L.memberEmail(body.email, domains());
+    if (!email) return bad('Use an email address of your company.');
+    if (!F.ROLES.includes(body.role)) return bad('Crew are operators or moderators.');
+    let lab = '';
+    const r = await act(ctx, id, (s, role) => {
+      if (role !== 'host') return { answer: notYours() };
+      if (s.crew.has(email)) return { answer: err(409, 'They are in the session already.', 'already') };
+      if (s.crew.size > F.MAX_CREW) return { answer: err(409, 'The crew is full.', 'full') };
+      lab = s.lab;
+      return { event: 'invite', about: { email, role: body.role } };
+    });
+    if (r.answer) return r.answer;
+    const sent = await mail({ req, me, to: email, kind: 'invited', lab, id, tz: body.tz });
+    return ok({ ok: true, mail: sent ? 'sent' : 'not_sent' });
+  }
+
+  // Change a role or remove somebody (the host's).
+  async function member(ctx, id, email, remove) {
+    const role = ctx.body.role;
+    if (!remove && !F.ROLES.includes(role)) return bad('Crew are operators or moderators.');
+    return answerOf(act(ctx, id, (s, mineRole) => {
+      if (mineRole !== 'host') return { answer: notYours() };
+      const target = s.crew.get(email);
+      if (!target) return { answer: notFound() };
+      if (email === ctx.who || email === s.starter.email) return { answer: err(409, 'The host and whoever started the session cannot be changed.', 'role') };
+      if (remove) return { event: 'remove', about: { email, name: target.name } };
+      return target.role === role ? done() : { event: 'role', about: { email, role } };
+    }));
+  }
+
+  async function knock(ctx, id) {
+    const { v, me, who } = ctx;
+    await settle(v, id);
+    const r = await log.append(v, id, me.userId, (s) => {
+      if (!s.n || s.ended) return { answer: notFound() };
+      if (s.crew.has(who)) return { answer: ok({ you: 'in' }) };
+      const k = s.knocks.get(who);
+      if (k && k.state === 'asked') return { answer: ok({ you: 'asked' }) };
+      if (k && k.times >= F.KNOCKS_EACH) return { answer: err(409, 'The host has not let you in.', 'declined') };
+      if ([...s.knocks.values()].filter((x) => x.state === 'asked').length >= F.MAX_KNOCKS) return { answer: err(409, 'Too many people are waiting.', 'full') };
+      return { event: 'knock', about: { email: who, user: me.userId, name: L.clean(me.name, L.NAME_MAX) } };
+    });
+    return r.answer || ok({ you: 'asked' });
+  }
+
+  async function answerKnock(ctx, id) {
+    const { yes, role } = ctx.body;
+    const email = L.lower(ctx.body.email);
+    if (typeof yes !== 'boolean' || (yes && !F.ROLES.includes(role))) return bad('Let them in as what?');
+    return answerOf(act(ctx, id, (s, mineRole) => {
+      if (mineRole !== 'host') return { answer: notYours() };
+      const k = s.knocks.get(email);
+      if (!k || k.state !== 'asked') return { answer: notFound() };
+      if (!yes) return { event: 'decline', about: { email } };
+      if (s.crew.size > F.MAX_CREW) return { answer: err(409, 'The crew is full.', 'full') };
+      if (!mayUseLabs(email, domains())) return { answer: notFound() };
+      return { event: 'invite', about: { email, user: k.user, name: k.name, role } };
+    }));
+  }
+
+  async function permit(ctx, id) {
+    const fp = typeof ctx.body.fingerprint === 'string' && ctx.body.fingerprint.length <= 95 ? ctx.body.fingerprint.replace(/:/g, '').toLowerCase() : '';
+    if (!/^[0-9a-f]{64}$/.test(fp)) return bad('Which connection?');
+    if (!permits.ready) return notReady();
+    let role = '';
+    const r = await act(ctx, id, (s, mine) => onLaptop(s, ctx.body.laptop, () => { role = mine; return done(); }));
+    if (!role) return r.answer;
+    const now = clock();
+    const signed = permits.sign('permit', { laptop: ctx.body.laptop, session: id, person: ctx.me.userId, role, fp }, now);
+    return ok({ permit: signed, expires: now + 2 * L.MINUTE });
+  }
+
+  const parseSignal = (body) => (L.isId(body.conn) && KINDS.includes(body.kind) && typeof body.data === 'string' && body.data.length > 0 && body.data.length <= SIGNAL_MAX
+    ? { conn: body.conn, kind: body.kind, about: body.data } : null);
+  async function queue(v, id, laptop, person, direction, msg) {
+    const waiting = (await log.signals(v, id)).filter((x) => x.laptop === laptop && x.person === person && x.direction === direction);
+    if (waiting.length >= SIGNALS_WAITING) return err(429, 'Too many messages are waiting.', 'slow_down');
+    await log.send(v, id, { signal_id: L.newId(), laptop, person, direction, ...msg, expires_ms: clock() + SIGNAL_LIFE });
+    return null;
+  }
+  async function signal(ctx, id) {
+    const msg = parseSignal(ctx.body);
+    if (!msg) return bad('That is not a message a connection is set up with.');
+    let fine = false;
+    const r = await act(ctx, id, (s) => onLaptop(s, ctx.body.laptop, () => { fine = true; return done(); }));
+    if (!fine) return r.answer;
+    return await queue(ctx.v, id, ctx.body.laptop, ctx.me.userId, 'laptop', msg) || ok();
+  }
+
+  // ---- the laptop's calls (labs-agent.js has checked that it is this laptop, and that it is in a lab)
+  async function sessionOf(v, laptop, { fresh = false } = {}) {
+    const id = (await log.held(v, laptop.place, { fresh })).get(laptop.laptop);
+    if (!id) return null;
+    await log.touch(v, id, laptop.laptop);       // before settling: it is being heard from now
+    const c = await settle(v, id);
+    if (c.state.n && !c.state.ended && c.state.laptops.has(laptop.laptop)) return { id, c };
+    if (c.state.n) await log.release(v, laptop.place, laptop.laptop, id);
+    return null;
+  }
+
+  // What the laptop says it is doing, when that changes something.
+  async function report(v, id, laptop, rec) {
+    if (!rec || rec.session !== id || !Number.isInteger(rec.take) || !['on', 'off', 'failed'].includes(rec.state)) return false;
+    const r = await log.append(v, id, laptop, (s) => {
+      const l = s.laptops.get(laptop);
+      if (s.ended || !l || l.rec.take !== rec.take || !F.recording(l)) return null;
+      if (rec.state === 'on') return l.rec.state === 'starting' ? { event: 'recOn', about: { laptop, take: rec.take } } : null;
+      const problem = F.PROBLEMS.includes(rec.problem) ? rec.problem : '';
+      if (l.rec.state === 'stopping') return { event: 'recOff', about: { laptop, take: rec.take, problem } };
+      if (l.rec.state === 'on') return { event: 'recOff', about: { laptop, take: rec.take, problem: problem || 'other' } };
+      // Asked to start and not recording yet is not news; unable to is.
+      return rec.state === 'failed' || problem ? { event: 'recOff', about: { laptop, take: rec.take, problem: problem || 'other' } } : null;
+    });
+    return r.wrote;
+  }
+
+  async function agentLive(v, laptop, body) {
+    const none = { session: null, every: 5000 };
+    let found = await sessionOf(v, laptop);
+    if (!found) return none;
+    // A laptop being handed back may have just said its recording is saved: settle that before answering.
+    if (await report(v, found.id, laptop.laptop, body.rec)) found = await sessionOf(v, laptop);
+    if (!found) return none;
+    const { id, c } = found;
+    const s = c.state, l = s.laptops.get(laptop.laptop), now = clock();
+    const userOf = (held) => (held ? (s.crew.get(held.email) || {}).user || '' : '');
+    const crew = [...s.crew.values()].filter((p) => p.user && mayUseLabs(p.email, domains())).map((p) => ({ person: p.user, role: F.roleOf(s, p.email) }));
+    const record = l.rec.state === 'starting' || l.rec.state === 'on';
+    const order = permits.sign('order', { laptop: laptop.laptop, session: id, person: userOf({ email: s.host }) || s.starter.user, role: 'host', record, take: l.rec.take, round: l.round, site: s.site }, now);
+
+    const got = new Set(Array.isArray(body.got) ? body.got.slice(0, 100).filter(L.isId) : []);
+    const mine = (await log.signals(v, id)).filter((x) => x.direction === 'laptop' && x.laptop === laptop.laptop);
+    await log.drop(v, id, mine.filter((x) => got.has(x.signal_id)));
+    const inCrew = new Set(crew.map((p) => p.person));
+    const signals = mine.filter((x) => !got.has(x.signal_id) && inCrew.has(x.person)).slice(0, SIGNALS_AN_ANSWER)
+      .map((x) => ({ id: x.signal_id, person: x.person, conn: x.conn, kind: x.kind, data: x.about }));
+
+    return {
+      every: 1000,
+      session: {
+        id, ...(order ? { order } : {}), record, take: l.rec.take, tester: l.tester, tasks: s.tasks, crew,
+        control: userOf(F.controlOf(l, now)), talk: userOf(F.talkOf(l, now)), signals,
+      },
+    };
+  }
+
+  async function agentSignal(v, laptop, body) {
+    const msg = parseSignal(body);
+    if (!msg || !L.isId(body.session) || typeof body.person !== 'string') return { status: 400, error: 'bad request', code: 'bad_request' };
+    const found = await sessionOf(v, laptop);
+    const person = found && found.id === body.session ? [...found.c.state.crew.values()].find((p) => p.user === body.person) : null;
+    if (!person) return { status: 404, error: 'not found', code: 'not_found' };
+    const full = await queue(v, found.id, laptop.laptop, person.user, 'page', msg);
+    return full ? { status: full.status, ...full.body } : null;
+  }
+
+  // ---- what the rest of labs tells the sessions. Each acts at once; the sweep would find the same a little later.
+  async function holds(v, place, laptop, { fresh = false } = {}) {
+    const id = (await log.held(v, place, { fresh })).get(laptop);
+    if (!id) return null;
+    const c = await settle(v, id);
+    return c.state.n && !c.state.ended && c.state.laptops.has(laptop) ? { id, s: c.state } : null;
+  }
+  // CR25: an admin takes a laptop back. -> {session, host} | null
+  async function freeUp(v, place, laptop, by) {
+    const found = await holds(v, place, laptop, { fresh: true });
+    if (!found) return null;
+    const host = found.s.host;
+    await system(v, found.id, (s) => { const l = s.laptops.get(laptop); return !s.ended && l && l.finishing !== 'freed' ? { event: 'finishing', about: { laptop, why: 'freed', by } } : null; });
+    await settle(v, found.id);
+    return { session: found.id, host };
+  }
+  async function laptopGone(v, place, laptop) {
+    const found = await holds(v, place, laptop, { fresh: true });
+    if (!found) return;
+    await outOf(v, found.id, laptop, 'removed');
+    await settle(v, found.id);
+  }
+  // CR7: somebody removed from the lab is out of its sessions at once. If the session was theirs, its laptops are handed back.
+  async function personGone(v, place, emails) {
+    for (const { id, s } of await openSessions(v, place)) {
+      for (const email of emails) {
+        if (!s.crew.has(email)) continue;
+        if (email === s.starter.email) {
+          for (const laptop of [...s.laptops.keys()]) await system(v, id, (x) => (!x.ended && x.laptops.has(laptop) ? { event: 'finishing', about: { laptop, why: 'freed' } } : null));
+        }
+        await system(v, id, (x) => (!x.ended && x.crew.has(email) ? { event: 'remove', about: { email, name: (x.crew.get(email) || {}).name } } : null));
+      }
+      await settle(v, id);
+    }
+  }
+  async function labGone(v, place) {
+    for (const { id } of await openSessions(v, place)) {
+      await system(v, id, (s) => (s.ended ? null : { event: 'end', about: { why: 'lab' } }));
+      await tidy(v, id);
+    }
+  }
+
+  // ---- the routes
+  async function route(ctx, parts) {
+    const { method } = ctx;
+    if (!parts.length) return method === 'GET' ? mine(ctx) : method === 'POST' ? start(ctx) : wrongMethod();
+    const [id, what, extra] = parts;
+    if (id === 'laptops' && parts.length === 1) return method === 'GET' ? startable(ctx) : wrongMethod();
+    if (!L.isId(id)) return notFound();
+    if (parts.length === 1) return method === 'GET' ? view(ctx, id) : wrongMethod();
+    if (what === 'changes' && parts.length === 2) return method === 'GET' ? changes(ctx, id) : wrongMethod();
+    if (what === 'log' && parts.length === 2) return method === 'GET' ? fullLog(ctx, id) : wrongMethod();
+    if (what === 'crew' && parts.length === 3) {
+      let email = '';
+      try { email = L.lower(decodeURIComponent(extra)); } catch (_) { return notFound(); }
+      return method === 'PATCH' ? member(ctx, id, email, false) : method === 'DELETE' ? member(ctx, id, email, true) : wrongMethod();
+    }
+    if (parts.length === 2 && Object.hasOwn(WRITES, what)) return method === 'POST' ? WRITES[what](ctx, id) : wrongMethod();
+    return notFound();
+  }
+
+  async function handle({ method, path, req, headers = (req && req.headers) || {}, query = {}, body = {}, now = clock() }) {
+    const m = /^\/api\/labs\/live(?:\/(.*?))?\/?$/.exec(path || '');
+    if (!m) return null;
+    try {
+      const me = await auth.userFor(req);
+      if (!me) return err(401, 'Sign in first.', 'signed_out');
+      if (!mayUseLabs(me.email, domains())) return err(403, 'Greenroom Lab is only for accounts of the company that runs it.', 'labs_domain', { domains: domains() });
+      const parts = (m[1] || '').split('/').filter(Boolean);
+      if (method !== 'GET') {
+        if (!me.deviceId && !fromOurPage(headers)) return err(403, 'forbidden', 'forbidden');
+        const signals = parts[1] === 'signal';
+        if (tooMany((signals ? 's:' : 'w:') + me.userId, signals ? SIGNALS_A_MINUTE : WRITES_A_MINUTE, now)) return err(429, 'Too many tries. Wait a little, then try again.', 'slow_down');
+      }
+      const b = body && typeof body === 'object' && !Array.isArray(body) ? body : {};
+      return await route({ method, req, me, who: L.lower(me.email), query, body: b, now, v: store(req) }, parts);
+    } catch (e) {
+      console.error('live error', e && (e.code || e.name) ? e.code || e.name : 'unknown');
+      return err(503, 'That did not work. Try again.', 'unavailable');
+    }
+  }
+
+  return { handle, agentLive, agentSignal, holds, freeUp, laptopGone, personGone, labGone, API, publicKey: () => (permits.ready ? permits.publicKey : '') };
+}
+
+module.exports = { makeLive, API, SIGNAL_MAX };

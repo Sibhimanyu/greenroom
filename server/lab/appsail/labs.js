@@ -32,7 +32,7 @@ const { num } = L;
 const slot = (b) => ({ starts: num(b.starts), ends: num(b.ends) });
 const bySoonest = (a, b) => num(a.starts) - num(b.starts);
 
-function makeLabs({ auth, store, care, codes, env = process.env, clock = Date.now, deliver = null }) {
+function makeLabs({ auth, store, care, codes, live, env = process.env, clock = Date.now, deliver = null }) {
   const domains = () => labDomains(env.LAB_EMAIL_DOMAINS);
   const guard = makeLimits();      // wrong laptop codes, per person and per address, as Greenroom's code guard
   const writes = new Map();        // userId -> [ms]
@@ -75,9 +75,14 @@ function makeLabs({ auth, store, care, codes, env = process.env, clock = Date.no
       const member = mine.find((m) => m.place === place.place) || null;
       const role = L.roleOf(place, member, now);
       const held = await v.heldOf(place.place);
-      const laptops = (await laptopsOf(v, place.place)).map((l) => {
+      // A session may hold a laptop with no booking behind it (the host's role): it is in use all the same.
+      const busy = new Set();
+      const linked = await laptopsOf(v, place.place);
+      for (const l of linked) if (await live.holds(v, place.place, l.laptop)) busy.add(l.laptop);
+      const laptops = linked.map((l) => {
         const own = held.filter((b) => b.laptop === l.laptop);
-        return { laptop: l.laptop, name: l.name, kind: l.kind || '', state: L.laptopState(l, own, now), freeAt: L.freeAt(own, now), allowed: L.mayUseNow(place, member, l.laptop, own.filter((b) => String(b.user_id) === me.userId), now) };
+        const state = L.laptopState(l, own, now);
+        return { laptop: l.laptop, name: l.name, kind: l.kind || '', state: state === 'free' && busy.has(l.laptop) ? 'in_use' : state, freeAt: L.freeAt(own, now), allowed: L.mayUseNow(place, member, l.laptop, own.filter((b) => String(b.user_id) === me.userId), now) };
       }).sort((a, b) => a.name.localeCompare(b.name));
       const offered = L.offeredOf(member);
       labs.push({ place: place.place, name: place.name, role, offered, until: role ? num(member.until) : 0, laptops });
@@ -121,6 +126,7 @@ function makeLabs({ auth, store, care, codes, env = process.env, clock = Date.no
     if (L.clean(body.name, L.NAME_MAX) !== place.name) return err(409, 'Type the lab’s name to delete it.', 'name_mismatch');
     await v.lib.update('LabPlace', place.id, { state: 'deleted' });   // from here on everything answers not found
     for (const l of await laptopsOf(v, place.place)) await v.lib.update('LabLaptop', l.id, { state: 'removed' });
+    await live.labGone(v, place.place);
     await v.cancel({ place: place.place }, () => true, ctx.who);
     await v.record(place.place, ctx.who, 'lab_deleted', { lab: place.name });
     return ok();
@@ -374,6 +380,7 @@ function makeLabs({ auth, store, care, codes, env = process.env, clock = Date.no
   async function askCare(ctx, laptop) {
     const verb = ctx.body.verb;
     if (!C.VERBS.includes(verb)) return bad('That is not something a laptop can be asked to do.');
+    if (verb !== 'update' && await live.holds(ctx.v, ctx.place.place, laptop.laptop)) return err(409, 'A session is running on this laptop.', 'session');
     const r = await care.ask(ctx.v, { place: ctx.place.place, laptop, verb, who: ctx.who, now: ctx.now });
     return careAnswer(r, { id: r.id, state: 'waiting' });
   }
@@ -431,18 +438,23 @@ function makeLabs({ auth, store, care, codes, env = process.env, clock = Date.no
   }
   async function removeLaptop(ctx, laptop) {
     await ctx.v.lib.update('LabLaptop', laptop.id, { state: 'removed' });
+    await live.laptopGone(ctx.v, ctx.place.place, laptop.laptop);
     await ctx.v.cancel({ place: ctx.place.place, laptop: laptop.laptop }, () => true, ctx.who);
     await care.forget(ctx.v, laptop, ctx.now);
     await ctx.v.record(ctx.place.place, ctx.who, 'laptop_removed', { laptop: laptop.laptop, name: laptop.name });
     return ok();
   }
+  // CR25. The booking running now ends now, and a live session hands the laptop back once its recording is saved (live.js). The person who
+  // had it is told: the booker, and the session's host when that is somebody else.
   async function free(ctx, laptop) {
     const { v, place, now } = ctx;
     const running = (await v.heldOf(place.place)).find((b) => b.laptop === laptop.laptop && num(b.starts) <= now && num(b.ends) > now);
-    if (!running) return err(409, 'Nobody has that laptop right now.', 'not_in_use');
-    await v.patchBooking(running, { state: 'ended', ends: now, decided_by: ctx.who });
-    await v.record(place.place, ctx.who, 'laptop_freed', { laptop: laptop.laptop, name: laptop.name, person: running.email });
-    return said({ ok: true }, await mail(ctx, running.email === ctx.who ? [] : [running.email], 'freed', { laptop: laptop.name }));
+    if (running) await v.patchBooking(running, { state: 'ended', ends: now, decided_by: ctx.who });
+    const session = await live.freeUp(v, place.place, laptop.laptop, ctx.me.name || ctx.who);
+    if (!running && !session) return err(409, 'Nobody has that laptop right now.', 'not_in_use');
+    const people = [...new Set([running && running.email, session && session.host].filter(Boolean))];
+    await v.record(place.place, ctx.who, 'laptop_freed', { laptop: laptop.laptop, name: laptop.name, person: people[0] });
+    return said({ ok: true }, await mail(ctx, people.filter((e) => e !== ctx.who), 'freed', { laptop: laptop.name }));
   }
 
   // ---- people
@@ -560,6 +572,7 @@ function makeLabs({ auth, store, care, codes, env = process.env, clock = Date.no
 
   async function dropPerson(ctx, rows) {
     for (const r of rows) await ctx.v.lib.remove('LabMember', r.id);
+    await live.personGone(ctx.v, ctx.place.place, [...new Set(rows.map((r) => L.lower(r.email)))]);
     await ctx.v.cancel({ place: ctx.place.place }, bookingsOfPerson(rows), ctx.who);
   }
   async function removePerson(ctx, email) {

@@ -4,6 +4,7 @@
 //   /, /session/?id=, /deleted/          the pages (files copied into ./public)
 //   /api/lab/...                         lab.js
 //   /api/labs/...                        labs.js (the pages) and, under /api/labs/agent/, labs-agent.js (the laptops)
+//   /api/labs/live/...                   live.js (live sessions, ../API-live.md); the laptops' part of them comes through labs-agent.js
 //   /api/account/me                      who is signed in: the web sign-in, or a linked Mac's device token
 //   /api/workdrive/status, /api/directory/search|recent|people   what the Share dialog asks
 //   /api/workdrive/connect, /app/account/...   sent on to Greenroom (GREENROOM_ORIGIN): Zoho's redirect address is registered there;
@@ -26,13 +27,16 @@ const { serveStatic } = require('./static');
 const { isProduction } = require('./environment');
 const { clientIp, makeLimits } = require('./limits');
 const { makeLab } = require('./lab');
-const { makeLabLib, TABLES, LABS_TABLES } = require('./lab-lib');
+const { makeLabLib, TABLES, LABS_TABLES, LIVE_TABLES } = require('./lab-lib');
 const { makeLabs } = require('./labs');
-const { makeLabsAgent, BODY_MAX } = require('./labs-agent');
+const { makeLabsAgent, BODY_MAX, SIGNAL_BODY_MAX } = require('./labs-agent');
 const { makeLabsStore } = require('./labs-store');
 const { makeCare } = require('./labs-care');
 const { makeCodes } = require('./labs-codes');
 const { labDomains } = require('./lab-who');
+const { makeLive } = require('./live');
+const { makeLiveLog } = require('./live-log');
+const { makePermits } = require('./live-permit');
 
 // Greenroom's store only opens the tables it knows; Lab's four are added to this app's copy. Until they are made, reading one finds nothing.
 for (const t of Object.values(TABLES)) {
@@ -40,7 +44,7 @@ for (const t of Object.values(TABLES)) {
   OPTIONAL_READS.add(t);
 }
 // The tables of labs are not optional to read: until one is made, Production answers 503 rather than "nobody" or "free".
-for (const t of LABS_TABLES) if (!LIB_TABLES.includes(t)) LIB_TABLES.push(t);
+for (const t of [...LABS_TABLES, ...LIVE_TABLES]) if (!LIB_TABLES.includes(t)) LIB_TABLES.push(t);
 
 function json(res, asked, said, headers = {}) {
   const { status, body } = T.answer(res.req, { status: asked, body: said });   // a failed store is 503, whatever the route made of it
@@ -76,8 +80,10 @@ function makeLabApp({ storeFor, tablesFor = null, libFor: libForIn = null, auth:
   const labsStore = makeLabsStore({ libFor, tablesFor, clock });
   const codes = makeCodes({ env });
   const care = makeCare({ clock, ...net });
-  const labs = makeLabs({ auth, store: labsStore, care, codes, env, clock, deliver: (o) => sessions.deliver(o) });
-  const agent = makeLabsAgent({ store: labsStore, care, codes, env, clock });
+  const permits = makePermits({ env });
+  const live = makeLive({ auth, store: labsStore, log: makeLiveLog({ tablesFor, clock }), permits, env, clock, deliver: (o) => sessions.deliver(o) });
+  const labs = makeLabs({ auth, store: labsStore, care, codes, live, env, clock, deliver: (o) => sessions.deliver(o) });
+  const agent = makeLabsAgent({ store: labsStore, care, codes, live, env, clock });
 
   const greenroom = String(env.GREENROOM_ORIGIN || '').replace(/\/+$/, '');
   const toGreenroom = (res, path) => {
@@ -124,13 +130,14 @@ function makeLabApp({ storeFor, tablesFor = null, libFor: libForIn = null, auth:
   async function labsRoute(req, res, url) {
     const p = url.pathname, ip = clientIp(req);
     if (p.startsWith('/api/labs/agent/')) {
-      const raw = req.method === 'POST' ? await readRaw(req, BODY_MAX) : Buffer.alloc(0);
+      const raw = req.method === 'POST' ? await readRaw(req, p.startsWith('/api/labs/agent/signal') ? SIGNAL_BODY_MAX : BODY_MAX) : Buffer.alloc(0);
       const r = await agent.handle({ method: req.method, path: p, req, raw, ip });
       return r ? json(res, r.status, r.body) : json(res, 404, { error: 'not found', code: 'not_found' });
     }
     const body = req.method === 'GET' || req.method === 'HEAD' ? {} : await readBody(req, 20000);
     if (body === null) return json(res, 400, { error: 'bad request', code: 'bad_request' });
-    const r = await labs.handle({ method: req.method, path: p, req, query: Object.fromEntries(url.searchParams), body, ip });
+    const pages = p === '/api/labs/live' || p.startsWith('/api/labs/live/') ? live : labs;
+    const r = await pages.handle({ method: req.method, path: p, req, query: Object.fromEntries(url.searchParams), body, ip });
     return json(res, r.status, r.body);
   }
 
@@ -185,7 +192,7 @@ function makeLabApp({ storeFor, tablesFor = null, libFor: libForIn = null, auth:
     return serveStatic(req, res, url, root);
   };
 
-  return { handler, modules: { auth, lab, labs, agent, workdrive, directory, sessions, libFor } };
+  return { handler, modules: { auth, lab, labs, live, agent, workdrive, directory, sessions, libFor } };
 }
 
 module.exports = { makeLabApp };

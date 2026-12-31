@@ -1,0 +1,65 @@
+'use strict';
+// A lab of Ada's with laptops that can run sessions, a crew, and the calls a page and a laptop make. Made-up people of example.com.
+const crypto = require('node:crypto');
+const { world, lab, joined, must, emailOf, ENV, HOUR } = require('./helpers-labs');
+
+const KEY = crypto.generateKeyPairSync('ed25519').privateKey.export({ format: 'der', type: 'pkcs8' }).toString('base64');
+const HEALTH = { permissions: { screen: true, camera: true }, session: false };
+
+const here = (l, more = {}) => l.call('here', { laptop: l.id, version: '0.2.0', care: 1, live: 1, health: HEALTH, ...more });
+
+// laptops: how many. hosts: who besides Ada is a host of the lab.
+async function studio({ laptops = 1, hosts = [], env = {}, unique = true, ordered = true } = {}) {
+  const w = await world({ env: { ...ENV, LAB_PERMIT_KEY: KEY, ...env }, unique, ordered });
+  const place = await lab(w, 'Northside Lab');
+  const list = [];
+  for (let i = 0; i < laptops; i++) {
+    const l = await joined(w, place, 'Lab-0' + (i + 1));
+    must(await here(l));
+    list.push(l);
+  }
+  for (const name of hosts) must(await w.call('ada', 'POST', `/api/labs/${place}/people`, { email: emailOf(name), role: 'host' }));
+  const L = '/api/labs/live';
+  const s = {
+    w, place, laptops: list, ids: list.map((l) => l.id), L,
+    start: (who = 'ada', more = {}, on = w) => on.call(who, 'POST', L, { place, name: 'Checkout test', website: 'https://shop.example.com', tasks: ['Find a bread tin'], laptops: s.ids, ...more }),
+    // Start with Grace as operator and Lin as moderator, who have both opened it.
+    async begin(more = {}) {
+      s.id = must(await s.start('ada', { crew: [{ email: emailOf('grace'), role: 'operator' }, { email: emailOf('lin'), role: 'moderator' }], ...more })).session;
+      for (const who of ['grace', 'lin']) must(await s.get(who));
+      await s.beat();
+      return s.id;
+    },
+    get: (who, on = w) => on.call(who, 'GET', `${L}/${s.id}`),
+    poll: (who, query = '', on = w) => on.call(who, 'GET', `${L}/${s.id}/changes?since=0&h=${query}`),
+    state: async (who = 'ada', on = w) => must(await on.call(who, 'GET', `${L}/${s.id}/changes`)).state,
+    laptop: async (i = 0, who = 'ada', on = w) => (await s.state(who, on)).laptops.find((x) => x.laptop === s.ids[i]),
+    do: (who, what, body = {}, on = w) => on.call(who, 'POST', `${L}/${s.id}/${what}`, body),
+    // What a laptop in a session asks each second.
+    agent: async (i = 0, more = {}, on) => must(await list[i].post(list[i].sign('live', { laptop: s.ids[i], live: 1, ...more }), on || w)),
+    // Every laptop says it is there.
+    async beat() { for (let i = 0; i < list.length; i++) await s.agent(i); },
+    // Time passes with the people and laptops connected (they are away after 40 seconds).
+    async pass(ms, people = ['ada', 'grace', 'lin'], laptopsToo = true) {
+      for (let left = ms; left > 0;) {
+        const step = Math.min(left, 30000);
+        w.tick(step); left -= step;
+        for (const who of people) await w.call(who, 'GET', `${L}/${s.id}/changes`);
+        if (laptopsToo) await s.beat();
+      }
+    },
+    // Press Record on laptop i and have it say it is recording.
+    async record(i = 0, who = 'ada') {
+      must(await s.do(who, 'record', { laptops: [s.ids[i]], on: true }));
+      const a = await s.agent(i);
+      await s.agent(i, { rec: { session: s.id, take: a.session.take, state: 'on' } });
+      return a.session.take;
+    },
+    events: () => w.data('LabLiveEvent'),
+  };
+  return s;
+}
+
+const opened = (signed) => JSON.parse(Buffer.from(String(signed).split('.')[0], 'base64url').toString('utf8'));
+
+module.exports = { studio, here, opened, KEY, HEALTH, must, emailOf, HOUR };

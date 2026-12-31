@@ -16,8 +16,9 @@ const ENV = { ZOHO_CLIENT_SECRET: 'test-secret', LAB_EMAIL_DOMAINS: 'example.com
 const T0 = 1_798_700_000_000;
 const HOUR = 3600000, DAY = 24 * HOUR;
 
-async function world({ env = ENV, missing = [], ordered = true } = {}) {
-  const fake = makeFakeDatastore({ missing });
+async function world({ env = ENV, missing = [], ordered = true, unique = true } = {}) {
+  // As the console must have them: the unique columns that decide races between servers (API-live.md).
+  const fake = makeFakeDatastore({ missing, unique: unique ? { LabLive: ['live_id'], LabLiveEvent: ['slot'], LabLiveSlot: ['slot'] } : {} });
   const clock = { now: T0 };
   const mails = [];
   const servers = [];

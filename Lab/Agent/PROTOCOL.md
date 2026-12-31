@@ -962,6 +962,15 @@ microseconds since the agent process started. The host maps them onto its take c
 `status` includes `permissions` when known, `lab` (the lab's name, or null) and `care` (true while a request of the lab's is being carried out; `grlab update` then waits). `grlab join | leave` use `lab.*` (section 14). `grlab setup` run without root cannot reach the socket, so it asks the helper directly (`GreenroomLabHelper --show-setup`).
 This is not a network interface; the host never uses it.
 
+**Recording to the laptop** (README, "Recording to the laptop's disk") is asked for here only, as `record::Command`:
+`{"cmd":"record.start","take":1,"session":"local","name":null,"screen":true,"camera":true,"mic":true,"sound":true}`,
+`record.pause`, `record.resume`, `record.stop`, `record.state`, `record.list`,
+`{"cmd":"record.delete","session":"local","take":1}`, `record.finish`. `status` includes `recording` (true or false).
+No host message starts or stops one. A recording with no host session runs a capture of its own: `capture.start` to the
+helper with no `session.started` to any host, and its `input.event`s go to the file only. A `session.start` then takes
+that capture over (`session_active` if it asks for less than is being recorded, or for a preview). The section 9
+messages are unchanged.
+
 **Windows:** the named pipe `\\.\pipe\greenroomlab-admin`, open to SYSTEM and elevated administrators only, so run
 `grlab pair|status|unpair` in an administrator PowerShell. `grlab setup` does not ask the Windows helper: there are no
 permissions to grant but the camera and microphone switches in Settings.

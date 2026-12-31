@@ -64,6 +64,7 @@ It does not show what only the deployed server can: see "What is NOT tested".
 | `service` | LaunchDaemon / LaunchAgent plists, install and uninstall plans |
 | `commands` | `Command` / `CommandRunner` for `launchctl` and `ditto` (recording runner for tests, system runner for install) |
 | `update` | update on request (`agent.update`, `grlab update`): checks, download, swap, confirm, rollback watchdog |
+| `record`, `agent_record` | recording to the laptop's own disk and finishing it into the take's package (below); the agent's side: the capture, the refusals, the admin commands |
 | `agent` | the running service that wires the above to sockets |
 | `client` | a reference *host* (used by tests; handy for poking a real agent) |
 | `config` | state folders, ports, labels |
@@ -126,6 +127,41 @@ the others, macOS asks for an administrator to switch, and a switch is undone (P
 `lock_network = false` in the same file; `grlab uninstall` unlocks too. From Greenroom Lab the observer can also let the
 tester change Wi-Fi for 10 minutes, or switch the device to another saved network (PROTOCOL.md 6.22).
 
+## Recording to the laptop's disk
+
+The frames the helper already sends (screen and camera H.264, microphone and system sound Opus) and the pointer,
+activity and website events are copied into append-only files with a checksum per record, synced every second. Nothing
+is encoded twice on the way. A thread of its own writes them; a slow or full disk never holds up the live streams, and
+what was not kept is counted. Start, pause, resume and stop are local only for now:
+
+```sh
+grlab record start --take 1 [--session ID] [--name NAME] [--no-screen] [--no-camera] [--no-mic] [--no-sound]   # sudo
+grlab record pause | resume | stop | state | list
+grlab record delete --session ID --take 1
+grlab record finish                                    # try again what could not be finished
+```
+
+At stop, or at the next start after a kill or a power cut, the take is made into the LW4 package
+(`<recordings>/<session>/package/`): `web/Take N - <name>.mp4` (moov first, the machine's sound inside),
+`web/cameras/`, the microphone as `.m4a`, `thumbnail.jpg`, the data files, the log and `lab-web.json`, under the names
+and formats the Mac app writes. H.264 goes into the MP4 as it is; a screen that changed size mid-take has one sample
+description per size, with the parameter sets in each keyframe too. The helper does the two jobs the service cannot,
+AAC and the thumbnail (`GreenroomLabHelper --encode-aac`, `--thumbnail`). A raw file is deleted only once what was made
+from it exists.
+
+* `<recordings>` is `/Library/Application Support/Greenroom Lab Agent Recordings` for the service (beside the state
+  folder, so `uninstall --purge` leaves it), else `<state dir>/recordings`. Owner-only.
+* Under 5 GB free a recording does not start; at 10 GB it warns; at 2 GB it stops and saves. Only `record delete`
+  deletes a recording: not a reset, an update, a restart or `grlab leave`.
+* While recording, a lab's restart, sleep, lock, reset, update and agent restart are refused, as is `agent.update`.
+* A host's session and a recording share the capture. Stop of the session leaves the recording going; a host that
+  starts one during a recording takes the capture over if it asks for every recorded stream and is not a preview.
+* The person at the laptop sees the identify card saying "Recording", and macOS's own screen, camera and microphone
+  indicators.
+
+The download does not carry the Mac app's `Take N layers` or `lab-session.json`, so its player does not open it.
+Windows records the raw files, but its helper does not convert yet, so takes stay unfinished there.
+
 ## The other pieces in this folder
 
 | Folder | What | Read |
@@ -176,6 +212,9 @@ A host updates an installed agent from Greenroom Lab (a machine's ⋯ menu > Age
   agent asks GitHub, so the two can differ for a moment around a release.
 * A real update: replacing the installed files as root, `launchctl kickstart`, the watchdog LaunchDaemon and a rollback
   under launchd, and whether macOS keeps the helper's privacy permissions across the swap.
+* Recording: a real screen, camera or microphone (tests use the helper's synthetic devices and ffmpeg's pictures),
+  a really full or slow disk (a stand-in), a real power cut (a killed process and a cut file), the card on a real
+  display, Safari, and any of it on Windows.
 * `grlab install` / `uninstall` for real, `launchctl bootstrap/bootout`, the service starting at boot.
 * Bonjour between real Macs on one Wi-Fi (the pure TXT/name logic is tested; `mdns-sd` is not started in tests).
 * The pairing card on a real display: the real overlay is untested here; the synthetic helper reports what it would draw.

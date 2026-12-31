@@ -13,7 +13,7 @@ import Foundation
 struct LabSectionTime: Codable, Equatable, Identifiable {
     var id: String
     var name: String
-    /// The section's number. A removed one's number is not handed to another.
+    /// The section's number: one more than the highest there is.
     var n: Int
     var from: Double
     /// nil while it runs, and in the file of a take that never closed.

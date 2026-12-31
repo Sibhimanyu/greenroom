@@ -48,7 +48,7 @@
   // Confirm something that cannot simply be pressed back. o: {title, words, yes, cls, opener, run() -> "" (done) or words to show}
   U.confirm = (o) => U.dialog(o.title, (body, close) => {
     const msg = el("p", { class: "msg", role: "status" });
-    const cancel = U.btn("Cancel", "soft", close);
+    const cancel = U.btn(/^Cancel /.test(o.yes || "") ? o.yes.replace("Cancel", "Keep") : "Cancel", "soft", close);
     const go = U.btn(o.yes, o.cls || "stop", async () => {
       go.disabled = true;
       const said = await o.run();

@@ -73,7 +73,7 @@
   };
   L.hoursLabel = (rows) => {
     const all = uniq((rows || []).map((r) => L.time(r.starts) + " to " + L.time(r.ends)));
-    return all.length > 1 ? "Different each day" : all[0] || "";
+    return all.length > 1 ? "different each day" : all[0] || "";
   };
   L.list = (names) => (names.length < 2 ? names.join("") : names.slice(0, -1).join(", ") + " and " + names[names.length - 1]);
 

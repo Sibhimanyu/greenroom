@@ -30,7 +30,7 @@ test('date ranges and hours read back in short words', () => {
   assert.strictEqual(L.dateRange([at(2027, 1, 4), at(2027, 1, 6)]), 'Mon 4, Wed 6 Jan');
   assert.strictEqual(L.dateRange([]), '');
   assert.strictEqual(L.hoursLabel([{ starts: at(2027, 1, 4, 10), ends: at(2027, 1, 4, 13) }, { starts: at(2027, 1, 5, 10), ends: at(2027, 1, 5, 13) }]), '10:00 to 13:00');
-  assert.strictEqual(L.hoursLabel([{ starts: at(2027, 1, 4, 10), ends: at(2027, 1, 4, 13) }, { starts: at(2027, 1, 5, 11), ends: at(2027, 1, 5, 13) }]), 'Different each day');
+  assert.strictEqual(L.hoursLabel([{ starts: at(2027, 1, 4, 10), ends: at(2027, 1, 4, 13) }, { starts: at(2027, 1, 5, 11), ends: at(2027, 1, 5, 13) }]), 'different each day');
 });
 
 test('a week starts on Monday', () => {

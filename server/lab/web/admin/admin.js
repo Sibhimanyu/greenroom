@@ -129,7 +129,7 @@
         }), { "aria-label": "Decline the request from " + who });
         return el("li", null, el("article", { class: "lb-card lb-req", "aria-label": "Request from " + who },
           el("div", { class: "who" }, U.avatar(q2.name, q2.email), U.named(who, q2.name ? q2.email : ""), el("span", { class: "lb-sub" }, "Asked " + L.when(q2.asked, Date.now()))),
-          el("div", { class: "facts3" }, fact("Laptops", L.laptopNames(q2.rows).join(", ")), fact("Dates", L.dateRange(q2.rows.map((x) => x.starts))), fact("Hours each day", L.hoursLabel(q2.rows))),
+          el("div", { class: "facts3" }, fact("Laptops", L.laptopNames(q2.rows).join(", ")), fact("Dates", L.dateRange(q2.rows.map((x) => x.starts))), fact("Hours each day", L.hoursLabel(q2.rows).replace(/^d/, "D"))),
           q2.about ? el("div", { class: "about" }, el("p", { class: "lb-cap" }, "Testing"), el("p", null, q2.about)) : null,
           taken.length ? el("p", { class: "lb-warn" }, "Some of this time is already booked on " + L.list(taken) + ".") : null,
           el("div", { class: "lb-actions" }, yes, change, el("span", { class: "sp" }), no)));

@@ -200,6 +200,10 @@ mod windows_thread {
             }
             let Some(t) = crate::clock::agent_now_us() else { return };
             activity.input(t);
+            // A click on the helper's own icon is written nowhere (CR35).
+            if matches!(raw, Raw::Button { x, y, .. } if crate::ui::tray::click_is_ours(x, y)) {
+                return;
+            }
             if let Raw::Button { x, y, .. } = raw {
                 activity.click(x, y, crate::activity::windows::front_window(), t);
             }

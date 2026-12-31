@@ -217,6 +217,9 @@ impl Screen for WindowsScreen {
     fn front(&mut self) -> Option<(u64, App)> {
         // SAFETY: may be null (nothing in front), which has no process.
         let window = unsafe { GetForegroundWindow() };
+        if crate::ui::tray::is_from_our_click(window) {
+            return None;
+        }
         let (pid, path) = owner(window)?;
         // A Store app's frame without its app inside yet says nothing: it is looked at again in a moment. The helper's
         // own cards are not the tester's app.

@@ -1,12 +1,14 @@
 //! Everything the helper draws (owner: helper-ui). One topmost, click-through, layered window on the captured (primary)
 //! display, excluded from capture with `SetWindowDisplayAffinity(WDA_EXCLUDEFROMCAPTURE)`, on its own thread.
 //! state.rs (what is on screen, pure), cards.rs (pairing, identify, setup and calibration cards), marks.rs (mark.*),
-//! pointer.rs (pointer.*), calibration.rs (gaze.calibrate dots; replies gaze.calibrated / gaze.skipped via Outbox),
+//! pointer.rs (pointer.*), calibration.rs (gaze.calibrate dots; replies gaze.calibrated / gaze.skipped via Outbox), indicator.rs
+//! and tray.rs (the notification-area icon),
 //! render.rs (draws a frame into a bitmap, on any OS), link.rs (what the input thread shares with this one),
 //! overlay.rs (the Windows window).
 
 pub mod calibration;
 pub mod cards;
+pub mod indicator;
 pub mod link;
 pub mod marks;
 #[cfg(windows)]
@@ -14,6 +16,8 @@ mod overlay;
 pub mod pointer;
 pub mod render;
 pub mod state;
+#[cfg(windows)]
+pub mod tray;
 
 #[derive(Debug)]
 pub enum UiCmd {
@@ -22,6 +26,8 @@ pub enum UiCmd {
     PairingHide,
     Identify { device_name: String, tester_label: Option<String> },
     DeviceState { name: String, paired: bool },
+    /// The notification-area icon (CR35); `None` takes it away.
+    Indicator(Option<indicator::Indicator>),
     SetupShow,
     /// A forwarded host message for the overlay: `mark.*`, `pointer.*`, `gaze.calibrate`.
     Host(serde_json::Value),

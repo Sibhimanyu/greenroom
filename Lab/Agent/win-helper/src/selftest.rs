@@ -133,7 +133,7 @@ pub async fn run() -> Result<()> {
     let seen = seen.lock().unwrap().join("\n");
     for wanted in [
         "input LogStart", "input ControlStart", "input Host", "input ControlEnd", "input LogStop", "ui PairingShow", "ui PairingUpdate",
-        "ui PairingHide", "ui Identify", "ui DeviceState", "ui Host", "system Object", "set_volume", "power.lock",
+        "ui PairingHide", "ui Indicator(Some", "ui Indicator(None)", "ui Identify", "ui DeviceState", "ui Host", "system Object", "set_volume", "power.lock",
     ] {
         if !seen.contains(wanted) {
             bail!("nothing received: {wanted}");
@@ -237,6 +237,7 @@ async fn script(service: &mut Service) -> Result<()> {
     service.send(json!({"type": "pairing.hide"})).await?;
     service.send(json!({"type": "identify", "device_name": "Lab-04", "tester_label": "Tester 2"})).await?;
     service.send(json!({"type": "device.state", "name": "Lab-04", "paired": true})).await?;
+    service.send(json!({"type": "indicator", "state": "recording", "streams": ["screen"]})).await?;
     service.send(json!({"type": "setup.show"})).await?;
 
     service.send(json!({"type": "capture.stop"})).await?;

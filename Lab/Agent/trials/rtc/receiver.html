@@ -1,0 +1,129 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>rtc trial receiver</title>
+<video id="v" autoplay playsinline width="640"></video>
+<audio id="a" autoplay></audio>
+<script>
+"use strict";
+const q = new URLSearchParams(location.search);
+const kase = q.get("case") || "ok", seconds = +q.get("seconds") || 30, jitter = q.get("jitter");
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const post = (path, body) => fetch(path, { method: "POST", body: JSON.stringify(body) }).then(r => r.json());
+const out = { frames: [], rttPointer: [], rttKeys: [], pointerSent: 0, keysSent: 0, timings: {}, video: {}, audio: {} };
+let offset = 0; // page clock to the agent's clock
+const clock = () => performance.timeOrigin + performance.now() + offset;
+
+async function syncClock() {
+  let best = Infinity;
+  for (let i = 0; i < 20; i++) {
+    const a = performance.timeOrigin + performance.now();
+    const { ms } = await (await fetch("/time")).json();
+    const b = performance.timeOrigin + performance.now();
+    if (b - a < best) { best = b - a; offset = ms - (a + b) / 2; }
+  }
+}
+
+const canvas = new OffscreenCanvas(24 * 48, 48);
+const ctx = canvas.getContext("2d", { willReadFrequently: true });
+function readId(video) {
+  ctx.drawImage(video, 0, 0, 1152, 48, 0, 0, 1152, 48);
+  const px = ctx.getImageData(0, 24, 1152, 1).data;
+  const bit = i => px[(i * 48 + 24) * 4] > 128 ? 1 : 0;
+  let id = 0;
+  for (let i = 0; i < 12; i++) {
+    if (bit(i) === bit(i + 12)) return null;
+    id |= bit(i) << i;
+  }
+  return id;
+}
+
+async function run() {
+  await syncClock();
+  const t0 = performance.now();
+  const certificate = await RTCPeerConnection.generateCertificate({ name: "ECDSA", namedCurve: "P-256" });
+  const pc = new RTCPeerConnection({ certificates: [certificate] });
+  const video = document.getElementById("v");
+  const receivers = {};
+  pc.ontrack = e => {
+    receivers[e.track.kind] = e.receiver;
+    if (jitter !== "default") e.receiver.jitterBufferTarget = +jitter;
+    // Separate elements: lip sync would hold the picture back for the sound.
+    document.getElementById(e.track.kind === "video" ? "v" : "a").srcObject = new MediaStream([e.track]);
+  };
+  pc.addTransceiver("video", { direction: "recvonly" });
+  pc.addTransceiver("audio", { direction: "recvonly" });
+  // Pointer moves: newest wins, so unordered and never resent. Keys: every one, in order.
+  const pointer = pc.createDataChannel("pointer", { ordered: false, maxRetransmits: 0 });
+  const keys = pc.createDataChannel("keys");
+  pointer.onmessage = e => out.rttPointer.push(performance.now() - JSON.parse(e.data).p);
+  keys.onmessage = e => out.rttKeys.push(performance.now() - JSON.parse(e.data).k);
+
+  let firstFrame = null;
+  const onFrame = (now, meta) => {
+    if (firstFrame === null) {
+      firstFrame = meta.expectedDisplayTime;
+      out.timings.first_picture_ms = Math.round(firstFrame - t0);
+      out.video.width = meta.width; out.video.height = meta.height;
+    }
+    const id = readId(video);
+    if (id === null) out.video.unreadable = (out.video.unreadable || 0) + 1;
+    else out.frames.push([id, performance.timeOrigin + meta.expectedDisplayTime + offset]);
+    video.requestVideoFrameCallback(onFrame);
+  };
+  video.requestVideoFrameCallback(onFrame);
+
+  await pc.setLocalDescription(await pc.createOffer());
+  if (pc.iceGatheringState !== "complete")
+    await new Promise(r => pc.addEventListener("icegatheringstatechange", () => pc.iceGatheringState === "complete" && r()));
+  let sdp = pc.localDescription.sdp;
+  out.timings.offer_ready_ms = Math.round(performance.now() - t0);
+  out.timings.mdns_candidates = (sdp.match(/ [0-9a-f-]{36}\.local /g) || []).length;
+  const fingerprint = sdp.match(/a=fingerprint:sha-256 (\S+)/)[1];
+  const grant = await post("/permission", { fingerprint, case: kase });
+  // A stolen permission: the thief rewrites the offer to name the certificate the permission names.
+  if (kase === "stolen") sdp = sdp.replace(/(a=fingerprint:sha-256 )\S+/g, "$1" + JSON.parse(grant.permission).fingerprint);
+  await post("/offer", { sdp, ...grant });
+  let answer;
+  for (;;) {
+    answer = await (await fetch("/answer")).json();
+    if (answer.sdp || answer.refused) break;
+    await sleep(200);
+  }
+  if (answer.refused) { out.refused = answer.refused; return; }
+  out.timings.answer_ms = Math.round(performance.now() - t0);
+  pc.onconnectionstatechange = () => {
+    if (pc.connectionState === "connected") out.timings.connected_ms = Math.round(performance.now() - t0);
+  };
+  await pc.setRemoteDescription({ type: "answer", sdp: answer.sdp });
+
+  const timers = [
+    setInterval(() => { if (pointer.readyState === "open") { pointer.send(JSON.stringify({ p: performance.now(), x: 0.5, y: 0.5 })); out.pointerSent++; } }, 33),
+    setInterval(() => { if (keys.readyState === "open") { keys.send(JSON.stringify({ k: performance.now(), key: "a" })); out.keysSent++; } }, 250),
+  ];
+  const giveUp = kase === "ok" ? 15000 : 6000;
+  while (firstFrame === null && performance.now() - t0 < giveUp) await sleep(100);
+  if (firstFrame === null) out.failed = "no picture; connection " + pc.connectionState;
+  else await sleep(seconds * 1000);
+  timers.forEach(clearInterval);
+  await sleep(500);
+
+  const stats = await pc.getStats();
+  stats.forEach(s => {
+    if (s.type !== "inbound-rtp") return;
+    if (s.kind === "video") Object.assign(out.video, {
+      received: s.framesReceived, decoded: s.framesDecoded, dropped: s.framesDropped, key_decoded: s.keyFramesDecoded,
+      freezes: s.freezeCount, frozen_s: s.totalFreezesDuration, pli: s.pliCount, nack: s.nackCount, packets_lost: s.packetsLost,
+      decoder: s.decoderImplementation, power_efficient: s.powerEfficientDecoder,
+      jitter_buffer_ms: s.jitterBufferEmittedCount ? Math.round(10000 * s.jitterBufferDelay / s.jitterBufferEmittedCount) / 10 : null,
+      decode_ms: s.framesDecoded ? Math.round(10000 * s.totalDecodeTime / s.framesDecoded) / 10 : null,
+    });
+    else Object.assign(out.audio, {
+      packets: s.packetsReceived, packets_lost: s.packetsLost, concealed_samples: s.concealedSamples,
+      silent_concealed: s.silentConcealedSamples, total_samples: s.totalSamplesReceived, energy: s.totalAudioEnergy,
+    });
+  });
+  pc.close();
+}
+
+run().catch(e => { out.failed = String(e); }).finally(() => post("/report", out));
+</script>

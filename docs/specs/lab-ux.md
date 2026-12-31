@@ -24,7 +24,9 @@ One main window (the **Machines** grid and the **Sessions** tab, a switcher in t
 
 **Main toolbar:** Machines / Sessions, search, **Record all** (while a recording runs: the clock, **Pause** and **Stop** instead), **+ Add machine**.
 
-**Machine window toolbar:** **View / Control** in the middle; then Talk, Listen, Draw, Pointer, Calibrate gaze, Record (Stop while recording), **Add section** while recording (lab-web.md LW9); then Send keys (only in control), Apps, Volume, Brightness, Power; then Full screen and Inspector.
+**Machine window toolbar:** **View / Control** in the middle; then Talk, Listen, Draw, Pointer, Calibrate gaze, Record (Stop while recording); then Send keys (only in control), Apps, Volume, Brightness, Power; then Full screen and Inspector.
+
+**Sections** (lab-web.md LW9): while the laptop records, a row under the toolbar has **Add section** (⌘↩), the current section's name and time (press the name to rename) and, once there is something in it, its menu. It is a row of its own so that the name has room and the recording clock stays whole in a narrow window. In full screen the same row floats under the picture. The name is typed in a card: Return or a press outside saves, Esc leaves it as it was.
 
 **Full screen** works while only viewing too. The bar at the top edge has Pointer, Draw, Talk and Listen, and Take control, or in control End control. While viewing, holding Space talks and M listens, as in the machine window; in control the keyboard is the tester's, so only the bar's buttons do (right ⌥ stays off). **Draw in control** (the toolbar, the bar or ⇧⌘D) keeps the session and pauses what is sent: the mouse draws, the keys stay on your Mac, Esc ends the drawing and the picture says "Drawing · control paused". While a talk runs and the bar is away, the "Talking to …" pill shows at the top. Taking or ending control stays in full screen.
 

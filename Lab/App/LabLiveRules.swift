@@ -28,19 +28,18 @@ enum LabFullScreenRules {
     }
 
     /// Where the tester's screen is drawn: as large as fits at its own shape, centred (black bars around it), and wholly
-    /// below the notch, so nothing of theirs is hidden behind it. `safeBottom` is kept for the task strip.
+    /// below the notch, so nothing of theirs is hidden behind it. `safeBottom` is kept for the sections control.
     static func pictureRect(aspect: CGFloat, in size: CGSize, safeTop: CGFloat = 0, safeBottom: CGFloat = 0) -> CGRect {
         LabGeometryRules.fit(aspect: aspect, in: CGSize(width: size.width, height: size.height - safeTop - safeBottom))
             .offsetBy(dx: 0, dy: safeTop)
     }
 
-    /// The task strip floats under the picture: its own height and a gap each side of it.
-    static let taskStripRoom: CGFloat = 62
-    static let taskStripWidth: CGFloat = 900
+    /// The sections control floats under the picture: its own height and a gap each side of it.
+    static let sectionsRoom: CGFloat = 62
 
-    static func taskStripFrame(height: CGFloat, in size: CGSize) -> CGRect {
-        let w = min(taskStripWidth, size.width - 24)
-        return CGRect(x: (size.width - w) / 2, y: size.height - height - 6, width: w, height: height)
+    static func sectionsFrame(size wanted: CGSize, in size: CGSize) -> CGRect {
+        let w = min(wanted.width, size.width - 24)
+        return CGRect(x: ((size.width - w) / 2).rounded(), y: size.height - wanted.height - 6, width: w, height: wanted.height)
     }
 }
 

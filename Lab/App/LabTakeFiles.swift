@@ -19,7 +19,7 @@
 //    Take 1.<Device>.gaze.json                                     estimated gaze, found after the take (R44, experimental)
 //    Take 1.<Device>.newbie.json                                  an AI tester's steps (R53), rewritten whole at each one
 //    Take 1.<Device>.screens.json                                  which screen was up when, found after the take (R51)
-//    Take 1.<Device>.tasks.json                                    when each task ran (LW9), rewritten whole at each press
+//    Take 1.<Device>.tasks.json                                    the sections (LW9), rewritten whole at each change
 //    notes.jsonl, take-in-progress.json                            session level
 //
 //  Why a folder per device under "Take 1 layers": `TakeLayers` writes fixed file names (`screen.mp4`, `camera.mov`,
@@ -87,8 +87,8 @@ enum LabTakeFiles {
         deviceURL("newbie.json", device: folderName, for: take)
     }
 
-    /// `Take 1.<Device>.tasks.json`: when each task ran on this laptop (`LabTaskRun`, LW9).
-    static func tasksURL(device folderName: String, for take: URL) -> URL {
+    /// `Take 1.<Device>.tasks.json`: this laptop's sections (`LabSectionRun`, LW9; the stored name is older).
+    static func sectionsURL(device folderName: String, for take: URL) -> URL {
         deviceURL("tasks.json", device: folderName, for: take)
     }
 

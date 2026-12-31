@@ -161,8 +161,8 @@ final class LabFullScreenView: NSView {
     private let marked: NSHostingView<LabMarkPill>
     private var markWatch: AnyCancellable?
     private var silenceWatch: AnyCancellable?
-    /// This laptop's task strip, under the picture while it is recorded (LW9).
-    private let tasks: NSHostingView<AnyView>
+    /// This laptop's sections control, under the picture while it is recorded (LW9).
+    private let sections: NSHostingView<AnyView>
 
     init(frame: CGRect, safeTop: CGFloat, tile: LabTile, model: LabControlRoomModel, exit: @escaping () -> Void) {
         self.safeTop = safeTop
@@ -175,7 +175,7 @@ final class LabFullScreenView: NSView {
         }))
         bar = NSHostingView(rootView: LabFullScreenBar(model: model, tile: tile, exit: exit))
         marked = NSHostingView(rootView: LabMarkPill(fleet: model))
-        tasks = NSHostingView(rootView: AnyView(LabTaskStripView(fleet: model, tile: tile, floating: true).labBase()))
+        sections = NSHostingView(rootView: AnyView(LabSectionsBar(fleet: model, tile: tile, floating: true).labBase()))
         talking = NSHostingView(rootView: LabTalkPill(fleet: model))
         super.init(frame: frame)
         // Placed below the notch by `layout`, so SwiftUI must not inset them a second time.
@@ -192,10 +192,9 @@ final class LabFullScreenView: NSView {
         addSubview(capture)
         addSubview(pen)          // over the capture view, so a stroke is the pen's; hidden unless drawing
         addSubview(pointer)
-        tasks.safeAreaRegions = []
-        tasks.sizingOptions = []
-        tasks.isHidden = true
-        addSubview(tasks)        // over the capture view, so its buttons are pressed and nothing is sent
+        sections.safeAreaRegions = []
+        sections.isHidden = true
+        addSubview(sections)     // over the capture view, so its buttons are pressed and nothing is sent
         addSubview(drawBar)
         addSubview(paused)
         addSubview(bar)
@@ -212,8 +211,10 @@ final class LabFullScreenView: NSView {
         let remeasure: () -> Void = { [weak self] in DispatchQueue.main.async { MainActor.assumeIsolated { self?.needsLayout = true } } }
         model.$talkIDs.removeDuplicates().sink { _ in remeasure() }.store(in: &watches)
         tile.$muted.removeDuplicates().sink { _ in remeasure() }.store(in: &watches)
-        // The strip comes with the list and the recording, and the picture makes room for it.
-        model.$taskList.map(\.isEmpty).removeDuplicates().sink { _ in remeasure() }.store(in: &watches)
+        // The sections control comes with the recording, the picture makes room for it, and its width follows its words.
+        model.$sectionRuns.removeDuplicates().sink { _ in remeasure() }.store(in: &watches)
+        model.$clockMs.map { $0 / 1000 }.removeDuplicates().sink { _ in remeasure() }.store(in: &watches)
+        tile.$captured.removeDuplicates().sink { _ in remeasure() }.store(in: &watches)
         model.$state.map(\.isRunning).removeDuplicates().sink { _ in remeasure() }.store(in: &watches)
         tile.$recorded.removeDuplicates().sink { _ in remeasure() }.store(in: &watches)
         pen.isHidden = true
@@ -277,13 +278,16 @@ final class LabFullScreenView: NSView {
             MainActor.assumeIsolated {
                 tile?.captured = captured
                 // Draw takes the keyboard back too, and full screen stays.
-                if !captured, self?.mode == .control, self?.capture.paused == false { DispatchQueue.main.async { exit() } }
+                if !captured, self?.mode == .control, self?.capture.paused == false {
+                    // A card (a section's name, its menu) takes the keyboard for a moment and gives it back.
+                    DispatchQueue.main.async { MainActor.assumeIsolated { if !LabMenus.shared.isOpen(in: self?.window) { exit() } } }
+                }
             }
         }
         capture.viewOnly = true
         capture.onPointer = { [weak self] fromTop in
             guard let self else { return }
-            // A card hanging from the bar (the task list) keeps the bar up while it is open.
+            // An open card keeps the bar as it is.
             guard !LabMenus.shared.isOpen(in: self.window) else { return }
             self.bar.isHidden = !LabFullScreenRules.showsBar(pointerFromTop: fromTop, barShown: !self.bar.isHidden, safeTop: self.safeTop)
             self.talking.isHidden = !self.bar.isHidden
@@ -400,7 +404,7 @@ final class LabFullScreenView: NSView {
     func viewKey(_ event: NSEvent) -> Bool {
         // Whatever changed while it was held, Space coming up ends its talk.
         if event.type == .keyUp, spaceTalking, event.charactersIgnoringModifiers == " " { releaseSpaceTalk(); return true }
-        // A task name being typed, or a card that is open, has the keys.
+        // A section name being typed, or a card that is open, has the keys.
         if LabMenus.shared.isOpen(in: window) || window?.firstResponder is NSText { return false }
         guard let model, let tile, !LabDrawControlRules.forwardsInput(inControl: mode == .control, drawing: tile.drawing) else { return false }
         let down = event.type == .keyDown
@@ -453,13 +457,13 @@ final class LabFullScreenView: NSView {
     private func pictureRect() -> CGRect {
         MainActor.assumeIsolated {
             LabFullScreenRules.pictureRect(aspect: tile?.screenAspect ?? 16.0 / 9, in: bounds.size, safeTop: safeTop,
-                                           safeBottom: showsTasks ? LabFullScreenRules.taskStripRoom : 0)
+                                           safeBottom: showsSections ? LabFullScreenRules.sectionsRoom : 0)
         }
     }
 
-    @MainActor private var showsTasks: Bool {
+    @MainActor private var showsSections: Bool {
         guard let model, let tile else { return false }
-        return model.showsTaskStrip(for: tile)
+        return model.showsSections(for: tile)
     }
 
     private func say(_ text: String?) {
@@ -471,8 +475,8 @@ final class LabFullScreenView: NSView {
     override func layout() {
         super.layout()
         layoutNewbie()
-        tasks.isHidden = !MainActor.assumeIsolated { showsTasks }
-        tasks.frame = LabFullScreenRules.taskStripFrame(height: LabTaskStripView.floatingHeight, in: bounds.size)
+        sections.isHidden = !MainActor.assumeIsolated { showsSections }
+        sections.frame = LabFullScreenRules.sectionsFrame(size: CGSize(width: sections.fittingSize.width, height: LabSectionsBar.floatingHeight), in: bounds.size)
         picture.frame = pictureRect()
         pen.reference = LabMarkRules.referenceSize(aspect: tile?.screenAspect ?? 16.0 / 9)
         pen.frame = pictureRect()
@@ -570,8 +574,6 @@ struct LabFullScreenBar: View {
                 talk
                 listen
             }
-            LabBarDivider()
-            LabBarTasksButton(fleet: model)
             LabBarDivider()
             Button(action: exit) { LabBarLabel("Exit", symbol: "arrow.down.right.and.arrow.up.left", keys: "\u{2303}\u{2318}F") }
                 .help(tile.inControl ? "Leave full screen (\u{2303}\u{2318}F, or hold Esc). Control stays on." : "Leave full screen (\u{2303}\u{2318}F, or hold Esc)")

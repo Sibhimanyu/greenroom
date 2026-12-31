@@ -66,13 +66,11 @@ enum LabTimelineRules {
             .map(\.element)
     }
 
-    /// "Task 1 started" and "Task 1 ended" for one tester's times. They are the take's own file, not logged events.
-    static func taskItems(_ spans: [LabTaskSpan], device: String?) -> [LabTimelineItem] {
-        spans.enumerated().flatMap { index, span in
-            [("started", span.from), ("ended", span.to)].map { word, seconds in
-                LabTimelineItem(id: "task-\(index)-\(word)", ms: Int((seconds * 1000).rounded()), symbol: "list.number",
-                                text: "Task \(span.n) \(word)", device: device, isNote: false, category: .task, group: .task)
-            }
+    /// Where each of one tester's sections begins, by its name. They are the take's own file, not logged events.
+    static func sectionItems(_ spans: [LabSectionSpan], device: String?) -> [LabTimelineItem] {
+        spans.enumerated().map { index, span in
+            LabTimelineItem(id: "section-\(index)", ms: Int((span.from * 1000).rounded()), symbol: "text.line.first.and.arrowtriangle.forward",
+                            text: span.name, device: device, isNote: false, category: .section, group: .section)
         }
     }
 

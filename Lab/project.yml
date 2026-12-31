@@ -276,8 +276,8 @@ targets:
       - path: App/LabResumeRules.swift
       - path: App/LabNetworkRules.swift
       - path: App/LabEventStore.swift
-      - path: App/LabTaskRules.swift
-      - path: App/LabTaskViews.swift
+      - path: App/LabSectionRules.swift
+      - path: App/LabSectionViews.swift
       - path: App/LabTakeFiles.swift
       - path: App/LabMarkRules.swift
       - path: App/LabConsoleRules.swift

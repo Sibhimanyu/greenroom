@@ -11,8 +11,8 @@ enum LabEventCategory: String, CaseIterable, Hashable {
     case note, talk, listen, control, keyboard, pointer, draw, display, power, apps, test, device, permission, recording, speech, gaze
     /// Not an event's: the trouble spots beside the moments.
     case trouble
-    /// Not an event's either: the take's task times (LW9).
-    case task
+    /// Not an event's either: the take's sections (LW9).
+    case section
 
     var title: String {
         switch self {
@@ -33,7 +33,7 @@ enum LabEventCategory: String, CaseIterable, Hashable {
         case .speech: return "Speech"
         case .gaze: return "Gaze"
         case .trouble: return "Trouble spots"
-        case .task: return "Tasks"
+        case .section: return "Sections"
         }
     }
 }

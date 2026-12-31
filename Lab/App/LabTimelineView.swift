@@ -18,7 +18,7 @@ extension LabMomentGroup {
         case .problem: return LabColor.amber
         case .other: return LabColor.muted
         case .trouble: return LabColor.muted
-        case .task: return LabColor.act
+        case .section: return LabColor.act
         }
     }
 }
@@ -31,19 +31,19 @@ struct LabTimelineView: View {
     @ObservedObject var player: LabPlayerModel
     @State private var hover: CGPoint?
 
-    private enum Lane: String { case tasks = "Tasks", moments = "Moments", clicks = "Clicks", speech = "Speech", sound = "Mac sound", pointer = "Pointer" }
+    private enum Lane: String { case sections = "Sections", moments = "Moments", clicks = "Clicks", speech = "Speech", sound = "Mac sound", pointer = "Pointer" }
 
     private static let labelWidth: CGFloat = 76
     private static let gap: CGFloat = 10
     private static let rulerHeight: CGFloat = 22
     private static let laneHeight: CGFloat = 22
-    private static let taskLaneHeight: CGFloat = 26
+    private static let sectionLaneHeight: CGFloat = 26
     private static let spacing: CGFloat = 4
 
-    private static func height(of lane: Lane) -> CGFloat { lane == .tasks ? taskLaneHeight : laneHeight }
+    private static func height(of lane: Lane) -> CGFloat { lane == .sections ? sectionLaneHeight : laneHeight }
 
     private var lanes: [Lane] {
-        var out: [Lane] = player.taskSpans.isEmpty ? [.moments] : [.tasks, .moments]
+        var out: [Lane] = player.sectionSpans.isEmpty ? [.moments] : [.sections, .moments]
         if !player.testerClicks.isEmpty { out.append(.clicks) }
         out.append(.speech)
         if !player.soundSpans.isEmpty { out.append(.sound) }
@@ -60,9 +60,9 @@ struct LabTimelineView: View {
 
     private func lane(atY y: CGFloat) -> Lane? { lanes.last { y >= top(of: $0) } }
 
-    private func task(at x: CGFloat, _ width: CGFloat) -> LabTaskSpan? {
+    private func section(at x: CGFloat, _ width: CGFloat) -> LabSectionSpan? {
         let at = ms(at: x, width)
-        return player.taskSpans.first { at >= Int($0.from * 1000) && at < Int($0.to * 1000) }
+        return player.sectionSpans.first { at >= Int($0.from * 1000) && at < Int($0.to * 1000) }
     }
 
     var body: some View {
@@ -107,10 +107,10 @@ struct LabTimelineView: View {
         .contentShape(Rectangle())
         .gesture(DragGesture(minimumDistance: 0)
             .onChanged { player.seek(toMs: ms(at: $0.location.x, width)) }
-            // A press on a task, without dragging, goes to where it began.
+            // A press on a section, without dragging, goes to where it began.
             .onEnded { value in
-                guard abs(value.translation.width) < 3, lane(atY: value.startLocation.y) == .tasks,
-                      let span = task(at: value.startLocation.x, width) else { return }
+                guard abs(value.translation.width) < 3, lane(atY: value.startLocation.y) == .sections,
+                      let span = section(at: value.startLocation.x, width) else { return }
                 player.seek(toMs: Int((span.from * 1000).rounded()))
             })
         .onContinuousHover { phase in
@@ -138,15 +138,15 @@ struct LabTimelineView: View {
 
     @ViewBuilder private func marks(_ lane: Lane, _ width: CGFloat) -> some View {
         switch lane {
-        case .tasks:
-            ForEach(player.taskSpans, id: \.from) { span in
+        case .sections:
+            ForEach(player.sectionSpans, id: \.from) { span in
                 let from = Int(span.from * 1000), to = Int(span.to * 1000)
                 let now = player.currentMs >= from && player.currentMs < to
                 let wide = max(2, x(to, width) - x(from, width))
                 let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
-                Text("\(span.n). \(span.name)").font(.lab(.small, .semibold)).lineLimit(1)
+                Text(span.name).font(.lab(.small, .semibold)).lineLimit(1)
                     .padding(.horizontal, min(8, wide / 4))
-                    .frame(width: wide, height: Self.taskLaneHeight, alignment: .leading)
+                    .frame(width: wide, height: Self.sectionLaneHeight, alignment: .leading)
                     .background(now ? LabColor.liveSoft : LabColor.quietDeep, in: shape)
                     .overlay { if now { shape.strokeBorder(LabColor.act, lineWidth: 1.5) } }
                     .clipShape(shape)
@@ -160,8 +160,8 @@ struct LabTimelineView: View {
                         .offset(x: min(width - 6, max(0, x(item.ms, width) - 3)))
                 } else {
                     let big = item.group == .note || item.group == .tag || item.group == .problem
-                    // The task lane above says what these are, so their ticks stay quiet.
-                    Capsule().fill(item.group == .task ? LabColor.muted : item.color).frame(width: big ? 4 : 2.5, height: big ? 18 : 12)
+                    // The sections lane above says what these are, so their ticks stay quiet.
+                    Capsule().fill(item.group == .section ? LabColor.muted : item.color).frame(width: big ? 4 : 2.5, height: big ? 18 : 12)
                         .offset(x: min(width - 4, max(0, x(item.ms, width) - (big ? 2 : 1.25))))
                 }
             }
@@ -206,9 +206,9 @@ struct LabTimelineView: View {
         let time = ChatLogRules.clock(ms: at)
         let slack = Int(Double(player.totalMs) * 6 / Double(max(1, width)))
         switch lane {
-        case .tasks:
-            if let span = task(at: x, width) {
-                return "\(span.n). \(span.name)  \(ChatLogRules.clock(ms: Int(span.from * 1000))) to \(ChatLogRules.clock(ms: Int(span.to * 1000)))"
+        case .sections:
+            if let span = section(at: x, width) {
+                return "\(span.name)  \(ChatLogRules.clock(ms: Int(span.from * 1000))) to \(ChatLogRules.clock(ms: Int(span.to * 1000)))"
             }
         case .moments:
             if let item = player.timelineItems.min(by: { abs($0.ms - at) < abs($1.ms - at) }), abs(item.ms - at) <= slack {

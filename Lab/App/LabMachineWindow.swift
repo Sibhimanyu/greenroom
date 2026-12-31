@@ -86,8 +86,8 @@ private struct LabMachineContent: View {
     var body: some View {
         VStack(spacing: 0) {
             topBar
-            // Only for a laptop being recorded, with a list to work through (LW9).
-            LabTaskStripView(fleet: fleet, tile: tile, narrow: narrow)
+            // Only for a laptop being recorded (LW9).
+            LabSectionsBar(fleet: fleet, tile: tile, narrow: narrow)
             HStack(spacing: 0) {
                 LabNewbieFrame(state: newbie.state(on: tile.id), aspect: tile.screenAspect, actualPixels: actualPixels,
                                 actions: newbie.actions(on: tile.id, again: { sheet = .newbie }), collapsed: $newbieSmall) {
@@ -267,7 +267,6 @@ private struct LabMachineContent: View {
             }
         } trailing: {
             record
-            LabTasksButton(fleet: fleet, narrow: narrow)
             HStack(spacing: 0) {
                 if hub.offers(.talk, on: tile.id) { talk }
                 if hub.offers(.listen, on: tile.id) {

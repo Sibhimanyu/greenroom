@@ -1,0 +1,39 @@
+'use strict';
+// The emails of labs, in the look every Greenroom email shares (mail-layout.js). Pure: -> {subject, text, html}.
+const ML = require('./mail-layout');
+
+// "Tue 23 Dec 2026, 3:00 pm IST to 5:00 pm IST", in the time zone of whoever's page asked for the mail.
+function whenLines(rows, tz) {
+  const slots = [...new Set(rows.map((r) => {
+    const from = ML.whenText(r.starts, tz), to = ML.whenText(r.ends, tz);
+    const day = from.slice(0, from.indexOf(',') + 1);
+    return from + ' to ' + (to.startsWith(day) ? to.slice(day.length + 1) : to);
+  }))];
+  return slots.length > 4 ? slots.slice(0, 4).join('; ') + '; and ' + (slots.length - 4) + ' more' : slots.join('; ');
+}
+
+const WORDS = {
+  asked: (o) => ({ subject: o.by + ' asked for laptops in ' + o.lab, heading: o.by + ' asked for laptops', intro: 'Approve or decline it in the lab’s Admin page.' }),
+  approved: (o) => ({ subject: 'Your laptops in ' + o.lab + ' are booked', heading: 'Your request was approved', intro: 'These times are yours.' }),
+  partly: (o) => ({ subject: 'Part of your request in ' + o.lab + ' was approved', heading: 'Part of your request was approved', intro: 'These times are yours. The rest is not decided yet.' }),
+  declined: (o) => ({ subject: 'Your request in ' + o.lab + ' was declined', heading: 'Your request was declined', intro: 'You can ask again for other times.' }),
+  added: (o) => ({ subject: o.by + ' added you to ' + o.lab, heading: 'You were added to a lab', intro: 'Sign in with this email address. You can leave at any time.' }),
+  offered: (o) => ({ subject: o.by + ' asked you to be ' + (o.role === 'owner' ? 'the owner' : 'an admin') + ' of ' + o.lab, heading: o.role === 'owner' ? 'You are offered ownership of a lab' : 'You are asked to be an admin', intro: 'Sign in with this email address to accept or refuse.' }),
+  freed: (o) => ({ subject: 'Your time on ' + o.laptop + ' was ended', heading: 'An admin freed up a laptop', intro: o.by + ' ended your booking that was running.' }),
+};
+
+function mailFor(kind, { lab, by = '', role = '', laptop = '', laptops = [], rows = [], about = '', link, tz }) {
+  const name = ML.oneLine(lab, 80), who = ML.oneLine(by, 80) || 'Someone';
+  const w = WORDS[kind]({ lab: name, by: who, role, laptop: ML.oneLine(laptop, 80) });
+  const details = [];
+  if (laptops.length) details.push([laptops.length > 1 ? 'Laptops' : 'Laptop', ML.oneLine(laptops.join(', '), 400)]);
+  if (rows.length) details.push(['When', whenLines(rows, tz)]);
+  if (about) details.push(['What will be tested', ML.oneLine(about, 300)]);
+  const r = ML.layout({
+    origin: ML.originOf(link), preheader: w.heading + '. ' + name, heading: w.heading, intro: w.intro, title: name, titleLabel: 'Lab', details,
+    button: { text: 'Open the lab', link }, footer: 'Sent by Greenroom Lab on behalf of ' + who + '. If you were not expecting this, you can ignore it.',
+  });
+  return { subject: w.subject, text: r.text, html: r.html };
+}
+
+module.exports = { mailFor, whenLines };

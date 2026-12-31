@@ -7,6 +7,12 @@
 !lab-lib.js
 !lab-rules.js
 !lab-who.js
+!labs.js
+!labs-agent.js
+!labs-codes.js
+!labs-mail.js
+!labs-rules.js
+!labs-store.js
 !static-rules.js
 !app-config.json
 !package.json

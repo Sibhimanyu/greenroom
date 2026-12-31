@@ -274,6 +274,11 @@ targets:
       - path: App/LabReportCollect.swift
       - path: App/LabAskRules.swift
       - path: App/LabTakeLoader.swift
+      # Web copies (docs/specs/lab-web.md LW4)
+      - path: App/LabWebCopying.swift
+      - path: App/LabWebCopyRules.swift
+      - path: App/LabWebCopyEncoder.swift
+      - path: App/LabWebCopies.swift
       - path: App/LabPlayerComposition.swift
       - path: App/LabPlayerModel.swift
       - path: App/LabPointerRules.swift

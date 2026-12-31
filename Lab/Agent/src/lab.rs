@@ -24,10 +24,13 @@ use crate::care::{self, Ask, Ledger};
 use crate::commands::{Command, CommandRunner, SystemRunner};
 use crate::identity::{write_private, Identity};
 
-/// The server until there is one. `.invalid` never resolves, and nothing is sent to it anyway.
+/// Stands for "no server". `.invalid` never resolves, and nothing is sent to it anyway.
 pub const PLACEHOLDER_SERVER: &str = "https://greenroom-lab.invalid";
-/// The lab server's address: scheme and host, no path.
-pub const SERVER: &str = PLACEHOLDER_SERVER;
+/// The lab server's address: scheme and host, no path. Must be the server's own LAB_ORIGIN, which signatures name.
+/// Lab is on Catalyst Development for now; the live address needs a new release, and laptops join again there.
+/// A debug build has none, so that no test or trial run reaches the real server (`--server` names one).
+pub const SERVER: &str = if cfg!(debug_assertions) { PLACEHOLDER_SERVER } else { LIVE_SERVER };
+const LIVE_SERVER: &str = "https://greenroom-lab-50047860247.development.catalystappsail.in";
 pub const NOT_YET: &str = "Labs are not available yet";
 
 pub const JOIN_PATH: &str = "/api/labs/agent/join";
@@ -723,7 +726,7 @@ mod tests {
     #[test]
     fn with_no_server_yet_nothing_is_sent() {
         let dir = tempfile::tempdir().unwrap();
-        let (lab, stand_in) = service(dir.path(), SERVER);
+        let (lab, stand_in) = service(dir.path(), PLACEHOLDER_SERVER);
         assert_eq!(lab.join("x", None).unwrap_err(), NOT_YET);
         member(dir.path());
         assert_eq!(lab.say_here(json!({})), Here::NotSent);

@@ -20,7 +20,7 @@ final class RealPlatform: HelperPlatform {
         permissionSetup = HelperSetupCoordinator(thisMacArguments: launch?.arguments)
     }
     var setup: PermissionSetup { permissionSetup }
-    var helperVersion: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.12" }
+    var helperVersion: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.13" }
 
     let machine: MachineControls = RealMachine()
     let webBrowser = HelperWebBrowser()

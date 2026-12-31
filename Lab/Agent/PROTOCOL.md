@@ -1040,8 +1040,8 @@ replaces.
 Not part of the host protocol: the agent talks to the lab's server over HTTPS. Direct pairing is unaffected, and
 `run --this-mac` never joins, so it takes none of what a lab may ask. Code: `src/lab.rs`, `src/care.rs`, `src/agent_care.rs`.
 
-**Server.** A build constant, `lab::SERVER`, a placeholder (`https://greenroom-lab.invalid`) until the server exists:
-`join` then answers "Labs are not available yet" and nothing is sent. Debug builds have a hidden
+**Server.** A build constant, `lab::SERVER`, Lab's Development address in release builds since 0.1.13. Debug builds have the placeholder (`https://greenroom-lab.invalid`), with which
+`join` answers "Labs are not available yet" and nothing is sent. Debug builds have a hidden
 `join --server URL` (https, or http to 127.0.0.1 / localhost); a release build ignores it.
 
 **Who makes the requests.** The service: on Windows only SYSTEM can read the identity key. `grlab join | leave` are

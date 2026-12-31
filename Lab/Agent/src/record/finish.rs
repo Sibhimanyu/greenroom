@@ -61,7 +61,8 @@ fn room(o: &Options, dir: &Path, sources: &[&Path]) -> Result<(), String> {
     Ok(())
 }
 
-/// A media frame this far inside a pause means the pause's end was lost: the recorder takes none while paused.
+/// A media frame this far from both ends of a pause means the pause's end was lost: the recorder takes none while
+/// paused. Near its ends some are normal, since a frame captured just before Resume arrives just after it.
 const PAUSE_SLACK: u64 = 1_000_000;
 
 struct Events {
@@ -113,7 +114,7 @@ struct Survey {
 }
 
 fn in_a_pause(tl: &Timeline, t: u64) -> bool {
-    tl.pauses.iter().any(|(a, b)| t > a + PAUSE_SLACK && t < *b)
+    tl.pauses.iter().any(|(a, b)| t > a + PAUSE_SLACK && t + PAUSE_SLACK < *b)
 }
 
 /// The frames of a video file that are in the take, from its first key frame on. After anything unreadable, nothing
@@ -520,4 +521,19 @@ pub fn write_manifest(session_dir: &Path) -> io::Result<()> {
         return Ok(());
     }
     private::write_atomic(&path, &serde_json::to_vec_pretty(&json!({"v": 1, "takes": takes}))?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_middle_of_a_pause_is_wrong() {
+        let tl = Timeline { zero: 0, pauses: vec![(10_000_000, 20_000_000)], stop: 30_000_000 };
+        assert!(in_a_pause(&tl, 15_000_000));
+        // Captured just before Resume, and here just after it.
+        for t in [9_000_000, 10_050_000, 19_950_000, 21_000_000] {
+            assert!(!in_a_pause(&tl, t), "{t}");
+        }
+    }
 }

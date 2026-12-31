@@ -479,6 +479,10 @@ without the Finder and the helper. `unsaved` comes from Accessibility and is **l
 `code`: `invalid`, `unsupported`, `helper_unavailable`, `rate_limited`, `confirm_required`, `confirm_reused`, `no_session`, `no_control`,
 `secure_input`, `concealed`, `not_found`, `still_running`, `permission`, `busy`, `failed`.
 
+**While the computer records to its own disk** (section 11), `power.sleep`, `power.restart`, `power.log_out` and
+`power.shutdown` answer `busy` ("This computer is recording. Stop the recording first."), and the confirm token is not
+used up. No message stops a recording.
+
 **Confirm tokens.** `power.restart`, `power.shutdown` and `power.log_out` need `confirm`: 8 to 128 printable ASCII characters without
 spaces, made by the host after the person confirmed (use a new UUID each time). The agent refuses a token it has seen (the last 64). It is
 a guard against accidents and repeats, not a secret: the paired link is the authentication. `shutdown` does not wait for unsaved work.
@@ -966,7 +970,9 @@ This is not a network interface; the host never uses it.
 `{"cmd":"record.start","take":1,"session":"local","name":null,"screen":true,"camera":true,"mic":true,"sound":true}`,
 `record.pause`, `record.resume`, `record.stop`, `record.state`, `record.list`,
 `{"cmd":"record.delete","session":"local","take":1}`, `record.finish`. `status` includes `recording` (true or false).
-No host message starts or stops one. A recording with no host session runs a capture of its own: `capture.start` to the
+No host message starts or stops one. `grlab install`, `uninstall` and `update` ask `status` first and refuse while it
+says `recording`. `record.list` marks a finished take that has raw files left with `kept` and `problems`; `record.state`'s
+`last` has the same two. A recording with no host session runs a capture of its own: `capture.start` to the
 helper with no `session.started` to any host, and its `input.event`s go to the file only. A `session.start` then takes
 that capture over (`session_active` if it asks for less than is being recorded, or for a preview). The section 9
 messages are unchanged.

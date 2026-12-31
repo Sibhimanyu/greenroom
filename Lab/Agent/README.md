@@ -146,21 +146,33 @@ At stop, or at the next start after a kill or a power cut, the take is made into
 `web/cameras/`, the microphone as `.m4a`, `thumbnail.jpg`, the data files, the log and `lab-web.json`, under the names
 and formats the Mac app writes. H.264 goes into the MP4 as it is; a screen that changed size mid-take has one sample
 description per size, with the parameter sets in each keyframe too. The helper does the two jobs the service cannot,
-AAC and the thumbnail (`GreenroomLabHelper --encode-aac`, `--thumbnail`). A raw file is deleted only once what was made
-from it exists.
+AAC and the thumbnail (`GreenroomLabHelper --encode-aac`, `--thumbnail`), reading and writing only the two files the
+agent opens for it. A root agent runs it as `nobody` if that works on a fixed input of the agent's own, and as itself if
+not (the log says which); this has not been tried as root.
 
-* `<recordings>` is `/Library/Application Support/Greenroom Lab Agent Recordings` for the service (beside the state
-  folder, so `uninstall --purge` leaves it), else `<state dir>/recordings`. Owner-only.
+**A raw file is deleted only when what was wanted from it is in the package.** It stays in `raw/Take N/`, the take shows
+as finished with `kept` files and a line in `problems`, and it is not tried again, when: part of it is damaged (what
+follows the damage is still used, video from the next key frame); no picture could be made from it, or some had no
+readable settings; or it holds media from inside a pause (a resume was lost). Damaged events keep every raw file, since
+the pauses are then in doubt. Frames a pause or the Stop cut out are not wanted and do not keep a file, and a torn last
+record is what a crash leaves, not damage. `record delete` removes a take with whatever was kept.
+
+* `<recordings>` is `/Library/Application Support/Greenroom Lab Agent Recordings` for the service, on Windows
+  `C:\ProgramData\Greenroom Lab Recordings` (beside the state folder, so `uninstall --purge` leaves it), else
+  `<state dir>/recordings`. Owner-only.
 * Under 5 GB free a recording does not start; at 10 GB it warns; at 2 GB it stops and saves. Only `record delete`
   deletes a recording: not a reset, an update, a restart or `grlab leave`.
-* While recording, a lab's restart, sleep, lock, reset, update and agent restart are refused, as is `agent.update`.
+* While recording, a lab's restart, sleep, lock, reset, update and agent restart are refused, as are `agent.update`,
+  the host's `power.sleep`, `power.restart`, `power.log_out` and `power.shutdown` (`busy`; its `power.lock` and
+  `power.display_sleep` are not), and `grlab update`, `install` and `uninstall`, and `install.sh`. Stop it first.
 * A host's session and a recording share the capture. Stop of the session leaves the recording going; a host that
   starts one during a recording takes the capture over if it asks for every recorded stream and is not a preview.
 * The person at the laptop sees the identify card saying "Recording", and macOS's own screen, camera and microphone
   indicators.
 
 The download does not carry the Mac app's `Take N layers` or `lab-session.json`, so its player does not open it.
-Windows records the raw files, but its helper does not convert yet, so takes stay unfinished there.
+Windows records the raw files, but its helper does not convert yet, so takes stay unfinished there, and none of the
+Windows side of recording has been run.
 
 ## The other pieces in this folder
 

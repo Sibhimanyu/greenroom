@@ -432,6 +432,7 @@ function makeLabs({ auth, store, care, codes, env = process.env, clock = Date.no
   async function removeLaptop(ctx, laptop) {
     await ctx.v.lib.update('LabLaptop', laptop.id, { state: 'removed' });
     await ctx.v.cancel({ place: ctx.place.place, laptop: laptop.laptop }, () => true, ctx.who);
+    await care.forget(ctx.v, laptop, ctx.now);
     await ctx.v.record(ctx.place.place, ctx.who, 'laptop_removed', { laptop: laptop.laptop, name: laptop.name });
     return ok();
   }

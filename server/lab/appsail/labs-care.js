@@ -109,6 +109,13 @@ function makeCare({ clock = Date.now, fetch = globalThis.fetch }) {
     });
   }
 
+  // ---- a laptop that left or was removed: nothing waits for it any more. History has the leaving itself, so no rows of their own.
+  async function forget(v, laptop, now) {
+    return v.lock('care:' + laptop.laptop, async () => {
+      for (const r of (await v.lib.select('LabCare', { laptop: laptop.laptop })).filter(C.open)) await write(v, r, { state: 'cancelled', done_ms: now });
+    });
+  }
+
   // ---- what a `here` is answered with: one request, or null. Never while a session runs; while somebody else's booking runs only the
   // asker's own booking lets it through, and an update waits for the end.
   async function hand(v, laptop, health, now) {
@@ -161,7 +168,7 @@ function makeCare({ clock = Date.now, fetch = globalThis.fetch }) {
     return x ? x.apps : [];
   }
 
-  return { latest, ofLaptop, openOfPlace, running, ask, cancel, hand, did, leftOpen };
+  return { latest, ofLaptop, openOfPlace, running, ask, cancel, forget, hand, did, leftOpen };
 }
 
 module.exports = { makeCare, LATEST_URL };

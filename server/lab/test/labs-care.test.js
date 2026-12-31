@@ -272,7 +272,7 @@ test('a removed laptop, one that left and a deleted lab get nothing', async () =
     const r = must(await l.call('here', { laptop: l.id, version: '0.1.12', care: 1, health: HEALTH }));
     assert.deepEqual([r.state, r.do], ['removed', undefined]);
     assert.equal(must(await did(id, 'done')).state, 'removed');
-    assert.equal(w.data('LabCare')[0].state, 'waiting', 'nothing changes');
+    assert.equal(w.data('LabCare')[0].state, 'cancelled', 'taken back with the laptop, and `did` does not change it');
     assert.equal((await w.call('ada', 'GET', mine)).status, 404);
     assert.equal((await ask('lock')).status, 404);
     assert.deepEqual(must(await w.call('ada', 'POST', at + '/care/update-all', {})).asked, []);
@@ -372,4 +372,16 @@ test('LabCare or the new columns not made: memory in Development, 503 in Product
     assert.equal((await w.send('POST', sent.path, { ...sent.headers, 'x-zc-environment': 'Production' }, sent.text)).status, 503);
     assert.equal(w.data('LabLaptop')[0].seen, w.clock.now);
   } finally { await w.close(); }
+});
+
+test('removing a laptop, or its leaving, takes back what was waiting, and History has only the leaving', async () => {
+  for (const how of ['removed', 'left']) {
+    const { w, l, mine, ask } = await set();
+    try {
+      must(await ask('update')); must(await ask('lock'));
+      must(how === 'removed' ? await w.call('ada', 'DELETE', mine, {}) : await l.call('leave', { laptop: l.id }));
+      assert.deepEqual(w.data('LabCare').map((r) => r.state), ['cancelled', 'cancelled'], how);
+      assert.deepEqual(histories(w).map((h) => h[1]), ['asked', 'asked'], how);
+    } finally { await w.close(); }
+  }
 });

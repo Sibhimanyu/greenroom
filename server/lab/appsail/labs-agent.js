@@ -132,6 +132,7 @@ function makeLabsAgent({ store, care, codes, env = process.env, clock = Date.now
       }
       await v.lib.update('LabLaptop', laptop.id, { state: 'removed' });
       await v.cancel({ place: laptop.place, laptop: laptop.laptop });
+      await care.forget(v, laptop, now);
       await v.record(laptop.place, '', 'laptop_left', { laptop: laptop.laptop, name: laptop.name });
       return answer(200, { state: 'removed' });
     } catch (e) {
@@ -158,6 +159,7 @@ function makeLabsAgent({ store, care, codes, env = process.env, clock = Date.now
     for (const old of await mine()) {
       await v.lib.update('LabLaptop', old.id, { state: 'removed' });
       await v.cancel({ place: old.place, laptop: old.laptop });
+      await care.forget(v, old, now);
       await v.record(old.place, '', 'laptop_left', { laptop: old.laptop, name: old.name });
     }
     await v.lib.insert('LabLaptop', {

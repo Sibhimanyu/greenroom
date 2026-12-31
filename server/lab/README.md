@@ -8,7 +8,7 @@ limits and four tables. Greenroom's app has nothing of Lab in it. Spec: `docs/sp
 | | |
 |---|---|
 | `appsail/app.js`, `lab-app.js` | the server: what is mounted |
-| `appsail/lab.js`, `lab-lib.js`, `lab-rules.js`, `lab-who.js` | routes, Lab's view of the tables, what may be read, who may use Lab |
+| `appsail/lab.js`, `lab-lib.js`, `lab-rules.js`, `lab-heat-rules.js`, `lab-who.js` | routes, Lab's view of the tables, what may be read, who may use Lab |
 | `appsail/labs.js`, `labs-agent.js`, `labs-store.js`, `labs-rules.js`, `labs-codes.js`, `labs-mail.js`, `labs-care.js`, `labs-care-rules.js` | labs: the pages' routes, the laptops' calls, the seven tables and bookings, the pure rules, join codes, emails, requests to a laptop (LA7) |
 | `appsail/static-rules.js` | which file an address means |
 | `web/` | Lab's pages: `/` (labs, or Today), `/request/`, `/new/` (create a lab), `/admin/`, `/recordings/`, `/session/?id=`, `/deleted/`, sign-in. The labs pages are `docs/specs/lab-admin.md` LA6 over `/api/labs`; their words and sums are `web/lab-rules.js` (tested by `test/pages-rules.test.js`), the frame `frame.js`, shared parts `lab-ui.js`, `lab.css` |
@@ -103,7 +103,7 @@ No new setting. A laptop's code is stored as an HMAC under `WORKDRIVE_TOKEN_KEY`
 ## Routes
 
 `/api/labs/...` (labs: the pages, and `/api/labs/agent/*` for the laptop agent, by signature only; every request and answer is in
-[API-labs.md](API-labs.md)); `/health`; `/api/lab/...` (the twins of `/api/library/`, plus `view` and `file`: spec LW5); `GET /api/account/me`; `GET /api/workdrive/status`;
+[API-labs.md](API-labs.md)); `/health`; `/api/lab/...` (the twins of `/api/library/`, plus `view`, `file` and `heat?take=&device=`: spec LW5, LW8); `GET /api/account/me`; `GET /api/workdrive/status`;
 `GET|POST /api/workdrive/connect` (both lead to Greenroom); `GET /api/directory/search|recent|people`; `POST /api/internal/lab-purge`.
 Linking a Mac, its device list, `/api/workdrive/token` and `disconnect` stay on Greenroom's address.
 

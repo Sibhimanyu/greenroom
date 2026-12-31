@@ -75,7 +75,7 @@ function makeLabApp({ storeFor, tablesFor = null, libFor: libForIn = null, auth:
   const labsStore = makeLabsStore({ libFor, tablesFor, clock });
   const codes = makeCodes({ env });
   const labs = makeLabs({ auth, store: labsStore, codes, env, clock, deliver: (o) => sessions.deliver(o) });
-  const agent = makeLabsAgent({ store: labsStore, codes, clock });
+  const agent = makeLabsAgent({ store: labsStore, codes, env, clock });
 
   const greenroom = String(env.GREENROOM_ORIGIN || '').replace(/\/+$/, '');
   const toGreenroom = (res, path) => {

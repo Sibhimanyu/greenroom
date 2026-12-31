@@ -3,7 +3,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
-const { world, laptop, lab, joined, slot, must, HOUR } = require('./helpers-labs');
+const { world, laptop, lab, joined, slot, must, ENV } = require('./helpers-labs');
+const { hostOf, parseKey, signedText, signatureOk } = require('../appsail/labs-rules');
 
 test('join, the code, the yes on the laptop, here and leave', async () => {
   const w = await world();
@@ -76,6 +77,10 @@ test('only the laptop’s own signature, once, on time', async () => {
     const code = async (r) => [r.status, r.body.code, typeof r.body.time];
     assert.deepEqual(await code(await l.call('here', here, { signer: other.privateKey })), [401, 'signature', 'number']);
     assert.deepEqual(await code(await l.call('here', here, { signed: '{}' })), [401, 'signature', 'number'], 'another body');
+    assert.deepEqual(await code(await l.call('here', here, { host: 'other.example.com' })), [401, 'signature', 'number'], 'signed for another server');
+    // The request's own Host header decides nothing.
+    const elsewhere = l.sign('here', here, { host: new URL(w.base).host });
+    assert.equal((await l.post(elsewhere)).status, 401);
     // Signed for one path, sent to another.
     const moved = l.sign('here', { laptop: l.id });
     assert.equal((await w.send('POST', '/api/labs/agent/leave', moved.headers, moved.text)).status, 401);
@@ -137,11 +142,38 @@ test('a laptop belongs to one lab; a removed one and a deleted lab tell the agen
   } finally { await w.close(); }
 });
 
+test('LAB_ORIGIN not set: the agent gets 503, whatever Host it signed for', async () => {
+  const w = await world({ env: { ...ENV, LAB_ORIGIN: '' } });
+  try {
+    const l = laptop(w);
+    for (const [what, body] of [['join', { key: l.key, fingerprint: l.fingerprint, name: 'x' }], ['joined', { fingerprint: l.fingerprint }], ['here', { laptop: 'a'.repeat(32) }]]) {
+      const r = await l.call(what, body, { host: new URL(w.base).host });
+      assert.deepEqual([r.status, r.body.code], [503, 'not_ready'], what);
+    }
+    assert.equal(w.data('LabJoin').length, 0);
+  } finally { await w.close(); }
+});
+
+test('the host that is signed: from LAB_ORIGIN, lower case, no port when it is the usual one', () => {
+  for (const [origin, host] of [['https://Lab.Example.com:443/', 'lab.example.com'], ['https://lab.example.com:8443', 'lab.example.com:8443'], ['http://localhost:9000', 'localhost:9000'], ['lab.example.com', ''], ['', ''], [undefined, '']]) assert.equal(hostOf(origin), host, String(origin));
+});
+
 test('no secret to hash codes with: nothing can join', async () => {
-  const w = await world({ env: { LAB_EMAIL_DOMAINS: 'example.com' } });
+  const w = await world({ env: { LAB_EMAIL_DOMAINS: 'example.com', LAB_ORIGIN: 'https://lab.example.com' } });
   try {
     const r = await laptop(w).join();
     assert.deepEqual([r.status, r.body.code], [503, 'not_ready']);
     assert.equal(w.data('LabJoin').length, 0);
   } finally { await w.close(); }
+});
+
+// The vector both sides check (a copy of Lab/Agent/tests/data/lab-signature.json): the Rust agent's text and DER signature, read here.
+test('the agent’s shared test vector: the same key, fingerprint, signed text and signature', () => {
+  const v = require('./data/lab-signature.json');
+  const key = parseKey(v.public_key_spki);
+  assert.equal(key.fingerprint, v.fingerprint);
+  const parts = { host: hostOf('https://lab.example.com'), method: v.method, path: v.path, time: String(v.time), nonce: v.nonce, body: Buffer.from(v.body) };
+  assert.equal(signedText(parts), v.signed_text);
+  assert.equal(signatureOk(key.key, parts, v.signature), true);
+  assert.equal(signatureOk(key.key, { ...parts, host: 'other.example.com' }, v.signature), false);
 });

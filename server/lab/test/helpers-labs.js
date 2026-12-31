@@ -44,7 +44,7 @@ async function world({ env = ENV, missing = [], ordered = true } = {}) {
     };
     const call = (who, method, path, body, headers = { 'x-greenroom': '1' }, extra = {}) =>
       send(method, path, { ...headers, ...(who ? { 'x-test-user': who } : {}), ...extra }, body === undefined ? undefined : JSON.stringify(body));
-    return { call, send, made };
+    return { call, send, made, base };
   }
   const first = await server();
   const w = { fake, clock, mails, server, ...first };
@@ -59,9 +59,9 @@ function laptop(w, name = 'Lins-ThinkPad', on = w) {
   const { publicKey, privateKey } = crypto.generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
   const der = publicKey.export({ format: 'der', type: 'spki' });
   const l = { name, key: der.toString('base64'), fingerprint: fingerprintOf(der), privateKey };
-  l.sign = (what, body, { time = w.clock.now, nonce = crypto.randomBytes(16).toString('hex'), signer = privateKey, signed = null } = {}) => {
+  l.sign = (what, body, { time = w.clock.now, nonce = crypto.randomBytes(16).toString('hex'), signer = privateKey, signed = null, host = 'lab.example.com' } = {}) => {
     const text = JSON.stringify(body), path = '/api/labs/agent/' + what;
-    const signature = crypto.sign('sha256', Buffer.from(signedText({ method: 'POST', path, time: String(time), nonce, body: signed === null ? text : signed })), signer).toString('base64');
+    const signature = crypto.sign('sha256', Buffer.from(signedText({ host, method: 'POST', path, time: String(time), nonce, body: signed === null ? text : signed })), signer).toString('base64');
     return { path, text, headers: { 'x-lab-time': String(time), 'x-lab-nonce': nonce, 'x-lab-signature': signature } };
   };
   l.post = (r, server = on) => server.send('POST', r.path, r.headers, r.text);

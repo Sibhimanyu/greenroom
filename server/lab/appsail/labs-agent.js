@@ -13,7 +13,9 @@ const HEX64 = /^[0-9a-f]{64}$/;
 
 const { num } = L;
 
-function makeLabsAgent({ store, codes, clock = Date.now }) {
+function makeLabsAgent({ store, codes, env = process.env, clock = Date.now }) {
+  // What a signature is for: this server and no other. From the setting only, never from the request's Host header.
+  const host = L.hostOf(env.LAB_ORIGIN);
   const hits = new Map();          // name -> [ms]
   const nonces = new Map();        // fingerprint:nonce -> until
 
@@ -43,6 +45,7 @@ function makeLabsAgent({ store, codes, clock = Date.now }) {
     const what = m[1];
     try {
       if (method !== 'POST') return err(405, 'method not allowed', 'method');
+      if (!host) return err(503, 'Labs are not available yet.', 'not_ready');
       if (!allow(ip, CALLS_A_MINUTE, now)) return err(429, 'Too many calls.', 'slow_down');
       const time = String(headers['x-lab-time'] || ''), nonce = String(headers['x-lab-nonce'] || ''), signature = headers['x-lab-signature'];
       if (!Buffer.isBuffer(raw) || raw.length > BODY_MAX || !/^[0-9]{1,16}$/.test(time) || !/^[0-9a-f]{32}$/.test(nonce)) return badRequest();
@@ -53,7 +56,7 @@ function makeLabsAgent({ store, codes, clock = Date.now }) {
 
       // Checks the signature with a key and uses up the nonce: null when both are right, else the answer.
       const refused = (key, fingerprint) => {
-        if (!key || !L.signatureOk(key.key, { method, path, time, nonce, body: raw }, signature)) return err(401, 'bad signature', 'signature');
+        if (!key || !L.signatureOk(key.key, { host, method, path, time, nonce, body: raw }, signature)) return err(401, 'bad signature', 'signature');
         return fresh(fingerprint + ':' + nonce, now) ? null : err(401, 'used before', 'replay');
       };
       const v = store(req);

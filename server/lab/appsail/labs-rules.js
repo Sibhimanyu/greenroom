@@ -123,7 +123,11 @@ function parseKey(v) {
     return { key, der64: der.toString('base64'), fingerprint: fingerprintOf(Buffer.from(v, 'base64')) };
   } catch (_) { return null; }
 }
-const signedText = ({ method, path, time, nonce, body }) => [SIGN_TAG, method, path, time, nonce, crypto.createHash('sha256').update(body).digest('hex')].join('\n');
+// The host a laptop signs for, from LAB_ORIGIN: lower case, without the port when it is the usual one. '' when the setting is missing or not an address.
+function hostOf(origin) {
+  try { const u = new URL(String(origin || '')); return u.protocol === 'https:' || u.protocol === 'http:' ? u.host : ''; } catch (_) { return ''; }
+}
+const signedText = ({ host, method, path, time, nonce, body }) => [SIGN_TAG, host, method, path, time, nonce, crypto.createHash('sha256').update(body).digest('hex')].join('\n');
 function signatureOk(key, parts, signature) {
   if (typeof signature !== 'string' || signature.length > 200 || !/^[A-Za-z0-9+/]+={0,2}$/.test(signature)) return false;
   try { return crypto.verify('sha256', Buffer.from(signedText(parts), 'utf8'), key, Buffer.from(signature, 'base64')); } catch (_) { return false; }
@@ -135,5 +139,5 @@ module.exports = {
   active, offeredOf, isOwnerRow, roleOf, isAdmin, laptopList, covers, booksAtOnce, widened,
   overlaps, first, freeAt, online, laptopState,
   parseDays, parseLaptops, parseUntil,
-  fingerprintOf, parseKey, signedText, signatureOk,
+  fingerprintOf, parseKey, hostOf, signedText, signatureOk,
 };

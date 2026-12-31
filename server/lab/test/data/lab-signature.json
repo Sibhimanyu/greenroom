@@ -1,0 +1,15 @@
+{
+  "about": "Throwaway key for tests only (LA5). ECDSA signatures differ each time: verify the signature, do not compare a new one with it.",
+  "private_key_pkcs8": "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgL2fkVKS5NdqdjV3+++P8ec31SttPUAkR2sj8aLnX+76hRANCAAREiEyG6Yc/g+3qSB1gbdux1CL9FBlwpnA9GE33DTA1tPb6IvuOaaa7N7JThZLaV2k18nArzPeUZZlSSVGkhPew",
+  "public_key_spki": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAERIhMhumHP4Pt6kgdYG3bsdQi/RQZcKZwPRhN9w0wNbT2+iL7jmmmuzeyU4WS2ldpNfJwK8z3lGWZUklRpIT3sA==",
+  "fingerprint": "1dffc5cab259c13b5883025fd60908ee51aa868af663af2810edc3a08840b211",
+  "host": "lab.example.com",
+  "method": "POST",
+  "path": "/api/labs/agent/here",
+  "time": 1798675200000,
+  "nonce": "000102030405060708090a0b0c0d0e0f",
+  "body": "{\"laptop\":\"lp_test_1\",\"version\":\"0.1.12\"}",
+  "body_sha256": "e7095922b76fdf31464baafa0978fbfb8f7ea8721336e4f48680e31e04a07845",
+  "signed_text": "greenroom-lab-agent-v1\nlab.example.com\nPOST\n/api/labs/agent/here\n1798675200000\n000102030405060708090a0b0c0d0e0f\ne7095922b76fdf31464baafa0978fbfb8f7ea8721336e4f48680e31e04a07845",
+  "signature": "MEUCIBgQ0Dhbf1B/ZoTUzCbQMgWM5FjqyIFZsbkB+G2JYk/nAiEArxg2bumDDIuWIGm7KXsLTvCPSiUl2SzvbiO2ZuBIAgc="
+}

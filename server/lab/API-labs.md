@@ -212,9 +212,11 @@ No account: only the signature. `POST`, JSON, body at most 8192 bytes.
 Headers: `x-lab-time` (ms), `x-lab-nonce` (32 hex characters), `x-lab-signature` (base64 of an ASN.1 DER ECDSA P-256 / SHA-256 signature) over
 
 ```
-greenroom-lab-agent-v1\nPOST\n/api/labs/agent/join\n<x-lab-time>\n<x-lab-nonce>\n<hex sha256 of the body bytes>
+greenroom-lab-agent-v1\nlab.example.com\nPOST\n/api/labs/agent/join\n<x-lab-time>\n<x-lab-nonce>\n<hex sha256 of the body bytes>
 ```
-(joined with newlines, no newline at the end; the path is the request's path, without a query). Every answer, errors too, carries `time`
+(joined with newlines, no newline at the end; the path is the request's path, without a query). The second line is the host of the server's
+`LAB_ORIGIN`, lower case, with no port when it is 443: a request signed for one server is refused by another. A server with no `LAB_ORIGIN`
+answers every agent request 503 `not_ready`; it never takes the host from the request. Every answer, errors too, carries `time`
 (the server's clock), except a 503.
 
 | Status | `code` | When |
@@ -225,7 +227,7 @@ greenroom-lab-agent-v1\nPOST\n/api/labs/agent/join\n<x-lab-time>\n<x-lab-nonce>\
 | 401 | `replay` | this nonce was already used |
 | 404 | `not_found` / `expired` | no such laptop / nothing to confirm |
 | 429 | `slow_down` | too many calls from this address |
-| 503 | `not_ready` | try again later |
+| 503 | `not_ready`, `unavailable` | try again later |
 
 ## `POST /api/labs/agent/join`
 

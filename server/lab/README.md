@@ -27,7 +27,7 @@ Put them in `server/lab/dev.env` (gitignored), one `NAME=value` per line.
 | `ZOHO_CLIENT_ID`, `ZOHO_CLIENT_SECRET` | the same as Greenroom's: Lab renews WorkDrive access with them. Required |
 | `WORKDRIVE_TOKEN_KEY` | **the same as Greenroom's**, or Lab cannot read the stored connections. Required in Production |
 | `GREENROOM_ORIGIN` | Greenroom's address in this environment: Connect and Account are sent there. Required |
-| `LAB_ORIGIN` | Lab's address, used in invitation mails. Unset: the request's own host |
+| `LAB_ORIGIN` | Lab's address, used in invitation mails. Unset: the request's own host. **The laptop agent needs it** (its host is part of what a laptop signs): unset, `/api/labs/agent/*` answers 503 |
 | `PURGE_SECRET` | secret for the scheduled purge. Unset: that route is off |
 | `MAIL_FROM` | the fixed sender, as Greenroom's, when the person's own Zoho Mail is not allowed |
 | `LAB_EMAIL_DOMAINS` | comma separated, e.g. `example.com`: whose members may use Lab: uploading, watching and being shared recordings, and the labs features. Exact domain, no subdomains. Empty: nobody. **Required** |

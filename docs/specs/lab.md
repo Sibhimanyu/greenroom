@@ -104,7 +104,7 @@ The host app's structure is described in [lab-machines.md](lab-machines.md). Whe
 - A recording takes up to 4 machines (owner, 2026-12-21). This sets the decode and disk budget (HEVC layers run about 4 to 5 Mbps each, so about 8 layers plus voices at most). Record all is faded, and says why, when more are connected. More can be paired.
 - Status: built (M1) (`LabDeviceRules.maxDevicesPerSession`).
 
-### R16. Tasks (removed 2026-12-22)
+### R16. Tasks (removed 2026-12-22, back in a new form 2026-12-31: lab-web.md LW9)
 
 - Lab has no tasks anywhere: not in the app, the log or the player. A `lab-session.json` with a `tasks` list still opens (the list is ignored), and a take whose log holds `task.*` lines still opens (those lines are left out).
 

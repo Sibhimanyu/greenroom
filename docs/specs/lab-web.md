@@ -85,10 +85,16 @@ Drawings: `.context/lab-admin-look/s11*.html` and `png/11*.png`. It replaces the
   `x` and `y` are 0..1 of the screen picture, 3 decimals. `ms` is from the take's zero. `name` is the page's title as the app already cleans it, or "Page 2" without one; never an address.
   `places` is empty when no website was recorded: the map is then for the whole take. A click with no position is left out. At most 20 000 pointer points (thinned evenly).
   Gaze keeps coming from its own file, which everyone may already read. The answer is `private, no-store`.
-- **Tasks:** a take in `lab-web.json` may have `tasks: [{"name": "...", "from": 12.4, "to": 80.1}]` (seconds from the take's zero, in order, not overlapping). `view` passes them on.
-  Without them the Tasks row is not drawn. Who writes them is LW9.
+- **Tasks:** a device in a take of `lab-web.json` may have `tasks: [{"name": "...", "from": 12.4, "to": 80.1}]` (seconds from the take's zero, in order, not overlapping). Each tester has
+  their own times (owner, 2026-12-31). `view` passes them on with the device; the page shows those of the device being watched. Without them the Tasks row is not drawn.
 - Everything else on the page comes from `view` and `file` as they are. What a recording does not have is not shown: no empty row, no dead tab.
 - Only what is really known is said. Without an upload percentage the "Still uploading" page says "Still uploading", with no number.
 
-## LW9. Tasks in recordings of real people
-Decided 2026-12-31: they are stored. This reverses R16 in `lab.md` for the recording's data. The Mac's control for them is drawn and approved before it is built.
+## LW9. Tasks in recordings of real people (approved 2026-12-31)
+Drawings: `.context/lab-tasks-look/png/`. This brings tasks back that R16 in `lab.md` removed, in a new form.
+- One toolbar button, Tasks, beside Record: an ordered list (add, rename, reorder, remove). One list for every laptop; it stays for the next tester. With no tasks nothing else changes.
+- While recording: a strip outside the tester's picture with the current task, its time, Start task / Next task / End task, a quiet End task beside Next task (time between tasks is allowed),
+  and Undo for a few seconds. Command Return is the main button. Several laptops recording: each has its own strip and its own times, in its own window.
+- Stop ends the running task. Pause freezes its time. A rename also renames it in the take being recorded, never in earlier takes. Removing a task asks first only when the take being recorded has a time for it.
+- A task keeps the number it had in the list when it began, so skipped tasks do not change the others' numbers (`n` in the file, optional).
+- The tester never sees the tasks. Their words are never logged outside the recording's own files.

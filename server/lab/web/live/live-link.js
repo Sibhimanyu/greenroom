@@ -181,7 +181,8 @@
       link.state = "connecting"; link.conn = L.newId(o.crypto); answered = false; buffer = { target: 0, quiet: 0 }; last = { lost: 0, freezes: 0, frames: 0 };
       changed();
       try {
-        const mine = (pc = new PC({ certificates: [o.certificate], iceServers: [] }));
+        // One bundle: Chrome otherwise repeats every address on all five lines, and with Wi-Fi and a VPN the offer passes OFFER_MAX.
+        const mine = (pc = new PC({ certificates: [o.certificate], iceServers: [], bundlePolicy: "max-bundle" }));
         // In this order the lines are mid 0 to 3 (PROTOCOL-live.md "Media").
         const add = (kind, direction, codecs) => {
           const t = mine.addTransceiver(kind, { direction });

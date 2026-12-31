@@ -199,7 +199,7 @@ test('the laptop’s signature: DER from its own key, over the whole answer', as
 function pretend(o = {}) {
   const made = [], timers = [], signals = [], changes = [];
   class PC {
-    constructor() { made.push(this); this.channels = {}; this.connectionState = 'new'; this.iceGatheringState = 'complete'; }
+    constructor(config) { made.push(this); this.config = config; this.channels = {}; this.connectionState = 'new'; this.iceGatheringState = 'complete'; }
     addTransceiver(kind, more) { return { kind, ...more, sender: { replaceTrack: async (t) => { this.track = t; } }, receiver: {} }; }
     createDataChannel(label, options) { return (this.channels[label] = { label, options, readyState: 'connecting', bufferedAmount: 0, sent: [], send(x) { this.sent.push(JSON.parse(x)); } }); }
     async createOffer() { return { type: 'offer', sdp: SDP }; }
@@ -229,6 +229,7 @@ test('a connection: offer with a permit, two channels, renewed every minute, and
   const p = pretend();
   await p.settle();
   const pc = p.made[0];
+  assert.strictEqual(pc.config.bundlePolicy, 'max-bundle', 'else the offer outgrows the server’s limit on a machine with several networks');
   assert.deepStrictEqual(pc.channels.pointer.options, { ordered: false, maxRetransmits: 0 });
   assert.deepStrictEqual(pc.channels.keys.options, { ordered: true });
   assert.strictEqual(p.signals[0].kind, 'offer');

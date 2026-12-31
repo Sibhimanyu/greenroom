@@ -19,7 +19,7 @@ The page hides what a person may not do. **The laptop is what enforces it.**
    not be able to resolve). The laptop must put its real addresses, on one UDP port, in the answer. It may send more later as `kind: "address"`.
 6. The browser connects to the laptop's addresses; the laptop learns the browser's from the checks that arrive.
 
-`data` of an offer, at most 8000 characters (about 7200 from headless Chrome with one network interface; section 6 has the limit):
+`data` of an offer, at most 8000 characters (section 6 has what was measured):
 
 ```json
 {"v": 1, "permit": "<payload>.<signature>", "sdp": "v=0\r\n…"}
@@ -172,9 +172,8 @@ existing identify card ("Session on", "Session ended"), never the tasks or the t
 
 **Known limits.**
 
-* The page's offer can be **over 8000 characters**, and then it cannot connect ("This browser's connection offer is too long to send"). Chrome repeats
-  its candidates on all five lines: two or three network interfaces (Wi-Fi, Ethernet, VPN) are likely enough. Measured in headless Chrome: 6,832
-  characters with one interface, 7,957 with loopback candidates added, plus about 400 of permit. `bundlePolicy: "max-bundle"` in `live-link.js` brought
-  the second to 6,069. `tests/live.rs` adds that policy from outside; the page is not changed.
+* An offer must fit 8000 characters with its permit. The page asks for one bundle (`bundlePolicy: "max-bundle"`), or Chrome repeats every address on all
+  five lines: with loopback addresses added that was 7,957 characters before the permit, and is 6,069 with one bundle. A machine with very many network
+  interfaces could still pass the limit; the page then says so.
 * The page is not told when the laptop's helper refuses control (no Accessibility permission): there is no message for it.
 * The first second or so of talk can be cut: the laptop learns who the talker is from its one-second poll.

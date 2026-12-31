@@ -46,10 +46,8 @@ const KEY = crypto.generateKeyPairSync('ed25519').privateKey.export({ format: 'd
   let done = false;
   try {
     await ada.goto(base + '/live/?place=' + place);
-    // Keeps the connections, to read their own numbers afterwards. `max-bundle` works round a page limit: each attempt's
-    // offer must fit 8000 characters with its permit, and Chrome repeats every candidate on all five m-lines. With the
-    // loopback candidates this test needs (and on a laptop with two or three network interfaces) it does not fit.
-    await ada.eval(`(() => { window.__pcs = []; const R = window.RTCPeerConnection; window.RTCPeerConnection = class extends R { constructor(c) { super({ ...c, bundlePolicy: 'max-bundle' }); window.__pcs.push(this); } }; })()`);
+    // Keeps the connections, to read their own numbers afterwards.
+    await ada.eval(`(() => { window.__pcs = []; const R = window.RTCPeerConnection; window.RTCPeerConnection = class extends R { constructor(c) { super(c); window.__pcs.push(this); } }; })()`);
     await ada.until('!!document.querySelector("#lv-name")');
     await ada.until('document.querySelectorAll(".lv-pick input:checked").length === 1', 30000);
     await ada.eval(`(() => { document.querySelector('#lv-name').value = 'Checkout test'; document.querySelector('#lv-site').value = 'https://shop.example.com'; })()`);
@@ -59,6 +57,8 @@ const KEY = crypto.generateKeyPairSync('ed25519').privateKey.export({ format: 'd
     const state = async () => must(await w.call('ada', 'GET', `/api/labs/live/${id}/changes`)).state;
     const laptop = async () => (await state()).laptops[0];
     const until = async (what, f, ms = 20000) => { for (const end = Date.now() + ms; ;) { if (await f()) return; if (Date.now() > end) throw new Error('never: ' + what); await sleep(200); } };
+
+    if (!(await laptop()).key) throw new Error('the page has no key to check the laptop with');
 
     // The lobby: connected, checks said by the laptop, its pictures playing
     await ada.until('document.querySelectorAll(".lv-card .lv-checks li.ok").length >= 4', 30000);

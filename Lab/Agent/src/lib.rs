@@ -14,6 +14,7 @@ pub mod config;
 pub mod discovery;
 pub mod framing;
 pub mod helper_ipc;
+pub mod indicator;
 pub mod identity;
 pub mod lab;
 pub mod live;

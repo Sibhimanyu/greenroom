@@ -84,6 +84,17 @@ final class SyntheticPlatform: HelperPlatform {
     func makeInputLogger() -> InputLogging { SyntheticInputLogger() }
     func makeInjector() -> InputInjecting { SyntheticInjector() }
     func makeSpeaker() -> TalkPlaying { SyntheticSpeaker() }
+
+    /// A test's stand for where the item sits (nil: nowhere).
+    var indicatorFrame: CGRect?
+    private(set) var indicator: TesterIndicator?
+    /// No status item: what it would say is printed.
+    func showIndicator(_ new: TesterIndicator?) {
+        indicator = new
+        guard let new else { SelftestReport.emit(["event": "indicator", "state": "none"]); return }
+        SelftestReport.emit(["event": "indicator", "state": new.recording ? "recording" : "watched", "title": IndicatorRules.title(new), "line": IndicatorRules.line(new)])
+    }
+    func isOnIndicator(_ point: CGPoint) -> Bool { indicatorFrame?.contains(point) ?? false }
     func outputIsSilent() -> Bool { false }
     func needsEchoCancellation() -> Bool { false }
 

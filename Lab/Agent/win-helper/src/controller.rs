@@ -20,6 +20,7 @@ use crate::clock::{self, AgentClockMap};
 use crate::input::InputCmd;
 use crate::ipc::{self, Capabilities, Frame, FromHelper, LinkWriter, Permissions, Sent, ToHelper, IPC_VERSION};
 use crate::media::{self, rules, Device, MediaCmd, MediaHandle, StartCapture};
+use crate::ui::indicator::Indicator;
 use crate::ui::UiCmd;
 use crate::web::{self, WebCmd};
 use crate::{Outbox, Outgoing, HELPER_VERSION};
@@ -135,6 +136,9 @@ impl Controller {
             ToHelper::PairingUpdate { state, tries_left } => {
                 let _ = self.ui.send(UiCmd::PairingUpdate { state, tries_left });
             }
+            ToHelper::Indicator { state, streams, unrecorded } => {
+                let _ = self.ui.send(UiCmd::Indicator(Indicator::from_message(&state, streams, unrecorded)));
+            }
             ToHelper::Identify { device_name, tester_label } => {
                 let tester_label = Some(tester_label).filter(|l| !l.is_empty());
                 let _ = self.ui.send(UiCmd::Identify { device_name, tester_label });
@@ -233,6 +237,8 @@ impl Controller {
         self.end_session(false);
         let _ = self.web.send(WebCmd::QuitAll);
         let _ = self.ui.send(UiCmd::PairingHide);
+        // Nothing is true any more once the agent is gone.
+        let _ = self.ui.send(UiCmd::Indicator(None));
         self.permissions = None;
     }
 

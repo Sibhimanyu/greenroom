@@ -31,6 +31,11 @@ final class HelperControllerTests: XCTestCase {
         func makeInjector() -> InputInjecting { injector }
         let speaker = RecordingSpeaker()
         func makeSpeaker() -> TalkPlaying { speaker }
+        /// Every item shown, nil for taken away; and where the item stands.
+        private(set) var indicators: [TesterIndicator?] = []
+        var indicatorFrame: CGRect?
+        func showIndicator(_ indicator: TesterIndicator?) { indicators.append(indicator) }
+        func isOnIndicator(_ point: CGPoint) -> Bool { indicatorFrame?.contains(point) ?? false }
         var echoCancel = false
         var silent = false
         func needsEchoCancellation() -> Bool { echoCancel }
@@ -129,6 +134,33 @@ final class HelperControllerTests: XCTestCase {
 
     private func levels(_ out: Collector) -> [DeviceLevels] {
         out.texts().compactMap { if case .relay(.deviceLevels(let v, let m, let b, let t)) = $0 { return DeviceLevels(volume: v, muted: m, brightness: b, bluetooth: t) } else { return nil } }
+    }
+
+    // MARK: The menu bar item (CR35)
+
+    func testTheItemFollowsTheAgentAndGoesWithIt() {
+        let (c, p, _) = make()
+        send(c, .indicator(state: .watched, streams: ["screen"], unrecorded: []))
+        send(c, .indicator(state: .watched, streams: ["screen"], unrecorded: []))
+        send(c, .indicator(state: .recording, streams: ["screen", "mic"], unrecorded: []))
+        send(c, .indicator(state: .none, streams: [], unrecorded: []))
+        send(c, .indicator(state: .recording, streams: [], unrecorded: []))
+        c.linkClosed()
+        XCTAssertEqual(p.indicators, [TesterIndicator(recording: false, streams: ["screen"]), TesterIndicator(recording: true, streams: ["screen", "mic"]), nil,
+                                      TesterIndicator(recording: true), nil])
+        XCTAssertNil(p.overlay.lastCard, "nothing over the screen")
+    }
+
+    func testAClickOnTheItemIsNotLogged() {
+        let (c, p, out) = make()
+        p.indicatorFrame = CGRect(x: 560, y: 530, width: 40, height: 20)     // where the scripted click lands
+        send(c, .indicator(state: .watched, streams: [], unrecorded: []))
+        start(c)
+        func kinds() -> [HostInputKind] { out.texts().compactMap { if case .relay(.inputEvent(_, let k, _, _, _, _, _, _)) = $0 { return k } else { return nil } } }
+        wait("the moves after the click") { kinds().filter { $0 == .move }.count == 2 }
+        XCTAssertFalse(kinds().contains(.click))
+        XCTAssertFalse(out.texts().contains { if case .relay(.activity(let a)) = $0 { return a.kind == "element" } else { return false } })
+        c.linkClosed()
     }
 
     // MARK: Asking for permissions

@@ -6,6 +6,7 @@
 
 #![cfg(unix)]
 
+use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
@@ -107,7 +108,20 @@ async fn a_recording_holds_the_capture_and_shares_it_with_a_host() {
     let h = HostIdentity { identity: Identity::generate("Control room").unwrap(), host_id: "host-1".into(), host_name: "Control room".into() };
     let offer = agent.open_pairing();
     let peer = client::pair(agent.local_addr, &h, &offer.code).await.expect("pair");
-    let _helper = selftest(&bin, &socket);
+    let mut helper = Kill(Command::new(&bin).arg("--selftest").arg("--socket").arg(&socket).stdout(Stdio::piped()).stderr(Stdio::inherit()).spawn().expect("the helper"));
+    let out = BufReader::new(helper.0.stdout.take().unwrap());
+    // What the menu bar item said, and whether any identify card was shown.
+    let said = std::thread::spawn(move || {
+        let (mut states, mut cards) = (Vec::<String>::new(), 0);
+        for v in out.lines().map_while(Result::ok).filter_map(|l| serde_json::from_str::<Value>(l.strip_prefix("SELFTEST ")?).ok()) {
+            match v["event"].as_str() {
+                Some("indicator") if states.last().map(String::as_str) != v["state"].as_str() => states.push(v["state"].as_str().unwrap().into()),
+                Some("identify.show") => cards += 1,
+                _ => {}
+            }
+        }
+        (states, cards)
+    });
     helper_up(&admin).await;
 
     // Recording with nobody watching.
@@ -176,6 +190,9 @@ async fn a_recording_holds_the_capture_and_shares_it_with_a_host() {
     ask(&admin, json!({"cmd": "record.delete", "session": "s1", "take": 1})).await.unwrap();
     assert_eq!(ask(&admin, json!({"cmd": "record.list"})).await.unwrap().as_array().unwrap().len(), 1);
     agent.shutdown().await;
+    // One item per take, kept while a host comes, goes or the take is paused; none for a host's session alone.
+    drop(helper);
+    assert_eq!(said.join().unwrap(), (vec!["recording".to_string(), "none".into(), "recording".into(), "none".into()], 0));
 }
 
 fn grlab(state: &Path, tool: &Path) -> Kill {

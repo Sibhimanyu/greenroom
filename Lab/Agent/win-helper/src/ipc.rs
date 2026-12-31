@@ -116,6 +116,15 @@ pub enum ToHelper {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         tries_left: Option<u32>,
     },
+    /// The tester's notification-area icon (CR35). `state`: `none`, `watched` or `recording`.
+    #[serde(rename = "indicator")]
+    Indicator {
+        state: String,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        streams: Vec<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        unrecorded: Vec<String>,
+    },
     #[serde(rename = "identify")]
     Identify { device_name: String, tester_label: String },
     #[serde(rename = "setup.show")]

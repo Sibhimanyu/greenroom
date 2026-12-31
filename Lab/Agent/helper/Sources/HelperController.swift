@@ -16,6 +16,7 @@
 //     `device.set_bluetooth`;
 //   * `web.launch` / `web.quit` open and end the test Chrome (6.23); a session also reports `activity.event` (6.24);
 //   * `pairing.show|update|hide` and `identify` put the one card on the tester's screen (it needs no session);
+//   * `indicator` shows, changes or removes the menu bar item (CR35);
 //   * `capture.stop`, or the link closing, stops everything and ends control.
 //
 import CoreGraphics
@@ -59,6 +60,7 @@ final class HelperController {
     private let talkLingerSeconds: Double
     private var micFromSpeaker = false
     private var session: Session?
+    private var indicator: TesterIndicator?
     private var idleTimer: DispatchSourceTimer?
     /// The pairing card lives until its window ends (and a moment after); another card (Identify, the calibration's) shows over
     /// it while it is up, and the pairing card comes back when that one leaves.
@@ -168,7 +170,7 @@ final class HelperController {
     }
 
     /// The socket closed: nobody is listening, so nothing keeps running.
-    func linkClosed() { q.sync { self.platform.web.quit(testID: nil, wait: true); self.stopControls(); self.stopLevels(); self.stopEverything(announce: false); self.hidePairing(); self.clearTransient() } }
+    func linkClosed() { q.sync { self.platform.web.quit(testID: nil, wait: true); self.stopControls(); self.stopLevels(); self.stopEverything(announce: false); self.hidePairing(); self.clearTransient(); self.showIndicator(nil) } }
 
     // MARK: Messages (controller queue)
 
@@ -223,9 +225,17 @@ final class HelperController {
             hidePairing()
         case let .pairingUpdate(state, triesLeft):
             updatePairing(state, triesLeft: triesLeft)
+        case let .indicator(state, streams, unrecorded):
+            showIndicator(IndicatorRules.indicator(state, streams: streams, unrecorded: unrecorded))
         case let .identify(deviceName, testerLabel):
             identify(IdentifyRules.card(deviceName: deviceName, testerLabel: testerLabel))
         }
+    }
+
+    private func showIndicator(_ new: TesterIndicator?) {
+        guard new != indicator else { return }
+        indicator = new
+        platform.showIndicator(new)
     }
 
     // MARK: The card
@@ -500,6 +510,9 @@ final class HelperController {
         let started = logger.start(display: platform.displayFrame) { [weak self] input in
             self?.q.async {
                 guard let self, self.session === s else { return }
+                // A click on the menu bar item is written nowhere (CR35).
+                if input.kind == .click, let x = input.x, let y = input.y, self.indicator != nil,
+                   self.platform.isOnIndicator(HelperInputRules.globalPoint(x: x, y: y, display: self.platform.displayFrame)) { return }
                 if input.kind == .click, let x = input.x, let y = input.y { s.activity?.click(x: x, y: y, hostSeconds: input.hostSeconds) }
                 let t = s.clock.agentMicros(hostSeconds: input.hostSeconds)
                 self.sendText(.relay(.inputEvent(t: t, kind: input.kind, x: input.x, y: input.y, button: input.button, key: input.key, down: input.down, modifiers: input.modifiers)))

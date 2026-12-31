@@ -26,7 +26,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 
 use super::render::{render, Fonts, PixelRect};
 use super::state::{Env, Frame, UiState};
-use super::{link, UiCmd};
+use super::{link, tray, UiCmd};
 use crate::{Outbox, Outgoing};
 
 pub fn start(rx: Receiver<UiCmd>, out: Outbox) {
@@ -182,7 +182,8 @@ fn run(rx: Receiver<UiCmd>, out: Outbox, ready: std::sync::mpsc::Sender<u32>) {
         }
         loop {
             match rx.try_recv() {
-                Ok(UiCmd::Quit) | Err(TryRecvError::Disconnected) => return,
+                Ok(UiCmd::Quit) | Err(TryRecvError::Disconnected) => return tray::remove(),
+                Ok(UiCmd::Indicator(indicator)) => tray::show(indicator),
                 Ok(cmd) => {
                     let mut env = environment();
                     if matches!(cmd, UiCmd::SetupShow) {

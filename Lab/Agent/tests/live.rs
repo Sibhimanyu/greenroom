@@ -192,6 +192,21 @@ async fn the_real_page_server_agent_and_helper_run_a_session() {
                 page.say("OK");
             }
             "CHECK" => {
+                // The tester's menu bar item, once the agent has caught up.
+                let expected = match rest {
+                    "recording" => Some("recording"),
+                    "stopped" => Some("watched"),
+                    "ended" => Some("none"),
+                    _ => None,
+                };
+                if let Some(state) = expected {
+                    for _ in 0..100 {
+                        if events(&seen, "indicator").last().is_some_and(|(_, v)| v["state"] == state) {
+                            break;
+                        }
+                        tokio::time::sleep(Duration::from_millis(100)).await;
+                    }
+                }
                 match rest {
                     "recording" => {
                         let r = record(json!({"cmd": "record.state"})).await;
@@ -241,9 +256,12 @@ async fn the_real_page_server_agent_and_helper_run_a_session() {
                         let r = record(json!({"cmd": "record.state"})).await;
                         assert_eq!(r["recording"], false, "{r}");
                         assert_eq!(record(json!({"cmd": "record.list"})).await.as_array().unwrap().len(), 1, "one take, never deleted");
-                        let cards = events(&seen, "identify.show");
-                        assert!(cards.iter().any(|(_, v)| v["label"] == "Session on"), "{cards:?}");
-                        assert!(cards.iter().all(|(_, v)| !v["label"].as_str().unwrap_or("").contains("Tester")), "the tester's label is not shown: {cards:?}");
+                        let mut states: Vec<String> = events(&seen, "indicator").iter().filter_map(|(_, v)| v["state"].as_str().map(str::to_string)).collect();
+                        states.dedup();
+                        assert_eq!(states, ["watched", "recording", "watched", "none"]);
+                        assert!(events(&seen, "identify.show").is_empty(), "no card at the start or the end");
+                        let said = events(&seen, "indicator");
+                        assert!(said.iter().all(|(_, v)| !v["line"].as_str().unwrap_or("").contains("Tester")), "the tester's label is not shown: {said:?}");
                     }
                     other => panic!("unknown check {other}"),
                 }

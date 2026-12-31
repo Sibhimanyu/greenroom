@@ -150,6 +150,8 @@ impl UiState {
                 }
             }
             UiCmd::Host(message) => self.host(&message, env, &mut out),
+            // The tray icon is not drawn here (overlay.rs, tray.rs).
+            UiCmd::Indicator(_) => {}
             UiCmd::Quit => {}
         }
         out.extend(self.tick(env));

@@ -167,8 +167,8 @@ over 16 KB, or more than 16 keys or buttons held at once, are not obeyed. `state
 helper does not send it (always `false`). Modifiers on a click are pressed around it.
 
 **Orders.** `record: false` in a poll answer is obeyed without an order (stopping is always safe); starting a take, the site and a new round come only
-from a signed order for this laptop and session, newer than the last one. A session that is gone stops and saves its take. The tester's screen shows the
-existing identify card ("Session on", "Session ended"), never the tasks or the tester's label, and not while a take is recorded.
+from a signed order for this laptop and session, newer than the last one. A session that is gone stops and saves its take. Nothing is put over the
+tester's screen at the start or the end: the menu bar item says "Watched" or "Recording" (`indicator`, `PROTOCOL.md` section 9), never the tasks or the tester's label.
 
 **Known limits.**
 

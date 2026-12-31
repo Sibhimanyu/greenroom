@@ -49,6 +49,14 @@ final class RealPlatform: HelperPlatform {
     func makeInjector() -> InputInjecting { HelperInputInjector() }
     func makeSpeaker() -> TalkPlaying { HelperSpeaker() }
 
+    @MainActor private lazy var statusItem = HelperStatusItem()
+    func showIndicator(_ indicator: TesterIndicator?) {
+        DispatchQueue.main.async { [self] in statusItem.show(indicator) }
+    }
+    func isOnIndicator(_ point: CGPoint) -> Bool {
+        DispatchQueue.main.sync { statusItem.isOn(point) }
+    }
+
     /// Asks CoreAudio what the default output is: built-in loudspeakers need echo cancellation, a headset does not.
     func needsEchoCancellation() -> Bool {
         guard let device = defaultOutput() else { return true }

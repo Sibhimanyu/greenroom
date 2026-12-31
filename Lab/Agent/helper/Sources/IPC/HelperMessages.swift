@@ -286,7 +286,12 @@ enum HelperPairingState: String, Codable, Equatable {
 }
 
 /// Service to helper.
+/// What the tester's menu bar item says (CR35).
+enum HelperIndicatorState: String, Codable, Equatable { case none, watched, recording }
+
 enum ToHelper: Equatable {
+    /// `streams`: what is captured now, by name. `unrecorded`: of those, what a recording leaves out.
+    case indicator(state: HelperIndicatorState, streams: [String], unrecorded: [String])
     case serviceHello(v: Int)
     case captureStart(sessionID: String, screen: Bool, camera: Bool, mic: Bool, fps: Int?, maxDimension: Int?, agentClockUS: UInt64, preview: Bool = false, sound: Bool = false, resumeAfterUserStop: Bool = true)
     case captureStop
@@ -344,6 +349,9 @@ extension ToHelper: Codable {
         case "web.launch": self = .webLaunch(testID: try c.decode(String.self, forKey: key("test_id")))
         case "web.quit": self = .webQuit(testID: try c.decode(String.self, forKey: key("test_id")))
         case "device.state": self = .deviceState(name: try c.decode(String.self, forKey: key("name")), paired: try c.decode(Bool.self, forKey: key("paired")))
+        case "indicator":
+            self = .indicator(state: try c.decode(HelperIndicatorState.self, forKey: key("state")), streams: try c.decodeIfPresent([String].self, forKey: key("streams")) ?? [],
+                              unrecorded: try c.decodeIfPresent([String].self, forKey: key("unrecorded")) ?? [])
         case "identify":
             self = .identify(deviceName: try c.decode(String.self, forKey: key("device_name")), testerLabel: try c.decodeIfPresent(String.self, forKey: key("tester_label")) ?? "")
         case let other:
@@ -378,6 +386,10 @@ extension ToHelper: Codable {
         case let .webLaunch(testID): try put("type", "web.launch"); try put("test_id", testID)
         case let .webQuit(testID): try put("type", "web.quit"); try put("test_id", testID)
         case let .deviceState(name, paired): try put("type", "device.state"); try put("name", name); try put("paired", paired)
+        case let .indicator(state, streams, unrecorded):
+            try put("type", "indicator"); try put("state", state)
+            if !streams.isEmpty { try put("streams", streams) }
+            if !unrecorded.isEmpty { try put("unrecorded", unrecorded) }
         case let .identify(deviceName, testerLabel):
             try put("type", "identify"); try put("device_name", deviceName); try put("tester_label", testerLabel)
         }

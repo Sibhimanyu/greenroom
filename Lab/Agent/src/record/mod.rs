@@ -394,6 +394,11 @@ impl Recorder {
         self.active.lock().unwrap().as_ref().map(|a| a.want)
     }
 
+    /// The running take, for the tester's menu bar item.
+    pub fn take_now(&self) -> Option<crate::indicator::Take> {
+        self.active.lock().unwrap().as_ref().map(|a| crate::indicator::Take { want: a.want, paused: a.pause.is_some() })
+    }
+
     fn session_dir(&self, session: &str) -> PathBuf {
         self.options.root.join(session)
     }

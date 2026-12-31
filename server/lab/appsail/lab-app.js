@@ -6,6 +6,8 @@
 //   /api/labs/...                        labs.js (the pages) and, under /api/labs/agent/, labs-agent.js (the laptops)
 //   /api/labs/live/...                   live.js (live sessions, ../API-live.md); the laptops' part of them comes through labs-agent.js
 //   /api/account/me                      who is signed in: the web sign-in, or a linked Mac's device token
+//   /upload-trial/, /api/labs/upload-trial..., /api/labs/upload-permission/...   the trial of the create-only upload permission (CR40);
+//                                        only with LAB_UPLOAD_TRIAL=1, else 404
 //   /api/workdrive/status, /api/directory/search|recent|people   what the Share dialog asks
 //   /api/workdrive/connect, /app/account/...   sent on to Greenroom (GREENROOM_ORIGIN): Zoho's redirect address is registered there;
 //                                        a POST connect answers that address
@@ -37,6 +39,8 @@ const { labDomains } = require('./lab-who');
 const { makeLive } = require('./live');
 const { makeLiveLog } = require('./live-log');
 const { makePermits } = require('./live-permit');
+const { makeUploadTrial } = require('./upload-trial');
+const { resolve: fileFor } = require('./static-rules');
 
 // Greenroom's store only opens the tables it knows; Lab's four are added to this app's copy. Until they are made, reading one finds nothing.
 for (const t of Object.values(TABLES)) {
@@ -56,7 +60,7 @@ const broke = (res, what, e) => {
   if (!res.headersSent) json(res, 500, { error: 'internal error' }); else res.destroy();
 };
 
-function makeLabApp({ storeFor, tablesFor = null, libFor: libForIn = null, auth: authIn = null, clock = Date.now, env = process.env, fetch = undefined, root = undefined } = {}) {
+function makeLabApp({ storeFor, tablesFor = null, libFor: libForIn = null, auth: authIn = null, clock = Date.now, env = process.env, fetch = undefined, root = undefined, trialOptions = {} } = {}) {
   // Said at start, so that a forgotten setting is seen in the logs. Without it nobody may use Lab here (lab-who.js).
   if (!labDomains(env.LAB_EMAIL_DOMAINS).length) console.warn('LAB_EMAIL_DOMAINS has no domain: nobody may use Lab');
   let lastReq = null;
@@ -84,6 +88,8 @@ function makeLabApp({ storeFor, tablesFor = null, libFor: libForIn = null, auth:
   const live = makeLive({ auth, store: labsStore, log: makeLiveLog({ tablesFor, clock }), permits, env, clock, deliver: (o) => sessions.deliver(o) });
   const labs = makeLabs({ auth, store: labsStore, care, codes, live, env, clock, deliver: (o) => sessions.deliver(o) });
   const agent = makeLabsAgent({ store: labsStore, care, codes, live, env, clock });
+
+  const trial = env.LAB_UPLOAD_TRIAL === '1' ? makeUploadTrial({ auth, libFor, workdrive, env, clock, ...trialOptions }) : null;
 
   const greenroom = String(env.GREENROOM_ORIGIN || '').replace(/\/+$/, '');
   const toGreenroom = (res, path) => {
@@ -129,6 +135,14 @@ function makeLabApp({ storeFor, tablesFor = null, libFor: libForIn = null, auth:
 
   async function labsRoute(req, res, url) {
     const p = url.pathname, ip = clientIp(req);
+    if (trial && trial.mine(p)) {
+      const body = req.method === 'POST' ? await readBody(req, 2000) : {};
+      if (body === null) return json(res, 400, { error: 'bad request', code: 'bad_request' });
+      const r = await trial.route({ method: req.method, path: p, req, query: Object.fromEntries(url.searchParams), body });
+      if (!r.redirect) return json(res, r.status, r.body, r.headers);
+      res.writeHead(r.status, { Location: r.redirect, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' });
+      return res.end();
+    }
     if (p.startsWith('/api/labs/agent/')) {
       const raw = req.method === 'POST' ? await readRaw(req, p.startsWith('/api/labs/agent/signal') ? SIGNAL_BODY_MAX : BODY_MAX) : Buffer.alloc(0);
       const r = await agent.handle({ method: req.method, path: p, req, raw, ip });
@@ -189,10 +203,13 @@ function makeLabApp({ storeFor, tablesFor = null, libFor: libForIn = null, auth:
     if (p === '/health') return json(res, 200, { status: 'ok' });
     if (p === '/api' || p.startsWith('/api/')) return api(req, res, url).catch((e) => broke(res, 'api error', e));
     if (p === '/app/account' || p.startsWith('/app/account/')) return toGreenroom(res, '/app/account/');
+    // Off, the trial's page is not there, however its address is written.
+    const file = trial ? null : fileFor(p);
+    if (file && /^\/?upload-trial\//i.test(file.file || file.redirect)) return serveStatic(req, res, new URL('/no-such-page', url), root);
     return serveStatic(req, res, url, root);
   };
 
-  return { handler, modules: { auth, lab, labs, live, agent, workdrive, directory, sessions, libFor } };
+  return { handler, modules: { auth, lab, labs, live, agent, workdrive, directory, sessions, libFor, trial } };
 }
 
 module.exports = { makeLabApp };

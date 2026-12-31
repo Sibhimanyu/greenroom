@@ -12,6 +12,8 @@ limits and tables (four of recordings, seven of labs, four of live sessions). Gr
 | `appsail/labs.js`, `labs-agent.js`, `labs-store.js`, `labs-rules.js`, `labs-codes.js`, `labs-mail.js`, `labs-care.js`, `labs-care-rules.js` | labs: the pages' routes, the laptops' calls, the seven tables and bookings, the pure rules, join codes, emails, requests to a laptop (LA7) |
 | `appsail/live.js`, `live-fold.js`, `live-log.js`, `live-permit.js` | live sessions (`docs/specs/lab-crew.md`): the routes and checks, the pure rules read off a session's log, the four tables and the short memory in front of them, the signed permissions |
 | `appsail/static-rules.js` | which file an address means |
+| `appsail/upload-permission.js`, `upload-permission-rules.js`, `upload-http.js` | CR40's second WorkDrive consent (create files only), kept in memory |
+| `appsail/upload-trial.js`, `upload-trial-run.js`, `upload-trial-rules.js`, `web/upload-trial/` | the trial of that permission (below). The run lives in one process |
 | `web/live/` | the live session pages, `/live/?place=` (start) and `/live/?id=` (the session). The connection to a laptop is `live-link.js`; the messages on it are `Lab/Agent/PROTOCOL-live.md` (the agent does not do them yet) |
 | `web/` | Lab's pages: `/` (labs, or Today), `/request/`, `/new/` (create a lab), `/admin/`, `/recordings/`, `/session/?id=`, `/deleted/`, sign-in. The labs pages are `docs/specs/lab-admin.md` LA6 over `/api/labs`; their words and sums are `web/lab-rules.js` (tested by `test/pages-rules.test.js`), the frame `frame.js`, shared parts `lab-ui.js`, `lab.css` |
 | `build.sh` | copies Greenroom's modules (whatever Lab's files require) and the shared web files into `appsail/`; the copies are not in git |
@@ -34,6 +36,7 @@ Put them in `server/lab/dev.env` (gitignored), one `NAME=value` per line.
 | `MAIL_FROM` | the fixed sender, as Greenroom's, when the person's own Zoho Mail is not allowed |
 | `LAB_EMAIL_DOMAINS` | comma separated, e.g. `example.com`: whose members may use Lab: uploading, watching and being shared recordings, and the labs features. Exact domain, no subdomains. Empty: nobody. **Required** |
 | `LAB_PERMIT_KEY` | Ed25519 private key, PKCS#8 DER in base64 on one line, that signs live sessions' permissions: `openssl genpkey -algorithm ed25519 -outform DER \| base64`. One per environment, and keep it: joined laptops pin the public half, so a new key means joining them again. Unset: no session can be started (503) |
+| `LAB_UPLOAD_TRIAL` | `1`: the upload trial is there. Anything else: its page and routes are 404. Development only |
 | `LIVE_CACHE_SEGMENT` | only if this app runs more than one instance (a sign-in link state cache) |
 
 Do not set `PUBLIC_ORIGIN` here (it would override `LAB_ORIGIN`), nor `ROOMS_FRONT` or `WEB_DARK`.
@@ -54,6 +57,18 @@ with `catalyst appsail:add --name greenroom-lab --source "$PWD/appsail" --stack 
 Then, in the console: make the four tables below, and a scheduled job that sends `POST <LAB_ORIGIN>/api/internal/lab-purge` with the header
 `x-purge-secret: <PURGE_SECRET>` once a day. It empties Recently deleted after 30 days and settles WorkDrive edit grants. (Both also happen
 while the app has traffic.) Greenroom's `/api/internal/library-purge` does nothing for Lab.
+
+## The upload trial (CR40)
+
+Tries, with junk files, whether a "create files only" permission lets a laptop upload straight to the host's WorkDrive.
+
+1. In the Zoho API console, the client of `ZOHO_CLIENT_ID`: add the redirect address `<LAB_ORIGIN>/api/labs/upload-permission/callback`.
+2. In `dev.env`: `LAB_ORIGIN`, `LAB_UPLOAD_TRIAL=1`, and the settings above. Deploy to Development. One instance only.
+3. Open `<LAB_ORIGIN>/upload-trial/`, signed in, with WorkDrive connected: **Allow uploads**, approve on Zoho's page, then **Run with the
+   70-minute wait** (or **Run the trial**, without it), and **Copy results**. Keep the page open until it says Done.
+
+The permission's refresh token stays in memory and is dropped after the run, not revoked. Zoho keeps at most 20 per person and client and
+drops the oldest, so approving very many times could end the main connection.
 
 ## Tables
 

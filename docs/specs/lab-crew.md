@@ -43,6 +43,17 @@ Plan. Agreed with the owner 2026-12-31 unless marked (proposed). Not built. Foll
 - **CR16.** Testers never see the chat, notes or names of the crew.
 - **CR17.** Every chat message and note carries laptop, tester, recording and time.
 
+## Settled after the first drawings (proposed, waiting for the owner)
+- **CR21.** One request may name several laptops; an admin may approve some of them. One session may hold several laptops: crew, chat, website and tasks are shared; tester, recording, control,
+  talk and Next tester are per laptop. "Record both" starts them together. You hear only the laptop you have open; the others show when their tester talks.
+- **CR22.** Adding someone by email gives access at once and emails them; they can leave. Becoming an admin, or the owner, must be accepted.
+- **CR23.** A host with no end date books free time straight from the calendar, with no approval. Everyone else asks.
+- **CR24.** A waiting request shows on the admins' calendar as an outline and holds nothing. The first approved gets the time.
+- **CR25.** Free up (admins): ends that laptop's part of the session after any running recording is finished and saved. The host is told who did it.
+- **CR26.** Taking control: ask, and the controller says yes or no; the host can always take it.
+- **CR27.** Someone with the session link but no invitation asks to join; the host picks the role.
+- **CR28.** Only the owner sees role changes for admins, Rename lab and Delete lab. Delete confirms by typing the lab's name; laptops become unlinked; recordings stay with their hosts.
+
 ## Live connection from the web
 - **CR18.** WebRTC, straight to the laptop on the same network; the server only introduces the two. Other networks later, with a relay. A small measured trial comes first.
 - **CR19.** On the web the agent records on the laptop and uploads after. The laptop never holds the host's WorkDrive token: it gets a short-lived permission for that one upload.

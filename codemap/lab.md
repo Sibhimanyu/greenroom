@@ -158,7 +158,7 @@ This Mac (R54, PROTOCOL.md 13), the control-room Mac as a machine: `Agent/src/th
 
 Joining a lab (PROTOCOL.md 14, `docs/specs/lab-admin.md` LA5): `Agent/src/lab.rs` (signed requests through the system curl, `lab.json` membership, the join steps, the "here" loop), wired in `agent.rs` on `AgentConfig.lab` (admin socket `lab.*`; None for `--this-mac`), `main.rs` `join` (`grlab join | leave`, the lab's name in `status`). The service makes the requests because only it can read the key on Windows. Server address: `lab::SERVER`, a placeholder for now.
 
-Looking after a laptop (LA7, PROTOCOL.md 14): `here` carries health and may bring one of six requests. `Agent/src/care.rs` (the verbs, reports and `care.json`, so each runs once), `Agent/src/agent_care.rs` (child of `agent.rs`: busy under the session lock, `did`, after a restart), through `control::power_command`, `update.rs` (`busy`, `restart_agent`) and the helper's `power.lock` / `test.prepare` (`clear_clipboard`, in both helpers). Tests `Agent/tests/care.rs`.
+Looking after a laptop (LA7, PROTOCOL.md 14): `here` carries health and may bring one of six requests. `Agent/src/care.rs` (the verbs, reports and `care.json`, so each runs once), `Agent/src/agent_care.rs` (child of `agent.rs`: busy under the session lock, `did`, after a restart), through `control::power_command`, `update.rs` (`busy`, `restart_agent`) and the helper's `power.lock` / `test.prepare` (`clear_clipboard`, in both helpers). Tests `Agent/tests/care.rs` (its ignored test runs the real `server/lab` app too, through `Agent/tests/server/lab_server.js`).
 
 Tests: `Agent/tests/lab.rs` (a stand-in server on this computer), shared signature vector `Agent/tests/data/lab-signature.json`.
 

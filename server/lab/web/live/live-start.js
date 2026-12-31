@@ -1,4 +1,4 @@
-// Start a session (drawing 9c): the laptops I may use now, the name, the website, the tasks and the crew. Data: /api/labs/live/laptops and
+// Start a session (drawing 9c): the laptops I may use now, the name, the website and the crew. Data: /api/labs/live/laptops and
 // POST /api/labs/live. window.LiveStart(ctx, place, started(id, mail)).
 "use strict";
 (function () {
@@ -27,18 +27,6 @@
     const msg = el("p", { class: "msg err lv-say", role: "alert" });
     const nameIn = el("input", { class: "field", id: "lv-name", type: "text", maxlength: "80", autocomplete: "off" });
     const siteIn = el("input", { class: "field", id: "lv-site", type: "url", maxlength: "500", autocomplete: "off", placeholder: "https://", spellcheck: "false" });
-
-    // ---- tasks
-    const taskList = el("ol", { class: "lv-tasks" });
-    const addTask = P.btn([P.icon("plus"), "Add task"], "white small", "addtask", () => { if (taskList.children.length < 20) { taskList.append(taskRow()); number(); taskList.lastChild.querySelector("input").focus(); } });
-    const number = () => { [...taskList.children].forEach((li, i) => { li.querySelector(".num").textContent = String(i + 1); li.querySelector("input").setAttribute("aria-label", "Task " + (i + 1)); li.querySelector("button").setAttribute("aria-label", "Remove task " + (i + 1)); }); addTask.disabled = taskList.children.length >= 20; };
-    function taskRow() {
-      const li = el("li", null, el("span", { class: "num" }), el("input", { class: "field", type: "text", maxlength: "200", autocomplete: "off" }));
-      li.append(P.btn(P.icon("x"), "white lv-x", "rmtask", () => { li.remove(); number(); addTask.focus(); }));
-      li.querySelector("input").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); addTask.click(); } });
-      return li;
-    }
-    taskList.append(taskRow()); number();
 
     // ---- crew
     const people = el("ul", { class: "lv-people" });
@@ -100,7 +88,6 @@
         el("div", null, lapCard, el("section", { class: "lb-card lv-box", "aria-label": "About the session" },
           el("label", { class: "label", for: "lv-name" }, "Name"), nameIn, el("label", { class: "label", for: "lv-site" }, "Website to test"), siteIn), drive),
         el("div", null,
-          el("section", { class: "lb-card lv-box", "aria-label": "Tasks" }, el("h2", { class: "lv-h" }, "Tasks"), taskList, el("div", null, addTask)),
           el("section", { class: "lb-card lv-box", "aria-label": "Crew" }, el("h2", { class: "lv-h" }, "Crew"),
             el("p", { class: "lb-sub" }, "You host. Operators can control and record. Moderators watch, talk and write."), people,
             el("div", { class: "lv-add" }, emailIn, P.btn("Add", "white", "addperson", addPerson)), crewMsg))));
@@ -114,8 +101,7 @@
       msg.textContent = wrong;
       if (wrong) return;
       busy = true; go.disabled = true;
-      const tasks = [...taskList.querySelectorAll("input")].map((i) => i.value.trim()).filter(Boolean);
-      const r = await U.call(ctx.me, "/live", "POST", { place, name, website, tasks, laptops: ids, crew, tz: Intl.DateTimeFormat().resolvedOptions().timeZone });
+      const r = await U.call(ctx.me, "/live", "POST", { place, name, website, laptops: ids, crew, tz: Intl.DateTimeFormat().resolvedOptions().timeZone });
       busy = false; go.disabled = false;
       if (r.status === 200) return started(r.body.session, r.body.mail);
       msg.textContent = R.startError(r.body, laptops) || U.why(r, "Couldn’t start the session.");

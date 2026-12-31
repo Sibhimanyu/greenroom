@@ -77,10 +77,29 @@
 .lv-bar.lost .lv-controls { margin: 0; }
 .lv-headmid .icon { width: 15px; height: 15px; }
 .lv-bar { display: flex; align-items: center; gap: 10px; flex: none; min-height: 56px; flex-wrap: wrap; }
-.lv-controls, .lv-after { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.lv-controls, .lv-after, .lv-rec { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
 .lv-controls { margin-right: auto; }
 .lv-controls:empty { margin: 0; }
-.lv-after { flex: 1; }
+/* ---- sections (LW9): a row of their own over Record's, outside the picture, so that a name has room */
+.lv-sec { display: flex; flex: 1 1 100%; order: -1; align-items: center; justify-content: flex-end; gap: 8px; min-width: 0; }
+.lv-sec:not(:has(> [data-k="secadd"]:not([hidden]))) { justify-content: center; }
+.lv-sec[hidden] { display: none; }
+.lv-rec { margin-left: auto; }
+.lv-rec:empty, .lv-after:empty { display: none; }
+.lb-page .btn.lv-secname { flex: 0 1 auto; min-width: 0; max-width: 100%; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 10px; line-height: 38px; }
+span.lv-secname { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.lv-sectime { flex: none; font-size: 14px; color: var(--faint); font-variant-numeric: tabular-nums; }
+.lb-page .field.lv-secin { flex: 1 1 0; width: auto; min-width: 120px; max-width: 360px; font-size: 16px; }
+.lb-page .lv-sec > .btn:not(.lv-secname) { flex: none; }
+.lv-secmenu .choicebtn { width: 36px; padding: 0; justify-content: center; }
+.lv-secmenu .choicebtn > span { display: none; }
+.lv-secmenu .menu.choicemenu { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-content: start; width: 320px; min-width: 0; max-height: min(60vh, 420px); overflow-y: auto; }
+.lv-secmenu .menu.choicemenu > * { grid-column: 1 / -1; min-width: 0; }
+.lv-secmenu .menu.choicemenu > button:not(.danger) { grid-column: 1; }
+.lv-secmenu .menu.choicemenu > button:not(.danger):first-child:has(+ .sep), .lv-secmenu .menu.choicemenu > button:not(.danger):only-child { grid-column: 1 / -1; }
+.lv-secmenu .menu.choicemenu > button.danger { grid-column: 2; align-items: center; width: auto; }
+.lv-secmenu .menu.choicemenu button.danger .tick { display: none; }
+.lv-secmenu .menu.choicemenu .ct b { overflow-wrap: anywhere; }
 .lb-page .btn.lv-talk { min-height: 56px; padding: 0 26px; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .lv-controls:empty + .lv-talk { margin: 0 auto; }
 .lb-page .btn.lv-talk.on { box-shadow: 0 0 0 4px var(--lime-tint), 0 0 0 6px var(--accent-lime); }
@@ -150,16 +169,13 @@
 .lv-box { display: grid; gap: 10px; padding: 20px; }
 .lv-box .label { margin-bottom: -4px; }
 .lb-page h2.lv-h { font-size: 18px; letter-spacing: -.02em; }
-.lv-people, .lv-tasks { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.lv-people { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .lv-people:empty { display: none; }
 .lv-pick { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 18px; background: #fff; cursor: pointer; }
 .lv-pick .lb-tick { order: -1; }
 .lv-pick .lb-named { margin-right: auto; }
 .lv-pick.off { cursor: default; }
 .lv-pick.off .lb-tick { opacity: .4; }
-.lv-tasks li { display: flex; align-items: center; gap: 8px; }
-.lv-tasks .num { width: 24px; flex: none; text-align: center; color: var(--faint); font-weight: 600; }
-.lv-tasks .field { flex: 1; }
 .lb-page .btn.lv-x { width: 40px; min-height: 40px; padding: 0; flex: none; }
 .lv-person { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 18px; background: #fff; }
 .lv-person .lb-named { flex: 1 1 120px; }
@@ -221,8 +237,10 @@ dialog.lb.lv-crewdialog { width: min(520px, calc(100vw - 24px)); overflow: visib
   .lv-over.big { position: static; min-height: 180px; }
   .lv-over.big ~ * { display: none; }
   .lv-bar .lv-talk { flex: 1; margin: 0; }
-  .lv-after .btn { flex: 1; }
-  .lv-after .sp { display: none; }
+  .lv-after .btn, .lv-rec .btn { flex: 1; }
+  .lv-after, .lv-rec { flex: 1; margin: 0; }
+  .lv-sec { justify-content: flex-start; flex-wrap: wrap; }
+  .lv-sec > .btn[data-k="secadd"] { margin-left: auto; }
   .lv-tester { width: 100%; }
   .lv-side { border-radius: 24px; padding: 14px; }
   .lv-starthead { flex-wrap: wrap; }
@@ -247,3 +265,6 @@ dialog.lb.lv-crewdialog { width: min(520px, calc(100vw - 24px)); overflow: visib
   .lv-tile { width: 190px; }
   .lv-line.lb-sub { flex-wrap: wrap; column-gap: 8px; row-gap: 0; }
 }
+
+/* A part of the section row that is not there is not drawn (the buttons' own display would show it). */
+.lv-sec > [hidden] { display: none !important; }

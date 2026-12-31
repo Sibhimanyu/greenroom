@@ -30,7 +30,7 @@ which were held and which were not. An end equal to the next start is not an ove
 | `GET /` | anyone allowed | labs, my role in each, offers waiting for me; laptops with name, kind, `free` / `in_use` / `not_ready`, and when next free. Never names of people or what is tested |
 | `POST /` | anyone allowed | create a lab (at most 3 open labs a person) |
 | `PATCH`, `DELETE /:place` | owner | rename; delete (the name must be sent and match) |
-| `POST /:place/requests`; `DELETE /:place/requests/:id` | anyone allowed; own | ask for laptops, days, hours, `about`; cancel. A host with no end date holds free time at once (CR23), within their laptops |
+| `POST /:place/requests`; `DELETE /:place/requests/:id` | anyone allowed; own, or an owner or admin for one approved booking that has not started | ask for laptops, days, hours, `about`; cancel (`{booking}` for one row; somebody else's needs it, goes in History and mails them; a running one is for Free up). A host with no end date holds free time at once (CR23), within their laptops |
 | `GET /:place/mine` | anyone allowed | my requests and bookings |
 | `GET /:place/requests`; `POST .../:id/approve`, `/decline` | admin | approve some or all laptops, optionally with other days or hours. Approving holds the bookings. It never widens or extends access somebody has: a live member row is left alone. Somebody with no live row becomes a host of exactly those laptops until the last booking ends |
 | `GET /:place/calendar?from=` | admin | one week: held and asked bookings with names |
@@ -40,7 +40,7 @@ which were held and which were not. An end equal to the next start is not an ove
 | `GET /:place/history` | admin | newest first, in pages |
 
 Writes have the same-site checks and rate limits of the other Lab routes. Only emails in the allowed domain can be added. Mail (the existing invitation sender): to admins for a new request; to the person for
-approved, declined, added, offered a role, freed up. A mail that fails never fails the action; the answer says it was not sent.
+approved, declined, cancelled by an admin, added, offered a role, freed up. A mail that fails never fails the action; the answer says it was not sent.
 
 ## LA5. A laptop joins (CR8), and says it is there
 The agent already has an ECDSA P-256 key and certificate; the server keeps its public key (SPKI DER, base64) and fingerprint (SHA-256 of that SPKI, lower-case hex). JSON over HTTPS, at most 8 KB, no redirects followed.

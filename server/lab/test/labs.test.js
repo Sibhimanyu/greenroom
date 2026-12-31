@@ -306,6 +306,51 @@ test('free up ends the booking running now and tells the person', async () => {
   } finally { await w.close(); }
 });
 
+test('an owner or admin cancels one approved booking that has not started; hosts only their own', async () => {
+  const w = await world();
+  try {
+    const place = await lab(w), a = await joined(w, place, 'A'), at = `/api/labs/${place}`;
+    must(await add(w, place, 'lin'));
+    must(await add(w, place, 'sam'));
+    must(await add(w, place, 'grace', { role: 'admin' }));
+    must(await w.call('grace', 'POST', at + '/accept', {}));
+    const made = must(await w.call('lin', 'POST', at + '/requests', { laptops: [a.id], days: [slot(w, 0, 1), slot(w, 24), slot(w, 48), slot(w, 72)] }));
+    const [running, one, two, three] = made.rows.map((r) => r.booking);
+    const cancel = (as, booking, request = made.request, path = at) => w.call(as, 'DELETE', `${path}/requests/${request}`, booking === undefined ? {} : { booking });
+    const stateOf = (id) => w.data('LabBooking').find((x) => x.booking === id).state;
+    const none = await cancel('ada', 'f'.repeat(32));
+    assert.deepEqual([none.status, none.body.code], [404, 'not_found']);
+    const same = async (p) => { const r = await p; assert.deepEqual([r.status, r.body], [none.status, none.body]); };
+
+    await same(cancel('sam', one));                       // another host
+    await same(cancel('ada', undefined));                 // somebody else's without saying which booking
+    // The owner of another lab: under their own lab, and under this one.
+    const other = must(await w.call('sam', 'POST', '/api/labs', { name: 'Other' })).place;
+    await same(cancel('sam', one, made.request, `/api/labs/${other}`));
+    await same(cancel('sam', one));
+    assert.equal(stateOf(one), 'held');
+    assert.deepEqual(await status(cancel('ada', 'nonsense')), [400, 'bad_request']);
+    assert.deepEqual(await status(cancel('grace', running)), [409, 'running']);
+    assert.equal(stateOf(running), 'held');
+
+    w.mails.length = 0;
+    assert.deepEqual(must(await cancel('grace', one)), { ok: true, mail: 'sent' });
+    assert.deepEqual([stateOf(one), stateOf(two), w.mails.map((m) => m.to)], ['cancelled', 'held', ['lin@example.com']]);
+    assert.match(w.mails[0].subject, /was cancelled$/);
+    const item = must(await w.call('ada', 'GET', at + '/history')).items[0];
+    assert.deepEqual([item.what, item.who, item.about.person, item.about.laptops], ['cancelled', 'grace@example.com', 'lin@example.com', ['A']]);
+    await same(cancel('grace', one));                     // already cancelled
+    w.data('LabBooking').find((x) => x.booking === two).state = 'declined';
+    await same(cancel('ada', two));
+
+    // Their own: one row of it, the running one too, and no mail.
+    assert.deepEqual(must(await cancel('lin', running)), { ok: true });
+    assert.deepEqual([stateOf(running), stateOf(three)], ['cancelled', 'held']);
+    assert.deepEqual(must(await cancel('ada', three)), { ok: true, mail: 'sent' }, 'the owner too');
+    await same(cancel('lin', undefined));
+  } finally { await w.close(); }
+});
+
 test('a mail that fails never fails the action', async () => {
   const w = await world();
   try {

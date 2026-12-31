@@ -18,7 +18,7 @@ Spec: `docs/specs/lab-admin.md` (LA4, LA5). All sample data is made up. Times ar
 | 403 | `owner_only` | an admin trying something only the owner may |
 | 404 | `not_found` | no such lab, request, laptop or person; or not yours to see (every admin route for a non-admin) |
 | 405 | `method` | wrong method |
-| 409 | `taken`, `name_mismatch`, `owner`, `already`, `not_admin`, `not_in_use`, `not_waiting` | see the route |
+| 409 | `taken`, `name_mismatch`, `owner`, `already`, `not_admin`, `not_in_use`, `not_waiting`, `running` | see the route |
 | 429 | `slow_down`, `too_many` | rate limit (60 writes a minute a person; wrong laptop codes), or too many of something |
 | 503 | `not_ready`, `unavailable` | the server's tables are not there, or it could not check the sign-in |
 
@@ -73,9 +73,21 @@ Everyone else asks (`taken` times may still be asked for; holding is decided at 
 ```
 429 `too_many` above 10 waiting requests in one lab.
 
-## `DELETE /api/labs/:place/requests/:request` (own)
+## `DELETE /api/labs/:place/requests/:request` (own; one booking: also an owner or admin)
 
-→ `{"ok": true}`. Cancels its waiting and held rows that have not ended. 404 when there is none of mine.
+**Your own.** `{}` cancels every waiting and held row of the request that has not ended; `{"booking": "3d…"}` cancels that one row.
+→ `{"ok": true}`
+
+**Somebody else's (owner or admin).** `{"booking": "3d…"}` is required, and the row must be held (approved, or booked at once) and not yet
+started. The person is mailed. → `{"ok": true, "mail": "sent"}`
+
+| Status | `code` | When |
+|---|---|---|
+| 400 | `bad_request` | `booking` is not an id |
+| 404 | `not_found` | nothing to cancel: no such request or booking; ended, declined or cancelled; not yours and you are not an owner or admin of this lab; somebody else's that is only waiting (decline it); somebody else's without `booking` |
+| 409 | `running` | somebody else's booking that is running now: use Free up |
+
+The ids are the `request` and `booking` of a row in `GET …/calendar`.
 
 ## `GET /api/labs/:place/mine` (anyone allowed)
 
@@ -200,7 +212,8 @@ Newest first, 50 a page. `next` is absent on the last page. `who` is `""` for so
 |---|---|
 | `lab_created`, `lab_deleted` | `lab` |
 | `lab_renamed` | `lab`, `from` |
-| `asked`, `booked`, `cancelled` | `request`, `laptops` (names) |
+| `asked`, `booked` | `request`, `laptops` (names) |
+| `cancelled` | `request`; when an owner or admin cancelled somebody else's booking, also `laptops`, `person`, `name` |
 | `approved`, `declined` | `request`, `laptops`, `person`, `name` |
 | `laptop_claimed` (an admin typed its code) | `name` |
 | `laptop_added`, `laptop_removed`, `laptop_left` | `laptop`, `name` |

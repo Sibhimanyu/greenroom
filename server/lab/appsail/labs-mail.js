@@ -17,6 +17,7 @@ const WORDS = {
   approved: (o) => ({ subject: 'Your laptops in ' + o.lab + ' are booked', heading: 'Your request was approved', intro: 'These times are yours.' }),
   partly: (o) => ({ subject: 'Part of your request in ' + o.lab + ' was approved', heading: 'Part of your request was approved', intro: 'These times are yours. The rest is not decided yet.' }),
   declined: (o) => ({ subject: 'Your request in ' + o.lab + ' was declined', heading: 'Your request was declined', intro: 'You can ask again for other times.' }),
+  cancelled: (o) => ({ subject: 'Your booking in ' + o.lab + ' was cancelled', heading: 'Your booking was cancelled', intro: o.by + ' cancelled it. You can ask again for other times.' }),
   added: (o) => ({ subject: o.by + ' added you to ' + o.lab, heading: 'You were added to a lab', intro: 'Sign in with this email address. You can leave at any time.' }),
   offered: (o) => ({ subject: o.by + ' asked you to be ' + (o.role === 'owner' ? 'the owner' : 'an admin') + ' of ' + o.lab, heading: o.role === 'owner' ? 'You are offered ownership of a lab' : 'You are asked to be an admin', intro: 'Sign in with this email address to accept or refuse.' }),
   freed: (o) => ({ subject: 'Your time on ' + o.laptop + ' was ended', heading: 'An admin freed up a laptop', intro: o.by + ' ended your booking that was running.' }),

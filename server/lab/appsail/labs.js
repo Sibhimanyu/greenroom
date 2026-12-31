@@ -170,14 +170,28 @@ function makeLabs({ auth, store, codes, env = process.env, clock = Date.now, del
     return said({ request, state: 'asked', rows: rows.map(rowOut) }, await mail(ctx, admins, 'asked', { laptops: names, rows: days.value, about }));
   }
 
-  async function cancelMine(ctx, request) {
-    const { v, me, place } = ctx;
+  // Your own waiting and held rows that have not ended: the whole request, or one row of it (`booking`). An owner or admin may also cancel
+  // one approved booking of somebody else's that has not started; a running one is for Free up.
+  async function cancelBooking(ctx, request) {
+    const { v, me, place, body } = ctx;
+    const booking = body.booking;
+    if (booking !== undefined && !L.isId(booking)) return bad('Which booking?');
     return v.lock('request:' + request, async () => {
-      const n = await v.cancel({ place: place.place, request }, (b) => String(b.user_id) === me.userId, ctx.who);
-      if (!n) return notFound();
-      await v.record(place.place, ctx.who, 'cancelled', { request });
-      return ok();
+      const which = (b) => booking === undefined || b.booking === booking;
+      const n = await v.cancel({ place: place.place, request }, (b) => String(b.user_id) === me.userId && which(b), ctx.who);
+      if (n) { await v.record(place.place, ctx.who, 'cancelled', { request }); return ok(); }
+      return booking !== undefined && L.isAdmin(ctx.role) ? cancelTheirs(ctx, request, booking) : notFound();
     });
+  }
+  async function cancelTheirs(ctx, request, booking) {
+    const { v, me, place, now } = ctx;
+    const b = (await v.bookings({ place: place.place, request, state: 'held' })).find((x) => x.booking === booking);
+    if (!b || String(b.user_id) === me.userId || num(b.ends) <= now) return notFound();
+    if (num(b.starts) <= now) return err(409, 'That booking is running now. Use Free up on the laptop.', 'running');
+    await v.patchBooking(b, { state: 'cancelled', decided_by: ctx.who });
+    const laptop = namesOf(await v.lib.select('LabLaptop', { place: place.place }))(b.laptop);
+    await v.record(place.place, ctx.who, 'cancelled', { request, laptops: [laptop], person: b.email, name: b.name || '' });
+    return said({ ok: true }, await mail(ctx, [b.email], 'cancelled', { laptops: [laptop], rows: [slot(b)] }));
   }
 
   async function mine({ v, me, place, now }) {
@@ -562,9 +576,9 @@ function makeLabs({ auth, store, codes, env = process.env, clock = Date.now, del
       if (ctx.role !== 'owner') return ownerOnly();
       return method === 'PATCH' ? rename(ctx) : remove(ctx);
     }
-    // Anyone allowed, or their own.
+    // Anyone allowed, or their own (cancelling: an admin may too).
     if (what === 'requests' && count === 2 && method === 'POST') return ask(ctx);
-    if (what === 'requests' && count === 3 && method === 'DELETE') return L.isId(id) ? cancelMine(ctx, id) : notFound();
+    if (what === 'requests' && count === 3 && method === 'DELETE') return L.isId(id) ? cancelBooking(ctx, id) : notFound();
     if (what === 'mine' && count === 2) return method === 'GET' ? mine(ctx) : wrongMethod();
     if ((what === 'accept' || what === 'refuse' || what === 'leave') && count === 2) return method === 'POST' ? own(ctx, what) : wrongMethod();
 

@@ -46,7 +46,7 @@ async function app(env = ENV) {
 test('from upload to playing to the scheduled purge, in Lab’s own tables', async () => {
   const h = await app();
   try {
-    const mac = { authorization: 'Bearer ' + TOKEN, 'x-greenroom-version': '0.1.8', 'x-greenroom-lab': '0.1.8' };
+    const mac = { authorization: 'Bearer ' + TOKEN, 'x-greenroom-lab': '0.1.8' };   // as the Mac sends it: no X-Greenroom-Version
     const made = await h.call('POST', '/api/lab/packages', { as: '', headers: mac, body: { key: 'k1', title: 'T' } });
     assert.equal(made.status, 200, made.text);
     const at = `/api/lab/sessions/${made.body.id}`;
